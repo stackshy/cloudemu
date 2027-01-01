@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	cfnprovider "github.com/stackshy/cloudemu/v2/providers/aws/cloudformation"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
@@ -24,17 +25,20 @@ import (
 // provisioner that realizes it by calling the matching AWS service driver. Like
 // the resourcediscovery adapters, these live in the provider package so the
 // orchestrator (services/cloudformation) stays free of concrete mock imports and
-// consumes only the shared driver interfaces.
+// consumes only the shared driver interfaces. Each provisioner holds the raw
+// mock: a stack operation is one caller request, already intercepted.
+//
+//nolint:goconst // the resource type names key this table and the two below, each read on its own
 func cloudformationRegistry(p *Provider) cfn.Registry {
 	return cfn.Registry{
-		"AWS::S3::Bucket":             s3BucketProvisioner{p.S3},
-		"AWS::DynamoDB::Table":        dynamoTableProvisioner{p.DynamoDB},
-		"AWS::SQS::Queue":             sqsQueueProvisioner{p.SQS},
-		"AWS::SNS::Topic":             snsTopicProvisioner{p.SNS},
-		"AWS::Lambda::Function":       lambdaFunctionProvisioner{p.Lambda},
-		"AWS::IAM::Role":              iamRoleProvisioner{p.IAM},
-		"AWS::SecretsManager::Secret": secretProvisioner{p.SecretsManager},
-		"AWS::SSM::Parameter":         ssmParameterProvisioner{p.SSM},
+		"AWS::S3::Bucket":             s3BucketProvisioner{p.S3.Mock},
+		"AWS::DynamoDB::Table":        dynamoTableProvisioner{p.DynamoDB.Mock},
+		"AWS::SQS::Queue":             sqsQueueProvisioner{p.SQS.Mock},
+		"AWS::SNS::Topic":             snsTopicProvisioner{p.SNS.Mock},
+		"AWS::Lambda::Function":       lambdaFunctionProvisioner{p.Lambda.Mock},
+		"AWS::IAM::Role":              iamRoleProvisioner{p.IAM.Mock},
+		"AWS::SecretsManager::Secret": secretProvisioner{p.SecretsManager.Mock},
+		"AWS::SSM::Parameter":         ssmParameterProvisioner{p.SSM.Mock},
 	}
 }
 
@@ -84,9 +88,9 @@ func cloudformationTemplateFetcher(p *Provider) cfnprovider.TemplateFetcher {
 		)
 
 		if versionID != "" {
-			obj, err = p.S3.GetObjectVersion(ctx, bucket, key, versionID)
+			obj, err = p.S3.Mock.GetObjectVersion(ctx, bucket, key, versionID)
 		} else {
-			obj, err = p.S3.GetObject(ctx, bucket, key)
+			obj, err = p.S3.Mock.GetObject(ctx, bucket, key)
 		}
 
 		if err != nil {
@@ -101,7 +105,7 @@ func cloudformationTemplateFetcher(p *Provider) cfnprovider.TemplateFetcher {
 // AWS::SSM::Parameter::Value<T> parameter types.
 func cloudformationParameterReader(p *Provider) cfnprovider.ParameterReader {
 	return func(ctx context.Context, name string) (value, paramType string, err error) {
-		param, err := p.SSM.GetParameter(ctx, name, false)
+		param, err := p.SSM.Mock.GetParameter(ctx, name, false)
 		if err != nil {
 			return "", "", err
 		}
@@ -155,6 +159,19 @@ func generatedQueueName(stack, logicalID string, fifo bool) string {
 	return name
 }
 
+// iamMaxRoleName is the longest role name IAM accepts.
+const iamMaxRoleName = 64
+
+// generatedRoleName builds the name CloudFormation gives a role with no
+// RoleName: {stack}-{logicalId}-{suffix}. The stack name and logical ID are
+// shortened to fit IAM's limit, and the random suffix is kept whole.
+func generatedRoleName(stack, logicalID string) string {
+	suffix := strings.ReplaceAll(idgen.UUID(), "-", "")[:cfnNameSuffixLen]
+	stack, logicalID = fitNameParts(stack, logicalID, iamMaxRoleName-len(suffix)-cfnNameSeparators)
+
+	return stack + "-" + logicalID + "-" + suffix
+}
+
 // fitNameParts shortens a and b so their combined length is at most budget.
 // Each part gets half the budget, and a part shorter than its half gives the
 // unused room to the other.
@@ -175,6 +192,17 @@ func fitNameParts(a, b string, budget int) (fitA, fitB string) {
 	}
 }
 
+// nameTaken reports a create that failed because the physical name is in
+// use the way CloudFormation does, "<name> already exists". Other errors
+// pass through.
+func nameTaken(name string, err error) error {
+	if cerrors.IsAlreadyExists(err) {
+		return cerrors.Newf(cerrors.AlreadyExists, "%s already exists", name)
+	}
+
+	return err
+}
+
 // --- AWS::S3::Bucket ---
 
 type s3BucketProvisioner struct{ s3 storagedriver.Bucket }
@@ -183,7 +211,7 @@ type s3BucketProvisioner struct{ s3 storagedriver.Bucket }
 func (p s3BucketProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
 	name := physicalName(&req, "BucketName", true)
 	if err := p.s3.CreateBucket(ctx, name); err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	return &cfn.ProvisionedResource{
@@ -222,7 +250,7 @@ func (p dynamoTableProvisioner) Create(ctx context.Context, req cfn.ResourceRequ
 
 	cfg := dynamoTableConfig(name, req.Properties)
 	if err := p.db.CreateTable(ctx, cfg); err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	attrs := map[string]string{"Arn": ""}
@@ -306,6 +334,12 @@ func (p sqsQueueProvisioner) Create(ctx context.Context, req cfn.ResourceRequest
 		MessageRetention:  propInt(req.Properties, "MessageRetentionPeriod"),
 	}
 
+	// SQS CreateQueue returns an existing queue of the same name, but
+	// CloudFormation never adopts one.
+	if err := p.checkFree(ctx, name); err != nil {
+		return nil, err
+	}
+
 	info, err := p.sqs.CreateQueue(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -333,10 +367,26 @@ func sqsAttributeDefaults() map[string]int {
 	}
 }
 
+// checkFree fails when a queue with the name already exists.
+func (p sqsQueueProvisioner) checkFree(ctx context.Context, name string) error {
+	queues, err := p.sqs.ListQueues(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	for i := range queues {
+		if queues[i].Name == name {
+			return cerrors.Newf(cerrors.AlreadyExists, "%s already exists", name)
+		}
+	}
+
+	return nil
+}
+
 // SQS attribute defaults.
 const (
 	sqsDefaultVisibilityTimeout = 30
-	sqsDefaultMaxMessageSize    = 262144
+	sqsDefaultMaxMessageSize    = 1048576
 	sqsDefaultRetention         = 345600
 )
 
@@ -395,7 +445,7 @@ func (p snsTopicProvisioner) Create(ctx context.Context, req cfn.ResourceRequest
 		FifoTopic:   propBool(req.Properties, "FifoTopic") || strings.HasSuffix(name, ".fifo"),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	// SNS Ref returns the topic ARN (ResourceID); the driver deletes by name.
@@ -443,7 +493,7 @@ func (p lambdaFunctionProvisioner) Create(ctx context.Context, req cfn.ResourceR
 
 	info, err := p.lambda.CreateFunction(ctx, cfg)
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	return &cfn.ProvisionedResource{
@@ -496,7 +546,10 @@ type iamRoleProvisioner struct{ iam iamdriver.IAM }
 
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (p iamRoleProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
-	name := physicalName(&req, "RoleName", false)
+	name := cfn.PropString(req.Properties, "RoleName")
+	if name == "" {
+		name = generatedRoleName(req.StackName, req.LogicalID)
+	}
 
 	info, err := p.iam.CreateRole(ctx, iamdriver.RoleConfig{
 		Name:                name,
@@ -506,7 +559,7 @@ func (p iamRoleProvisioner) Create(ctx context.Context, req cfn.ResourceRequest)
 		MaxSessionDuration:  propInt(req.Properties, "MaxSessionDuration"),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	return &cfn.ProvisionedResource{
@@ -544,7 +597,7 @@ func (p secretProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) 
 		KMSKeyID:    cfn.PropString(req.Properties, "KmsKeyId"),
 	}, []byte(cfn.PropString(req.Properties, "SecretString")))
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	// Secrets Manager Ref returns the secret ARN; the driver deletes by name.
@@ -592,7 +645,7 @@ func (p ssmParameterProvisioner) Create(ctx context.Context, req cfn.ResourceReq
 		Description: cfn.PropString(req.Properties, "Description"),
 		Tier:        cfn.PropString(req.Properties, "Tier"),
 	}); err != nil {
-		return nil, err
+		return nil, nameTaken(name, err)
 	}
 
 	return &cfn.ProvisionedResource{

@@ -1,5 +1,5 @@
-// Package cloudwatch implements AWS CloudWatch's Smithy RPC-v2-CBOR protocol
-// as a server.Handler.
+// Package cloudwatch implements AWS CloudWatch as a server.Handler over the
+// three protocols its clients speak: Smithy RPC-v2-CBOR, awsJson1_0 and query.
 //
 // Modern aws-sdk-go-v2 CloudWatch clients no longer use the AWS query protocol.
 // They send CBOR-encoded request bodies to URLs like
@@ -9,7 +9,9 @@
 //	Content-Type:    application/cbor
 //
 // This handler matches those requests, decodes CBOR, dispatches to the
-// monitoring driver, and writes CBOR responses.
+// monitoring driver, and writes CBOR responses. botocore 1.43+ sends
+// awsJson1_0 instead (json_protocol.go), and the AWS CLI v2 and older SDKs
+// send query (query.go). All three run through the same per-op cores.
 package cloudwatch
 
 import (
@@ -20,17 +22,15 @@ import (
 	"github.com/fxamacker/cbor/v2"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
-	protocolHeader  = "Smithy-Protocol"
-	protocolValue   = "rpc-v2-cbor"
-	cborContentType = "application/cbor"
-	pathPrefix      = "/service/"
-	opMarker        = "/operation/"
-	maxBodyBytes    = 1 << 20
+	pathPrefix   = "/service/"
+	opMarker     = "/operation/"
+	maxBodyBytes = 1 << 20
 )
 
 // Operation names shared by the rpc-v2-cbor and query dispatch switches.
@@ -60,6 +60,7 @@ const (
 	opEnableAlarmActions       = "EnableAlarmActions"
 	opDisableAlarmActions      = "DisableAlarmActions"
 	opGetMetricData            = "GetMetricData"
+	opGetMetricWidgetImage     = "GetMetricWidgetImage"
 	opDescribeAlarmsForMetric  = "DescribeAlarmsForMetric"
 	opPutAnomalyDetector       = "PutAnomalyDetector"
 	opDescribeAnomalyDetectors = "DescribeAnomalyDetectors"
@@ -67,49 +68,82 @@ const (
 )
 
 // Handler serves CloudWatch rpc-v2-cbor requests against a monitoring driver.
-// An optional IPAM metrics source lets the handler surface derived AWS/IPAM
-// metrics that the monitoring store itself doesn't hold.
 type Handler struct {
 	monitoring mondriver.Monitoring
-	ipam       netdriver.IPAMMetrics
 }
 
-// New returns a CloudWatch handler backed by m. Use SetIPAMMetrics to attach
-// the optional derived AWS/IPAM metrics source. Kept single-argument so callers
-// that don't wire IPAM (e.g. the base query-protocol tests) construct it
-// unchanged.
+// New returns a CloudWatch handler backed by m.
 func New(m mondriver.Monitoring) *Handler {
 	return &Handler{monitoring: m}
 }
 
-// SetIPAMMetrics attaches an optional IPAMMetrics source (nil-safe) supplying
-// the derived AWS/IPAM namespace metrics, following the same setter-injection
-// pattern as the other CloudEmu handlers.
-func (h *Handler) SetIPAMMetrics(ipam netdriver.IPAMMetrics) {
-	h.ipam = ipam
+// Routes declares the three protocols CloudWatch speaks: rpc-v2-cbor, whose
+// operation is in the path; awsJson1_0, by X-Amz-Target; and query, by the
+// SigV4 signing name, since its actions share EC2's form.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(server.PickCodec(codecOf), []server.Route{
+		{Service: sigV4Service, Match: server.Match{PathPrefix: pathPrefix}, Owns: isCBORRequest},
+		{Service: sigV4Service, Match: server.Match{TargetPrefix: jsonTargetPrefix}, Owns: isJSONRequest},
+		{Service: sigV4Service, Match: server.Match{SigningName: sigV4Service}, Owns: isQueryRequest},
+	})
 }
 
-// Matches returns true for Smithy rpc-v2-cbor requests, and for classic
-// query-protocol CloudWatch requests (used by the AWS CLI and older SDKs),
-// disambiguated from EC2 by the SigV4 "monitoring" credential scope.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get(protocolHeader) == protocolValue && strings.HasPrefix(r.URL.Path, pathPrefix) {
-		return true
-	}
-
-	return isQueryRequest(r)
+// isCBORRequest reports whether r is an rpc-v2-cbor CloudWatch call.
+func isCBORRequest(r *http.Request) bool {
+	return r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol && strings.HasPrefix(r.URL.Path, pathPrefix)
 }
 
-// ServeHTTP parses the URL path for the operation name and dispatches.
+// ServeHTTP picks the protocol and operation with cloudwatchOp and dispatches.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if isQueryRequest(r) {
-		h.serveQuery(w, r)
-		return
+	decodeRequestBody(r)
+
+	op, proto, err := cloudwatchOp(r)
+
+	switch proto {
+	case protoJSON:
+		h.serveJSON(w, r, op)
+	case protoQuery:
+		h.serveQuery(w, r, op, err)
+	case protoCBOR:
+		h.serveCBOR(w, r, op)
+	}
+}
+
+// protocol is the wire protocol of one CloudWatch request.
+type protocol int
+
+const (
+	protoCBOR protocol = iota
+	protoJSON
+	protoQuery
+)
+
+// cloudwatchOp returns the operation and protocol of r, in the order
+// ServeHTTP has always used: awsJson1_0 (X-Amz-Target) unless the request is
+// rpc-v2-cbor, then the query protocol (form Action), then rpc-v2-cbor (the
+// operation in the URL path). Both dispatch and IAMChecks call it, so the
+// action the gate authorizes is the one that runs. err is the form parse
+// error of a query request. Call it after decodeRequestBody.
+func cloudwatchOp(r *http.Request) (op string, proto protocol, err error) {
+	if r.Header.Get(awscbor.ProtocolHeader) != awscbor.Protocol && isJSONRequest(r) {
+		return jsonOperation(r), protoJSON, nil
 	}
 
-	op := extractOperation(r.URL.Path)
+	if isQueryRequest(r) {
+		if err := r.ParseForm(); err != nil {
+			return "", protoQuery, err
+		}
+
+		return r.Form.Get("Action"), protoQuery, nil
+	}
+
+	return extractOperation(r.URL.Path), protoCBOR, nil
+}
+
+// serveCBOR handles a CloudWatch rpc-v2-cbor request.
+func (h *Handler) serveCBOR(w http.ResponseWriter, r *http.Request, op string) {
 	if op == "" {
-		writeCBORError(w, http.StatusBadRequest, "InvalidRequest", "missing operation in path")
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errInvalidRequest, "missing operation in path"))
 		return
 	}
 
@@ -117,7 +151,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeCBORError(w, http.StatusBadRequest, "InvalidRequest", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errInvalidRequest, err.Error()))
 		return
 	}
 
@@ -135,6 +169,8 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, op string, bo
 		h.getMetricStatistics(w, r, body)
 	case opGetMetricData:
 		h.getMetricData(w, r, body)
+	case opGetMetricWidgetImage:
+		h.getMetricWidgetImage(w, r, body)
 	case opListMetrics:
 		h.listMetrics(w, r, body)
 	case opPutMetricAlarm:
@@ -188,8 +224,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, op string, bo
 	case opDeleteAnomalyDetector:
 		h.deleteAnomalyDetector(w, r, body)
 	default:
-		writeCBORError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 	}
 }
 
@@ -201,21 +236,6 @@ func extractOperation(path string) string {
 	}
 
 	return path[i+len(opMarker):]
-}
-
-// writeCBORError writes an rpc-v2-cbor error response.
-func writeCBORError(w http.ResponseWriter, status int, errType, msg string) {
-	payload := map[string]any{
-		"__type":  errType,
-		"message": msg,
-	}
-
-	body, _ := cbor.Marshal(payload)
-
-	w.Header().Set(protocolHeader, protocolValue)
-	w.Header().Set("Content-Type", cborContentType)
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
 }
 
 // smithyEncMode configures CBOR encoding to match AWS Smithy rpc-v2-cbor:
@@ -232,36 +252,26 @@ func mustSmithyEncMode() cbor.EncMode {
 	return mode
 }
 
-// writeCBORResponse writes a successful rpc-v2-cbor response body.
+// writeCBORResponse writes a successful rpc-v2-cbor response body, or the
+// awsJson1_0 body when w is the writer of a JSON request.
 func writeCBORResponse(w http.ResponseWriter, payload any) {
-	body, err := smithyEncMode.Marshal(payload)
-	if err != nil {
-		writeCBORError(w, http.StatusInternalServerError, "InternalError", err.Error())
+	if jw, ok := w.(*jsonWriter); ok {
+		jw.writeResult(payload)
 		return
 	}
 
-	w.Header().Set(protocolHeader, protocolValue)
-	w.Header().Set("Content-Type", cborContentType)
+	body, err := smithyEncMode.Marshal(payload)
+	if err != nil {
+		writeDriverErr(w, cerrors.New(cerrors.Internal, err.Error()))
+		return
+	}
+
+	w.Header().Set(awscbor.ProtocolHeader, awscbor.Protocol)
+	w.Header().Set("Content-Type", awscbor.ContentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
 }
 
-// writeDriverErr maps CloudEmu errors to CloudWatch error responses.
-func writeDriverErr(w http.ResponseWriter, err error) {
-	if we, ok := asWireError(err); ok {
-		writeCBORError(w, we.status, we.code, we.msg)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		// ResourceNotFound is a 404 in the CloudWatch API model.
-		writeCBORError(w, http.StatusNotFound, "ResourceNotFound", err.Error())
-	case cerrors.IsAlreadyExists(err):
-		writeCBORError(w, http.StatusBadRequest, "ResourceAlreadyExists", err.Error())
-	case cerrors.IsInvalidArgument(err):
-		writeCBORError(w, http.StatusBadRequest, "InvalidParameterValue", err.Error())
-	default:
-		writeCBORError(w, http.StatusInternalServerError, "InternalError", err.Error())
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return "cloudwatch" }

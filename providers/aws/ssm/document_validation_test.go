@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 func TestSendCommandAcceptsAWSOwnedNames(t *testing.T) {
@@ -17,16 +18,24 @@ func TestSendCommandAcceptsAWSOwnedNames(t *testing.T) {
 		"arn:aws:ssm:us-east-1::document/AWS-RunInspecChecks",
 	}
 
+	// A catalog document checks its required parameters; a name the catalog
+	// lacks is accepted as it stands. Either way the name resolves.
 	for _, doc := range names {
-		if _, err := m.SendCommand(context.Background(), ssmdriver.CommandConfig{
-			InstanceIDs: []string{"i-0123"}, DocumentName: doc,
-		}); err != nil {
+		_, err := m.SendCommand(context.Background(), ssmdriver.CommandConfig{
+			InstanceIDs: []string{"i-0123456789abcdef0"}, DocumentName: doc,
+		})
+
+		if err == nil {
+			continue
+		}
+
+		if cerrors.ReasonOf(err) != "InvalidParameters" {
 			t.Errorf("SendCommand %s: %v", doc, err)
 		}
 	}
 
 	_, err := m.SendCommand(context.Background(), ssmdriver.CommandConfig{
-		InstanceIDs: []string{"i-0123"}, DocumentName: "my-missing-doc",
+		InstanceIDs: []string{"i-0123456789abcdef0"}, DocumentName: "my-missing-doc",
 	})
 	wantException(t, err, "InvalidDocument")
 

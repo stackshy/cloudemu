@@ -16,29 +16,104 @@ func (m *Mock) PutMethod(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Method
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid resource identifier specified %s", resourceID)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
+
+		if err := validateMethodRequestParams(in.RequestParameters); err != nil {
+			return err
+		}
+
+		method := normalizeMethod(httpMethod)
+		if !validHTTPMethod(method) {
+			return cerrors.New(cerrors.InvalidArgument, msgInvalidHTTPMethod)
+		}
+
+		if _, exists := res.Methods[method]; exists {
+			return cerrors.New(cerrors.AlreadyExists, msgMethodExists)
+		}
+
+		authType := orDefault(in.AuthorizationType, "NONE")
+		if !validAuthorizationType(authType) {
+			return cerrors.New(cerrors.InvalidArgument, msgAuthorizationType)
+		}
+
+		if err := checkMethodRefs(ad, authType, &in); err != nil {
+			return err
+		}
+
+		mth := &driver.Method{
+			HTTPMethod:          method,
+			AuthorizationType:   authType,
+			APIKeyRequired:      in.APIKeyRequired,
+			OperationName:       in.OperationName,
+			RequestParameters:   copyBoolMap(in.RequestParameters),
+			RequestModels:       copyStrMap(in.RequestModels),
+			AuthorizerID:        in.AuthorizerID,
+			RequestValidatorID:  in.RequestValidatorID,
+			AuthorizationScopes: copyStrSlice(in.AuthorizationScopes),
+		}
+		res.Methods[method] = mth
+
+		out := copyMethod(mth)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
+}
+
+// checkMethodRefs validates the authorizer, request validator and models a
+// method names: they must exist in the API, and a CUSTOM or COGNITO_USER_POOLS
+// method needs an authorizer of the matching kind.
+func checkMethodRefs(ad *apiData, authType string, in *driver.PutMethodInput) error {
+	if authType == authTypeCustom || authType == authTypeCognito {
+		az, ok := ad.authorizers[in.AuthorizerID]
+		if !ok || (authType == authTypeCognito) != (az.Type == driver.AuthorizerCognito) {
+			return cerrors.New(cerrors.InvalidArgument, msgMethodAuthorizer)
+		}
 	}
 
-	method := normalizeMethod(httpMethod)
-	if method == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "httpMethod is required")
+	if _, ok := ad.validators[in.RequestValidatorID]; in.RequestValidatorID != "" && !ok {
+		return cerrors.New(cerrors.NotFound, msgValidatorNotFound)
 	}
 
-	mth := &driver.Method{
-		HTTPMethod:        method,
-		AuthorizationType: orDefault(in.AuthorizationType, "NONE"),
-		APIKeyRequired:    in.APIKeyRequired,
+	return checkModelRefs(ad, in.RequestModels)
+}
+
+// checkModelRefs requires every model a method names to exist in the API.
+func checkModelRefs(ad *apiData, models map[string]string) error {
+	for _, ct := range sortedKeys(models) {
+		if _, ok := ad.models[models[ct]]; !ok {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid model specified: Validation Result: warnings: [], errors: [Invalid model name specified: %s]", models[ct])
+		}
 	}
-	res.Methods[method] = mth
 
-	out := *mth
+	return nil
+}
 
-	return &out, nil
+// checkConnection validates an integration's connection: INTERNET (the default)
+// or a VPC_LINK that exists. The caller holds regionMu (read), so this takes no lock.
+func (m *Mock) checkConnection(ig *driver.Integration) error {
+	switch ig.ConnectionType {
+	case connectionInternet:
+		return nil
+	case connectionVpcLink:
+		if _, ok := m.vpcLinks[ig.ConnectionID]; !ok {
+			return cerrors.New(cerrors.InvalidArgument, "Invalid VPC link identifier specified for the integration")
+		}
+
+		return nil
+	default:
+		return cerrors.New(cerrors.InvalidArgument, "Invalid connection type: must be INTERNET or VPC_LINK")
+	}
 }
 
 // GetMethod returns a resource's configured method.
@@ -59,22 +134,21 @@ func (m *Mock) DeleteMethod(_ context.Context, restAPIID, resourceID, httpMethod
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Invalid resource identifier specified %s", resourceID)
-	}
+		method := normalizeMethod(httpMethod)
+		if _, ok := res.Methods[method]; !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	method := normalizeMethod(httpMethod)
-	if _, ok := res.Methods[method]; !ok {
-		return cerrors.Newf(cerrors.NotFound, "Invalid method identifier specified %s", method)
-	}
+		delete(res.Methods, method)
 
-	delete(res.Methods, method)
-
-	return nil
+		return nil
+	})
 }
 
 // PutIntegration wires a method to a backend integration (AWS_PROXY/AWS to a
@@ -82,8 +156,8 @@ func (m *Mock) DeleteMethod(_ context.Context, restAPIID, resourceID, httpMethod
 func (m *Mock) PutIntegration(
 	_ context.Context, restAPIID, resourceID, httpMethod string, in driver.PutIntegrationInput,
 ) (*driver.Integration, error) {
-	if in.Type == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "Integration type is required")
+	if err := validateIntegration(&in); err != nil {
+		return nil, err
 	}
 
 	ad, err := m.getAPI(restAPIID)
@@ -91,33 +165,59 @@ func (m *Mock) PutIntegration(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	// The VPC link lookup below reads region state.
+	m.regionMu.RLock()
+	defer m.regionMu.RUnlock()
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid resource identifier specified %s", resourceID)
-	}
+	var result *driver.Integration
 
-	method := normalizeMethod(httpMethod)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	mth, ok := res.Methods[method]
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid method identifier specified %s", method)
-	}
+		method := normalizeMethod(httpMethod)
 
-	ig := &driver.Integration{
-		Type:                  in.Type,
-		IntegrationHTTPMethod: in.IntegrationHTTPMethod,
-		URI:                   in.URI,
-		PassthroughBehavior:   orDefault(in.PassthroughBehavior, "WHEN_NO_MATCH"),
-		TimeoutInMillis:       orDefaultInt(in.TimeoutInMillis, defaultIntegrationTimeoutMillis),
-	}
-	mth.Integration = ig
+		mth, ok := res.Methods[method]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	out := *ig
+		ig := &driver.Integration{
+			Type:                  in.Type,
+			IntegrationHTTPMethod: in.IntegrationHTTPMethod,
+			URI:                   in.URI,
+			PassthroughBehavior:   orDefault(in.PassthroughBehavior, driver.PassthroughWhenNoMatch),
+			TimeoutInMillis:       orDefaultInt(in.TimeoutInMillis, defaultIntegrationTimeoutMillis),
+			Credentials:           in.Credentials,
+			RequestParameters:     copyStrMap(in.RequestParameters),
+			RequestTemplates:      copyStrMap(in.RequestTemplates),
+			ContentHandling:       in.ContentHandling,
+			CacheNamespace:        orDefault(in.CacheNamespace, resourceID),
+			CacheKeyParameters:    append([]string(nil), in.CacheKeyParameters...),
+			ConnectionType:        orDefault(in.ConnectionType, connectionInternet),
+			ConnectionID:          in.ConnectionID,
+		}
 
-	return &out, nil
+		if err := m.checkConnection(ig); err != nil {
+			return err
+		}
+
+		if err := validateIntegrationSettings(ig, mth.RequestParameters); err != nil {
+			return err
+		}
+
+		mth.Integration = ig
+
+		out := copyIntegration(ig)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // GetIntegration returns a method's integration.
@@ -128,7 +228,7 @@ func (m *Mock) GetIntegration(_ context.Context, restAPIID, resourceID, httpMeth
 	}
 
 	if mth.Integration == nil {
-		return nil, cerrors.New(cerrors.NotFound, "No integration defined for method")
+		return nil, cerrors.New(cerrors.NotFound, msgIntegrationNotFound)
 	}
 
 	return mth.Integration, nil
@@ -141,28 +241,27 @@ func (m *Mock) DeleteIntegration(_ context.Context, restAPIID, resourceID, httpM
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Invalid resource identifier specified %s", resourceID)
-	}
+		method := normalizeMethod(httpMethod)
 
-	method := normalizeMethod(httpMethod)
+		mth, ok := res.Methods[method]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	mth, ok := res.Methods[method]
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Invalid method identifier specified %s", method)
-	}
+		if mth.Integration == nil {
+			return cerrors.New(cerrors.NotFound, msgIntegrationNotFound)
+		}
 
-	if mth.Integration == nil {
-		return cerrors.New(cerrors.NotFound, "No integration defined for method")
-	}
+		mth.Integration = nil
 
-	mth.Integration = nil
-
-	return nil
+		return nil
+	})
 }
 
 // lookupMethod resolves a method and returns a deep copy safe to use after the
@@ -173,25 +272,30 @@ func (m *Mock) lookupMethod(restAPIID, resourceID, httpMethod string) (*driver.M
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	res, ok := ad.resources[resourceID]
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid resource identifier specified %s", resourceID)
+		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
 	}
 
 	mth, ok := res.Methods[normalizeMethod(httpMethod)]
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid method identifier specified %s", httpMethod)
+		return nil, cerrors.New(cerrors.NotFound, msgMethodNotFound)
 	}
 
-	out := *mth
-
-	if mth.Integration != nil {
-		ig := *mth.Integration
-		out.Integration = &ig
-	}
+	out := copyMethod(mth)
 
 	return &out, nil
+}
+
+// methodUsing reports whether any method of the API satisfies pred.
+func methodUsing(ad *apiData, pred func(*driver.Method) bool) bool {
+	for _, res := range ad.resources {
+		for _, mth := range res.Methods {
+			if pred(mth) {
+				return true
+			}
+		}
+	}
+
+	return false
 }

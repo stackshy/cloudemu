@@ -16,47 +16,33 @@ func requestScope(rp *azurearm.ResourcePath) scope.Scope {
 	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
 }
 
-// lookupInScope resolves the server named in rp and verifies it lives in the
-// request's subscription/resource group before any by-name mutation. It writes
-// the wire error and returns false when the server is missing (WriteCErr) or
-// belongs to a different scope (404 ResourceNotFound), so a caller in one
-// resource group can never update, start, stop, restart, or reach the
-// sub-resources of another group's server. A server's Scope is fixed at create
-// time, so this check-then-act needs no extra lock.
+// lookupInScope reads the server named in rp, or writes why it can't be reached
+// from the resource group of the request.
 func (h *Handler) lookupInScope(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath,
 ) (*rdsdriver.Instance, bool) {
-	insts, err := h.db.DescribeInstances(r.Context(), []string{rp.ResourceName})
+	db, ok := h.scoped(w)
+	if !ok {
+		return nil, false
+	}
+
+	inst, err := db.GetInstanceInScope(r.Context(), rp.ResourceName, requestScope(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return nil, false
 	}
 
-	if len(insts) == 0 || !insts[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "server "+rp.ResourceName+" not found")
-		return nil, false
-	}
-
-	return &insts[0], true
+	return inst, true
 }
 
-// rejectInvalidHAMode writes a 400 and returns true when the body carries a
-// highAvailability.mode that is not a recognized enum value: real Azure
-// rejects a bogus mode rather than storing it.
-func rejectInvalidHAMode(w http.ResponseWriter, body *armServer) bool {
-	if body.Properties == nil || body.Properties.HighAvailability == nil {
-		return false
+// scoped returns the backend's instances by resource group.
+func (h *Handler) scoped(w http.ResponseWriter) (rdsdriver.ScopedInstances, bool) {
+	db, ok := h.db.(rdsdriver.ScopedInstances)
+	if !ok {
+		writeUnsupported(w, "resource groups")
 	}
 
-	mode := body.Properties.HighAvailability.Mode
-	if rdsdriver.ValidHAMode(mode) {
-		return false
-	}
-
-	azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameterValue",
-		"invalid highAvailability.mode: "+mode)
-
-	return true
+	return db, ok
 }
 
 // instanceFromBody decodes a Postgres Flex create/update body and converts it
@@ -103,10 +89,6 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	if rejectInvalidHAMode(w, &body) {
-		return
-	}
-
 	// Restore path: createMode=PointInTimeRestore + sourceServerResourceId.
 	if body.Properties != nil && body.Properties.CreateMode == "PointInTimeRestore" {
 		h.restoreServer(w, r, rp, &body)
@@ -116,10 +98,6 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	cfg := instanceFromBody(&body, rp)
 	cfg.ID = rp.ResourceName
 
-	// ARM PUT of a new resource returns 201 Created; an in-place update of an
-	// existing one returns 200.
-	status := http.StatusCreated
-
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {
 		if !cerrors.IsAlreadyExists(err) {
@@ -128,39 +106,24 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		}
 
 		var ok bool
-		if inst, ok = h.upsertOnNameCollision(w, r, rp, &body); !ok {
+		if inst, ok = h.modify(w, r, rp, &body); !ok {
 			return
 		}
-
-		status = http.StatusOK
 	}
 
-	azurearm.WriteJSON(w, status, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
 }
 
-// upsertOnNameCollision resolves a PUT whose server name is already taken.
-// Flexible Server names are globally unique (they back a public FQDN), so a
-// same-name PUT from a different resource group is a naming conflict: mutating
-// the real owner's server would be a cross-tenant write. Only an in-scope
-// collision is a legitimate idempotent PUT that applies the body's
-// storage/sku/version/HA. It writes the wire error and returns false when the
-// caller must stop.
-func (h *Handler) upsertOnNameCollision(
+// modify applies body to the server named in rp.
+func (h *Handler) modify(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, body *armServer,
 ) (*rdsdriver.Instance, bool) {
-	existing, err := h.db.DescribeInstances(r.Context(), []string{rp.ResourceName})
-	if err != nil {
-		azurearm.WriteCErr(w, err)
+	db, ok := h.scoped(w)
+	if !ok {
 		return nil, false
 	}
 
-	if len(existing) == 0 || !existing[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"server name "+rp.ResourceName+" is already in use")
-		return nil, false
-	}
-
-	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(body))
+	inst, err := db.ModifyInstanceInScope(r.Context(), rp.ResourceName, modifyInputFromBody(body), requestScope(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return nil, false
@@ -211,13 +174,17 @@ func (h *Handler) restoreServer(w http.ResponseWriter, r *http.Request, rp *azur
 		input.SKUTier = body.SKU.Tier
 	}
 
+	if ha := body.Properties.HighAvailability; ha != nil {
+		input.HighAvailabilityMode = ha.Mode
+	}
+
 	inst, err := h.db.RestoreInstanceFromSnapshot(r.Context(), input)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
 }
 
 func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -226,21 +193,12 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	if rejectInvalidHAMode(w, &body) {
+	inst, ok := h.modify(w, r, rp, &body)
+	if !ok {
 		return
 	}
 
-	if _, ok := h.lookupInScope(w, r, rp); !ok {
-		return
-	}
-
-	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(&body))
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
 }
 
 // getServer handles GET on a single server (Servers.Get). The driver keys
@@ -275,7 +233,7 @@ func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeAccepted(w, r, nil)
 }
 
 // listServers handles GET on the collection (Servers.ListByResourceGroup /
@@ -322,7 +280,7 @@ func (h *Handler) startServer(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeAccepted(w, r, nil)
 }
 
 func (h *Handler) stopServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -335,7 +293,7 @@ func (h *Handler) stopServer(w http.ResponseWriter, r *http.Request, rp *azurear
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeAccepted(w, r, nil)
 }
 
 func (h *Handler) restartServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -348,5 +306,5 @@ func (h *Handler) restartServer(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeAccepted(w, r, nil)
 }

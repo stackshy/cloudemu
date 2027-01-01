@@ -7,14 +7,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	awsssm "github.com/aws/aws-sdk-go-v2/service/ssm"
 	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -25,14 +24,7 @@ func newRunCommandClient(t *testing.T) (*awsssm.Client, *awsec2.Client) {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("load config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 
@@ -112,6 +104,7 @@ func TestRunCommandRegistersEveryTargetInstance(t *testing.T) {
 	sent, err := c.SendCommand(ctx, &awsssm.SendCommandInput{
 		InstanceIds:  ids,
 		DocumentName: aws.String("AWS-RunShellScript"),
+		Parameters:   map[string][]string{"commands": {"echo hi"}},
 	})
 	if err != nil {
 		t.Fatalf("SendCommand: %v", err)
@@ -183,6 +176,7 @@ func TestSendCommandTagTargets(t *testing.T) {
 
 	sent, err := c.SendCommand(ctx, &awsssm.SendCommandInput{
 		DocumentName: aws.String("AWS-RunShellScript"),
+		Parameters:   map[string][]string{"commands": {"echo hi"}},
 		Targets: []ssmtypes.Target{{
 			Key: aws.String("tag:Name"), Values: []string{"web"},
 		}},
@@ -224,6 +218,7 @@ func TestSendCommandTagTargetsNoMatch(t *testing.T) {
 
 	sent, err := c.SendCommand(ctx, &awsssm.SendCommandInput{
 		DocumentName: aws.String("AWS-RunShellScript"),
+		Parameters:   map[string][]string{"commands": {"echo hi"}},
 		Targets: []ssmtypes.Target{{
 			Key: aws.String("tag:Name"), Values: []string{"nonexistent"},
 		}},
@@ -251,6 +246,7 @@ func TestSendCommandUnsupportedTargetKeyMatchesNothing(t *testing.T) {
 
 	sent, err := c.SendCommand(ctx, &awsssm.SendCommandInput{
 		DocumentName: aws.String("AWS-RunShellScript"),
+		Parameters:   map[string][]string{"commands": {"echo hi"}},
 		Targets: []ssmtypes.Target{{
 			Key: aws.String("resource-groups:Name"), Values: []string{"my-group"},
 		}},
@@ -282,8 +278,9 @@ func TestSendCommandRejectsUnknownInstance(t *testing.T) {
 	c, _ := newRunCommandClient(t)
 
 	_, err := c.SendCommand(context.Background(), &awsssm.SendCommandInput{
-		InstanceIds:  []string{"i-doesnotexist"},
+		InstanceIds:  []string{"i-0000000000000dead"},
 		DocumentName: aws.String("AWS-RunShellScript"),
+		Parameters:   map[string][]string{"commands": {"echo hi"}},
 	})
 	if err == nil {
 		t.Fatal("SendCommand to an unknown instance should fail")

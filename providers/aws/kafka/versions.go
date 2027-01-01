@@ -92,13 +92,10 @@ func (m *Mock) compatibilitySources(clusterARN string) []string {
 		return all
 	}
 
-	cd, ok := m.clusters.Get(clusterARN)
-	if !ok {
+	cd, err := m.getCluster(clusterARN)
+	if err != nil {
 		return nil
 	}
-
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
 
 	return []string{cd.cluster.KafkaVersion}
 }

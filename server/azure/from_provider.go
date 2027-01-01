@@ -38,6 +38,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		PostgresFlex:       p.PostgresFlex,
 		MySQLFlex:          p.MySQLFlex,
 		AKS:                p.AKS,
+		ARO:                p.ARO,
 		ManagedIdentity:    p.ManagedIdentity,
 		LoadTesting:        p.LoadTesting,
 		SignalR:            p.SignalR,
@@ -45,6 +46,13 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		Communication:      p.Communication,
 		DigitalTwins:       p.DigitalTwins,
 		ManagedGrafana:     p.ManagedGrafana,
+		AppInsights:        p.AppInsights,
+		Insights:           p.Insights,
+		ManagementLocks:    p.ManagementLocks,
+		ARMDeployments:     p.ARMDeployments,
+		ScopeTags:          p.ScopeTags,
+		PredefinedTags:     p.PredefinedTags,
+		RPRegistration:     p.RPRegistration,
 		DevCenter:          p.DevCenter,
 		Purview:            p.Purview,
 		ChaosStudio:        p.ChaosStudio,
@@ -58,6 +66,8 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		StreamAnalytics:    p.StreamAnalytics,
 		RecoveryServices:   p.RecoveryServices,
 		IoTHub:             p.IoTHub,
+		APIManagement:      p.APIManagement,
+		Logic:              p.Logic,
 		SQLVirtualMachine:  p.SQLVirtualMachine,
 		ContainerApps:      p.ContainerApps,
 		IAM:                p.IAM,
@@ -72,6 +82,9 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		FrontDoor:          p.FrontDoor,
 		PrivateDNS:         p.PrivateDNS,
 		EventGrid:          p.EventGrid,
+		EventHub:           p.EventHub,
+		Synapse:            p.Synapse,
+		Kusto:              p.Kusto,
 		LogAnalytics:       p.LogAnalytics,
 		Cache:              p.Cache,
 
@@ -100,9 +113,16 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		// server has no shared cluster by default.
 		K8sAPI: nil, // injected by the caller when a shared cluster is desired
 
+		Subscriptions:     p.Subscriptions,
+		ResourceGroups:    p.ResourceGroups,
+		Operations:        p.Operations,
+		PropertyOverlay:   p.PropertyOverlay,
 		ResourceDiscovery: p.ResourceDiscovery,
+		CostManagement:    p.CostManagement,
 		SubscriptionID:    p.SubscriptionID,
 		EnforceAuth:       p.EnforceAuth,
+		Clock:             p.Clock,
+		Tokens:            p.IAM,
 	}
 }
 

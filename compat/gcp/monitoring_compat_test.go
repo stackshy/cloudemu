@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -25,7 +26,7 @@ import (
 func TestCloudMonitoringCompat(t *testing.T) {
 	const displayName = "compat-high-cpu"
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Monitoring: cloud.CloudMonitoring})
 	ctx := context.Background()
 
@@ -46,6 +47,13 @@ func TestCloudMonitoringCompat(t *testing.T) {
 		created, cerr := svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
 			DisplayName: displayName,
 			Combiner:    "OR",
+			Conditions: []*monitoring.Condition{{
+				DisplayName: "cpu",
+				ConditionThreshold: &monitoring.MetricThreshold{
+					Filter:     `metric.type="compute.googleapis.com/instance/cpu/utilization" AND resource.type="gce_instance"`,
+					Comparison: "COMPARISON_GT", ThresholdValue: 0.8, Duration: "60s",
+				},
+			}},
 		}).Context(ctx).Do()
 		if cerr != nil {
 			return cerr
@@ -81,8 +89,8 @@ func TestCloudMonitoringCompat(t *testing.T) {
 func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 	const zone = "us-central1-a"
 
-	cloud := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloud.GCE, Monitoring: cloud.CloudMonitoring})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
+	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloud.GCE, Monitoring: cloud.CloudMonitoring, Operations: cloud.Operations})
 	ctx := context.Background()
 
 	opts := []option.ClientOption{
@@ -131,8 +139,8 @@ func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	resp, err := mon.Projects.TimeSeries.List("projects/"+compat.GCPProject).
-		Filter(`metric.type = "compute.googleapis.com/instance/cpu/utilization" AND resource.labels.zone = "`+zone+`"`).
+	resp, err := mon.Projects.TimeSeries.List("projects/" + compat.GCPProject).
+		Filter(`metric.type = "compute.googleapis.com/instance/cpu/utilization" AND resource.labels.zone = "` + zone + `"`).
 		IntervalStartTime(now.Add(-1 * time.Hour).Format(time.RFC3339)).
 		IntervalEndTime(now.Add(1 * time.Minute).Format(time.RFC3339)).
 		Context(ctx).Do()
@@ -161,7 +169,7 @@ func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 // TestNotificationChannelPatch proves notificationChannels.patch updates a
 // channel's displayName/labels in place (keeping its name), rather than 405.
 func TestNotificationChannelPatch(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Monitoring: cloud.CloudMonitoring})
 	ctx := context.Background()
 
@@ -211,7 +219,7 @@ func TestNotificationChannelPatch(t *testing.T) {
 func TestMetricDescriptorDelete(t *testing.T) {
 	const mtype = "custom.googleapis.com/compat/widgets"
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Monitoring: cloud.CloudMonitoring})
 	ctx := context.Background()
 

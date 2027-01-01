@@ -13,6 +13,7 @@ import (
 	azpg "github.com/stackshy/cloudemu/v2/providers/azure/postgresflex"
 	"github.com/stackshy/cloudemu/v2/server/azure/postgresflex"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // createFailingDB wraps a real provider Mock but makes CreateInstance fail with a
@@ -29,12 +30,12 @@ func (d *createFailingDB) CreateInstance(_ context.Context, _ rdsdriver.Instance
 	return nil, d.createErr
 }
 
-func (d *createFailingDB) ModifyInstance(
-	ctx context.Context, id string, in rdsdriver.ModifyInstanceInput,
+func (d *createFailingDB) ModifyInstanceInScope(
+	ctx context.Context, id string, in rdsdriver.ModifyInstanceInput, filter scope.Scope,
 ) (*rdsdriver.Instance, error) {
 	d.modifyCalled = true
 
-	return d.Mock.ModifyInstance(ctx, id, in)
+	return d.Mock.ModifyInstanceInScope(ctx, id, in, filter)
 }
 
 func newFailingDB(createErr error) *createFailingDB {
@@ -71,7 +72,8 @@ func TestPutServerCreateErrorNotMasked(t *testing.T) {
 }
 
 // The idempotent-PUT upsert path is unchanged: an AlreadyExists create still
-// falls through to ModifyInstance and returns 200.
+// falls through to ModifyInstance and returns 202, the only success code
+// the 2025-08-01 API lists for a server PUT.
 func TestPutServerAlreadyExistsUpserts(t *testing.T) {
 	db := newFailingDB(cerrors.New(cerrors.AlreadyExists, "server already exists"))
 	if _, err := db.Mock.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "srv1"}); err != nil {
@@ -88,11 +90,11 @@ func TestPutServerAlreadyExistsUpserts(t *testing.T) {
 
 	h.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202; body: %s", rec.Code, rec.Body.String())
 	}
 
 	if !db.modifyCalled {
-		t.Error("ModifyInstance was not called for an AlreadyExists create; upsert path broken")
+		t.Error("ModifyInstanceInScope was not called for an AlreadyExists create; upsert path broken")
 	}
 }

@@ -1,0 +1,63 @@
+== create a site without a location or kind
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/sites/site","name":"site","type":"Microsoft.Web/sites","kind":"functionapp","location":"eastus","properties":{"state":"Running","provisioningState":"Succeeded","hostNames":["site.azurewebsites.net"],"defaultHostName":"site.azurewebsites.net","siteConfig":{"appSettings":null},"lastModifiedTimeUtc":"2026-01-02T03:04:05Z"}}
+== get the site
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/sites/site","name":"site","type":"Microsoft.Web/sites","kind":"functionapp","location":"eastus","properties":{"state":"Running","provisioningState":"Succeeded","hostNames":["site.azurewebsites.net"],"defaultHostName":"site.azurewebsites.net","siteConfig":{"appSettings":null},"lastModifiedTimeUtc":"2026-01-02T03:04:05Z"}}
+== create a site whose name another group owns
+409 application/json
+{"error":{"code":"Conflict","message":"Website with given name site already exists."}}
+== get a missing site
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"site ghost not found"}}
+== create a plan without a location
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/serverfarms/plan","name":"plan","type":"Microsoft.Web/serverfarms","location":"us-east-1","sku":{"name":"Y1","tier":"Dynamic","capacity":1},"properties":{"provisioningState":"Succeeded","status":"Ready"}}
+== get the plan
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/serverfarms/plan","name":"plan","type":"Microsoft.Web/serverfarms","location":"us-east-1","sku":{"name":"Y1","tier":"Dynamic","capacity":1},"properties":{"provisioningState":"Succeeded","status":"Ready"}}
+== read an unknown configuration
+404 application/json
+{"error":{"code":"InvalidResourceType","message":"config widgets is not a known site configuration"}}
+== read an unknown configuration of a missing site
+404 application/json
+{"error":{"code":"InvalidResourceType","message":"config widgets is not a known site configuration"}}
+== read authentication settings that were never set
+404 application/json
+{"error":{"code":"NotFound","message":"no backup configuration is set for the site"}}
+== read the backup configuration of a missing site
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"site ghost not found"}}
+== write a connection string of an unknown type
+400 application/json
+{"error":{"code":"BadRequest","message":"invalid connection string type 'Widget' for db"}}
+== write a connection string of an unknown type on a missing site
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"site ghost not found"}}
+== write a connection string
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/sites/site/config/connectionstrings","name":"connectionstrings","type":"Microsoft.Web/sites/config","location":"eastus","properties":{"db":{"value":"x","type":"sqlazure"}}}
+== write a publishing policy without allow
+400 application/json
+{"error":{"code":"BadRequest","message":"properties.allow is required"}}
+== write a publishing policy without allow on a missing site
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"site ghost not found"}}
+== read a publishing policy
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/sites/site/basicPublishingCredentialsPolicies/scm","name":"scm","type":"Microsoft.Web/sites/basicPublishingCredentialsPolicies","properties":{"allow":true}}
+== check an empty name
+400 application/json
+{"error":{"code":"BadRequest","message":"name is required"}}
+== check a taken name
+200 application/json
+{"nameAvailable":false,"reason":"AlreadyExists","message":"Hostname 'SITE' already exists. Please select a different name."}
+== check a free name
+200 application/json
+{"nameAvailable":true}
+== deploy an empty package
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"empty deployment package"}}
+== deploy an empty package to a missing site
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"empty deployment package"}}

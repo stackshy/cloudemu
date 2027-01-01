@@ -9,15 +9,14 @@ const (
 	ExConflict         = "ConflictException"
 	ExAccessDenied     = "AccessDeniedException"
 	ExInternalServer   = "InternalServerException"
+	ExQuotaExceeded    = "ServiceQuotaExceededException"
 )
 
-// APIError tags a canonical cloudemu error with the Grafana exception name it
-// concerns, so the server can emit the right X-Amzn-Errortype while the
-// canonical code still resolves the HTTP status through Unwrap.
-type APIError struct {
-	Exception string
-	Err       error
+// ErrorDetail holds the members a Grafana exception has besides its message.
+// ResourceID and ResourceType are those of the not-found, conflict and quota
+// exceptions; Field names the invalid parameter of a ValidationException.
+type ErrorDetail struct {
+	ResourceID   string
+	ResourceType string
+	Field        string
 }
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }

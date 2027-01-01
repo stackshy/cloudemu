@@ -36,7 +36,7 @@ func (m *Mock) PutFunctionEventInvokeConfig(
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return nil, m.errFunctionNotFound(cfg.FunctionName, "")
 	}
 
 	if _, err := m.resolveQualifier(&fd, cfg.Qualifier, nil); err != nil {
@@ -79,7 +79,7 @@ func (m *Mock) UpdateFunctionEventInvokeConfig(
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return nil, m.errFunctionNotFound(cfg.FunctionName, "")
 	}
 
 	if _, err := m.resolveQualifier(&fd, cfg.Qualifier, nil); err != nil {
@@ -123,7 +123,7 @@ func (m *Mock) GetFunctionEventInvokeConfig(
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	cfg, ok := fd.eventInvokeConfigs[policyKey(qualifier)]
@@ -145,7 +145,7 @@ func (m *Mock) DeleteFunctionEventInvokeConfig(_ context.Context, functionName, 
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
@@ -177,7 +177,7 @@ func (m *Mock) ListFunctionEventInvokeConfigs(
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	out := make([]driver.EventInvokeConfig, 0, len(fd.eventInvokeConfigs))

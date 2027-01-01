@@ -1,0 +1,73 @@
+# create a site without a location or kind
+PUT rg:Microsoft.Web/sites/site?api-version=2022-09-01
+{"properties":{}}
+
+# get the site
+GET rg:Microsoft.Web/sites/site?api-version=2022-09-01
+
+# create a site whose name another group owns
+PUT rg2:Microsoft.Web/sites/site?api-version=2022-09-01
+{"location":"eastus","properties":{}}
+
+# get a missing site
+GET rg:Microsoft.Web/sites/ghost?api-version=2022-09-01
+
+# create a plan without a location
+PUT rg:Microsoft.Web/serverfarms/plan?api-version=2022-09-01
+{"sku":{"name":"Y1"}}
+
+# get the plan
+GET rg:Microsoft.Web/serverfarms/plan?api-version=2022-09-01
+
+# read an unknown configuration
+GET rg:Microsoft.Web/sites/site/config/widgets?api-version=2022-09-01
+
+# read an unknown configuration of a missing site
+GET rg:Microsoft.Web/sites/ghost/config/widgets?api-version=2022-09-01
+
+# read authentication settings that were never set
+POST rg:Microsoft.Web/sites/site/config/backup/list?api-version=2022-09-01
+
+# read the backup configuration of a missing site
+POST rg:Microsoft.Web/sites/ghost/config/backup/list?api-version=2022-09-01
+
+# write a connection string of an unknown type
+PUT rg:Microsoft.Web/sites/site/config/connectionstrings?api-version=2022-09-01
+{"properties":{"db":{"value":"x","type":"Widget"}}}
+
+# write a connection string of an unknown type on a missing site
+PUT rg:Microsoft.Web/sites/ghost/config/connectionstrings?api-version=2022-09-01
+{"properties":{"db":{"value":"x","type":"Widget"}}}
+
+# write a connection string
+PUT rg:Microsoft.Web/sites/site/config/connectionstrings?api-version=2022-09-01
+{"properties":{"db":{"value":"x","type":"sqlazure"}}}
+
+# write a publishing policy without allow
+PUT rg:Microsoft.Web/sites/site/basicPublishingCredentialsPolicies/ftp?api-version=2022-09-01
+{"properties":{}}
+
+# write a publishing policy without allow on a missing site
+PUT rg:Microsoft.Web/sites/ghost/basicPublishingCredentialsPolicies/ftp?api-version=2022-09-01
+{"properties":{}}
+
+# read a publishing policy
+GET rg:Microsoft.Web/sites/site/basicPublishingCredentialsPolicies/scm?api-version=2022-09-01
+
+# check an empty name
+POST sub:providers/Microsoft.Web/checknameavailability?api-version=2022-09-01
+{"type":"Site"}
+
+# check a taken name
+POST sub:providers/Microsoft.Web/checknameavailability?api-version=2022-09-01
+{"name":"SITE","type":"Site"}
+
+# check a free name
+POST sub:providers/Microsoft.Web/checknameavailability?api-version=2022-09-01
+{"name":"free","type":"Site"}
+
+# deploy an empty package
+PUT rg:Microsoft.Web/sites/site/extensions/zipdeploy?api-version=2022-09-01
+
+# deploy an empty package to a missing site
+PUT rg:Microsoft.Web/sites/ghost/extensions/zipdeploy?api-version=2022-09-01

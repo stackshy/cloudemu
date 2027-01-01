@@ -1,18 +1,13 @@
 package ecr
 
 import (
+	"context"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-)
-
-const (
-	tagStatusTagged   = "TAGGED"
-	tagStatusUntagged = "UNTAGGED"
 )
 
 func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request) {
@@ -55,11 +50,11 @@ func (h *Handler) describeRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(repos,
-		func(a, b crdriver.Repository) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(repos,
+		func(v crdriver.Repository) []string { return []string{v.Name} }, pagination.Ascending,
 		req.NextToken, req.MaxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
@@ -110,13 +105,6 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A stale lifecycle-policy-preview result must not survive the repository
-	// it was computed against. Clear it so a later Get on a same-named
-	// repository (recreated after this delete) cannot replay it.
-	h.previewMu.Lock()
-	delete(h.previews, req.RepositoryName)
-	h.previewMu.Unlock()
-
 	wire.WriteJSON(w, deleteRepositoryResponse{Repository: toRepositoryJSON(repo)})
 }
 
@@ -149,42 +137,38 @@ func (h *Handler) putImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listImages(w http.ResponseWriter, r *http.Request) {
+	mgr, ok := assertMgr[crdriver.ImageSelector](h, w, "list images not supported")
+	if !ok {
+		return
+	}
+
 	var req repositoryNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	images, err := h.registry.ListImages(r.Context(), req.RepositoryName)
+	images, err := mgr.SelectImages(r.Context(), req.RepositoryName, nil, req.Filter.TagStatus)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-
-	images = filterByTagStatus(images, req.Filter.TagStatus)
 
 	ids := make([]imageIDJSON, 0, len(images))
 	for i := range images {
 		ids = append(ids, imageIDsForDetail(&images[i])...)
 	}
 
-	page, err := pagination.PaginateSorted(ids, lessImageID, req.NextToken, req.MaxResults)
+	page, err := pagination.KeyedPage(ids, imageIDPosition, pagination.Ascending, req.NextToken, req.MaxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
 	wire.WriteJSON(w, listImagesResponse{ImageIDs: page.Items, NextToken: page.NextPageToken})
 }
 
-// lessImageID orders image ids deterministically (digest, then tag) so that
-// offset-based pagination tokens stay stable across calls.
-func lessImageID(a, b imageIDJSON) bool {
-	if a.ImageDigest != b.ImageDigest {
-		return a.ImageDigest < b.ImageDigest
-	}
-
-	return a.ImageTag < b.ImageTag
-}
+// imageIDPosition orders image ids by digest, then tag.
+func imageIDPosition(id imageIDJSON) []string { return []string{id.ImageDigest, id.ImageTag} }
 
 // imageIDsForDetail expands an image into one id per tag (real ECR lists each
 // tag separately), or a digest-only id when untagged.
@@ -207,79 +191,66 @@ func imageIDsForDetail(d *crdriver.ImageDetail) []imageIDJSON {
 }
 
 func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
+	mgr, ok := assertMgr[crdriver.ImageSelector](h, w, "describe images not supported")
+	if !ok {
+		return
+	}
+
 	var req imageIDsRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	images, err := h.registry.ListImages(r.Context(), req.RepositoryName)
+	ids := make([]crdriver.ImageID, 0, len(req.ImageIDs))
+	for _, id := range req.ImageIDs {
+		ids = append(ids, crdriver.ImageID{Digest: id.ImageDigest, Tag: id.ImageTag})
+	}
+
+	images, err := mgr.SelectImages(r.Context(), req.RepositoryName, ids, req.Filter.TagStatus)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	// Real ECR throws ImageNotFoundException when a requested imageId does not
-	// resolve to any image in the repository.
-	if missing := firstUnmatchedID(images, req.ImageIDs); missing != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ImageNotFoundException",
-			"The image with imageId "+imageReference(*missing)+" does not exist within the repository")
-		return
-	}
-
-	// The tagStatus filter applies to the repository-wide listing (it is not
-	// combined with an explicit imageIds selection in real ECR).
-	if len(req.ImageIDs) == 0 {
-		images = filterByTagStatus(images, req.Filter.TagStatus)
-	}
-
 	details := make([]imageDetailJSON, 0, len(images))
 
 	for i := range images {
-		if len(req.ImageIDs) > 0 && !matchesAnyID(&images[i], req.ImageIDs) {
-			continue
-		}
-
-		detail := toImageDetailJSON(&images[i])
-
-		// Real ECR includes imageScanStatus once an image has scan results
-		// (scanOnPush or an explicit StartImageScan); it is omitted until then.
-		if scan, serr := h.registry.GetImageScanResults(r.Context(), req.RepositoryName, images[i].Digest); serr == nil {
-			detail.ImageScanStatus = &imageScanStatusJSON{Status: scan.Status}
-		}
-
-		details = append(details, detail)
+		details = append(details, h.imageDetailWithScan(r.Context(), req.RepositoryName, &images[i]))
 	}
 
-	page, err := pagination.PaginateSorted(details,
-		func(a, b imageDetailJSON) bool { return a.ImageDigest < b.ImageDigest },
+	page, err := pagination.KeyedPage(details,
+		func(v imageDetailJSON) []string { return []string{v.ImageDigest} }, pagination.Ascending,
 		req.NextToken, req.MaxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
 	wire.WriteJSON(w, describeImagesResponse{ImageDetails: page.Items, NextToken: page.NextPageToken})
 }
 
-// firstUnmatchedID returns the first requested image id that matches no image,
-// or nil when every requested id resolves (or none were requested).
-func firstUnmatchedID(images []crdriver.ImageDetail, ids []imageIDJSON) *imageIDJSON {
-	for i := range ids {
-		matched := false
+// imageDetailWithScan renders an image and, once it has scan results (scanOnPush
+// or an explicit StartImageScan), its imageScanStatus and findings summary; real
+// ECR omits both until then.
+func (h *Handler) imageDetailWithScan(ctx context.Context, repository string, img *crdriver.ImageDetail) imageDetailJSON {
+	detail := toImageDetailJSON(img)
 
-		for j := range images {
-			if matchesAnyID(&images[j], []imageIDJSON{ids[i]}) {
-				matched = true
-				break
-			}
-		}
+	scan, err := h.registry.GetImageScanResults(ctx, repository, img.Digest)
+	if err != nil {
+		return detail
+	}
 
-		if !matched {
-			return &ids[i]
+	detail.ImageScanStatus = &imageScanStatusJSON{Status: scan.Status}
+
+	if scan.Status == statusComplete {
+		detail.ImageScanFindingsSummary = &imageScanFindingsSummaryJSON{
+			ImageScanCompletedAt:         epochSeconds(scan.CompletedAt),
+			VulnerabilitySourceUpdatedAt: epochSeconds(scan.CompletedAt),
+			FindingSeverityCounts:        scan.FindingCounts,
 		}
 	}
 
-	return nil
+	return detail
 }
 
 func (h *Handler) batchGetImage(w http.ResponseWriter, r *http.Request) {
@@ -438,36 +409,6 @@ func deletedImageIDs(detail *crdriver.ImageDetail, id imageIDJSON) []imageIDJSON
 	return out
 }
 
-// filterByTagStatus keeps only images matching an ECR tagStatus filter. An
-// empty value or ANY passes every image through.
-func filterByTagStatus(images []crdriver.ImageDetail, tagStatus string) []crdriver.ImageDetail {
-	want := strings.ToUpper(tagStatus)
-	if want != tagStatusTagged && want != tagStatusUntagged {
-		return images
-	}
-
-	out := make([]crdriver.ImageDetail, 0, len(images))
-
-	for i := range images {
-		if (want == tagStatusTagged) == hasAnyTag(&images[i]) {
-			out = append(out, images[i])
-		}
-	}
-
-	return out
-}
-
-// hasAnyTag reports whether an image carries at least one non-empty tag.
-func hasAnyTag(d *crdriver.ImageDetail) bool {
-	for _, t := range d.Tags {
-		if t != "" {
-			return true
-		}
-	}
-
-	return false
-}
-
 func tagsToMap(tags []tagJSON) map[string]string {
 	if len(tags) == 0 {
 		return nil
@@ -481,20 +422,6 @@ func tagsToMap(tags []tagJSON) map[string]string {
 	return out
 }
 
-func matchesAnyID(d *crdriver.ImageDetail, ids []imageIDJSON) bool {
-	for _, id := range ids {
-		if id.ImageDigest != "" && id.ImageDigest == d.Digest {
-			return true
-		}
-
-		if id.ImageTag != "" && containsTag(d.Tags, id.ImageTag) {
-			return true
-		}
-	}
-
-	return false
-}
-
 func containsTag(tags []string, tag string) bool {
 	for _, t := range tags {
 		if t == tag {
@@ -503,4 +430,27 @@ func containsTag(tags []string, tag string) bool {
 	}
 
 	return false
+}
+
+func (h *Handler) getDownloadURLForLayer(w http.ResponseWriter, r *http.Request) {
+	mgr, ok := assertMgr[crdriver.LayerDownloadPresigner](h, w, "download URL for layer not supported")
+	if !ok {
+		return
+	}
+
+	var req getDownloadURLForLayerRequest
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	path, query, err := mgr.PresignLayerDownload(r.Context(), req.RegistryID, req.RepositoryName, req.LayerDigest)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	wire.WriteJSON(w, getDownloadURLForLayerResponse{
+		DownloadURL: presignedURL(r, path, query),
+		LayerDigest: req.LayerDigest,
+	})
 }

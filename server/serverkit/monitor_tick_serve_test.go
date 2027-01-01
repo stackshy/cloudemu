@@ -36,15 +36,19 @@ type tickServe struct {
 func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServe {
 	t.Helper()
 
-	clock := config.NewFakeClock(time.Now())
+	// Late in a minute, so the datum of putFutureDatum falls into the next one:
+	// Azure Monitor stores data by the minute.
+	clock := config.NewFakeClock(time.Now().Truncate(time.Minute).Add(45 * time.Second))
 
 	app := newTestApp(t, Config{
 		Providers:    []string{provider},
 		Host:         "127.0.0.1",
 		Ports:        map[string]string{provider: "0"},
 		TickInterval: tick,
-		BaseOptions:  []config.Option{config.WithClock(clock)},
-		Out:          io.Discard,
+		BaseOptions:  []config.Option{config.WithClock(clock), config.WithGCPProjects("p1")},
+
+		AzureSubscriptions: []string{"00000000-0000-0000-0000-000000000000"},
+		Out:                io.Discard,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -70,13 +74,18 @@ func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServ
 	}))
 	t.Cleanup(hook.Close)
 
-	if len(app.tickables) != 1 {
-		t.Fatalf("%s tickables = %d, want 1", provider, len(app.tickables))
+	var metrics metricPutter
+
+	for _, tk := range app.tickables(provider, 0) {
+		if m, ok := tk.(metricPutter); ok {
+			metrics = m
+
+			break
+		}
 	}
 
-	metrics, ok := app.tickables[0].(metricPutter)
-	if !ok {
-		t.Fatalf("%s tickable %T does not take metric data", provider, app.tickables[0])
+	if metrics == nil {
+		t.Fatalf("%s has no tickable that takes metric data (tickables: %d)", provider, len(app.tickables(provider, 0)))
 	}
 
 	return &tickServe{app: app, clock: clock, api: api, hook: hook, hits: hits, metrics: metrics}
@@ -108,11 +117,12 @@ func (s *tickServe) call(t *testing.T, method, path, body string) string {
 }
 
 // putFutureDatum stores a breaching datum dated ahead of the fake clock, so
-// the alert created next cannot see it yet.
+// the alert created next cannot see it yet. The monitors keep data by the
+// minute, so it is dated in the next one.
 func (s *tickServe) putFutureDatum(t *testing.T, d mondriver.MetricDatum) {
 	t.Helper()
 
-	d.Timestamp = s.clock.Now().Add(30 * time.Second)
+	d.Timestamp = s.clock.Now().Add(time.Minute)
 
 	if err := s.metrics.PutMetricData(context.Background(), []mondriver.MetricDatum{d}); err != nil {
 		t.Fatalf("PutMetricData: %v", err)
@@ -191,7 +201,9 @@ func TestServeTickFiresGCPNotificationChannel(t *testing.T) {
 	s.putFutureDatum(t, mondriver.MetricDatum{Namespace: "gcp", MetricName: "metric", Value: 1})
 
 	s.call(t, http.MethodPost, "/v3/projects/p1/alertPolicies",
-		`{"displayName":"tick","notificationChannels":["`+name+`"]}`)
+		`{"displayName":"tick","combiner":"OR",`+
+			`"conditions":[{"displayName":"c","conditionMatchedLog":{"filter":"severity>=ERROR"}}],`+
+			`"notificationChannels":["`+name+`"]}`)
 
 	s.expectHookAfterAdvance(t)
 }

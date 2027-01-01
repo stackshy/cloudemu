@@ -4,19 +4,15 @@ import (
 	"context"
 	"encoding/xml"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// computeTagger is the AWS-specific compute-resource tagging surface
-// (instances/volumes/snapshots/images). It's not part of the portable Compute
-// driver (Azure/GCP also implement it), so the handler type-asserts for it.
-type computeTagger interface {
-	TagResource(ctx context.Context, id string, tags map[string]string) error
-	UntagResource(ctx context.Context, id string, keys []string) error
-}
 
 type tagsResponseXML struct {
 	XMLName   xml.Name `xml:"CreateTagsResponse"`
@@ -95,6 +91,7 @@ func (h *Handler) describeTags(w http.ResponseWriter, r *http.Request) {
 	var recs []tagRecord
 	recs = h.collectComputeTags(r.Context(), recs)
 	recs = h.collectNetworkTags(r.Context(), recs)
+	recs = h.collectAddressingTags(r.Context(), recs)
 
 	items := make([]describeTagItemXML, 0, len(recs))
 
@@ -130,13 +127,13 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 
 	if insts, err := h.compute.DescribeInstances(ctx, nil, nil); err == nil {
 		for i := range insts {
-			recs = appendTagRecords(recs, insts[i].ID, "instance", insts[i].Tags)
+			recs = appendTagRecords(recs, insts[i].ID, resourceInstance, insts[i].Tags)
 		}
 	}
 
 	if vols, err := h.compute.DescribeVolumes(ctx, nil); err == nil {
 		for i := range vols {
-			recs = appendTagRecords(recs, vols[i].ID, "volume", vols[i].Tags)
+			recs = appendTagRecords(recs, vols[i].ID, resourceVolume, vols[i].Tags)
 		}
 	}
 
@@ -150,6 +147,19 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 		for _, im := range imgs {
 			recs = appendTagRecords(recs, im.ID, "image", im.Tags)
 		}
+	}
+
+	return h.collectLaunchTemplateTags(ctx, recs)
+}
+
+func (h *Handler) collectLaunchTemplateTags(ctx context.Context, recs []tagRecord) []tagRecord {
+	templates, err := h.compute.ListLaunchTemplates(ctx)
+	if err != nil {
+		return recs
+	}
+
+	for i := range templates {
+		recs = appendTagRecords(recs, templates[i].ID, "launch-template", templates[i].Tags)
 	}
 
 	return recs
@@ -179,6 +189,45 @@ func (h *Handler) collectNetworkTags(ctx context.Context, recs []tagRecord) []ta
 			recs = appendTagRecords(recs, sgs[i].ID, "security-group", sgs[i].Tags)
 			recs = appendSGRuleTagRecords(recs, sgs[i].IngressRules)
 			recs = appendSGRuleTagRecords(recs, sgs[i].EgressRules)
+		}
+	}
+
+	return recs
+}
+
+// collectAddressingTags appends tag records for Elastic IP allocations, network
+// interfaces, VPC endpoints and VPC endpoint services, using the resource-type names real EC2
+// DescribeTags reports for them.
+func (h *Handler) collectAddressingTags(ctx context.Context, recs []tagRecord) []tagRecord {
+	if h.vpc == nil {
+		return recs
+	}
+
+	if eips, err := h.vpc.DescribeAddresses(ctx, nil); err == nil {
+		for i := range eips {
+			recs = appendTagRecords(recs, eips[i].AllocationID, "elastic-ip", eips[i].Tags)
+		}
+	}
+
+	if store, ok := h.networkInterfaces(); ok {
+		if enis, err := store.DescribeNetworkInterfaces(ctx, nil); err == nil {
+			for i := range enis {
+				recs = appendTagRecords(recs, enis[i].ID, "network-interface", enis[i].Tags)
+			}
+		}
+	}
+
+	if eps, err := h.vpc.DescribeVPCEndpoints(ctx, nil); err == nil {
+		for i := range eps {
+			recs = appendTagRecords(recs, eps[i].ID, "vpc-endpoint", eps[i].Tags)
+		}
+	}
+
+	if svcs, ok := h.vpc.(netdriver.VPCEndpointServices); ok {
+		if list, err := svcs.DescribeVPCEndpointServiceConfigurations(ctx, nil); err == nil {
+			for i := range list {
+				recs = appendTagRecords(recs, list[i].ID, "vpc-endpoint-service", list[i].Tags)
+			}
 		}
 	}
 
@@ -231,25 +280,60 @@ func tagMatchesFilter(rec tagRecord, f awsquery.Filter) bool {
 		return true
 	}
 
-	for _, v := range f.Values {
-		if v == field {
-			return true
+	return ec2filter.MatchTag(f.Values, field)
+}
+
+// currentTags returns the tags on id from the provider that owns it. A provider
+// that cannot report tags yields a nil map after an existence probe (a no-op
+// CreateTags), so the batch is still checked for unknown ids.
+func (h *Handler) currentTags(ctx context.Context, id string) (map[string]string, error) {
+	if networkOwnedTagID(id) {
+		if rd, ok := h.vpc.(netdriver.ResourceTagReader); ok {
+			return rd.ResourceTags(ctx, id)
 		}
+	} else if rd, ok := h.compute.(computedriver.ResourceTagReader); ok {
+		return rd.ResourceTags(ctx, id)
 	}
 
-	return false
+	return nil, h.tagResource(ctx, id, nil)
+}
+
+// networkOwnedTagID reports whether the networking provider owns id's tags.
+func networkOwnedTagID(id string) bool {
+	return strings.HasPrefix(id, "vpc-") || strings.HasPrefix(id, "subnet-") ||
+		strings.HasPrefix(id, "sg-") || networkTaggableID(id)
 }
 
 // createTags applies tags to one or more resources, dispatching each resource
 // ID by prefix to the owning provider (VPC-family IDs to the networking
-// provider, compute IDs to the compute tagger).
+// provider, compute IDs to the compute tagger). Real EC2 checks the whole batch
+// before it writes: an unknown id or a resource that would pass the tag limit
+// fails the call with nothing tagged, so every id is checked first.
 func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "ResourceId")
 	tags := awsquery.FlatTags(r.Form, "Tag")
 
-	if code, msg, ok := validateUserTags(tags); !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, code, msg)
-		return
+	limits, limited := h.compute.(computedriver.TagLimiter)
+	if limited {
+		if err := limits.CheckUserTags(r.Context(), tags); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
+	for _, id := range ids {
+		existing, err := h.currentTags(r.Context(), id)
+		if err != nil {
+			writeErrWithNotFound(w, err, tagNotFoundCode(id), "IncorrectState")
+			return
+		}
+
+		if limited {
+			if err := limits.CheckTagCount(r.Context(), existing, tags); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
 	}
 
 	for _, id := range ids {
@@ -262,48 +346,115 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 	awsquery.WriteXMLResponse(w, tagsResponseXML{Return: true, RequestID: "cloudemu"})
 }
 
-// maxUserTagsPerResource is the ceiling EC2 enforces on user tags per resource;
-// reservedTagPrefix is the "aws:" namespace reserved for AWS-managed tags that a
-// CreateTags call may not write.
+// reservedTagPrefix starts the key of an AWS-generated tag.
+const reservedTagPrefix = "aws:"
+
 const (
-	maxUserTagsPerResource = 50
-	reservedTagPrefix      = "aws:"
+	codeInvalidVpcEndpointID      = "InvalidVpcEndpointId.NotFound"
+	codeInvalidNetworkInterfaceID = "InvalidNetworkInterfaceID.NotFound"
 )
 
-// validateUserTags enforces the CreateTags restrictions real EC2 applies before
-// any tag is written: at most 50 user tags per resource (TagLimitExceeded), and
-// no key in the reserved "aws:" namespace (InvalidTagKey.Malformed). Only the
-// key is checked; real EC2 permits a value that starts with "aws:". It returns
-// the wire error code and message plus ok=false when a rule is violated.
-func validateUserTags(tags map[string]string) (code, msg string, ok bool) {
-	if len(tags) > maxUserTagsPerResource {
-		return "TagLimitExceeded",
-			"The maximum number of tags per resource is 50", false
+// deleteTagSpec is one Tag.N entry of a DeleteTags request. hasValue is false
+// when the request sent no Tag.N.Value at all, which deletes the key whatever
+// its value; an explicit Value (even "") deletes it only on an exact match.
+type deleteTagSpec struct {
+	key      string
+	value    string
+	hasValue bool
+}
+
+// parseDeleteTags reads the Tag.N.Key / Tag.N.Value pairs of a DeleteTags
+// request, keeping whether each Value was present. Entries without a key are
+// skipped, as FlatTags does.
+func parseDeleteTags(form url.Values) []deleteTagSpec {
+	idxs := awsquery.CollectIndices(form, "Tag")
+	specs := make([]deleteTagSpec, 0, len(idxs))
+
+	for _, idx := range idxs {
+		base := "Tag." + strconv.Itoa(idx)
+
+		k := form.Get(base + ".Key")
+		if k == "" {
+			continue
+		}
+
+		_, hasValue := form[base+".Value"]
+		specs = append(specs, deleteTagSpec{key: k, value: form.Get(base + ".Value"), hasValue: hasValue})
 	}
 
-	for k := range tags {
-		if strings.HasPrefix(k, reservedTagPrefix) {
-			return "InvalidTagKey.Malformed",
-				"The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:", false
+	return specs
+}
+
+// deleteTagKeys resolves a DeleteTags request against one resource's current
+// tags into the keys to remove. With no Tag entries it is every user tag (EC2
+// never deletes "aws:" tags that way); otherwise it is each named key that is
+// present and, when the entry carries a value, holds exactly that value.
+// write is false when nothing on the resource matches, so the caller skips a
+// removal whose empty key list the provider would read as "delete all".
+//
+// existing is nil when the provider cannot report tags; then the named keys are
+// passed through unchecked (and an empty list is the provider's delete-all).
+func deleteTagKeys(existing map[string]string, specs []deleteTagSpec) (keys []string, write bool) {
+	if existing == nil {
+		keys = make([]string, 0, len(specs))
+		for _, s := range specs {
+			keys = append(keys, s.key)
+		}
+
+		return keys, true
+	}
+
+	if len(specs) == 0 {
+		for k := range existing {
+			if !strings.HasPrefix(k, reservedTagPrefix) {
+				keys = append(keys, k)
+			}
+		}
+
+		return keys, len(keys) > 0
+	}
+
+	for _, s := range specs {
+		v, ok := existing[s.key]
+		if !ok || (s.hasValue && v != s.value) {
+			continue
+		}
+
+		keys = append(keys, s.key)
+	}
+
+	return keys, len(keys) > 0
+}
+
+// deleteTags removes tags from one or more resources. Like createTags it checks
+// every id (and resolves which keys match) before it removes anything, so an
+// unknown id fails the batch with nothing deleted.
+func (h *Handler) deleteTags(w http.ResponseWriter, r *http.Request) {
+	ids := awsquery.ListStrings(r.Form, "ResourceId")
+	specs := parseDeleteTags(r.Form)
+
+	type removal struct {
+		id   string
+		keys []string
+	}
+
+	plan := make([]removal, 0, len(ids))
+
+	for _, id := range ids {
+		existing, err := h.currentTags(r.Context(), id)
+		if err != nil {
+			writeErrWithNotFound(w, err, tagNotFoundCode(id), "IncorrectState")
+			return
+		}
+
+		if keys, write := deleteTagKeys(existing, specs); write {
+			plan = append(plan, removal{id: id, keys: keys})
 		}
 	}
 
-	return "", "", true
-}
-
-// deleteTags removes tags (by key) from one or more resources.
-func (h *Handler) deleteTags(w http.ResponseWriter, r *http.Request) {
-	ids := awsquery.ListStrings(r.Form, "ResourceId")
-	tags := awsquery.FlatTags(r.Form, "Tag")
-
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
-		keys = append(keys, k)
-	}
-
-	for _, id := range ids {
-		if err := h.untagResource(r.Context(), id, keys); err != nil {
-			writeErrWithNotFound(w, err, tagNotFoundCode(id), "IncorrectState")
+	for _, p := range plan {
+		if err := h.untagResource(r.Context(), p.id, p.keys); err != nil {
+			writeErrWithNotFound(w, err, tagNotFoundCode(p.id), "IncorrectState")
 			return
 		}
 	}
@@ -312,15 +463,27 @@ func (h *Handler) deleteTags(w http.ResponseWriter, r *http.Request) {
 }
 
 // tagNotFoundCode returns the "…NotFound" error code real EC2 emits when
-// CreateTags/DeleteTags names a non-existent resource. An instance id yields the
-// resource-specific InvalidInstanceID.NotFound; other resource types fall back
-// to the generic InvalidID.NotFound.
+// CreateTags/DeleteTags names a non-existent resource: the resource-specific
+// code the EC2 error reference defines (and this package already returns from
+// the resource's own actions) where there is one, and the generic
+// InvalidID.NotFound for the rest. vpce-svc- is matched before vpce-, whose
+// prefix it shares.
 func tagNotFoundCode(id string) string {
 	switch {
 	case strings.HasPrefix(id, "i-"):
 		return codeInvalidInstanceID
 	case strings.HasPrefix(id, "sgr-"):
 		return "InvalidSecurityGroupRuleId.NotFound"
+	case strings.HasPrefix(id, "eipalloc-"):
+		return "InvalidAllocationID.NotFound"
+	case strings.HasPrefix(id, "eni-"):
+		return codeInvalidNetworkInterfaceID
+	case strings.HasPrefix(id, "vpce-svc-"):
+		return "InvalidVpcEndpointServiceId.NotFound"
+	case strings.HasPrefix(id, "vpce-"):
+		return codeInvalidVpcEndpointID
+	case strings.HasPrefix(id, "lt-"):
+		return codeInvalidLaunchTemplateID
 	default:
 		return "InvalidID.NotFound"
 	}
@@ -332,7 +495,10 @@ func tagNotFoundCode(id string) string {
 // their own methods and are handled separately.
 //
 //nolint:gochecknoglobals // static id-prefix routing table
-var networkResourceTagPrefixes = []string{"rtb-", "igw-", "nat-", "acl-", "dopt-", "pcx-", "pl-", "eigw-", "sgr-"}
+var networkResourceTagPrefixes = []string{
+	"rtb-", "igw-", "nat-", "acl-", "dopt-", "pcx-", "pl-", "eigw-", "sgr-",
+	"eipalloc-", "eni-", "vpce-", // vpce- also covers vpce-svc- endpoint services
+}
 
 // networkTaggableID reports whether id belongs to a resource tagged via the
 // NetworkResourceTagger optional interface.
@@ -361,7 +527,7 @@ func (h *Handler) tagResource(ctx context.Context, id string, tags map[string]st
 
 		return nil
 	default:
-		if tagger, ok := h.compute.(computeTagger); ok {
+		if tagger, ok := h.compute.(computedriver.ResourceTagger); ok {
 			return tagger.TagResource(ctx, id, tags)
 		}
 
@@ -384,7 +550,7 @@ func (h *Handler) untagResource(ctx context.Context, id string, keys []string) e
 
 		return nil
 	default:
-		if tagger, ok := h.compute.(computeTagger); ok {
+		if tagger, ok := h.compute.(computedriver.ResourceTagger); ok {
 			return tagger.UntagResource(ctx, id, keys)
 		}
 

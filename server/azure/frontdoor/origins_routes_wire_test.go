@@ -192,7 +192,10 @@ func TestWireRouteReferences(t *testing.T) {
 			http.StatusBadRequest, "InvalidParameter", key)
 	}
 
-	// The refused PATCHes left the route on its original group.
+	mustStatus(t, ts, http.MethodPatch, routeURL(ts.URL, "r-1"),
+		map[string]any{"properties": map[string]any{"originGroup": nil}}, http.StatusOK)
+
+	// The refused PATCHes and the null left the route on its original group.
 	p := props(t, mustStatus(t, ts, http.MethodGet, routeURL(ts.URL, "r-1"), nil, http.StatusOK))
 
 	og, _ := p["originGroup"].(map[string]any)

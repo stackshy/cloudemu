@@ -1,20 +1,30 @@
 package aws_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 )
 
-// TestTickablesRegistersTimeDrivenServices checks the serve ticker reaches the
-// region's own CloudWatch and SSM, so due alarms and parameter policies run
-// without a read.
-func TestTickablesRegistersTimeDrivenServices(t *testing.T) {
+// TestTickOrder checks the serve ticker reaches the region's own time-driven
+// services, so queue gauges, service metrics, due alarms, parameter policies,
+// quota requests under review, settling stack operations and Batch and
+// Backup state-change events run without a read. The metric producers come before
+// CloudWatch, so alarms see the metrics published in the same tick; SSM,
+// CloudFormation and Batch come last.
+func TestTickOrder(t *testing.T) {
 	p := aws.New()
 
 	got := p.Tickables()
-	if len(got) != 2 || got[0] != config.Tickable(p.CloudWatch) || got[1] != config.Tickable(p.SSM) {
-		t.Fatalf("Tickables() = %v, want this provider's CloudWatch and SSM", got)
+	want := []config.Tickable{
+		p.ELB, p.SQS, p.RDS, p.Redshift, p.EMR, p.EFS, p.AppFlow, p.Backup, p.Kafka, p.ServiceQuotas, p.Athena,
+		p.CloudWatch,
+		p.SSM, p.Batch, p.CloudFormation,
+	}
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("Tickables() = %T, want %T", got, want)
 	}
 }

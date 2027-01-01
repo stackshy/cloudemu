@@ -2,7 +2,10 @@ package compute
 
 import (
 	"bytes"
+	"encoding/json"
 	"strconv"
+
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // flexInt decodes an integer that GCP clients may send as either a quoted
@@ -55,6 +58,10 @@ type instanceRequest struct {
 	Metadata           metadataBlock      `json:"metadata,omitempty"`
 	ServiceAccounts    []serviceAccount   `json:"serviceAccounts,omitempty"`
 	DeletionProtection bool               `json:"deletionProtection,omitempty"`
+	instanceExtras
+	// Scheduling and ShieldedInstanceConfig are pointers: nil means unset.
+	Scheduling             *scheduling             `json:"scheduling,omitempty"`
+	ShieldedInstanceConfig *shieldedInstanceConfig `json:"shieldedInstanceConfig,omitempty"`
 }
 
 // metadataBlock is GCP's instance metadata. The boot script is carried as a
@@ -66,42 +73,27 @@ type metadataBlock struct {
 	Fingerprint string         `json:"fingerprint,omitempty"`
 }
 
-type metadataItem struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-// attachedDisk models compute#attachedDisk on both the request (client sets
-// boot/autoDelete/deviceName/initializeParams) and the response (we echo the
-// resolved source self-link, diskSizeGb, type, mode).
-type attachedDisk struct {
-	Kind             string                `json:"kind,omitempty"`
-	Boot             bool                  `json:"boot,omitempty"`
-	AutoDelete       bool                  `json:"autoDelete,omitempty"`
-	DeviceName       string                `json:"deviceName,omitempty"`
-	Index            int                   `json:"index,omitempty"`
-	Source           string                `json:"source,omitempty"`
-	DiskSizeGb       string                `json:"diskSizeGb,omitempty"`
-	Type             string                `json:"type,omitempty"`
-	Mode             string                `json:"mode,omitempty"`
-	Interface        string                `json:"interface,omitempty"`
-	InitializeParams *diskInitializeParams `json:"initializeParams,omitempty"`
-}
-
-type diskInitializeParams struct {
-	DiskName    string `json:"diskName,omitempty"`
-	SourceImage string `json:"sourceImage,omitempty"`
-	DiskType    string `json:"diskType,omitempty"`
-	DiskSizeGb  string `json:"diskSizeGb,omitempty"`
-}
+type (
+	metadataItem           = computedriver.GCPMetadataItem
+	serviceAccount         = computedriver.GCPServiceAccount
+	instanceExtras         = computedriver.GCPInstanceExtras
+	displayDevice          = computedriver.GCPDisplayDevice
+	attachedDisk           = computedriver.GCPAttachedDisk
+	accessConfig           = computedriver.GCPAccessConfig
+	scheduling             = computedriver.GCPScheduling
+	shieldedInstanceConfig = computedriver.GCPShieldedConfig
+)
 
 type networkInterface struct {
-	Name          string         `json:"name,omitempty"`
-	Network       string         `json:"network,omitempty"`
-	Subnetwork    string         `json:"subnetwork,omitempty"`
-	NetworkIP     string         `json:"networkIP,omitempty"`
-	StackType     string         `json:"stackType,omitempty"`
-	AccessConfigs []accessConfig `json:"accessConfigs,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Network     string `json:"network,omitempty"`
+	Subnetwork  string `json:"subnetwork,omitempty"`
+	NetworkIP   string `json:"networkIP,omitempty"`
+	StackType   string `json:"stackType,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// AliasIPRanges round-trips verbatim.
+	AliasIPRanges json.RawMessage `json:"aliasIpRanges,omitempty"`
+	AccessConfigs []accessConfig  `json:"accessConfigs,omitempty"`
 }
 
 // accessConfig models compute#accessConfig, the external-IP mapping on a
@@ -109,42 +101,14 @@ type networkInterface struct {
 // when natIP names a reserved compute#address that address flips RESERVED->IN_USE
 // while the instance holds it; when natIP is omitted GCP assigns an ephemeral
 // external IP, which CloudEmu synthesizes at insert time so a GET reflects one.
-type accessConfig struct {
-	Kind        string `json:"kind,omitempty"`
-	Type        string `json:"type,omitempty"`
-	Name        string `json:"name,omitempty"`
-	NatIP       string `json:"natIP,omitempty"`
-	NetworkTier string `json:"networkTier,omitempty"`
-}
-
 type tagsBlock struct {
 	Items       []string `json:"items,omitempty"`
 	Fingerprint string   `json:"fingerprint,omitempty"`
 }
 
-// scheduling models compute#scheduling (a realistic default block).
-type scheduling struct {
-	AutomaticRestart  bool   `json:"automaticRestart"`
-	OnHostMaintenance string `json:"onHostMaintenance,omitempty"`
-	Preemptible       bool   `json:"preemptible"`
-	ProvisioningModel string `json:"provisioningModel,omitempty"`
-}
-
-// serviceAccount models compute#serviceAccount.
-type serviceAccount struct {
-	Email  string   `json:"email"`
-	Scopes []string `json:"scopes,omitempty"`
-}
-
-// shieldedInstanceConfig models compute#shieldedInstanceConfig.
-type shieldedInstanceConfig struct {
-	EnableSecureBoot          bool `json:"enableSecureBoot"`
-	EnableVtpm                bool `json:"enableVtpm"`
-	EnableIntegrityMonitoring bool `json:"enableIntegrityMonitoring"`
-}
-
 // instanceResponse is the outbound shape for GET single, GET list element.
 type instanceResponse struct {
+	instanceExtras
 	Kind                   string                  `json:"kind"`
 	ID                     string                  `json:"id"`
 	Name                   string                  `json:"name"`

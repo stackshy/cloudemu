@@ -3,18 +3,20 @@ package loganalytics
 
 import (
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"maps"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -26,23 +28,29 @@ const (
 var _ driver.Logging = (*Mock)(nil)
 
 type logStream struct {
-	info   driver.LogStreamInfo
-	events []driver.LogEvent
-	mu     sync.RWMutex
+	info driver.LogStreamInfo
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.LogEvent //clonegen:share
 }
 
 type logGroup struct {
 	info          driver.LogGroupInfo
-	streams       *memstore.Store[*logStream]
-	metricFilters *memstore.Store[*driver.MetricFilterInfo]
-	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo]
+	streams       *memstore.Store[*logStream]                     //clonegen:share
+	metricFilters *memstore.Store[*driver.MetricFilterInfo]       //clonegen:share
+	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of Azure Log Analytics.
 type Mock struct {
+	containers.Reporter
+
 	groups     *memstore.Store[*logGroup]
+	arm        *ARMState
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -50,7 +58,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(logGroupName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, logGroupName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -69,7 +77,7 @@ func (m *Mock) emitMetric(logGroupName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // metricUnit is the Azure Monitor unit of a workspace metric. IngestedBytes is
@@ -84,8 +92,13 @@ func metricUnit(name string) string {
 
 // New creates a new Log Analytics mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		groups: memstore.New[*logGroup](),
+		writes: writes,
+		groups: memstore.New[*logGroup](counted),
+		arm:    NewARMState(counted),
 		opts:   opts,
 	}
 }
@@ -96,7 +109,8 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 		return nil, errors.New(errors.InvalidArgument, "log group name is required")
 	}
 
-	if m.groups.Has(cfg.Name) {
+	key := m.groupKey(cfg.Scope, cfg.Name)
+	if m.groups.Has(key) {
 		return nil, errors.Newf(errors.AlreadyExists, "log group %q already exists", cfg.Name)
 	}
 
@@ -132,12 +146,12 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 
 	g := &logGroup{
 		info:          info,
-		streams:       memstore.New[*logStream](),
-		metricFilters: memstore.New[*driver.MetricFilterInfo](),
-		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
+		streams:       memstore.New[*logStream](memstore.WithCounter(m.writes)),
+		metricFilters: memstore.New[*driver.MetricFilterInfo](memstore.WithCounter(m.writes)),
+		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](memstore.WithCounter(m.writes)),
 	}
 
-	m.groups.Set(cfg.Name, g)
+	m.groups.Set(key, g)
 
 	result := info
 
@@ -145,8 +159,24 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 }
 
 // DeleteLogGroup deletes a Log Analytics workspace by name.
-func (m *Mock) DeleteLogGroup(_ context.Context, name string) error {
-	if !m.groups.Delete(name) {
+func (m *Mock) DeleteLogGroup(ctx context.Context, name string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.workspaceID(name))
+
+	key, _, ok := m.find(name)
+	if !ok || !m.groups.Delete(key) {
+		return errors.Newf(errors.NotFound, "log group %q not found", name)
+	}
+
+	return nil
+}
+
+// DeleteLogGroupScoped deletes the workspace of that name in the given
+// subscription and resource group, leaving same-named workspaces in other
+// resource groups untouched.
+func (m *Mock) DeleteLogGroupScoped(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.OperationalInsights/workspaces", name)
+
+	if !m.groups.Delete(m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name)) {
 		return errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
@@ -155,14 +185,59 @@ func (m *Mock) DeleteLogGroup(_ context.Context, name string) error {
 
 // GetLogGroup retrieves information about a Log Analytics workspace.
 func (m *Mock) GetLogGroup(_ context.Context, name string) (*driver.LogGroupInfo, error) {
-	g, ok := m.groups.Get(name)
+	_, g, ok := m.find(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
-	result := g.info
+	result := g.Clone().info
 
 	return &result, nil
+}
+
+// GetLogGroupScoped returns the workspace of that name in the given
+// subscription and resource group. Workspace names are unique per resource
+// group, so the same name elsewhere is a different workspace.
+func (m *Mock) GetLogGroupScoped(_ context.Context, subscription, resourceGroup, name string) (*driver.LogGroupInfo, error) {
+	g, ok := m.groups.Get(m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name))
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "log group %q not found", name)
+	}
+
+	result := g.Clone().info
+
+	return &result, nil
+}
+
+// groupKey is the store key of a workspace: subscription, resource group and
+// name, since the same workspace name may live in several resource groups. A
+// group created without a subscription is filed under the provider's own.
+func (m *Mock) groupKey(sc scope.Scope, name string) string {
+	sub := sc.Subscription
+	if sub == "" {
+		sub = m.opts.AccountID
+	}
+
+	return strings.ToLower(sub) + "/" + strings.ToLower(sc.ResourceGroup) + "/" + name
+}
+
+// find resolves a workspace by name alone, for the portable logging calls that
+// carry no scope. A group created without scope is tried first; otherwise the
+// first match in key order wins, so the choice is stable.
+func (m *Mock) find(name string) (string, *logGroup, bool) {
+	key := m.groupKey(scope.Scope{}, name)
+	if g, ok := m.groups.Get(key); ok {
+		return key, g, true
+	}
+
+	matches := m.groups.Filter(func(_ string, g *logGroup) bool { return g.info.Name == name })
+	if len(matches) == 0 {
+		return "", nil, false
+	}
+
+	keys := slices.Sorted(maps.Keys(matches))
+
+	return keys[0], matches[keys[0]], true
 }
 
 // ListLogGroups lists all Log Analytics workspaces.
@@ -174,7 +249,8 @@ func (m *Mock) ListLogGroups(_ context.Context, filter scope.Scope) ([]driver.Lo
 		if !g.info.Scope.Matches(filter) {
 			continue
 		}
-		groups = append(groups, g.info)
+
+		groups = append(groups, g.Clone().info)
 	}
 
 	return groups, nil
@@ -182,7 +258,7 @@ func (m *Mock) ListLogGroups(_ context.Context, filter scope.Scope) ([]driver.Lo
 
 // CreateLogStream creates a new log stream in a workspace.
 func (m *Mock) CreateLogStream(_ context.Context, logGroup, streamName string) (*driver.LogStreamInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -214,7 +290,7 @@ func (m *Mock) CreateLogStream(_ context.Context, logGroup, streamName string) (
 
 // DeleteLogStream deletes a log stream from a workspace.
 func (m *Mock) DeleteLogStream(_ context.Context, logGroup, streamName string) error {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -228,7 +304,7 @@ func (m *Mock) DeleteLogStream(_ context.Context, logGroup, streamName string) e
 
 // ListLogStreams lists all log streams in a workspace.
 func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogStreamInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -238,36 +314,31 @@ func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogS
 	streams := make([]driver.LogStreamInfo, 0, len(all))
 
 	for _, s := range all {
-		s.mu.RLock()
 		streams = append(streams, s.info)
-		s.mu.RUnlock()
 	}
 
 	return streams, nil
 }
 
 // PutLogEvents writes log events to a stream.
-func (m *Mock) PutLogEvents(_ context.Context, groupName, streamName string, events []driver.LogEvent) error {
-	g, ok := m.groups.Get(groupName)
+func (m *Mock) PutLogEvents(ctx context.Context, groupName, streamName string, events []driver.LogEvent) error {
+	key, g, ok := m.find(groupName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", groupName)
 	}
 
-	s, ok := g.streams.Get(streamName)
-	if !ok {
+	found, _ := g.streams.Mutate(streamName, func(p **logStream) error {
+		s := *p
+		s.events = append(s.events, events...)
+
+		if len(events) > 0 {
+			s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
+		}
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "log stream %q not found in group %q", streamName, groupName)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	copied := make([]driver.LogEvent, len(events))
-	copy(copied, events)
-
-	s.events = append(s.events, copied...)
-
-	if len(events) > 0 {
-		s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
 	}
 
 	var totalBytes int64
@@ -275,12 +346,13 @@ func (m *Mock) PutLogEvents(_ context.Context, groupName, streamName string, eve
 		totalBytes += int64(len(e.Message))
 	}
 
-	m.groups.Update(groupName, func(lg *logGroup) *logGroup {
-		lg.info.StoredBytes += totalBytes
-		return lg
+	_, _ = m.groups.Mutate(key, func(p **logGroup) error {
+		(*p).info.StoredBytes += totalBytes
+
+		return nil
 	})
 
-	m.emitMetric(groupName, map[string]float64{
+	m.emitMetric(ctx, groupName, map[string]float64{
 		"IngestedEvents": float64(len(events)), "IngestedBytes": float64(totalBytes),
 	})
 
@@ -289,7 +361,7 @@ func (m *Mock) PutLogEvents(_ context.Context, groupName, streamName string, eve
 
 // GetLogEvents retrieves log events matching the query.
 func (m *Mock) GetLogEvents(_ context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
-	g, ok := m.groups.Get(input.LogGroup)
+	_, g, ok := m.find(input.LogGroup)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", input.LogGroup)
 	}
@@ -339,9 +411,6 @@ func (*Mock) filterEvents(
 	input *driver.LogQueryInput,
 	retentionCutoff time.Time,
 ) []driver.LogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.LogEvent
 
 	for _, e := range s.events {
@@ -372,7 +441,7 @@ func (m *Mock) FilterLogEvents(
 	_ context.Context,
 	input *driver.FilterLogEventsInput,
 ) ([]driver.FilteredLogEvent, error) {
-	g, ok := m.groups.Get(input.LogGroup)
+	_, g, ok := m.find(input.LogGroup)
 	if !ok {
 		return nil, errors.Newf(
 			errors.NotFound, "log group %q not found", input.LogGroup,
@@ -424,9 +493,6 @@ func (*Mock) matchEvents(
 	streamName string,
 	input *driver.FilterLogEventsInput,
 ) []driver.FilteredLogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.FilteredLogEvent
 
 	for _, e := range s.events {
@@ -458,7 +524,7 @@ func (m *Mock) PutMetricFilter(
 	_ context.Context,
 	cfg *driver.MetricFilterConfig,
 ) error {
-	g, ok := m.groups.Get(cfg.LogGroup)
+	_, g, ok := m.find(cfg.LogGroup)
 	if !ok {
 		return errors.Newf(
 			errors.NotFound, "log group %q not found", cfg.LogGroup,
@@ -491,7 +557,7 @@ func (m *Mock) DeleteMetricFilter(
 	_ context.Context,
 	logGroup, filterName string,
 ) error {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return errors.Newf(
 			errors.NotFound, "log group %q not found", logGroup,
@@ -514,7 +580,7 @@ func (m *Mock) DescribeMetricFilters(
 	_ context.Context,
 	logGroup string,
 ) ([]driver.MetricFilterInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return nil, errors.Newf(
 			errors.NotFound, "log group %q not found", logGroup,
@@ -536,7 +602,7 @@ func (m *Mock) DescribeMetricFilters(
 // implemented so the shared driver interface is satisfied and portable callers
 // can round-trip filters, but no delivery is performed.
 func (m *Mock) PutSubscriptionFilter(_ context.Context, cfg *driver.SubscriptionFilterConfig) error {
-	g, ok := m.groups.Get(cfg.LogGroup)
+	_, g, ok := m.find(cfg.LogGroup)
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", cfg.LogGroup)
 	}
@@ -560,7 +626,7 @@ func (m *Mock) PutSubscriptionFilter(_ context.Context, cfg *driver.Subscription
 
 // DeleteSubscriptionFilter removes a subscription filter from a log group.
 func (m *Mock) DeleteSubscriptionFilter(_ context.Context, logGroup, filterName string) error {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -575,7 +641,7 @@ func (m *Mock) DeleteSubscriptionFilter(_ context.Context, logGroup, filterName 
 
 // DescribeSubscriptionFilters lists all subscription filters for a log group.
 func (m *Mock) DescribeSubscriptionFilters(_ context.Context, logGroup string) ([]driver.SubscriptionFilterInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+	_, g, ok := m.find(logGroup)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -594,24 +660,35 @@ func (m *Mock) DescribeSubscriptionFilters(_ context.Context, logGroup string) (
 // ARM CreateOrUpdate-on-existing semantics (retention and tags come from
 // the request; identity and CreatedAt are preserved).
 func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
-	g, ok := m.groups.Get(cfg.Name)
-	if !ok {
+	key, _, _ := m.find(cfg.Name)
+	if !cfg.Scope.IsZero() {
+		key = m.groupKey(cfg.Scope, cfg.Name)
+	}
+
+	var result driver.LogGroupInfo
+
+	found, _ := m.groups.Mutate(key, func(p **logGroup) error {
+		g := *p
+
+		if cfg.RetentionDays != 0 {
+			g.info.RetentionDays = cfg.RetentionDays
+		}
+
+		if cfg.Tags != nil {
+			g.info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			g.info.Scope = cfg.Scope
+		}
+
+		result = g.Clone().info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", cfg.Name)
 	}
-
-	if cfg.RetentionDays != 0 {
-		g.info.RetentionDays = cfg.RetentionDays
-	}
-	if cfg.Tags != nil {
-		g.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		g.info.Scope = cfg.Scope
-	}
-
-	m.groups.Set(cfg.Name, g)
-
-	result := g.info
 
 	return &result, nil
 }

@@ -1,13 +1,16 @@
 package vcn_test
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestSnapshotRestoreRoundTrip seeds a VCN, subnet, NSG, gateway and public IP,
@@ -36,9 +39,9 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// Move the subnet into a non-default compartment so the scopes store is
 	// exercised, not just the create-time default.
-	src.SetScope(subnet.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, src.ChangeCompartment(t.Context(), subnet.ID, otherCompartment))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -79,7 +82,7 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -87,4 +90,39 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 
 	_, err = dst.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: vcnCIDR})
 	require.NoError(t, err)
+}
+
+// An older version stored a rule without a source as it came. Such a rule can
+// be removed as it reads back, and as the open rule it means.
+func TestRestoredRuleWithoutASource(t *testing.T) {
+	ctx := t.Context()
+	src := newMock(t)
+
+	nsg, err := src.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "app", VPCID: newVCN(t, src, vcnCIDR).ID})
+	require.NoError(t, err)
+
+	open := driver.SecurityRule{Protocol: "tcp", FromPort: 22, ToPort: 22, CIDR: "0.0.0.0/0"}
+	require.NoError(t, src.AddIngressRule(ctx, nsg.ID, open))
+	require.NoError(t, src.AddEgressRule(ctx, nsg.ID, open))
+
+	older, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	older.State = bytes.ReplaceAll(older.State, []byte(`"CIDR":"0.0.0.0/0"`), []byte(`"CIDR":""`))
+
+	asRead := open
+	asRead.CIDR = ""
+
+	for _, rule := range []driver.SecurityRule{asRead, open} {
+		m := newMock(t)
+		require.NoError(t, m.Restore(ctx, older))
+
+		got, err := m.GetNSG(ctx, nsg.ID)
+		require.NoError(t, err)
+		require.Equal(t, []driver.SecurityRule{asRead}, got.IngressRules)
+
+		assert.True(t, cerrors.IsAlreadyExists(m.AddIngressRule(ctx, nsg.ID, open)))
+		require.NoError(t, m.RemoveIngressRule(ctx, nsg.ID, rule))
+		require.NoError(t, m.RemoveEgressRule(ctx, nsg.ID, rule))
+	}
 }

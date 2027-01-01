@@ -158,32 +158,6 @@ func storedETag(etag, id string) string {
 	return `W/"` + etag + `"`
 }
 
-// writeErr is the one place Front Door maps provider errors onto ARM responses.
-// FailedPrecondition carries Azure's dependency refusals (an origin group still
-// used by a route, the last enabled origin of a routed group, a route
-// domain/protocol/path conflict), which Azure answers 400 BadRequest rather than
-// the 409 azurearm.WriteCErr uses; everything else maps as usual.
-func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
-}
-
-// writePutErr maps a grandchild PUT error. The only NotFound a create raises is
-// a missing parent (origin group or endpoint), which ARM reports as 404
-// ParentResourceNotFound.
-func writePutErr(w http.ResponseWriter, err error) {
-	if cerrors.IsNotFound(err) {
-		azurearm.WriteParentNotFound(w, err)
-		return
-	}
-
-	writeErr(w, err)
-}
-
 // writeDeleteResult answers a grandchild DELETE: 200 when it was removed, 204
 // when there was nothing to remove (AFDOrigins_Delete and Routes_Delete list
 // 204), and the mapped error otherwise.

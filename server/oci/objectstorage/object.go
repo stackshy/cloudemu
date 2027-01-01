@@ -1,0 +1,459 @@
+package objectstorage
+
+import (
+	"context"
+	"crypto/md5" //nolint:gosec // OCI checks Content-MD5; not a security primitive
+	"encoding/base64"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+)
+
+// metaPrefix is the header prefix carrying an object's user metadata.
+const metaPrefix = "opc-meta-"
+
+// headerStorageTier is the per-object storage tier header.
+const headerStorageTier = "Storage-Tier"
+
+// headerMultipartMD5 carries a multipart object's digest.
+const headerMultipartMD5 = "Opc-Multipart-Md5"
+
+// maxObjectSize bounds a single PutObject body, so a runaway upload cannot
+// exhaust the emulator's memory.
+const maxObjectSize = 512 << 20
+
+// serveObjects routes /o and /o/{object}.
+func (h *Handler) serveObjects(w http.ResponseWriter, r *http.Request, rt *route) {
+	if rt.Rest == "" {
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, r)
+			return
+		}
+
+		h.listObjects(w, r, rt.Bucket)
+
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPut:
+		h.putObject(w, r, rt.Bucket, rt.Rest)
+	case http.MethodGet:
+		h.getObject(w, r, rt.Bucket, rt.Rest)
+	case http.MethodHead:
+		h.headObject(w, r, rt.Bucket, rt.Rest)
+	case http.MethodDelete:
+		h.deleteObject(w, r, rt.Bucket, rt.Rest)
+	default:
+		methodNotAllowed(w, r)
+	}
+}
+
+func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
+	data, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+
+	details, err := h.extras.PutObjectWith(r.Context(), bucket, object, data, driver.OCIPutOptions{
+		ContentType: r.Header.Get("Content-Type"),
+		StorageTier: r.Header.Get(headerStorageTier),
+		Metadata:    metadataFrom(r.Header),
+		IfMatch:     r.Header.Get("If-Match"),
+		IfNoneMatch: r.Header.Get("If-None-Match"),
+		ContentMD5:  r.Header.Get("Content-MD5"),
+	})
+	if err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	stampObjectHeaders(w, details)
+	w.Header().Set("Opc-Content-Md5", details.MD5)
+	ocirest.WriteJSON(w, r, http.StatusOK, nil)
+}
+
+// md5Base64 is the base64 MD5 of data, the form Content-MD5 carries.
+func md5Base64(data []byte) string {
+	sum := md5.Sum(data) //nolint:gosec // OCI checks Content-MD5; not a security primitive
+
+	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// readBody reads a request body, refusing one larger than maxObjectSize.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxObjectSize+1))
+	if err != nil {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "cannot read request body: "+err.Error()))
+		return nil, false
+	}
+
+	if len(data) > maxObjectSize {
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.InvalidArgument, ocirest.ReasonTooLarge,
+			"object exceeds the emulator's "+strconv.Itoa(maxObjectSize)+" byte limit"))
+
+		return nil, false
+	}
+
+	return data, true
+}
+
+func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
+	read, ok := h.readObject(w, r, h.extras.GetObjectIf, bucket, object)
+	if !ok {
+		return
+	}
+
+	w.Header().Set("Accept-Ranges", "bytes")
+
+	if spec := r.Header.Get("Range"); spec != "" {
+		writeRange(w, r, spec, read.Info.ContentType, read.Data)
+		return
+	}
+
+	writeRaw(w, r, read.Info.ContentType, read.Data)
+}
+
+// readObject runs a get or a head with the version and the conditions of the
+// request, and stamps the object's headers. It answers a failed read and one whose
+// caller has the current version, a 304, and reports false.
+func (h *Handler) readObject(
+	w http.ResponseWriter, r *http.Request,
+	read func(ctx context.Context, bucket, key, versionID string, cond driver.OCIReadConditions) (*driver.OCIObjectRead, error),
+	bucket, object string,
+) (*driver.OCIObjectRead, bool) {
+	versionID := r.URL.Query().Get("versionId")
+	if versionID != "" && h.versioned == nil {
+		writeDriverError(w, r, errVersioningUnsupported())
+		return nil, false
+	}
+
+	obj, err := read(r.Context(), bucket, object, versionID,
+		driver.OCIReadConditions{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")})
+	if err != nil {
+		// A failed if-match still says which version there is.
+		if now, ok := cerrors.DetailOf[driver.OCIObjectRead](err); ok {
+			stampReadHeaders(w, &now)
+		}
+
+		writeDriverError(w, r, err)
+
+		return nil, false
+	}
+
+	stampReadHeaders(w, obj)
+
+	if obj.NotModified {
+		stampRequestID(w, r)
+		w.WriteHeader(http.StatusNotModified)
+
+		return nil, false
+	}
+
+	return obj, true
+}
+
+func stampReadHeaders(w http.ResponseWriter, read *driver.OCIObjectRead) {
+	if read.Details == nil {
+		stampInfoHeaders(w, &read.Info)
+		return
+	}
+
+	stampObjectHeaders(w, read.Details)
+	stampObjectMD5(w, read.Details)
+}
+
+// writeRange answers a single byte range with 206 and Content-Range. OCI serves
+// one range per request, so a multi-range header is refused rather than
+// answered with the whole object.
+func writeRange(w http.ResponseWriter, r *http.Request, spec, contentType string, data []byte) {
+	size := int64(len(data))
+
+	start, end, ok, multi := parseRange(spec, size)
+	if multi {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "only a single byte range is supported, got "+strconv.Quote(spec)))
+
+		return
+	}
+
+	if !ok {
+		w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.InvalidArgument, ocirest.ReasonInvalidRange,
+			"range "+strconv.Quote(spec)+" is not satisfiable for an object of "+strconv.FormatInt(size, 10)+" bytes"))
+
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+	w.Header().Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+
+		"/"+strconv.FormatInt(size, 10))
+	stampRequestID(w, r)
+	w.WriteHeader(http.StatusPartialContent)
+	w.Write(data[start : end+1]) //nolint:errcheck // best-effort response
+}
+
+// parseRange reads a bytes=start-end, bytes=start- or bytes=-suffix header
+// against an object of size bytes, clamping end to the last byte.
+func parseRange(spec string, size int64) (start, end int64, ok, multi bool) {
+	unit, set, found := strings.Cut(spec, "=")
+	if !found || strings.TrimSpace(unit) != "bytes" {
+		return 0, 0, false, false
+	}
+
+	if strings.Contains(set, ",") {
+		return 0, 0, false, true
+	}
+
+	first, last, found := strings.Cut(strings.TrimSpace(set), "-")
+	if !found || size == 0 {
+		return 0, 0, false, false
+	}
+
+	if first == "" {
+		start, end, ok = suffixRange(last, size)
+		return start, end, ok, false
+	}
+
+	start, end, ok = boundedRange(first, last, size)
+
+	return start, end, ok, false
+}
+
+// suffixRange reads bytes=-n: the last n bytes.
+func suffixRange(last string, size int64) (start, end int64, ok bool) {
+	n, err := strconv.ParseInt(last, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, 0, false
+	}
+
+	return max(size-n, 0), size - 1, true
+}
+
+// boundedRange reads bytes=start- and bytes=start-end, clamping end.
+func boundedRange(first, last string, size int64) (start, end int64, ok bool) {
+	start, err := strconv.ParseInt(first, 10, 64)
+	if err != nil || start < 0 || start >= size {
+		return 0, 0, false
+	}
+
+	if last == "" {
+		return start, size - 1, true
+	}
+
+	end, err = strconv.ParseInt(last, 10, 64)
+	if err != nil || end < start {
+		return 0, 0, false
+	}
+
+	return start, min(end, size-1), true
+}
+
+func (h *Handler) headObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
+	if read, ok := h.readObject(w, r, h.extras.HeadObjectIf, bucket, object); ok {
+		writeHead(w, r, read.Info.Size, read.Info.ContentType)
+	}
+}
+
+// writeHead answers a HeadObject. The response carries no body, so the object's
+// own size and type have to be reported in headers rather than inferred — which
+// is why this does not go through ocirest.WriteJSON, whose application/json
+// would overwrite the object's content type.
+func writeHead(w http.ResponseWriter, r *http.Request, size int64, contentType string) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("Accept-Ranges", "bytes")
+	stampRequestID(w, r)
+	w.WriteHeader(http.StatusOK)
+}
+
+// deleteObject deletes the current object, or one version, honoring
+// if-match and reporting the delete marker OCI stamps when the bucket keeps
+// history.
+func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
+	versionID := r.URL.Query().Get("versionId")
+
+	if versionID != "" && h.versioned == nil {
+		writeDriverError(w, r, errVersioningUnsupported())
+		return
+	}
+
+	deleted, marker, err := h.extras.DeleteObjectIf(r.Context(), bucket, object, versionID, r.Header.Get("If-Match"))
+	if err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	if deleted != "" {
+		w.Header().Set("Version-Id", deleted)
+	}
+
+	if marker {
+		w.Header().Set("Is-Delete-Marker", "true")
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
+}
+
+func (h *Handler) renameObject(w http.ResponseWriter, r *http.Request, bucket string) {
+	var req renameObjectBody
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	details, err := h.extras.RenameObject(r.Context(), bucket, req.SourceName, req.NewName)
+	if err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	stampObjectHeaders(w, details)
+	ocirest.WriteJSON(w, r, http.StatusOK, nil)
+}
+
+// copyObject serves the copy action. OCI runs a copy asynchronously, so the
+// response is a 202 carrying the work request the caller polls.
+func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket string) {
+	var req copyObjectBody
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	err := h.extras.CopyObjectWith(r.Context(), driver.OCICopySpec{
+		SourceBucket:           bucket,
+		DestinationNamespace:   req.DestinationNamespace,
+		DestinationRegion:      req.DestinationRegion,
+		SourceObject:           req.SourceObjectName,
+		SourceVersionID:        req.SourceVersionID,
+		SourceIfMatch:          req.SourceObjectIfMatchETag,
+		DestinationBucket:      req.DestinationBucket,
+		DestinationObject:      req.DestinationObjectName,
+		DestinationIfMatch:     req.DestinationObjectIfMatchETag,
+		DestinationIfNoneMatch: req.DestinationObjectIfNoneMatchETag,
+		Metadata:               req.DestinationObjectMetadata,
+		StorageTier:            req.DestinationObjectStorageTier,
+	})
+	if err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
+}
+
+func (h *Handler) updateStorageTier(w http.ResponseWriter, r *http.Request, bucket string) {
+	var req updateTierBody
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if err := h.extras.UpdateObjectStorageTier(r.Context(), bucket, req.ObjectName, req.StorageTier); err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, nil)
+}
+
+// metadataFrom collects the opc-meta- headers into the object's user metadata.
+func metadataFrom(header http.Header) map[string]string {
+	var out map[string]string
+
+	for name, values := range header {
+		lower := strings.ToLower(name)
+		if !strings.HasPrefix(lower, metaPrefix) || len(values) == 0 {
+			continue
+		}
+
+		if out == nil {
+			out = make(map[string]string)
+		}
+
+		out[strings.TrimPrefix(lower, metaPrefix)] = values[0]
+	}
+
+	return out
+}
+
+func stampObjectHeaders(w http.ResponseWriter, d *driver.OCIObjectDetails) {
+	w.Header().Set("ETag", d.ETag)
+	w.Header().Set("Last-Modified", httpDate(d.TimeModified))
+	w.Header().Set(headerStorageTier, d.StorageTier)
+
+	if d.VersionID != "" {
+		w.Header().Set("Version-Id", d.VersionID)
+	}
+
+	for k, v := range d.Metadata {
+		w.Header().Set(metaPrefix+k, v)
+	}
+}
+
+// stampObjectMD5 sets the digest GetObject and HeadObject report:
+// opc-multipart-md5 for a multipart object, Content-MD5 otherwise.
+func stampObjectMD5(w http.ResponseWriter, d *driver.OCIObjectDetails) {
+	switch {
+	case d.MultipartMD5 != "":
+		w.Header().Set(headerMultipartMD5, d.MultipartMD5)
+	case d.MD5 != "":
+		w.Header().Set("Content-MD5", d.MD5)
+	}
+}
+
+// httpDate renders an RFC 3339 timestamp in the HTTP-date form Last-Modified
+// carries, passing anything else through unchanged.
+func httpDate(ts string) string {
+	t, err := time.Parse(time.RFC3339, ts)
+	if err != nil {
+		return ts
+	}
+
+	return t.UTC().Format(http.TimeFormat)
+}
+
+func stampInfoHeaders(w http.ResponseWriter, info *driver.ObjectInfo) {
+	w.Header().Set("ETag", info.ETag)
+	w.Header().Set("Last-Modified", httpDate(info.LastModified))
+
+	if info.VersionID != "" {
+		w.Header().Set("Version-Id", info.VersionID)
+	}
+
+	for k, v := range info.Metadata {
+		w.Header().Set(metaPrefix+k, v)
+	}
+}
+
+// writeRaw writes an object body, echoing the caller's opc-request-id the way
+// ocirest's JSON helpers do.
+func writeRaw(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	stampRequestID(w, r)
+	w.WriteHeader(http.StatusOK)
+	w.Write(data) //nolint:errcheck // best-effort response
+}
+
+func stampRequestID(w http.ResponseWriter, r *http.Request) {
+	if w.Header().Get(ocirest.HeaderRequestID) != "" {
+		return
+	}
+
+	if id := r.Header.Get(ocirest.HeaderRequestID); id != "" {
+		w.Header().Set(ocirest.HeaderRequestID, id)
+		return
+	}
+
+	w.Header().Set(ocirest.HeaderRequestID, idgen.GenerateID("cloudemu"))
+}

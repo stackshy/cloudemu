@@ -19,6 +19,7 @@ import (
 // entirely.
 func TestSDKVMIdentitySystemAssigned(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -108,6 +109,7 @@ func TestSDKVMIdentitySystemAssigned(t *testing.T) {
 // SystemAssigned too.
 func TestSDKVMIdentityUserAssigned(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -175,6 +177,7 @@ func TestSDKVMIdentityUserAssigned(t *testing.T) {
 // rather than a spuriously populated one.
 func TestSDKVMIdentityOmittedOnCreate(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -228,7 +231,8 @@ func assertSystemAssignedIdentity(t *testing.T, step string, id *armcompute.Virt
 }
 
 func minimalVMProperties() *armcompute.VirtualMachineProperties {
-	return &armcompute.VirtualMachineProperties{
+	return &armcompute.VirtualMachineProperties{NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 		HardwareProfile: &armcompute.HardwareProfile{
 			VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 		},

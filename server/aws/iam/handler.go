@@ -5,17 +5,15 @@
 //
 // IAM shares the AWS query wire shape with EC2, RDS, and Redshift (POST +
 // form-encoded body, XML response). To keep dispatch unambiguous, this
-// handler's Matches predicate parses the form body once and only claims
-// requests whose Action is one of the known IAM operations. It MUST register
-// before the EC2 catch-all so iam-specific actions aren't swallowed first.
+// handler's route parses the form body once and only claims requests whose
+// Action is one of the known IAM operations.
 package iam
 
 import (
-	"context"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -25,137 +23,97 @@ import (
 // parse but copies this value back on round-trips).
 const Namespace = "https://iam.amazonaws.com/doc/2010-05-08/"
 
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
-
-// iamActions enumerates every Action this handler recognizes. Used by Matches
-// to decide whether to claim a request.
-var iamActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	"CreateUser":                     {},
-	"DeleteUser":                     {},
-	"GetUser":                        {},
-	"ListUsers":                      {},
-	"CreateRole":                     {},
-	"DeleteRole":                     {},
-	"GetRole":                        {},
-	"ListRoles":                      {},
-	"UpdateRole":                     {},
-	"UpdateRoleDescription":          {},
-	"UpdateAssumeRolePolicy":         {},
-	"CreatePolicy":                   {},
-	"DeletePolicy":                   {},
-	"GetPolicy":                      {},
-	"ListPolicies":                   {},
-	"CreatePolicyVersion":            {},
-	"GetPolicyVersion":               {},
-	"ListPolicyVersions":             {},
-	"DeletePolicyVersion":            {},
-	"SetDefaultPolicyVersion":        {},
-	"AttachUserPolicy":               {},
-	"DetachUserPolicy":               {},
-	"AttachRolePolicy":               {},
-	"DetachRolePolicy":               {},
-	"ListAttachedUserPolicies":       {},
-	"ListAttachedRolePolicies":       {},
-	"ListEntitiesForPolicy":          {},
-	"CreateGroup":                    {},
-	"DeleteGroup":                    {},
-	"GetGroup":                       {},
-	"ListGroups":                     {},
-	"AddUserToGroup":                 {},
-	"RemoveUserFromGroup":            {},
-	"ListGroupsForUser":              {},
-	"CreateAccessKey":                {},
-	"DeleteAccessKey":                {},
-	"ListAccessKeys":                 {},
-	"UpdateAccessKey":                {},
-	"CreateInstanceProfile":          {},
-	"DeleteInstanceProfile":          {},
-	"GetInstanceProfile":             {},
-	"ListInstanceProfiles":           {},
-	"ListInstanceProfilesForRole":    {},
-	"AddRoleToInstanceProfile":       {},
-	"RemoveRoleFromInstanceProfile":  {},
-	"PutRolePolicy":                  {},
-	"GetRolePolicy":                  {},
-	"DeleteRolePolicy":               {},
-	"ListRolePolicies":               {},
-	"AttachGroupPolicy":              {},
-	"DetachGroupPolicy":              {},
-	"ListAttachedGroupPolicies":      {},
-	"PutGroupPolicy":                 {},
-	"GetGroupPolicy":                 {},
-	"DeleteGroupPolicy":              {},
-	"ListGroupPolicies":              {},
-	"PutUserPolicy":                  {},
-	"GetUserPolicy":                  {},
-	"DeleteUserPolicy":               {},
-	"ListUserPolicies":               {},
-	"TagRole":                        {},
-	"UntagRole":                      {},
-	"ListRoleTags":                   {},
-	"TagUser":                        {},
-	"UntagUser":                      {},
-	"ListUserTags":                   {},
-	"GetAccountAuthorizationDetails": {},
-	"CreateServiceLinkedRole":        {},
-	"PutRolePermissionsBoundary":     {},
-	"DeleteRolePermissionsBoundary":  {},
-	"PutUserPermissionsBoundary":     {},
-	"DeleteUserPermissionsBoundary":  {},
-	"SimulatePrincipalPolicy":        {},
-	"SimulateCustomPolicy":           {},
-	"GetAccountSummary":              {},
-	"GetAccountPasswordPolicy":       {},
-	"UpdateAccountPasswordPolicy":    {},
-	"DeleteAccountPasswordPolicy":    {},
-	"CreateVirtualMFADevice":         {},
-	"ListMFADevices":                 {},
-	"EnableMFADevice":                {},
-	"DeactivateMFADevice":            {},
-	"DeleteVirtualMFADevice":         {},
-	"ListVirtualMFADevices":          {},
-}
-
-// roleTagManager is the AWS-specific role-tagging surface, asserted against the
-// provider (not part of the portable IAM driver).
-type roleTagManager interface {
-	TagRole(ctx context.Context, roleName string, tags map[string]string) error
-	UntagRole(ctx context.Context, roleName string, keys []string) error
-	ListRoleTags(ctx context.Context, roleName string) (map[string]string, error)
-}
-
-// rolePolicyManager is the AWS-specific inline-role-policy surface. It's not
-// part of the portable IAM driver, so the handler type-asserts for it.
-type rolePolicyManager interface {
-	PutRolePolicy(ctx context.Context, roleName, policyName, policyDocument string) error
-	GetRolePolicy(ctx context.Context, roleName, policyName string) (string, error)
-	DeleteRolePolicy(ctx context.Context, roleName, policyName string) error
-	ListRolePolicies(ctx context.Context, roleName string) ([]string, error)
-}
-
-// groupPolicyManager is the AWS-specific group managed- and inline-policy
-// surface. It's not part of the portable IAM driver, so the handler
-// type-asserts for it.
-type groupPolicyManager interface {
-	AttachGroupPolicy(ctx context.Context, groupName, policyARN string) error
-	DetachGroupPolicy(ctx context.Context, groupName, policyARN string) error
-	ListAttachedGroupPolicies(ctx context.Context, groupName string) ([]string, error)
-	PutGroupPolicy(ctx context.Context, groupName, policyName, policyDocument string) error
-	GetGroupPolicy(ctx context.Context, groupName, policyName string) (string, error)
-	DeleteGroupPolicy(ctx context.Context, groupName, policyName string) error
-	ListGroupPolicies(ctx context.Context, groupName string) ([]string, error)
-}
-
-// userPolicyManager is the AWS-specific inline-user-policy surface. It's not
-// part of the portable IAM driver, so the handler type-asserts for it.
-type userPolicyManager interface {
-	PutUserPolicy(ctx context.Context, userName, policyName, policyDocument string) error
-	GetUserPolicy(ctx context.Context, userName, policyName string) (string, error)
-	DeleteUserPolicy(ctx context.Context, userName, policyName string) error
-	ListUserPolicies(ctx context.Context, userName string) ([]string, error)
+// iamActions maps every Action this handler serves to the IAM resource type
+// it is authorized on, as listed under "Actions defined by AWS Identity and
+// Access Management (IAM)". The route uses it to decide whether to claim a
+// request.
+//
+//nolint:gochecknoglobals,goconst // static lookup table of the operation names the dispatch switch lists
+var iamActions = map[string]entityKind{
+	"CreateUser":                     kindUser,
+	"DeleteUser":                     kindUser,
+	"GetUser":                        kindUser,
+	"ListUsers":                      kindAccount,
+	"CreateRole":                     kindRole,
+	"DeleteRole":                     kindRole,
+	"GetRole":                        kindRole,
+	"ListRoles":                      kindAccount,
+	"UpdateRole":                     kindRole,
+	"UpdateRoleDescription":          kindRole,
+	"UpdateAssumeRolePolicy":         kindRole,
+	"CreatePolicy":                   kindPolicyName,
+	"DeletePolicy":                   kindPolicyARN,
+	"GetPolicy":                      kindPolicyARN,
+	"ListPolicies":                   kindAccount,
+	"CreatePolicyVersion":            kindPolicyARN,
+	"GetPolicyVersion":               kindPolicyARN,
+	"ListPolicyVersions":             kindPolicyARN,
+	"DeletePolicyVersion":            kindPolicyARN,
+	"SetDefaultPolicyVersion":        kindPolicyARN,
+	"AttachUserPolicy":               kindUser,
+	"DetachUserPolicy":               kindUser,
+	"AttachRolePolicy":               kindRole,
+	"DetachRolePolicy":               kindRole,
+	"ListAttachedUserPolicies":       kindUser,
+	"ListAttachedRolePolicies":       kindRole,
+	"ListEntitiesForPolicy":          kindPolicyARN,
+	"CreateGroup":                    kindGroup,
+	"DeleteGroup":                    kindGroup,
+	"GetGroup":                       kindGroup,
+	"ListGroups":                     kindAccount,
+	"AddUserToGroup":                 kindGroup,
+	"RemoveUserFromGroup":            kindGroup,
+	"ListGroupsForUser":              kindUser,
+	"CreateAccessKey":                kindUser,
+	"DeleteAccessKey":                kindUser,
+	"ListAccessKeys":                 kindUser,
+	"UpdateAccessKey":                kindUser,
+	"CreateInstanceProfile":          kindInstanceProfile,
+	"DeleteInstanceProfile":          kindInstanceProfile,
+	"GetInstanceProfile":             kindInstanceProfile,
+	"ListInstanceProfiles":           kindAccount,
+	"ListInstanceProfilesForRole":    kindRole,
+	"AddRoleToInstanceProfile":       kindInstanceProfile,
+	"RemoveRoleFromInstanceProfile":  kindInstanceProfile,
+	"PutRolePolicy":                  kindRole,
+	"GetRolePolicy":                  kindRole,
+	"DeleteRolePolicy":               kindRole,
+	"ListRolePolicies":               kindRole,
+	"AttachGroupPolicy":              kindGroup,
+	"DetachGroupPolicy":              kindGroup,
+	"ListAttachedGroupPolicies":      kindGroup,
+	"PutGroupPolicy":                 kindGroup,
+	"GetGroupPolicy":                 kindGroup,
+	"DeleteGroupPolicy":              kindGroup,
+	"ListGroupPolicies":              kindGroup,
+	"PutUserPolicy":                  kindUser,
+	"GetUserPolicy":                  kindUser,
+	"DeleteUserPolicy":               kindUser,
+	"ListUserPolicies":               kindUser,
+	"TagRole":                        kindRole,
+	"UntagRole":                      kindRole,
+	"ListRoleTags":                   kindRole,
+	"TagUser":                        kindUser,
+	"UntagUser":                      kindUser,
+	"ListUserTags":                   kindUser,
+	"GetAccountAuthorizationDetails": kindAccount,
+	"CreateServiceLinkedRole":        kindUnnamed,
+	"PutRolePermissionsBoundary":     kindRole,
+	"DeleteRolePermissionsBoundary":  kindRole,
+	"PutUserPermissionsBoundary":     kindUser,
+	"DeleteUserPermissionsBoundary":  kindUser,
+	"SimulatePrincipalPolicy":        kindPolicySource,
+	"SimulateCustomPolicy":           kindAccount,
+	"GetAccountSummary":              kindAccount,
+	"GetAccountPasswordPolicy":       kindAccount,
+	"UpdateAccountPasswordPolicy":    kindAccount,
+	"DeleteAccountPasswordPolicy":    kindAccount,
+	"CreateVirtualMFADevice":         kindMFAName,
+	"ListMFADevices":                 kindUser,
+	"EnableMFADevice":                kindUser,
+	"DeactivateMFADevice":            kindUser,
+	"DeleteVirtualMFADevice":         kindMFASerial,
+	"ListVirtualMFADevices":          kindAccount,
 }
 
 // defaultAccountID is used when the server was configured without one, so a
@@ -178,34 +136,25 @@ func New(drv iamdriver.IAM, accountID string) *Handler {
 	return &Handler{iam: drv, accountID: accountID}
 }
 
-// Matches returns true if the request looks like an AWS IAM query-protocol
-// call (POST + form-encoded body whose Action is one of the known IAM
-// operations). Calling ParseForm here caches the parsed form on the request
-// so ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "iam"
 
-	if r.Method != http.MethodPost {
-		return false
-	}
+// Routes declares IAM's query calls.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2010-05-08"}, claimsAction)
 
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
+}
 
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	_, ok := iamActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is IAM's.
+func claimsAction(action string) bool {
+	_, ok := iamActions[action]
 
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo,funlen // 34 cases for one-shot dispatch; splitting into sub-routers would add more complexity than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -379,27 +328,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ListVirtualMFADevices":
 		h.listVirtualMFADevices(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown IAM action: "+r.Form.Get("Action"))
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown IAM action: "+r.Form.Get("Action")))
 	}
 }
 
-// writeErr maps canonical cloudemu errors to IAM XML error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, notFoundCode(err), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusConflict, alreadyExistsCode(err), msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidInput", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusConflict, "DeleteConflict", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusConflict, "LimitExceeded", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

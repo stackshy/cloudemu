@@ -1,0 +1,131 @@
+package compute
+
+import (
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+func (h *Handler) imageOps() crud {
+	return crud{
+		create: h.createImage,
+		list:   h.listImages,
+		get:    h.getImage,
+		update: h.updateImage,
+		remove: h.deleteImage,
+	}
+}
+
+func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
+	var req imageRequest
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	// Without a compartment the driver refuses the request, whatever its source.
+	if req.InstanceID == "" && req.CompartmentID != "" {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"))
+
+		return
+	}
+
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
+	info, err := h.compute.CreateImage(ctx, computedriver.ImageConfig{
+		InstanceID:  req.InstanceID,
+		Name:        req.DisplayName,
+		Description: req.DisplayName,
+		Tags:        freeformOf(req.FreeformTags),
+	})
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	img, err := h.extras.GetImage(r.Context(), info.ID)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusOK, toImageResponse(img))
+}
+
+func (h *Handler) listImages(w http.ResponseWriter, r *http.Request) {
+	compartmentID, given := ocirest.RequireCompartmentID(w, r)
+	if !given {
+		return
+	}
+
+	q := r.URL.Query()
+
+	images, err := h.extras.ListImages(r.Context(), compartmentID,
+		q.Get("operatingSystem"), q.Get("operatingSystemVersion"))
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	renderPage(w, r, images, toImageResponse)
+}
+
+func (h *Handler) getImage(w http.ResponseWriter, r *http.Request, id string) {
+	img, err := h.extras.GetImage(r.Context(), id)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, toImageResponse(img))
+}
+
+func (h *Handler) updateImage(w http.ResponseWriter, r *http.Request, id string) {
+	var req imageRequest
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	img, err := h.extras.UpdateImage(r.Context(), id, displayNameUpdate(req.DisplayName, req.FreeformTags))
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, toImageResponse(img))
+}
+
+func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request, id string) {
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
+
+	if err := h.compute.DeregisterImage(ctx, id); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
+}
+
+func toImageResponse(img *computedriver.OCIImage) imageResponse {
+	return imageResponse{
+		ID:                     img.ID,
+		CompartmentID:          img.CompartmentID,
+		DisplayName:            img.DisplayName,
+		OperatingSystem:        img.OperatingSystem,
+		OperatingSystemVersion: img.OperatingSystemVersion,
+		LaunchMode:             img.LaunchMode,
+		SizeInMBs:              img.SizeInMBs,
+		BaseImageID:            img.BaseImageID,
+		CreateImageAllowed:     true,
+		LifecycleState:         storageLifecycle(img.LifecycleState),
+		TimeCreated:            img.TimeCreated,
+		FreeformTags:           freeformOf(img.Tags),
+		DefinedTags:            definedTags{},
+	}
+}

@@ -2,10 +2,14 @@ package gke
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -18,35 +22,35 @@ func newTestMock() *Mock {
 		config.WithProjectID("mock-project"),
 	)
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func TestCreateCluster(t *testing.T) {
 	tests := []struct {
 		name      string
-		input     CreateClusterInput
+		input     gkedriver.CreateClusterInput
 		expectErr bool
 	}{
 		{
 			name: "minimal",
-			input: CreateClusterInput{
+			input: gkedriver.CreateClusterInput{
 				Name:     "prod",
 				Location: "us-central1",
 			},
 		},
 		{
 			name: "with explicit node pool",
-			input: CreateClusterInput{
+			input: gkedriver.CreateClusterInput{
 				Name:     "with-np",
 				Location: "us-central1",
-				NodePools: []NodePoolSpec{
+				NodePools: []gkedriver.NodePoolSpec{
 					{Name: "primary", InitialNodeCount: int64Ptr(3), MachineType: "e2-standard-4"},
 				},
 			},
 		},
 		{
 			name:      "missing name",
-			input:     CreateClusterInput{Location: "us-central1"},
+			input:     gkedriver.CreateClusterInput{Location: "us-central1"},
 			expectErr: true,
 		},
 	}
@@ -77,10 +81,10 @@ func TestClusterDuplicateRejected(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "p1", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "p1", Location: "us-central1"})
 	requireNoError(t, err)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "p1", Location: "us-central1"}); err == nil {
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "p1", Location: "us-central1"}); err == nil {
 		t.Fatal("expected AlreadyExists error on duplicate cluster")
 	}
 }
@@ -89,7 +93,7 @@ func TestGetListUpdateDeleteCluster(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "alpha", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "alpha", Location: "us-central1"})
 	requireNoError(t, err)
 
 	got, err := m.GetCluster(ctx, "us-central1", "alpha")
@@ -104,7 +108,7 @@ func TestGetListUpdateDeleteCluster(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, 1, len(clusters))
 
-	_, err = m.UpdateCluster(ctx, "us-central1", "alpha", UpdateClusterInput{
+	_, err = m.UpdateCluster(ctx, "us-central1", "alpha", &gkedriver.UpdateClusterInput{
 		LoggingService: "none",
 		ResourceLabels: map[string]string{"env": "prod"},
 	})
@@ -127,7 +131,7 @@ func TestClusterSetters(t *testing.T) {
 	ctx := context.Background()
 	loc, name := "us-central1", "tweaks"
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: name, Location: loc})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: name, Location: loc})
 	requireNoError(t, err)
 
 	if _, err := m.SetClusterLogging(ctx, loc, name, "logging.googleapis.com/kubernetes"); err != nil {
@@ -146,15 +150,15 @@ func TestClusterSetters(t *testing.T) {
 		t.Fatalf("SetLegacyAbac: %v", err)
 	}
 
-	if _, err := m.SetNetworkPolicy(ctx, loc, name, true); err != nil {
+	if _, err := m.SetNetworkPolicy(ctx, loc, name, gkedriver.NetworkPolicy{Provider: "CALICO", Enabled: true}); err != nil {
 		t.Fatalf("SetNetworkPolicy: %v", err)
 	}
 
-	if _, err := m.SetMaintenancePolicy(ctx, loc, name, "03:00"); err != nil {
+	if _, err := m.SetMaintenancePolicy(ctx, loc, name, json.RawMessage(`{"window":{"dailyMaintenanceWindow":{"startTime":"03:00"}}}`)); err != nil {
 		t.Fatalf("SetMaintenancePolicy: %v", err)
 	}
 
-	if _, err := m.SetResourceLabels(ctx, loc, name, map[string]string{"team": "core"}, ""); err != nil {
+	if _, err := m.SetResourceLabels(ctx, loc, name, map[string]string{"team": "core"}, labelFingerprint(nil)); err != nil {
 		t.Fatalf("SetResourceLabels: %v", err)
 	}
 
@@ -164,8 +168,9 @@ func TestClusterSetters(t *testing.T) {
 
 	got, _ := m.GetCluster(ctx, loc, name)
 	assertEqual(t, true, got.LegacyAbacEnabled)
-	assertEqual(t, true, got.NetworkPolicy)
-	assertEqual(t, "03:00", got.MaintenanceWindow)
+	assertEqual(t, `{"enabled":true,"provider":"CALICO"}`, normalizeJSON(t, got.Extra["networkPolicy"]))
+	assertEqual(t, `{"resourceVersion":"e3b0c442","window":{"dailyMaintenanceWindow":{"startTime":"03:00"}}}`,
+		normalizeJSON(t, got.Extra["maintenancePolicy"]))
 	assertEqual(t, "admin", got.MasterUsername)
 	assertEqual(t, "core", got.ResourceLabels["team"])
 	assertEqual(t, true, got.IPRotationActive)
@@ -183,17 +188,17 @@ func TestNodePoolLifecycle(t *testing.T) {
 	ctx := context.Background()
 	loc, cName := "us-central1", "host"
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: cName, Location: loc})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: cName, Location: loc})
 	requireNoError(t, err)
 
-	_, _, err = m.CreateNodePool(ctx, loc, cName, &NodePoolSpec{
+	_, _, err = m.CreateNodePool(ctx, loc, cName, &gkedriver.NodePoolSpec{
 		Name:             "extra",
 		InitialNodeCount: int64Ptr(2),
 		MachineType:      "e2-standard-4",
 	})
 	requireNoError(t, err)
 
-	if _, _, err := m.CreateNodePool(ctx, loc, cName, &NodePoolSpec{Name: "extra"}); err == nil {
+	if _, _, err := m.CreateNodePool(ctx, loc, cName, &gkedriver.NodePoolSpec{Name: "extra"}); err == nil {
 		t.Fatal("expected AlreadyExists on duplicate pool")
 	}
 
@@ -233,7 +238,7 @@ func TestNodePoolLifecycle(t *testing.T) {
 	assertEqual(t, false, pool.AutoUpgrade)
 	assertEqual(t, false, pool.AutoRepair)
 
-	if _, err := m.UpdateNodePool(ctx, loc, cName, "extra", UpdateNodePoolInput{
+	if _, err := m.UpdateNodePool(ctx, loc, cName, "extra", &gkedriver.UpdateNodePoolInput{
 		NodeVersion: "1.31.0-gke.0",
 		MachineType: "e2-standard-8",
 	}); err != nil {
@@ -264,14 +269,14 @@ func TestNodePoolErrorPaths(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, _, err := m.CreateNodePool(ctx, "us-central1", "missing", &NodePoolSpec{Name: "x"}); err == nil {
+	if _, _, err := m.CreateNodePool(ctx, "us-central1", "missing", &gkedriver.NodePoolSpec{Name: "x"}); err == nil {
 		t.Fatal("expected NotFound when cluster missing")
 	}
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "host", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "host", Location: "us-central1"})
 	requireNoError(t, err)
 
-	if _, _, err := m.CreateNodePool(ctx, "us-central1", "host", &NodePoolSpec{}); err == nil {
+	if _, _, err := m.CreateNodePool(ctx, "us-central1", "host", &gkedriver.NodePoolSpec{}); err == nil {
 		t.Fatal("expected InvalidArgument when name empty")
 	}
 }
@@ -291,7 +296,7 @@ func TestListNodePoolsMissingCluster(t *testing.T) {
 	}
 
 	// A real cluster's pools still list correctly once it exists.
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "real", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "real", Location: "us-central1"})
 	requireNoError(t, err)
 
 	pools, err := m.ListNodePools(ctx, "us-central1", "real")
@@ -306,7 +311,7 @@ func TestOperations(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "p", Location: "us-central1"})
+	_, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "p", Location: "us-central1"})
 	requireNoError(t, err)
 
 	got, err := m.GetOperation(ctx, "us-central1", op.Name)
@@ -321,12 +326,12 @@ func TestOperations(t *testing.T) {
 		t.Fatal("expected at least one operation")
 	}
 
-	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
-		t.Fatalf("CancelOperation: %v", err)
+	if err := m.CancelOperation(ctx, "us-central1", op.Name); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("CancelOperation of a completed operation = %v, want FailedPrecondition", err)
 	}
 
 	got, _ = m.GetOperation(ctx, "us-central1", op.Name)
-	assertEqual(t, "ABORTING", got.Status)
+	assertEqual(t, "DONE", got.Status)
 
 	if err := m.CancelOperation(ctx, "us-central1", "missing"); err == nil {
 		t.Fatal("expected NotFound on cancel of missing op")
@@ -338,10 +343,10 @@ func TestCascadingDelete(t *testing.T) {
 	ctx := context.Background()
 	loc, cName := "us-central1", "host"
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: cName, Location: loc})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: cName, Location: loc})
 	requireNoError(t, err)
 
-	_, _, err = m.CreateNodePool(ctx, loc, cName, &NodePoolSpec{Name: "extra"})
+	_, _, err = m.CreateNodePool(ctx, loc, cName, &gkedriver.NodePoolSpec{Name: "extra"})
 	requireNoError(t, err)
 
 	_, err = m.DeleteCluster(ctx, loc, cName)
@@ -357,11 +362,11 @@ func TestInitialNodeCountZeroHonoredAndNilDefaults(t *testing.T) {
 	ctx := context.Background()
 	loc, cName := "us-central1", "host"
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: cName, Location: loc})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: cName, Location: loc})
 	requireNoError(t, err)
 
 	// Explicit 0 survives (autoscale-from-zero).
-	_, _, err = m.CreateNodePool(ctx, loc, cName, &NodePoolSpec{Name: "zero", InitialNodeCount: int64Ptr(0)})
+	_, _, err = m.CreateNodePool(ctx, loc, cName, &gkedriver.NodePoolSpec{Name: "zero", InitialNodeCount: int64Ptr(0)})
 	requireNoError(t, err)
 
 	zero, err := m.GetNodePool(ctx, loc, cName, "zero")
@@ -369,7 +374,7 @@ func TestInitialNodeCountZeroHonoredAndNilDefaults(t *testing.T) {
 	assertEqual(t, int64(0), zero.NodeCount)
 
 	// A nil (absent) count defaults to the GKE default.
-	_, _, err = m.CreateNodePool(ctx, loc, cName, &NodePoolSpec{Name: "unset"})
+	_, _, err = m.CreateNodePool(ctx, loc, cName, &gkedriver.NodePoolSpec{Name: "unset"})
 	requireNoError(t, err)
 
 	unset, err := m.GetNodePool(ctx, loc, cName, "unset")
@@ -382,7 +387,7 @@ func TestSetResourceLabelsFingerprintEnforcement(t *testing.T) {
 	ctx := context.Background()
 	loc, cName := "us-central1", "host"
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: cName, Location: loc, ResourceLabels: map[string]string{"env": "prod"},
 	})
 	requireNoError(t, err)
@@ -396,13 +401,20 @@ func TestSetResourceLabelsFingerprintEnforcement(t *testing.T) {
 
 	// Stale fingerprint is rejected.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "stale")
-	assertError(t, err, true)
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("stale fingerprint err = %v, want FailedPrecondition", err)
+	}
 
-	// Empty fingerprint skips the check.
+	// So is a missing one.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "")
-	requireNoError(t, err)
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("missing fingerprint err = %v, want FailedPrecondition", err)
+	}
 
 	// Current fingerprint is accepted and the fingerprint changes with labels.
+	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, got.LabelFingerprint)
+	requireNoError(t, err)
+
 	cur, err := m.GetCluster(ctx, loc, cName)
 	requireNoError(t, err)
 
@@ -419,14 +431,14 @@ func TestUpdateClusterNodeVersionPropagatesToPools(t *testing.T) {
 	ctx := context.Background()
 	loc, cName := "us-central1", "host"
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: cName, Location: loc})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: cName, Location: loc})
 	requireNoError(t, err)
 
-	_, _, err = m.CreateNodePool(ctx, loc, cName, &NodePoolSpec{Name: "extra"})
+	_, _, err = m.CreateNodePool(ctx, loc, cName, &gkedriver.NodePoolSpec{Name: "extra"})
 	requireNoError(t, err)
 
 	// No NodePoolID rolls every pool.
-	_, err = m.UpdateCluster(ctx, loc, cName, UpdateClusterInput{NodeVersion: "1.29.0-gke.0"})
+	_, err = m.UpdateCluster(ctx, loc, cName, &gkedriver.UpdateClusterInput{NodeVersion: "1.29.0-gke.0"})
 	requireNoError(t, err)
 
 	for _, name := range []string{"default-pool", "extra"} {
@@ -436,7 +448,7 @@ func TestUpdateClusterNodeVersionPropagatesToPools(t *testing.T) {
 	}
 
 	// A NodePoolID scopes the roll to one pool.
-	_, err = m.UpdateCluster(ctx, loc, cName, UpdateClusterInput{NodeVersion: "1.28.0-gke.0", NodePoolID: "extra"})
+	_, err = m.UpdateCluster(ctx, loc, cName, &gkedriver.UpdateClusterInput{NodeVersion: "1.28.0-gke.0", NodePoolID: "extra"})
 	requireNoError(t, err)
 
 	extra, err := m.GetNodePool(ctx, loc, cName, "extra")
@@ -475,4 +487,21 @@ func assertEqual(t *testing.T, expected, actual any) {
 	if expected != actual {
 		t.Errorf("expected %v, got %v", expected, actual)
 	}
+}
+
+// normalizeJSON re-encodes raw with sorted keys so comparisons ignore key order.
+func normalizeJSON(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("unmarshal %q: %v", raw, err)
+	}
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	return string(b)
 }

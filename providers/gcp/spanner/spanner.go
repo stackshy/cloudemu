@@ -1,20 +1,23 @@
 // Package spanner provides an in-memory mock of the Google Cloud Spanner admin
-// control plane (spanner.googleapis.com/v1). It models instances and databases
-// and the long-running operations their mutating RPCs return. It is
-// control-plane only: the SQL data plane, backups, custom instance configs, IAM,
-// and database roles are out of scope.
+// control plane (spanner.googleapis.com/v1). It models instances, databases,
+// backups, database roles, the built-in instance configurations and the
+// long-running operations the mutating RPCs return. It is control-plane only:
+// the SQL data plane, custom instance configs, backup schedules and instance
+// partitions are out of scope.
 package spanner
 
 import (
 	"context"
-	"fmt"
+	"math"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -25,36 +28,33 @@ var _ spdriver.Spanner = (*Mock)(nil)
 type Mock struct {
 	mu sync.RWMutex
 
-	instances  *memstore.Store[spdriver.Instance]
-	databases  *memstore.Store[spdriver.Database]
-	operations *memstore.Store[spdriver.Operation]
+	instances *memstore.Store[spdriver.Instance]
+	databases *memstore.Store[spdriver.Database]
+	backups   *memstore.Store[spdriver.Backup]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
+	// ddl runs the DDL updates of a database one at a time.
+	ddl idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
-// New creates a new Spanner admin mock.
-func New(opts *config.Options) *Mock {
+// New creates a new Spanner admin mock. The operations it returns are recorded
+// in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances:  memstore.New[spdriver.Instance](),
-		databases:  memstore.New[spdriver.Database](),
-		operations: memstore.New[spdriver.Operation](),
-		opts:       opts,
+		writes:    writes,
+		instances: memstore.New[spdriver.Instance](counted),
+		databases: memstore.New[spdriver.Database](counted),
+		backups:   memstore.New[spdriver.Backup](counted),
+		opts:      opts,
+		ops:       ops,
 	}
-}
-
-// newOp records a completed operation whose name is scoped to target (the full
-// resource name it acted on) and returns it. The caller holds the write lock.
-func (m *Mock) newOp(scope, opType, target string) *spdriver.Operation {
-	op := spdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/spanner-%s-%d", scope, opType, m.opSeq.Add(1)),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
-	}
-	m.operations.Set(op.Name, op)
-
-	return &op
 }
 
 func copyLabels(src map[string]string) map[string]string {
@@ -73,58 +73,91 @@ func copyLabels(src map[string]string) map[string]string {
 func cloneInstance(in *spdriver.Instance) spdriver.Instance {
 	i := *in
 	i.Labels = copyLabels(i.Labels)
+	i.Autoscaling = cloneAutoscaling(i.Autoscaling)
 
 	return i
 }
 
-// deriveCapacity fills whichever of nodeCount / processingUnits is unset from the
-// other, using Spanner's fixed 1 node = 1000 processing units ratio. When both
-// are zero it leaves them zero (an autoscaling instance reports both as
-// output-only, which is out of scope here).
-func deriveCapacity(nodeCount, processingUnits int64) (nodes, units int64) {
-	switch {
-	case nodeCount > 0 && processingUnits == 0:
-		return nodeCount, nodeCount * spdriver.ProcessingUnitsPerNode
-	case processingUnits > 0 && nodeCount == 0:
-		return processingUnits / spdriver.ProcessingUnitsPerNode, processingUnits
-	default:
-		return nodeCount, processingUnits
-	}
-}
-
 // CreateInstance creates a Spanner instance, ready immediately.
 func (m *Mock) CreateInstance(_ context.Context, cfg spdriver.CreateInstanceConfig) (*spdriver.Instance, *spdriver.Operation, error) {
+	if strings.HasSuffix(cfg.Name, "/instances/") {
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "instanceId is required")
+	}
+
 	if cfg.Config == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "instance config is required")
 	}
 
+	if err := checkInstanceName(cfg.Name, cfg.Config); err != nil {
+		return nil, nil, err
+	}
+
+	// Under autoscaling the requested capacity is output only.
+	if cfg.Autoscaling != nil {
+		cfg.NodeCount, cfg.ProcessingUnits = 0, 0
+	}
+
+	nodes, units, err := capacity(cfg.NodeCount, cfg.ProcessingUnits)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	edition, err := normalizeEdition(cfg.Edition)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	inst, err := m.addInstance(&cfg, nodes, units, edition)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return m.recordInstance(inst, spdriver.OpCreateInstance)
+}
+
+// addInstance saves the instance of cfg with its checked capacity and edition.
+func (m *Mock) addInstance(
+	cfg *spdriver.CreateInstanceConfig, nodes, units int64, edition string,
+) (*spdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.instances.Has(cfg.Name) {
-		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "instance %q already exists", cfg.Name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "instance %q already exists", cfg.Name)
 	}
 
-	nodes, units := deriveCapacity(cfg.NodeCount, cfg.ProcessingUnits)
 	now := m.opts.Clock.Now().UTC()
 
 	inst := spdriver.Instance{
 		Name:            cfg.Name,
 		Config:          cfg.Config,
-		DisplayName:     orDefault(cfg.DisplayName, lastSegment(cfg.Name)),
+		DisplayName:     cfg.DisplayName,
 		NodeCount:       nodes,
 		ProcessingUnits: units,
 		State:           spdriver.StateReady,
 		Labels:          copyLabels(cfg.Labels),
 		CreateTime:      now,
 		UpdateTime:      now,
+
+		Edition:                   edition,
+		InstanceType:              orDefault(cfg.InstanceType, spdriver.InstanceTypeProvisioned),
+		DefaultBackupScheduleType: cfg.DefaultBackupScheduleType,
+		Autoscaling:               cloneAutoscaling(cfg.Autoscaling),
 	}
+
+	if err := m.checkDisplayName(cfg.Name, cfg.DisplayName); err != nil {
+		return nil, err
+	}
+
+	if err := autoscale(&inst); err != nil {
+		return nil, err
+	}
+
 	m.instances.Set(cfg.Name, inst)
 
-	op := m.newOp(cfg.Name, "create-instance", cfg.Name)
 	out := cloneInstance(&inst)
 
-	return &out, op, nil
+	return &out, nil
 }
 
 // GetInstance returns an instance by full name.
@@ -164,56 +197,193 @@ func (m *Mock) ListInstances(_ context.Context, project string) ([]spdriver.Inst
 func (m *Mock) UpdateInstance(
 	_ context.Context, name string, cfg spdriver.UpdateInstanceConfig,
 ) (*spdriver.Instance, *spdriver.Operation, error) {
+	inst, err := m.updateInstance(name, &cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return m.recordInstance(inst, spdriver.OpUpdateInstance)
+}
+
+// recordInstance returns inst with the operation that left it so.
+func (m *Mock) recordInstance(inst *spdriver.Instance, opType string) (*spdriver.Instance, *spdriver.Operation, error) {
+	op, err := m.record(&spdriver.Operation{Type: opType, TargetName: inst.Name, Instance: inst}, "")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return inst, op, nil
+}
+
+// updateInstance saves the masked update cfg of an instance.
+func (m *Mock) updateInstance(name string, cfg *spdriver.UpdateInstanceConfig) (*spdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	inst, ok := m.instances.Get(name)
 	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", name)
+		return nil, notFound("instance", name)
 	}
 
-	applyInstanceUpdate(&inst, cfg)
+	// With no mask (direct driver callers) every non-zero field is written.
+	mask := cfg.FieldMask
+	if len(mask) == 0 {
+		mask = presentFields(cfg)
+	}
+
+	if err := applyInstanceUpdate(&inst, cfg, mask); err != nil {
+		return nil, err
+	}
+
+	if maskHas(mask, "displayname") {
+		if err := m.checkDisplayName(name, inst.DisplayName); err != nil {
+			return nil, err
+		}
+	}
+
 	inst.UpdateTime = m.opts.Clock.Now().UTC()
 	m.instances.Set(name, inst)
 
-	op := m.newOp(name, "update-instance", name)
 	out := cloneInstance(&inst)
 
-	return &out, op, nil
+	return &out, nil
 }
 
-// applyInstanceUpdate mutates inst per cfg. With a field mask only the named
-// fields are written (matching real Spanner, which requires an explicit mask);
-// with no mask it falls back to presence heuristics for direct-driver callers.
-func applyInstanceUpdate(inst *spdriver.Instance, cfg spdriver.UpdateInstanceConfig) {
-	if len(cfg.FieldMask) == 0 {
-		applyInstanceHeuristic(inst, cfg)
-		return
+func presentFields(cfg *spdriver.UpdateInstanceConfig) []string {
+	var mask []string
+
+	for field, set := range map[string]bool{
+		"displayname":               cfg.DisplayName != "",
+		"labels":                    cfg.Labels != nil,
+		"nodecount":                 cfg.NodeCount != 0,
+		"processingunits":           cfg.ProcessingUnits != 0,
+		"edition":                   cfg.Edition != "",
+		"defaultbackupscheduletype": cfg.DefaultBackupScheduleType != "",
+		autoscalingMask:             cfg.Autoscaling != nil,
+	} {
+		if set {
+			mask = append(mask, field)
+		}
 	}
 
-	if maskHas(cfg.FieldMask, "displayname") {
+	return mask
+}
+
+// applyInstanceUpdate writes the fields named in mask.
+func applyInstanceUpdate(inst *spdriver.Instance, cfg *spdriver.UpdateInstanceConfig, mask []string) error {
+	if maskHas(mask, "displayname") {
 		inst.DisplayName = cfg.DisplayName
 	}
 
-	if maskHas(cfg.FieldMask, "labels") {
+	if maskHas(mask, "labels") {
 		inst.Labels = copyLabels(cfg.Labels)
 	}
 
-	if maskHas(cfg.FieldMask, "nodecount") || maskHas(cfg.FieldMask, "processingunits") {
-		inst.NodeCount, inst.ProcessingUnits = deriveCapacity(cfg.NodeCount, cfg.ProcessingUnits)
+	if maskHas(mask, "defaultbackupscheduletype") {
+		inst.DefaultBackupScheduleType = cfg.DefaultBackupScheduleType
+	}
+
+	if maskHas(mask, "edition") {
+		edition, err := normalizeEdition(cfg.Edition)
+		if err != nil {
+			return err
+		}
+
+		inst.Edition = edition
+	}
+
+	if err := applyAutoscalingUpdate(inst, cfg.Autoscaling, mask); err != nil {
+		return err
+	}
+
+	if inst.Autoscaling == nil {
+		return applyCapacityUpdate(inst, cfg, mask)
+	}
+
+	return autoscale(inst)
+}
+
+// applyCapacityUpdate reads only the capacity fields the mask names. The
+// Terraform provider sends both nodeCount and processingUnits in the body, one of
+// them stale, and masks the one that changed.
+func applyCapacityUpdate(inst *spdriver.Instance, cfg *spdriver.UpdateInstanceConfig, mask []string) error {
+	var nodes, units int64
+
+	byNodes, byUnits := maskHas(mask, "nodecount"), maskHas(mask, "processingunits")
+	if !byNodes && !byUnits {
+		return nil
+	}
+
+	if byNodes {
+		nodes = cfg.NodeCount
+	}
+
+	if byUnits {
+		units = cfg.ProcessingUnits
+	}
+
+	if nodes == 0 && units == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "compute capacity must be greater than zero")
+	}
+
+	n, u, err := capacity(nodes, units)
+	if err != nil {
+		return err
+	}
+
+	inst.NodeCount, inst.ProcessingUnits = n, u
+
+	return nil
+}
+
+// capacity validates a requested node count or processing unit count and derives
+// the other one. Both zero stays zero.
+func capacity(nodes, units int64) (nodeCount, processingUnits int64, err error) {
+	const perNode = spdriver.ProcessingUnitsPerNode
+
+	invalid := func(msg string) (int64, int64, error) {
+		return 0, 0, cerrors.New(cerrors.InvalidArgument, msg)
+	}
+
+	switch {
+	case nodes < 0 || units < 0 || nodes > math.MaxInt64/perNode:
+		return invalid("node_count and processing_units are out of range")
+	case nodes > 0 && units > 0 && units != nodes*perNode:
+		return invalid("only one of node_count or processing_units may be set")
+	case nodes > 0:
+		return nodes, nodes * perNode, nil
+	case units > 0 && !validUnits(units):
+		return invalid("processing_units must be a multiple of 100 below 1000 and a multiple of 1000 above")
+	default:
+		return units / perNode, units, nil
 	}
 }
 
-func applyInstanceHeuristic(inst *spdriver.Instance, cfg spdriver.UpdateInstanceConfig) {
-	inst.DisplayName = orKeep(cfg.DisplayName, inst.DisplayName)
+// validUnits reports whether units is a multiple of 100 below one node, or a
+// whole number of nodes.
+func validUnits(units int64) bool {
+	const step, perNode = 100, spdriver.ProcessingUnitsPerNode
 
-	if cfg.Labels != nil {
-		inst.Labels = copyLabels(cfg.Labels)
+	if units > perNode {
+		return units%perNode == 0
 	}
 
-	if cfg.NodeCount > 0 || cfg.ProcessingUnits > 0 {
-		inst.NodeCount, inst.ProcessingUnits = deriveCapacity(cfg.NodeCount, cfg.ProcessingUnits)
+	return units%step == 0
+}
+
+func normalizeEdition(edition string) (string, error) {
+	switch edition {
+	case "", "EDITION_UNSPECIFIED":
+		return spdriver.EditionStandard, nil
+	case spdriver.EditionStandard, spdriver.EditionEnterprise, spdriver.EditionEnterprisePlus:
+		return edition, nil
+	default:
+		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid edition %q", edition)
 	}
+}
+
+func notFound(kind, name string) error {
+	return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, name)
 }
 
 func maskHas(mask []string, field string) bool {
@@ -226,18 +396,46 @@ func maskHas(mask []string, field string) bool {
 	return false
 }
 
-// DeleteInstance removes an instance and cascade-deletes its databases.
-func (m *Mock) DeleteInstance(_ context.Context, name string) error {
+// checkDeletable reports what blocks deleting the instance. The caller holds
+// the lock.
+func (m *Mock) checkDeletable(name, prefix string) error {
+	for _, k := range m.backups.Keys() {
+		if strings.HasPrefix(k, prefix) {
+			return cerrors.Newf(cerrors.FailedPrecondition, "cannot delete instance %q: it still has backups", name)
+		}
+	}
+
+	for _, k := range m.databases.Keys() {
+		if db, ok := m.databases.Get(k); ok && strings.HasPrefix(k, prefix) && db.EnableDropProtection {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"cannot delete instance %q: database %q has drop protection enabled", name, k)
+		}
+	}
+
+	return nil
+}
+
+// DeleteInstance removes an instance with its databases and operations. Backups
+// and drop-protected databases block it.
+func (m *Mock) DeleteInstance(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.instances.Has(name) {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", name)
+		return notFound("instance", name)
 	}
 
-	dbPrefix := name + "/databases/"
+	prefix := name + "/"
+	if err := m.checkDeletable(name, prefix); err != nil {
+		return err
+	}
+
+	if err := operations.DeleteUnder(ctx, m.ops, spdriver.OperationService, name); err != nil {
+		return err
+	}
+
 	for _, k := range m.databases.Keys() {
-		if strings.HasPrefix(k, dbPrefix) {
+		if strings.HasPrefix(k, prefix) {
 			m.databases.Delete(k)
 		}
 	}
@@ -247,34 +445,9 @@ func (m *Mock) DeleteInstance(_ context.Context, name string) error {
 	return nil
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op id
-// an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*spdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &spdriver.Operation{Name: name, Done: true}, nil
-	}
-
-	out := op
-
-	return &out, nil
-}
-
 func orDefault(v, def string) string {
 	if v == "" {
 		return def
-	}
-
-	return v
-}
-
-func orKeep(v, cur string) string {
-	if v == "" {
-		return cur
 	}
 
 	return v

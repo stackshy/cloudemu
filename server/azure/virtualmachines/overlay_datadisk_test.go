@@ -23,7 +23,9 @@ func TestSDKDataDiskUnmodeledFieldRoundTrips(t *testing.T) {
 	vmPoller, err := vmClient.BeginCreateOrUpdate(ctx, "rg-1", "vm-wa",
 		armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
+				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
@@ -48,11 +50,13 @@ func TestSDKDataDiskUnmodeledFieldRoundTrips(t *testing.T) {
 	attachPoller, err := vmClient.BeginCreateOrUpdate(ctx, "rg-1", "vm-wa",
 		armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{OSProfile: &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
-				StorageProfile: &armcompute.StorageProfile{
+				StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")},
 					DataDisks: []*armcompute.DataDisk{{
 						Lun:                     to.Ptr[int32](0),
 						CreateOption:            to.Ptr(armcompute.DiskCreateOptionTypesAttach),

@@ -90,20 +90,20 @@ func TestSDKBlobSoftDelete(t *testing.T) {
 		DeleteRetentionDays:    7,
 	})
 
-	if _, err := client.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := client.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := client.UploadBuffer(ctx, "c1", "k1", []byte("hello"), nil); err != nil {
+	if _, err := client.UploadBuffer(ctx, "ctr1", "k1", []byte("hello"), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 
 	// Delete with soft delete on -> retained, not removed.
-	if _, err := client.DeleteBlob(ctx, "c1", "k1", nil); err != nil {
+	if _, err := client.DeleteBlob(ctx, "ctr1", "k1", nil); err != nil {
 		t.Fatalf("delete blob: %v", err)
 	}
 
-	ctr := client.ServiceClient().NewContainerClient("c1")
+	ctr := client.ServiceClient().NewContainerClient("ctr1")
 
 	// A normal list omits the soft-deleted blob.
 	if names := listBlobNames(t, ctx, ctr); len(names) != 0 {
@@ -111,7 +111,7 @@ func TestSDKBlobSoftDelete(t *testing.T) {
 	}
 
 	// A direct download of the soft-deleted blob fails (it is not active).
-	if _, err := client.DownloadStream(ctx, "c1", "k1", nil); err == nil {
+	if _, err := client.DownloadStream(ctx, "ctr1", "k1", nil); err == nil {
 		t.Fatalf("download of soft-deleted blob should fail")
 	}
 
@@ -128,7 +128,7 @@ func TestSDKBlobSoftDelete(t *testing.T) {
 		t.Fatalf("undelete: %v", err)
 	}
 
-	assertBlobBody(t, ctx, client, "c1", "k1", "hello")
+	assertBlobBody(t, ctx, client, "ctr1", "k1", "hello")
 
 	if names := listBlobNames(t, ctx, ctr); len(names) != 1 || names[0] != "k1" {
 		t.Fatalf("list after undelete = %v, want [k1]", names)
@@ -147,19 +147,19 @@ func TestSDKBlobSoftDeleteDisabledHardDeletes(t *testing.T) {
 
 	client := newSoftDeleteClient(t, storagedriver.BlobServiceProperties{})
 
-	if _, err := client.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := client.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := client.UploadBuffer(ctx, "c1", "k1", []byte("hello"), nil); err != nil {
+	if _, err := client.UploadBuffer(ctx, "ctr1", "k1", []byte("hello"), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 
-	if _, err := client.DeleteBlob(ctx, "c1", "k1", nil); err != nil {
+	if _, err := client.DeleteBlob(ctx, "ctr1", "k1", nil); err != nil {
 		t.Fatalf("delete blob: %v", err)
 	}
 
-	ctr := client.ServiceClient().NewContainerClient("c1")
+	ctr := client.ServiceClient().NewContainerClient("ctr1")
 
 	if got := listDeleted(t, ctx, ctr); len(got) != 0 {
 		t.Fatalf("include=deleted with soft delete off = %v, want empty (hard delete)", got)
@@ -183,11 +183,11 @@ func TestSDKBlobSoftDeleteCoexistsWithVersioning(t *testing.T) {
 		DeleteRetentionDays:    7,
 	})
 
-	if _, err := client.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := client.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	up, err := client.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil)
+	up, err := client.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil)
 	if err != nil {
 		t.Fatalf("upload: %v", err)
 	}
@@ -195,11 +195,11 @@ func TestSDKBlobSoftDeleteCoexistsWithVersioning(t *testing.T) {
 		t.Fatalf("versioning enabled but upload returned no version id")
 	}
 
-	if _, err := client.DeleteBlob(ctx, "c1", "k1", nil); err != nil {
+	if _, err := client.DeleteBlob(ctx, "ctr1", "k1", nil); err != nil {
 		t.Fatalf("delete blob: %v", err)
 	}
 
-	ctr := client.ServiceClient().NewContainerClient("c1")
+	ctr := client.ServiceClient().NewContainerClient("ctr1")
 
 	// With versioning on, the version is retained and listable; the base blob is
 	// not soft-deleted (versions are the recovery mechanism).

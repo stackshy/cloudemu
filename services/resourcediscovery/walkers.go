@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -53,7 +54,7 @@ const (
 	ServiceAzureML    = "machinelearningservices"
 	ServiceCognitive  = "cognitiveservices"
 	// ServiceContainerApps buckets Azure Container Apps resources: managed
-	// environments and the container apps that run in them (Microsoft.App).
+	// environments and the apps and jobs that run in them (Microsoft.App).
 	ServiceContainerApps = "containerapps"
 	// ServiceLoadTesting buckets Azure Load Testing resources
 	// (Microsoft.LoadTestService/loadTests).
@@ -61,6 +62,9 @@ const (
 	// ServiceSignalR buckets Azure SignalR Service resources
 	// (Microsoft.SignalRService/signalR).
 	ServiceSignalR = "signalr"
+	// ServiceOpenShift buckets Azure Red Hat OpenShift clusters
+	// (Microsoft.RedHatOpenShift/openShiftClusters).
+	ServiceOpenShift = "openshift"
 	// ServiceWebPubSub buckets Azure Web PubSub Service resources
 	// (Microsoft.SignalRService/webPubSub).
 	ServiceWebPubSub = "webpubsub"
@@ -111,6 +115,12 @@ const (
 	// ServiceIoTHub buckets Azure IoT Hub resources
 	// (Microsoft.Devices/IotHubs).
 	ServiceIoTHub = "iothub"
+	// ServiceAPIManagement buckets Azure API Management resources
+	// (Microsoft.ApiManagement/service).
+	ServiceAPIManagement = "apimanagement"
+	// ServiceLogic buckets Azure Logic Apps resources
+	// (Microsoft.Logic/workflows).
+	ServiceLogic = "logic"
 )
 
 // Resource type constants emitted by the walkers.
@@ -138,6 +148,7 @@ const (
 	TypeSecret            = "Secret"
 	TypeVault             = "Vault"
 	TypeRepository        = "Repository"
+	TypeRegistry          = "Registry"
 	TypeQueue             = "Queue"
 	TypeTopic             = "Topic"
 	TypeZone              = "Zone"
@@ -158,6 +169,15 @@ const (
 	TypeModel             = "Model"
 	TypeEndpoint          = "Endpoint"
 	TypeNotebookInstance  = "NotebookInstance"
+	TypeEndpointConfig    = "EndpointConfig"
+	TypeModelPackageGroup = "ModelPackageGroup"
+	TypePipeline          = "Pipeline"
+	TypeFeatureGroup      = "FeatureGroup"
+	TypeMLCluster         = "MLCluster"
+	TypeMLProject         = "MLProject"
+	TypeMonitoringSched   = "MonitoringSchedule"
+	TypeMLImage           = "MLImage"
+	TypeWorkteam          = "Workteam"
 	TypeDataset           = "Dataset"
 	TypeAccount           = "Account"
 )
@@ -175,12 +195,34 @@ const TypeUserAssignedIdentity = "UserAssignedIdentity"
 // the cloudemu:sqlvm tag, so it needs no stored state and no driver capability.
 const TypeSQLVirtualMachine = "SqlVirtualMachine"
 
+// Azure compute placement and encryption resources
+// (Microsoft.Compute/proximityPlacementGroups and diskEncryptionSets), emitted
+// under ServiceCompute by the provider adapter.
+const (
+	TypeProximityPlacementGroup = "ProximityPlacementGroup"
+	TypeDiskEncryptionSet       = "DiskEncryptionSet"
+)
+
+// Azure dedicated hosts, capacity reservations and Compute Gallery resources
+// (Microsoft.Compute/hostGroups, capacityReservationGroups and galleries, with
+// their children), emitted under ServiceCompute by the provider adapter.
+const (
+	TypeDedicatedHostGroup       = "DedicatedHostGroup"
+	TypeDedicatedHost            = "DedicatedHost"
+	TypeCapacityReservationGroup = "CapacityReservationGroup"
+	TypeCapacityReservation      = "CapacityReservation"
+	TypeGallery                  = "Gallery"
+	TypeGalleryImage             = "GalleryImage"
+	TypeGalleryImageVersion      = "GalleryImageVersion"
+)
+
 // Container Apps portable types (ServiceContainerApps). ManagedEnvironment is the
-// isolation boundary; ContainerApp is the workload. Both are Azure-only, so they
+// isolation boundary; apps and jobs run in it. All are Azure-only, so they
 // live in their own block rather than reflowing the shared type table above.
 const (
 	TypeManagedEnvironment = "ManagedEnvironment"
 	TypeContainerApp       = "ContainerApp"
+	TypeContainerAppJob    = "ContainerAppJob"
 )
 
 // TypeLoadTest is the portable type for an Azure Load Testing resource
@@ -190,6 +232,11 @@ const TypeLoadTest = "LoadTest"
 // TypeSignalR is the portable type for an Azure SignalR Service resource
 // (Microsoft.SignalRService/signalR). Azure-only, so it lives in its own line.
 const TypeSignalR = "SignalR"
+
+// TypeOpenShiftCluster is the portable type for an Azure Red Hat OpenShift
+// cluster (Microsoft.RedHatOpenShift/openShiftClusters). Azure-only, so it lives
+// in its own line.
+const TypeOpenShiftCluster = "OpenShiftCluster"
 
 // TypeWebPubSub is the portable type for an Azure Web PubSub Service resource
 // (Microsoft.SignalRService/webPubSub). Azure-only, so it lives in its own line.
@@ -266,6 +313,15 @@ const TypeRecoveryVault = "Vault"
 // (Microsoft.Devices/IotHubs). Azure-only, so it lives in its own line.
 const TypeIoTHub = "IotHub"
 
+// TypeAPIManagementService is the portable type for an Azure API Management
+// service (Microsoft.ApiManagement/service). Azure-only, so it lives in its own
+// line.
+const TypeAPIManagementService = "Service"
+
+// TypeLogicWorkflow is the portable type for an Azure Logic Apps (Consumption)
+// workflow (Microsoft.Logic/workflows). Azure-only, so it lives in its own line.
+const TypeLogicWorkflow = "Workflow"
+
 // sqlVMOptInTagKey and sqlVMOptInTagValue mark a compute VM as opting in to a
 // paired Microsoft.SqlVirtualMachine overlay row in discovery. Only Azure VMs
 // carrying the tag get the overlay, so plain VMs, and every AWS/GCP VM, are
@@ -300,12 +356,13 @@ func (e *Engine) walkCompute(ctx context.Context) ([]Resource, error) {
 
 	out := make([]Resource, 0, len(instances))
 
-	// Map each instance to its resource group so an attached volume's managedBy
-	// back-reference resolves to the same id the VM carries (both RG-aware),
-	// instead of a "default" id that would not exist in the inventory.
-	rgByInstance := make(map[string]string, len(instances))
+	// Map each instance to its id so an attached volume's managedBy
+	// back-reference resolves to the same id the VM row carries (RG-aware and,
+	// on Azure, under its ARM name), instead of an id not in the inventory.
+	armByInstance := make(map[string]string, len(instances))
 	for i := range instances {
-		rgByInstance[instances[i].ID] = instances[i].ResourceGroup
+		inst := &instances[i]
+		armByInstance[inst.ID] = e.computeInstanceARN(e.azureName(inst.Tags, azureVMNameTag, inst.ID), inst.ResourceGroup)
 	}
 
 	for i := range instances {
@@ -314,6 +371,8 @@ func (e *Engine) walkCompute(ctx context.Context) ([]Resource, error) {
 		props := map[string]any{}
 		putStr(props, "priority", inst.Priority)
 		putStr(props, "licenseType", inst.LicenseType)
+		putFloat(props, "ocpus", inst.OCPUs)
+		putFloat(props, "memoryInGBs", inst.MemoryInGBs)
 		// osType nests under storageProfile.osDisk to match the real Azure ARG
 		// VM shape (a discoverer reads it there). Only Azure VMs set OSType; the
 		// AWS/GCP compute mocks leave it empty, so no Azure shape leaks onto them.
@@ -334,8 +393,8 @@ func (e *Engine) walkCompute(ctx context.Context) ([]Resource, error) {
 			Provider: e.provider,
 			Service:  ServiceCompute,
 			Type:     TypeInstance,
-			ID:       inst.ID,
-			ARN:      e.computeInstanceARN(inst.ID, inst.ResourceGroup),
+			ID:       e.azureName(inst.Tags, azureVMNameTag, inst.ID),
+			ARN:      armByInstance[inst.ID],
 			Region:   region,
 			Tags:     copyTags(inst.Tags),
 			SKU:      inst.InstanceType,
@@ -350,7 +409,7 @@ func (e *Engine) walkCompute(ctx context.Context) ([]Resource, error) {
 		})
 	}
 
-	vols, err := e.walkVolumes(ctx, rgByInstance)
+	vols, err := e.walkVolumes(ctx, armByInstance)
 	if err != nil {
 		return nil, err
 	}
@@ -397,8 +456,8 @@ func (e *Engine) walkSQLVirtualMachines(instances []computedriver.Instance) []Re
 			Provider: e.provider,
 			Service:  ServiceCompute,
 			Type:     TypeSQLVirtualMachine,
-			ID:       inst.ID,
-			ARN:      e.computeSQLVirtualMachineARN(inst.ID, inst.ResourceGroup),
+			ID:       e.azureName(inst.Tags, azureVMNameTag, inst.ID),
+			ARN:      e.computeSQLVirtualMachineARN(e.azureName(inst.Tags, azureVMNameTag, inst.ID), inst.ResourceGroup),
 			Region:   region,
 			Tags:     copyTags(inst.Tags),
 		})
@@ -417,6 +476,10 @@ func (e *Engine) walkSnapshots(ctx context.Context) ([]Resource, error) {
 
 	return e.emitSimple(ServiceCompute, TypeSnapshot, len(snaps),
 		func(i int) (string, string, map[string]string) {
+			if name, id, ok := e.azureNamedID(snaps[i].Tags, azureSnapshotNameTag, "Microsoft.Compute", "snapshots"); ok {
+				return name, id, snaps[i].Tags
+			}
+
 			return shortName(snaps[i].ID), e.computeSnapshotARN(snaps[i].ID, e.azureRGFromTags(snaps[i].Tags)), snaps[i].Tags
 		}), nil
 }
@@ -424,7 +487,7 @@ func (e *Engine) walkSnapshots(ctx context.Context) ([]Resource, error) {
 // walkVolumes surfaces block volumes (EBS / Azure managed disks / GCE PDs) as
 // first-class resources, so a discoverer sees them the way the real cloud APIs
 // do. ManagedBy links the volume to its owning instance.
-func (e *Engine) walkVolumes(ctx context.Context, rgByInstance map[string]string) ([]Resource, error) {
+func (e *Engine) walkVolumes(ctx context.Context, armByInstance map[string]string) ([]Resource, error) {
 	vols, err := e.drivers.Compute.DescribeVolumes(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("walkCompute volumes: %w", err)
@@ -443,15 +506,20 @@ func (e *Engine) walkVolumes(ctx context.Context, rgByInstance map[string]string
 
 		managedBy := ""
 		if v.AttachedTo != "" {
-			managedBy = e.computeInstanceARN(v.AttachedTo, rgByInstance[v.AttachedTo])
+			managedBy = firstNonEmpty(armByInstance[v.AttachedTo], e.computeInstanceARN(v.AttachedTo, ""))
+		}
+
+		id, arn := shortName(v.ID), e.computeVolumeARN(v.ID, e.azureRGFromTags(v.Tags))
+		if name, armID, ok := e.azureNamedID(v.Tags, azureDiskNameTag, "Microsoft.Compute", "disks"); ok {
+			id, arn = name, armID
 		}
 
 		out = append(out, Resource{
 			Provider: e.provider,
 			Service:  ServiceCompute,
 			Type:     TypeVolume,
-			ID:       shortName(v.ID),
-			ARN:      e.computeVolumeARN(v.ID, e.azureRGFromTags(v.Tags)),
+			ID:       id,
+			ARN:      arn,
 			// Azure managed disks record their region on VolumeInfo.Location; it is
 			// empty for AWS/GCP, so those fall back to e.region unchanged.
 			Region:     firstNonEmpty(v.Location, e.region),
@@ -520,17 +588,21 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkNetworking vpcs: %w", err)
 	}
 
+	vnets := make(map[string]azureVNetRef, len(vpcs))
+
 	for _, v := range vpcs {
 		var props map[string]any
 		if v.CIDRBlock != "" {
 			props = map[string]any{"addressSpace": map[string]any{"addressPrefixes": []string{v.CIDRBlock}}}
 		}
 
+		id, arn := e.netIdentity(netKindVPC, v.ID, v.Tags, azureVNetNameTag)
+		region := e.azureNetLocation(ctx, azMeta, netKindVPC, v.ID)
+		vnets[v.ID] = azureVNetRef{name: id, rg: azureResourceGroupOrDefault(e.azureRGFromTags(v.Tags)), location: region}
+
 		out = append(out, Resource{
 			Provider: e.provider, Service: ServiceNetworking, Type: TypeVPC,
-			ID:     v.ID,
-			ARN:    e.networkARN(netKindVPC, v.ID, e.azureRGFromTags(v.Tags)),
-			Region: e.azureNetLocation(ctx, azMeta, netKindVPC, v.ID), Tags: copyTags(v.Tags),
+			ID: id, ARN: arn, Region: region, Tags: copyTags(v.Tags),
 			Properties: props,
 		})
 	}
@@ -546,13 +618,16 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 			props = map[string]any{"addressPrefix": s.CIDRBlock}
 		}
 
-		out = append(out, Resource{
+		row := Resource{
 			Provider: e.provider, Service: ServiceNetworking, Type: TypeSubnet,
 			ID:     s.ID,
 			ARN:    e.networkARN(netKindSubnet, s.ID, e.azureRGFromTags(s.Tags)),
 			Region: e.region, Tags: copyTags(s.Tags),
 			Properties: props,
-		})
+		}
+		e.azureSubnetIdentity(&row, s.VPCID, vnets)
+
+		out = append(out, row)
 	}
 
 	sgs, err := e.drivers.Networking.DescribeSecurityGroups(ctx, nil)
@@ -561,13 +636,20 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	}
 
 	for _, sg := range sgs {
+		id, arn := e.netIdentity(netKindSecurityGroup, sg.ID, sg.Tags, azureNSGNameTag)
 		out = append(out, Resource{
 			Provider: e.provider, Service: ServiceNetworking, Type: TypeSecurityGroup,
-			ID:     sg.ID,
-			ARN:    e.networkARN(netKindSecurityGroup, sg.ID, e.azureRGFromTags(sg.Tags)),
+			ID: id, ARN: arn,
 			Region: e.azureNetLocation(ctx, azMeta, netKindSecurityGroup, sg.ID), Tags: copyTags(sg.Tags),
 		})
 	}
+
+	firewalls, err := e.walkGCPFirewalls(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("walkNetworking firewalls: %w", err)
+	}
+
+	out = append(out, firewalls...)
 
 	eips, err := e.drivers.Networking.DescribeAddresses(ctx, nil)
 	if err != nil {
@@ -580,11 +662,11 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 			props = map[string]any{"publicIPAllocationMethod": eip.AllocationMethod}
 		}
 
+		id, arn := e.netIdentity(netKindElasticIP, eip.AllocationID, eip.Tags, azurePublicIPNameTag)
 		out = append(out, Resource{
 			Provider: e.provider, Service: ServiceNetworking, Type: TypeElasticIP,
-			ID:     eip.AllocationID,
-			ARN:    e.networkARN(netKindElasticIP, eip.AllocationID, e.azureRGFromTags(eip.Tags)),
-			Region: e.region, Tags: copyTags(eip.Tags),
+			ID: id, ARN: arn,
+			Region: firstNonEmpty(eip.Location, e.region), Tags: copyTags(eip.Tags),
 			SKU:        eip.SKU,
 			Properties: props,
 		})
@@ -596,11 +678,11 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	}
 
 	for _, ng := range natgws {
+		id, arn := e.netIdentity(netKindNATGateway, ng.ID, ng.Tags, azureNATGatewayNameTag)
 		out = append(out, Resource{
 			Provider: e.provider, Service: ServiceNetworking, Type: TypeNATGateway,
-			ID:     ng.ID,
-			ARN:    e.networkARN(netKindNATGateway, ng.ID, e.azureRGFromTags(ng.Tags)),
-			Region: e.region, Tags: copyTags(ng.Tags),
+			ID: id, ARN: arn,
+			Region: firstNonEmpty(ng.Location, e.region), Tags: copyTags(ng.Tags),
 		})
 	}
 
@@ -638,10 +720,10 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	}
 
 	for _, rt := range rts {
+		id, arn := e.netIdentity(netKindRouteTable, rt.ID, rt.Tags, azureRouteTableNameTag)
 		out = append(out, Resource{
 			Provider: e.provider, Service: ServiceNetworking, Type: TypeRouteTable,
-			ID:     rt.ID,
-			ARN:    e.networkARN(netKindRouteTable, rt.ID, e.azureRGFromTags(rt.Tags)),
+			ID: id, ARN: arn,
 			Region: e.azureNetLocation(ctx, azMeta, netKindRouteTable, rt.ID), Tags: copyTags(rt.Tags),
 		})
 	}
@@ -656,6 +738,31 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	out = append(out, e.walkApplicationSecurityGroups(ctx)...)
 
 	return append(out, e.walkPublicIPPrefixes(ctx)...), nil
+}
+
+// walkGCPFirewalls lists the GCP firewall rules, which take the place of
+// security groups there. The other clouds have none.
+func (e *Engine) walkGCPFirewalls(ctx context.Context) ([]Resource, error) {
+	svc, ok := netdriver.NetworkingAs[netdriver.GCPFirewalls](e.drivers.Networking)
+	if !ok {
+		return nil, nil
+	}
+
+	rules, err := svc.ListGCPFirewalls(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]Resource, 0, len(rules))
+
+	for i := range rules {
+		out = append(out, Resource{
+			Provider: e.provider, Service: ServiceNetworking, Type: TypeSecurityGroup,
+			ID: rules[i].ID, ARN: e.networkARN(netKindSecurityGroup, rules[i].ID, ""), Region: e.region,
+		})
+	}
+
+	return out, nil
 }
 
 // walkPublicIPPrefixes adds Azure public IP prefixes when the driver models them
@@ -728,6 +835,10 @@ func (e *Engine) walkApplicationSecurityGroups(ctx context.Context) []Resource {
 // nothing rather than failing the whole walk: a cloud that has no interfaces
 // has none to discover, which is not an error.
 func (e *Engine) walkNetworkInterfaces(ctx context.Context) ([]Resource, error) {
+	if azNICs, ok := e.drivers.Networking.(netdriver.AzureNetworkInterfaces); ok && e.provider == ProviderAzure {
+		return e.walkAzureNetworkInterfaces(ctx, azNICs)
+	}
+
 	enisDriver, ok := e.drivers.Networking.(netdriver.NetworkInterfaces)
 	if !ok {
 		return nil, nil
@@ -761,9 +872,18 @@ func (e *Engine) walkStorage(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkStorage: %w", err)
 	}
 
-	out := make([]Resource, 0, len(buckets))
+	out, accounts, err := e.walkStorageAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, b := range buckets {
+		// A legacy default-namespace container that shares an account's name
+		// is reported once, as the account.
+		if accounts[b.Name] {
+			continue
+		}
+
 		tags, tagErr := e.drivers.Storage.GetBucketTagging(ctx, b.Name)
 		if tagErr != nil {
 			// NotFound means the bucket was deleted between ListBuckets and
@@ -788,7 +908,11 @@ func (e *Engine) walkStorage(ctx context.Context) ([]Resource, error) {
 			Region: region, Tags: tags,
 		}
 
-		if err := e.applyStorageAttrs(ctx, &res, b.Name); err != nil {
+		if err := e.applyStorageAttrs(ctx, &res, b.Name, e.storageBucketARN); err != nil {
+			return nil, err
+		}
+
+		if err := e.applyStoredBytes(ctx, &res); err != nil {
 			return nil, err
 		}
 
@@ -798,13 +922,79 @@ func (e *Engine) walkStorage(ctx context.Context) ([]Resource, error) {
 	return out, nil
 }
 
+// walkStorageAccounts emits one row per storage account for a driver that
+// models accounts as their own resource (Azure), and returns the set of
+// account names. Other drivers contribute nothing.
+func (e *Engine) walkStorageAccounts(ctx context.Context) ([]Resource, map[string]bool, error) {
+	lister, ok := e.drivers.Storage.(storagedriver.AzureStorageAccounts)
+	if !ok {
+		return nil, nil, nil
+	}
+
+	accounts, err := lister.ListStorageAccounts(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("walkStorage accounts: %w", err)
+	}
+
+	out := make([]Resource, 0, len(accounts))
+	names := make(map[string]bool, len(accounts))
+
+	for i := range accounts {
+		a := &accounts[i]
+		names[a.Name] = true
+
+		res := Resource{
+			Provider: e.provider, Service: ServiceStorage, Type: TypeBucket,
+			ID:     a.Name,
+			ARN:    e.storageAccountARN(a.Name, a.ResourceGroup),
+			Region: e.region, Tags: map[string]string{},
+		}
+
+		if attrer, ok := e.drivers.Storage.(storagedriver.BucketAttributes); ok {
+			if attrs, aErr := attrer.BucketAttributes(ctx, a.Name); aErr == nil && len(attrs.Tags) > 0 {
+				res.Tags = copyTags(attrs.Tags)
+			}
+		}
+
+		if err := e.applyStorageAttrs(ctx, &res, a.Name, e.storageAccountARN); err != nil {
+			return nil, nil, err
+		}
+
+		if err := e.applyStoredBytes(ctx, &res); err != nil {
+			return nil, nil, err
+		}
+
+		out = append(out, res)
+	}
+
+	return out, names, nil
+}
+
+// applyStoredBytes records what the bucket res stores, for a driver that can
+// tell. A bucket deleted since it was listed stores nothing.
+func (e *Engine) applyStoredBytes(ctx context.Context, res *Resource) error {
+	usage, ok := e.drivers.Storage.(storagedriver.BucketUsage)
+	if !ok {
+		return nil
+	}
+
+	stored, err := usage.StoredBytes(ctx, res.ID)
+	if err != nil && !cerrors.IsNotFound(err) {
+		return fmt.Errorf("walkStorage usage %q: %w", res.ID, err)
+	}
+
+	res.StoredBytes = stored
+
+	return nil
+}
+
 // applyStorageAttrs folds a bucket's optional storage-account attributes onto
 // res: SKU/kind/access-tier for cost discovery, plus (for Azure) the account's
 // real resource group and region, since the cross-cloud bucket carries neither.
 // These keep ARG / exportTemplate from reporting "default"/us-east-1. A non-nil
 // error is load-bearing (a silent drop would lose the cost fields), so it
 // propagates. Providers without the capability leave res unchanged.
-func (e *Engine) applyStorageAttrs(ctx context.Context, res *Resource, name string) error {
+func (e *Engine) applyStorageAttrs(ctx context.Context, res *Resource, name string, arnOf func(name, rg string) string) error {
 	attrer, ok := e.drivers.Storage.(storagedriver.BucketAttributes)
 	if !ok {
 		return nil
@@ -819,7 +1009,7 @@ func (e *Engine) applyStorageAttrs(ctx context.Context, res *Resource, name stri
 	res.Kind = a.Kind
 
 	if a.ResourceGroup != "" {
-		res.ARN = e.storageBucketARN(name, a.ResourceGroup)
+		res.ARN = arnOf(name, a.ResourceGroup)
 	}
 
 	if a.Location != "" {
@@ -1225,6 +1415,12 @@ func putInt(m map[string]any, key string, val int) {
 	}
 }
 
+func putFloat(m map[string]any, key string, val float64) {
+	if val > 0 {
+		m[key] = val
+	}
+}
+
 func zonesOf(zone string) []string {
 	if zone == "" {
 		return nil
@@ -1324,6 +1520,10 @@ func keyVaultARMID(v *secretsdriver.KVVaultInfo) string {
 // walkContainerRegistry surfaces container repositories (ECR / Artifact Registry
 // / ACR) so they appear in the inventory/search APIs.
 func (e *Engine) walkContainerRegistry(ctx context.Context) ([]Resource, error) {
+	if regs, ok := e.drivers.ContainerReg.(crdriver.AzureRegistryManager); ok && e.provider == ProviderAzure {
+		return e.walkAzureRegistries(ctx, regs)
+	}
+
 	repos, err := e.drivers.ContainerReg.ListRepositories(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("walkContainerRegistry: %w", err)

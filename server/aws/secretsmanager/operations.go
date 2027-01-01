@@ -21,26 +21,60 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		Tags:               tagsToMap(req.Tags),
 		KMSKeyID:           req.KmsKeyID,
 		ClientRequestToken: req.ClientRequestToken,
+		AddReplicaRegions:  replicaRegionsToDriver(req.AddReplicaRegions),
 	}, secretValue(req.SecretString, req.SecretBinary))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	// The driver seeds the initial version internally; fetch it so the
+	// The driver seeds the initial version internally; look it up so the
 	// response carries the VersionId real Secrets Manager returns.
 	out := createSecretResponse{ARN: info.ResourceID, Name: info.Name}
-	if ver, verr := h.secrets.GetSecretValue(r.Context(), info.Name, ""); verr == nil {
-		out.VersionID = ver.VersionID
+	if len(info.ReplicationStatus) > 0 {
+		out.ReplicationStatus = toReplicationStatusJSON(info.ReplicationStatus)
+	}
+
+	if versionID := h.currentVersionID(r, info.Name); versionID != "" {
+		out.VersionID = versionID
 
 		if isBinary(req.SecretString, req.SecretBinary) {
-			if st, ok := h.secrets.(secretStager); ok {
-				_ = st.MarkVersionBinary(r.Context(), info.Name, ver.VersionID)
+			if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
+				_ = st.MarkVersionBinary(r.Context(), info.Name, versionID)
 			}
 		}
 	}
 
 	wire.WriteJSON(w, out)
+}
+
+// currentVersionID returns the id of the version carrying AWSCURRENT ("" when
+// there is none). With the AWS staging surface it reads the staging index, so
+// CreateSecret's own lookup is not a retrieval of the value and does not stamp
+// LastAccessedDate; other drivers fall back to a portable value read.
+func (h *Handler) currentVersionID(r *http.Request, name string) string {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
+		stages, err := st.SecretVersionStages(r.Context(), name)
+		if err != nil {
+			return ""
+		}
+
+		for id, labels := range stages {
+			for _, l := range labels {
+				if l == stageCurrent {
+					return id
+				}
+			}
+		}
+
+		return ""
+	}
+
+	if ver, err := h.secrets.GetSecretValue(r.Context(), name, ""); err == nil {
+		return ver.VersionID
+	}
+
+	return ""
 }
 
 func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +88,7 @@ func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	// The AWS provider honors RecoveryWindowInDays / ForceDeleteWithoutRecovery
 	// and validates them; drivers without the stager surface fall back to a
 	// plain soft delete.
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		h.deleteSecretFallback(w, r, name)
 		return
@@ -97,7 +131,7 @@ func (h *Handler) describeSecret(w http.ResponseWriter, r *http.Request) {
 	// DescribeSecret keeps working for a secret scheduled for deletion (returning
 	// a DeletedDate); only a missing secret is ResourceNotFoundException. Use the
 	// stager's metadata read, which does not error on the soft-deleted state.
-	st, isStager := h.secrets.(secretStager)
+	st, isStager := h.secrets.(secretsdriver.SecretVersions)
 
 	var (
 		info *secretsdriver.SecretInfo
@@ -116,6 +150,9 @@ func (h *Handler) describeSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := toSecretListEntry(info)
+	if len(info.ReplicationStatus) > 0 {
+		out.ReplicationStatus = toReplicationStatusJSON(info.ReplicationStatus)
+	}
 
 	if isStager {
 		if stages, serr := st.SecretVersionStages(r.Context(), name); serr == nil {
@@ -135,7 +172,7 @@ func (h *Handler) describeSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) restoreSecret(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -166,7 +203,7 @@ func respondSecretRef(
 }
 
 func (h *Handler) rotateSecret(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -205,7 +242,7 @@ func (h *Handler) rotateSecret(w http.ResponseWriter, r *http.Request) {
 // RotationLambdaARN/RotationRules are left in place, so a later RotateSecret
 // can re-enable rotation without re-supplying them.
 func (h *Handler) cancelRotateSecret(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -225,67 +262,50 @@ func (h *Handler) cancelRotateSecret(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, rotateSecretResponse{ARN: info.ResourceID, Name: info.Name, VersionID: versionID})
 }
 
-func (*Handler) getRandomPassword(w http.ResponseWriter, r *http.Request) {
-	var req getRandomPasswordRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	pw, err := randomPassword(req)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, getRandomPasswordResponse{RandomPassword: pw})
-}
-
 func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 	var req listSecretsRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	infos, err := h.secrets.ListSecrets(r.Context())
+	res, err := h.listPage(r, listOptions(&req))
 	if err != nil {
-		writeErr(w, err)
+		writeListErr(w, err)
 		return
 	}
 
-	// A stable order (by name) keeps the offset-based NextToken valid across pages.
-	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
+	page, next := res.Secrets, res.NextToken
 
-	filtered := infos[:0:0]
+	entries := make([]secretListEntryJSON, 0, len(page))
 
-	for i := range infos {
-		if matchesSecretFilters(&infos[i], req.Filters) {
-			filtered = append(filtered, infos[i])
-		}
-	}
-
-	start, end, next, err := pageWindow(req.NextToken, req.MaxResults, len(filtered))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	st, isStager := h.secrets.(secretStager)
-
-	entries := make([]secretListEntryJSON, 0, end-start)
-
-	for i := start; i < end; i++ {
-		entry := toSecretListEntry(&filtered[i])
-
-		if isStager {
-			if rot, rerr := st.SecretRotationDetails(r.Context(), filtered[i].Name); rerr == nil {
-				applyRotationInfo(&entry, rot)
-			}
-		}
-
-		entries = append(entries, entry)
+	for i := range page {
+		entries = append(entries, h.listEntry(r, &page[i]))
 	}
 
 	wire.WriteJSON(w, listSecretsResponse{SecretList: entries, NextToken: next})
+}
+
+// listEntry renders one ListSecrets entry: the secret's metadata plus, when
+// the AWS staging surface is available, its rotation details and (for a
+// secret scheduled for deletion, only listed with IncludePlannedDeletion) its
+// DeletedDate, as DescribeSecret reports them.
+func (h *Handler) listEntry(r *http.Request, info *secretsdriver.SecretInfo) secretListEntryJSON {
+	entry := toSecretListEntry(info)
+
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
+	if !ok {
+		return entry
+	}
+
+	if rot, err := st.SecretRotationDetails(r.Context(), info.Name); err == nil {
+		applyRotationInfo(&entry, rot)
+	}
+
+	if date, deleted := st.SecretDeletionDate(r.Context(), info.Name); deleted {
+		entry.DeletedDate = epochSeconds(date)
+	}
+
+	return entry
 }
 
 func (h *Handler) getSecretValue(w http.ResponseWriter, r *http.Request) {
@@ -333,7 +353,7 @@ func (h *Handler) getSecretValue(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getVersion(
 	r *http.Request, name, versionID, stage string,
 ) (*secretsdriver.SecretVersion, error) {
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		return st.GetSecretValueStage(r.Context(), name, versionID, stage)
 	}
 
@@ -346,7 +366,7 @@ func (h *Handler) getVersion(
 // returns nil for providers without the staging surface, letting callers fall
 // back to the coarse current/previous heuristic.
 func (h *Handler) versionStages(r *http.Request, name string) map[string][]string {
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		if m, err := st.SecretVersionStages(r.Context(), name); err == nil {
 			return m
 		}
@@ -372,22 +392,7 @@ func (h *Handler) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Real Secrets Manager requires exactly one of SecretString/SecretBinary;
-	// PutSecretValue exists only to add a new version's content.
-	if req.SecretString == "" && len(req.SecretBinary) == 0 {
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"InvalidParameterException", "You must provide a value for either SecretString or SecretBinary")
-
-		return
-	}
-
 	name := resolveSecretID(req.SecretID)
-
-	info, err := h.secrets.GetSecret(r.Context(), name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
 
 	ver, err := h.putSecretVersion(r, name, &req)
 	if err != nil {
@@ -395,8 +400,14 @@ func (h *Handler) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	info, err := h.secrets.GetSecret(r.Context(), name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if isBinary(req.SecretString, req.SecretBinary) {
-		if st, ok := h.secrets.(secretStager); ok {
+		if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 			_ = st.MarkVersionBinary(r.Context(), name, ver.VersionID)
 		}
 	}
@@ -417,7 +428,7 @@ func (h *Handler) putSecretVersion(
 ) (*secretsdriver.SecretVersion, error) {
 	value := secretValue(req.SecretString, req.SecretBinary)
 
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		return st.PutSecretValueStaged(r.Context(), name, value, req.ClientRequestToken, req.VersionStages)
 	}
 
@@ -445,7 +456,7 @@ func (h *Handler) listSecretVersionIDs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Only the current version carries AWSCURRENT and only the immediately
-	// superseded one carries AWSPREVIOUS; older versions are deprecated (no
+	// superseded one carries AWSPREVIOUS; earlier versions are deprecated (no
 	// staging labels) and are omitted unless IncludeDeprecated is set.
 	stageMap := h.versionStages(r, name)
 
@@ -486,7 +497,7 @@ func (h *Handler) listSecretVersionIDs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request) {
-	mut, ok := h.secrets.(secretMutator)
+	mut, ok := h.secrets.(secretsdriver.SecretUpdater)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -511,7 +522,7 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request) {
 // finishSecret step of the AWS rotation contract). It requires the AWS staging
 // surface; providers without it report the operation as unsupported.
 func (h *Handler) updateSecretVersionStage(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -533,7 +544,7 @@ func (h *Handler) updateSecretVersionStage(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
-	mut, ok := h.secrets.(secretMutator)
+	mut, ok := h.secrets.(secretsdriver.SecretUpdater)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -553,7 +564,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request) {
-	mut, ok := h.secrets.(secretMutator)
+	mut, ok := h.secrets.(secretsdriver.SecretUpdater)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return

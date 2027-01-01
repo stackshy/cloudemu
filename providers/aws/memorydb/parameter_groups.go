@@ -154,7 +154,7 @@ func (m *Mock) DeleteParameterGroup(_ context.Context, name string) (*mdbdriver.
 	}
 
 	if m.clusterUsesParameterGroup(name) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "parameter group %q is in use by a cluster", name)
+		return nil, inUse(mdbdriver.FaultInvalidParameterGroupState, "parameter group %q is in use by a cluster", name)
 	}
 
 	m.parameterGroups.Delete(name)

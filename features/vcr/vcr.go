@@ -26,6 +26,9 @@ var errUnknownMode = errors.New("vcr: mode must be \"record\" or \"replay\"")
 // errCassettePathRequired is returned when Options.CassettePath is empty.
 var errCassettePathRequired = errors.New("vcr: cassette path is required")
 
+// errClockRequired is returned in record mode when Options.Clock is nil.
+var errClockRequired = errors.New("vcr: Clock is required in record mode")
+
 // ParseMode validates a mode string (e.g. from a CLI flag). Empty is rejected;
 // callers that treat empty as "VCR off" should check that before calling.
 func ParseMode(s string) (Mode, error) {
@@ -44,7 +47,7 @@ type Options struct {
 	Mode         Mode         // record or replay
 	CassettePath string       // file the cassette is loaded from (replay) / saved to (record)
 	Strict       bool         // replay only: on no match, 501 instead of falling through to the real handler
-	Clock        config.Clock // timestamp source for a new cassette (default RealClock)
+	Clock        config.Clock // timestamp source for a new cassette; required in record mode
 }
 
 // VCR is the record/replay engine shared across every wrapped handler. One VCR
@@ -82,12 +85,11 @@ func New(opts Options) (*VCR, error) {
 
 		v.cassette = c
 	case ModeRecord:
-		clock := opts.Clock
-		if clock == nil {
-			clock = config.RealClock{}
+		if opts.Clock == nil {
+			return nil, errClockRequired
 		}
 
-		v.cassette = &Cassette{RecordedAt: clock.Now()}
+		v.cassette = &Cassette{RecordedAt: opts.Clock.Now()}
 	}
 
 	return v, nil
@@ -125,7 +127,7 @@ func (v *VCR) record(next http.Handler, provider string) http.Handler {
 			Request: requestKey(provider, r.Method, r.URL, body),
 			Response: Response{
 				Status:  cw.status,
-				Headers: recordableHeaders(cw.Header()),
+				Headers: recordableHeaders(cw.Header(), r.Method),
 				Body:    cw.body.Bytes(),
 			},
 		})
@@ -175,8 +177,10 @@ func drainBody(r *http.Request) []byte {
 	return body
 }
 
-// writeRecorded writes a recorded response verbatim. Content-Length is left to
-// the transport (it was dropped at record time), so it always matches the body.
+// writeRecorded writes a recorded response verbatim. For a bodied response
+// Content-Length is left to the transport (it was dropped at record time), so it
+// always matches the body; a HEAD response carries its recorded Content-Length
+// because it has no body to derive one from.
 func writeRecorded(w http.ResponseWriter, resp Response) {
 	for k, vals := range resp.Headers {
 		for _, val := range vals {
@@ -224,17 +228,44 @@ type captureWriter struct {
 	wroteHeader bool
 }
 
+// WriteHeader records the status and sends the headers. Only the first call
+// counts, as with net/http.
 func (c *captureWriter) WriteHeader(code int) {
-	if !c.wroteHeader {
-		c.status = code
-		c.wroteHeader = true
-	}
-
-	c.ResponseWriter.WriteHeader(code)
+	_, _ = c.send(code, nil, false)
 }
 
+// Write records the body chunk and forwards it, sending a 200 first if the
+// handler did not set a status.
 func (c *captureWriter) Write(b []byte) (int, error) {
 	c.body.Write(b)
 
-	return c.ResponseWriter.Write(b)
+	return c.send(http.StatusOK, b, true)
+}
+
+// send is the only path to the live writer. Before the headers go out it pins
+// a concrete content type (the handler's, else a non-active default) and
+// nosniff on that writer, like writeRecorded does on replay, so a browser
+// cannot read the forwarded body as HTML.
+func (c *captureWriter) send(code int, b []byte, hasBody bool) (int, error) {
+	w := c.ResponseWriter
+
+	if !c.wroteHeader {
+		c.status = code
+		c.wroteHeader = true
+
+		ct := w.Header().Get("Content-Type")
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(code)
+	}
+
+	if !hasBody {
+		return 0, nil
+	}
+
+	return w.Write(b)
 }

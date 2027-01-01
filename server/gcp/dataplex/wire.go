@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
 )
@@ -38,13 +40,23 @@ type operationJSON struct {
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
-// decodeBody reads the request body once and returns the caller-supplied fields
+// decodeBody reads the request body once, rewrites numeric enums to their
+// value names, and returns the caller-supplied fields
 // with the output-only keys stripped. The trailing segment of any body `name` is
 // returned so a create can fall back to it when the id query param is absent.
-func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+func decodeBody(
+	w http.ResponseWriter, r *http.Request, enums gcpenum.Fields,
+) (fields map[string]json.RawMessage, bodyName string, ok bool) {
+	in, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
+		return nil, "", false
+	}
+
+	// The gapic REST client sends enums as numbers; store the value names.
+	raw, err := gcpenum.Normalize(in, enums)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, "", false
 	}
 
@@ -52,7 +64,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -97,7 +109,7 @@ func resourceName(r *dpdriver.Resource) string {
 func renderResource(rt *route, lvl *level, r *dpdriver.Resource) (json.RawMessage, error) {
 	m := make(map[string]json.RawMessage, len(r.Fields)+minComputedFields)
 	for k, v := range r.Fields {
-		m[k] = v
+		m[k] = storedEnumNames(lvl.enums, k, v)
 	}
 
 	if err := putJSON(m, "name", resourceName(r)); err != nil {
@@ -119,12 +131,33 @@ func renderResource(rt *route, lvl *level, r *dpdriver.Resource) (json.RawMessag
 	return json.Marshal(m)
 }
 
+// storedEnumNames renders the stored top-level field k with any numeric enum
+// in it as its value name. Fields stored before request bodies were normalized
+// can hold numbers; only the response changes, never the stored bytes.
+func storedEnumNames(enums gcpenum.Fields, k string, v json.RawMessage) json.RawMessage {
+	if e, ok := enums[k]; ok {
+		if name, known := gcpenum.Name(v, e); known {
+			if out, err := json.Marshal(name); err == nil {
+				return out
+			}
+		}
+
+		return v
+	}
+
+	if sub := gcpenum.Sub(enums, k); sub != nil {
+		return gcpenum.NormalizeStored(v, sub)
+	}
+
+	return v
+}
+
 // writeResource renders a driver resource and writes it as the HTTP response
 // (get).
 func writeResource(w http.ResponseWriter, rt *route, lvl *level, res *dpdriver.Resource) {
 	raw, err := renderResource(rt, lvl, res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -135,26 +168,22 @@ func writeResource(w http.ResponseWriter, rt *route, lvl *level, res *dpdriver.R
 
 // writeResourceOperation writes a completed operation carrying the resource as its
 // Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, rt *route, lvl *level, op *dpdriver.Operation, res *dpdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, rt *route, lvl *level, op *dpdriver.Operation, res *dpdriver.Resource) {
 	raw, err := renderResource(rt, lvl, res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw, lvl.typeURL)))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw, lvl.typeURL)})
 }
 
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
-}
+// emptyResponse is google.protobuf.Empty wrapped as an Any, a delete
+// operation's response. The gapic Delete*Operation Wait rejects a done
+// operation without one ("unsupported result type <nil>").
+//
+//nolint:gochecknoglobals // immutable wire constant
+var emptyResponse = json.RawMessage(`{"@type":"type.googleapis.com/google.protobuf.Empty"}`)
 
 // responseAny wraps a resource JSON object as a google.protobuf.Any (adding the
 // "@type" discriminator), the shape a completed operation's `response` carries. A

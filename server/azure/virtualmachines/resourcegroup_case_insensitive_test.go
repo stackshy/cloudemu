@@ -9,6 +9,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -21,6 +22,7 @@ import (
 // overlay was keyed by the request-path casing, so it also missed.
 func TestVMResourceGroupCaseInsensitive(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -34,7 +36,10 @@ func TestVMResourceGroupCaseInsensitive(t *testing.T) {
 	poller, err := client.BeginCreateOrUpdate(ctx, "rg-1", "case-vm",
 		armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
+				OSProfile:      &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
@@ -107,6 +112,7 @@ func TestVMResourceGroupCaseInsensitive(t *testing.T) {
 // getScaleSet compared the name with an exact "==", spuriously 404ing.
 func TestScaleSetResourceNameCaseInsensitive(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -114,7 +120,7 @@ func TestScaleSetResourceNameCaseInsensitive(t *testing.T) {
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	client, err := armcompute.NewVirtualMachineScaleSetsClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatalf("NewVirtualMachineScaleSetsClient: %v", err)
 	}

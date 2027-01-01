@@ -42,16 +42,31 @@ func (m *Mock) CreateGrant(_ context.Context, in driver.CreateGrantInput) (strin
 		return "", "", errors.New(errors.InvalidArgument, "GranteePrincipal is required")
 	}
 
+	if err := validateGrantPrincipal("GranteePrincipal", in.GranteePrincipal); err != nil {
+		return "", "", err
+	}
+
+	if in.RetiringPrincipal != "" {
+		if err := validateGrantPrincipal("RetiringPrincipal", in.RetiringPrincipal); err != nil {
+			return "", "", err
+		}
+	}
+
 	if len(in.Operations) == 0 {
 		return "", "", errors.New(errors.InvalidArgument, "at least one grant operation is required")
 	}
 
-	grantID := idgen.GenerateID("")
-	token := "grant-token-" + idgen.GenerateID("")
+	grantID, err := idgen.KMSGrantID()
+	if err != nil {
+		return "", "", errors.Newf(errors.Internal, "generate grant id: %v", err)
+	}
 
-	kd.mu.RLock()
+	token, err := idgen.KMSGrantToken()
+	if err != nil {
+		return "", "", errors.Newf(errors.Internal, "generate grant token: %v", err)
+	}
+
 	keyID := kd.meta.KeyID
-	kd.mu.RUnlock()
 
 	m.grants.Set(grantID, &driver.Grant{
 		GrantID:           grantID,
@@ -165,7 +180,7 @@ func (m *Mock) EnableKeyRotation(_ context.Context, keyID string, rotationPeriod
 	}
 
 	return m.mutateKey(keyID, func(kd *keyData) error {
-		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin == driver.OriginExternal {
+		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin != driver.OriginAWSKMS {
 			return driver.ErrUnsupportedOperation
 		}
 
@@ -173,7 +188,7 @@ func (m *Mock) EnableKeyRotation(_ context.Context, keyID string, rotationPeriod
 		// state: a disabled key reports DisabledException and a pending-deletion
 		// key reports KMSInvalidStateException, matching real KMS's key-state
 		// table. Real KMS silently no-ops none of these. It rejects them.
-		if err := requireUsable(kd); err != nil {
+		if err := m.requireUsable(kd); err != nil {
 			return err
 		}
 
@@ -187,11 +202,11 @@ func (m *Mock) EnableKeyRotation(_ context.Context, keyID string, rotationPeriod
 // DisableKeyRotation turns off automatic rotation.
 func (m *Mock) DisableKeyRotation(_ context.Context, keyID string) error {
 	return m.mutateKey(keyID, func(kd *keyData) error {
-		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin == driver.OriginExternal {
+		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin != driver.OriginAWSKMS {
 			return driver.ErrUnsupportedOperation
 		}
 
-		if err := requireUsable(kd); err != nil {
+		if err := m.requireUsable(kd); err != nil {
 			return err
 		}
 
@@ -207,9 +222,6 @@ func (m *Mock) GetKeyRotationStatus(_ context.Context, keyID string) (*driver.Ro
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	st := &driver.RotationStatus{
 		KeyID:                 kd.meta.KeyID,
@@ -237,20 +249,17 @@ func (m *Mock) ListKeyRotations(_ context.Context, keyID string) ([]driver.Rotat
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	return append([]driver.RotationEvent(nil), kd.rotations...), nil
 }
 
 // RotateKeyOnDemand rotates the key material now and records the rotation.
 func (m *Mock) RotateKeyOnDemand(_ context.Context, keyID string) error {
 	return m.mutateKey(keyID, func(kd *keyData) error {
-		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin == driver.OriginExternal {
+		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin != driver.OriginAWSKMS {
 			return driver.ErrUnsupportedOperation
 		}
 
-		if err := requireUsable(kd); err != nil {
+		if err := m.requireUsable(kd); err != nil {
 			return err
 		}
 
@@ -284,9 +293,6 @@ func (m *Mock) GetKeyPolicy(_ context.Context, keyID, policyName string) (string
 	if err != nil {
 		return "", err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	doc, ok := kd.policies[name]
 	if !ok {
@@ -324,9 +330,6 @@ func (m *Mock) ListKeyPolicies(_ context.Context, keyID string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	out := make([]string, 0, len(kd.policies))
 	for name := range kd.policies {

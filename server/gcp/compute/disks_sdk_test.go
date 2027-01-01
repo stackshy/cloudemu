@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -38,8 +39,8 @@ func newDisksSDKClient(t *testing.T, ts *httptest.Server) *gcpcompute.DisksClien
 // TestSDKDiskRoundTrip drives the disk lifecycle (insert → get → list →
 // delete) using a real cloud.google.com/go DisksClient.
 func TestSDKDiskRoundTrip(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -119,8 +120,8 @@ func ptrInt64(v int64) *int64 { return &v }
 func newGCPServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -306,8 +307,9 @@ func TestSDKDiskAggregatedListSpansZones(t *testing.T) {
 	}
 }
 
-// TestSDKDiskSourceImageReflected proves disks.get echoes sourceImage and a
-// derived sourceImageId (previously dropped).
+// TestSDKDiskSourceImageReflected proves disks.get reports sourceImage and a
+// derived sourceImageId (previously dropped). A public family reference is
+// stored as the full URL of the image it resolved to, as GCE does.
 func TestSDKDiskSourceImageReflected(t *testing.T) {
 	ts := newGCPServer(t)
 	client := newDisksSDKClient(t, ts)
@@ -328,8 +330,9 @@ func TestSDKDiskSourceImageReflected(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	if got.GetSourceImage() != srcImage {
-		t.Errorf("sourceImage=%q want %q", got.GetSourceImage(), srcImage)
+	const wantImage = "https://www.googleapis.com/compute/v1/projects/debian-cloud/global/images/debian-12-bookworm-v20250415"
+	if got.GetSourceImage() != wantImage {
+		t.Errorf("sourceImage=%q want %q", got.GetSourceImage(), wantImage)
 	}
 
 	if got.GetSourceImageId() == "" {

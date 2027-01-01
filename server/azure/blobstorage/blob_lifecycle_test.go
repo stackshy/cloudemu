@@ -238,8 +238,8 @@ func TestFullLifecycle(t *testing.T) {
 		t.Fatalf("DeleteContainer: %v", err)
 	}
 
-	if _, err := env.client.DownloadStream(ctx, cName, "doc.txt", nil); !bloberror.HasCode(err, bloberror.BlobNotFound) {
-		t.Errorf("download after container delete: err=%v want BlobNotFound", err)
+	if _, err := env.client.DownloadStream(ctx, cName, "doc.txt", nil); !bloberror.HasCode(err, bloberror.ContainerNotFound) {
+		t.Errorf("download after container delete: err=%v want ContainerNotFound", err)
 	}
 }
 
@@ -249,22 +249,22 @@ func TestOverwriteReplacesBlob(t *testing.T) {
 	env := newSuiteEnv(t)
 	ctx := context.Background()
 
-	if _, err := env.client.CreateContainer(ctx, "ow", nil); err != nil {
+	if _, err := env.client.CreateContainer(ctx, "owr", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := env.client.UploadBuffer(ctx, "ow", "k", []byte("v1"), nil); err != nil {
+	if _, err := env.client.UploadBuffer(ctx, "owr", "k", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer v1: %v", err)
 	}
 
-	bc := env.client.ServiceClient().NewContainerClient("ow").NewBlobClient("k")
+	bc := env.client.ServiceClient().NewContainerClient("owr").NewBlobClient("k")
 
 	p1, err := bc.GetProperties(ctx, nil)
 	if err != nil {
 		t.Fatalf("GetProperties v1: %v", err)
 	}
 
-	if _, err := env.client.UploadBuffer(ctx, "ow", "k", []byte("v2 different"), nil); err != nil {
+	if _, err := env.client.UploadBuffer(ctx, "owr", "k", []byte("v2 different"), nil); err != nil {
 		t.Fatalf("UploadBuffer v2: %v", err)
 	}
 
@@ -273,7 +273,7 @@ func TestOverwriteReplacesBlob(t *testing.T) {
 		t.Fatalf("GetProperties v2: %v", err)
 	}
 
-	if got := env.download(ctx, t, "ow", "k"); string(got) != "v2 different" {
+	if got := env.download(ctx, t, "owr", "k"); string(got) != "v2 different" {
 		t.Errorf("body after overwrite=%q want %q", got, "v2 different")
 	}
 
@@ -508,16 +508,14 @@ func TestErrorCases(t *testing.T) {
 		t.Errorf("delete missing blob: err=%v want BlobNotFound", err)
 	}
 
-	// Get blob from a nonexistent container. NOTE emulator quirk: the driver
-	// NotFound maps uniformly to BlobNotFound, never ContainerNotFound (real
-	// Azure returns ContainerNotFound here).
-	if _, err := env.client.DownloadStream(ctx, "no-such-container", "k", nil); !bloberror.HasCode(err, bloberror.BlobNotFound) {
-		t.Errorf("download from missing container: err=%v want BlobNotFound (emulator maps all NotFound)", err)
+	// Get blob from a nonexistent container is ContainerNotFound.
+	if _, err := env.client.DownloadStream(ctx, "no-such-container", "k", nil); !bloberror.HasCode(err, bloberror.ContainerNotFound) {
+		t.Errorf("download from missing container: err=%v want ContainerNotFound", err)
 	}
 
-	// Delete nonexistent container -> same uniform NotFound mapping.
-	if _, err := env.client.DeleteContainer(ctx, "no-such-container", nil); !bloberror.HasCode(err, bloberror.BlobNotFound) {
-		t.Errorf("delete missing container: err=%v want BlobNotFound (emulator maps all NotFound)", err)
+	// Delete nonexistent container is ContainerNotFound.
+	if _, err := env.client.DeleteContainer(ctx, "no-such-container", nil); !bloberror.HasCode(err, bloberror.ContainerNotFound) {
+		t.Errorf("delete missing container: err=%v want ContainerNotFound", err)
 	}
 
 	// HEAD nonexistent blob: error code arrives via x-ms-error-code header.

@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // cloudloggingSnapshot is the full serialized state of the GCP Cloud Logging
 // mock: every log group (with its streams, metric filters, and subscription
@@ -25,6 +25,7 @@ type cloudloggingSnapshot struct {
 	Sinks   json.RawMessage              `json:"sinks,omitempty"`
 	Metrics json.RawMessage              `json:"metrics,omitempty"`
 	Buckets json.RawMessage              `json:"buckets,omitempty"`
+	Views   json.RawMessage              `json:"views,omitempty"`
 }
 
 // logGroupSnapshot mirrors logGroup, promoting its nested stream store and the
@@ -43,10 +44,13 @@ type logStreamSnapshot struct {
 	Events []driver.LogEvent    `json:"events,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Cloud Logging holds no bulk object bodies beyond its log events, which are
 // always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := cloudloggingSnapshot{Groups: make(map[string]*logGroupSnapshot, m.groups.Len())}
 
 	for name, g := range m.groups.All() {
@@ -70,7 +74,11 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	if err := dumpInto(&snap.Views, m.views.Snapshot); err != nil {
+		return nil, err
+	}
+
+	return snapshot.Encoded(snap)
 }
 
 func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
@@ -80,9 +88,7 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 	}
 
 	for id, s := range g.streams.All() {
-		s.mu.RLock()
 		gs.Streams[id] = &logStreamSnapshot{Info: s.info, Events: append([]driver.LogEvent(nil), s.events...)}
-		s.mu.RUnlock()
 	}
 
 	if err := dumpInto(&gs.MetricFilters, g.metricFilters.Snapshot); err != nil {
@@ -109,19 +115,19 @@ func dumpInto(dst *json.RawMessage, fn func() ([]byte, error)) error {
 
 // Restore rebuilds every log group (and its streams/filters) and the sinks and
 // metrics under their original identities.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cloudloggingSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudlogging: parse snapshot: %w", err)
 	}
 
-	for name, gs := range snap.Groups {
-		g, err := restoreGroup(gs)
+	for key, gs := range snap.Groups {
+		g, err := restoreGroup(gs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
 
-		m.groups.Set(name, g)
+		m.groups.Set(key, g)
 	}
 
 	if err := loadInto(snap.Sinks, m.sinks.LoadSnapshot); err != nil {
@@ -132,15 +138,19 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	return loadInto(snap.Buckets, m.buckets.LoadSnapshot)
+	if err := loadInto(snap.Buckets, m.buckets.LoadSnapshot); err != nil {
+		return err
+	}
+
+	return loadInto(snap.Views, m.views.LoadSnapshot)
 }
 
-func restoreGroup(gs *logGroupSnapshot) (*logGroup, error) {
+func restoreGroup(gs *logGroupSnapshot, counted memstore.Option) (*logGroup, error) {
 	g := &logGroup{
 		info:          gs.Info,
-		streams:       memstore.New[*logStream](),
-		metricFilters: memstore.New[*driver.MetricFilterInfo](),
-		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
+		streams:       memstore.New[*logStream](counted),
+		metricFilters: memstore.New[*driver.MetricFilterInfo](counted),
+		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](counted),
 	}
 
 	for id, ss := range gs.Streams {

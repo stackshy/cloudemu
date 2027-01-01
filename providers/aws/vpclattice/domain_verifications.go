@@ -14,15 +14,17 @@ func domainVerificationNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "domain verification %q not found", id)
 }
 
-func cloneDomainVerification(d *driver.DomainVerification) driver.DomainVerification { return *d }
-
 func (m *Mock) StartDomainVerification(
 	_ context.Context, domainName string, tags map[string]string,
 ) (*driver.DomainVerification, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	id := idgen.GenerateLongID("dv-")
+	id, err := idgen.GenerateLongID("dv-")
+	if err != nil {
+		return nil, err
+	}
+
 	d := &driver.DomainVerification{
 		ID:         id,
 		ARN:        m.arn("domainverification/" + id),
@@ -33,7 +35,7 @@ func (m *Mock) StartDomainVerification(
 	m.domainVerifs.Set(id, d)
 	m.writeTags(d.ARN, tags)
 
-	out := cloneDomainVerification(d)
+	out := *d.Clone()
 
 	return &out, nil
 }
@@ -49,7 +51,7 @@ func (m *Mock) GetDomainVerification(_ context.Context, identifier string) (*dri
 		return nil, domainVerificationNotFound(id)
 	}
 
-	out := cloneDomainVerification(d)
+	out := *d.Clone()
 
 	return &out, nil
 }
@@ -74,4 +76,8 @@ func (m *Mock) ListDomainVerifications(_ context.Context) ([]driver.DomainVerifi
 	defer m.mu.Unlock()
 
 	return sortedValues(m.domainVerifs.All(), cloneDomainVerification), nil
+}
+
+func cloneDomainVerification(x *driver.DomainVerification) driver.DomainVerification {
+	return *x.Clone()
 }

@@ -1,0 +1,12 @@
+# Coverage is reported for visibility, not gated: statuses never block a PR.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment: false
+ignore:
+  - "examples/**"

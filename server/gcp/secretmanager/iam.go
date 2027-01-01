@@ -2,20 +2,41 @@ package secretmanager
 
 import (
 	"net/http"
+	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // getIamPolicy serves secrets/{id}:getIamPolicy. CloudEmu does not enforce IAM;
 // it stores the policy so Terraform's google_secret_manager_secret_iam_* round-
 // trips (setIamPolicy followed by a getIamPolicy read).
-func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
 	}
 
-	pol, err := h.gcp.GetSecretIAMPolicy(r.Context(), rt.secret)
+	var (
+		pol *secretsdriver.GCPIAMPolicy
+		err error
+	)
+
+	const option = "options.requestedPolicyVersion"
+
+	query := r.URL.Query()
+	if query.Has(option) {
+		version, parseErr := strconv.Atoi(query.Get(option))
+		if parseErr != nil {
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "requestedPolicyVersion must be an integer"))
+			return
+		}
+
+		pol, err = h.gcp.GetSecretIAMPolicyVersion(r.Context(), rt.secret, version)
+	} else {
+		pol, err = h.gcp.GetSecretIAMPolicy(r.Context(), rt.secret)
+	}
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -25,7 +46,7 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 // setIamPolicy serves secrets/{id}:setIamPolicy.
-func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -46,7 +67,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 // testIamPermissions serves secrets/{id}:testIamPermissions.
-func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return

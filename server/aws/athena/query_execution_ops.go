@@ -73,8 +73,9 @@ type resultSetMetadataJSON struct {
 }
 
 type columnInfoJSON struct {
-	Name string `json:"Name,omitempty"`
-	Type string `json:"Type,omitempty"`
+	Name  string `json:"Name,omitempty"`
+	Label string `json:"Label,omitempty"`
+	Type  string `json:"Type,omitempty"`
 }
 
 type datumJSON struct {
@@ -113,7 +114,7 @@ func (h *Handler) getQueryResults(w http.ResponseWriter, r *http.Request) {
 func queryResultsToWire(res *driver.QueryResults) getQueryResultsResponse {
 	cols := make([]columnInfoJSON, 0, len(res.ColumnInfo))
 	for _, c := range res.ColumnInfo {
-		cols = append(cols, columnInfoJSON{Name: c.Name, Type: c.Type})
+		cols = append(cols, columnInfoJSON{Name: c.Name, Label: c.Name, Type: c.Type})
 	}
 
 	rows := make([]rowJSON, 0, len(res.Rows))

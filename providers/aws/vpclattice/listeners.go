@@ -12,13 +12,6 @@ func listenerNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "listener %q not found", id)
 }
 
-func cloneListener(l *driver.Listener) driver.Listener {
-	out := *l
-	out.DefaultAction = append([]byte(nil), l.DefaultAction...)
-
-	return out
-}
-
 // serviceARNFor resolves a service identifier to its ARN, erroring if unknown.
 // Caller holds m.mu.
 func (m *Mock) serviceARNFor(serviceIdentifier string) (string, error) {
@@ -41,8 +34,18 @@ func (m *Mock) CreateListener(_ context.Context, in *driver.CreateListenerInput)
 		return nil, err
 	}
 
+	port, err := validateListener(in.Protocol, in.Port)
+	if err != nil {
+		return nil, err
+	}
+
 	sid := idFromIdentifier(in.ServiceID)
-	id := idgen.GenerateLongID("listener-")
+
+	id, err := idgen.GenerateLongID("listener-")
+	if err != nil {
+		return nil, err
+	}
+
 	l := &driver.Listener{
 		ID:            id,
 		ARN:           m.arn("service/" + sid + "/listener/" + id),
@@ -50,7 +53,7 @@ func (m *Mock) CreateListener(_ context.Context, in *driver.CreateListenerInput)
 		ServiceID:     sid,
 		ServiceARN:    serviceARN,
 		Protocol:      in.Protocol,
-		Port:          in.Port,
+		Port:          port,
 		DefaultAction: append([]byte(nil), in.DefaultAction...),
 		CreatedAt:     m.now(),
 		LastUpdatedAt: m.now(),
@@ -58,7 +61,7 @@ func (m *Mock) CreateListener(_ context.Context, in *driver.CreateListenerInput)
 	m.listeners.Set(id, l)
 	m.writeTags(l.ARN, in.Tags)
 
-	out := cloneListener(l)
+	out := *l.Clone()
 
 	return &out, nil
 }
@@ -85,7 +88,7 @@ func (m *Mock) GetListener(_ context.Context, serviceID, listenerID string) (*dr
 		return nil, err
 	}
 
-	out := cloneListener(l)
+	out := *l.Clone()
 
 	return &out, nil
 }
@@ -96,18 +99,24 @@ func (m *Mock) UpdateListener(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	l, err := m.getListenerLocked(serviceID, listenerID)
-	if err != nil {
+	if _, err := m.getListenerLocked(serviceID, listenerID); err != nil {
 		return nil, err
 	}
 
-	if len(defaultAction) > 0 {
-		l.DefaultAction = append([]byte(nil), defaultAction...)
-	}
+	var l *driver.Listener
 
-	l.LastUpdatedAt = m.now()
+	_, _ = m.listeners.Mutate(idFromIdentifier(listenerID), func(p **driver.Listener) error {
+		l = *p
+		if len(defaultAction) > 0 {
+			l.DefaultAction = append([]byte(nil), defaultAction...)
+		}
 
-	out := cloneListener(l)
+		l.LastUpdatedAt = m.now()
+
+		return nil
+	})
+
+	out := *l.Clone()
 
 	return &out, nil
 }
@@ -137,6 +146,10 @@ func (m *Mock) ListListeners(_ context.Context, serviceID string) ([]driver.List
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if _, err := m.serviceARNFor(serviceID); err != nil {
+		return nil, err
+	}
+
 	sid := idFromIdentifier(serviceID)
 
 	all := sortedValues(m.listeners.All(), cloneListener)
@@ -151,3 +164,5 @@ func (m *Mock) ListListeners(_ context.Context, serviceID string) ([]driver.List
 
 	return out, nil
 }
+
+func cloneListener(x *driver.Listener) driver.Listener { return *x.Clone() }

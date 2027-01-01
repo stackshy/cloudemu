@@ -23,12 +23,13 @@ package cosmosdb
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -69,36 +70,32 @@ type mongoCollAttrs struct {
 	analyticalStorageTTL *int32
 }
 
-// mongoAttrStore tracks mongoCollAttrs keyed by the collection's qualified
-// table name (see qualify), mirroring how offers.go and container_attrs.go
-// track out-of-driver container state.
-type mongoAttrStore struct {
-	mu    sync.RWMutex
-	attrs map[string]mongoCollAttrs
+// setMongoAttrs records a collection's attrs in the provider's resource store,
+// keyed by the collection's qualified table name (see qualify).
+func (h *Handler) setMongoAttrs(table string, a *mongoCollAttrs) {
+	var indexes json.RawMessage
+	if a.indexes != nil {
+		indexes, _ = json.Marshal(a.indexes)
+	}
+
+	h.db.Meta().SetMongoSettings(table, dbdriver.CosmosMongoCollectionSettings{
+		ShardKey: a.shardKey, Indexes: indexes, AnalyticalStorageTTL: a.analyticalStorageTTL,
+	})
 }
 
-func newMongoAttrStore() *mongoAttrStore {
-	return &mongoAttrStore{attrs: make(map[string]mongoCollAttrs)}
-}
+// mongoAttrs returns a collection's recorded attrs.
+func (h *Handler) mongoAttrs(table string) mongoCollAttrs {
+	st, ok := h.db.Meta().MongoSettings(table)
+	if !ok {
+		return mongoCollAttrs{}
+	}
 
-func (s *mongoAttrStore) set(table string, a mongoCollAttrs) {
-	s.mu.Lock()
-	s.attrs[table] = a
-	s.mu.Unlock()
-}
+	a := mongoCollAttrs{shardKey: st.ShardKey, analyticalStorageTTL: st.AnalyticalStorageTTL}
+	if len(st.Indexes) > 0 {
+		_ = json.Unmarshal(st.Indexes, &a.indexes)
+	}
 
-func (s *mongoAttrStore) get(table string) (mongoCollAttrs, bool) {
-	s.mu.RLock()
-	a, ok := s.attrs[table]
-	s.mu.RUnlock()
-
-	return a, ok
-}
-
-func (s *mongoAttrStore) delete(table string) {
-	s.mu.Lock()
-	delete(s.attrs, table)
-	s.mu.Unlock()
+	return a
 }
 
 // MongoARMHandler ------------------------------------------------------------
@@ -117,10 +114,10 @@ func NewMongoARM(h *Handler) *MongoARMHandler {
 	return &MongoARMHandler{h: h, spec: mongoAPISpec()}
 }
 
-// Matches claims only the mongodbDatabases sub-tree of a database account. It
+// claims accepts only the mongodbDatabases sub-tree of a database account. It
 // never claims the account-level path (served by cosmosaccount) nor the /dbs
 // data plane, and it is disjoint from the SQL ARM handler's sqlDatabases tree.
-func (*MongoARMHandler) Matches(r *http.Request) bool {
+func (*MongoARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -130,6 +127,11 @@ func (*MongoARMHandler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, armAccountType) &&
 		rp.ResourceName != "" &&
 		strings.EqualFold(rp.SubResource, mongoDatabasesSeg)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (m *MongoARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProvider, m.claims, armAccountType+"/"+mongoDatabasesSeg)
 }
 
 // ServeHTTP parses the ARM path, verifies the parent account exists, then
@@ -151,9 +153,8 @@ func (m *MongoARMHandler) collectionResource(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, coll string,
 ) {
 	armServeChild(m.h, w, r, rp, db, coll, singleChildOps{
-		put:     m.createOrUpdateCollection,
-		render:  m.renderCollectionAny,
-		cleanup: m.h.mongoAttrs.delete,
+		put:    m.createOrUpdateCollection,
+		render: m.renderCollectionAny,
 	})
 }
 
@@ -165,8 +166,8 @@ func (m *MongoARMHandler) renderCollectionAny(ctx context.Context, rp *azurearm.
 func (m *MongoARMHandler) createOrUpdateCollection(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, coll string,
 ) {
-	if !m.h.databaseExists(rp.ResourceName, db) {
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", "mongodb database "+db+" not found")
+	if err := m.h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "mongodb database "+db+" not found"))
 		return
 	}
 
@@ -176,8 +177,14 @@ func (m *MongoARMHandler) createOrUpdateCollection(
 	}
 
 	res := body.resourceOrNil()
-	if res == nil || res.ID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource.id is required")
+
+	id := ""
+	if res != nil {
+		id = res.ID
+	}
+
+	if err := m.h.db.Meta().CheckResourceNames(id, coll); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -197,7 +204,7 @@ func (m *MongoARMHandler) createOrUpdateCollection(
 		return
 	}
 
-	m.h.mongoAttrs.set(table, mongoCollAttrs{
+	m.h.setMongoAttrs(table, &mongoCollAttrs{
 		shardKey:             res.ShardKey,
 		indexes:              res.Indexes,
 		analyticalStorageTTL: res.AnalyticalStorageTTL,
@@ -230,7 +237,7 @@ func (m *MongoARMHandler) renderCollection(
 		return armMongoCollectionGetResults{}, err
 	}
 
-	attrs, _ := m.h.mongoAttrs.get(table)
+	attrs := m.h.mongoAttrs(table)
 
 	// A collection created through the ARM plane carries its shard key in the
 	// attrs store; one materialized only through the driver falls back to the
@@ -252,8 +259,8 @@ func (m *MongoARMHandler) renderCollection(
 				ShardKey:             shardKey,
 				Indexes:              attrs.indexes,
 				AnalyticalStorageTTL: attrs.analyticalStorageTTL,
-				RID:                  containerRID(table),
-				TS:                   m.h.clock.Now().Unix(),
+				RID:                  resourceRID(table),
+				TS:                   tsOf(m.h.db.Meta().ContainerUpdatedAt(table)),
 				ETag:                 azurearm.ETag(id),
 			},
 		},

@@ -6,26 +6,27 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // gkeSnapshot is the full serialized state of the GKE mock. Every stored value
-// type (Cluster/NodePool/Operation) is fully exported, so the stores round-trip
+// type (Cluster/NodePool) is fully exported, so the stores round-trip
 // through the generic memstore helper keyed by their ids (node pools keyed
 // "cluster/nodePool"); k8sUIDs preserves the UID each cluster registered with the
-// shared Kubernetes data plane. The wired *config.Options, monitoring backend,
+// shared Kubernetes data plane. The operations are records of
+// providers/operations. The wired *config.Options, monitoring backend,
 // and *kubernetes.APIServer are intentionally not serialized.
 type gkeSnapshot struct {
-	Clusters   json.RawMessage   `json:"clusters,omitempty"`
-	NodePools  json.RawMessage   `json:"nodePools,omitempty"`
-	Operations json.RawMessage   `json:"operations,omitempty"`
-	K8sUIDs    map[string]string `json:"k8sUids,omitempty"`
+	Clusters  json.RawMessage   `json:"clusters,omitempty"`
+	NodePools json.RawMessage   `json:"nodePools,omitempty"`
+	K8sUIDs   map[string]string `json:"k8sUids,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // GKE holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap gkeSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -36,7 +37,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.K8sUIDs = m.k8sUIDs
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *gkeSnapshot) error {
@@ -46,7 +47,6 @@ func (m *Mock) snapshotStores(snap *gkeSnapshot) error {
 	}{
 		{&snap.Clusters, m.clusters.Snapshot},
 		{&snap.NodePools, m.nodePools.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -64,9 +64,9 @@ func (m *Mock) snapshotStores(snap *gkeSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: cluster and
 // node-pool ids (and the "cluster/nodePool" keys) are preserved so a restored
 // node pool still resolves to its cluster.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap gkeSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gke: parse snapshot: %w", err)
 	}
 
@@ -90,7 +90,6 @@ func (m *Mock) restoreStores(snap *gkeSnapshot) error {
 	}{
 		{snap.Clusters, m.clusters.LoadSnapshot},
 		{snap.NodePools, m.nodePools.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -103,5 +102,19 @@ func (m *Mock) restoreStores(snap *gkeSnapshot) error {
 		}
 	}
 
+	m.fillVersions()
+
 	return nil
+}
+
+// fillVersions gives a cluster of an old snapshot, which has no versions, the
+// default ones.
+func (m *Mock) fillVersions() {
+	for _, key := range m.clusters.Keys() {
+		m.clusters.Update(key, func(c gkedriver.Cluster) gkedriver.Cluster {
+			c.MasterVersion, c.NodeVersion = masterOrStub(c.MasterVersion), masterOrStub(c.NodeVersion)
+
+			return c
+		})
+	}
 }

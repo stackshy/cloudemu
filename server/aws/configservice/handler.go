@@ -10,12 +10,13 @@ package configservice
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -24,10 +25,7 @@ const targetPrefix = "StarlingDoveService."
 // invalidRequest builds a ValidationException-tagged error for malformed
 // operation inputs the wire layer rejects before reaching the driver.
 func invalidRequest(msg string) error {
-	return &cfgdriver.APIError{
-		Exception: cfgdriver.ExValidation,
-		Err:       cerrors.Newf(cerrors.InvalidArgument, "%s", msg),
-	}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, cfgdriver.ExValidation, "%s", msg)
 }
 
 // Driver type aliases for terse use in op handlers.
@@ -56,10 +54,12 @@ func New(d cfgdriver.Config, accountID, region string) *Handler {
 	return h
 }
 
-// Matches returns true for Config-shaped requests (X-Amz-Target of
-// "StarlingDoveService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "config"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Config operations based on X-Amz-Target.
@@ -72,8 +72,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported Config operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported Config operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -97,26 +96,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest Config JSON error type. Errors
-// tagged with a specific Config exception (via driver.APIError) take precedence
-// via errors.As so distinct exceptions surface as themselves rather than a
-// generic code map.
-func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *cfgdriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, err.Error())
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", err.Error())
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", err.Error())
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

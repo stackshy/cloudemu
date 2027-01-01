@@ -2,10 +2,10 @@ package bigtable
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -138,7 +138,11 @@ func (m *Mock) UpdateTable(_ context.Context, name string, deletionProtection *b
 
 	m.tables.Set(name, t)
 
-	op := m.newOp("update-table", name)
+	op, err := m.newOp("update-table", name, btdriver.OperationResult{Table: &t})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneTable(&t)
 
 	return &out, op, nil
@@ -177,7 +181,11 @@ func (m *Mock) UndeleteTable(_ context.Context, name string) (*btdriver.Table, *
 	t.Deleted = false
 	m.tables.Set(name, t)
 
-	op := m.newOp("undelete-table", name)
+	op, err := m.newOp("undelete-table", name, btdriver.OperationResult{Table: &t})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneTable(&t)
 
 	return &out, op, nil
@@ -261,7 +269,7 @@ func (m *Mock) GenerateConsistencyToken(_ context.Context, name string) (string,
 		return "", cerrors.Newf(cerrors.NotFound, "table %q not found", name)
 	}
 
-	return fmt.Sprintf("token-%s-%d", lastSegment(name), m.opSeq.Add(1)), nil
+	return idgen.GenerateID("token-" + lastSegment(name) + "-"), nil
 }
 
 // CheckConsistency reports the token as consistent (no replication lag in the
@@ -302,7 +310,11 @@ func (m *Mock) RestoreTable(_ context.Context, parent, tableID, backup string) (
 	}
 	m.tables.Set(name, t)
 
-	op := m.newOp("restore-table", name)
+	op, err := m.newOp("restore-table", name, btdriver.OperationResult{Table: &t})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneTable(&t)
 
 	return &out, op, nil

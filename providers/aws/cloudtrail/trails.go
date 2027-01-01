@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
@@ -63,6 +64,11 @@ func (m *Mock) CreateTrail(_ context.Context, in driver.CreateTrailInput) (*driv
 		return nil, errInvalidParameter("S3BucketName is required")
 	}
 
+	if m.buckets != nil && !m.buckets.BucketExists(in.S3BucketName) {
+		return nil, apiErr(driver.ExS3BucketDoesNotExist, errors.InvalidArgument,
+			"S3 bucket %q does not exist", in.S3BucketName)
+	}
+
 	globalEvents := true
 	if in.IncludeGlobalServiceEvents != nil {
 		globalEvents = *in.IncludeGlobalServiceEvents
@@ -109,9 +115,6 @@ func (m *Mock) GetTrail(_ context.Context, nameOrARN string) (*driver.Trail, err
 		return nil, err
 	}
 
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	out := td.trail
 
 	return &out, nil
@@ -126,58 +129,63 @@ func (m *Mock) UpdateTrail(_ context.Context, in driver.UpdateTrailInput) (*driv
 		return nil, err
 	}
 
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	var result *driver.Trail
 
-	t := &td.trail
-	if in.S3BucketName != nil {
-		t.S3BucketName = *in.S3BucketName
-	}
-
-	if in.S3KeyPrefix != nil {
-		t.S3KeyPrefix = *in.S3KeyPrefix
-	}
-
-	if in.SNSTopicName != nil {
-		t.SNSTopicName = *in.SNSTopicName
-		if *in.SNSTopicName != "" {
-			t.SNSTopicARN = idgen.AWSARN("sns", m.opts.Region, m.opts.AccountID, *in.SNSTopicName)
-		} else {
-			t.SNSTopicARN = ""
+	err = m.editTrail(td, func(td *trailData) error {
+		t := &td.trail
+		if in.S3BucketName != nil {
+			t.S3BucketName = *in.S3BucketName
 		}
-	}
 
-	if in.IncludeGlobalServiceEvents != nil {
-		t.IncludeGlobalServiceEvents = *in.IncludeGlobalServiceEvents
-	}
+		if in.S3KeyPrefix != nil {
+			t.S3KeyPrefix = *in.S3KeyPrefix
+		}
 
-	if in.IsMultiRegionTrail != nil {
-		t.IsMultiRegionTrail = *in.IsMultiRegionTrail
-	}
+		if in.SNSTopicName != nil {
+			t.SNSTopicName = *in.SNSTopicName
+			if *in.SNSTopicName != "" {
+				t.SNSTopicARN = idgen.AWSARN("sns", m.opts.Region, m.opts.AccountID, *in.SNSTopicName)
+			} else {
+				t.SNSTopicARN = ""
+			}
+		}
 
-	if in.IsOrganizationTrail != nil {
-		t.IsOrganizationTrail = *in.IsOrganizationTrail
-	}
+		if in.IncludeGlobalServiceEvents != nil {
+			t.IncludeGlobalServiceEvents = *in.IncludeGlobalServiceEvents
+		}
 
-	if in.LogFileValidationEnabled != nil {
-		t.LogFileValidationEnabled = *in.LogFileValidationEnabled
-	}
+		if in.IsMultiRegionTrail != nil {
+			t.IsMultiRegionTrail = *in.IsMultiRegionTrail
+		}
 
-	if in.CloudWatchLogsLogGroupARN != nil {
-		t.CloudWatchLogsLogGroupARN = *in.CloudWatchLogsLogGroupARN
-	}
+		if in.IsOrganizationTrail != nil {
+			t.IsOrganizationTrail = *in.IsOrganizationTrail
+		}
 
-	if in.CloudWatchLogsRoleARN != nil {
-		t.CloudWatchLogsRoleARN = *in.CloudWatchLogsRoleARN
-	}
+		if in.LogFileValidationEnabled != nil {
+			t.LogFileValidationEnabled = *in.LogFileValidationEnabled
+		}
 
-	if in.KMSKeyID != nil {
-		t.KMSKeyID = *in.KMSKeyID
-	}
+		if in.CloudWatchLogsLogGroupARN != nil {
+			t.CloudWatchLogsLogGroupARN = *in.CloudWatchLogsLogGroupARN
+		}
 
-	out := *t
+		if in.CloudWatchLogsRoleARN != nil {
+			t.CloudWatchLogsRoleARN = *in.CloudWatchLogsRoleARN
+		}
 
-	return &out, nil
+		if in.KMSKeyID != nil {
+			t.KMSKeyID = *in.KMSKeyID
+		}
+
+		out := *t
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteTrail removes a trail, its ARN index entry, and its tags.
@@ -187,10 +195,8 @@ func (m *Mock) DeleteTrail(_ context.Context, nameOrARN string) error {
 		return err
 	}
 
-	td.mu.Lock()
 	name := td.trail.Name
 	arn := td.trail.TrailARN
-	td.mu.Unlock()
 
 	m.trails.Delete(name)
 	m.trailARNIdx.Delete(arn)
@@ -210,9 +216,7 @@ func (m *Mock) DescribeTrails(_ context.Context, nameList []string) ([]driver.Tr
 				continue // describe silently omits unknown names, matching AWS
 			}
 
-			td.mu.RLock()
 			out = append(out, td.trail)
-			td.mu.RUnlock()
 		}
 
 		return out, nil
@@ -222,9 +226,7 @@ func (m *Mock) DescribeTrails(_ context.Context, nameList []string) ([]driver.Tr
 	out := make([]driver.Trail, 0, len(all))
 
 	for _, td := range all {
-		td.mu.RLock()
 		out = append(out, td.trail)
-		td.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -260,9 +262,7 @@ func (m *Mock) ListTrails(_ context.Context, nextToken string) ([]driver.Trail, 
 		}
 
 		td := all[n]
-		td.mu.RLock()
 		out = append(out, td.trail)
-		td.mu.RUnlock()
 	}
 
 	return out, "", nil
@@ -274,9 +274,6 @@ func (m *Mock) GetTrailStatus(_ context.Context, nameOrARN string) (*driver.Trai
 	if err != nil {
 		return nil, err
 	}
-
-	td.mu.RLock()
-	defer td.mu.RUnlock()
 
 	out := td.status
 
@@ -299,16 +296,14 @@ func (m *Mock) setLogging(nameOrARN string, on bool) error {
 		return err
 	}
 
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	return m.editTrail(td, func(td *trailData) error {
+		td.status.IsLogging = on
+		if on {
+			td.status.StartLoggingTime = m.now()
+		} else {
+			td.status.StopLoggingTime = m.now()
+		}
 
-	td.status.IsLogging = on
-	if on {
-		td.status.StartLoggingTime = m.now()
-		td.status.LatestDeliveryTime = m.now()
-	} else {
-		td.status.StopLoggingTime = m.now()
-	}
-
-	return nil
+		return nil
+	})
 }

@@ -3,7 +3,7 @@ package loadtesting
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
+	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 )
 
 // loadTestRequest is the ARM PUT/PATCH body. location, tags and identity are
@@ -83,7 +83,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(lt *loadtesting.LoadTest) loadTestResponse {
+func toResponse(lt *driver.LoadTest) loadTestResponse {
 	return loadTestResponse{
 		ID:       lt.ARMID(),
 		Name:     lt.Name,
@@ -100,7 +100,7 @@ func toResponse(lt *loadtesting.LoadTest) loadTestResponse {
 	}
 }
 
-func toIdentityResponse(in *loadtesting.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -117,7 +117,7 @@ func toIdentityResponse(in *loadtesting.Identity) *identityResponse {
 	return out
 }
 
-func toEncryptionWire(in *loadtesting.Encryption) *encryptionWire {
+func toEncryptionWire(in *driver.Encryption) *encryptionWire {
 	if in == nil {
 		return nil
 	}
@@ -132,17 +132,17 @@ func toEncryptionWire(in *loadtesting.Encryption) *encryptionWire {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *loadtesting.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &loadtesting.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]loadtesting.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = loadtesting.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -150,14 +150,14 @@ func toDriverIdentity(in *identityRequest) *loadtesting.Identity {
 }
 
 // toDriverEncryption maps a wire encryption request onto the driver type.
-func toDriverEncryption(in *encryptionWire) *loadtesting.Encryption {
+func toDriverEncryption(in *encryptionWire) *driver.Encryption {
 	if in == nil {
 		return nil
 	}
 
-	out := &loadtesting.Encryption{KeyURL: in.KeyURL}
+	out := &driver.Encryption{KeyURL: in.KeyURL}
 	if in.Identity != nil {
-		out.Identity = &loadtesting.EncryptionIdentity{Type: in.Identity.Type, ResourceID: in.Identity.ResourceID}
+		out.Identity = &driver.EncryptionIdentity{Type: in.Identity.Type, ResourceID: in.Identity.ResourceID}
 	}
 
 	return out

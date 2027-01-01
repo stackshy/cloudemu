@@ -1,8 +1,11 @@
 package containerapps
 
 import (
-	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"maps"
+	"slices"
+
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 const (
@@ -19,7 +22,25 @@ type envRequest struct {
 }
 
 type envReqProps struct {
-	AppLogsConfiguration *appLogsConfig `json:"appLogsConfiguration,omitempty"`
+	AppLogsConfiguration     *appLogsConfig     `json:"appLogsConfiguration,omitempty"`
+	PeerAuthentication       peerAuthentication `json:"peerAuthentication"`
+	PeerTrafficConfiguration peerTraffic        `json:"peerTrafficConfiguration"`
+}
+
+type enabledSetting struct {
+	Enabled bool `json:"enabled"`
+}
+
+type peerAuthentication struct {
+	MTLS enabledSetting `json:"mtls"`
+}
+
+type peerTraffic struct {
+	Encryption enabledSetting `json:"encryption"`
+}
+
+type envCustomDomain struct {
+	CustomDomainVerificationID string `json:"customDomainVerificationId"`
 }
 
 type appLogsConfig struct {
@@ -40,6 +61,10 @@ type envRespProps struct {
 	DefaultDomain        string         `json:"defaultDomain,omitempty"`
 	StaticIP             string         `json:"staticIp,omitempty"`
 	AppLogsConfiguration *appLogsConfig `json:"appLogsConfiguration,omitempty"`
+	// azurerm reads the next two without checking that they are there.
+	CustomDomainConfiguration envCustomDomain    `json:"customDomainConfiguration"`
+	PeerAuthentication        peerAuthentication `json:"peerAuthentication"`
+	PeerTrafficConfiguration  peerTraffic        `json:"peerTrafficConfiguration"`
 }
 
 // listEnvelope is the ARM {value:[...]} collection response, generic over the
@@ -50,11 +75,29 @@ type listEnvelope[R any] struct {
 	NextLink string `json:"nextLink,omitempty"`
 }
 
-func toEnvResponse(e *containerapps.Environment) envResponse {
+func toEnvInput(req *envRequest) driver.EnvironmentInput {
+	in := driver.EnvironmentInput{
+		Location:       req.Location,
+		Tags:           req.Tags,
+		PeerMTLS:       req.Properties.PeerAuthentication.MTLS.Enabled,
+		PeerEncryption: req.Properties.PeerTrafficConfiguration.Encryption.Enabled,
+	}
+	if req.Properties.AppLogsConfiguration != nil {
+		in.AppLogs = &driver.AppLogsConfiguration{Destination: req.Properties.AppLogsConfiguration.Destination}
+	}
+
+	return in
+}
+
+func toEnvResponse(e *driver.Environment) envResponse {
 	props := envRespProps{
 		ProvisioningState: provisioningSucceeded,
 		DefaultDomain:     e.DefaultDomain,
 		StaticIP:          e.StaticIP,
+
+		CustomDomainConfiguration: envCustomDomain{CustomDomainVerificationID: e.DomainVerificationID()},
+		PeerAuthentication:        peerAuthentication{MTLS: enabledSetting{Enabled: e.PeerMTLS}},
+		PeerTrafficConfiguration:  peerTraffic{Encryption: enabledSetting{Enabled: e.PeerEncryption}},
 	}
 	if e.AppLogs != nil {
 		props.AppLogsConfiguration = &appLogsConfig{Destination: e.AppLogs.Destination}
@@ -129,8 +172,32 @@ type appTrafficWeight struct {
 }
 
 type appSecret struct {
-	Name  string `json:"name,omitempty"`
-	Value string `json:"value,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Value       string `json:"value,omitempty"`
+	Identity    string `json:"identity,omitempty"`
+	KeyVaultURL string `json:"keyVaultUrl,omitempty"`
+}
+
+// toAppSecrets renders stored secrets onto the wire shape. withValues is true
+// only for the listSecrets action; a GET returns names and Key Vault
+// references, never values.
+func toAppSecrets(in []driver.AppSecret, withValues bool) []appSecret {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]appSecret, 0, len(in))
+
+	for i := range in {
+		s := appSecret{Name: in[i].Name, Identity: in[i].Identity, KeyVaultURL: in[i].KeyVaultURL}
+		if withValues {
+			s.Value = in[i].Value
+		}
+
+		out = append(out, s)
+	}
+
+	return out
 }
 
 type appTemplate struct {
@@ -183,8 +250,8 @@ type appRespProps struct {
 
 // toAppInput maps a decoded request onto the provider input. It accepts either
 // environmentId or the deprecated managedEnvironmentId, preferring the former.
-func toAppInput(req *appRequest) containerapps.AppInput {
-	in := containerapps.AppInput{
+func toAppInput(req *appRequest) driver.AppInput {
+	in := driver.AppInput{
 		Location:      req.Location,
 		Tags:          req.Tags,
 		EnvironmentID: firstNonEmpty(req.Properties.EnvironmentID, req.Properties.ManagedEnvironmentID),
@@ -195,7 +262,10 @@ func toAppInput(req *appRequest) containerapps.AppInput {
 		in.Ingress = toIngressModel(c.Ingress)
 
 		for i := range c.Secrets {
-			in.SecretNames = append(in.SecretNames, c.Secrets[i].Name)
+			sec := &c.Secrets[i]
+			in.Secrets = append(in.Secrets, driver.AppSecret{
+				Name: sec.Name, Value: sec.Value, Identity: sec.Identity, KeyVaultURL: sec.KeyVaultURL,
+			})
 		}
 	}
 
@@ -203,22 +273,25 @@ func toAppInput(req *appRequest) containerapps.AppInput {
 		in.Template = toTemplateModel(t)
 	}
 
-	if id := req.Identity; id != nil {
-		in.IdentityType = id.Type
-		for k := range id.UserAssignedIdentities {
-			in.UserAssignedIDs = append(in.UserAssignedIDs, k)
-		}
-	}
+	in.IdentityType, in.UserAssignedIDs = identityInput(req.Identity)
 
 	return in
 }
 
-func toIngressModel(in *appIngress) *containerapps.Ingress {
+func identityInput(id *armManagedIdentity) (identityType string, userAssigned []string) {
+	if id == nil {
+		return "", nil
+	}
+
+	return id.Type, slices.Sorted(maps.Keys(id.UserAssignedIdentities))
+}
+
+func toIngressModel(in *appIngress) *driver.Ingress {
 	if in == nil {
 		return nil
 	}
 
-	out := &containerapps.Ingress{
+	out := &driver.Ingress{
 		External:      in.External,
 		TargetPort:    in.TargetPort,
 		Transport:     in.Transport,
@@ -227,7 +300,7 @@ func toIngressModel(in *appIngress) *containerapps.Ingress {
 
 	for i := range in.Traffic {
 		t := in.Traffic[i]
-		out.Traffic = append(out.Traffic, containerapps.TrafficWeight{
+		out.Traffic = append(out.Traffic, driver.TrafficWeight{
 			RevisionName: t.RevisionName, Weight: t.Weight, Label: t.Label, LatestRevision: t.LatestRevision,
 		})
 	}
@@ -235,25 +308,25 @@ func toIngressModel(in *appIngress) *containerapps.Ingress {
 	return out
 }
 
-func toTemplateModel(t *appTemplate) containerapps.Template {
-	out := containerapps.Template{RevisionSuffix: t.RevisionSuffix}
+func toTemplateModel(t *appTemplate) driver.Template {
+	out := driver.Template{RevisionSuffix: t.RevisionSuffix}
 
 	if t.Scale != nil {
-		out.Scale = &containerapps.Scale{MinReplicas: t.Scale.MinReplicas, MaxReplicas: t.Scale.MaxReplicas}
+		out.Scale = &driver.Scale{MinReplicas: t.Scale.MinReplicas, MaxReplicas: t.Scale.MaxReplicas}
 	}
 
 	for i := range t.Containers {
 		c := t.Containers[i]
-		cc := containerapps.Container{Name: c.Name, Image: c.Image}
+		cc := driver.Container{Name: c.Name, Image: c.Image}
 
 		for j := range c.Env {
-			cc.Env = append(cc.Env, containerapps.EnvVar{
+			cc.Env = append(cc.Env, driver.EnvVar{
 				Name: c.Env[j].Name, Value: c.Env[j].Value, SecretRef: c.Env[j].SecretRef,
 			})
 		}
 
 		if c.Resources != nil {
-			r := &containerapps.ContainerResources{Memory: c.Resources.Memory}
+			r := &driver.ContainerResources{Memory: c.Resources.Memory}
 			if c.Resources.CPU != nil {
 				r.CPU = *c.Resources.CPU
 			}
@@ -267,14 +340,16 @@ func toTemplateModel(t *appTemplate) containerapps.Template {
 	return out
 }
 
-func toAppResponse(a *containerapps.ContainerApp) appResponse {
+func toAppResponse(a *driver.ContainerApp) appResponse {
+	identity := a.Identity()
+
 	return appResponse{
 		ID:       a.ARMID(),
 		Name:     a.Name,
 		Type:     armTypeContainerApp,
 		Location: a.Location,
 		Tags:     a.Tags,
-		Identity: toIdentityResponse(a),
+		Identity: toIdentityResponse(&identity),
 		Properties: appRespProps{
 			ProvisioningState:    provisioningSucceeded,
 			EnvironmentID:        a.EnvironmentID,
@@ -286,10 +361,9 @@ func toAppResponse(a *containerapps.ContainerApp) appResponse {
 	}
 }
 
-// toIdentityResponse projects the stored managed-identity block onto its ARM
-// wire shape, returning nil when the app has no identity so the field is omitted
-// (matching real Azure, which returns no identity object for an app without one).
-func toIdentityResponse(a *containerapps.ContainerApp) *armManagedIdentity {
+// toIdentityResponse projects a stored managed-identity block onto its ARM wire
+// shape. It is nil without an identity, so the field is omitted as in Azure.
+func toIdentityResponse(a *driver.ManagedIdentity) *armManagedIdentity {
 	if a.IdentityType == "" {
 		return nil
 	}
@@ -310,8 +384,8 @@ func toIdentityResponse(a *containerapps.ContainerApp) *armManagedIdentity {
 	return out
 }
 
-func toConfigResponse(a *containerapps.ContainerApp) *appConfig {
-	if a.ActiveRevMode == "" && a.Ingress == nil && len(a.SecretNames) == 0 {
+func toConfigResponse(a *driver.ContainerApp) *appConfig {
+	if a.ActiveRevMode == "" && a.Ingress == nil && len(a.Secrets) == 0 {
 		return nil
 	}
 
@@ -329,14 +403,12 @@ func toConfigResponse(a *containerapps.ContainerApp) *appConfig {
 	}
 
 	// Real Azure returns secret names only, never values, on a read.
-	for _, name := range a.SecretNames {
-		cfg.Secrets = append(cfg.Secrets, appSecret{Name: name})
-	}
+	cfg.Secrets = toAppSecrets(a.Secrets, false)
 
 	return cfg
 }
 
-func toTemplateResponse(t *containerapps.Template) *appTemplate {
+func toTemplateResponse(t *driver.Template) *appTemplate {
 	out := &appTemplate{RevisionSuffix: t.RevisionSuffix}
 
 	if t.Scale != nil {
@@ -364,7 +436,7 @@ func toTemplateResponse(t *containerapps.Template) *appTemplate {
 	return out
 }
 
-func toTrafficResponse(in []containerapps.TrafficWeight) []appTrafficWeight {
+func toTrafficResponse(in []driver.TrafficWeight) []appTrafficWeight {
 	if len(in) == 0 {
 		return nil
 	}
@@ -408,7 +480,7 @@ type revisionRespProps struct {
 // toRevisionResponse projects a stored revision onto its ARM wire shape. The id
 // is the parent app's ARM id with a /revisions/{name} suffix, matching the URL
 // the armappcontainers SDK addresses the revision by.
-func toRevisionResponse(rp *azurearm.ResourcePath, rev *containerapps.Revision) revisionResponse {
+func toRevisionResponse(rp *azurearm.ResourcePath, rev *driver.Revision) revisionResponse {
 	appID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeContainerApps, rp.ResourceName)
 
 	return revisionResponse{

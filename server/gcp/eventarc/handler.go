@@ -1,80 +1,58 @@
 // Package eventarc implements the eventarc.googleapis.com v1 REST API as a
-// server.Handler. Real google.golang.org/api/eventarc/v1 clients pointed at
-// this server create, get, list, and delete triggers end-to-end against the
-// shared eventbus driver.
+// server.Handler.
 //
-// Mapping (and what does NOT fit):
+// Triggers are stored on the shared eventbus driver, which has no notion of a
+// trigger:
 //
-// Eventarc's public trigger API models a trigger as a filter → destination
-// route; it has no first-class "event bus" in this surface (channels exist but
-// only for third-party/partner sources and are not exercised by the trigger
-// CRUD the SDK drives here). The eventbus driver, by contrast, requires a rule
-// to live under an event bus, and its rule shape is (name, event-pattern,
-// state, targets). We bridge the two by:
+//   - Each project and location gets a backing event bus, created by the first
+//     trigger and never shown to clients.
+//   - A trigger is a driver rule keyed by the trigger id. Its eventFilters are
+//     the rule's EventPattern, its destination is one target, and the remaining
+//     fields are kept as JSON in the rule's Description.
 //
-//   - Auto-provisioning one event bus per location, named "eventarc-<location>",
-//     the first time a trigger is created there. This is a synthesized
-//     container with no Eventarc analog. The SDK never sees it.
-//   - Mapping each trigger onto a driver rule keyed by the trigger id, with the
-//     trigger's eventFilters serialized into the rule's EventPattern and the
-//     destination folded into a single target so Get/List can round-trip them.
+// Channels, channel connections, providers, the Google channel config and the
+// Eventarc Advanced resources are served from the provider's
+// driver.EventarcResources. Message buses and pipelines are control plane only:
+// publishing to a bus is a separate API (eventarcpublishing) that is not served.
 //
-// Consequences of the impedance mismatch: Eventarc's rich destination types
-// (Cloud Run, GKE, Cloud Functions, Workflows, HTTP), transport, channels, and
-// conditions collapse onto the driver's flat Target/EventPattern strings, so
-// only the subset the driver can store survives a round-trip. This is an honest
-// approximation, not a faithful Eventarc emulation.
-//
-// This handler claims /v1/projects/{p}/locations/{l}/triggers[...], a
-// resource-type guard disjoint from the other /v1/projects/ GCP handlers
-// (Firestore, IAM, Secret Manager, GKE, …), so registration order among them is
-// unconstrained. Registered before the GCS fallback.
-//
-// Create and Patch validate a trigger the way real Eventarc does at admission
-// time: eventFilters must include a "type" filter naming a known event type
-// (an audit-log trigger additionally needs "serviceName" and "methodName"),
-// and, when a Cloud Functions / Cloud Run resolver is wired, the
-// destination must name a resource that actually exists rather than a dead
-// route. See validate.go.
-//
-// Coverage (v1 REST):
-//
-//	POST   /v1/projects/{p}/locations/{l}/triggers?triggerId={id}   : Create (LRO, done inline)
-//	GET    /v1/projects/{p}/locations/{l}/triggers/{id}             : Get
-//	GET    /v1/projects/{p}/locations/{l}/triggers                  : List (paginated)
-//	PATCH  /v1/projects/{p}/locations/{l}/triggers/{id}?updateMask= : Update (LRO, done inline)
-//	DELETE /v1/projects/{p}/locations/{l}/triggers/{id}             : Delete (LRO, done inline)
+// Create and Patch validate a trigger: eventFilters must include a "type" filter
+// (an audit-log trigger also needs "serviceName" and "methodName"), and when a
+// Cloud Functions or Cloud Run resolver is wired the destination must exist.
+// Every mutation returns a completed long-running operation.
 package eventarc
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 const (
-	pathPrefix    = "/v1/projects/"
-	locationsSeg  = "locations"
-	triggersSeg   = "triggers"
-	operationsSeg = "operations"
+	pathPrefix   = "/v1/projects/"
+	projectsSeg  = "projects"
+	locationsSeg = "locations"
+	triggersSeg  = ebdriver.EventarcTrigger
 )
 
-// minTriggersCollectionParts is the segment count of a triggers collection
-// path: [projects, {p}, locations, {l}, triggers].
-const minTriggersCollectionParts = 5
+// A collection path is [projects, {p}, locations, {l}, {collection}] and a
+// resource path has the id appended.
+const (
+	collectionParts  = 5
+	resourceParts    = 6
+	triggerNameParts = resourceParts
+)
 
 // Handler serves eventarc.googleapis.com v1 trigger requests against an
 // eventbus driver.
 type Handler struct {
 	bus ebdriver.EventBus
-
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server.
-	ops *lro.Registry
 
 	// functions and cloudRun resolve a trigger's destination to an existing
 	// Cloud Function / Cloud Run service so Create/Patch can reject a trigger
@@ -84,16 +62,35 @@ type Handler struct {
 	// destination, as before.
 	functions FunctionResolver
 	cloudRun  CloudRunResolver
+	workflows WorkflowResolver
+
+	// clock stamps updateTime and event times.
+	clock config.Clock
+
+	// resources serves everything but triggers; nil when the backend does not
+	// implement it, which leaves those collections unclaimed.
+	resources ebdriver.EventarcResources
+	transport Transport
+	iam       gcpiam.Store
+
+	// triggers stores triggers; nil when the backend does not implement it.
+	triggers ebdriver.EventarcTriggers
+	rules    ebdriver.EventarcTriggerRules
 }
 
-// New returns an Eventarc handler backed by b.
-func New(b ebdriver.EventBus) *Handler {
-	return &Handler{bus: b}
+// New returns an Eventarc handler backed by b. Update and event times follow
+// clock.
+func New(b ebdriver.EventBus, clock config.Clock) *Handler {
+	h := &Handler{bus: b, clock: clock}
+	h.resources, _ = b.(ebdriver.EventarcResources)
+	h.triggers, _ = b.(ebdriver.EventarcTriggers)
+	h.rules, _ = b.(ebdriver.EventarcTriggerRules)
+
+	return h
 }
 
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
+// SetIAMStore shares the server's resource IAM policy store.
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetFunctionResolver wires the Cloud Functions backend so a trigger whose
 // destination names a Cloud Function is validated against it at Create/Patch
@@ -104,111 +101,113 @@ func (h *Handler) SetFunctionResolver(r FunctionResolver) { h.functions = r }
 // cloudrun driver satisfies this via GetService.
 func (h *Handler) SetCloudRunResolver(r CloudRunResolver) { h.cloudRun = r }
 
+// SetWorkflowResolver is the Workflows analog of SetFunctionResolver.
+func (h *Handler) SetWorkflowResolver(r WorkflowResolver) { h.workflows = r }
+
 type route struct {
-	project   string
-	location  string
-	trigger   string // trigger id; empty for the collection
-	operation string // operation id for an /operations/{op} path
+	project    string
+	location   string
+	collection string
+	id         string // empty for the collection
+	verb       string // custom method on the resource, such as getIamPolicy
 }
 
-// parseRoute extracts the components of an Eventarc v1 triggers path.
+// parseRoute extracts the components of an Eventarc v1 path.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
 	}
 
 	parts := strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/")
-	// parts: [projects, {p}, locations, {l}, {triggers|operations}, {id}?]
-	if len(parts) < minTriggersCollectionParts ||
-		parts[0] != "projects" || parts[2] != locationsSeg {
+	if len(parts) < collectionParts || len(parts) > resourceParts ||
+		parts[0] != projectsSeg || parts[2] != locationsSeg {
 		return route{}, false
 	}
 
-	rt := route{project: parts[1], location: parts[3]}
+	rt := route{project: parts[1], location: parts[3], collection: parts[4]}
+	if len(parts) == resourceParts {
+		rt.id, rt.verb, _ = strings.Cut(parts[5], ":")
+	}
 
-	// LRO polling: GAPIC .Wait() GETs the operation the create/delete returned.
-	if parts[4] == operationsSeg {
-		if len(parts) > minTriggersCollectionParts {
-			rt.operation = parts[5]
-		}
-
+	switch rt.collection {
+	case triggersSeg, providersSeg:
 		return rt, true
+	case ebdriver.EventarcGoogleChannelConfig:
+		return rt, len(parts) == collectionParts
 	}
 
-	if parts[4] != triggersSeg {
-		return route{}, false
-	}
+	_, ok := resourceTypeOf(rt.collection)
 
-	if len(parts) > minTriggersCollectionParts {
-		rt.trigger = parts[5]
-	}
-
-	return rt, true
+	return rt, ok
 }
 
-// Matches claims Eventarc v1 trigger paths. Disjoint from the other
-// /v1/projects/ GCP handlers, so registration order is unconstrained.
-//
-// An /operations/{op} path is claimed only when this handler has no shared
-// LRO registry (a standalone package server, which must answer its own polls).
-// In an assembled server h.ops is the same *lro.Registry the shared poller
-// consults, and that poller is registered ahead of this handler, so it always
-// wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
-// operation name, known or not. This handler never needs to (and, per this
-// guard, no longer does) answer for operations it didn't create.
-func (h *Handler) Matches(r *http.Request) bool {
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "eventarc"
+
+// claims accepts Eventarc v1 paths. Their collection names are disjoint from
+// the other /v1/projects/ GCP handlers.
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
 
-	if rt.operation != "" && h.ops != nil {
+	switch {
+	case !ok:
 		return false
+	case rt.collection == triggersSeg:
+		return true
+	default:
+		return h.resources != nil
 	}
+}
 
-	return true
+// Routes declares the Eventarc collections.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims,
+		triggersSeg, providersSeg, ebdriver.EventarcGoogleChannelConfig, ebdriver.EventarcChannel,
+		ebdriver.EventarcChannelConnection, ebdriver.EventarcMessageBus, ebdriver.EventarcEnrollment,
+		ebdriver.EventarcPipeline, ebdriver.EventarcGoogleAPISource,
+	),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP dispatches on method and path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed Eventarc v1 path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Eventarc v1 path"))
 		return
 	}
 
-	if rt.operation != "" {
-		// Operations complete synchronously; any poll resolves to done, which
-		// unblocks GAPIC .Wait() callers instead of 404ing.
-		gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-			Name: "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + rt.operation,
-			Done: true,
-		})
-
-		return
-	}
-
-	if rt.trigger == "" {
-		switch r.Method {
-		case http.MethodGet:
-			h.listTriggers(w, r, &rt)
-		case http.MethodPost:
-			h.createTrigger(w, r, &rt)
-		default:
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported triggers operation")
-		}
-
-		return
-	}
-
-	switch r.Method {
-	case http.MethodGet:
-		h.getTrigger(w, r, &rt)
-	case http.MethodPatch:
-		h.patchTrigger(w, r, &rt)
-	case http.MethodDelete:
-		h.deleteTrigger(w, r, &rt)
+	switch rt.collection {
+	case triggersSeg:
+		h.serveTrigger(w, r, &rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported trigger operation")
+		h.serveResource(w, r, &rt)
 	}
+}
+
+func (h *Handler) serveTrigger(w http.ResponseWriter, r *http.Request, rt *route) {
+	if rt.verb != "" {
+		h.serveTriggerIAM(w, r, rt)
+		return
+	}
+
+	serveCRUD(w, r, rt, crud{
+		list: h.listTriggers, create: h.createTrigger, get: h.getTrigger,
+		patch: h.patchTrigger, del: h.deleteTrigger,
+	})
+}
+
+func (h *Handler) serveTriggerIAM(w http.ResponseWriter, r *http.Request, rt *route) {
+	if !gcpiam.IsVerb(rt.verb) {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported method "+rt.verb))
+		return
+	}
+
+	if _, err := h.rule(r.Context(), rt); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcpiam.Serve(w, r, rt.verb, triggerResourceName(rt.project, rt.location, rt.id), h.iam)
 }

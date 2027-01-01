@@ -1,9 +1,9 @@
 // Package blobstore provides an opt-in real object-storage engine that persists
 // object bytes to a real local filesystem (no Docker), backing CloudEmu's
-// object stores (AWS S3, Azure Blob, GCP GCS). Bytes are written to real files
-// under a root directory, so they survive in the store for the process's
-// lifetime and can be inspected with ordinary tools. Wire it in with
-// config.WithStorageEngine(blobstore.New("")).
+// object stores (AWS S3, Azure Blob, GCP GCS, OCI Object Storage). Bytes are
+// written to real files under a root directory, so they survive in the store
+// for the process's lifetime and can be inspected with ordinary tools. Wire it
+// in with config.WithStorageEngine(blobstore.New("")).
 //
 // It lives in a separate module on purpose: the storage-backing dependency
 // stays out of CloudEmu's core. The in-memory provider keeps each object's
@@ -12,6 +12,7 @@ package blobstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -29,10 +30,17 @@ const (
 	filePerm = 0o644
 )
 
+const (
+	// plainBytes stay as they are in a file name; every other byte is escaped.
+	plainBytes = "abcdefghijklmnopqrstuvwxyz0123456789-_."
+	// maxFileName is the longest name, in bytes, that common file systems take.
+	maxFileName = 255
+)
+
 var (
 	// errNotFound reports a Get/Copy for an object the store never wrote.
 	errNotFound = errors.New("blobstore: object not found")
-	// errBadRef reports a bucket/key that would escape the store root.
+	// errBadRef reports a reference with a part missing.
 	errBadRef = errors.New("blobstore: invalid object reference")
 )
 
@@ -66,7 +74,7 @@ func New(root string) *Store {
 //
 //nolint:gocritic // obj is the by-value DTO defined by the StorageEngine contract
 func (s *Store) Put(_ context.Context, obj config.StorageObject) error {
-	path, err := s.pathFor(config.StorageRef{Bucket: obj.Bucket, Key: obj.Key, Version: obj.Version})
+	path, err := s.pathFor(config.StorageRef{Namespace: obj.Namespace, Bucket: obj.Bucket, Key: obj.Key, Version: obj.Version})
 	if err != nil {
 		return err
 	}
@@ -100,7 +108,9 @@ func (s *Store) Get(_ context.Context, ref config.StorageRef) (config.StorageObj
 		return config.StorageObject{}, err
 	}
 
-	return config.StorageObject{Bucket: ref.Bucket, Key: ref.Key, Version: ref.Version, Data: data}, nil
+	return config.StorageObject{
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Version: ref.Version, Data: data,
+	}, nil
 }
 
 // Delete removes the object's bytes. A missing object is a no-op (idempotent
@@ -128,7 +138,9 @@ func (s *Store) Copy(ctx context.Context, dst, src config.StorageRef) error {
 		return err
 	}
 
-	return s.Put(ctx, config.StorageObject{Bucket: dst.Bucket, Key: dst.Key, Version: dst.Version, Data: obj.Data})
+	return s.Put(ctx, config.StorageObject{
+		Namespace: dst.Namespace, Bucket: dst.Bucket, Key: dst.Key, Version: dst.Version, Data: obj.Data,
+	})
 }
 
 // Close removes the store root when New created it. Safe to call more than once.
@@ -149,32 +161,47 @@ func (s *Store) Close() error {
 // inspect the real files).
 func (s *Store) Root() string { return s.root }
 
-// pathFor maps a bucket/key/version to a real path under the root, rejecting
-// any reference whose cleaned path would escape the root (S3 keys are arbitrary
-// and may contain "..").
+// pathFor maps a reference to a file no other reference has:
+//
+//	ns/<namespace>/buckets/<bucket>/current/<key>
+//	ns/<namespace>/buckets/<bucket>/versions/<key>/<version>
+//
+// Each part is a single fileName, so a key with "//" or ".." (both ordinary in
+// object storage) keeps its own bytes and never reaches another bucket.
 func (s *Store) pathFor(ref config.StorageRef) (string, error) {
-	if ref.Bucket == "" || ref.Key == "" {
+	if ref.Namespace == "" || ref.Bucket == "" || ref.Key == "" {
 		return "", errBadRef
 	}
 
-	// Namespace current objects and versions separately so a key literally named
-	// like a version can never collide with a versioned object.
-	sub := "current"
-	parts := []string{s.root, "buckets", ref.Bucket, sub, ref.Key}
-
-	if ref.Version != "" {
-		parts = []string{s.root, "buckets", ref.Bucket, "versions", ref.Key, ref.Version}
+	bucket := filepath.Join(s.root, "ns", fileName(ref.Namespace), "buckets", fileName(ref.Bucket))
+	if ref.Version == "" {
+		return filepath.Join(bucket, "current", fileName(ref.Key)), nil
 	}
 
-	path := filepath.Join(parts...)
+	return filepath.Join(bucket, "versions", fileName(ref.Key), fileName(ref.Version)), nil
+}
 
-	// Guard against traversal: the cleaned path must stay under the root.
-	root := filepath.Clean(s.root)
-	if path != root && !strings.HasPrefix(path, root+string(os.PathSeparator)) {
-		return "", fmt.Errorf("%w: %s/%s", errBadRef, ref.Bucket, ref.Key)
+// fileName turns part into a file name that no other part gets, also on a file
+// system that ignores case or drops a trailing dot: every byte outside
+// plainBytes, and a dot at the end, becomes %XX. A name that gets too long is
+// "~" and the SHA-256 of part instead; an escaped name never holds "~".
+func fileName(part string) string {
+	var b strings.Builder
+
+	for i := range len(part) {
+		c := part[i]
+		if strings.IndexByte(plainBytes, c) < 0 || (c == '.' && i == len(part)-1) {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
 	}
 
-	return path, nil
+	if b.Len() > maxFileName {
+		return fmt.Sprintf("~%x", sha256.Sum256([]byte(part)))
+	}
+
+	return b.String()
 }
 
 var _ config.StorageEngine = (*Store)(nil)

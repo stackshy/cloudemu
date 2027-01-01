@@ -219,6 +219,16 @@ type AccessKeyResolver interface {
 	AccessKeyByID(ctx context.Context, id string) (AccessKeyAuth, bool)
 }
 
+// AccessKeyImporter is an optional capability: an IAM implementation that can
+// register an access key whose id and secret the caller chooses. The seed
+// fixtures use it so the first IAM user under --enforce-auth gets a key the
+// operator already knows (CreateAccessKey would need a signed request, and
+// there is no key to sign it with yet), and the GCP wire handler uses it to
+// store the RSA private key it mints for a service-account key.
+type AccessKeyImporter interface {
+	ImportAccessKey(ctx context.Context, userName, accessKeyID, secretAccessKey string) error
+}
+
 // PolicyInspector is an optional capability: an IAM implementation that can
 // report whether a principal has any policies in effect. The AWS authorization
 // gate type-asserts for it so it can leave a principal with no policies defined
@@ -243,7 +253,110 @@ type ContextualAuthorizer interface {
 	) (bool, error)
 }
 
+// Decision is the outcome of one policy evaluation. The values match the AWS
+// SimulatePolicy EvalDecision strings.
+type Decision string
+
+// Policy evaluation outcomes. An explicit Deny always wins; an implicit deny
+// means no statement allowed the request.
+const (
+	DecisionAllowed      Decision = "allowed"
+	DecisionImplicitDeny Decision = "implicitDeny"
+	DecisionExplicitDeny Decision = "explicitDeny"
+)
+
+// EvalRequest is one permission question for PermissionEvaluator. When
+// ResourceKnown is false the caller cannot name the target resource, and the
+// evaluator answers conservatively: it never allows more than it would for any
+// concrete resource. Resource is ignored in that case.
+type EvalRequest struct {
+	Principal     string
+	Action        string
+	Resource      string
+	ResourceKnown bool
+	Context       map[string]string
+}
+
+// PermissionEvaluator is an optional capability: an IAM implementation that
+// reports the full tri-state decision (allowed, implicit deny, explicit deny)
+// and can evaluate a request whose resource is unknown, or a whole service
+// ("may this principal use any s3 action on anything?"). The AWS authorization
+// gate type-asserts for it. Like ContextualAuthorizer it is AWS-only and
+// therefore not part of the shared IAM interface.
+type PermissionEvaluator interface {
+	EvaluatePermission(ctx context.Context, req EvalRequest) Decision
+	EvaluateServiceWide(ctx context.Context, principal, service string, condCtx map[string]string) Decision
+}
+
+// SessionPolicyRequest is one permission question about the session policies of
+// a session (see SessionOwner). With Service set it asks about every action of
+// that service on every resource, and only Context of the EvalRequest is read.
+type SessionPolicyRequest struct {
+	EvalRequest
+
+	Policy     string
+	PolicyARNs string
+	Service    string
+}
+
+// SessionPolicyEvaluator is an optional capability: an IAM implementation that
+// evaluates session policies on their own. A session may do only what both the
+// policies of its user or role and its session policies allow. A session
+// without session policies is allowed. AWS-only.
+type SessionPolicyEvaluator interface {
+	EvaluateSessionPolicy(ctx context.Context, req *SessionPolicyRequest) Decision
+}
+
+// ConditionValueSeparator joins the values of a multivalued condition key
+// (aws:TagKeys, sts:TransitiveTagKeys) in a condition context. Tag keys
+// cannot contain it.
+const ConditionValueSeparator = "\x1f"
+
+// TrustRequest asks whether a role's trust policy lets a caller perform
+// Action (sts:AssumeRole, sts:TagSession, sts:SetSourceIdentity) on it.
+// CallerARNs are every ARN the caller is known by: an IAM user's ARN, or a
+// role session's role ARN and assumed-role ARN. CallerAccount is the
+// caller's account, matched by a trust that names the account.
+type TrustRequest struct {
+	RoleName      string
+	Action        string
+	CallerARNs    []string
+	CallerAccount string
+	Context       map[string]string
+}
+
+// TrustResult is the trust policy's answer. NamedDirectly is set when an
+// allowing statement names the caller's IAM user, role session or federated
+// user ARN exactly. NamedRole is set when it names the IAM role ARN of a role
+// session caller. Naming the caller's account or "*" sets neither.
+type TrustResult struct {
+	RoleExists    bool
+	Allow         bool
+	ExplicitDeny  bool
+	NamedDirectly bool
+	NamedRole     bool
+}
+
+// TrustEvaluator is an optional capability: an IAM implementation that
+// evaluates a role trust policy for a real caller, with principal types,
+// NotPrincipal and conditions. The STS handler type-asserts for it. AWS-only.
+type TrustEvaluator interface {
+	EvaluateTrust(ctx context.Context, req *TrustRequest) TrustResult
+}
+
+// RoleBoundaryEvaluator is an optional capability: an IAM implementation
+// that evaluates a role's permissions boundary on its own, with
+// EvalRequest.Principal naming the role. A role with no boundary is allowed.
+// A resource policy that grants an IAM role ARN is still limited by the
+// role's boundary, so the STS handler needs the boundary decision apart from
+// the identity decision. AWS-only.
+type RoleBoundaryEvaluator interface {
+	EvaluateRoleBoundary(ctx context.Context, req EvalRequest) Decision
+}
+
 // IAM is the interface that IAM provider implementations must satisfy.
+//
+//cloudemu:primary
 type IAM interface {
 	CreateUser(ctx context.Context, config UserConfig) (*UserInfo, error)
 	DeleteUser(ctx context.Context, name string) error

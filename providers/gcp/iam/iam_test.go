@@ -3,6 +3,8 @@ package iam
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -364,6 +366,9 @@ func TestWildcardMatch(t *testing.T) {
 		{name: "prefix wildcard", pattern: "s3:*", value: "s3:GetObject", want: true},
 		{name: "no match", pattern: "s3:Get*", value: "s3:PutObject", want: false},
 		{name: "middle wildcard", pattern: "arn:aws:s3:::*/*", value: "arn:aws:s3:::bucket/key", want: true},
+		{name: "suffix is anchored", pattern: "s3:*Bucket", value: "s3:DeleteBucketPolicy", want: false},
+		{name: "inner star anchored", pattern: "storage.*.get", value: "storage.objects.getIamPolicy", want: false},
+		{name: "inner star match", pattern: "storage.*.get", value: "storage.objects.get", want: true},
 	}
 
 	for _, tt := range tests {
@@ -933,4 +938,171 @@ func TestPolicyVersionsConcurrent(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// TestPatchServiceAccountConcurrent: patches of different fields at once all
+// land, and each bumps the revision once.
+func TestPatchServiceAccountConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateUser(ctx, driver.UserConfig{Name: "sa@p.iam.gserviceaccount.com"})
+	require.NoError(t, err)
+
+	const patches = 40
+
+	var wg sync.WaitGroup
+
+	for i := range patches {
+		wg.Go(func() {
+			_, perr := m.PatchServiceAccount(ctx, "sa@p.iam.gserviceaccount.com", map[string]string{fmt.Sprintf("f%d", i): "v"})
+			assert.NoError(t, perr)
+		})
+	}
+
+	wg.Wait()
+
+	u, err := m.GetUser(ctx, "sa@p.iam.gserviceaccount.com")
+	require.NoError(t, err)
+	assert.Equal(t, strconv.Itoa(patches), u.Tags[driver.GCPRevisionTag], "lost revision")
+
+	for i := range patches {
+		assert.Equal(t, "v", u.Tags[fmt.Sprintf("f%d", i)], "lost field f%d", i)
+	}
+
+	_, err = m.PatchServiceAccount(ctx, "missing@p.iam.gserviceaccount.com", nil)
+	assert.True(t, cerrors.IsNotFound(err))
+}
+
+// TestPatchRoleRevision: a patch lands only at the revision it read and bumps
+// it; of concurrent patches from one revision exactly one lands.
+func TestPatchRoleRevision(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: `{"title":"t"}`})
+	require.NoError(t, err)
+
+	const racers = 32
+
+	errs := make([]error, racers)
+
+	var wg sync.WaitGroup
+
+	for i := range racers {
+		wg.Go(func() {
+			_, errs[i] = m.PatchRole(ctx, "r", 0, fmt.Sprintf(`{"title":"t%d"}`, i))
+		})
+	}
+
+	wg.Wait()
+
+	won := 0
+
+	for _, perr := range errs {
+		switch {
+		case perr == nil:
+			won++
+		case cerrors.ReasonOf(perr) != driver.ReasonStaleRevision || cerrors.GetCode(perr) != cerrors.Aborted:
+			t.Fatalf("losing patch = %v, want a stale revision", perr)
+		}
+	}
+
+	require.Equal(t, 1, won)
+
+	r, err := m.GetRole(ctx, "r")
+	require.NoError(t, err)
+	assert.Equal(t, 1, roleRevision(r.AssumeRolePolicyDoc))
+
+	_, err = m.PatchRole(ctx, "r", 1, `{"title":"next"}`)
+	require.NoError(t, err)
+
+	r, err = m.GetRole(ctx, "r")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"title":"next","rev":2}`, r.AssumeRolePolicyDoc)
+
+	_, err = m.PatchRole(ctx, "r", 2, `not json`)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+}
+
+func TestDeleteRoleAt(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: `{"title":"t","rev":3}`})
+	require.NoError(t, err)
+
+	assert.Equal(t, driver.ReasonStaleRevision, cerrors.ReasonOf(m.DeleteRoleAt(ctx, "r", 2)))
+	require.NoError(t, m.DeleteRoleAt(ctx, "r", 3))
+
+	err = m.DeleteRoleAt(ctx, "r", -1)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "delete of a deleted role: %v", err)
+
+	_, err = m.PatchRole(ctx, "r", 3, `{"title":"x"}`)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "patch of a deleted role: %v", err)
+
+	assert.True(t, cerrors.IsNotFound(m.DeleteRoleAt(ctx, "missing", -1)))
+}
+
+// TestEnsureSystemManagedKeyConcurrent: concurrent first uses store one key
+// and all get it back; it does not count against the user key quota.
+func TestEnsureSystemManagedKeyConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateUser(ctx, driver.UserConfig{Name: "sa"})
+	require.NoError(t, err)
+
+	const racers = 16
+
+	ids := make([]string, racers)
+
+	var wg sync.WaitGroup
+
+	for i := range racers {
+		wg.Go(func() {
+			k, kerr := m.EnsureSystemManagedKey(ctx, "sa", fmt.Sprintf("key-%d", i), systemKeyMarker+"\nmaterial")
+			if assert.NoError(t, kerr) {
+				ids[i] = k.AccessKeyID
+			}
+		})
+	}
+
+	wg.Wait()
+
+	for _, id := range ids {
+		assert.Equal(t, ids[0], id, "first uses got different keys")
+	}
+
+	keys, err := m.ListAccessKeys(ctx, "sa")
+	require.NoError(t, err)
+	assert.Len(t, keys, 1)
+
+	_, err = m.EnsureSystemManagedKey(ctx, "sa", "user-key", "not a system key")
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	_, err = m.EnsureSystemManagedKey(ctx, "missing", "k", systemKeyMarker)
+	assert.True(t, cerrors.IsNotFound(err))
+}
+
+func TestUndeleteRoleAt(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: `{"title":"t","rev":3}`})
+	require.NoError(t, err)
+
+	_, err = m.UndeleteRoleAt(ctx, "r", 3)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "undelete of a live role: %v", err)
+
+	require.NoError(t, m.DeleteRole(ctx, "r"))
+
+	_, err = m.UndeleteRoleAt(ctx, "r", 2)
+	assert.Equal(t, driver.ReasonStaleRevision, cerrors.ReasonOf(err))
+
+	_, err = m.UndeleteRoleAt(ctx, "r", 3)
+	require.NoError(t, err)
+
+	_, err = m.UndeleteRoleAt(ctx, "missing", 0)
+	assert.True(t, cerrors.IsNotFound(err))
 }

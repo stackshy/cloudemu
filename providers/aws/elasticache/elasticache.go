@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -53,8 +52,17 @@ func clusterEndpoint(name, region, engine string, port int) string {
 	return fmt.Sprintf("%s.%s.cache.amazonaws.com:%d", name, region, port)
 }
 
-// Compile-time check that Mock implements driver.Cache.
-var _ driver.Cache = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.Cache                                  = (*Mock)(nil)
+	_ driver.CacheModifier                          = (*Mock)(nil)
+	_ driver.CacheRebooter                          = (*Mock)(nil)
+	_ driver.ReplicationGroupParameterGroupModifier = (*Mock)(nil)
+	_ driver.ReplicationGroupDescriptionModifier    = (*Mock)(nil)
+	_ driver.ReplicationGroupSettingsModifier       = (*Mock)(nil)
+	_ driver.ElastiCacheTagger                      = (*Mock)(nil)
+	_ driver.ElastiCacheParameterGroups             = (*Mock)(nil)
+)
 
 type cacheItem struct {
 	Value     []byte
@@ -62,9 +70,11 @@ type cacheItem struct {
 	HasTTL    bool
 }
 
+// cacheData is one stored cache cluster. It is never edited in place:
+// writers go through editCache. items locks itself and is shared by clones.
 type cacheData struct {
 	info  driver.CacheInfo
-	items *memstore.Store[cacheItem]
+	items *memstore.Store[cacheItem] //clonegen:share
 }
 
 // Defaults applied when a caller omits them, shared by cache clusters and
@@ -79,6 +89,9 @@ const (
 	// modify before settling to available.
 	statusCreating  = "creating"
 	statusModifying = "modifying"
+	// statusDeleting is what a cluster or replication group reports from its
+	// delete call until it is gone.
+	statusDeleting = "deleting"
 
 	defaultRedisVersion     = "7.1"
 	defaultMemcachedVersion = "1.6.22"
@@ -135,8 +148,7 @@ func normalizeNodeCount(engine string, requested int) (int, error) {
 // check). An empty name places the cluster in the default subnet group.
 func (m *Mock) requireSubnetGroup(name string) error {
 	if name != "" && !m.subnetGroups.Has(name) {
-		return errors.Newf(errors.NotFound,
-			"CacheSubnetGroupNotFoundFault: cache subnet group %q not found", name)
+		return subnetGroupNotFound(name)
 	}
 
 	return nil
@@ -194,14 +206,38 @@ func defaultEngineVersion(engine string) string {
 	return defaultRedisVersion
 }
 
+// reservation holds an id whose resource is mid-way through a real-engine
+// provision (state creating) or deprovision (state deleting). The id cannot be
+// reused until the engine call returns, and Describe reports record with that
+// status, the way a real resource in those states is still visible.
+type reservation[T any] struct {
+	state  string
+	record T
+}
+
 // Mock is an in-memory mock implementation of the AWS ElastiCache service.
+//
+// Lock order: mu, then a settle set's lock. A settle lock is only taken while
+// holding mu or no lock at all, never the reverse. The settle sets compute
+// state from the clock on read and never call back, so nothing re-enters mu.
+// No lock is held across a call to another service (monitoring, the VPC subnet
+// resolver) or to the real cache engine.
 type Mock struct {
+	// mu guards the control-plane stores and the reservations below, so every
+	// check-then-act (duplicate checks, parent validation, in-use scans,
+	// cascades, Snapshot/Restore) is atomic. The per-cache key/value stores
+	// (cacheData.items) are data plane and rely on memstore's own locking.
+	mu       sync.Mutex
+	cacheRes map[string]*reservation[driver.CacheInfo]
+	rgRes    map[string]*reservation[driver.ReplicationGroup]
+
 	caches            *memstore.Store[*cacheData]
 	subnetGroups      *memstore.Store[driver.SubnetGroup]
 	replicationGroups *memstore.Store[driver.ReplicationGroup]
-	parameterGroups   *memstore.Store[ParameterGroup]
+	parameterGroups   *memstore.Store[driver.ElastiCacheParameterGroup]
 	snapshots         *memstore.Store[driver.Snapshot]
 	subnetResolver    SubnetResolver
+	sgResolver        SecurityGroupResolver
 	opts              *config.Options
 	monitoring        mondriver.Monitoring
 
@@ -214,39 +250,16 @@ type Mock struct {
 	cacheSettle *settle.Set
 	rgSettle    *settle.Set
 
-	tagMu     sync.Mutex
+	// tagsByARN, events and failovers are guarded by mu like the stores above.
 	tagsByARN map[string]map[string]string
-}
+	events    []driver.Event
+	failovers []time.Time
 
-// ParameterGroup is an ElastiCache cache parameter group, a named, engine-family
-// set of engine parameters. The emulator stores its identity plus any user
-// overrides (name→value) applied via ModifyCacheParameterGroup, so IaC that
-// creates a group, sets `parameter { … }` blocks, and reads them back on refresh
-// converges. The engine-family defaults themselves are synthesized on demand
-// (see defaultCacheParameters); Overrides holds only the parameters the user has
-// changed from their default.
-type ParameterGroup struct {
-	Name        string
-	Family      string
-	Description string
-	Overrides   map[string]string
-}
-
-// SetMonitoring sets the monitoring backend for auto-metric generation.
-func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
-	m.monitoring = mon
-}
-
-//nolint:unparam // value is always 1 today but kept for future metrics like evictions or replication lag.
-func (m *Mock) emitMetric(metricName string, value float64, dims map[string]string) {
-	if m.monitoring == nil {
-		return
-	}
-
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
-		Namespace: "AWS/ElastiCache", MetricName: metricName, Value: value, Unit: "Count",
-		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
-	}})
+	users            *memstore.Store[driver.User]
+	userGroups       *memstore.Store[driver.UserGroup]
+	serverless       *memstore.Store[driver.ServerlessCache]
+	serverlessSnaps  *memstore.Store[driver.ServerlessCacheSnapshot]
+	serverlessSettle *settle.Set
 }
 
 // New creates a new ElastiCache mock with the given configuration options.
@@ -255,11 +268,18 @@ func New(opts *config.Options) *Mock {
 		caches:            memstore.New[*cacheData](),
 		subnetGroups:      memstore.New[driver.SubnetGroup](),
 		replicationGroups: memstore.New[driver.ReplicationGroup](),
-		parameterGroups:   memstore.New[ParameterGroup](),
+		parameterGroups:   memstore.New[driver.ElastiCacheParameterGroup](),
 		snapshots:         memstore.New[driver.Snapshot](),
 		cacheSettle:       settle.NewSet(),
 		rgSettle:          settle.NewSet(),
+		cacheRes:          make(map[string]*reservation[driver.CacheInfo]),
+		rgRes:             make(map[string]*reservation[driver.ReplicationGroup]),
 		tagsByARN:         make(map[string]map[string]string),
+		users:             newUserStore(),
+		userGroups:        memstore.New[driver.UserGroup](),
+		serverless:        memstore.New[driver.ServerlessCache](),
+		serverlessSnaps:   memstore.New[driver.ServerlessCacheSnapshot](),
+		serverlessSettle:  settle.NewSet(),
 		opts:              opts,
 	}
 }
@@ -277,28 +297,127 @@ func (m *Mock) settleRGStatus(id, final string) string {
 }
 
 // CreateCache creates a new ElastiCache cluster.
+//
+// The id is reserved under mu while the request is validated, the optional
+// real engine is provisioned with no lock held, and the cluster is committed
+// under mu again. A concurrent create of the same id sees the reservation and
+// reports CacheClusterAlreadyExists.
+//
+//nolint:gocritic // cfg is passed by value to match the driver.Cache signature.
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
-	if cfg.Name == "" {
-		return nil, errors.New(errors.InvalidArgument, "cache name is required")
+	if err := m.checkSecurityGroups(ctx, cfg.SecurityGroupIDs); err != nil {
+		return nil, err
 	}
 
-	if m.caches.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
+	info, err := m.reserveCache(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	// Opt-in: back the cache with a real server, replacing the synthetic
+	// endpoint with the real host:port a client connects to.
+	if err = cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
+		m.mu.Lock()
+		delete(m.cacheRes, info.Name)
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
+	out := m.commitCache(&info)
+	m.emitClusterMetrics(ctx, info.Name, true)
+
+	return out, nil
+}
+
+// cacheIDTaken reports whether name is already used by a cluster, a pending
+// reservation, or a replication-group member node. The caller holds mu.
+func (m *Mock) cacheIDTaken(name string) bool {
+	if m.caches.Has(name) {
+		return true
+	}
+
+	if _, reserved := m.cacheRes[name]; reserved {
+		return true
 	}
 
 	// A replication group's member nodes ("<groupId>-001", …) are describable as
 	// single-node cache clusters without being backed by m.caches, so guard the
 	// same id space here. Real ElastiCache rejects a create colliding with a
 	// member id with CacheClusterAlreadyExists.
-	if _, member := m.lookupMember(cfg.Name); member {
-		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
+	if _, member := m.lookupMember(name); member {
+		return true
 	}
 
+	// A replication group still being created or deleted owns its member ids
+	// too, or a cluster named "<groupId>-001" could slip in and collide with the
+	// member once the group commits.
+	for _, r := range m.rgRes {
+		if slices.Contains(r.record.MemberClusters, name) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// reserveCache validates a create under mu, builds the cluster record, and
+// reserves its id in the creating state.
+func (m *Mock) reserveCache(cfg *driver.CacheConfig) (driver.CacheInfo, error) {
+	if cfg.Name == "" {
+		return driver.CacheInfo{}, errors.New(errors.InvalidArgument, "cache name is required")
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.cacheIDTaken(cfg.Name) {
+		return driver.CacheInfo{}, cacheAlreadyExists(cfg.Name)
+	}
+
+	info, err := m.buildCacheInfo(cfg)
+	if err != nil {
+		return driver.CacheInfo{}, err
+	}
+
+	m.cacheRes[cfg.Name] = &reservation[driver.CacheInfo]{state: statusCreating, record: info}
+
+	return info, nil
+}
+
+// commitCache stores a provisioned cluster and drops its reservation.
+func (m *Mock) commitCache(info *driver.CacheInfo) *driver.CacheInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.cacheRes, info.Name)
+	m.recordClusterCreated(info.Name, m.clusterAZ(info.ARN), info.NumCacheNodes)
+
+	m.caches.Set(info.Name, &cacheData{info: *info, items: memstore.New[cacheItem]()})
+	m.seedTags(info.ARN, info.Tags)
+
+	// Under AsyncSettle a fresh cluster reports creating until the window elapses,
+	// matching real ElastiCache (CreateCacheCluster → creating → available). With
+	// the default (AsyncSettle off) SettleDuration is 0 → inactive window →
+	// available immediately, so nothing changes for existing callers.
+	m.cacheSettle.Begin(info.Name, statusCreating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultCacheSettle))
+
+	result := *info
+	result.Tags = cloneTags(info.Tags)
+	result.Status = m.settleCacheStatus(info.Name, result.Status)
+
+	return &result
+}
+
+// buildCacheInfo applies the restore seed and defaults to a create request and
+// validates it against its parents. The caller holds mu.
+func (m *Mock) buildCacheInfo(cfg *driver.CacheConfig) (driver.CacheInfo, error) {
 	// A restore (SnapshotName set) seeds the unset config fields from the
 	// snapshot before defaults are applied, so the new cluster reproduces the
 	// source's engine/version/node-type/count/port.
-	if err := m.seedCacheRestore(&cfg); err != nil {
-		return nil, err
+	if err := m.seedCacheRestore(cfg); err != nil {
+		return driver.CacheInfo{}, err
 	}
 
 	engine := cfg.Engine
@@ -307,7 +426,25 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	}
 
 	if err := validateEngine(engine, false); err != nil {
-		return nil, err
+		return driver.CacheInfo{}, err
+	}
+
+	numNodes, err := normalizeNodeCount(engine, cfg.NumCacheNodes)
+	if err != nil {
+		return driver.CacheInfo{}, err
+	}
+
+	if err := validateClusterSettings(engine, &cfg.SnapshotRetentionLimit, &cfg.SnapshotWindow,
+		&cfg.PreferredMaintenanceWindow); err != nil {
+		return driver.CacheInfo{}, err
+	}
+
+	if err := m.requireSubnetGroup(cfg.SubnetGroupName); err != nil {
+		return driver.CacheInfo{}, err
+	}
+
+	if err := m.requireParameterGroup(cfg.ParameterGroupName); err != nil {
+		return driver.CacheInfo{}, err
 	}
 
 	nodeType := cfg.NodeType
@@ -320,66 +457,65 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		engineVersion = defaultEngineVersion(engine)
 	}
 
-	numNodes, err := normalizeNodeCount(engine, cfg.NumCacheNodes)
-	if err != nil {
-		return nil, err
-	}
+	region := m.opts.Region
 
-	if err := m.requireSubnetGroup(cfg.SubnetGroupName); err != nil {
-		return nil, err
-	}
-
-	if err := m.requireParameterGroup(cfg.ParameterGroupName); err != nil {
-		return nil, err
-	}
-
-	region := regionctx.RegionOr(ctx, m.opts.Region)
-	endpoint := clusterEndpoint(cfg.Name, region, engine, resolvePort(engine, cfg.Port))
-
-	tags := cloneTags(cfg.Tags)
-
-	info := driver.CacheInfo{
+	return driver.CacheInfo{
 		Name:                    cfg.Name,
 		Scope:                   cfg.Scope,
 		NodeType:                nodeType,
 		Engine:                  engine,
 		EngineVersion:           engineVersion,
 		Status:                  statusAvailable,
-		Endpoint:                endpoint,
+		Endpoint:                clusterEndpoint(cfg.Name, region, engine, resolvePort(engine, cfg.Port)),
 		ARN:                     m.cacheARN(region, cfg.Name),
 		CreatedAt:               m.opts.Clock.Now().UTC().Format(time.RFC3339),
-		Tags:                    tags,
+		Tags:                    cloneTags(cfg.Tags),
+		AuthTokenEnabled:        cfg.AuthToken != "",
+		PrimaryKey:              cfg.AuthToken,
 		NumCacheNodes:           numNodes,
 		SubnetGroupName:         cfg.SubnetGroupName,
 		ParameterGroupName:      cfg.ParameterGroupName,
 		AutoMinorVersionUpgrade: boolOrDefault(cfg.AutoMinorVersionUpgrade, true),
+
+		SecurityGroupIDs:           slices.Clone(cfg.SecurityGroupIDs),
+		SnapshotRetentionLimit:     cfg.SnapshotRetentionLimit,
+		SnapshotWindow:             clusterSnapshotWindow(engine, cfg.SnapshotWindow),
+		PreferredMaintenanceWindow: normalizeMaintenanceWindow(cfg.PreferredMaintenanceWindow),
+	}, nil
+}
+
+// mutableCache returns the stored cluster a mutating call targets. A cluster
+// that is still being created or is being deleted reports
+// InvalidCacheClusterState, not CacheClusterNotFound: in AWS it exists in that
+// state. The caller holds mu.
+func (m *Mock) mutableCache(name string) (*cacheData, error) {
+	if cd, ok := m.caches.Get(name); ok {
+		return cd, nil
 	}
 
-	// Opt-in: back the cache with a real server, replacing the synthetic
-	// endpoint with the real host:port a client connects to.
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
-		return nil, err
+	if r, reserved := m.cacheRes[name]; reserved {
+		return nil, cacheInvalidState(name, r.state)
 	}
 
-	cd := &cacheData{
-		info:  info,
-		items: memstore.New[cacheItem](),
+	return nil, cacheNotFound(name)
+}
+
+// editCache runs fn on a clone of the named cache cluster's info under the
+// store's lock, stores the clone and returns the new info.
+func (m *Mock) editCache(name string, fn func(*driver.CacheInfo)) (driver.CacheInfo, error) {
+	var out driver.CacheInfo
+
+	found, _ := m.caches.Mutate(name, func(p **cacheData) error {
+		fn(&(*p).info)
+		out = (*p).info
+
+		return nil
+	})
+	if !found {
+		return out, cacheNotFound(name)
 	}
 
-	m.caches.Set(cfg.Name, cd)
-	m.seedTags(info.ARN, tags)
-
-	// Under AsyncSettle a fresh cluster reports creating until the window elapses,
-	// matching real ElastiCache (CreateCacheCluster → creating → available). With
-	// the default (AsyncSettle off) SettleDuration is 0 → inactive window →
-	// available immediately, so nothing changes for existing callers.
-	m.cacheSettle.Begin(cfg.Name, statusCreating, m.opts.Clock.Now(),
-		m.opts.SettleDuration(settle.DefaultCacheSettle))
-
-	result := info
-	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
-
-	return &result, nil
+	return out, nil
 }
 
 // ModifyCache updates the mutable fields (node type, engine version, node
@@ -387,10 +523,19 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 // zero fields leave the corresponding attribute unchanged. A NumCacheNodes
 // change is re-validated against the cluster's engine (Memcached scales 1-40;
 // Redis/Valkey stays at 1).
-func (m *Mock) ModifyCache(_ context.Context, cfg driver.ModifyCacheConfig) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
+//
+//nolint:gocritic // cfg is passed by value to match the cacheModifier interface.
+func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*driver.CacheInfo, error) {
+	if err := m.checkSecurityGroups(ctx, cfg.SecurityGroupIDs); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cd, err := m.mutableCache(cfg.Name)
+	if err != nil {
+		return nil, err
 	}
 
 	if cfg.NumCacheNodes != 0 {
@@ -399,23 +544,32 @@ func (m *Mock) ModifyCache(_ context.Context, cfg driver.ModifyCacheConfig) (*dr
 		}
 	}
 
-	if cfg.NodeType != "" {
-		cd.info.NodeType = cfg.NodeType
+	if err := validateClusterSettings(cd.info.Engine, cfg.SnapshotRetentionLimit, cfg.SnapshotWindow,
+		cfg.PreferredMaintenanceWindow); err != nil {
+		return nil, err
 	}
 
-	if cfg.EngineVersion != "" {
-		cd.info.EngineVersion = cfg.EngineVersion
+	change, err := planNodeChange(nodeIDsOf(&cd.info), cfg.NumCacheNodes, cfg.CacheNodeIDsToRemove)
+	if err != nil {
+		return nil, err
 	}
 
-	if cfg.NumCacheNodes > 0 {
-		cd.info.NumCacheNodes = cfg.NumCacheNodes
+	nodesChanged := len(change.added)+len(change.removed) > 0
+
+	info, err := m.editCache(cfg.Name, func(info *driver.CacheInfo) {
+		applyCacheModify(info, &cfg)
+
+		if nodesChanged {
+			info.CacheNodeIDs = change.next
+		}
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	if cfg.AutoMinorVersionUpgrade != nil {
-		cd.info.AutoMinorVersionUpgrade = *cfg.AutoMinorVersionUpgrade
+	if nodesChanged {
+		m.recordNodeCountChange(cfg.Name, m.clusterAZ(info.ARN), &change)
 	}
-
-	m.caches.Set(cfg.Name, cd)
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
 	// settling back to available (ModifyCacheCluster → modifying → available); a
@@ -423,68 +577,165 @@ func (m *Mock) ModifyCache(_ context.Context, cfg driver.ModifyCacheConfig) (*dr
 	m.cacheSettle.Begin(cfg.Name, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cd.info
+	result := info
+	result.Tags = cloneTags(info.Tags)
 	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
 
 	return &result, nil
 }
 
+// applyCacheModify copies the non-empty fields of a modify request onto info.
+func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
+	if cfg.NodeType != "" {
+		info.NodeType = cfg.NodeType
+	}
+
+	if cfg.EngineVersion != "" {
+		info.EngineVersion = cfg.EngineVersion
+	}
+
+	if cfg.NumCacheNodes > 0 {
+		info.NumCacheNodes = cfg.NumCacheNodes
+	}
+
+	if cfg.AutoMinorVersionUpgrade != nil {
+		info.AutoMinorVersionUpgrade = *cfg.AutoMinorVersionUpgrade
+	}
+
+	if len(cfg.SecurityGroupIDs) > 0 {
+		info.SecurityGroupIDs = slices.Clone(cfg.SecurityGroupIDs)
+	}
+
+	if cfg.SnapshotRetentionLimit != nil {
+		info.SnapshotRetentionLimit = *cfg.SnapshotRetentionLimit
+	}
+
+	if cfg.SnapshotWindow != nil && *cfg.SnapshotWindow != "" {
+		info.SnapshotWindow = *cfg.SnapshotWindow
+	}
+
+	if cfg.PreferredMaintenanceWindow != nil && *cfg.PreferredMaintenanceWindow != "" {
+		info.PreferredMaintenanceWindow = normalizeMaintenanceWindow(*cfg.PreferredMaintenanceWindow)
+	}
+}
+
 // RebootCache reboots a cache cluster (ElastiCache RebootCacheCluster), the
 // path real deployments use to apply pending parameter-group changes. The
 // cluster stays available in the emulator; a reboot metric is emitted to mirror
-// the lifecycle event.
-func (m *Mock) RebootCache(_ context.Context, name string) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+// the lifecycle event, after mu is released since monitoring is another service.
+//
+// nodeIDs are the CacheNodeIdsToReboot; none reboots every node, which keeps
+// the original two-argument call working. Duplicates are ignored and an id the
+// cluster does not have is an InvalidParameterValue.
+func (m *Mock) RebootCache(ctx context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
+	m.mu.Lock()
+
+	cd, err := m.mutableCache(name)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
 	}
 
-	m.emitMetric("Reboots", 1, map[string]string{"CacheClusterId": name})
+	nodes, err := rebootNodes(nodeIDsOf(&cd.info), nodeIDs)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
 
 	result := cd.info
+	result.Tags = cloneTags(cd.info.Tags)
+
+	m.recordReboot(name, nodes)
+	m.mu.Unlock()
+
+	m.emitClusterMetrics(ctx, name, true)
 
 	return &result, nil
 }
 
 // DeleteCache deletes an ElastiCache cluster by name.
+//
+// The cluster is removed under mu and its id is held in the deleting state
+// until the real engine (if any) has been torn down, so a create of the same id
+// cannot provision the engine slot while the old one is still stopping. If the
+// teardown fails the cluster is put back, as it was never deleted.
 func (m *Mock) DeleteCache(ctx context.Context, name string) error {
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", name)
-	}
+	m.mu.Lock()
 
-	// Tear down the real cache server backing the instance, if any.
-	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info); err != nil {
+	cd, err := m.mutableCache(name)
+	if err != nil {
+		m.mu.Unlock()
+
 		return err
 	}
 
 	m.caches.Delete(name)
 	m.cacheSettle.Clear(name)
 
+	last := cd.info
+	last.Status = statusDeleting
+	m.cacheRes[name] = &reservation[driver.CacheInfo]{state: statusDeleting, record: last}
+	m.mu.Unlock()
+
+	// Tear down the real cache server backing the instance, if any.
+	derr := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info)
+
+	m.mu.Lock()
+	delete(m.cacheRes, name)
+
+	if derr != nil {
+		m.caches.Set(name, cd)
+		m.mu.Unlock()
+
+		return derr
+	}
+
+	delete(m.tagsByARN, cd.info.ARN)
+	m.recordEvent(sourceCacheCluster, name, "Cache cluster deleted")
+	m.mu.Unlock()
+
+	// Monitoring is another service, so the stopped-node readings go out with mu
+	// released.
+	m.emitClusterMetrics(ctx, name, false)
+
 	return nil
 }
 
 // GetCache retrieves information about an ElastiCache cluster.
 //
-// A name that is not a standalone cluster may still be a member node of a
-// replication group ("<groupId>-001", …); real ElastiCache describes those as
-// single-node cache clusters, so fall back to synthesizing the member from its
-// group before reporting not-found. IaC that manages a replication group reads
-// each member back this way.
+// A cluster whose real engine is still being provisioned or torn down is
+// reported with status creating or deleting. A name that is not a standalone
+// cluster may still be a member node of a replication group ("<groupId>-001",
+// …); real ElastiCache describes those as single-node cache clusters, so fall
+// back to synthesizing the member from its group before reporting not-found.
+// IaC that manages a replication group reads each member back this way.
 func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		if info, found := m.lookupMember(name); found {
-			return &info, nil
-		}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	if cd, ok := m.caches.Get(name); ok {
+		result := cd.info
+		result.Tags = cloneTags(cd.info.Tags)
+		result.Status = m.settleCacheStatus(name, result.Status)
+
+		return &result, nil
 	}
 
-	result := cd.info
-	result.Status = m.settleCacheStatus(name, result.Status)
+	if r, reserved := m.cacheRes[name]; reserved {
+		result := r.record
+		result.Tags = cloneTags(r.record.Tags)
+		result.Status = r.state
 
-	return &result, nil
+		return &result, nil
+	}
+
+	if info, found := m.lookupMember(name); found {
+		return &info, nil
+	}
+
+	return nil, cacheNotFound(name)
 }
 
 // lookupMember returns the synthesized cache-cluster view of a replication-group
@@ -537,6 +788,15 @@ func (m *Mock) memberCacheInfo(rg *driver.ReplicationGroup, memberID string) dri
 		ParameterGroupName:      rg.ParameterGroupName,
 		ReplicationGroupID:      rg.ID,
 		AutoMinorVersionUpgrade: true,
+
+		AtRestEncryptionEnabled:  rg.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled: rg.TransitEncryptionEnabled,
+		AuthTokenEnabled:         rg.AuthTokenEnabled,
+
+		SnapshotRetentionLimit:     rg.SnapshotRetentionLimit,
+		SnapshotWindow:             clusterSnapshotWindow(engine, rg.SnapshotWindow),
+		PreferredMaintenanceWindow: defaultMaintenanceWindow,
+		SecurityGroupIDs:           slices.Clone(rg.SecurityGroupIDs),
 	}
 }
 
@@ -544,11 +804,16 @@ func (m *Mock) memberCacheInfo(rg *driver.ReplicationGroup, memberID string) dri
 // included as individual single-node cache clusters, matching real ElastiCache
 // (DescribeCacheClusters returns them alongside standalone clusters). The result
 // is sorted by cluster id so the wire order is deterministic (no map-iteration
-// randomness) and matches the id-ordered listing AWS returns.
+// randomness) and matches the id-ordered listing AWS returns. A cluster whose
+// real engine is still being provisioned or torn down is listed with status
+// creating or deleting, as AWS lists a cluster in those states.
 func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.CacheInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	all := m.caches.SortedValues()
 
-	caches := make([]driver.CacheInfo, 0, len(all))
+	caches := make([]driver.CacheInfo, 0, len(all)+len(m.cacheRes))
 
 	for _, cd := range all {
 		if !cd.info.Scope.Matches(filter) {
@@ -556,7 +821,19 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 		}
 
 		info := cd.info
+		info.Tags = cloneTags(cd.info.Tags)
 		info.Status = m.settleCacheStatus(info.Name, info.Status)
+		caches = append(caches, info)
+	}
+
+	for _, r := range m.cacheRes {
+		if !r.record.Scope.Matches(filter) {
+			continue
+		}
+
+		info := r.record
+		info.Tags = cloneTags(r.record.Tags)
+		info.Status = r.state
 		caches = append(caches, info)
 	}
 
@@ -583,34 +860,42 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
 func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, err := m.mutableCache(cfg.Name); err != nil {
+		return nil, err
 	}
 
-	if cfg.NodeType != "" {
-		cd.info.NodeType = cfg.NodeType
-	}
-	if cfg.Tags != nil {
-		cd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		cd.info.Scope = cfg.Scope
-	}
+	info, err := m.editCache(cfg.Name, func(info *driver.CacheInfo) {
+		if cfg.NodeType != "" {
+			info.NodeType = cfg.NodeType
+		}
 
-	m.caches.Set(cfg.Name, cd)
+		if cfg.Tags != nil {
+			info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			info.Scope = cfg.Scope
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	m.cacheSettle.Begin(cfg.Name, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cd.info
+	result := info
+	result.Tags = cloneTags(info.Tags)
 	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
 
 	return &result, nil
 }
 
 // Set stores a value in the cache with an optional TTL.
-func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
+func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -630,24 +915,21 @@ func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl t
 
 	cd.items.Set(key, item)
 
-	m.emitMetric("SetCommands", 1, map[string]string{"CacheClusterId": cacheName})
+	m.emitDataMetric(ctx, "CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }
 
 // Get retrieves a value from the cache.
-func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, error) {
+func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
 
-	dims := map[string]string{"CacheClusterId": cacheName}
-
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitMetric("CacheMisses", 1, dims)
-		m.emitMetric("GetCommands", 1, dims)
+		m.emitDataMetric(ctx, "CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
@@ -656,14 +938,12 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 	now := m.opts.Clock.Now()
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
-		m.emitMetric("CacheMisses", 1, dims)
-		m.emitMetric("GetCommands", 1, dims)
+		m.emitDataMetric(ctx, "CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric("CacheHits", 1, dims)
-	m.emitMetric("GetCommands", 1, dims)
+	m.emitDataMetric(ctx, "CacheHits", 1, cacheName)
 
 	data := make([]byte, len(item.Value))
 	copy(data, item.Value)
@@ -682,7 +962,7 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 }
 
 // Delete removes a value from the cache.
-func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
+func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -692,7 +972,7 @@ func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric("DeleteCommands", 1, map[string]string{"CacheClusterId": cacheName})
+	m.emitDataMetric(ctx, "CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }
@@ -821,8 +1101,6 @@ func (m *Mock) IncrBy(_ context.Context, cacheName, key string, delta int64) (in
 		return 0, err
 	}
 
-	m.emitMetric("IncrCommands", 1, map[string]string{"CacheClusterId": cacheName})
-
 	return newVal, nil
 }
 
@@ -842,8 +1120,6 @@ func (m *Mock) DecrBy(_ context.Context, cacheName, key string, delta int64) (in
 	if err != nil {
 		return 0, err
 	}
-
-	m.emitMetric("DecrCommands", 1, map[string]string{"CacheClusterId": cacheName})
 
 	return newVal, nil
 }

@@ -8,7 +8,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *recoveryservices.Mock {
@@ -17,15 +21,15 @@ func newMock() *recoveryservices.Mock {
 
 func sptr(v string) *string { return &v }
 
-func standardVault() *recoveryservices.VaultInput {
-	return &recoveryservices.VaultInput{
+func standardVault() *driver.VaultInput {
+	return &driver.VaultInput{
 		Tags:     map[string]string{"env": "dev"},
 		SkuName:  sptr("Standard"),
-		Identity: &recoveryservices.ManagedIdentity{Type: "SystemAssigned"},
+		Identity: &driver.ManagedIdentity{Type: "SystemAssigned"},
 	}
 }
 
-func createVault(t *testing.T, m *recoveryservices.Mock) recoveryservices.Vault {
+func createVault(t *testing.T, m *recoveryservices.Mock) driver.Vault {
 	t.Helper()
 
 	v, created, err := m.CreateOrUpdateVault(context.Background(), "sub", "rg", "vault1", "West US", standardVault())
@@ -89,7 +93,7 @@ func TestUpdateVaultTagsReplace(t *testing.T) {
 	m := newMock()
 	createVault(t, m)
 
-	in := &recoveryservices.VaultInput{Tags: map[string]string{"team": "ops"}}
+	in := &driver.VaultInput{Tags: map[string]string{"team": "ops"}}
 
 	v, err := m.UpdateVault(context.Background(), "sub", "rg", "vault1", in)
 	if err != nil {
@@ -115,7 +119,7 @@ func TestUpdateVaultPropertiesMerge(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	patch := &recoveryservices.VaultInput{Properties: json.RawMessage(`{"monitoringSettings":{"a":1}}`)}
+	patch := &driver.VaultInput{Properties: json.RawMessage(`{"monitoringSettings":{"a":1}}`)}
 
 	v, err := m.UpdateVault(context.Background(), "sub", "rg", "vault1", patch)
 	if err != nil {
@@ -139,7 +143,7 @@ func TestUpdateVaultPropertiesMerge(t *testing.T) {
 func TestUpdateMissingVaultNotFound(t *testing.T) {
 	m := newMock()
 
-	_, err := m.UpdateVault(context.Background(), "sub", "rg", "ghost", &recoveryservices.VaultInput{})
+	_, err := m.UpdateVault(context.Background(), "sub", "rg", "ghost", &driver.VaultInput{})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("want NotFound, got %v", err)
 	}
@@ -303,7 +307,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create sibling: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -331,7 +335,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("set storage: %v", err)
 	}
 
-	data, err := m.Snapshot(context.Background(), false)
+	data, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

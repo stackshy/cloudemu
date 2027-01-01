@@ -18,6 +18,8 @@ package containerinstances
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 )
@@ -50,10 +52,10 @@ func New(aci driver.ContainerInstances) *Handler {
 	return &Handler{aci: aci}
 }
 
-// Matches claims ARM URLs targeting Microsoft.ContainerInstance/containerGroups.
-// The provider name is unique among Azure handlers, so registration order is
-// unconstrained; registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting
+// Microsoft.ContainerInstance/containerGroups. The provider name is unique
+// among Azure handlers.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -62,11 +64,16 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.Provider == providerName && rp.ResourceType == typeContainerGroups
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeContainerGroups)
+}
+
 // ServeHTTP routes on the parsed path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 
 		return
 	}
@@ -146,5 +153,5 @@ func (h *Handler) serveGroupAction(w http.ResponseWriter, r *http.Request, rp *a
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

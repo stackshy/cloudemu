@@ -9,11 +9,13 @@ package frontdoor
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 )
@@ -27,6 +29,8 @@ var _ driver.AzureFrontDoorProfiles = (*Mock)(nil)
 // operations that check or cascade across stores (parent-exists checks, the
 // route-to-origin-group reference, cascading deletes) so they are atomic.
 type Mock struct {
+	containers.Reporter
+
 	mu           sync.RWMutex
 	profiles     *memstore.Store[driver.AzureFrontDoorProfile]
 	endpoints    *memstore.Store[driver.AzureFrontDoorEndpoint]
@@ -34,16 +38,22 @@ type Mock struct {
 	origins      *memstore.Store[driver.AzureFrontDoorOrigin]
 	routes       *memstore.Store[driver.AzureFrontDoorRoute]
 	opts         *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Front Door mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		profiles:     memstore.New[driver.AzureFrontDoorProfile](),
-		endpoints:    memstore.New[driver.AzureFrontDoorEndpoint](),
-		originGroups: memstore.New[driver.AzureFrontDoorOriginGroup](),
-		origins:      memstore.New[driver.AzureFrontDoorOrigin](),
-		routes:       memstore.New[driver.AzureFrontDoorRoute](),
+		writes:       writes,
+		profiles:     memstore.New[driver.AzureFrontDoorProfile](counted),
+		endpoints:    memstore.New[driver.AzureFrontDoorEndpoint](counted),
+		originGroups: memstore.New[driver.AzureFrontDoorOriginGroup](counted),
+		origins:      memstore.New[driver.AzureFrontDoorOrigin](counted),
+		routes:       memstore.New[driver.AzureFrontDoorRoute](counted),
 		opts:         opts,
 	}
 }
@@ -73,16 +83,18 @@ func (m *Mock) CreateOrUpdateProfile(
 
 	_, existed := m.profiles.Get(profileKey(rg, name))
 
-	stored := cloneProfile(p)
+	stored := p.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 
 	m.profiles.Set(profileKey(rg, name), stored)
 
-	out := cloneProfile(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
+
+const originResponseTimeoutKey = "originResponseTimeoutSeconds"
 
 // GetProfile returns the stored profile.
 func (m *Mock) GetProfile(_ context.Context, rg, name string) (*driver.AzureFrontDoorProfile, error) {
@@ -91,14 +103,53 @@ func (m *Mock) GetProfile(_ context.Context, rg, name string) (*driver.AzureFron
 		return nil, cerrors.Newf(cerrors.NotFound, "front door profile %q not found", name)
 	}
 
-	out := cloneProfile(p)
+	out := p.Clone()
+
+	return &out, nil
+}
+
+// UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)
+// to an existing profile in one atomic step.
+func (m *Mock) UpdateProfile(
+	_ context.Context, rg, name string, upd driver.AzureFrontDoorProfileUpdate,
+) (*driver.AzureFrontDoorProfile, error) {
+	var out driver.AzureFrontDoorProfile
+
+	found, err := m.profiles.Mutate(profileKey(rg, name), func(p *driver.AzureFrontDoorProfile) error {
+		if upd.Tags != nil {
+			p.Tags = maps.Clone(upd.Tags)
+		}
+
+		if upd.OriginResponseTimeoutSeconds != nil {
+			props := maps.Clone(p.OtherProps)
+			if props == nil {
+				props = make(map[string]any, 1)
+			}
+
+			props[originResponseTimeoutKey] = *upd.OriginResponseTimeoutSeconds
+			p.OtherProps = props
+		}
+
+		out = p.Clone()
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "front door profile %q not found", name)
+	}
 
 	return &out, nil
 }
 
 // DeleteProfile removes the profile and cascades to its endpoints, origin
 // groups, origins and routes.
-func (m *Mock) DeleteProfile(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteProfile(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Cdn/profiles", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -141,7 +192,7 @@ func (m *Mock) ListProfiles(_ context.Context, rg string) ([]driver.AzureFrontDo
 			continue
 		}
 
-		out = append(out, cloneProfile(all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out, nil
@@ -166,14 +217,14 @@ func (m *Mock) CreateOrUpdateEndpoint(
 
 	_, existed := m.endpoints.Get(childKey(rg, profile, name))
 
-	stored := cloneEndpoint(e)
+	stored := e.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 	stored.Profile = profile
 
 	m.endpoints.Set(childKey(rg, profile, name), stored)
 
-	out := cloneEndpoint(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -185,13 +236,15 @@ func (m *Mock) GetEndpoint(_ context.Context, rg, profile, name string) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "front door endpoint %q not found", name)
 	}
 
-	out := cloneEndpoint(e)
+	out := e.Clone()
 
 	return &out, nil
 }
 
 // DeleteEndpoint removes the stored endpoint and cascades to its routes.
-func (m *Mock) DeleteEndpoint(_ context.Context, rg, profile, name string) error {
+func (m *Mock) DeleteEndpoint(ctx context.Context, rg, profile, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Cdn/profiles/afdEndpoints", profile, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -212,7 +265,7 @@ func (m *Mock) ListEndpoints(_ context.Context, rg, profile string) ([]driver.Az
 
 	for i := range all {
 		if strings.EqualFold(all[i].ResourceGroup, rg) && strings.EqualFold(all[i].Profile, profile) {
-			out = append(out, cloneEndpoint(all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -238,14 +291,14 @@ func (m *Mock) CreateOrUpdateOriginGroup(
 
 	_, existed := m.originGroups.Get(childKey(rg, profile, name))
 
-	stored := cloneOriginGroup(g)
+	stored := g.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 	stored.Profile = profile
 
 	m.originGroups.Set(childKey(rg, profile, name), stored)
 
-	out := cloneOriginGroup(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -257,7 +310,7 @@ func (m *Mock) GetOriginGroup(_ context.Context, rg, profile, name string) (*dri
 		return nil, cerrors.Newf(cerrors.NotFound, "front door origin group %q not found", name)
 	}
 
-	out := cloneOriginGroup(g)
+	out := g.Clone()
 
 	return &out, nil
 }
@@ -265,7 +318,9 @@ func (m *Mock) GetOriginGroup(_ context.Context, rg, profile, name string) (*dri
 // DeleteOriginGroup removes the stored origin group and cascades to its origins.
 // Like Azure, it refuses (FailedPrecondition, ARM 400 BadRequest) while a route
 // in the profile still forwards to the group.
-func (m *Mock) DeleteOriginGroup(_ context.Context, rg, profile, name string) error {
+func (m *Mock) DeleteOriginGroup(ctx context.Context, rg, profile, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Cdn/profiles/originGroups", profile, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -292,7 +347,7 @@ func (m *Mock) ListOriginGroups(_ context.Context, rg, profile string) ([]driver
 
 	for i := range all {
 		if strings.EqualFold(all[i].ResourceGroup, rg) && strings.EqualFold(all[i].Profile, profile) {
-			out = append(out, cloneOriginGroup(all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 

@@ -8,23 +8,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// instanceAttributer is an AWS-specific optional capability for reading and
-// writing instance attributes (DisableApiTermination, SourceDestCheck, …) that
-// are not part of the portable Compute driver. The handler type-asserts for it
-// so providers that don't support these attributes are unaffected.
-type instanceAttributer interface {
-	SetInstanceAttribute(ctx context.Context, id, name, value string) error
-	GetInstanceAttribute(ctx context.Context, id, name string) (string, error)
-	SetInstanceSecurityGroups(ctx context.Context, id string, groupIDs []string) error
-}
 
 // Attribute element names shared by ModifyInstanceAttribute (Name.Value on the
 // wire) and DescribeInstanceAttribute (Attribute= selector).
@@ -64,11 +53,21 @@ const (
 	rootDeviceDefault = "/dev/sda1"
 )
 
+// resourceInstance is the resource type of an instance in tag calls.
+const resourceInstance = "instance"
+
+// resourceVolume is the resource type of a volume in tag calls.
+const resourceVolume = "volume"
+
 // runInstances handles Action=RunInstances.
 func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
-	count, err := instanceCount(form.Get("MinCount"), form.Get("MaxCount"))
+	minCount, count, err := instanceCounts(form.Get("MinCount"), form.Get("MaxCount"))
+	if checker, ok := h.compute.(computedriver.LaunchChecker); err == nil && ok {
+		err = checker.CheckInstanceCounts(r.Context(), minCount, count)
+	}
+
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -77,25 +76,19 @@ func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	// A LaunchTemplate reference supplies the base instance parameters (real EC2
 	// resolves the template's default/requested version). Explicit RunInstances
 	// parameters below override the template's data.
-	cfg, err := h.launchTemplateBaseConfig(r.Context(), form)
+	cfg, err := h.launchTemplateConfig(r.Context(), form)
 	if err != nil {
 		writeLaunchTemplateErr(w, err)
 		return
 	}
 
 	applyRunInstancesForm(&cfg, form)
+	cfg.MinCount = minCount
 	cfg.BlockDeviceMappings = h.parseRunBlockDeviceMappings(r.Context(), form, cfg.ImageID)
 
 	instances, err := h.compute.RunInstances(r.Context(), cfg, count)
 	if err != nil {
 		writeErr(w, err)
-		return
-	}
-
-	if len(instances) == 0 {
-		writeErr(w, cerrors.New(cerrors.FailedPrecondition,
-			"driver returned zero instances"))
-
 		return
 	}
 
@@ -108,44 +101,19 @@ func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// launchTemplateBaseConfig resolves the InstanceConfig a RunInstances call
-// inherits from its LaunchTemplate reference. It returns a zero config when no
-// template is referenced (or the provider has no launch-template versioning).
-// LaunchTemplate.Version selects a specific version; absent, the template's
-// default version is used.
-func (h *Handler) launchTemplateBaseConfig(ctx context.Context, form url.Values) (computedriver.InstanceConfig, error) {
+// launchTemplateConfig returns what a RunInstances call inherits from its
+// LaunchTemplate reference: nothing without one, or when the provider has no
+// launch templates.
+func (h *Handler) launchTemplateConfig(ctx context.Context, form url.Values) (computedriver.InstanceConfig, error) {
 	name := form.Get("LaunchTemplate.LaunchTemplateName")
 	id := form.Get("LaunchTemplate.LaunchTemplateId")
 
-	if name == "" && id == "" {
+	resolver, ok := h.compute.(computedriver.LaunchTemplateResolver)
+	if !ok || (name == "" && id == "") {
 		return computedriver.InstanceConfig{}, nil
 	}
 
-	versioner, ok := h.compute.(computedriver.LaunchTemplateVersioner)
-	if !ok {
-		return computedriver.InstanceConfig{}, nil
-	}
-
-	version := form.Get("LaunchTemplate.Version")
-	if version == "" {
-		version = "$Default"
-	}
-
-	versions, err := versioner.DescribeLaunchTemplateVersions(ctx, computedriver.DescribeLaunchTemplateVersionsInput{
-		Name:     name,
-		ID:       id,
-		Versions: []string{version},
-	})
-	if err != nil {
-		return computedriver.InstanceConfig{}, err
-	}
-
-	if len(versions) == 0 {
-		return computedriver.InstanceConfig{}, cerrors.Newf(cerrors.NotFound,
-			"launch template version %q not found", version)
-	}
-
-	return versions[0].InstanceConfig, nil
+	return resolver.LaunchTemplateInstanceConfig(ctx, name, id, form.Get("LaunchTemplate.Version"))
 }
 
 // applyRunInstancesForm overlays the explicit RunInstances request parameters
@@ -186,8 +154,22 @@ func applyRunInstancesForm(cfg *computedriver.InstanceConfig, form url.Values) {
 		cfg.IamInstanceProfileName = v
 	}
 
-	if tags := mergeTagSpecs(awsquery.TagSpecs(form), "instance"); len(tags) > 0 {
+	if v := form.Get("DisableApiTermination"); v != "" {
+		cfg.DisableAPITermination = v == formTrue
+	}
+
+	applyRunTagSpecs(cfg, awsquery.TagSpecs(form))
+}
+
+// applyRunTagSpecs sets the tags of a launch: for each type of resource, the
+// ones of the request replace the ones of the template.
+func applyRunTagSpecs(cfg *computedriver.InstanceConfig, specs []awsquery.TagSpec) {
+	if tags := mergeTagSpecs(specs, resourceInstance); len(tags) > 0 {
 		cfg.Tags = tags
+	}
+
+	if tags := mergeTagSpecs(specs, resourceVolume); len(tags) > 0 {
+		cfg.TagSpecifications = []computedriver.TagSpecification{{ResourceType: resourceVolume, Tags: tags}}
 	}
 }
 
@@ -460,7 +442,7 @@ func (h *Handler) terminateInstances(w http.ResponseWriter, r *http.Request) {
 		// Termination protection surfaces as OperationNotPermitted, not the
 		// generic instance-state error.
 		if cerrors.IsPermissionDenied(err) {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "OperationNotPermitted", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "OperationNotPermitted", cerrors.Message(err)))
 			return
 		}
 
@@ -480,7 +462,7 @@ func (h *Handler) terminateInstances(w http.ResponseWriter, r *http.Request) {
 // modifyInstanceAttribute handles Action=ModifyInstanceAttribute. InstanceType
 // changes route through the portable driver (which enforces the stopped
 // precondition); DisableApiTermination / SourceDestCheck route through the
-// AWS-specific instanceAttributer so they take effect (previously accepted and
+// AWS-specific computedriver.InstanceAttributer so they take effect (previously accepted and
 // silently discarded, a false success that is dangerous for IaC).
 func (h *Handler) modifyInstanceAttribute(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("InstanceId")
@@ -507,10 +489,10 @@ func (h *Handler) modifyInstanceAttribute(w http.ResponseWriter, r *http.Request
 
 // applyInstanceAttributes writes the single-value instance attributes and the
 // security-group membership present in the request through the
-// instanceAttributer capability. Each ModifyInstanceAttribute call carries at
+// computedriver.InstanceAttributer capability. Each ModifyInstanceAttribute call carries at
 // most one attribute, so absent parameters are simply skipped.
 func (h *Handler) applyInstanceAttributes(r *http.Request, id string) error {
-	attributer, ok := h.compute.(instanceAttributer)
+	attributer, ok := h.compute.(computedriver.InstanceAttributer)
 	if !ok {
 		return nil
 	}
@@ -550,7 +532,7 @@ func (h *Handler) describeInstanceAttribute(w http.ResponseWriter, r *http.Reque
 	id := r.Form.Get("InstanceId")
 	attr := r.Form.Get("Attribute")
 
-	attributer, ok := h.compute.(instanceAttributer)
+	attributer, ok := h.compute.(computedriver.InstanceAttributer)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "instance attributes are not supported"))
 		return
@@ -620,13 +602,12 @@ func (h *Handler) attachInstanceGroups(ctx context.Context, id string, resp *des
 		return err
 	}
 
-	if len(instances) == 0 {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
-	}
+	names := h.securityGroupNames(ctx, collectSecurityGroups(instances))
 
-	names := h.securityGroupNames(ctx, instances[0].SecurityGroups)
-	for _, sg := range instances[0].SecurityGroups {
-		resp.Groups = append(resp.Groups, groupItem{GroupID: sg, GroupName: names[sg]})
+	for i := range instances {
+		for _, sg := range instances[i].SecurityGroups {
+			resp.Groups = append(resp.Groups, groupItem{GroupID: sg, GroupName: names[sg]})
+		}
 	}
 
 	return nil
@@ -659,13 +640,13 @@ func attrForm(name string) string {
 func (h *Handler) getConsoleOutput(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("InstanceId")
 
-	reader, ok := h.compute.(computedriver.ConsoleReader)
+	reader, ok := h.compute.(computedriver.ConsoleOutputReader)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "console output is not supported"))
 		return
 	}
 
-	out, err := reader.GetConsoleOutput(r.Context(), id)
+	out, err := reader.ConsoleOutput(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -675,8 +656,8 @@ func (h *Handler) getConsoleOutput(w http.ResponseWriter, r *http.Request) {
 		Xmlns:      awsquery.Namespace,
 		RequestID:  awsquery.RequestID,
 		InstanceID: id,
-		Timestamp:  formatTime(time.Now().UTC()),
-		Output:     base64.StdEncoding.EncodeToString(out),
+		Timestamp:  formatTime(out.Timestamp),
+		Output:     base64.StdEncoding.EncodeToString(out.Output),
 	})
 }
 
@@ -707,47 +688,27 @@ func encodeUserData(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
-// instanceCount returns how many instances RunInstances should launch.
-// Real EC2 launches MaxCount instances when capacity allows, falling back to
-// fewer (but at least MinCount) when it doesn't. Our in-memory backend has
-// unlimited capacity, so we always launch MaxCount. Missing MinCount defaults
-// to 1 and missing MaxCount defaults to MinCount. MinCount must be >= 1 and
-// MaxCount >= MinCount; otherwise EC2 rejects the call with InvalidParameterValue
-// and launches nothing.
-func instanceCount(minStr, maxStr string) (int, error) {
-	minN := 1
+// instanceCounts reads the MinCount and MaxCount of RunInstances. Without a
+// MinCount it is 1, and without a MaxCount it is the MinCount. Real EC2 launches
+// fewer than MaxCount when it has no room for more; here there always is.
+func instanceCounts(minStr, maxStr string) (minN, maxN int, err error) {
+	minN = 1
 
 	if minStr != "" {
-		n, err := strconv.Atoi(minStr)
-		if err != nil {
-			return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value '%s' for parameter minCount", minStr)
+		if minN, err = strconv.Atoi(minStr); err != nil {
+			return 0, 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value '%s' for parameter minCount", minStr)
 		}
-
-		minN = n
 	}
 
-	maxN := minN
+	maxN = minN
 
 	if maxStr != "" {
-		n, err := strconv.Atoi(maxStr)
-		if err != nil {
-			return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value '%s' for parameter maxCount", maxStr)
+		if maxN, err = strconv.Atoi(maxStr); err != nil {
+			return 0, 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value '%s' for parameter maxCount", maxStr)
 		}
-
-		maxN = n
 	}
 
-	if minN < 1 {
-		return 0, cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value '%d' for parameter minCount is invalid. minCount must be greater than 0", minN)
-	}
-
-	if maxN < minN {
-		return 0, cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value '%d' for parameter maxCount is invalid. maxCount must be greater than or equal to minCount %d", maxN, minN)
-	}
-
-	return maxN, nil
+	return minN, maxN, nil
 }
 
 // mergeTagSpecs flattens tag-specifications whose ResourceType matches
@@ -937,7 +898,7 @@ func instanceXMLFor(
 		VirtualizationType: virtualizationHVM,
 		Hypervisor:         hypervisorXen,
 		Placement:          &placementXML{AvailabilityZone: instanceZone(inst), Tenancy: tenancyDefault},
-		Monitoring:         &monitoringXML{State: monitoringState(inst.Monitoring)},
+		Monitoring:         &monitoringXML{State: inst.Monitoring},
 		MetadataOptions:    metadataOptionsXMLFor(&inst.MetadataOptions),
 	}
 
@@ -980,21 +941,15 @@ func instanceXMLFor(
 	return xi
 }
 
-// metadataOptionsXMLFor renders an instance's IMDS configuration, filling in the
-// EC2 defaults for any field an older stored instance left unset.
+// metadataOptionsXMLFor renders an instance's IMDS configuration.
 func metadataOptionsXMLFor(o *computedriver.MetadataOptions) *metadataOptionsXML {
-	hopLimit := o.HTTPPutResponseHopLimit
-	if hopLimit == 0 {
-		hopLimit = 1
-	}
-
 	return &metadataOptionsXML{
-		State:                   nonEmpty(o.State, "applied"),
-		HTTPTokens:              nonEmpty(o.HTTPTokens, "optional"),
-		HTTPPutResponseHopLimit: hopLimit,
-		HTTPEndpoint:            nonEmpty(o.HTTPEndpoint, "enabled"),
-		HTTPProtocolIPv6:        nonEmpty(o.HTTPProtocolIPv6, "disabled"),
-		InstanceMetadataTags:    nonEmpty(o.InstanceMetadataTags, "disabled"),
+		State:                   o.State,
+		HTTPTokens:              o.HTTPTokens,
+		HTTPPutResponseHopLimit: o.HTTPPutResponseHopLimit,
+		HTTPEndpoint:            o.HTTPEndpoint,
+		HTTPProtocolIPv6:        o.HTTPProtocolIPv6,
+		InstanceMetadataTags:    o.InstanceMetadataTags,
 	}
 }
 
@@ -1109,16 +1064,6 @@ func instanceZone(inst *computedriver.Instance) string {
 	return defaultZone
 }
 
-// monitoringState maps a stored monitoring value to the wire enum, defaulting to
-// "disabled" (basic monitoring) when unset.
-func monitoringState(state string) string {
-	if state == "" {
-		return monitorStateDisabled
-	}
-
-	return state
-}
-
 // collectSecurityGroups returns the de-duplicated security-group ids across the
 // batch so names are resolved in a single networking lookup.
 func collectSecurityGroups(instances []computedriver.Instance) []string {
@@ -1140,8 +1085,9 @@ func collectSecurityGroups(instances []computedriver.Instance) []string {
 }
 
 // securityGroupNames resolves security-group ids to their names via the
-// networking driver. It returns an empty map when no networking driver is wired
-// or the lookup fails, so name resolution is best-effort (ids still render).
+// networking driver. Unknown ids (and every id, when no networking driver is
+// wired) are absent from the map, so name resolution is best-effort and the
+// ids still render.
 func (h *Handler) securityGroupNames(ctx context.Context, ids []string) map[string]string {
 	names := make(map[string]string)
 	if h.vpc == nil || len(ids) == 0 {
@@ -1150,7 +1096,15 @@ func (h *Handler) securityGroupNames(ctx context.Context, ids []string) map[stri
 
 	groups, err := h.vpc.DescribeSecurityGroups(ctx, ids)
 	if err != nil {
-		return names
+		// The batch lookup fails as a whole when any id is unknown; resolve
+		// one at a time so a dangling id does not strip the others' names.
+		groups = nil
+
+		for _, id := range ids {
+			if one, oneErr := h.vpc.DescribeSecurityGroups(ctx, []string{id}); oneErr == nil {
+				groups = append(groups, one...)
+			}
+		}
 	}
 
 	for i := range groups {

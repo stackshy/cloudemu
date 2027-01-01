@@ -3,6 +3,7 @@ package loadbalancer_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -591,11 +592,10 @@ func TestSDKGCPBackendServiceInvalidBalancingMode(t *testing.T) {
 // TestSDKGCPURLMapBackendBucketRefNotRejected guards against a false-reject: a
 // url-map's defaultService may legitimately name a backendBuckets/{name}
 // self-link (standard CDN/static-content routing, e.g.
-// google_compute_backend_bucket.self_link). Backend buckets have no driver
-// model here, so the reference must be left unvalidated rather than rejected
-// as a dangling backend-service reference.
+// google_compute_backend_bucket.self_link). An existing backend bucket must be
+// accepted, not misread as a dangling backend-service reference.
 func TestSDKGCPURLMapBackendBucketRefNotRejected(t *testing.T) {
-	ts := newGCPLBServer(t)
+	ts := newCDNServer(t, "static-assets")
 	ctx := context.Background()
 
 	um, err := gcpcompute.NewUrlMapsRESTClient(ctx, clientOpts(ts)...)
@@ -604,6 +604,9 @@ func TestSDKGCPURLMapBackendBucketRefNotRejected(t *testing.T) {
 	}
 
 	t.Cleanup(func() { _ = um.Close() })
+
+	insertBB(ctx, t, newBackendBucketsClient(t, ts),
+		&computepb.BackendBucket{Name: ptrStr("static-assets"), BucketName: ptrStr("static-assets")})
 
 	bucketRef := "projects/" + testProject + "/global/backendBuckets/static-assets"
 
@@ -633,11 +636,9 @@ func TestSDKGCPURLMapBackendBucketRefNotRejected(t *testing.T) {
 }
 
 // TestSDKGCPBackendServiceNEGRefNotRejected guards against a false-reject: a
-// backend service's backends[].group may legitimately name a network endpoint
-// group self-link (".../zones/{z}/networkEndpointGroups/{n}"), the standard
-// backend for Cloud Run/Functions behind an HTTPS load balancer. NEGs have no
-// driver model here, so the reference must be left unvalidated rather than
-// misclassified as a dangling instance-group reference.
+// backend service's backends[].group may name a network endpoint group
+// self-link, the standard backend for Cloud Run behind an HTTPS load balancer.
+// It must be resolved as a NEG, not as a dangling instance-group reference.
 func TestSDKGCPBackendServiceNEGRefNotRejected(t *testing.T) {
 	ts := newGCPLBServer(t)
 	ctx := context.Background()
@@ -645,6 +646,8 @@ func TestSDKGCPBackendServiceNEGRefNotRejected(t *testing.T) {
 	bs := newBackendServicesClient(t, ts.URL, option.WithHTTPClient(ts.Client()))
 
 	negRef := "projects/" + testProject + "/zones/" + testZone + "/networkEndpointGroups/cr-neg"
+	postJSON(t, ts, "/compute/v1/projects/"+testProject+"/zones/"+testZone+"/networkEndpointGroups",
+		`{"name":"cr-neg"}`)
 
 	insOp, err := bs.Insert(ctx, &computepb.InsertBackendServiceRequest{
 		Project: testProject,
@@ -750,4 +753,19 @@ func TestSDKGCPTargetHTTPSProxyDanglingSslCertRef(t *testing.T) {
 			},
 		})
 	})
+}
+
+func postJSON(t *testing.T, ts *httptest.Server, path, body string) {
+	t.Helper()
+
+	resp, err := ts.Client().Post(ts.URL+path, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST %s: status %d", path, resp.StatusCode)
+	}
 }

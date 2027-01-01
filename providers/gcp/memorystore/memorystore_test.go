@@ -42,7 +42,7 @@ func TestCreateCache(t *testing.T) {
 		{name: "success with defaults", cfg: driver.CacheConfig{Name: "my-cache"}},
 		{
 			name: "success with custom engine and node type",
-			cfg:  driver.CacheConfig{Name: "custom", Engine: "memcached", NodeType: "M3"},
+			cfg:  driver.CacheConfig{Name: "custom", Engine: "memcached", NodeType: "STANDARD_HA"},
 		},
 		{name: "empty name", cfg: driver.CacheConfig{}, expectErr: true},
 		{
@@ -87,7 +87,7 @@ func TestCreateCacheDefaults(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "redis", info.Engine)
-	assert.Equal(t, "M1", info.NodeType)
+	assert.Equal(t, "BASIC", info.NodeType)
 }
 
 func TestCreateCacheCustomValues(t *testing.T) {
@@ -97,12 +97,12 @@ func TestCreateCacheCustomValues(t *testing.T) {
 	info, err := m.CreateCache(ctx, driver.CacheConfig{
 		Name:     "custom-cache",
 		Engine:   "memcached",
-		NodeType: "M3",
+		NodeType: "STANDARD_HA",
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, "memcached", info.Engine)
-	assert.Equal(t, "M3", info.NodeType)
+	assert.Equal(t, "STANDARD_HA", info.NodeType)
 }
 
 func TestCreateCacheSelfLink(t *testing.T) {
@@ -510,4 +510,32 @@ func TestIncrPreservesTTL(t *testing.T) {
 	ttl, err := m.GetTTL(ctx, "c1", "counter")
 	require.NoError(t, err)
 	assert.True(t, ttl > 0)
+}
+
+// The network and the connect mode have a default, which an update that replaces
+// the tags doesn't lose.
+func TestNetworkDefaults(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	want := func(info *driver.CacheInfo, err error, network, mode string) {
+		t.Helper()
+		require.NoError(t, err)
+		assert.Equal(t, network, info.AuthorizedNetwork)
+		assert.Equal(t, mode, info.ConnectMode)
+	}
+
+	info, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c", Engine: "redis"})
+	want(info, err, "default", "DIRECT_PEERING")
+
+	assert.Empty(t, info.Tags)
+
+	info, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "c", Tags: map[string]string{"a": "b"}})
+	want(info, err, "default", "DIRECT_PEERING")
+	assert.Equal(t, map[string]string{"a": "b"}, info.Tags)
+
+	info, err = m.CreateCache(ctx, driver.CacheConfig{Name: "own", Engine: "redis", Tags: map[string]string{
+		driver.RedisNetworkTag: "n", driver.RedisConnectModeTag: "PRIVATE_SERVICE_ACCESS",
+	}})
+	want(info, err, "n", "PRIVATE_SERVICE_ACCESS")
 }

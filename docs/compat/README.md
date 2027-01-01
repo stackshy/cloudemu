@@ -2,518 +2,287 @@
 
 # Compatibility matrix
 
-Does a **real cloud SDK** call for each operation succeed against CloudEmu's wire server? Every cell below is backed by a live round-trip through the official SDK, not a hand-maintained checkbox.
+This page shows which operations are tested with the real SDK of the cloud. Each tested operation is a call that the SDK sends to the CloudEmu server and that succeeds. The page is written from the results of these tests.
 
-Legend: ✅ verified via a real SDK · `·` supported but not yet compat-tested · `-` not offered by that provider.
-
-Each service's summary breaks the verified counts out per SDK/language. Only languages with compat tests today appear; more rows land as their suites are added.
+An operation that is not tested yet is there and you can use it. It only has no test with the real SDK on this page. The [coverage pages](../coverage/README.md) list everything CloudEmu has.
 
 ## cache
 
-| Operation | AWS (ElastiCache) | Azure (Cache) | GCP (Memorystore) |
-|---|---|---|---|
-| CreateCache | ✅ | ✅ | ✅ |
-| Decr | · | · | · |
-| DecrBy | · | · | · |
-| Delete | · | · | · |
-| DeleteCache | ✅ | ✅ | ✅ |
-| Expire | · | · | · |
-| FlushAll | · | · | · |
-| Get | · | · | · |
-| GetCache | ✅ | ✅ | ✅ |
-| GetTTL | · | · | · |
-| Incr | · | · | · |
-| IncrBy | · | · | · |
-| Keys | · | · | · |
-| ListCaches | ✅ | ✅ | ✅ |
-| Persist | · | · | · |
-| Set | · | · | · |
-| UpdateCache | ✅ | ✅ | ✅ |
+**AWS (ElastiCache)**: 5 of 17 operations tested
 
-**cache verified per language:**
-- Go: AWS 5/17 · Azure 5/17 · GCP 5/17
+- Tested with Go: `CreateCache`, `DeleteCache`, `GetCache`, `ListCaches`, `UpdateCache`
+- Not tested yet: `Decr`, `DecrBy`, `Delete`, `Expire`, `FlushAll`, `Get`, `GetTTL`, `Incr`, `IncrBy`, `Keys`, `Persist`, `Set`
+
+**Azure (Cache)**: 5 of 17 operations tested
+
+- Tested with Go: `CreateCache`, `DeleteCache`, `GetCache`, `ListCaches`, `UpdateCache`
+- Not tested yet: `Decr`, `DecrBy`, `Delete`, `Expire`, `FlushAll`, `Get`, `GetTTL`, `Incr`, `IncrBy`, `Keys`, `Persist`, `Set`
+
+**GCP (Memorystore)**: 5 of 17 operations tested
+
+- Tested with Go: `CreateCache`, `DeleteCache`, `GetCache`, `ListCaches`, `UpdateCache`
+- Not tested yet: `Decr`, `DecrBy`, `Delete`, `Expire`, `FlushAll`, `Get`, `GetTTL`, `Incr`, `IncrBy`, `Keys`, `Persist`, `Set`
 
 ## cloudformation
 
-| Operation | AWS (CloudFormation) |
-|---|---|
-| ContinueUpdateRollback | ✅ |
-| CreateStack | ✅ |
-| DeleteStack | ✅ |
-| DescribeStackEvents | ✅ |
-| DescribeStackResources | ✅ |
-| DescribeStacks | ✅ |
-| GetTemplate | ✅ |
-| ListStackResources | ✅ |
-| ListStacks | ✅ |
-| UpdateStack | ✅ |
-| ValidateTemplate | ✅ |
+**AWS (CloudFormation)**: 26 of 26 operations tested
 
-**cloudformation verified per language:**
-- Go: AWS 11/11
+- Tested with Go: `CancelUpdateStack`, `ContinueUpdateRollback`, `CreateChangeSet`, `CreateStack`, `DeleteChangeSet`, `DeleteStack`, `DescribeAccountLimits`, `DescribeChangeSet`, `DescribeStackEvents`, `DescribeStackResources`, `DescribeStacks`, `EstimateTemplateCost`, `ExecuteChangeSet`, `GetStackPolicy`, `GetTemplate`, `GetTemplateSummary`, `ListChangeSets`, `ListExports`, `ListImports`, `ListStackResources`, `ListStacks`, `RollbackStack`, `SetStackPolicy`, `UpdateStack`, `UpdateTerminationProtection`, `ValidateTemplate`
 
 ## compute
 
-| Operation | AWS (EC2) | Azure (VirtualMachines) | GCP (GCE) |
-|---|---|---|---|
-| AttachVolume | ✅ | · | · |
-| CancelSpotRequests | ✅ | · | · |
-| CreateAutoScalingGroup | · | · | · |
-| CreateImage | ✅ | · | ✅ |
-| CreateKeyPair | ✅ | · | · |
-| CreateLaunchTemplate | ✅ | · | · |
-| CreateSnapshot | ✅ | · | ✅ |
-| CreateVolume | ✅ | · | ✅ |
-| DeleteAutoScalingGroup | · | · | · |
-| DeleteKeyPair | ✅ | · | · |
-| DeleteLaunchTemplate | ✅ | · | · |
-| DeleteScalingPolicy | · | · | · |
-| DeleteSnapshot | ✅ | · | ✅ |
-| DeleteVolume | ✅ | · | ✅ |
-| DeregisterImage | ✅ | · | ✅ |
-| DescribeImages | ✅ | · | ✅ |
-| DescribeInstances | ✅ | ✅ | ✅ |
-| DescribeKeyPairs | ✅ | · | · |
-| DescribeSnapshots | ✅ | · | ✅ |
-| DescribeSpotRequests | ✅ | · | · |
-| DescribeVolumes | ✅ | · | ✅ |
-| DetachVolume | ✅ | · | · |
-| ExecuteScalingPolicy | · | · | · |
-| GetAutoScalingGroup | · | · | · |
-| GetLaunchTemplate | ✅ | · | · |
-| ListAutoScalingGroups | · | · | · |
-| ListLaunchTemplates | ✅ | · | · |
-| ModifyInstance | ✅ | · | · |
-| PutScalingPolicy | · | · | · |
-| RebootInstances | ✅ | ✅ | ✅ |
-| RequestSpotInstances | ✅ | · | · |
-| RunInstances | ✅ | ✅ | ✅ |
-| SetDesiredCapacity | · | · | · |
-| StartInstances | ✅ | ✅ | ✅ |
-| StopInstances | ✅ | ✅ | ✅ |
-| TerminateInstances | ✅ | ✅ | ✅ |
-| UpdateAutoScalingGroup | · | · | · |
+**AWS (EC2)**: 28 of 37 operations tested
 
-**compute verified per language:**
-- Go: AWS 28/37 · Azure 6/37 · GCP 15/37
+- Tested with Go: `AttachVolume`, `CancelSpotRequests`, `CreateImage`, `CreateKeyPair`, `CreateLaunchTemplate`, `CreateSnapshot`, `CreateVolume`, `DeleteKeyPair`, `DeleteLaunchTemplate`, `DeleteSnapshot`, `DeleteVolume`, `DeregisterImage`, `DescribeImages`, `DescribeInstances`, `DescribeKeyPairs`, `DescribeSnapshots`, `DescribeSpotRequests`, `DescribeVolumes`, `DetachVolume`, `GetLaunchTemplate`, `ListLaunchTemplates`, `ModifyInstance`, `RebootInstances`, `RequestSpotInstances`, `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances`
+- Not tested yet: `CreateAutoScalingGroup`, `DeleteAutoScalingGroup`, `DeleteScalingPolicy`, `ExecuteScalingPolicy`, `GetAutoScalingGroup`, `ListAutoScalingGroups`, `PutScalingPolicy`, `SetDesiredCapacity`, `UpdateAutoScalingGroup`
+
+**Azure (VirtualMachines)**: 6 of 37 operations tested
+
+- Tested with Go: `DescribeInstances`, `RebootInstances`, `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances`
+- Not tested yet: `AttachVolume`, `CancelSpotRequests`, `CreateAutoScalingGroup`, `CreateImage`, `CreateKeyPair`, `CreateLaunchTemplate`, `CreateSnapshot`, `CreateVolume`, `DeleteAutoScalingGroup`, `DeleteKeyPair`, `DeleteLaunchTemplate`, `DeleteScalingPolicy`, `DeleteSnapshot`, `DeleteVolume`, `DeregisterImage`, `DescribeImages`, `DescribeKeyPairs`, `DescribeSnapshots`, `DescribeSpotRequests`, `DescribeVolumes`, `DetachVolume`, `ExecuteScalingPolicy`, `GetAutoScalingGroup`, `GetLaunchTemplate`, `ListAutoScalingGroups`, `ListLaunchTemplates`, `ModifyInstance`, `PutScalingPolicy`, `RequestSpotInstances`, `SetDesiredCapacity`, `UpdateAutoScalingGroup`
+
+**GCP (GCE)**: 15 of 37 operations tested
+
+- Tested with Go: `CreateImage`, `CreateSnapshot`, `CreateVolume`, `DeleteSnapshot`, `DeleteVolume`, `DeregisterImage`, `DescribeImages`, `DescribeInstances`, `DescribeSnapshots`, `DescribeVolumes`, `RebootInstances`, `RunInstances`, `StartInstances`, `StopInstances`, `TerminateInstances`
+- Not tested yet: `AttachVolume`, `CancelSpotRequests`, `CreateAutoScalingGroup`, `CreateKeyPair`, `CreateLaunchTemplate`, `DeleteAutoScalingGroup`, `DeleteKeyPair`, `DeleteLaunchTemplate`, `DeleteScalingPolicy`, `DescribeKeyPairs`, `DescribeSpotRequests`, `DetachVolume`, `ExecuteScalingPolicy`, `GetAutoScalingGroup`, `GetLaunchTemplate`, `ListAutoScalingGroups`, `ListLaunchTemplates`, `ModifyInstance`, `PutScalingPolicy`, `RequestSpotInstances`, `SetDesiredCapacity`, `UpdateAutoScalingGroup`
 
 ## containerregistry
 
-| Operation | AWS (ECR) | Azure (ACR) | GCP (ArtifactRegistry) |
-|---|---|---|---|
-| CreateRepository | ✅ | · | ✅ |
-| DeleteImage | ✅ | · | · |
-| DeleteLifecyclePolicy | · | · | · |
-| DeleteRepository | ✅ | ✅ | ✅ |
-| EvaluateLifecyclePolicy | · | · | · |
-| GetImage | ✅ | · | · |
-| GetImageScanResults | ✅ | · | · |
-| GetLifecyclePolicy | ✅ | · | · |
-| GetRepository | ✅ | ✅ | ✅ |
-| ListImages | ✅ | ✅ | ✅ |
-| ListRepositories | ✅ | ✅ | ✅ |
-| PutImage | ✅ | · | · |
-| PutLifecyclePolicy | ✅ | · | · |
-| StartImageScan | ✅ | · | · |
-| TagImage | · | · | · |
+**AWS (ECR)**: 12 of 15 operations tested
 
-**containerregistry verified per language:**
-- Go: AWS 12/15 · Azure 4/15 · GCP 5/15
+- Tested with Go: `CreateRepository`, `DeleteImage`, `DeleteRepository`, `GetImage`, `GetImageScanResults`, `GetLifecyclePolicy`, `GetRepository`, `ListImages`, `ListRepositories`, `PutImage`, `PutLifecyclePolicy`, `StartImageScan`
+- Not tested yet: `DeleteLifecyclePolicy`, `EvaluateLifecyclePolicy`, `TagImage`
+
+**Azure (ACR)**: 4 of 15 operations tested
+
+- Tested with Go: `DeleteRepository`, `GetRepository`, `ListImages`, `ListRepositories`
+- Not tested yet: `CreateRepository`, `DeleteImage`, `DeleteLifecyclePolicy`, `EvaluateLifecyclePolicy`, `GetImage`, `GetImageScanResults`, `GetLifecyclePolicy`, `PutImage`, `PutLifecyclePolicy`, `StartImageScan`, `TagImage`
+
+**GCP (ArtifactRegistry)**: 5 of 15 operations tested
+
+- Tested with Go: `CreateRepository`, `DeleteRepository`, `GetRepository`, `ListImages`, `ListRepositories`
+- Not tested yet: `DeleteImage`, `DeleteLifecyclePolicy`, `EvaluateLifecyclePolicy`, `GetImage`, `GetImageScanResults`, `GetLifecyclePolicy`, `PutImage`, `PutLifecyclePolicy`, `StartImageScan`, `TagImage`
 
 ## database
 
-| Operation | AWS (DynamoDB) | Azure (CosmosDB) | GCP (Firestore) |
-|---|---|---|---|
-| BatchGetItems | ✅ | · | · |
-| BatchPutItems | ✅ | · | · |
-| CreateIndex | · | · | · |
-| CreateTable | ✅ | ✅ | · |
-| DeleteIndex | · | · | · |
-| DeleteItem | ✅ | ✅ | ✅ |
-| DeleteTable | ✅ | ✅ | · |
-| DescribeIndex | · | · | · |
-| DescribeTTL | · | · | · |
-| DescribeTable | ✅ | ✅ | · |
-| GetItem | ✅ | ✅ | ✅ |
-| GetStreamRecords | · | · | · |
-| ListIndexes | · | · | · |
-| ListTables | ✅ | · | · |
-| ListTagsOfResource | · | · | · |
-| PutItem | ✅ | ✅ | ✅ |
-| Query | ✅ | · | · |
-| Scan | ✅ | ✅ | ✅ |
-| TagResource | · | · | · |
-| TransactWriteItems | ✅ | · | · |
-| UntagResource | · | · | · |
-| UpdateItem | ✅ | · | · |
-| UpdateStreamConfig | · | · | · |
-| UpdateTTL | · | · | · |
+**AWS (DynamoDB)**: 13 of 24 operations tested
 
-**database verified per language:**
-- Go: AWS 13/24 · Azure 7/24 · GCP 4/24
+- Tested with Go: `BatchGetItems`, `BatchPutItems`, `CreateTable`, `DeleteItem`, `DeleteTable`, `DescribeTable`, `GetItem`, `ListTables`, `PutItem`, `Query`, `Scan`, `TransactWriteItems`, `UpdateItem`
+- Not tested yet: `CreateIndex`, `DeleteIndex`, `DescribeIndex`, `DescribeTTL`, `GetStreamRecords`, `ListIndexes`, `ListTagsOfResource`, `TagResource`, `UntagResource`, `UpdateStreamConfig`, `UpdateTTL`
+
+**Azure (CosmosDB)**: 7 of 24 operations tested
+
+- Tested with Go: `CreateTable`, `DeleteItem`, `DeleteTable`, `DescribeTable`, `GetItem`, `PutItem`, `Scan`
+- Not tested yet: `BatchGetItems`, `BatchPutItems`, `CreateIndex`, `DeleteIndex`, `DescribeIndex`, `DescribeTTL`, `GetStreamRecords`, `ListIndexes`, `ListTables`, `ListTagsOfResource`, `Query`, `TagResource`, `TransactWriteItems`, `UntagResource`, `UpdateItem`, `UpdateStreamConfig`, `UpdateTTL`
+
+**GCP (Firestore)**: 4 of 24 operations tested
+
+- Tested with Go: `DeleteItem`, `GetItem`, `PutItem`, `Scan`
+- Not tested yet: `BatchGetItems`, `BatchPutItems`, `CreateIndex`, `CreateTable`, `DeleteIndex`, `DeleteTable`, `DescribeIndex`, `DescribeTTL`, `DescribeTable`, `GetStreamRecords`, `ListIndexes`, `ListTables`, `ListTagsOfResource`, `Query`, `TagResource`, `TransactWriteItems`, `UntagResource`, `UpdateItem`, `UpdateStreamConfig`, `UpdateTTL`
 
 ## dns
 
-| Operation | AWS (Route53) | Azure (DNS) | GCP (CloudDNS) |
-|---|---|---|---|
-| CreateHealthCheck | ✅ | · | · |
-| CreateRecord | ✅ | ✅ | ✅ |
-| CreateZone | ✅ | ✅ | ✅ |
-| DeleteHealthCheck | ✅ | · | · |
-| DeleteRecord | ✅ | ✅ | ✅ |
-| DeleteZone | ✅ | ✅ | ✅ |
-| GetHealthCheck | ✅ | · | · |
-| GetRecord | · | ✅ | · |
-| GetZone | ✅ | ✅ | ✅ |
-| ListHealthChecks | ✅ | · | · |
-| ListRecords | ✅ | ✅ | ✅ |
-| ListZones | ✅ | ✅ | ✅ |
-| SetHealthCheckStatus | · | · | · |
-| UpdateHealthCheck | ✅ | · | · |
-| UpdateRecord | ✅ | ✅ | ✅ |
-| UpdateZone | ✅ | ✅ | · |
+**AWS (Route53)**: 14 of 16 operations tested
 
-**dns verified per language:**
-- Go: AWS 14/16 · Azure 10/16 · GCP 8/16
+- Tested with Go: `CreateHealthCheck`, `CreateRecord`, `CreateZone`, `DeleteHealthCheck`, `DeleteRecord`, `DeleteZone`, `GetHealthCheck`, `GetZone`, `ListHealthChecks`, `ListRecords`, `ListZones`, `UpdateHealthCheck`, `UpdateRecord`, `UpdateZone`
+- Not tested yet: `GetRecord`, `SetHealthCheckStatus`
+
+**Azure (DNS)**: 10 of 16 operations tested
+
+- Tested with Go: `CreateRecord`, `CreateZone`, `DeleteRecord`, `DeleteZone`, `GetRecord`, `GetZone`, `ListRecords`, `ListZones`, `UpdateRecord`, `UpdateZone`
+- Not tested yet: `CreateHealthCheck`, `DeleteHealthCheck`, `GetHealthCheck`, `ListHealthChecks`, `SetHealthCheckStatus`, `UpdateHealthCheck`
+
+**GCP (CloudDNS)**: 8 of 16 operations tested
+
+- Tested with Go: `CreateRecord`, `CreateZone`, `DeleteRecord`, `DeleteZone`, `GetZone`, `ListRecords`, `ListZones`, `UpdateRecord`
+- Not tested yet: `CreateHealthCheck`, `DeleteHealthCheck`, `GetHealthCheck`, `GetRecord`, `ListHealthChecks`, `SetHealthCheckStatus`, `UpdateHealthCheck`, `UpdateZone`
 
 ## eventbus
 
-| Operation | AWS (EventBridge) | Azure (EventGrid) | GCP (Eventarc) |
-|---|---|---|---|
-| CreateEventBus | ✅ | ✅ | · |
-| DeleteEventBus | ✅ | ✅ | · |
-| DeleteRule | ✅ | · | ✅ |
-| DisableRule | ✅ | · | · |
-| EnableRule | ✅ | · | · |
-| GetEventBus | ✅ | ✅ | · |
-| GetEventHistory | · | · | · |
-| GetRule | ✅ | · | ✅ |
-| ListEventBuses | ✅ | ✅ | · |
-| ListRules | ✅ | · | ✅ |
-| ListTargets | ✅ | · | · |
-| PutEvents | ✅ | · | · |
-| PutRule | ✅ | · | ✅ |
-| PutTargets | ✅ | · | · |
-| RemoveTargets | ✅ | · | · |
-| UpdateEventBus | · | · | · |
+**AWS (EventBridge)**: 14 of 16 operations tested
 
-**eventbus verified per language:**
-- Go: AWS 14/16 · Azure 4/16 · GCP 4/16
+- Tested with Go: `CreateEventBus`, `DeleteEventBus`, `DeleteRule`, `DisableRule`, `EnableRule`, `GetEventBus`, `GetRule`, `ListEventBuses`, `ListRules`, `ListTargets`, `PutEvents`, `PutRule`, `PutTargets`, `RemoveTargets`
+- Not tested yet: `GetEventHistory`, `UpdateEventBus`
+
+**Azure (EventGrid)**: 4 of 16 operations tested
+
+- Tested with Go: `CreateEventBus`, `DeleteEventBus`, `GetEventBus`, `ListEventBuses`
+- Not tested yet: `DeleteRule`, `DisableRule`, `EnableRule`, `GetEventHistory`, `GetRule`, `ListRules`, `ListTargets`, `PutEvents`, `PutRule`, `PutTargets`, `RemoveTargets`, `UpdateEventBus`
+
+**GCP (Eventarc)**: 4 of 16 operations tested
+
+- Tested with Go: `DeleteRule`, `GetRule`, `ListRules`, `PutRule`
+- Not tested yet: `CreateEventBus`, `DeleteEventBus`, `DisableRule`, `EnableRule`, `GetEventBus`, `GetEventHistory`, `ListEventBuses`, `ListTargets`, `PutEvents`, `PutTargets`, `RemoveTargets`, `UpdateEventBus`
 
 ## iam
 
-| Operation | AWS (IAM) | Azure (IAM) | GCP (IAM) |
-|---|---|---|---|
-| AddRoleToInstanceProfile | ✅ | · | · |
-| AddUserToGroup | ✅ | · | · |
-| AttachRolePolicy | ✅ | · | · |
-| AttachUserPolicy | ✅ | · | · |
-| CheckPermission | · | · | · |
-| CreateAccessKey | ✅ | · | ✅ |
-| CreateGroup | ✅ | · | · |
-| CreateInstanceProfile | ✅ | · | · |
-| CreatePolicy | ✅ | · | · |
-| CreatePolicyVersion | ✅ | · | · |
-| CreateRole | ✅ | ✅ | ✅ |
-| CreateUser | ✅ | · | ✅ |
-| DeleteAccessKey | ✅ | · | ✅ |
-| DeleteGroup | ✅ | · | · |
-| DeleteInstanceProfile | ✅ | · | · |
-| DeletePolicy | ✅ | · | · |
-| DeletePolicyVersion | ✅ | · | · |
-| DeleteRole | ✅ | ✅ | ✅ |
-| DeleteUser | ✅ | · | ✅ |
-| DetachRolePolicy | ✅ | · | · |
-| DetachUserPolicy | ✅ | · | · |
-| GetGroup | ✅ | · | · |
-| GetInstanceProfile | ✅ | · | · |
-| GetPolicy | ✅ | · | · |
-| GetPolicyVersion | ✅ | · | · |
-| GetRole | ✅ | ✅ | ✅ |
-| GetUser | ✅ | · | ✅ |
-| ListAccessKeys | ✅ | · | ✅ |
-| ListAttachedRolePolicies | ✅ | · | · |
-| ListAttachedUserPolicies | ✅ | · | · |
-| ListGroups | ✅ | · | · |
-| ListGroupsForUser | ✅ | · | · |
-| ListInstanceProfiles | ✅ | · | · |
-| ListPolicies | ✅ | · | · |
-| ListPolicyVersions | ✅ | · | · |
-| ListRoles | ✅ | ✅ | ✅ |
-| ListUsers | ✅ | · | ✅ |
-| RemoveRoleFromInstanceProfile | ✅ | · | · |
-| RemoveUserFromGroup | ✅ | · | · |
-| SetDefaultPolicyVersion | ✅ | · | · |
+**AWS (IAM)**: 39 of 40 operations tested
 
-**iam verified per language:**
-- Go: AWS 39/40 · Azure 4/40 · GCP 11/40
+- Tested with Go: `AddRoleToInstanceProfile`, `AddUserToGroup`, `AttachRolePolicy`, `AttachUserPolicy`, `CreateAccessKey`, `CreateGroup`, `CreateInstanceProfile`, `CreatePolicy`, `CreatePolicyVersion`, `CreateRole`, `CreateUser`, `DeleteAccessKey`, `DeleteGroup`, `DeleteInstanceProfile`, `DeletePolicy`, `DeletePolicyVersion`, `DeleteRole`, `DeleteUser`, `DetachRolePolicy`, `DetachUserPolicy`, `GetGroup`, `GetInstanceProfile`, `GetPolicy`, `GetPolicyVersion`, `GetRole`, `GetUser`, `ListAccessKeys`, `ListAttachedRolePolicies`, `ListAttachedUserPolicies`, `ListGroups`, `ListGroupsForUser`, `ListInstanceProfiles`, `ListPolicies`, `ListPolicyVersions`, `ListRoles`, `ListUsers`, `RemoveRoleFromInstanceProfile`, `RemoveUserFromGroup`, `SetDefaultPolicyVersion`
+- Not tested yet: `CheckPermission`
+
+**Azure (IAM)**: 4 of 40 operations tested
+
+- Tested with Go: `CreateRole`, `DeleteRole`, `GetRole`, `ListRoles`
+- Not tested yet: `AddRoleToInstanceProfile`, `AddUserToGroup`, `AttachRolePolicy`, `AttachUserPolicy`, `CheckPermission`, `CreateAccessKey`, `CreateGroup`, `CreateInstanceProfile`, `CreatePolicy`, `CreatePolicyVersion`, `CreateUser`, `DeleteAccessKey`, `DeleteGroup`, `DeleteInstanceProfile`, `DeletePolicy`, `DeletePolicyVersion`, `DeleteUser`, `DetachRolePolicy`, `DetachUserPolicy`, `GetGroup`, `GetInstanceProfile`, `GetPolicy`, `GetPolicyVersion`, `GetUser`, `ListAccessKeys`, `ListAttachedRolePolicies`, `ListAttachedUserPolicies`, `ListGroups`, `ListGroupsForUser`, `ListInstanceProfiles`, `ListPolicies`, `ListPolicyVersions`, `ListUsers`, `RemoveRoleFromInstanceProfile`, `RemoveUserFromGroup`, `SetDefaultPolicyVersion`
+
+**GCP (IAM)**: 11 of 40 operations tested
+
+- Tested with Go: `CreateAccessKey`, `CreateRole`, `CreateUser`, `DeleteAccessKey`, `DeleteRole`, `DeleteUser`, `GetRole`, `GetUser`, `ListAccessKeys`, `ListRoles`, `ListUsers`
+- Not tested yet: `AddRoleToInstanceProfile`, `AddUserToGroup`, `AttachRolePolicy`, `AttachUserPolicy`, `CheckPermission`, `CreateGroup`, `CreateInstanceProfile`, `CreatePolicy`, `CreatePolicyVersion`, `DeleteGroup`, `DeleteInstanceProfile`, `DeletePolicy`, `DeletePolicyVersion`, `DetachRolePolicy`, `DetachUserPolicy`, `GetGroup`, `GetInstanceProfile`, `GetPolicy`, `GetPolicyVersion`, `ListAttachedRolePolicies`, `ListAttachedUserPolicies`, `ListGroups`, `ListGroupsForUser`, `ListInstanceProfiles`, `ListPolicies`, `ListPolicyVersions`, `RemoveRoleFromInstanceProfile`, `RemoveUserFromGroup`, `SetDefaultPolicyVersion`
 
 ## loadbalancer
 
-| Operation | AWS (ELB) | Azure (LB) | GCP (LB) |
-|---|---|---|---|
-| CreateListener | ✅ | · | · |
-| CreateLoadBalancer | ✅ | ✅ | ✅ |
-| CreateRule | ✅ | · | · |
-| CreateTargetGroup | ✅ | · | ✅ |
-| DeleteListener | ✅ | · | · |
-| DeleteLoadBalancer | ✅ | ✅ | ✅ |
-| DeleteRule | ✅ | · | · |
-| DeleteTargetGroup | ✅ | · | ✅ |
-| DeregisterTargets | ✅ | · | · |
-| DescribeListeners | ✅ | · | · |
-| DescribeLoadBalancers | ✅ | ✅ | ✅ |
-| DescribeRules | ✅ | · | · |
-| DescribeTargetGroups | ✅ | · | ✅ |
-| DescribeTargetHealth | ✅ | · | · |
-| GetLBAttributes | ✅ | · | · |
-| ModifyListener | · | · | · |
-| PutLBAttributes | ✅ | · | · |
-| RegisterTargets | ✅ | · | · |
-| SetTargetHealth | · | · | · |
+**AWS (ELB)**: 17 of 19 operations tested
 
-**loadbalancer verified per language:**
-- Go: AWS 17/19 · Azure 3/19 · GCP 6/19
+- Tested with Go: `CreateListener`, `CreateLoadBalancer`, `CreateRule`, `CreateTargetGroup`, `DeleteListener`, `DeleteLoadBalancer`, `DeleteRule`, `DeleteTargetGroup`, `DeregisterTargets`, `DescribeListeners`, `DescribeLoadBalancers`, `DescribeRules`, `DescribeTargetGroups`, `DescribeTargetHealth`, `GetLBAttributes`, `PutLBAttributes`, `RegisterTargets`
+- Not tested yet: `ModifyListener`, `SetTargetHealth`
+
+**Azure (LB)**: 3 of 19 operations tested
+
+- Tested with Go: `CreateLoadBalancer`, `DeleteLoadBalancer`, `DescribeLoadBalancers`
+- Not tested yet: `CreateListener`, `CreateRule`, `CreateTargetGroup`, `DeleteListener`, `DeleteRule`, `DeleteTargetGroup`, `DeregisterTargets`, `DescribeListeners`, `DescribeRules`, `DescribeTargetGroups`, `DescribeTargetHealth`, `GetLBAttributes`, `ModifyListener`, `PutLBAttributes`, `RegisterTargets`, `SetTargetHealth`
+
+**GCP (LB)**: 6 of 19 operations tested
+
+- Tested with Go: `CreateLoadBalancer`, `CreateTargetGroup`, `DeleteLoadBalancer`, `DeleteTargetGroup`, `DescribeLoadBalancers`, `DescribeTargetGroups`
+- Not tested yet: `CreateListener`, `CreateRule`, `DeleteListener`, `DeleteRule`, `DeregisterTargets`, `DescribeListeners`, `DescribeRules`, `DescribeTargetHealth`, `GetLBAttributes`, `ModifyListener`, `PutLBAttributes`, `RegisterTargets`, `SetTargetHealth`
 
 ## logging
 
-| Operation | AWS (CloudWatchLogs) | Azure (LogAnalytics) | GCP (CloudLogging) |
-|---|---|---|---|
-| CreateLogGroup | ✅ | ✅ | · |
-| CreateLogStream | ✅ | · | · |
-| DeleteLogGroup | ✅ | ✅ | ✅ |
-| DeleteLogStream | ✅ | · | · |
-| DeleteMetricFilter | · | · | · |
-| DeleteSubscriptionFilter | · | · | · |
-| DescribeMetricFilters | · | · | · |
-| DescribeSubscriptionFilters | · | · | · |
-| FilterLogEvents | ✅ | · | · |
-| GetLogEvents | ✅ | · | ✅ |
-| GetLogGroup | ✅ | ✅ | · |
-| ListLogGroups | ✅ | ✅ | ✅ |
-| ListLogStreams | ✅ | · | · |
-| PutLogEvents | ✅ | · | ✅ |
-| PutMetricFilter | · | · | · |
-| PutSubscriptionFilter | · | · | · |
-| UpdateLogGroup | ✅ | ✅ | · |
+**AWS (CloudWatchLogs)**: 11 of 17 operations tested
 
-**logging verified per language:**
-- Go: AWS 11/17 · Azure 5/17 · GCP 4/17
+- Tested with Go: `CreateLogGroup`, `CreateLogStream`, `DeleteLogGroup`, `DeleteLogStream`, `FilterLogEvents`, `GetLogEvents`, `GetLogGroup`, `ListLogGroups`, `ListLogStreams`, `PutLogEvents`, `UpdateLogGroup`
+- Not tested yet: `DeleteMetricFilter`, `DeleteSubscriptionFilter`, `DescribeMetricFilters`, `DescribeSubscriptionFilters`, `PutMetricFilter`, `PutSubscriptionFilter`
+
+**Azure (LogAnalytics)**: 5 of 17 operations tested
+
+- Tested with Go: `CreateLogGroup`, `DeleteLogGroup`, `GetLogGroup`, `ListLogGroups`, `UpdateLogGroup`
+- Not tested yet: `CreateLogStream`, `DeleteLogStream`, `DeleteMetricFilter`, `DeleteSubscriptionFilter`, `DescribeMetricFilters`, `DescribeSubscriptionFilters`, `FilterLogEvents`, `GetLogEvents`, `ListLogStreams`, `PutLogEvents`, `PutMetricFilter`, `PutSubscriptionFilter`
+
+**GCP (CloudLogging)**: 4 of 17 operations tested
+
+- Tested with Go: `DeleteLogGroup`, `GetLogEvents`, `ListLogGroups`, `PutLogEvents`
+- Not tested yet: `CreateLogGroup`, `CreateLogStream`, `DeleteLogStream`, `DeleteMetricFilter`, `DeleteSubscriptionFilter`, `DescribeMetricFilters`, `DescribeSubscriptionFilters`, `FilterLogEvents`, `GetLogGroup`, `ListLogStreams`, `PutMetricFilter`, `PutSubscriptionFilter`, `UpdateLogGroup`
 
 ## messagequeue
 
-| Operation | AWS (SQS) | Azure (QueueStorage) | GCP (PubSub) |
-|---|---|---|---|
-| ChangeVisibility | ✅ | · | · |
-| CreateQueue | ✅ | ✅ | ✅ |
-| DeleteMessage | ✅ | ✅ | ✅ |
-| DeleteMessageBatch | ✅ | · | · |
-| DeleteQueue | ✅ | ✅ | ✅ |
-| GetQueueAttributes | ✅ | · | · |
-| GetQueueInfo | · | · | ✅ |
-| ListQueues | ✅ | ✅ | ✅ |
-| PurgeQueue | ✅ | ✅ | · |
-| ReceiveMessages | ✅ | ✅ | ✅ |
-| ReceiveMessagesWithOptions | · | · | · |
-| SendMessage | ✅ | ✅ | ✅ |
-| SendMessageBatch | ✅ | · | · |
-| SetQueueAttributes | ✅ | · | · |
+**AWS (SQS)**: 12 of 14 operations tested
 
-**messagequeue verified per language:**
-- Go: AWS 12/14 · Azure 7/14 · GCP 7/14
+- Tested with Go: `ChangeVisibility`, `CreateQueue`, `DeleteMessage`, `DeleteMessageBatch`, `DeleteQueue`, `GetQueueAttributes`, `ListQueues`, `PurgeQueue`, `ReceiveMessages`, `SendMessage`, `SendMessageBatch`, `SetQueueAttributes`
+- Not tested yet: `GetQueueInfo`, `ReceiveMessagesWithOptions`
+
+**Azure (QueueStorage)**: 7 of 14 operations tested
+
+- Tested with Go: `CreateQueue`, `DeleteMessage`, `DeleteQueue`, `ListQueues`, `PurgeQueue`, `ReceiveMessages`, `SendMessage`
+- Not tested yet: `ChangeVisibility`, `DeleteMessageBatch`, `GetQueueAttributes`, `GetQueueInfo`, `ReceiveMessagesWithOptions`, `SendMessageBatch`, `SetQueueAttributes`
+
+**GCP (PubSub)**: 7 of 14 operations tested
+
+- Tested with Go: `CreateQueue`, `DeleteMessage`, `DeleteQueue`, `GetQueueInfo`, `ListQueues`, `ReceiveMessages`, `SendMessage`
+- Not tested yet: `ChangeVisibility`, `DeleteMessageBatch`, `GetQueueAttributes`, `PurgeQueue`, `ReceiveMessagesWithOptions`, `SendMessageBatch`, `SetQueueAttributes`
 
 ## monitoring
 
-| Operation | AWS (CloudWatch) | Azure (Monitor) | GCP (CloudMonitoring) |
-|---|---|---|---|
-| CreateAlarm | ✅ | · | ✅ |
-| CreateNotificationChannel | · | · | · |
-| DeleteAlarm | ✅ | · | ✅ |
-| DeleteNotificationChannel | · | · | · |
-| DescribeAlarms | ✅ | · | ✅ |
-| GetAlarmHistory | · | · | · |
-| GetMetricData | ✅ | · | · |
-| GetNotificationChannel | · | · | · |
-| ListMetrics | ✅ | · | · |
-| ListNotificationChannels | · | · | · |
-| PutMetricData | ✅ | · | · |
-| SetAlarmState | · | · | · |
+**AWS (CloudWatch)**: 6 of 12 operations tested
 
-**monitoring verified per language:**
-- Go: AWS 6/12 · Azure 0/12 · GCP 3/12
+- Tested with Go: `CreateAlarm`, `DeleteAlarm`, `DescribeAlarms`, `GetMetricData`, `ListMetrics`, `PutMetricData`
+- Not tested yet: `CreateNotificationChannel`, `DeleteNotificationChannel`, `GetAlarmHistory`, `GetNotificationChannel`, `ListNotificationChannels`, `SetAlarmState`
+
+**Azure (Monitor)**: 0 of 12 operations tested
+
+- Not tested yet: `CreateAlarm`, `CreateNotificationChannel`, `DeleteAlarm`, `DeleteNotificationChannel`, `DescribeAlarms`, `GetAlarmHistory`, `GetMetricData`, `GetNotificationChannel`, `ListMetrics`, `ListNotificationChannels`, `PutMetricData`, `SetAlarmState`
+
+**GCP (CloudMonitoring)**: 3 of 12 operations tested
+
+- Tested with Go: `CreateAlarm`, `DeleteAlarm`, `DescribeAlarms`
+- Not tested yet: `CreateNotificationChannel`, `DeleteNotificationChannel`, `GetAlarmHistory`, `GetMetricData`, `GetNotificationChannel`, `ListMetrics`, `ListNotificationChannels`, `PutMetricData`, `SetAlarmState`
 
 ## networking
 
-| Operation | AWS (VPC) | Azure (VNet) | GCP (VPC) |
-|---|---|---|---|
-| AcceptPeeringConnection | · | · | · |
-| AddEgressRule | ✅ | · | · |
-| AddIngressRule | ✅ | · | · |
-| AddNetworkACLRule | ✅ | · | · |
-| AllocateAddress | ✅ | ✅ | · |
-| AssociateAddress | · | · | · |
-| AssociateRouteTable | ✅ | · | · |
-| AttachInternetGateway | ✅ | · | · |
-| CreateFlowLog | · | · | · |
-| CreateInternetGateway | ✅ | · | · |
-| CreateNATGateway | ✅ | · | · |
-| CreateNetworkACL | ✅ | · | · |
-| CreatePeeringConnection | ✅ | · | · |
-| CreateRoute | ✅ | · | · |
-| CreateRouteTable | ✅ | · | · |
-| CreateSecurityGroup | ✅ | ✅ | ✅ |
-| CreateSubnet | ✅ | ✅ | ✅ |
-| CreateVPC | ✅ | ✅ | ✅ |
-| CreateVPCEndpoint | · | · | · |
-| DeleteFlowLog | · | · | · |
-| DeleteInternetGateway | ✅ | · | · |
-| DeleteNATGateway | ✅ | · | · |
-| DeleteNetworkACL | ✅ | · | · |
-| DeletePeeringConnection | · | · | · |
-| DeleteRoute | ✅ | · | · |
-| DeleteRouteTable | ✅ | · | · |
-| DeleteSecurityGroup | ✅ | ✅ | ✅ |
-| DeleteSubnet | ✅ | ✅ | ✅ |
-| DeleteVPC | ✅ | ✅ | ✅ |
-| DeleteVPCEndpoint | · | · | · |
-| DescribeAddresses | ✅ | ✅ | · |
-| DescribeFlowLogs | · | · | · |
-| DescribeInternetGateways | ✅ | · | · |
-| DescribeNATGateways | ✅ | · | · |
-| DescribeNetworkACLs | ✅ | · | · |
-| DescribePeeringConnections | ✅ | · | · |
-| DescribeRouteTables | ✅ | · | · |
-| DescribeSecurityGroups | ✅ | ✅ | ✅ |
-| DescribeSubnets | ✅ | ✅ | ✅ |
-| DescribeVPCEndpoints | · | · | · |
-| DescribeVPCs | ✅ | ✅ | ✅ |
-| DetachInternetGateway | ✅ | · | · |
-| DisassociateAddress | · | · | · |
-| DisassociateRouteTable | ✅ | · | · |
-| GetFlowLogRecords | · | · | · |
-| ModifyVPCEndpoint | · | · | · |
-| RejectPeeringConnection | · | · | · |
-| ReleaseAddress | ✅ | · | · |
-| RemoveEgressRule | ✅ | · | · |
-| RemoveIngressRule | ✅ | · | · |
-| RemoveNetworkACLRule | ✅ | · | · |
-| RemoveSecurityGroupTags | · | · | · |
-| RemoveSubnetTags | · | · | · |
-| RemoveVPCTags | · | · | · |
-| UpdateSecurityGroupTags | · | · | · |
-| UpdateSubnetTags | · | · | · |
-| UpdateVPCTags | · | · | · |
+**AWS (VPC)**: 38 of 57 operations tested
 
-**networking verified per language:**
-- Go: AWS 38/57 · Azure 11/57 · GCP 9/57
+- Tested with Go: `AddEgressRule`, `AddIngressRule`, `AddNetworkACLRule`, `AllocateAddress`, `AssociateRouteTable`, `AttachInternetGateway`, `CreateInternetGateway`, `CreateNATGateway`, `CreateNetworkACL`, `CreatePeeringConnection`, `CreateRoute`, `CreateRouteTable`, `CreateSecurityGroup`, `CreateSubnet`, `CreateVPC`, `DeleteInternetGateway`, `DeleteNATGateway`, `DeleteNetworkACL`, `DeleteRoute`, `DeleteRouteTable`, `DeleteSecurityGroup`, `DeleteSubnet`, `DeleteVPC`, `DescribeAddresses`, `DescribeInternetGateways`, `DescribeNATGateways`, `DescribeNetworkACLs`, `DescribePeeringConnections`, `DescribeRouteTables`, `DescribeSecurityGroups`, `DescribeSubnets`, `DescribeVPCs`, `DetachInternetGateway`, `DisassociateRouteTable`, `ReleaseAddress`, `RemoveEgressRule`, `RemoveIngressRule`, `RemoveNetworkACLRule`
+- Not tested yet: `AcceptPeeringConnection`, `AssociateAddress`, `CreateFlowLog`, `CreateVPCEndpoint`, `DeleteFlowLog`, `DeletePeeringConnection`, `DeleteVPCEndpoint`, `DescribeFlowLogs`, `DescribeVPCEndpoints`, `DisassociateAddress`, `GetFlowLogRecords`, `ModifyVPCEndpoint`, `RejectPeeringConnection`, `RemoveSecurityGroupTags`, `RemoveSubnetTags`, `RemoveVPCTags`, `UpdateSecurityGroupTags`, `UpdateSubnetTags`, `UpdateVPCTags`
+
+**Azure (VNet)**: 11 of 57 operations tested
+
+- Tested with Go: `AllocateAddress`, `CreateSecurityGroup`, `CreateSubnet`, `CreateVPC`, `DeleteSecurityGroup`, `DeleteSubnet`, `DeleteVPC`, `DescribeAddresses`, `DescribeSecurityGroups`, `DescribeSubnets`, `DescribeVPCs`
+- Not tested yet: `AcceptPeeringConnection`, `AddEgressRule`, `AddIngressRule`, `AddNetworkACLRule`, `AssociateAddress`, `AssociateRouteTable`, `AttachInternetGateway`, `CreateFlowLog`, `CreateInternetGateway`, `CreateNATGateway`, `CreateNetworkACL`, `CreatePeeringConnection`, `CreateRoute`, `CreateRouteTable`, `CreateVPCEndpoint`, `DeleteFlowLog`, `DeleteInternetGateway`, `DeleteNATGateway`, `DeleteNetworkACL`, `DeletePeeringConnection`, `DeleteRoute`, `DeleteRouteTable`, `DeleteVPCEndpoint`, `DescribeFlowLogs`, `DescribeInternetGateways`, `DescribeNATGateways`, `DescribeNetworkACLs`, `DescribePeeringConnections`, `DescribeRouteTables`, `DescribeVPCEndpoints`, `DetachInternetGateway`, `DisassociateAddress`, `DisassociateRouteTable`, `GetFlowLogRecords`, `ModifyVPCEndpoint`, `RejectPeeringConnection`, `ReleaseAddress`, `RemoveEgressRule`, `RemoveIngressRule`, `RemoveNetworkACLRule`, `RemoveSecurityGroupTags`, `RemoveSubnetTags`, `RemoveVPCTags`, `UpdateSecurityGroupTags`, `UpdateSubnetTags`, `UpdateVPCTags`
+
+**GCP (VPC)**: 9 of 57 operations tested
+
+- Tested with Go: `CreateSecurityGroup`, `CreateSubnet`, `CreateVPC`, `DeleteSecurityGroup`, `DeleteSubnet`, `DeleteVPC`, `DescribeSecurityGroups`, `DescribeSubnets`, `DescribeVPCs`
+- Not tested yet: `AcceptPeeringConnection`, `AddEgressRule`, `AddIngressRule`, `AddNetworkACLRule`, `AllocateAddress`, `AssociateAddress`, `AssociateRouteTable`, `AttachInternetGateway`, `CreateFlowLog`, `CreateInternetGateway`, `CreateNATGateway`, `CreateNetworkACL`, `CreatePeeringConnection`, `CreateRoute`, `CreateRouteTable`, `CreateVPCEndpoint`, `DeleteFlowLog`, `DeleteInternetGateway`, `DeleteNATGateway`, `DeleteNetworkACL`, `DeletePeeringConnection`, `DeleteRoute`, `DeleteRouteTable`, `DeleteVPCEndpoint`, `DescribeAddresses`, `DescribeFlowLogs`, `DescribeInternetGateways`, `DescribeNATGateways`, `DescribeNetworkACLs`, `DescribePeeringConnections`, `DescribeRouteTables`, `DescribeVPCEndpoints`, `DetachInternetGateway`, `DisassociateAddress`, `DisassociateRouteTable`, `GetFlowLogRecords`, `ModifyVPCEndpoint`, `RejectPeeringConnection`, `ReleaseAddress`, `RemoveEgressRule`, `RemoveIngressRule`, `RemoveNetworkACLRule`, `RemoveSecurityGroupTags`, `RemoveSubnetTags`, `RemoveVPCTags`, `UpdateSecurityGroupTags`, `UpdateSubnetTags`, `UpdateVPCTags`
 
 ## notification
 
-| Operation | AWS (SNS) | Azure (NotificationHubs) | GCP (FCM) |
-|---|---|---|---|
-| CreateTopic | ✅ | ✅ | · |
-| DeleteTopic | ✅ | ✅ | · |
-| GetTopic | ✅ | ✅ | · |
-| ListSubscriptions | ✅ | · | · |
-| ListTopics | ✅ | ✅ | · |
-| Publish | ✅ | · | ✅ |
-| Subscribe | ✅ | · | · |
-| Unsubscribe | ✅ | · | · |
-| UpdateTopic | ✅ | ✅ | · |
+**AWS (SNS)**: 9 of 9 operations tested
 
-**notification verified per language:**
-- Go: AWS 9/9 · Azure 5/9 · GCP 1/9
+- Tested with Go: `CreateTopic`, `DeleteTopic`, `GetTopic`, `ListSubscriptions`, `ListTopics`, `Publish`, `Subscribe`, `Unsubscribe`, `UpdateTopic`
+
+**Azure (NotificationHubs)**: 5 of 9 operations tested
+
+- Tested with Go: `CreateTopic`, `DeleteTopic`, `GetTopic`, `ListTopics`, `UpdateTopic`
+- Not tested yet: `ListSubscriptions`, `Publish`, `Subscribe`, `Unsubscribe`
+
+**GCP (FCM)**: 1 of 9 operations tested
+
+- Tested with Go: `Publish`
+- Not tested yet: `CreateTopic`, `DeleteTopic`, `GetTopic`, `ListSubscriptions`, `ListTopics`, `Subscribe`, `Unsubscribe`, `UpdateTopic`
+
+## privatedns
+
+**Azure (PrivateDNS)**: 8 of 17 operations tested
+
+- Tested with Go: `CreateOrUpdatePrivateZone`, `CreateOrUpdateRecordSet`, `CreateOrUpdateVirtualNetworkLink`, `DeletePrivateZone`, `DeleteVirtualNetworkLink`, `GetPrivateZone`, `GetRecordSet`, `GetVirtualNetworkLink`
+- Not tested yet: `CreatePrivateZoneIfAbsent`, `CreateRecordSetIfAbsent`, `DeleteRecordSet`, `ListPrivateZones`, `ListRecordSets`, `ListRecordSetsByType`, `ListVirtualNetworkLinks`, `UpdateRecordSet`, `UpdateVirtualNetworkLink`
 
 ## secrets
 
-| Operation | AWS (SecretsManager) | Azure (KeyVault) | GCP (SecretManager) |
-|---|---|---|---|
-| CreateSecret | ✅ | ✅ | ✅ |
-| DeleteSecret | ✅ | ✅ | ✅ |
-| GetSecret | ✅ | ✅ | ✅ |
-| GetSecretValue | ✅ | ✅ | ✅ |
-| ListSecretVersions | ✅ | ✅ | ✅ |
-| ListSecrets | ✅ | ✅ | ✅ |
-| PutSecretValue | ✅ | ✅ | ✅ |
+**AWS (SecretsManager)**: 7 of 7 operations tested
 
-**secrets verified per language:**
-- Go: AWS 7/7 · Azure 7/7 · GCP 7/7
+- Tested with Go: `CreateSecret`, `DeleteSecret`, `GetSecret`, `GetSecretValue`, `ListSecretVersions`, `ListSecrets`, `PutSecretValue`
+
+**Azure (KeyVault)**: 7 of 7 operations tested
+
+- Tested with Go: `CreateSecret`, `DeleteSecret`, `GetSecret`, `GetSecretValue`, `ListSecretVersions`, `ListSecrets`, `PutSecretValue`
+
+**GCP (SecretManager)**: 7 of 7 operations tested
+
+- Tested with Go: `CreateSecret`, `DeleteSecret`, `GetSecret`, `GetSecretValue`, `ListSecretVersions`, `ListSecrets`, `PutSecretValue`
 
 ## serverless
 
-| Operation | AWS (Lambda) | Azure (Functions) | GCP (CloudFunctions) |
-|---|---|---|---|
-| CreateAlias | ✅ | · | · |
-| CreateEventSourceMapping | ✅ | · | · |
-| CreateFunction | ✅ | ✅ | ✅ |
-| DeleteAlias | ✅ | · | · |
-| DeleteEventSourceMapping | ✅ | · | · |
-| DeleteFunction | ✅ | ✅ | ✅ |
-| DeleteFunctionConcurrency | · | · | · |
-| DeleteLayerVersion | · | · | · |
-| GetAlias | ✅ | · | · |
-| GetEventSourceMapping | ✅ | · | · |
-| GetFunction | ✅ | ✅ | ✅ |
-| GetFunctionConcurrency | · | · | · |
-| GetLayerVersion | · | · | · |
-| Invoke | ✅ | · | ✅ |
-| ListAliases | ✅ | · | · |
-| ListEventSourceMappings | ✅ | · | · |
-| ListFunctions | ✅ | ✅ | ✅ |
-| ListLayerVersions | · | · | · |
-| ListLayers | · | · | · |
-| ListVersions | ✅ | · | · |
-| PublishLayerVersion | · | · | · |
-| PublishVersion | ✅ | · | · |
-| PutFunctionConcurrency | · | · | · |
-| RegisterHandler | · | · | · |
-| UpdateAlias | ✅ | · | · |
-| UpdateEventSourceMapping | ✅ | · | · |
-| UpdateFunction | ✅ | · | ✅ |
+**AWS (Lambda)**: 18 of 27 operations tested
 
-**serverless verified per language:**
-- Go: AWS 18/27 · Azure 4/27 · GCP 6/27
+- Tested with Go: `CreateAlias`, `CreateEventSourceMapping`, `CreateFunction`, `DeleteAlias`, `DeleteEventSourceMapping`, `DeleteFunction`, `GetAlias`, `GetEventSourceMapping`, `GetFunction`, `Invoke`, `ListAliases`, `ListEventSourceMappings`, `ListFunctions`, `ListVersions`, `PublishVersion`, `UpdateAlias`, `UpdateEventSourceMapping`, `UpdateFunction`
+- Not tested yet: `DeleteFunctionConcurrency`, `DeleteLayerVersion`, `GetFunctionConcurrency`, `GetLayerVersion`, `ListLayerVersions`, `ListLayers`, `PublishLayerVersion`, `PutFunctionConcurrency`, `RegisterHandler`
+
+**Azure (Functions)**: 4 of 27 operations tested
+
+- Tested with Go: `CreateFunction`, `DeleteFunction`, `GetFunction`, `ListFunctions`
+- Not tested yet: `CreateAlias`, `CreateEventSourceMapping`, `DeleteAlias`, `DeleteEventSourceMapping`, `DeleteFunctionConcurrency`, `DeleteLayerVersion`, `GetAlias`, `GetEventSourceMapping`, `GetFunctionConcurrency`, `GetLayerVersion`, `Invoke`, `ListAliases`, `ListEventSourceMappings`, `ListLayerVersions`, `ListLayers`, `ListVersions`, `PublishLayerVersion`, `PublishVersion`, `PutFunctionConcurrency`, `RegisterHandler`, `UpdateAlias`, `UpdateEventSourceMapping`, `UpdateFunction`
+
+**GCP (CloudFunctions)**: 6 of 27 operations tested
+
+- Tested with Go: `CreateFunction`, `DeleteFunction`, `GetFunction`, `Invoke`, `ListFunctions`, `UpdateFunction`
+- Not tested yet: `CreateAlias`, `CreateEventSourceMapping`, `DeleteAlias`, `DeleteEventSourceMapping`, `DeleteFunctionConcurrency`, `DeleteLayerVersion`, `GetAlias`, `GetEventSourceMapping`, `GetFunctionConcurrency`, `GetLayerVersion`, `ListAliases`, `ListEventSourceMappings`, `ListLayerVersions`, `ListLayers`, `ListVersions`, `PublishLayerVersion`, `PublishVersion`, `PutFunctionConcurrency`, `RegisterHandler`, `UpdateAlias`, `UpdateEventSourceMapping`
 
 ## storage
 
-| Operation | AWS (S3) | Azure (BlobStorage) | GCP (GCS) |
-|---|---|---|---|
-| AbortMultipartUpload | · | · | · |
-| CompleteMultipartUpload | · | · | · |
-| CopyObject | ✅ | · | · |
-| CreateBucket | ✅ | ✅ | ✅ |
-| CreateMultipartUpload | · | · | · |
-| DeleteBucket | ✅ | ✅ | ✅ |
-| DeleteBucketPolicy | · | · | · |
-| DeleteBucketTagging | · | · | · |
-| DeleteCORSConfig | · | · | · |
-| DeleteObject | ✅ | ✅ | ✅ |
-| DeleteObjectTagging | · | · | · |
-| EvaluateLifecycle | · | · | · |
-| GeneratePresignedURL | · | · | · |
-| GetBucketPolicy | · | · | · |
-| GetBucketTagging | · | · | · |
-| GetBucketVersioning | · | · | · |
-| GetCORSConfig | · | · | · |
-| GetEncryptionConfig | · | · | · |
-| GetLifecycleConfig | · | · | · |
-| GetObject | ✅ | ✅ | ✅ |
-| GetObjectTagging | · | · | · |
-| HeadObject | ✅ | ✅ | ✅ |
-| ListBuckets | ✅ | ✅ | ✅ |
-| ListMultipartUploads | · | · | · |
-| ListObjects | ✅ | ✅ | ✅ |
-| ListParts | · | · | · |
-| PutBucketPolicy | · | · | · |
-| PutBucketTagging | · | · | · |
-| PutCORSConfig | · | · | · |
-| PutEncryptionConfig | · | · | · |
-| PutLifecycleConfig | · | · | · |
-| PutObject | ✅ | ✅ | ✅ |
-| PutObjectTagging | · | · | · |
-| SetBucketVersioning | · | · | · |
-| UploadPart | · | · | · |
+**AWS (S3)**: 9 of 35 operations tested
 
-**storage verified per language:**
-- Go: AWS 9/35 · Azure 8/35 · GCP 8/35
+- Tested with Go: `CopyObject`, `CreateBucket`, `DeleteBucket`, `DeleteObject`, `GetObject`, `HeadObject`, `ListBuckets`, `ListObjects`, `PutObject`
+- Not tested yet: `AbortMultipartUpload`, `CompleteMultipartUpload`, `CreateMultipartUpload`, `DeleteBucketPolicy`, `DeleteBucketTagging`, `DeleteCORSConfig`, `DeleteObjectTagging`, `EvaluateLifecycle`, `GeneratePresignedURL`, `GetBucketPolicy`, `GetBucketTagging`, `GetBucketVersioning`, `GetCORSConfig`, `GetEncryptionConfig`, `GetLifecycleConfig`, `GetObjectTagging`, `ListMultipartUploads`, `ListParts`, `PutBucketPolicy`, `PutBucketTagging`, `PutCORSConfig`, `PutEncryptionConfig`, `PutLifecycleConfig`, `PutObjectTagging`, `SetBucketVersioning`, `UploadPart`
+
+**Azure (BlobStorage)**: 8 of 35 operations tested
+
+- Tested with Go: `CreateBucket`, `DeleteBucket`, `DeleteObject`, `GetObject`, `HeadObject`, `ListBuckets`, `ListObjects`, `PutObject`
+- Not tested yet: `AbortMultipartUpload`, `CompleteMultipartUpload`, `CopyObject`, `CreateMultipartUpload`, `DeleteBucketPolicy`, `DeleteBucketTagging`, `DeleteCORSConfig`, `DeleteObjectTagging`, `EvaluateLifecycle`, `GeneratePresignedURL`, `GetBucketPolicy`, `GetBucketTagging`, `GetBucketVersioning`, `GetCORSConfig`, `GetEncryptionConfig`, `GetLifecycleConfig`, `GetObjectTagging`, `ListMultipartUploads`, `ListParts`, `PutBucketPolicy`, `PutBucketTagging`, `PutCORSConfig`, `PutEncryptionConfig`, `PutLifecycleConfig`, `PutObjectTagging`, `SetBucketVersioning`, `UploadPart`
+
+**GCP (GCS)**: 8 of 35 operations tested
+
+- Tested with Go: `CreateBucket`, `DeleteBucket`, `DeleteObject`, `GetObject`, `HeadObject`, `ListBuckets`, `ListObjects`, `PutObject`
+- Not tested yet: `AbortMultipartUpload`, `CompleteMultipartUpload`, `CopyObject`, `CreateMultipartUpload`, `DeleteBucketPolicy`, `DeleteBucketTagging`, `DeleteCORSConfig`, `DeleteObjectTagging`, `EvaluateLifecycle`, `GeneratePresignedURL`, `GetBucketPolicy`, `GetBucketTagging`, `GetBucketVersioning`, `GetCORSConfig`, `GetEncryptionConfig`, `GetLifecycleConfig`, `GetObjectTagging`, `ListMultipartUploads`, `ListParts`, `PutBucketPolicy`, `PutBucketTagging`, `PutCORSConfig`, `PutEncryptionConfig`, `PutLifecycleConfig`, `PutObjectTagging`, `SetBucketVersioning`, `UploadPart`
 

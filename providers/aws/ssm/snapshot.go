@@ -11,16 +11,16 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// ssmSnapshot is the full serialized state of the SSM Parameter Store mock.
-// params holds an unexported paramData (with a slice of unexported *version), so
-// it is promoted to an exported snapshot form keyed by parameter name; commands
-// holds a fully-exported ssmdriver.CommandInvocation and round-trips through the
-// generic memstore helper. The wired instanceResolver and opts are not
-// serialized.
+// ssmSnapshot is the full serialized state of the SSM mock. params holds an
+// unexported paramData (with a slice of unexported *version), so it is
+// promoted to an exported snapshot form keyed by parameter name. The Run
+// Command history is a map of exported command records keyed by command id.
+// The wired instanceResolver, outputStore and opts are not serialized.
 type ssmSnapshot struct {
-	Params   map[string]*paramSnapshot  `json:"params,omitempty"`
-	Commands json.RawMessage            `json:"commands,omitempty"`
-	Settings map[string]settingSnapshot `json:"settings,omitempty"`
+	Params map[string]*paramSnapshot `json:"params,omitempty"`
+	// CommandHistory holds every Run Command send.
+	CommandHistory json.RawMessage            `json:"commandHistory,omitempty"`
+	Settings       map[string]settingSnapshot `json:"settings,omitempty"`
 	// Documents holds the customer SSM documents keyed by name.
 	Documents map[string]*documentSnapshot `json:"documents,omitempty"`
 }
@@ -54,6 +54,8 @@ type versionSnapshot struct {
 	Value          string           `json:"value,omitempty"`
 	Typ            string           `json:"typ,omitempty"`
 	DataType       string           `json:"dataType,omitempty"`
+	Description    string           `json:"description,omitempty"`
+	Tier           string           `json:"tier,omitempty"`
 	Version        int64            `json:"version,omitempty"`
 	LastModified   string           `json:"lastModified,omitempty"`
 	Labels         []string         `json:"labels,omitempty"`
@@ -62,21 +64,24 @@ type versionSnapshot struct {
 	Policies       []policySnapshot `json:"policies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. SSM holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. SSM holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ssmSnapshot{
 		Params: m.snapshotParams(), Settings: m.snapshotSettings(), Documents: m.snapshotDocuments(),
 	}
 
+	m.cmdMu.RLock()
 	cmds, err := m.commands.Snapshot()
+	m.cmdMu.RUnlock()
+
 	if err != nil {
 		return nil, fmt.Errorf("ssm: snapshot commands: %w", err)
 	}
 
-	snap.Commands = cmds
+	snap.CommandHistory = cmds
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotParams() map[string]*paramSnapshot {
@@ -87,7 +92,6 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 	out := make(map[string]*paramSnapshot, m.params.Len())
 
 	for name, p := range m.params.All() {
-		p.mu.RLock()
 		ps := &paramSnapshot{
 			Name: p.name, Description: p.description, Tier: p.tier,
 			Latest: p.latest, Tags: p.tags,
@@ -96,11 +100,11 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 		for _, v := range p.versions {
 			ps.Versions = append(ps.Versions, &versionSnapshot{
 				Value: v.value, Typ: v.typ, DataType: v.dataType, Version: v.version,
+				Description: v.description, Tier: v.tier,
 				LastModified: v.lastModified, Labels: v.labels, KeyID: v.keyID,
 				AllowedPattern: v.allowedPattern, Policies: snapshotPolicies(v.policies),
 			})
 		}
-		p.mu.RUnlock()
 
 		out[name] = ps
 	}
@@ -110,9 +114,9 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 
 // Restore rebuilds the mock's state under the original identities: every
 // parameter name and version number is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ssmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ssm: parse snapshot: %w", err)
 	}
 
@@ -130,6 +134,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 			p.versions = append(p.versions, &version{
 				value: v.Value, typ: v.Typ, dataType: v.DataType, version: v.Version,
+				description: v.Description, tier: v.Tier,
 				lastModified: v.LastModified, labels: v.Labels, keyID: v.KeyID,
 				allowedPattern: v.AllowedPattern, policies: policies,
 			})
@@ -144,10 +149,20 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	if len(snap.Commands) > 0 {
-		if err := m.commands.LoadSnapshot(snap.Commands); err != nil {
-			return fmt.Errorf("ssm: restore commands: %w", err)
-		}
+	return m.restoreCommands(snap.CommandHistory)
+}
+
+// restoreCommands loads the command history.
+func (m *Mock) restoreCommands(history json.RawMessage) error {
+	if len(history) == 0 {
+		return nil
+	}
+
+	m.cmdMu.Lock()
+	defer m.cmdMu.Unlock()
+
+	if err := m.commands.LoadSnapshot(history); err != nil {
+		return fmt.Errorf("ssm: restore commands: %w", err)
 	}
 
 	return nil

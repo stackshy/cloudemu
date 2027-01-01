@@ -1,6 +1,7 @@
 package cloudtrail_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,12 @@ import (
 // CloudTrail like the aws-sdk-go-v2 short form, through the full AWS
 // server dispatcher.
 func TestBotocoreQualifiedTargetDispatches(t *testing.T) {
-	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloudemu.NewAWS())))
+	cloud := cloudemu.NewAWS()
+	if err := cloud.S3.CreateBucket(context.Background(), "logs"); err != nil {
+		t.Fatalf("create bucket: %v", err)
+	}
+
+	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
 	call := func(target, body string) map[string]any {

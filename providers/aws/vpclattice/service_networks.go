@@ -12,8 +12,6 @@ func serviceNetworkNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "service network %q not found", id)
 }
 
-func cloneServiceNetwork(s *driver.ServiceNetwork) driver.ServiceNetwork { return *s }
-
 // applyAssocCounts fills the association counters for a service network from
 // the association stores. Caller holds m.mu.
 func (m *Mock) applyAssocCounts(s *driver.ServiceNetwork) {
@@ -47,15 +45,27 @@ func (m *Mock) applyAssocCounts(s *driver.ServiceNetwork) {
 func (m *Mock) CreateServiceNetwork(
 	_ context.Context, in *driver.CreateServiceNetworkInput,
 ) (*driver.ServiceNetwork, error) {
+	if err := validateAuthType(in.AuthType); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if m.serviceNetworkNameTaken(in.Name) {
+		return nil, conflictf("service network %q already exists", in.Name)
+	}
 
 	authType := in.AuthType
 	if authType == "" {
 		authType = authTypeNone
 	}
 
-	id := idgen.GenerateLongID("sn-")
+	id, err := idgen.GenerateLongID("sn-")
+	if err != nil {
+		return nil, err
+	}
+
 	sn := &driver.ServiceNetwork{
 		ID:                   id,
 		ARN:                  m.arn("servicenetwork/" + id),
@@ -68,7 +78,7 @@ func (m *Mock) CreateServiceNetwork(
 	m.serviceNetworks.Set(id, sn)
 	m.writeTags(sn.ARN, in.Tags)
 
-	out := cloneServiceNetwork(sn)
+	out := *sn.Clone()
 
 	return &out, nil
 }
@@ -84,7 +94,7 @@ func (m *Mock) GetServiceNetwork(_ context.Context, identifier string) (*driver.
 		return nil, serviceNetworkNotFound(id)
 	}
 
-	out := cloneServiceNetwork(sn)
+	out := *sn.Clone()
 	m.applyAssocCounts(&out)
 
 	return &out, nil
@@ -93,23 +103,31 @@ func (m *Mock) GetServiceNetwork(_ context.Context, identifier string) (*driver.
 func (m *Mock) UpdateServiceNetwork(
 	_ context.Context, identifier, authType string,
 ) (*driver.ServiceNetwork, error) {
+	if err := validateAuthType(authType); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	id := idFromIdentifier(identifier)
 
-	sn, ok := m.serviceNetworks.Get(id)
-	if !ok {
+	var sn *driver.ServiceNetwork
+
+	if found, _ := m.serviceNetworks.Mutate(id, func(p **driver.ServiceNetwork) error {
+		sn = *p
+		if authType != "" {
+			sn.AuthType = authType
+		}
+
+		sn.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, serviceNetworkNotFound(id)
 	}
 
-	if authType != "" {
-		sn.AuthType = authType
-	}
-
-	sn.LastUpdatedAt = m.now()
-
-	out := cloneServiceNetwork(sn)
+	out := *sn.Clone()
 	m.applyAssocCounts(&out)
 
 	return &out, nil
@@ -172,3 +190,5 @@ func (m *Mock) ListServiceNetworks(_ context.Context) ([]driver.ServiceNetwork, 
 
 	return out, nil
 }
+
+func cloneServiceNetwork(x *driver.ServiceNetwork) driver.ServiceNetwork { return *x.Clone() }

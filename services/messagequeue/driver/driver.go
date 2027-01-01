@@ -8,27 +8,33 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 )
 
+// Reasons of the errors below: the SQS error codes.
+const (
+	ReasonMissingParameter       = "MissingParameter"
+	ReasonInvalidMessageContents = "InvalidMessageContents"
+)
+
 // ErrMissingParameter is returned by SendMessage when the message body is
 // empty. Real SQS rejects that as MissingParameter, not InvalidParameterValue.
 // It carries InvalidArgument so generic handling still sees a bad request,
-// and the SQS wire layer matches it with errors.Is.
+// and its reason is the SQS error code.
 //
 //nolint:revive // exact SQS MissingParameter wording, surfaced verbatim to the SDK
-var ErrMissingParameter = errors.New(errors.InvalidArgument,
+var ErrMissingParameter = errors.NewReason(errors.InvalidArgument, ReasonMissingParameter,
 	"The request must contain the parameter MessageBody.")
 
 // ErrMissingMessageGroupID is returned by SendMessage when a FIFO queue gets a
 // message with no MessageGroupId. Real SQS reports it as MissingParameter.
 //
 //nolint:revive // exact SQS MissingParameter wording, surfaced verbatim to the SDK
-var ErrMissingMessageGroupID = errors.New(errors.InvalidArgument,
+var ErrMissingMessageGroupID = errors.NewReason(errors.InvalidArgument, ReasonMissingParameter,
 	"The request must contain the parameter MessageGroupId.")
 
 // ErrInvalidMessageContents is returned by SendMessage when the body holds a
 // character outside the set SQS allows, or is not valid UTF-8. Real SQS
 // reports it as InvalidMessageContents. It carries InvalidArgument for the
 // same reason as ErrMissingParameter.
-var ErrInvalidMessageContents = errors.New(errors.InvalidArgument,
+var ErrInvalidMessageContents = errors.NewReason(errors.InvalidArgument, ReasonInvalidMessageContents,
 	"Invalid binary character was found in the message body, the set of allowed characters is "+
 		"#x9 | #xA | #xD | #x20 to #xD7FF | #xE000 to #xFFFD | #x10000 to #x10FFFF")
 
@@ -67,6 +73,11 @@ type QueueConfig struct {
 	RequiresSession bool
 
 	// AWS SQS extras (ignored by non-AWS providers).
+
+	// Attributes are the queue attributes as the CreateQueue request states them.
+	// SQS checks their names and ranges; their values come in the typed fields.
+	Attributes map[string]string
+
 	ReceiveMessageWaitTimeSeconds int
 	ContentBasedDeduplication     bool
 	RedrivePolicy                 string // raw JSON, echoed by GetQueueAttributes
@@ -153,6 +164,17 @@ type SendMessageInput struct {
 	// ReplyToSessionId, ContentType) so they survive a send/receive round-trip.
 	// Ignored by non-Azure providers.
 	SystemProperties map[string]string
+	// ScheduledEnqueueTime is Azure Service Bus's ScheduledEnqueueTimeUtc: the
+	// message stays invisible until this instant, measured on the provider's
+	// clock. The zero value means no schedule. Ignored by non-Azure providers.
+	ScheduledEnqueueTime time.Time
+	// SenderID is the IAM unique id of the caller that sent the message (an
+	// IAM user id, or "<role id>:<session name>" for an assumed role), which
+	// AWS SQS returns as the SenderId message system attribute. The SQS wire
+	// handler resolves it from the request's credentials; empty means no
+	// caller principal is known and the account id is used. Ignored by
+	// non-AWS providers.
+	SenderID string
 }
 
 // SendMessageOutput is the result of sending a message.
@@ -168,6 +190,11 @@ type SendMessageOutput struct {
 	// its first dequeue. Providers that don't issue enqueue-time receipts leave
 	// it empty.
 	PopReceipt string
+	// InsertedAt and VisibleAt are when the message was enqueued and when it
+	// first becomes visible (Azure Queue Storage InsertionTime and
+	// TimeNextVisible). Providers that don't track them leave them zero.
+	InsertedAt time.Time
+	VisibleAt  time.Time
 }
 
 // ReceiveMessageInput configures a message receive operation.
@@ -214,6 +241,13 @@ type Message struct {
 	// SystemProperties carries Azure Service Bus brokered-message system
 	// properties preserved from the send (see SendMessageInput.SystemProperties).
 	SystemProperties map[string]string
+	// EnqueuedAt is when the message entered the entity (Azure Service Bus
+	// EnqueuedTimeUtc: the send time, or the scheduled enqueue time). Providers
+	// that don't track it leave it zero.
+	EnqueuedAt time.Time
+	// LockedUntil is when the receive lock on the message expires (Azure
+	// Service Bus LockedUntilUtc). Providers that don't track it leave it zero.
+	LockedUntil time.Time
 }
 
 // BatchSendEntry represents a single message in a batch send.
@@ -230,6 +264,8 @@ type BatchSendEntry struct {
 	// SystemAttributes are SQS message system attributes (AWS SQS; the only
 	// supported key is AWSTraceHeader).
 	SystemAttributes map[string]MessageAttributeValue
+	// SenderID has the same meaning as on SendMessageInput.
+	SenderID string
 }
 
 // BatchSendResult is the result of a batch send.
@@ -366,6 +402,19 @@ type AzureQueueStorage interface {
 	GetQueueMetadata(ctx context.Context, queueURL string) (AzureQueueMetadata, error)
 	// SetQueueMetadata replaces the queue's user metadata.
 	SetQueueMetadata(ctx context.Context, queueURL string, metadata map[string]string) error
+	// StorageQueueURL returns the URL of the queue stored under name, or
+	// NotFound.
+	StorageQueueURL(name string) (string, error)
+	// CheckStorageQueueName refuses a name Queue Storage does not allow.
+	CheckStorageQueueName(name string) error
+	// CheckStorageQueueAgain judges a create of a queue that exists: it is
+	// refused unless the metadata is the queue's own.
+	CheckStorageQueueAgain(queueURL string, metadata map[string]string) error
+	// CheckPopReceipt refuses a message request without a pop receipt.
+	CheckPopReceipt(popReceipt string) error
+	// StorageMessageTTL returns the time to live in seconds of a message whose
+	// request named ttl (nil when it named none); -1 is never.
+	StorageMessageTTL(ttl *int) (int, error)
 }
 
 // AzureSessionQueue is the optional Azure Service Bus session surface, discovered
@@ -392,6 +441,8 @@ type AzureSessionQueue interface {
 }
 
 // MessageQueue is the interface that message queue provider implementations must satisfy.
+//
+//cloudemu:primary
 type MessageQueue interface {
 	CreateQueue(ctx context.Context, config QueueConfig) (*QueueInfo, error)
 	DeleteQueue(ctx context.Context, url string) error

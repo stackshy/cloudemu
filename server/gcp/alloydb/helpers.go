@@ -3,11 +3,14 @@ package alloydb
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	alloydb "google.golang.org/api/alloydb/v1"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -31,25 +34,14 @@ type gcpErrorBody struct {
 
 // writeError writes a GCP-style JSON error response.
 func writeError(w http.ResponseWriter, status int, gcpStatus, msg string) {
+	wire.NoteError(w, gcpStatus, msg)
 	writeJSON(w, status, gcpError{Error: gcpErrorBody{Code: status, Message: msg, Status: gcpStatus}})
 }
 
 // writeCErr maps a CloudEmu canonical error to the matching GCP HTTP status.
 func writeCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }
 
 // decodeJSON reads a JSON request body into v; writes a 400 and returns false
@@ -65,24 +57,27 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// doneOperation builds a completed AlloyDB LRO envelope carrying the resource as
-// its response. AlloyDB REST callers receive a terminal operation, and a client
-// that polls the returned name resolves the same done operation (with its
-// response) via the shared LRO poller in the full server.
-func (h *Handler) doneOperation(p *alloyPath, verb string, response any) *alloydb.Operation {
-	name := "projects/" + p.project + "/locations/" + p.location + "/operations/op-" + verb
-
-	op := &alloydb.Operation{Name: name, Done: true}
-
-	if response != nil {
-		if raw, err := json.Marshal(response); err == nil {
-			op.Response = raw
-		}
+// maskedMap is the value an update gives a map field: nil when updateMask
+// leaves the field alone, else val, empty when the body has none.
+func maskedMap(mask, field string, val map[string]string) map[string]string {
+	if _, ok := gcprest.MaskedField(mask, field); !ok {
+		return nil
 	}
 
-	h.ops.Register(name, op.Response)
+	if val == nil {
+		return map[string]string{}
+	}
 
-	return op
+	return val
+}
+
+// maskedString is maskedMap for a string field.
+func maskedString(mask, field, val string) *string {
+	if _, ok := gcprest.MaskedField(mask, field); !ok {
+		return nil
+	}
+
+	return &val
 }
 
 // alloyCap returns the AlloyDB optional capability, or false if unsupported.
@@ -99,7 +94,7 @@ func (h *Handler) usersCap() (rdsdriver.Users, bool) {
 	return c, ok
 }
 
-func (*Handler) toWireCluster(c *rdsdriver.Cluster, info *rdsdriver.AlloyDBClusterInfo) *alloydb.Cluster {
+func toWireCluster(c *rdsdriver.Cluster, info *rdsdriver.AlloyDBClusterInfo) *alloydb.Cluster {
 	out := &alloydb.Cluster{
 		Name:            c.ARN,
 		DisplayName:     info.DisplayName,
@@ -114,9 +109,11 @@ func (*Handler) toWireCluster(c *rdsdriver.Cluster, info *rdsdriver.AlloyDBClust
 		ContinuousBackupConfig: &alloydb.ContinuousBackupConfig{
 			Enabled: info.ContinuousBackup,
 		},
-		AutomatedBackupPolicy: &alloydb.AutomatedBackupPolicy{
-			Enabled: info.AutomatedBackupEnabled,
-		},
+		AutomatedBackupPolicy: toWireBackupPolicy(info),
+	}
+
+	if info.Network != "" || info.AllocatedIPRange != "" {
+		out.NetworkConfig = &alloydb.NetworkConfig{Network: info.Network, AllocatedIpRange: info.AllocatedIPRange}
 	}
 
 	if info.PrimaryCluster != "" {
@@ -136,21 +133,31 @@ func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func (*Handler) toWireInstance(inst *rdsdriver.Instance, info *rdsdriver.AlloyDBInstanceInfo) *alloydb.Instance {
-	return &alloydb.Instance{
+func toWireInstance(inst *rdsdriver.Instance, info *rdsdriver.AlloyDBInstanceInfo) *alloydb.Instance {
+	out := &alloydb.Instance{
 		Name:             inst.ARN,
 		DisplayName:      inst.ID,
 		InstanceType:     info.InstanceType,
 		AvailabilityType: info.AvailabilityType,
 		IpAddress:        info.IPAddress,
-		GceZone:          info.GceZone,
 		State:            alloyDBState(inst.State),
 		Uid:              inst.ID,
+		Labels:           inst.Tags,
 		CreateTime:       formatTime(info.CreateTime),
 		UpdateTime:       formatTime(info.UpdateTime),
+		DatabaseFlags:    info.DatabaseFlags,
 		MachineConfig:    &alloydb.MachineConfig{CpuCount: int64(info.CPUCount)},
 	}
+
+	// gceZone applies only to a ZONAL instance; a REGIONAL one has none.
+	if info.AvailabilityType == availabilityZonal {
+		out.GceZone = info.GceZone
+	}
+
+	return out
 }
+
+const availabilityZonal = "ZONAL"
 
 // alloyDBState maps the relationaldb driver's lifecycle state to AlloyDB's
 // wire state enum, so a just-created or stopped resource reports its real
@@ -175,14 +182,20 @@ func alloyDBState(driverState string) string {
 }
 
 func toWireBackup(s *rdsdriver.ClusterSnapshot, backupType string) *alloydb.Backup {
+	// A backup lives in its cluster's location, so both names share the prefix.
+	location, _, _ := strings.Cut(s.ARN, "/backups/")
+
 	return &alloydb.Backup{
 		Name:            s.ARN,
-		DisplayName:     s.ID,
-		ClusterName:     s.ClusterID,
+		Description:     s.Description,
+		DisplayName:     s.DisplayName,
+		ClusterName:     location + "/clusters/" + s.ClusterID,
 		DatabaseVersion: s.EngineVersion,
 		Type:            backupType,
 		State:           "READY",
 		Uid:             s.ID,
+		Labels:          s.Tags,
+		CreateTime:      formatTime(s.CreatedAt),
 	}
 }
 
@@ -191,7 +204,8 @@ func toWireUser(p *alloyPath, u *rdsdriver.User) *alloydb.User {
 		"/clusters/" + u.Instance + "/users/" + u.Name
 
 	return &alloydb.User{
-		Name:     name,
-		UserType: "ALLOYDB_BUILT_IN",
+		Name:          name,
+		UserType:      "ALLOYDB_BUILT_IN",
+		DatabaseRoles: u.DatabaseRoles,
 	}
 }

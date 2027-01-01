@@ -1,12 +1,9 @@
 package cloudformation
 
-import (
-	"context"
-	"time"
-)
+import "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 
 // Stack status values, a subset of the real CloudFormation set covering the
-// lifecycle the synchronous emulator models.
+// lifecycle the emulator models.
 const (
 	StatusCreateInProgress   = "CREATE_IN_PROGRESS"
 	StatusCreateComplete     = "CREATE_COMPLETE"
@@ -17,6 +14,7 @@ const (
 
 	StatusUpdateInProgress         = "UPDATE_IN_PROGRESS"
 	StatusUpdateComplete           = "UPDATE_COMPLETE"
+	StatusUpdateFailed             = "UPDATE_FAILED"
 	StatusUpdateRollbackInProgress = "UPDATE_ROLLBACK_IN_PROGRESS"
 	StatusUpdateRollbackComplete   = "UPDATE_ROLLBACK_COMPLETE"
 	StatusUpdateRollbackFailed     = "UPDATE_ROLLBACK_FAILED"
@@ -40,163 +38,52 @@ const (
 	ResourceDeleteInProgress = "DELETE_IN_PROGRESS"
 	ResourceDeleteComplete   = "DELETE_COMPLETE"
 	ResourceDeleteFailed     = "DELETE_FAILED"
+	ResourceDeleteSkipped    = "DELETE_SKIPPED"
 )
 
-// Parameter is a name/value pair supplied to (or resolved for) a stack.
-type Parameter struct {
-	Key   string
-	Value string
-	// NoEcho marks a value that stack reads show masked.
-	NoEcho bool
-	// ResolvedValue is the Parameter Store value an SSM parameter type
-	// resolved to. It is empty for other types.
-	ResolvedValue string
-	// UsePreviousValue asks UpdateStack to keep the stack's current value.
-	// It is only read from requests and never stored.
-	UsePreviousValue bool `json:"-"`
-}
+// DeleteStack DeletionMode values.
+const (
+	DeletionModeStandard    = "STANDARD"
+	DeletionModeForceDelete = "FORCE_DELETE_STACK"
+)
 
-// Output is a resolved stack output.
-type Output struct {
-	Key         string
-	Value       string
-	Description string
-	ExportName  string
-}
+// The API and its types live in the driver package; these names stay for the
+// library users of this package.
 
-// StackResource is one logical resource of a stack and its current physical
-// mapping.
-type StackResource struct {
-	LogicalID    string
-	PhysicalID   string
-	Type         string
-	Status       string
-	StatusReason string
-	Timestamp    time.Time
-}
-
-// StackEvent records one step of a stack operation, mirroring the CloudFormation
-// event stream a client polls during a deploy.
-type StackEvent struct {
-	EventID      string
-	StackID      string
-	StackName    string
-	LogicalID    string
-	PhysicalID   string
-	ResourceType string
-	Status       string
-	StatusReason string
-	Timestamp    time.Time
-}
-
-// Stack is the full state of a deployed stack.
-type Stack struct {
-	ID           string
-	Name         string
-	Status       string
-	StatusReason string
-	Description  string
-	Parameters   []Parameter
-	Outputs      []Output
-	Tags         map[string]string
-	Capabilities []string
-	TemplateBody string
-	CreationTime time.Time
-	LastUpdated  time.Time
-	DeletionTime time.Time
-	Resources    []StackResource
-	Events       []StackEvent
-
-	// NotificationARNs are the SNS topics the stack reports events to.
-	NotificationARNs []string
-}
-
-// StackSummary is the condensed stack view ListStacks returns.
-type StackSummary struct {
-	ID                  string
-	Name                string
-	Status              string
-	StatusReason        string
-	TemplateDescription string
-	CreationTime        time.Time
-	LastUpdated         time.Time
-	DeletionTime        time.Time
-}
-
-// CreateStackInput is the request to create a stack. Exactly one of
-// TemplateBody and TemplateURL is set.
-type CreateStackInput struct {
-	StackName    string
-	TemplateBody string
-	TemplateURL  string
-	Parameters   []Parameter
-	Tags         map[string]string
-	Capabilities []string
-
-	NotificationARNs []string
-}
-
-// UpdateStackInput is the request to update an existing stack.
-type UpdateStackInput struct {
-	StackName    string
-	TemplateBody string
-	TemplateURL  string
-	Parameters   []Parameter
-	Tags         map[string]string
-	Capabilities []string
-	// UsePreviousTemplate reuses the stack's current template.
-	UsePreviousTemplate bool
-
-	// NotificationARNs replaces the stack's topics. Nil keeps them.
-	NotificationARNs []string
-}
-
-// ContinueUpdateRollbackInput is the request to retry the rollback of a stack
-// in UPDATE_ROLLBACK_FAILED.
-type ContinueUpdateRollbackInput struct {
-	StackName string
-	// ResourcesToSkip names failed resources the rollback leaves as they are.
-	ResourcesToSkip []string
-}
-
-// ValidateTemplateInput is the request to validate a template. TemplateBody
-// wins when both fields are set.
-type ValidateTemplateInput struct {
-	TemplateBody string
-	TemplateURL  string
-}
-
-// TemplateParameter is one parameter declaration as ValidateTemplate reports it.
-type TemplateParameter struct {
-	Key          string
-	DefaultValue string
-	HasDefault   bool
-	NoEcho       bool
-	Description  string
-}
-
-// TemplateSummary is the ValidateTemplate result.
-type TemplateSummary struct {
-	Description        string
-	Parameters         []TemplateParameter
-	Capabilities       []string
-	CapabilitiesReason string
-	DeclaredTransforms []string
-}
-
-// API is the CloudFormation control surface a wire handler drives. The AWS
-// stack-store mock (providers/aws/cloudformation) implements it; keeping it here
-// lets the server layer depend on the service package rather than the provider.
-type API interface {
-	CreateStack(ctx context.Context, in *CreateStackInput) (*Stack, error)
-	UpdateStack(ctx context.Context, in *UpdateStackInput) (*Stack, error)
-	ContinueUpdateRollback(ctx context.Context, in *ContinueUpdateRollbackInput) error
-	DeleteStack(ctx context.Context, stackName string) error
-	DescribeStacks(ctx context.Context, stackName string) ([]Stack, error)
-	DescribeStackEvents(ctx context.Context, stackName string) ([]StackEvent, error)
-	ListStacks(ctx context.Context, statusFilter []string) ([]StackSummary, error)
-	DescribeStackResources(ctx context.Context, stackName string) ([]StackResource, error)
-	ListStackResources(ctx context.Context, stackName string) ([]StackResource, error)
-	GetTemplate(ctx context.Context, stackName string) (string, error)
-	ValidateTemplate(ctx context.Context, in *ValidateTemplateInput) (*TemplateSummary, error)
-}
+type (
+	API                              = driver.API
+	AccountLimit                     = driver.AccountLimit
+	CancelUpdateStackInput           = driver.CancelUpdateStackInput
+	ChangeDetail                     = driver.ChangeDetail
+	ChangeSet                        = driver.ChangeSet
+	ChangeSetList                    = driver.ChangeSetList
+	ChangeTarget                     = driver.ChangeTarget
+	ContinueUpdateRollbackInput      = driver.ContinueUpdateRollbackInput
+	CreateChangeSetInput             = driver.CreateChangeSetInput
+	CreateStackInput                 = driver.CreateStackInput
+	DeleteChangeSetInput             = driver.DeleteChangeSetInput
+	DeleteStackInput                 = driver.DeleteStackInput
+	DescribeChangeSetInput           = driver.DescribeChangeSetInput
+	EstimateTemplateCostInput        = driver.EstimateTemplateCostInput
+	ExecuteChangeSetInput            = driver.ExecuteChangeSetInput
+	Export                           = driver.Export
+	ExportList                       = driver.ExportList
+	GetTemplateSummaryInput          = driver.GetTemplateSummaryInput
+	ImportList                       = driver.ImportList
+	ListChangeSetsInput              = driver.ListChangeSetsInput
+	ListImportsInput                 = driver.ListImportsInput
+	Output                           = driver.Output
+	Parameter                        = driver.Parameter
+	ResourceChange                   = driver.ResourceChange
+	RollbackStackInput               = driver.RollbackStackInput
+	SetStackPolicyInput              = driver.SetStackPolicyInput
+	Stack                            = driver.Stack
+	StackEvent                       = driver.StackEvent
+	StackResource                    = driver.StackResource
+	StackSummary                     = driver.StackSummary
+	TemplateParameter                = driver.TemplateParameter
+	TemplateSummary                  = driver.TemplateSummary
+	UpdateStackInput                 = driver.UpdateStackInput
+	UpdateTerminationProtectionInput = driver.UpdateTerminationProtectionInput
+	ValidateTemplateInput            = driver.ValidateTemplateInput
+)

@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -32,7 +33,7 @@ func newSSHClient(t *testing.T, ts *httptest.Server) *armcompute.SSHPublicKeysCl
 		},
 	}
 
-	client, err := armcompute.NewSSHPublicKeysClient("sub-1", fakeCred{}, opts)
+	client, err := armcompute.NewSSHPublicKeysClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,9 +59,9 @@ func TestSDKSSHPublicKeyUpdate(t *testing.T) {
 	client := newSSHClient(t, ts)
 	ctx := context.Background()
 
-	const keyA = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ a@cloudemu"
+	const keyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv a@cloudemu"
 
-	const keyB = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ b@cloudemu"
+	const keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINy3X3H0rY6nziWFtSMRfv58ReXKe8wnX2NdCOHeqwz6 b@cloudemu"
 
 	if _, err := client.Create(ctx, "rg-1", "key-upd",
 		armcompute.SSHPublicKeyResource{

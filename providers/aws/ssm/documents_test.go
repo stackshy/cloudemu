@@ -4,14 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	stderrors "errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 const shellDocJSON = `{
@@ -49,12 +51,7 @@ func sha(s string) string {
 func wantException(t *testing.T, err error, name string) {
 	t.Helper()
 
-	var ex interface{ SSMException() (string, int) }
-	if !stderrors.As(err, &ex) {
-		t.Fatalf("error %v carries no SSM exception, want %s", err, name)
-	}
-
-	if got, _ := ex.SSMException(); got != name {
+	if got := cerrors.ReasonOf(err); got != name {
 		t.Fatalf("exception = %s (%v), want %s", got, err, name)
 	}
 }
@@ -419,14 +416,19 @@ func TestSendCommandResolvesDocument(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 	send := func(doc string) error {
-		_, err := m.SendCommand(ctx, ssmdriver.CommandConfig{InstanceIDs: []string{"i-0123"}, DocumentName: doc})
+		_, err := m.SendCommand(ctx, ssmdriver.CommandConfig{InstanceIDs: []string{"i-0123456789abcdef0"}, DocumentName: doc})
 		return err
 	}
 
 	wantException(t, send("No-Such-Doc"), "InvalidDocument")
 	wantException(t, send("AWS-StopEC2Instance"), "InvalidDocument")
 
-	if err := send("AWS-RunShellScript"); err != nil {
+	wantException(t, send("AWS-RunShellScript"), "InvalidParameters")
+
+	if _, err := m.SendCommand(ctx, ssmdriver.CommandConfig{
+		InstanceIDs: []string{"i-0123456789abcdef0"}, DocumentName: "AWS-RunShellScript",
+		Parameters: map[string][]string{"commands": {"uptime"}},
+	}); err != nil {
 		t.Fatalf("send AWS-RunShellScript: %v", err)
 	}
 
@@ -456,7 +458,7 @@ func TestDocumentSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("share: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

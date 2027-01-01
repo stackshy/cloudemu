@@ -2,6 +2,7 @@ package bedrockagentruntime_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,14 +10,13 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	agentruntime "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime"
 	agentruntimetypes "github.com/aws/aws-sdk-go-v2/service/bedrockagentruntime/types"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	providerbar "github.com/stackshy/cloudemu/v2/providers/aws/bedrockagentruntime"
 	serverbar "github.com/stackshy/cloudemu/v2/server/aws/bedrockagentruntime"
-	svcbar "github.com/stackshy/cloudemu/v2/services/bedrockagentruntime"
 )
 
 func newClient(t *testing.T) *agentruntime.Client {
@@ -25,14 +25,13 @@ func newClient(t *testing.T) *agentruntime.Client {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
 
-	// Exercise the full stack: provider mock -> portable service -> handler.
-	svc := svcbar.NewBedrockAgentRuntime(providerbar.New(opts))
-	ts := httptest.NewServer(serverbar.New(svc))
+	ts := httptest.NewServer(serverbar.New(providerbar.New(opts)))
 	t.Cleanup(ts.Close)
 
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+		awsconfig.WithCredentialsProvider(sdkconfig.AWS("", "", "test", "test", "").Credentials),
+		awsconfig.WithHTTPClient(&http.Client{Transport: readOnlyBodyTransport{http.DefaultTransport}}),
 	)
 	if err != nil {
 		t.Fatalf("aws config: %v", err)

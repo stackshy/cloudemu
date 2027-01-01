@@ -12,32 +12,27 @@
 //     layer accepts any credentials (the signature is never verified), so the
 //     only requirement is that the client SUCCESSFULLY OBTAINS a token whose
 //     claims it can decode.
-//
-// Neither endpoint lives under /subscriptions/, so both are registered on the
-// Azure server ahead of the permissive blob-storage fallback; their exact-path
-// and path-suffix matches are disjoint from every ARM and data-plane handler.
 package aad
 
 import (
 	"encoding/json"
 	"net/http"
 	"path"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 // metadataPath is the ARM environment-discovery path azurerm fetches from the
 // host given in ARM_METADATA_HOSTNAME / metadata_host.
 const metadataPath = "/metadata/endpoints"
 
+// entraService names the Microsoft Entra ID endpoints in routes.
+const entraService = "Microsoft.Entra"
+
 // contentTypeJSON is the response content type for both endpoints.
 const contentTypeJSON = "application/json"
-
-// IsBootstrapPath reports whether path is one of the AAD bootstrap endpoints
-// (metadata discovery or an OAuth2 token endpoint). The Azure auth gate uses it
-// to exempt these paths from bearer-token enforcement: a caller cannot present a
-// token to the endpoint that issues tokens, and discovery precedes auth.
-func IsBootstrapPath(p string) bool {
-	return path.Clean(p) == metadataPath || isTokenPath(p)
-}
 
 // MetadataHandler serves GET /metadata/endpoints. It returns an Azure
 // environment document whose resourceManager and login endpoints reference the
@@ -50,13 +45,21 @@ func NewMetadata() *MetadataHandler {
 	return &MetadataHandler{}
 }
 
-// Matches claims GET /metadata/endpoints. The path is cleaned first because
+// claims accepts GET /metadata/endpoints. The path is cleaned first because
 // go-azure-sdk's metadata client sometimes joins its base and path into a
 // doubled leading slash (//metadata/endpoints); path.Clean collapses that to the
 // canonical form so the discovery request is served on the first try instead of
 // forcing the SDK to retry a 501.
-func (*MetadataHandler) Matches(r *http.Request) bool {
+func (*MetadataHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && path.Clean(r.URL.Path) == metadataPath
+}
+
+// Routes declares the cloud metadata document.
+func (h *MetadataHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.ARM, []server.Route{{
+		Service: entraService, Match: server.Match{Template: metadataPath, Methods: []string{http.MethodGet}}, Owns: h.claims,
+		Public: server.Always,
+	}})
 }
 
 // ServeHTTP writes the environment-discovery document, self-referential to the
@@ -88,8 +91,11 @@ func (*MetadataHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			KeyVaultDNS:       "vault.azure.net",
 			Storage:           "core.windows.net",
 		},
-		Batch:                    baseSlash,
-		ResourceManager:          baseSlash,
+		Batch: baseSlash,
+		// go-azure-sdk appends "/subscriptions/..." to resourceManager as is;
+		// with a trailing slash the doubled slash makes its delete poller drop
+		// the resource name and poll the parent collection forever.
+		ResourceManager:          base,
 		ActiveDirectoryDataLake:  baseSlash,
 		SQLManagement:            baseSlash,
 		MicrosoftGraphResourceID: baseSlash,
@@ -154,11 +160,17 @@ func baseURL(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
+// LoginEndpoint is the sign-in endpoint for a client that reached the emulator
+// with r.
+func LoginEndpoint(r *http.Request) string {
+	return baseURL(r)
+}
+
 // writeJSON marshals v and writes it as a JSON response with the given status.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 
 		return
 	}

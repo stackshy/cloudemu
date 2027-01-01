@@ -6,6 +6,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ---- ARM JSON shapes ----
@@ -72,7 +73,7 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 	case rp.SubResource == subMIStart || rp.SubResource == subMIStop || rp.SubResource == subMIFailover:
 		h.serveManagedInstanceAction(w, r, rp, mi)
 	case rp.SubResource != "":
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported sub-resource: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported sub-resource: "+rp.SubResource))
 	case rp.ResourceName == "":
 		h.listManagedInstances(w, r, rp, mi)
 	default:
@@ -103,7 +104,10 @@ func (h *Handler) serveManagedInstance(
 }
 
 func miCfgFromBody(body *armManagedInstance, rp *azurearm.ResourcePath) rdsdriver.ManagedInstanceConfig {
-	cfg := rdsdriver.ManagedInstanceConfig{Name: rp.ResourceName, Location: body.Location, Tags: body.Tags}
+	cfg := rdsdriver.ManagedInstanceConfig{
+		Name: rp.ResourceName, Location: body.Location, Tags: body.Tags,
+		Scope: scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
+	}
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
 		cfg.SKUTier = body.SKU.Tier

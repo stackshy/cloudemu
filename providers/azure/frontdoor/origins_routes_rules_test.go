@@ -284,6 +284,47 @@ func TestUpdateRouteRepointsOriginGroup(t *testing.T) {
 	}
 }
 
+// TestRouteKeepsOneOriginGroup: the group of a route is stored as a name only,
+// whichever way a write gives it, and a null changes nothing.
+func TestRouteKeepsOneOriginGroup(t *testing.T) {
+	m, ctx := seedChain(t)
+	ref := func(p, og string) map[string]any {
+		return map[string]any{"originGroup": map[string]any{
+			"id": "/subscriptions/s/resourceGroups/" + rg + "/providers/Microsoft.Cdn/profiles/" + p + "/originGroups/" + og,
+		}}
+	}
+
+	for name, r := range map[string]driver.AzureFrontDoorRoute{
+		"other profile": {Properties: ref("other", originGroup)},
+		"no id":         {Properties: map[string]any{"originGroup": map[string]any{}}},
+		"not a group":   {Properties: map[string]any{"originGroup": map[string]any{"id": "/subscriptions/s"}}},
+		"two groups":    {OriginGroup: originGroup, Properties: ref(profile, "og-2")},
+		"none":          {},
+	} {
+		if _, _, err := m.CreateOrUpdateRoute(ctx, rg, profile, endpoint, "r-bad", r); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s: err = %v, want InvalidArgument", name, err)
+		}
+	}
+
+	_, _, err := m.CreateOrUpdateRoute(ctx, rg, profile, endpoint, "r-id", driver.AzureFrontDoorRoute{Properties: ref(profile, originGroup)})
+	requireNoError(t, err, "create with an id")
+
+	got, err := m.UpdateRoute(ctx, rg, profile, endpoint, route, driver.AzureFrontDoorRoute{
+		Properties: map[string]any{"originGroup": nil, "patternsToMatch": nil, "provisioningState": "Failed"},
+	})
+	requireNoError(t, err, "patch with nulls")
+
+	if p, _ := got.Properties["patternsToMatch"].([]any); got.OriginGroup != originGroup || len(p) != 1 {
+		t.Errorf("a null changed the route: %+v", got)
+	}
+
+	for _, key := range []string{"originGroup", "provisioningState"} {
+		if v, ok := got.Properties[key]; ok {
+			t.Errorf("stored %s = %v, want it left out", key, v)
+		}
+	}
+}
+
 func TestETagRotatesOnWrite(t *testing.T) {
 	m, ctx := seedChain(t)
 

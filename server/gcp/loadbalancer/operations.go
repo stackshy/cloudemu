@@ -5,16 +5,18 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"math"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // --- backend services (target groups) ---
@@ -23,33 +25,25 @@ import (
 func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	var req backendServiceRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) {
+	raw, ok := h.decodeWithRaw(w, r, resourceBackendServices, true, &req)
+	if !ok {
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
-		return
-	}
-
-	if _, err := h.findTGByName(r.Context(), rp, req.Name); conflictIfExists(w, err, "backend service "+req.Name+" already exists") {
-		return
-	}
-
-	if err := h.validateHealthCheckRefs(r.Context(), rp, req.HealthChecks); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if err := h.validateBackendRefs(r.Context(), req.Backends); err != nil {
+	if err := h.gce.CheckNewGCPBackendService(r.Context(), scopeKeyOf(rp), req.Name, backendServiceRefs(&req)); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	tags := backendServiceTags(&req)
-	tags[bsCreationTag] = time.Now().UTC().Format(time.RFC3339)
+	mergeBackendServiceExtras(tags, raw)
+
 	tags[bsNameTag] = req.Name
 	tags[bsScopeTag] = scopeKeyOf(rp)
+
+	if req.Network != "" {
+		tags[bsNetworkTag] = req.Network
+	}
 
 	if _, err := h.lb.CreateTargetGroup(r.Context(), lbdriver.TargetGroupConfig{
 		// A scope-prefixed driver name keeps a global and a regional backend
@@ -66,75 +60,114 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
-// patchBackendService applies compute.backendServices.patch/update: it merges
-// the request's non-empty fields onto the existing backend service and returns
-// a DONE Operation. Without it, Terraform's google_compute_backend_service,
-// which patches on every change, leaves the resource read-only after create.
+// backendServiceRefs are the resources a backend service request names.
+func backendServiceRefs(req *backendServiceRequest) *lbdriver.GCPBackendServiceRefs {
+	refs := &lbdriver.GCPBackendServiceRefs{
+		Scheme: req.LoadBalancingScheme, HealthChecks: req.HealthChecks, Backends: make([]lbdriver.GCPBackendRef, len(req.Backends)),
+	}
+
+	for i := range req.Backends {
+		refs.Backends[i] = lbdriver.GCPBackendRef{Group: req.Backends[i].Group, BalancingMode: req.Backends[i].BalancingMode}
+	}
+
+	return refs
+}
+
+// patchBackendService applies compute.backendServices.patch: it merges the
+// request's members onto the existing backend service and returns a DONE
+// Operation.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchBackendService(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	h.writeBackendServiceChange(w, r, rp, opPatch, applyBackendServicePatch)
+}
+
+// writeBackendServiceChange runs a patch or update through the provider.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, opType string,
+	change func(*lbdriver.TargetGroupInfo, *backendServiceRequest, map[string]any) bool,
+) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch backend services"))
 		return
 	}
 
 	var req backendServiceRequest
-	if !gcprest.DecodeJSON(w, r, &req) {
+
+	raw, ok := h.decodeWithRaw(w, r, resourceBackendServices, false, &req)
+	if !ok {
 		return
 	}
 
-	if err := h.validateHealthCheckRefs(r.Context(), rp, req.HealthChecks); err != nil {
-		gcprest.WriteCErr(w, err)
+	if opType == opUpdate && req.Fingerprint == "" {
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
 		return
 	}
 
-	if err := h.validateBackendRefs(r.Context(), req.Backends); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	err := patcher.PatchGCPBackendService(r.Context(), scopedDriverName(rp, rp.ResourceName), func(tg *lbdriver.TargetGroupInfo) {
-		if req.Protocol != "" {
-			tg.Protocol = req.Protocol
-		}
-
-		if req.Port != 0 {
-			tg.Port = req.Port
-		}
-
-		if tg.Tags == nil {
-			tg.Tags = map[string]string{}
-		}
-
-		mergeBackendServiceTags(tg.Tags, &req)
-	})
+	err := h.gce.CheckGCPBackendServicePatch(r.Context(), scopeKeyOf(rp), rp.ResourceName, backendServiceRefs(&req))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, "patch")
+	stale := false
 
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	err = patcher.PatchGCPBackendService(r.Context(), scopedDriverName(rp, rp.ResourceName), func(tg *lbdriver.TargetGroupInfo) {
+		stale = change(tg, &req, raw)
+	})
+
+	switch {
+	case err != nil:
+		writeBackendServiceErr(w, rp, err)
+		return
+	case stale:
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
+		return
+	}
+
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
+}
+
+// applyBackendServicePatch merges req onto tg and bumps its generation. It
+// reports true, leaving tg untouched, when req carries a stale fingerprint.
+func applyBackendServicePatch(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest, raw map[string]any) bool {
+	if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
+		return true
+	}
+
+	if req.Protocol != "" {
+		tg.Protocol = req.Protocol
+	}
+
+	if req.Port != 0 {
+		tg.Port = req.Port
+	}
+
+	if tg.Tags == nil {
+		tg.Tags = map[string]string{}
+	}
+
+	mergeBackendServiceTags(tg.Tags, req)
+	mergeBackendServiceExtras(tg.Tags, raw)
+	lbdriver.BumpGCPGeneration(tg.Tags, bsGenerationTag)
+
+	return false
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getBackendService(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	tg, err := h.findTGByName(r.Context(), rp, rp.ResourceName)
+	tg, err := h.gce.FindGCPBackendService(r.Context(), scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toBackendServiceResponse(tg, rp, hostOf(r)))
+	gcprest.WriteJSON(w, http.StatusOK, backendServiceJSON(tg, rp, hostOf(r)))
 }
 
 // getBackendServiceHealth serves compute.backendServices.getHealth: POST
@@ -147,7 +180,7 @@ func (h *Handler) getBackendService(w http.ResponseWriter, r *http.Request, rp g
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getBackendServiceHealth(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if _, err := h.findTGByName(r.Context(), rp, rp.ResourceName); err != nil {
+	if _, err := h.gce.FindGCPBackendService(r.Context(), scopeKeyOf(rp), rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -171,12 +204,12 @@ func (h *Handler) getBackendServiceHealth(w http.ResponseWriter, r *http.Request
 func (h *Handler) groupHealthStatus(ctx context.Context, group string) []healthStatus {
 	members := h.instanceGroupMembers(ctx, group)
 	if len(members) == 0 {
-		return []healthStatus{{HealthState: "HEALTHY", Instance: group}}
+		return []healthStatus{{HealthState: healthStateHealthy, Instance: group}}
 	}
 
 	out := make([]healthStatus, 0, len(members))
 	for _, m := range members {
-		out = append(out, healthStatus{HealthState: "HEALTHY", Instance: m})
+		out = append(out, healthStatus{HealthState: healthStateHealthy, Instance: m})
 	}
 
 	return out
@@ -191,45 +224,17 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 		return nil
 	}
 
-	collection, scope, name := parseGroupRef(group)
-	if collection == "" {
+	collection, location, name := lbdriver.ParseGCPGroupRef(group)
+	if collection == "" || collection == resourceNEGs || !refInProject(group, scope.ProjectOr(ctx, "")) {
 		return nil
 	}
 
-	res, err := store.GetGCPResource(ctx, collection, scope, name)
+	res, err := store.GetGCPResource(ctx, collection, location, name)
 	if err != nil {
 		return nil
 	}
 
 	return sortedMembers(membersOf(res.Body))
-}
-
-// parseGroupRef splits an instance-group reference into (collection, scope,
-// name). A ".../zones/{z}/instanceGroups/{n}" reference maps to the zonal
-// instanceGroups collection scoped by zone; ".../regions/{r}/instanceGroups/{n}"
-// to regionInstanceGroups scoped by region. The segment immediately before the
-// name must literally be "instanceGroups": a NEG self-link
-// (".../zones/{z}/networkEndpointGroups/{n}", the standard backends[].group for
-// Cloud Run/Functions behind an HTTPS LB) also carries a zones/regions scope
-// segment but must NOT be misclassified as an instance group. Any other shape
-// returns "".
-func parseGroupRef(ref string) (collection, scope, name string) {
-	parts := strings.Split(ref, "/")
-
-	for i := 0; i+3 < len(parts); i++ {
-		if parts[i+2] != "instanceGroups" {
-			continue
-		}
-
-		switch parts[i] {
-		case gcprest.ScopeZones:
-			return resourceInstanceGroups, parts[i+1], parts[i+3]
-		case gcprest.ScopeRegions:
-			return resourceRegionInstanceGroups, parts[i+1], parts[i+3]
-		}
-	}
-
-	return "", "", ""
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -242,9 +247,7 @@ func (h *Handler) listBackendServices(w http.ResponseWriter, r *http.Request, rp
 
 	host := hostOf(r)
 	scopeKey := scopeKeyOf(rp)
-	filter := r.URL.Query().Get("filter")
-
-	items := make([]backendServiceResponse, 0, len(tgs))
+	items := make([]map[string]any, 0, len(tgs))
 
 	for i := range tgs {
 		// A global list must not leak regional backend services (and vice versa),
@@ -253,25 +256,19 @@ func (h *Handler) listBackendServices(w http.ResponseWriter, r *http.Request, rp
 			continue
 		}
 
-		if resp := toBackendServiceResponse(&tgs[i], rp, host); gcprest.NameMatches(filter, resp.Name) {
-			items = append(items, resp)
-		}
+		items = append(items, backendServiceJSON(&tgs[i], rp, host))
 	}
 
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-
-	page, err := pagination.Paginate(items, r.URL.Query().Get("pageToken"),
-		gcprest.MaxResults(r.URL.Query().Get("maxResults")))
-	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+	page, next, ok := gcplist.FilterPage(w, r, items, nameOfItem)
+	if !ok {
 		return
 	}
 
 	out := backendServiceListResponse{
 		Kind:          "compute#backendServiceList",
 		ID:            "projects/" + rp.Project + "/" + listScopeSegment(rp) + "/backendServices",
-		Items:         page.Items,
-		NextPageToken: page.NextPageToken,
+		Items:         page,
+		NextPageToken: next,
 		SelfLink:      gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceBackendServices, ""),
 	}
 
@@ -280,20 +277,14 @@ func (h *Handler) listBackendServices(w http.ResponseWriter, r *http.Request, rp
 
 //nolint:gocritic,dupl // rp is a request-scoped value; CRUD delete shape is duplicate-by-design across resource types
 func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	tg, err := h.findTGByName(r.Context(), rp, rp.ResourceName)
+	tg, err := h.gce.FindGCPBackendService(r.Context(), scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	// Real GCP refuses to delete a backend service still referenced by a
-	// forwarding rule or a url-map (400 resourceInUseByAnotherResource); deleting
-	// it here would orphan the dependent (a dangling listener, or a url-map whose
-	// service no longer resolves).
-	if ref := h.backendServiceInUse(r.Context(), rp, rp.ResourceName, tg.ARN); ref != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse,
-			"The backend_service resource '"+rp.ResourceName+"' is already being used by '"+ref+"'")
-
+	if err := h.gce.CheckGCPUnused(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -302,10 +293,9 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, "delete")
+	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // --- forwarding rules (load balancers) ---
@@ -314,25 +304,22 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	var req forwardingRuleRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) {
+	if _, ok := h.decodeWithRaw(w, r, resourceForwardingRules, true, &req); !ok {
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
+	if err := h.gce.CheckNewGCPForwardingRule(r.Context(), scopeKeyOf(rp), req.Name, forwardingRuleRefs(&req)); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if _, err := h.findLBByName(r.Context(), rp, req.Name); conflictIfExists(w, err, "forwarding rule "+req.Name+" already exists") {
-		return
-	}
-
-	if err := h.validateForwardingRuleTarget(r.Context(), rp, req.Target); err != nil {
+	if err := h.assignForwardingRuleIP(r.Context(), rp, &req); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	tags := forwardingRuleTags(&req)
+	tags[frProjectTag] = rp.Project
 	tags[frNameTag] = req.Name
 	tags[frScopeTag] = scopeKeyOf(rp)
 
@@ -351,37 +338,76 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	// A forwarding rule that references a backend service becomes a listener
-	// linking the load balancer to that target group. A dangling reference to a
-	// non-existent backend service is an error (as in real GCP), and a failed
-	// link must not be swallowed into a phantom success.
-	if bsName := backendServiceName(req.BackendService); bsName != "" {
-		tg, ferr := h.findTGByName(r.Context(), rp, bsName)
-		if ferr != nil {
-			gcprest.WriteCErr(w, ferr)
-			return
+	// A service-attachment consumer rule connects to its attachment, which
+	// decides pscConnectionStatus. If the attachment vanished since validation
+	// the rule is not left behind.
+	if err := h.connectPSCEndpoint(r.Context(), rp, hostOf(r), &req, lb); err != nil {
+		_ = h.lb.DeleteLoadBalancer(r.Context(), lb.ARN)
+
+		if cerrors.IsNotFound(err) {
+			if gone := h.gce.CheckGCPRuleAttachment(r.Context(), scopeKeyOf(rp), req.Target); gone != nil {
+				err = gone
+			}
 		}
 
-		if _, lerr := h.lb.CreateListener(r.Context(), lbdriver.ListenerConfig{
-			LBARN:          lb.ARN,
-			Protocol:       req.IPProtocol,
-			Port:           firstPort(req.PortRange),
-			TargetGroupARN: tg.ARN,
-		}); lerr != nil {
-			gcprest.WriteCErr(w, lerr)
-			return
-		}
+		gcprest.WriteCErr(w, err)
+
+		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, req.Name, "insert")
+	if err := h.linkForwardingRuleBackend(r.Context(), rp, &req, lb.ARN); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
+}
+
+func forwardingRuleRefs(req *forwardingRuleRequest) *lbdriver.GCPForwardingRuleRefs {
+	return &lbdriver.GCPForwardingRuleRefs{
+		Scheme: req.LoadBalancingScheme, Network: req.Network, Target: req.Target, PortRange: req.PortRange,
+		AllPorts: req.AllPorts != nil && *req.AllPorts, Ports: len(req.Ports),
+	}
+}
+
+// linkForwardingRuleBackend turns a rule's backendService reference into a
+// listener linking the load balancer to that target group. A dangling reference
+// to a non-existent backend service is an error (as in real GCP), and a failed
+// link must not be swallowed into a phantom success.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) linkForwardingRuleBackend(ctx context.Context, rp gcprest.ResourcePath,
+	req *forwardingRuleRequest, lbARN string,
+) error {
+	if req.BackendService == "" {
+		return nil
+	}
+
+	tg, err := h.gce.CheckRuleBackendGCP(ctx, scopeKeyOf(rp), req.BackendService)
+	if err != nil {
+		return err
+	}
+
+	_, err = h.lb.CreateListener(ctx, lbdriver.ListenerConfig{
+		LBARN:          lbARN,
+		Protocol:       req.IPProtocol,
+		Port:           firstPort(req.PortRange),
+		TargetGroupARN: tg.ARN,
+	})
+
+	return err
+}
+
+// scopedDriverName is the name the driver has a rule or backend service under.
+//
+//nolint:gocritic // rp is a request-scoped value
+func scopedDriverName(rp gcprest.ResourcePath, name string) string {
+	return lbdriver.GCPScopedName(scopeKeyOf(rp), name)
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	lb, err := h.findLBByName(r.Context(), rp, rp.ResourceName)
+	lb, err := h.gce.FindGCPForwardingRule(r.Context(), scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -400,8 +426,6 @@ func (h *Handler) listForwardingRules(w http.ResponseWriter, r *http.Request, rp
 
 	host := hostOf(r)
 	scopeKey := scopeKeyOf(rp)
-	filter := r.URL.Query().Get("filter")
-
 	items := make([]forwardingRuleResponse, 0, len(lbs))
 
 	for i := range lbs {
@@ -409,25 +433,19 @@ func (h *Handler) listForwardingRules(w http.ResponseWriter, r *http.Request, rp
 			continue
 		}
 
-		if resp := h.toForwardingRuleResponse(r.Context(), &lbs[i], rp, host); gcprest.NameMatches(filter, resp.Name) {
-			items = append(items, resp)
-		}
+		items = append(items, h.toForwardingRuleResponse(r.Context(), &lbs[i], rp, host))
 	}
 
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-
-	page, err := pagination.Paginate(items, r.URL.Query().Get("pageToken"),
-		gcprest.MaxResults(r.URL.Query().Get("maxResults")))
-	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+	page, next, ok := gcplist.FilterPage(w, r, items, func(f forwardingRuleResponse) string { return f.Name })
+	if !ok {
 		return
 	}
 
 	out := forwardingRuleListResponse{
 		Kind:          "compute#forwardingRuleList",
 		ID:            "projects/" + rp.Project + "/" + listScopeSegment(rp) + "/forwardingRules",
-		Items:         page.Items,
-		NextPageToken: page.NextPageToken,
+		Items:         page,
+		NextPageToken: next,
 		SelfLink:      gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceForwardingRules, ""),
 	}
 
@@ -436,7 +454,7 @@ func (h *Handler) listForwardingRules(w http.ResponseWriter, r *http.Request, rp
 
 //nolint:gocritic,dupl // rp is a request-scoped value; CRUD delete shape is duplicate-by-design across resource types
 func (h *Handler) deleteForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	lb, err := h.findLBByName(r.Context(), rp, rp.ResourceName)
+	lb, err := h.gce.FindGCPForwardingRule(r.Context(), scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -447,66 +465,12 @@ func (h *Handler) deleteForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, rp.ResourceName, "delete")
+	h.disconnectPSCEndpoint(r.Context(), lb)
 
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // --- lookups + response shaping ---
-
-// scopeSep separates the scope key from the client name in a scope-prefixed
-// driver key. A NUL byte can't appear in a GCP resource name, so it can't
-// collide with a legitimate name segment.
-const scopeSep = "\x00"
-
-// scopedDriverName maps a client-facing name to the scope-qualified name used
-// as the driver's store key. Global resources keep their plain name (so
-// existing global links stay stable); regional ones are prefixed with the
-// region so a same-name global/regional pair does not collide.
-//
-//nolint:gocritic // rp is a request-scoped value
-func scopedDriverName(rp gcprest.ResourcePath, name string) string {
-	if rp.Scope == gcprest.ScopeGlobal {
-		return name
-	}
-
-	return scopeKeyOf(rp) + scopeSep + name
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) findTGByName(ctx context.Context, rp gcprest.ResourcePath, name string) (*lbdriver.TargetGroupInfo, error) {
-	tgs, err := h.lb.DescribeTargetGroups(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	key := scopedDriverName(rp, name)
-	for i := range tgs {
-		if tgs[i].Name == key {
-			return &tgs[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "backend service %q not found", name)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) findLBByName(ctx context.Context, rp gcprest.ResourcePath, name string) (*lbdriver.LBInfo, error) {
-	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	key := scopedDriverName(rp, name)
-	for i := range lbs {
-		if lbs[i].Name == key {
-			return &lbs[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "forwarding rule %q not found", name)
-}
 
 //nolint:gocritic // rp is a request-scoped value
 func toBackendServiceResponse(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourcePath, host string) backendServiceResponse {
@@ -524,10 +488,14 @@ func toBackendServiceResponse(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourceP
 	resp.PortName = tg.Tags[bsPortNameTag]
 	resp.LoadBalancingScheme = tg.Tags[bsSchemeTag]
 	resp.SessionAffinity = tg.Tags[bsSessionAffinityTag]
-	resp.CreationTimestamp = tg.Tags[bsCreationTag]
-	// A non-empty fingerprint is required for every future patch; real GCP always
-	// returns one, so derive a stable value from the resource name.
-	resp.Fingerprint = fingerprintOf(name)
+	resp.CreationTimestamp = createdStamp(tg.CreatedTime)
+	// Real GCP always returns a fingerprint and changes it on every mutation, so
+	// a patch carrying a stale one can be rejected.
+	resp.Fingerprint = generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)
+
+	if rp.Scope == gcprest.ScopeRegions {
+		resp.Region = regionLink(host, rp.Project, rp.ScopeName)
+	}
 
 	if ts := tg.Tags[bsTimeoutSecTag]; ts != "" {
 		if n, err := strconv.Atoi(ts); err == nil {
@@ -542,7 +510,9 @@ func toBackendServiceResponse(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourceP
 	decodeJSONTag(tg.Tags, bsBackendsTag, &resp.Backends)
 	decodeJSONTag(tg.Tags, bsConnDrainTag, &resp.ConnectionDraining)
 	decodeJSONTag(tg.Tags, bsCdnPolicyTag, &resp.CdnPolicy)
+	backendServiceKeyNames(tg.Tags, &resp)
 	resp.EnableCDN = boolTag(tg.Tags, bsEnableCDNTag)
+	resp.Network = tg.Tags[bsNetworkTag]
 
 	return resp
 }
@@ -590,19 +560,19 @@ func boolTag(tags map[string]string, key string) *bool {
 const (
 	bsDescriptionTag     = "cloudemu:gcpBsDescription"
 	bsPortNameTag        = "cloudemu:gcpBsPortName"
-	bsHealthChecksTag    = "cloudemu:gcpBsHealthChecks"
-	bsSchemeTag          = "cloudemu:gcpBsScheme"
+	bsHealthChecksTag    = lbdriver.GCPServiceHealthChecksTag
+	bsSchemeTag          = lbdriver.GCPServiceSchemeTag
 	bsSessionAffinityTag = "cloudemu:gcpBsSessionAffinity"
 	bsTimeoutSecTag      = "cloudemu:gcpBsTimeoutSec"
-	bsCreationTag        = "cloudemu:gcpBsCreationTimestamp"
-	bsBackendsTag        = "cloudemu:gcpBsBackends"
+	bsBackendsTag        = lbdriver.GCPServiceBackendsTag
 	bsConnDrainTag       = "cloudemu:gcpBsConnectionDraining"
 	bsCdnPolicyTag       = "cloudemu:gcpBsCdnPolicy"
 	bsEnableCDNTag       = "cloudemu:gcpBsEnableCDN"
+	bsNetworkTag         = "cloudemu:gcpBsNetwork"
 	// bsNameTag/bsScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	bsNameTag  = "cloudemu:gcpBsName"
-	bsScopeTag = "cloudemu:gcpBsScope"
+	bsNameTag  = lbdriver.GCPServiceNameTag
+	bsScopeTag = lbdriver.GCPServiceScopeTag
 )
 
 // backendServiceTags folds the GCP-specific backend-service fields into a fresh
@@ -657,7 +627,10 @@ func mergeBackendServiceCDNTags(tags map[string]string, req *backendServiceReque
 	}
 
 	if req.CdnPolicy != nil {
-		encodeJSONTag(tags, bsCdnPolicyTag, req.CdnPolicy)
+		// signedUrlKeyNames is output-only; the names live in bsSignedURLKeysTag.
+		policy := *req.CdnPolicy
+		policy.SignedURLKeyNames = nil
+		encodeJSONTag(tags, bsCdnPolicyTag, &policy)
 	}
 
 	if req.EnableCDN != nil {
@@ -675,20 +648,28 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 		ID:                  numericID(lb.ID),
 		Name:                name,
 		IPAddress:           forwardingRuleIP(lb),
-		IPProtocol:          tagOrDefault(lb.Tags, frProtocolTag, "TCP"),
+		IPProtocol:          lb.Tags[frProtocolTag],
 		PortRange:           lb.Tags[frPortRangeTag],
 		Target:              lb.Tags[frTargetTag],
 		Description:         lb.Tags[frDescriptionTag],
 		LoadBalancingScheme: forwardingRuleScheme(lb),
-		CreationTimestamp:   lb.Tags[frCreationTag],
+		Network:             lb.Tags[frNetworkTag],
+		Subnetwork:          lb.Tags[frSubnetworkTag],
+		CreationTimestamp:   createdStamp(lb.CreatedTime),
 		SelfLink:            gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceForwardingRules, name),
 	}
+
+	h.applyPSCFields(ctx, &out, lb)
+	applyForwardingRuleExtras(&out, lb, rp, host)
 
 	// A linked listener (a rule referencing a backend service) supersedes the
 	// round-tripped protocol/portRange and adds the backendService self-link.
 	if listeners, err := h.lb.DescribeListeners(ctx, lb.ARN); err == nil && len(listeners) > 0 {
-		out.IPProtocol = protocolOrDefault(listeners[0].Protocol)
-		out.PortRange = strconv.Itoa(listeners[0].Port)
+		out.IPProtocol = listeners[0].Protocol
+		// An allPorts or ports[] rule has no portRange; never report "0".
+		if listeners[0].Port > 0 && !usesPortList(lb.Tags) {
+			out.PortRange = strconv.Itoa(listeners[0].Port)
+		}
 
 		if tgName := h.tgNameByARN(ctx, listeners[0].TargetGroupARN); tgName != "" {
 			out.BackendService = gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName,
@@ -712,156 +693,6 @@ func (h *Handler) tgNameByARN(ctx context.Context, arn string) string {
 	}
 
 	return displayName(tgs[0].Tags, bsNameTag, tgs[0].Name)
-}
-
-// backendServiceName extracts the trailing backend-service name from a compute
-// self-link or relative reference.
-func backendServiceName(ref string) string {
-	if ref == "" {
-		return ""
-	}
-
-	const marker = "/backendServices/"
-
-	if idx := strings.LastIndex(ref, marker); idx >= 0 {
-		return ref[idx+len(marker):]
-	}
-
-	return ref
-}
-
-// backendServiceInUse returns the name of a resource still referencing the
-// backend service, or "" when it is safe to delete. A forwarding rule (via its
-// linked listener) or a url-map (defaultService / pathMatchers) both pin it.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) backendServiceInUse(ctx context.Context, rp gcprest.ResourcePath, bsName, tgARN string) string {
-	if fr := h.forwardingRuleRefTG(ctx, tgARN); fr != "" {
-		return fr
-	}
-
-	return h.urlMapRefBackendService(ctx, rp, bsName)
-}
-
-// forwardingRuleRefTG returns the name of a forwarding rule whose listener
-// targets tgARN, or "" when none does.
-func (h *Handler) forwardingRuleRefTG(ctx context.Context, tgARN string) string {
-	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
-	if err != nil {
-		return ""
-	}
-
-	for i := range lbs {
-		listeners, lerr := h.lb.DescribeListeners(ctx, lbs[i].ARN)
-		if lerr != nil {
-			continue
-		}
-
-		for j := range listeners {
-			if listeners[j].TargetGroupARN == tgARN {
-				return displayName(lbs[i].Tags, frNameTag, lbs[i].Name)
-			}
-		}
-	}
-
-	return ""
-}
-
-// urlMapRefBackendService returns the name of a same-scope url-map referencing
-// bsName (as defaultService or in a pathMatcher), or "" when none does.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) urlMapRefBackendService(ctx context.Context, rp gcprest.ResourcePath, bsName string) string {
-	store, ok := h.gcpStore()
-	if !ok {
-		return ""
-	}
-
-	maps, err := store.ListGCPResources(ctx, resourceURLMaps, scopeKeyOf(rp))
-	if err != nil {
-		return ""
-	}
-
-	for i := range maps {
-		if bodyRefsBackendService(maps[i].Body, bsName) {
-			return maps[i].Name
-		}
-	}
-
-	return ""
-}
-
-// bodyRefsBackendService walks an opaque url-map body for any "service" /
-// "defaultService" member whose reference resolves to bsName.
-func bodyRefsBackendService(v any, bsName string) bool {
-	switch t := v.(type) {
-	case map[string]any:
-		return mapRefsBackendService(t, bsName)
-	case []any:
-		for i := range t {
-			if bodyRefsBackendService(t[i], bsName) {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// mapRefsBackendService checks one map node for a backend-service reference and
-// recurses into its members.
-func mapRefsBackendService(m map[string]any, bsName string) bool {
-	for k, val := range m {
-		if k == "service" || k == "defaultService" {
-			if s, ok := val.(string); ok && backendServiceName(s) == bsName {
-				return true
-			}
-		}
-
-		if bodyRefsBackendService(val, bsName) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// validateHealthCheckRefs rejects a create/patch whose healthChecks[] names a
-// health check that does not exist in the same scope, matching real GCP's
-// "Invalid value for field 'resource.healthChecks[N]'" rejection. It is a no-op
-// when the driver has no GCP resource store (the health checks can't be
-// resolved) so non-GCP drivers stay unaffected.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateHealthCheckRefs(ctx context.Context, rp gcprest.ResourcePath, refs []string) error {
-	if len(refs) == 0 {
-		return nil
-	}
-
-	store, ok := h.gcpStore()
-	if !ok {
-		return nil
-	}
-
-	scope := scopeKeyOf(rp)
-
-	for i, ref := range refs {
-		name := lastPathSegment(ref)
-
-		_, err := store.GetGCPResource(ctx, resourceHealthChecks, scope, name)
-		if err == nil {
-			continue
-		}
-
-		if cerrors.IsNotFound(err) {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"Invalid value for field 'resource.healthChecks[%d]': '%s'. The referenced health check resource cannot be found.", i, ref)
-		}
-
-		return err
-	}
-
-	return nil
 }
 
 // firstPort parses the low end of a GCP portRange (e.g. "80" or "80-80").
@@ -903,15 +734,6 @@ func schemeToGCP(scheme string) string {
 	return "EXTERNAL"
 }
 
-// protocolOrDefault normalizes a stored listener protocol, defaulting to TCP.
-func protocolOrDefault(p string) string {
-	if p == "" {
-		return "TCP"
-	}
-
-	return p
-}
-
 // fnvHash is a 64-bit FNV-1a hash used to derive stable synthetic identity
 // (numeric IDs, fingerprints, IP addresses) from a resource's name/ID.
 func fnvHash(s string) uint64 {
@@ -930,8 +752,23 @@ func fnvHash(s string) uint64 {
 
 // numericID returns a stable uint64-shaped string derived from a driver ID.
 // GCP wire IDs are uint64 and proto JSON unmarshalling rejects anything else.
+// The value is kept within int64 as well: Terraform's google provider reads
+// every compute id into an int (e.g. forwarding_rule_id), and a full-range
+// uint64 fails that read with "expected type 'int', got unconvertible type
+// 'string'". Real GCP ids never set the top bit.
 func numericID(driverID string) string {
-	return strconv.FormatUint(fnvHash(driverID), 10)
+	return strconv.FormatUint(positiveID(fnvHash(driverID)), 10)
+}
+
+// positiveID masks a hash to a non-zero 63-bit value, so a synthetic numeric
+// id fits both uint64 (the proto type) and int64 (the Terraform schema type).
+func positiveID(h uint64) uint64 {
+	n := h & math.MaxInt64
+	if n == 0 {
+		n = 1
+	}
+
+	return n
 }
 
 // fingerprintOf returns a stable base64 fingerprint for a resource. GCP returns
@@ -948,25 +785,32 @@ func fingerprintOf(name string) string {
 // Reserved tag keys carry the GCP forwarding-rule fields the driver's load
 // balancer can't model.
 const (
-	frPortRangeTag   = "cloudemu:gcpFrPortRange"
-	frProtocolTag    = "cloudemu:gcpFrIPProtocol"
-	frSchemeTag      = "cloudemu:gcpFrScheme"
-	frIPAddressTag   = "cloudemu:gcpFrIPAddress"
+	frPortRangeTag   = lbdriver.GCPRulePortRangeTag
+	frProtocolTag    = lbdriver.GCPRuleProtocolTag
+	frSchemeTag      = lbdriver.GCPRuleSchemeTag
+	frIPAddressTag   = lbdriver.GCPRuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
-	frCreationTag    = "cloudemu:gcpFrCreationTimestamp"
-	frTargetTag      = "cloudemu:gcpFrTarget"
+	frTargetTag      = lbdriver.GCPRuleTargetTag
+	frNetworkTag     = "cloudemu:gcpFrNetwork"
+	frSubnetworkTag  = lbdriver.GCPRuleSubnetworkTag
 	// frNameTag/frScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	frNameTag  = "cloudemu:gcpFrName"
-	frScopeTag = "cloudemu:gcpFrScope"
+	frNameTag  = lbdriver.GCPRuleNameTag
+	frScopeTag = lbdriver.GCPRuleScopeTag
+	// frProjectTag carries the project that owns the rule, read by the
+	// provider when it leases the rule's subnet IP.
+	frProjectTag = lbdriver.GCPRuleProjectTag
 )
+
+// createdStamp is the provider's creation time in RFC3339.
+func createdStamp(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
 
 // forwardingRuleTags folds the GCP-specific forwarding-rule fields into a tag
 // map so they round-trip through the driver's LB record.
 func forwardingRuleTags(req *forwardingRuleRequest) map[string]string {
-	tags := map[string]string{
-		frCreationTag: time.Now().UTC().Format(time.RFC3339),
-	}
+	tags := map[string]string{}
 
 	if req.PortRange != "" {
 		tags[frPortRangeTag] = req.PortRange
@@ -992,6 +836,16 @@ func forwardingRuleTags(req *forwardingRuleRequest) map[string]string {
 		tags[frDescriptionTag] = req.Description
 	}
 
+	if req.Network != "" {
+		tags[frNetworkTag] = req.Network
+	}
+
+	if req.Subnetwork != "" {
+		tags[frSubnetworkTag] = req.Subnetwork
+	}
+
+	mergeForwardingRuleExtraTags(tags, req)
+
 	return tags
 }
 
@@ -1001,6 +855,10 @@ func forwardingRuleTags(req *forwardingRuleRequest) map[string]string {
 func forwardingRuleIP(lb *lbdriver.LBInfo) string {
 	if ip := lb.Tags[frIPAddressTag]; ip != "" {
 		return ip
+	}
+
+	if isPSCTarget(lb.Tags[frTargetTag]) || isInternalScheme(lb.Tags[frSchemeTag]) {
+		return pscInternalIP(lb)
 	}
 
 	// Derive a deterministic public-looking IPv4 from the LB identity.
@@ -1017,38 +875,18 @@ func forwardingRuleIP(lb *lbdriver.LBInfo) string {
 
 // forwardingRuleScheme returns the exact GCP loadBalancingScheme, preferring the
 // round-tripped value (EXTERNAL_MANAGED / INTERNAL_MANAGED / …) over the driver
-// scheme's lossy EXTERNAL/INTERNAL collapse.
+// scheme's lossy EXTERNAL/INTERNAL collapse. A Private Service Connect
+// consumer rule sent without a scheme has none, so no default is synthesized.
 func forwardingRuleScheme(lb *lbdriver.LBInfo) string {
 	if s := lb.Tags[frSchemeTag]; s != "" {
 		return s
 	}
 
+	if isPSCTarget(lb.Tags[frTargetTag]) {
+		return ""
+	}
+
 	return schemeToGCP(lb.Scheme)
-}
-
-// tagOrDefault returns tags[key], or def when absent/empty.
-func tagOrDefault(tags map[string]string, key, def string) string {
-	if v := tags[key]; v != "" {
-		return v
-	}
-
-	return def
-}
-
-// conflictIfExists writes a 409 alreadyExists (or the underlying error) and
-// returns true when a name-existence probe found the resource or errored; it
-// returns false, letting the caller proceed, only when findErr is NotFound.
-func conflictIfExists(w http.ResponseWriter, findErr error, msg string) bool {
-	switch {
-	case findErr == nil:
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", msg)
-		return true
-	case !cerrors.IsNotFound(findErr):
-		gcprest.WriteCErr(w, findErr)
-		return true
-	default:
-		return false
-	}
 }
 
 func hostOf(r *http.Request) string {

@@ -1,9 +1,12 @@
 package config
 
 import (
+	"encoding/base64"
+	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // Defaults applied when a caller sets no corresponding option.
@@ -23,6 +26,13 @@ const (
 	DefaultTenancyOCID = "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
 )
 
+// ClusterCA is the certificate authority the Kubernetes data plane is served
+// with and every managed cluster advertises.
+type ClusterCA interface {
+	// CertPEM returns the CA certificate in PEM.
+	CertPEM() []byte
+}
+
 // Options holds configuration for cloudemu services.
 type Options struct {
 	Clock     Clock
@@ -30,6 +40,12 @@ type Options struct {
 	Latency   time.Duration
 	AccountID string
 	ProjectID string
+	// AzureSubscriptions are Azure subscriptions that exist next to AccountID,
+	// the provider's own.
+	AzureSubscriptions []string
+	// GCPProjects are GCP projects that exist next to ProjectID, the provider's
+	// own.
+	GCPProjects []string
 	// OCI identity. TenancyOCID is the root compartment; CompartmentID is
 	// where resources land when a caller names none, and defaults to it.
 	TenancyOCID   string
@@ -77,10 +93,29 @@ type Options struct {
 	// request's Bearer token claims (audience, expiry, principal) and rejects
 	// missing/malformed/expired/wrong-audience tokens with 401. The token
 	// signature is NOT verified, because cloudemu has no Azure AD signing key, so
-	// Azure enforcement is claims-based authentication only. See WithEnforceAuth
-	// for the exact scope and limitations. Default false, which accepts any
-	// credentials as before (the historical behavior).
+	// Azure enforcement is claims-based authentication only. GCP requires a
+	// bearer token the emulator issued (or the admin token), authentication only.
+	// OCI requires a request signature from a known API key, and the Kubernetes
+	// data plane the token issued for the cluster. See WithEnforceAuth for the exact scope and limitations. Default false,
+	// which accepts any credentials as before (the historical behavior).
 	EnforceAuth bool
+
+	// StateGate is the serve process's writer gate. Background work that
+	// changes state outside a request enters it, so a snapshot sees one
+	// instant. Nil (the default, and the library) makes entering a no-op.
+	StateGate *snapshot.Gate
+
+	// ClusterCA is the CA the clusters of EKS, AKS, ARO, ROSA and GKE
+	// advertise. Without WithClusterCA the first of these services makes one
+	// for its provider.
+	ClusterCA ClusterCA
+
+	// Interceptors wrap every driver call (see WithInterceptors). Nil runs
+	// each call straight on the provider.
+	Interceptors []Interceptor
+
+	// teardownFailures counts the calls of EngineTeardownFailed.
+	teardownFailures atomic.Int64
 }
 
 // SettleDuration returns d when asynchronous state settling is enabled and 0
@@ -93,6 +128,16 @@ func (o *Options) SettleDuration(d time.Duration) time.Duration {
 	}
 
 	return 0
+}
+
+// ClusterCAData returns the cluster CA the way the cloud APIs and kubeconfigs
+// carry it: base64 of the PEM certificate. It is empty without a ClusterCA.
+func (o *Options) ClusterCAData() string {
+	if o == nil || o.ClusterCA == nil {
+		return ""
+	}
+
+	return base64.StdEncoding.EncodeToString(o.ClusterCA.CertPEM())
 }
 
 // OCIRegion returns the region OCI services should use, substituting an OCI
@@ -186,6 +231,22 @@ func WithClock(c Clock) Option {
 	}
 }
 
+// WithStateGate sets the writer gate background work enters. Serve sets the
+// App's Gate; the library leaves it nil.
+func WithStateGate(g *snapshot.Gate) Option {
+	return func(o *Options) {
+		o.StateGate = g
+	}
+}
+
+// WithClusterCA sets the CA managed Kubernetes clusters advertise. Without it
+// each provider makes a CA of its own.
+func WithClusterCA(ca ClusterCA) Option {
+	return func(o *Options) {
+		o.ClusterCA = ca
+	}
+}
+
 // WithAsyncSettle enables realistic post-creation state settling (resources
 // report an intermediate state for a short window before their final state).
 // Off by default. Pair with a FakeClock to drive the transition deterministically
@@ -219,6 +280,16 @@ func WithAsyncSettle() Option {
 //     unrestricted here (real AWS implicit-denies a policy-less principal), and
 //     the account-admin/root and ASIA bootstrap identities are always allowed.
 //
+// GCP: bearer authentication. Each request needs an "Authorization: Bearer"
+// token that is an access token the emulator issued (from its /token endpoint,
+// which takes the jwt-bearer grant with a service-account key created by
+// keys.create, or from generateAccessToken), a JWT self-signed with such a key,
+// or the serve admin token. Anything else gets Google's 401 UNAUTHENTICATED.
+// The token endpoint, API discovery, GCS signed URLs and /_cloudemu need no
+// token.
+//   - This is authentication only: project IAM roles are not evaluated, and API
+//     keys (?key=) are refused.
+//
 // Azure: claims-based bearer authentication. The wire server requires an
 // "Authorization: Bearer <jwt>" on each request, validates the token's claims
 // (a well-formed three-part JWT, an accepted Azure audience, an un-expired
@@ -233,6 +304,15 @@ func WithAsyncSettle() Option {
 //     enhancement.
 //   - This is authentication only. Azure RBAC (role-assignment) authorization is
 //     a follow-up.
+//
+// OCI: signature authentication. Each request needs an OCI request signature
+// made with an API key a user holds, or the serve admin token as a bearer
+// token; anything else gets 401 NotAuthenticated. IAM policies are not
+// evaluated.
+//
+// Kubernetes: each cluster takes the bearer token its kubeconfig carries, plus
+// the tokens its cloud issues (aws eks get-token for EKS, emulator access
+// tokens for GKE). There is no RBAC.
 func WithEnforceAuth() Option {
 	return func(o *Options) {
 		o.EnforceAuth = true
@@ -260,10 +340,28 @@ func WithAccountID(id string) Option {
 	}
 }
 
+// WithAzureSubscriptions adds Azure subscriptions that exist from the start,
+// next to the one of WithAccountID. A request in any other is refused with
+// SubscriptionNotFound.
+func WithAzureSubscriptions(ids ...string) Option {
+	return func(o *Options) {
+		o.AzureSubscriptions = append(o.AzureSubscriptions, ids...)
+	}
+}
+
 // WithProjectID sets the cloud project ID.
 func WithProjectID(id string) Option {
 	return func(o *Options) {
 		o.ProjectID = id
+	}
+}
+
+// WithGCPProjects adds GCP projects that exist from the start, next to the one of
+// WithProjectID. A call in any other project is refused until Resource Manager
+// creates it.
+func WithGCPProjects(ids ...string) Option {
+	return func(o *Options) {
+		o.GCPProjects = append(o.GCPProjects, ids...)
 	}
 }
 

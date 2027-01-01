@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -21,12 +22,45 @@ const timeFormat = "2006-01-02T15:04:05Z"
 // duration when the create request does not specify one.
 const defaultMaxSessionDuration = 3600
 
-// Compile-time check that Mock implements driver.IAM.
-var _ driver.IAM = (*Mock)(nil)
+// The longest names AWS accepts.
+const (
+	maxUserNameLen  = 64
+	maxRoleNameLen  = 64
+	maxGroupNameLen = 128
+)
+
+// namePattern holds the characters AWS allows in user, group and role names.
+var namePattern = regexp.MustCompile(`^[\w+=,.@-]+$`)
+
+// The driver interfaces Mock implements.
+var (
+	_ driver.IAM                      = (*Mock)(nil)
+	_ driver.AccessKeyUpdater         = (*Mock)(nil)
+	_ driver.AccountSummarizer        = (*Mock)(nil)
+	_ driver.AccountPasswordPolicies  = (*Mock)(nil)
+	_ driver.RoleTagger               = (*Mock)(nil)
+	_ driver.RoleUpdater              = (*Mock)(nil)
+	_ driver.ServiceLinkedRoleCreator = (*Mock)(nil)
+	_ driver.UserTagger               = (*Mock)(nil)
+	_ driver.GroupMemberLister        = (*Mock)(nil)
+	_ driver.RolePolicies             = (*Mock)(nil)
+	_ driver.UserPolicies             = (*Mock)(nil)
+	_ driver.GroupPolicies            = (*Mock)(nil)
+	_ driver.PolicyEntityLister       = (*Mock)(nil)
+	_ driver.PolicyAttachmentCounter  = (*Mock)(nil)
+	_ driver.PermissionsBoundaries    = (*Mock)(nil)
+	_ driver.PolicySimulator          = (*Mock)(nil)
+	_ driver.MFADevices               = (*Mock)(nil)
+	_ driver.AssumeRoleTrust          = (*Mock)(nil)
+)
 
 // Compile-time check that Mock implements the optional access-key resolver used
 // by the AWS SigV4 authentication gate.
 var _ driver.AccessKeyResolver = (*Mock)(nil)
+
+// Compile-time check that Mock implements the optional access-key importer the
+// seed fixtures use to bootstrap the first IAM user.
+var _ driver.AccessKeyImporter = (*Mock)(nil)
 
 // Compile-time check that Mock implements the optional policy inspector used by
 // the AWS IAM authorization gate.
@@ -73,6 +107,9 @@ type roleData struct {
 	Path                string
 	Description         string
 	AssumeRolePolicyDoc string
+	// TrustPrincipalIDs maps each user or role ARN the trust policy names to
+	// the unique id it resolved to when the policy was saved.
+	TrustPrincipalIDs   map[string]string
 	MaxSessionDuration  int
 	CreatedAt           string
 	Tags                map[string]string
@@ -140,6 +177,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		return nil, errors.Newf(errors.InvalidArgument, "user name is required")
 	}
 
+	if err := checkName("userName", cfg.Name, maxUserNameLen); err != nil {
+		return nil, err
+	}
+
 	if m.users.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "user %q already exists", cfg.Name)
 	}
@@ -149,7 +190,11 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		path = "/"
 	}
 
-	id := idgen.GenerateID("AIDA")
+	id, err := uniqueID("AIDA")
+	if err != nil {
+		return nil, err
+	}
+
 	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "user/"+strings.TrimPrefix(path, "/")+cfg.Name)
 	tags := copyTags(cfg.Tags)
 
@@ -254,6 +299,10 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		return nil, errors.Newf(errors.InvalidArgument, "role name is required")
 	}
 
+	if err := checkName("roleName", cfg.Name, maxRoleNameLen); err != nil {
+		return nil, err
+	}
+
 	if m.roles.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "role %q already exists", cfg.Name)
 	}
@@ -263,7 +312,11 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		path = "/"
 	}
 
-	id := idgen.GenerateID("AROA")
+	id, err := uniqueID("AROA")
+	if err != nil {
+		return nil, err
+	}
+
 	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "role/"+strings.TrimPrefix(path, "/")+cfg.Name)
 	tags := copyTags(cfg.Tags)
 
@@ -279,6 +332,7 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		Path:                path,
 		Description:         cfg.Description,
 		AssumeRolePolicyDoc: cfg.AssumeRolePolicyDoc,
+		TrustPrincipalIDs:   m.resolveTrustPrincipals(cfg.AssumeRolePolicyDoc),
 		MaxSessionDuration:  maxSession,
 		CreatedAt:           m.opts.Clock.Now().UTC().Format(timeFormat),
 		Tags:                tags,
@@ -499,13 +553,15 @@ func seedInitialVersion(p *policyData, document, createdAt string) {
 
 // CreatePolicyVersion adds a new version to a managed policy, optionally as the default.
 func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionConfig) (*driver.PolicyVersionInfo, error) {
-	p, ok := m.policies.Get(cfg.PolicyARN)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.policies.Get(cfg.PolicyARN)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "policy %q not found", cfg.PolicyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	p := stored.Clone()
 
 	if len(p.versions) >= maxPolicyVersions {
 		return nil, errors.Newf(errors.ResourceExhausted,
@@ -526,9 +582,10 @@ func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionCo
 	}
 
 	p.versions = append(p.versions, v)
-	m.policies.Set(cfg.PolicyARN, p)
 
 	info := toPolicyVersionInfo(v)
+
+	m.policies.Set(cfg.PolicyARN, p)
 
 	return &info, nil
 }
@@ -573,13 +630,13 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 
 // DeletePolicyVersion removes a non-default version of a managed policy.
 func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	p, ok := m.policies.Get(policyARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "policy %q not found", policyARN)
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	for idx, v := range p.versions {
 		if v.VersionID != versionID {
@@ -591,8 +648,9 @@ func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID strin
 				"cannot delete the default version %q of policy %q", versionID, policyARN)
 		}
 
-		p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
-		m.policies.Set(policyARN, p)
+		next := p.Clone()
+		next.versions = append(next.versions[:idx], next.versions[idx+1:]...)
+		m.policies.Set(policyARN, next)
 
 		return nil
 	}
@@ -602,13 +660,15 @@ func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID strin
 
 // SetDefaultPolicyVersion marks an existing version as the default for a managed policy.
 func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.policies.Get(policyARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	p := stored.Clone()
 
 	target := findVersion(p.versions, versionID)
 	if target == nil {
@@ -619,6 +679,7 @@ func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID s
 
 	target.IsDefault = true
 	p.PolicyDocument = target.PolicyDocument
+
 	m.policies.Set(policyARN, p)
 
 	return nil
@@ -765,8 +826,23 @@ func (m *Mock) ListAttachedRolePolicies(_ context.Context, roleName string) ([]s
 }
 
 type policyDoc struct {
-	Version   string            `json:"Version"`
-	Statement []policyStatement `json:"Statement"`
+	Version   string        `json:"Version"`
+	Statement statementList `json:"Statement"`
+}
+
+// statementList is the Statement of a policy document: a list, or a single
+// statement without one.
+type statementList []policyStatement
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (l *statementList) UnmarshalJSON(b []byte) error {
+	if !strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+		return json.Unmarshal(b, (*[]policyStatement)(l))
+	}
+
+	*l = make(statementList, 1)
+
+	return json.Unmarshal(b, &(*l)[0])
 }
 
 type policyStatement struct {
@@ -806,35 +882,6 @@ func (s *policyStatement) resourceMatches(resource string) bool {
 	}
 }
 
-func wildcardMatch(pattern, value string) bool {
-	if pattern == "*" {
-		return true
-	}
-
-	pParts := strings.Split(pattern, "*")
-
-	if len(pParts) == 1 {
-		return pattern == value
-	}
-
-	if !strings.HasPrefix(value, pParts[0]) {
-		return false
-	}
-
-	remaining := value[len(pParts[0]):]
-
-	for i := 1; i < len(pParts); i++ {
-		idx := strings.Index(remaining, pParts[i])
-		if idx < 0 {
-			return false
-		}
-
-		remaining = remaining[idx+len(pParts[i]):]
-	}
-
-	return true
-}
-
 func toStringSlice(v any) []string {
 	switch val := v.(type) {
 	case string:
@@ -856,7 +903,7 @@ func toStringSlice(v any) []string {
 
 func matchesAction(actions []string, action string) bool {
 	for _, a := range actions {
-		if wildcardMatch(a, action) {
+		if actionMatch(a, action) {
 			return true
 		}
 	}
@@ -866,7 +913,7 @@ func matchesAction(actions []string, action string) bool {
 
 func matchesResource(resources []string, resource string) bool {
 	for _, r := range resources {
-		if wildcardMatch(r, resource) {
+		if globMatch(r, resource) {
 			return true
 		}
 	}
@@ -923,19 +970,9 @@ func (m *Mock) CheckPermission(ctx context.Context, principal, action, resource 
 func (m *Mock) CheckPermissionWithContext(
 	_ context.Context, principal, action, resource string, cctx map[string]string,
 ) (bool, error) {
-	entityType := m.principalEntityType(principal)
-	ctxKeys := ConditionContext(cctx)
+	req := evalRequest{action: action, resource: resource, cctx: ConditionContext(cctx)}
 
-	if decide(m.gatherPrincipalDocs(entityType, principal), action, resource, ctxKeys) != decisionAllowed {
-		return false, nil
-	}
-
-	if boundary, ok := m.permissionsBoundaryDoc(entityType, principal); ok &&
-		decide([]string{boundary}, action, resource, ctxKeys) != decisionAllowed {
-		return false, nil
-	}
-
-	return true, nil
+	return m.evaluatePrincipal(principal, req, evalKnownResource) == decisionAllowed, nil
 }
 
 // principalEntityType classifies an IAM principal named by its friendly name as
@@ -989,6 +1026,8 @@ func (m *Mock) permissionsBoundaryDoc(entityType, name string) (string, bool) {
 // (attached, inline, or group-inherited) or a permissions boundary in effect.
 // The authorization gate uses it to leave a principal with no policies defined
 // unrestricted, enforcing CheckPermission only once policies exist.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no IAM operation
 func (m *Mock) PrincipalHasPolicies(_ context.Context, name string) bool {
 	entityType := m.principalEntityType(name)
 
@@ -1011,6 +1050,10 @@ func (m *Mock) CreateGroup(
 		)
 	}
 
+	if err := checkName("groupName", cfg.Name, maxGroupNameLen); err != nil {
+		return nil, err
+	}
+
 	if m.groups.Has(cfg.Name) {
 		return nil, errors.Newf(
 			errors.AlreadyExists, "group %q already exists", cfg.Name,
@@ -1026,9 +1069,14 @@ func (m *Mock) CreateGroup(
 		"iam", "", m.opts.AccountID, "group/"+strings.TrimPrefix(path, "/")+cfg.Name,
 	)
 
+	id, err := uniqueID("AGPA")
+	if err != nil {
+		return nil, err
+	}
+
 	g := &groupData{
 		Name:      cfg.Name,
-		ID:        idgen.GenerateID("AGPA"),
+		ID:        id,
 		ARN:       arn,
 		Path:      path,
 		CreatedAt: m.opts.Clock.Now().UTC().Format(timeFormat),
@@ -1256,8 +1304,17 @@ func (m *Mock) CreateAccessKey(
 			"Cannot exceed quota for AccessKeysPerUser: %d", maxAccessKeysPerUser)
 	}
 
-	keyID := idgen.AccessKeyID()
-	secret := fmt.Sprintf("secret-%s", idgen.GenerateID(""))
+	keyID, err := m.newAccessKeyID()
+	if err != nil {
+		return nil, err
+	}
+
+	// The secret signs SigV4 requests, so it must be unguessable even to a
+	// caller who knows the key id.
+	secret, err := idgen.SecretAccessKey()
+	if err != nil {
+		return nil, errors.Newf(errors.Internal, "generate access key secret: %v", err)
+	}
 
 	ak := &accessKeyData{
 		AccessKeyID:     keyID,
@@ -1271,6 +1328,58 @@ func (m *Mock) CreateAccessKey(
 	info := toAccessKeyInfo(ak)
 
 	return &info, nil
+}
+
+// ImportAccessKey registers an Active access key with a caller-chosen id and
+// secret for an existing user. It applies the same per-user quota as
+// CreateAccessKey and refuses an id that is already registered.
+func (m *Mock) ImportAccessKey(_ context.Context, userName, accessKeyID, secretAccessKey string) error {
+	if accessKeyID == "" || secretAccessKey == "" {
+		return errors.Newf(errors.InvalidArgument, "access key id and secret are required")
+	}
+
+	if !m.users.Has(userName) {
+		return errors.Newf(errors.NotFound, "user %q not found", userName)
+	}
+
+	if m.countAccessKeys(userName) >= maxAccessKeysPerUser {
+		return errors.Newf(errors.ResourceExhausted,
+			"Cannot exceed quota for AccessKeysPerUser: %d", maxAccessKeysPerUser)
+	}
+
+	// SetIfAbsent checks and inserts under one lock, so two concurrent imports of
+	// the same id can't overwrite each other's secret.
+	if !m.accessKeys.SetIfAbsent(accessKeyID, &accessKeyData{
+		AccessKeyID:     accessKeyID,
+		SecretAccessKey: secretAccessKey,
+		UserName:        userName,
+		Status:          "Active",
+		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
+	}) {
+		return errors.Newf(errors.AlreadyExists, "access key %q already exists", accessKeyID)
+	}
+
+	return nil
+}
+
+// maxKeyIDAttempts bounds the retries when a freshly drawn access key id is
+// already taken. With 80 random bits a single collision is already unlikely.
+const maxKeyIDAttempts = 5
+
+// newAccessKeyID draws an AKIA id not already held by another key.
+func (m *Mock) newAccessKeyID() (string, error) {
+	for range maxKeyIDAttempts {
+		id, err := idgen.AccessKeyID()
+		if err != nil {
+			return "", errors.Newf(errors.Internal, "generate access key id: %v", err)
+		}
+
+		if !m.accessKeys.Has(id) {
+			return id, nil
+		}
+	}
+
+	return "", errors.Newf(errors.Internal, "could not generate a unique access key id")
 }
 
 // DeleteAccessKey deletes an access key.
@@ -1323,11 +1432,14 @@ func (m *Mock) ListAccessKeys(
 
 // AccessKeyByID resolves an access key id to its secret and owning principal so
 // the wire layer's SigV4 authentication gate can verify a request signature. It
-// reports ok=false when no such key exists. The secret is returned only to the
+// reports ok=false when no such key exists or the key is Inactive, which cannot
+// sign requests. The secret is returned only to the
 // in-process verifier and never surfaces on any wire response.
+//
+//cloudemu:nointercept the auth gate's lookup before the intercepted call; no IAM operation
 func (m *Mock) AccessKeyByID(_ context.Context, id string) (driver.AccessKeyAuth, bool) {
 	ak, ok := m.accessKeys.Get(id)
-	if !ok {
+	if !ok || ak.Status == accessKeyStatusInactive {
 		return driver.AccessKeyAuth{}, false
 	}
 
@@ -1370,7 +1482,11 @@ func (m *Mock) CreateInstanceProfile(
 		path = "/"
 	}
 
-	id := idgen.GenerateID("AIPA")
+	id, err := uniqueID("AIPA")
+	if err != nil {
+		return nil, err
+	}
+
 	arn := idgen.AWSARN(
 		"iam", "", m.opts.AccountID,
 		"instance-profile/"+strings.TrimPrefix(path, "/")+cfg.Name,
@@ -1387,7 +1503,7 @@ func (m *Mock) CreateInstanceProfile(
 	}
 	m.instanceProfiles.Set(cfg.Name, info)
 
-	return copyProfileInfo(info), nil
+	return info.Clone(), nil
 }
 
 // DeleteInstanceProfile deletes the instance profile with the given name.
@@ -1425,7 +1541,7 @@ func (m *Mock) GetInstanceProfile(
 		)
 	}
 
-	return copyProfileInfo(p), nil
+	return p.Clone(), nil
 }
 
 // ListInstanceProfiles returns all instance profiles.
@@ -1436,7 +1552,7 @@ func (m *Mock) ListInstanceProfiles(
 	result := make([]driver.InstanceProfileInfo, 0, len(all))
 
 	for _, p := range all {
-		result = append(result, *copyProfileInfo(p))
+		result = append(result, *p.Clone())
 	}
 
 	return result, nil
@@ -1446,8 +1562,7 @@ func (m *Mock) ListInstanceProfiles(
 func (m *Mock) AddRoleToInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	if !m.instanceProfiles.Has(profileName) {
 		return errors.Newf(
 			errors.NotFound,
 			"instance profile %q not found", profileName,
@@ -1460,59 +1575,51 @@ func (m *Mock) AddRoleToInstanceProfile(
 		)
 	}
 
-	if p.RoleName != "" {
-		// An instance profile can contain only one role and this quota cannot be
-		// increased, so a second (different) role is a limit breach, not a
-		// duplicate. Real IAM returns LimitExceeded here.
-		return errors.Newf(
-			errors.ResourceExhausted,
-			"instance profile %q already has role %q; an instance profile can contain only one role",
-			profileName, p.RoleName,
-		)
+	found, err := m.instanceProfiles.Mutate(profileName, func(p **driver.InstanceProfileInfo) error {
+		if (*p).RoleName != "" {
+			// An instance profile can contain only one role and this quota cannot be
+			// increased, so a second (different) role is a limit breach, not a
+			// duplicate. Real IAM returns LimitExceeded here.
+			return errors.Newf(
+				errors.ResourceExhausted,
+				"instance profile %q already has role %q; an instance profile can contain only one role",
+				profileName, (*p).RoleName,
+			)
+		}
+
+		(*p).RoleName = roleName
+
+		return nil
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "instance profile %q not found", profileName)
 	}
 
-	p.RoleName = roleName
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
+	return err
 }
 
 // RemoveRoleFromInstanceProfile removes a role from an instance profile.
 func (m *Mock) RemoveRoleFromInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
-		return errors.Newf(
-			errors.NotFound,
-			"instance profile %q not found", profileName,
-		)
+	found, err := m.instanceProfiles.Mutate(profileName, func(p **driver.InstanceProfileInfo) error {
+		if (*p).RoleName != roleName {
+			return errors.Newf(
+				errors.NotFound,
+				"role %q is not associated with instance profile %q",
+				roleName, profileName,
+			)
+		}
+
+		(*p).RoleName = ""
+
+		return nil
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "instance profile %q not found", profileName)
 	}
 
-	if p.RoleName != roleName {
-		return errors.Newf(
-			errors.NotFound,
-			"role %q is not associated with instance profile %q",
-			roleName, profileName,
-		)
-	}
-
-	p.RoleName = ""
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
-}
-
-func copyProfileInfo(p *driver.InstanceProfileInfo) *driver.InstanceProfileInfo {
-	return &driver.InstanceProfileInfo{
-		ID:        p.ID,
-		Name:      p.Name,
-		Path:      p.Path,
-		RoleName:  p.RoleName,
-		ARN:       p.ARN,
-		CreatedAt: p.CreatedAt,
-		Tags:      copyTags(p.Tags),
-	}
+	return err
 }
 
 // copyTags creates a shallow copy of a tags map.
@@ -1583,4 +1690,23 @@ func toAccessKeyInfo(ak *accessKeyData) driver.AccessKeyInfo {
 		Status:          ak.Status,
 		CreatedAt:       ak.CreatedAt,
 	}
+}
+
+// checkName refuses a name with a character AWS does not allow, or with more
+// than maxLen characters. field is the request field the message names.
+func checkName(field, name string, maxLen int) error {
+	if !namePattern.MatchString(name) {
+		return errors.NewReasonf(errors.InvalidArgument, "ValidationError",
+			"The specified value for %s is invalid. It must contain only alphanumeric characters "+
+				"and/or the following: +=,.@_-", field)
+	}
+
+	// The pattern allows only ASCII, so bytes are characters here.
+	if len(name) > maxLen {
+		return errors.NewReasonf(errors.InvalidArgument, "ValidationError",
+			"1 validation error detected: Value at '%s' failed to satisfy constraint: "+
+				"Member must have length less than or equal to %d", field, maxLen)
+	}
+
+	return nil
 }

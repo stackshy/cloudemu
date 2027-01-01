@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var (
+	_ snapshot.Snapshottable = (*Mock)(nil)
+	_ snapshot.Validator     = (*Mock)(nil)
+)
 
 // eksSnapshot is the full serialized state of the AWS EKS mock. Every store
 // holds a fully-exported eksdriver type, so each round-trips through the generic
@@ -28,9 +32,9 @@ type eksSnapshot struct {
 	K8sUIDs         map[string]string `json:"k8sUids,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. EKS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. EKS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap eksSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -47,7 +51,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *eksSnapshot) error {
@@ -77,9 +81,9 @@ func (m *Mock) snapshotStores(snap *eksSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every cluster
 // name and nodegroup/profile/addon key is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap eksSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("eks: parse snapshot: %w", err)
 	}
 
@@ -87,11 +91,19 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
+	m.mu.Lock()
+
 	if snap.K8sUIDs != nil {
-		m.mu.Lock()
 		m.k8sUIDs = snap.K8sUIDs
-		m.mu.Unlock()
 	}
+
+	// Settle windows are not persisted, so a restored cluster or nodegroup
+	// reports the version it was moving to and its updates read Successful.
+	m.updateSettle = settle.NewSet()
+	m.clusterOldVersions = make(map[string]oldVersion)
+	m.nodegroupOldVersions = make(map[string]oldVersion)
+
+	m.mu.Unlock()
 
 	return nil
 }
@@ -120,4 +132,14 @@ func (m *Mock) restoreStores(snap *eksSnapshot) error {
 	}
 
 	return nil
+}
+
+// ValidateRestored reports the clusters whose Kubernetes data plane is missing.
+//
+//cloudemu:nointercept restore validation
+func (m *Mock) ValidateRestored(context.Context) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.k8sAPI.CheckClusters("EKS", m.k8sUIDs)
 }

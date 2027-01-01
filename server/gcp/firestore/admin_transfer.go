@@ -1,0 +1,210 @@
+package firestore
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+)
+
+const (
+	verbExport = "exportDocuments"
+	verbImport = "importDocuments"
+
+	gcsScheme            = "gs://"
+	exportMetadataSuffix = ".overall_export_metadata"
+	exportOutputObject   = "/all_namespaces/all_kinds/output-0"
+	exportTimeLayout     = "2006-01-02T15:04:05_00000"
+)
+
+// parseTransferPath recognizes projects/{p}/databases/{db}:exportDocuments and
+// :importDocuments.
+func parseTransferPath(urlPath string) (p adminPath, verb string, ok bool) {
+	verb, base, found := splitActionSuffix(urlPath)
+	if !found || (verb != verbExport && verb != verbImport) {
+		return adminPath{}, "", false
+	}
+
+	p, ok = parseAdminPath(base)
+
+	return p, verb, ok && p.isDatabase
+}
+
+type transferRequest struct {
+	CollectionIDs   []string `json:"collectionIds"`
+	OutputURIPrefix string   `json:"outputUriPrefix"`
+	InputURIPrefix  string   `json:"inputUriPrefix"`
+}
+
+// exportedDocument is one document in an export, named relative to the
+// documents root so it can be imported into another database.
+type exportedDocument struct {
+	Path   string           `json:"path"`
+	Fields map[string]value `json:"fields,omitempty"`
+}
+
+// serveTransfer handles export and import, both long-running operations that
+// complete immediately.
+func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *adminPath, verb string) {
+	if r.Method != http.MethodPost {
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
+		return
+	}
+
+	if h.data == nil || h.data.docs == nil || h.objects == nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "export and import need a Cloud Storage backend"))
+		return
+	}
+
+	var req transferRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	run := h.exportDocuments
+	t := dbdriver.FirestoreTransfer{
+		Project: p.project, Database: p.database, URI: req.OutputURIPrefix, CollectionIDs: req.CollectionIDs,
+	}
+
+	if verb == verbImport {
+		run = h.importDocuments
+		t.Import, t.URI = true, req.InputURIPrefix
+	}
+
+	bucket, prefix, err := h.admin().StartFirestoreTransfer(r.Context(), t)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if t.URI, err = run(r.Context(), p, &req, bucket, prefix); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if err := h.admin().FinishFirestoreTransfer(r.Context(), t); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	response, typeURL := transferResponse(&t)
+	writeOperation(w, r, response, typeURL)
+}
+
+// exportDocuments writes the documents to Cloud Storage and returns where.
+func (h *AdminHandler) exportDocuments(
+	ctx context.Context, p *adminPath, req *transferRequest, bucket, prefix string,
+) (string, error) {
+	if prefix == "" {
+		prefix = h.data.docs.ReadTime().Format(exportTimeLayout)
+	}
+
+	docs, err := h.data.exportedDocuments(ctx, p, req.CollectionIDs)
+	if err != nil {
+		return "", err
+	}
+
+	payload, err := json.Marshal(docs)
+	if err != nil {
+		return "", err
+	}
+
+	name := prefix[strings.LastIndex(prefix, "/")+1:]
+	objects := map[string][]byte{
+		prefix + exportOutputObject:                payload,
+		prefix + "/" + name + exportMetadataSuffix: []byte("{}"),
+	}
+
+	for key, data := range objects {
+		if err := h.objects.PutObject(ctx, bucket, key, data, contentTypeJSON, nil); err != nil {
+			return "", err
+		}
+	}
+
+	return gcsScheme + bucket + "/" + prefix, nil
+}
+
+// importDocuments reads an export back and returns where it was.
+func (h *AdminHandler) importDocuments(
+	ctx context.Context, p *adminPath, req *transferRequest, bucket, prefix string,
+) (string, error) {
+	obj, err := h.objects.GetObject(ctx, bucket, prefix+exportOutputObject)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.NotFound, "no export found at %s", req.InputURIPrefix)
+	}
+
+	var docs []exportedDocument
+	if err := json.Unmarshal(obj.Data, &docs); err != nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "%s is not a readable export", req.InputURIPrefix)
+	}
+
+	if err := h.data.importDocuments(ctx, p, docs, req.CollectionIDs); err != nil {
+		return "", err
+	}
+
+	return req.InputURIPrefix, nil
+}
+
+func wantCollection(ids []string, collection string) bool {
+	return len(ids) == 0 || slices.Contains(ids, lastPathSegment(collection))
+}
+
+// exportedDocuments collects the documents of a database, limited to the given
+// collection ids when any are named.
+func (h *Handler) exportedDocuments(ctx context.Context, p *adminPath, ids []string) ([]exportedDocument, error) {
+	tables, err := h.db.ListTables(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	sort.Strings(tables)
+
+	prefix := firestorePath{project: p.project, database: p.database}.namespacePrefix()
+	docs := []exportedDocument{}
+
+	for _, table := range tables {
+		collection, ok := strings.CutPrefix(table, prefix)
+		if !ok || !wantCollection(ids, collection) {
+			continue
+		}
+
+		items, err := h.scanCollectionItems(ctx, table)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, item := range items {
+			id, _ := item[fieldID].(string)
+			docs = append(docs, exportedDocument{Path: joinPath(collection, id), Fields: mapToFields(item)})
+		}
+	}
+
+	return docs, nil
+}
+
+// importDocuments writes exported documents into a database, overwriting any
+// with the same name.
+func (h *Handler) importDocuments(ctx context.Context, p *adminPath, docs []exportedDocument, ids []string) error {
+	writes := make([]dbdriver.FirestoreWrite, 0, len(docs))
+
+	for i := range docs {
+		collection, id := splitCollectionSegments(strings.Split(docs[i].Path, "/"))
+		if id == "" || !wantCollection(ids, collection) {
+			continue
+		}
+
+		writes = append(writes, dbdriver.FirestoreWrite{
+			FirestoreDocument: dbdriver.FirestoreDocument{Collection: collection, ID: id}, Fields: fieldsToMap(docs[i].Fields),
+		})
+	}
+
+	_, err := h.docs.Commit(ctx, dbdriver.FirestoreCommit{Project: p.project, Database: p.database, Writes: writes})
+
+	return err
+}

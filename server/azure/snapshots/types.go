@@ -38,3 +38,15 @@ type snapshotResponseProps struct {
 type snapshotListResponse struct {
 	Value []snapshotResponse `json:"value"`
 }
+
+// grantAccessData is the request body for POST .../snapshots/{name}/beginGetAccess
+// (armcompute.GrantAccessData).
+type grantAccessData struct {
+	Access            string `json:"access,omitempty"`
+	DurationInSeconds int    `json:"durationInSeconds,omitempty"`
+}
+
+// accessURIResponse is the beginGetAccess result (armcompute.AccessURI).
+type accessURIResponse struct {
+	AccessSAS string `json:"accessSAS"`
+}

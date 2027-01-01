@@ -30,6 +30,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -54,6 +56,8 @@ const (
 	instanceTypeReadPool  = "READ_POOL"
 	instanceTypeSecondary = "SECONDARY"
 
+	availabilityZonal = "ZONAL"
+
 	// Cluster types.
 	clusterTypePrimary   = "PRIMARY"
 	clusterTypeSecondary = "SECONDARY"
@@ -74,6 +78,12 @@ type clusterExtra struct {
 	// DisplayName is the caller-supplied display name (empty when unset); real
 	// AlloyDB echoes only what the caller sent, never the id.
 	DisplayName string
+	// Location is the region the cluster was created in; empty (a cluster from
+	// the portable API) means the default region.
+	Location         string
+	AllocatedIPRange string
+	// AutomatedBackupPolicy is nil when the caller sent no policy.
+	AutomatedBackupPolicy *rdsdriver.AlloyDBAutomatedBackupPolicy
 	// UpdatedAt is the last-modification time; zero until the first modify, in
 	// which case the cluster's CreatedAt stands in as the update time.
 	UpdatedAt time.Time
@@ -88,6 +98,7 @@ type instanceExtra struct {
 	AvailabilityType string
 	IPAddress        string
 	GceZone          string
+	DatabaseFlags    map[string]string
 	// UpdatedAt is the last-modification time; zero until the first modify, in
 	// which case the instance's CreatedAt stands in as the update time.
 	UpdatedAt time.Time
@@ -102,6 +113,10 @@ type backupExtra struct {
 // Mock is the in-memory GCP AlloyDB implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while the real database of one of its instances
+	// is created or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	// clusters key = cluster ID; instances key = "cluster/instance";
 	// backups key = backup ID.
@@ -156,15 +171,33 @@ func (m *Mock) Region() string {
 }
 
 func (m *Mock) clusterName(id string) string {
-	return fmt.Sprintf("projects/%s/locations/%s/clusters/%s", m.opts.ProjectID, m.opts.Region, id)
+	return m.clusterNameIn(m.clusterLocation(id), id)
+}
+
+func (m *Mock) clusterNameIn(location, id string) string {
+	return fmt.Sprintf("projects/%s/locations/%s/clusters/%s", m.opts.ProjectID, location, id)
+}
+
+// clusterLocation is the region cluster id lives in. Caller holds m.mu.
+func (m *Mock) clusterLocation(id string) string {
+	return m.locationOr(m.clusterExtra[id].Location)
+}
+
+// locationOr returns loc, or the default region when loc is empty.
+func (m *Mock) locationOr(loc string) string {
+	if loc == "" {
+		return m.opts.Region
+	}
+
+	return loc
 }
 
 func (m *Mock) instanceName(cluster, instance string) string {
 	return m.clusterName(cluster) + "/instances/" + instance
 }
 
-func (m *Mock) backupName(id string) string {
-	return fmt.Sprintf("projects/%s/locations/%s/backups/%s", m.opts.ProjectID, m.opts.Region, id)
+func (m *Mock) backupName(location, id string) string {
+	return fmt.Sprintf("projects/%s/locations/%s/backups/%s", m.opts.ProjectID, location, id)
 }
 
 func instanceKey(cluster, instance string) string { return cluster + "/" + instance }
@@ -225,6 +258,13 @@ func cloneClusterSnapshot(s rdsdriver.ClusterSnapshot) rdsdriver.ClusterSnapshot
 	return s
 }
 
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
+func cloneUser(u rdsdriver.User) rdsdriver.User {
+	u.DatabaseRoles = cloneStrings(u.DatabaseRoles)
+
+	return u
+}
+
 // validName rejects an identifier containing '/', which would collide with the
 // composite storage keys and produce a resource unreachable via the
 // single-segment REST paths.
@@ -243,7 +283,7 @@ func validName(kind, name string) error {
 // emitInstanceMetrics pushes AlloyDB utilization metrics on the
 // alloydb.googleapis.com namespace (emitted on instance create, like the
 // Cloud SQL sibling).
-func (m *Mock) emitInstanceMetrics(cluster, instance string, cpuFrac, connections float64) {
+func (m *Mock) emitInstanceMetrics(ctx context.Context, cluster, instance string, cpuFrac, connections float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -254,7 +294,7 @@ func (m *Mock) emitInstanceMetrics(cluster, instance string, cpuFrac, connection
 		"instance_id": instance,
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: metricsNamespace, MetricName: "instance/cpu/utilization",
 			Value: cpuFrac, Unit: "1", Dimensions: dims, Timestamp: now},
 		{Namespace: metricsNamespace, MetricName: "instance/postgres/connections",
@@ -263,5 +303,7 @@ func (m *Mock) emitInstanceMetrics(cluster, instance string, cpuFrac, connection
 			Value: 0.4, Unit: "1", Dimensions: dims, Timestamp: now},
 		{Namespace: metricsNamespace, MetricName: "instance/disk/bytes_used",
 			Value: 1024, Unit: "By", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }

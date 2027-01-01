@@ -8,6 +8,8 @@ import (
 
 	composer "google.golang.org/api/composer/v1"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cdriver "github.com/stackshy/cloudemu/v2/services/composer/driver"
 )
@@ -37,9 +39,17 @@ type rawEnvelope struct {
 // composer.Environment (for the modeled fields) and as a rawEnvelope (for the
 // verbatim config passthrough and the name).
 func decodeEnvironment(w http.ResponseWriter, r *http.Request) (composer.Environment, rawEnvelope, bool) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	in, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
+		return composer.Environment{}, rawEnvelope{}, false
+	}
+
+	// The gapic REST client sends enums as numbers; the typed decode and the
+	// config passthrough both need the value names.
+	body, err := gcpenum.Normalize(in, environmentEnums)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return composer.Environment{}, rawEnvelope{}, false
 	}
 
@@ -50,7 +60,7 @@ func decodeEnvironment(w http.ResponseWriter, r *http.Request) (composer.Environ
 
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &typed); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return composer.Environment{}, rawEnvelope{}, false
 		}
 
@@ -70,17 +80,10 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	id := environmentIDFromName(raw.Name)
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"environment.name is required and must end in the environment id")
-		return
-	}
-
 	cfg := cdriver.CreateEnvironmentConfig{
 		Project:       rt.project,
 		Location:      rt.location,
-		EnvironmentID: id,
+		EnvironmentID: environmentIDFromName(raw.Name),
 		Labels:        raw.Labels,
 		Config:        fromWireConfig(typed.Config, raw.Config),
 	}
@@ -91,7 +94,7 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	h.writeEnvOperation(w, op, env)
+	writeEnvOperation(w, op, env)
 }
 
 // getEnvironment handles GET .../environments/{e}: Get.
@@ -119,7 +122,7 @@ func (h *Handler) listEnvironments(w http.ResponseWriter, r *http.Request, rt ro
 	for i := range envs {
 		raw, mErr := toEnvironmentJSON(&envs[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -146,7 +149,7 @@ func (h *Handler) patchEnvironment(w http.ResponseWriter, r *http.Request, rt ro
 		return
 	}
 
-	h.writeEnvOperation(w, op, env)
+	writeEnvOperation(w, op, env)
 }
 
 // deleteEnvironment handles DELETE .../environments/{e}: Delete. The operation
@@ -158,14 +161,14 @@ func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
 }
 
 // writeEnvironment renders a driver environment as composer/v1 wire JSON.
 func writeEnvironment(w http.ResponseWriter, env *cdriver.Environment) {
 	raw, err := toEnvironmentJSON(env)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -176,50 +179,14 @@ func writeEnvironment(w http.ResponseWriter, env *cdriver.Environment) {
 
 // writeEnvOperation writes a completed operation carrying the environment as its
 // Any-typed response (create/update).
-func (h *Handler) writeEnvOperation(w http.ResponseWriter, op *cdriver.Operation, env *cdriver.Environment) {
+func writeEnvOperation(w http.ResponseWriter, op *cdriver.Operation, env *cdriver.Environment) {
 	raw, err := toEnvironmentJSON(env)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, environmentResponseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation for the given
-// operation name and records it with the shared LRO poller (a no-op on a nil
-// registry) so a client polling the returned name resolves the same done
-// operation (with its response) in the full server.
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	h.ops.Register(name, resp)
-
-	return operationJSON{Name: name, Done: true, Response: resp}
-}
-
-// operationResponse re-fetches the environment an operation acted on so a
-// standalone poll can replay it. A delete operation (or an environment since
-// removed) yields nil.
-func (h *Handler) operationResponse(r *http.Request, op *cdriver.Operation) json.RawMessage {
-	if op.Type == "delete" || op.TargetName == "" {
-		return nil
-	}
-
-	project, location, id, ok := parseEnvironmentName(op.TargetName)
-	if !ok {
-		return nil
-	}
-
-	env, err := h.db.GetEnvironment(r.Context(), project, location, id)
-	if err != nil {
-		return nil
-	}
-
-	raw, err := toEnvironmentJSON(env)
-	if err != nil {
-		return nil
-	}
-
-	return environmentResponseAny(raw)
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: environmentResponseAny(raw)})
 }
 
 // environmentIDFromName extracts the environment id (the trailing path segment)
@@ -235,24 +202,6 @@ func environmentIDFromName(name string) string {
 	}
 
 	return name
-}
-
-// parseEnvironmentName splits projects/{p}/locations/{l}/environments/{e} into
-// its parts.
-func parseEnvironmentName(full string) (project, location, id string, ok bool) {
-	const (
-		wantLen   = 6
-		iProject  = 1
-		iLocation = 3
-		iID       = 5
-	)
-
-	p := strings.Split(full, "/")
-	if len(p) != wantLen || p[0] != projectsSeg || p[2] != locationsSeg || p[4] != environmentsSeg {
-		return "", "", "", false
-	}
-
-	return p[iProject], p[iLocation], p[iID], true
 }
 
 // normalizeMask splits a comma-separated updateMask into trimmed, lowercase
@@ -274,10 +223,4 @@ func normalizeMask(mask string) []string {
 	}
 
 	return out
-}
-
-// doneOperation (package-level, standalone poll) builds a completed operation
-// with the given response for a nil-registry server's own /operations poll.
-func doneOperation(name string, resp json.RawMessage) operationJSON {
-	return operationJSON{Name: name, Done: true, Response: resp}
 }

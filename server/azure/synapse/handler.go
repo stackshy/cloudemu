@@ -1,6 +1,6 @@
 // Package synapse serves the Azure Synapse Analytics ARM control-plane API
-// (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools and
-// integrationRuntimes). Real azure-sdk-for-go armsynapse clients drive this
+// (Microsoft.Synapse/workspaces and their sqlPools, bigDataPools,
+// integrationRuntimes, firewallRules and managedIdentitySqlControlSettings). Real azure-sdk-for-go armsynapse clients drive this
 // surface the same way they hit management.azure.com.
 //
 // Workspaces own their child pools and runtimes; deleting a workspace cascades
@@ -14,58 +14,108 @@
 // control-plane handlers.
 //
 // Synapse has no ARM-reachable data plane here: SQL/Spark query execution is out
-// of scope. This handler is control-plane only, and is self-contained with no
-// backing driver (its state is workspace-scoped ARM containers, like Event
-// Hubs), so it is always registered.
+// of scope.
 package synapse
 
 import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
 )
 
 const (
 	providerName    = "Microsoft.Synapse"
 	typeWorkspaces  = "workspaces"
+	typeOperations  = "operations"
+	operationsPath  = "providers/" + providerName + "/operations"
 	childSQLPools   = "sqlPools"
 	childBigData    = "bigDataPools"
 	childIntRuntime = "integrationRuntimes"
+	childSQLControl = "managedIdentitySqlControlSettings"
+	childFirewall   = "firewallRules"
 
 	actionPause  = "pause"
 	actionResume = "resume"
 	actionStart  = "start"
 	actionStop   = "stop"
+
+	actionReplaceAllFirewallRules = "replaceAllIpFirewallRules" // on the workspace
+
+	wsActionDepth       = 2 // workspaces/{w}/{action}
+	childMaxDepth       = 3 // workspaces/{w}/{child}/{name}
+	childActionDepth    = 4 // ... /{name}/{action}
+	sqlPoolSettingDepth = 5 // workspaces/{w}/sqlPools/{p}/{setting}/{settingName}
 )
 
-// Handler serves ARM Synapse requests. It owns the in-memory workspace tree.
+// Handler serves ARM Synapse requests.
 type Handler struct {
-	mu         sync.RWMutex
-	workspaces *memstore.Store[*workspaceState]
+	synapse driver.Synapse
 }
 
-// New returns a Synapse control-plane handler.
-func New() *Handler {
-	return &Handler{workspaces: memstore.New[*workspaceState]()}
+// New returns a Synapse control-plane handler backed by synapse.
+func New(synapse driver.Synapse) *Handler {
+	return &Handler{synapse: synapse}
 }
 
-// Matches reports whether r targets a Microsoft.Synapse/workspaces URL.
-func (*Handler) Matches(r *http.Request) bool {
+// claims reports whether r targets a Microsoft.Synapse/workspaces URL.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 
 	return ok && strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, typeWorkspaces)
 }
 
+func (*Handler) ownsOperations(r *http.Request) bool {
+	return isOperationsPath(r.URL.Path)
+}
+
+func (*Handler) ownsNonGetOperations(r *http.Request) bool {
+	return isOperationsPath(r.URL.Path) && r.Method != http.MethodGet
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	routes := server.ARMRoutes(providerName, h.claims, typeWorkspaces)
+	routes = append(routes,
+		server.Route{
+			Service:    providerName,
+			Match:      server.Match{ARM: &server.ARMType{Namespace: providerName, Type: typeOperations}},
+			Owns:       h.ownsNonGetOperations,
+			Codec:      azurearm.ARM,
+			APIVersion: server.APIVersionDated,
+		},
+		server.Route{
+			Service:    providerName,
+			Match:      server.Match{Template: "/{providers}/{namespace}/{operations}", Methods: []string{http.MethodGet}},
+			Owns:       h.ownsOperations,
+			Codec:      azurearm.ARM,
+			APIVersion: server.APIVersionDatedOptional,
+		},
+	)
+
+	return routes
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
+}
+
 // ServeHTTP routes a request by the parsed ARM path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -81,6 +131,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // serveChild dispatches the child-resource routes under a workspace.
 func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	// {child}/{name}/{action} is the deepest workspace route, except for the
+	// settings of a SQL pool.
+	maxDepth := childActionDepth
+	if _, ok := findSQLPoolSetting(rp); ok {
+		maxDepth = sqlPoolSettingDepth
+	}
+
+	if azurearm.TooDeep(w, r, rp, maxDepth) {
+		return
+	}
+
 	switch {
 	case strings.EqualFold(rp.SubResource, childSQLPools):
 		h.serveSQLPool(w, r, rp)
@@ -88,62 +149,105 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 		h.serveBigDataPool(w, r, rp)
 	case strings.EqualFold(rp.SubResource, childIntRuntime):
 		h.serveIntRuntime(w, r, rp)
+	case strings.EqualFold(rp.SubResource, childSQLControl):
+		h.serveSQLControl(w, r, rp)
+	case strings.EqualFold(rp.SubResource, childFirewall):
+		h.serveFirewallRule(w, r, rp)
+	case strings.EqualFold(rp.SubResource, actionReplaceAllFirewallRules):
+		h.replaceAllFirewallRules(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unsupported Synapse sub-resource")
+		azurearm.WriteUnknownType(w, r, rp)
 	}
 }
 
-// PurgeResourceGroup deletes every Synapse workspace under sub/rg (and its
-// children, which the workspace state owns), so a resource-group delete cascades
-// into them (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	all := h.workspaces.All()
-	for k := range all {
-		if strings.EqualFold(all[k].Subscription, subscription) &&
-			strings.EqualFold(all[k].ResourceGroup, resourceGroup) {
-			h.workspaces.Delete(k)
-		}
-	}
-
-	return nil
+// workspaceRef names the workspace of an ARM path.
+func workspaceRef(rp *azurearm.ResourcePath) driver.WorkspaceRef {
+	return driver.WorkspaceRef{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Name: rp.ResourceName}
 }
 
-// wsKey is the case-insensitive store key for a workspace; workspace names are
-// unique within a subscription+resource group.
-func wsKey(sub, rg, name string) string {
-	return strings.ToLower(sub + "/" + rg + "/" + name)
-}
-
-// getWorkspace returns the workspace matching the request scope, or false.
-// Callers hold h.mu.
-func (h *Handler) getWorkspace(rp *azurearm.ResourcePath) (*workspaceState, bool) {
-	return h.workspaces.Get(wsKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName))
-}
-
-// writeParentNotFound reports a missing workspace for a child request.
-func writeParentNotFound(w http.ResponseWriter, ws string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", "workspace not found: "+ws)
-}
-
-// deleteStatus writes the ARM idempotent-delete status: 200 when a resource was
-// removed, 204 when it was already absent. Begin* delete pollers accept both.
-func deleteStatus(w http.ResponseWriter, existed bool) {
-	if existed {
-		w.WriteHeader(http.StatusOK)
+// writeErr answers a driver error. ARM names a missing workspace of a child
+// apart from a missing child.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.ReasonOf(err) == driver.ReasonParentNotFound {
+		azurearm.WriteParentNotFound(w, err)
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	azurearm.WriteCErr(w, err)
 }
 
-// createStatus is 201 for a new resource, 200 for an in-place update.
-func createStatus(created bool) int {
-	if created {
-		return http.StatusCreated
+// writeDeleted answers a delete: 200 when the resource existed, 204 when it
+// was already absent. The Begin* delete pollers accept both.
+func writeDeleted(w http.ResponseWriter, existed bool, err error) {
+	switch {
+	case err != nil:
+		writeErr(w, err)
+	case existed:
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// serveChildItem serves PUT, PATCH, GET and DELETE of one named child of a
+// workspace.
+func serveChildItem[T, R any](
+	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath,
+	put func(http.ResponseWriter, *http.Request, *azurearm.ResourcePath),
+	get func(context.Context, driver.WorkspaceRef, string) (*T, error),
+	del func(context.Context, driver.WorkspaceRef, string) (bool, error),
+	toWire func(*T) R,
+) {
+	switch r.Method {
+	case http.MethodPut, http.MethodPatch:
+		put(w, r, rp)
+	case http.MethodGet:
+		v, err := get(r.Context(), workspaceRef(rp), rp.SubResourceName)
+		writeResource(w, http.StatusOK, v, err, toWire)
+	case http.MethodDelete:
+		existed, err := del(r.Context(), workspaceRef(rp), rp.SubResourceName)
+		writeDeleted(w, existed, err)
+	default:
+		methodNotAllowed(w)
+	}
+}
+
+// writeResource answers with the wire form of one resource, or with err.
+func writeResource[T, R any](w http.ResponseWriter, status int, v *T, err error, toWire func(*T) R) {
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	return http.StatusOK
+	azurearm.WriteJSON(w, status, toWire(v))
+}
+
+// writeList answers with the {value:[...]} form of a list, or with err.
+func writeList[T, R any](w http.ResponseWriter, list []T, err error, toWire func(*T) R) {
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out := listEnvelope{Value: make([]any, 0, len(list))}
+	for i := range list {
+		out.Value = append(out.Value, toWire(&list[i]))
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, out)
+}
+
+// onlyGet reports whether r is a GET, and answers 405 when it is not.
+func onlyGet(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodGet {
+		return true
+	}
+
+	methodNotAllowed(w)
+
+	return false
+}
+
+func methodNotAllowed(w http.ResponseWriter) {
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

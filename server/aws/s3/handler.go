@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -20,28 +19,27 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
+	// serviceName is the S3 service name in SigV4 scopes, IAM actions and
+	// endpoint hostnames.
+	serviceName = "s3"
+
 	defaultMaxKeys = 1000
 	xmlns          = "http://s3.amazonaws.com/doc/2006-03-01/"
 	// maxPutObjectSize caps PutObject bodies at 5 GiB (S3 single-PUT limit).
 	maxPutObjectSize = 5 << 30
-	// maxUploadPartNumber is S3's upper bound on multipart part numbers.
-	maxUploadPartNumber = 10000
-	// minBucketNameLen / maxBucketNameLen bound a general-purpose bucket name.
-	minBucketNameLen = 3
-	maxBucketNameLen = 63
 	// storageClassStandard is S3's default storage class; it is never emitted in
 	// the x-amz-storage-class response header (real S3 omits it for STANDARD).
 	storageClassStandard = "STANDARD"
-	// defaultContentType is the Content-Type S3 assigns to an object uploaded
-	// without one. Real S3 uses "binary/octet-stream" (not the more common
-	// "application/octet-stream"), and returns it on GET/HeadObject.
-	defaultContentType = "binary/octet-stream"
+	// userMetaPrefix is the lowercase header prefix of S3 user metadata.
+	userMetaPrefix = "x-amz-meta-"
 )
 
 // Handler serves S3 REST requests against a storage.Bucket driver.
@@ -50,6 +48,8 @@ type Handler struct {
 	// versioned is set when the driver retains per-object version history; the
 	// handler then honors versioning status, ?versionId, and ListObjectVersions.
 	versioned driver.VersionedBucket
+	// versionTags is set when the driver keeps the tags of each version.
+	versionTags driver.ObjectVersionTagger
 	// rawConfig is set when the driver can persist opaque bucket-configuration
 	// sub-resource documents (policy, cors, encryption, lifecycle, website, …);
 	// the handler then round-trips PUT/GET/DELETE on them instead of treating a
@@ -74,11 +74,34 @@ type Handler struct {
 	// sub-resources, the object-lock request headers, x-amz-bucket-object-lock-
 	// enabled on create, and WORM protection on delete/overwrite.
 	objectLock driver.ObjectLockBucket
+	// tagValidator is set when the driver enforces S3 object tag rules; the
+	// handler checks an upload's x-amz-tagging set with it before writing.
+	tagValidator driver.ObjectTagValidator
+	// creator is set when the driver creates a bucket together with its
+	// CreateBucketConfiguration (region and tags) in one step.
+	creator driver.BucketCreator
+	// postPolicy is set when the driver checks the policy of a browser upload.
+	postPolicy driver.PostPolicyChecker
+	// account is set when the driver knows the buckets of the other regions.
+	account driver.AccountBuckets
+	// requests is set when the driver checks parts of a request up front.
+	requests driver.S3Requests
+	// header is set when the driver looks up one bucket.
+	header driver.BucketHeader
+	// partCopier is set when the driver copies an object into a multipart part.
+	partCopier driver.PartCopier
 }
 
 // New returns an S3 handler backed by b.
 func New(b driver.Bucket) *Handler {
 	h := &Handler{bucket: b}
+	h.versionTags, _ = b.(driver.ObjectVersionTagger)
+	h.postPolicy, _ = b.(driver.PostPolicyChecker)
+	h.account, _ = b.(driver.AccountBuckets)
+	h.requests, _ = b.(driver.S3Requests)
+	h.header, _ = b.(driver.BucketHeader)
+	h.partCopier, _ = b.(driver.PartCopier)
+
 	if vb, ok := b.(driver.VersionedBucket); ok {
 		h.versioned = vb
 	}
@@ -107,6 +130,14 @@ func New(b driver.Bucket) *Handler {
 		h.objectLock = ol
 	}
 
+	if tv, ok := b.(driver.ObjectTagValidator); ok {
+		h.tagValidator = tv
+	}
+
+	if bc, ok := b.(driver.BucketCreator); ok {
+		h.creator = bc
+	}
+
 	return h
 }
 
@@ -116,10 +147,25 @@ func md5Sum(data []byte) []byte {
 	return sum[:]
 }
 
-// Matches returns true for requests that look like S3 REST calls: no
-// X-Amz-Target header (that's JSON-RPC services like DynamoDB), no Action= in
-// the URL, and no form-encoded body (that's query-protocol services like EC2).
-func (*Handler) Matches(r *http.Request) bool {
+// Routes declares S3 twice. A request signed for S3 is S3's whatever its path,
+// so a bucket may have the name of another service's root path, such as
+// "clusters". An unsigned one names no service, so S3 is tried after every other
+// route and declines requests of other protocols or signed for another service.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsrestxml.S3(awsrestxml.S3Errors()), []server.Route{
+		{Service: serviceName, Match: server.Match{SigningName: serviceName}, Owns: claimsSigned},
+		{Service: serviceName, Catchall: true, Owns: claimsRequest},
+	})
+}
+
+// claimsSigned reports whether r, signed for S3, is for S3 itself. S3 Control
+// signs with the same name and sends the account in a header on every request.
+func claimsSigned(r *http.Request) bool {
+	return r.Header.Get("X-Amz-Account-Id") == "" && claimsRequest(r)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}
@@ -142,25 +188,11 @@ func (*Handler) Matches(r *http.Request) bool {
 	// request explicitly signed for a different service; it then reaches that
 	// service's handler or cleanly 501s. Unsigned requests carry no scope and
 	// still fall to S3, preserving path-style access for unsigned callers.
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != "s3" {
+	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != serviceName {
 		return false
 	}
 
 	return true
-}
-
-// ServeHTTP dispatches S3 REST requests based on method and path.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	bucket, key := parsePath(r.URL.Path)
-
-	switch {
-	case bucket == "":
-		h.listBuckets(w, r)
-	case key == "":
-		h.bucketOp(w, r, bucket)
-	default:
-		h.objectOp(w, r, bucket, key)
-	}
 }
 
 // parsePath extracts bucket and key from a path-style URL.
@@ -183,12 +215,12 @@ func parsePath(path string) (bucket, key string) {
 }
 
 func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
+	list := h.bucket.ListBuckets
+	if h.account != nil {
+		list = h.account.ListAccountBuckets
 	}
 
-	buckets, err := h.bucket.ListBuckets(r.Context())
+	buckets, err := list(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -196,7 +228,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 
 	result := listAllMyBucketsResult{
 		Xmlns: xmlns,
-		Owner: aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"},
+		Owner: aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName},
 	}
 	for _, b := range buckets {
 		result.Buckets = append(result.Buckets, bucketXML{
@@ -207,231 +239,127 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 	wire.WriteXML(w, http.StatusOK, result)
 }
 
-func (h *Handler) bucketOp(w http.ResponseWriter, r *http.Request, bucket string) {
-	q := r.URL.Query()
-
-	switch {
-	case q.Has("tagging"):
-		h.bucketTaggingOp(w, r, bucket)
-		return
-	case q.Has("notification"):
-		h.bucketNotificationOp(w, r, bucket)
-		return
-	case q.Has("versioning"):
-		h.bucketVersioningOp(w, r, bucket)
-		return
-	case q.Has("uploads"):
-		// GET /{bucket}?uploads => ListMultipartUploads. Any other method on the
-		// sub-resource is rejected rather than falling through to create/delete
-		// the bucket (which would ignore the ?uploads sub-resource entirely).
-		if r.Method == http.MethodGet {
-			h.listMultipartUploads(w, r, bucket)
-			return
-		}
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed on ?uploads")
-		return
-	case q.Has("versions"):
-		// GET /{bucket}?versions => ListObjectVersions (see note above re: fallthrough).
-		if r.Method == http.MethodGet {
-			h.listObjectVersions(w, r, bucket)
-			return
-		}
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed on ?versions")
-		return
-	case q.Has("delete"):
-		// POST /{bucket}?delete => DeleteObjects (batch delete). Without this the
-		// request falls through to the method switch and 405s, breaking
-		// `aws s3 rm --recursive`, SDK batch delete, and Terraform force_destroy.
-		h.deleteObjects(w, r, bucket)
-		return
-	case q.Has("acl"):
-		// GET returns a canned ACL; a PUT is a no-op so it does NOT fall through
-		// to createBucket (which 409s); see aclOp.
-		h.aclOp(w, r)
-		return
-	}
-
-	// Read-only bucket configuration sub-resources (policy, cors, encryption,
-	// location, …) that IaC clients read after create; without these the request
-	// would fall through to ListObjects and the client fails to parse it.
-	if sub := configSubresourceKey(q); sub != "" {
-		h.bucketConfigOp(w, r, bucket, sub)
-		return
-	}
-
-	switch r.Method {
-	case http.MethodPut:
-		h.createBucket(w, r, bucket)
-	case http.MethodDelete:
-		h.deleteBucket(w, r, bucket)
-	case http.MethodGet:
-		h.listObjects(w, r, bucket)
-	case http.MethodHead:
-		h.headBucket(w, r, bucket)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
 // headBucket answers HEAD /{bucket}: 200 if the bucket exists, 404 otherwise.
 // It backs the SDK's HeadBucket / bucket-exists waiters.
 func (h *Handler) headBucket(w http.ResponseWriter, r *http.Request, bucket string) {
-	buckets, err := h.bucket.ListBuckets(r.Context())
+	info, err := h.bucketInfo(r.Context(), bucket)
+	if err != nil && !cerrors.IsNotFound(err) {
+		writeErr(w, err)
+		return
+	}
+
+	if err == nil {
+		// Real S3 returns the bucket's region on a 200 HeadBucket; the SDK reads
+		// it into HeadBucketOutput.BucketRegion.
+		w.Header().Set("X-Amz-Bucket-Region", info.Region)
+		w.WriteHeader(http.StatusOK)
+
+		return
+	}
+
+	// HEAD carries no body, so the SDK infers NoSuchBucket from the 404 status.
+	w.WriteHeader(bucketErrorTable().Codes[cerrors.NotFound].Status)
+}
+
+// putBucketTagging replaces the bucket's tag set (PUT /{bucket}?tagging).
+func (h *Handler) putBucketTagging(w http.ResponseWriter, r *http.Request, bucket string) {
+	var body tagging
+	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
+		return
+	}
+
+	tags, err := tagSetMap(body.TagSet)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	for _, b := range buckets {
-		if b.Name == bucket {
-			region := b.Region
-			if region == "" {
-				region = usEast1
-			}
-			// Real S3 returns the bucket's region on a 200 HeadBucket; the SDK reads
-			// it into HeadBucketOutput.BucketRegion.
-			w.Header().Set("X-Amz-Bucket-Region", region)
-			w.WriteHeader(http.StatusOK)
-			return
-		}
+	if err := h.bucket.PutBucketTagging(r.Context(), bucket, tags); err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	// HEAD carries no body, so the SDK infers NoSuchBucket from the 404 status.
-	w.WriteHeader(http.StatusNotFound)
+	w.WriteHeader(http.StatusNoContent)
 }
 
-// bucketTaggingOp dispatches PUT/GET/DELETE for the bucket ?tagging
-// sub-resource. Without this, a PUT ?tagging fell through to CreateBucket and
-// failed with BucketAlreadyOwnedByYou.
-func (h *Handler) bucketTaggingOp(w http.ResponseWriter, r *http.Request, bucket string) {
-	switch r.Method {
-	case http.MethodPut:
-		var body tagging
-		if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
-			return
-		}
-
-		tags := make(map[string]string, len(body.TagSet))
-		for _, t := range body.TagSet {
-			tags[t.Key] = t.Value
-		}
-
-		if err := h.bucket.PutBucketTagging(r.Context(), bucket, tags); err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	case http.MethodGet:
-		tags, err := h.bucket.GetBucketTagging(r.Context(), bucket)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		// Real S3 has no "empty tag set" state: a bucket with no tags configured
-		// answers GetBucketTagging with 404 NoSuchTagSet, not an empty <TagSet/>.
-		// Returning an empty 200 diverged from the documented special error and
-		// tripped SDK callers that key off NoSuchTagSet to detect absence.
-		if len(tags) == 0 {
-			writeError(w, http.StatusNotFound, "NoSuchTagSet", "The TagSet does not exist")
-			return
-		}
-
-		resp := tagging{Xmlns: xmlns}
-
-		keys := make([]string, 0, len(tags))
-		for k := range tags {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-
-		for _, k := range keys {
-			resp.TagSet = append(resp.TagSet, tagXML{Key: k, Value: tags[k]})
-		}
-
-		wire.WriteXML(w, http.StatusOK, resp)
-	case http.MethodDelete:
-		if err := h.bucket.DeleteBucketTagging(r.Context(), bucket); err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+// getBucketTagging returns the bucket's tag set (GET /{bucket}?tagging).
+func (h *Handler) getBucketTagging(w http.ResponseWriter, r *http.Request, bucket string) {
+	tags, err := h.bucket.GetBucketTagging(r.Context(), bucket)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
+
+	// Real S3 has no "empty tag set" state: a bucket with no tags configured
+	// answers GetBucketTagging with 404 NoSuchTagSet, not an empty <TagSet/>.
+	// Returning an empty 200 diverged from the documented special error and
+	// tripped SDK callers that key off NoSuchTagSet to detect absence.
+	if len(tags) == 0 {
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchTagSet", "The TagSet does not exist"))
+		return
+	}
+
+	resp := tagging{Xmlns: xmlns}
+
+	keys := make([]string, 0, len(tags))
+	for k := range tags {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		resp.TagSet = append(resp.TagSet, tagXML{Key: k, Value: tags[k]})
+	}
+
+	wire.WriteXML(w, http.StatusOK, resp)
+}
+
+// deleteBucketTagging removes the bucket's tag set (DELETE /{bucket}?tagging).
+func (h *Handler) deleteBucketTagging(w http.ResponseWriter, r *http.Request, bucket string) {
+	if err := h.bucket.DeleteBucketTagging(r.Context(), bucket); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // usEast1 is the region where CreateBucket is idempotent for the owner.
 const usEast1 = "us-east-1"
 
-// validBucketName reports whether name satisfies S3's general-purpose bucket
-// naming rules: 3-63 chars; lowercase letters, digits, hyphens and dots only;
-// begins and ends with a letter or digit; no adjacent periods; not formatted as
-// an IP address. See
-// https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html
-func validBucketName(name string) bool {
-	if len(name) < minBucketNameLen || len(name) > maxBucketNameLen {
-		return false
-	}
-
-	if net.ParseIP(name) != nil {
-		return false
-	}
-
-	for i := 0; i < len(name); i++ {
-		if !validBucketNameChar(name, i) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validBucketNameChar reports whether name[i] is legal at its position: an
-// interior-only hyphen/dot (no leading/trailing, no adjacent periods) or a
-// lowercase alphanumeric.
-func validBucketNameChar(name string, i int) bool {
-	c := name[i]
-
-	if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
-		return true
-	}
-
-	if c != '-' && c != '.' {
-		return false
-	}
-
-	if i == 0 || i == len(name)-1 {
-		return false
-	}
-
-	return c != '.' || name[i-1] != '.'
-}
-
 // maxCreateBucketBody caps the CreateBucketConfiguration document.
 const maxCreateBucketBody = 1 << 16
 
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket string) {
-	if !validBucketName(bucket) {
-		writeError(w, http.StatusBadRequest, "InvalidBucketName", "The specified bucket is not valid.")
+	if err := checkBucketName(bucket); err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	region := parseLocationConstraint(r)
+	cfg := parseCreateBucketConfiguration(r)
 
-	if err := h.createBucketInRegion(r.Context(), bucket, region); err != nil {
+	tags, err := tagSetMap(cfg.Tags)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.createBucketWithConfig(r.Context(), bucket, cfg.LocationConstraint, tags); err != nil {
 		// In us-east-1 (the global endpoint) re-creating a bucket you already own
 		// is idempotent and returns 200; every other region returns 409
 		// BucketAlreadyOwnedByYou. cloudemu models a single account, so an existing
 		// bucket is always same-owner and the region alone decides.
-		if cerrors.IsAlreadyExists(err) && h.bucketRegion(r.Context(), bucket) == usEast1 {
-			w.Header().Set("Location", "/"+bucket)
-			w.WriteHeader(http.StatusOK)
-			return
+		if cerrors.IsAlreadyExists(err) {
+			if info, lookupErr := h.bucketInfo(r.Context(), bucket); lookupErr == nil && info.Region == usEast1 {
+				w.Header().Set("Location", "/"+bucket)
+				w.WriteHeader(http.StatusOK)
+
+				return
+			}
 		}
+
 		writeErr(w, err)
 		return
 	}
@@ -449,68 +377,82 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket st
 	w.WriteHeader(http.StatusOK)
 }
 
-// createBucketInRegion honors a CreateBucketConfiguration.LocationConstraint
-// when the driver supports RegionalBucket, so GetBucketLocation reports it back.
-func (h *Handler) createBucketInRegion(ctx context.Context, bucket, region string) error {
+// createBucketWithConfig creates the bucket with its CreateBucketConfiguration:
+// the LocationConstraint region (reported back by GetBucketLocation) and the
+// Tags set. A driver that creates and tags in one step validates the tags
+// before the bucket exists; otherwise the bucket is created, then tagged.
+func (h *Handler) createBucketWithConfig(ctx context.Context, bucket, region string, tags map[string]string) error {
+	if h.creator != nil {
+		return h.creator.CreateBucketWithOptions(ctx, bucket, driver.CreateBucketOptions{Region: region, Tags: tags})
+	}
+
+	var err error
 	if region != "" && h.regional != nil {
-		return h.regional.CreateBucketInRegion(ctx, bucket, region)
+		err = h.regional.CreateBucketInRegion(ctx, bucket, region)
+	} else {
+		err = h.bucket.CreateBucket(ctx, bucket)
 	}
 
-	return h.bucket.CreateBucket(ctx, bucket)
+	if err != nil || len(tags) == 0 {
+		return err
+	}
+
+	return h.bucket.PutBucketTagging(ctx, bucket, tags)
 }
 
-// parseLocationConstraint extracts CreateBucketConfiguration.LocationConstraint
-// from a CreateBucket body, or "" when absent/unparseable (which denotes
-// us-east-1).
-func parseLocationConstraint(r *http.Request) string {
+// parseCreateBucketConfiguration reads the CreateBucketConfiguration body of a
+// CreateBucket. An absent or unparseable body is the zero configuration (an
+// empty LocationConstraint denotes us-east-1).
+func parseCreateBucketConfiguration(r *http.Request) createBucketConfiguration {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBucketBody))
-	if err != nil || len(body) == 0 {
-		return ""
+	if err != nil {
+		return createBucketConfiguration{}
 	}
 
+	return decodeCreateBucketConfiguration(body)
+}
+
+func decodeCreateBucketConfiguration(body []byte) createBucketConfiguration {
 	var cfg createBucketConfiguration
+
+	if len(body) == 0 {
+		return cfg
+	}
+
 	if err := xml.Unmarshal(body, &cfg); err != nil {
-		return ""
+		return createBucketConfiguration{}
 	}
 
-	return cfg.LocationConstraint
+	return cfg
 }
 
-// bucketRegion returns the region of an existing bucket, or "" if it can't be
-// determined. An empty LocationConstraint is equivalent to us-east-1.
-func (h *Handler) bucketRegion(ctx context.Context, bucket string) string {
-	buckets, err := h.bucket.ListBuckets(ctx)
-	if err != nil {
-		return ""
+// tagSetMap turns a request TagSet into a tag map. S3 rejects a set that names
+// the same key twice with 400 InvalidTag.
+func tagSetMap(set []tagXML) (map[string]string, error) {
+	if len(set) == 0 {
+		return nil, nil
 	}
 
-	for _, b := range buckets {
-		if b.Name == bucket {
-			if b.Region == "" {
-				return usEast1
-			}
-			return b.Region
+	tags := make(map[string]string, len(set))
+
+	for _, t := range set {
+		if _, dup := tags[t.Key]; dup {
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.S3ReasonInvalidTag, "Cannot provide multiple Tags with the same key")
 		}
+
+		tags[t.Key] = t.Value
 	}
 
-	return ""
+	return tags, nil
 }
 
-// bucketExists reports whether a bucket with the given name exists. Used by
-// bucket-scoped sub-resources that must 404 NoSuchBucket for an absent bucket.
-func (h *Handler) bucketExists(ctx context.Context, bucket string) bool {
-	buckets, err := h.bucket.ListBuckets(ctx)
-	if err != nil {
-		return false
+// bucketInfo looks up one bucket. Its Region is always set.
+func (h *Handler) bucketInfo(ctx context.Context, bucket string) (*driver.BucketInfo, error) {
+	if h.header == nil {
+		return nil, cerrors.New(cerrors.Unimplemented, "looking up a bucket is not supported")
 	}
 
-	for _, b := range buckets {
-		if b.Name == bucket {
-			return true
-		}
-	}
-
-	return false
+	return h.header.HeadBucket(ctx, bucket)
 }
 
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, bucket string) {
@@ -522,169 +464,36 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, bucket st
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// wantsOwner reports whether an <Owner> element belongs on each listed object.
-// ListObjects v1 always includes it; only ListObjectsV2 (list-type=2) gates it
-// behind fetch-owner=true, omitting it by default.
-func wantsOwner(q url.Values) bool {
-	return q.Get("list-type") != "2" || q.Get("fetch-owner") == "true"
-}
-
-func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
-	q := r.URL.Query()
-
-	// A client-supplied continuation-token (ListObjectsV2) or marker
-	// (ListObjects v1) both resume paging; accept either.
-	pageToken := q.Get("continuation-token")
-	if pageToken == "" {
-		pageToken = q.Get("marker")
-	}
-
-	opts := driver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-		PageToken: pageToken,
-		// start-after (ListObjectsV2) begins the listing strictly after this key.
-		StartAfter: q.Get("start-after"),
-	}
-
-	// max-keys caps the page; an absent or unparseable value leaves the driver
-	// default in place. Previously ignored, so large buckets never truncated.
-	maxKeys := defaultMaxKeys
-	if v := q.Get("max-keys"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			opts.MaxKeys = n
-			maxKeys = n
-		}
-	}
-
-	result, err := h.bucket.ListObjects(r.Context(), bucket, opts)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	resp := listBucketResult{
-		Xmlns:       xmlns,
-		Name:        bucket,
-		Prefix:      opts.Prefix,
-		Delimiter:   opts.Delimiter,
-		MaxKeys:     maxKeys,
-		IsTruncated: result.IsTruncated,
-		// KeyCount counts returned keys AND rolled-up common prefixes, matching
-		// real S3 (a delimited listing reports both under KeyCount).
-		KeyCount: len(result.Objects) + len(result.CommonPrefixes),
-		// S3 echoes StartAfter in the response when it was sent with the request.
-		StartAfter: opts.StartAfter,
-	}
-
-	if result.NextPageToken != "" {
-		resp.NextContinuationToken = result.NextPageToken
-	}
-
-	var owner *aclOwnerXML
-	if wantsOwner(q) {
-		owner = &aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"}
-	}
-
-	for i := range result.Objects {
-		obj := &result.Objects[i]
-		resp.Contents = append(resp.Contents, objectXML{
-			Key:          obj.Key,
-			LastModified: obj.LastModified,
-			ETag:         fmt.Sprintf("%q", obj.ETag),
-			Size:         int(obj.Size),
-			StorageClass: storageClassOrDefault(obj.StorageClass),
-			Owner:        owner,
-		})
-	}
-
-	for _, p := range result.CommonPrefixes {
-		resp.CommonPrefixes = append(resp.CommonPrefixes, prefixXML{Prefix: p})
-	}
-
-	wire.WriteXML(w, http.StatusOK, resp)
-}
-
-func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if h.objectSubresourceOp(w, r, bucket, key) {
-		return
-	}
-
-	switch r.Method {
-	case http.MethodPut:
-		if r.Header.Get("X-Amz-Copy-Source") != "" {
-			h.copyObject(w, r, bucket, key)
-		} else {
-			h.putObject(w, r, bucket, key)
-		}
-	case http.MethodGet:
-		h.getObject(w, r, bucket, key)
-	case http.MethodHead:
-		h.headObject(w, r, bucket, key)
-	case http.MethodDelete:
-		h.deleteObject(w, r, bucket, key)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
-// objectSubresourceOp dispatches the object-level sub-resource operations
-// selected by a query key (?attributes, ?tagging, ?retention, ?legal-hold,
-// ?uploads, ?uploadId, ?acl). It returns true when it handled the request; false
-// lets objectOp fall through to the plain method switch (GET/PUT/HEAD/DELETE).
-func (h *Handler) objectSubresourceOp(w http.ResponseWriter, r *http.Request, bucket, key string) bool {
-	q := r.URL.Query()
-
-	switch {
-	case q.Has("attributes"):
-		// GET /{bucket}/{key}?attributes => GetObjectAttributes. Without this it
-		// falls through to getObject and the SDK decodes an object body as the
-		// attributes response, reading zero-valued attributes.
-		h.getObjectAttributes(w, r, bucket, key)
-	case q.Has("tagging"):
-		h.objectTaggingOp(w, r, bucket, key)
-	case q.Has("retention"):
-		h.objectRetentionOp(w, r, bucket, key)
-	case q.Has("legal-hold"):
-		h.objectLegalHoldOp(w, r, bucket, key)
-	case q.Has("uploads"):
-		// POST /{bucket}/{key}?uploads => CreateMultipartUpload. Any other method
-		// is rejected rather than falling through to a plain object PUT/GET/DELETE.
-		if r.Method == http.MethodPost {
-			h.createMultipartUpload(w, r, bucket, key)
-		} else {
-			writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed on ?uploads")
-		}
-	case q.Has("uploadId"):
-		h.multipartUploadOp(w, r, bucket, key, q.Get("uploadId"))
-	case q.Has("acl"):
-		// GET returns a canned ACL; a PUT/DELETE is a no-op so it does NOT fall
-		// through to putObject and overwrite the object with the ACL body.
-		h.aclOp(w, r)
-	default:
-		return false
-	}
-
-	return true
-}
-
 func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	limited := http.MaxBytesReader(w, r.Body, maxPutObjectSize)
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "IncompleteBody", "could not read body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IncompleteBody", "could not read body"))
+		return
+	}
+
+	if !checkContentMD5(w, r.Header, data) {
+		return
+	}
+
+	// The x-amz-tagging tag set is checked before the write so a rejected tag
+	// set never leaves a stored object behind.
+	tags, ok := h.putTags(w, r)
+	if !ok {
+		return
+	}
+
+	lock, ok := h.parsePutObjectLock(w, r)
+	if !ok {
 		return
 	}
 
 	contentType := r.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = defaultContentType
-	}
 
 	metadata := extractMetadata(r.Header)
 
-	etag, versionID, ok := h.storePut(w, r, bucket, key, data, contentType, metadata)
+	etag, versionID, ok := h.storePut(w, r, bucket, key, data, contentType, metadata, lock)
 	if !ok {
 		return // error response already written
 	}
@@ -695,13 +504,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key 
 
 	// x-amz-tagging sets the object's tag set at upload time; apply it so
 	// GetObjectTagging returns it (real S3 stores it atomically with the object).
-	if !h.applyPutTagging(w, r, bucket, key) {
-		return
-	}
-
-	// x-amz-object-lock-mode / -retain-until-date / -legal-hold stamp Object Lock
-	// on the just-written version (real S3 stores it atomically with the object).
-	if !h.applyPutObjectLock(w, r, bucket, key, versionID) {
+	if !h.applyPutTagging(w, r, bucket, key, tags) {
 		return
 	}
 
@@ -711,26 +514,42 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key 
 		w.Header().Set("X-Amz-Version-Id", versionID)
 	}
 
+	if up := postUploadOf(r.Context()); up != nil {
+		up.respond(w, r, bucket, key)
+		return
+	}
+
 	w.WriteHeader(http.StatusOK)
 }
 
 // storePut writes the object, routing through the atomic conditional-write path
 // when an If-None-Match/If-Match header is present and the driver supports it.
-// On failure it writes the error response and returns ok=false; otherwise it
-// returns the stored object's ETag and version id.
+// lock (nil = none) is the request's Object Lock settings, written with the
+// object. On failure it writes the error response and returns ok=false;
+// otherwise it returns the stored object's ETag and version id.
 func (h *Handler) storePut(
 	w http.ResponseWriter, r *http.Request, bucket, key string,
-	data []byte, contentType string, metadata map[string]string,
+	data []byte, contentType string, metadata map[string]string, lock *driver.ObjectLockSettings,
 ) (etag, versionID string, ok bool) {
 	ifNoneMatch := r.Header.Get("If-None-Match")
 	ifMatch := r.Header.Get("If-Match")
 
 	if (ifNoneMatch != "" || ifMatch != "") && h.conditional != nil {
-		return h.storePutConditional(w, r, bucket, key, data, contentType, metadata, ifNoneMatch, ifMatch)
+		etag, versionID, ok = h.storePutConditional(w, r, bucket, key, data, contentType, metadata, ifNoneMatch, ifMatch)
+		if ok && !h.applyLockAfterWrite(w, r, bucket, key, versionID, lock) {
+			return "", "", false
+		}
+
+		return etag, versionID, ok
 	}
 
-	if err := h.putObjectData(r, bucket, key, data, contentType, metadata); err != nil {
-		writeErr(w, err)
+	if err := h.putObjectData(r, bucket, key, data, contentType, metadata, lock); err != nil {
+		if lock != nil {
+			writeObjectLockErr(w, err)
+		} else {
+			writeErr(w, err)
+		}
+
 		return "", "", false
 	}
 
@@ -747,14 +566,19 @@ func (h *Handler) storePut(
 	return etag, versionID, true
 }
 
-// putObjectData writes the object, routing through the system-properties
-// capability (recording Cache-Control/Content-Encoding/… and storage class)
-// when the driver and the request supply them, and falling back to the plain
-// PutObject otherwise.
+// putObjectData writes the object, routing through the Object Lock capability
+// when the request sets lock headers, the system-properties capability
+// (recording Cache-Control/Content-Encoding/… and storage class) when the
+// driver and the request supply them, and the plain PutObject otherwise.
 func (h *Handler) putObjectData(
 	r *http.Request, bucket, key string, data []byte, contentType string, metadata map[string]string,
+	lock *driver.ObjectLockSettings,
 ) error {
 	props := extractSystemProps(r.Header)
+	if lock != nil {
+		return h.objectLock.PutObjectWithLock(r.Context(), bucket, key, data, contentType, metadata, &props, *lock)
+	}
+
 	if h.sysProps != nil && props != (driver.ObjectSystemProps{}) {
 		return h.sysProps.PutObjectWithSystemProps(r.Context(), bucket, key, data, contentType, metadata, &props)
 	}
@@ -773,8 +597,8 @@ func (h *Handler) storePutConditional(
 	info, err := h.conditional.PutObjectConditional(r.Context(), bucket, key, data, contentType, metadata, pre)
 	if err != nil {
 		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusPreconditionFailed, "PreconditionFailed",
-				"At least one of the preconditions you specified did not hold.")
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "PreconditionFailed",
+				"At least one of the preconditions you specified did not hold."))
 
 			return "", "", false
 		}
@@ -787,10 +611,35 @@ func (h *Handler) storePutConditional(
 	return info.ETag, info.VersionID, true
 }
 
+// putTags parses the x-amz-tagging header of an upload and, when the driver
+// enforces tag rules, validates it. It returns false after writing the error.
+func (h *Handler) putTags(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
+	tags, err := parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
+	if err != nil {
+		writeErr(w, err)
+		return nil, false
+	}
+
+	if err := h.validateObjectTags(tags); err != nil {
+		writeErr(w, err)
+		return nil, false
+	}
+
+	return tags, true
+}
+
+// validateObjectTags applies the driver's object tag rules, if it has any.
+func (h *Handler) validateObjectTags(tags map[string]string) error {
+	if len(tags) == 0 || h.tagValidator == nil {
+		return nil
+	}
+
+	return h.tagValidator.ValidateObjectTags(tags)
+}
+
 // applyPutTagging stores the x-amz-tagging tag set on the just-written object.
 // It returns false (after writing the error response) if the driver rejects it.
-func (h *Handler) applyPutTagging(w http.ResponseWriter, r *http.Request, bucket, key string) bool {
-	tags := parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
+func (h *Handler) applyPutTagging(w http.ResponseWriter, r *http.Request, bucket, key string, tags map[string]string) bool {
 	if len(tags) == 0 {
 		return true
 	}
@@ -860,8 +709,7 @@ func (*Handler) writeRangedObject(w http.ResponseWriter, obj *driver.Object, hea
 	switch outcome {
 	case rangeUnsatisfiable:
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", total))
-		writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange",
-			"The requested range is not satisfiable")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRange", "The requested range is not satisfiable"))
 	case rangeOK:
 		writeObjectHeaders(w, &obj.Info, end-start+1)
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
@@ -985,11 +833,6 @@ func (h *Handler) headObject(w http.ResponseWriter, r *http.Request, bucket, key
 // x-amz-object-attributes header, plus the Last-Modified and version-id headers.
 // A missing object is NoSuchKey; a missing bucket is NoSuchBucket.
 func (h *Handler) getObjectAttributes(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
 	versionID := r.URL.Query().Get("versionId")
 
 	var (
@@ -1066,8 +909,8 @@ func handleReadConditions(w http.ResponseWriter, hdr http.Header, info *driver.O
 		writeNotModified(w, info)
 		return true
 	case condPreconditionFailed:
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed",
-			"At least one of the preconditions you specified did not hold.")
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "PreconditionFailed",
+			"At least one of the preconditions you specified did not hold."))
 		return true
 	case condProceed:
 		return false
@@ -1164,10 +1007,18 @@ func writeObjectHeaders(w http.ResponseWriter, info *driver.ObjectInfo, size int
 		w.Header().Set("X-Amz-Delete-Marker", "true")
 	}
 
+	if v := restoreHeader(info.Restore); v != "" {
+		w.Header().Set("X-Amz-Restore", v)
+	}
+
 	writeSystemPropHeaders(w, info)
 
+	// Real S3 sends user metadata headers in lowercase (x-amz-meta-<key>).
+	// Header().Set would canonicalize the name to X-Amz-Meta-Key, and clients
+	// that take the metadata key from the raw header name (botocore, the aws
+	// CLI) would read it back with changed case, so write the key verbatim.
 	for k, v := range info.Metadata {
-		w.Header().Set("X-Amz-Meta-"+k, v)
+		w.Header()[userMetaPrefix+k] = []string{v}
 	}
 }
 
@@ -1288,13 +1139,13 @@ type deleteResultXML struct {
 func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, bucket string) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDeleteBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
 	var req deleteObjectsRequest
 	if err := xml.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "malformed Delete request")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "malformed Delete request"))
 		return
 	}
 
@@ -1332,6 +1183,8 @@ func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, bucket s
 // of every bucket/object (no per-account ACLs are modeled).
 const cannedOwnerID = "cloudemu00000000000000000000000000000000000000000000000000000000"
 
+const cannedOwnerName = "cloudemu"
+
 type aclOwnerXML struct {
 	ID          string `xml:"ID"`
 	DisplayName string `xml:"DisplayName"`
@@ -1354,22 +1207,17 @@ type accessControlPolicyXML struct {
 	Grants  []aclGrantXML `xml:"AccessControlList>Grant"`
 }
 
-// aclOp answers ?acl on a bucket or object. GET returns a canned
-// full-control-to-owner ACL; any write is accepted as a no-op. The point is to
-// stop a PUT ?acl from falling through and overwriting the object/bucket, and a
-// GET ?acl from returning object bytes instead of an ACL document.
-func (h *Handler) aclOp(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	owner := aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"}
+// writeCannedACL answers GetBucketAcl and GetObjectAcl with a canned
+// full-control-to-owner ACL. A PUT ?acl is accepted as a no-op, so it neither
+// falls through and overwrites the object or bucket, nor returns object bytes
+// instead of an ACL document.
+func writeCannedACL(w http.ResponseWriter) {
+	owner := aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName}
 	wire.WriteXML(w, http.StatusOK, accessControlPolicyXML{
 		Xmlns: xmlns,
 		Owner: owner,
 		Grants: []aclGrantXML{{
-			Grantee:    aclGranteeXML{ID: cannedOwnerID, DisplayName: "cloudemu"},
+			Grantee:    aclGranteeXML{ID: cannedOwnerID, DisplayName: cannedOwnerName},
 			Permission: "FULL_CONTROL",
 		}},
 	})
@@ -1400,20 +1248,17 @@ func (h *Handler) deleteOneObject(
 func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	srcBucket, srcKey, srcVersionID := parseCopySource(r.Header.Get("X-Amz-Copy-Source"))
 	if srcBucket == "" || srcKey == "" {
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "invalid copy source")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid copy source"))
 		return
 	}
 
-	replace := strings.EqualFold(r.Header.Get("X-Amz-Metadata-Directive"), "REPLACE")
+	req := buildCopyRequest(r.Header, bucket, key, driver.CopySource{Bucket: srcBucket, Key: srcKey}, srcVersionID)
 
-	// Copying an object onto itself with the default COPY directive, the current
-	// version, and no metadata change is illegal; S3 answers 400 InvalidRequest.
-	if isIllegalSelfCopy(replace, srcVersionID, srcBucket, srcKey, bucket, key) {
-		writeError(w, http.StatusBadRequest, "InvalidRequest",
-			"This copy request is illegal because it is trying to copy an object to itself without "+
-				"changing the object's metadata, storage class, website redirect location or encryption attributes.")
-
-		return
+	if h.requests != nil {
+		if err := h.requests.CheckCopy(req); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	if h.copier == nil {
@@ -1421,7 +1266,10 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 		return
 	}
 
-	req := buildCopyRequest(r, bucket, key, driver.CopySource{Bucket: srcBucket, Key: srcKey}, srcVersionID, replace)
+	if err := applyCopyTagging(req, r.Header); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	res, err := h.copier.CopyObjectV2(r.Context(), req)
 	if err != nil {
@@ -1432,43 +1280,65 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 	writeCopyResult(w, res)
 }
 
-// isIllegalSelfCopy reports whether a copy is a no-op self-copy: same key, the
-// default COPY directive, and the current source version. S3 rejects it.
-func isIllegalSelfCopy(replace bool, srcVersionID, srcBucket, srcKey, dstBucket, dstKey string) bool {
-	return !replace && srcVersionID == "" && srcBucket == dstBucket && srcKey == dstKey
+// changesAttributes reports whether the copy headers name a website redirect
+// location or encryption.
+func changesAttributes(h http.Header) bool {
+	for _, hdr := range []string{
+		"X-Amz-Website-Redirect-Location",
+		"X-Amz-Server-Side-Encryption",
+		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id",
+		"X-Amz-Server-Side-Encryption-Customer-Algorithm",
+	} {
+		if h.Get(hdr) != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // buildCopyRequest assembles a CopyObjectRequest from the copy headers: the
 // metadata directive and (for REPLACE) the replacement metadata/content-type,
 // plus the copy-source preconditions.
-func buildCopyRequest(
-	r *http.Request, dstBucket, dstKey string, src driver.CopySource, srcVersionID string, replace bool,
-) *driver.CopyObjectRequest {
+func buildCopyRequest(hdr http.Header, dstBucket, dstKey string, src driver.CopySource, srcVersionID string) *driver.CopyObjectRequest {
 	req := &driver.CopyObjectRequest{
-		DstBucket: dstBucket, DstKey: dstKey, Src: src,
-		SrcVersionID: srcVersionID, ReplaceMetadata: replace,
+		DstBucket: dstBucket, DstKey: dstKey, Src: src, SrcVersionID: srcVersionID,
+		ReplaceMetadata:   strings.EqualFold(hdr.Get("X-Amz-Metadata-Directive"), "REPLACE"),
+		ChangesAttributes: changesAttributes(hdr),
 	}
 
-	if replace {
-		req.Metadata = extractMetadata(r.Header)
-		req.ContentType = r.Header.Get("Content-Type")
-		req.SystemProps = extractSystemProps(r.Header)
+	if req.ReplaceMetadata {
+		req.Metadata = extractMetadata(hdr)
+		req.ContentType = hdr.Get("Content-Type")
+		req.SystemProps = extractSystemProps(hdr)
 	}
 
 	// The destination storage class always comes from x-amz-storage-class (never
 	// inherited from the source), regardless of the metadata directive.
-	req.SystemProps.StorageClass = r.Header.Get("X-Amz-Storage-Class")
+	req.SystemProps.StorageClass = hdr.Get("X-Amz-Storage-Class")
 
-	// x-amz-tagging-directive: REPLACE takes the destination tag set from the
-	// x-amz-tagging header; the default COPY inherits the source object's tags.
-	if strings.EqualFold(r.Header.Get("X-Amz-Tagging-Directive"), "REPLACE") {
-		req.ReplaceTags = true
-		req.Tags = parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
-	}
-
-	applyCopyConditions(req, r.Header)
+	applyCopyConditions(req, hdr)
 
 	return req
+}
+
+// applyCopyTagging reads the x-amz-tagging-directive: REPLACE takes the
+// destination tag set from the x-amz-tagging header; the default COPY inherits
+// the source object's tags.
+func applyCopyTagging(req *driver.CopyObjectRequest, hdr http.Header) error {
+	if !strings.EqualFold(hdr.Get("X-Amz-Tagging-Directive"), "REPLACE") {
+		return nil
+	}
+
+	tags, err := parseTaggingHeader(hdr.Get("X-Amz-Tagging"))
+	if err != nil {
+		return err
+	}
+
+	req.ReplaceTags = true
+	req.Tags = tags
+
+	return nil
 }
 
 // writeCopyResult writes a CopyObject success: the version-id headers plus the
@@ -1549,58 +1419,6 @@ func applyCopyConditions(req *driver.CopyObjectRequest, hdr http.Header) {
 	}
 }
 
-// evalCopySourceConditions evaluates the x-amz-copy-source-if-* request headers
-// against a resolved source object, returning a FailedPrecondition error (mapped
-// to 412 by writeCopyErr) when a precondition is not satisfied. UploadPartCopy
-// honors the same four copy-source conditions as CopyObject, including the
-// documented combined-precedence override where a true if-match overrides a
-// false if-unmodified-since.
-func evalCopySourceConditions(hdr http.Header, etag, lastModified string) error {
-	etag = strings.Trim(etag, `"`)
-	ifMatch := hdr.Get("X-Amz-Copy-Source-If-Match")
-	ifNoneMatch := hdr.Get("X-Amz-Copy-Source-If-None-Match")
-
-	if ifMatch != "" && !copySourceETagMatches(ifMatch, etag) {
-		return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-match precondition failed")
-	}
-
-	if ifNoneMatch != "" && copySourceETagMatches(ifNoneMatch, etag) {
-		return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-none-match precondition failed")
-	}
-
-	skipUnmodified := ifMatch != "" && copySourceETagMatches(ifMatch, etag)
-
-	return evalCopySourceTimeConditions(hdr, lastModified, skipUnmodified)
-}
-
-// evalCopySourceTimeConditions evaluates the two time-based copy-source headers.
-func evalCopySourceTimeConditions(hdr http.Header, lastModified string, skipUnmodified bool) error {
-	mod, err := time.Parse(time.RFC3339, lastModified)
-	if err != nil {
-		return nil // an unparseable timestamp can't be evaluated; don't block the copy
-	}
-
-	if v := hdr.Get("X-Amz-Copy-Source-If-Unmodified-Since"); v != "" && !skipUnmodified {
-		if t, perr := http.ParseTime(v); perr == nil && mod.After(t) {
-			return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-unmodified-since precondition failed")
-		}
-	}
-
-	if v := hdr.Get("X-Amz-Copy-Source-If-Modified-Since"); v != "" {
-		if t, perr := http.ParseTime(v); perr == nil && !mod.After(t) {
-			return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-modified-since precondition failed")
-		}
-	}
-
-	return nil
-}
-
-// copySourceETagMatches reports whether a copy-source-if-[none-]match header
-// value matches the source ETag.
-func copySourceETagMatches(header, etag string) bool {
-	return etagHeaderMatches(header, etag)
-}
-
 // etagHeaderMatches reports whether an If-[None-]Match header value matches the
 // object ETag: "*" matches any object; otherwise a quote-insensitive,
 // case-insensitive comparison. The caller must pass an unquoted etag.
@@ -1610,172 +1428,8 @@ func etagHeaderMatches(header, etag string) bool {
 	return header == "*" || strings.EqualFold(header, etag)
 }
 
-// writeCopyErr maps a copy driver error: a failed copy-source precondition is
-// 412 PreconditionFailed; everything else follows the standard mapping.
-func writeCopyErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed",
-			"At least one of the preconditions you specified did not hold.")
-		return
-	}
-
-	writeErr(w, err)
-}
-
-// uploadPartCopy implements UploadPartCopy: PUT a part whose bytes are copied
-// from an existing object (optionally a byte range of it), returning a
-// <CopyPartResult> with the new part's ETag.
-func (h *Handler) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
-	partNumber, ok := parsePartNumber(r.URL.Query())
-	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"Part number must be an integer between 1 and 10000, inclusive")
-		return
-	}
-
-	srcBucket, srcKey, srcVersionID := parseCopySource(r.Header.Get("X-Amz-Copy-Source"))
-	if srcBucket == "" || srcKey == "" {
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "invalid copy source")
-		return
-	}
-
-	obj, err := h.copySourceObject(r.Context(), srcBucket, srcKey, srcVersionID)
-	if err != nil {
-		writeCopyErr(w, err)
-		return
-	}
-
-	if condErr := evalCopySourceConditions(r.Header, obj.Info.ETag, obj.Info.LastModified); condErr != nil {
-		writeCopyErr(w, condErr)
-		return
-	}
-
-	data, ok := sliceCopySourceRange(r.Header.Get("X-Amz-Copy-Source-Range"), obj.Data)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"The x-amz-copy-source-range value must be of the form bytes=first-last")
-		return
-	}
-
-	part, err := h.bucket.UploadPart(r.Context(), bucket, key, uploadID, partNumber, data)
-	if err != nil {
-		writeMultipartErr(w, err)
-		return
-	}
-
-	if obj.Info.VersionID != "" {
-		w.Header().Set("X-Amz-Copy-Source-Version-Id", obj.Info.VersionID)
-	}
-
-	wire.WriteXML(w, http.StatusOK, copyPartResult{
-		Xmlns: xmlns, ETag: fmt.Sprintf("%q", part.ETag), LastModified: obj.Info.LastModified,
-	})
-}
-
-// parsePartNumber reads and validates the partNumber query parameter (1 to 10000).
-func parsePartNumber(q url.Values) (int, bool) {
-	n, err := strconv.Atoi(q.Get("partNumber"))
-	if err != nil || n < 1 || n > maxUploadPartNumber {
-		return 0, false
-	}
-
-	return n, true
-}
-
-// sliceCopySourceRange returns the bytes an UploadPartCopy should copy: the full
-// object when no range header is present, otherwise the requested inclusive
-// byte range. ok is false when the range header is malformed or out of bounds.
-func sliceCopySourceRange(header string, data []byte) ([]byte, bool) {
-	if header == "" {
-		return data, true
-	}
-
-	start, end, ok := copySourceRange(header, int64(len(data)))
-	if !ok {
-		return nil, false
-	}
-
-	return data[start : end+1], true
-}
-
-// copySourceObject fetches the source object for a part copy: a specific
-// version when requested (a delete-marker version is an InvalidArgument), else
-// the current object.
-func (h *Handler) copySourceObject(ctx context.Context, srcBucket, srcKey, srcVersionID string) (*driver.Object, error) {
-	if srcVersionID != "" && h.versioned != nil {
-		obj, err := h.versioned.GetObjectVersion(ctx, srcBucket, srcKey, srcVersionID)
-		if errors.Is(err, driver.ErrDeleteMarker) {
-			return nil, cerrors.New(cerrors.InvalidArgument, "cannot specify a delete marker as a copy source version")
-		}
-
-		return obj, err
-	}
-
-	return h.bucket.GetObject(ctx, srcBucket, srcKey)
-}
-
-// copySourceRange parses an x-amz-copy-source-range header ("bytes=first-last",
-// zero-based inclusive). Both offsets are required and must fall within the
-// source; a malformed or out-of-bounds range returns ok=false.
-func copySourceRange(header string, total int64) (start, end int64, ok bool) {
-	const prefix = "bytes="
-	if !strings.HasPrefix(header, prefix) {
-		return 0, 0, false
-	}
-
-	spec := strings.TrimPrefix(header, prefix)
-
-	dash := strings.IndexByte(spec, '-')
-	if dash <= 0 || dash == len(spec)-1 {
-		return 0, 0, false
-	}
-
-	start, err1 := strconv.ParseInt(spec[:dash], 10, 64)
-	end, err2 := strconv.ParseInt(spec[dash+1:], 10, 64)
-
-	if err1 != nil || err2 != nil || start < 0 || end < start || end >= total {
-		return 0, 0, false
-	}
-
-	return start, end, true
-}
-
-// multipartUploadOp dispatches operations on an in-progress multipart upload
-// (those carrying an ?uploadId=... sub-resource).
-func (h *Handler) multipartUploadOp(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
-	switch r.Method {
-	case http.MethodPut:
-		if r.Header.Get("X-Amz-Copy-Source") != "" {
-			h.uploadPartCopy(w, r, bucket, key, uploadID)
-		} else {
-			h.uploadPart(w, r, bucket, key, uploadID)
-		}
-	case http.MethodPost:
-		h.completeMultipartUpload(w, r, bucket, key, uploadID)
-	case http.MethodDelete:
-		h.abortMultipartUpload(w, r, bucket, key, uploadID)
-	case http.MethodGet:
-		h.listParts(w, r, bucket, key, uploadID)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
-// multipartTagger is the AWS-specific capability to carry the create-time
-// x-amz-tagging tag set on a multipart upload (applied to the object on
-// completion). Type-asserted like bucketNotifier; drivers without it ignore
-// create-time multipart tags.
-type multipartTagger interface {
-	CreateMultipartUploadWithTagging(
-		ctx context.Context, bucket, key, contentType string, tags map[string]string,
-	) (*driver.MultipartUpload, error)
-}
-
 func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	contentType := r.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = defaultContentType
-	}
 
 	mp, err := h.beginMultipartUpload(r, bucket, key, contentType)
 	if err != nil {
@@ -1795,9 +1449,13 @@ func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, 
 // through to a driver that supports create-time multipart tags and falling back
 // to the plain CreateMultipartUpload otherwise.
 func (h *Handler) beginMultipartUpload(r *http.Request, bucket, key, contentType string) (*driver.MultipartUpload, error) {
-	tags := parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
+	tags, err := parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
+	if err != nil {
+		return nil, err
+	}
+
 	if len(tags) > 0 {
-		if tagger, ok := h.bucket.(multipartTagger); ok {
+		if tagger, ok := h.bucket.(driver.MultipartTagger); ok {
 			return tagger.CreateMultipartUploadWithTagging(r.Context(), bucket, key, contentType, tags)
 		}
 	}
@@ -1806,10 +1464,8 @@ func (h *Handler) beginMultipartUpload(r *http.Request, bucket, key, contentType
 }
 
 func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
-	partNumber, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
-	if err != nil || partNumber < 1 || partNumber > maxUploadPartNumber {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"Part number must be an integer between 1 and 10000, inclusive")
+	partNumber, ok := h.partNumber(w, r)
+	if !ok {
 		return
 	}
 
@@ -1817,7 +1473,11 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "IncompleteBody", "could not read body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "IncompleteBody", "could not read body"))
+		return
+	}
+
+	if !checkContentMD5(w, r.Header, data) {
 		return
 	}
 
@@ -1834,12 +1494,7 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key
 func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
 	var req completeMultipartUpload
 	if err := xml.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
-		return
-	}
-
-	if len(req.Parts) == 0 {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "the CompleteMultipartUpload request must contain at least one part")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
@@ -1849,6 +1504,13 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 			PartNumber: p.PartNumber,
 			ETag:       strings.Trim(p.ETag, `"`),
 		})
+	}
+
+	if h.requests != nil {
+		if err := h.requests.CheckParts(parts); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	if err := h.bucket.CompleteMultipartUpload(r.Context(), bucket, key, uploadID, parts); err != nil {
@@ -1884,21 +1546,6 @@ func (h *Handler) abortMultipartUpload(w http.ResponseWriter, r *http.Request, b
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// parseMaxItems reads a max-keys/max-parts/max-uploads value, falling back to
-// the S3 default page size of 1000 when it is absent, unparseable, or negative.
-func parseMaxItems(v string) int {
-	if v == "" {
-		return defaultMaxKeys
-	}
-
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
-		return defaultMaxKeys
-	}
-
-	return n
-}
-
 // listParts lists the parts uploaded so far for a multipart upload, so
 // resumable-upload tooling can read back the parts it has already sent. It
 // honors max-parts and part-number-marker (parts are ordered ascending by
@@ -1913,10 +1560,18 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, bucket, key,
 	}
 
 	q := r.URL.Query()
-	maxParts := parseMaxItems(q.Get("max-parts"))
-	// part-number-marker: only parts strictly above it are listed. An absent or
-	// unparseable marker means 0 (list from the first part).
-	partNumberMarker, _ := strconv.Atoi(q.Get("part-number-marker"))
+
+	maxParts, ok := pageSize(w, q, "max-parts")
+	if !ok {
+		return
+	}
+
+	// part-number-marker: only parts strictly above it are listed. An absent
+	// marker means 0 (list from the first part).
+	partNumberMarker, _, ok := intParam(w, q, "part-number-marker")
+	if !ok {
+		return
+	}
 
 	result := listPartsResult{
 		Xmlns:            xmlns,
@@ -1971,6 +1626,17 @@ func (h *Handler) listMultipartUploads(w http.ResponseWriter, r *http.Request, b
 	}
 
 	q := r.URL.Query()
+
+	enc, ok := encodingFor(w, q)
+	if !ok {
+		return
+	}
+
+	maxUploads, ok := pageSize(w, q, "max-uploads")
+	if !ok {
+		return
+	}
+
 	keyMarker := q.Get("key-marker")
 	uploadIDMarker := q.Get("upload-id-marker")
 	prefix := q.Get("prefix")
@@ -1985,7 +1651,7 @@ func (h *Handler) listMultipartUploads(w http.ResponseWriter, r *http.Request, b
 		Prefix:         prefix,
 		KeyMarker:      keyMarker,
 		UploadIDMarker: uploadIDMarker,
-		MaxUploads:     parseMaxItems(q.Get("max-uploads")),
+		MaxUploads:     maxUploads,
 	}
 
 	if len(uploads) > resp.MaxUploads {
@@ -2015,6 +1681,7 @@ func (h *Handler) listMultipartUploads(w http.ResponseWriter, r *http.Request, b
 		})
 	}
 
+	enc.encodeUploads(&resp)
 	wire.WriteXML(w, http.StatusOK, resp)
 }
 
@@ -2082,93 +1749,10 @@ func skipToUploadMarker(uploads []driver.MultipartUpload, keyMarker, uploadIDMar
 	return nil
 }
 
-// objectTaggingOp dispatches PUT/GET/DELETE for the ?tagging sub-resource.
-func (h *Handler) objectTaggingOp(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	switch r.Method {
-	case http.MethodPut:
-		h.putObjectTagging(w, r, bucket, key)
-	case http.MethodGet:
-		h.getObjectTagging(w, r, bucket, key)
-	case http.MethodDelete:
-		h.deleteObjectTagging(w, r, bucket, key)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
-func (h *Handler) putObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	var body tagging
-	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
-		return
-	}
-
-	tags := make(map[string]string, len(body.TagSet))
-	for _, t := range body.TagSet {
-		tags[t.Key] = t.Value
-	}
-
-	if err := h.bucket.PutObjectTagging(r.Context(), bucket, key, tags); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) getObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	tags, err := h.bucket.GetObjectTagging(r.Context(), bucket, key)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	resp := tagging{Xmlns: xmlns}
-	// Sort keys for a deterministic response ordering.
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	for _, k := range keys {
-		resp.TagSet = append(resp.TagSet, tagXML{Key: k, Value: tags[k]})
-	}
-
-	wire.WriteXML(w, http.StatusOK, resp)
-}
-
-func (h *Handler) deleteObjectTagging(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if err := h.bucket.DeleteObjectTagging(r.Context(), bucket, key); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// bucketVersioningOp dispatches PUT/GET for the ?versioning sub-resource.
-func (h *Handler) bucketVersioningOp(w http.ResponseWriter, r *http.Request, bucket string) {
-	switch r.Method {
-	case http.MethodPut:
-		h.putBucketVersioning(w, r, bucket)
-	case http.MethodGet:
-		h.getBucketVersioning(w, r, bucket)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
 func (h *Handler) putBucketVersioning(w http.ResponseWriter, r *http.Request, bucket string) {
 	var body versioningConfiguration
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
-		return
-	}
-
-	if body.Status != "Enabled" && body.Status != "Suspended" {
-		writeError(w, http.StatusBadRequest, "IllegalVersioningConfigurationException",
-			"the versioning status must be Enabled or Suspended")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
@@ -2183,7 +1767,7 @@ func (h *Handler) putBucketVersioning(w http.ResponseWriter, r *http.Request, bu
 		// Suspending versioning on an Object-Lock-enabled bucket is rejected by
 		// real S3 with 409 InvalidBucketState.
 		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusConflict, "InvalidBucketState", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidBucketState", cerrors.Message(err)))
 			return
 		}
 
@@ -2221,146 +1805,6 @@ func (h *Handler) getBucketVersioning(w http.ResponseWriter, r *http.Request, bu
 	wire.WriteXML(w, http.StatusOK, versioningConfiguration{Xmlns: xmlns, Status: status})
 }
 
-// listObjectVersions handles GET /{bucket}?versions. When the driver retains
-// version history it returns the full history (versions + delete markers);
-// otherwise it falls back to listing current objects as the sole "null" version.
-// It honors max-keys, key-marker and version-id-marker: the driver returns the
-// full ordered history (keys ascending, newest version first within a key) and
-// the handler slices the requested page, echoing the markers and setting
-// IsTruncated / NextKeyMarker / NextVersionIdMarker as real S3 does.
-func (h *Handler) listObjectVersions(w http.ResponseWriter, r *http.Request, bucket string) {
-	q := r.URL.Query()
-	opts := driver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-	}
-
-	keyMarker := q.Get("key-marker")
-	versionIDMarker := q.Get("version-id-marker")
-
-	entries, commonPrefixes, err := h.collectObjectVersions(r.Context(), bucket, opts)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	resp := listVersionsResult{
-		Xmlns:           xmlns,
-		Name:            bucket,
-		Prefix:          opts.Prefix,
-		Delimiter:       opts.Delimiter,
-		KeyMarker:       keyMarker,
-		VersionIDMarker: versionIDMarker,
-		MaxKeys:         parseMaxItems(q.Get("max-keys")),
-	}
-
-	entries = skipToVersionMarker(entries, keyMarker, versionIDMarker)
-
-	if len(entries) > resp.MaxKeys {
-		next := entries[resp.MaxKeys]
-		resp.IsTruncated = true
-		resp.NextKeyMarker = next.Key
-		resp.NextVersionIDMarker = next.VersionID
-		entries = entries[:resp.MaxKeys]
-	}
-
-	for i := range entries {
-		v := &entries[i]
-		if v.DeleteMarker {
-			resp.DeleteMarkers = append(resp.DeleteMarkers, deleteMarkerXML{
-				Key: v.Key, VersionID: v.VersionID, IsLatest: v.IsLatest, LastModified: v.LastModified,
-			})
-			continue
-		}
-
-		resp.Versions = append(resp.Versions, objectVersionXML{
-			Key: v.Key, VersionID: v.VersionID, IsLatest: v.IsLatest, LastModified: v.LastModified,
-			ETag: fmt.Sprintf("%q", v.ETag), Size: v.Size, StorageClass: storageClassOrDefault(v.StorageClass),
-		})
-	}
-
-	// A CommonPrefix is echoed only when it is lexicographically greater than
-	// key-marker, so a resumed (truncated) listing does not re-return the same
-	// prefixes on every page. An empty key-marker keeps them all.
-	for _, p := range commonPrefixes {
-		if p <= keyMarker {
-			continue
-		}
-
-		resp.CommonPrefixes = append(resp.CommonPrefixes, prefixXML{Prefix: p})
-	}
-
-	wire.WriteXML(w, http.StatusOK, resp)
-}
-
-// collectObjectVersions returns the full ordered version history for a bucket
-// (keys ascending, newest version first within a key) and its rolled-up common
-// prefixes. It reads real history when the driver retains it, otherwise falls
-// back to listing current objects as the sole "null" version.
-func (h *Handler) collectObjectVersions(
-	ctx context.Context, bucket string, opts driver.ListOptions,
-) (entries []driver.ObjectVersion, commonPrefixes []string, err error) {
-	if h.versioned != nil {
-		result, verr := h.versioned.ListObjectVersions(ctx, bucket, opts)
-		if verr != nil {
-			return nil, nil, verr
-		}
-
-		return result.Versions, result.CommonPrefixes, nil
-	}
-
-	// Fallback: with no version history, list current objects as the "null" version.
-	result, lerr := h.bucket.ListObjects(ctx, bucket, opts)
-	if lerr != nil {
-		return nil, nil, lerr
-	}
-
-	entries = make([]driver.ObjectVersion, 0, len(result.Objects))
-
-	for i := range result.Objects {
-		obj := &result.Objects[i]
-		entries = append(entries, driver.ObjectVersion{
-			Key: obj.Key, VersionID: "null", IsLatest: true,
-			Size: obj.Size, ETag: obj.ETag, LastModified: obj.LastModified,
-			StorageClass: obj.StorageClass,
-		})
-	}
-
-	return entries, result.CommonPrefixes, nil
-}
-
-// skipToVersionMarker drops the entries that precede a key-marker/
-// version-id-marker pair so a resumed listing starts at the first not-yet-
-// returned version. With only a key-marker, listing resumes at keys strictly
-// greater than it; with both, it resumes at the entry matching the pair
-// (inclusive), which are the values S3 reports as NextKeyMarker/NextVersionIdMarker.
-func skipToVersionMarker(entries []driver.ObjectVersion, keyMarker, versionIDMarker string) []driver.ObjectVersion {
-	if keyMarker == "" {
-		return entries
-	}
-
-	for i := range entries {
-		e := &entries[i]
-		if versionIDMarker == "" {
-			if e.Key > keyMarker {
-				return entries[i:]
-			}
-
-			continue
-		}
-
-		if e.Key == keyMarker && e.VersionID == versionIDMarker {
-			return entries[i:]
-		}
-
-		if e.Key > keyMarker {
-			return entries[i:]
-		}
-	}
-
-	return nil
-}
-
 // extractSystemProps pulls the S3 system-defined object property request headers
 // (Cache-Control, Content-Encoding, Content-Disposition, Content-Language,
 // Expires) and the x-amz-storage-class header into an ObjectSystemProps. A zero
@@ -2392,8 +1836,8 @@ func extractMetadata(h http.Header) map[string]string {
 
 	for key, vals := range h {
 		lower := strings.ToLower(key)
-		if strings.HasPrefix(lower, "x-amz-meta-") && len(vals) > 0 {
-			name := strings.TrimPrefix(lower, "x-amz-meta-")
+		if strings.HasPrefix(lower, userMetaPrefix) && len(vals) > 0 {
+			name := strings.TrimPrefix(lower, userMetaPrefix)
 			meta[name] = vals[0]
 		}
 	}
@@ -2405,130 +1849,80 @@ func extractMetadata(h http.Header) map[string]string {
 	return meta
 }
 
+// errTaggingHeader is S3's answer to an x-amz-tagging header that is not a
+// URL-encoded query string or repeats a tag key.
+var errTaggingHeader = cerrors.New(cerrors.InvalidArgument,
+	"The header 'x-amz-tagging' shall be encoded as UTF-8 then URLEncoded URL query parameters without tag name duplicates.")
+
 // parseTaggingHeader decodes an x-amz-tagging header ("k1=v1&k2=v2",
-// URL-query-encoded) into a tag map. An empty or unparseable header yields nil.
-func parseTaggingHeader(header string) map[string]string {
+// URL-query-encoded) into a tag map. An empty header yields nil. A header that
+// does not parse, or names a key twice, is rejected with errTaggingHeader.
+func parseTaggingHeader(header string) (map[string]string, error) {
 	if header == "" {
-		return nil
+		return nil, nil
 	}
 
 	values, err := url.ParseQuery(header)
 	if err != nil {
-		return nil
+		return nil, errTaggingHeader
 	}
 
 	tags := make(map[string]string, len(values))
 
 	for k, v := range values {
-		if len(v) > 0 {
-			tags[k] = v[0]
+		if len(v) != 1 {
+			return nil, errTaggingHeader
 		}
+
+		tags[k] = v[0]
 	}
 
 	if len(tags) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	return tags
+	return tags, nil
 }
 
-// writeDeleteMarker answers a version-addressed GET/HEAD of a delete marker
-// with 405 MethodNotAllowed and x-amz-delete-marker: true, as S3 does, since a
-// delete marker has no retrievable content. It returns false when err is not a
-// delete marker, leaving the caller to handle it normally.
+// writeDeleteMarker answers a GET/HEAD that resolved to a delete marker, with
+// x-amz-delete-marker: true as S3 does. A version-addressed request gets 405
+// MethodNotAllowed (a delete marker has no retrievable content) with the
+// marker's Last-Modified; a plain request whose current version is a delete
+// marker gets 404 NoSuchKey with the marker's x-amz-version-id. It returns
+// false when err is not a delete marker, leaving the caller to handle it.
 func writeDeleteMarker(w http.ResponseWriter, err error, versionID string) bool {
 	if !errors.Is(err, driver.ErrDeleteMarker) {
 		return false
 	}
 
 	w.Header().Set("X-Amz-Delete-Marker", "true")
+
+	dm, _ := cerrors.DetailOf[driver.DeleteMarkerDetail](err)
+
+	if versionID == "" {
+		if dm.VersionID != "" {
+			w.Header().Set("X-Amz-Version-Id", dm.VersionID)
+		}
+
+		writeErr(w, cerrors.New(cerrors.NotFound, "The specified key does not exist."))
+
+		return true
+	}
+
 	w.Header().Set("Allow", "DELETE")
 
 	// S3 returns the delete marker's Last-Modified timestamp in the 405 response.
-	var dm *driver.DeleteMarkerError
-	if errors.As(err, &dm) && dm.LastModified != "" {
+	if dm.LastModified != "" {
 		w.Header().Set("Last-Modified", wire.ToHTTPDate(dm.LastModified))
 	}
 
-	if versionID != "" {
-		w.Header().Set("X-Amz-Version-Id", versionID)
-	}
+	w.Header().Set("X-Amz-Version-Id", versionID)
 
-	writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-		"The specified method is not allowed against this resource.")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", "The specified method is not allowed against this resource."))
 
 	return true
 }
 
-// writeError writes an S3-format XML error response.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, errorXML{Code: code, Message: msg})
-}
-
-// writeErr maps CloudEmu errors to S3 HTTP error responses.
-// writeMultipartErr maps a driver error from a multipart operation, where a
-// missing resource is the upload (NoSuchUpload), not the object key.
-func writeMultipartErr(w http.ResponseWriter, err error) {
-	if cerrors.IsNotFound(err) {
-		writeError(w, http.StatusNotFound, "NoSuchUpload", cerrors.Message(err))
-		return
-	}
-	writeErr(w, err)
-}
-
-// writeCompleteMultipartErr maps a CompleteMultipartUpload driver error. A
-// missing upload is NoSuchUpload; a bad part reference (unknown part number or
-// an ETag that does not match the stored part) is InvalidPart in real S3.
-func writeCompleteMultipartErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NoSuchUpload", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidPart", cerrors.Message(err))
-	default:
-		writeErr(w, err)
-	}
-}
-
-// bucketMissing reports whether a NotFound error names a bucket rather
-// than an object. The driver formats object misses as `object ... not
-// found in bucket ...` and bucket misses as `[source |destination ]bucket
-// ... not found`, so exclude the object form first, then require the word
-// bucket. That is robust to the source/destination copy variants.
-func bucketMissing(err error) bool {
-	var ce *cerrors.Error
-	if !errors.As(err, &ce) {
-		return false
-	}
-	if strings.HasPrefix(ce.Message, "object ") {
-		return false
-	}
-	return strings.Contains(ce.Message, "bucket ")
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		// Real S3 distinguishes NoSuchBucket from NoSuchKey.
-		if bucketMissing(err) {
-			writeError(w, http.StatusNotFound, "NoSuchBucket", msg)
-			return
-		}
-		writeError(w, http.StatusNotFound, "NoSuchKey", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "BucketAlreadyOwnedByYou", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidArgument", msg)
-	case cerrors.IsPermissionDenied(err):
-		// Object Lock (WORM) protection blocks a delete/overwrite/retention change.
-		writeError(w, http.StatusForbidden, "AccessDenied", msg)
-	case cerrors.IsFailedPrecondition(err):
-		// Deleting a non-empty bucket is a client error in real S3, not a
-		// server fault, and a 5xx would trigger SDK retry backoff.
-		writeError(w, http.StatusConflict, "BucketNotEmpty", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", msg)
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return serviceName }

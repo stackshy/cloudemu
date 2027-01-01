@@ -6,10 +6,8 @@
 //
 // CloudFormation shares the AWS query wire shape (POST + form-encoded body, XML
 // response) with EC2, RDS, IAM, SNS, and ElastiCache. To keep dispatch
-// unambiguous, Matches parses the form once and claims only requests whose
-// Action is one of the known CloudFormation operations. The EC2 handler is the
-// catch-all for other query-protocol actions, so this handler MUST register
-// before EC2.
+// unambiguous, the route parses the form once and claims only requests whose
+// Action is one of the known CloudFormation operations.
 //
 // Coverage (query protocol):
 //
@@ -24,28 +22,38 @@
 //	ListStackResources         API.ListStackResources
 //	GetTemplate                API.GetTemplate
 //	ValidateTemplate           API.ValidateTemplate
+//	GetTemplateSummary         API.GetTemplateSummary
+//	CreateChangeSet            API.CreateChangeSet
+//	DescribeChangeSet          API.DescribeChangeSet
+//	ListChangeSets             API.ListChangeSets
+//	ExecuteChangeSet           API.ExecuteChangeSet
+//	DeleteChangeSet            API.DeleteChangeSet
+//	ListExports                API.ListExports
+//	ListImports                API.ListImports
+//	UpdateTerminationProtection API.UpdateTerminationProtection
+//	DescribeAccountLimits      API.DescribeAccountLimits
+//	EstimateTemplateCost       API.EstimateTemplateCost
+//	SetStackPolicy             API.SetStackPolicy
+//	GetStackPolicy             API.GetStackPolicy
+//	CancelUpdateStack          API.CancelUpdateStack
+//	RollbackStack              API.RollbackStack
 //
 // Templates may be JSON or YAML, given inline (TemplateBody) or as an S3
 // object URL (TemplateURL).
 package cloudformation
 
 import (
-	"errors"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // Namespace is the XML namespace for CloudFormation query responses.
 const Namespace = "http://cloudformation.amazonaws.com/doc/2010-05-15/"
-
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 8 << 20 // templates can be large
-)
 
 // cfnActions is the set of Action values this handler recognizes.
 var cfnActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
@@ -60,6 +68,23 @@ var cfnActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"ListStackResources":     {},
 	"GetTemplate":            {},
 	"ValidateTemplate":       {},
+	"GetTemplateSummary":     {},
+	actionCreateChangeSet:    {},
+	actionDescribeChangeSet:  {},
+	actionListChangeSets:     {},
+	actionExecuteChangeSet:   {},
+	actionDeleteChangeSet:    {},
+
+	actionListExports:                 {},
+	actionListImports:                 {},
+	actionUpdateTerminationProtection: {},
+	actionDescribeAccountLimits:       {},
+	actionEstimateTemplateCost:        {},
+
+	actionSetStackPolicy:    {},
+	actionGetStackPolicy:    {},
+	actionCancelUpdateStack: {},
+	actionRollbackStack:     {},
 }
 
 // Handler serves CloudFormation query-protocol requests against a stack API.
@@ -72,33 +97,25 @@ func New(api cfn.API) *Handler {
 	return &Handler{api: api}
 }
 
-// Matches reports whether the request is an AWS CloudFormation query-protocol
-// call (POST + form-encoded body whose Action is one of the known operations).
-// Parsing the form here caches it on the request for ServeHTTP.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "cloudformation"
 
-	if r.Method != http.MethodPost {
-		return false
-	}
+// Routes declares CloudFormation's query calls.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2010-05-15"}, claimsAction)
 
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
+}
 
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	_, ok := cfnActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is CloudFormation's.
+func claimsAction(action string) bool {
+	_, ok := cfnActions[action]
 
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form was parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Form.Get("Action") {
 	case "CreateStack":
@@ -123,30 +140,27 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.getTemplate(w, r)
 	case "ValidateTemplate":
 		h.validateTemplate(w, r)
+	case "GetTemplateSummary":
+		h.getTemplateSummary(w, r)
+	case actionCreateChangeSet, actionDescribeChangeSet, actionListChangeSets, actionExecuteChangeSet, actionDeleteChangeSet:
+		h.serveChangeSet(w, r)
+	case actionListExports, actionListImports, actionUpdateTerminationProtection, actionDescribeAccountLimits,
+		actionEstimateTemplateCost:
+		h.serveAccount(w, r)
+	case actionSetStackPolicy, actionGetStackPolicy, actionCancelUpdateStack, actionRollbackStack:
+		h.serveStackControl(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
-			"unknown CloudFormation action: "+r.Form.Get("Action"))
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown CloudFormation action: "+r.Form.Get("Action")))
 	}
 }
 
-// writeErr maps cloudemu errors to CloudFormation XML error responses. An
-// error that names its own exception, such as
-// InsufficientCapabilitiesException, is reported under that name.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }
 
-	var named *cfn.ExceptionError
-
-	switch {
-	case errors.As(err, &named):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, named.Exception(), msg)
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "AlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
+// IAMChecks names the IAM action of a request from the form Action that
+// ServeHTTP dispatches on. An Action the handler does not know is authorized
+// as such and then answered with InvalidAction, so nothing runs.
+func (h *Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check, bool) {
+	return awsauthz.QueryChecks(r, h.IAMService())
 }

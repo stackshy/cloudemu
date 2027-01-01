@@ -20,26 +20,10 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-// writeMetricStreamQueryDriverErr is the query-protocol counterpart of
-// writeMetricStreamDriverErr (see metric_streams.go): it maps a metric-stream
-// driver error to CloudWatch's real ResourceNotFoundException /
-// InvalidParameterValueException error codes rather than the shorter names
-// the shared writeQueryDriverErr uses for the older alarm operations.
-func writeMetricStreamQueryDriverErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeQueryError(w, http.StatusNotFound, "ResourceNotFoundException", err.Error())
-	case cerrors.IsInvalidArgument(err):
-		writeQueryError(w, http.StatusBadRequest, "InvalidParameterValueException", err.Error())
-	default:
-		writeQueryDriverErr(w, err)
-	}
-}
-
 func (h *Handler) queryPutMetricStream(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -63,9 +47,9 @@ func (h *Handler) queryPutMetricStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryGetMetricStream(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -92,9 +76,9 @@ func (h *Handler) queryGetMetricStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryListMetricStreams(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -141,9 +125,9 @@ func (h *Handler) queryListMetricStreams(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) queryDeleteMetricStream(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -156,9 +140,9 @@ func (h *Handler) queryDeleteMetricStream(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) queryStartMetricStreams(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -171,9 +155,9 @@ func (h *Handler) queryStartMetricStreams(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) queryStopMetricStreams(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "metric streams not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
@@ -186,8 +170,8 @@ func (h *Handler) queryStopMetricStreams(w http.ResponseWriter, r *http.Request)
 }
 
 // errTaggingUnsupported signals that the monitoring backend behind h doesn't
-// implement the tag capability a routed-to ARN needs (alarmTagger or
-// metricStreamTagger).
+// implement the tag capability a routed-to ARN needs (mondriver.AlarmTagger or
+// mondriver.MetricStreamTagger).
 var errTaggingUnsupported = errors.New("tagging not supported")
 
 // queryTagResource, queryUntagResource, and queryListTagsForResource route to
@@ -200,7 +184,7 @@ func (h *Handler) queryTagResource(w http.ResponseWriter, r *http.Request) {
 	arn := r.Form.Get("ResourceARN")
 
 	if err := h.addResourceTagsByARN(r.Context(), arn, queryTagPairs(r, "Tags.member.")); err != nil {
-		writeTagRouteQueryErr(w, arn, err)
+		writeTagRouteQueryErr(w, err)
 		return
 	}
 
@@ -211,7 +195,7 @@ func (h *Handler) queryUntagResource(w http.ResponseWriter, r *http.Request) {
 	arn := r.Form.Get("ResourceARN")
 
 	if err := h.removeResourceTagsByARN(r.Context(), arn, queryStringList(r, "TagKeys.member.")); err != nil {
-		writeTagRouteQueryErr(w, arn, err)
+		writeTagRouteQueryErr(w, err)
 		return
 	}
 
@@ -223,7 +207,7 @@ func (h *Handler) queryListTagsForResource(w http.ResponseWriter, r *http.Reques
 
 	tags, err := h.resourceTagsByARN(r.Context(), arn)
 	if err != nil {
-		writeTagRouteQueryErr(w, arn, err)
+		writeTagRouteQueryErr(w, err)
 		return
 	}
 
@@ -237,7 +221,7 @@ func (h *Handler) queryListTagsForResource(w http.ResponseWriter, r *http.Reques
 // backend doesn't implement the needed capability.
 func (h *Handler) addResourceTagsByARN(ctx context.Context, arn string, tags map[string]string) error {
 	if name, ok := metricStreamNameFromARN(arn); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
+		tagger, ok := h.monitoring.(mondriver.MetricStreamTagger)
 		if !ok {
 			return errTaggingUnsupported
 		}
@@ -245,7 +229,7 @@ func (h *Handler) addResourceTagsByARN(ctx context.Context, arn string, tags map
 		return tagger.AddMetricStreamTags(ctx, name, tags)
 	}
 
-	tagger, ok := h.monitoring.(alarmTagger)
+	tagger, ok := h.monitoring.(mondriver.AlarmTagger)
 	if !ok {
 		return errTaggingUnsupported
 	}
@@ -255,7 +239,7 @@ func (h *Handler) addResourceTagsByARN(ctx context.Context, arn string, tags map
 
 func (h *Handler) removeResourceTagsByARN(ctx context.Context, arn string, keys []string) error {
 	if name, ok := metricStreamNameFromARN(arn); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
+		tagger, ok := h.monitoring.(mondriver.MetricStreamTagger)
 		if !ok {
 			return errTaggingUnsupported
 		}
@@ -263,7 +247,7 @@ func (h *Handler) removeResourceTagsByARN(ctx context.Context, arn string, keys 
 		return tagger.RemoveMetricStreamTags(ctx, name, keys)
 	}
 
-	tagger, ok := h.monitoring.(alarmTagger)
+	tagger, ok := h.monitoring.(mondriver.AlarmTagger)
 	if !ok {
 		return errTaggingUnsupported
 	}
@@ -273,7 +257,7 @@ func (h *Handler) removeResourceTagsByARN(ctx context.Context, arn string, keys 
 
 func (h *Handler) resourceTagsByARN(ctx context.Context, arn string) (map[string]string, error) {
 	if name, ok := metricStreamNameFromARN(arn); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
+		tagger, ok := h.monitoring.(mondriver.MetricStreamTagger)
 		if !ok {
 			return nil, errTaggingUnsupported
 		}
@@ -281,30 +265,12 @@ func (h *Handler) resourceTagsByARN(ctx context.Context, arn string) (map[string
 		return tagger.MetricStreamTags(ctx, name)
 	}
 
-	tagger, ok := h.monitoring.(alarmTagger)
+	tagger, ok := h.monitoring.(mondriver.AlarmTagger)
 	if !ok {
 		return nil, errTaggingUnsupported
 	}
 
 	return tagger.AlarmTags(ctx, alarmNameFromARN(arn))
-}
-
-// writeTagRouteQueryErr writes the query-protocol response for a tag-routing
-// error: an unsupported-capability error becomes InvalidAction, and any other
-// error is mapped by the metric-stream or alarm driver-error mapper depending
-// on which resource kind arn routed to.
-func writeTagRouteQueryErr(w http.ResponseWriter, arn string, err error) {
-	if errors.Is(err, errTaggingUnsupported) {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", err.Error())
-		return
-	}
-
-	if _, ok := metricStreamNameFromARN(arn); ok {
-		writeMetricStreamQueryDriverErr(w, err)
-		return
-	}
-
-	writeQueryDriverErr(w, err)
 }
 
 // ---- form parsing helpers ----

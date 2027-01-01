@@ -13,6 +13,16 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/serveflags"
 )
 
+// Provider names, as the endpoints file keys them and the --<name>-port flags
+// spell them.
+const (
+	provAWS        = "aws"
+	provAzure      = "azure"
+	provGCP        = "gcp"
+	provOCI        = "oci"
+	provKubernetes = "kubernetes"
+)
+
 // errPreflightBlocker is returned when a required port is in use, so runDoctor
 // exits non-zero after printing the report.
 var errPreflightBlocker = errors.New("preflight found a blocker (see above)")
@@ -147,15 +157,15 @@ func writeDoctorReport(
 func portFlagHint(label string) string {
 	switch label {
 	case "AWS":
-		return "aws"
+		return provAWS
 	case "Azure":
-		return "azure"
+		return provAzure
 	case "GCP":
-		return "gcp"
+		return provGCP
 	case "Kubernetes":
 		return "k8s"
 	default:
-		return "oci"
+		return provOCI
 	}
 }
 
@@ -174,7 +184,7 @@ func runDoctor(args []string) error {
 	}
 
 	if err := fs.Parse(args); err != nil {
-		return err
+		return ignoreHelp(err)
 	}
 
 	blockers := writeDoctorReport(os.Stdout, *host, defaultPortChecks(), checkPortFree, exec.LookPath)

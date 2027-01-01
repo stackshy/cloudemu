@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -26,7 +27,7 @@ const (
 
 // newCacheClient builds a real armredis client pointed at the emulator's TLS
 // wire server. Azure ARM SDKs refuse bearer tokens over plaintext, so the
-// session is booted over TLS (BootAzureTLS) and paired with FakeAzureCred; the
+// session is booted over TLS (BootAzureTLS) and paired with sdkconfig.AzureCredential; the
 // ResourceManager endpoint is overridden to the emulator's URL.
 func newCacheClient(t *testing.T, sess *compat.AzureSession) *armredis.Client {
 	t.Helper()
@@ -49,7 +50,7 @@ func newCacheClient(t *testing.T, sess *compat.AzureSession) *armredis.Client {
 		},
 	}
 
-	cf, err := armredis.NewClientFactory(cacheSub, compat.FakeAzureCred(), opts)
+	cf, err := armredis.NewClientFactory(cacheSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armredis.NewClientFactory: %v", err)
 	}

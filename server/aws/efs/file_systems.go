@@ -45,7 +45,7 @@ func (h *Handler) serveFileSystemByID(w http.ResponseWriter, r *http.Request, id
 }
 
 // serveFileSystemSub routes /file-systems/{id}/{sub}: policy, lifecycle-
-// configuration, backup-policy, and replication-configuration.
+// configuration, backup-policy, replication-configuration, and protection.
 func (h *Handler) serveFileSystemSub(w http.ResponseWriter, r *http.Request, id, sub string) {
 	switch sub {
 	case "policy":
@@ -56,6 +56,13 @@ func (h *Handler) serveFileSystemSub(w http.ResponseWriter, r *http.Request, id,
 		h.serveBackupPolicy(w, r, id)
 	case "replication-configuration":
 		h.serveReplicationConfig(w, r, id)
+	case "protection":
+		if r.Method != http.MethodPut {
+			methodNotAllowed(w)
+			return
+		}
+
+		h.updateFileSystemProtection(w, r, id)
 	default:
 		notFound(w, r.URL.Path)
 	}
@@ -140,11 +147,11 @@ func (h *Handler) describeFileSystems(w http.ResponseWriter, r *http.Request) {
 
 	systems, err := h.efs.DescribeFileSystems(r.Context(), q.Get("FileSystemId"), q.Get("CreationToken"))
 
-	respondPaged(w, systems, err, lessFileSystem,
+	respondPaged(w, systems, err, fileSystemID,
 		q.Get("Marker"), parseMax(q.Get("MaxItems"), defaultPageSize), fileSystemToWire, buildFileSystems)
 }
 
-func lessFileSystem(a, b *driver.FileSystem) bool { return a.FileSystemID < b.FileSystemID }
+func fileSystemID(fs *driver.FileSystem) string { return fs.FileSystemID }
 
 func buildFileSystems(out []fileSystemJSON, next string) any {
 	return describeFileSystemsResponse{FileSystems: out, NextMarker: next}
@@ -210,4 +217,21 @@ func (h *Handler) deleteFileSystemPolicy(w http.ResponseWriter, r *http.Request,
 	}
 
 	writeStatus(w, http.StatusOK)
+}
+
+// updateFileSystemProtection serves UpdateFileSystemProtection
+// (PUT /file-systems/{id}/protection), returning the resulting protection.
+func (h *Handler) updateFileSystemProtection(w http.ResponseWriter, r *http.Request, id string) {
+	var req fileSystemProtectionJSON
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	p, err := h.efs.UpdateFileSystemProtection(r.Context(), id, req.ReplicationOverwriteProtection)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, fileSystemProtectionJSON{ReplicationOverwriteProtection: p.ReplicationOverwriteProtection})
 }

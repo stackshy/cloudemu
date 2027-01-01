@@ -300,6 +300,7 @@ func TestSDKPublishPreservesIDAndDataVersion(t *testing.T) {
 	}
 	req.Host = "orders.eastus-1.eventgrid.azure.net"
 	req.Header.Set("Content-Type", "application/json")
+	setTopicKey(t, ts, req, "orders")
 
 	resp, err := ts.Client().Do(req)
 	if err != nil {
@@ -311,7 +312,7 @@ func TestSDKPublishPreservesIDAndDataVersion(t *testing.T) {
 		t.Fatalf("publish status = %d, want 200", resp.StatusCode)
 	}
 
-	got := receiver.all()
+	got := receiver.wait(1)
 	if len(got) != 1 {
 		t.Fatalf("webhook received %d events, want 1: %+v", len(got), got)
 	}

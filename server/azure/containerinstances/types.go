@@ -8,7 +8,6 @@ import (
 
 const (
 	containerGroupResourceType = "Microsoft.ContainerInstance/containerGroups"
-	defaultLocation            = "eastus"
 	timeFormat                 = "2006-01-02T15:04:05Z"
 )
 
@@ -81,11 +80,14 @@ type containerJSON struct {
 
 // containerPropsJSON mirrors ContainerProperties.
 type containerPropsJSON struct {
-	Image                string                 `json:"image,omitempty"`
-	Command              []string               `json:"command,omitempty"`
-	EnvironmentVariables []envVarJSON           `json:"environmentVariables,omitempty"`
-	Resources            *resourceRequirements  `json:"resources,omitempty"`
-	InstanceView         *containerInstanceView `json:"instanceView,omitempty"`
+	Image                string       `json:"image,omitempty"`
+	Command              []string     `json:"command,omitempty"`
+	EnvironmentVariables []envVarJSON `json:"environmentVariables,omitempty"`
+	// Ports has no omitempty: real ARM always reports the array (empty when the
+	// container exposes none), and azurerm dereferences it unconditionally.
+	Ports        []portJSON             `json:"ports"`
+	Resources    *resourceRequirements  `json:"resources,omitempty"`
+	InstanceView *containerInstanceView `json:"instanceView,omitempty"`
 }
 
 // envVarJSON mirrors an EnvironmentVariable.
@@ -131,14 +133,9 @@ type logsJSON struct {
 
 // toConfig maps a decoded PUT body onto the driver's create config.
 func toConfig(rp *azurearm.ResourcePath, body *containerGroupJSON) driver.ContainerGroupConfig {
-	loc := body.Location
-	if loc == "" {
-		loc = defaultLocation
-	}
-
 	cfg := driver.ContainerGroupConfig{
 		Name:     rp.ResourceName,
-		Location: loc,
+		Location: body.Location,
 		Tags:     body.Tags,
 		Scope:    scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
 	}
@@ -184,6 +181,10 @@ func toContainerConfigs(in []containerJSON) []driver.ContainerConfig {
 			cc.Image = c.Properties.Image
 			cc.Command = append([]string(nil), c.Properties.Command...)
 			cc.Env = toEnvVars(c.Properties.EnvironmentVariables)
+
+			for _, p := range c.Properties.Ports {
+				cc.Ports = append(cc.Ports, driver.Port{Port: p.Port, Protocol: p.Protocol})
+			}
 
 			if res := c.Properties.Resources; res != nil && res.Requests != nil {
 				cc.CPU = res.Requests.CPU

@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appsync"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
@@ -243,7 +245,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -326,6 +328,7 @@ func TestUpdateDataSource(t *testing.T) {
 
 	upd, err := m.UpdateDataSource(ctx, &driver.UpdateDataSourceInput{
 		APIID: api.APIID, Name: "src", Type: driver.DataSourceHTTP, Description: "changed",
+		Extra: raw("httpConfig", `{"endpoint":"https://example.com"}`),
 	})
 	if err != nil {
 		t.Fatalf("UpdateDataSource: %v", err)
@@ -392,12 +395,12 @@ func TestTagInvalidARN(t *testing.T) {
 func assertException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("want APIError %s, got %v", want, err)
+		t.Fatalf("want exception %s, got %v", want, err)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 }

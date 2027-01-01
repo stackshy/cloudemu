@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -30,20 +31,6 @@ var formatNames = map[int]string{
 	9:  "KFP",
 	10: "GO",
 	11: "GENERIC",
-}
-
-// isKnownFormat reports whether name is a settable Repository.format enum value,
-// i.e. a known name other than FORMAT_UNSPECIFIED. Real Artifact Registry
-// requires a concrete format on create and rejects an unknown or unspecified one
-// with INVALID_ARGUMENT.
-func isKnownFormat(name string) bool {
-	for _, known := range formatNames {
-		if known == name {
-			return name != formatUnspecified
-		}
-	}
-
-	return false
 }
 
 // UnmarshalJSON accepts the format as a JSON string or a numeric enum.
@@ -172,21 +159,10 @@ type listFilesResponse struct {
 	NextPageToken string     `json:"nextPageToken,omitempty"`
 }
 
-// operationJSON is a google.longrunning.Operation. Artifact Registry's create
-// and delete are async; the mock returns a completed operation immediately.
-type operationJSON struct {
-	Name     string `json:"name"`
-	Done     bool   `json:"done"`
-	Response any    `json:"response,omitempty"`
-}
-
 const (
-	dockerFormat      = "DOCKER"
 	formatUnspecified = "FORMAT_UNSPECIFIED"
-	standardMode      = "STANDARD_REPOSITORY"
-	formatTag         = "cloudemu:gcpArFormat"
+	modeTag           = crdriver.GCPModeTag
 	descriptionTag    = "cloudemu:gcpArDescription"
-	modeTag           = "cloudemu:gcpArMode"
 	kmsKeyTag         = "cloudemu:gcpArKmsKeyName"
 	immutableTagsTag  = crdriver.ImmutableTagsReservedTag
 	cleanupPolicyTag  = "cloudemu:gcpArCleanupPolicies"
@@ -219,16 +195,6 @@ func repoName(name string) string {
 }
 
 func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeBytes int64) repositoryJSON {
-	format := dockerFormat
-	if f := r.Tags[formatTag]; f != "" {
-		format = f
-	}
-
-	mode := standardMode
-	if m := r.Tags[modeTag]; m != "" {
-		mode = m
-	}
-
 	updateTime := r.UpdatedAt
 	if updateTime == "" {
 		updateTime = r.CreatedAt
@@ -236,8 +202,8 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 
 	out := repositoryJSON{
 		Name:        repositoryResourceName(project, location, repoName(r.Name)),
-		Format:      repoFormat(format),
-		Mode:        mode,
+		Format:      repoFormat(r.Format),
+		Mode:        r.Mode,
 		Description: r.Tags[descriptionTag],
 		Labels:      stripReservedTags(r.Tags),
 		KmsKeyName:  r.Tags[kmsKeyTag],
@@ -254,6 +220,12 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 	return out
 }
 
+// cleanupPolicyEnums is the enum table for the stored cleanupPolicies map,
+// keyed by policy id.
+//
+//nolint:gochecknoglobals // immutable view of the generated enum table
+var cleanupPolicyEnums = gcpenum.Sub(repositoryEnums, "cleanupPolicies")
+
 // repoExtrasFromTags reconstructs the GCP-only Repository fields (dockerConfig,
 // cleanupPolicies, cleanupPolicyDryRun) that the driver stores as reserved tags
 // so they round-trip on get/list without Terraform drift.
@@ -265,8 +237,11 @@ func repoExtrasFromTags(
 	}
 
 	if raw := tags[cleanupPolicyTag]; raw != "" {
+		// A gapic client could store numeric action/tagState values before
+		// create bodies were normalized; render them as names. The tag itself
+		// is never rewritten.
 		var m map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(raw), &m); err == nil {
+		if err := json.Unmarshal(gcpenum.NormalizeStored([]byte(raw), cleanupPolicyEnums), &m); err == nil {
 			policies = m
 		}
 	}

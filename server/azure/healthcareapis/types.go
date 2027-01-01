@@ -3,7 +3,7 @@ package healthcareapis
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 )
 
 // identityRequest is the writable half of the identity block; the minted ids are
@@ -184,7 +184,7 @@ type dicomPropertiesResponse struct {
 // ---- projections: stored -> wire ----
 
 // toWorkspaceResponse projects a stored workspace onto its ARM wire form.
-func toWorkspaceResponse(w *healthcareapis.Workspace) workspaceResponse {
+func toWorkspaceResponse(w *driver.Workspace) workspaceResponse {
 	return workspaceResponse{
 		ID:       w.ARMID(),
 		Name:     w.Name,
@@ -200,7 +200,7 @@ func toWorkspaceResponse(w *healthcareapis.Workspace) workspaceResponse {
 }
 
 // toFhirResponse projects a stored FHIR service onto its ARM wire form.
-func toFhirResponse(f *healthcareapis.FhirService) fhirResponse {
+func toFhirResponse(f *driver.FhirService) fhirResponse {
 	out := fhirResponse{
 		ID:       f.ARMID(),
 		Name:     f.Name,
@@ -233,7 +233,7 @@ func toFhirResponse(f *healthcareapis.FhirService) fhirResponse {
 }
 
 // toDicomResponse projects a stored DICOM service onto its ARM wire form.
-func toDicomResponse(d *healthcareapis.DicomService) dicomResponse {
+func toDicomResponse(d *driver.DicomService) dicomResponse {
 	return dicomResponse{
 		ID:       d.ARMID(),
 		Name:     d.Name,
@@ -252,7 +252,7 @@ func toDicomResponse(d *healthcareapis.DicomService) dicomResponse {
 	}
 }
 
-func toIdentityResponse(in *healthcareapis.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -269,7 +269,7 @@ func toIdentityResponse(in *healthcareapis.Identity) *identityResponse {
 	return out
 }
 
-func toCorsWire(in *healthcareapis.Cors) *corsWire {
+func toCorsWire(in *driver.Cors) *corsWire {
 	if in == nil {
 		return nil
 	}
@@ -283,7 +283,7 @@ func toCorsWire(in *healthcareapis.Cors) *corsWire {
 	}
 }
 
-func toOciWire(in []healthcareapis.OciArtifact) []ociArtifactWire {
+func toOciWire(in []driver.OciArtifact) []ociArtifactWire {
 	if len(in) == 0 {
 		return nil
 	}
@@ -298,8 +298,8 @@ func toOciWire(in []healthcareapis.OciArtifact) []ociArtifactWire {
 
 // ---- projections: wire -> driver input ----
 
-func workspaceInputFromRequest(req *workspaceRequest) healthcareapis.WorkspaceInput {
-	in := healthcareapis.WorkspaceInput{Tags: req.Tags}
+func workspaceInputFromRequest(req *workspaceRequest) driver.WorkspaceInput {
+	in := driver.WorkspaceInput{Tags: req.Tags}
 
 	if req.Properties != nil {
 		in.PublicNetworkAccess = req.Properties.PublicNetworkAccess
@@ -308,8 +308,8 @@ func workspaceInputFromRequest(req *workspaceRequest) healthcareapis.WorkspaceIn
 	return in
 }
 
-func fhirInputFromRequest(req *fhirRequest) healthcareapis.FhirInput {
-	in := healthcareapis.FhirInput{
+func fhirInputFromRequest(req *fhirRequest) driver.FhirInput {
+	in := driver.FhirInput{
 		Tags:     req.Tags,
 		Kind:     req.Kind,
 		Identity: toDriverIdentity(req.Identity),
@@ -340,7 +340,7 @@ func fhirInputFromRequest(req *fhirRequest) healthcareapis.FhirInput {
 
 // applyFhirAuthInput copies a wire authentication block onto the driver input as
 // pointer fields so an absent field falls back to the stored/default value.
-func applyFhirAuthInput(in *healthcareapis.FhirInput, auth *fhirAuthWire) {
+func applyFhirAuthInput(in *driver.FhirInput, auth *fhirAuthWire) {
 	if auth == nil {
 		return
 	}
@@ -358,8 +358,8 @@ func applyFhirAuthInput(in *healthcareapis.FhirInput, auth *fhirAuthWire) {
 	in.SmartProxyEnabled = auth.SmartProxyEnabled
 }
 
-func dicomInputFromRequest(req *dicomRequest) healthcareapis.DicomInput {
-	in := healthcareapis.DicomInput{
+func dicomInputFromRequest(req *dicomRequest) driver.DicomInput {
+	in := driver.DicomInput{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}
@@ -374,29 +374,29 @@ func dicomInputFromRequest(req *dicomRequest) healthcareapis.DicomInput {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only the
 // type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *healthcareapis.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &healthcareapis.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]healthcareapis.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = healthcareapis.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
 	return out
 }
 
-func toDriverCors(in *corsWire) *healthcareapis.Cors {
+func toDriverCors(in *corsWire) *driver.Cors {
 	if in == nil {
 		return nil
 	}
 
-	return &healthcareapis.Cors{
+	return &driver.Cors{
 		Origins:          in.Origins,
 		Headers:          in.Headers,
 		Methods:          in.Methods,
@@ -405,14 +405,14 @@ func toDriverCors(in *corsWire) *healthcareapis.Cors {
 	}
 }
 
-func toDriverOci(in []ociArtifactWire) []healthcareapis.OciArtifact {
+func toDriverOci(in []ociArtifactWire) []driver.OciArtifact {
 	if in == nil {
 		return nil
 	}
 
-	out := make([]healthcareapis.OciArtifact, 0, len(in))
+	out := make([]driver.OciArtifact, 0, len(in))
 	for i := range in {
-		out = append(out, healthcareapis.OciArtifact{LoginServer: in[i].LoginServer, ImageName: in[i].ImageName, Digest: in[i].Digest})
+		out = append(out, driver.OciArtifact{LoginServer: in[i].LoginServer, ImageName: in[i].ImageName, Digest: in[i].Digest})
 	}
 
 	return out

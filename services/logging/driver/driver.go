@@ -46,6 +46,10 @@ type LogEvent struct {
 	// Timestamp. Zero when unknown.
 	IngestionTime time.Time
 	Message       string
+	// Unmasked is the original text of an event that a CloudWatch Logs data
+	// protection policy masked at ingest. Message then holds the masked text.
+	// Only the AWS backend sets it, and it never returns it from a read.
+	Unmasked string `json:"Unmasked,omitempty"`
 }
 
 // LogQueryInput configures a log query operation.
@@ -66,6 +70,10 @@ type FilterLogEventsInput struct {
 	StartTime     time.Time
 	EndTime       time.Time
 	Limit         int
+	// LogStreamNames and LogStreamNamePrefix narrow a search over all streams
+	// (AWS CloudWatch Logs only). A request has at most one of the two.
+	LogStreamNames      []string
+	LogStreamNamePrefix string
 }
 
 // FilteredLogEvent represents a log event returned by FilterLogEvents.
@@ -139,6 +147,8 @@ type SubscriptionFilterInfo struct {
 }
 
 // Logging is the interface that logging provider implementations must satisfy.
+//
+//cloudemu:primary
 type Logging interface {
 	CreateLogGroup(ctx context.Context, config LogGroupConfig) (*LogGroupInfo, error)
 

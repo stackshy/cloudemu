@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -19,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -292,6 +291,36 @@ func TestEC2NetworkingParitySDK(t *testing.T) {
 	})
 }
 
+// TestEC2SubnetZoneSDK: a subnet created without a zone gets the first zone of
+// the client's region.
+func TestEC2SubnetZoneSDK(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := context.Background()
+
+	for _, region := range []string{"us-east-1", "eu-west-1"} {
+		t.Run(region, func(t *testing.T) {
+			inRegion := func(o *ec2.Options) { o.Region = region }
+
+			vpc, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.0.0.0/16")}, inRegion)
+			require.NoError(t, err)
+
+			created, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+				VpcId: vpc.Vpc.VpcId, CidrBlock: aws.String("10.0.1.0/24"),
+			}, inRegion)
+			require.NoError(t, err)
+			assert.Equal(t, region+"a", aws.ToString(created.Subnet.AvailabilityZone))
+
+			listed, err := client.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{
+				SubnetIds: []string{aws.ToString(created.Subnet.SubnetId)},
+			}, inRegion)
+			require.NoError(t, err)
+			require.Len(t, listed.Subnets, 1)
+			assert.Equal(t, region+"a", aws.ToString(listed.Subnets[0].AvailabilityZone))
+			assert.NotEmpty(t, aws.ToString(listed.Subnets[0].AvailabilityZoneId))
+		})
+	}
+}
+
 // TestEC2IPAMParitySDK drives the real aws-sdk-go-v2 EC2 client across the
 // IPAM core lifecycle (IPAM + scopes + pools + provisioned CIDRs + allocations),
 // proving the query-protocol XML round-trips.
@@ -536,10 +565,7 @@ func TestIPAMMetricsSDK(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("t", "t", "")))
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 
 	ec2c := ec2.NewFromConfig(cfg, func(o *ec2.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 	cw := cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) { o.BaseEndpoint = aws.String(ts.URL) })

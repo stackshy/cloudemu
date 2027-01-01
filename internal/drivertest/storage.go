@@ -146,31 +146,31 @@ func testObjectLifecycle(t *testing.T, d storagedriver.Bucket) {
 	putErr := d.PutObject(ctx, "nosuchbucket", "key", []byte("data"), contentTypeText, nil)
 	assertNotFound(t, putErr, "PutObject(missing bucket)")
 
-	mustCreateBucket(t, d, "b1")
+	mustCreateBucket(t, d, "bucket1")
 	testObjectMissingErrors(t, d)
 	testObjectRoundTrip(t, d)
 }
 
 // testObjectMissingErrors covers the NotFound cases of Get/Delete against an
-// existing bucket "b1" but an absent key, and against a bucket that doesn't
+// existing bucket "bucket1" but an absent key, and against a bucket that doesn't
 // exist at all.
 func testObjectMissingErrors(t *testing.T, d storagedriver.Bucket) {
 	t.Helper()
 
 	ctx := context.Background()
 
-	_, getErr := d.GetObject(ctx, "b1", "missing-key")
+	_, getErr := d.GetObject(ctx, "bucket1", "missing-key")
 	assertNotFound(t, getErr, "GetObject(missing key)")
 
 	_, getBucketErr := d.GetObject(ctx, "nosuchbucket", "key")
 	assertNotFound(t, getBucketErr, "GetObject(missing bucket)")
 
-	assertNotFound(t, d.DeleteObject(ctx, "b1", "missing-key"), "DeleteObject(missing key)")
+	assertNotFound(t, d.DeleteObject(ctx, "bucket1", "missing-key"), "DeleteObject(missing key)")
 }
 
 // testObjectRoundTrip covers a Put followed by a Get that returns matching
 // data/content-type/size/metadata, followed by a Delete that makes the
-// object NotFound again, all against the existing bucket "b1".
+// object NotFound again, all against the existing bucket "bucket1".
 func testObjectRoundTrip(t *testing.T, d storagedriver.Bucket) {
 	t.Helper()
 
@@ -178,9 +178,9 @@ func testObjectRoundTrip(t *testing.T, d storagedriver.Bucket) {
 	data := []byte("hello world")
 	meta := map[string]string{"owner": "conformance"}
 
-	requireNoError(t, d.PutObject(ctx, "b1", "greeting.txt", data, contentTypeText, meta), "PutObject")
+	requireNoError(t, d.PutObject(ctx, "bucket1", "greeting.txt", data, contentTypeText, meta), "PutObject")
 
-	obj, err := d.GetObject(ctx, "b1", "greeting.txt")
+	obj, err := d.GetObject(ctx, "bucket1", "greeting.txt")
 	requireNoError(t, err, "GetObject")
 
 	if !bytes.Equal(obj.Data, data) {
@@ -199,9 +199,9 @@ func testObjectRoundTrip(t *testing.T, d storagedriver.Bucket) {
 		t.Errorf("GetObject: Metadata[owner] = %q, want %q", obj.Info.Metadata["owner"], "conformance")
 	}
 
-	requireNoError(t, d.DeleteObject(ctx, "b1", "greeting.txt"), "DeleteObject")
+	requireNoError(t, d.DeleteObject(ctx, "bucket1", "greeting.txt"), "DeleteObject")
 
-	_, err = d.GetObject(ctx, "b1", "greeting.txt")
+	_, err = d.GetObject(ctx, "bucket1", "greeting.txt")
 	assertNotFound(t, err, "GetObject(after delete)")
 }
 
@@ -213,12 +213,12 @@ func testHeadObject(t *testing.T, d storagedriver.Bucket) {
 
 	ctx := context.Background()
 
-	mustCreateBucket(t, d, "b1")
+	mustCreateBucket(t, d, "bucket1")
 
 	data := []byte("hello")
-	requireNoError(t, d.PutObject(ctx, "b1", "file.txt", data, contentTypeText, nil), "PutObject")
+	requireNoError(t, d.PutObject(ctx, "bucket1", "file.txt", data, contentTypeText, nil), "PutObject")
 
-	info, err := d.HeadObject(ctx, "b1", "file.txt")
+	info, err := d.HeadObject(ctx, "bucket1", "file.txt")
 	requireNoError(t, err, "HeadObject")
 
 	if info.Key != "file.txt" {
@@ -229,7 +229,7 @@ func testHeadObject(t *testing.T, d storagedriver.Bucket) {
 		t.Errorf("HeadObject: Size = %d, want %d", info.Size, len(data))
 	}
 
-	_, missingKeyErr := d.HeadObject(ctx, "b1", "missing")
+	_, missingKeyErr := d.HeadObject(ctx, "bucket1", "missing")
 	assertNotFound(t, missingKeyErr, "HeadObject(missing key)")
 
 	_, missingBucketErr := d.HeadObject(ctx, "nosuchbucket", "file.txt")
@@ -245,20 +245,20 @@ func testListObjects(t *testing.T, d storagedriver.Bucket) {
 
 	ctx := context.Background()
 
-	mustCreateBucket(t, d, "b1")
+	mustCreateBucket(t, d, "bucket1")
 
 	for _, key := range []string{"docs/a.txt", "docs/b.txt", "images/c.jpg"} {
-		requireNoError(t, d.PutObject(ctx, "b1", key, []byte("x"), "", nil), "PutObject("+key+")")
+		requireNoError(t, d.PutObject(ctx, "bucket1", key, []byte("x"), "", nil), "PutObject("+key+")")
 	}
 
-	all, err := d.ListObjects(ctx, "b1", storagedriver.ListOptions{})
+	all, err := d.ListObjects(ctx, "bucket1", storagedriver.ListOptions{})
 	requireNoError(t, err, "ListObjects(all)")
 
 	if len(all.Objects) != wantAllObjectsCount {
 		t.Errorf("ListObjects(all): got %d objects, want %d", len(all.Objects), wantAllObjectsCount)
 	}
 
-	prefixed, err := d.ListObjects(ctx, "b1", storagedriver.ListOptions{Prefix: "docs/"})
+	prefixed, err := d.ListObjects(ctx, "bucket1", storagedriver.ListOptions{Prefix: "docs/"})
 	requireNoError(t, err, "ListObjects(prefix)")
 
 	if len(prefixed.Objects) != wantPrefixedObjectsCount {
@@ -275,12 +275,12 @@ func testListObjects(t *testing.T, d storagedriver.Bucket) {
 
 // testListObjectsDelimiter covers the Delimiter behavior in isolation: keys
 // past the prefix collapse into CommonPrefixes rather than being returned as
-// objects. Assumes bucket "b1" already holds the docs/images fixture from
+// objects. Assumes bucket "bucket1" already holds the docs/images fixture from
 // testListObjects.
 func testListObjectsDelimiter(t *testing.T, d storagedriver.Bucket) {
 	t.Helper()
 
-	delimited, err := d.ListObjects(context.Background(), "b1", storagedriver.ListOptions{Delimiter: "/"})
+	delimited, err := d.ListObjects(context.Background(), "bucket1", storagedriver.ListOptions{Delimiter: "/"})
 	requireNoError(t, err, "ListObjects(delimiter)")
 
 	if len(delimited.Objects) != 0 {
@@ -304,7 +304,7 @@ func testListObjectsPagination(t *testing.T, d storagedriver.Bucket) {
 
 	ctx := context.Background()
 
-	mustCreateBucket(t, d, "b1")
+	mustCreateBucket(t, d, "bucket1")
 
 	const (
 		total      = 5
@@ -317,12 +317,12 @@ func testListObjectsPagination(t *testing.T, d storagedriver.Bucket) {
 
 	for i := range total {
 		key := fixtureKey + string(rune('a'+i))
-		requireNoError(t, d.PutObject(ctx, "b1", key, []byte("x"), "", nil), "PutObject("+key+")")
+		requireNoError(t, d.PutObject(ctx, "bucket1", key, []byte("x"), "", nil), "PutObject("+key+")")
 
 		want[key] = true
 	}
 
-	got := collectPaginated(t, d, "b1", pageSize, maxRounds)
+	got := collectPaginated(t, d, "bucket1", pageSize, maxRounds)
 
 	if len(got) != len(want) {
 		t.Fatalf("pagination: collected %d objects across pages, want %d", len(got), len(want))

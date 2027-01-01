@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
@@ -16,16 +17,21 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // payload lives in unexported fields, so each is promoted to an exported form
 // keyed by its ARN. clusterNames holds plain strings and round-trips through the
 // generic memstore helper. The operations store is NOT serialized: it is an
-// index of *clusterData pointers shared with the clusters store, rebuilt on
-// restore from each cluster's operations slice so the shared identity (a
-// DescribeClusterOperation resolves to the same cluster object) is preserved.
-// The per-record mutexes, createMu, and the wired opts are not serialized.
+// index rebuilt on restore from each cluster's operations slice.
+// The AsyncSettle lifecycle windows (a cluster's CREATING/DELETING deadline, a
+// VPC connection's CREATING deadline) and the metric sample time are
+// serialized, so a restored resource keeps its transient state until its window
+// ends and Tick keeps its publishing cadence. createMu/reapMu, the wired opts
+// and the monitoring backend are not.
 type kafkaSnapshot struct {
 	Clusters     map[string]*clusterSnapshot     `json:"clusters,omitempty"`
 	ClusterNames json.RawMessage                 `json:"clusterNames,omitempty"`
 	Configs      map[string]driver.Configuration `json:"configs,omitempty"`
 	VPCConns     map[string]driver.VpcConnection `json:"vpcConns,omitempty"`
-	Replicators  map[string]*replicatorSnapshot  `json:"replicators,omitempty"`
+	// VPCConnReadyAt holds the CREATING deadline of each VPC connection still
+	// inside its window.
+	VPCConnReadyAt map[string]time.Time           `json:"vpcConnReadyAt,omitempty"`
+	Replicators    map[string]*replicatorSnapshot `json:"replicators,omitempty"`
 }
 
 // clusterSnapshot mirrors clusterData (all fields unexported).
@@ -36,6 +42,10 @@ type clusterSnapshot struct {
 	ScramSecrets  []string                  `json:"scramSecrets,omitempty"`
 	Policy        string                    `json:"policy,omitempty"`
 	PolicyVersion string                    `json:"policyVersion,omitempty"`
+	// Lifecycle windows (AsyncSettle) and the last metric sample time.
+	ReadyAt         time.Time `json:"readyAt,omitzero"`
+	DeleteAt        time.Time `json:"deleteAt,omitzero"`
+	MetricsSampleAt time.Time `json:"metricsSampleAt,omitzero"`
 }
 
 // replicatorSnapshot mirrors replicatorData.
@@ -44,23 +54,11 @@ type replicatorSnapshot struct {
 	Version    string            `json:"version,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. MSK holds resource
-// metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	snap := kafkaSnapshot{}
-
-	if m.clusters.Len() > 0 {
-		snap.Clusters = make(map[string]*clusterSnapshot, m.clusters.Len())
-
-		for arn, cd := range m.clusters.All() {
-			cd.mu.RLock()
-			snap.Clusters[arn] = &clusterSnapshot{
-				Cluster: cd.cluster, Operations: cd.operations, Topics: cd.topics,
-				ScramSecrets: cd.scramSecrets, Policy: cd.policy, PolicyVersion: cd.policyVersion,
-			}
-			cd.mu.RUnlock()
-		}
-	}
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. MSK holds resource
+// metadata, not bulk object bodies. Each record is deep-copied under its own
+// lock, so the encoding never reads a map or slice a concurrent writer changes.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	snap := kafkaSnapshot{Clusters: m.clustersForSnapshot()}
 
 	names, err := m.clusterNames.Snapshot()
 	if err != nil {
@@ -68,61 +66,137 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 
 	snap.ClusterNames = names
+	snap.Configs = m.configsForSnapshot()
+	snap.VPCConns, snap.VPCConnReadyAt = m.vpcConnsForSnapshot()
+	snap.Replicators = m.replicatorsForSnapshot()
 
-	if m.configs.Len() > 0 {
-		snap.Configs = make(map[string]driver.Configuration, m.configs.Len())
+	return snapshot.Encoded(snap)
+}
 
-		for arn, cd := range m.configs.All() {
-			cd.mu.RLock()
-			snap.Configs[arn] = cd.config
-			cd.mu.RUnlock()
+// clustersForSnapshot deep-copies every cluster record, or returns nil when
+// there are none.
+func (m *Mock) clustersForSnapshot() map[string]*clusterSnapshot {
+	if m.clusters.Len() == 0 {
+		return nil
+	}
+
+	out := make(map[string]*clusterSnapshot, m.clusters.Len())
+
+	for arn, cd := range m.clusters.All() {
+		out[arn] = cd.snapshotLocked()
+	}
+
+	return out
+}
+
+// snapshotLocked deep-copies a cluster record.
+func (cd *clusterData) snapshotLocked() *clusterSnapshot {
+	cs := &clusterSnapshot{
+		Cluster:      snapshotCluster(cd.cluster),
+		ScramSecrets: copyStrings(cd.scramSecrets),
+		Policy:       cd.policy, PolicyVersion: cd.policyVersion,
+		ReadyAt: cd.readyAt, DeleteAt: cd.deleteAt, MetricsSampleAt: cd.metricsSampleAt,
+	}
+
+	if cd.operations != nil {
+		cs.Operations = make([]driver.ClusterOperation, len(cd.operations))
+		for i := range cd.operations {
+			cs.Operations[i] = copyOperation(cd.operations[i])
 		}
 	}
 
-	if m.vpcConns.Len() > 0 {
-		snap.VPCConns = make(map[string]driver.VpcConnection, m.vpcConns.Len())
-
-		for arn, vd := range m.vpcConns.All() {
-			vd.mu.RLock()
-			snap.VPCConns[arn] = vd.vpc
-			vd.mu.RUnlock()
+	if cd.topics != nil {
+		cs.Topics = make(map[string]driver.Topic, len(cd.topics))
+		for name, t := range cd.topics {
+			cs.Topics[name] = snapshotTopic(t)
 		}
 	}
 
-	if m.replicators.Len() > 0 {
-		snap.Replicators = make(map[string]*replicatorSnapshot, m.replicators.Len())
+	return cs
+}
 
-		for arn, rd := range m.replicators.All() {
-			rd.mu.RLock()
-			snap.Replicators[arn] = &replicatorSnapshot{Replicator: rd.replicator, Version: rd.version}
-			rd.mu.RUnlock()
+// configsForSnapshot deep-copies every configuration, or returns nil when there
+// are none.
+func (m *Mock) configsForSnapshot() map[string]driver.Configuration {
+	if m.configs.Len() == 0 {
+		return nil
+	}
+
+	out := make(map[string]driver.Configuration, m.configs.Len())
+
+	for arn, cd := range m.configs.All() {
+		out[arn] = snapshotConfig(cd.config)
+	}
+
+	return out
+}
+
+// vpcConnsForSnapshot deep-copies every VPC connection, plus the CREATING
+// deadline of each one still inside its window (nil when none is).
+func (m *Mock) vpcConnsForSnapshot() (conns map[string]driver.VpcConnection, readyAt map[string]time.Time) {
+	if m.vpcConns.Len() == 0 {
+		return nil, nil
+	}
+
+	conns = make(map[string]driver.VpcConnection, m.vpcConns.Len())
+
+	for arn, vd := range m.vpcConns.All() {
+		conns[arn] = snapshotVpcConnection(vd.vpc)
+
+		if !vd.readyAt.IsZero() {
+			if readyAt == nil {
+				readyAt = map[string]time.Time{}
+			}
+
+			readyAt[arn] = vd.readyAt
 		}
 	}
 
-	return json.Marshal(snap)
+	return conns, readyAt
+}
+
+// replicatorsForSnapshot deep-copies every replicator, or returns nil when
+// there are none.
+func (m *Mock) replicatorsForSnapshot() map[string]*replicatorSnapshot {
+	if m.replicators.Len() == 0 {
+		return nil
+	}
+
+	out := make(map[string]*replicatorSnapshot, m.replicators.Len())
+
+	for arn, rd := range m.replicators.All() {
+		out[arn] = &replicatorSnapshot{Replicator: snapshotReplicator(rd.replicator), Version: rd.version}
+	}
+
+	return out
 }
 
 // Restore rebuilds the mock's state under the original identities: every cluster,
 // configuration, VPC-connection, and replicator ARN is preserved, and the
 // operations index is reconstructed to share each restored cluster's pointer.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap kafkaSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("kafka: parse snapshot: %w", err)
 	}
 
 	for arn, cs := range snap.Clusters {
+		// A snapshot from before the provider completed encryptionInfo at create
+		// lacks it; backfill MSK's default so the restored cluster reports it.
+		if cs.Cluster.ClusterType == driver.ClusterTypeProvisioned {
+			cs.Cluster.RawOptions = m.withDefaultEncryption(cs.Cluster.RawOptions)
+		}
+
 		cd := &clusterData{
 			cluster: cs.Cluster, operations: cs.Operations, topics: cs.Topics,
 			scramSecrets: cs.ScramSecrets, policy: cs.Policy, policyVersion: cs.PolicyVersion,
+			readyAt: cs.ReadyAt, deleteAt: cs.DeleteAt, metricsSampleAt: cs.MetricsSampleAt,
 		}
 
 		m.clusters.Set(arn, cd)
 
-		// Rebuild the operation index against the same clusterData pointer so a
-		// DescribeClusterOperation resolves to this exact cluster.
 		for _, op := range cd.operations {
-			m.operations.Set(op.OperationARN, cd)
+			m.operations.Set(op.OperationARN, op)
 		}
 	}
 
@@ -137,7 +211,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	for arn, vpc := range snap.VPCConns {
-		m.vpcConns.Set(arn, &vpcConnData{vpc: vpc})
+		m.vpcConns.Set(arn, &vpcConnData{vpc: vpc, readyAt: snap.VPCConnReadyAt[arn]})
 	}
 
 	for arn, rs := range snap.Replicators {

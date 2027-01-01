@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -65,13 +66,16 @@ func (m *Mock) CreateOrUpdateRegistry(
 	key := registryStoreKey(rg, name)
 	now := m.opts.Clock.Now().UTC()
 
-	rd, existing := m.registries.Get(key)
+	stored, existing := m.registries.Get(key)
+
+	rd := stored.Clone()
 	if !existing {
 		rd = &registryData{
 			password:  synthCredential("password/" + rg + "/" + name),
 			password2: synthCredential("password2/" + rg + "/" + name),
 		}
 		rd.reg.CreationDate = now
+		rd.reg.Subscription = cfg.Subscription
 	}
 
 	sku := defaultIfEmpty(cfg.SKUName, defaultRegistrySKU)
@@ -89,9 +93,7 @@ func (m *Mock) CreateOrUpdateRegistry(
 
 	m.registries.Set(key, rd)
 
-	out := rd.reg
-
-	return &out, !existing, nil
+	return rd.reg.Clone(), !existing, nil
 }
 
 // UpdateRegistry applies a partial update to an existing ACR registry (ARM
@@ -105,10 +107,12 @@ func (m *Mock) UpdateRegistry(
 
 	key := registryStoreKey(rg, name)
 
-	rd, ok := m.registries.Get(key)
+	stored, ok := m.registries.Get(key)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "registry %q not found in resource group %q", name, rg)
 	}
+
+	rd := stored.Clone()
 
 	if upd.Tags != nil {
 		rd.reg.Tags = copyTags(upd.Tags)
@@ -130,9 +134,7 @@ func (m *Mock) UpdateRegistry(
 
 	m.registries.Set(key, rd)
 
-	out := rd.reg
-
-	return &out, nil
+	return rd.reg.Clone(), nil
 }
 
 // applyIdentity echoes the submitted managed-identity block, generating a
@@ -202,16 +204,41 @@ func (m *Mock) GetRegistry(_ context.Context, rg, name string) (*driver.AzureReg
 		return nil, errors.Newf(errors.NotFound, "registry %q not found in resource group %q", name, rg)
 	}
 
-	out := rd.reg
-
-	return &out, nil
+	return rd.reg.Clone(), nil
 }
 
 // DeleteRegistry removes a registry and its webhooks/replications.
-func (m *Mock) DeleteRegistry(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteRegistry(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.ContainerRegistry/registries", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.deleteRegistryLocked(rg, name)
+}
+
+// Purge deletes every registry, with its webhooks and
+// replications, in the resource group. It backs the ARM resource-group delete
+// cascade. A registry matches on its subscription and resource group,
+// case-insensitively, so a same-named group in another subscription keeps its
+// registries.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, rd := range m.registries.All() {
+		at := scope.Scope{Subscription: rd.reg.Subscription, ResourceGroup: rd.reg.ResourceGroup}
+		if at.InResourceGroup(in.Subscription, in.ResourceGroup) {
+			_ = m.deleteRegistryLocked(rd.reg.ResourceGroup, rd.reg.Name)
+		}
+	}
+
+	return nil
+}
+
+// deleteRegistryLocked removes a registry and its webhooks and replications.
+// The caller holds m.mu.
+func (m *Mock) deleteRegistryLocked(rg, name string) error {
 	if !m.registries.Delete(registryStoreKey(rg, name)) {
 		return errors.Newf(errors.NotFound, "registry %q not found in resource group %q", name, rg)
 	}
@@ -247,7 +274,7 @@ func (m *Mock) ListRegistries(_ context.Context, rg string) ([]driver.AzureRegis
 			continue
 		}
 
-		out = append(out, rd.reg)
+		out = append(out, *rd.reg.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -297,22 +324,23 @@ func (m *Mock) RegenerateRegistryCredential(
 	}
 
 	seed := fmt.Sprintf("%s/%s/%d", rg, name, m.opts.Clock.Now().UnixNano())
+	updated := rd.Clone()
 
 	switch passwordName {
 	case "password":
-		rd.password = synthCredential("password/regen/" + seed)
+		updated.password = synthCredential("password/regen/" + seed)
 	case "password2":
-		rd.password2 = synthCredential("password2/regen/" + seed)
+		updated.password2 = synthCredential("password2/regen/" + seed)
 	default:
 		return nil, errors.Newf(errors.InvalidArgument, "invalid password name %q", passwordName)
 	}
 
-	m.registries.Set(registryStoreKey(rg, name), rd)
+	m.registries.Set(registryStoreKey(rg, name), updated)
 
 	return &driver.AzureRegistryCredentials{
 		Username:  name,
-		Password:  rd.password,
-		Password2: rd.password2,
+		Password:  updated.password,
+		Password2: updated.password2,
 	}, nil
 }
 
@@ -430,9 +458,7 @@ func (m *Mock) CreateOrUpdateWebhook(
 
 	m.webhooks.Set(key, wh)
 
-	out := *wh
-
-	return &out, !existing, nil
+	return wh.Clone(), !existing, nil
 }
 
 // UpdateWebhook applies a partial update to an existing registry webhook (ARM
@@ -446,10 +472,12 @@ func (m *Mock) UpdateWebhook(
 
 	key := subResourceKey(rg, registry, name)
 
-	wh, ok := m.webhooks.Get(key)
+	stored, ok := m.webhooks.Get(key)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "webhook %q not found on registry %q", name, registry)
 	}
+
+	wh := stored.Clone()
 
 	if upd.Tags != nil {
 		wh.Tags = copyTags(upd.Tags)
@@ -477,9 +505,7 @@ func (m *Mock) UpdateWebhook(
 
 	m.webhooks.Set(key, wh)
 
-	out := *wh
-
-	return &out, nil
+	return wh.Clone(), nil
 }
 
 // GetWebhook returns a webhook by name.
@@ -492,13 +518,13 @@ func (m *Mock) GetWebhook(_ context.Context, rg, registry, name string) (*driver
 		return nil, errors.Newf(errors.NotFound, "webhook %q not found on registry %q", name, registry)
 	}
 
-	out := *wh
-
-	return &out, nil
+	return wh.Clone(), nil
 }
 
 // DeleteWebhook removes a webhook.
-func (m *Mock) DeleteWebhook(_ context.Context, rg, registry, name string) error {
+func (m *Mock) DeleteWebhook(ctx context.Context, rg, registry, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.ContainerRegistry/registries/webhooks", registry, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -527,7 +553,7 @@ func (m *Mock) ListWebhooks(_ context.Context, rg, registry string) ([]driver.Az
 
 	for k, wh := range all {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, *wh)
+			out = append(out, *wh.Clone())
 		}
 	}
 
@@ -569,9 +595,7 @@ func (m *Mock) CreateOrUpdateReplication(
 
 	m.replications.Set(key, rep)
 
-	out := *rep
-
-	return &out, !existing, nil
+	return rep.Clone(), !existing, nil
 }
 
 // UpdateReplication applies a partial update to an existing geo-replication
@@ -585,10 +609,12 @@ func (m *Mock) UpdateReplication(
 
 	key := subResourceKey(rg, registry, name)
 
-	rep, ok := m.replications.Get(key)
+	stored, ok := m.replications.Get(key)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "replication %q not found on registry %q", name, registry)
 	}
+
+	rep := stored.Clone()
 
 	if upd.Tags != nil {
 		rep.Tags = copyTags(upd.Tags)
@@ -600,9 +626,7 @@ func (m *Mock) UpdateReplication(
 
 	m.replications.Set(key, rep)
 
-	out := *rep
-
-	return &out, nil
+	return rep.Clone(), nil
 }
 
 // GetReplication returns a replication by name.
@@ -615,13 +639,13 @@ func (m *Mock) GetReplication(_ context.Context, rg, registry, name string) (*dr
 		return nil, errors.Newf(errors.NotFound, "replication %q not found on registry %q", name, registry)
 	}
 
-	out := *rep
-
-	return &out, nil
+	return rep.Clone(), nil
 }
 
 // DeleteReplication removes a replication.
-func (m *Mock) DeleteReplication(_ context.Context, rg, registry, name string) error {
+func (m *Mock) DeleteReplication(ctx context.Context, rg, registry, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.ContainerRegistry/registries/replications", registry, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -650,7 +674,7 @@ func (m *Mock) ListReplications(_ context.Context, rg, registry string) ([]drive
 
 	for k, rep := range all {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, *rep)
+			out = append(out, *rep.Clone())
 		}
 	}
 

@@ -68,8 +68,8 @@ func TestSDKSQSCreateQueueIdempotent(t *testing.T) {
 	}
 }
 
-// DeleteMessage against an existing queue with an unknown (but well-formed)
-// receipt handle succeeds; only a missing queue is an error.
+// DeleteMessage against an existing queue with the stale handle of a message
+// another consumer already deleted succeeds; only a missing queue is an error.
 func TestSDKSQSDeleteMessageUnknownHandleSucceeds(t *testing.T) {
 	client, _ := newSDKClient(t)
 	ctx := context.Background()
@@ -79,9 +79,15 @@ func TestSDKSQSDeleteMessageUnknownHandleSucceeds(t *testing.T) {
 		t.Fatalf("CreateQueue: %v", err)
 	}
 
+	handle := receivedHandle(ctx, t, client, q.QueueUrl)
+
+	if _, err := client.PurgeQueue(ctx, &awssqs.PurgeQueueInput{QueueUrl: q.QueueUrl}); err != nil {
+		t.Fatalf("PurgeQueue: %v", err)
+	}
+
 	if _, err := client.DeleteMessage(ctx, &awssqs.DeleteMessageInput{
 		QueueUrl:      q.QueueUrl,
-		ReceiptHandle: aws.String("AQEBbogushandle1234567890"),
+		ReceiptHandle: aws.String(handle),
 	}); err != nil {
 		t.Fatalf("DeleteMessage with stale handle should succeed, got: %v", err)
 	}
@@ -158,8 +164,8 @@ func TestSDKSQSCreateQueueDefaultVisibility(t *testing.T) {
 	}
 }
 
-// SendMessage rejects a body larger than the queue's MaximumMessageSize with
-// InvalidParameterValue.
+// A queue accepts messages up to the 1 MiB default, while a lowered
+// MaximumMessageSize still rejects larger messages with InvalidParameterValue.
 func TestSDKSQSSendMessageTooLong(t *testing.T) {
 	client, _ := newSDKClient(t)
 	ctx := context.Background()
@@ -169,7 +175,21 @@ func TestSDKSQSSendMessageTooLong(t *testing.T) {
 		t.Fatalf("CreateQueue: %v", err)
 	}
 
-	body := strings.Repeat("x", 300*1024)
+	body := strings.Repeat("x", 300000)
+
+	if _, err = client.SendMessage(ctx, &awssqs.SendMessageInput{
+		QueueUrl:    q.QueueUrl,
+		MessageBody: aws.String(body),
+	}); err != nil {
+		t.Fatalf("SendMessage 300000 bytes with default limit: %v", err)
+	}
+
+	if _, err = client.SetQueueAttributes(ctx, &awssqs.SetQueueAttributesInput{
+		QueueUrl:   q.QueueUrl,
+		Attributes: map[string]string{"MaximumMessageSize": "1024"},
+	}); err != nil {
+		t.Fatalf("SetQueueAttributes MaximumMessageSize=1024: %v", err)
+	}
 
 	_, err = client.SendMessage(ctx, &awssqs.SendMessageInput{
 		QueueUrl:    q.QueueUrl,

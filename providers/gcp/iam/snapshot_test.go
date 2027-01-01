@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,7 +47,7 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 	require.NoError(t, src.AttachRolePolicy(ctx, "r1", pol.ARN))
 	require.NoError(t, src.AddUserToGroup(ctx, "alice", "g1"))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -53,7 +55,7 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 
 	// Stores.
 	assert.True(t, dst.users.Has("alice"), "user restored")
-	assert.True(t, dst.roles.Has("r1"), "role restored")
+	assert.True(t, dst.roles.Has(dst.roleKey(ctx, "r1")), "role restored")
 
 	p, ok := dst.policies.Get(pol.ARN)
 	require.True(t, ok, "policy restored under its ARN")
@@ -72,7 +74,7 @@ func TestSnapshotRestoreRoundTripAllStores(t *testing.T) {
 
 	// Maps.
 	assert.True(t, dst.userPolicies["alice"][pol.ARN], "user attachment restored")
-	assert.True(t, dst.rolePolicies["r1"][pol.ARN], "role attachment restored")
+	assert.True(t, dst.rolePolicies[dst.roleKey(ctx, "r1")][pol.ARN], "role attachment restored")
 	assert.True(t, dst.groupUsers["g1"]["alice"], "group membership restored")
 }
 
@@ -82,7 +84,7 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()

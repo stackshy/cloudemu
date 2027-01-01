@@ -1,0 +1,47 @@
+== a role assignment id that is no GUID
+400 application/json
+{"error":{"code":"InvalidRoleAssignmentId","message":"The role assignment ID 'nope' is not valid. The role assignment ID must be a GUID."}}
+== a role assignment without a role
+400 application/json
+{"error":{"code":"MissingProperty","message":"properties.roleDefinitionId is required"}}
+== a role assignment without a principal
+400 application/json
+{"error":{"code":"MissingProperty","message":"properties.principalId is required"}}
+== a role assignment without a body
+400 application/json
+{"error":{"code":"InvalidBody","message":"empty request body"}}
+== a role assignment on a missing resource
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Storage/storageAccounts/ghost' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== setup an assignment
+201
+== the assignment
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111","name":"11111111-1111-1111-1111-111111111111","type":"Microsoft.Authorization/roleAssignments","properties":{"roleDefinitionId":"/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7","principalId":"22222222-2222-2222-2222-222222222222","principalType":"User","scope":"/subscriptions/00000000-0000-0000-0000-000000000000","createdOn":"2026-01-02T03:04:05Z","updatedOn":"2026-01-02T03:04:05Z"}}
+== the assignment at another scope
+404 application/json
+{"error":{"code":"RoleAssignmentNotFound","message":"The role assignment '11111111-1111-1111-1111-111111111111' is not found."}}
+== a missing assignment
+404 application/json
+{"error":{"code":"RoleAssignmentNotFound","message":"The role assignment '33333333-3333-3333-3333-333333333333' is not found."}}
+== delete the assignment at another scope
+204 application/json
+
+== delete the assignment
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111","name":"11111111-1111-1111-1111-111111111111","type":"Microsoft.Authorization/roleAssignments","properties":{"roleDefinitionId":"/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7","principalId":"22222222-2222-2222-2222-222222222222","principalType":"User","scope":"/subscriptions/00000000-0000-0000-0000-000000000000","createdOn":"2026-01-02T03:04:05Z","updatedOn":"2026-01-02T03:04:05Z"}}
+== deny assignments
+200 application/json
+{"value":[]}
+== a deny assignment
+404 application/json
+{"error":{"code":"DenyAssignmentNotFound","message":"deny assignment d1 not found"}}
+== write a deny assignment
+405 application/json
+{"error":{"code":"MethodNotAllowed","message":"denyAssignments is a read-only surface: PUT is not supported"}}
+== a role assignment id that is no GUID on a missing resource
+400 application/json
+{"error":{"code":"InvalidRoleAssignmentId","message":"The role assignment ID 'nope' is not valid. The role assignment ID must be a GUID."}}
+== a role assignment without a role on a missing resource
+400 application/json
+{"error":{"code":"MissingProperty","message":"properties.roleDefinitionId is required"}}

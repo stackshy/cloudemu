@@ -9,13 +9,14 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestNewFromProvider verifies that a server built straight from a
 // fully-constructed provider serves real cloud.google.com/go traffic.
 func TestNewFromProvider(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 
 	srv := gcpserver.NewFromProvider(p)
 	if srv == nil {
@@ -38,7 +39,7 @@ func TestNewFromProvider(t *testing.T) {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
@@ -49,7 +50,7 @@ func TestNewFromProvider(t *testing.T) {
 		t.Fatalf("bucket.Attrs: %v", err)
 	}
 
-	if attrs.Name != "b1" {
-		t.Errorf("bucket name mismatch: got=%q want=%q", attrs.Name, "b1")
+	if attrs.Name != "bucket1" {
+		t.Errorf("bucket name mismatch: got=%q want=%q", attrs.Name, "bucket1")
 	}
 }

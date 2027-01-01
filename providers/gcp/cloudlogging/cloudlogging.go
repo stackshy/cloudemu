@@ -3,8 +3,8 @@ package cloudlogging
 
 import (
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"maps"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -12,9 +12,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -26,16 +28,17 @@ const (
 var _ driver.Logging = (*Mock)(nil)
 
 type logStream struct {
-	info   driver.LogStreamInfo
-	events []driver.LogEvent
-	mu     sync.RWMutex
+	info driver.LogStreamInfo
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.LogEvent //clonegen:share
 }
 
 type logGroup struct {
 	info          driver.LogGroupInfo
-	streams       *memstore.Store[*logStream]
-	metricFilters *memstore.Store[*driver.MetricFilterInfo]
-	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo]
+	streams       *memstore.Store[*logStream]                     //clonegen:share
+	metricFilters *memstore.Store[*driver.MetricFilterInfo]       //clonegen:share
+	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of GCP Cloud Logging.
@@ -53,6 +56,15 @@ type Mock struct {
 	// buckets backs the GCP-only projects.locations.buckets surface, keyed by
 	// "{project}/{location}/{name}".
 	buckets *memstore.Store[*driver.LogBucket]
+	// views backs bucket views, keyed by "{project}/{location}/{bucket}/{name}".
+	views *memstore.Store[*driver.LogView]
+
+	projectNumber func(project string) string
+
+	// filters caches parsed sink and view filters by their text.
+	filters sync.Map
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -65,7 +77,7 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{
 			Namespace:  "logging.googleapis.com",
 			MetricName: metricName,
@@ -74,7 +86,9 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 			Dimensions: dims,
 			Timestamp:  m.opts.Clock.Now(),
 		},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // metricUnit is the Cloud Monitoring unit of a logging metric. byte_count is
@@ -89,22 +103,29 @@ func metricUnit(name string) string {
 
 // New creates a new Cloud Logging mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		groups:  memstore.New[*logGroup](),
+		writes:  writes,
+		groups:  memstore.New[*logGroup](counted),
 		opts:    opts,
-		sinks:   memstore.New[*driver.LogSink](),
-		metrics: memstore.New[*driver.LogBasedMetric](),
-		buckets: memstore.New[*driver.LogBucket](),
+		sinks:   memstore.New[*driver.LogSink](counted),
+		metrics: memstore.New[*driver.LogBasedMetric](counted),
+		buckets: memstore.New[*driver.LogBucket](counted),
+		views:   memstore.New[*driver.LogView](counted),
 	}
 }
 
 // CreateLogGroup creates a new Cloud Logging log bucket.
-func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "log group name is required")
 	}
 
-	if m.groups.Has(cfg.Name) {
+	if m.groups.Has(m.gkey(ctx, cfg.Name)) {
 		return nil, errors.Newf(errors.AlreadyExists, "log group %q already exists", cfg.Name)
 	}
 
@@ -113,16 +134,20 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 		retentionDays = defaultRetentionDays
 	}
 
-	selfLink := idgen.GCPID(m.opts.ProjectID, "logs", cfg.Name)
+	selfLink := idgen.GCPID(m.project(ctx), "logs", cfg.Name)
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
 		tags[k] = v
 	}
 
+	// The log's project rides in its Scope so a snapshot keeps it.
+	sc := cfg.Scope
+	sc.Project = m.project(ctx)
+
 	info := driver.LogGroupInfo{
 		Name:          cfg.Name,
-		Scope:         cfg.Scope,
+		Scope:         sc,
 		ResourceID:    selfLink,
 		RetentionDays: retentionDays,
 		CreatedAt:     m.opts.Clock.Now().UTC().Format(time.RFC3339),
@@ -132,12 +157,14 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 
 	g := &logGroup{
 		info:          info,
-		streams:       memstore.New[*logStream](),
-		metricFilters: memstore.New[*driver.MetricFilterInfo](),
-		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
+		streams:       memstore.New[*logStream](memstore.WithCounter(m.writes)),
+		metricFilters: memstore.New[*driver.MetricFilterInfo](memstore.WithCounter(m.writes)),
+		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](memstore.WithCounter(m.writes)),
 	}
 
-	m.groups.Set(cfg.Name, g)
+	if !m.groups.SetIfAbsent(m.gkey(ctx, cfg.Name), g) {
+		return nil, errors.Newf(errors.AlreadyExists, "log group %q already exists", cfg.Name)
+	}
 
 	result := info
 
@@ -145,8 +172,8 @@ func (m *Mock) CreateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 }
 
 // DeleteLogGroup deletes a Cloud Logging log bucket by name.
-func (m *Mock) DeleteLogGroup(_ context.Context, name string) error {
-	if !m.groups.Delete(name) {
+func (m *Mock) DeleteLogGroup(ctx context.Context, name string) error {
+	if !m.groups.Delete(m.gkey(ctx, name)) {
 		return errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
@@ -154,35 +181,55 @@ func (m *Mock) DeleteLogGroup(_ context.Context, name string) error {
 }
 
 // GetLogGroup retrieves information about a Cloud Logging log bucket.
-func (m *Mock) GetLogGroup(_ context.Context, name string) (*driver.LogGroupInfo, error) {
-	g, ok := m.groups.Get(name)
+func (m *Mock) GetLogGroup(ctx context.Context, name string) (*driver.LogGroupInfo, error) {
+	g, ok := m.groups.Get(m.gkey(ctx, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
-	result := g.info
+	result := g.Clone().info
 
 	return &result, nil
 }
 
-// ListLogGroups lists all Cloud Logging log buckets.
-func (m *Mock) ListLogGroups(_ context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
-	all := m.groups.SortedValues()
+// ListLogGroups lists the logs of the request project, or of every project
+// under scope.AllProjects.
+func (m *Mock) ListLogGroups(ctx context.Context, filter scope.Scope) ([]driver.LogGroupInfo, error) {
+	keys := m.groups.Keys()
+	sort.Strings(keys)
 
-	groups := make([]driver.LogGroupInfo, 0, len(all))
-	for _, g := range all {
-		if !g.info.Scope.Matches(filter) {
+	project, every := m.project(ctx), scope.IsAllProjects(ctx)
+	groups := make([]driver.LogGroupInfo, 0, len(keys))
+
+	for _, key := range keys {
+		g, ok := m.groups.Get(key)
+		if !ok || !g.info.Scope.Matches(filter) {
 			continue
 		}
-		groups = append(groups, g.info)
+
+		if p, _, _ := scope.Split(key); !every && p != project {
+			continue
+		}
+
+		groups = append(groups, g.Clone().info)
 	}
 
 	return groups, nil
 }
 
+// project is the request project, or the default project when none is stamped.
+func (m *Mock) project(ctx context.Context) string {
+	return scope.ProjectOr(ctx, m.opts.ProjectID)
+}
+
+// gkey is the store key of log name in the request project.
+func (m *Mock) gkey(ctx context.Context, name string) string {
+	return scope.Key(m.project(ctx), name)
+}
+
 // CreateLogStream creates a new log stream in a log bucket.
-func (m *Mock) CreateLogStream(_ context.Context, logGroup, streamName string) (*driver.LogStreamInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+func (m *Mock) CreateLogStream(ctx context.Context, logGroup, streamName string) (*driver.LogStreamInfo, error) {
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -205,7 +252,9 @@ func (m *Mock) CreateLogStream(_ context.Context, logGroup, streamName string) (
 		events: make([]driver.LogEvent, 0),
 	}
 
-	g.streams.Set(streamName, s)
+	if !g.streams.SetIfAbsent(streamName, s) {
+		return nil, errors.Newf(errors.AlreadyExists, "log stream %q already exists in group %q", streamName, logGroup)
+	}
 
 	result := info
 
@@ -213,8 +262,8 @@ func (m *Mock) CreateLogStream(_ context.Context, logGroup, streamName string) (
 }
 
 // DeleteLogStream deletes a log stream from a log bucket.
-func (m *Mock) DeleteLogStream(_ context.Context, logGroup, streamName string) error {
-	g, ok := m.groups.Get(logGroup)
+func (m *Mock) DeleteLogStream(ctx context.Context, logGroup, streamName string) error {
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -227,8 +276,8 @@ func (m *Mock) DeleteLogStream(_ context.Context, logGroup, streamName string) e
 }
 
 // ListLogStreams lists all log streams in a log bucket.
-func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogStreamInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+func (m *Mock) ListLogStreams(ctx context.Context, logGroup string) ([]driver.LogStreamInfo, error) {
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -238,9 +287,7 @@ func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogS
 	streams := make([]driver.LogStreamInfo, 0, len(all))
 
 	for _, s := range all {
-		s.mu.RLock()
 		streams = append(streams, s.info)
-		s.mu.RUnlock()
 	}
 
 	return streams, nil
@@ -248,26 +295,23 @@ func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogS
 
 // PutLogEvents writes log events to a stream.
 func (m *Mock) PutLogEvents(ctx context.Context, groupName, streamName string, events []driver.LogEvent) error {
-	g, ok := m.groups.Get(groupName)
+	g, ok := m.groups.Get(m.gkey(ctx, groupName))
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", groupName)
 	}
 
-	s, ok := g.streams.Get(streamName)
-	if !ok {
+	found, _ := g.streams.Mutate(streamName, func(p **logStream) error {
+		s := *p
+		s.events = append(s.events, events...)
+
+		if len(events) > 0 {
+			s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
+		}
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "log stream %q not found in group %q", streamName, groupName)
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	copied := make([]driver.LogEvent, len(events))
-	copy(copied, events)
-
-	s.events = append(s.events, copied...)
-
-	if len(events) > 0 {
-		s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
 	}
 
 	var totalBytes int64
@@ -275,14 +319,10 @@ func (m *Mock) PutLogEvents(ctx context.Context, groupName, streamName string, e
 		totalBytes += int64(len(e.Message))
 	}
 
-	// Copy-on-write: never mutate the stored *logGroup's info in place, or a
-	// concurrent GetLogGroup/ListLogGroups reading g.info without the store
-	// lock could observe a torn write.
-	m.groups.Update(groupName, func(lg *logGroup) *logGroup {
-		updated := *lg
-		updated.info.StoredBytes += totalBytes
+	_, _ = m.groups.Mutate(m.gkey(ctx, groupName), func(p **logGroup) error {
+		(*p).info.StoredBytes += totalBytes
 
-		return &updated
+		return nil
 	})
 
 	dims := map[string]string{"log_group": groupName}
@@ -293,8 +333,8 @@ func (m *Mock) PutLogEvents(ctx context.Context, groupName, streamName string, e
 }
 
 // GetLogEvents retrieves log events matching the query.
-func (m *Mock) GetLogEvents(_ context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
-	g, ok := m.groups.Get(input.LogGroup)
+func (m *Mock) GetLogEvents(ctx context.Context, input *driver.LogQueryInput) ([]driver.LogEvent, error) {
+	g, ok := m.groups.Get(m.gkey(ctx, input.LogGroup))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", input.LogGroup)
 	}
@@ -344,9 +384,6 @@ func (*Mock) filterEvents(
 	input *driver.LogQueryInput,
 	retentionCutoff time.Time,
 ) []driver.LogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.LogEvent
 
 	for _, e := range s.events {
@@ -374,10 +411,10 @@ func (*Mock) filterEvents(
 
 // FilterLogEvents filters log events across streams using a pattern.
 func (m *Mock) FilterLogEvents(
-	_ context.Context,
+	ctx context.Context,
 	input *driver.FilterLogEventsInput,
 ) ([]driver.FilteredLogEvent, error) {
-	g, ok := m.groups.Get(input.LogGroup)
+	g, ok := m.groups.Get(m.gkey(ctx, input.LogGroup))
 	if !ok {
 		return nil, errors.Newf(
 			errors.NotFound, "log group %q not found", input.LogGroup,
@@ -429,9 +466,6 @@ func (*Mock) matchEvents(
 	streamName string,
 	input *driver.FilterLogEventsInput,
 ) []driver.FilteredLogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.FilteredLogEvent
 
 	for _, e := range s.events {
@@ -460,10 +494,10 @@ func (*Mock) matchEvents(
 
 // PutMetricFilter creates or updates a metric filter for a log group.
 func (m *Mock) PutMetricFilter(
-	_ context.Context,
+	ctx context.Context,
 	cfg *driver.MetricFilterConfig,
 ) error {
-	g, ok := m.groups.Get(cfg.LogGroup)
+	g, ok := m.groups.Get(m.gkey(ctx, cfg.LogGroup))
 	if !ok {
 		return errors.Newf(
 			errors.NotFound, "log group %q not found", cfg.LogGroup,
@@ -493,10 +527,10 @@ func (m *Mock) PutMetricFilter(
 
 // DeleteMetricFilter deletes a metric filter from a log group.
 func (m *Mock) DeleteMetricFilter(
-	_ context.Context,
+	ctx context.Context,
 	logGroup, filterName string,
 ) error {
-	g, ok := m.groups.Get(logGroup)
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return errors.Newf(
 			errors.NotFound, "log group %q not found", logGroup,
@@ -516,10 +550,10 @@ func (m *Mock) DeleteMetricFilter(
 
 // DescribeMetricFilters lists all metric filters for a log group.
 func (m *Mock) DescribeMetricFilters(
-	_ context.Context,
+	ctx context.Context,
 	logGroup string,
 ) ([]driver.MetricFilterInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return nil, errors.Newf(
 			errors.NotFound, "log group %q not found", logGroup,
@@ -540,8 +574,8 @@ func (m *Mock) DescribeMetricFilters(
 // Logging has no native cross-service log-event streaming equivalent; the CRUD
 // is implemented so the shared driver interface is satisfied and portable
 // callers can round-trip filters, but no delivery is performed.
-func (m *Mock) PutSubscriptionFilter(_ context.Context, cfg *driver.SubscriptionFilterConfig) error {
-	g, ok := m.groups.Get(cfg.LogGroup)
+func (m *Mock) PutSubscriptionFilter(ctx context.Context, cfg *driver.SubscriptionFilterConfig) error {
+	g, ok := m.groups.Get(m.gkey(ctx, cfg.LogGroup))
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", cfg.LogGroup)
 	}
@@ -564,8 +598,8 @@ func (m *Mock) PutSubscriptionFilter(_ context.Context, cfg *driver.Subscription
 }
 
 // DeleteSubscriptionFilter removes a subscription filter from a log group.
-func (m *Mock) DeleteSubscriptionFilter(_ context.Context, logGroup, filterName string) error {
-	g, ok := m.groups.Get(logGroup)
+func (m *Mock) DeleteSubscriptionFilter(ctx context.Context, logGroup, filterName string) error {
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -579,8 +613,8 @@ func (m *Mock) DeleteSubscriptionFilter(_ context.Context, logGroup, filterName 
 }
 
 // DescribeSubscriptionFilters lists all subscription filters for a log group.
-func (m *Mock) DescribeSubscriptionFilters(_ context.Context, logGroup string) ([]driver.SubscriptionFilterInfo, error) {
-	g, ok := m.groups.Get(logGroup)
+func (m *Mock) DescribeSubscriptionFilters(ctx context.Context, logGroup string) ([]driver.SubscriptionFilterInfo, error) {
+	g, ok := m.groups.Get(m.gkey(ctx, logGroup))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", logGroup)
 	}
@@ -597,33 +631,33 @@ func (m *Mock) DescribeSubscriptionFilters(_ context.Context, logGroup string) (
 
 // UpdateLogGroup replaces the mutable fields of an existing log group, using
 // ARM CreateOrUpdate-on-existing semantics (retention and tags come from
-// the request; identity and CreatedAt are preserved). The read-modify-write
-// runs under the store's lock (via Update) rather than mutating the stored
-// *logGroup's info in place, so a concurrent GetLogGroup can never observe a
-// torn write.
-func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
+// the request; identity and CreatedAt are preserved).
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
 	var result driver.LogGroupInfo
 
-	found := m.groups.Update(cfg.Name, func(g *logGroup) *logGroup {
-		updated := *g
+	found, _ := m.groups.Mutate(m.gkey(ctx, cfg.Name), func(p **logGroup) error {
+		g := *p
 
 		if cfg.RetentionDays != 0 {
-			updated.info.RetentionDays = cfg.RetentionDays
+			g.info.RetentionDays = cfg.RetentionDays
 		}
 
 		if cfg.Tags != nil {
-			updated.info.Tags = maps.Clone(cfg.Tags)
+			g.info.Tags = maps.Clone(cfg.Tags)
 		}
 
 		if !cfg.Scope.IsZero() {
-			updated.info.Scope = cfg.Scope
+			project := g.info.Scope.Project
+			g.info.Scope = cfg.Scope
+			g.info.Scope.Project = project
 		}
 
-		result = updated.info
+		result = g.Clone().info
 
-		return &updated
+		return nil
 	})
-
 	if !found {
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", cfg.Name)
 	}

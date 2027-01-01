@@ -179,7 +179,7 @@ func TestSDKRedshiftDescribeClusterSubnetGroupsPagination(t *testing.T) {
 		if _, err := client.CreateClusterSubnetGroup(ctx, &awsredshift.CreateClusterSubnetGroupInput{
 			ClusterSubnetGroupName: aws.String(name),
 			Description:            aws.String("sg"),
-			SubnetIds:              []string{"subnet-1"},
+			SubnetIds:              testSubnets(t, client, 1),
 		}); err != nil {
 			t.Fatalf("CreateClusterSubnetGroup(%s): %v", name, err)
 		}
@@ -243,7 +243,7 @@ func TestSDKRedshiftDescribeSinglePageNoMarker(t *testing.T) {
 	if _, err := client.CreateClusterSubnetGroup(ctx, &awsredshift.CreateClusterSubnetGroupInput{
 		ClusterSubnetGroupName: aws.String("solo-sg"),
 		Description:            aws.String("sg"),
-		SubnetIds:              []string{"subnet-1"},
+		SubnetIds:              testSubnets(t, client, 1),
 	}); err != nil {
 		t.Fatalf("CreateClusterSubnetGroup: %v", err)
 	}

@@ -290,13 +290,13 @@ func TestInvokeRouteLiteralBeatsGreedy(t *testing.T) {
 	health, _ := m.CreateResource(ctx(), api.ID, api.RootResourceID, "health")
 	_, _ = m.PutMethod(ctx(), api.ID, health.ID, "GET", driver.PutMethodInput{})
 	_, _ = m.PutIntegration(ctx(), api.ID, health.ID, "GET", driver.PutIntegrationInput{
-		Type: driver.IntegrationAWSProxy, URI: lambdaURI,
+		Type: driver.IntegrationAWSProxy, IntegrationHTTPMethod: "POST", URI: lambdaURI,
 	})
 
 	proxy, _ := m.CreateResource(ctx(), api.ID, api.RootResourceID, "{proxy+}")
 	_, _ = m.PutMethod(ctx(), api.ID, proxy.ID, "ANY", driver.PutMethodInput{})
 	_, _ = m.PutIntegration(ctx(), api.ID, proxy.ID, "ANY", driver.PutIntegrationInput{
-		Type: driver.IntegrationAWSProxy, URI: lambdaURI,
+		Type: driver.IntegrationAWSProxy, IntegrationHTTPMethod: "POST", URI: lambdaURI,
 	})
 
 	_, _ = m.CreateDeployment(ctx(), api.ID, driver.CreateDeploymentInput{StageName: "prod"})
@@ -677,7 +677,7 @@ func TestUpdateMethodAndIntegrationPatches(t *testing.T) {
 	}
 
 	ig, err := m.UpdateIntegration(ctx(), apiID, resID, "GET", []driver.PatchOperation{
-		{Op: "replace", Path: "/uri", Value: "newuri"},
+		{Op: "replace", Path: "/uri", Value: lambdaURI + "?v=2"},
 		{Op: "replace", Path: "/timeoutInMillis", Value: "5000"},
 		{Op: "replace", Path: "/passthroughBehavior", Value: "NEVER"},
 	})
@@ -685,7 +685,7 @@ func TestUpdateMethodAndIntegrationPatches(t *testing.T) {
 		t.Fatalf("UpdateIntegration: %v", err)
 	}
 
-	if ig.URI != "newuri" || ig.TimeoutInMillis != 5000 || ig.PassthroughBehavior != "NEVER" {
+	if ig.URI != lambdaURI+"?v=2" || ig.TimeoutInMillis != 5000 || ig.PassthroughBehavior != "NEVER" {
 		t.Fatalf("UpdateIntegration not applied: %+v", ig)
 	}
 }

@@ -10,33 +10,35 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces"
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces/types"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
 // extractRestoreTimestamp reads the request body, removes the epoch-number
 // restoreTimestamp field (which cannot decode into a time.Time), and returns
-// the resolved timestamp (defaulting to now when absent) plus the remaining
-// body for normal decoding. It writes an error and returns ok=false on failure.
+// the timestamp (zero when absent; the provider restores to now) plus the
+// remaining body for normal decoding. It writes an error and returns ok=false
+// on failure.
 func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time, []byte, bool) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "cannot read body: "+err.Error()))
 		return time.Time{}, nil, false
 	}
 
 	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &fields); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "invalid JSON: "+err.Error()))
 		return time.Time{}, nil, false
 	}
 
-	at := time.Now().UTC()
+	var at time.Time
 
 	if tok, present := fields["restoreTimestamp"]; present {
 		var epoch float64
 		if err = json.Unmarshal(tok, &epoch); err != nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid restoreTimestamp")
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "invalid restoreTimestamp"))
 			return time.Time{}, nil, false
 		}
 
@@ -47,7 +49,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 
 	rest, err := json.Marshal(fields)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return time.Time{}, nil, false
 	}
 
@@ -57,6 +59,10 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 	var in keyspaces.CreateTableInput
 	if !wire.DecodeJSON(w, r, &in) {
+		return
+	}
+
+	if rejectTagListTooLong(w, len(in.Tags)) {
 		return
 	}
 
@@ -130,10 +136,19 @@ func tableOutput(t *ksdriver.Table) keyspaces.GetTableOutput {
 		EncryptionSpecification: toWireEncryption(t.EncryptionSpecification),
 		DefaultTimeToLive:       aws.Int32(int32(t.DefaultTimeToLive)), //nolint:gosec // mock TTL seconds never overflow int32.
 		PointInTimeRecovery:     &types.PointInTimeRecoverySummary{Status: types.PointInTimeRecoveryStatus(t.PointInTimeRecoveryStatus)},
-		Ttl:                     &types.TimeToLive{Status: types.TimeToLiveStatus(t.TTLStatus)},
-		ClientSideTimestamps:    &types.ClientSideTimestamps{Status: types.ClientSideTimestampsStatus(t.ClientSideTimestamps)},
 		CdcSpecification:        &types.CdcSpecificationSummary{Status: types.CdcStatus(t.CdcStatus)},
 	}
+	// ttl and clientSideTimestamps are reported only once enabled: their enums
+	// hold only ENABLED, and real Keyspaces omits them on a table that never
+	// set them.
+	if t.TTLStatus != "" {
+		out.Ttl = &types.TimeToLive{Status: types.TimeToLiveStatus(t.TTLStatus)}
+	}
+
+	if t.ClientSideTimestamps != "" {
+		out.ClientSideTimestamps = &types.ClientSideTimestamps{Status: types.ClientSideTimestampsStatus(t.ClientSideTimestamps)}
+	}
+
 	if t.Comment != "" {
 		out.Comment = &types.Comment{Message: aws.String(t.Comment)}
 	}
@@ -235,8 +250,8 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 	// restoreTimestamp arrives as an AWS-JSON epoch number, which can't decode
-	// into the SDK input's time.Time. Pull it out (it's optional; default to
-	// now) and decode the rest of the body normally.
+	// into the SDK input's time.Time. Pull it out (it's optional) and decode the
+	// rest of the body normally.
 	restoreAt, body, ok := extractRestoreTimestamp(w, r)
 	if !ok {
 		return
@@ -244,7 +259,11 @@ func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 
 	var in keyspaces.RestoreTableInput
 	if err := json.Unmarshal(body, &in); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SerializationException", "invalid JSON: "+err.Error()))
+		return
+	}
+
+	if rejectTagListTooLong(w, len(in.TagsOverride)) {
 		return
 	}
 

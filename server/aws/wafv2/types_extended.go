@@ -239,14 +239,23 @@ type rateBasedManagedKeysJSON struct {
 
 // --- monetization / revenue / traffic statistics (synthesized empty) ---
 
+type sampledTimeWindow struct {
+	StartTime float64 `json:"StartTime"`
+	EndTime   float64 `json:"EndTime"`
+}
+
 type getSampledRequestsRequest struct {
-	TimeWindow json.RawMessage `json:"TimeWindow"`
+	WebACLArn      string             `json:"WebAclArn"`
+	RuleMetricName string             `json:"RuleMetricName"`
+	Scope          string             `json:"Scope"`
+	MaxItems       int64              `json:"MaxItems"`
+	TimeWindow     *sampledTimeWindow `json:"TimeWindow"`
 }
 
 type getSampledRequestsResponse struct {
 	PopulationSize  int64             `json:"PopulationSize"`
 	SampledRequests []json.RawMessage `json:"SampledRequests"`
-	TimeWindow      json.RawMessage   `json:"TimeWindow,omitempty"`
+	TimeWindow      sampledTimeWindow `json:"TimeWindow"`
 }
 
 type getTopPathStatisticsByTrafficResponse struct {

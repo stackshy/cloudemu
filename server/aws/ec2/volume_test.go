@@ -7,13 +7,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	smithy "github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -26,14 +25,7 @@ func newEC2(t *testing.T) *ec2.Client {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("load config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 
@@ -514,4 +506,58 @@ func TestDetachVolumeWrongInstanceRejected(t *testing.T) {
 	}
 
 	assertNoLeakedPrefix(t, apiErr.ErrorMessage())
+}
+
+// TestCreateVolumeRejectsInvalidSize pins that CreateVolume answers
+// InvalidParameterValue for a zero size without a snapshot or a size above the
+// volume type's maximum, instead of creating the volume.
+func TestCreateVolumeRejectsInvalidSize(t *testing.T) {
+	ctx := context.Background()
+	client := newEC2(t)
+
+	for _, tc := range []struct {
+		name string
+		in   *ec2.CreateVolumeInput
+	}{
+		{name: "zero size", in: &ec2.CreateVolumeInput{
+			AvailabilityZone: aws.String("us-east-1a"),
+			Size:             aws.Int32(0),
+		}},
+		{name: "no size or snapshot", in: &ec2.CreateVolumeInput{
+			AvailabilityZone: aws.String("us-east-1a"),
+		}},
+		{name: "gp3 above 16 TiB", in: &ec2.CreateVolumeInput{
+			AvailabilityZone: aws.String("us-east-1a"),
+			Size:             aws.Int32(16385),
+			VolumeType:       ec2types.VolumeTypeGp3,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.CreateVolume(ctx, tc.in)
+
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterValue" {
+				t.Fatalf("CreateVolume error = %v, want InvalidParameterValue", err)
+			}
+		})
+	}
+
+	desc, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{})
+	if err != nil {
+		t.Fatalf("DescribeVolumes: %v", err)
+	}
+	if len(desc.Volumes) != 0 {
+		t.Fatalf("DescribeVolumes = %d volumes after rejected creates, want 0", len(desc.Volumes))
+	}
+
+	ok, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{
+		AvailabilityZone: aws.String("us-east-1a"),
+		Size:             aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatalf("CreateVolume(size 1): %v", err)
+	}
+	if aws.ToInt32(ok.Size) != 1 {
+		t.Errorf("CreateVolume(size 1) Size = %d, want 1", aws.ToInt32(ok.Size))
+	}
 }

@@ -3,6 +3,10 @@ package vpc
 
 import (
 	"context"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -27,6 +31,7 @@ type vpcData struct {
 	CIDRBlock string
 	State     string
 	Tags      map[string]string
+	CreatedAt time.Time
 }
 
 type subnetData struct {
@@ -36,6 +41,10 @@ type subnetData struct {
 	AvailabilityZone string
 	State            string
 	Tags             map[string]string
+	// Leases are the subnetwork's IPs held by instances, addresses and
+	// forwarding rules, keyed by IP.
+	Leases    map[string]subnetLease `json:",omitempty"`
+	CreatedAt time.Time
 }
 
 type sgData struct {
@@ -46,6 +55,7 @@ type sgData struct {
 	IngressRules []driver.SecurityRule
 	EgressRules  []driver.SecurityRule
 	Tags         map[string]string
+	CreatedAt    time.Time
 }
 
 // Mock is an in-memory mock implementation of GCP VPC networking.
@@ -62,7 +72,34 @@ type Mock struct {
 	eips           *memstore.Store[*eipData]
 	rtAssocs       *memstore.Store[*rtAssocData]
 	endpoints      *memstore.Store[*driver.VPCEndpoint]
-	opts           *config.Options
+	// addresses holds compute reserved addresses (driver.GCPAddressStore),
+	// keyed project/scope/name; addressIPSeq is the synthetic IP allocator.
+	addresses    *memstore.Store[*driver.GCPAddress]
+	addressIPSeq atomic.Uint32
+	// addrMu makes an address insert or delete one step with the lease of its
+	// IP, so two inserts of one name never share a lease.
+	addrMu sync.Mutex
+	// netResources holds the GCP-only networking collections
+	// (driver.GCPNetResourceStore). netMu makes each reference check and the
+	// write that relies on it one step.
+	netResources *memstore.Store[*driver.GCPNetResource]
+	netMu        sync.Mutex
+	// defaulted holds the projects that were given their default network.
+	defaulted *memstore.Store[bool]
+	// peeringMu makes each network peering change, with the checks it reads
+	// from both networks, one step.
+	peeringMu sync.Mutex
+	// firewalls holds the firewall rules, keyed project/name. firewallMu makes a
+	// rule write, with the network it checks, and a network delete one step.
+	firewalls  *memstore.Store[*driver.GCPFirewall]
+	firewallMu sync.Mutex
+	// rangeMu makes each VPC_PEERING range pick and the insert that holds it
+	// one step, so two reservations never share a range.
+	rangeMu sync.Mutex
+	// leaseHolders are set while the provider is built.
+	leaseHolders []LeaseHolder
+	instances    instanceLister
+	opts         *config.Options
 }
 
 // New creates a new GCP VPC mock.
@@ -80,26 +117,41 @@ func New(opts *config.Options) *Mock {
 		eips:           memstore.New[*eipData](),
 		rtAssocs:       memstore.New[*rtAssocData](),
 		endpoints:      memstore.New[*driver.VPCEndpoint](),
+		addresses:      memstore.New[*driver.GCPAddress](),
+		netResources:   memstore.New[*driver.GCPNetResource](),
+		defaulted:      memstore.New[bool](),
+		firewalls:      memstore.New[*driver.GCPFirewall](),
 		opts:           opts,
 	}
 }
 
-// CreateVPC creates a new VPC network.
-func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
+// CreateVPC creates a new VPC network. An auto mode one gets a subnetwork per
+// region.
+//
+//cloudemu:operation compute
+func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
 	if cfg.CIDRBlock == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "CIDR block is required")
 	}
 
-	id := idgen.GCPID(m.opts.ProjectID, "networks", idgen.GenerateID("vpc-"))
-	tags := copyTags(cfg.Tags)
+	project := m.project(ctx)
+	id := idgen.GCPID(project, "networks", idgen.GenerateID("vpc-"))
+	tags := stampProject(cfg.Tags, project)
 
 	v := &vpcData{
 		ID:        id,
 		CIDRBlock: cfg.CIDRBlock,
 		State:     "READY",
 		Tags:      tags,
+		CreatedAt: m.opts.Clock.Now().UTC(),
 	}
 	m.vpcs.Set(id, v)
+
+	if tags[driver.GCPAutoModeTag] == tagTrue {
+		if err := m.createAutoSubnets(ctx, v); err != nil {
+			return nil, err
+		}
+	}
 
 	info := toVPCInfo(v)
 
@@ -107,59 +159,106 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 }
 
 // DeleteVPC deletes the VPC network with the given ID. Real GCP refuses to
-// delete a network that still has child resources (subnetworks or firewall
-// rules) answering resourceInUseByAnotherResource; the children must be removed
-// first. Enforcing this in the driver (not only in the wire handler) means the
-// typed Go API and the in-process library get the same protection an SDK/CLI
-// caller does, matching how the AWS VPC provider guards DeleteVPC.
+// delete a network that still has child resources (subnetworks, firewall
+// rules or what GCPNetworkUser finds) answering resourceInUseByAnotherResource; the children must be removed
+// first. The subnetworks of an auto mode network go with it: all of them, or
+// none while one leases an IP. Enforcing this in the driver (not only in the
+// wire handler) means the typed Go API and the in-process library get the same
+// protection an SDK/CLI caller does, matching how the AWS VPC provider guards
+// DeleteVPC.
 //
 // The dependency scan reads the subnets and firewall (security-group) stores
 // while the delete writes the networks store: independent memstores whose
 // per-store locks cannot span all three, so a child inserted in the same instant
 // may slip past the check. Real GCP has the same eventual-consistency window;
 // the emulator does not model a cross-store lock, so the narrow gap is accepted.
-func (m *Mock) DeleteVPC(_ context.Context, id string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteVPC(ctx context.Context, id string) error {
+	m.firewallMu.Lock()
+	defer m.firewallMu.Unlock()
+
 	if !m.vpcs.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "VPC %q not found", id)
 	}
 
-	if dep, blocked := m.networkDependency(id); blocked {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"the network %q is already being used by %s", id, dep)
+	if dep, blocked := m.networkDependency(ctx, id); blocked {
+		return m.networkInUse(id, dep)
 	}
 
+	deleted, err := m.subnets.DeleteWhere(func(_ string, s *subnetData) (bool, error) {
+		switch {
+		case s.VPCID != id:
+			return false, nil
+		case s.Tags[driver.GCPAutoSubnetTag] != tagTrue:
+			return false, m.networkInUse(id, m.subnetPath(s))
+		case len(s.Leases) > 0:
+			return false, m.networkInUse(id, s.leaseHolder())
+		}
+
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+
+	m.dropSubnetAssociations(deleted)
 	m.vpcs.Delete(id)
 
 	return nil
 }
 
-// networkDependency reports the first child resource that blocks deleting the
-// network (a subnetwork or a firewall rule) or ("", false) when none remains.
-// Both persist their parent as the driver VPC id (CreateSubnet / CreateSecurity-
-// Group set VPCID), so a direct id match is sufficient.
-func (m *Mock) networkDependency(id string) (string, bool) {
-	for _, s := range m.subnets.All() {
-		if s.VPCID == id {
-			return "subnetwork " + s.ID, true
-		}
+// networkInUse is the error for deleting a network that user still needs.
+func (m *Mock) networkInUse(id, user string) error {
+	path := m.networkPathOf(id)
+	if strings.HasSuffix(path, "/") {
+		path = id // the GCP API did not name it
 	}
 
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
+		"The network resource '%s' is already being used by '%s'", path, user)
+}
+
+// networkDependency reports the first resource other than a subnetwork that
+// blocks deleting the network, or ("", false) when none remains.
+func (m *Mock) networkDependency(ctx context.Context, id string) (string, bool) {
 	for _, sg := range m.securityGroups.All() {
 		if sg.VPCID == id {
 			return "firewall " + sg.ID, true
 		}
 	}
 
-	return "", false
+	for _, f := range m.firewalls.SortedValues() {
+		if f.NetworkID == id {
+			return "projects/" + f.Project + "/global/firewalls/" + f.Name, true
+		}
+	}
+
+	return m.netResourceDependency(ctx, id)
+}
+
+// netResourceDependency returns the VPN gateway, packet mirroring or firewall
+// policy association that still refers to the network with driver id.
+func (m *Mock) netResourceDependency(ctx context.Context, id string) (string, bool) {
+	path := m.networkPathOf(id)
+	if path == "" {
+		return "", false
+	}
+
+	user := m.GCPNetworkUser(ctx, path)
+
+	return user, user != ""
 }
 
 // DescribeVPCs returns VPCs matching the given IDs, or all VPCs if ids is empty.
-func (m *Mock) DescribeVPCs(_ context.Context, ids []string) ([]driver.VPCInfo, error) {
-	return describeResources(m.vpcs, ids, toVPCInfo), nil
+func (m *Mock) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo, error) {
+	return describeScoped(ctx, m, m.vpcs, ids, func(v *vpcData) map[string]string { return v.Tags }, toVPCInfo), nil
 }
 
 // CreateSubnet creates a new subnetwork.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+//
+//cloudemu:operation compute
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	if cfg.VPCID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "VPC ID is required")
 	}
@@ -172,8 +271,9 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "VPC %q not found", cfg.VPCID)
 	}
 
-	id := idgen.GCPID(m.opts.ProjectID, "subnetworks", idgen.GenerateID("subnet-"))
-	tags := copyTags(cfg.Tags)
+	project := m.project(ctx)
+	id := idgen.GCPID(project, "subnetworks", idgen.GenerateID("subnet-"))
+	tags := stampProject(cfg.Tags, project)
 
 	s := &subnetData{
 		ID:               id,
@@ -182,6 +282,7 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		AvailabilityZone: cfg.AvailabilityZone,
 		State:            "READY",
 		Tags:             tags,
+		CreatedAt:        m.opts.Clock.Now().UTC(),
 	}
 	m.subnets.Set(id, s)
 
@@ -190,44 +291,54 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 	return &info, nil
 }
 
-// DeleteSubnet deletes the subnetwork with the given ID.
+// DeleteSubnet deletes the subnetwork with the given ID. A subnetwork that
+// still leases an IP to a resource is refused, as GCP does.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
-	if !m.subnets.Delete(id) {
-		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
-	}
+	var inUse error
 
-	// A route-table association belongs to the subnet and must not outlive it.
-	for assocID, a := range m.rtAssocs.All() {
-		if a.SubnetID == id {
-			m.rtAssocs.Delete(assocID)
+	if !m.subnets.UpdateOrDelete(id, func(s *subnetData) (*subnetData, bool) {
+		if len(s.Leases) > 0 {
+			inUse = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
+				"The subnetwork resource '%s' is already being used by '%s'", m.subnetPath(s), s.leaseHolder())
+
+			return s, true
 		}
-	}
 
-	return nil
-}
-
-// DescribeSubnets returns subnets matching the given IDs, or all subnets if ids is empty.
-func (m *Mock) DescribeSubnets(_ context.Context, ids []string) ([]driver.SubnetInfo, error) {
-	return describeResources(m.subnets, ids, toSubnetInfo), nil
-}
-
-// ExpandSubnetCIDR widens a subnetwork's primary IP range, backing GCP's
-// subnetworks.expandIpCidrRange. The wire layer validates that cidr is a
-// superset of the current range before calling; here it just replaces the
-// stored block under the store lock.
-func (m *Mock) ExpandSubnetCIDR(_ context.Context, id, cidr string) error {
-	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
-		s.CIDRBlock = cidr
-		return s
+		return s, false
 	}) {
 		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
 	}
 
+	if inUse != nil {
+		return inUse
+	}
+
+	m.dropSubnetAssociations([]string{id})
+
 	return nil
 }
 
+// dropSubnetAssociations deletes the route-table associations of deleted
+// subnetworks, which must not outlive them.
+func (m *Mock) dropSubnetAssociations(subnetIDs []string) {
+	for assocID, a := range m.rtAssocs.All() {
+		if slices.Contains(subnetIDs, a.SubnetID) {
+			m.rtAssocs.Delete(assocID)
+		}
+	}
+}
+
+// DescribeSubnets returns subnets matching the given IDs, or all subnets if ids is empty.
+func (m *Mock) DescribeSubnets(ctx context.Context, ids []string) ([]driver.SubnetInfo, error) {
+	return describeScoped(ctx, m, m.subnets, ids, func(s *subnetData) map[string]string { return s.Tags }, toSubnetInfo), nil
+}
+
 // CreateSecurityGroup creates a new firewall rule group.
-func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+//
+//cloudemu:operation compute
+func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "firewall rule name is required")
 	}
@@ -240,8 +351,9 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 		return nil, cerrors.Newf(cerrors.NotFound, "VPC %q not found", cfg.VPCID)
 	}
 
-	id := idgen.GCPID(m.opts.ProjectID, "firewalls", idgen.GenerateID("fw-"))
-	tags := copyTags(cfg.Tags)
+	project := m.project(ctx)
+	id := idgen.GCPID(project, collFirewalls, idgen.GenerateID("fw-"))
+	tags := stampProject(cfg.Tags, project)
 
 	sg := &sgData{
 		ID:           id,
@@ -251,6 +363,7 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 		IngressRules: []driver.SecurityRule{},
 		EgressRules:  []driver.SecurityRule{},
 		Tags:         tags,
+		CreatedAt:    m.opts.Clock.Now().UTC(),
 	}
 	m.securityGroups.Set(id, sg)
 
@@ -260,6 +373,8 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 }
 
 // DeleteSecurityGroup deletes the firewall rule group with the given ID.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteSecurityGroup(_ context.Context, id string) error {
 	if !m.securityGroups.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", id)
@@ -269,8 +384,8 @@ func (m *Mock) DeleteSecurityGroup(_ context.Context, id string) error {
 }
 
 // DescribeSecurityGroups returns firewall rule groups matching the given IDs, or all if ids is empty.
-func (m *Mock) DescribeSecurityGroups(_ context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
-	return describeResources(m.securityGroups, ids, toSGInfo), nil
+func (m *Mock) DescribeSecurityGroups(ctx context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
+	return describeScoped(ctx, m, m.securityGroups, ids, func(s *sgData) map[string]string { return s.Tags }, toSGInfo), nil
 }
 
 // describeResources is a generic helper for Describe* methods that list or filter by IDs.
@@ -306,14 +421,18 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 		return err
 	}
 
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		sg.IngressRules = append(sg.IngressRules, rule)
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	sg.IngressRules = append(sg.IngressRules, rule)
-
-	return nil
+	return err
 }
 
 // AddEgressRule adds an egress rule to the specified firewall rule group.
@@ -322,56 +441,70 @@ func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.Secu
 		return err
 	}
 
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		sg.EgressRules = append(sg.EgressRules, rule)
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	sg.EgressRules = append(sg.EgressRules, rule)
-
-	return nil
+	return err
 }
 
 // RemoveIngressRule removes a matching ingress rule from the specified firewall rule group.
 func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		for i := range sg.IngressRules {
+			if sg.IngressRules[i].Equal(&rule) {
+				sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
+
+				return nil
+			}
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "ingress rule not found in firewall rule %q", groupID)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	for i, r := range sg.IngressRules {
-		if r.Equal(&rule) {
-			sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
-
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "ingress rule not found in firewall rule %q", groupID)
+	return err
 }
 
 // RemoveEgressRule removes a matching egress rule from the specified firewall rule group.
 func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		sg := *p
+
+		for i := range sg.EgressRules {
+			if sg.EgressRules[i].Equal(&rule) {
+				sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
+
+				return nil
+			}
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "egress rule not found in firewall rule %q", groupID)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
 	}
 
-	for i, r := range sg.EgressRules {
-		if r.Equal(&rule) {
-			sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
-
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "egress rule not found in firewall rule %q", groupID)
+	return err
 }
 
 // UpdateVPCTags merges the given labels into the network's label map. GCP
 // calls these labels; the cross-cloud Networking interface uses the term tags.
 // The mutation runs under memstore.Update's lock; a fresh map is swapped in
 // so concurrent readers iterating the old map are unaffected.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]string) error {
 	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
 		v.Tags = mergeTagMap(v.Tags, tags)
@@ -384,6 +517,8 @@ func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]strin
 }
 
 // RemoveVPCTags removes the given label keys from a network.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error {
 	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
 		v.Tags = removeTagMapKeys(v.Tags, keys)
@@ -396,6 +531,8 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 }
 
 // UpdateSubnetTags merges labels into the subnetwork's label map.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateSubnetTags(_ context.Context, id string, tags map[string]string) error {
 	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
 		s.Tags = mergeTagMap(s.Tags, tags)
@@ -408,6 +545,8 @@ func (m *Mock) UpdateSubnetTags(_ context.Context, id string, tags map[string]st
 }
 
 // RemoveSubnetTags removes the given label keys from a subnetwork.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveSubnetTags(_ context.Context, id string, keys []string) error {
 	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
 		s.Tags = removeTagMapKeys(s.Tags, keys)
@@ -420,6 +559,8 @@ func (m *Mock) RemoveSubnetTags(_ context.Context, id string, keys []string) err
 }
 
 // UpdateSecurityGroupTags merges labels into the firewall rule's label map.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateSecurityGroupTags(_ context.Context, id string, tags map[string]string) error {
 	if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
 		sg.Tags = mergeTagMap(sg.Tags, tags)
@@ -432,6 +573,8 @@ func (m *Mock) UpdateSecurityGroupTags(_ context.Context, id string, tags map[st
 }
 
 // RemoveSecurityGroupTags removes the given label keys from a firewall rule.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveSecurityGroupTags(_ context.Context, id string, keys []string) error {
 	if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
 		sg.Tags = removeTagMapKeys(sg.Tags, keys)
@@ -506,6 +649,7 @@ func toVPCInfo(v *vpcData) driver.VPCInfo {
 		CIDRBlock: v.CIDRBlock,
 		State:     v.State,
 		Tags:      copyTags(v.Tags),
+		CreatedAt: v.CreatedAt,
 	}
 }
 
@@ -517,6 +661,7 @@ func toSubnetInfo(s *subnetData) driver.SubnetInfo {
 		AvailabilityZone: s.AvailabilityZone,
 		State:            s.State,
 		Tags:             copyTags(s.Tags),
+		CreatedAt:        s.CreatedAt,
 	}
 }
 
@@ -535,5 +680,6 @@ func toSGInfo(sg *sgData) driver.SecurityGroupInfo {
 		IngressRules: ingress,
 		EgressRules:  egress,
 		Tags:         copyTags(sg.Tags),
+		CreatedAt:    sg.CreatedAt,
 	}
 }

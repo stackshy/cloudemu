@@ -14,7 +14,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -59,6 +61,7 @@ func New(k kmsdriver.KMS) *Handler {
 		"Verify":                              h.verify,
 		"GenerateMac":                         h.generateMac,
 		"VerifyMac":                           h.verifyMac,
+		"DeriveSharedSecret":                  h.deriveSharedSecret,
 
 		"CreateGrant":          h.createGrant,
 		"ListGrants":           h.listGrants,
@@ -79,15 +82,24 @@ func New(k kmsdriver.KMS) *Handler {
 		"DeleteImportedKeyMaterial": h.deleteImportedKeyMaterial,
 		"ReplicateKey":              h.replicateKey,
 		"UpdatePrimaryRegion":       h.updatePrimaryRegion,
+
+		"CreateCustomKeyStore":     h.createCustomKeyStore,
+		"DescribeCustomKeyStores":  h.describeCustomKeyStores,
+		"UpdateCustomKeyStore":     h.updateCustomKeyStore,
+		"DeleteCustomKeyStore":     h.deleteCustomKeyStore,
+		"ConnectCustomKeyStore":    h.connectCustomKeyStore,
+		"DisconnectCustomKeyStore": h.disconnectCustomKeyStore,
 	}
 
 	return h
 }
 
-// Matches returns true for KMS-shaped requests, identified by an X-Amz-Target
-// header of "TrentService.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "kms"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches KMS operations based on X-Amz-Target.
@@ -100,8 +112,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported KMS operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported KMS operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -132,19 +143,19 @@ func dispatch[Req any](
 func sentinelException(err error) string {
 	switch {
 	case errors.Is(err, kmsdriver.ErrSignatureInvalid):
-		return "KMSInvalidSignatureException"
+		return excKMSInvalidSignature
 	case errors.Is(err, kmsdriver.ErrMacInvalid):
-		return "KMSInvalidMacException"
+		return excKMSInvalidMac
 	case errors.Is(err, kmsdriver.ErrInvalidCiphertext):
-		return "InvalidCiphertextException"
+		return excInvalidCiphertext
 	case errors.Is(err, kmsdriver.ErrIncorrectKey):
-		return "IncorrectKeyException"
+		return excIncorrectKey
 	case errors.Is(err, kmsdriver.ErrKeyDisabled):
-		return "DisabledException"
+		return excDisabled
 	case errors.Is(err, kmsdriver.ErrKeyInvalidState):
 		return "KMSInvalidStateException"
 	case errors.Is(err, kmsdriver.ErrInvalidKeyUsage):
-		return "InvalidKeyUsageException"
+		return excInvalidKeyUsage
 	case errors.Is(err, kmsdriver.ErrUnsupportedOperation):
 		return "UnsupportedOperationException"
 	default:
@@ -152,28 +163,6 @@ func sentinelException(err error) string {
 	}
 }
 
-// writeErr maps a driver error to the closest KMS JSON error type. Sentinel
-// errors take precedence so distinct crypto/state failures reach the client as
-// their real typed exceptions rather than a generic ValidationException.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	if exc := sentinelException(err); exc != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, exc, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "NotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "AlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "KMSInvalidStateException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "KMSInternalException", msg)
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

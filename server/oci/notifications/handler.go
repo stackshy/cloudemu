@@ -1,0 +1,188 @@
+// Package notifications implements OCI's Notifications (ONS) REST API against
+// a CloudEmu notification driver.
+//
+// Everything sits under the /20181201 prefix:
+//
+//	POST/GET             /20181201/topics                                - create, list
+//	GET/PUT/DELETE       /20181201/topics/{topicId}                      - get, update, delete
+//	POST                 /20181201/topics/{topicId}/messages             - PublishMessage
+//	POST                 /20181201/topics/{topicId}/actions/changeCompartment
+//	POST/GET             /20181201/subscriptions                         - create, list
+//	GET/PUT/DELETE       /20181201/subscriptions/{id}                    - get, update, delete
+//	GET                  /20181201/subscriptions/{id}/confirmation       - ConfirmSubscription
+//	GET                  /20181201/subscriptions/{id}/unsubscription     - UnsubscribeSubscription
+//	POST                 /20181201/subscriptions/{id}/resendConfirmation - ResendSubscriptionConfirmation
+//	POST                 /20181201/subscriptions/{id}/actions/changeCompartment
+//
+// Real ONS splits the control plane from the data plane by host, not by
+// prefix: PublishMessage goes to the topic's own apiEndpoint. CloudEmu serves
+// both on one listener, so every topic reports the requesting origin as its
+// apiEndpoint and a publish lands back here.
+//
+// A subscription is created PENDING and receives nothing until it is
+// confirmed, except an ORACLE_FUNCTIONS one, which ONS creates ACTIVE. Real
+// ONS mails the confirmation token to the endpoint; the emulator has no
+// channel to mail it on, so a PENDING subscription carries the token in its
+// response body.
+//
+// Real ONS answers DeleteTopic and ChangeTopicCompartment with only an
+// opc-request-id. CloudEmu also records a work request for each and returns
+// its opc-work-request-id, which SDK clients ignore.
+package notifications
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+)
+
+// apiVersion is the Notifications API version every ONS path carries.
+const apiVersion = "20181201"
+
+// Collections this handler claims.
+const (
+	segTopics        = "topics"
+	segSubscriptions = "subscriptions"
+)
+
+// Sub-collections and actions.
+const (
+	subMessages       = "messages"
+	subConfirmation   = "confirmation"
+	subUnsubscription = "unsubscription"
+	subResendConfirm  = "resendConfirmation"
+	subActions        = "actions"
+
+	actionChangeCompartment = "changeCompartment"
+)
+
+// maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
+const maxPathSegments = 5
+
+// Handler serves OCI Notifications against a notification driver.
+type Handler struct {
+	notif  notifdriver.Notification
+	extras notifdriver.OCINotifications
+}
+
+// New returns a Notifications handler. work records the asynchronous topic
+// delete; a nil store leaves that path unserved.
+func New(n notifdriver.Notification) *Handler {
+	extras, _ := n.(notifdriver.OCINotifications)
+
+	return &Handler{notif: n, extras: extras}
+}
+
+// route is a parsed Notifications path.
+type route struct {
+	Collection string
+	ID         string
+	Sub        string
+	Action     string
+}
+
+// Routes declares the two ONS collections under /20181201, each with its
+// items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(ocirest.OCI, []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTopics + "/{id?}/{sub?}/{action?}"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segSubscriptions + "/{id?}/{sub?}/{action?}"}},
+	})
+}
+
+// routeService is the OCI service the notification routes belong to.
+const routeService = "ons"
+
+// ServeHTTP routes on collection, then on path shape and method.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rt, ok := parsePath(r.URL.Path)
+	if !ok {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed notifications path"))
+		return
+	}
+
+	if h.extras == nil {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired notification driver does not implement OCI Notifications"))
+
+		return
+	}
+
+	if rt.Collection == segTopics {
+		h.serveTopics(w, r, rt)
+		return
+	}
+
+	h.serveSubscriptions(w, r, rt)
+}
+
+// parsePath splits /20181201/{collection}[/{id}[/{sub}[/{action}]]].
+func parsePath(urlPath string) (route, bool) {
+	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	if len(parts) < 2 || len(parts) > maxPathSegments || parts[0] != apiVersion {
+		return route{}, false
+	}
+
+	rt := route{Collection: parts[1]}
+
+	if len(parts) > 2 { //nolint:mnd // the id follows the collection
+		rt.ID = parts[2]
+	}
+
+	if len(parts) > 3 { //nolint:mnd // then the sub-collection
+		rt.Sub = parts[3]
+	}
+
+	if len(parts) > 4 { //nolint:mnd // then the action on it
+		rt.Action = parts[4]
+	}
+
+	return rt, true
+}
+
+// apiEndpoint is the origin a topic's data plane is reachable at. Real ONS
+// hands back a per-cell host; CloudEmu serves the data plane on the listener
+// the caller already reached.
+func apiEndpoint(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+
+	return scheme + "://" + r.Host
+}
+
+// writeError renders a driver error, turning a failed if-match precondition
+// into ONS's 412 NoEtagMatch. The provider compares the etag under the same
+// lock as the write, so exactly one of several racing writers wins.
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, notifdriver.ErrOCINoEtagMatch) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Aborted, cerrors.Message(err)))
+		return
+	}
+
+	ocirest.WriteDriverError(w, r, err)
+}
+
+// ifMatch is the caller's if-match precondition; empty is unconditional.
+func ifMatch(r *http.Request) string { return r.Header.Get("If-Match") }
+
+// setEtag stamps the etag response header the SDK maps a response's Etag from.
+func setEtag(w http.ResponseWriter, etag string) {
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+	}
+}
+
+func notFound(w http.ResponseWriter, r *http.Request) {
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown notifications path "+r.URL.Path))
+}
+
+func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
+}

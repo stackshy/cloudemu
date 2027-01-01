@@ -29,6 +29,11 @@ const (
 	EncryptionKMS  = "KMS"
 )
 
+// MaxGetRecordsLimit is the upper bound of GetRecords' Limit (valid range
+// 1..10000) and the number of records returned when Limit is omitted. It is
+// shared by implementations and wire layers so the bound can't drift.
+const MaxGetRecordsLimit = 10000
+
 // Shard iterator types.
 const (
 	IteratorAtSequenceNumber    = "AT_SEQUENCE_NUMBER"
@@ -199,14 +204,33 @@ type SubscribeToShardInput struct {
 	StartingPositionType   string
 	StartingSequenceNumber string
 	StartingTimestamp      time.Time
+	// Renewal marks a call that continues a live subscription the server is
+	// already holding open (the push loop re-reading the shard). Only a fresh
+	// subscription is subject to the 5-second same-consumer-and-shard rule.
+	Renewal bool
+	// LastEventAt is, on a Renewal, the At of the last event the server pushed.
+	// The provider uses it to decide when an idle shard is due an empty event.
+	LastEventAt time.Time
 }
 
 // SubscribeToShardResult carries one enhanced fan-out event's worth of records
-// plus the continuation cursor used to resume the subscription.
+// plus the continuation cursor used to resume the subscription. At the end of a
+// closed shard ContinuationSequenceNumber is empty and ChildShards lists the
+// shard's children, matching the SubscribeToShardEvent shard-end contract.
 type SubscribeToShardResult struct {
 	Records                    []Record
 	ContinuationSequenceNumber string
 	MillisBehindLatest         int64
+	ChildShards                []ChildShard
+	// At is the provider clock time of this read. The server passes it back
+	// as LastEventAt once it has pushed the event.
+	At time.Time
+	// Idle is set on a Renewal that found nothing new on an open shard less
+	// than one heartbeat after LastEventAt: there is nothing to push yet.
+	Idle bool
+	// Subscription continues the subscription this call opened. It is nil on a
+	// Renewal.
+	Subscription ShardSubscription
 }
 
 // ShardFilter narrows ListShards to a subset of shards. Type is one of the
@@ -261,6 +285,8 @@ type Limits struct {
 
 // Kinesis is the interface a Kinesis backend implements. Streams are referenced
 // by name or ARN; records are addressed by opaque shard iterators.
+//
+//cloudemu:primary
 type Kinesis interface {
 	// Stream lifecycle & configuration.
 	CreateStream(ctx context.Context, in CreateStreamInput) error
@@ -287,7 +313,7 @@ type Kinesis interface {
 	ListShards(ctx context.Context, in ListShardsInput) (*ListShardsOutput, error)
 
 	// Enhanced fan-out consumers.
-	RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string) (*Consumer, error)
+	RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string, tags map[string]string) (*Consumer, error)
 	DeregisterStreamConsumer(ctx context.Context, streamARN, consumerName, consumerARN string) error
 	DescribeStreamConsumer(ctx context.Context, streamARN, consumerName, consumerARN string) (*Consumer, error)
 	ListStreamConsumers(ctx context.Context, streamARN, nextToken string, maxResults int32) ([]Consumer, string, error)

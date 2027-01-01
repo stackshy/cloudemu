@@ -1,24 +1,28 @@
-// Package driver defines the interface and types for the AWS Cognito user-pools
-// (cognito-idp) control plane. It models user pools, their app clients, and
-// hosted-UI domains, plus resource tagging.
-//
-// This is the configuration control plane only: creating and reading the pool,
-// client, and domain resources and their settings. There is no authentication
-// data plane behind the emulator: sign-up, sign-in, token issuance, users, and
-// groups are out of scope. A caller that only provisions Cognito resources
-// (Terraform, CloudFormation, the console's create flow) behaves as it would
-// against real Cognito, while token/user operations are deferred.
+// Package driver defines the interface and types for AWS Cognito user pools
+// (cognito-idp). It models user pools, their app clients, hosted-UI domains,
+// resource tagging, the users of a pool with the admin user-management
+// operations, groups, self sign-up, and password sign-in with RS256 tokens.
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/internal/jwtsign"
+)
 
 // Cognito is the interface an AWS Cognito user-pools backend implements. It
 // covers user pools, app clients, hosted-UI domains, and resource tagging.
+//
+//cloudemu:primary
 type Cognito interface {
 	userPoolAPI
 	userPoolClientAPI
 	userPoolDomainAPI
 	tagAPI
+	userAPI
+	groupAPI
+	signUpAPI
+	authAPI
 }
 
 // userPoolAPI covers the user-pool control plane.
@@ -34,8 +38,13 @@ type userPoolAPI interface {
 	// UpdateUserPool applies the mutable pool settings. A nil field is left
 	// unchanged; UserPoolTags, when non-nil, replaces the pool's tag set.
 	UpdateUserPool(ctx context.Context, in UpdateUserPoolInput) error
-	// DeleteUserPool removes a user pool and its clients, domains, and tags.
+	// DeleteUserPool removes a user pool with its users, clients and tags. Like
+	// real Cognito it refuses (InvalidParameterException) while deletion
+	// protection is ACTIVE or a hosted-UI domain is still attached.
 	DeleteUserPool(ctx context.Context, id string) error
+	// AddCustomAttributes appends custom attributes to a pool's schema. Names get
+	// the "custom:" prefix, and an existing name is rejected.
+	AddCustomAttributes(ctx context.Context, userPoolID string, attrs []SchemaAttribute) error
 	// ListUserPools returns pool descriptions in a deterministic order.
 	ListUserPools(ctx context.Context, page Pagination) ([]UserPoolDescription, string, error)
 	// GetUserPoolMfaConfig returns a pool's MFA configuration. The Terraform AWS
@@ -79,4 +88,91 @@ type tagAPI interface {
 	TagResource(ctx context.Context, resourceARN string, tags map[string]string) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
 	ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error)
+}
+
+// userAPI covers the users of a user pool and the admin user-management
+// operations. Usernames are looked up the way Cognito does: by username, or by
+// email/phone number when the pool uses them as username attributes or aliases.
+type userAPI interface {
+	// AdminCreateUser creates a user in FORCE_CHANGE_PASSWORD with a generated
+	// sub. MessageAction RESEND re-invites an existing FORCE_CHANGE_PASSWORD user.
+	AdminCreateUser(ctx context.Context, in AdminCreateUserInput) (*User, error)
+	AdminGetUser(ctx context.Context, userPoolID, username string) (*User, error)
+	// ListUsers returns users sorted by username, filtered by an optional
+	// `attr = "v"` or `attr ^= "v"` expression on a searchable attribute.
+	ListUsers(ctx context.Context, in ListUsersInput) ([]User, string, error)
+	AdminDeleteUser(ctx context.Context, userPoolID, username string) error
+	AdminUpdateUserAttributes(ctx context.Context, userPoolID, username string, attrs []Attribute) error
+	AdminDeleteUserAttributes(ctx context.Context, userPoolID, username string, names []string) error
+	// AdminSetUserPassword sets a password checked against the pool policy. A
+	// permanent password confirms the user; otherwise it is FORCE_CHANGE_PASSWORD.
+	AdminSetUserPassword(ctx context.Context, userPoolID, username, password string, permanent bool) error
+	AdminEnableUser(ctx context.Context, userPoolID, username string) error
+	AdminDisableUser(ctx context.Context, userPoolID, username string) error
+	// AdminResetUserPassword moves the user to RESET_REQUIRED.
+	AdminResetUserPassword(ctx context.Context, userPoolID, username string) error
+}
+
+// groupAPI covers user-pool groups and group membership.
+type groupAPI interface {
+	// CreateGroup creates a group. A name already in the pool fails with
+	// GroupExistsException.
+	CreateGroup(ctx context.Context, in CreateGroupInput) (*Group, error)
+	GetGroup(ctx context.Context, userPoolID, groupName string) (*Group, error)
+	// UpdateGroup changes the fields the input sets and returns the group.
+	UpdateGroup(ctx context.Context, in UpdateGroupInput) (*Group, error)
+	// DeleteGroup removes a group and every membership in it.
+	DeleteGroup(ctx context.Context, userPoolID, groupName string) error
+	ListGroups(ctx context.Context, userPoolID string, page Pagination) ([]Group, string, error)
+	AdminAddUserToGroup(ctx context.Context, userPoolID, username, groupName string) error
+	AdminRemoveUserFromGroup(ctx context.Context, userPoolID, username, groupName string) error
+	AdminListGroupsForUser(ctx context.Context, userPoolID, username string, page Pagination) ([]Group, string, error)
+	ListUsersInGroup(ctx context.Context, userPoolID, groupName string, page Pagination) ([]User, string, error)
+}
+
+// signUpAPI covers self-service registration through an app client.
+type signUpAPI interface {
+	// SignUp registers an UNCONFIRMED user, checks the password against the
+	// pool policy, and issues a confirmation code.
+	SignUp(ctx context.Context, in SignUpInput) (*SignUpOutput, error)
+	// ConfirmSignUp confirms a user with the code SignUp or
+	// ResendConfirmationCode issued.
+	ConfirmSignUp(ctx context.Context, in ConfirmSignUpInput) error
+	ResendConfirmationCode(ctx context.Context, in ClientUserInput) (*CodeDeliveryDetails, error)
+	AdminConfirmSignUp(ctx context.Context, userPoolID, username string) error
+}
+
+// authAPI covers password sign-in, challenges, and the token-authenticated
+// user operations. Tokens are RS256 JWTs signed with per-pool keys.
+type authAPI interface {
+	// InitiateAuth runs USER_PASSWORD_AUTH or REFRESH_TOKEN_AUTH for a client.
+	InitiateAuth(ctx context.Context, in InitiateAuthInput) (*AuthResult, error)
+	// AdminInitiateAuth runs ADMIN_USER_PASSWORD_AUTH, ADMIN_NO_SRP_AUTH or
+	// REFRESH_TOKEN_AUTH for a client of in.UserPoolID.
+	AdminInitiateAuth(ctx context.Context, in InitiateAuthInput) (*AuthResult, error)
+	// RespondToAuthChallenge answers the NEW_PASSWORD_REQUIRED challenge.
+	RespondToAuthChallenge(ctx context.Context, in RespondToAuthChallengeInput) (*AuthResult, error)
+	AdminRespondToAuthChallenge(ctx context.Context, in RespondToAuthChallengeInput) (*AuthResult, error)
+	// GetUser returns the user an access token was issued to.
+	GetUser(ctx context.Context, accessToken string) (*User, error)
+	// GlobalSignOut revokes every token issued to the access token's user.
+	GlobalSignOut(ctx context.Context, accessToken string) error
+	AdminUserGlobalSignOut(ctx context.Context, userPoolID, username string) error
+	// RevokeToken revokes a refresh token and the access and ID tokens minted
+	// from the same authentication.
+	RevokeToken(ctx context.Context, in RevokeTokenInput) error
+}
+
+// KeySetProvider publishes a user pool's token-signing keys and issuer for the
+// /{poolId}/.well-known endpoints. It is not a cognito-idp API operation.
+type KeySetProvider interface {
+	// SigningKeys returns the pool's issuer URL and its public JSON Web Key Set.
+	SigningKeys(ctx context.Context, userPoolID string) (issuer string, keys jwtsign.JWKSet, err error)
+}
+
+// CodeInspector exposes the confirmation codes the emulator would have sent by
+// email or SMS, so a test can complete ConfirmSignUp. It is not a cognito-idp
+// API operation.
+type CodeInspector interface {
+	ConfirmationCode(ctx context.Context, userPoolID, username string) (*IssuedCode, error)
 }

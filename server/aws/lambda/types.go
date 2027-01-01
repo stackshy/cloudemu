@@ -52,6 +52,10 @@ type functionConfiguration struct {
 	Timeout      int    `json:"Timeout,omitempty"`
 	LastModified string `json:"LastModified,omitempty"`
 	State        string `json:"State,omitempty"`
+	// StateReason / StateReasonCode explain a Pending function ("The function
+	// is being created." / "Creating"); omitted once it is Active.
+	StateReason     string `json:"StateReason,omitempty"`
+	StateReasonCode string `json:"StateReasonCode,omitempty"`
 	// LastUpdateStatus is the terminal status of the last create/update ("Successful").
 	// SDK waiters (FunctionUpdatedV2) poll GetFunctionConfiguration for it.
 	LastUpdateStatus string                    `json:"LastUpdateStatus,omitempty"`
@@ -64,6 +68,13 @@ type functionConfiguration struct {
 	VpcConfig        *vpcConfigEnvelope        `json:"VpcConfig,omitempty"`
 	DeadLetterConfig *deadLetterConfigEnvelope `json:"DeadLetterConfig,omitempty"`
 	TracingConfig    *tracingConfigEnvelope    `json:"TracingConfig,omitempty"`
+
+	// LastUpdateStatusReason / LastUpdateStatusReasonCode explain an InProgress
+	// update ("The function is being created." / "Creating"); omitted once it
+	// is Successful.
+	LastUpdateStatusReason     string `json:"LastUpdateStatusReason,omitempty"`
+	LastUpdateStatusReasonCode string `json:"LastUpdateStatusReasonCode,omitempty"`
+
 	// Architectures echoes the function's instruction set (["x86_64"] or
 	// ["arm64"]); EphemeralStorage its /tmp size; Layers the imported layer
 	// versions. All default when the function was created without them.
@@ -97,14 +108,12 @@ type updateFunctionConfigurationRequest struct {
 // updateFunctionCodeRequest captures the deployment-package fields of
 // UpdateFunctionCode (PUT .../{name}/code). Like CreateFunction, an inline
 // ZipFile arrives base64-decoded into []byte, or an uploaded artifact is
-// referenced via S3Bucket/S3Key. Layers, when present, are overlaid into the
-// package the same way the create path does.
+// referenced via S3Bucket/S3Key.
 type updateFunctionCodeRequest struct {
-	ZipFile         []byte   `json:"ZipFile"`
-	S3Bucket        string   `json:"S3Bucket"`
-	S3Key           string   `json:"S3Key"`
-	S3ObjectVersion string   `json:"S3ObjectVersion"`
-	Layers          []string `json:"Layers"`
+	ZipFile         []byte `json:"ZipFile"`
+	S3Bucket        string `json:"S3Bucket"`
+	S3Key           string `json:"S3Key"`
+	S3ObjectVersion string `json:"S3ObjectVersion"`
 	// Architectures updates the function's instruction set (["x86_64"] or
 	// ["arm64"]). UpdateFunctionCode (not UpdateFunctionConfiguration) is the API
 	// that carries it (the code must match the target architecture), so dropping
@@ -159,10 +168,15 @@ type listAliasesResponse struct {
 
 // addPermissionRequest is the body of AddPermission (POST .../{name}/policy).
 type addPermissionRequest struct {
-	StatementID string `json:"StatementId"`
-	Action      string `json:"Action"`
-	Principal   string `json:"Principal"`
-	SourceArn   string `json:"SourceArn"`
+	StatementID           string `json:"StatementId"`
+	Action                string `json:"Action"`
+	Principal             string `json:"Principal"`
+	SourceArn             string `json:"SourceArn"`
+	SourceAccount         string `json:"SourceAccount"`
+	PrincipalOrgID        string `json:"PrincipalOrgID"`
+	EventSourceToken      string `json:"EventSourceToken"`
+	FunctionURLAuthType   string `json:"FunctionUrlAuthType"`
+	InvokedViaFunctionURL bool   `json:"InvokedViaFunctionUrl"`
 }
 
 // functionResource is the shape returned by GetFunction:
@@ -211,8 +225,7 @@ type createFunctionRequest struct {
 	Tags         map[string]string `json:"Tags"`
 	PackageType  string            `json:"PackageType"`
 	Code         *functionCode     `json:"Code"`
-	// Layers is the list of layer version ARNs the function imports. Their code
-	// is overlaid into the deployment package so imports resolve at real invoke.
+	// Layers is the list of layer version ARNs the function imports.
 	Layers           []string                  `json:"Layers"`
 	VpcConfig        *vpcConfigEnvelope        `json:"VpcConfig"`
 	DeadLetterConfig *deadLetterConfigEnvelope `json:"DeadLetterConfig"`
@@ -222,6 +235,8 @@ type createFunctionRequest struct {
 	// Publish, when true, publishes version 1 from the created function and
 	// returns that version's configuration (Version "1", qualified ARN).
 	Publish bool `json:"Publish"`
+	// CodeSigningConfigArn attaches a code signing config to the new function.
+	CodeSigningConfigArn string `json:"CodeSigningConfigArn"`
 }
 
 // functionCode is the deployment package in a CreateFunction body. The AWS SDK

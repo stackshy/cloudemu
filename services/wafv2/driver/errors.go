@@ -10,15 +10,7 @@ const (
 	ExInvalidParameter  = "WAFInvalidParameterException"
 	ExUnavailableEntity = "WAFUnavailableEntityException"
 	ExAssociatedItem    = "WAFAssociatedItemException"
+	ExLimitsExceeded    = "WAFLimitsExceededException"
+
+	ExInvalidPermissionPolicy = "WAFInvalidPermissionPolicyException"
 )
-
-// APIError tags a canonical cloudemu error with the WAFv2 exception name it
-// concerns, so the server can emit the right X-Amzn-Errortype while GetCode
-// still resolves the HTTP status through Unwrap.
-type APIError struct {
-	Exception string
-	Err       error
-}
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }

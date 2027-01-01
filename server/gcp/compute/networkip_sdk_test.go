@@ -44,24 +44,14 @@ func TestSDKInstanceServiceAccountsRoundTrip(t *testing.T) {
 		t.Errorf("serviceAccount scopes=%v want %v", sas[0].GetScopes(), scopes)
 	}
 
-	// An instance without a service_account gets the default compute SA.
+	// An instance inserted without serviceAccounts has none: the compute API
+	// attaches no default account.
 	insertBasicInstance(t, client, "default-sa-vm", &computepb.NetworkInterface{
 		Network: ptrStr("global/networks/default"),
 	}, nil)
 
-	def := getSDKInstance(t, client, "default-sa-vm")
-
-	dsas := def.GetServiceAccounts()
-
-	wantEmail := testProject + "-compute@developer.gserviceaccount.com"
-	if len(dsas) != 1 || dsas[0].GetEmail() != wantEmail {
-		t.Fatalf("default-sa-vm serviceAccounts=%v want single email=%q", dsas, wantEmail)
-	}
-
-	// Real GCP grants the default compute SA the default-access scope set, not
-	// the full cloud-platform scope.
-	if len(dsas[0].GetScopes()) != 6 || dsas[0].GetScopes()[0] != "https://www.googleapis.com/auth/devstorage.read_only" {
-		t.Errorf("default SA scopes=%v want the 6-scope default-access set", dsas[0].GetScopes())
+	if dsas := getSDKInstance(t, client, "default-sa-vm").GetServiceAccounts(); len(dsas) != 0 {
+		t.Fatalf("default-sa-vm serviceAccounts=%v want none", dsas)
 	}
 }
 
@@ -241,8 +231,8 @@ func createSubnet(t *testing.T, ts *httptest.Server, netName, subName, cidr stri
 	}
 }
 
-// assertInRangePastReserved fails unless ip is inside ipnet and past the four
-// reserved low addresses (network, gateway, and two more).
+// assertInRangePastReserved fails unless ip is inside ipnet and past the two
+// addresses GCP reserves at the low end of a subnet (network and gateway).
 func assertInRangePastReserved(t *testing.T, ipnet *net.IPNet, ip string) {
 	t.Helper()
 
@@ -262,10 +252,10 @@ func assertInRangePastReserved(t *testing.T, ipnet *net.IPNet, ip string) {
 		t.Fatalf("networkIP %s / range %s are not IPv4", ip, ipnet.String())
 	}
 
-	// The host offset within the range must skip the four reserved low addresses.
+	// The host offset within the range must skip the two reserved low addresses.
 	offset := (uint32(v4[0])<<24 | uint32(v4[1])<<16 | uint32(v4[2])<<8 | uint32(v4[3])) -
 		(uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3]))
-	if offset < 4 {
-		t.Errorf("networkIP %s offset %d falls in the reserved low addresses (want >= 4)", ip, offset)
+	if offset < 2 {
+		t.Errorf("networkIP %s offset %d falls in the reserved low addresses (want >= 2)", ip, offset)
 	}
 }

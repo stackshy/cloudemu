@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -21,12 +22,14 @@ func ptrStr(s string) *string { return &s }
 func newGCPLBServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b", "producer-proj"))
 	// Register Compute too so the shared /global/operations polling endpoint is
 	// wired up. LB mutating ops return Operation envelopes the SDK polls there.
 	// This also proves the backendServices / forwardingRules resource types
 	// aren't shadowed by the compute (instances/operations/…) handler.
-	srv := gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{
+		LB: cloudP.LB, Compute: cloudP.GCE, ResourceIAM: cloudP.ResourceIAM, Operations: cloudP.Operations,
+	})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -61,7 +64,7 @@ func TestSDKGCPBackendServiceRoundTrip(t *testing.T) {
 			Port:         func() *int32 { p := int32(80); return &p }(),
 			Description:  ptrStr("web tier"),
 			PortName:     ptrStr("http"),
-			HealthChecks: []string{"projects/p1/global/healthChecks/hc1"},
+			HealthChecks: []string{"projects/" + testProject + "/global/healthChecks/hc1"},
 		},
 	})
 	if err != nil {
@@ -97,7 +100,7 @@ func TestSDKGCPBackendServiceRoundTrip(t *testing.T) {
 		t.Errorf("portName = %q, want http", got.GetPortName())
 	}
 
-	if len(got.GetHealthChecks()) != 1 || got.GetHealthChecks()[0] != "projects/p1/global/healthChecks/hc1" {
+	if len(got.GetHealthChecks()) != 1 || got.GetHealthChecks()[0] != "projects/"+testProject+"/global/healthChecks/hc1" {
 		t.Errorf("healthChecks = %v, want [.../hc1]", got.GetHealthChecks())
 	}
 

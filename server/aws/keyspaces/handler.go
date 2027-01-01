@@ -5,16 +5,19 @@
 package keyspaces
 
 import (
-	stderrors "errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
-const targetPrefix = "KeyspacesService."
+const (
+	targetPrefix = "KeyspacesService."
+	iamService   = "cassandra"
+)
 
 // Handler serves Keyspaces requests against a keyspaces driver.
 type Handler struct {
@@ -26,9 +29,9 @@ func New(db ksdriver.Keyspaces) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims requests whose X-Amz-Target names a Keyspaces operation.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches on the operation named in X-Amz-Target.
@@ -79,31 +82,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "unknown Keyspaces operation: "+op)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "unknown Keyspaces operation: "+op))
 	}
 }
 
-// writeErr maps a canonical error to a Keyspaces exception.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := wireMessage(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ConflictException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", msg)
-	}
-}
-
-func wireMessage(err error) string {
-	var ce *cerrors.Error
-	if stderrors.As(err, &ce) {
-		return ce.Message
-	}
-
-	return err.Error()
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return iamService }

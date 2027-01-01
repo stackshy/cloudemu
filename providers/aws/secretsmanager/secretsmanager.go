@@ -6,7 +6,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
-	"sync"
+	"regexp"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -18,8 +18,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-// Compile-time check that Mock implements driver.Secrets.
-var _ driver.Secrets = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.Secrets          = (*Mock)(nil)
+	_ driver.SecretUpdater    = (*Mock)(nil)
+	_ driver.SecretVersions   = (*Mock)(nil)
+	_ driver.SecretPolicies   = (*Mock)(nil)
+	_ driver.SecretReplicator = (*Mock)(nil)
+	_ driver.SecretPageLister = (*Mock)(nil)
+)
 
 type secretData struct {
 	info     driver.SecretInfo
@@ -55,7 +62,20 @@ type secretData struct {
 	// version (zero when the secret has never been rotated, including when
 	// rotation was only configured with RotateImmediately=false).
 	lastRotatedDate time.Time
-	mu              sync.RWMutex
+}
+
+// editSecret runs fn on a clone of sd's stored secret under the store's lock;
+// the clone replaces the stored secret when fn succeeds. A stored secret is
+// never edited in place.
+func (m *Mock) editSecret(sd *secretData, fn func(*secretData) error) error {
+	name := sd.info.Name
+
+	found, err := m.secrets.Mutate(name, func(p **secretData) error { return fn(*p) })
+	if !found {
+		return errors.Newf(errors.NotFound, "secret %q not found", name)
+	}
+
+	return err
 }
 
 // DeleteSecret recovery-window bounds, matching the real service.
@@ -64,6 +84,19 @@ const (
 	maxRecoveryWindowDays     = 30
 	defaultRecoveryWindowDays = 30
 )
+
+// msgMarkedForDeletion is real Secrets Manager's InvalidRequestException message
+// for an operation on a secret that is scheduled for deletion. AWS documents it
+// as the error GetSecretValue writes to CloudTrail for such a secret
+// (https://docs.aws.amazon.com/secretsmanager/latest/userguide/monitoring_cloudwatch_deleted-secrets.html
+// filters on "*secret because it was marked for deletion*").
+const msgMarkedForDeletion = "You can't perform this operation on the secret because it was marked for deletion."
+
+// msgCreateScheduledForDeletion is real Secrets Manager's InvalidRequestException
+// message for CreateSecret reusing the name of a secret scheduled for deletion
+// (quoted in https://repost.aws/knowledge-center/delete-secrets-manager-secret).
+const msgCreateScheduledForDeletion = "You can't create this secret because a secret with this name is already " +
+	"scheduled for deletion."
 
 // defaultKMSKey is the AWS-managed key Secrets Manager uses to encrypt a secret
 // whose CreateSecret request omitted KmsKeyId.
@@ -88,12 +121,18 @@ type Mock struct {
 	// reference unchecked and stores values in the clear (library fallback).
 	kmsCrypto KMSCrypto
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Secrets Manager mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		secrets: memstore.New[*secretData](),
+		writes:  writes,
+		secrets: memstore.New[*secretData](counted),
 		opts:    opts,
 	}
 }
@@ -166,10 +205,22 @@ func (m *Mock) decryptVersion(ctx context.Context, v *driver.SecretVersion) (*dr
 	return v, nil
 }
 
+// maxSecretNameLen is the longest secret name.
+const maxSecretNameLen = 512
+
+// secretNamePattern is the set of names a caller can choose. An AWS service
+// creates its own secrets with names that contain "!".
+var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]+$`)
+
 // CreateSecret creates a new secret with an initial value.
 //
 //nolint:gocritic // hugeParam: cfg matches the driver.Secrets interface signature.
 func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
+	if cfg.OwningService == "" && (len(cfg.Name) > maxSecretNameLen || !secretNamePattern.MatchString(cfg.Name)) {
+		return nil, errors.NewReasonf(errors.InvalidArgument,
+			"ValidationException", "Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen)
+	}
+
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "secret name is required")
 	}
@@ -178,15 +229,19 @@ func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value 
 	// Manager rejects an unknown key with InvalidParameterException rather than
 	// storing a dangling reference. AWS-managed aliases such as
 	// alias/aws/secretsmanager always exist, so they skip the check.
-	if _, managed := kmscrypto.ReservedAlias(cfg.KMSKeyID); cfg.KMSKeyID != "" && !managed && m.kmsCrypto != nil {
-		if _, err := m.kmsCrypto.DescribeKey(ctx, cfg.KMSKeyID); err != nil {
-			return nil, errors.Newf(errors.InvalidArgument,
-				"KMS key %q does not exist or is not accessible", cfg.KMSKeyID)
-		}
+	if err := m.validateKMSKey(ctx, cfg.KMSKeyID); err != nil {
+		return nil, err
 	}
 
 	if existing, ok := m.secrets.Get(cfg.Name); ok {
 		return m.createSecretConflict(ctx, existing, cfg, value)
+	}
+
+	// AddReplicaRegions is validated before anything is stored, so a bad replica
+	// list leaves no half-created secret behind.
+	replicas, err := m.initialReplicas(cfg.AddReplicaRegions)
+	if err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
@@ -212,6 +267,9 @@ func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value 
 		UpdatedAt:   now,
 		Tags:        tags,
 		KMSKeyID:    cfg.KMSKeyID,
+		// The secret's home Region; replicas (if any) are listed separately.
+		PrimaryRegion:     m.opts.Region,
+		ReplicationStatus: replicas,
 	}
 
 	sd := &secretData{info: info, stages: map[string]string{}}
@@ -235,6 +293,20 @@ func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value 
 	result := info
 
 	return &result, nil
+}
+
+// validateKMSKey checks that a customer-supplied KmsKeyId names a key that
+// exists. Empty ids, AWS-managed aliases and a mock without KMS wired pass.
+func (m *Mock) validateKMSKey(ctx context.Context, keyID string) error {
+	if _, managed := kmscrypto.ReservedAlias(keyID); keyID == "" || managed || m.kmsCrypto == nil {
+		return nil
+	}
+
+	if _, err := m.kmsCrypto.DescribeKey(ctx, keyID); err != nil {
+		return errors.Newf(errors.InvalidArgument, "KMS key %q does not exist or is not accessible", keyID)
+	}
+
+	return nil
 }
 
 // seedInitialVersion appends the CreateSecret initial version to a freshly built
@@ -276,7 +348,6 @@ func (m *Mock) seedInitialVersion(
 func (m *Mock) createSecretConflict(
 	ctx context.Context, existing *secretData, cfg driver.SecretConfig, value []byte, //nolint:gocritic // hugeParam
 ) (*driver.SecretInfo, error) {
-	existing.mu.Lock()
 	scheduledForDeletion := !existing.deletedAt.IsZero()
 
 	// A retry of this same CreateSecret call, the same ClientRequestToken
@@ -287,18 +358,12 @@ func (m *Mock) createSecretConflict(
 	// failure on retry).
 	if !scheduledForDeletion && cfg.ClientRequestToken != "" {
 		if ver, found := existing.versionByID(cfg.ClientRequestToken); found {
-			info, err := m.idempotentCreateSecret(ctx, existing, ver, value)
-			existing.mu.Unlock()
-
-			return info, err
+			return m.idempotentCreateSecret(ctx, existing, ver, value)
 		}
 	}
 
-	existing.mu.Unlock()
-
 	if scheduledForDeletion {
-		return nil, errors.New(errors.FailedPrecondition,
-			"a secret with this name is already scheduled for deletion")
+		return nil, errors.New(errors.FailedPrecondition, msgCreateScheduledForDeletion)
 	}
 
 	return nil, errors.Newf(errors.AlreadyExists, "secret %q already exists", cfg.Name)
@@ -309,7 +374,7 @@ func (m *Mock) createSecretConflict(
 // name (i.e. a retried CreateSecret): with identical content it returns the
 // existing secret unchanged (idempotent no-op); with different content the
 // existing version can't be modified in place, so it reports the same
-// AlreadyExists a plain name collision would. Callers must hold existing.mu.
+// AlreadyExists a plain name collision would.
 func (m *Mock) idempotentCreateSecret(
 	ctx context.Context, existing *secretData, ver *driver.SecretVersion, value []byte,
 ) (*driver.SecretInfo, error) {
@@ -368,27 +433,48 @@ func (m *Mock) DeleteSecretWithOptions(
 
 	now := m.opts.Clock.Now().UTC()
 
-	if force {
-		sd.mu.RLock()
-		info := sd.info
-		sd.mu.RUnlock()
+	// The replica check and the delete happen in one edit of the stored
+	// secret, so a concurrent ReplicateSecretToRegions (which refuses a secret
+	// marked for deletion) can't slip in between them.
+	var info driver.SecretInfo
 
+	err := m.editSecret(sd, func(cur *secretData) error {
+		// Real Secrets Manager refuses to delete a primary secret that still
+		// has replicas: they must be removed with RemoveRegionsFromReplication
+		// first
+		// (https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_DeleteSecret.html).
+		if len(cur.info.ReplicationStatus) > 0 {
+			return errors.New(errors.FailedPrecondition,
+				"You can't delete a primary secret that is replicated to other Regions. "+
+					"Remove the replicas with RemoveRegionsFromReplication first.")
+		}
+
+		if !force && !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
+
+		// A forced delete marks the secret deleted before the store removal
+		// below, so any call that reads it in between sees it as gone.
+		cur.deletedAt = now
+
+		if !force {
+			cur.recoveryWindow = window
+			m.touch(cur)
+		}
+
+		info = cur.info
+
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+
+	if force {
 		m.secrets.Delete(name)
 
 		return &info, now.Format(time.RFC3339), nil
 	}
-
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	if !sd.deletedAt.IsZero() {
-		return nil, "", errors.Newf(errors.FailedPrecondition,
-			"You can't perform this operation on the secret because it was marked for deletion.")
-	}
-
-	sd.deletedAt = now
-	sd.recoveryWindow = window
-	info := sd.info
 
 	return &info, now.AddDate(0, 0, window).Format(time.RFC3339), nil
 }
@@ -400,12 +486,8 @@ func (m *Mock) GetSecret(_ context.Context, name string) (*driver.SecretInfo, er
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition,
-			"secret is scheduled for deletion, so this operation is not allowed")
+		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
 	result := sd.info
@@ -414,17 +496,22 @@ func (m *Mock) GetSecret(_ context.Context, name string) (*driver.SecretInfo, er
 }
 
 // ListSecrets lists all secrets, excluding soft-deleted ones.
-func (m *Mock) ListSecrets(_ context.Context) ([]driver.SecretInfo, error) {
+func (m *Mock) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
+	return m.ListSecretsWithOptions(ctx, false)
+}
+
+// ListSecretsWithOptions is the AWS ListSecrets surface: secrets scheduled for
+// deletion are excluded unless includePlannedDeletion is set, matching the
+// IncludePlannedDeletion request flag.
+func (m *Mock) ListSecretsWithOptions(_ context.Context, includePlannedDeletion bool) ([]driver.SecretInfo, error) {
 	all := m.secrets.All()
 
 	secrets := make([]driver.SecretInfo, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
-		if sd.deletedAt.IsZero() {
+		if includePlannedDeletion || sd.deletedAt.IsZero() {
 			secrets = append(secrets, sd.info)
 		}
-		sd.mu.RUnlock()
 	}
 
 	return secrets, nil
@@ -433,8 +520,8 @@ func (m *Mock) ListSecrets(_ context.Context) ([]driver.SecretInfo, error) {
 // PutSecretValue stores a new version of a secret value and promotes it to
 // AWSCURRENT. It is the shared cross-cloud append-a-version path; the AWS wire
 // layer uses PutSecretValueStaged to honor ClientRequestToken and VersionStages.
-func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*driver.SecretVersion, error) {
-	return m.PutSecretValueStaged(context.Background(), name, value, "", nil)
+func (m *Mock) PutSecretValue(ctx context.Context, name string, value []byte) (*driver.SecretVersion, error) {
+	return m.PutSecretValueStaged(ctx, name, value, "", nil)
 }
 
 // PutSecretValueStaged stores a new secret version honoring the AWS
@@ -449,17 +536,17 @@ func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*dr
 func (m *Mock) PutSecretValueStaged(
 	ctx context.Context, name string, value []byte, clientRequestToken string, versionStages []string,
 ) (*driver.SecretVersion, error) {
+	if len(value) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "You must provide a value for either SecretString or SecretBinary")
+	}
+
 	sd, ok := m.secrets.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
 	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition,
-			"secret is scheduled for deletion, so this operation is not allowed")
+		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
 	if clientRequestToken != "" {
@@ -468,6 +555,7 @@ func (m *Mock) PutSecretValueStaged(
 		}
 	}
 
+	// KMS runs before the edit, outside the store's lock.
 	stored, err := m.encrypt(ctx, sd.info.KMSKeyID, value)
 	if err != nil {
 		return nil, err
@@ -478,18 +566,37 @@ func (m *Mock) PutSecretValueStaged(
 		versionID = idgen.UUID()
 	}
 
-	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	sd.versions = append(sd.versions, driver.SecretVersion{
-		VersionID: versionID,
-		Value:     stored,
-		CreatedAt: now,
+	var result *driver.SecretVersion
+
+	err = m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
+
+		if _, dup := cur.versionByID(versionID); dup {
+			return errors.Newf(errors.AlreadyExists,
+				"a version with ClientRequestToken %q already exists with different content", versionID)
+		}
+
+		now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
+		cur.versions = append(cur.versions, driver.SecretVersion{
+			VersionID: versionID,
+			Value:     stored,
+			CreatedAt: now,
+		})
+		cur.applyStages(versionID, versionStages)
+		cur.info.UpdatedAt = now
+
+		v, _ := cur.versionByID(versionID)
+		result = copyVersion(v)
+
+		return nil
 	})
-	sd.applyStages(versionID, versionStages)
-	sd.info.UpdatedAt = now
+	if err != nil {
+		return nil, err
+	}
 
-	result, _ := sd.versionByID(versionID)
-
-	return copyVersion(result), nil
+	return result, nil
 }
 
 // reusedTokenVersion enforces ClientRequestToken idempotency: same token + same
@@ -521,18 +628,14 @@ func (m *Mock) GetSecretValue(ctx context.Context, name, versionID string) (*dri
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition,
-			"secret is scheduled for deletion, so this operation is not allowed")
+		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
 	for i := range sd.versions {
 		v := &sd.versions[i]
 		if (versionID == "" && v.Current) || v.VersionID == versionID {
-			return m.decryptVersion(ctx, copyVersion(v))
+			return m.retrieveVersion(ctx, sd, v)
 		}
 	}
 
@@ -546,12 +649,8 @@ func (m *Mock) ListSecretVersions(_ context.Context, name string) ([]driver.Secr
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition,
-			"secret is scheduled for deletion, so this operation is not allowed")
+		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
 	versions := make([]driver.SecretVersion, len(sd.versions))

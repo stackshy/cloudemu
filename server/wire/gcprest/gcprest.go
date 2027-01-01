@@ -16,76 +16,11 @@ package gcprest
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
-
-// OperationRegistry records the compute#operation names the compute-family
-// handlers (compute, networks/vpc, load balancing) mint, so a subsequent
-// zone/region/global Operations.get resolves a real operation and 404s a name
-// that was never issued, matching real GCP instead of fabricating DONE for any
-// name. A nil *OperationRegistry records nothing and reports every name as
-// present, preserving the legacy allow-all behavior for a handler constructed
-// without a shared registry (e.g. a package-level test).
-type OperationRegistry struct {
-	mu   sync.RWMutex
-	seen map[string]struct{}
-}
-
-// NewOperationRegistry returns an empty operation registry.
-func NewOperationRegistry() *OperationRegistry {
-	return &OperationRegistry{seen: map[string]struct{}{}}
-}
-
-// opKey scopes an operation name by the URL scope it is polled under, so a
-// zonal, regional, and global operation of the same name stay distinct.
-func opKey(scope, scopeName, name string) string {
-	return scope + "\x00" + scopeName + "\x00" + name
-}
-
-// Record notes that operation name exists at scope/scopeName. Nil-safe: a nil
-// registry is a no-op.
-func (reg *OperationRegistry) Record(scope, scopeName, name string) {
-	if reg == nil {
-		return
-	}
-
-	reg.mu.Lock()
-	reg.seen[opKey(scope, scopeName, name)] = struct{}{}
-	reg.mu.Unlock()
-}
-
-// Has reports whether operation name was recorded at scope/scopeName. A nil
-// registry reports true (not enforcing), so a handler without a shared registry
-// keeps answering every operation poll as it did before.
-func (reg *OperationRegistry) Has(scope, scopeName, name string) bool {
-	if reg == nil {
-		return true
-	}
-
-	reg.mu.RLock()
-	_, ok := reg.seen[opKey(scope, scopeName, name)]
-	reg.mu.RUnlock()
-
-	return ok
-}
-
-// RecordDone builds a DONE operation for a mutation (via NewDoneOperation) and
-// records its name so a later poll resolves it. It replaces a bare
-// NewDoneOperation call at a handler's mint sites; a nil registry still returns
-// the operation but records nothing.
-func (reg *OperationRegistry) RecordDone(
-	host, project, scope, scopeName, resourceType, name, opType string,
-) Operation {
-	op := NewDoneOperation(host, project, scope, scopeName, resourceType, name, opType)
-	reg.Record(scope, scopeName, op.Name)
-
-	return op
-}
 
 // ContentType is the JSON content type used by all REST responses.
 const ContentType = "application/json"
@@ -209,127 +144,141 @@ type errorBody struct {
 	Message string        `json:"message"`
 	Errors  []errorDetail `json:"errors,omitempty"`
 	Status  string        `json:"status,omitempty"`
+	Details []any         `json:"details,omitempty"`
 }
 
 type errorDetail struct {
 	Message string `json:"message"`
+	Domain  string `json:"domain,omitempty"`
 	Reason  string `json:"reason"`
 }
 
-// google.rpc.Code enum NAMEs used by the mapping below. Kept as named
-// constants because they are referenced from both canonicalStatus (as the
-// mapped result) and isCanonicalCode (as the already-canonical passthrough set).
+// The google.rpc.Code names of the status field. An answer without one, such as a
+// 405, has no status.
+// https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto
 const (
 	codeInvalidArgument    = "INVALID_ARGUMENT"
 	codeNotFound           = "NOT_FOUND"
 	codeAlreadyExists      = "ALREADY_EXISTS"
 	codeFailedPrecondition = "FAILED_PRECONDITION"
+	codeAborted            = "ABORTED"
 	codePermissionDenied   = "PERMISSION_DENIED"
 	codeResourceExhausted  = "RESOURCE_EXHAUSTED"
 	codeUnimplemented      = "UNIMPLEMENTED"
 	codeUnavailable        = "UNAVAILABLE"
 	codeInternal           = "INTERNAL"
+	codeUnauthenticated    = "UNAUTHENTICATED"
 )
 
-// canonicalStatus maps a Google JSON-API error `reason` (the camelCase token
-// carried in errors[].reason, e.g. "notFound") to the canonical
-// google.rpc.Code enum NAME real GCP returns in the top-level `status` field
-// (all-caps SNAKE_CASE, e.g. "NOT_FOUND"). See
-// https://cloud.google.com/apis/design/errors and the google.rpc.Code enum.
-// Reasons without a canonical code (e.g. HTTP 405 "methodNotAllowed", which has
-// no google.rpc.Code) return "" so the omitempty `status` field is dropped,
-// matching real GCP, which omits `status` for those responses.
-func canonicalStatus(reason string) string {
-	// Some callers (e.g. eventarc, fcm, vertexai) already pass a canonical
-	// google.rpc.Code NAME as the reason. Return it unchanged so a canonical
-	// input is never silently dropped by the camelCase mapping below.
-	if isCanonicalCode(reason) {
-		return reason
-	}
+// reasonRateLimit is the reason of a throttled call.
+const reasonRateLimit = "rateLimitExceeded"
 
-	return camelReasonToCode(reason)
+// reasonIPSpaceExhausted is the reason Compute gives, with HTTP 400, when a
+// subnetwork has no free IP left.
+const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
+
+// reasonForbidden is the reason of a call the caller may not make.
+const reasonForbidden = "forbidden"
+
+// Reasons of a failed precondition: the general one, a fingerprint or generation
+// that is not the current one, and a resource still in use.
+const (
+	reasonFailedPrecondition = "failedPrecondition"
+	ReasonConditionNotMet    = "conditionNotMet"
+	ReasonResourceInUse      = "resourceInUseByAnotherResource"
+	reasonDatasetInUse       = "resourceInUse"
+)
+
+// Reasons of a request an API refuses with an answer of its own. Each but
+// ReasonStateNotMet is the token in errors[0].
+const (
+	ReasonBadRequest       = "badRequest"
+	ReasonCanonicalInvalid = codeInvalidArgument
+	ReasonInternal         = "internal"
+	ReasonInvalidArgument  = "invalidArgument"
+	ReasonMethodNotAllowed = "methodNotAllowed"
+	ReasonRequired         = "required"
+	// ReasonStateNotMet is a resource in the wrong state: conditionNotMet with a
+	// 400, where a stale fingerprint is a 412.
+	ReasonStateNotMet = "stateNotMet"
+)
+
+// Entry is how a Google REST API answers one error: the HTTP status, the
+// google.rpc.Code name and the reason token of errors[0].
+type Entry struct {
+	HTTP   int
+	Status string
+	Reason string
 }
 
-// camelReasonToCode maps a camelCase JSON-API reason token to its canonical
-// google.rpc.Code NAME, or "" when the reason has no canonical code.
-func camelReasonToCode(reason string) string {
-	switch reason {
-	case "notFound":
-		return codeNotFound
-	case "alreadyExists":
-		return codeAlreadyExists
-	case "invalid", "invalidArgument", "badRequest", "required":
-		return codeInvalidArgument
-	case "conditionNotMet", "failedPrecondition", "resourceInUseByAnotherResource",
-		"containerNotEmpty", "cnameResourceRecordSetConflict":
-		return codeFailedPrecondition
-	case "forbidden":
-		return codePermissionDenied
-	case "rateLimitExceeded":
-		return codeResourceExhausted
-	case "notImplemented":
-		return codeUnimplemented
-	case "backendError":
-		return codeUnavailable
-	case "internalError":
-		return codeInternal
-	default:
-		return ""
+// Errors holds the answer of every cerrors code. A failed precondition is a 400
+// and a stale etag, which providers report as Aborted, a 409; a provider names
+// the reason where the API documents another status.
+// https://cloud.google.com/apis/design/errors
+func Errors() wire.Table[Entry] {
+	return wire.Table[Entry]{
+		Codes: map[cerrors.Code]Entry{
+			cerrors.NotFound:           {http.StatusNotFound, codeNotFound, "notFound"},
+			cerrors.AlreadyExists:      {http.StatusConflict, codeAlreadyExists, "alreadyExists"},
+			cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument, "invalid"},
+			cerrors.FailedPrecondition: {http.StatusBadRequest, codeFailedPrecondition, reasonFailedPrecondition},
+			cerrors.PermissionDenied:   {http.StatusForbidden, codePermissionDenied, reasonForbidden},
+			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
+			cerrors.Internal:           {http.StatusInternalServerError, codeInternal, "internalError"},
+			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
+			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
+			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
+			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
+			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},
+		},
+		Reasons: map[string]Entry{
+			reasonIPSpaceExhausted: {http.StatusBadRequest, codeResourceExhausted, reasonIPSpaceExhausted},
+			ReasonConditionNotMet:  {http.StatusPreconditionFailed, codeFailedPrecondition, ReasonConditionNotMet},
+			ReasonResourceInUse:    {http.StatusBadRequest, codeFailedPrecondition, ReasonResourceInUse},
+			reasonDatasetInUse:     {http.StatusBadRequest, codeFailedPrecondition, reasonDatasetInUse},
+			ReasonStateNotMet:      {http.StatusBadRequest, codeFailedPrecondition, ReasonConditionNotMet},
+			ReasonInvalidArgument:  {http.StatusBadRequest, codeInvalidArgument, ReasonInvalidArgument},
+			ReasonCanonicalInvalid: {http.StatusBadRequest, codeInvalidArgument, ReasonCanonicalInvalid},
+			ReasonBadRequest:       {http.StatusBadRequest, codeInvalidArgument, ReasonBadRequest},
+			ReasonRequired:         {http.StatusBadRequest, codeInvalidArgument, ReasonRequired},
+			// google.rpc has no code for these two, so the answer has no status.
+			ReasonMethodNotAllowed: {HTTP: http.StatusMethodNotAllowed, Reason: ReasonMethodNotAllowed},
+			ReasonInternal:         {HTTP: http.StatusInternalServerError, Reason: ReasonInternal},
+		},
 	}
 }
 
-// isCanonicalCode reports whether s is already one of the google.rpc.Code enum
-// NAMEs (all-caps SNAKE_CASE). The set is explicit so a typo'd or garbage
-// reason cannot pass through as if it were canonical. See
-// https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto.
-func isCanonicalCode(s string) bool {
-	switch s {
-	//nolint:misspell // google.rpc.Code enum name is CANCELLED (two Ls)
-	case "OK", "CANCELLED", "UNKNOWN", codeInvalidArgument, "DEADLINE_EXCEEDED",
-		codeNotFound, codeAlreadyExists, codePermissionDenied, codeResourceExhausted,
-		codeFailedPrecondition, "ABORTED", "OUT_OF_RANGE", codeUnimplemented,
-		codeInternal, codeUnavailable, "DATA_LOSS", "UNAUTHENTICATED":
-		return true
-	default:
-		return false
-	}
+// WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status,
+// google.rpc.Code and reason. The message is cerrors.Message(err), without
+// the canonical code prefix.
+func WriteCErr(w http.ResponseWriter, err error) { WriteCErrFrom(w, Errors(), err) }
+
+// WriteCErrFrom is WriteCErr with the table of a service.
+func WriteCErrFrom(w http.ResponseWriter, t wire.Table[Entry], err error) {
+	writeEntry(w, t.Resolve(err), cerrors.Message(err))
 }
 
-// WriteError writes a GCP-style JSON error response. reason is the Google
-// JSON-API camelCase token surfaced in errors[].reason; the top-level `status`
-// field carries the canonical google.rpc.Code NAME derived from it.
-func WriteError(w http.ResponseWriter, status int, reason, msg string) {
-	WriteJSON(w, status, errorEnvelope{
+// WriteCErrDetails is WriteCErr with details, google.rpc messages as Any JSON.
+func WriteCErrDetails(w http.ResponseWriter, err error, details ...any) {
+	writeEntry(w, Errors().Resolve(err), cerrors.Message(err), details...)
+}
+
+func writeEntry(w http.ResponseWriter, e Entry, msg string, details ...any) {
+	if _, ok := w.(legacyWriter); ok {
+		writeLegacyEntry(w, e, msg)
+		return
+	}
+
+	wire.NoteError(w, e.Status, msg)
+	WriteJSON(w, e.HTTP, errorEnvelope{
 		Error: errorBody{
-			Code:    status,
+			Code:    e.HTTP,
 			Message: msg,
-			Status:  canonicalStatus(reason),
-			Errors:  []errorDetail{{Message: msg, Reason: reason}},
+			Status:  e.Status,
+			Errors:  []errorDetail{{Message: msg, Reason: e.Reason}},
+			Details: details,
 		},
 	})
-}
-
-// WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status
-// and reason. The wire message is cerrors.Message(err): the error's
-// human-readable text without the canonical code prefix (e.g. "instance x not
-// found", not "NotFound: instance x not found"), matching every other cloud's
-// wire handlers, which never leak the internal error-taxonomy name into the
-// message an SDK surfaces to the caller.
-func WriteCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "notFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "alreadyExists", msg)
-	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "invalid", msg)
-	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "conditionNotMet", msg)
-	default:
-		WriteError(w, http.StatusInternalServerError, "internalError", msg)
-	}
 }
 
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a
@@ -338,7 +287,7 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -356,9 +305,13 @@ func SelfLink(host, project, scope, scopeName, resourceType, name string) string
 	return host + "/compute/v1/projects/" + project + "/" + scope + "/" + scopeName + "/" + resourceType + "/" + name
 }
 
+// OperationUser is the principal reported as an operation's user. The
+// emulator does not authenticate callers, so every operation carries this one.
+const OperationUser = "cloudemu@example.com"
+
 // Operation models the subset of GCP's compute#operation we need. Real ops
-// are async; our mock returns DONE immediately so SDK clients that poll see
-// completion on the first GET.
+// are async; CloudEmu finishes them inside the call, so SDK clients that poll
+// see completion on the first GET.
 type Operation struct {
 	Kind          string `json:"kind"`
 	ID            string `json:"id"`
@@ -366,6 +319,7 @@ type Operation struct {
 	OperationType string `json:"operationType"`
 	TargetID      string `json:"targetId,omitempty"`
 	TargetLink    string `json:"targetLink,omitempty"`
+	User          string `json:"user,omitempty"`
 	Status        string `json:"status"`
 	Progress      int    `json:"progress"`
 	InsertTime    string `json:"insertTime"`
@@ -374,88 +328,6 @@ type Operation struct {
 	SelfLink      string `json:"selfLink"`
 	Zone          string `json:"zone,omitempty"`
 	Region        string `json:"region,omitempty"`
-}
-
-// NewDoneOperation builds an Operation in DONE state for opType targeting the
-// resource at scope/scopeName/resourceType/name. host is the test server URL
-// so selfLink/targetLink are absolute and SDKs can navigate them.
-//
-// Operation.ID must be a numeric string (uint64): GCP's protobuf JSON
-// unmarshaling rejects anything else. The human-readable identifier goes in
-// Name instead.
-func NewDoneOperation(host, project, scope, scopeName, resourceType, name, opType string) Operation {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	opName := "operation-" + name + "-" + opType
-	op := Operation{
-		Kind:          "compute#operation",
-		ID:            strconv.FormatInt(time.Now().UnixNano(), 10),
-		Name:          opName,
-		OperationType: opType,
-		TargetLink:    SelfLink(host, project, scope, scopeName, resourceType, name),
-		Status:        "DONE",
-		Progress:      100,
-		InsertTime:    now,
-		StartTime:     now,
-		EndTime:       now,
-		SelfLink:      SelfLink(host, project, scope, scopeName, "operations", opName),
-	}
-
-	if scope == ScopeZones {
-		op.Zone = strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project + "/zones/" + scopeName
-	}
-
-	if scope == ScopeRegions {
-		op.Region = strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project + "/regions/" + scopeName
-	}
-
-	return op
-}
-
-// DefaultListMax is GCP's default list page size when maxResults is absent.
-const DefaultListMax = 500
-
-// NameMatches reports whether name satisfies a GCP list filter. Only the common
-// single-clause "name (=|!=|eq|ne) value" form is supported; any other filter
-// (or none) matches everything, matching real GCP's lenient behavior for the
-// filter shapes the emulator does not model.
-func NameMatches(filter, name string) bool {
-	filter = strings.TrimSpace(filter)
-	if filter == "" {
-		return true
-	}
-
-	for _, cand := range []string{"!=", "=", " ne ", " eq "} {
-		idx := strings.Index(filter, cand)
-		if idx < 0 {
-			continue
-		}
-
-		field := strings.TrimSpace(filter[:idx])
-		if field != "name" {
-			return true
-		}
-
-		value := strings.Trim(strings.TrimSpace(filter[idx+len(cand):]), `"'`)
-		op := strings.TrimSpace(cand)
-		negate := op == "!=" || op == "ne"
-
-		return (name == value) != negate
-	}
-
-	return true
-}
-
-// MaxResults parses the maxResults query param, defaulting to DefaultListMax
-// when absent, non-numeric, or non-positive.
-func MaxResults(raw string) int {
-	if raw == "" {
-		return DefaultListMax
-	}
-
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return DefaultListMax
-	}
-
-	return n
+	// ClientOpID is the requestId of the request.
+	ClientOpID string `json:"clientOperationId,omitempty"`
 }

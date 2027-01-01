@@ -12,6 +12,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // TestAWSLoadBalancerCompat drives the ELBv2 (ALB/NLB) control plane through the
@@ -30,6 +31,14 @@ func TestAWSLoadBalancerCompat(t *testing.T) {
 		o.BaseEndpoint = aws.String(sess.Endpoint())
 	})
 	ctx := context.Background()
+
+	// RegisterTargets only accepts running EC2 instances.
+	insts, err := provider.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-12345", InstanceType: "t2.micro"}, 2)
+	if err != nil {
+		t.Fatalf("RunInstances: %v", err)
+	}
+
+	inst1, inst2 := insts[0].ID, insts[1].ID
 
 	const svc = "loadbalancer"
 
@@ -148,8 +157,8 @@ func TestAWSLoadBalancerCompat(t *testing.T) {
 		_, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 			TargetGroupArn: aws.String(tgARN),
 			Targets: []elbtypes.TargetDescription{
-				{Id: aws.String("i-111"), Port: aws.Int32(80)},
-				{Id: aws.String("i-222"), Port: aws.Int32(80)},
+				{Id: aws.String(inst1), Port: aws.Int32(80)},
+				{Id: aws.String(inst2), Port: aws.Int32(80)},
 			},
 		})
 
@@ -174,7 +183,7 @@ func TestAWSLoadBalancerCompat(t *testing.T) {
 	sess.Op(svc, "DeregisterTargets", func() error {
 		_, err := client.DeregisterTargets(ctx, &elb.DeregisterTargetsInput{
 			TargetGroupArn: aws.String(tgARN),
-			Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-111")}},
+			Targets:        []elbtypes.TargetDescription{{Id: aws.String(inst1)}},
 		})
 
 		return err

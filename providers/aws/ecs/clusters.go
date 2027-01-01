@@ -4,11 +4,11 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
-// CreateCluster creates a cluster, defaulting the name to "default".
+// CreateCluster creates a cluster, defaulting the name to "default". Creating a
+// cluster whose name is already ACTIVE returns the existing cluster, as AWS does.
 func (m *Mock) CreateCluster(ctx context.Context, in driver.CreateClusterInput) (*driver.Cluster, error) {
 	name := in.Name
 	if name == "" {
@@ -16,30 +16,33 @@ func (m *Mock) CreateCluster(ctx context.Context, in driver.CreateClusterInput) 
 	}
 
 	c := &driver.Cluster{
-		ARN:      m.arnIn(regionctx.RegionOr(ctx, m.opts.Region), "cluster/"+name),
+		ARN:      m.arn("cluster/" + name),
 		Name:     name,
 		Status:   statusActive,
 		Tags:     copyTags(in.Tags),
 		Settings: append([]driver.Setting(nil), in.Settings...),
 	}
 
-	// Serialize the reject-if-ACTIVE / create-or-reuse compare-and-set so two
-	// concurrent creates of the same name can't both succeed. Only an ACTIVE
-	// cluster of the same name is a conflict; a previously deleted (INACTIVE)
+	// Serialize the return-if-ACTIVE / create-or-reuse compare-and-set so two
+	// concurrent creates of the same name can't both create. CreateCluster is
+	// idempotent: an ACTIVE cluster of the same name is returned unchanged (the
+	// new tags and settings are ignored), while a previously deleted (INACTIVE)
 	// tombstone is overwritten, so a deleted cluster name can be recreated.
-	// Real ECS lets the name be reused once the old cluster is gone.
 	m.clusterMu.Lock()
 	if existing, ok := m.clusters.Get(name); ok && existing.Status == statusActive {
+		out := *existing.Clone()
 		m.clusterMu.Unlock()
-		return nil, errors.Newf(errors.AlreadyExists, "cluster %q already exists", name)
+
+		return &out, nil
 	}
 
 	m.clusters.Set(name, c)
 	m.clusterMu.Unlock()
 
 	m.recordTags(c.ARN, in.Tags)
+	m.publishClusterMetrics(ctx, name)
 
-	out := cloneCluster(c)
+	out := *c.Clone()
 
 	return &out, nil
 }
@@ -58,7 +61,7 @@ func (m *Mock) ListClusters(_ context.Context) ([]driver.Cluster, error) {
 
 // DescribeClusters resolves each id to a cluster; unresolved ids become
 // failures. An empty id list returns every cluster.
-func (m *Mock) DescribeClusters(ctx context.Context, ids []string) ([]driver.Cluster, []driver.Failure, error) {
+func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]driver.Cluster, []driver.Failure, error) {
 	if len(ids) == 0 {
 		all := m.clusters.SortedValues()
 
@@ -81,7 +84,7 @@ func (m *Mock) DescribeClusters(ctx context.Context, ids []string) ([]driver.Clu
 		}
 
 		failures = append(failures, driver.Failure{
-			ARN:    m.arnIn(regionctx.RegionOr(ctx, m.opts.Region), "cluster/"+name),
+			ARN:    m.arn("cluster/" + name),
 			Reason: "MISSING",
 		})
 	}
@@ -92,7 +95,8 @@ func (m *Mock) DescribeClusters(ctx context.Context, ids []string) ([]driver.Clu
 // describeCluster returns a deep copy of the stored cluster with its live
 // resource counts computed from the task, service, and instance stores.
 func (m *Mock) describeCluster(c *driver.Cluster) driver.Cluster {
-	out := cloneCluster(c)
+	out := *c.Clone()
+	out.Tags = m.liveTags(c.ARN, c.Tags)
 	out.ActiveServicesCount, out.RunningTasksCount, out.PendingTasksCount, out.RegisteredContainerInstancesCount =
 		m.clusterCounts(c.Name)
 
@@ -116,7 +120,7 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) (*driver.Cluster, err
 
 	// Copy-on-write: mutate a clone and Set it back so concurrent readers never
 	// race the status write.
-	updated := cloneCluster(c)
+	updated := *c.Clone()
 	updated.Status = statusInactive
 	m.clusters.Set(name, &updated)
 
@@ -127,8 +131,8 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) (*driver.Cluster, err
 
 // UpdateCluster updates a cluster's settings and execute-command configuration.
 // A nil Settings or Configuration leaves that field unchanged.
-func (m *Mock) UpdateCluster(_ context.Context, in driver.UpdateClusterInput) (*driver.Cluster, error) {
-	return m.mutateCluster(in.Cluster, func(c *driver.Cluster) {
+func (m *Mock) UpdateCluster(ctx context.Context, in driver.UpdateClusterInput) (*driver.Cluster, error) {
+	return m.mutateCluster(ctx, in.Cluster, func(c *driver.Cluster) {
 		if in.Settings != nil {
 			c.Settings = append([]driver.Setting(nil), in.Settings...)
 		}
@@ -142,8 +146,8 @@ func (m *Mock) UpdateCluster(_ context.Context, in driver.UpdateClusterInput) (*
 }
 
 // UpdateClusterSettings replaces a cluster's settings and returns the cluster.
-func (m *Mock) UpdateClusterSettings(_ context.Context, cluster string, settings []driver.Setting) (*driver.Cluster, error) {
-	return m.mutateCluster(cluster, func(c *driver.Cluster) {
+func (m *Mock) UpdateClusterSettings(ctx context.Context, cluster string, settings []driver.Setting) (*driver.Cluster, error) {
+	return m.mutateCluster(ctx, cluster, func(c *driver.Cluster) {
 		c.Settings = append([]driver.Setting(nil), settings...)
 	})
 }
@@ -151,9 +155,9 @@ func (m *Mock) UpdateClusterSettings(_ context.Context, cluster string, settings
 // PutClusterCapacityProviders associates capacity providers and a default
 // strategy with a cluster (stored and echoed, not resolved to real resources).
 func (m *Mock) PutClusterCapacityProviders(
-	_ context.Context, cluster string, capacityProviders []string, defaultStrategy []driver.CapacityProviderStrategyItem,
+	ctx context.Context, cluster string, capacityProviders []string, defaultStrategy []driver.CapacityProviderStrategyItem,
 ) (*driver.Cluster, error) {
-	return m.mutateCluster(cluster, func(c *driver.Cluster) {
+	return m.mutateCluster(ctx, cluster, func(c *driver.Cluster) {
 		c.CapacityProviders = append([]string(nil), capacityProviders...)
 		c.DefaultCapacityProviderStrategy =
 			append([]driver.CapacityProviderStrategyItem(nil), defaultStrategy...)
@@ -165,13 +169,13 @@ func (m *Mock) PutClusterCapacityProviders(
 // read-modify-write runs atomically under the store lock (via memstore.Update)
 // so two concurrent cluster mutations can't lose one another's changes. An
 // unknown cluster surfaces a ClusterNotFoundException.
-func (m *Mock) mutateCluster(id string, fn func(*driver.Cluster)) (*driver.Cluster, error) {
+func (m *Mock) mutateCluster(ctx context.Context, id string, fn func(*driver.Cluster)) (*driver.Cluster, error) {
 	name := resolveClusterName(id)
 
 	var updated driver.Cluster
 
 	ok := m.clusters.Update(name, func(c *driver.Cluster) *driver.Cluster {
-		updated = cloneCluster(c)
+		updated = *c.Clone()
 		fn(&updated)
 
 		return &updated
@@ -181,6 +185,7 @@ func (m *Mock) mutateCluster(id string, fn func(*driver.Cluster)) (*driver.Clust
 	}
 
 	out := m.describeCluster(&updated)
+	m.publishClusterMetrics(ctx, name)
 
 	return &out, nil
 }

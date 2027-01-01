@@ -3,134 +3,100 @@ package servicebus
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-// serveAuthRule dispatches .../authorizationRules[/{name}[/{action}]].
+// authTarget is what a set of authorization rules belongs to, at namespace,
+// queue or topic scope. It carries the ARM id prefix and resource type so one
+// set of handlers serves every scope.
+type authTarget struct {
+	scope    mqdriver.AzureAuthorizationScope
+	idPrefix string
+	typeStr  string
+}
+
+func nsIDPrefix(sp sbPath) string {
+	return azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace)
+}
+
+// serveAuthRule dispatches the namespace-level .../authorizationRules subtree.
 func (h *Handler) serveAuthRule(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	segs := sp.segs
-
-	switch {
-	case len(segs) == authRuleColl:
-		h.listAuthRules(w, r, sp)
-	case len(segs) == authRuleItem:
-		h.serveAuthRuleItem(w, r, sp, segs[1])
-	case len(segs) == authRuleAction && eq(segs[2], actionKeys):
-		h.listKeys(w, r, sp, segs[1])
-	case len(segs) == authRuleAction && eq(segs[2], actionRegen):
-		h.regenerateKeys(w, r, sp, segs[1])
-	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "unsupported path")
-	}
-}
-
-func (h *Handler) serveAuthRuleItem(w http.ResponseWriter, r *http.Request, sp sbPath, name string) {
-	switch r.Method {
-	case http.MethodPut:
-		h.createAuthRule(w, r, sp, name)
-	case http.MethodGet:
-		h.getAuthRule(w, sp, name)
-	case http.MethodDelete:
-		h.deleteAuthRule(w, sp, name)
-	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
-func (h *Handler) createAuthRule(w http.ResponseWriter, r *http.Request, sp sbPath, name string) {
-	var req createAuthRuleRequest
-	if !decodeBody(w, r, &req) {
-		return
-	}
-
-	h.mu.Lock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.Unlock()
-		writeNSNotFound(w, sp.namespace)
-
-		return
-	}
-
-	rec, existed := ns.AuthRules[name]
-	if !existed {
-		rec = &authRuleRecord{Name: name, PrimaryKey: generateKey(), SecondaryKey: generateKey()}
-		ns.AuthRules[name] = rec
-	}
-
-	rec.Rights = append([]string(nil), req.Properties.Rights...)
-
-	resource := toAuthRuleResource(sp, rec)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
-}
-
-func (h *Handler) getAuthRule(w http.ResponseWriter, sp sbPath, name string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	rec, ok := h.lookupAuthRule(sp, name)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "authorization rule not found: "+name)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toAuthRuleResource(sp, rec))
-}
-
-func (h *Handler) deleteAuthRule(w http.ResponseWriter, sp sbPath, name string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		writeNSNotFound(w, sp.namespace)
-		return
-	}
-
-	if _, ok := ns.AuthRules[name]; !ok {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-
-	delete(ns.AuthRules, name)
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) listAuthRules(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	h.listChildren(w, r, sp, func(ns *namespaceState) []any {
-		out := make([]any, 0, len(ns.AuthRules))
-		for _, n := range sortedKeys(ns.AuthRules) {
-			out = append(out, toAuthRuleResource(sp, ns.AuthRules[n]))
-		}
-
-		return out
+	h.authRuleDispatch(w, r, sp.segs[1:], &authTarget{
+		scope:    mqdriver.AzureAuthorizationScope{Namespace: sp.ref()},
+		idPrefix: nsIDPrefix(sp),
+		typeStr:  providerName + "/Namespaces/AuthorizationRules",
 	})
 }
 
-func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, sp sbPath, name string) {
-	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
+// authRuleDispatch routes .../authorizationRules[/{name}[/{action}]]. rest is
+// the path after "authorizationRules".
+func (h *Handler) authRuleDispatch(w http.ResponseWriter, r *http.Request, rest []string, tgt *authTarget) {
+	switch {
+	case len(rest) == 0:
+		list(w, r, func(rule *mqdriver.AzureAuthorizationRule) any { return toAuthRuleResource(tgt, rule) },
+			func() ([]mqdriver.AzureAuthorizationRule, error) {
+				return h.sb.ListAuthorizationRules(r.Context(), &tgt.scope)
+			})
+	case len(rest) == 1:
+		h.serveAuthRuleItem(w, r, tgt, rest[0])
+	case len(rest) == namePairLen && eq(rest[1], actionKeys):
+		h.listKeys(w, r, tgt, rest[0])
+	case len(rest) == namePairLen && eq(rest[1], actionRegen):
+		h.regenerateKeys(w, r, tgt, rest[0])
+	default:
+		notImplemented(w)
 	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	rec, ok := h.lookupAuthRule(sp, name)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "authorization rule not found: "+name)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toAccessKeys(sp.namespace, rec))
 }
 
-func (h *Handler) regenerateKeys(w http.ResponseWriter, r *http.Request, sp sbPath, name string) {
+func (h *Handler) serveAuthRuleItem(w http.ResponseWriter, r *http.Request, tgt *authTarget, name string) {
+	var (
+		rule *mqdriver.AzureAuthorizationRule
+		err  error
+	)
+
+	switch r.Method {
+	case http.MethodPut:
+		var req createAuthRuleRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+
+		rule, err = h.sb.PutAuthorizationRule(r.Context(), &tgt.scope, name, req.Properties.Rights)
+	case http.MethodGet:
+		rule, err = h.sb.GetAuthorizationRule(r.Context(), &tgt.scope, name)
+	case http.MethodDelete:
+		existed, delErr := h.sb.DeleteAuthorizationRule(r.Context(), &tgt.scope, name)
+		writeDeleted(w, existed, delErr)
+
+		return
+	default:
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
+		return
+	}
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toAuthRuleResource(tgt, rule))
+}
+
+func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, tgt *authTarget, name string) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
+		return
+	}
+
+	rule, err := h.sb.GetAuthorizationRule(r.Context(), &tgt.scope, name)
+	writeKeys(w, tgt, rule, err)
+}
+
+func (h *Handler) regenerateKeys(w http.ResponseWriter, r *http.Request, tgt *authTarget, name string) {
+	if r.Method != http.MethodPost {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -139,62 +105,42 @@ func (h *Handler) regenerateKeys(w http.ResponseWriter, r *http.Request, sp sbPa
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	rule, err := h.sb.RegenerateAuthorizationKey(r.Context(), &tgt.scope, name, req.KeyType, req.Key)
+	writeKeys(w, tgt, rule, err)
+}
 
-	rec, ok := h.lookupAuthRule(sp, name)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "authorization rule not found: "+name)
+func toAuthRuleResource(tgt *authTarget, rule *mqdriver.AzureAuthorizationRule) authRuleResource {
+	return authRuleResource{
+		ID:         tgt.idPrefix + "/authorizationRules/" + rule.Name,
+		Name:       rule.Name,
+		Type:       tgt.typeStr,
+		Location:   rule.Location,
+		Properties: authRuleProperties{Rights: rule.Rights},
+	}
+}
+
+func writeKeys(w http.ResponseWriter, tgt *authTarget, rule *mqdriver.AzureAuthorizationRule, err error) {
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	newKey := req.Key
-	if newKey == "" {
-		newKey = generateKey()
-	}
-
-	if eq(req.KeyType, "SecondaryKey") {
-		rec.SecondaryKey = newKey
-	} else {
-		rec.PrimaryKey = newKey
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toAccessKeys(sp.namespace, rec))
+	azurearm.WriteJSON(w, http.StatusOK, accessKeys{
+		KeyName:                   rule.Name,
+		PrimaryKey:                rule.PrimaryKey,
+		SecondaryKey:              rule.SecondaryKey,
+		PrimaryConnectionString:   connectionString(&tgt.scope, rule.Name, rule.PrimaryKey),
+		SecondaryConnectionString: connectionString(&tgt.scope, rule.Name, rule.SecondaryKey),
+	})
 }
 
-// lookupAuthRule returns the auth rule; caller must hold h.mu.
-func (h *Handler) lookupAuthRule(sp sbPath, name string) (*authRuleRecord, bool) {
-	ns, ok := h.getNS(sp)
-	if !ok {
-		return nil, false
-	}
-
-	rec, ok := ns.AuthRules[name]
-
-	return rec, ok
-}
-
-func toAuthRuleResource(sp sbPath, rec *authRuleRecord) authRuleResource {
-	return authRuleResource{
-		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +
-			"/authorizationRules/" + rec.Name,
-		Name:       rec.Name,
-		Type:       providerName + "/Namespaces/AuthorizationRules",
-		Properties: authRuleProperties{Rights: rec.Rights},
-	}
-}
-
-func toAccessKeys(namespace string, rec *authRuleRecord) accessKeys {
-	return accessKeys{
-		KeyName:                   rec.Name,
-		PrimaryKey:                rec.PrimaryKey,
-		SecondaryKey:              rec.SecondaryKey,
-		PrimaryConnectionString:   connectionString(namespace, rec.Name, rec.PrimaryKey),
-		SecondaryConnectionString: connectionString(namespace, rec.Name, rec.SecondaryKey),
-	}
-}
-
-func connectionString(namespace, ruleName, key string) string {
-	return "Endpoint=sb://" + namespace + sbHost + "/;SharedAccessKeyName=" + ruleName +
+func connectionString(scope *mqdriver.AzureAuthorizationScope, ruleName, key string) string {
+	cs := "Endpoint=sb://" + scope.Namespace.Name + sbHost + "/;SharedAccessKeyName=" + ruleName +
 		";SharedAccessKey=" + key
+
+	if entity := scope.Queue + scope.Topic; entity != "" {
+		cs += ";EntityPath=" + entity
+	}
+
+	return cs
 }

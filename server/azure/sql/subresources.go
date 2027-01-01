@@ -3,6 +3,7 @@ package sql
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -35,7 +36,8 @@ func (h *Handler) aadAdmins() (rdsdriver.AADAdmins, bool) {
 }
 
 func writeUnsupported(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusBadRequest, "OperationNotSupported", what+" is not supported by this driver")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonOperationNotSupported,
+		what+" is not supported by this driver"))
 }
 
 func childID(rp *azurearm.ResourcePath, subType, name string) string {
@@ -449,6 +451,13 @@ func (h *Handler) serveFailoverGroup(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
+	// Only a POST verb may follow the group name; anything else is a nested
+	// type failover groups do not have.
+	if rp.SubResourceAction != "" && r.Method != http.MethodPost {
+		azurearm.WriteUnknownType(w, r, rp)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		h.writeFailoverGroup(w, r, rp, fg, false)
@@ -516,7 +525,8 @@ func (*Handler) doFailover(
 	switch rp.SubResourceAction {
 	case actionFailover, actionForceFailover:
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported failover-group action: "+rp.SubResourceAction)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
+			"unsupported failover-group action: "+rp.SubResourceAction))
 		return
 	}
 

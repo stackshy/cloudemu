@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cdn/armcdn/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -29,13 +29,6 @@ const (
 	sdkRoute    = "default-route"
 	sdkHost     = "app.example.net"
 )
-
-// fakeCred is a static-token credential for the ARM clients.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // cdnClients are the real armcdn clients for the whole Front Door chain.
 type cdnClients struct {
@@ -68,7 +61,7 @@ func newCDNClients(t *testing.T) *cdnClients {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	factory, err := armcdn.NewClientFactory(sdkSub, fakeCred{}, opts)
+	factory, err := armcdn.NewClientFactory(sdkSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armcdn.NewClientFactory: %v", err)
 	}

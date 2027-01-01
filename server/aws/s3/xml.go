@@ -2,13 +2,6 @@ package s3
 
 import "encoding/xml"
 
-// errorXML is the XML error response format used by S3.
-type errorXML struct {
-	XMLName xml.Name `xml:"Error"`
-	Code    string   `xml:"Code"`
-	Message string   `xml:"Message"`
-}
-
 // listAllMyBucketsResult is the XML response for ListBuckets.
 type listAllMyBucketsResult struct {
 	XMLName xml.Name    `xml:"ListAllMyBucketsResult"`
@@ -22,7 +15,9 @@ type bucketXML struct {
 	CreationDate string `xml:"CreationDate"`
 }
 
-// listBucketResult is the XML response for ListObjectsV2.
+// listBucketResult is the XML response for ListObjects and ListObjectsV2.
+// Marker and NextMarker belong to v1; KeyCount, the continuation tokens and
+// StartAfter belong to v2.
 type listBucketResult struct {
 	XMLName               xml.Name    `xml:"ListBucketResult"`
 	Xmlns                 string      `xml:"xmlns,attr"`
@@ -33,7 +28,10 @@ type listBucketResult struct {
 	IsTruncated           bool        `xml:"IsTruncated"`
 	Contents              []objectXML `xml:"Contents"`
 	CommonPrefixes        []prefixXML `xml:"CommonPrefixes,omitempty"`
-	KeyCount              int         `xml:"KeyCount"`
+	Marker                *string     `xml:"Marker,omitempty"`
+	NextMarker            string      `xml:"NextMarker,omitempty"`
+	EncodingType          string      `xml:"EncodingType,omitempty"`
+	KeyCount              *int        `xml:"KeyCount,omitempty"`
 	ContinuationToken     string      `xml:"ContinuationToken,omitempty"`
 	NextContinuationToken string      `xml:"NextContinuationToken,omitempty"`
 	StartAfter            string      `xml:"StartAfter,omitempty"`
@@ -48,6 +46,9 @@ type objectXML struct {
 	// Owner is emitted only for a ListObjectsV2 request with fetch-owner=true
 	// (ListObjects v1 always includes it); nil otherwise so it is omitted.
 	Owner *aclOwnerXML `xml:"Owner,omitempty"`
+	// RestoreStatus is emitted only when the listing asked for it
+	// (x-amz-optional-object-attributes: RestoreStatus).
+	RestoreStatus *restoreStatusXML `xml:"RestoreStatus,omitempty"`
 }
 
 type prefixXML struct {
@@ -87,6 +88,8 @@ type copyPartResult struct {
 type createBucketConfiguration struct {
 	XMLName            xml.Name `xml:"CreateBucketConfiguration"`
 	LocationConstraint string   `xml:"LocationConstraint"`
+	// Tags is the bucket's initial tag set (CreateBucketConfiguration/Tags).
+	Tags []tagXML `xml:"Tags>Tag"`
 }
 
 // initiateMultipartUploadResult is the XML response for CreateMultipartUpload.
@@ -154,6 +157,7 @@ type listMultipartUploadsResult struct {
 	IsTruncated        bool                 `xml:"IsTruncated"`
 	Uploads            []multipartUploadXML `xml:"Upload"`
 	CommonPrefixes     []prefixXML          `xml:"CommonPrefixes,omitempty"`
+	EncodingType       string               `xml:"EncodingType,omitempty"`
 }
 
 type multipartUploadXML struct {
@@ -190,6 +194,7 @@ type listVersionsResult struct {
 	Versions            []objectVersionXML `xml:"Version"`
 	DeleteMarkers       []deleteMarkerXML  `xml:"DeleteMarker"`
 	CommonPrefixes      []prefixXML        `xml:"CommonPrefixes,omitempty"`
+	EncodingType        string             `xml:"EncodingType,omitempty"`
 }
 
 type objectVersionXML struct {

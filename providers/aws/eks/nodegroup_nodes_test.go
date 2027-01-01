@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -36,7 +39,7 @@ func nodesFixture(t *testing.T, m *Mock) string {
 	t.Helper()
 
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 	m.SetK8sAPI(api)
@@ -105,7 +108,7 @@ func TestNodegroupNodesCreatedWithEKSShape(t *testing.T) {
 		InstanceTypes: []string{"m5.large"},
 		AmiType:       "AL2023_ARM_64_STANDARD",
 		CapacityType:  "SPOT",
-		ScalingConfig: eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 2},
+		ScalingConfig: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 2},
 		Labels:        map[string]string{"team": "payments"},
 		Taints:        []eksdriver.Taint{{Key: "dedicated", Value: "batch", Effect: "NO_SCHEDULE"}},
 	})
@@ -125,8 +128,8 @@ func TestNodegroupNodesCreatedWithEKSShape(t *testing.T) {
 		}
 
 		want := map[string]string{
-			"eks.amazonaws.com/nodegroup":    "workers",
-			"eks.amazonaws.com/capacityType": "SPOT",
+			"eks.amazonaws.com/nodegroup":      "workers",
+			"eks.amazonaws.com/capacityType":   "SPOT",
 			"node.kubernetes.io/instance-type": "m5.large",
 			"topology.kubernetes.io/region":    "eu-west-1",
 			"kubernetes.io/os":                 "linux",
@@ -192,7 +195,7 @@ func TestNodegroupNodesUSEast1Hostname(t *testing.T) {
 
 	_, err := m.CreateNodegroup(context.Background(), eksdriver.NodegroupConfig{
 		ClusterName: "c1", NodegroupName: "ng",
-		ScalingConfig: eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 1, DesiredSize: 1},
+		ScalingConfig: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 1, DesiredSize: 1},
 	})
 	requireNoError(t, err)
 
@@ -222,7 +225,7 @@ func TestNodegroupNodesScaleUpdateAndDelete(t *testing.T) {
 
 	_, err := m.CreateNodegroup(ctx, eksdriver.NodegroupConfig{
 		ClusterName: "c1", NodegroupName: "ng",
-		ScalingConfig: eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 2},
+		ScalingConfig: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 2},
 		Labels:        map[string]string{"old": "1"},
 		Taints:        []eksdriver.Taint{{Key: "k", Value: "v", Effect: "NO_EXECUTE"}},
 	})
@@ -239,7 +242,7 @@ func TestNodegroupNodesScaleUpdateAndDelete(t *testing.T) {
 		t.Helper()
 
 		_, err := m.UpdateNodegroupConfig(ctx, "c1", "ng", eksdriver.NodegroupConfigUpdate{
-			Scaling: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: n},
+			Scaling: &eksdriver.NodegroupScalingUpdate{MinSize: intPtr(1), MaxSize: intPtr(3), DesiredSize: intPtr(n)},
 		})
 		requireNoError(t, err)
 	}
@@ -303,7 +306,7 @@ func TestNodegroupNodesVersionUpdateRefreshesKubelet(t *testing.T) {
 
 	_, err := m.CreateNodegroup(ctx, eksdriver.NodegroupConfig{
 		ClusterName: "c1", NodegroupName: "ng", Version: "1.29",
-		ScalingConfig: eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 1, DesiredSize: 1},
+		ScalingConfig: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 1, DesiredSize: 1},
 	})
 	requireNoError(t, err)
 
@@ -331,13 +334,13 @@ func TestNodegroupNodesSurviveSnapshotRestore(t *testing.T) {
 
 	_, err := m.CreateNodegroup(ctx, eksdriver.NodegroupConfig{
 		ClusterName: "c1", NodegroupName: "ng",
-		ScalingConfig: eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 2},
+		ScalingConfig: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 2},
 	})
 	requireNoError(t, err)
 
-	eksSnap, err := m.Snapshot(ctx, false)
+	eksSnap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
-	k8sSnap, err := api.Snapshot(ctx, false)
+	k8sSnap, err := snapshottest.Take(ctx, api, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2 := newTestMock()
@@ -346,7 +349,7 @@ func TestNodegroupNodesSurviveSnapshotRestore(t *testing.T) {
 	requireNoError(t, m2.Restore(ctx, eksSnap))
 	requireNoError(t, api2.Restore(ctx, k8sSnap))
 
-	ts := httptest.NewServer(api2)
+	ts := httptest.NewServer(k8sserver.New(api2))
 	defer ts.Close()
 
 	base := ts.URL + "/k8s/" + m2.k8sUIDs["c1"]
@@ -359,7 +362,7 @@ func TestNodegroupNodesSurviveSnapshotRestore(t *testing.T) {
 	assertEqual(t, 2, len(before))
 
 	_, err = m2.UpdateNodegroupConfig(ctx, "c1", "ng", eksdriver.NodegroupConfigUpdate{
-		Scaling: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 3, DesiredSize: 3},
+		Scaling: &eksdriver.NodegroupScalingUpdate{MinSize: intPtr(1), MaxSize: intPtr(3), DesiredSize: intPtr(3)},
 	})
 	requireNoError(t, err)
 
@@ -404,7 +407,7 @@ func TestNodegroupNodesWithoutDataPlane(t *testing.T) {
 
 	_, err := m.CreateNodegroup(context.Background(), eksdriver.NodegroupConfig{
 		ClusterName: "c1", NodegroupName: "ng",
-		ScalingConfig: eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 2, DesiredSize: 2},
+		ScalingConfig: &eksdriver.NodegroupScalingConfig{MinSize: 1, MaxSize: 2, DesiredSize: 2},
 	})
 	requireNoError(t, err)
 

@@ -11,9 +11,9 @@ package managedcassandra
 
 import (
 	"net/http"
-	"sync"
-	"sync/atomic"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
 )
@@ -21,11 +21,6 @@ import (
 // Handler serves Microsoft.DocumentDB/cassandraClusters ARM requests.
 type Handler struct {
 	db mcdriver.ManagedCassandra
-
-	// invokeResults holds InvokeCommand outputs keyed by a synthetic operation
-	// id, consumed by the operationStatuses poll the SDK LRO issues.
-	invokeResults sync.Map // map[string]string
-	opCounter     atomic.Uint64
 }
 
 // New returns a Managed Cassandra handler backed by db.
@@ -33,9 +28,8 @@ func New(db mcdriver.ManagedCassandra) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims ARM Microsoft.DocumentDB/cassandraClusters paths, plus the
-// locations/operationStatuses paths its long-running actions poll.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM Microsoft.DocumentDB/cassandraClusters paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -45,21 +39,19 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	return rp.ResourceType == resourceType ||
-		(rp.ResourceType == resourceLocations && rp.SubResource == subOperationStatuses)
+	return rp.ResourceType == resourceType
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	// LRO status poll: .../locations/{loc}/operationStatuses/{id}.
-	if rp.ResourceType == resourceLocations {
-		h.operationStatus(w, r)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -94,6 +86,10 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, rp *azure
 }
 
 func (h *Handler) serveClusterChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, childMaxDepth) {
+		return
+	}
+
 	switch rp.SubResource {
 	case subResourceDCs:
 		h.serveDataCenterRoute(w, r, rp)
@@ -106,7 +102,7 @@ func (h *Handler) serveClusterChild(w http.ResponseWriter, r *http.Request, rp *
 	case actionStatus:
 		h.clusterStatus(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported sub-resource: "+rp.SubResource)
+		azurearm.WriteUnknownType(w, r, rp)
 	}
 }
 
@@ -139,5 +135,5 @@ func (h *Handler) serveDataCenterRoute(w http.ResponseWriter, r *http.Request, r
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

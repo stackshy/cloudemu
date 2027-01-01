@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 	"strconv"
@@ -21,9 +22,9 @@ type prefixListXML struct {
 	PrefixListArn  string    `xml:"prefixListArn,omitempty"`
 	PrefixListName string    `xml:"prefixListName"`
 	AddressFamily  string    `xml:"addressFamily"`
-	MaxEntries     int       `xml:"maxEntries"`
+	MaxEntries     *int      `xml:"maxEntries,omitempty"`
 	State          string    `xml:"state"`
-	Version        int       `xml:"version"`
+	Version        *int      `xml:"version,omitempty"`
 	OwnerID        string    `xml:"ownerId,omitempty"`
 	Tags           []tagItem `xml:"tagSet>item,omitempty"`
 }
@@ -45,7 +46,7 @@ func (h *Handler) routePrefixLists(w http.ResponseWriter, r *http.Request, actio
 	case "DeleteManagedPrefixList":
 		h.deletePrefixList(w, r, p)
 	case "DescribeManagedPrefixLists":
-		h.describePrefixLists(w, r, p)
+		h.describePrefixLists(w, r)
 	case "GetManagedPrefixListEntries":
 		h.getPrefixListEntries(w, r, p)
 	case "ModifyManagedPrefixList":
@@ -95,30 +96,60 @@ func (h *Handler) deletePrefixList(w http.ResponseWriter, r *http.Request, p net
 	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, PL: h.toPrefixListXML(regionFromRequest(r), out)})
 }
 
-func (h *Handler) describePrefixLists(w http.ResponseWriter, r *http.Request, p netdriver.PrefixLists) {
-	items, err := p.DescribeManagedPrefixLists(r.Context(), awsquery.ListStrings(r.Form, "PrefixListId"))
-	if err != nil {
-		writePrefixListErr(w, err)
+// describePrefixLists answers DescribeManagedPrefixLists. Like real EC2 it
+// returns the AWS-owned service lists (owner AWS) next to the account's own,
+// and an explicitly named id that is neither is InvalidPrefixListID.NotFound.
+func (h *Handler) describePrefixLists(w http.ResponseWriter, r *http.Request) {
+	reader, ok := h.vpc.(netdriver.PrefixListVersions)
+	if !ok {
+		writePrefixListErr(w, errNoPrefixListReader())
 		return
 	}
 
 	region := regionFromRequest(r)
 
+	items, err := describeNetwork(h, r, awsquery.ListStrings(r.Form, "PrefixListId"),
+		func(ctx context.Context, ids []string) ([]netdriver.PrefixList, error) {
+			return reader.DescribeVisiblePrefixLists(ctx, region, ids)
+		},
+		func(
+			f netdriver.FilteredDescriber, ctx context.Context, ids []string, filters []netdriver.DescribeFilter,
+		) ([]netdriver.PrefixList, error) {
+			return f.DescribeVisiblePrefixListsFiltered(ctx, region, ids, filters)
+		})
+	if err != nil {
+		writePrefixListErr(w, err)
+		return
+	}
+
 	out := make([]prefixListXML, 0, len(items))
+
 	for i := range items {
 		out = append(out, h.toPrefixListXML(region, &items[i]))
 	}
+
+	page, next := pageNetworkingXML(out, r, func(x prefixListXML) string { return x.PrefixListID })
 
 	awsquery.WriteXMLResponse(w, struct {
 		XMLName xml.Name        `xml:"DescribeManagedPrefixListsResponse"`
 		Xmlns   string          `xml:"xmlns,attr"`
 		Req     string          `xml:"requestId"`
 		Set     []prefixListXML `xml:"prefixListSet>item"`
-	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, Set: out})
+		Next    string          `xml:"nextToken,omitempty"`
+	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, Set: page, Next: next})
 }
 
-func (*Handler) getPrefixListEntries(w http.ResponseWriter, r *http.Request, p netdriver.PrefixLists) {
-	entries, err := p.GetManagedPrefixListEntries(r.Context(), r.Form.Get("PrefixListId"))
+func (h *Handler) getPrefixListEntries(w http.ResponseWriter, r *http.Request, p netdriver.PrefixLists) {
+	id := r.Form.Get("PrefixListId")
+
+	entries, err := p.GetManagedPrefixListEntries(r.Context(), id)
+	if cerrors.IsNotFound(err) {
+		// The AWS-owned service lists are readable too.
+		if owned := h.awsManagedPrefixLists(r, []string{id}); len(owned) == 1 {
+			entries, err = owned[0].Entries, nil
+		}
+	}
+
 	if err != nil {
 		writePrefixListErr(w, err)
 		return
@@ -129,24 +160,24 @@ func (*Handler) getPrefixListEntries(w http.ResponseWriter, r *http.Request, p n
 		out = append(out, prefixListEntryXML{Cidr: entries[i].CIDR, Description: entries[i].Description})
 	}
 
+	// Entries keep their list order; the cidr is unique within a list, so it
+	// doubles as the page token key.
+	page, next := paginateXML(out, r.Form.Get("MaxResults"), r.Form.Get("NextToken"),
+		func(e prefixListEntryXML) string { return e.Cidr })
+
 	awsquery.WriteXMLResponse(w, struct {
 		XMLName xml.Name             `xml:"GetManagedPrefixListEntriesResponse"`
 		Xmlns   string               `xml:"xmlns,attr"`
 		Req     string               `xml:"requestId"`
 		Set     []prefixListEntryXML `xml:"entrySet>item"`
-	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, Set: out})
+		Next    string               `xml:"nextToken,omitempty"`
+	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, Set: page, Next: next})
 }
 
 func (h *Handler) modifyPrefixList(w http.ResponseWriter, r *http.Request, p netdriver.PrefixLists) {
 	id := r.Form.Get("PrefixListId")
 
-	if err := checkPrefixListVersion(r, p, id); err != nil {
-		writePrefixListErr(w, err)
-		return
-	}
-
-	out, err := p.ModifyManagedPrefixList(r.Context(),
-		id, parseAddPrefixListEntries(r), parseRemovePrefixListCIDRs(r))
+	out, err := h.changePrefixList(r, p, id)
 	if err != nil {
 		writePrefixListErr(w, err)
 		return
@@ -160,36 +191,29 @@ func (h *Handler) modifyPrefixList(w http.ResponseWriter, r *http.Request, p net
 	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, PL: h.toPrefixListXML(regionFromRequest(r), out)})
 }
 
-// checkPrefixListVersion enforces the optimistic-concurrency guard AWS applies
-// to ModifyManagedPrefixList: when the caller passes CurrentVersion it must
-// match the list's current version, else the modify is rejected as an
-// IncorrectState. Callers that omit CurrentVersion skip the check.
-func checkPrefixListVersion(r *http.Request, p netdriver.PrefixLists, id string) error {
+// changePrefixList applies the change of the request, to the CurrentVersion it
+// names if it names one.
+func (h *Handler) changePrefixList(r *http.Request, p netdriver.PrefixLists, id string) (*netdriver.PrefixList, error) {
 	raw := r.Form.Get("CurrentVersion")
 	if raw == "" {
-		return nil
+		return p.ModifyManagedPrefixList(r.Context(), id, parseAddPrefixListEntries(r), parseRemovePrefixListCIDRs(r))
 	}
 
-	want, err := strconv.Atoi(raw)
+	version, err := strconv.Atoi(raw)
 	if err != nil {
-		return newInvalidParameterErr("CurrentVersion must be an integer")
+		return nil, newInvalidParameterErr("CurrentVersion must be an integer")
 	}
 
-	lists, err := p.DescribeManagedPrefixLists(r.Context(), []string{id})
-	if err != nil {
-		return err
+	versions, ok := h.vpc.(netdriver.PrefixListVersions)
+	if !ok {
+		return nil, errNoPrefixListReader()
 	}
 
-	if len(lists) == 0 {
-		return cerrors.Newf(cerrors.NotFound, "managed prefix list %q not found", id)
-	}
+	return versions.ModifyPrefixListVersion(r.Context(), id, version, parseAddPrefixListEntries(r), parseRemovePrefixListCIDRs(r))
+}
 
-	if lists[0].Version != want {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"prefix list %q has version %d, not the requested %d", id, lists[0].Version, want)
-	}
-
-	return nil
+func errNoPrefixListReader() error {
+	return cerrors.New(cerrors.Unimplemented, "this driver does not read prefix lists")
 }
 
 func parseAddPrefixListEntries(r *http.Request) []netdriver.PrefixListEntry {
@@ -265,22 +289,34 @@ func parsePrefixListEntries(r *http.Request) []netdriver.PrefixListEntry {
 }
 
 func (h *Handler) toPrefixListXML(region string, p *netdriver.PrefixList) prefixListXML {
-	return prefixListXML{
-		PrefixListID: p.ID, PrefixListArn: h.prefixListARN(region, p.ID),
-		PrefixListName: p.Name, AddressFamily: p.AddressFamily,
-		MaxEntries: p.MaxEntries, State: p.State, Version: p.Version,
-		OwnerID: h.accountID, Tags: toTagItems(p.Tags),
+	x := prefixListXML{
+		PrefixListID: p.ID, PrefixListName: p.Name, AddressFamily: p.AddressFamily,
+		State: p.State, OwnerID: nonEmpty(p.OwnerID, h.accountID), Tags: toTagItems(p.Tags),
 	}
+	x.PrefixListArn = prefixListARN(region, x.OwnerID, p.ID)
+
+	// AWS-owned lists carry no maxEntries or version; customer lists always do.
+	if p.OwnerID == "" {
+		maxEntries, version := p.MaxEntries, p.Version
+		x.MaxEntries, x.Version = &maxEntries, &version
+	}
+
+	return x
 }
 
 // prefixListARN builds the managed-prefix-list ARN AWS returns; the SDK and
 // Terraform read prefixListArn to reference the list in policies and rules.
-func (h *Handler) prefixListARN(region, id string) string {
+// The AWS-owned lists carry "aws" in the account field.
+func prefixListARN(region, owner, id string) string {
 	if id == "" {
 		return ""
 	}
 
-	return "arn:aws:ec2:" + region + ":" + h.accountID + ":prefix-list/" + id
+	if owner == "AWS" {
+		owner = "aws"
+	}
+
+	return "arn:aws:ec2:" + region + ":" + owner + ":prefix-list/" + id
 }
 
 func writePrefixListErr(w http.ResponseWriter, err error) {

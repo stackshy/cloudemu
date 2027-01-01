@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/elasticache"
 )
 
@@ -31,7 +32,7 @@ func TestMatchesScopeGatesSharedTagActions(t *testing.T) {
 		{"ListTags under elasticache scope is claimed", "ListTagsForResource", cacheScope, true},
 		{"AddTags under sns scope falls through", "AddTagsToResource", snsScope, false},
 		{"RemoveTags under sns scope falls through", "RemoveTagsFromResource", snsScope, false},
-		{"non-shared action needs no scope", "DescribeCacheClusters", snsScope, true},
+		{"own action under sns scope falls through", "DescribeCacheClusters", snsScope, false},
 	}
 
 	for _, tc := range cases {
@@ -41,8 +42,8 @@ func TestMatchesScopeGatesSharedTagActions(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Authorization", tc.auth)
 
-			if got := h.Matches(req); got != tc.want {
-				t.Fatalf("Matches(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
+			if got := servetest.Claims(h, req); got != tc.want {
+				t.Fatalf("claims(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
 			}
 		})
 	}
@@ -81,8 +82,56 @@ func TestElastiCacheClaimsScopedSnapshotActions(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("Authorization", tc.auth)
 
-			if got := h.Matches(req); got != tc.want {
-				t.Fatalf("Matches(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
+			if got := servetest.Claims(h, req); got != tc.want {
+				t.Fatalf("claims(%s, scope in %q) = %v, want %v", tc.action, tc.auth, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestMatchesRoutesSharedUserVerbsByScopeAndVersion verifies CreateUser and
+// DeleteUser, which IAM also serves, go to ElastiCache only when signed for
+// elasticache, or unsigned with ElastiCache's API version.
+func TestMatchesRoutesSharedUserVerbsByScopeAndVersion(t *testing.T) {
+	h := elasticache.New(nil)
+
+	const (
+		iamScope   = "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/iam/aws4_request, Signature=x"
+		cacheScope = "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/elasticache/aws4_request, Signature=x"
+	)
+
+	cases := []struct {
+		name, action, version, auth string
+		want                        bool
+	}{
+		{"iam-signed CreateUser", "CreateUser", "2010-05-08", iamScope, false},
+		{"iam-signed DeleteUser", "DeleteUser", "2010-05-08", iamScope, false},
+		{"elasticache-signed CreateUser", "CreateUser", "2015-02-02", cacheScope, true},
+		{"elasticache-signed DeleteUser", "DeleteUser", "2015-02-02", cacheScope, true},
+		{"unsigned IAM version CreateUser", "CreateUser", "2010-05-08", "", false},
+		{"unsigned ElastiCache version CreateUser", "CreateUser", "2015-02-02", "", true},
+		{"unsigned no version CreateUser", "CreateUser", "", "", false},
+		{"unsigned ElastiCache version DeleteUser", "DeleteUser", "2015-02-02", "", true},
+		{"unsigned IAM version DeleteUser", "DeleteUser", "2010-05-08", "", false},
+		{"unscoped op unaffected", "DescribeUsers", "2015-02-02", "", true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "Action=" + tc.action
+			if tc.version != "" {
+				body += "&Version=" + tc.version
+			}
+
+			req := httptest.NewRequest("POST", "/", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			if tc.auth != "" {
+				req.Header.Set("Authorization", tc.auth)
+			}
+
+			if got := servetest.Claims(h, req); got != tc.want {
+				t.Fatalf("claims = %v, want %v", got, tc.want)
 			}
 		})
 	}

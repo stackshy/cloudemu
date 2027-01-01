@@ -3,7 +3,9 @@ package vpclattice
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 )
 
@@ -135,12 +137,9 @@ func (h *Handler) listRules(w http.ResponseWriter, r *http.Request, serviceID, l
 		return
 	}
 
-	items := make([]wireRule, 0, len(rules))
-	for i := range rules {
-		items = append(items, ruleToWire(&rules[i]))
-	}
-
-	writeJSON(w, map[string]any{"items": items})
+	writeItems(w, r, rules, func(v driver.Rule) []string {
+		return []string{strconv.FormatBool(!v.IsDefault), pagination.IntPosition(int64(v.Priority)), v.ID} // the default rule first
+	}, ruleToWire)
 }
 
 func (h *Handler) batchUpdateRule(w http.ResponseWriter, r *http.Request, serviceID, listenerID string) {

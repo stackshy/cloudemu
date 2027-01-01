@@ -1,0 +1,163 @@
+== get a missing application security group
+404 application/json
+{"error":{"code":"NotFound","message":"application security group ghost not found"}}
+== change the tags of a missing application security group
+404 application/json
+{"error":{"code":"NotFound","message":"application security group ghost not found"}}
+== change nothing of a missing application security group
+404 application/json
+{"error":{"code":"NotFound","message":"application security group ghost not found"}}
+== setup create the application security group
+201
+== change the tags of the application security group
+200 application/json
+{"etag":"W/\"01b21208-ce45-0476-ea71-c2498780801e\"","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/applicationSecurityGroups/have","location":"westus","name":"have","properties":{"connectionType":"IPsec","gatewayIpAddress":"1.2.3.4","gatewayType":"Vpn","prefixLength":28,"provisioningState":"Succeeded","publicIPAddressVersion":"IPv4"},"tags":{"a":"b"},"type":"Microsoft.Network/applicationSecurityGroups"}
+== get a missing network gateway
+404 application/json
+{"error":{"code":"NotFound","message":"virtual network gateway ghost not found"}}
+== change the tags of a missing network gateway
+404 application/json
+{"error":{"code":"NotFound","message":"virtual network gateway ghost not found"}}
+== change nothing of a missing network gateway
+404 application/json
+{"error":{"code":"NotFound","message":"virtual network gateway ghost not found"}}
+== setup create the network gateway
+201
+== change the tags of the network gateway
+200 application/json
+{"etag":"W/\"2e2242a9-e608-6fb4-2adb-61defa89a826\"","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworkGateways/have","location":"westus","name":"have","properties":{"activeActive":false,"connectionType":"IPsec","enableBgp":false,"gatewayIpAddress":"1.2.3.4","gatewayType":"Vpn","prefixLength":28,"provisioningState":"Succeeded","publicIPAddressVersion":"IPv4"},"tags":{"a":"b"},"type":"Microsoft.Network/virtualNetworkGateways"}
+== get a missing local gateway
+404 application/json
+{"error":{"code":"NotFound","message":"local network gateway ghost not found"}}
+== change the tags of a missing local gateway
+404 application/json
+{"error":{"code":"NotFound","message":"local network gateway ghost not found"}}
+== change nothing of a missing local gateway
+404 application/json
+{"error":{"code":"NotFound","message":"local network gateway ghost not found"}}
+== setup create the local gateway
+201
+== change the tags of the local gateway
+200 application/json
+{"etag":"W/\"e9e46dcf-e9cb-a122-a92e-f9f5ddcb72c0\"","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/localNetworkGateways/have","location":"westus","name":"have","properties":{"connectionType":"IPsec","gatewayIpAddress":"1.2.3.4","gatewayType":"Vpn","prefixLength":28,"provisioningState":"Succeeded","publicIPAddressVersion":"IPv4"},"tags":{"a":"b"},"type":"Microsoft.Network/localNetworkGateways"}
+== get a missing connection
+404 application/json
+{"error":{"code":"NotFound","message":"connection ghost not found"}}
+== change the tags of a missing connection
+404 application/json
+{"error":{"code":"NotFound","message":"connection ghost not found"}}
+== change nothing of a missing connection
+404 application/json
+{"error":{"code":"NotFound","message":"connection ghost not found"}}
+== setup create the connection
+201
+== change the tags of the connection
+200 application/json
+{"etag":"W/\"fa89467f-1792-88d6-cf92-70e5993ca1a6\"","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/connections/have","location":"westus","name":"have","properties":{"connectionStatus":"Connected","connectionType":"IPsec","enableBgp":false,"gatewayIpAddress":"1.2.3.4","gatewayType":"Vpn","prefixLength":28,"provisioningState":"Succeeded","publicIPAddressVersion":"IPv4"},"tags":{"a":"b"},"type":"Microsoft.Network/connections"}
+== get a missing address prefix
+404 application/json
+{"error":{"code":"NotFound","message":"public IP prefix ghost not found"}}
+== change the tags of a missing address prefix
+404 application/json
+{"error":{"code":"NotFound","message":"public IP prefix ghost not found"}}
+== change nothing of a missing address prefix
+404 application/json
+{"error":{"code":"NotFound","message":"public IP prefix ghost not found"}}
+== setup create the address prefix
+201
+== change the tags of the address prefix
+200 application/json
+{"etag":"W/\"e24715ea-4faf-6309-1b2e-ad3de6ce7bec\"","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPPrefixes/have","location":"westus","name":"have","properties":{"connectionType":"IPsec","gatewayIpAddress":"1.2.3.4","gatewayType":"Vpn","ipPrefix":"10.0.0.0/28","prefixLength":28,"provisioningState":"Succeeded","publicIPAddressVersion":"IPv4"},"sku":{"name":"Standard"},"tags":{"a":"b"},"type":"Microsoft.Network/publicIPPrefixes"}
+== get a missing network watcher
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Network/networkWatchers/ghost' under resource group 'rg' was not found."}}
+== change the tags of a missing network watcher
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Network/networkWatchers/ghost' under resource group 'rg' was not found."}}
+== change nothing of a missing network watcher
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Network/networkWatchers/ghost' under resource group 'rg' was not found."}}
+== setup create the network watcher
+201
+== change the tags of the network watcher
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkWatchers/have","name":"have","type":"Microsoft.Network/networkWatchers","location":"westus","tags":{"a":"b"},"etag":"W/\"79e054ef-0903-d067-da23-dee978aae39b\"","properties":{"connectionType":"IPsec","gatewayIpAddress":"1.2.3.4","gatewayType":"Vpn","prefixLength":28,"provisioningState":"Succeeded","publicIPAddressVersion":"IPv4"}}
+== get a missing private endpoint
+404 application/json
+{"error":{"code":"NotFound","message":"private endpoint ghost not found"}}
+== get a missing private link service
+404 application/json
+{"error":{"code":"NotFound","message":"private link service ghost not found"}}
+== setup create a route table
+201
+== get the route
+200 application/json
+{"name":"r1","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/routeTables/rt/routes/r1","properties":{"addressPrefix":"10.1.0.0/16","nextHopType":"VirtualNetworkGateway","provisioningState":"Succeeded"}}
+== get the route in another case
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"route R1 not found"}}
+== get a missing route
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"route ghost not found"}}
+== get a route of a missing table
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"routeTable ghost not found"}}
+== setup create a security group
+201
+== get the rule
+200 application/json
+{"name":"ssh","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg/securityRules/ssh","properties":{"protocol":"Tcp","sourceAddressPrefix":"*","destinationAddressPrefix":"*","sourcePortRange":"*","destinationPortRange":"22","access":"Allow","priority":100,"direction":"Inbound","provisioningState":"Succeeded"}}
+== get the rule in another case
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"security rule SSH not found"}}
+== get a missing rule
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"security rule ghost not found"}}
+== get a rule of a missing group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"networkSecurityGroup ghost not found"}}
+== get a default rule in another case
+200 application/json
+{"name":"DenyAllInBound","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg/defaultSecurityRules/DenyAllInBound","properties":{"protocol":"*","sourceAddressPrefix":"*","destinationAddressPrefix":"*","sourcePortRange":"*","destinationPortRange":"*","access":"Deny","priority":65500,"direction":"Inbound","provisioningState":"Succeeded"}}
+== get a missing default rule
+404 application/json
+{"error":{"code":"NotFound","message":"Default security rule ghost not found in network security group nsg."}}
+== get a default rule of a missing group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"networkSecurityGroup ghost not found"}}
+== setup create a network
+201
+== setup create an interface
+201
+== setup create an interface in the small subnet
+201
+== get the ip configuration in another case
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n1/ipConfigurations/one","name":"one","properties":{"provisioningState":"Succeeded","privateIPAddress":"10.0.0.5","privateIPAllocationMethod":"Static","primary":true,"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"}}}
+== get a missing ip configuration
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"ipConfiguration 'ghost' of network interface 'n1' not found"}}
+== check an address of a missing network
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualNetwork ghost not found"}}
+== check a malformed address of a missing network
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualNetwork ghost not found"}}
+== check a malformed address
+400 application/json
+{"error":{"code":"InvalidParameter","message":"invalid ipAddress query parameter"}}
+== check no address
+400 application/json
+{"error":{"code":"InvalidParameter","message":"invalid ipAddress query parameter"}}
+== check a used address
+200 application/json
+{"available":false,"availableIPAddresses":["10.0.0.4","10.0.0.6","10.0.0.7","10.0.0.8","10.0.0.9"]}
+== check a used address of a small subnet
+200 application/json
+{"available":false,"availableIPAddresses":["10.0.1.5","10.0.1.6","10.0.1.7"]}
+== check a free address
+200 application/json
+{"available":true}
+== check an address outside every subnet
+200 application/json
+{"available":true}
