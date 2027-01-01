@@ -222,7 +222,7 @@ func (m *Mock) GetBucketGCS(_ context.Context, bucket string) (*driver.BucketInf
 func (m *Mock) CheckBucketConditionGCS(_ context.Context, bucket string, pre driver.GCSPrecondition) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", bucket)
+		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	return checkBucketCondition(bkt.settings.Load(), pre)

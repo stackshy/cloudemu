@@ -57,11 +57,11 @@ func TestWrappedBackendChecksBucket(t *testing.T) {
 			http.MethodPost, "/upload/storage/v1/b/nope/o?uploadType=resumable&name=x", http.StatusNotFound, "bucket nope not found",
 		},
 		"conditional patch, missing bucket": {
-			http.MethodPatch, "/storage/v1/b/nope?ifMetagenerationMatch=5", http.StatusNotFound, "bucket nope not found",
+			http.MethodPatch, "/storage/v1/b/nope?ifMetagenerationMatch=5", http.StatusNotFound, `bucket \"nope\" not found`,
 		},
-		"patch, missing bucket": {http.MethodPatch, "/storage/v1/b/nope", http.StatusNotFound, "bucket nope not found"},
+		"patch, missing bucket": {http.MethodPatch, "/storage/v1/b/nope", http.StatusNotFound, `bucket \"nope\" not found`},
 		"conditional delete, missing bucket": {
-			http.MethodDelete, "/storage/v1/b/nope?ifMetagenerationMatch=5", http.StatusNotFound, "bucket nope not found",
+			http.MethodDelete, "/storage/v1/b/nope?ifMetagenerationMatch=5", http.StatusNotFound, `bucket \"nope\" not found`,
 		},
 		"stale patch": {
 			http.MethodPatch, "/storage/v1/b/wrapped?ifMetagenerationMatch=5", http.StatusPreconditionFailed,

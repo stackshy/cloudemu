@@ -83,16 +83,16 @@ providers/gcp/firestore DeleteFirestoreDatabase | FailedPrecondition |  | 400 fa
 providers/gcp/firestore GetStreamRecords | FailedPrecondition |  | 400 failedPrecondition | listeners not enabled
 providers/gcp/firestore checkPrecondition | FailedPrecondition |  | 400 failedPrecondition | document update time mismatch: ...
 providers/gcp/firestore endTransaction | Aborted |  | 409 aborted | transaction aborted: document changed since it was read in this transaction: ...
-providers/gcp/gcs CheckBucketConditionGCS | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
-providers/gcp/gcs CheckBucketConditionGCS | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 providers/gcp/gcs CompareAndSetBucketIAMPolicy | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: bucket IAM policy etag mismatch
 providers/gcp/gcs DeleteBucket | FailedPrecondition | notEmpty | table of server/gcp/gcs | The bucket you tried to delete was not empty.
-providers/gcp/gcs LockBucketRetentionPolicyGCS | FailedPrecondition |  | table of server/gcp/gcs | bucket %q has no retention policy to lock
+providers/gcp/gcs checkBucketCondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
+providers/gcp/gcs checkBucketCondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 providers/gcp/gcs checkGenerationMatch | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifGenerationMatch
 providers/gcp/gcs checkGenerationNotMatch | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifGenerationNotMatch
 providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
 providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 providers/gcp/gcs composeSource | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: source ifGenerationMatch
+providers/gcp/gcs lockRetention | FailedPrecondition |  | table of server/gcp/gcs | bucket %q has no retention policy to lock
 providers/gcp/gcs papError | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | ...
 providers/gcp/gcs softDeleteError | FailedPrecondition | invalidArgument | table of server/gcp/gcs | ...
 providers/gcp/gke CancelOperation | FailedPrecondition |  | 400 failedPrecondition | Operation %q has already completed and can not be canceled.

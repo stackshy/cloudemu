@@ -1167,7 +1167,7 @@ func TestBucketConditionsAndMissingBucket(t *testing.T) {
 	for _, pre := range []driver.GCSPrecondition{{}, {IfMetagenerationMatch: &one}} {
 		err := m.CheckBucketConditionGCS(ctx, "missing", pre)
 		requireCode(t, err, cerrors.NotFound)
-		assert.Equal(t, "bucket missing not found", cerrors.Message(err))
+		assert.Equal(t, `bucket "missing" not found`, cerrors.Message(err))
 	}
 }
 
