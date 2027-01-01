@@ -159,7 +159,8 @@ func (m *Mock) GetSharedPrivateLink(ctx context.Context, resourceGroup, name, li
 }
 
 func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name, linkName string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, m.serviceSub(ctx, resourceGroup, name), resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources",
+	sub := m.serviceSub(ctx, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources",
 		name, linkName)
 
 	if err := m.requireService(ctx, resourceGroup, name); err != nil {
@@ -242,7 +243,8 @@ func (m *Mock) GetPrivateEndpointConnection(
 }
 
 func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, m.serviceSub(ctx, resourceGroup, name), resourceGroup, "Microsoft.Search/searchServices/privateEndpointConnections",
+	sub := m.serviceSub(ctx, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Search/searchServices/privateEndpointConnections",
 		name, connName)
 
 	if err := m.requireService(ctx, resourceGroup, name); err != nil {

@@ -482,7 +482,9 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, err
 	}
 
-	nics, nicIDs, err := m.resolveNICs(inVMSubscription(ctx, cfg.Tags), &cfg, m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags}))
+	vmID := m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags})
+
+	nics, nicIDs, err := m.resolveNICs(inVMSubscription(ctx, cfg.Tags), &cfg, vmID)
 	if err != nil {
 		return nil, err
 	}
