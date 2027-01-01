@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/api/googleapi"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 func mustCreateInstance(t *testing.T, svc *sqladmin.Service, project, name string) {
@@ -414,11 +417,9 @@ func TestSDKCloudSQLFailoverRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bodyless failover: %v", err)
 	}
-	_ = resp.Body.Close()
+	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusPreconditionFailed {
-		t.Fatalf("bodyless failover status = %d, want %d", resp.StatusCode, http.StatusPreconditionFailed)
-	}
+	wantAPIError(t, "bodyless failover", googleapi.CheckResponse(resp), http.StatusPreconditionFailed, "staleData")
 
 	if err := failover("ha", current); err != nil {
 		t.Fatalf("failover of a REGIONAL instance: %v", err)
@@ -428,7 +429,8 @@ func TestSDKCloudSQLFailoverRules(t *testing.T) {
 // TestSDKCloudSQLSslCertInsertRules pins the full insert response and that a
 // commonName is used once per instance.
 func TestSDKCloudSQLSslCertInsertRules(t *testing.T) {
-	svc, project := newSDKClient(t)
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, project := newSDKClient(t, config.WithClock(config.NewFakeClock(now)))
 	ctx := context.Background()
 	mustCreateInstance(t, svc, project, "pg")
 	mustCreateInstance(t, svc, project, "pg2")
@@ -462,9 +464,13 @@ func TestSDKCloudSQLSslCertInsertRules(t *testing.T) {
 			t.Fatalf("%s: createTime: %v", what, err)
 		}
 
+		if !created.Equal(now) {
+			t.Fatalf("%s: createTime = %v, want the clock's %v", what, created, now)
+		}
+
 		expires, err := time.Parse(time.RFC3339, cert.ExpirationTime)
-		if err != nil || !expires.Equal(created.AddDate(10, 0, 0)) {
-			t.Fatalf("%s: expirationTime = %v, %v, want ten years after %v", what, expires, err, created)
+		if err != nil || !expires.Equal(now.AddDate(10, 0, 0)) {
+			t.Fatalf("%s: expirationTime = %v, %v, want ten years after %v", what, expires, err, now)
 		}
 
 		if !strings.HasSuffix(cert.SelfLink, "/projects/"+project+"/instances/pg/sslCerts/"+cert.Sha1Fingerprint) {

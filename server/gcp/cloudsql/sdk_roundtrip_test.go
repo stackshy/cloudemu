@@ -16,10 +16,10 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
-func newSDKClient(t *testing.T) (*sqladmin.Service, string) {
+func newSDKClient(t *testing.T, opts ...config.Option) (*sqladmin.Service, string) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "proj", "proj-a", "proj-b"))
+	cloud := cloudemu.NewGCP(append(opts, config.WithGCPProjects("demo", "proj", "proj-a", "proj-b"))...)
 	srv := gcpserver.New(gcpserver.Drivers{
 		CloudSQL:   cloud.CloudSQL,
 		Operations: cloud.Operations,

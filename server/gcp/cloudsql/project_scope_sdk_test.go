@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"strconv"
 	"testing"
+	"time"
 
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // TestSDKCloudSQLProjectIsolation pins that instances, their children and their
@@ -70,7 +73,8 @@ func TestSDKCloudSQLProjectIsolation(t *testing.T) {
 // TestSDKCloudSQLRestoreBackupAcrossProjects pins that a backup run of another
 // project is restored only when restoreBackupContext.project names it.
 func TestSDKCloudSQLRestoreBackupAcrossProjects(t *testing.T) {
-	svc, _ := newSDKClient(t)
+	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc, _ := newSDKClient(t, config.WithClock(clock))
 	ctx := context.Background()
 
 	insertInstance(t, svc, "proj-a", "src")
