@@ -45,6 +45,38 @@ func wantState(t *testing.T, m *Mock) {
 	assertEqual(t, state(t, m), string(want))
 }
 
+func TestSnapshotSettlesPendingOperation(t *testing.T) {
+	ctx, clock := t.Context(), testClock()
+	m := New(clock, Limits{})
+	start := fullStart()
+	start.RequestID = "11111111-1111-4111-8111-111111111111"
+	start.PendingUntil = clock.Now().Add(time.Minute)
+
+	pending, err := m.Record(start)
+	requireNoError(t, err)
+	assertEqual(t, pending.Done, false)
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	first, err := m.FirstOperation(ctx, start.RequestID, start.Type, start.Target)
+	requireNoError(t, err)
+	assertEqual(t, *first, pending)
+
+	restored := New(clock, Limits{})
+	requireNoError(t, restored.Restore(ctx, seg))
+
+	done, err := restored.CancelOperation(ctx, start.Name)
+	requireNoError(t, err)
+	pending.Done = true
+	assertEqual(t, *done, pending)
+
+	clock.Advance(time.Minute)
+	settled, err := m.GetOperation(ctx, start.Name)
+	requireNoError(t, err)
+	assertEqual(t, settled, done)
+}
+
 // TestSnapshotBytes: the saved state is what json.Marshal writes for the
 // records, before and after a cancel, a delete and a restore.
 func TestSnapshotBytes(t *testing.T) {

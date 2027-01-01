@@ -59,8 +59,8 @@ type Mock struct {
 // another one in its place.
 type entry struct {
 	op opdriver.Operation
-	// saved is the JSON of op. A registry is saved far more often than a record
-	// is made, so each record is encoded once and not once per snapshot.
+	// saved is the JSON of the settled operation. A registry is saved far more
+	// often than a record is made, so each record is encoded only once.
 	saved json.RawMessage
 	// Like the resource's settle window, this delay is transient. Snapshots
 	// keep the terminal result (including cancellation) and restore it done.
@@ -70,20 +70,24 @@ type entry struct {
 // observed returns a copy in the state visible at now.
 func (r *entry) observed(now time.Time) opdriver.Operation {
 	op := r.op.Clone()
-	if now.Before(r.pendingUntil) {
-		op.Done = false
+	if !r.pendingUntil.IsZero() {
+		op.Done = !now.Before(r.pendingUntil)
 	}
 
 	return op
 }
 
-func newEntry(op *opdriver.Operation) (*entry, error) {
-	saved, err := json.Marshal(op)
+func newEntry(op *opdriver.Operation, pendingUntil time.Time) (*entry, error) {
+	r := &entry{op: *op, pendingUntil: pendingUntil}
+
+	saved, err := r.MarshalJSON()
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "operation %s: %v", op.Name, err)
 	}
 
-	return &entry{op: *op, saved: saved}, nil
+	r.saved = saved
+
+	return r, nil
 }
 
 // New returns an empty registry that stamps records with clock.
@@ -126,7 +130,7 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		TargetID:   s.TargetID,
 		RequestID:  s.RequestID,
 		ResultPath: s.ResultPath,
-		Done:       true,
+		Done:       s.PendingUntil.IsZero(),
 		Err:        s.Err,
 		Progress:   cmp.Or(s.Progress, progressDone),
 		Resources:  s.Resources,
@@ -141,13 +145,12 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 
 	op.Seq = m.seq + 1
 
-	r, err := newEntry(&op)
+	r, err := newEntry(&op, s.PendingUntil)
 	if err != nil {
 		m.mu.Unlock()
 		return opdriver.Operation{}, err
 	}
 
-	r.pendingUntil = s.PendingUntil
 	m.seq = op.Seq
 	m.add(r)
 	m.mu.Unlock()
@@ -260,7 +263,7 @@ func (m *Mock) FirstOperation(_ context.Context, requestID, opType, target strin
 
 	for _, r := range m.under(func(string) bool { return true }) {
 		if r.op.RequestID == requestID && r.op.Type == opType && inTarget(r.op.Target, target) {
-			op := r.op.Clone()
+			op := r.observed(m.clock.Now())
 
 			return &op, nil
 		}
@@ -340,15 +343,14 @@ func (m *Mock) CancelOperation(ctx context.Context, name string) (*opdriver.Oper
 		return &op, nil
 	}
 
-	final := r.op
-	final.Canceled = true
+	updated := r.op
+	updated.Canceled = true
 
-	canceled, err := newEntry(&final)
+	canceled, err := newEntry(&updated, r.pendingUntil)
 	if err != nil {
 		return nil, err
 	}
 
-	canceled.pendingUntil = r.pendingUntil
 	m.records.Set(name, canceled)
 	op.Canceled = true
 
