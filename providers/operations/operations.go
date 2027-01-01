@@ -352,6 +352,7 @@ func (m *Mock) CancelOperation(ctx context.Context, name string) (*opdriver.Oper
 	}
 
 	m.records.Set(name, canceled)
+
 	op.Canceled = true
 
 	return &op, nil
