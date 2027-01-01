@@ -30,11 +30,19 @@ PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
 PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
 {"location":"eastus","properties":{}}
 
+# create a disk without a location
+PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
+{"properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":10}}
+
+# create a disk with an unknown create option
+PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
+{"location":"eastus","properties":{"creationData":{"createOption":"Bogus"},"diskSizeGB":10}}
+
 # create a disk without a create option
 PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
-{"properties":{"creationData":{},"diskSizeGB":10}}
+{"location":"eastus","properties":{"creationData":{},"diskSizeGB":10}}
 
-# get the disk without a location
+# get the disk without a create option
 GET rg:Microsoft.Compute/disks/d?api-version=2023-04-02
 
 # create a disk in another region
