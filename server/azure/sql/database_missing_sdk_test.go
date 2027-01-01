@@ -54,7 +54,8 @@ func TestSDKAzureSQLPatchMissingDatabase(t *testing.T) {
 	requireNotFoundCode(t, err, "ParentResourceNotFound")
 
 	page, err := dbs.NewListByServerPager("rg-1", "srv-miss", nil).NextPage(ctx)
-	if err != nil || len(page.Value) != 0 {
-		t.Fatalf("list of an empty server: %v", err)
+	if err != nil || len(page.Value) != 1 ||
+		page.Value[0].Name == nil || *page.Value[0].Name != "master" {
+		t.Fatalf("list of a new server: %v, len=%d", err, len(page.Value))
 	}
 }
