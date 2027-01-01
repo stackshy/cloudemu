@@ -215,8 +215,23 @@ func TestNilEngineStaysSynthetic(t *testing.T) {
 		t.Fatalf("synthetic logs = %q, want empty", logs.Content)
 	}
 
-	// A container that is not in the group is not found.
-	doReq(t, srv.URL, http.MethodGet, groupURL("cg2")+"/containers/nope/logs"+apiVer, nil, http.StatusNotFound)
+	// A container that is not in the group is an ARM not-found error.
+	errBody := doReq(t, srv.URL, http.MethodGet,
+		groupURL("cg2")+"/containers/nope/logs"+apiVer, nil, http.StatusNotFound)
+
+	var got struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(errBody, &got); err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+
+	if got.Error.Code != "ResourceNotFound" || got.Error.Message != `container "nope" not found in group "cg2"` {
+		t.Fatalf("logs of an unknown container: %s", errBody)
+	}
 }
 
 // wireGroup is the subset of the ARM container-group response the tests assert
