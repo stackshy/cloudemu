@@ -379,6 +379,7 @@ func (m *Mock) requireRestoreSource(sub string, in *driver.ClusterInput) error {
 func splitClusterResourceID(fallbackSub, id string) (sub, rg, name string) {
 	sub = fallbackSub
 	parts := strings.Split(strings.Trim(id, "/"), "/")
+
 	if len(parts) != clusterResourceIDSegments {
 		return sub, "", ""
 	}
