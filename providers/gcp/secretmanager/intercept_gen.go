@@ -164,6 +164,21 @@ func (a *API) GetSecretIAMPolicy(ctx context.Context, name string) (*driver.GCPI
 		func(ctx context.Context) (*driver.GCPIAMPolicy, error) { return a.Mock.GetSecretIAMPolicy(ctx, name) })
 }
 
+func (a *API) GetSecretIAMPolicyVersion(ctx context.Context, name string, version int) (*driver.GCPIAMPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSecretIAMPolicyVersion(ctx, name, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetSecretIAMPolicyVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "version": version} },
+		func(ctx context.Context) (*driver.GCPIAMPolicy, error) {
+			return a.Mock.GetSecretIAMPolicyVersion(ctx, name, version)
+		})
+}
+
 func (a *API) GetSecretLocation(ctx context.Context, id string) (*driver.GCPLocation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -218,6 +233,21 @@ func (a *API) ListSecretLocations(ctx context.Context) ([]driver.GCPLocation, er
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListSecretLocations", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.GCPLocation, error) { return a.Mock.ListSecretLocations(ctx) })
+}
+
+func (a *API) ListSecretLocationsFiltered(ctx context.Context, filter string) ([]driver.GCPLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSecretLocationsFiltered(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ListSecretLocationsFiltered", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.GCPLocation, error) {
+			return a.Mock.ListSecretLocationsFiltered(ctx, filter)
+		})
 }
 
 func (a *API) ListSecretVersions(ctx context.Context, name string) ([]driver.SecretVersion, error) {
