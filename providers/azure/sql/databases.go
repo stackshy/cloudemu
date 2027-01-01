@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -87,12 +88,14 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 
 	withDatabaseDefaults(&cfg)
 
+	resourceID := serverDatabaseResourceID(m.opts.Region, cfg.Server, cfg.Name)
+
 	db := rdsdriver.Database{
 		Server:                  cfg.Server,
 		Name:                    cfg.Name,
 		Charset:                 cfg.Charset,
 		Collation:               cfg.Collation,
-		ARN:                     serverDatabaseResourceID(m.opts.Region, cfg.Server, cfg.Name),
+		ARN:                     resourceID,
 		Location:                orDefault(cfg.Location, server.Location),
 		Tags:                    copyTags(cfg.Tags),
 		SKUName:                 cfg.SKUName,
@@ -103,6 +106,7 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 		MaxSizeBytes:            cfg.MaxSizeBytes,
 		BackupStorageRedundancy: cfg.BackupStorageRedundancy,
 		ReadScale:               cfg.ReadScale,
+		Identity:                azureidentity.Resolve(cfg.Identity, resourceID),
 	}
 	m.databases.Set(key, db)
 
@@ -122,6 +126,7 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 	})
 
 	out := db
+	out.Identity = db.Identity.Clone()
 	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
@@ -255,6 +260,7 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 		db.MaxSizeBytes = cfg.MaxSizeBytes
 		db.BackupStorageRedundancy = cfg.BackupStorageRedundancy
 		db.ReadScale = cfg.ReadScale
+		db.Identity = azureidentity.Resolve(cfg.Identity, db.ARN)
 		updated = db
 
 		return db
@@ -271,6 +277,7 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 
 	out := updated
 	out.Tags = copyTags(updated.Tags)
+	out.Identity = updated.Identity.Clone()
 	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
@@ -288,6 +295,7 @@ func (m *Mock) GetDatabase(_ context.Context, server, name string) (*rdsdriver.D
 
 	out := db
 	out.Tags = copyTags(db.Tags)
+	out.Identity = db.Identity.Clone()
 	out.Status = m.databaseStatus(server, name)
 
 	return &out, nil
@@ -305,6 +313,7 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 		if vals[i].Server == server {
 			db := vals[i]
 			db.Tags = copyTags(db.Tags)
+			db.Identity = db.Identity.Clone()
 			db.Status = m.databaseStatus(server, db.Name)
 			out = append(out, db)
 		}

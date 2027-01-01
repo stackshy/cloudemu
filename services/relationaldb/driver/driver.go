@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -325,6 +326,11 @@ type ModifyInstanceInput struct {
 	MinimalTLSVersion             string
 	PublicNetworkAccess           string
 	RestrictOutboundNetworkAccess string
+	// Identity / PrimaryUserAssignedIdentityID update the managed identity of an
+	// Azure SQL logical server; nil / empty means "no change" and an identity of
+	// type None removes it. Other engines ignore them.
+	Identity                      *azureidentity.Identity
+	PrimaryUserAssignedIdentityID string
 	// The fields below are AWS RDS ModifyDBInstance attributes; empty / zero /
 	// nil means "no change". NewInstanceID renames the instance (and its ARN).
 	NewInstanceID         string
@@ -601,6 +607,11 @@ type ClusterConfig struct {
 	MinimalTLSVersion             string
 	PublicNetworkAccess           string
 	RestrictOutboundNetworkAccess string
+	// Identity / PrimaryUserAssignedIdentityID are the managed identity of an
+	// Azure SQL logical server and the user-assigned identity it uses by default
+	// (properties.primaryUserAssignedIdentityId). Nil / empty for AWS/GCP.
+	Identity                      *azureidentity.Identity
+	PrimaryUserAssignedIdentityID string
 }
 
 // Cluster describes an Aurora-style database cluster.
@@ -701,6 +712,11 @@ type Cluster struct {
 	MinimalTLSVersion             string
 	PublicNetworkAccess           string
 	RestrictOutboundNetworkAccess string
+	// Identity / PrimaryUserAssignedIdentityID echo the managed identity of an
+	// Azure SQL logical server on read, with the ids Azure assigns. Nil / empty
+	// for AWS/GCP and for a server without an identity.
+	Identity                      *azureidentity.Identity `json:",omitempty"`
+	PrimaryUserAssignedIdentityID string                  `json:",omitempty"`
 }
 
 // DBClusterRole is an IAM role associated with an Aurora DB cluster (AWS RDS
@@ -1035,6 +1051,9 @@ type DatabaseConfig struct {
 	MaxSizeBytes            int64
 	BackupStorageRedundancy string
 	ReadScale               string
+	// Identity is the managed identity of an Azure SQL database. Other providers
+	// leave it nil.
+	Identity *azureidentity.Identity
 }
 
 // Database is a logical database hosted by a managed server (Azure MySQL /
@@ -1068,6 +1087,9 @@ type Database struct {
 	MaxSizeBytes            int64
 	BackupStorageRedundancy string
 	ReadScale               string
+	// Identity echoes the managed identity of an Azure SQL database on read; nil
+	// for a database without one.
+	Identity *azureidentity.Identity `json:",omitempty"`
 	// Status is the ARM status of an Azure SQL database (Creating, Scaling,
 	// Online). It is worked out on each read and never stored.
 	Status string `json:",omitempty"`

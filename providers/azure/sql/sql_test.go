@@ -9,7 +9,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/monitor"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -852,6 +855,73 @@ func TestDescribeResultsDoNotAliasStore(t *testing.T) {
 	if len(rc[0].Members) != 1 {
 		t.Errorf("cluster Members aliased: got %v", rc[0].Members)
 	}
+}
+
+// TestIdentityIsStored covers the managed identity of a server and a database:
+// a result never aliases the store, a snapshot keeps it, and a server drops its
+// primary identity together with its last user-assigned one.
+func TestIdentityIsStored(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	const uai = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id1"
+
+	both := func() *azureidentity.Identity {
+		return &azureidentity.Identity{
+			Type:         "SystemAssigned,UserAssigned",
+			UserAssigned: map[string]azureidentity.UserAssigned{uai: {}},
+		}
+	}
+
+	_, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv", Identity: both(), PrimaryUserAssignedIdentityID: uai})
+	requireNoError(t, err)
+
+	_, err = m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: "db", Identity: both()})
+	requireNoError(t, err)
+
+	read := func(m *Mock) (rdsdriver.Cluster, *rdsdriver.Database) {
+		t.Helper()
+
+		clusters, err := m.DescribeClusters(ctx, []string{"srv"})
+		requireNoError(t, err)
+
+		db, err := m.GetDatabase(ctx, "srv", "db")
+		requireNoError(t, err)
+
+		return clusters[0], db
+	}
+
+	cluster, db := read(m)
+	delete(cluster.Identity.UserAssigned, uai)
+	delete(db.Identity.UserAssigned, uai)
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := newTestMock()
+	requireNoError(t, restored.Restore(ctx, data))
+
+	for name, mock := range map[string]*Mock{"original": m, "restored": restored} {
+		cluster, db = read(mock)
+
+		if cluster.Identity.PrincipalID == "" || cluster.Identity.UserAssigned[uai].ClientID == "" {
+			t.Errorf("%s: server identity = %+v, want all ids", name, cluster.Identity)
+		}
+
+		if db.Identity.UserAssigned[uai].ClientID == "" {
+			t.Errorf("%s: database identity = %+v, want all ids", name, db.Identity)
+		}
+
+		assertEqual(t, uai, cluster.PrimaryUserAssignedIdentityID)
+	}
+
+	modified, err := m.ModifyCluster(ctx, "srv", rdsdriver.ModifyInstanceInput{
+		Identity: &azureidentity.Identity{Type: "SystemAssigned"},
+	})
+	requireNoError(t, err)
+	assertEqual(t, cluster.Identity.PrincipalID, modified.Identity.PrincipalID)
+	assertEqual(t, 0, len(modified.Identity.UserAssigned))
+	assertEqual(t, "", modified.PrimaryUserAssignedIdentityID)
 }
 
 func TestCreateDatabaseCopy(t *testing.T) {
