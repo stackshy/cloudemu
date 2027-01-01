@@ -365,3 +365,13 @@ func TestCreateFeedWithoutID(t *testing.T) {
 		}},
 	})
 }
+
+func TestFeedDestinationAsStringMap(t *testing.T) {
+	m := newMock()
+	f := feed(testFeed)
+	f.FeedOutputConfig = map[string]any{"pubsubDestination": map[string]string{"topic": "projects/p/topics/t"}}
+
+	if _, err := m.CreateFeed(context.Background(), f); err != nil {
+		t.Errorf("create with a string map destination: %v", err)
+	}
+}

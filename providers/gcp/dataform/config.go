@@ -28,7 +28,7 @@ func (m *Mock) GetConfig(_ context.Context, project, location string) (*dfdriver
 // default KMS key is the one field that can be written.
 func (m *Mock) UpdateConfig(_ context.Context, in *dfdriver.Config, mask []string) (*dfdriver.Config, error) {
 	for _, field := range mask {
-		if field != "defaultKmsKeyName" && field != "default_kms_key_name" && field != "*" {
+		if field != "defaultKmsKeyName" && field != "default_kms_key_name" {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid update_mask field %q", field)
 		}
 	}
