@@ -145,6 +145,12 @@ AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
 
 - `FindVM`
 
+### AzureOperations
+
+AzureOperations exposes the Microsoft.Compute provider operations catalog.
+
+- `ListOperations`: ListOperations returns the Microsoft.Compute provider operations catalog.
+
 ### AzurePlatformImages
 
 AzurePlatformImages is an OPTIONAL, type-asserted capability implemented by

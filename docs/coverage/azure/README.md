@@ -26,7 +26,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Cosmosaccount](./cosmosaccount.md): 10 operations
 - [CostManagement](./costmanagement.md): 1 operation
 - [DNS](./dns.md): 16 operations
-- [DataFactory](./datafactory.md): 6 operations
+- [DataFactory](./datafactory.md): 7 operations
 - [Databricks](./databricks.md): 46 operations
 - [Deployments](./deployments.md): 11 operations
 - [DevCenter](./devcenter.md): 5 operations
@@ -64,7 +64,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [PredefinedTags](./predefinedtags.md): 5 operations
 - [PrivateDNS](./privatedns.md): 17 operations
 - [Providers](./providers.md): 4 operations
-- [Purview](./purview.md): 6 operations
+- [Purview](./purview.md): 7 operations
 - [Queue](./queue.md): 6 operations
 - [QueueStorage](./queuestorage.md): 14 operations
 - [RPRegistration](./rpregistration.md): 4 operations
@@ -82,7 +82,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Storageaccount](./storageaccount.md): 10 operations
 - [StreamAnalytics](./streamanalytics.md): 14 operations
 - [Subscriptions](./subscriptions.md): 4 operations
-- [Synapse](./synapse.md): 31 operations
+- [Synapse](./synapse.md): 32 operations
 - [TableStorage](./tablestorage.md): 11 operations
 - [Tags](./tags.md): 4 operations
 - [Tenants](./tenants.md): 1 operation
