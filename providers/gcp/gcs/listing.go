@@ -482,6 +482,26 @@ func (c *globCompiler) escaped() error {
 
 // class translates a bracket expression: [abc], [a-z], [!abc] or [^abc].
 func (c *globCompiler) class() error {
+	c.classOpen()
+
+	for first := true; c.pos < len(c.in); first = false {
+		if c.in[c.pos] == ']' && !first {
+			c.pos++
+			c.out.WriteString("]")
+
+			return nil
+		}
+
+		if err := c.classMember(); err != nil {
+			return err
+		}
+	}
+
+	return invalidGlob("a '[' in '" + string(c.in) + "' is not closed.")
+}
+
+// classOpen writes the opening bracket and its negation, if any.
+func (c *globCompiler) classOpen() {
 	c.pos++
 	c.out.WriteString("[")
 
@@ -489,33 +509,34 @@ func (c *globCompiler) class() error {
 		c.pos++
 		c.out.WriteString("^")
 	}
+}
 
-	for first := true; c.pos < len(c.in); first = false {
-		r := c.in[c.pos]
+// classMember translates one character of a bracket expression, escaped or not.
+// Inside braces it cannot be '/'.
+func (c *globCompiler) classMember() error {
+	r := c.in[c.pos]
+	c.pos++
+
+	escaped := r == '\\' && c.pos < len(c.in)
+	if escaped {
+		r = c.in[c.pos]
 		c.pos++
-
-		switch {
-		case r == ']' && !first:
-			c.out.WriteString("]")
-
-			return nil
-		case r == '\\' && c.pos < len(c.in):
-			if c.in[c.pos] == '/' && c.depth > 0 {
-				return errSlashInBraces()
-			}
-
-			c.pos++
-			c.out.WriteString(classLiteral(c.in[c.pos-1]))
-		case r == '/' && c.depth > 0:
-			return errSlashInBraces()
-		case r == '-':
-			c.out.WriteString("-")
-		default:
-			c.out.WriteString(classLiteral(r))
-		}
 	}
 
-	return invalidGlob("a '[' in '" + string(c.in) + "' is not closed.")
+	if r == '/' && c.depth > 0 {
+		return errSlashInBraces()
+	}
+
+	// An unescaped "-" makes a range.
+	if r == '-' && !escaped {
+		c.out.WriteString("-")
+
+		return nil
+	}
+
+	c.out.WriteString(classLiteral(r))
+
+	return nil
 }
 
 // classLiteral quotes a character for use inside a bracket expression, where
