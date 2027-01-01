@@ -151,7 +151,8 @@ reviews:
           containerengine or storageengine. For these, also check:
           - Each field an update takes reaches the engine if the running server or function
             must know it: password, token, environment, code, version.
-          - No engine call while a lock is held. When the engine fails, the record is removed.
+          - No engine call while a lock is held. When the engine fails during a create, the
+            record is removed. When it fails during an update, the resource stays as it was.
           - A delete, also one through a parent, stops what runs.
           - ReconcileEngines starts it again after a restore, with the saved settings.
           - Without an engine the answer is the same as before.
@@ -167,8 +168,9 @@ reviews:
         calls a helper in services, and the helper calls the engine. Nothing outside contrib
         imports contrib, and the main go.mod gets no engine library.
         - Interfaces only grow. An extra ability is a small optional interface.
-        - Close leaves no container, process, file or port behind, also after a failed start.
-          ResetEngine removes all data and keeps the engine running.
+        - Close leaves no container, process, port or temporary file behind, also after a failed
+          start. Files in a storage folder that the user chose stay.
+        - ResetEngine, if the engine has one, removes all data and keeps the engine running.
         - Two instances can't read each other's data, also with the same user name.
         - Names and passwords reach SQL or a command only checked against allowed characters
           or as a parameter, never in a shell string. No password in a log or an error.
