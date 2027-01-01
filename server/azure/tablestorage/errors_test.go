@@ -1,12 +1,17 @@
 package tablestorage
 
 import (
+	"context"
 	"flag"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	tableprovider "github.com/stackshy/cloudemu/v2/providers/azure/tablestorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	"github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
@@ -72,4 +77,32 @@ func TestErrorsGolden(t *testing.T) {
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
+}
+
+func TestDeleteEntityWithoutIfMatchRejected(t *testing.T) {
+	ctx := context.Background()
+	tables := tableprovider.New(config.NewOptions())
+	if err := tables.CreateTable(ctx, "nums"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	if _, err := tables.InsertEntity(ctx, "nums", "p", "1", driver.Entity{"PartitionKey": "p", "RowKey": "1"}); err != nil {
+		t.Fatalf("InsertEntity: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/nums(PartitionKey='p',RowKey='1')", nil)
+	rec := httptest.NewRecorder()
+	New(tables).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("DELETE without If-Match status = %d, want 400", rec.Code)
+	}
+
+	if !strings.Contains(rec.Body.String(), "InvalidInput") {
+		t.Errorf("DELETE without If-Match body = %q, want InvalidInput", rec.Body.String())
+	}
+
+	if _, err := tables.GetEntity(ctx, "nums", "p", "1"); err != nil {
+		t.Errorf("entity removed despite missing If-Match: %v", err)
+	}
 }
