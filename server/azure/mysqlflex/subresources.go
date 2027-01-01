@@ -158,6 +158,7 @@ func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm
 	azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
 }
 
+//nolint:dupl // mirrors the sibling sub-resource handler by design.
 func (h *Handler) deleteDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
@@ -281,6 +282,7 @@ func (*Handler) getFirewallRule(
 	azurearm.WriteJSON(w, http.StatusOK, toARMFirewallRule(out, rp))
 }
 
+//nolint:dupl // mirrors the sibling sub-resource handler by design.
 func (h *Handler) deleteFirewallRule(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, fw rdsdriver.FirewallRules,
 ) {
