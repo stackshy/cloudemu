@@ -403,3 +403,127 @@ func TestCheckTable(t *testing.T) {
 		t.Errorf("policies of a missing table: err = %v, want TableNotFound", err)
 	}
 }
+
+// TestDropNullProperties covers #2581 (AZ-304): null properties and their type
+// annotations are dropped on insert, merge, and replace.
+func TestDropNullProperties(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "nums"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	seed(t, m, "nums", "p", "1", driver.Entity{
+		"keep":                 "ok",
+		"nul":                  nil,
+		"typedNull":            nil,
+		"typedNull@odata.type": edmInt64,
+	})
+
+	ent, err := m.GetEntity(ctx, "nums", "p", "1")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if ent["keep"] != "ok" {
+		t.Errorf("keep = %v, want ok", ent["keep"])
+	}
+
+	for _, dropped := range []string{"nul", "typedNull", "typedNull@odata.type"} {
+		if _, exists := ent[dropped]; exists {
+			t.Errorf("property %q present in %#v, want absent", dropped, ent)
+		}
+	}
+
+	// Replace with a null property also omits it.
+	if _, err := m.UpdateEntity(ctx, "nums", "p", "1", driver.Entity{
+		"PartitionKey": "p", "RowKey": "1", "fresh": "yes", "gone": nil,
+	}, driver.UpdateModeReplace, ""); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+
+	ent, err = m.GetEntity(ctx, "nums", "p", "1")
+	if err != nil {
+		t.Fatalf("GetEntity after replace: %v", err)
+	}
+
+	if _, exists := ent["gone"]; exists {
+		t.Errorf("property %q present after replace in %#v, want absent", "gone", ent)
+	}
+}
+
+// TestMergeDropsStaleTypeAnnotation covers #2581 (AZ-305): merging a property
+// without an @odata.type drops any prior type annotation for that property,
+// while leaving unrelated properties and explicit annotations intact.
+func TestMergeDropsStaleTypeAnnotation(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "nums"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	seed(t, m, "nums", "p", "2", driver.Entity{
+		"big":             "5",
+		"big@odata.type":  edmInt64,
+		"keep":            "10",
+		"keep@odata.type": edmInt64,
+	})
+
+	// Merging an unrelated property leaves existing typed properties alone.
+	if _, err := m.UpdateEntity(ctx, "nums", "p", "2", driver.Entity{
+		"PartitionKey": "p", "RowKey": "2", "note": "hi",
+	}, driver.UpdateModeMerge, ""); err != nil {
+		t.Fatalf("unrelated merge: %v", err)
+	}
+
+	ent, err := m.GetEntity(ctx, "nums", "p", "2")
+	if err != nil {
+		t.Fatalf("GetEntity after unrelated merge: %v", err)
+	}
+
+	if ent["big@odata.type"] != edmInt64 || ent["keep@odata.type"] != edmInt64 {
+		t.Errorf("unrelated merge altered annotations: %#v", ent)
+	}
+
+	// Merging "big" with a plain string drops the stale Edm.Int64 annotation.
+	if _, err := m.UpdateEntity(ctx, "nums", "p", "2", driver.Entity{
+		"PartitionKey": "p", "RowKey": "2", "big": "hello",
+	}, driver.UpdateModeMerge, ""); err != nil {
+		t.Fatalf("type-changing merge: %v", err)
+	}
+
+	ent, err = m.GetEntity(ctx, "nums", "p", "2")
+	if err != nil {
+		t.Fatalf("GetEntity after type-changing merge: %v", err)
+	}
+
+	if ent["big"] != "hello" {
+		t.Errorf("big = %#v, want \"hello\"", ent["big"])
+	}
+
+	if _, exists := ent["big@odata.type"]; exists {
+		t.Errorf("stale big@odata.type survived merge: %#v", ent)
+	}
+
+	if n, ok := ent["keep"].(int64); !ok || n != 10 || ent["keep@odata.type"] != edmInt64 {
+		t.Errorf("unrelated typed property keep altered: %#v", ent)
+	}
+
+	// Merging "keep" with an explicit annotation keeps and applies it.
+	if _, err := m.UpdateEntity(ctx, "nums", "p", "2", driver.Entity{
+		"PartitionKey": "p", "RowKey": "2", "keep": "99", "keep@odata.type": edmInt64,
+	}, driver.UpdateModeMerge, ""); err != nil {
+		t.Fatalf("annotated merge: %v", err)
+	}
+
+	ent, err = m.GetEntity(ctx, "nums", "p", "2")
+	if err != nil {
+		t.Fatalf("GetEntity after annotated merge: %v", err)
+	}
+
+	if n, ok := ent["keep"].(int64); !ok || n != 99 || ent["keep@odata.type"] != edmInt64 {
+		t.Errorf("annotated merge failed: %#v", ent)
+	}
+}
