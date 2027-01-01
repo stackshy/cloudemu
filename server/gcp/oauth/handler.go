@@ -188,15 +188,16 @@ func writeKeyError(w http.ResponseWriter, err error) {
 	}
 }
 
-// writeRequestError writes the refusal of a token request: a grant that is not
-// supported is an invalid request, anything else an invalid scope.
+// writeRequestError translates the two validation errors specific to this grant.
 func writeRequestError(w http.ResponseWriter, err error) {
-	code := oauth2.InvalidScope
-	if cerrors.GetCode(err) == cerrors.Unimplemented {
-		code = oauth2.InvalidRequest
+	switch cerrors.GetCode(err) {
+	case cerrors.InvalidArgument:
+		oauth2.WriteError(w, oauth2.InvalidScope, cerrors.Message(err))
+	case cerrors.Unimplemented:
+		oauth2.WriteError(w, oauth2.InvalidRequest, cerrors.Message(err))
+	default:
+		oauth2.WriteCErr(w, err)
 	}
-
-	oauth2.WriteError(w, code, cerrors.Message(err))
 }
 
 // acceptedAudience reports whether aud names a token endpoint: Google's own, or

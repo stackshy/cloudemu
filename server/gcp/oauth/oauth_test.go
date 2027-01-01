@@ -43,6 +43,7 @@ type fakeDir struct {
 	accountGone bool
 	accountOff  bool
 	keyOff      map[string]bool
+	validateErr error
 	afterLookup func() // runs once, after the first lookup was answered
 }
 
@@ -67,7 +68,7 @@ func (f *fakeDir) ValidateTokenRequest(_ context.Context, scopes, targetAudience
 		return cerrors.New(cerrors.InvalidArgument, "bad scope")
 	}
 
-	return nil
+	return f.validateErr
 }
 
 func (f *fakeDir) lookup(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
@@ -289,6 +290,12 @@ func TestTokenEndpointRejections(t *testing.T) {
 				c["target_audience"] = "https://service.run.app"
 			}))
 		}, 400, "invalid_request", "ID tokens"},
+		{"validation unavailable", func(f *fixture) {
+			f.dir.validateErr = cerrors.New(cerrors.Unavailable, "IAM unavailable")
+		}, func(f *fixture) string { return f.sign("kid1", f.claims(nil)) }, 503, "temporarily_unavailable", "IAM unavailable"},
+		{"internal validation error", func(f *fixture) {
+			f.dir.validateErr = cerrors.New(cerrors.Internal, "IAM failure")
+		}, func(f *fixture) string { return f.sign("kid1", f.claims(nil)) }, 500, "server_error", "IAM failure"},
 		{"sub differs from iss", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { c["sub"] = "someone@else.com" }))
 		}, 401, "unauthorized_client", "unauthorized"},
