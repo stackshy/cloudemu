@@ -17,7 +17,7 @@ const (
 func (*Mock) SupportedDatabaseFlags(context.Context) ([]rdsdriver.AlloyDBDatabaseFlag, error) {
 	onOff := []string{"on", "off"}
 	flags := []rdsdriver.AlloyDBDatabaseFlag{
-		{Name: "alloydb.iam_authentication", ValueType: flagString, AllowedValues: onOff},
+		{Name: "alloydb.iam_authentication", ValueType: flagString, AllowedValues: onOff, RequiresDBRestart: true},
 		{Name: "google_columnar_engine.enabled", ValueType: flagString, AllowedValues: onOff, RequiresDBRestart: true},
 		{Name: "log_statement", ValueType: flagString, AllowedValues: []string{"none", "ddl", "mod", "all"}},
 		{Name: "max_connections", ValueType: flagInteger, RequiresDBRestart: true, Min: 1000, Max: 240000},

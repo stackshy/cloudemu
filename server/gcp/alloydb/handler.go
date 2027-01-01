@@ -98,6 +98,7 @@ func (h *Handler) claims(r *http.Request) bool {
 	case collectionClusters, collectionBackups:
 		return h.matchesShared(r, coll)
 	case collectionFlags:
+		// A longer path is claimed to be refused, not left to another handler.
 		return true
 	default:
 		return false
@@ -130,6 +131,8 @@ type alloyPath struct {
 	subAction string // failover | restart (custom method on an instance)
 
 	backupID string
+
+	extra bool // a segment or verb the collection does not have
 }
 
 // collectionOf strips any ":method" suffix from a collection segment.
@@ -165,6 +168,8 @@ func parsePath(urlPath string) (alloyPath, bool) {
 	rest := parts[4:]
 
 	switch p.collection {
+	case collectionFlags:
+		p.extra = len(rest) > 0 || p.collAction != ""
 	case collectionBackups:
 		if len(rest) > 0 {
 			p.backupID = rest[0]

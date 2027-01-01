@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -30,11 +31,25 @@ type databaseFlag struct {
 
 type listFlagsResponse struct {
 	SupportedDatabaseFlags []databaseFlag `json:"supportedDatabaseFlags"`
+	NextPageToken          string         `json:"nextPageToken,omitempty"`
 }
 
 func (h *Handler) serveFlags(w http.ResponseWriter, r *http.Request, p *alloyPath) {
+	if p.extra {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported AlloyDB request")
+		return
+	}
+
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", r.Method)
+		return
+	}
+
+	// Connection pooler flags are not served.
+	switch r.URL.Query().Get("scope") {
+	case "", "SCOPE_UNSPECIFIED", "DATABASE":
+	default:
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "only database flags are served")
 		return
 	}
 
@@ -50,9 +65,19 @@ func (h *Handler) serveFlags(w http.ResponseWriter, r *http.Request, p *alloyPat
 		return
 	}
 
-	out := listFlagsResponse{SupportedDatabaseFlags: make([]databaseFlag, 0, len(flags))}
-	for i := range flags {
-		out.SupportedDatabaseFlags = append(out.SupportedDatabaseFlags, toWireFlag(p, &flags[i]))
+	size, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+
+	page, err := pagination.Paginate(flags, r.URL.Query().Get("pageToken"), size)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
+		return
+	}
+
+	out := listFlagsResponse{
+		SupportedDatabaseFlags: make([]databaseFlag, 0, len(page.Items)), NextPageToken: page.NextPageToken,
+	}
+	for i := range page.Items {
+		out.SupportedDatabaseFlags = append(out.SupportedDatabaseFlags, toWireFlag(p, &page.Items[i]))
 	}
 
 	writeJSON(w, http.StatusOK, out)

@@ -30,6 +30,18 @@ func TestSDKListImageVersions(t *testing.T) {
 		t.Fatalf("imageVersions = %+v, %v; want the default first", got, err)
 	}
 
+	first, err := svc.Projects.Locations.ImageVersions.List("projects/demo/locations/us-central1").PageSize(1).Do()
+	if err != nil || len(first.ImageVersions) != 1 || first.NextPageToken == "" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+
+	second, err := svc.Projects.Locations.ImageVersions.List("projects/demo/locations/us-central1").
+		PageSize(1).PageToken(first.NextPageToken).Do()
+	if err != nil || len(second.ImageVersions) != 1 ||
+		second.ImageVersions[0].ImageVersionId != got.ImageVersions[1].ImageVersionId {
+		t.Errorf("second page = %+v, %v", second, err)
+	}
+
 	if _, err := svc.Projects.Locations.ImageVersions.List("projects/ghost/locations/us-central1").Do(); err == nil {
 		t.Error("list in a missing project: no error")
 	}

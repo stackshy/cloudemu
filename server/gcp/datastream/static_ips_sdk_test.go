@@ -30,6 +30,17 @@ func TestSDKFetchStaticIPs(t *testing.T) {
 		t.Fatalf("fetchStaticIps = %+v, %v; want addresses", got, err)
 	}
 
+	first, err := svc.Projects.Locations.FetchStaticIps("projects/demo/locations/us-central1").PageSize(1).Do()
+	if err != nil || len(first.StaticIps) != 1 || first.NextPageToken == "" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+
+	second, err := svc.Projects.Locations.FetchStaticIps("projects/demo/locations/us-central1").
+		PageSize(1).PageToken(first.NextPageToken).Do()
+	if err != nil || len(second.StaticIps) != 1 || second.StaticIps[0] != got.StaticIps[1] {
+		t.Errorf("second page = %+v, %v", second, err)
+	}
+
 	if _, err := svc.Projects.Locations.FetchStaticIps("projects/ghost/locations/us-central1").Do(); err == nil {
 		t.Error("fetchStaticIps of a missing project: no error")
 	}

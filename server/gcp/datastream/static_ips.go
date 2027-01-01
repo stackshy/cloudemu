@@ -4,13 +4,16 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 const staticIPsVerb = ":fetchStaticIps"
 
 type staticIPsResponse struct {
-	StaticIPs []string `json:"staticIps"`
+	StaticIPs     []string `json:"staticIps"`
+	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
 // staticIPsLocation reads the project and location of
@@ -49,5 +52,11 @@ func (h *Handler) fetchStaticIPs(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, staticIPsResponse{StaticIPs: ips})
+	page, err := pagination.Paginate(ips, r.URL.Query().Get("pageToken"), pageSize(r))
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, staticIPsResponse{StaticIPs: page.Items, NextPageToken: page.NextPageToken})
 }

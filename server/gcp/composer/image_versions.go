@@ -2,7 +2,10 @@ package composer
 
 import (
 	"net/http"
+	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -16,6 +19,7 @@ type imageVersionWire struct {
 
 type listImageVersionsResponse struct {
 	ImageVersions []imageVersionWire `json:"imageVersions"`
+	NextPageToken string             `json:"nextPageToken,omitempty"`
 }
 
 func (h *Handler) serveImageVersions(w http.ResponseWriter, r *http.Request, rt route) {
@@ -30,8 +34,18 @@ func (h *Handler) serveImageVersions(w http.ResponseWriter, r *http.Request, rt 
 		return
 	}
 
-	out := listImageVersionsResponse{ImageVersions: make([]imageVersionWire, 0, len(versions))}
-	for _, v := range versions {
+	size, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+
+	page, err := pagination.Paginate(versions, r.URL.Query().Get("pageToken"), size)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
+		return
+	}
+
+	out := listImageVersionsResponse{
+		ImageVersions: make([]imageVersionWire, 0, len(page.Items)), NextPageToken: page.NextPageToken,
+	}
+	for _, v := range page.Items {
 		out.ImageVersions = append(out.ImageVersions, imageVersionWire{
 			ImageVersionID: v.ID, IsDefault: v.IsDefault, SupportedPythonVersions: v.PythonVersions,
 		})
