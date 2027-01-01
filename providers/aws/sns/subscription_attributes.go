@@ -53,11 +53,11 @@ func (m *Mock) SetSubscriptionAttribute(_ context.Context, subscriptionARN, name
 		return errors.Newf(errors.InvalidArgument, "AttributeName %q is not a valid subscription attribute", name)
 	}
 
-	clear := value == ""
+	removes := value == ""
 
 	if name == "FilterPolicy" {
 		var err error
-		if clear, err = validateFilterPolicy(value); err != nil {
+		if removes, err = validateFilterPolicy(value); err != nil {
 			return err
 		}
 	}
@@ -73,7 +73,7 @@ func (m *Mock) SetSubscriptionAttribute(_ context.Context, subscriptionARN, name
 			attrs = make(map[string]string, 1)
 		}
 
-		if clear {
+		if removes {
 			delete(attrs, name)
 		} else {
 			attrs[name] = value
@@ -118,12 +118,12 @@ func subscriptionAttributes(attrs map[string]string) (map[string]string, error) 
 		return out, nil
 	}
 
-	clear, err := validateFilterPolicy(raw)
+	removes, err := validateFilterPolicy(raw)
 	if err != nil {
 		return nil, err
 	}
 
-	if clear {
+	if removes {
 		delete(out, "FilterPolicy")
 	}
 
