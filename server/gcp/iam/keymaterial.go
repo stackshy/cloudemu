@@ -124,17 +124,6 @@ func keyTypeOf(secret string) string {
 	return keyTypeUserManaged
 }
 
-// keyByID returns the key with that id, or nil.
-func keyByID(keys []iamdriver.AccessKeyInfo, keyID string) *iamdriver.AccessKeyInfo {
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			return &keys[i]
-		}
-	}
-
-	return nil
-}
-
 // keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
 // without the header are KEY_ALG_RSA_2048.
 func keyAlgorithmOf(secret string) string {
