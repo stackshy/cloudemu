@@ -7,16 +7,18 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
+// subresServiceAccount is the /projects/{project}/serviceAccount segment.
 const subresServiceAccount = "serviceAccount"
 
+// serviceAccountResource is the storage#serviceAccount resource.
 type serviceAccountResource struct {
-	EmailAddress string `json:"email_address"`
 	Kind         string `json:"kind"`
+	EmailAddress string `json:"email_address"`
 }
 
-// getServiceAccount serves projects.serviceAccount.get.
+// getServiceAccount serves GET /projects/{project}/serviceAccount.
 func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, project string) {
-	if h.agents == nil {
+	if h.serviceAccount == nil {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "service accounts not supported"))
 		return
 	}
@@ -26,11 +28,11 @@ func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, proj
 		return
 	}
 
-	email, err := h.agents.ServiceAgentEmail(r.Context(), project)
+	email, err := h.serviceAccount.ServiceAccountEmailGCS(r.Context(), project)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeResource(w, r, serviceAccountResource{EmailAddress: email, Kind: "storage#serviceAccount"})
+	writeJSON(w, http.StatusOK, serviceAccountResource{Kind: "storage#serviceAccount", EmailAddress: email})
 }

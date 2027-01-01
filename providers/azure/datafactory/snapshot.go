@@ -17,6 +17,7 @@ var _ snapshot.Versioned = (*Mock)(nil)
 // intentionally not captured.
 type dfSnapshot struct {
 	Factories json.RawMessage `json:"factories,omitempty"`
+	ETagSeq   uint64          `json:"etagSeq,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -25,12 +26,16 @@ func (m *Mock) Generation() uint64 { return m.writes.Load() }
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the factory mock holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.mu.Lock()
+	seq := m.etagSeq.Load()
 	f, err := m.factories.Snapshot()
+	m.mu.Unlock()
+
 	if err != nil {
 		return nil, fmt.Errorf("azure data factory: snapshot factories: %w", err)
 	}
 
-	return snapshot.Encoded(dfSnapshot{Factories: f})
+	return snapshot.Encoded(dfSnapshot{Factories: f, ETagSeq: seq})
 }
 
 // Restore rebuilds the mock's state under the original identities: every
@@ -41,11 +46,20 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("azure data factory: parse snapshot: %w", err)
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if len(snap.Factories) > 0 {
 		if err := m.factories.LoadSnapshot(snap.Factories); err != nil {
 			return fmt.Errorf("azure data factory: restore factories: %w", err)
 		}
 	}
+
+	_ = m.etagSeq.Mutate(func(v *uint64) error {
+		*v = snap.ETagSeq
+
+		return nil
+	})
 
 	return nil
 }

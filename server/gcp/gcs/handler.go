@@ -111,8 +111,11 @@ type Handler struct {
 
 	// hmac is the optional capability backing project-scoped service-account HMAC
 	// keys; nil makes the /projects/{p}/hmacKeys endpoints report not-implemented.
-	hmac   storagedriver.GCSHMACKeys
-	agents storagedriver.GCSServiceAgents
+	hmac storagedriver.GCSHMACKeys
+
+	// serviceAccount is the optional capability naming the Cloud Storage service
+	// account of a project; nil makes that endpoint report not-implemented.
+	serviceAccount storagedriver.GCSServiceAccount
 
 	// acl is the optional capability persisting bucket, default object and object
 	// ACLs; nil makes those endpoints report not-implemented.
@@ -146,7 +149,7 @@ func New(b storagedriver.Bucket) *Handler {
 	lifecycle, _ := b.(storagedriver.GCSLifecycle)
 	iamCfg, _ := b.(storagedriver.GCSIAMConfig)
 	hmac, _ := b.(storagedriver.GCSHMACKeys)
-	agents, _ := b.(storagedriver.GCSServiceAgents)
+	serviceAccount, _ := b.(storagedriver.GCSServiceAccount)
 	retention, _ := b.(storagedriver.GCSRetention)
 	acl, _ := b.(storagedriver.GCSACLs)
 	owner, _ := b.(storagedriver.GCSBucketOwner)
@@ -170,11 +173,12 @@ func New(b storagedriver.Bucket) *Handler {
 		lifecycle: lifecycle,
 		iamCfg:    iamCfg,
 		hmac:      hmac,
-		agents:    agents,
 		retention: retention,
 		acl:       acl,
 		owner:     owner,
 		resumable: resumable,
+
+		serviceAccount: serviceAccount,
 	}
 }
 

@@ -193,7 +193,7 @@ func parseFilter(e *Expression, allowed map[string]bool, out filterSet) error {
 		return nil
 	}
 
-	if len(e.Or) > 0 || e.Not != nil || e.Tags != nil || e.CostCategories != nil {
+	if len(e.Or) > 0 || e.Not != nil || e.Tags != nil || e.CostCategories != nil || e.ProductAttributes != nil {
 		return invalid("Only AND of Dimensions is supported in the Filter")
 	}
 

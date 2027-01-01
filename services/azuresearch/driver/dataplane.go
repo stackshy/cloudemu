@@ -64,6 +64,7 @@ type DataSource struct {
 type Skillset struct {
 	Name        string
 	Description string
+	Skills      []map[string]any
 	SkillCount  int
 	ETag        string
 }

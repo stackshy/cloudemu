@@ -153,11 +153,11 @@ GCSRewriter is objects.rewrite and objects.copy.
 
 - `RewriteObjectGCS`
 
-### GCSServiceAgents
+### GCSServiceAccount
 
-GCSServiceAgents names the service account Cloud Storage acts as in a
+GCSServiceAccount names the Cloud Storage service account of a project.
 
-- `ServiceAgentEmail`
+- `ServiceAccountEmailGCS`
 
 ### GCSSoftDelete
 
