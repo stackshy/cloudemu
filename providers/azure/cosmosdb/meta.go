@@ -231,6 +231,8 @@ func (s *Meta) ContainerUpdatedAt(table string) time.Time {
 
 // SetContainerSettings stores a SQL container's settings, as its create and
 // its replace do.
+//
+//nolint:gocritic // CosmosContainerSettings stays a value type in CosmosMeta.
 func (s *Meta) SetContainerSettings(table string, c driver.CosmosContainerSettings) {
 	s.mu.Lock()
 	s.containers[table] = c
