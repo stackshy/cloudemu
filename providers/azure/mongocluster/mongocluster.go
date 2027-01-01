@@ -104,6 +104,12 @@ func (m *Mock) CreateOrUpdateCluster(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// A PointInTimeRestore copies an existing cluster, so a source that is not
+	// here is a NotFound and nothing is created (#2564).
+	if err := m.requireRestoreSource(sub, in); err != nil {
+		return driver.Cluster{}, false, err
+	}
+
 	k := clusterKey(sub, rg, name)
 
 	existing, existed := m.clusters.Get(k)
@@ -326,6 +332,53 @@ func validateCluster(sub, rg, name, location string) error {
 	default:
 		return nil
 	}
+}
+
+// restoreCreateMode is the createMode that copies an existing cluster.
+const restoreCreateMode = "pointintimerestore"
+
+// requireRestoreSource refuses a restore whose source cluster is missing, so a
+// broken restore script fails the way Azure fails it instead of leaving an empty
+// cluster that reports Ready (#2564).
+func (m *Mock) requireRestoreSource(sub string, in *driver.ClusterInput) error {
+	if in == nil || in.CreateMode == nil || !strings.EqualFold(*in.CreateMode, restoreCreateMode) {
+		return nil
+	}
+
+	if in.RestoreParameters == nil || in.RestoreParameters.SourceResourceID == "" {
+		return cerrors.New(cerrors.InvalidArgument, "restoreParameters.sourceResourceId is required for a PointInTimeRestore")
+	}
+
+	sourceSub, sourceRG, sourceName := splitClusterResourceID(sub, in.RestoreParameters.SourceResourceID)
+	if sourceName == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "restoreParameters.sourceResourceId %q is not a mongoCluster resource id", in.RestoreParameters.SourceResourceID)
+	}
+
+	if _, ok := m.clusters.Get(clusterKey(sourceSub, sourceRG, sourceName)); !ok {
+		return cerrors.Newf(cerrors.NotFound, "source cluster %q not found", in.RestoreParameters.SourceResourceID)
+	}
+
+	return nil
+}
+
+// splitClusterResourceID reads the subscription, resource group and name out of
+// an ARM resource id, falling back to the request subscription when the id does
+// not carry one.
+func splitClusterResourceID(fallbackSub, id string) (sub, rg, name string) {
+	sub = fallbackSub
+	parts := strings.Split(strings.Trim(id, "/"), "/")
+	for i := 0; i+1 < len(parts); i++ {
+		switch strings.ToLower(parts[i]) {
+		case "subscriptions":
+			sub = parts[i+1]
+		case "resourcegroups":
+			rg = parts[i+1]
+		case "mongoclusters":
+			name = parts[i+1]
+		}
+	}
+
+	return sub, rg, name
 }
 
 // cloneStorage deep-copies a storage block so callers never alias the backing store.
