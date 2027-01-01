@@ -168,7 +168,8 @@ admin.directory.user admin.directory.user.alias admin.directory.user.alias.reado
 admin.directory.user.security admin.directory.userschema admin.directory.userschema.readonly
 admin.reports.audit.readonly admin.reports.usage.readonly admob.readonly admob.report adsdatahub adsense
 adsense.readonly
-adsensehost adwords agentregistry.read-only agentregistry.read-write aiplatform alloydb.login analytics analytics.edit
+adsensehost adwords agencies-and-brands agentregistry.read-only agentregistry.read-write aiplatform alloydb.login
+analytics analytics.edit
 analytics.manage.users analytics.manage.users.readonly analytics.provision analytics.readonly analytics.user.deletion
 androidenterprise androidmanagement androidpublisher androidworkprovisioning androidworkzerotouchemm apigateway
 apigateway.readonly apihub.readonly apihub.readwrite
@@ -183,17 +184,21 @@ blogger.readonly books business.manage calendar calendar.acls calendar.acls.read
 calendar.addons.current.event.read calendar.addons.current.event.write calendar.addons.execute calendar.app.created
 calendar.calendarlist calendar.calendarlist.readonly calendar.calendars calendar.calendars.readonly calendar.events
 calendar.events.freebusy calendar.events.owned calendar.events.owned.readonly calendar.events.public.readonly
-calendar.events.readonly calendar.freebusy calendar.readonly calendar.settings.readonly ces chat.admin.delete
+calendar.events.readonly calendar.freebusy calendar.readonly calendar.settings calendar.settings.readonly ces
+chat.admin.delete
 chat.admin.memberships chat.admin.memberships.readonly chat.admin.spaces chat.admin.spaces.readonly
 chat.app.all.memberships.readonly chat.app.all.messages.readonly chat.app.all.spaces.readonly
 chat.app.all.users.readstate.readonly chat.app.delete chat.app.memberships chat.app.memberships.readonly
 chat.app.messages.readonly chat.app.spaces chat.app.spaces.create chat.app.spaces.readonly chat.bot chat.customemojis
 chat.customemojis.readonly chat.delete chat.import chat.memberships chat.memberships.app chat.memberships.readonly
 chat.messages chat.messages.create chat.messages.reactions chat.messages.reactions.create
-chat.messages.reactions.readonly chat.messages.readonly chat.spaces chat.spaces.create chat.spaces.readonly
+chat.messages.reactions.readonly chat.messages.readonly chat.spaces chat.spaces.create chat.spaces.pins
+chat.spaces.pins.readonly chat.spaces.readonly
 chat.users.availability chat.users.availability.readonly chat.users.readstate chat.users.readstate.readonly
 chat.users.sections chat.users.sections.readonly chat.users.spacesettings chrome.management.appdetails.readonly
-chrome.management.policy chrome.management.policy.readonly chrome.management.profiles
+chrome.management.browsers chrome.management.browsers.readonly chrome.management.enrollmenttokens
+chrome.management.enrollmenttokens.readonly chrome.management.policy chrome.management.policy.readonly
+chrome.management.profiles
 chrome.management.profiles.readonly chrome.management.reports.readonly chrome.management.securityinsights
 chrome.management.securityinsights.readonly chrome.management.telemetry.readonly chromewebstore
 chromewebstore.readonly chronicle chronicle-backstory classroom.addons.student classroom.addons.teacher
@@ -215,8 +220,10 @@ cloud.useraccounts.readonly cloud_debugger cloud_search cloud_search.debug cloud
 cloud_search.settings cloud_search.settings.indexing cloud_search.settings.query cloud_search.stats
 cloud_search.stats.indexing cloudasset cloudcomposer cloudcomposer.readonly cloudiot cloudkms cloudruntimeconfig
 cloudsupport
-compute compute.readonly consumersurveys consumersurveys.readonly contacts contacts.other.readonly contacts.readonly
-container container.read-only content datalineage.read-write datalineage.readonly datamanager datamanager.partnerlink
+colaboratory colaboratory.readonly compute compute.readonly consumersurveys consumersurveys.readonly contacts
+contacts.other.readonly contacts.readonly
+container container.read-only content curation-partners datalineage.read-write datalineage.readonly datamanager
+datamanager.partnerlink
 dataplex.read-write dataplex.readonly dataportability.alerts.subscriptions
 dataportability.businessmessaging.conversations dataportability.chrome.autofill
 dataportability.chrome.bookmarks dataportability.chrome.dictionary dataportability.chrome.extensions
@@ -247,7 +254,8 @@ dataportability.youtube.public_playlists dataportability.youtube.public_videos d
 dataportability.youtube.subscriptions dataportability.youtube.unlisted_playlists
 dataportability.youtube.unlisted_videos dataproc dataproc.read-only datastore datastudio datastudio.readonly
 ddmconversions
-developerconnect.read-only developerconnect.read-write developerprofiles developerprofiles.award
+developer-device-platform developer-device-platform.readonly developerconnect.read-only developerconnect.read-write
+developerprofiles developerprofiles.award
 devprofiles.full_control.firstparty devstorage.full_control devstorage.read_only devstorage.read_write dfareporting
 dfatrafficking dialogflow directory.readonly discoveryengine.assist.readwrite discoveryengine.readwrite
 discoveryengine.serving.readwrite display-video display-video-mediaplanning display-video-user-management documents
@@ -259,7 +267,8 @@ drive.install drive.labels
 drive.labels.readonly drive.meet.readonly drive.metadata drive.metadata.readonly drive.photos.readonly drive.readonly
 drive.scripts earthengine earthengine.readonly ediscovery ediscovery.readonly factchecktools firebase
 firebase.database firebase.messaging
-firebase.readonly fitness.activity.read fitness.activity.write fitness.blood_glucose.read fitness.blood_glucose.write
+firebase.readonly firebase.remoteconfig fitness.activity.read fitness.activity.write fitness.blood_glucose.read
+fitness.blood_glucose.write
 fitness.blood_pressure.read fitness.blood_pressure.write fitness.body.read fitness.body.write
 fitness.body_temperature.read fitness.body_temperature.write fitness.heart_rate.read fitness.heart_rate.write
 fitness.location.read fitness.location.write fitness.nutrition.read fitness.nutrition.write
@@ -268,13 +277,18 @@ fitness.reproductive_health.write fitness.sleep.read fitness.sleep.write forms f
 forms.currentonly forms.responses.readonly fusiontables fusiontables.readonly games generative-language.retriever
 genomics gerritcodereview
 glass.location glass.timeline gmail.addons.current.action.compose gmail.addons.current.message.action
-gmail.addons.current.message.metadata gmail.addons.current.message.readonly gmail.compose gmail.insert gmail.labels
-gmail.metadata gmail.modify gmail.readonly gmail.send gmail.settings.basic gmail.settings.sharing
+gmail.addons.current.message.metadata gmail.addons.current.message.readonly gmail.compose gmail.drafts
+gmail.drafts.create gmail.drafts.readonly gmail.insert gmail.labels
+gmail.labels.create gmail.labels.readonly gmail.messages gmail.messages.delete gmail.messages.modify
+gmail.messages.readonly gmail.metadata gmail.modify gmail.readonly gmail.send gmail.send.self gmail.settings.basic
+gmail.settings.filters gmail.settings.filters.readonly gmail.settings.sharing
 googlehealth.activity_and_fitness.readonly googlehealth.activity_and_fitness.writeonly googlehealth.ecg.readonly
 googlehealth.health_metrics_and_measurements.readonly googlehealth.health_metrics_and_measurements.writeonly
 googlehealth.irn.readonly googlehealth.location.readonly googlehealth.location.writeonly
-googlehealth.logged_symptoms.writeonly googlehealth.mindfulness.writeonly googlehealth.nutrition.writeonly
-googlehealth.profile.readonly googlehealth.profile.writeonly googlehealth.reproductive_health.writeonly
+googlehealth.logged_symptoms.readonly googlehealth.logged_symptoms.writeonly googlehealth.mindfulness.readonly
+googlehealth.mindfulness.writeonly googlehealth.nutrition.writeonly
+googlehealth.profile.readonly googlehealth.profile.writeonly googlehealth.reproductive_health.readonly
+googlehealth.reproductive_health.writeonly
 googlehealth.settings.readonly googlehealth.settings.writeonly googlehealth.sleep.readonly
 googlehealth.sleep.writeonly groups homegraph iam identitytoolkit indexing jobs keep keep.readonly logging.admin
 logging.read logging.write malachite-ingestion manufacturercenter maps-platform.addressvalidation
@@ -307,7 +321,9 @@ tagmanager.edit.containers tagmanager.edit.containerversions tagmanager.manage.a
 tagmanager.publish tagmanager.readonly taskqueue taskqueue.consumer tasks tasks.readonly trace.append trace.readonly
 urlshortener user.addresses.read user.birthday.read user.emails.read user.gender.read user.organization.read
 user.phonenumbers.read userinfo.email userinfo.profile userlocation.beacon.registry vectorsearch vectorsearch.readonly
-verifiedaccess wallet_object.issuer webmasters webmasters.readonly workspace.linkcreate workspace.linkpreview youtube
+verifiedaccess wallet_object.issuer webcontentpublisher.publications.entitlements.readonly.system
+webcontentpublisher.publications.manage.system webmasters webmasters.readonly workspace.linkcreate
+workspace.linkpreview youtube
 youtube.channel-memberships.creator
 youtube.force-ssl youtube.readonly youtube.upload youtubepartner youtubepartner-channel-audit
 yt-analytics-monetary.readonly yt-analytics.readonly`
