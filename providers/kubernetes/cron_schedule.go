@@ -115,7 +115,7 @@ func parseSchedule(spec string) (*cronSchedule, error) {
 	for _, sp := range specs {
 		set, err := parseCronField(sp.field, sp.lo, sp.hi, sp.names)
 		if err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "cron %s: %v", sp.fieldPos, err)
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "cron %s: %s", sp.fieldPos, cerrors.Message(err))
 		}
 
 		*sp.dst = set
