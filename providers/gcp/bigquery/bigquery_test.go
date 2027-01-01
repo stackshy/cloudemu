@@ -477,22 +477,6 @@ func TestInsertTableViewImpliesType(t *testing.T) {
 	}
 }
 
-func TestRestoreDatasetIAMRole(t *testing.T) {
-	m, ctx := newMock(t), t.Context()
-	// Older snapshots stored the role exactly as the caller supplied it.
-	const state = `{"datasets":{"proj-1\u0000ds":{"info":{"DatasetID":"ds","ProjectID":"proj-1",
-		"Access":[{"Role":"roles/bigquery.dataEditor","SpecialGroup":"projectWriters"}]}}}}`
-	requireNoError(t, m.Restore(ctx, snapshot.Segment{State: []byte(state)}))
-
-	ds, err := m.GetDataset(ctx, testProject, "ds")
-	requireNoError(t, err)
-
-	want := []driver.AccessEntry{{Role: "WRITER", SpecialGroup: "projectWriters"}}
-	if !reflect.DeepEqual(ds.Access, want) {
-		t.Fatalf("restored access = %+v, want %+v", ds.Access, want)
-	}
-}
-
 func TestSnapshotRoundTrip(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()

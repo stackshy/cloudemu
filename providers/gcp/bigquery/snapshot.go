@@ -46,8 +46,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for key, ds := range snap.Datasets {
-		normalizeAccessRoles(ds.Info.Access) // Older snapshots can contain IAM role IDs.
-
 		tables := memstore.New[*driver.Table](memstore.WithCounter(m.writes))
 		for id, tbl := range ds.Tables {
 			tables.Set(id, tbl)
