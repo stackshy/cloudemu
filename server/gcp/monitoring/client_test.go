@@ -3,6 +3,7 @@ package monitoring_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -673,4 +674,56 @@ func sortedAscending(s []string) bool {
 	}
 
 	return true
+}
+
+// TestMetricDescriptorRecreateKeepsLabels checks that creating an existing
+// descriptor again updates it but never removes a label.
+func TestMetricDescriptorRecreateKeepsLabels(t *testing.T) {
+	svc := newScopedClient(t)
+
+	create := func(desc string, labels ...*monitoring.LabelDescriptor) (*monitoring.MetricDescriptor, error) {
+		return svc.Projects.MetricDescriptors.Create(parent, &monitoring.MetricDescriptor{
+			Type: custom, MetricKind: "GAUGE", ValueType: "DOUBLE", Description: desc, Labels: labels,
+		}).Do()
+	}
+	keys := func(md *monitoring.MetricDescriptor) string {
+		out := ""
+		for _, l := range md.Labels {
+			out += l.Key + ":" + l.ValueType + ":" + l.Description + " "
+		}
+
+		return out
+	}
+
+	if _, err := create("v1", &monitoring.LabelDescriptor{Key: "env"}, &monitoring.LabelDescriptor{Key: "zone"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := create("v2"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.Projects.MetricDescriptors.Get(parent + "/metricDescriptors/" + custom).Do()
+	if err != nil || got.Description != "v2" || keys(got) != "env:STRING: zone:STRING: " {
+		t.Fatalf("after re-create without labels: %+v, %v", got, err)
+	}
+
+	got, err = create("v3", &monitoring.LabelDescriptor{Key: "zone", Description: "new"}, &monitoring.LabelDescriptor{Key: "code", ValueType: "INT64"})
+	if err != nil || keys(got) != "env:STRING: zone:STRING:new code:INT64: " {
+		t.Fatalf("after re-create with labels: %s, %v", keys(got), err)
+	}
+
+	// The label limit counts the labels kept from before.
+	many := make([]*monitoring.LabelDescriptor, 28)
+	for i := range many {
+		many[i] = &monitoring.LabelDescriptor{Key: fmt.Sprintf("k%d", i)}
+	}
+
+	_, err = create("v4", many...)
+	wantCode(t, err, http.StatusBadRequest, "at most 30 labels")
+
+	got, err = svc.Projects.MetricDescriptors.Get(parent + "/metricDescriptors/" + custom).Do()
+	if err != nil || got.Description != "v3" || keys(got) != "env:STRING: zone:STRING:new code:INT64: " {
+		t.Fatalf("after rejected re-create: %+v, %v", got, err)
+	}
 }

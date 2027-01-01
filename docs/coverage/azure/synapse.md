@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Synapse on Azure. In Go, it is the interface `driver.Synapse` of the `synapse` service. See also [all Azure services](./README.md).
 
-## Operations (31)
+## Operations (32)
 
 - `CreateOrUpdateBigDataPool`: CreateOrUpdateBigDataPool creates or replaces a Spark pool.
 - `CreateOrUpdateFirewallRule`: CreateOrUpdateFirewallRule creates or replaces a rule and reports
@@ -24,6 +24,7 @@ This page lists what CloudEmu can do for Synapse on Azure. In Go, it is the inte
 - `ListBigDataPools`: ListBigDataPools returns the Spark pools of a workspace, ordered by name.
 - `ListFirewallRules`: ListFirewallRules returns the rules of a workspace, ordered by name.
 - `ListIntegrationRuntimes`: ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name.
+- `ListOperations`: ListOperations returns the Microsoft.Synapse provider operations catalog.
 - `ListSQLPools`: ListSQLPools returns the SQL pools of a workspace, ordered by name.
 - `ListWorkspaces`: ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty.
 - `PauseSQLPool`: PauseSQLPool pauses a SQL pool.
@@ -70,6 +71,12 @@ IntegrationRuntimes manages the integration runtimes of a workspace.
 - `ListIntegrationRuntimes`: ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name.
 - `StartIntegrationRuntime`: StartIntegrationRuntime starts an integration runtime and returns its status.
 - `StopIntegrationRuntime`: StopIntegrationRuntime stops an integration runtime.
+
+### Operations
+
+Operations exposes the Microsoft.Synapse provider operations catalog.
+
+- `ListOperations`: ListOperations returns the Microsoft.Synapse provider operations catalog.
 
 ### SQLControls
 

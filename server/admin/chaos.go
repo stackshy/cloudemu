@@ -24,11 +24,12 @@ type ChaosScenario struct {
 	ID       string `json:"id,omitempty"` // answers only
 	Scenario string `json:"scenario"`
 	FaultFilter
-	Duration string  `json:"duration,omitempty"` // requests only
-	Latency  string  `json:"latency,omitempty"`  // latency
-	Rate     float64 `json:"rate,omitempty"`     // failure
-	RPS      int     `json:"rps,omitempty"`      // throttle
-	Expires  string  `json:"expires,omitempty"`  // answers only
+	Operation string  `json:"operation,omitempty"`
+	Duration  string  `json:"duration,omitempty"` // requests only
+	Latency   string  `json:"latency,omitempty"`  // latency
+	Rate      float64 `json:"rate,omitempty"`     // failure
+	RPS       int     `json:"rps,omitempty"`      // throttle
+	Expires   string  `json:"expires,omitempty"`  // answers only
 }
 
 // serveChaos answers the chaos endpoint. id is the path below it, "" for the
@@ -104,7 +105,7 @@ func decodeScenario(body io.Reader) (chaos.Scenario, error) {
 		return nil, err
 	}
 
-	return chaos.Only(chaos.Filter{Cloud: in.Cloud, Service: in.Service, Native: in.Native}, s), nil
+	return chaos.Only(chaos.Filter{Cloud: in.Cloud, Service: in.Service, Native: in.Native, Operation: in.Operation}, s), nil
 }
 
 // build returns the scenario for every call; the caller narrows it.
@@ -150,7 +151,7 @@ func chaosScenarioOf(info *chaos.Info) ChaosScenario {
 	out := ChaosScenario{
 		ID: chaosID(info.ID), Scenario: info.Kind,
 		FaultFilter: FaultFilter{Cloud: info.Filter.Cloud, Service: info.Filter.Service, Native: info.Filter.Native},
-		Rate:        info.Rate, RPS: info.RPS,
+		Operation:   info.Filter.Operation, Rate: info.Rate, RPS: info.RPS,
 	}
 
 	if info.Latency > 0 {

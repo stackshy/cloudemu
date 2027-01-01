@@ -449,8 +449,8 @@ func (m *Mock) ListKeyVersions(_ context.Context, keyID string) ([]driver.OCIKey
 	return out, nil
 }
 
-// enabledKeyLocked reads a key a secret can be encrypted under: one in vaultID
-// and ENABLED.
+// enabledKeyLocked checks that a secret's key is an ENABLED symmetric (AES)
+// key in vaultID.
 func (m *Mock) enabledKeyLocked(keyID, vaultID string) error {
 	k, err := m.keyLocked(keyID)
 	if err != nil {
@@ -461,9 +461,15 @@ func (m *Mock) enabledKeyLocked(keyID, vaultID string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "key %s does not belong to vault %s", keyID, vaultID)
 	}
 
-	_, err = m.requireEnabledKeyLocked(keyID)
+	if _, err := m.requireEnabledKeyLocked(keyID); err != nil {
+		return err
+	}
 
-	return err
+	if k.Shape.Algorithm != AlgorithmAES {
+		return cerrors.Newf(cerrors.InvalidArgument, "key %s must be a symmetric AES key to encrypt a secret", keyID)
+	}
+
+	return nil
 }
 
 // KeyVaultID returns the vault that holds a key.

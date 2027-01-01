@@ -9,10 +9,12 @@
 package seed
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -21,6 +23,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/seedctx"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -126,11 +129,20 @@ type Target struct {
 	OCICompartment string
 }
 
-// Load parses fixtures from JSON bytes.
+var errTrailingData = errors.New("parse fixtures: unexpected trailing data")
+
+// Load parses a single JSON fixture, rejecting unknown fields.
 func Load(data []byte) (Fixtures, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+
 	var f Fixtures
-	if err := json.Unmarshal(data, &f); err != nil {
+	if err := dec.Decode(&f); err != nil {
 		return Fixtures{}, fmt.Errorf("parse fixtures: %w", err)
+	}
+	// Decode reads one value. Only whitespace may follow it.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Fixtures{}, errTrailingData
 	}
 	return f, nil
 }
@@ -476,11 +488,13 @@ func applyInstances(ctx context.Context, instances []Instance, d computedriver.C
 		if count < 1 {
 			count = 1
 		}
+
 		cfg := computedriver.InstanceConfig{ImageID: in.ImageID, InstanceType: in.InstanceType}
 		if in.Name != "" {
 			cfg.Tags = map[string]string{"Name": in.Name}
 		}
-		if _, err := d.RunInstances(ctx, cfg, count); err != nil {
+
+		if _, err := d.RunInstances(seedctx.WithInstanceNames(ctx), cfg, count); err != nil {
 			if !ignoreExisting || !cerrors.IsAlreadyExists(err) {
 				return fmt.Errorf("seed instance (%s): %w", in.ImageID, err)
 			}

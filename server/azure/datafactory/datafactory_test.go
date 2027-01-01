@@ -565,3 +565,57 @@ func TestPatchPublicNetworkAccessAndIfMatch(t *testing.T) {
 		t.Fatalf("PUT eTag did not advance: etag2=%q etag3=%q header=%q", etag2, etag3, hdr.Get("ETag"))
 	}
 }
+
+func TestListOperations(t *testing.T) {
+	ts := newServer(t)
+
+	body, status := do(t, ts, http.MethodGet, ts.URL+"/providers/Microsoft.DataFactory/operations"+apiVer, nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET operations status = %d body=%v, want 200", status, body)
+	}
+
+	raw, ok := body["value"].([]any)
+	if !ok || len(raw) == 0 {
+		t.Fatalf("GET operations value = %#v, want non-empty array", body["value"])
+	}
+
+	seen := make(map[string]bool, len(raw))
+	for i, item := range raw {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			t.Fatalf("value[%d] not an object: %#v", i, item)
+		}
+
+		name, _ := entry["name"].(string)
+		if !strings.HasPrefix(name, "Microsoft.DataFactory/") {
+			t.Errorf("value[%d].name = %q, want Microsoft.DataFactory/ prefix", i, name)
+		}
+
+		display, ok := entry["display"].(map[string]any)
+		if !ok || display["provider"] != "Microsoft.DataFactory" || display["operation"] == "" || display["resource"] == "" {
+			t.Errorf("value[%d].display incomplete: %#v", i, entry["display"])
+		}
+
+		seen[name] = true
+	}
+
+	for _, want := range []string{"Microsoft.DataFactory/operations/read", "Microsoft.DataFactory/factories/read", "Microsoft.DataFactory/factories/write"} {
+		if !seen[want] {
+			t.Errorf("operations catalog missing %q", want)
+		}
+	}
+
+	if _, status := do(t, ts, http.MethodPost, ts.URL+"/providers/Microsoft.DataFactory/operations"+apiVer, nil); status != http.StatusMethodNotAllowed {
+		t.Errorf("POST operations status = %d, want 405", status)
+	}
+
+	errBody, status := do(t, ts, http.MethodGet, ts.URL+"/providers/Microsoft.DataFactory/operations", nil)
+	if status != http.StatusBadRequest {
+		t.Errorf("GET operations without api-version status = %d body=%v, want 400", status, errBody)
+	}
+
+	errObj, _ := errBody["error"].(map[string]any)
+	if errObj["code"] != "MissingApiVersionParameter" {
+		t.Errorf("missing api-version error code = %v, want MissingApiVersionParameter", errObj["code"])
+	}
+}

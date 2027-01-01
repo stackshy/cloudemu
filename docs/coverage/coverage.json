@@ -2193,6 +2193,10 @@
         "doc": "Accounts."
       },
       {
+        "name": "CreateAccountConnection",
+        "doc": "Account connections (accounts/connections)."
+      },
+      {
         "name": "CreateAsset",
         "doc": "Versioned assets (models / data / environments / components / featuresets)."
       },
@@ -2247,6 +2251,10 @@
         "doc": "Projects (accounts/projects)."
       },
       {
+        "name": "CreateProjectConnection",
+        "doc": "Project connections (accounts/projects/connections)."
+      },
+      {
         "name": "CreateRaiBlocklist",
         "doc": "RAI blocklists and items (accounts/raiBlocklists)."
       },
@@ -2269,6 +2277,9 @@
       },
       {
         "name": "DeleteAccount"
+      },
+      {
+        "name": "DeleteAccountConnection"
       },
       {
         "name": "DeleteAsset"
@@ -2310,6 +2321,9 @@
         "name": "DeleteProject"
       },
       {
+        "name": "DeleteProjectConnection"
+      },
+      {
         "name": "DeleteRaiBlocklist"
       },
       {
@@ -2331,6 +2345,9 @@
         "name": "GetAccount"
       },
       {
+        "name": "GetAccountConnection"
+      },
+      {
         "name": "GetAsset"
       },
       {
@@ -2347,6 +2364,9 @@
       },
       {
         "name": "GetDatastore"
+      },
+      {
+        "name": "GetDeletedAccount"
       },
       {
         "name": "GetDeployment"
@@ -2373,6 +2393,9 @@
         "name": "GetProject"
       },
       {
+        "name": "GetProjectConnection"
+      },
+      {
         "name": "GetRaiBlocklist"
       },
       {
@@ -2389,6 +2412,9 @@
       },
       {
         "name": "GetThread"
+      },
+      {
+        "name": "ListAccountConnections"
       },
       {
         "name": "ListAccountKeys"
@@ -2430,6 +2456,9 @@
         "name": "ListDatastores"
       },
       {
+        "name": "ListDeletedAccounts"
+      },
+      {
         "name": "ListDeployments"
       },
       {
@@ -2457,6 +2486,9 @@
         "name": "ListPrivateEndpointConnections"
       },
       {
+        "name": "ListProjectConnections"
+      },
+      {
         "name": "ListProjects"
       },
       {
@@ -2470,6 +2502,9 @@
       },
       {
         "name": "ListRegistries"
+      },
+      {
+        "name": "PurgeDeletedAccount"
       },
       {
         "name": "PutPrivateEndpointConnection",
@@ -2495,7 +2530,13 @@
         "name": "UpdateAccount"
       },
       {
+        "name": "UpdateAccountConnection"
+      },
+      {
         "name": "UpdateMLWorkspace"
+      },
+      {
+        "name": "UpdateProjectConnection"
       }
     ],
     "optionalCapabilities": [
@@ -2514,6 +2555,10 @@
             "doc": "Accounts."
           },
           {
+            "name": "CreateAccountConnection",
+            "doc": "Account connections (accounts/connections)."
+          },
+          {
             "name": "CreateCommitmentPlan",
             "doc": "Commitment plans (accounts/commitmentPlans)."
           },
@@ -2524,6 +2569,10 @@
           {
             "name": "CreateProject",
             "doc": "Projects (accounts/projects)."
+          },
+          {
+            "name": "CreateProjectConnection",
+            "doc": "Project connections (accounts/projects/connections)."
           },
           {
             "name": "CreateRaiBlocklist",
@@ -2540,6 +2589,9 @@
             "name": "DeleteAccount"
           },
           {
+            "name": "DeleteAccountConnection"
+          },
+          {
             "name": "DeleteCommitmentPlan"
           },
           {
@@ -2550,6 +2602,9 @@
           },
           {
             "name": "DeleteProject"
+          },
+          {
+            "name": "DeleteProjectConnection"
           },
           {
             "name": "DeleteRaiBlocklist"
@@ -2564,7 +2619,13 @@
             "name": "GetAccount"
           },
           {
+            "name": "GetAccountConnection"
+          },
+          {
             "name": "GetCommitmentPlan"
+          },
+          {
+            "name": "GetDeletedAccount"
           },
           {
             "name": "GetDeployment"
@@ -2576,6 +2637,9 @@
             "name": "GetProject"
           },
           {
+            "name": "GetProjectConnection"
+          },
+          {
             "name": "GetRaiBlocklist"
           },
           {
@@ -2583,6 +2647,9 @@
           },
           {
             "name": "GetRaiPolicy"
+          },
+          {
+            "name": "ListAccountConnections"
           },
           {
             "name": "ListAccountKeys"
@@ -2606,10 +2673,16 @@
             "name": "ListCommitmentPlans"
           },
           {
+            "name": "ListDeletedAccounts"
+          },
+          {
             "name": "ListDeployments"
           },
           {
             "name": "ListPrivateEndpointConnections"
+          },
+          {
+            "name": "ListProjectConnections"
           },
           {
             "name": "ListProjects"
@@ -2624,6 +2697,9 @@
             "name": "ListRaiPolicies"
           },
           {
+            "name": "PurgeDeletedAccount"
+          },
+          {
             "name": "PutPrivateEndpointConnection",
             "doc": "Private-endpoint connections (accounts/privateEndpointConnections)."
           },
@@ -2632,6 +2708,12 @@
           },
           {
             "name": "UpdateAccount"
+          },
+          {
+            "name": "UpdateAccountConnection"
+          },
+          {
+            "name": "UpdateProjectConnection"
           }
         ]
       },
@@ -2961,6 +3043,9 @@
         "name": "AutocompleteDocuments"
       },
       {
+        "name": "CheckNameAvailability"
+      },
+      {
         "name": "CountDocuments"
       },
       {
@@ -3042,6 +3127,9 @@
         "name": "GetIndexerStatus"
       },
       {
+        "name": "GetNSPConfiguration"
+      },
+      {
         "name": "GetPrivateEndpointConnection"
       },
       {
@@ -3059,6 +3147,9 @@
       },
       {
         "name": "GetSynonymMap"
+      },
+      {
+        "name": "GetUsageBySubscriptionSKU"
       },
       {
         "name": "IndexDocuments",
@@ -3080,7 +3171,13 @@
         "name": "ListIndexes"
       },
       {
+        "name": "ListNSPConfigurations"
+      },
+      {
         "name": "ListPrivateEndpointConnections"
+      },
+      {
+        "name": "ListPrivateLinkResources"
       },
       {
         "name": "ListQueryKeys"
@@ -3101,6 +3198,9 @@
         "name": "ListSynonymMaps"
       },
       {
+        "name": "ListUsagesBySubscription"
+      },
+      {
         "name": "PatchService"
       },
       {
@@ -3108,6 +3208,9 @@
       },
       {
         "name": "PutSharedPrivateLink"
+      },
+      {
+        "name": "ReconcileNSPConfiguration"
       },
       {
         "name": "RegenerateAdminKey"
@@ -3126,6 +3229,9 @@
       },
       {
         "name": "UpdateService"
+      },
+      {
+        "name": "UpgradeService"
       }
     ],
     "optionalCapabilities": [
@@ -3133,6 +3239,9 @@
         "name": "SearchControl",
         "doc": "SearchControl is the Microsoft.Search ARM control-plane surface.",
         "operations": [
+          {
+            "name": "CheckNameAvailability"
+          },
           {
             "name": "CreateQueryKey"
           },
@@ -3152,6 +3261,9 @@
             "name": "DeleteSharedPrivateLink"
           },
           {
+            "name": "GetNSPConfiguration"
+          },
+          {
             "name": "GetPrivateEndpointConnection"
           },
           {
@@ -3161,10 +3273,19 @@
             "name": "GetSharedPrivateLink"
           },
           {
+            "name": "GetUsageBySubscriptionSKU"
+          },
+          {
             "name": "ListAdminKeys"
           },
           {
+            "name": "ListNSPConfigurations"
+          },
+          {
             "name": "ListPrivateEndpointConnections"
+          },
+          {
+            "name": "ListPrivateLinkResources"
           },
           {
             "name": "ListQueryKeys"
@@ -3179,6 +3300,9 @@
             "name": "ListSharedPrivateLinks"
           },
           {
+            "name": "ListUsagesBySubscription"
+          },
+          {
             "name": "PatchService"
           },
           {
@@ -3188,10 +3312,16 @@
             "name": "PutSharedPrivateLink"
           },
           {
+            "name": "ReconcileNSPConfiguration"
+          },
+          {
             "name": "RegenerateAdminKey"
           },
           {
             "name": "UpdateService"
+          },
+          {
+            "name": "UpgradeService"
           }
         ]
       },
@@ -7199,6 +7329,16 @@
         "operations": [
           {
             "name": "FindVM"
+          }
+        ]
+      },
+      {
+        "name": "AzureOperations",
+        "doc": "AzureOperations exposes the Microsoft.Compute provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Compute provider operations catalog."
           }
         ]
       },
@@ -11341,6 +11481,10 @@
         "doc": "ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered"
       },
       {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
+      },
+      {
         "name": "PatchFactory",
         "doc": "PatchFactory applies a PATCH (Factories_Update) with optional"
       },
@@ -11349,6 +11493,12 @@
         "doc": "UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and"
       }
     ],
+    "providers": {}
+  },
+  {
+    "service": "datafactory-azure",
+    "interface": "provider-native",
+    "operations": [],
     "providers": {
       "azure": "DataFactory"
     }
@@ -23625,6 +23775,10 @@
         "doc": "DeleteOperation removes the record, or returns a NotFound error."
       },
       {
+        "name": "FirstOperation",
+        "doc": "FirstOperation returns the first record of the request the client gave"
+      },
+      {
         "name": "GetOperation",
         "doc": "GetOperation returns the record named name, or a NotFound error."
       },
@@ -23655,6 +23809,10 @@
           {
             "name": "DeleteOperation",
             "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "FirstOperation",
+            "doc": "FirstOperation returns the first record of the request the client gave"
           },
           {
             "name": "GetOperation",
@@ -24053,8 +24211,16 @@
         "doc": "CreateOrUpdateVirtualNetworkLink stores link as a full replace under an"
       },
       {
+        "name": "CreatePrivateZoneIfAbsent",
+        "doc": "CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
+      },
+      {
+        "name": "CreateRecordSetIfAbsent",
+        "doc": "CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists."
+      },
+      {
         "name": "DeletePrivateZone",
-        "doc": "DeletePrivateZone removes the zone and cascades to its links and records,"
+        "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },
       {
         "name": "DeleteRecordSet",
@@ -24153,6 +24319,10 @@
       {
         "name": "ListKeys",
         "doc": "ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Purview provider operations catalog."
       }
     ],
     "providers": {
@@ -27885,7 +28055,11 @@
           },
           {
             "name": "GetSecretIAMPolicy",
-            "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+            "doc": "GetSecretIAMPolicy returns the default version 1 view of the policy."
+          },
+          {
+            "name": "GetSecretIAMPolicyVersion",
+            "doc": "GetSecretIAMPolicyVersion returns the policy with up to the requested"
           },
           {
             "name": "GetSecretLocation"
@@ -27897,6 +28071,10 @@
           {
             "name": "ListSecretLocations",
             "doc": "ListSecretLocations returns the locations of the request project."
+          },
+          {
+            "name": "ListSecretLocationsFiltered",
+            "doc": "ListSecretLocationsFiltered applies a Secret Manager list filter before pagination."
           },
           {
             "name": "PatchSecret",
@@ -32020,6 +32198,10 @@
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
       {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
+      },
+      {
         "name": "ListSQLPools",
         "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
       },
@@ -32144,6 +32326,16 @@
           {
             "name": "StopIntegrationRuntime",
             "doc": "StopIntegrationRuntime stops an integration runtime."
+          }
+        ]
+      },
+      {
+        "name": "Operations",
+        "doc": "Operations exposes the Microsoft.Synapse provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
           }
         ]
       },

@@ -12,6 +12,7 @@ import (
 const (
 	ReasonAccountNameInvalid                                 = "AccountNameInvalid"
 	ReasonBadRequest                                         = "BadRequest"
+	ReasonCannotDeleteResource                               = "CannotDeleteResource"
 	ReasonConflict                                           = "Conflict"
 	ReasonConflictError                                      = "ConflictError"
 	ReasonConflictingUserInput                               = "ConflictingUserInput"
@@ -31,6 +32,7 @@ const (
 	ReasonInvalidAction                                      = "InvalidAction"
 	ReasonInvalidCIDRNotation                                = "InvalidCIDRNotation"
 	ReasonInvalidFilterInQueryString                         = "InvalidFilterInQueryString"
+	ReasonInvalidManagementPolicyRule                        = "InvalidManagementPolicyRule"
 	ReasonInvalidOperation                                   = "InvalidOperation"
 	ReasonInvalidParameterValue                              = "InvalidParameterValue"
 	ReasonInvalidPath                                        = "InvalidPath"
@@ -108,6 +110,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidAction,
 			ReasonInvalidCIDRNotation,
 			ReasonInvalidFilterInQueryString,
+			ReasonInvalidManagementPolicyRule,
 			ReasonInvalidOperation,
 			ReasonInvalidParameterValue,
 			ReasonInvalidPath,
@@ -170,6 +173,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonMethodNotAllowed,
 		},
 		http.StatusConflict: {
+			ReasonCannotDeleteResource,
 			ReasonConflict,
 			ReasonConflictError,
 			ReasonConflictingUserInput,

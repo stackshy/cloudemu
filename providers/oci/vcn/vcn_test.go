@@ -941,6 +941,31 @@ func TestInternetGatewayAttachment(t *testing.T) {
 	require.NoError(t, m.DeleteInternetGateway(ctx, igw.ID))
 }
 
+func TestOneInternetGatewayPerVCN(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	first := newVCN(t, m, vcnCIDR)
+	second := newVCN(t, m, vcnCIDR)
+
+	firstGW, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, firstGW.ID, first.ID))
+
+	secondGW, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	err = m.AttachInternetGateway(ctx, secondGW.ID, first.ID)
+	require.Error(t, err)
+	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	require.NoError(t, m.AttachInternetGateway(ctx, secondGW.ID, second.ID))
+
+	require.NoError(t, m.DetachInternetGateway(ctx, firstGW.ID, first.ID))
+
+	replacement, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, replacement.ID, first.ID))
+}
+
 func TestPublicIPAssignment(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()

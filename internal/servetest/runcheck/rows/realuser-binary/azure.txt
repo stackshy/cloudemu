@@ -29,11 +29,14 @@ cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/azure
+cmd/cloudemu:TestHelpAndUnknownOptionsChangeNothing
 cmd/cloudemu:TestHelpIsNoError
+cmd/cloudemu:TestHelpPrintsTheUsage
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPollTCP
 cmd/cloudemu:TestProcessAlive
@@ -618,6 +621,8 @@ cmd/cloudemu:TestServeWireErrors/x17/azure-arm/reached
 cmd/cloudemu:TestServeWireErrors/x17/azure-arm/shape
 cmd/cloudemu:TestServeWorkers/azure/eventgrid/resource-event-after-reset
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
+cmd/cloudemu:TestSnapshotRefusesHomeWithoutValue
+cmd/cloudemu:TestSnapshotRefusesUnknownOptions
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd

@@ -20,7 +20,7 @@ var (
   apply --scenario outage|latency|failure|throttle --duration 30s <filters> [--latency 200ms] [--rate 0.5] [--rps 5]
   list [--json]
   stop [id]
-filters: --cloud gcp, --service storage, --native gcs; apply needs at least one`)
+filters: --cloud gcp, --service storage, --native gcs, --operation PutObject; apply needs at least one of the first three`)
 
 	// errFaultServer is an inject or chaos request the server refused.
 	errFaultServer = errors.New("the server refused the request")
@@ -50,6 +50,7 @@ func chaosApply(home string, args []string) error {
 	var s admin.ChaosScenario
 
 	fs := faultFlagSet("chaos apply", &s.FaultFilter)
+	fs.StringVar(&s.Operation, operationFlag, "", "")
 	fs.StringVar(&s.Scenario, "scenario", "", "")
 	fs.StringVar(&s.Duration, "duration", "", "")
 	fs.StringVar(&s.Latency, "latency", "", "")
@@ -126,7 +127,7 @@ func chaosLine(s *admin.ChaosScenario) string {
 		line += fmt.Sprintf(" rps=%d", s.RPS)
 	}
 
-	return line + " on " + filterText(s.FaultFilter, "") + " until " + s.Expires
+	return line + " on " + filterText(s.FaultFilter, s.Operation) + " until " + s.Expires
 }
 
 // newFlagSet prints nothing itself: its errors reach the user through main.

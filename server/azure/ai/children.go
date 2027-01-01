@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 // flexInt decodes a JSON integer or a quoted integer string (as sent by
@@ -91,7 +92,7 @@ func deploymentJSON(d *csdriver.Deployment) map[string]any {
 }
 
 func projectJSON(p *csdriver.Project) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": p.ID, "name": p.Name, "type": csProvider + "/accounts/projects",
 		"location": p.Location, "tags": p.Tags,
 		"properties": map[string]any{
@@ -99,6 +100,12 @@ func projectJSON(p *csdriver.Project) map[string]any {
 			"provisioningState": p.ProvisioningState,
 		},
 	}
+
+	if p.Identity != nil {
+		out["identity"] = p.Identity
+	}
+
+	return out
 }
 
 func raiPolicyJSON(p *csdriver.RaiPolicy) map[string]any {
@@ -189,8 +196,9 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 		writeChild(w, deploymentJSON, d, err)
 	case collProjects:
 		var body struct {
-			Location   string            `json:"location"`
-			Tags       map[string]string `json:"tags"`
+			Location   string                  `json:"location"`
+			Tags       map[string]string       `json:"tags"`
+			Identity   *azureidentity.Identity `json:"identity"`
 			Properties struct {
 				DisplayName string `json:"displayName"`
 				Description string `json:"description"`
@@ -203,7 +211,8 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 
 		p, err := h.svc.CreateProject(r.Context(), csdriver.ProjectConfig{
 			Account: account, ResourceGroup: rg, Name: name, Location: body.Location,
-			DisplayName: body.Properties.DisplayName, Description: body.Properties.Description, Tags: body.Tags,
+			DisplayName: body.Properties.DisplayName, Description: body.Properties.Description,
+			Tags: body.Tags, Identity: body.Identity,
 		})
 		writeChild(w, projectJSON, p, err)
 	case collRaiPolicies:

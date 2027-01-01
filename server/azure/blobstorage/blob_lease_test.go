@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
@@ -567,5 +568,55 @@ func TestSDKContainerACLRoundTrip(t *testing.T) {
 
 	if got.BlobPublicAccess == nil || *got.BlobPublicAccess != container.PublicAccessTypeContainer {
 		t.Errorf("public access = %v, want %q", got.BlobPublicAccess, container.PublicAccessTypeContainer)
+	}
+}
+
+// TestSDKContainerAccessPolicyLimit checks Azure Blob accepts five stored access
+// policies and refuses a sixth with 400 without changing the stored policies.
+func TestSDKContainerAccessPolicyLimit(t *testing.T) {
+	ctx := context.Background()
+	e := newBlobEnv(t)
+	cc := e.svc.ServiceClient().NewContainerClient("ctr1")
+
+	makePolicies := func(n int) []*container.SignedIdentifier {
+		out := make([]*container.SignedIdentifier, 0, n)
+		for i := 0; i < n; i++ {
+			out = append(out, &container.SignedIdentifier{
+				ID:           to.Ptr(fmt.Sprintf("policy-%d", i)),
+				AccessPolicy: &container.AccessPolicy{Permission: to.Ptr("r")},
+			})
+		}
+		return out
+	}
+
+	if _, err := cc.SetAccessPolicy(ctx, &container.SetAccessPolicyOptions{ContainerACL: makePolicies(5)}); err != nil {
+		t.Fatalf("SetAccessPolicy(5): %v", err)
+	}
+
+	got, err := cc.GetAccessPolicy(ctx, nil)
+	if err != nil {
+		t.Fatalf("GetAccessPolicy: %v", err)
+	}
+	if len(got.SignedIdentifiers) != 5 {
+		t.Fatalf("stored policies = %d, want 5", len(got.SignedIdentifiers))
+	}
+
+	_, err = cc.SetAccessPolicy(ctx, &container.SetAccessPolicyOptions{
+		Access:       to.Ptr(container.PublicAccessTypeBlob),
+		ContainerACL: makePolicies(6),
+	})
+	if !bloberror.HasCode(err, bloberror.InvalidInput) {
+		t.Fatalf("SetAccessPolicy(6): %v, want InvalidInput", err)
+	}
+
+	got, err = cc.GetAccessPolicy(ctx, nil)
+	if err != nil {
+		t.Fatalf("GetAccessPolicy after refusal: %v", err)
+	}
+	if len(got.SignedIdentifiers) != 5 {
+		t.Errorf("stored policies after refusal = %d, want 5", len(got.SignedIdentifiers))
+	}
+	if got.BlobPublicAccess != nil {
+		t.Errorf("public access after refusal = %v, want nil", got.BlobPublicAccess)
 	}
 }

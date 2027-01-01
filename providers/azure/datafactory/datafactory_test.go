@@ -2,6 +2,7 @@ package datafactory
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -525,5 +526,40 @@ func TestIfMatchRejectsWeakETags(t *testing.T) {
 
 	if got.ETag != created.ETag || got.PublicNetworkAccess != driver.PublicNetworkAccessEnabled || got.Tags["env"] != "dev" {
 		t.Fatalf("weak If-Match modified factory: got %+v, want %+v", got, created)
+	}
+}
+
+func TestListOperations(t *testing.T) {
+	m := newMock()
+
+	ops, err := m.ListOperations(context.Background())
+	if err != nil {
+		t.Fatalf("ListOperations: %v", err)
+	}
+
+	if len(ops) == 0 {
+		t.Fatal("expected non-empty operations catalog")
+	}
+
+	for i, op := range ops {
+		if !strings.HasPrefix(op.Name, "Microsoft.DataFactory/") {
+			t.Errorf("op[%d].Name = %q, want Microsoft.DataFactory/ prefix", i, op.Name)
+		}
+
+		if op.Provider != "Microsoft.DataFactory" || op.Resource == "" || op.Operation == "" || op.Description == "" {
+			t.Errorf("op[%d] incomplete display metadata: %+v", i, op)
+		}
+	}
+
+	origName := ops[0].Name
+	ops[0].Name = "mutated"
+
+	again, err := m.ListOperations(context.Background())
+	if err != nil {
+		t.Fatalf("ListOperations second call: %v", err)
+	}
+
+	if again[0].Name != origName {
+		t.Errorf("catalog mutated via returned slice: got %q, want %q", again[0].Name, origName)
 	}
 }
