@@ -565,6 +565,14 @@ func TestViewUseLegacySQL(t *testing.T) {
 		tbl, err = m.PatchTable(ctx, testProject, "ds1", id, explicit)
 		wantView(tbl, err, "SELECT 2", false)
 
+		clearQuery := &driver.TablePatch{View: &driver.ViewDefinition{UseLegacySQL: true}, ViewQueryNull: true}
+		if _, err := m.PatchTable(ctx, testProject, "ds1", id, clearQuery); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("remove view query = %v, want InvalidArgument", err)
+		}
+
+		tbl, err = m.GetTable(ctx, testProject, "ds1", id)
+		wantView(tbl, err, "SELECT 2", false)
+
 		tbl, err = m.UpdateTable(ctx, testProject, "ds1", id, omitted)
 		wantView(tbl, err, "SELECT 2", true)
 	}

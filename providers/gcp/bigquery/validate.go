@@ -165,6 +165,10 @@ func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) 
 		return err
 	}
 
+	if patch.ViewQueryNull {
+		return invalidf("view.query is required")
+	}
+
 	tp := mergeTimePartitioning(tbl.TimePartitioning, patch, replace)
 
 	if err := checkTableFields(patch.Schema, tp, patch.Clustering); err != nil {

@@ -228,6 +228,7 @@ type TablePatch struct {
 	ClusteringSet          bool
 	View                   *ViewDefinition // a patch keeps the query or dialect it omits
 	ViewSet                bool            // with a nil View, clears the view
+	ViewQueryNull          bool            // the request explicitly removes the query from the view
 	ExpirationTime         *time.Time
 	Etag                   string   // as DatasetPatch.Etag
 	IfMatch                []string // as DatasetPatch.IfMatch
