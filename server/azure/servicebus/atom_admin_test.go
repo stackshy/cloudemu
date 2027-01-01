@@ -2,9 +2,11 @@ package servicebus_test
 
 import (
 	"context"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -160,8 +162,9 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		t.Fatalf("unexpected root discovery feed: %s", rootFeed)
 	}
 
-	// Conflict on duplicate create; If-Match updates to 9.
-	atomDo(t, ts, atomHost, http.MethodPut, "/atomq1?api-version=2021-05", queueEntryXML, nil, http.StatusConflict)
+	// Conflict on duplicate create (XML Error envelope); If-Match updates to 9.
+	conflictResp, conflictBody := atomDo(t, ts, atomHost, http.MethodPut, "/atomq1?api-version=2021-05", queueEntryXML, nil, http.StatusConflict)
+	assertAtomXMLError(t, conflictResp, conflictBody, http.StatusConflict)
 	_, updated := atomDo(t, ts, atomHost, http.MethodPut, "/atomq1?api-version=2021-05", queueUpdateXML,
 		map[string]string{"If-Match": "*"}, http.StatusOK)
 	if !strings.Contains(updated, "<MaxDeliveryCount>9</MaxDeliveryCount>") {
@@ -176,9 +179,16 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		t.Fatalf("expected active count 1: %s", gotQueue)
 	}
 
-	// Hierarchical queue names, prefix discovery feed + $skip/$top pagination across 3 queues.
+	// Hierarchical queue names, message send preserving slashes, prefix discovery feed + $skip/$top across 3 queues.
 	atomDo(t, ts, atomHost, http.MethodPut, "/orders/incoming?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
 	atomDo(t, ts, atomHost, http.MethodPut, "/orders/outgoing?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
+
+	atomDo(t, ts, atomHost, http.MethodPost, "/orders/incoming/messages", "nested-msg",
+		map[string]string{"Content-Type": "text/plain"}, http.StatusCreated)
+	_, gotNested := atomDo(t, ts, atomHost, http.MethodGet, "/orders/incoming?api-version=2021-05", "", nil, http.StatusOK)
+	if !strings.Contains(gotNested, "<d2p1:ActiveMessageCount>1</d2p1:ActiveMessageCount>") {
+		t.Fatalf("expected active count 1 on hierarchical queue: %s", gotNested)
+	}
 
 	_, prefixFeed := atomDo(t, ts, atomHost, http.MethodGet, "/orders?api-version=2021-05", "", nil, http.StatusOK)
 	if !strings.Contains(prefixFeed, "<feed") || !strings.Contains(prefixFeed, "orders/incoming") ||
@@ -191,6 +201,12 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		strings.Contains(paged, "orders/outgoing") {
 		t.Fatalf("unexpected paged feed: %s", paged)
 	}
+
+	// Queue names containing "messages" or "sessions" substrings stay on Atom admin.
+	atomDo(t, ts, atomHost, http.MethodPut, "/messages-archive?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
+	atomDo(t, ts, atomHost, http.MethodGet, "/messages-archive?api-version=2021-05", "", nil, http.StatusOK)
+	atomDo(t, ts, atomHost, http.MethodPut, "/sessions-archive?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
+	atomDo(t, ts, atomHost, http.MethodGet, "/sessions-archive?api-version=2021-05", "", nil, http.StatusOK)
 
 	// Topic, subscription and rule CRUD.
 	atomDo(t, ts, atomHost, http.MethodPut, "/events?api-version=2021-05", topicEntryXML, nil, http.StatusCreated)
@@ -212,9 +228,84 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		t.Fatalf("Notification Hubs route was shadowed: %s", nhBody)
 	}
 
-	// Delete queue and verify second delete returns 404.
+	// Delete queue and verify second delete returns 404 XML Error envelope.
 	atomDo(t, ts, atomHost, http.MethodDelete, "/atomq1?api-version=2021-05", "", nil, http.StatusOK)
-	atomDo(t, ts, atomHost, http.MethodDelete, "/atomq1?api-version=2021-05", "", nil, http.StatusNotFound)
+	notFoundResp, notFoundBody := atomDo(t, ts, atomHost, http.MethodDelete, "/atomq1?api-version=2021-05", "", nil, http.StatusNotFound)
+	assertAtomXMLError(t, notFoundResp, notFoundBody, http.StatusNotFound)
+
+	// Unsupported SQL parameters, non-string correlation properties, and unknown filter type return 501.
+	badSQLParams := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
+		`<Filter xmlns:i="http://www.w3.org/2001/XMLSchema-instance" i:type="SqlFilter">` +
+		`<SqlExpression>env = @e</SqlExpression><Parameters><KeyValueOfstringanyType><Key>@e</Key><Value>prod</Value></KeyValueOfstringanyType></Parameters>` +
+		`</Filter></RuleDescription></content></entry>`
+	atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/sqlparams", badSQLParams, nil, http.StatusNotImplemented)
+
+	badCorrType := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
+		`<Filter xmlns:i="http://www.w3.org/2001/XMLSchema-instance" i:type="CorrelationFilter">` +
+		`<Properties><KeyValueOfstringanyType><Key>n</Key><Value xmlns:d5p1="http://www.w3.org/2001/XMLSchema" i:type="d5p1:int">7</Value></KeyValueOfstringanyType></Properties>` +
+		`</Filter></RuleDescription></content></entry>`
+	atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/corrint", badCorrType, nil, http.StatusNotImplemented)
+
+	badFilterType := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
+		`<Filter xmlns:i="http://www.w3.org/2001/XMLSchema-instance" i:type="UnsupportedFilter"/>` +
+		`</RuleDescription></content></entry>`
+	atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/badtype", badFilterType, nil, http.StatusNotImplemented)
+}
+
+func assertAtomXMLError(t *testing.T, resp *http.Response, body string, wantCode int) {
+	t.Helper()
+
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "application/xml") {
+		t.Fatalf("error Content-Type = %q, want application/xml; body=%s", ct, body)
+	}
+
+	var env struct {
+		Code   int    `xml:"Code"`
+		Detail string `xml:"Detail"`
+	}
+	if err := xml.Unmarshal([]byte(body), &env); err != nil {
+		t.Fatalf("error body is not valid XML (%v): %s", err, body)
+	}
+
+	if env.Code != wantCode || env.Detail == "" {
+		t.Fatalf("XML error = %+v, want Code=%d and non-empty Detail", env, wantCode)
+	}
+}
+
+func TestAtomAdminEnforcedAuthReturnsXMLError(t *testing.T) {
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(atomTestSub), config.WithEnforceAuth())
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(p)))
+	t.Cleanup(ts.Close)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ts.URL+"/$Resources/Queues?api-version=2021-05", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Host = atomHost
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d: %s", resp.StatusCode, http.StatusUnauthorized, string(raw))
+	}
+
+	if resp.Header.Get("WWW-Authenticate") == "" {
+		t.Fatal("missing WWW-Authenticate header on 401")
+	}
+
+	assertAtomXMLError(t, resp, string(raw), http.StatusUnauthorized)
+	if !strings.Contains(string(raw), strconv.Itoa(http.StatusUnauthorized)) {
+		t.Fatalf("expected 401 in XML body: %s", string(raw))
+	}
 }
 
 type atomHostRewriteTransport struct {
@@ -259,17 +350,18 @@ func TestAtomAdminSDKRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	nsResp, err := client.GetNamespaceProperties(ctx, nil)
-	if err != nil || nsResp.Name != atomTestNS {
-		t.Fatalf("GetNamespaceProperties = (%+v, %v)", nsResp, err)
+	if err != nil || nsResp.Name != atomTestNS || nsResp.SKU != "Standard" {
+		t.Fatalf("GetNamespaceProperties = (%+v, %v), want Name=%s SKU=Standard", nsResp, err, atomTestNS)
 	}
 
-	qProps := &admin.QueueProperties{MaxDeliveryCount: to.Ptr[int32](6)}
+	qProps := &admin.QueueProperties{MaxDeliveryCount: to.Ptr[int32](6), UserMetadata: to.Ptr("q-meta")}
 	if _, err := client.CreateQueue(ctx, "sdk-atom-q", &admin.CreateQueueOptions{Properties: qProps}); err != nil {
 		t.Fatalf("CreateQueue: %v", err)
 	}
 
 	gotQ, err := client.GetQueue(ctx, "sdk-atom-q", nil)
-	if err != nil || gotQ.MaxDeliveryCount == nil || *gotQ.MaxDeliveryCount != 6 {
+	if err != nil || gotQ.MaxDeliveryCount == nil || *gotQ.MaxDeliveryCount != 6 ||
+		gotQ.UserMetadata == nil || *gotQ.UserMetadata != "q-meta" {
 		t.Fatalf("GetQueue = (%+v, %v)", gotQ, err)
 	}
 
@@ -341,16 +433,37 @@ func assertSDKQueuePager(t *testing.T, ctx context.Context, client *admin.Client
 func assertSDKTopicSubAndRules(t *testing.T, ctx context.Context, client *admin.Client) {
 	t.Helper()
 
-	if _, err := client.CreateTopic(ctx, "sdk-atom-t", nil); err != nil {
+	if _, err := client.CreateTopic(ctx, "sdk-atom-t", &admin.CreateTopicOptions{
+		Properties: &admin.TopicProperties{UserMetadata: to.Ptr("t-meta")},
+	}); err != nil {
 		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	if gotT, err := client.GetTopic(ctx, "sdk-atom-t", nil); err != nil || gotT.UserMetadata == nil || *gotT.UserMetadata != "t-meta" {
+		t.Fatalf("GetTopic = (%+v, %v)", gotT, err)
 	}
 
 	if rtT, err := client.GetTopicRuntimeProperties(ctx, "sdk-atom-t", nil); err != nil || rtT.CreatedAt.IsZero() {
 		t.Fatalf("GetTopicRuntimeProperties = (%+v, %v)", rtT, err)
 	}
 
-	if _, err := client.CreateSubscription(ctx, "sdk-atom-t", "sub1", nil); err != nil {
+	if _, err := client.CreateSubscription(ctx, "sdk-atom-t", "sub1", &admin.CreateSubscriptionOptions{
+		Properties: &admin.SubscriptionProperties{
+			UserMetadata: to.Ptr("s-meta"),
+			DefaultRule:  &admin.RuleProperties{Name: "$Default", Filter: &admin.FalseFilter{}},
+		},
+	}); err != nil {
 		t.Fatalf("CreateSubscription: %v", err)
+	}
+
+	if gotS, err := client.GetSubscription(ctx, "sdk-atom-t", "sub1", nil); err != nil || gotS.UserMetadata == nil || *gotS.UserMetadata != "s-meta" {
+		t.Fatalf("GetSubscription = (%+v, %v)", gotS, err)
+	}
+
+	if defRule, err := client.GetRule(ctx, "sdk-atom-t", "sub1", "$Default", nil); err != nil {
+		t.Fatalf("GetRule($Default): %v", err)
+	} else if _, ok := defRule.Filter.(*admin.FalseFilter); !ok {
+		t.Fatalf("$Default rule filter = %#v, want *admin.FalseFilter", defRule.Filter)
 	}
 
 	if rtS, err := client.GetSubscriptionRuntimeProperties(ctx, "sdk-atom-t", "sub1", nil); err != nil || rtS.CreatedAt.IsZero() {

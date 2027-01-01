@@ -1,6 +1,10 @@
 package servicebus
 
-import "time"
+import (
+	"time"
+
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
 
 // namespaceResource is the ARM JSON shape for Microsoft.ServiceBus/namespaces.
 type namespaceResource struct {
@@ -82,6 +86,7 @@ type queueSettings struct {
 	DuplicateDetectionHistoryTimeWindow string `json:"duplicateDetectionHistoryTimeWindow,omitempty"`
 	ForwardTo                           string `json:"forwardTo,omitempty"`
 	ForwardDeadLetteredTo               string `json:"forwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata                        string `json:"-"`
 	RequiresDuplicateDetection          bool   `json:"requiresDuplicateDetection"`
 	RequiresSession                     bool   `json:"requiresSession"`
 	DeadLetteringOnExpiration           bool   `json:"deadLetteringOnMessageExpiration"`
@@ -123,6 +128,7 @@ type topicSettings struct {
 	DefaultMessageTimeToLive            string `json:"defaultMessageTimeToLive,omitempty"`
 	AutoDeleteOnIdle                    string `json:"autoDeleteOnIdle,omitempty"`
 	DuplicateDetectionHistoryTimeWindow string `json:"duplicateDetectionHistoryTimeWindow,omitempty"`
+	UserMetadata                        string `json:"-"`
 	RequiresDuplicateDetection          bool   `json:"requiresDuplicateDetection"`
 	EnablePartitioning                  bool   `json:"enablePartitioning"`
 	EnableExpress                       bool   `json:"enableExpress"`
@@ -148,17 +154,19 @@ type subscriptionProperties struct {
 }
 
 type subscriptionSettings struct {
-	Status                     string `json:"status,omitempty"`
-	MaxDeliveryCount           int32  `json:"maxDeliveryCount,omitempty"`
-	LockDuration               string `json:"lockDuration,omitempty"`
-	DefaultMessageTimeToLive   string `json:"defaultMessageTimeToLive,omitempty"`
-	AutoDeleteOnIdle           string `json:"autoDeleteOnIdle,omitempty"`
-	RequiresSession            bool   `json:"requiresSession"`
-	DeadLetteringOnExpiration  bool   `json:"deadLetteringOnMessageExpiration"`
-	DeadLetteringOnFilterError *bool  `json:"deadLetteringOnFilterEvaluationExceptions,omitempty"`
-	EnableBatchedOperations    *bool  `json:"enableBatchedOperations,omitempty"`
-	ForwardTo                  string `json:"forwardTo,omitempty"`
-	ForwardDeadLetteredTo      string `json:"forwardDeadLetteredMessagesTo,omitempty"`
+	Status                     string                      `json:"status,omitempty"`
+	MaxDeliveryCount           int32                       `json:"maxDeliveryCount,omitempty"`
+	LockDuration               string                      `json:"lockDuration,omitempty"`
+	DefaultMessageTimeToLive   string                      `json:"defaultMessageTimeToLive,omitempty"`
+	AutoDeleteOnIdle           string                      `json:"autoDeleteOnIdle,omitempty"`
+	RequiresSession            bool                        `json:"requiresSession"`
+	DeadLetteringOnExpiration  bool                        `json:"deadLetteringOnMessageExpiration"`
+	DeadLetteringOnFilterError *bool                       `json:"deadLetteringOnFilterEvaluationExceptions,omitempty"`
+	EnableBatchedOperations    *bool                       `json:"enableBatchedOperations,omitempty"`
+	ForwardTo                  string                      `json:"forwardTo,omitempty"`
+	ForwardDeadLetteredTo      string                      `json:"forwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata               string                      `json:"-"`
+	DefaultRule                *mqdriver.AzureRuleSettings `json:"-"`
 }
 
 // ruleResource is the ARM JSON shape for .../subscriptions/rules.

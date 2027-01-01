@@ -30,7 +30,10 @@ const (
 	atomMaxBodyBytes      = 1 << 20
 )
 
-var errUnsupportedEntityDescription = errors.New("unsupported entity description")
+var (
+	errUnsupportedEntityDescription = errors.New("unsupported entity description")
+	errUnsupportedAtomFeature       = errors.New("unsupported Service Bus Atom feature")
+)
 
 type atomFeed struct {
 	XMLName xml.Name    `xml:"http://www.w3.org/2005/Atom feed"`
@@ -81,7 +84,7 @@ type atomNamespaceInfo struct {
 	NamespaceType string   `xml:"NamespaceType"`
 	CreatedTime   string   `xml:"CreatedTime,omitempty"`
 	ModifiedTime  string   `xml:"ModifiedTime,omitempty"`
-	MessagingSKU  string   `xml:"MessagingSku,omitempty"`
+	MessagingSKU  string   `xml:"MessagingSKU,omitempty"`
 }
 
 type atomQueueDescription struct {
@@ -99,6 +102,7 @@ type atomQueueDescription struct {
 	Status             string            `xml:"Status,omitempty"`
 	ForwardTo          string            `xml:"ForwardTo,omitempty"`
 	ForwardDLQTo       string            `xml:"ForwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata       string            `xml:"UserMetadata,omitempty"`
 	AutoDeleteOnIdle   string            `xml:"AutoDeleteOnIdle,omitempty"`
 	EnablePartitioning bool              `xml:"EnablePartitioning"`
 	EnableExpress      bool              `xml:"EnableExpress"`
@@ -120,6 +124,7 @@ type atomTopicDescription struct {
 	EnableBatchedOps   *bool             `xml:"EnableBatchedOperations,omitempty"`
 	Status             string            `xml:"Status,omitempty"`
 	SupportOrdering    bool              `xml:"SupportOrdering"`
+	UserMetadata       string            `xml:"UserMetadata,omitempty"`
 	AutoDeleteOnIdle   string            `xml:"AutoDeleteOnIdle,omitempty"`
 	EnablePartitioning bool              `xml:"EnablePartitioning"`
 	EnableExpress      bool              `xml:"EnableExpress"`
@@ -144,6 +149,7 @@ type atomSubscriptionDescription struct {
 	Status                string            `xml:"Status,omitempty"`
 	ForwardTo             string            `xml:"ForwardTo,omitempty"`
 	ForwardDLQTo          string            `xml:"ForwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata          string            `xml:"UserMetadata,omitempty"`
 	AutoDeleteOnIdle      string            `xml:"AutoDeleteOnIdle,omitempty"`
 	MessageCount          int64             `xml:"MessageCount"`
 	CreatedAt             string            `xml:"CreatedAt,omitempty"`
@@ -159,11 +165,39 @@ type atomRuleDescription struct {
 	Name    string          `xml:"Name,omitempty"`
 }
 
+type atomSubscriptionDescriptionIn struct {
+	LockDuration          string                 `xml:"LockDuration,omitempty"`
+	RequiresSession       bool                   `xml:"RequiresSession"`
+	DefaultMsgTTL         string                 `xml:"DefaultMessageTimeToLive,omitempty"`
+	DLQOnExpiration       bool                   `xml:"DeadLetteringOnMessageExpiration"`
+	DLQOnFilterExceptions *bool                  `xml:"DeadLetteringOnFilterEvaluationExceptions,omitempty"`
+	MaxDeliveryCount      int32                  `xml:"MaxDeliveryCount,omitempty"`
+	EnableBatchedOps      *bool                  `xml:"EnableBatchedOperations,omitempty"`
+	Status                string                 `xml:"Status,omitempty"`
+	ForwardTo             string                 `xml:"ForwardTo,omitempty"`
+	ForwardDLQTo          string                 `xml:"ForwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata          string                 `xml:"UserMetadata,omitempty"`
+	AutoDeleteOnIdle      string                 `xml:"AutoDeleteOnIdle,omitempty"`
+	MessageCount          int64                  `xml:"MessageCount"`
+	CreatedAt             string                 `xml:"CreatedAt,omitempty"`
+	UpdatedAt             string                 `xml:"UpdatedAt,omitempty"`
+	AccessedAt            string                 `xml:"AccessedAt,omitempty"`
+	CountDetails          *atomCountDetails      `xml:"CountDetails,omitempty"`
+	DefaultRule           *atomRuleDescriptionIn `xml:"DefaultRuleDescription,omitempty"`
+}
+
 type atomRuleDescriptionIn struct {
-	XMLName xml.Name          `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect RuleDescription"`
-	Filter  *atomRuleFilterIn `xml:"Filter,omitempty"`
-	Action  *atomRuleAction   `xml:"Action,omitempty"`
-	Name    string            `xml:"Name,omitempty"`
+	Filter *atomRuleFilterIn `xml:"Filter,omitempty"`
+	Action *atomRuleActionIn `xml:"Action,omitempty"`
+	Name   string            `xml:"Name,omitempty"`
+}
+
+type atomRuleActionIn struct {
+	NSIType            string           `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+	PlainType          string           `xml:"type,attr"`
+	SQLExpression      string           `xml:"SqlExpression"`
+	CompatibilityLevel int              `xml:"CompatibilityLevel"`
+	Parameters         *atomRulePropsIn `xml:"Parameters"`
 }
 
 type atomRuleFilterIn struct {
@@ -172,6 +206,7 @@ type atomRuleFilterIn struct {
 	SQLExpression      string           `xml:"SqlExpression"`
 	CompatibilityLevel int              `xml:"CompatibilityLevel"`
 	RequiresPreprocess bool             `xml:"RequiresPreprocessing"`
+	Parameters         *atomRulePropsIn `xml:"Parameters"`
 	CorrelationID      string           `xml:"CorrelationId"`
 	MessageID          string           `xml:"MessageId"`
 	To                 string           `xml:"To"`
@@ -196,8 +231,22 @@ type atomRulePropsIn struct {
 }
 
 type atomKeyValuePairIn struct {
-	Key   string `xml:"Key"`
-	Value string `xml:"Value"`
+	Key   string           `xml:"Key"`
+	Value atomTypedValueIn `xml:"Value"`
+}
+
+type atomTypedValueIn struct {
+	NSIType   string `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+	PlainType string `xml:"type,attr"`
+	Text      string `xml:",chardata"`
+}
+
+func (v atomTypedValueIn) valueType() string {
+	if v.NSIType != "" {
+		return v.NSIType
+	}
+
+	return v.PlainType
 }
 
 type atomRuleFilter struct {
@@ -314,12 +363,12 @@ func readAtomSubscription(r *http.Request) (*mqdriver.AzureSubscriptionSettings,
 		return nil, err
 	}
 
-	var d atomSubscriptionDescription
+	var d atomSubscriptionDescriptionIn
 	if err := xml.Unmarshal(entry.Content.Inner, &d); err != nil {
 		return nil, err
 	}
 
-	return subSettingsFromAtom(&d), nil
+	return subSettingsFromAtom(&d)
 }
 
 func readAtomRule(r *http.Request) (*mqdriver.AzureRuleSettings, error) {
@@ -338,7 +387,7 @@ func readAtomRule(r *http.Request) (*mqdriver.AzureRuleSettings, error) {
 		return nil, err
 	}
 
-	return ruleSettingsFromAtom(&d), nil
+	return (atomDecoder{}).decodeRuleSettings(&d)
 }
 
 func queueSettingsFromAtom(d *atomQueueDescription) *mqdriver.AzureQueueSettings {
@@ -353,6 +402,7 @@ func queueSettingsFromAtom(d *atomQueueDescription) *mqdriver.AzureQueueSettings
 		DuplicateDetectionHistoryTimeWindow: d.DupDetectWindow,
 		ForwardTo:                           d.ForwardTo,
 		ForwardDeadLetteredTo:               d.ForwardDLQTo,
+		UserMetadata:                        d.UserMetadata,
 		RequiresDuplicateDetection:          d.RequiresDupDetect,
 		RequiresSession:                     d.RequiresSession,
 		DeadLetteringOnExpiration:           d.DLQOnExpiration,
@@ -370,6 +420,7 @@ func topicSettingsFromAtom(d *atomTopicDescription) *mqdriver.AzureTopicSettings
 		DefaultMessageTimeToLive:            d.DefaultMsgTTL,
 		AutoDeleteOnIdle:                    d.AutoDeleteOnIdle,
 		DuplicateDetectionHistoryTimeWindow: d.DupDetectWindow,
+		UserMetadata:                        d.UserMetadata,
 		RequiresDuplicateDetection:          d.RequiresDupDetect,
 		EnablePartitioning:                  d.EnablePartitioning,
 		EnableExpress:                       d.EnableExpress,
@@ -378,8 +429,8 @@ func topicSettingsFromAtom(d *atomTopicDescription) *mqdriver.AzureTopicSettings
 	}
 }
 
-func subSettingsFromAtom(d *atomSubscriptionDescription) *mqdriver.AzureSubscriptionSettings {
-	return &mqdriver.AzureSubscriptionSettings{
+func subSettingsFromAtom(d *atomSubscriptionDescriptionIn) (*mqdriver.AzureSubscriptionSettings, error) {
+	out := &mqdriver.AzureSubscriptionSettings{
 		Status:                     d.Status,
 		MaxDeliveryCount:           d.MaxDeliveryCount,
 		LockDuration:               d.LockDuration,
@@ -391,47 +442,100 @@ func subSettingsFromAtom(d *atomSubscriptionDescription) *mqdriver.AzureSubscrip
 		EnableBatchedOperations:    d.EnableBatchedOps,
 		ForwardTo:                  d.ForwardTo,
 		ForwardDeadLetteredTo:      d.ForwardDLQTo,
+		UserMetadata:               d.UserMetadata,
 	}
+
+	if d.DefaultRule != nil {
+		rule, err := (atomDecoder{}).decodeRuleSettings(d.DefaultRule)
+		if err != nil {
+			return nil, err
+		}
+
+		out.DefaultRule = rule
+	}
+
+	return out, nil
 }
 
-func ruleSettingsFromAtom(d *atomRuleDescriptionIn) *mqdriver.AzureRuleSettings {
-	out := &mqdriver.AzureRuleSettings{}
-
-	if d.Action != nil && d.Action.SQLExpression != "" {
-		out.Action = &mqdriver.AzureSQLExpression{
-			Expression:         d.Action.SQLExpression,
-			CompatibilityLevel: d.Action.CompatibilityLevel,
-		}
+func (dec atomDecoder) decodeRuleSettings(d *atomRuleDescriptionIn) (*mqdriver.AzureRuleSettings, error) {
+	action, err := dec.decodeRuleAction(d.Action)
+	if err != nil {
+		return nil, err
 	}
 
-	if d.Filter == nil {
-		return out
+	out := &mqdriver.AzureRuleSettings{Action: action}
+
+	if err := dec.decodeRuleFilter(d.Filter, out); err != nil {
+		return nil, err
 	}
 
-	switch ft := d.Filter.filterType(); {
+	return out, nil
+}
+
+func (atomDecoder) decodeRuleAction(a *atomRuleActionIn) (*mqdriver.AzureSQLExpression, error) {
+	if a == nil {
+		return nil, nil
+	}
+
+	if a.Parameters != nil && len(a.Parameters.Items) > 0 {
+		return nil, fmt.Errorf("%w: SQL action parameters are not supported", errUnsupportedAtomFeature)
+	}
+
+	if a.SQLExpression == "" {
+		return nil, nil
+	}
+
+	return &mqdriver.AzureSQLExpression{
+		Expression:         a.SQLExpression,
+		CompatibilityLevel: a.CompatibilityLevel,
+	}, nil
+}
+
+func (dec atomDecoder) decodeRuleFilter(f *atomRuleFilterIn, out *mqdriver.AzureRuleSettings) error {
+	if f == nil {
+		return nil
+	}
+
+	if f.Parameters != nil && len(f.Parameters.Items) > 0 {
+		return fmt.Errorf("%w: SQL filter parameters are not supported", errUnsupportedAtomFeature)
+	}
+
+	switch ft := f.filterType(); {
 	case strings.EqualFold(ft, atomFilterCorrelation):
+		cf, err := dec.decodeCorrelationFilter(f)
+		if err != nil {
+			return err
+		}
+
 		out.FilterType = atomFilterCorrelation
-		out.CorrelationFilter = correlationFromAtom(d.Filter)
+		out.CorrelationFilter = cf
 	case strings.EqualFold(ft, atomFilterTrue):
 		out.FilterType = atomFilterSQL
 		out.SQLFilter = &mqdriver.AzureSQLExpression{Expression: atomExprTrue}
 	case strings.EqualFold(ft, atomFilterFalse):
 		out.FilterType = atomFilterSQL
 		out.SQLFilter = &mqdriver.AzureSQLExpression{Expression: atomExprFalse}
-	default:
+	case ft == "" || strings.EqualFold(ft, atomFilterSQL):
 		out.FilterType = atomFilterSQL
 		out.SQLFilter = &mqdriver.AzureSQLExpression{
-			Expression:         d.Filter.SQLExpression,
-			CompatibilityLevel: d.Filter.CompatibilityLevel,
-			RequiresPreprocess: d.Filter.RequiresPreprocess,
+			Expression:         f.SQLExpression,
+			CompatibilityLevel: f.CompatibilityLevel,
+			RequiresPreprocess: f.RequiresPreprocess,
 		}
+	default:
+		out.FilterType = ft
 	}
 
-	return out
+	return nil
 }
 
-func correlationFromAtom(f *atomRuleFilterIn) *mqdriver.AzureCorrelationFilter {
-	cf := &mqdriver.AzureCorrelationFilter{
+func (dec atomDecoder) decodeCorrelationFilter(f *atomRuleFilterIn) (*mqdriver.AzureCorrelationFilter, error) {
+	props, err := dec.decodeCorrelationProperties(f.Properties)
+	if err != nil {
+		return nil, err
+	}
+
+	return &mqdriver.AzureCorrelationFilter{
 		CorrelationID:    f.CorrelationID,
 		MessageID:        f.MessageID,
 		To:               f.To,
@@ -440,16 +544,36 @@ func correlationFromAtom(f *atomRuleFilterIn) *mqdriver.AzureCorrelationFilter {
 		SessionID:        f.SessionID,
 		ReplyToSessionID: f.ReplyToSessionID,
 		ContentType:      f.ContentType,
+		Properties:       props,
+	}, nil
+}
+
+func (atomDecoder) decodeCorrelationProperties(props *atomRulePropsIn) (map[string]string, error) {
+	if props == nil || len(props.Items) == 0 {
+		return nil, nil
 	}
 
-	if f.Properties != nil && len(f.Properties.Items) > 0 {
-		cf.Properties = make(map[string]string, len(f.Properties.Items))
-		for _, kv := range f.Properties.Items {
-			cf.Properties[kv.Key] = kv.Value
+	out := make(map[string]string, len(props.Items))
+
+	for _, kv := range props.Items {
+		typ := kv.Value.valueType()
+		if typ != "" && !isXMLStringType(typ) {
+			return nil, fmt.Errorf("%w: correlation property type %s is not supported", errUnsupportedAtomFeature, typ)
 		}
+
+		out[kv.Key] = kv.Value.Text
 	}
 
-	return cf
+	return out, nil
+}
+
+func isXMLStringType(typ string) bool {
+	_, local, hasPrefix := strings.Cut(typ, ":")
+	if !hasPrefix {
+		local = typ
+	}
+
+	return strings.EqualFold(local, "string")
 }
 
 func queueAtomEntry(baseURL string, q *mqdriver.AzureQueue) atomEntry {
@@ -478,6 +602,7 @@ func queueAtomEntry(baseURL string, q *mqdriver.AzureQueue) atomEntry {
 				Status:             s.Status,
 				ForwardTo:          s.ForwardTo,
 				ForwardDLQTo:       s.ForwardDeadLetteredTo,
+				UserMetadata:       s.UserMetadata,
 				AutoDeleteOnIdle:   s.AutoDeleteOnIdle,
 				EnablePartitioning: s.EnablePartitioning,
 				EnableExpress:      s.EnableExpress,
@@ -517,6 +642,7 @@ func topicAtomEntry(baseURL string, t *mqdriver.AzureTopic) atomEntry {
 				EnableBatchedOps:   s.EnableBatchedOperations,
 				Status:             s.Status,
 				SupportOrdering:    s.SupportOrdering,
+				UserMetadata:       s.UserMetadata,
 				AutoDeleteOnIdle:   s.AutoDeleteOnIdle,
 				EnablePartitioning: s.EnablePartitioning,
 				EnableExpress:      s.EnableExpress,
@@ -555,6 +681,7 @@ func subscriptionAtomEntry(baseURL, topic string, sub *mqdriver.AzureSubscriptio
 				Status:                s.Status,
 				ForwardTo:             s.ForwardTo,
 				ForwardDLQTo:          s.ForwardDeadLetteredTo,
+				UserMetadata:          s.UserMetadata,
 				AutoDeleteOnIdle:      s.AutoDeleteOnIdle,
 				MessageCount:          total,
 				CreatedAt:             formatAtomDescTime(sub.CreatedAt),

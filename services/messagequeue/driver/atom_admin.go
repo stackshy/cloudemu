@@ -5,10 +5,11 @@ import "context"
 // AzureAtomEntity is a namespace-level Service Bus entity (or discovery feed
 // of immediate children) returned by GetNamespaceEntity.
 type AzureAtomEntity struct {
-	Queue       *AzureQueue
-	Topic       *AzureTopic
-	ChildQueues []AzureQueue
-	ChildTopics []AzureTopic
+	Queue         *AzureQueue
+	Topic         *AzureTopic
+	ChildQueues   []AzureQueue
+	ChildTopics   []AzureTopic
+	ChildPrefixes []string
 }
 
 // AzureAtomEntities provides atomic create, update, lookup and delete

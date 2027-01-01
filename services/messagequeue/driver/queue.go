@@ -18,6 +18,7 @@ type AzureQueueSettings struct {
 	DuplicateDetectionHistoryTimeWindow string
 	ForwardTo                           string
 	ForwardDeadLetteredTo               string
+	UserMetadata                        string
 	RequiresDuplicateDetection          bool
 	RequiresSession                     bool
 	DeadLetteringOnExpiration           bool

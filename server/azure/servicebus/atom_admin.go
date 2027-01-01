@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -171,7 +172,7 @@ func (h *Handler) serveAtomDiscovery(w http.ResponseWriter, r *http.Request, nsR
 
 func writeAtomDiscoveryFeed(w http.ResponseWriter, r *http.Request, title, path string, ent *mqdriver.AzureAtomEntity) {
 	baseURL := requestBaseURL(r)
-	entries := make([]atomEntry, 0, len(ent.ChildQueues)+len(ent.ChildTopics))
+	entries := make([]atomEntry, 0, len(ent.ChildQueues)+len(ent.ChildTopics)+len(ent.ChildPrefixes))
 
 	for i := range ent.ChildQueues {
 		entries = append(entries, queueAtomEntry(baseURL, &ent.ChildQueues[i]))
@@ -179,6 +180,16 @@ func writeAtomDiscoveryFeed(w http.ResponseWriter, r *http.Request, title, path 
 
 	for i := range ent.ChildTopics {
 		entries = append(entries, topicAtomEntry(baseURL, &ent.ChildTopics[i]))
+	}
+
+	for _, p := range ent.ChildPrefixes {
+		id := baseURL + "/" + p
+		entries = append(entries, atomEntry{
+			ID:      id,
+			Title:   atomText{Type: atomTextType, Text: p},
+			Link:    &atomLink{Rel: atomRelSelf, Href: id},
+			Content: atomContent{Type: atomContentTypeXML},
+		})
 	}
 
 	writeAtomFeed(w, baseURL, title, path, sliceAtomPage(r, entries))
@@ -342,7 +353,7 @@ func (h *Handler) serveAtomSubscription(
 	case http.MethodPut:
 		in, err := readAtomSubscription(r)
 		if err != nil {
-			writeDataPlaneError(w, http.StatusBadRequest, "invalid Atom XML body: "+err.Error())
+			writeAtomDecodeErr(w, err)
 			return
 		}
 
@@ -392,7 +403,7 @@ func (h *Handler) serveAtomRule(
 	case http.MethodPut:
 		in, err := readAtomRule(r)
 		if err != nil {
-			writeDataPlaneError(w, http.StatusBadRequest, "invalid Atom XML body: "+err.Error())
+			writeAtomDecodeErr(w, err)
 			return
 		}
 
@@ -462,6 +473,15 @@ func sliceAtomPage[T any](r *http.Request, items []T) []T {
 	}
 
 	return items
+}
+
+func writeAtomDecodeErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, errUnsupportedAtomFeature) {
+		writeDataPlaneError(w, http.StatusNotImplemented, err.Error())
+		return
+	}
+
+	writeDataPlaneError(w, http.StatusBadRequest, "invalid Atom XML body: "+err.Error())
 }
 
 func writeAtomErr(w http.ResponseWriter, err error) {

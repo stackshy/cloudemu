@@ -111,6 +111,9 @@ func (x AzureSubscriptionSettings) Clone() AzureSubscriptionSettings {
 		p2 := *x.EnableBatchedOperations
 		x.EnableBatchedOperations = &p2
 	}
+	if x.DefaultRule != nil {
+		x.DefaultRule = x.DefaultRule.Clone()
+	}
 
 	return x
 }

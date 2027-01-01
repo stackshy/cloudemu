@@ -85,7 +85,7 @@ func (m *Mock) PutNamespaceQueue(
 	var out *driver.AzureQueue
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if _, exists := st.Topics[name]; exists {
+		if hasKeyFold(st.Topics, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
@@ -201,12 +201,27 @@ func (m *Mock) putStores(
 	ctx context.Context, url, dlqURL string, cfg *driver.QueueConfig, maxDelivery int,
 ) (newURL, newDLQURL string, err error) {
 	if url != "" {
-		err = m.SetQueueAttributes(ctx, url, storeSettings(cfg, maxDelivery))
-		if err != nil {
-			return "", "", err
+		prev, ok := m.queues.Get(url)
+		if !ok {
+			return "", "", cerrors.Newf(cerrors.NotFound, "queue %q not found", url)
 		}
 
-		return url, dlqURL, m.SetQueueAttributes(ctx, dlqURL, map[string]int{attrVisibilityTimeout: cfg.VisibilityTimeout})
+		if _, ok := m.queues.Get(dlqURL); !ok {
+			return "", "", cerrors.Newf(cerrors.NotFound, "queue %q not found", dlqURL)
+		}
+
+		prevAttrs := snapshotQueueAttrs(prev)
+
+		if setErr := m.SetQueueAttributes(ctx, url, storeSettings(cfg, maxDelivery)); setErr != nil {
+			return "", "", setErr
+		}
+
+		if setErr := m.SetQueueAttributes(ctx, dlqURL, map[string]int{attrVisibilityTimeout: cfg.VisibilityTimeout}); setErr != nil {
+			_ = m.SetQueueAttributes(ctx, url, prevAttrs)
+			return "", "", setErr
+		}
+
+		return url, dlqURL, nil
 	}
 
 	dlq, err := m.CreateQueue(ctx, driver.QueueConfig{Name: cfg.Name + deadLetterSuffix, VisibilityTimeout: cfg.VisibilityTimeout})
@@ -237,6 +252,31 @@ func storeSettings(cfg *driver.QueueConfig, maxDelivery int) map[string]int {
 		propRequiresDupDetect:      boolToInt(cfg.RequiresDuplicateDetection),
 		attrDupDetectionWindow:     int(cfg.DuplicateDetectionWindow / time.Second),
 	}
+}
+
+func snapshotQueueAttrs(qd *queueData) map[string]int {
+	attrs := map[string]int{
+		attrVisibilityTimeout:      qd.visibilityTimeout,
+		attrDeadLetterOnExpiration: boolToInt(qd.deadLetterOnExpiration),
+		propRequiresSession:        boolToInt(qd.requiresSession),
+		propRequiresDupDetect:      boolToInt(qd.requiresDupDetection),
+		attrDupDetectionWindow:     int(qd.dupDetectionWindow / time.Second),
+	}
+	if qd.dlqConfig != nil {
+		attrs[attrMaxDeliveryCount] = qd.dlqConfig.MaxReceiveCount
+	}
+
+	return attrs
+}
+
+func hasKeyFold[V any](m map[string]V, name string) bool {
+	for k := range m {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // boolToInt encodes a bool as 0/1 for the int-only SetQueueAttributes map.

@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Session data-plane surface. Azure Service Bus sessions have no real REST data
@@ -33,14 +34,16 @@ type sessionTarget struct {
 	state     bool   // .../sessions/{sid}/state: get/set session state
 }
 
-// isSessionPlanePath reports whether p is a session data-plane URL (contains a
-// /sessions segment) rather than an ARM control-plane path.
+// isSessionPlanePath reports whether p is a session data-plane URL (containing
+// a complete /sessions segment) rather than an ARM control-plane path.
 func isSessionPlanePath(p string) bool {
 	if strings.HasPrefix(p, "/subscriptions/") {
 		return false
 	}
 
-	return strings.Contains(p, "/"+segSessions)
+	tgt, ok := parseSessionPath(p)
+
+	return ok && tgt.entity != ""
 }
 
 // parseSessionPath resolves the entity scope before the /sessions segment
@@ -71,6 +74,35 @@ func parseSessionPath(p string) (sessionTarget, bool) {
 	return tgt, true
 }
 
+func parseSessionPathForHost(p, hostNS string) (sessionTarget, bool) {
+	if hostNS == "" {
+		return parseSessionPath(p)
+	}
+
+	segs := strings.Split(strings.Trim(p, "/"), "/")
+	si := -1
+
+	for i, s := range segs {
+		if s == segSessions {
+			si = i
+			break
+		}
+	}
+
+	if si < 1 {
+		return sessionTarget{}, false
+	}
+
+	sc := parseHostEntityScope(segs, si, hostNS)
+	tgt := sessionTarget{namespace: sc.namespace, entity: sc.entity, sub: sc.sub}
+
+	if !parseSessionTail(segs[si+1:], &tgt) {
+		return sessionTarget{}, false
+	}
+
+	return tgt, true
+}
+
 // parseSessionTail fills the session id / head / state fields from the segments
 // after /sessions, reporting whether the shape is valid.
 func parseSessionTail(tail []string, tgt *sessionTarget) bool {
@@ -92,7 +124,9 @@ func parseSessionTail(tail []string, tgt *sessionTarget) bool {
 
 // serveSessionPlane routes the session data-plane extension.
 func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
-	tgt, ok := parseSessionPath(r.URL.Path)
+	req, _ := scope.FromContext(r.Context())
+
+	tgt, ok := parseSessionPathForHost(r.URL.Path, req.DataPlane.Key)
 	if !ok || tgt.entity == "" {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed session data-plane path"))
 		return

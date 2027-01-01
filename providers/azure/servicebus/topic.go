@@ -45,12 +45,12 @@ func topicNotFound(name string) error {
 // PutTopic creates a topic, or replaces its settings and keeps its
 // subscriptions.
 func (m *Mock) PutTopic(
-	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
+	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
 ) (*driver.AzureTopic, error) {
 	var out *driver.AzureTopic
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if _, exists := st.Queues[name]; exists {
+		if hasKeyFold(st.Queues, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
@@ -62,6 +62,12 @@ func (m *Mock) PutTopic(
 		}
 
 		fillTopicDefaults(&settings)
+
+		if existed && len(rec.Subs) > 0 {
+			if err := m.propagateTopicDupWindow(ctx, rec, settings.DuplicateDetectionHistoryTimeWindow); err != nil {
+				return err
+			}
+		}
 
 		now := m.opts.Clock.Now().UTC()
 
@@ -77,6 +83,31 @@ func (m *Mock) PutTopic(
 	})
 
 	return out, err
+}
+
+func (m *Mock) propagateTopicDupWindow(ctx context.Context, rec *topicRecord, windowISO string) error {
+	windowSecs := int(dupDetectionWindow(windowISO) / time.Second)
+	if windowSecs <= 0 {
+		return nil
+	}
+
+	urls := make([]string, 0, len(rec.Subs))
+
+	for _, sub := range rec.Subs {
+		if _, ok := m.queues.Get(sub.URL); !ok {
+			return cerrors.Newf(cerrors.NotFound, "queue %q not found", sub.URL)
+		}
+
+		urls = append(urls, sub.URL)
+	}
+
+	for _, u := range urls {
+		if err := m.SetQueueAttributes(ctx, u, map[string]int{attrDupDetectionWindow: windowSecs}); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // GetTopic returns a topic.

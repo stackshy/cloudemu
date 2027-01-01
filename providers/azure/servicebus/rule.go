@@ -137,6 +137,10 @@ func normalizeRule(in *driver.AzureRuleSettings) *driver.AzureRuleSettings {
 // checkRuleLimits enforces the SQL filter and action length quota.
 // https://learn.microsoft.com/azure/service-bus-messaging/service-bus-quotas
 func checkRuleLimits(s *driver.AzureRuleSettings) error {
+	if s.FilterType != "" && s.FilterType != filterTypeSQL && s.FilterType != filterTypeCorrelation {
+		return cerrors.Newf(cerrors.Unimplemented, "unsupported rule filter type: %s", s.FilterType)
+	}
+
 	if (s.SQLFilter != nil && len(s.SQLFilter.Expression) > maxSQLExpression) ||
 		(s.Action != nil && len(s.Action.Expression) > maxSQLExpression) {
 		return badRequest("The SQL expression is longer than the maximum of %d characters.", maxSQLExpression)

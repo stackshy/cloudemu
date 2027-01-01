@@ -14,6 +14,7 @@ type AzureTopicSettings struct {
 	DefaultMessageTimeToLive            string
 	AutoDeleteOnIdle                    string
 	DuplicateDetectionHistoryTimeWindow string
+	UserMetadata                        string
 	RequiresDuplicateDetection          bool
 	EnablePartitioning                  bool
 	EnableExpress                       bool

@@ -51,30 +51,57 @@ func (m *Mock) putQueueInState(
 	return m.queue(ctx, name, rec), nil
 }
 
+const (
+	entityKindQueue = "queue"
+	entityKindTopic = "topic"
+)
+
+func checkEntityCreateConflict(st *namespaceState, kind, name string) error {
+	same, other := hasKeyFold(st.Topics, name), hasKeyFold(st.Queues, name)
+	if kind == entityKindQueue {
+		same, other = other, same
+	}
+
+	if same {
+		return cerrors.Newf(cerrors.AlreadyExists, "%s already exists: %s", kind, name)
+	}
+
+	if other {
+		return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
+	}
+
+	return nil
+}
+
+func createNamespaceEntity[T any](
+	m *Mock, ns driver.AzureNamespaceRef, kind, name string,
+	put func(*namespaceState) (T, error),
+) (T, error) {
+	var out T
+
+	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if err := checkEntityCreateConflict(st, kind, name); err != nil {
+			return err
+		}
+
+		var perr error
+
+		out, perr = put(st)
+
+		return perr
+	})
+
+	return out, err
+}
+
 // CreateNamespaceQueue creates a new queue, failing with AlreadyExists if a
 // queue or topic with the same name already exists in the namespace.
 func (m *Mock) CreateNamespaceQueue(
 	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureQueueSettings,
 ) (*driver.AzureQueue, error) {
-	var out *driver.AzureQueue
-
-	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if _, exists := st.Queues[name]; exists {
-			return cerrors.Newf(cerrors.AlreadyExists, "queue already exists: %s", name)
-		}
-
-		if _, exists := st.Topics[name]; exists {
-			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
-		}
-
-		var qerr error
-
-		out, qerr = m.putQueueInState(ctx, st, name, in)
-
-		return qerr
+	return createNamespaceEntity(m, ns, entityKindQueue, name, func(st *namespaceState) (*driver.AzureQueue, error) {
+		return m.putQueueInState(ctx, st, name, in)
 	})
-
-	return out, err
 }
 
 // UpdateNamespaceQueue updates an existing queue, failing with NotFound if it
@@ -99,7 +126,9 @@ func (m *Mock) UpdateNamespaceQueue(
 	return out, err
 }
 
-func (m *Mock) putTopicInState(st *namespaceState, name string, in *driver.AzureTopicSettings) (*driver.AzureTopic, error) {
+func (m *Mock) putTopicInState(
+	ctx context.Context, st *namespaceState, name string, in *driver.AzureTopicSettings,
+) (*driver.AzureTopic, error) {
 	settings := in.Clone()
 	rec, existed := st.Topics[name]
 
@@ -108,6 +137,12 @@ func (m *Mock) putTopicInState(st *namespaceState, name string, in *driver.Azure
 	}
 
 	fillTopicDefaults(&settings)
+
+	if existed && len(rec.Subs) > 0 {
+		if err := m.propagateTopicDupWindow(ctx, rec, settings.DuplicateDetectionHistoryTimeWindow); err != nil {
+			return nil, err
+		}
+	}
 
 	now := m.opts.Clock.Now().UTC()
 
@@ -124,33 +159,17 @@ func (m *Mock) putTopicInState(st *namespaceState, name string, in *driver.Azure
 // CreateTopic creates a new topic, failing with AlreadyExists if a topic or
 // queue with the same name already exists in the namespace.
 func (m *Mock) CreateTopic(
-	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
+	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
 ) (*driver.AzureTopic, error) {
-	var out *driver.AzureTopic
-
-	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if _, exists := st.Topics[name]; exists {
-			return cerrors.Newf(cerrors.AlreadyExists, "topic already exists: %s", name)
-		}
-
-		if _, exists := st.Queues[name]; exists {
-			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
-		}
-
-		var terr error
-
-		out, terr = m.putTopicInState(st, name, in)
-
-		return terr
+	return createNamespaceEntity(m, ns, entityKindTopic, name, func(st *namespaceState) (*driver.AzureTopic, error) {
+		return m.putTopicInState(ctx, st, name, in)
 	})
-
-	return out, err
 }
 
 // UpdateTopic updates an existing topic, failing with NotFound if it does not
 // exist.
 func (m *Mock) UpdateTopic(
-	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
+	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
 ) (*driver.AzureTopic, error) {
 	var out *driver.AzureTopic
 
@@ -161,7 +180,7 @@ func (m *Mock) UpdateTopic(
 
 		var terr error
 
-		out, terr = m.putTopicInState(st, name, in)
+		out, terr = m.putTopicInState(ctx, st, name, in)
 
 		return terr
 	})
@@ -194,12 +213,60 @@ func (m *Mock) GetNamespaceEntity(ctx context.Context, ns driver.AzureNamespaceR
 
 	childQueues := m.immediateChildQueues(ctx, st, prefix)
 	childTopics := immediateChildTopics(st, prefix)
+	childPrefixes := immediateChildPrefixes(st, prefix)
 
-	if name != "" && len(childQueues) == 0 && len(childTopics) == 0 {
+	if name != "" && len(childQueues) == 0 && len(childTopics) == 0 && len(childPrefixes) == 0 {
 		return nil, cerrors.Newf(cerrors.NotFound, "entity not found: %s", name)
 	}
 
-	return &driver.AzureAtomEntity{ChildQueues: childQueues, ChildTopics: childTopics}, nil
+	return &driver.AzureAtomEntity{
+		ChildQueues:   childQueues,
+		ChildTopics:   childTopics,
+		ChildPrefixes: childPrefixes,
+	}, nil
+}
+
+func immediateChildPrefixes(st *namespaceState, prefix string) []string {
+	seen := map[string]struct{}{}
+	add := func(name string) {
+		rest, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			return
+		}
+
+		head, _, hasSlash := strings.Cut(rest, "/")
+		if !hasSlash || head == "" {
+			return
+		}
+
+		vp := prefix + head
+		if _, isQ := st.Queues[vp]; isQ {
+			return
+		}
+
+		if _, isT := st.Topics[vp]; isT {
+			return
+		}
+
+		seen[vp] = struct{}{}
+	}
+
+	for k := range st.Queues {
+		add(k)
+	}
+
+	for k := range st.Topics {
+		add(k)
+	}
+
+	out := make([]string, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+
+	sort.Strings(out)
+
+	return out
 }
 
 func isImmediateChild(name, prefix string) bool {
@@ -288,7 +355,15 @@ func (m *Mock) putSubscriptionInTopic(
 	ctx context.Context, st *namespaceState, t *topicRecord, topic, name string, in *driver.AzureSubscriptionSettings,
 ) (*driver.AzureSubscription, error) {
 	settings := in.Clone()
+	defaultRule := settings.DefaultRule
+	settings.DefaultRule = nil
 	rec, existed := t.Subs[name]
+
+	if !existed && defaultRule != nil {
+		if err := checkRuleLimits(defaultRule); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := checkSubscriptionLimits(&settings, rec); err != nil {
 		return nil, err
@@ -307,8 +382,13 @@ func (m *Mock) putSubscriptionInTopic(
 	}
 
 	if !existed {
+		initRule := &driver.AzureRuleSettings{}
+		if defaultRule != nil {
+			initRule = defaultRule
+		}
+
 		rec = &subscriptionRecord{
-			Rules: map[string]*driver.AzureRuleSettings{defaultRuleName: normalizeRule(&driver.AzureRuleSettings{})}, CreatedAt: now,
+			Rules: map[string]*driver.AzureRuleSettings{defaultRuleName: normalizeRule(initRule)}, CreatedAt: now,
 		}
 		t.Subs[name] = rec
 	}
