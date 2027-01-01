@@ -6107,6 +6107,7 @@ services/storage/driver.AzureStorageAccounts.CheckQueueResource(string) error
 services/storage/driver.AzureStorageAccounts.CheckServiceSAS(*AzureSASRequest) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountLocation(string) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountName(string) error
+services/storage/driver.AzureStorageAccounts.CheckStorageAccountProperties(string, string) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountSKU(string) error
 services/storage/driver.AzureStorageAccounts.CheckTableResource(string) error
 services/storage/driver.AzureStorageAccounts.ContainerEncryptionScope(context.Context, string) (ContainerEncryptionScope, error)

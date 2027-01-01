@@ -505,10 +505,6 @@ func knownMinTLSVersion(version string) bool {
 		return false
 	}
 }
-	}
-
-	return nil
-}
 
 // CheckContainerResource refuses an illegal container name on the ARM plane.
 //

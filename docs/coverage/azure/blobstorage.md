@@ -180,6 +180,7 @@ AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 - `CheckServiceSAS`
 - `CheckStorageAccountLocation`: CheckStorageAccountLocation refuses a location that is no Azure region.
 - `CheckStorageAccountName`: CheckStorageAccountName refuses a name no storage account can have.
+- `CheckStorageAccountProperties`: CheckStorageAccountProperties refuses an access tier or minimum TLS version Azure does not define.
 - `CheckStorageAccountSKU`: CheckStorageAccountSKU refuses a missing or unknown SKU name.
 - `CheckTableResource`
 - `ContainerEncryptionScope`
