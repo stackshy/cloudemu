@@ -16,6 +16,9 @@ type runCommandJSON struct {
 	Script      []string `json:"script,omitempty"`
 }
 
+// runCommandMaxDepth is the deepest run command route: {l}/runCommands/{id}.
+const runCommandMaxDepth = 3
+
 type runCommandList struct {
 	Value []runCommandJSON `json:"value"`
 }
@@ -23,6 +26,10 @@ type runCommandList struct {
 // serveRunCommands answers GET locations/{l}/runCommands[/{id}]. Only the
 // answer for one command carries its script.
 func (h *Handler) serveRunCommands(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, runCommandMaxDepth) {
+		return
+	}
+
 	commands, ok := h.compute.(computedriver.AzureRunCommands)
 	if !ok || r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
