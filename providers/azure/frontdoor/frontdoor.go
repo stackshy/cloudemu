@@ -163,13 +163,13 @@ func (m *Mock) DeleteProfile(ctx context.Context, rg, name string) (err error) {
 // purgeChildren deletes every endpoint and origin group under (rg, profile).
 func (m *Mock) purgeChildren(sub, rg, profile string) {
 	for _, e := range m.endpoints.SortedValues() {
-		if strings.EqualFold(e.Subscription, sub) && strings.EqualFold(e.ResourceGroup, rg) && strings.EqualFold(e.Profile, profile) {
+		if inProfile(e.Subscription, e.ResourceGroup, e.Profile, sub, rg, profile) {
 			m.endpoints.Delete(childKey(sub, e.ResourceGroup, e.Profile, e.Name))
 		}
 	}
 
 	for _, g := range m.originGroups.SortedValues() {
-		if strings.EqualFold(g.Subscription, sub) && strings.EqualFold(g.ResourceGroup, rg) && strings.EqualFold(g.Profile, profile) {
+		if inProfile(g.Subscription, g.ResourceGroup, g.Profile, sub, rg, profile) {
 			m.originGroups.Delete(childKey(sub, g.ResourceGroup, g.Profile, g.Name))
 		}
 	}
@@ -250,22 +250,15 @@ func (m *Mock) DeleteEndpoint(ctx context.Context, rg, profile, name string) (er
 // ListEndpoints returns the endpoints under (rg, profile).
 func (m *Mock) ListEndpoints(ctx context.Context, rg, profile string) ([]driver.AzureFrontDoorEndpoint, error) {
 	sub := m.sub(ctx, rg, profile)
-	all := m.endpoints.SortedValues()
 
-	out := make([]driver.AzureFrontDoorEndpoint, 0, len(all))
-
-	for i := range all {
-		if strings.EqualFold(all[i].Subscription, sub) && strings.EqualFold(all[i].ResourceGroup, rg) && strings.EqualFold(all[i].Profile, profile) {
-			out = append(out, all[i].Clone())
-		}
-	}
-
-	return out, nil
+	return childrenOf(m.endpoints, func(v *driver.AzureFrontDoorEndpoint) bool {
+		return inProfile(v.Subscription, v.ResourceGroup, v.Profile, sub, rg, profile)
+	}, (*driver.AzureFrontDoorEndpoint).Clone), nil
 }
 
 // CreateOrUpdateOriginGroup stores g under (rg, profile, name) as a full replace.
 //
-//nolint:dupl,gocritic // parallel to CreateOrUpdateEndpoint over distinct child types and stores.
+//nolint:gocritic // g matches the driver interface signature.
 func (m *Mock) CreateOrUpdateOriginGroup(
 	ctx context.Context, rg, profile, name string, g driver.AzureFrontDoorOriginGroup,
 ) (*driver.AzureFrontDoorOriginGroup, bool, error) {
@@ -321,15 +314,28 @@ func (m *Mock) DeleteOriginGroup(ctx context.Context, rg, profile, name string) 
 // ListOriginGroups returns the origin groups under (rg, profile).
 func (m *Mock) ListOriginGroups(ctx context.Context, rg, profile string) ([]driver.AzureFrontDoorOriginGroup, error) {
 	sub := m.sub(ctx, rg, profile)
-	all := m.originGroups.SortedValues()
 
-	out := make([]driver.AzureFrontDoorOriginGroup, 0, len(all))
+	return childrenOf(m.originGroups, func(v *driver.AzureFrontDoorOriginGroup) bool {
+		return inProfile(v.Subscription, v.ResourceGroup, v.Profile, sub, rg, profile)
+	}, (*driver.AzureFrontDoorOriginGroup).Clone), nil
+}
+
+// inProfile reports whether a child stored with the first three values belongs to
+// the profile the last three name.
+func inProfile(haveSub, haveRG, haveProfile, sub, rg, profile string) bool {
+	return strings.EqualFold(haveSub, sub) && strings.EqualFold(haveRG, rg) && strings.EqualFold(haveProfile, profile)
+}
+
+// childrenOf returns copies of the stored children that match accepts.
+func childrenOf[T any](store *memstore.Store[T], match func(*T) bool, clone func(*T) T) []T {
+	all := store.SortedValues()
+	out := make([]T, 0, len(all))
 
 	for i := range all {
-		if strings.EqualFold(all[i].Subscription, sub) && strings.EqualFold(all[i].ResourceGroup, rg) && strings.EqualFold(all[i].Profile, profile) {
-			out = append(out, all[i].Clone())
+		if match(&all[i]) {
+			out = append(out, clone(&all[i]))
 		}
 	}
 
-	return out, nil
+	return out
 }

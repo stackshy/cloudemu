@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"hash/fnv"
 	"net"
 	"net/netip"
@@ -18,6 +17,7 @@ import (
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the Azure network-interface surface.

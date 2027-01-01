@@ -5,10 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the Azure Private Link surface.
@@ -163,6 +163,7 @@ func (m *Mock) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup,
 	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateLinkServices", name)
 
 	sub := m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name))
+
 	return m.azurePrivateLinkServices.Delete(privateLinkKey(sub, resourceGroup, name))
 }
 

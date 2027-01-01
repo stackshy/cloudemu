@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -147,26 +148,7 @@ func (m *Mock) GetFirewallRule(ctx context.Context, server, name string) (*rdsdr
 
 // ListFirewallRules returns all firewall rules on a server.
 func (m *Mock) ListFirewallRules(ctx context.Context, server string) ([]rdsdriver.FirewallRule, error) {
-	if err := m.otherSubscription(ctx, server); err != nil {
-		return nil, err
-	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if err := m.requireServer(server); err != nil {
-		return nil, err
-	}
-
-	out := []rdsdriver.FirewallRule{}
-
-	for _, rule := range m.firewallRules.SortedValues() {
-		if rule.Server == server {
-			out = append(out, rule)
-		}
-	}
-
-	return out, nil
+	return childrenOf(ctx, m, m.firewallRules, server, func(v *rdsdriver.FirewallRule) string { return v.Server })
 }
 
 // DeleteFirewallRule removes a firewall rule.
@@ -246,26 +228,7 @@ func (m *Mock) GetVNetRule(ctx context.Context, server, name string) (*rdsdriver
 
 // ListVNetRules returns all virtual-network rules on a server.
 func (m *Mock) ListVNetRules(ctx context.Context, server string) ([]rdsdriver.VNetRule, error) {
-	if err := m.otherSubscription(ctx, server); err != nil {
-		return nil, err
-	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if err := m.requireServer(server); err != nil {
-		return nil, err
-	}
-
-	out := []rdsdriver.VNetRule{}
-
-	for _, rule := range m.vnetRules.SortedValues() {
-		if rule.Server == server {
-			out = append(out, rule)
-		}
-	}
-
-	return out, nil
+	return childrenOf(ctx, m, m.vnetRules, server, func(v *rdsdriver.VNetRule) string { return v.Server })
 }
 
 // DeleteVNetRule removes a virtual-network rule.
@@ -381,27 +344,7 @@ func (m *Mock) GetElasticPool(ctx context.Context, server, name string) (*rdsdri
 
 // ListElasticPools returns all elastic pools on a server.
 func (m *Mock) ListElasticPools(ctx context.Context, server string) ([]rdsdriver.ElasticPool, error) {
-	if err := m.otherSubscription(ctx, server); err != nil {
-		return nil, err
-	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if err := m.requireServer(server); err != nil {
-		return nil, err
-	}
-
-	out := []rdsdriver.ElasticPool{}
-
-	pools := m.elasticPools.SortedValues()
-	for i := range pools {
-		if pools[i].Server == server {
-			out = append(out, pools[i])
-		}
-	}
-
-	return out, nil
+	return childrenOf(ctx, m, m.elasticPools, server, func(v *rdsdriver.ElasticPool) string { return v.Server })
 }
 
 // DeleteElasticPool removes an elastic pool. Like real Azure it refuses to
@@ -816,4 +759,32 @@ func (m *Mock) GetVulnerabilityAssessment(ctx context.Context, server string) (*
 	}
 
 	return &rdsdriver.VulnerabilityAssessment{Server: server, State: "Disabled"}, nil
+}
+
+// childrenOf returns the records of store on server, or NotFound when the
+// subscription of the call has no such server.
+func childrenOf[T any](
+	ctx context.Context, m *Mock, store *memstore.Store[T], server string, serverOf func(*T) string,
+) ([]T, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if err := m.requireServer(server); err != nil {
+		return nil, err
+	}
+
+	out := []T{}
+
+	all := store.SortedValues()
+	for i := range all {
+		if serverOf(&all[i]) == server {
+			out = append(out, all[i])
+		}
+	}
+
+	return out, nil
 }

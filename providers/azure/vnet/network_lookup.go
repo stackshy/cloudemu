@@ -2,13 +2,13 @@ package vnet
 
 import (
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var (

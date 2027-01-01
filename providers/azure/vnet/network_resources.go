@@ -3,12 +3,12 @@ package vnet
 import (
 	"cmp"
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"net"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the verbatim Azure network resources.

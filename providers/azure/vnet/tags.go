@@ -152,7 +152,8 @@ func (m *Mock) replaceKeyedTags(ctx context.Context, kind, id string, tags map[s
 			return cerrors.Newf(cerrors.InvalidArgument, "resource type %q has no tags to replace", kind)
 		}
 
-		found = m.azureNetResources.Update(netResourceKey(m.netSub(ctx, kind, rg, name), kind, rg, name), func(res driver.AzureNetworkResource) driver.AzureNetworkResource {
+		key := netResourceKey(m.netSub(ctx, kind, rg, name), kind, rg, name)
+		found = m.azureNetResources.Update(key, func(res driver.AzureNetworkResource) driver.AzureNetworkResource {
 			res = cloneNetResource(res)
 			res.Tags = tags
 
