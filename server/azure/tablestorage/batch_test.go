@@ -110,11 +110,32 @@ func TestSubmitTransactionRollsBack(t *testing.T) {
 func buildRawBatch(t *testing.T, table string, entities [][]byte) (contentType string, body []byte) {
 	t.Helper()
 
+	requests := make([]string, 0, len(entities))
+
+	for _, ent := range entities {
+		var inner bytes.Buffer
+
+		fmt.Fprintf(&inner, "POST /%s HTTP/1.1\r\n", table)
+		inner.WriteString("Content-Type: application/json\r\n")
+		fmt.Fprintf(&inner, "Content-Length: %d\r\n\r\n", len(ent))
+		inner.Write(ent)
+
+		requests = append(requests, inner.String())
+	}
+
+	return buildRawBatchRequests(t, requests...)
+}
+
+// buildRawBatchRequests renders a raw multipart/mixed $batch body from complete
+// embedded HTTP requests.
+func buildRawBatchRequests(t *testing.T, requests ...string) (contentType string, body []byte) {
+	t.Helper()
+
 	var changeset bytes.Buffer
 
 	cw := multipart.NewWriter(&changeset)
 
-	for _, ent := range entities {
+	for _, req := range requests {
 		part, err := cw.CreatePart(textproto.MIMEHeader{
 			"Content-Type":              {"application/http"},
 			"Content-Transfer-Encoding": {"binary"},
@@ -123,14 +144,7 @@ func buildRawBatch(t *testing.T, table string, entities [][]byte) (contentType s
 			t.Fatalf("create change-set part: %v", err)
 		}
 
-		var inner bytes.Buffer
-
-		fmt.Fprintf(&inner, "POST /%s HTTP/1.1\r\n", table)
-		inner.WriteString("Content-Type: application/json\r\n")
-		fmt.Fprintf(&inner, "Content-Length: %d\r\n\r\n", len(ent))
-		inner.Write(ent)
-
-		if _, err := part.Write(inner.Bytes()); err != nil {
+		if _, err := part.Write([]byte(req)); err != nil {
 			t.Fatalf("write inner request: %v", err)
 		}
 	}
@@ -211,6 +225,26 @@ func TestBatchDuplicateEntityRejected(t *testing.T) {
 	got := postRawBatch(t, ts.URL, contentType, body)
 	if !strings.Contains(got, "InvalidDuplicateRow") {
 		t.Fatalf("duplicate-entity batch response = %q, want InvalidDuplicateRow", got)
+	}
+}
+
+func TestBatchDeleteWithoutIfMatchRejected(t *testing.T) {
+	ctx := context.Background()
+	client, ts := newTableClient(t, "delbatch")
+	addEntity(t, client, "p", "victim", nil)
+
+	contentType, body := buildRawBatchRequests(
+		t,
+		"DELETE /delbatch(PartitionKey='p',RowKey='victim') HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+	)
+
+	got := postRawBatch(t, ts.URL, contentType, body)
+	if !strings.Contains(got, "HTTP/1.1 400 Bad Request") || !strings.Contains(got, "InvalidInput") {
+		t.Fatalf("batch delete without If-Match = %q, want embedded 400 InvalidInput", got)
+	}
+
+	if _, err := client.GetEntity(ctx, "p", "victim", nil); err != nil {
+		t.Errorf("entity removed by rejected batch: %v", err)
 	}
 }
 
