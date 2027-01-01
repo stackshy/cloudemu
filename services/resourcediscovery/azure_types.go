@@ -51,8 +51,11 @@ const (
 // ProvisioningState is the Azure provisioningState of the resource, Succeeded
 // for one that records none.
 func (r *Resource) ProvisioningState() string {
-	if v, ok := r.Properties["provisioningState"]; ok && v != nil && v != "" {
-		return fmt.Sprint(v)
+	// An adapter may store its own string type, so the text decides if it is empty.
+	if v := r.Properties["provisioningState"]; v != nil {
+		if state := fmt.Sprint(v); state != "" {
+			return state
+		}
 	}
 
 	return "Succeeded"

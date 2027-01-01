@@ -28,4 +28,12 @@ func TestBatchOverOneMegabyteIsRefused(t *testing.T) {
 	if !cerrors.IsInvalidArgument(err) {
 		t.Errorf("PublishToNamespaceTopic over 1 MB: %v, want InvalidArgument", err)
 	}
+
+	// Two events of 1 MB together are over it as the JSON array they travel in.
+	half := []byte(strings.Repeat("x", maxBatchBytes/2))
+
+	err = m.PublishToNamespaceTopic(ctx, "ns", "t", []driver.EventGridPublishedEvent{{Raw: half}, {Raw: half}})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Errorf("PublishToNamespaceTopic of an array over 1 MB: %v, want InvalidArgument", err)
+	}
 }

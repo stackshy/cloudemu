@@ -25,8 +25,28 @@ func TestInstanceTarget(t *testing.T) {
 		t.Errorf("AssociateAddress to no instance: %v, want NotFound", err)
 	}
 
-	if _, err = p.VPC.AttachNetworkInterface(ctx, "eni-none", "i-none", 1); !cerrors.IsNotFound(err) {
+	vpc, err := p.VPC.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subnet, err := p.VPC.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: vpc.ID, CIDRBlock: "10.0.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eni, err := p.VPC.CreateNetworkInterface(ctx, subnet.ID, "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The interface exists, so only the missing instance can refuse the call.
+	if _, err = p.VPC.AttachNetworkInterface(ctx, eni.ID, "i-none", 1); !cerrors.IsNotFound(err) {
 		t.Errorf("AttachNetworkInterface to no instance: %v, want NotFound", err)
+	}
+
+	if got, err := p.VPC.DescribeNetworkInterfaces(ctx, []string{eni.ID}); err != nil || len(got) != 1 || got[0].Status != "available" {
+		t.Errorf("the interface after the refusal: %+v, %v, want it available", got, err)
 	}
 
 	insts, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-1", InstanceType: "t2.micro"}, 1)

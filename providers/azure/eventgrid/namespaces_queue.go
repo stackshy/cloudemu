@@ -150,6 +150,11 @@ func (m *Mock) PublishToNamespaceTopic(_ context.Context, nsName, topic string, 
 		size += len(events[i].Raw)
 	}
 
+	// Several events travel as one JSON array: its brackets and commas count too.
+	if n := len(events); n > 1 {
+		size += n + 1
+	}
+
 	if err := m.CheckBatchSize(size); err != nil {
 		return err
 	}

@@ -15,8 +15,8 @@ func TestNestedArrayIsRefused(t *testing.T) {
 	inMap := []any{map[string]any{"a": []any{[]any{1}}}}
 
 	for name, v := range map[string]any{"direct": nested, "inside a map": inMap} {
-		if err := checkArrays(v); !cerrors.IsInvalidArgument(err) {
-			t.Errorf("%s: %v, want InvalidArgument", name, err)
+		if err := checkArrays(v); cerrors.ReasonOf(err) != driver.FirestoreReasonNestedArray {
+			t.Errorf("%s: %v, want reason %s", name, err, driver.FirestoreReasonNestedArray)
 		}
 	}
 
@@ -31,15 +31,27 @@ func TestNestedArrayIsRefused(t *testing.T) {
 		t.Errorf("array union of arrays: %v, want InvalidArgument", err)
 	}
 
-	err := checkQueryArrays(&driver.FirestoreQuery{Where: &driver.FirestoreFilter{
-		Filters: []driver.FirestoreFilter{{Op: "IN", Value: nested}},
-	}})
-	if !cerrors.IsInvalidArgument(err) {
-		t.Errorf("IN of arrays: %v, want InvalidArgument", err)
+	// IN and NOT_IN compare whole field values, so a candidate may be an array.
+	for _, tt := range []struct {
+		op      string
+		value   any
+		refused bool
+	}{
+		{op: "IN", value: nested},
+		{op: "NOT_IN", value: nested},
+		{op: "IN", value: []any{nested}, refused: true},
+		{op: "ARRAY_CONTAINS_ANY", value: nested, refused: true},
+	} {
+		err := checkQueryArrays(&driver.FirestoreQuery{Where: &driver.FirestoreFilter{
+			Filters: []driver.FirestoreFilter{{Op: tt.op, Value: tt.value}},
+		}})
+		if cerrors.IsInvalidArgument(err) != tt.refused {
+			t.Errorf("%s %v: %v, want refused %v", tt.op, tt.value, err, tt.refused)
+		}
 	}
 
 	// The array is refused before the database is looked up.
-	_, err = m.PartitionQuery(ctx, driver.FirestoreQuery{
+	_, err := m.PartitionQuery(ctx, driver.FirestoreQuery{
 		Project: "p", Database: "none", Where: &driver.FirestoreFilter{Op: "EQUAL", Value: nested},
 	}, 1)
 	if !cerrors.IsInvalidArgument(err) {

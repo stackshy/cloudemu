@@ -386,7 +386,14 @@ func checkFilterArrays(f *driver.FirestoreFilter) error {
 		return nil
 	}
 
-	if err := checkArrays(f.Value); err != nil {
+	values := []any{f.Value}
+
+	// IN and NOT_IN list whole field values, and a field may hold an array.
+	if list, ok := f.Value.([]any); ok && (f.Op == opIn || f.Op == opNotIn) {
+		values = list
+	}
+
+	if err := checkArrays(values...); err != nil {
 		return err
 	}
 

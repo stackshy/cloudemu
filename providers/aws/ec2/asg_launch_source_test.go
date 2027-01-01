@@ -28,8 +28,17 @@ func TestCreateAutoScalingGroupNeedsALaunchSource(t *testing.T) {
 		"mixed":         {MixedInstancesPolicy: true},
 	} {
 		cfg.Name, cfg.MaxSize, cfg.DesiredCapacity, cfg.RequireLaunchSource = name, 1, 1, true
-		if _, err := m.CreateAutoScalingGroup(ctx, cfg); err != nil {
+
+		asg, err := m.CreateAutoScalingGroup(ctx, cfg)
+		if err != nil {
 			t.Errorf("launch source %s: %v", name, err)
+			continue
+		}
+
+		// A launch source that names no instance type gets the default one.
+		insts, err := m.DescribeInstances(ctx, asg.InstanceIDs, nil)
+		if err != nil || len(insts) != 1 || insts[0].InstanceType != defaultASGInstanceType {
+			t.Errorf("launch source %s: instances %+v, %v, want one %s", name, insts, err, defaultASGInstanceType)
 		}
 	}
 
