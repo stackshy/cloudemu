@@ -77,7 +77,7 @@ func (a *API) GetDatasetView(ctx context.Context, project string, datasetID stri
 		return a.Mock.GetDatasetView(ctx, project, datasetID, view)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "GetDatasetView", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "GetDataset", CanFail: true},
 		func() map[string]any { return map[string]any{"project": project, "datasetID": datasetID, "view": view} },
 		func(ctx context.Context) (*driver.Dataset, error) {
 			return a.Mock.GetDatasetView(ctx, project, datasetID, view)
@@ -109,7 +109,7 @@ func (a *API) GetTableView(ctx context.Context, project string, datasetID string
 		return a.Mock.GetTableView(ctx, project, datasetID, tableID, view)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "GetTableView", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "GetTable", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"project": project, "datasetID": datasetID, "tableID": tableID, "view": view}
 		},
