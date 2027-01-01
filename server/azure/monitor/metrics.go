@@ -8,8 +8,11 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -17,7 +20,6 @@ const (
 	metricsSuffix       = "/providers/microsoft.insights/metrics"
 	metricDefsSuffix    = "/providers/microsoft.insights/metricdefinitions"
 	metricNSSuffix      = "/providers/microsoft.insights/metricnamespaces"
-	defaultRegion       = "eastus"
 	defaultIntervalPT   = "PT1M"
 	intervalFull        = "FULL"
 	defaultTimespanHour = time.Hour
@@ -44,28 +46,34 @@ func (h *MetricsHandler) SetRouter(router http.Handler) {
 }
 
 // now reads the monitoring backend's clock, so a FakeClock set on the provider
-// also drives the default metrics window.
+// also drives the default metrics window. A backend without a clock has no
+// "now", so its default window is the zero time.
 func (h *MetricsHandler) now() time.Time {
 	if c, ok := h.mon.(interface{ Clock() config.Clock }); ok {
 		return c.Clock().Now().UTC()
 	}
 
-	return time.Now().UTC()
+	return time.Time{}
 }
 
-// Matches claims GETs on {resourceUri}/providers/microsoft.insights/metrics,
+// claims accepts GETs on {resourceUri}/providers/microsoft.insights/metrics,
 // .../metricDefinitions and .../metricNamespaces. The match is on the
 // lowercased path suffix, so it wins over the underlying resource's own
 // handler regardless of which provider the resource belongs to.
-func (*MetricsHandler) Matches(r *http.Request) bool {
+func (*MetricsHandler) claims(r *http.Request) bool {
 	p := strings.ToLower(r.URL.Path)
 
 	return strings.HasSuffix(p, metricsSuffix) || strings.HasSuffix(p, metricDefsSuffix) || strings.HasSuffix(p, metricNSSuffix)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *MetricsHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "metrics", "metricDefinitions", "metricNamespaces")
+}
+
 func (h *MetricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "GET required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "GET required"))
 		return
 	}
 
@@ -165,7 +173,7 @@ func parseWindow(q map[string][]string, now time.Time) (queryWindow, bool) {
 		return win, true
 	}
 
-	d, ok := insightsprov.ParseDuration(win.interval)
+	d, ok := insightsdriver.ParseDuration(win.interval)
 	if !ok {
 		return win, false
 	}
@@ -207,7 +215,7 @@ func parseTimespan(ts string, now time.Time) (start, end time.Time, ok bool) {
 
 	a, b, hasSlash := strings.Cut(ts, "/")
 	if !hasSlash {
-		d, ok := insightsprov.ParseDuration(a)
+		d, ok := insightsdriver.ParseDuration(a)
 
 		return now.Add(-d), now, ok
 	}
@@ -218,14 +226,14 @@ func parseTimespan(ts string, now time.Time) (start, end time.Time, ok bool) {
 	switch {
 	case errA == nil && errB == nil:
 	case errA == nil:
-		d, ok := insightsprov.ParseDuration(b)
+		d, ok := insightsdriver.ParseDuration(b)
 		if !ok {
 			return start, end, false
 		}
 
 		end = start.Add(d)
 	case errB == nil:
-		d, ok := insightsprov.ParseDuration(a)
+		d, ok := insightsdriver.ParseDuration(a)
 		if !ok {
 			return start, end, false
 		}
@@ -256,8 +264,8 @@ func (h *MetricsHandler) listMetrics(w http.ResponseWriter, r *http.Request) {
 
 	win, ok := parseWindow(r.URL.Query(), h.now())
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
-			"Invalid timespan or interval. Use an ISO 8601 interval such as 2024-01-01T00:00:00Z/2024-01-01T01:00:00Z and a duration such as PT1M.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
+			"Invalid timespan or interval. Use an ISO 8601 interval such as 2024-01-01T00:00:00Z/2024-01-01T01:00:00Z and a duration such as PT1M."))
 
 		return
 	}
@@ -271,10 +279,7 @@ func (h *MetricsHandler) listMetrics(w http.ResponseWriter, r *http.Request) {
 		value = append(value, h.metricEntry(r.Context(), resourceID, uri, namespace, name, aggs, win))
 	}
 
-	region := resourceLocation(r, h.router, resourceID)
-	if region == "" {
-		region = defaultRegion
-	}
+	region := computedriver.ResourceLocationOf(h.mon, resourceLocation(r, h.router, resourceID))
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{
 		"timespan":       win.start.Format(time.RFC3339) + "/" + win.end.Format(time.RFC3339),

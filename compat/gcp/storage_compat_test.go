@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -20,7 +21,7 @@ import (
 // portable "storage" driver, so operation names match S3's in
 // docs/coverage/coverage.json.
 func TestGCPStorageCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Storage: provider.GCS})
 	ctx := context.Background()
 

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 const (
@@ -39,45 +40,6 @@ func validateEngine(engine string, replicationGroup bool) error {
 	}
 
 	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for Engine: %s", engine)
-}
-
-// defaultFamily returns the parameter group family for an engine and version.
-// Redis 6 uses "redis6.x", later Redis and Valkey use the major version, and
-// older Redis and Memcached use major.minor.
-func defaultFamily(engine, version string) string {
-	engine = strings.ToLower(engine)
-	parts := strings.Split(version, ".")
-	major := parts[0]
-
-	minor := "0"
-	if len(parts) > 1 {
-		minor = parts[1]
-	}
-
-	switch {
-	case major == "":
-		return engine
-	case engine == engineMemcached:
-		return engine + major + "." + minor
-	case engine == engineValkey:
-		return engine + major
-	case major == "6":
-		return engine + "6.x"
-	case len(major) == 1 && major[0] < '0'+redisSplitMajor:
-		return engine + major + "." + minor
-	default:
-		return engine + major
-	}
-}
-
-// DefaultParameterGroupName is the name of the default group ElastiCache gives
-// a cluster that didn't ask for one, such as "default.redis7".
-func DefaultParameterGroupName(engine, version string) string {
-	if engine == "" {
-		return ""
-	}
-
-	return defaultGroupPrefix + defaultFamily(engine, version)
 }
 
 // defaultGroupFamily reports whether name is a built-in default group and
@@ -121,17 +83,17 @@ func defaultGroupNames() []string {
 
 // lookupParameterGroup returns a stored group, or the built-in default group
 // when name is one.
-func (m *Mock) lookupParameterGroup(name string) (ParameterGroup, bool) {
+func (m *Mock) lookupParameterGroup(name string) (cachedriver.ElastiCacheParameterGroup, bool) {
 	if pg, ok := m.parameterGroups.Get(name); ok {
 		return pg, true
 	}
 
 	family, ok := defaultGroupFamily(name)
 	if !ok {
-		return ParameterGroup{}, false
+		return cachedriver.ElastiCacheParameterGroup{}, false
 	}
 
-	return ParameterGroup{Name: name, Family: family, Description: "Default parameter group for " + family}, true
+	return cachedriver.ElastiCacheParameterGroup{Name: name, Family: family, Description: "Default parameter group for " + family}, true
 }
 
 // requireParameterGroup rejects a create that names a parameter group that

@@ -36,6 +36,13 @@ const (
 // drift.
 const DefaultImageVersion = "composer-2.9.7-airflow-2.9.3"
 
+// ImageVersion is a Composer image an environment can be created with.
+type ImageVersion struct {
+	ID             string
+	IsDefault      bool
+	PythonVersions []string
+}
+
 // Environment is a Cloud Composer environment. Name components are stored
 // separately so the full resource name and location scoping can be rebuilt
 // without re-parsing.
@@ -121,6 +128,8 @@ type Operation struct {
 }
 
 // Composer is the environment control-plane interface a provider implements.
+//
+//cloudemu:primary
 type Composer interface {
 	// CreateEnvironment provisions a new RUNNING environment (returns a completed
 	// LRO). The computed output fields are derived deterministically.
@@ -137,6 +146,8 @@ type Composer interface {
 	) (*Environment, *Operation, error)
 	// DeleteEnvironment removes an environment (returns a completed LRO).
 	DeleteEnvironment(ctx context.Context, project, location, id string) (*Operation, error)
+	// ListImageVersions lists the images offered in a location.
+	ListImageVersions(ctx context.Context, project, location string) ([]ImageVersion, error)
 	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -89,7 +90,7 @@ func TestUpdateZoneProviderLevel(t *testing.T) {
 	ctx := context.Background()
 
 	opts := config.NewOptions(config.WithProjectID("test-project"))
-	m := clouddns.New(opts)
+	m := clouddns.New(opts, operations.New(opts.Clock, operations.Limits{}))
 
 	if _, err := m.CreateZone(ctx, dnsdriver.ZoneConfig{
 		Name: "up.example.com",

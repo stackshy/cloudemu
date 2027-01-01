@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -21,16 +22,18 @@ var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_g
 const goldenSub = "/subscriptions/00000000-0000-0000-0000-000000000000"
 
 // goldenAssemble builds the Azure server the way serve does, with the shared
-// Kubernetes data plane, and returns the handler New returns with the
-// dispatcher inside it.
-func goldenAssemble(t *testing.T) (*server.Server, http.Handler) {
+// Kubernetes data plane, and returns its dispatcher, the handler New returns
+// with the dispatcher inside it, and the handlers New lists for the same
+// drivers.
+func goldenAssemble(t *testing.T) (*server.Server, http.Handler, []server.Handler) {
 	t.Helper()
 
-	d := DriversFrom(cloudemu.NewAzure())
+	d := DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(strings.TrimPrefix(goldenSub, "/subscriptions/"))))
 	d.K8sAPI = kubernetes.NewAPIServer()
 	h := New(d)
+	hs, _ := handlers(d)
 
-	return dispatcherOf(t, h), h
+	return serverOf(t, h), h, hs
 }
 
 // TestRoutingGolden pins which handler type the Azure dispatcher picks for each
@@ -40,17 +43,17 @@ func goldenAssemble(t *testing.T) (*server.Server, http.Handler) {
 // one answered, read from the seeded marker in the answer (account or
 // default) or its status.
 func TestRoutingGolden(t *testing.T) {
-	empty, _ := goldenAssemble(t)
+	empty, _, hs := goldenAssemble(t)
 
-	storageSrv, storage := goldenAssemble(t)
+	storageSrv, storage, _ := goldenAssemble(t)
 	seedSameNameStorage(t, storage)
 
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
 		switch row.Section {
 		case "empty":
-			return fmt.Sprintf("%T", empty.Match(row.Request()))
+			return winner(empty, row.Request())
 		case "storage":
-			return fmt.Sprintf("%T", storageSrv.Match(row.Request())) + ":" + storageAnswer(storage, row.Request())
+			return winner(storageSrv, row.Request()) + ":" + storageAnswer(storage, row.Request())
 		}
 
 		t.Fatalf("%s: unknown section %q", row.Name(), row.Section)
@@ -58,7 +61,47 @@ func TestRoutingGolden(t *testing.T) {
 		return ""
 	})
 
-	servetest.CheckRoutingCoverage(t, rows, empty.Handlers())
+	servetest.CheckRoutingCoverage(t, rows, hs)
+}
+
+// TestRoutesLeaveBodyIntact checks that no route predicate truncates a large
+// body.
+func TestRoutesLeaveBodyIntact(t *testing.T) {
+	_, _, hs := goldenAssemble(t)
+	servetest.CheckBodyIntact(t, hs)
+}
+
+// TestRouteCodecs checks that every route names the codec of its errors.
+func TestRouteCodecs(t *testing.T) {
+	_, _, hs := goldenAssemble(t)
+	servetest.CheckCodecs(t, hs)
+}
+
+// TestGuardARMRoutesAskForVersion checks that every ARM route asks for an api-version:
+// each route with an ARM resource type, and the route of each golden row whose
+// path is under an ARM root.
+func TestGuardARMRoutesAskForVersion(t *testing.T) {
+	srv, _, hs := goldenAssemble(t)
+
+	for _, h := range hs {
+		for _, route := range h.Routes() {
+			if route.Match.ARM != nil && route.APIVersion != server.APIVersionDated {
+				t.Errorf("%T: the route of %s has no APIVersion: server.APIVersionDated", h, route.Service)
+			}
+		}
+	}
+
+	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, row := range rows {
+		r := row.Request()
+		if _, route, h := srv.Resolve(r); route != nil && isARMPath(r.URL.Path) && route.APIVersion != server.APIVersionDated {
+			t.Errorf("%s: %T serves an ARM path on a route without APIVersion: server.APIVersionDated", row.Name(), h)
+		}
+	}
 }
 
 // Marker bodies of the seeded same-name storage.
@@ -146,4 +189,14 @@ func storageAnswer(h http.Handler, r *http.Request) string {
 	}
 
 	return strconv.Itoa(rec.Code)
+}
+
+// winner is the type of the handler srv routes r to.
+func winner(srv *server.Server, r *http.Request) string {
+	_, _, h := srv.Resolve(r)
+	if oh, ok := h.(*overlayHandler); ok {
+		h = oh.Handler
+	}
+
+	return fmt.Sprintf("%T", h)
 }

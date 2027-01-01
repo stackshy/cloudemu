@@ -121,18 +121,6 @@ func (h *Handler) createAutoScalingGroup(w http.ResponseWriter, r *http.Request)
 	ltName := r.Form.Get("LaunchTemplate.LaunchTemplateName")
 	ltID := r.Form.Get("LaunchTemplate.LaunchTemplateId")
 
-	// A group must draw its launch source from exactly one of: a launch template,
-	// a launch configuration, an existing instance, or a mixed-instances policy.
-	// A create with none is a client ValidationError, not a silent empty group.
-	if lcName == "" && ltName == "" && ltID == "" &&
-		r.Form.Get("InstanceId") == "" && !asgHasPrefix(r.Form, "MixedInstancesPolicy.") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError",
-			"Valid requests must contain either a LaunchTemplate, LaunchConfigurationName, "+
-				"InstanceId or MixedInstancesPolicy parameter.")
-
-		return
-	}
-
 	cfg := computedriver.AutoScalingGroupConfig{
 		Name:                    r.Form.Get("AutoScalingGroupName"),
 		MinSize:                 minSize,
@@ -144,9 +132,9 @@ func (h *Handler) createAutoScalingGroup(w http.ResponseWriter, r *http.Request)
 		LaunchTemplateName:      ltName,
 		LaunchTemplateID:        ltID,
 		LaunchTemplateVersion:   r.Form.Get("LaunchTemplate.Version"),
-		InstanceConfig: computedriver.InstanceConfig{
-			InstanceType: "t2.micro",
-		},
+		InstanceID:              r.Form.Get("InstanceId"),
+		MixedInstancesPolicy:    asgHasPrefix(r.Form, "MixedInstancesPolicy."),
+		RequireLaunchSource:     true,
 	}
 
 	if _, err := h.compute.CreateAutoScalingGroup(r.Context(), cfg); err != nil {
@@ -424,10 +412,4 @@ func (h *Handler) listASGs(r *http.Request) ([]computedriver.AutoScalingGroup, e
 	}
 
 	return groups, nil
-}
-
-func writeASGErr(w http.ResponseWriter, err error) {
-	// A FailedPrecondition from the ASG driver is a delete blocked by live
-	// instances (no ForceDelete); AWS answers that with ResourceInUse (400).
-	writeErrWithNotFound(w, err, "AutoScalingGroupNotFound", "ResourceInUse")
 }

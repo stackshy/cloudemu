@@ -1,6 +1,10 @@
 package vpc
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+)
 
 // GCP Compute Engine networking REST shapes.
 
@@ -55,10 +59,7 @@ type networkListResponse struct {
 
 // secondaryRange is one alias IP range on a subnetwork (secondaryIpRanges[]),
 // the shape GKE VPC-native pods/services and Terraform secondary_ip_range use.
-type secondaryRange struct {
-	RangeName   string `json:"rangeName,omitempty"`
-	IPCIDRRange string `json:"ipCidrRange,omitempty"`
-}
+type secondaryRange = netdriver.GCPSecondaryRange
 
 type subnetworkRequest struct {
 	Name                  string           `json:"name"`
@@ -77,10 +78,6 @@ type subnetworkRequest struct {
 	// Fingerprint is the concurrency token a caller echoes back on patch; GCP
 	// rejects a patch whose fingerprint no longer matches the live resource.
 	Fingerprint string `json:"fingerprint,omitempty"`
-	// flowLogs is the flow log settings to store, as JSON, set by the provider's
-	// check.
-	// It is empty when the body has none or clears them.
-	flowLogs string
 }
 
 type subnetworkResponse struct {
@@ -199,20 +196,61 @@ func (f *firewallRequest) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
+	nulls, err := nullFields(b)
+	f.nulls = nulls
+
+	return err
+}
+
+// nullFields returns the names of the fields a body sets to null.
+func nullFields(b []byte) (map[string]bool, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(b, &fields); err != nil {
-		return err
+		return nil, err
 	}
 
-	f.nulls = map[string]bool{}
+	nulls := map[string]bool{}
 
 	for name, raw := range fields {
 		if string(raw) == jsonNull {
-			f.nulls[name] = true
+			nulls[name] = true
 		}
 	}
 
-	return nil
+	return nulls, nil
+}
+
+// UnmarshalJSON reads a null description as an empty one, which clears it.
+func (n *networkRequest) UnmarshalJSON(b []byte) error {
+	type plain networkRequest
+
+	if err := json.Unmarshal(b, (*plain)(n)); err != nil {
+		return err
+	}
+
+	nulls, err := nullFields(b)
+	if nulls["description"] {
+		n.Description = new(string)
+	}
+
+	return err
+}
+
+// UnmarshalJSON reads null secondaryIpRanges as an empty list, which removes
+// them.
+func (s *subnetworkRequest) UnmarshalJSON(b []byte) error {
+	type plain subnetworkRequest
+
+	if err := json.Unmarshal(b, (*plain)(s)); err != nil {
+		return err
+	}
+
+	nulls, err := nullFields(b)
+	if nulls["secondaryIpRanges"] {
+		s.SecondaryIPRanges = []secondaryRange{}
+	}
+
+	return err
 }
 
 type firewallRule struct {
@@ -254,4 +292,13 @@ type firewallListResponse struct {
 	Items         []firewallResponse `json:"items"`
 	SelfLink      string             `json:"selfLink"`
 	NextPageToken string             `json:"nextPageToken,omitempty"`
+}
+
+// derefStr returns the string p points to, or "" when it is nil.
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+
+	return *p
 }

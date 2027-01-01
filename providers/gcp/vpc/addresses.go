@@ -1,16 +1,20 @@
 package vpc
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"hash/fnv"
 	"net"
+	"slices"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the reserved-address capability.
@@ -41,53 +45,91 @@ func cloneAddress(a *driver.GCPAddress) driver.GCPAddress {
 }
 
 // InsertGCPAddress stores a new reserved address and stamps its
-// labelFingerprint from the labels it was created with.
-func (m *Mock) InsertGCPAddress(_ context.Context, addr driver.GCPAddress) error {
+// labelFingerprint from the labels it was created with. An INTERNAL regional
+// address leases its IP in its subnetwork: the one it names, or the first free.
+// A VPC_PEERING address with no address gets the first free aligned range.
+// Naming the ephemeral IP of a resource promotes that IP to the address.
+//
+//cloudemu:operation compute
+func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) error {
 	obj, err := addressObject(addr.Body)
 	if err != nil {
 		return err
 	}
 
+	m.addrMu.Lock()
+	defer m.addrMu.Unlock()
+
+	key := addressKey(addr.Project, addr.Scope, addr.Name)
+	if m.addresses.Has(key) {
+		return addressExists(addr.Name)
+	}
+
+	if err := checkNewAddress(&addr, obj); err != nil {
+		return err
+	}
+
+	if needsPeeringRange(obj) {
+		m.rangeMu.Lock()
+		defer m.rangeMu.Unlock()
+
+		if pickErr := m.pickPeeringRange(addr.Project, obj); pickErr != nil {
+			return pickErr
+		}
+	}
+
+	ctx = scope.WithProject(ctx, addr.Project)
+	subnet := internalAddressSubnet(&addr, obj)
+
+	if subnet != "" {
+		obj[fieldAddress], err = m.reserveAddress(ctx, subnet, str(obj, fieldAddress), addressPath(&addr),
+			str(obj, "purpose") == purposeSharedVIP)
+		if err != nil {
+			return err
+		}
+
+		setDefault(obj, fieldStatus, statusReserved)
+	}
+
 	obj[fieldLabelFingerprint] = addressLabelFingerprint(labelsOf(obj))
+	obj[fieldCreated] = m.nowStamp()
 
 	body, err := json.Marshal(obj)
 	if err != nil {
+		_ = m.releaseAddress(ctx, subnet, str(obj, fieldAddress), addressPath(&addr))
 		return cerrors.Newf(cerrors.Internal, "encode address %q: %v", addr.Name, err)
 	}
 
 	stored := addr
 	stored.Body = body
-
-	if !m.addresses.SetIfAbsent(addressKey(addr.Project, addr.Scope, addr.Name), &stored) {
-		return cerrors.Newf(cerrors.AlreadyExists, "The resource 'addresses/%s' already exists", addr.Name)
-	}
+	m.addresses.Set(key, &stored)
 
 	return nil
 }
 
 // GetGCPAddress returns the named address, or NotFound.
-func (m *Mock) GetGCPAddress(_ context.Context, project, scope, name string) (*driver.GCPAddress, error) {
-	a, ok := m.addresses.Get(addressKey(project, scope, name))
+func (m *Mock) GetGCPAddress(ctx context.Context, project, addrScope, name string) (*driver.GCPAddress, error) {
+	a, ok := m.addresses.Get(addressKey(project, addrScope, name))
 	if !ok {
 		return nil, addressNotFound(name)
 	}
 
-	out := cloneAddress(a)
+	out := m.withUsage(ctx, a)
 
 	return &out, nil
 }
 
-// ListGCPAddresses returns a project's addresses in scope (every scope when
-// scope is empty; every project's when project is empty), ordered by scope then
+// ListGCPAddresses returns a project's addresses in addrScope (every scope
+// when it is empty; every project's when project is empty), ordered by scope then
 // name.
-func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]driver.GCPAddress, error) {
+func (m *Mock) ListGCPAddresses(ctx context.Context, project, addrScope string) ([]driver.GCPAddress, error) {
 	matched := m.addresses.Filter(func(_ string, a *driver.GCPAddress) bool {
-		return (project == "" || a.Project == project) && (scope == "" || a.Scope == scope)
+		return (project == "" || a.Project == project) && (addrScope == "" || a.Scope == addrScope)
 	})
 
 	out := make([]driver.GCPAddress, 0, len(matched))
 	for _, a := range matched {
-		out = append(out, cloneAddress(a))
+		out = append(out, m.withUsage(ctx, a))
 	}
 
 	sort.Slice(out, func(i, j int) bool {
@@ -101,10 +143,75 @@ func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]dri
 	return out, nil
 }
 
-// DeleteGCPAddress removes the named address, or returns NotFound.
-func (m *Mock) DeleteGCPAddress(_ context.Context, project, scope, name string) error {
-	if !m.addresses.Delete(addressKey(project, scope, name)) {
+// DeleteGCPAddress removes the named address, or returns NotFound. An
+// internal address another resource uses is refused with GCPReasonResourceInUse.
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name string) error {
+	key := addressKey(project, addrScope, name)
+
+	// Compute Engine is asked before the lock is taken.
+	if err := m.checkAddressFree(ctx, key); err != nil {
+		return err
+	}
+
+	m.addrMu.Lock()
+	defer m.addrMu.Unlock()
+
+	a, ok := m.addresses.Get(key)
+	if !ok {
 		return addressNotFound(name)
+	}
+
+	if obj, err := addressObject(a.Body); err == nil {
+		if subnet := internalAddressSubnet(a, obj); subnet != "" {
+			err := m.releaseAddress(scope.WithProject(ctx, project), subnet, str(obj, fieldAddress), addressPath(a))
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	if !m.addresses.Delete(key) {
+		return addressNotFound(name)
+	}
+
+	return nil
+}
+
+// checkAddressFree refuses to give up an address an instance has as external IP.
+func (m *Mock) checkAddressFree(ctx context.Context, key string) error {
+	a, ok := m.addresses.Get(key)
+	if !ok || m.instances == nil {
+		return nil
+	}
+
+	obj, err := addressObject(a.Body)
+	if err != nil || str(obj, fieldAddress) == "" {
+		return nil //nolint:nilerr // a body without an IP is no address in use
+	}
+
+	instances, err := m.instances.DescribeInstances(scope.WithProject(ctx, a.Project), nil, nil)
+	if err != nil {
+		return err
+	}
+
+	path := addressPath(a)
+	if a.Scope == driver.GCPScopeGlobal {
+		path = "projects/" + a.Project + "/global/addresses/" + a.Name
+	}
+
+	for i := range instances {
+		tags := instances[i].Tags
+		uses := func(ac computedriver.GCPAccessConfig) bool { return ac.NatIP == str(obj, fieldAddress) }
+
+		if slices.ContainsFunc(computedriver.GCPAccessConfigsOf(tags), uses) {
+			return driver.GCPInUse{
+				Kind: "address", Resource: path,
+				User: "projects/" + a.Project + "/zones/" + tags[computedriver.GCPZoneTag] +
+					"/instances/" + cmp.Or(tags[computedriver.GCPNameTag], instances[i].ID),
+			}.Refusal("")
+		}
 	}
 
 	return nil
@@ -124,6 +231,8 @@ func (m *Mock) AllocateGCPAddressIP(_ context.Context) (string, error) {
 
 // SetGCPAddressLabels replaces an address's labels under the store lock, so the
 // fingerprint check and the write are atomic against a concurrent setLabels.
+//
+//cloudemu:operation compute
 func (m *Mock) SetGCPAddressLabels(_ context.Context, project, scope, name string,
 	labels map[string]string, fingerprint string,
 ) error {
@@ -137,7 +246,7 @@ func (m *Mock) SetGCPAddressLabels(_ context.Context, project, scope, name strin
 		}
 
 		if fingerprint == "" || !driver.GCPSameFingerprint(fingerprint, addressLabelFingerprint(labelsOf(obj))) {
-			opErr = cerrors.New(cerrors.FailedPrecondition,
+			opErr = cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
 				"Labels fingerprint either invalid or resource labels have changed")
 
 			return a
@@ -223,6 +332,10 @@ func addressLabelFingerprint(labels map[string]string) string {
 }
 
 // addressNotFound renders compute's not-found message for an address.
+func addressExists(name string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "The resource 'addresses/%s' already exists", name)
+}
+
 func addressNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "The resource 'addresses/%s' was not found", name)
 }

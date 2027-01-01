@@ -13,7 +13,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -114,7 +114,7 @@ func TestExistingLegacyNetworkKeepsIPv4Range(t *testing.T) {
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC}))
 	t.Cleanup(ts.Close)
 
-	_, err := cloudP.VPC.CreateVPC(projectctx.WithProject(context.Background(), testProject), netdriver.VPCConfig{
+	_, err := cloudP.VPC.CreateVPC(scope.WithProject(context.Background(), testProject), netdriver.VPCConfig{
 		CIDRBlock: "192.168.0.0/16",
 		Tags:      map[string]string{netdriver.GCPNetworkNameTag: "legacy", "cloudemu:gcpLegacyNet": "true"},
 	})

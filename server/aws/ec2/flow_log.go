@@ -121,17 +121,12 @@ func (h *Handler) describeFlowLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func toFlowLogXML(f *netdriver.FlowLog) flowLogXML {
-	status := f.Status
-	if status == "" {
-		status = "ACTIVE"
-	}
-
 	return flowLogXML{
 		FlowLogID:     f.ID,
 		ResourceID:    f.ResourceID,
 		ResourceType:  f.ResourceType,
 		TrafficType:   f.TrafficType,
-		FlowLogStatus: status,
+		FlowLogStatus: f.Status,
 		CreationTime:  f.CreatedAt,
 		Tags:          toTagItems(f.Tags),
 	}

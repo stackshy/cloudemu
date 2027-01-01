@@ -3,6 +3,7 @@ package vcn_test
 import (
 	"context"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -101,7 +102,7 @@ func TestVPCLifecycle(t *testing.T) {
 	found, err := m.DescribeVPCs(ctx, []string{info.ID})
 	require.NoError(t, err)
 	require.Len(t, found, 1)
-	assert.Equal(t, vcn.StateAvailable, found[0].State)
+	assert.Equal(t, driver.OCIStateAvailable, found[0].State)
 
 	require.NoError(t, m.DeleteVPC(ctx, info.ID))
 
@@ -516,7 +517,7 @@ func TestCompartmentScope(t *testing.T) {
 
 	here := newVCN(t, m, vcnCIDR)
 	elsewhere := newVCN(t, m, "172.16.0.0/16")
-	m.SetScope(elsewhere.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, m.ChangeCompartment(t.Context(), elsewhere.ID, otherCompartment))
 
 	assert.Equal(t, testCompartment, m.Scope(here.ID).Compartment, "creates land in the default compartment")
 	assert.Equal(t, otherCompartment, m.Scope(elsewhere.ID).Compartment)
@@ -572,6 +573,39 @@ func TestSecurityGroupRules(t *testing.T) {
 	err = m.AddIngressRule(ctx, "ocid1.networksecuritygroup.oc1.iad.missing", rule)
 	require.Error(t, err)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
+}
+
+// Only a rule that names no source of any kind is open to every address.
+func TestSecurityGroupRuleDefaultSource(t *testing.T) {
+	m := newMock(t)
+	ctx := t.Context()
+
+	nsg, err := m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "web", VPCID: newVCN(t, m, vcnCIDR).ID})
+	require.NoError(t, err)
+
+	rules := []driver.SecurityRule{
+		{Protocol: "tcp", FromPort: 22, ToPort: 22, ReferencedGroupID: nsg.ID},
+		{Protocol: "tcp", FromPort: 22, ToPort: 22, IPv6CIDR: "2001:db8::/32"},
+		{Protocol: "tcp", FromPort: 22, ToPort: 22, PrefixListID: "pl-1"},
+		{Protocol: "tcp", FromPort: 22, ToPort: 22},
+	}
+	for _, rule := range rules {
+		require.NoError(t, m.AddIngressRule(ctx, nsg.ID, rule))
+		require.NoError(t, m.AddEgressRule(ctx, nsg.ID, rule))
+	}
+
+	got, err := m.GetNSG(ctx, nsg.ID)
+	require.NoError(t, err)
+
+	want := slices.Clone(rules)
+	want[3].CIDR = "0.0.0.0/0"
+	assert.Equal(t, want, got.IngressRules)
+	assert.Equal(t, want, got.EgressRules)
+
+	for _, rule := range rules {
+		require.NoError(t, m.RemoveIngressRule(ctx, nsg.ID, rule))
+		require.NoError(t, m.RemoveEgressRule(ctx, nsg.ID, rule))
+	}
 }
 
 func TestSecurityGroupDeleteRefusesWithMembers(t *testing.T) {
@@ -761,6 +795,38 @@ func TestReplaceRoutesRejectsTheWholeSetOnOneBadRule(t *testing.T) {
 	}))
 }
 
+// TestReplaceRoutesNamesTheTargetType checks a rule without a target type is
+// stored with the one its target OCID names, as CreateRoute stores it.
+func TestReplaceRoutesNamesTheTargetType(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	parent := newVCN(t, m, vcnCIDR)
+
+	table, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: parent.ID})
+	require.NoError(t, err)
+
+	igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, igw.ID, parent.ID))
+
+	service, err := m.CreateVPCEndpoint(ctx, driver.VPCEndpointConfig{VPCID: parent.ID, ServiceName: "all-services"})
+	require.NoError(t, err)
+
+	rules := []driver.Route{
+		{DestinationCIDR: "0.0.0.0/0", TargetID: igw.ID},
+		{DestinationCIDR: "172.16.0.0/12", TargetID: service.ID},
+	}
+	require.NoError(t, m.ReplaceRoutes(ctx, table.ID, rules))
+
+	tables, err := m.DescribeRouteTables(ctx, []string{table.ID})
+	require.NoError(t, err)
+	require.Len(t, tables, 1)
+	require.Len(t, tables[0].Routes, 2)
+	assert.Equal(t, "gateway", tables[0].Routes[0].TargetType)
+	assert.Equal(t, "service-gateway", tables[0].Routes[1].TargetType)
+	assert.Empty(t, rules[0].TargetType, "the caller's rules are not written to")
+}
+
 func TestSubnetTakesOneRouteTable(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -875,6 +941,31 @@ func TestInternetGatewayAttachment(t *testing.T) {
 	require.NoError(t, m.DeleteInternetGateway(ctx, igw.ID))
 }
 
+func TestOneInternetGatewayPerVCN(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	first := newVCN(t, m, vcnCIDR)
+	second := newVCN(t, m, vcnCIDR)
+
+	firstGW, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, firstGW.ID, first.ID))
+
+	secondGW, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	err = m.AttachInternetGateway(ctx, secondGW.ID, first.ID)
+	require.Error(t, err)
+	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	require.NoError(t, m.AttachInternetGateway(ctx, secondGW.ID, second.ID))
+
+	require.NoError(t, m.DetachInternetGateway(ctx, firstGW.ID, first.ID))
+
+	replacement, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, replacement.ID, first.ID))
+}
+
 func TestPublicIPAssignment(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -894,7 +985,7 @@ func TestPublicIPAssignment(t *testing.T) {
 
 	ip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
 	require.NoError(t, err)
-	assert.Equal(t, vcn.LifetimeReserved, ip.AllocationMethod)
+	assert.Equal(t, driver.OCILifetimeReserved, ip.AllocationMethod)
 
 	_, err = m.AssociateAddress(ctx, ip.AllocationID, driver.AssociateAddressInput{InstanceID: privateIPs[0].ID})
 	require.NoError(t, err)
@@ -910,6 +1001,49 @@ func TestPublicIPAssignment(t *testing.T) {
 
 	require.NoError(t, m.DisassociateAddress(ctx, privateIPs[0].ID))
 	require.NoError(t, m.ReleaseAddress(ctx, ip.AllocationID))
+}
+
+// TestRoutedGatewayStays: no gateway that a route rule targets can be detached
+// or deleted, until the rule is gone.
+func TestRoutedGatewayStays(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	parent := newVCN(t, m, vcnCIDR)
+
+	igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, igw.ID, parent.ID))
+
+	nat, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: parent.ID})
+	require.NoError(t, err)
+
+	service, err := m.CreateVPCEndpoint(ctx, driver.VPCEndpointConfig{
+		VPCID: parent.ID, ServiceName: "ocid1.service.oc1..objectstorage",
+	})
+	require.NoError(t, err)
+
+	table, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: parent.ID})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name, id string
+		remove   func() error
+	}{
+		{"internet gateway", igw.ID, func() error { return m.DetachInternetGateway(ctx, igw.ID, parent.ID) }},
+		{"NAT gateway", nat.ID, func() error { return m.DeleteNATGateway(ctx, nat.ID) }},
+		{"service gateway", service.ID, func() error { return m.DeleteVPCEndpoint(ctx, service.ID) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, m.CreateRoute(ctx, table.ID, "0.0.0.0/0", tc.id, ""))
+
+			err := tc.remove()
+			require.Error(t, err)
+			assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
+
+			require.NoError(t, m.DeleteRoute(ctx, table.ID, "0.0.0.0/0"))
+			require.NoError(t, tc.remove())
+		})
+	}
 }
 
 func TestPrivateIPs(t *testing.T) {
@@ -1091,7 +1225,7 @@ func TestServiceGateway(t *testing.T) {
 		ServiceName: "ocid1.service.oc1..objectstorage",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, vcn.EndpointTypeGateway, gw.EndpointType)
+	assert.Equal(t, driver.OCIEndpointTypeGateway, gw.EndpointType)
 
 	_, err = m.CreateVPCEndpoint(ctx, driver.VPCEndpointConfig{VPCID: parent.ID})
 	require.Error(t, err)

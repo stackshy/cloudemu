@@ -3,6 +3,9 @@ package aks
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestPurgeResourceGroup(t *testing.T) {
@@ -11,16 +14,16 @@ func TestPurgeResourceGroup(t *testing.T) {
 	count := int32(1)
 
 	for _, rg := range []string{"Cas1", "cas10"} {
-		_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
+		_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 			Subscription: "s1", ResourceGroup: rg, Name: "aks", Location: "eastus",
-			AgentPools: []AgentPoolInput{{Name: "sys", Count: &count, VMSize: "Standard_D2s_v3", Mode: "System"}},
+			AgentPools: []driver.AgentPoolInput{{Name: "sys", Count: &count, VMSize: "Standard_D2s_v3", Mode: "System"}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "s1", "cas1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
@@ -45,16 +48,16 @@ func TestPurgeResourceGroupStaysInSubscription(t *testing.T) {
 	count := int32(1)
 
 	for _, sub := range []string{"sub-a", "sub-b"} {
-		_, err := m.CreateOrUpdateCluster(ctx, ClusterInput{
+		_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 			Subscription: sub, ResourceGroup: "shared", Name: "aks-" + sub, Location: "eastus",
-			AgentPools: []AgentPoolInput{{Name: "sys", Count: &count, VMSize: "Standard_D2s_v3", Mode: "System"}},
+			AgentPools: []driver.AgentPoolInput{{Name: "sys", Count: &count, VMSize: "Standard_D2s_v3", Mode: "System"}},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "SUB-A", "Shared"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "SUB-A", ResourceGroup: "Shared"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

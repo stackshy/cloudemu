@@ -85,12 +85,15 @@ type StateMachine struct {
 
 // Version is a published, immutable snapshot of a state machine.
 type Version struct {
-	ARN          string
-	Description  string
-	Definition   string
-	RoleArn      string
-	RevisionID   string
-	CreationDate time.Time
+	ARN               string
+	Description       string
+	Definition        string
+	RoleArn           string
+	RevisionID        string
+	CreationDate      time.Time
+	LoggingConfigJSON string
+	TracingConfigJSON string
+	EncryptionCfgJSON string
 }
 
 // Alias is a named pointer to one or more state machine versions.
@@ -243,9 +246,9 @@ type MapRunCounts struct {
 	Total          int64
 }
 
-// MapRun models a distributed-map child-execution run. The emulator does not
-// interpret Amazon States Language, so Map Runs are not produced by executing a
-// state machine; SeedMapRun populates one for describe/list/update to operate on.
+// MapRun models a distributed-map child-execution run. An execution runs the
+// items of a distributed Map state itself and records no MapRun; SeedMapRun adds
+// one for describe, list and update to operate on.
 type MapRun struct {
 	ARN                        string
 	ExecutionArn               string
@@ -308,6 +311,8 @@ type ValidationResult struct {
 }
 
 // SFN is the interface a Step Functions backend implements.
+//
+//cloudemu:primary
 type SFN interface {
 	// State machines.
 	CreateStateMachine(ctx context.Context, in CreateStateMachineInput) (arn, versionArn string, created time.Time, err error)

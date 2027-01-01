@@ -94,7 +94,17 @@ func (m *Mock) GetEnvironment(_ context.Context, name string) (*driver.Environme
 func (m *Mock) UpdateEnvironment(_ context.Context, in *driver.UpdateEnvironmentInput) (*driver.Environment, error) {
 	var updated driver.Environment
 
-	ok := m.envs.Update(in.Name, func(e driver.Environment) driver.Environment {
+	found, err := m.envs.Mutate(in.Name, func(e *driver.Environment) error {
+		// The pair the environment would hold after the update has to be
+		// ordered, checked before anything is merged: a refused update changes
+		// nothing. A PATCH may send only one of the two counts.
+		if err := validateWorkerLimits(
+			workerLimitField(in.Config, e.Config, fieldMinWorkers),
+			workerLimitField(in.Config, e.Config, fieldMaxWorkers),
+		); err != nil {
+			return err
+		}
+
 		e.Config = copyConfig(e.Config)
 		if e.Config == nil {
 			e.Config = map[string]json.RawMessage{}
@@ -114,12 +124,16 @@ func (m *Mock) UpdateEnvironment(_ context.Context, in *driver.UpdateEnvironment
 		}
 
 		e.LastUpdatedAt = m.now()
-		updated = e
+		updated = *e
 
-		return e
+		return nil
 	})
-	if !ok {
+	if !found {
 		return nil, notFound(in.Name)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	out := copyEnv(&updated)

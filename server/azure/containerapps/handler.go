@@ -17,19 +17,16 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 const (
 	providerName      = "Microsoft.App"
 	typeEnvironments  = "managedEnvironments"
 	typeContainerApps = "containerApps"
-	typeLocations     = "locations"
-
-	subResOperationStatuses = "operationStatuses"
-	defaultLocation         = "eastus" // for the status URL of a resource without a location
 
 	// subResourceRevisions is the sub-resource segment for a container app's
 	// revisions (.../containerApps/{app}/revisions[/{rev}[/{action}]]).
@@ -41,71 +38,20 @@ const (
 	actionRestart    = "restart"
 )
 
-// Store is the minimal Container Apps backend the handler needs.
-// *containerapps.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateEnvironment(
-		ctx context.Context, sub, rg, name string, in containerapps.EnvironmentInput,
-	) (containerapps.Environment, bool, error)
-	UpdateEnvironment(
-		ctx context.Context, sub, rg, name string,
-		change func(containerapps.Environment) (containerapps.EnvironmentInput, error),
-	) (containerapps.Environment, error)
-	GetEnvironment(ctx context.Context, sub, rg, name string) (containerapps.Environment, error)
-	DeleteEnvironment(ctx context.Context, sub, rg, name string) (bool, error)
-	ListEnvironmentsByResourceGroup(ctx context.Context, sub, rg string) ([]containerapps.Environment, error)
-	ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]containerapps.Environment, error)
-
-	CreateOrUpdateApp(
-		ctx context.Context, sub, rg, name string, in *containerapps.AppInput,
-	) (containerapps.ContainerApp, bool, error)
-	UpdateApp(
-		ctx context.Context, sub, rg, name string,
-		change func(containerapps.ContainerApp) (*containerapps.AppInput, error),
-	) (containerapps.ContainerApp, error)
-	GetApp(ctx context.Context, sub, rg, name string) (containerapps.ContainerApp, error)
-	DeleteApp(ctx context.Context, sub, rg, name string) (bool, error)
-	ListAppsByResourceGroup(ctx context.Context, sub, rg string) ([]containerapps.ContainerApp, error)
-	ListAppsBySubscription(ctx context.Context, sub string) ([]containerapps.ContainerApp, error)
-	ListAppSecrets(ctx context.Context, sub, rg, name string) ([]containerapps.AppSecret, error)
-
-	ListRevisions(ctx context.Context, sub, rg, app string) ([]containerapps.Revision, error)
-	GetRevision(ctx context.Context, sub, rg, app, rev string) (containerapps.Revision, error)
-	ActivateRevision(ctx context.Context, sub, rg, app, rev string) error
-	DeactivateRevision(ctx context.Context, sub, rg, app, rev string) error
-	RestartRevision(ctx context.Context, sub, rg, app, rev string) error
-
-	PutDaprComponent(
-		ctx context.Context, sub, rg, env string, c *containerapps.DaprComponent,
-	) (containerapps.DaprComponent, error)
-	GetDaprComponent(ctx context.Context, sub, rg, env, name string) (containerapps.DaprComponent, error)
-	DeleteDaprComponent(ctx context.Context, sub, rg, env, name string) (bool, error)
-	ListDaprComponents(ctx context.Context, sub, rg, env string) ([]containerapps.DaprComponent, error)
-
-	PutEnvStorage(ctx context.Context, sub, rg, env string, s *containerapps.EnvStorage) (containerapps.EnvStorage, error)
-	GetEnvStorage(ctx context.Context, sub, rg, env, name string) (containerapps.EnvStorage, error)
-	DeleteEnvStorage(ctx context.Context, sub, rg, env, name string) (bool, error)
-	ListEnvStorages(ctx context.Context, sub, rg, env string) ([]containerapps.EnvStorage, error)
-
-	JobStore
-
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.App ARM requests.
 type Handler struct {
-	store Store
+	store driver.ContainerApps
 }
 
 // New returns a Container Apps handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ContainerApps) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a Microsoft.App managedEnvironments,
+// claims reports whether r targets a Microsoft.App managedEnvironments,
 // containerApps, jobs or operation status URL. Provider and type are matched case-insensitively because
 // SDK URL templates and hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || !strings.EqualFold(rp.Provider, providerName) {
 		return false
@@ -113,24 +59,26 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.ResourceType, typeEnvironments) ||
 		strings.EqualFold(rp.ResourceType, typeContainerApps) ||
-		strings.EqualFold(rp.ResourceType, typeJobs) ||
-		isOperationStatus(&rp)
+		strings.EqualFold(rp.ResourceType, typeJobs)
 }
 
-func isOperationStatus(rp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(rp.ResourceType, typeLocations) && strings.EqualFold(rp.SubResource, subResOperationStatuses)
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeEnvironments,
+		typeContainerApps,
+		typeJobs,
+	)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
 	switch {
-	case isOperationStatus(&rp):
-		serveOperationStatus(w, r, &rp)
 	case strings.EqualFold(rp.ResourceType, typeEnvironments):
 		h.serveEnvironment(w, r, &rp)
 	case strings.EqualFold(rp.ResourceType, typeJobs):
@@ -138,12 +86,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.serveApp(w, r, &rp)
 	}
-}
-
-// PurgeResourceGroup deletes every Container Apps resource under sub/rg so a
-// resource-group delete cascades into them (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) serveEnvironment(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -175,13 +117,13 @@ func (h *Handler) serveEnvironment(w http.ResponseWriter, r *http.Request, rp *a
 	case http.MethodDelete:
 		h.deleteEnvironment(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) putEnvironment(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -197,7 +139,7 @@ func (h *Handler) putEnvironment(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	writePut(w, r, rp, created, env.Location, toEnvResponse(&env))
+	writePut(w, r, created, toEnvResponse(&env))
 }
 
 // patchEnvironment serves ManagedEnvironments.Update, a JSON merge patch.
@@ -208,10 +150,10 @@ func (h *Handler) patchEnvironment(w http.ResponseWriter, r *http.Request, rp *a
 	}
 
 	env, err := h.store.UpdateEnvironment(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		func(cur containerapps.Environment) (containerapps.EnvironmentInput, error) {
+		func(cur driver.Environment) (driver.EnvironmentInput, error) {
 			var merged envRequest
 			if err := applyPatch(toEnvResponse(&cur), patch, &merged); err != nil {
-				return containerapps.EnvironmentInput{}, err
+				return driver.EnvironmentInput{}, err
 			}
 
 			return toEnvInput(&merged), nil
@@ -237,7 +179,7 @@ func (h *Handler) getEnvironment(w http.ResponseWriter, r *http.Request, rp *azu
 func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	existed, err := h.store.DeleteEnvironment(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if cerrors.IsFailedPrecondition(err) {
-		azurearm.WriteError(w, http.StatusConflict, codeEnvInUse, cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonManagedEnvironmentHasContainerApps))
 		return
 	}
 
@@ -284,13 +226,13 @@ func (h *Handler) serveApp(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	case http.MethodDelete:
 		h.deleteApp(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) putApp(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -307,7 +249,7 @@ func (h *Handler) putApp(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	writePut(w, r, rp, created, app.Location, toAppResponse(&app))
+	writePut(w, r, created, toAppResponse(&app))
 }
 
 // patchApp serves ContainerApps.Update, a JSON merge patch.
@@ -323,7 +265,7 @@ func (h *Handler) patchApp(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	}
 
 	app, err := h.store.UpdateApp(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		func(cur containerapps.ContainerApp) (*containerapps.AppInput, error) {
+		func(cur driver.ContainerApp) (*driver.AppInput, error) {
 			body := toAppResponse(&cur)
 			if cfg := body.Properties.Configuration; cfg != nil {
 				// A read hides the values, but the stored ones must stay.
@@ -351,7 +293,7 @@ func (h *Handler) patchApp(w http.ResponseWriter, r *http.Request, rp *azurearm.
 // NotFound is the environment it names.
 func writeEnvironmentErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, codeEnvNotFound, cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonManagedEnvironmentNotFound))
 		return
 	}
 
@@ -361,8 +303,8 @@ func writeEnvironmentErr(w http.ResponseWriter, err error) {
 // writePutErr maps a rejected create or update. A changed location is ARM's
 // InvalidResourceLocation.
 func writePutErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, containerapps.ErrLocationMismatch) {
-		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", cerrors.Message(err))
+	if errors.Is(err, driver.ErrLocationMismatch) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
 		return
 	}
 
@@ -373,7 +315,7 @@ func writePutErr(w http.ResponseWriter, err error) {
 // that returns secret values (azurerm_container_app reads them here).
 func (h *Handler) listAppSecrets(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -386,7 +328,7 @@ func (h *Handler) listAppSecrets(w http.ResponseWriter, r *http.Request, rp *azu
 	writeSecrets(w, secrets)
 }
 
-func writeSecrets(w http.ResponseWriter, secrets []containerapps.AppSecret) {
+func writeSecrets(w http.ResponseWriter, secrets []driver.AppSecret) {
 	out := toAppSecrets(secrets, true)
 	if out == nil {
 		out = []appSecret{}
@@ -396,7 +338,7 @@ func writeSecrets(w http.ResponseWriter, secrets []containerapps.AppSecret) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func (h *Handler) getApp(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -446,7 +388,7 @@ func (h *Handler) serveRevision(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -461,7 +403,7 @@ func (h *Handler) serveRevision(w http.ResponseWriter, r *http.Request, rp *azur
 
 func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -484,7 +426,7 @@ func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, rp *azur
 // content terminates the SDK call.
 func (h *Handler) revisionAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -498,7 +440,7 @@ func (h *Handler) revisionAction(w http.ResponseWriter, r *http.Request, rp *azu
 	case actionRestart:
 		err = h.store.RestartRevision(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unknown revision action")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown revision action"))
 		return
 	}
 
@@ -522,7 +464,7 @@ func writeList[T, R any](
 	project func(*T) R,
 ) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -552,36 +494,14 @@ func writeList[T, R any](
 
 // writePut answers a createOrUpdate: 200 for a replace, and 201 with the URL of
 // the finished operation for a create.
-func writePut(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, created bool, location string, body any) {
+func writePut(w http.ResponseWriter, r *http.Request, created bool, body any) {
 	if !created {
 		azurearm.WriteJSON(w, http.StatusOK, body)
 		return
 	}
 
-	location = strings.ToLower(strings.ReplaceAll(location, " ", ""))
-	if location == "" {
-		location = defaultLocation
-	}
-
-	w.Header().Set("Azure-AsyncOperation",
-		azurearm.OperationStatusURL(r, rp.Subscription, providerName, location, idgen.UUID()))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	azurearm.WriteJSON(w, http.StatusCreated, body)
-}
-
-// serveOperationStatus answers the poll of a create. The work was done before
-// the create replied, so it always reports Succeeded.
-func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
-		"id":     r.URL.Path,
-		"name":   rp.SubResourceName,
-		"status": "Succeeded",
-	})
 }
 
 // writeDeleteStatus emits the ARM idempotent-delete status: 200 when a resource

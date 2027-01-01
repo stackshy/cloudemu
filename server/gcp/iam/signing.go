@@ -7,15 +7,11 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
-)
 
-// maxJwtLifetime is how far in the future signJwt accepts an exp claim.
-const maxJwtLifetime = 12 * time.Hour
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+)
 
 // signBlob answers both signBlob methods, which share one path: the
 // iamcredentials.googleapis.com one takes payload and returns signedBlob, the
@@ -71,8 +67,13 @@ func (h *Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) 
 		return
 	}
 
-	if msg := validateJwtPayload(body.Payload, h.clock.Now()); msg != "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return
+	}
+
+	if err := rules.CheckJWTClaimsGCP(r.Context(), body.Payload); err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -100,8 +101,13 @@ func (h *Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) 
 // signingKey returns the key that signs for the account, or writes the error
 // and returns ok false. A disabled account cannot sign.
 func (h *Handler) signingKey(w http.ResponseWriter, r *http.Request, email string) (keyID string, priv *rsa.PrivateKey, ok bool) {
-	if h.isDisabled(email) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Service account "+email+" is disabled.")
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return "", nil, false
+	}
+
+	if err := rules.CheckAccountEnabledGCP(r.Context(), email); err != nil {
+		writeCErr(w, err)
 		return "", nil, false
 	}
 
@@ -111,8 +117,8 @@ func (h *Handler) signingKey(w http.ResponseWriter, r *http.Request, email strin
 		return "", nil, false
 	}
 
-	if h.isKeyDisabled(keyID) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "The signing key is disabled.")
+	if err := rules.CheckKeyEnabledGCP(r.Context(), keyID); err != nil {
+		writeCErr(w, err)
 		return "", nil, false
 	}
 
@@ -126,21 +132,28 @@ func (h *Handler) ensureSystemKey(ctx context.Context, email string) (string, *r
 		return id, priv, err
 	}
 
-	// The lock spans the second lookup and the insert, so concurrent first
-	// signatures agree on one key.
-	h.systemKeyMu.Lock()
-	defer h.systemKeyMu.Unlock()
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	maker, makes := h.iam.(iamdriver.GCPKeyMaker)
 
-	if id, priv, err := h.findSystemKey(ctx, email); err != nil || priv != nil {
-		return id, priv, err
+	if !ok || !makes {
+		return "", nil, errNoKeyImporter
 	}
 
-	k, privPEM, err := h.mintKey(ctx, email, keyAlgRSA2048, keyTypeSystemManaged)
+	// The candidate is made outside any lock; the provider keeps the first one
+	// stored, so concurrent first signatures agree on one key.
+	keyID, _, stored, err := maker.NewServiceAccountKeyMaterial(iamdriver.GCPKeyAlgRSA2048, keyTypeSystemManaged)
 	if err != nil {
 		return "", nil, err
 	}
 
-	return k.AccessKeyID, privateKeyFromPEM(privPEM), nil
+	k, err := s.EnsureSystemManagedKey(ctx, email, keyID, stored)
+	if err != nil {
+		return "", nil, err
+	}
+
+	priv, err := parsePrivateKey(k.SecretAccessKey)
+
+	return k.AccessKeyID, priv, err
 }
 
 // findSystemKey returns the account's Google-managed key, or a nil key when it
@@ -168,32 +181,6 @@ func signRS256(priv *rsa.PrivateKey, data []byte) ([]byte, error) {
 	sum := sha256.Sum256(data)
 
 	return rsa.SignPKCS1v15(rand.Reader, priv, crypto.SHA256, sum[:])
-}
-
-// validateJwtPayload returns the 400 message for a payload signJwt refuses, or
-// "". The payload must be a JSON object, and exp, when present, an integer
-// timestamp that is not in the past and at most 12 hours ahead.
-func validateJwtPayload(payload string, now time.Time) string {
-	var claims map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(payload), &claims); err != nil || claims == nil {
-		return "The payload must be a serialized JSON object that contains a JWT Claims Set."
-	}
-
-	raw, ok := claims["exp"]
-	if !ok {
-		return ""
-	}
-
-	exp, err := strconv.ParseInt(string(raw), 10, 64)
-	if err != nil {
-		return "The exp claim must be an integer timestamp."
-	}
-
-	if exp < now.Unix() || exp > now.Add(maxJwtLifetime).Unix() {
-		return "The exp claim must not be in the past and must be no more than 12 hours in the future."
-	}
-
-	return ""
 }
 
 // decodeProtoBytes decodes a JSON-encoded bytes field, which Google APIs accept

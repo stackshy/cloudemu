@@ -96,9 +96,9 @@ func TestListFilterVariantsAndErrors(t *testing.T) {
 	}
 
 	_, _, err = m.ListResolverEndpoints(ctx, driver.ListOptions{NextToken: "not-a-token"})
-	var typed *driver.TypedError
+	var typed *cerrors.Error
 	require.ErrorAs(t, err, &typed)
-	assert.Equal(t, driver.ExceptionInvalidNextToken, typed.Exception)
+	assert.Equal(t, driver.ExceptionInvalidNextToken, typed.Reason)
 }
 
 func TestListMaxResultsBoundsPerOperation(t *testing.T) {

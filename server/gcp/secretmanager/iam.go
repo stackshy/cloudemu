@@ -2,9 +2,11 @@ package secretmanager
 
 import (
 	"net/http"
+	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // getIamPolicy serves secrets/{id}:getIamPolicy. CloudEmu does not enforce IAM;
@@ -16,7 +18,25 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	pol, err := h.gcp.GetSecretIAMPolicy(r.Context(), rt.secret)
+	var (
+		pol *secretsdriver.GCPIAMPolicy
+		err error
+	)
+
+	const option = "options.requestedPolicyVersion"
+
+	query := r.URL.Query()
+	if query.Has(option) {
+		version, parseErr := strconv.Atoi(query.Get(option))
+		if parseErr != nil {
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "requestedPolicyVersion must be an integer"))
+			return
+		}
+
+		pol, err = h.gcp.GetSecretIAMPolicyVersion(r.Context(), rt.secret, version)
+	} else {
+		pol, err = h.gcp.GetSecretIAMPolicy(r.Context(), rt.secret)
+	}
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -39,7 +59,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt *route
 
 	pol, err := h.gcp.SetSecretIAMPolicy(r.Context(), rt.secret, fromPolicyJSON(req.Policy))
 	if err != nil {
-		gcpiam.WriteErr(w, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

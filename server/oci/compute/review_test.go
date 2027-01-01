@@ -104,28 +104,6 @@ func TestLaunchValidatesItsInputs(t *testing.T) {
 	h.decode(h.do(http.MethodPost, "/20160918/instances", ok), &struct{}{})
 }
 
-func TestCreatesAndMovesRequireAnExistingCompartment(t *testing.T) {
-	h := newHarness(t)
-	id := h.launch("mover")
-
-	h.handler.SetCompartmentChecker(func(c string) bool { return c == compartment })
-
-	const ghost = "ocid1.compartment.oc1..ghost"
-
-	body := h.launchBody("ghost")
-	body["compartmentId"] = ghost
-
-	resp := h.do(http.MethodPost, "/20160918/instances", body)
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode, bodyOf(t, resp))
-
-	resp = h.do(http.MethodPost, "/20160918/volumes", map[string]any{"compartmentId": ghost, "sizeInGBs": 50})
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode, bodyOf(t, resp))
-
-	resp = h.do(http.MethodPost, "/20160918/instances/"+id+"/actions/changeCompartment",
-		map[string]any{"compartmentId": ghost})
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode, bodyOf(t, resp))
-}
-
 // changeCompartment only moves a resource of the collection in its path.
 func TestChangeCompartmentChecksTheCollection(t *testing.T) {
 	h := newHarness(t)

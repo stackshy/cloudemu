@@ -2,12 +2,16 @@ package scheduler_test
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/scheduler"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -569,7 +573,7 @@ func TestPatchUnrelatedFieldOnLegacyInvalidSchedule(t *testing.T) {
 		`"HTTPTarget":{"URI":"https://x.example","HTTPMethod":"POST"}}}}`)
 
 	m := newMock()
-	if err := m.Restore(ctx, snap); err != nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: snap}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 
@@ -584,5 +588,447 @@ func TestPatchUnrelatedFieldOnLegacyInvalidSchedule(t *testing.T) {
 
 	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, TimeZone: "Etc/UTC"}, []string{"timeZone"}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("PatchJob timeZone on invalid stored schedule err = %v, want InvalidArgument", err)
+	}
+}
+
+// TestPatchUnrelatedFieldOnLegacyInvalidTarget: a job stored with a body its
+// method forbids can still have other fields patched; touching its target is
+// validated.
+func TestPatchUnrelatedFieldOnLegacyInvalidTarget(t *testing.T) {
+	ctx := context.Background()
+	name := parent + "/jobs/legacy"
+
+	snap := []byte(`{"jobs":{"` + name + `":{"Name":"` + name + `","Schedule":"0 * * * *","State":"ENABLED",` +
+		`"HTTPTarget":{"URI":"https://x.example","HTTPMethod":"GET","Body":"aGk="}}}}`)
+
+	m := newMock()
+	if err := m.Restore(ctx, snapshot.Segment{State: snap}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, driver.JobConfig{Name: name, Description: "kept"}, []string{"description"})
+	if err != nil || got.Description != "kept" {
+		t.Fatalf("PatchJob description = %+v, %v; want success", got, err)
+	}
+
+	cfg := driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{URI: "https://y.example"}}
+	if _, err := m.PatchJob(ctx, cfg, []string{"http_target.uri"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob http_target.uri on a GET job with a body err = %v, want InvalidArgument", err)
+	}
+}
+
+// patchOne creates base, patches it with cfg under mask and returns the result.
+func patchOne(t *testing.T, base, cfg driver.JobConfig, mask ...string) *driver.Job {
+	t.Helper()
+
+	m := newMock()
+	ctx := context.Background()
+	base.Name, base.Schedule = parent+"/jobs/one", "0 * * * *"
+	cfg.Name = base.Name
+
+	if _, err := m.CreateJob(ctx, base); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, cfg, mask)
+	if err != nil {
+		t.Fatalf("PatchJob %v: %v", mask, err)
+	}
+
+	return got
+}
+
+// TestPatchNestedMask: a nested mask path changes that subfield only, for
+// every message a job holds.
+func TestPatchNestedMask(t *testing.T) {
+	pubsub := driver.JobConfig{PubsubTarget: &driver.PubsubTarget{
+		TopicName: "projects/p/topics/t", Data: []byte("d"), Attributes: map[string]string{"a": "1"},
+	}}
+
+	got := patchOne(t, pubsub, driver.JobConfig{PubsubTarget: &driver.PubsubTarget{Attributes: map[string]string{"b": "2"}}},
+		"pubsubTarget.attributes").PubsubTarget
+	if got.TopicName != "projects/p/topics/t" || string(got.Data) != "d" || len(got.Attributes) != 1 || got.Attributes["b"] != "2" {
+		t.Errorf("pubsubTarget = %+v, want only attributes changed", got)
+	}
+
+	appEngine := driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+		HTTPMethod: "PUT", RelativeURI: "/old", Headers: map[string]string{"X-Keep": "1"}, Body: []byte("b"),
+		AppEngineRouting: &driver.AppEngineRouting{Service: "web", Version: "v1"},
+	}}
+
+	ae := patchOne(t, appEngine, driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+		HTTPMethod: "POST", RelativeURI: "/new", AppEngineRouting: &driver.AppEngineRouting{Version: "v2"},
+	}}, "appEngineHttpTarget.relativeUri", "app_engine_http_target.app_engine_routing.version").AppEngineHTTPTarget
+	if ae.RelativeURI != "/new" || ae.HTTPMethod != "PUT" || ae.Headers["X-Keep"] != "1" || string(ae.Body) != "b" ||
+		*ae.AppEngineRouting != (driver.AppEngineRouting{Service: "web", Version: "v2"}) {
+		t.Errorf("appEngineHttpTarget = %+v routing %+v, want only relativeUri and version changed", ae, ae.AppEngineRouting)
+	}
+}
+
+// TestPatchNestedMaskClears: a masked subfield missing from the body is
+// cleared, back to its default where it has one.
+func TestPatchNestedMaskClears(t *testing.T) {
+	base := httpCfg("")
+	base.HTTPTarget.HTTPMethod = "PUT"
+	base.HTTPTarget.Body = []byte("b")
+	base.RetryConfig = &driver.RetryConfig{RetryCount: 3, MinBackoffDuration: "10s"}
+
+	got := patchOne(t, base, driver.JobConfig{}, "httpTarget.body", "httpTarget.httpMethod", "retryConfig.minBackoffDuration")
+	if got.HTTPTarget.Body != nil || got.HTTPTarget.HTTPMethod != "POST" || got.HTTPTarget.URI != base.HTTPTarget.URI {
+		t.Errorf("httpTarget = %+v, want body cleared, method POST, uri kept", got.HTTPTarget)
+	}
+
+	if got.RetryConfig.MinBackoffDuration != "5s" || got.RetryConfig.RetryCount != 3 {
+		t.Errorf("retryConfig = %+v, want default minBackoffDuration and retryCount kept", got.RetryConfig)
+	}
+
+	// Clearing a subfield of a message the job does not have adds nothing.
+	if got := patchOne(t, httpCfg(""), driver.JobConfig{}, "retryConfig.retryCount", "pubsubTarget.data"); got.RetryConfig != nil ||
+		got.PubsubTarget != nil {
+		t.Errorf("job gained %+v / %+v from cleared subfields", got.RetryConfig, got.PubsubTarget)
+	}
+}
+
+// TestPatchAuthToken: oauthToken and oidcToken are one oneof, so setting one
+// drops the other, and gcloud's --clear-auth-token (every subfield masked, none
+// sent) leaves no token.
+func TestPatchAuthToken(t *testing.T) {
+	base := httpCfg("")
+	base.HTTPTarget.OidcToken = &driver.OidcToken{ServiceAccountEmail: "a@x", Audience: "aud"}
+
+	patch := driver.JobConfig{HTTPTarget: &driver.HTTPTarget{OAuthToken: &driver.OAuthToken{ServiceAccountEmail: "b@x"}}}
+
+	got := patchOne(t, base, patch, "httpTarget.oauthToken.serviceAccountEmail").HTTPTarget
+	if got.OidcToken != nil || got.OAuthToken == nil || got.OAuthToken.ServiceAccountEmail != "b@x" {
+		t.Errorf("tokens = %+v / %+v, want only oauthToken", got.OAuthToken, got.OidcToken)
+	}
+
+	got = patchOne(t, base, driver.JobConfig{HTTPTarget: &driver.HTTPTarget{}},
+		"httpTarget.oauthToken.scope", "httpTarget.oauthToken.serviceAccountEmail",
+		"httpTarget.oidcToken.audience", "httpTarget.oidcToken.serviceAccountEmail").HTTPTarget
+	if got.OidcToken != nil || got.OAuthToken != nil {
+		t.Errorf("tokens = %+v / %+v, want none", got.OAuthToken, got.OidcToken)
+	}
+}
+
+// TestPatchMaskPaths: a path the Job does not have is refused and changes
+// nothing; output-only paths are ignored (AIP-203) and "*" replaces everything.
+func TestPatchMaskPaths(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	cfg := httpCfg(parent + "/jobs/mask")
+
+	if _, err := m.CreateJob(ctx, cfg); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	cfg.Description = "changed"
+
+	for _, path := range []string{
+		"noSuchField", "httpTarget.nope", "httpTarget.", "schedule.x", "retryConfig.nope", "pubsubTarget.nope",
+		"appEngineHttpTarget.appEngineRouting.nope", "httpTarget.oidcToken.nope", "httpTarget.headers.X-Keep",
+		"description_", "description__", "_description", "http_target_.uri", "http_target._uri",
+		"http_target.http__method", "http_target..uri", "",
+	} {
+		_, err := m.PatchJob(ctx, cfg, []string{"description", path})
+		if !cerrors.IsInvalidArgument(err) || !strings.Contains(cerrors.Message(err), path) {
+			t.Errorf("mask %q: err = %v, want InvalidArgument naming the path", path, err)
+		}
+	}
+
+	got, err := m.PatchJob(ctx, cfg, []string{"state", "userUpdateTime", "status.code", "name"})
+	if err != nil || got.Description != "" {
+		t.Fatalf("output-only mask = %+v, %v; want success and nothing changed", got, err)
+	}
+
+	got, err = m.PatchJob(ctx, cfg, []string{"*"})
+	if err != nil || got.Description != "changed" {
+		t.Fatalf("mask * = %+v, %v; want the job replaced", got, err)
+	}
+}
+
+// TestPatchAppEngineRoutingHostIgnored: appEngineRouting.host is output-only,
+// so masking it is a no-op and does not allocate nested messages.
+func TestPatchAppEngineRoutingHostIgnored(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	patchHost := func(name string) driver.JobConfig {
+		return driver.JobConfig{
+			Name: name,
+			AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+				AppEngineRouting: &driver.AppEngineRouting{Host: "evil.example"},
+			},
+		}
+	}
+
+	aeName := parent + "/jobs/ae-routing"
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: aeName, Schedule: "0 * * * *",
+		AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+			RelativeURI:      "/",
+			AppEngineRouting: &driver.AppEngineRouting{Service: "web"},
+		},
+	}); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, patchHost(aeName), []string{"appEngineHttpTarget.appEngineRouting.host"})
+	if err != nil || got.AppEngineHTTPTarget.AppEngineRouting.Host != "" || got.AppEngineHTTPTarget.AppEngineRouting.Service != "web" {
+		t.Fatalf("PatchJob host with routing = %+v, %v; want host empty and service web", got, err)
+	}
+
+	nilRoutingName := parent + "/jobs/ae-nil-routing"
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: nilRoutingName, Schedule: "0 * * * *",
+		AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/"},
+	}); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err = m.PatchJob(ctx, patchHost(nilRoutingName), []string{"app_engine_http_target.app_engine_routing.host"})
+	if err != nil || got.AppEngineHTTPTarget.AppEngineRouting != nil {
+		t.Fatalf("PatchJob host without routing = %+v, %v; want routing nil", got, err)
+	}
+
+	pubName := parent + "/jobs/pub-routing"
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: pubName, Schedule: "0 * * * *",
+		PubsubTarget: &driver.PubsubTarget{TopicName: "projects/p/topics/t"},
+	}); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err = m.PatchJob(ctx, patchHost(pubName), []string{"appEngineHttpTarget.appEngineRouting.host"})
+	if err != nil || got.AppEngineHTTPTarget != nil || got.PubsubTarget == nil {
+		t.Fatalf("PatchJob host on pubsub job = %+v, %v; want appEngineHttpTarget nil", got, err)
+	}
+}
+
+// TestPauseRequiresEnabled: only an ENABLED job can be paused, and a change of
+// state moves userUpdateTime. Resuming an ENABLED job keeps succeeding, because
+// Terraform's google provider calls :resume after every create.
+func TestPauseRequiresEnabled(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC))
+	m := scheduler.New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+	name := parent + "/jobs/state"
+
+	created, err := m.CreateJob(ctx, httpCfg(name))
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	clock.Advance(time.Minute)
+
+	same, err := m.ResumeJob(ctx, name)
+	if err != nil || same.State != driver.StateEnabled || !same.UserUpdateTime.Equal(created.UserUpdateTime) {
+		t.Fatalf("ResumeJob on an ENABLED job = %+v, %v; want it unchanged", same, err)
+	}
+
+	paused, err := m.PauseJob(ctx, name)
+	if err != nil || !paused.UserUpdateTime.Equal(clock.Now()) {
+		t.Fatalf("PauseJob = %+v, %v; want userUpdateTime %v", paused, err, clock.Now())
+	}
+
+	clock.Advance(time.Minute)
+
+	if _, err := m.PauseJob(ctx, name); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("second PauseJob err = %v, want FailedPrecondition", err)
+	}
+
+	resumed, err := m.ResumeJob(ctx, name)
+	if err != nil || resumed.State != driver.StateEnabled || !resumed.UserUpdateTime.Equal(clock.Now()) {
+		t.Fatalf("ResumeJob = %+v, %v; want ENABLED with userUpdateTime %v", resumed, err, clock.Now())
+	}
+}
+
+// TestSystemHeadersIgnoreCase: header names are case-insensitive. Cloud
+// Scheduler always sends its own User-Agent on an HTTP target, and defaults
+// Content-Type only when the user set none.
+func TestSystemHeadersIgnoreCase(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for i, tc := range []struct{ in, want map[string]string }{
+		{
+			map[string]string{"user-agent": "MyUA/1.0", "content-type": "application/json", "X-A": "1"},
+			map[string]string{"User-Agent": "Google-Cloud-Scheduler", "content-type": "application/json", "X-A": "1"},
+		},
+		{
+			map[string]string{"User-Agent": ""},
+			map[string]string{"User-Agent": "Google-Cloud-Scheduler", "Content-Type": "application/octet-stream"},
+		},
+	} {
+		cfg := httpCfg(fmt.Sprintf("%s/jobs/h%d", parent, i))
+		cfg.HTTPTarget.Headers, cfg.HTTPTarget.Body = tc.in, []byte("{}")
+
+		job, err := m.CreateJob(ctx, cfg)
+		if err != nil {
+			t.Fatalf("CreateJob: %v", err)
+		}
+
+		if !maps.Equal(job.HTTPTarget.Headers, tc.want) {
+			t.Errorf("headers %v stored as %v, want %v", tc.in, job.HTTPTarget.Headers, tc.want)
+		}
+	}
+
+	// An App Engine target keeps the user's User-Agent, without a second one.
+	ae, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: parent + "/jobs/ae", Schedule: "0 * * * *",
+		AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", Headers: map[string]string{"user-agent": "MyUA/1.0"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	if want := map[string]string{"user-agent": "MyUA/1.0"}; !maps.Equal(ae.AppEngineHTTPTarget.Headers, want) {
+		t.Errorf("App Engine headers = %v, want %v", ae.AppEngineHTTPTarget.Headers, want)
+	}
+}
+
+// TestUnknownHTTPMethodRejected: create and patch refuse a method that is no
+// HttpMethod name, for both targets that have one, and an unset one is POST.
+func TestUnknownHTTPMethodRejected(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	cfg := httpCfg(parent + "/jobs/method")
+	cfg.HTTPTarget.HTTPMethod = ""
+
+	job, err := m.CreateJob(ctx, cfg)
+	if err != nil || job.HTTPTarget.HTTPMethod != "POST" {
+		t.Fatalf("CreateJob without a method = %+v, %v; want POST", job, err)
+	}
+
+	for _, bad := range []driver.JobConfig{
+		{HTTPTarget: &driver.HTTPTarget{URI: "https://e.example", HTTPMethod: "2.5"}},
+		{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{HTTPMethod: "get"}},
+	} {
+		bad.Name = parent + "/jobs/bad"
+		if _, err := m.CreateJob(ctx, bad); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CreateJob err = %v, want InvalidArgument", err)
+		}
+
+		bad.Name = cfg.Name
+		if _, err := m.PatchJob(ctx, bad, nil); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("PatchJob err = %v, want InvalidArgument", err)
+		}
+	}
+}
+
+// TestPatchKeepsExactlyOneTarget: a masked patch that would leave a job with
+// zero or two targets is refused and leaves the stored job unchanged.
+func TestPatchKeepsExactlyOneTarget(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	name := parent + "/jobs/oneof"
+
+	base := driver.JobConfig{
+		Name:         name,
+		Schedule:     "0 * * * *",
+		PubsubTarget: &driver.PubsubTarget{TopicName: "projects/p/topics/t"},
+	}
+	if _, err := m.CreateJob(ctx, base); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	// Adding a second target leaves two targets.
+	two := driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{URI: "https://b.example"}}
+	if _, err := m.PatchJob(ctx, two, []string{"httpTarget.uri"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob adding second target err = %v, want InvalidArgument", err)
+	}
+
+	// Clearing the only target leaves zero targets.
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name}, []string{"pubsubTarget"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob clearing only target err = %v, want InvalidArgument", err)
+	}
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+
+	if got.PubsubTarget == nil || got.HTTPTarget != nil || got.AppEngineHTTPTarget != nil {
+		t.Fatalf("stored job changed by refused patch: %+v", got)
+	}
+
+	// A missing field on an absent target keeps the existing target intact.
+	kept, err := m.PatchJob(ctx, driver.JobConfig{Name: name}, []string{"httpTarget.uri"})
+	if err != nil || kept.PubsubTarget == nil || kept.HTTPTarget != nil {
+		t.Fatalf("PatchJob absent target field = %+v, %v; want pubsubTarget kept", kept, err)
+	}
+
+	// Switching targets by masking both the new and old target succeeds.
+	switched, err := m.PatchJob(ctx, two, []string{"httpTarget", "pubsubTarget"})
+	if err != nil || switched.HTTPTarget == nil || switched.PubsubTarget != nil {
+		t.Fatalf("PatchJob switch target = %+v, %v; want only httpTarget", switched, err)
+	}
+}
+
+// TestBodyRequiresCompatibleMethod: a request body is allowed only with POST,
+// PUT or PATCH on an HTTP target, and POST or PUT on an App Engine target, on
+// both create and the patched copy.
+func TestBodyRequiresCompatibleMethod(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name string
+		cfg  driver.JobConfig
+		ok   bool
+	}{
+		{"http GET body", driver.JobConfig{HTTPTarget: &driver.HTTPTarget{URI: "https://e.example", HTTPMethod: "GET", Body: []byte("b")}}, false},
+		{"http PATCH body", driver.JobConfig{HTTPTarget: &driver.HTTPTarget{URI: "https://e.example", HTTPMethod: "PATCH", Body: []byte("b")}}, true},
+		{"app engine PATCH body", driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", HTTPMethod: "PATCH", Body: []byte("b")}}, false},
+		{"app engine PUT body", driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", HTTPMethod: "PUT", Body: []byte("b")}}, true},
+		{"app engine default POST body", driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", Body: []byte("b")}}, true},
+	} {
+		tc.cfg.Name = parent + "/jobs/" + strings.ReplaceAll(tc.name, " ", "-")
+		tc.cfg.Schedule = "0 * * * *"
+
+		_, err := m.CreateJob(ctx, tc.cfg)
+		if tc.ok && err != nil {
+			t.Errorf("%s: CreateJob = %v, want ok", tc.name, err)
+		}
+
+		if !tc.ok && !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s: CreateJob = %v, want InvalidArgument", tc.name, err)
+		}
+	}
+
+	// Patching httpTarget.httpMethod to GET on a POST job with a body must fail
+	// and keep the stored job unchanged.
+	name := parent + "/jobs/body-patch"
+	base := httpCfg(name)
+	base.HTTPTarget.Body = []byte("keep")
+
+	if _, err := m.CreateJob(ctx, base); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{HTTPMethod: "GET"}},
+		[]string{"httpTarget.httpMethod"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob GET keeping body = %v, want InvalidArgument", err)
+	}
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil || got.HTTPTarget.HTTPMethod != "POST" || string(got.HTTPTarget.Body) != "keep" {
+		t.Fatalf("stored job after refused patch = %+v, %v", got, err)
+	}
+
+	// A masked-out incompatible body in the patch request is ignored.
+	ignored := driver.JobConfig{
+		Name: name, Description: "ok",
+		HTTPTarget: &driver.HTTPTarget{HTTPMethod: "GET", Body: []byte("ignored")},
+	}
+	if got, err = m.PatchJob(ctx, ignored, []string{"description"}); err != nil || got.Description != "ok" {
+		t.Fatalf("PatchJob description with ignored GET+body = %+v, %v", got, err)
+	}
+
+	// Changing to GET while clearing the body in the same mask succeeds.
+	cleared, err := m.PatchJob(ctx, driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{HTTPMethod: "GET"}},
+		[]string{"httpTarget.httpMethod", "httpTarget.body"})
+	if err != nil || cleared.HTTPTarget.HTTPMethod != "GET" || cleared.HTTPTarget.Body != nil {
+		t.Fatalf("PatchJob GET clearing body = %+v, %v", cleared, err)
 	}
 }

@@ -21,9 +21,10 @@
 package sql
 
 import (
-	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -58,10 +59,6 @@ const (
 
 	actionFailover      = "failover"
 	actionForceFailover = "forceFailoverAllowDataLoss"
-
-	// defaultServerVersion is the logical-server version Azure SQL synthesizes
-	// when a server create omits properties.version.
-	defaultServerVersion = "12.0"
 )
 
 // Handler serves Microsoft.Sql ARM requests against a relationaldb driver.
@@ -74,14 +71,8 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// PurgeResourceGroup deletes every logical server in the resource group, with
-// its databases and child resources, backing the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.db, subscription, resourceGroup)
-}
-
-// Matches returns true for ARM Microsoft.Sql server and managed-instance paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM Microsoft.Sql server and managed-instance paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -94,11 +85,16 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.ResourceType == resourceServers || rp.ResourceType == resourceManagedInstances
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceServers, resourceManagedInstances)
+}
+
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -214,8 +210,10 @@ func (h *Handler) serveDatabaseRoute(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	switch r.Method {
-	case http.MethodPut, http.MethodPatch:
+	case http.MethodPut:
 		h.putDatabase(w, r, rp, db)
+	case http.MethodPatch:
+		h.patchDatabase(w, r, rp, db)
 	case http.MethodGet:
 		h.getDatabase(w, r, rp, db)
 	case http.MethodDelete:
@@ -226,5 +224,5 @@ func (h *Handler) serveDatabaseRoute(w http.ResponseWriter, r *http.Request, rp 
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

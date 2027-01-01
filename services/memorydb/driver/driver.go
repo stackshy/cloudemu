@@ -7,28 +7,15 @@ package driver
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// NotFoundError reports that a resource an operation refers to does not exist.
-// Kind is the resource kind ("ACL", "SubnetGroup", "User"); the wire layer maps
-// it to the matching <Kind>NotFoundFault that the AWS SDK deserializes.
-type NotFoundError struct {
-	Kind string
-	Name string
-}
-
-// Error implements the error interface.
-func (e *NotFoundError) Error() string {
-	return fmt.Sprintf("%s %q not found", e.Kind, e.Name)
-}
-
-// Unwrap returns the canonical NotFound error.
-func (e *NotFoundError) Unwrap() error {
-	return cerrors.New(cerrors.NotFound, e.Error())
+// NotFound is the error of a resource of kind (such as Cluster or ACL) that an
+// operation refers to and that does not exist.
+func NotFound(kind, name string) error {
+	return cerrors.NewReasonf(cerrors.NotFound, kind+"NotFoundFault", "%s %q not found", kind, name)
 }
 
 // MemoryDB faults for a resource that cannot be deleted while it is in use.
@@ -38,16 +25,6 @@ const (
 	FaultInvalidParameterGroupState     = "InvalidParameterGroupStateFault"
 	FaultInvalidMultiRegionClusterState = "InvalidMultiRegionClusterStateFault"
 )
-
-// APIError tags a canonical error with the MemoryDB fault the wire layer
-// answers with.
-type APIError struct {
-	Fault string
-	Err   error
-}
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }
 
 // Cluster lifecycle statuses (a representative subset of MemoryDB's).
 const (
@@ -373,6 +350,7 @@ type EventFilter struct {
 // MemoryDB is the core capability every MemoryDB provider implements.
 //
 //nolint:interfacebloat // MemoryDB genuinely exposes this many control-plane operations.
+//cloudemu:primary
 type MemoryDB interface {
 	// Clusters
 	CreateCluster(ctx context.Context, cfg CreateClusterConfig) (*Cluster, error)

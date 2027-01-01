@@ -13,6 +13,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/redis/armredis/v3"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // newRedisFactory returns a client factory sharing the server behind
@@ -35,7 +37,7 @@ func newRedisFactory(t *testing.T) *armredis.ClientFactory {
 		},
 	}
 
-	cf, err := armredis.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armredis.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

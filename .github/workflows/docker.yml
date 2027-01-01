@@ -1,13 +1,28 @@
 name: Docker
 
 # Publish a container image to GHCR on every release tag. The image is the
-# standalone server (cmd/cloudemu serve) — see docs/standalone-server.md.
+# standalone server (cmd/cloudemu serve) — see docs/server.md.
 on:
   push:
     tags:
       - "v*"
 
 jobs:
+  # A release ships only a commit whose required checks passed.
+  ci-passed:
+    name: CI passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: the required checks passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-passed.sh "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"
+
   # :latest and :engines only move for the newest stable release, not for a
   # pre-release or a patch to an older line. dockerhub.yml follows the same rule.
   newest:
@@ -31,7 +46,7 @@ jobs:
           echo "is-newest=$is_newest" >>"$GITHUB_OUTPUT"
 
   publish:
-    needs: newest
+    needs: [newest, ci-passed]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -82,7 +97,6 @@ jobs:
             COMMIT=${{ github.sha }}
             DATE=${{ steps.date.outputs.date }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   # Batteries-included variant: the same wire server with the real data-plane
   # engines compiled in (contrib/server/Dockerfile). Separate job because GHA
@@ -90,7 +104,7 @@ jobs:
   # versioned :vX.Y.Z-engines / :X.Y-engines. It does NOT emit a plain :latest
   # (that belongs to the root in-memory image above).
   publish-engines:
-    needs: newest
+    needs: [newest, ci-passed]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -138,7 +152,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_name }}
           cache-from: type=gha,scope=engines
-          cache-to: type=gha,mode=max,scope=engines
 
   # Same images on Docker Hub. It runs last, so a Docker Hub problem never stops
   # the GHCR release.

@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // HTTPParameter is one extra header, query string or body parameter an
 // EventBridge connection sends with each request. A secret value is stored in
@@ -142,4 +145,20 @@ type APIDestinationUpdate struct {
 type APIDestinationFilter struct {
 	NamePrefix    string
 	ConnectionARN string
+}
+
+// Connections is an OPTIONAL capability, discovered by type assertion: the
+// connections and API destinations of AWS EventBridge.
+type Connections interface {
+	CreateConnection(ctx context.Context, cfg *ConnectionConfig) (*Connection, error)
+	DescribeConnection(ctx context.Context, name string) (*Connection, error)
+	UpdateConnection(ctx context.Context, upd *ConnectionUpdate) (*Connection, error)
+	DeauthorizeConnection(ctx context.Context, name string) (*Connection, error)
+	DeleteConnection(ctx context.Context, name string) (*Connection, error)
+	ListConnections(ctx context.Context, filter ConnectionFilter) ([]Connection, error)
+	CreateAPIDestination(ctx context.Context, cfg *APIDestinationConfig) (*APIDestination, error)
+	DescribeAPIDestination(ctx context.Context, name string) (*APIDestination, error)
+	UpdateAPIDestination(ctx context.Context, upd *APIDestinationUpdate) (*APIDestination, error)
+	DeleteAPIDestination(ctx context.Context, name string) error
+	ListAPIDestinations(ctx context.Context, filter APIDestinationFilter) ([]APIDestination, error)
 }

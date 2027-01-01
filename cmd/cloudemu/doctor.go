@@ -9,8 +9,29 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/server/serveflags"
+)
+
+// Provider names, as the endpoints file keys them and the --<name>-port flags
+// spell them.
+const (
+	provAWS        = "aws"
+	provAzure      = "azure"
+	provGCP        = "gcp"
+	provOCI        = "oci"
+	provKubernetes = "kubernetes"
+)
+
+// The labels of the ports in the report.
+const (
+	labelAWS        = "AWS"
+	labelAzure      = "Azure"
+	labelGCP        = "GCP"
+	labelKubernetes = "Kubernetes"
+	labelOCI        = "OCI"
+	labelGCPGRPC    = "GCP gRPC"
 )
 
 // errPreflightBlocker is returned when a required port is in use, so runDoctor
@@ -28,32 +49,38 @@ const (
 // The doctor echoes serve's canonical enginesImagePointer (defined in serve.go)
 // so the two commands can't drift on where the real engines live.
 
-// portCheck is one default endpoint the emulator would bind. required marks a
-// port the default provider set (aws,azure,gcp) plus the k8s data-plane bind on
-// startup: an in-use required port is a genuine blocker. OCI is opt-in, so a
-// busy OCI port is only a warning.
+// portCheck is one endpoint the emulator can bind. required marks a port that
+// serve would bind with the same flags: in use, it is a genuine blocker. The port
+// of a provider that isn't started is only a warning.
 type portCheck struct {
 	label    string
 	port     string
 	required bool
 }
 
-// defaultPortChecks returns the ports `cloudemu serve` binds by default, read
-// from serveflags so the doctor can never drift from the real defaults.
-func defaultPortChecks() []portCheck {
-	var c serveflags.CommonConfig
-
-	fs := flag.NewFlagSet("doctor-defaults", flag.ContinueOnError)
-	serveflags.RegisterCommon(fs, &c, func(string) string { return "" })
-	_ = fs.Parse(nil)
-
-	return []portCheck{
-		{"AWS", c.AWSPort, true},
-		{"Azure", c.AzurePort, true},
-		{"GCP", c.GCPPort, true},
-		{"Kubernetes", c.K8sPort, true},
-		{"OCI (opt-in)", c.OCIPort, false},
+// portChecks returns the ports a serve started with c would bind. An empty
+// --k8s-port or --gcp-grpc-port turns that endpoint off, so it isn't checked.
+func portChecks(c *serveflags.CommonConfig) ([]portCheck, error) {
+	started, err := serveflags.ParseProviders(c.Providers)
+	if err != nil {
+		return nil, err
 	}
+
+	checks := []portCheck{
+		{labelAWS, c.AWSPort, slices.Contains(started, provAWS)},
+		{labelAzure, c.AzurePort, slices.Contains(started, provAzure)},
+		{labelGCP, c.GCPPort, slices.Contains(started, provGCP)},
+	}
+
+	if c.GCPGRPCPort != "" {
+		checks = append(checks, portCheck{labelGCPGRPC, c.GCPGRPCPort, true})
+	}
+
+	if c.K8sPort != "" {
+		checks = append(checks, portCheck{labelKubernetes, c.K8sPort, true})
+	}
+
+	return append(checks, portCheck{labelOCI, c.OCIPort, slices.Contains(started, provOCI)}), nil
 }
 
 // checkPortFree reports whether a TCP listener can be bound at hostPort right
@@ -121,7 +148,7 @@ func writeDoctorReport(
 			continue
 		}
 
-		fmt.Fprintf(w, "  %s %-14s %s  in use (opt-in; only bound when you start OCI)\n", markWarn, p.label, hostPort)
+		fmt.Fprintf(w, "  %s %-14s %s  in use (not in --providers, so serve won't bind it)\n", markWarn, p.label, hostPort)
 	}
 
 	fmt.Fprintln(w)
@@ -146,38 +173,53 @@ func writeDoctorReport(
 // fix hint on an in-use required port.
 func portFlagHint(label string) string {
 	switch label {
-	case "AWS":
+	case labelAWS:
 		return provAWS
-	case "Azure":
+	case labelAzure:
 		return provAzure
-	case "GCP":
+	case labelGCP:
 		return provGCP
-	case "Kubernetes":
+	case labelKubernetes:
 		return "k8s"
+	case labelGCPGRPC:
+		return "gcp-grpc"
 	default:
 		return provOCI
 	}
 }
 
-// runDoctor runs the preflight check: build version, default ports free, docker
+// runDoctor runs the preflight check: build version, the ports of serve, docker
 // availability, and where the real engines live. It prints a pass/warn/fail
 // summary and returns a non-nil error only when a required port is in use.
 func runDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 
-	host := fs.String("host", "127.0.0.1", "host/interface the emulator would bind (mirrors serve --host)")
+	// The flags of serve, so doctor checks what serve with the same flags would bind.
+	var c serveflags.CommonConfig
+
+	serveflags.RegisterCommon(fs, &c, os.Getenv)
 
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: cloudemu doctor [flags]\n\n"+
-			"Preflight check: build version, default ports free, docker availability.\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: cloudemu doctor [serve flags]\n\n"+
+			"Preflight check: build version, the ports serve would bind are free, docker availability.\n"+
+			"Pass the flags you give serve, such as --providers and the ports.\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 
 	if err := fs.Parse(args); err != nil {
+		return ignoreHelp(err)
+	}
+
+	if err := serveflags.RejectArgs(fs); err != nil {
 		return err
 	}
 
-	blockers := writeDoctorReport(os.Stdout, *host, defaultPortChecks(), checkPortFree, exec.LookPath)
+	ports, err := portChecks(&c)
+	if err != nil {
+		return err
+	}
+
+	blockers := writeDoctorReport(os.Stdout, c.Host, ports, checkPortFree, exec.LookPath)
 	if blockers > 0 {
 		return errPreflightBlocker
 	}

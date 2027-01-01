@@ -73,7 +73,7 @@ func noSecretReceived(clientID string) string {
 }
 
 func apiErr(exception string, code errors.Code, msg string) error {
-	return &driver.APIError{Exception: exception, Err: errors.New(code, msg)}
+	return errors.NewReason(code, exception, msg)
 }
 
 // InitiateAuth starts a client-side sign-in.

@@ -18,3 +18,9 @@ type DocumentContent struct {
 type DocumentReader interface {
 	GetDocumentContent(ctx context.Context, kbID, dsID, documentID, format string) (*DocumentContent, error)
 }
+
+// DocumentContentReader is an OPTIONAL capability, discovered by type
+// assertion: it serves the content behind a GetDocumentContent token.
+type DocumentContentReader interface {
+	ReadDocumentContent(ctx context.Context, token string) (body []byte, mimeType string, err error)
+}

@@ -6,23 +6,12 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 const resourceTemplates = "instanceTemplates"
-
-// templateBackend is the GCP-local capability storing instance templates,
-// global and regional (an empty region is global), reached by type assertion
-// like migBackend.
-type templateBackend interface {
-	CreateInstanceTemplateGCP(t gcecompute.InstanceTemplate) error
-	GetInstanceTemplateGCP(project, region, name string) (gcecompute.InstanceTemplate, bool)
-	ListInstanceTemplatesGCP(project, region string) []gcecompute.InstanceTemplate
-	AllInstanceTemplatesGCP(project string) []gcecompute.InstanceTemplate
-	DeleteInstanceTemplateGCP(project, region, name string) error
-}
 
 // templateResponse holds the computed compute#instanceTemplate fields; the rest
 // of the stored insert body (properties, description) is echoed under them.
@@ -70,7 +59,7 @@ func templateRegion(rp *gcprest.ResourcePath) string {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveInstanceTemplatesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	backend, ok := h.compute.(templateBackend)
+	backend, ok := h.compute.(computedriver.GCPInstanceTemplates)
 	if !ok || (rp.Scope != gcprest.ScopeGlobal && rp.Scope != gcprest.ScopeRegions) {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -89,7 +78,7 @@ func (h *Handler) serveInstanceTemplatesRoute(w http.ResponseWriter, r *http.Req
 	case http.MethodGet + " collection":
 		listTemplates(w, r, rp, backend)
 	case http.MethodGet + " item":
-		getTemplate(w, r, rp, backend)
+		h.getTemplate(w, r, rp)
 	case http.MethodDelete + " item":
 		h.deleteTemplate(w, r, rp, backend)
 	default:
@@ -98,23 +87,27 @@ func (h *Handler) serveInstanceTemplatesRoute(w http.ResponseWriter, r *http.Req
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func getTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
-	t, found := findTemplate(backend, rp.Project, templateRegion(&rp), rp.ResourceName)
-	if !found {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"The resource '"+templatePath(rp.Project, templateRegion(&rp), rp.ResourceName)+"' was not found")
-
+func (h *Handler) getTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	t, err := h.gce.GetInstanceTemplateGCP(r.Context(), rp.Project, templateRegion(&rp), rp.ResourceName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toTemplateResponse(&t, rp.Project, hostFromRequest(r)))
+	gcprest.WriteJSON(w, http.StatusOK, toTemplateResponse(t, rp.Project, hostFromRequest(r)))
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func listTemplates(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
+func listTemplates(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend computedriver.GCPInstanceTemplates) {
 	host := hostFromRequest(r)
 	region := templateRegion(&rp)
-	items := backend.ListInstanceTemplatesGCP(rp.Project, region)
+
+	items, err := backend.ListInstanceTemplatesGCP(r.Context(), rp.Project, region)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	out := make([]templateResponse, 0, len(items))
 
 	for i := range items {
@@ -152,9 +145,15 @@ type templateAggregatedListResponse struct {
 // templates under "global" and "regions/{region}".
 //
 //nolint:gocritic // rp is a request-scoped value
-func aggregatedListTemplates(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
+func aggregatedListTemplates(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend computedriver.GCPInstanceTemplates) {
 	host := hostFromRequest(r)
-	stored := backend.AllInstanceTemplatesGCP(rp.Project)
+
+	stored, err := backend.AllInstanceTemplatesGCP(r.Context(), rp.Project)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	all := make([]gcplist.Scoped[templateResponse], 0, len(stored))
 
 	for i := range stored {
@@ -184,72 +183,63 @@ func aggregatedListTemplates(w http.ResponseWriter, r *http.Request, rp gcprest.
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) insertTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
+func (*Handler) insertTemplate(
+	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend computedriver.GCPInstanceTemplates,
+) {
 	var spec json.RawMessage
 	if !gcprest.DecodeJSON(w, r, &spec) {
 		return
 	}
 
 	var req struct {
-		Name       string          `json:"name"`
-		Properties json.RawMessage `json:"properties"`
+		Name string `json:"name"`
 	}
 
 	if err := json.Unmarshal(spec, &req); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
-	if req.Name == "" || len(req.Properties) == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance template name and properties are required")
-		return
-	}
-
-	if err := backend.CreateInstanceTemplateGCP(gcecompute.InstanceTemplate{
+	if err := backend.CreateInstanceTemplateGCP(r.Context(), computedriver.GCPInstanceTemplate{
 		Project: rp.Project, Name: req.Name, Region: templateRegion(&rp), Spec: dropNullElements(spec),
 	}); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	// targetId carries the template's numeric id: Terraform keys its read on it
-	// (self_link_unique), and a get by id resolves like a get by name.
-	op := h.ops.RecordDoneTarget(hostFromRequest(r), rp.Project, templateOpScope(&rp), rp.ScopeName,
-		resourceTemplates, req.Name, templateID(templateRegion(&rp), req.Name), "insert")
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) deleteTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
-	h.tmplMu.Lock()
-	defer h.tmplMu.Unlock()
-
+func (h *Handler) deleteTemplate(
+	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend computedriver.GCPInstanceTemplates,
+) {
 	name := rp.ResourceName
-	if t, found := findTemplate(backend, rp.Project, templateRegion(&rp), name); found {
-		name = t.Name
-	}
 
-	if err := backend.DeleteInstanceTemplateGCP(rp.Project, templateRegion(&rp), name); err != nil {
-		if cerrors.IsFailedPrecondition(err) {
-			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
-			return
-		}
-
+	t, err := h.gce.GetInstanceTemplateGCP(r.Context(), rp.Project, templateRegion(&rp), name)
+	if err != nil && !cerrors.IsNotFound(err) {
 		gcprest.WriteCErr(w, err)
-
 		return
 	}
 
-	h.dropPolicy(rp)
+	if err == nil {
+		name = t.Name
+	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, templateOpScope(&rp), rp.ScopeName, resourceTemplates, rp.ResourceName, "delete")
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	if err := backend.DeleteInstanceTemplateGCP(r.Context(), rp.Project, templateRegion(&rp), name); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	h.dropPolicy(r.Context(), rp)
+
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
-func toTemplateResponse(t *gcecompute.InstanceTemplate, project, host string) templateResponse {
+func toTemplateResponse(t *computedriver.GCPInstanceTemplate, project, host string) templateResponse {
 	resp := templateResponse{
 		Kind:              "compute#instanceTemplate",
-		ID:                templateID(t.Region, t.Name),
+		ID:                computedriver.GCPInstanceTemplateID(t.Region, t.Name),
 		Name:              t.Name,
 		CreationTimestamp: t.CreatedAt,
 		SelfLink:          templateSelfLink(host, project, t.Region, t.Name),
@@ -261,10 +251,6 @@ func toTemplateResponse(t *gcecompute.InstanceTemplate, project, host string) te
 	}
 
 	return resp
-}
-
-func templateID(region, name string) string {
-	return numericID("instanceTemplates/" + gcecompute.TemplateRef(region, name))
 }
 
 // templateScope is the path scope of a template: "global" or "regions/{r}".
@@ -292,30 +278,4 @@ func templateSelfLink(host, project, region, name string) string {
 	}
 
 	return strings.TrimSuffix(link, "/")
-}
-
-// templateOpScope is the operation scope of a template request: global or
-// regions/{r}.
-func templateOpScope(rp *gcprest.ResourcePath) string {
-	if rp.Scope == gcprest.ScopeRegions {
-		return gcprest.ScopeRegions
-	}
-
-	return gcprest.ScopeGlobal
-}
-
-// findTemplate resolves a template by name or by numeric id, as GCP accepts
-// either in the path.
-func findTemplate(backend templateBackend, project, region, nameOrID string) (gcecompute.InstanceTemplate, bool) {
-	if t, ok := backend.GetInstanceTemplateGCP(project, region, nameOrID); ok {
-		return t, true
-	}
-
-	for _, t := range backend.ListInstanceTemplatesGCP(project, region) {
-		if templateID(region, t.Name) == nameOrID {
-			return t, true
-		}
-	}
-
-	return gcecompute.InstanceTemplate{}, false
 }

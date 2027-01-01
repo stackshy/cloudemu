@@ -1,0 +1,60 @@
+== instance delete
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBInstanceNotFound</Code><Message>DB instance &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== instance delete protected
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>Cannot delete protected DB Instance, please disable deletion protection and try again.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== instance delete without snapshot
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== instance start
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBInstanceNotFound</Code><Message>DB instance &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== instance stop
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBInstanceNotFound</Code><Message>DB instance &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== instance reboot
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBInstanceNotFound</Code><Message>DB instance &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== instance filter
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Unrecognized RDS filter: color</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== cluster delete
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterNotFoundFault</Code><Message>DB cluster &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== cluster delete protected
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>Cannot delete protected DB Cluster, please disable deletion protection and try again.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== cluster delete without snapshot
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== cluster start
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterNotFoundFault</Code><Message>DB cluster &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== cluster stop
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterNotFoundFault</Code><Message>DB cluster &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== snapshot describe
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBSnapshotNotFound</Code><Message>DB snapshot &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== snapshot delete
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBSnapshotNotFound</Code><Message>DB snapshot &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== cluster snapshot delete
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://rds.amazonaws.com/doc/2014-10-31/"><Error><Type>Sender</Type><Code>DBClusterSnapshotNotFoundFault</Code><Message>DB cluster snapshot &#34;none&#34; not found</Message></Error><RequestId><request id></RequestId></ErrorResponse>

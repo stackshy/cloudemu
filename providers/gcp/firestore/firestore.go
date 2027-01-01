@@ -3,17 +3,19 @@ package firestore
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -41,12 +43,23 @@ const (
 	defaultSnapLimit   = 100
 )
 
+// Metrics of the firestore.googleapis.com namespace, each a count per
+// collection.
+const (
+	metricReads   = "document/read_count"
+	metricWrites  = "document/write_count"
+	metricDeletes = "document/delete_count"
+
+	// labelCollection is the metric label that names the collection.
+	labelCollection = "collection_id"
+)
+
 // Compile-time check that Mock implements driver.Database.
 var _ driver.Database = (*Mock)(nil)
 
 type collectionData struct {
 	config        driver.TableConfig
-	items         *memstore.Store[map[string]any]
+	items         *memstore.Store[map[string]any] // with a view for the collection and each index, for Query and Scan
 	ttlConfig     driver.TTLConfig
 	streamConfig  driver.StreamConfig
 	streamRecords []driver.StreamRecord
@@ -56,13 +69,14 @@ type collectionData struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Firestore.
 type Mock struct {
-	mu          sync.RWMutex
-	collections map[string]*collectionData
-	opts        *config.Options
-	monitoring  mondriver.Monitoring
-	databases   map[string]bool // named databases, keyed by project and id
-	admin       AdminState
-	adminBlob   json.RawMessage // restored admin records awaiting registration
+	mu           sync.RWMutex
+	collections  map[string]*collectionData
+	opts         *config.Options
+	monitoring   mondriver.Monitoring
+	databases    map[string]bool         // named databases, keyed by project and id
+	lastCommit   time.Time               // time of the last commit; the next one is later
+	transactions map[string]*transaction // open transactions by token, not saved
+	admin        adminRecords
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -89,7 +103,7 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new Firestore mock.
 func New(opts *config.Options) *Mock {
-	return &Mock{collections: make(map[string]*collectionData), opts: opts}
+	return &Mock{collections: make(map[string]*collectionData), opts: opts, admin: newAdminRecords()}
 }
 
 func docKey(cfg driver.TableConfig, item map[string]any) string {
@@ -109,7 +123,7 @@ func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "collection %s already exists", cfg.Name)
 	}
 
-	m.collections[cfg.Name] = &collectionData{config: cfg, items: memstore.New[map[string]any]()}
+	m.collections[cfg.Name] = newCollection(&cfg)
 
 	return nil
 }
@@ -154,6 +168,10 @@ func (m *Mock) ListTables(_ context.Context) ([]string, error) {
 }
 
 func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) error {
+	if err := checkArrays(item); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 
 	cd, exists := m.collections[table]
@@ -169,7 +187,7 @@ func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) e
 	m.recordStreamEvent(cd, oldItem, item, hadOld)
 	m.mu.Unlock()
 
-	m.emitMetric(ctx, "document/write_count", 1, map[string]string{"collection_id": table})
+	m.emitMetric(ctx, metricWrites, 1, map[string]string{labelCollection: table})
 
 	return nil
 }
@@ -195,7 +213,7 @@ func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (m
 		return nil, cerrors.New(cerrors.NotFound, "document not found")
 	}
 
-	m.emitMetric(ctx, "document/read_count", 1, map[string]string{"collection_id": table})
+	m.emitMetric(ctx, metricReads, 1, map[string]string{labelCollection: table})
 
 	return maps.Clone(item), nil
 }
@@ -223,6 +241,10 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 	oldItem := copyItem(item)
 
 	updated, err := driver.ApplyUpdate(copyItem(item), input)
+	if err == nil {
+		err = checkArrays(updated)
+	}
+
 	if err != nil {
 		m.mu.Unlock()
 		return nil, err
@@ -232,7 +254,7 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 	m.recordStreamEvent(cd, oldItem, updated, true)
 	m.mu.Unlock()
 
-	m.emitMetric(ctx, "document/write_count", 1, map[string]string{"collection_id": input.Table})
+	m.emitMetric(ctx, metricWrites, 1, map[string]string{labelCollection: input.Table})
 
 	return maps.Clone(updated), nil
 }
@@ -256,143 +278,18 @@ func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any)
 
 	m.mu.Unlock()
 
-	m.emitMetric(ctx, "document/delete_count", 1, map[string]string{"collection_id": table})
+	m.emitMetric(ctx, metricDeletes, 1, map[string]string{labelCollection: table})
 
 	return nil
 }
 
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	m.mu.RLock()
-	cd, exists := m.collections[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "collection %s not found", input.Table)
-	}
-
-	pkField, skField, err := resolveKeyFields(cd, input.IndexName)
-	if err != nil {
-		return nil, err
-	}
-
-	matched := m.matchQueryItems(cd, pkField, skField, &input)
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	// Order by the queried keys (index keys for GSI queries); the
-	// continuation key carries base + index keys like the real service.
-	keyFields := []string{cd.config.PartitionKey, cd.config.SortKey}
-	if input.IndexName != "" {
-		keyFields = append(keyFields, pkField, skField)
-	}
-	result, err := driver.PageOrdered(matched, pkField, skField, keyFields,
-		limit, input.PageToken, input.ExclusiveStartKey, input.SortDescending,
-		func(it map[string]any) string { return docKey(cd.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	m.emitMetric(ctx, "document/read_count", float64(len(result.Items)), map[string]string{"collection_id": input.Table})
-
-	return result, nil
-}
-
-func resolveKeyFields(cd *collectionData, indexName string) (pkField, skField string, err error) {
-	pkField = cd.config.PartitionKey
-	skField = cd.config.SortKey
-
-	if indexName == "" {
-		return pkField, skField, nil
-	}
-
-	for _, gsi := range cd.config.GSIs {
-		if gsi.Name == indexName {
-			return gsi.PartitionKey, gsi.SortKey, nil
-		}
-	}
-
-	return "", "", cerrors.Newf(cerrors.NotFound, "index %s not found", indexName)
-}
-
-func (m *Mock) matchQueryItems(
-	cd *collectionData, pkField, skField string, input *driver.QueryInput,
-) []map[string]any {
-	allItems := cd.items.All()
-
-	var matched []map[string]any
-
-	for _, item := range allItems {
-		if m.isItemExpired(cd, item) {
-			continue
-		}
-
-		pkVal := fmt.Sprintf("%v", item[pkField])
-		if pkVal != fmt.Sprintf("%v", input.KeyCondition.PartitionVal) {
-			continue
-		}
-
-		if input.KeyCondition.SortOp != "" && skField != "" {
-			skVal := fmt.Sprintf("%v", item[skField])
-			condSK := fmt.Sprintf("%v", input.KeyCondition.SortVal)
-
-			if !applySortCondition(skVal, input.KeyCondition.SortOp, condSK, input.KeyCondition.SortValEnd) {
-				continue
-			}
-		}
-
-		matched = append(matched, item)
-	}
-
-	return matched
-}
-
-func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	m.mu.RLock()
-	cd, exists := m.collections[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "collection %s not found", input.Table)
-	}
-
-	allItems := cd.items.All()
-
-	var matched []map[string]any
-
-	for _, item := range allItems {
-		if m.isItemExpired(cd, item) {
-			continue
-		}
-
-		if matchesFilters(item, input.Filters) {
-			matched = append(matched, item)
-		}
-	}
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	result, err := driver.PageOrdered(matched,
-		cd.config.PartitionKey, cd.config.SortKey,
-		[]string{cd.config.PartitionKey, cd.config.SortKey},
-		limit, input.PageToken, input.ExclusiveStartKey, false,
-		func(it map[string]any) string { return docKey(cd.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	m.emitMetric(ctx, "document/read_count", float64(len(result.Items)), map[string]string{"collection_id": input.Table})
-
-	return result, nil
-}
-
 func (m *Mock) BatchPutItems(_ context.Context, table string, items []map[string]any) error {
+	for _, item := range items {
+		if err := checkArrays(item); err != nil {
+			return err
+		}
+	}
+
 	m.mu.Lock()
 
 	cd, exists := m.collections[table]
@@ -599,10 +496,7 @@ func filterSnapRecords(records []driver.StreamRecord, limit int, token string) *
 		}
 	}
 
-	end := startIdx + limit
-	if end > len(records) {
-		end = len(records)
-	}
+	end := pagination.End(startIdx, limit, len(records))
 
 	result := records[startIdx:end]
 	nextToken := ""
@@ -622,6 +516,12 @@ func filterSnapRecords(records []driver.StreamRecord, limit int, token string) *
 func (m *Mock) TransactWriteItems(
 	_ context.Context, table string, puts []map[string]any, deletes []map[string]any,
 ) error {
+	for _, item := range puts {
+		if err := checkArrays(item); err != nil {
+			return err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -810,6 +710,7 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 	}
 
 	cd.config.GSIs = append(cd.config.GSIs, cfg)
+	itemindex.Add(cd.items, itemindex.Global(&cd.config, &cfg))
 
 	return &driver.IndexInfo{
 		Name:         cfg.Name,
@@ -832,6 +733,8 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 	for i, gsi := range cd.config.GSIs {
 		if gsi.Name == indexName {
 			cd.config.GSIs = append(cd.config.GSIs[:i], cd.config.GSIs[i+1:]...)
+			cd.items.DropView(indexName)
+
 			return nil
 		}
 	}

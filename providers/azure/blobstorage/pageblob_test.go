@@ -8,6 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -59,9 +62,7 @@ func TestPageBlobRejectsOversizedRequest(t *testing.T) {
 	_, err := m.CreatePageBlob(ctx, "c1", "pb", maxPageBlobBytes+pageSize, nil, nil)
 	require.Error(t, err)
 
-	var opErr *driver.BlobOpError
-	require.ErrorAs(t, err, &opErr)
-	assert.Equal(t, "InvalidHeaderValue", opErr.Code)
+	assert.Equal(t, driver.BlobReasonInvalidHeaderValue, cerrors.ReasonOf(err))
 }
 
 func TestPageBlobClearAndCoalesce(t *testing.T) {
@@ -115,7 +116,7 @@ func TestPageBlobRangesSurviveSnapshotRestore(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, before, 2)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored := newTestMock()

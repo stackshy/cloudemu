@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -116,7 +117,7 @@ func TestSDKCreateVMSetsNICBackReference(t *testing.T) {
 
 	ctx := context.Background()
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestSDKEffectiveRoutesNeedRunningVM(t *testing.T) {
 
 	ctx := context.Background()
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

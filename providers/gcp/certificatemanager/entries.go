@@ -3,10 +3,12 @@ package certificatemanager
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
 )
 
@@ -53,7 +55,7 @@ func rawString(fields map[string]json.RawMessage, key string) string {
 // entryCertificates decodes the certificates reference list.
 func entryCertificates(fields map[string]json.RawMessage) ([]string, error) {
 	raw, ok := fields["certificates"]
-	if !ok || string(raw) == "null" {
+	if !ok || !isSet(raw) {
 		return nil, nil
 	}
 
@@ -130,7 +132,11 @@ func (m *Mock) duplicateMatch(project, location, mapID string, fields map[string
 func (m *Mock) CreateCertificateMapEntry(_ context.Context, cfg *cmdriver.Config) (
 	*cmdriver.Resource, *cmdriver.Operation, error,
 ) {
-	if cfg.ID == "" || !entryIDPattern.MatchString(cfg.ID) {
+	if cfg.ID == "" {
+		return nil, nil, gcperr.MissingID("certificateMapEntries")
+	}
+
+	if !entryIDPattern.MatchString(cfg.ID) {
 		return nil, nil, cerrors.Newf(cerrors.InvalidArgument, "invalid certificate map entry id %q", cfg.ID)
 	}
 
@@ -165,17 +171,22 @@ func (m *Mock) CreateCertificateMapEntry(_ context.Context, cfg *cmdriver.Config
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID, Parent: cfg.Parent,
 		CreateTime: now, UpdateTime: now, Fields: fields,
 	}
-	m.entries.Set(key, res)
+	m.entries.Set(key, res.Clone())
 
-	out := cloneResource(&res)
+	out := res.Clone()
 
-	return &out, m.newOp(cfg.Project, cfg.Location, "create", key), nil
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &out, op, nil
 }
 
 // validatedEntryFields clones the body, drops the output-only state and checks
 // the match oneof and certificate references. The caller holds a lock.
 func (m *Mock) validatedEntryFields(in map[string]json.RawMessage) (map[string]json.RawMessage, error) {
-	fields := cloneRawMap(in)
+	fields := maps.Clone(in)
 	if fields == nil {
 		fields = map[string]json.RawMessage{}
 	}
@@ -208,7 +219,7 @@ func (m *Mock) GetCertificateMapEntry(_ context.Context, project, location, mapI
 		return nil, notFoundErr(entryColl(mapID), project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -227,7 +238,7 @@ func (m *Mock) ListCertificateMapEntries(_ context.Context, project, location, m
 
 	for i := range all {
 		if all[i].Project == project && all[i].Location == location && all[i].Parent == mapID {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -249,7 +260,7 @@ func (m *Mock) PatchCertificateMapEntry(_ context.Context, cfg *cmdriver.Config,
 		return nil, nil, notFoundErr(entryColl(cfg.Parent), cfg.Project, cfg.Location, cfg.ID)
 	}
 
-	desired := cloneRawMap(cfg.Fields)
+	desired := maps.Clone(cfg.Fields)
 	delete(desired, "state")
 	delete(desired, "hostname")
 	delete(desired, "matcher")
@@ -273,13 +284,19 @@ func (m *Mock) PatchCertificateMapEntry(_ context.Context, cfg *cmdriver.Config,
 		}
 	}
 
+	r = r.Clone()
 	applyMask(&r, desired, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.entries.Set(key, r)
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
-	return &out, m.newOp(cfg.Project, cfg.Location, "update", key), nil
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &out, op, nil
 }
 
 // maskField returns the top-level field a mask path names.
@@ -310,7 +327,7 @@ func (m *Mock) DeleteCertificateMapEntry(_ context.Context, project, location, m
 
 	m.entries.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // mapHasEntries reports whether any entry belongs to the map. The caller holds a lock.

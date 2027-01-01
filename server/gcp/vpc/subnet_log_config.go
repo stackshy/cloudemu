@@ -1,8 +1,12 @@
 package vpc
 
-import "encoding/json"
+import (
+	"encoding/json"
 
-const subnetLogConfigTag = "cloudemu:gcpSubnetLogConfig"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+)
+
+const subnetLogConfigTag = netdriver.GCPSubnetLogConfigTag
 
 // subnetLogConfig is a subnetwork's logConfig block, its VPC flow log settings.
 // A nil field was never set and does not read back.

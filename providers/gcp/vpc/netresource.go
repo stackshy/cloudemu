@@ -149,6 +149,8 @@ func computedFields() []string {
 }
 
 // CreateGCPNetResource validates and stores a new resource.
+//
+//cloudemu:operation compute
 func (m *Mock) CreateGCPNetResource(_ context.Context, key driver.GCPNetKey, body json.RawMessage,
 ) (*driver.GCPNetResource, error) {
 	spec, ok := netSpecFor(key.Collection)
@@ -234,14 +236,53 @@ func stampNewResource(key driver.GCPNetKey, spec netSpec, id, created string, ob
 	}
 }
 
-// PutGCPNetResource stores body verbatim under key.
+// PutGCPNetResource stores body under key. The body keeps the
+// creationTimestamp of the resource it replaces; a new resource gets the
+// provider clock's time, whatever the caller sent.
+//
+//cloudemu:operation compute
 func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body json.RawMessage) error {
+	obj, err := decodeObject(body)
+	if err != nil {
+		return err
+	}
+
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
 
-	m.netResources.Set(netStoreKey(key), &driver.GCPNetResource{
-		GCPNetKey: key, Body: append(json.RawMessage(nil), body...),
-	})
+	var prior map[string]any
+
+	if r, ok := m.netResources.Get(netStoreKey(key)); ok {
+		prior, _ = decodeObject(r.Body)
+	}
+
+	switch key.Collection {
+	case driver.GCPColRouters:
+		if err := checkRouterPut(key, prior, obj); err != nil {
+			return err
+		}
+
+		fillNATTimeouts(obj)
+	case driver.GCPColRoutes:
+		if err := prepareRoute(key, obj); err != nil {
+			return err
+		}
+	}
+
+	obj[fieldCreated] = m.nowStamp()
+
+	if p := prior; p != nil {
+		if ts, isStr := p[fieldCreated].(string); isStr && ts != "" {
+			obj[fieldCreated] = ts
+		}
+	}
+
+	rec, err := encodeRecord(key, "", obj)
+	if err != nil {
+		return err
+	}
+
+	m.netResources.Set(netStoreKey(key), rec)
 
 	return nil
 }
@@ -352,6 +393,8 @@ func childList(parent string, children []*driver.GCPNetResource) []any {
 }
 
 // PatchGCPNetResource merges patch into a resource.
+//
+//cloudemu:operation compute
 func (m *Mock) PatchGCPNetResource(_ context.Context, key driver.GCPNetKey, patch json.RawMessage,
 ) (*driver.GCPNetResource, error) {
 	spec, ok := netSpecFor(key.Collection)
@@ -420,7 +463,8 @@ func checkFingerprint(spec netSpec, obj, patch map[string]any) error {
 		return nil
 	}
 
-	return cerrors.New(cerrors.FailedPrecondition, "Supplied fingerprint does not match current fingerprint.")
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
+		"Supplied fingerprint does not match current fingerprint.")
 }
 
 // relativizeRefs rewrites every compute self link below v to its relative
@@ -491,6 +535,8 @@ func contentFingerprint(obj map[string]any) string {
 }
 
 // DeleteGCPNetResource removes a resource nothing else refers to.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteGCPNetResource(_ context.Context, key driver.GCPNetKey) error {
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
@@ -501,13 +547,13 @@ func (m *Mock) DeleteGCPNetResource(_ context.Context, key driver.GCPNetKey) err
 	}
 
 	if user := m.netUser(netPath(key), netStoreKey(key)); user != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 			"The resource '%s' is already being used by '%s'", netPath(key), user)
 	}
 
 	if key.Collection == ColFirewallPolicies {
 		if obj, err := decodeObject(rec.Body); err == nil && len(list(obj, fieldAssociations)) > 0 {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 				"The resource '%s' is already being used: remove its associations first", netPath(key))
 		}
 	}
@@ -544,10 +590,32 @@ func (m *Mock) netUser(path, self string) string {
 
 // GCPNetworkUser returns a resource that refers to the network at networkPath.
 func (m *Mock) GCPNetworkUser(_ context.Context, networkPath string) string {
-	m.netMu.Lock()
-	defer m.netMu.Unlock()
+	project := segmentAfter(networkPath, "projects")
+	name := lastSegment(networkPath)
 
-	return m.netUser(networkPath, "")
+	if name == "" {
+		return "" // the GCP API did not name the network
+	}
+
+	if v, ok := m.findNetwork(project, name); ok {
+		if user := m.peeringUser(v.ID); user != "" {
+			return user
+		}
+	}
+
+	if user := m.routeUser(project, name); user != "" {
+		return user
+	}
+
+	m.netMu.Lock()
+	user := m.netUser(networkPath, "")
+	m.netMu.Unlock()
+
+	if user != "" {
+		return user
+	}
+
+	return m.peeringRangeUser(project, name)
 }
 
 // refers reports whether any string below v is path.
@@ -573,6 +641,8 @@ func refers(v any, path string) bool {
 }
 
 // SetGCPNetResourceLabels replaces a resource's labels.
+//
+//cloudemu:operation compute
 func (m *Mock) SetGCPNetResourceLabels(_ context.Context, key driver.GCPNetKey,
 	labels map[string]string, fingerprint string,
 ) error {
@@ -582,7 +652,7 @@ func (m *Mock) SetGCPNetResourceLabels(_ context.Context, key driver.GCPNetKey,
 
 	_, err := m.mutate(key, func(obj map[string]any) error {
 		if fingerprint == "" || !driver.GCPSameFingerprint(fingerprint, addressLabelFingerprint(labelsOf(obj))) {
-			return cerrors.New(cerrors.FailedPrecondition,
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
 				"Labels fingerprint either invalid or resource labels have changed")
 		}
 

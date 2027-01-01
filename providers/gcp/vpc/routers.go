@@ -7,7 +7,40 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+// CheckNewRouterGCP implements driver.GCPNetworkChecks.
+func (m *Mock) CheckNewRouterGCP(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) error {
+	if err := checkNewName(key.Name); err != nil {
+		return err
+	}
+
+	if err := m.CheckRouterGCP(ctx, body); err != nil {
+		return err
+	}
+
+	if err := checkRouterFields(body); err != nil {
+		return err
+	}
+
+	return m.checkNetNameFree(key, "router")
+}
+
+// CheckRouterGCP implements driver.GCPNetworkChecks.
+func (m *Mock) CheckRouterGCP(ctx context.Context, body json.RawMessage) error {
+	if err := checkRouterFields(body); err != nil {
+		return err
+	}
+
+	var b struct {
+		Network string `json:"network"`
+	}
+
+	_ = json.Unmarshal(body, &b)
+
+	return m.checkNetworkField(ctx, b.Network)
+}
 
 // ASNs a Cloud Router can use: the RFC 6996 private ranges, and the one public
 // ASN Google reserves for Partner Interconnect.
@@ -19,99 +52,57 @@ const (
 	partnerInterconnectASN = 16550
 )
 
-// routerBody is the part of a router body the field checks read.
-type routerBody struct {
-	Bgp struct {
-		Asn json.Number `json:"asn"`
-	} `json:"bgp"`
-	Nats []struct {
-		NatIPAllocateOption string `json:"natIpAllocateOption"`
-	} `json:"nats"`
-}
-
-// CheckGCPRouterInsert checks the name and fields of a new Cloud Router.
-func (*Mock) CheckGCPRouterInsert(_ context.Context, name string, body json.RawMessage) error {
-	b, decodeErr := decodeRouterBody(body)
-	if decodeErr != nil {
-		return decodeErr
+// checkRouterPut checks a router about to be stored over prior, which is nil for
+// a new one.
+func checkRouterPut(key driver.GCPNetKey, prior, obj map[string]any) error {
+	if prior == nil {
+		if err := checkNewName(key.Name); err != nil {
+			return err
+		}
 	}
 
-	if err := checkName(name); err != nil {
-		return err
-	}
-
-	if err := checkRouterFields(b); err != nil {
-		return err
-	}
-
-	_, err := requiredNetwork(body)
-
-	return err
-}
-
-// CheckGCPRouterChange checks the body a patch or update sends for a Cloud
-// Router. next is the router as the request leaves it, which must stay on the
-// network of prior.
-func (*Mock) CheckGCPRouterChange(_ context.Context, project string, prior, body, next json.RawMessage) error {
-	b, decodeErr := decodeRouterBody(body)
-	if decodeErr != nil {
-		return decodeErr
-	}
-
-	if err := checkRouterFields(b); err != nil {
-		return err
-	}
-
-	requested, err := requiredNetwork(next)
+	raw, err := json.Marshal(obj)
 	if err != nil {
+		return cerrors.New(cerrors.InvalidArgument, "malformed body")
+	}
+
+	if err := checkRouterFields(raw); err != nil {
 		return err
 	}
 
-	if !sameNetwork(requested, bodyNetwork(prior), project) {
-		return invalidField("resource.network", requested, "The network of a router cannot be changed.")
+	was := str(prior, fieldNetwork)
+	if was == "" {
+		return nil
+	}
+
+	now := str(obj, fieldNetwork)
+	if now == "" {
+		return missingField("resource.network")
+	}
+
+	if !sameNetwork(now, was, key.Project) {
+		return invalidField("resource.network", now, "The network of a router cannot be changed.")
 	}
 
 	return nil
 }
 
-// missingNetwork reports a body that leaves out its required network.
-func missingNetwork() error {
-	return &driver.GCPRequiredFieldError{Field: "resource.network"}
-}
-
-// requiredNetwork returns the network of a body, which must name one.
-func requiredNetwork(body json.RawMessage) (string, error) {
-	network := bodyNetwork(body)
-	if network == "" {
-		return "", missingNetwork()
-	}
-
-	return network, nil
-}
-
-// bodyNetwork returns the network reference of a body, or "".
-func bodyNetwork(body json.RawMessage) string {
-	var b struct {
-		Network string `json:"network"`
-	}
-
-	_ = json.Unmarshal(body, &b)
-
-	return b.Network
-}
-
-func decodeRouterBody(body json.RawMessage) (*routerBody, error) {
-	var b routerBody
-	if err := json.Unmarshal(body, &b); err != nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, "malformed body")
-	}
-
-	return &b, nil
-}
-
 // checkRouterFields validates the router fields that need no lookup: the BGP
 // ASN and the NAT IP allocation option of each NAT gateway.
-func checkRouterFields(b *routerBody) error {
+func checkRouterFields(body json.RawMessage) error {
+	var b struct {
+		Bgp struct {
+			Asn json.Number `json:"asn"`
+		} `json:"bgp"`
+		Nats []struct {
+			NatIPAllocateOption string `json:"natIpAllocateOption"`
+		} `json:"nats"`
+	}
+
+	if err := json.Unmarshal(body, &b); err != nil {
+		return cerrors.New(cerrors.InvalidArgument, "malformed body")
+	}
+
 	if asn := b.Bgp.Asn.String(); asn != "" && !validRouterASN(asn) {
 		return invalidField("resource.bgp.asn", asn,
 			"Must be a private ASN (64512-65534 or 4200000000-4294967294) or 16550.")
@@ -139,4 +130,103 @@ func validRouterASN(s string) bool {
 	return asn == partnerInterconnectASN ||
 		(asn >= minPrivateASN16 && asn <= maxPrivateASN16) ||
 		(asn >= minPrivateASN32 && asn <= maxPrivateASN32)
+}
+
+// natGateway holds the fields of a router's nat block that name subnetworks.
+type natGateway struct {
+	Subnetworks      []natSubnetwork `json:"subnetworks"`
+	Nat64Subnetworks []natSubnetwork `json:"nat64Subnetworks"`
+	Rules            []struct {
+		Action struct {
+			SourceNatActiveRanges []string `json:"sourceNatActiveRanges"`
+			SourceNatDrainRanges  []string `json:"sourceNatDrainRanges"`
+		} `json:"action"`
+	} `json:"rules"`
+}
+
+type natSubnetwork struct {
+	Name string `json:"name"`
+}
+
+// subnetRefs returns every subnetwork reference of the gateway: those it
+// translates and, for Private NAT, those its rules take NAT addresses from.
+func (n *natGateway) subnetRefs() []string {
+	refs := make([]string, 0, len(n.Subnetworks))
+
+	for _, s := range n.Subnetworks {
+		refs = append(refs, s.Name)
+	}
+
+	for _, s := range n.Nat64Subnetworks {
+		refs = append(refs, s.Name)
+	}
+
+	for i := range n.Rules {
+		refs = append(refs, n.Rules[i].Action.SourceNatActiveRanges...)
+		refs = append(refs, n.Rules[i].Action.SourceNatDrainRanges...)
+	}
+
+	return refs
+}
+
+// natRouterOfSubnet returns the path of the first router with a Cloud NAT
+// gateway that names the subnetwork s, or "". A gateway open to all subnetworks
+// names none, so it holds none back. Only the subnetwork's own project is
+// scanned: a router lives in the project of its network. The caller holds netMu.
+func (m *Mock) natRouterOfSubnet(s *subnetData) string {
+	name, project := s.Tags[subnetNameTag], m.ownerOf(s.Tags)
+	if name == "" {
+		return ""
+	}
+
+	for _, r := range m.netResources.SortedValues() {
+		if r.Collection != driver.GCPColRouters || r.Project != project || r.Scope != s.AvailabilityZone {
+			continue
+		}
+
+		var router struct {
+			Nats []natGateway `json:"nats"`
+		}
+
+		if json.Unmarshal(r.Body, &router) != nil {
+			continue
+		}
+
+		for i := range router.Nats {
+			for _, ref := range router.Nats[i].subnetRefs() {
+				if namesSubnet(ref, project, s.AvailabilityZone, name) {
+					return netPath(r.GCPNetKey)
+				}
+			}
+		}
+	}
+
+	return ""
+}
+
+// namesSubnet reports whether ref, a URL, relative path or bare name, names the
+// subnetwork of project and region.
+func namesSubnet(ref, project, region, name string) bool {
+	refProject := scope.FromPath(ref)
+	inRegion := segmentAfter(ref, "regions")
+
+	return lastSegment(ref) == name && (refProject == "" || refProject == project) && (inRegion == "" || inRegion == region)
+}
+
+// fillNATTimeouts sets the idle timeouts that a NAT of a router leaves out.
+func fillNATTimeouts(router map[string]any) {
+	for _, n := range list(router, "nats") {
+		nat, ok := n.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		for field, seconds := range map[string]int{
+			"udpIdleTimeoutSec": 30, "tcpEstablishedIdleTimeoutSec": 1200, "tcpTransitoryIdleTimeoutSec": 30, "icmpIdleTimeoutSec": 30,
+		} {
+			if v, set := nat[field]; !set || v == nil || v == float64(0) {
+				nat[field] = seconds
+			}
+		}
+	}
 }

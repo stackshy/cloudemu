@@ -2,18 +2,20 @@
 // (Microsoft.DevCenter/devcenters). Real armdevcenter DevCentersClient requests
 // hit this handler the same way they hit management.azure.com.
 //
-// Real Azure runs CreateOrUpdate/Update/Delete as long-running operations; the
-// emulator completes them synchronously (sync-200/201) with
-// provisioningState=Succeeded, so there is no LRO plumbing to wire.
+// Real Azure runs CreateOrUpdate/Update/Delete as long-running operations. The
+// emulator finishes them at once: writes answer sync-200/201 with
+// provisioningState=Succeeded, a delete 202 with the poll URL of the finished
+// operation.
 package devcenter
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/devcenter"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 )
 
 const (
@@ -22,33 +24,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal dev center backend the handler needs.
-// *devcenter.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *devcenter.Input,
-	) (devcenter.DevCenter, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (devcenter.DevCenter, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]devcenter.DevCenter, error)
-	ListBySubscription(ctx context.Context, sub string) ([]devcenter.DevCenter, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.DevCenter/devcenters ARM requests.
 type Handler struct {
-	store Store
+	store driver.DevCenters
 }
 
 // New returns a dev center handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.DevCenters) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a dev center ARM URL. The provider and type
+// claims reports whether r targets a dev center ARM URL. The provider and type
 // are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -58,10 +47,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -86,19 +80,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every dev center under sub/rg so a resource-group
-// delete cascades into its dev centers.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -161,30 +149,22 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The armdevcenter client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	azurearm.WriteAsyncDelete(w, r)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []devcenter.DevCenter
+		items []driver.DevCenter
 		err   error
 	)
 
@@ -211,8 +191,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 // fields are carried through verbatim so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body, where
 // every field is optional, merge correctly on its own.
-func inputFromRequest(req *devCenterRequest) devcenter.Input {
-	in := devcenter.Input{
+func inputFromRequest(req *devCenterRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}

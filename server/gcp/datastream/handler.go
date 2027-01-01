@@ -24,11 +24,10 @@
 //
 // Location-scoped operations: Datastream's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server (no registry)
-// serves its own polls. The connectionProfiles/streams resource-type guard keeps
-// this handler disjoint from every other /v1/projects/ handler (Composer's
-// environments, Cloud Deploy's pipelines/targets, Scheduler's jobs, …).
+// poller owns. This handler never claims them. The connectionProfiles/streams
+// resource-type guard keeps this handler disjoint from every other
+// /v1/projects/ handler (Composer's environments, Cloud Deploy's
+// pipelines/targets, Scheduler's jobs, …).
 package datastream
 
 import (
@@ -36,7 +35,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dsdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
 )
@@ -45,7 +46,6 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
-	operationsSeg    = "operations"
 	profilesColl     = "connectionProfiles"
 	streamsColl      = "streams"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
@@ -85,20 +85,10 @@ type collection struct {
 // driver.
 type Handler struct {
 	db dsdriver.Datastream
-
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
 }
 
 // New returns a Datastream handler backed by db.
 func New(db dsdriver.Datastream) *Handler { return &Handler{db: db} }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // collections binds the two resource collections to h's driver method values,
 // keyed by their path segment.
@@ -121,13 +111,12 @@ func (h *Handler) collections() map[string]*collection {
 type route struct {
 	project  string
 	location string
-	resource string // "connectionProfiles" | "streams" | "operations"
-	name     string // resource id or operation id; empty for the collection
+	resource string // "connectionProfiles" | "streams"
+	name     string // resource id; empty for the collection
 }
 
-// parseRoute extracts the components of a Datastream v1 path. It recognizes only
-// the connectionProfiles, streams, and operations resources under a locations
-// scope.
+// parseRoute extracts the components of a Datastream v1 path. It recognizes
+// only the connectionProfiles and streams resources under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -154,46 +143,45 @@ func parseRoute(urlPath string) (route, bool) {
 // knownResource reports whether seg is a resource collection this handler
 // serves.
 func knownResource(seg string) bool {
-	return seg == profilesColl || seg == streamsColl || seg == operationsSeg
+	return seg == profilesColl || seg == streamsColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{connectionProfiles|streams|
-// operations}[/…] paths. The connectionProfiles/streams guard keeps it disjoint
-// from the other /v1/projects/ handlers. An operations path is claimed only when
-// this handler has no shared LRO registry (a standalone package server); in an
-// assembled server the shared poller owns it.
-func (h *Handler) Matches(r *http.Request) bool {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "datastream"
 
-	if rt.resource == operationsSeg && h.ops != nil {
-		return false
-	}
+// claims accepts
+// /v1/projects/{p}/locations/{l}/{connectionProfiles|streams}[/…] paths. The
+// connectionProfiles/streams guard keeps it disjoint from the other
+// /v1/projects/ handlers. The shared poller (server/gcp/lro) serves the
+// operations.
+func (*Handler) claims(r *http.Request) bool {
+	_, ok := parseRoute(r.URL.Path)
 
-	return true
+	return ok
+}
+
+// Routes declares the connection profiles and streams.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, profilesColl, streamsColl),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+		sharedpath.Locations().Choose(serviceLabel, claimsStaticIPs),
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Datastream path")
+	if project, location, ok := staticIPsLocation(r.URL.Path); ok {
+		h.fetchStaticIPs(w, r, project, location)
 		return
 	}
 
-	if rt.resource == operationsSeg {
-		h.serveOperation(w, r)
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Datastream path"))
 		return
 	}
 
 	col := h.collections()[rt.resource]
-	if col == nil {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported resource: "+rt.resource)
-		return
-	}
-
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
 		return
@@ -234,5 +222,5 @@ func resourceName(coll, project, location, id string) string {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

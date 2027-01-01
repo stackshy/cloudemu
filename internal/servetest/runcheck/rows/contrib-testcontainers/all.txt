@@ -1,0 +1,6 @@
+contrib/testcontainers:TestEnforceAuthAdminToken
+contrib/testcontainers:TestKubernetesEndpoint
+contrib/testcontainers:TestOCIEndpoint
+contrib/testcontainers:TestRunResetSeed
+contrib/testcontainers:TestWithEnforceAuthAppendsCmd
+contrib/testcontainers:TestWithEnforceAuthGeneratesToken

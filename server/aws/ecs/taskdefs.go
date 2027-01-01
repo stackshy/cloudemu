@@ -2,7 +2,10 @@ package ecs
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
@@ -101,6 +104,15 @@ func (h *Handler) registerTaskDefinition(w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, map[string]any{"taskDefinition": taskDefToWire(td), "tags": fromTags(td.Tags)})
 }
 
+// taskDefPosition orders task definition ARNs by family, then by the number of
+// the revision.
+func taskDefPosition(arn string) []string {
+	i := strings.LastIndexByte(arn, ':')
+	revision, _ := strconv.ParseInt(arn[i+1:], 10, 64)
+
+	return []string{arn[:max(i, 0)], pagination.IntPosition(revision)}
+}
+
 func (h *Handler) listTaskDefinitions(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		FamilyPrefix string `json:"familyPrefix"`
@@ -126,7 +138,12 @@ func (h *Handler) listTaskDefinitions(w http.ResponseWriter, r *http.Request) {
 		arns = append(arns, defs[i].ARN)
 	}
 
-	items, next, ok := paginateARNs(w, arns, req.MaxResults, req.NextToken)
+	order := pagination.Ascending
+	if strings.EqualFold(req.Sort, "DESC") {
+		order = pagination.Descending
+	}
+
+	items, next, ok := paginateBy(w, arns, taskDefPosition, order, req.MaxResults, req.NextToken)
 	if !ok {
 		return
 	}

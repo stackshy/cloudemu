@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
@@ -33,19 +32,19 @@ type subnetLogConfig struct {
 // mergeFlowLogs validates the flow log fields of an insert or patch, merged over
 // the stored settings, and returns the result as JSON. It is empty when the
 // request has none or clears them. purpose is the subnetwork's purpose.
-func mergeFlowLogs(spec *driver.GCPSubnetworkSpec, stored, purpose string) (string, error) {
-	if spec.EnableFlowLogs == nil && len(spec.LogConfig) == 0 {
+func mergeFlowLogs(enable *bool, logConfig json.RawMessage, stored, purpose string) (string, error) {
+	if enable == nil && len(logConfig) == 0 {
 		return "", nil
 	}
 
-	merged, err := mergeLogConfig(spec, stored)
+	merged, err := mergeLogConfig(enable, logConfig, stored)
 	if err != nil {
 		return "", cerrors.New(cerrors.InvalidArgument, err.Error())
 	}
 
 	// A list kept from an earlier request is dropped, not rejected, when metadata
 	// moves away from CUSTOM_METADATA.
-	if strOf(merged.Metadata) != flowLogMetadataCustom && !sendsMetadataFields(spec.LogConfig) {
+	if strOf(merged.Metadata) != flowLogMetadataCustom && !sendsMetadataFields(logConfig) {
 		merged.MetadataFields = nil
 	}
 
@@ -61,22 +60,22 @@ func mergeFlowLogs(spec *driver.GCPSubnetworkSpec, stored, purpose string) (stri
 }
 
 // mergeLogConfig returns the stored flow log settings with the enableFlowLogs
-// and logConfig fields of spec merged over them, as a JSON merge patch: an
+// and logConfig fields of a request merged over them, as a JSON merge patch: an
 // omitted field stays and a null one is unset.
-func mergeLogConfig(spec *driver.GCPSubnetworkSpec, stored string) (*subnetLogConfig, error) {
+func mergeLogConfig(enable *bool, logConfig json.RawMessage, stored string) (*subnetLogConfig, error) {
 	merged := storedLogConfig(stored)
-	if merged == nil || string(spec.LogConfig) == "null" {
+	if merged == nil || string(logConfig) == "null" {
 		merged = &subnetLogConfig{}
 	}
 
 	// enableFlowLogs is the older name of logConfig.enable, which wins when a
 	// body has both.
-	if spec.EnableFlowLogs != nil {
-		merged.Enable = spec.EnableFlowLogs
+	if enable != nil {
+		merged.Enable = enable
 	}
 
-	if len(spec.LogConfig) > 0 {
-		if err := json.Unmarshal(spec.LogConfig, merged); err != nil {
+	if len(logConfig) > 0 {
+		if err := json.Unmarshal(logConfig, merged); err != nil {
 			return nil, err
 		}
 	}

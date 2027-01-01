@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/guardduty"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
@@ -121,6 +122,78 @@ func TestCreateFilterRequiresCriteria(t *testing.T) {
 	_, err := m.CreateFilter(ctx, driver.CreateFilterInput{DetectorID: id, Name: "nocrit"})
 	if !isException(err, driver.ExBadRequest) {
 		t.Fatalf("filter without findingCriteria = %v, want BadRequestException", err)
+	}
+}
+
+func TestCreateFilterAction(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	id := mustDetector(t, m)
+	crit := json.RawMessage(`{"Criterion":{"severity":{"Gte":4}}}`)
+
+	for action, want := range map[string]string{"": "NOOP", "NOOP": "NOOP", "ARCHIVE": "ARCHIVE"} {
+		name := "f" + action
+
+		if _, err := m.CreateFilter(ctx, driver.CreateFilterInput{
+			DetectorID: id, Name: name, Action: action, FindingCriteria: crit,
+		}); err != nil {
+			t.Fatalf("CreateFilter(action %q): %v", action, err)
+		}
+
+		if f, err := m.GetFilter(ctx, id, name); err != nil || f.Action != want {
+			t.Fatalf("create with action %q: filter = %+v, err = %v, want action %s", action, f, err, want)
+		}
+	}
+
+	_, err := m.CreateFilter(ctx, driver.CreateFilterInput{
+		DetectorID: id, Name: "bogus", Action: "BOGUS", FindingCriteria: crit,
+	})
+	if !isException(err, driver.ExBadRequest) {
+		t.Fatalf("create with invalid action = %v, want BadRequestException", err)
+	}
+
+	if _, err := m.GetFilter(ctx, id, "bogus"); !isException(err, driver.ExBadRequest) {
+		t.Fatalf("rejected filter was stored: %v", err)
+	}
+}
+
+func TestUpdateFilterAction(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	id := mustDetector(t, m)
+
+	if _, err := m.CreateFilter(ctx, driver.CreateFilterInput{
+		DetectorID: id, Name: "f1", FindingCriteria: json.RawMessage(`{"Criterion":{"severity":{"Gte":4}}}`),
+	}); err != nil {
+		t.Fatalf("CreateFilter: %v", err)
+	}
+
+	noop, archive, bogus := "NOOP", "ARCHIVE", "BOGUS"
+
+	// Each step starts from the action the one before it left.
+	for _, tc := range []struct {
+		name    string
+		action  *string
+		want    string
+		invalid bool
+	}{
+		{name: "archive", action: &archive, want: archive},
+		{name: "no action", action: nil, want: archive},
+		{name: "invalid", action: &bogus, want: archive, invalid: true},
+		{name: "noop", action: &noop, want: noop},
+	} {
+		_, err := m.UpdateFilter(ctx, driver.UpdateFilterInput{DetectorID: id, FilterName: "f1", Action: tc.action})
+		if tc.invalid && !isException(err, driver.ExBadRequest) {
+			t.Fatalf("%s: UpdateFilter = %v, want BadRequestException", tc.name, err)
+		}
+
+		if !tc.invalid && err != nil {
+			t.Fatalf("%s: UpdateFilter: %v", tc.name, err)
+		}
+
+		if f, err := m.GetFilter(ctx, id, "f1"); err != nil || f.Action != tc.want {
+			t.Fatalf("%s: filter = %+v, err = %v, want action %s", tc.name, f, err, tc.want)
+		}
 	}
 }
 
@@ -981,7 +1054,7 @@ func TestMalwareScanResourceTypeFromARN(t *testing.T) {
 	}
 }
 
-func TestTagResourceConcurrentNoLostUpdate(t *testing.T) {
+func TestConcurrentTagResourceNoLostUpdate(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 	id := mustDetector(t, m)
@@ -1022,11 +1095,11 @@ func TestTagResourceConcurrentNoLostUpdate(t *testing.T) {
 	}
 }
 
-// isException reports whether err is a driver.APIError with the given exception.
+// isException reports whether err is an error with an exception name with the given exception.
 func isException(err error, exception string) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return errors.As(err, &apiErr) && apiErr.Exception == exception
+	return errors.As(err, &apiErr) && apiErr.Reason == exception
 }
 
 // --- Malware protection plans ---

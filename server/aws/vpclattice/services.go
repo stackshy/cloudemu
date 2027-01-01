@@ -141,5 +141,5 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, svcs, serviceToWire)
+	writeItems(w, r, svcs, func(v driver.Service) []string { return []string{v.ID} }, serviceToWire)
 }

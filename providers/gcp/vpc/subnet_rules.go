@@ -2,7 +2,9 @@ package vpc
 
 import (
 	"context"
+	"encoding/json"
 	"net"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -38,124 +40,147 @@ const (
 	secondaryMaskDetail    = "Must be an IPv4 range with a mask from /4 to /29 or an IPv6 range with a /64 mask."
 )
 
-// CheckGCPSubnetworkInsert checks the fields of a new subnetwork that do not
-// depend on other resources: name, range syntax, purpose, stack type, role and
-// flow log settings. It returns the flow log settings to store.
-func (*Mock) CheckGCPSubnetworkInsert(_ context.Context, spec *driver.GCPSubnetworkSpec) (string, error) {
-	if err := checkName(spec.Name); err != nil {
-		return "", err
+// Compile-time check that Mock patches GCP subnetworks.
+var _ driver.GCPSubnetPatcher = (*Mock)(nil)
+
+// PatchGCPSubnet checks and applies a change to a subnetwork and moves its
+// generation up by one, all in one step, so a change checked against one
+// generation can never land on another.
+//
+//cloudemu:operation compute
+func (m *Mock) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetPatch) error {
+	m.peeringMu.Lock()
+	defer m.peeringMu.Unlock()
+
+	cur, ok := m.subnets.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "subnetwork %q not found", id)
 	}
 
-	if spec.IPCIDRRange != "" {
-		n, ok := networkCIDR(spec.IPCIDRRange)
-		if !ok {
-			return "", invalidField("resource.ipCidrRange", spec.IPCIDRRange, "Invalid CIDR range.")
+	if err := checkGeneration(cur, &p); err != nil {
+		return err
+	}
+
+	set, remove, err := m.checkSubnetPatch(ctx, cur, &p)
+	if err != nil {
+		return err
+	}
+
+	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
+		gen, _ := strconv.Atoi(s.Tags[driver.GCPSubnetGenerationTag])
+		tags := removeTagMapKeys(mergeTagMap(s.Tags, set), remove)
+		tags[driver.GCPSubnetGenerationTag] = strconv.Itoa(gen + 1)
+
+		next := *s
+		next.Tags = tags
+
+		if p.CIDRBlock != "" {
+			next.CIDRBlock = p.CIDRBlock
 		}
 
-		if !validSubnetMask(n) {
-			return "", invalidField("resource.ipCidrRange", spec.IPCIDRRange, subnetMaskDetail)
-		}
-	}
-
-	return checkSubnetSettings(spec, "", spec.Purpose)
-}
-
-// CheckGCPSubnetworkPatch checks a patch of the subnetwork cur: the fingerprint
-// must be current, the purpose and stack type known, the role valid for the
-// purpose and the flow log settings valid. It returns the flow log settings to
-// store.
-func (*Mock) CheckGCPSubnetworkPatch(_ context.Context, cur *driver.GCPSubnetworkState, spec *driver.GCPSubnetworkSpec,
-) (string, error) {
-	if spec.Fingerprint == "" {
-		return "", cerrors.New(cerrors.FailedPrecondition,
-			"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.")
-	}
-
-	if !driver.GCPSameFingerprint(spec.Fingerprint, cur.Fingerprint) {
-		return "", cerrors.New(cerrors.FailedPrecondition, "Precondition Failed")
-	}
-
-	return checkSubnetSettings(spec, cur.LogConfig, cur.Purpose)
-}
-
-// checkSubnetSettings validates the settings shared by insert and patch, and
-// returns the flow log settings to store. stored holds the flow log settings the
-// subnetwork has, and purpose is its purpose.
-func checkSubnetSettings(spec *driver.GCPSubnetworkSpec, stored, purpose string) (string, error) {
-	if err := checkSubnetEnums(spec); err != nil {
-		return "", err
-	}
-
-	if err := checkSubnetRole(spec.Role, purpose); err != nil {
-		return "", err
-	}
-
-	return mergeFlowLogs(spec, stored, purpose)
-}
-
-// checkSubnetEnums rejects a purpose or stackType that the compute API does not
-// define.
-func checkSubnetEnums(spec *driver.GCPSubnetworkSpec) error {
-	switch spec.Purpose {
-	case "", purposePrivate, purposePrivateRFC1918, purposePrivateNAT, purposePSC, purposePeerMigration:
-	default:
-		if !isProxyPurpose(spec.Purpose) {
-			return invalidField("resource.purpose", spec.Purpose,
-				"Must be PRIVATE, PRIVATE_RFC_1918, PRIVATE_NAT, PRIVATE_SERVICE_CONNECT, PEER_MIGRATION, "+
-					"REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER.")
-		}
-	}
-
-	switch spec.StackType {
-	case "", stackIPv4Only, stackDual, stackIPv6Only:
-	default:
-		return invalidField("resource.stackType", spec.StackType, "Must be IPV4_ONLY, IPV4_IPV6 or IPV6_ONLY.")
+		return &next
+	}) {
+		return cerrors.Newf(cerrors.NotFound, "subnetwork %q not found", id)
 	}
 
 	return nil
 }
 
-// checkSubnetRole rejects an unknown role, or any role on a subnetwork that is
-// not proxy-only. An empty purpose is the default one, PRIVATE.
-func checkSubnetRole(role, purpose string) error {
-	switch role {
-	case "":
+// checkGeneration refuses a change made against another state of s.
+func checkGeneration(s *subnetData, p *driver.GCPSubnetPatch) error {
+	if p.IfGeneration == nil {
+		if p.RequireGeneration {
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
+				"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.")
+		}
+
 		return nil
-	case "ACTIVE", "BACKUP":
-	default:
-		return invalidField("resource.role", role, "Must be ACTIVE or BACKUP.")
 	}
 
-	if !isProxyPurpose(purpose) {
-		return invalidField("resource.role", role, "Role is only valid for proxy-only subnetworks.")
+	if gen, _ := strconv.Atoi(s.Tags[driver.GCPSubnetGenerationTag]); *p.IfGeneration != gen {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet, "Precondition Failed")
 	}
 
 	return nil
 }
 
-// isProxyPurpose reports whether a subnetwork purpose carries a role.
-func isProxyPurpose(purpose string) bool {
-	switch purpose {
-	case purposeRegionalManagedProxy, purposeGlobalManagedProxy, purposeInternalHTTPSLB:
-		return true
+// checkSubnetPatch checks what p changes on cur, and returns the tags to set and
+// to remove. The caller holds peeringMu.
+func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.GCPSubnetPatch,
+) (set map[string]string, remove []string, err error) {
+	set, remove = copyTags(p.SetTags), slices.Clone(p.RemoveTags)
+	if set == nil {
+		set = map[string]string{}
 	}
 
-	return false
+	purpose := cur.Tags[driver.GCPSubnetPurposeTag]
+
+	if err := checkStackType(set[driver.GCPSubnetStackTag]); err != nil {
+		return nil, nil, err
+	}
+
+	if err := checkSubnetRole(set[driver.GCPSubnetRoleTag], purpose); err != nil {
+		return nil, nil, err
+	}
+
+	if p.EnableFlowLogs != nil || len(p.LogConfig) > 0 {
+		logs, err := mergeFlowLogs(p.EnableFlowLogs, p.LogConfig, cur.Tags[driver.GCPSubnetLogConfigTag], purpose)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if logs == "" {
+			remove = append(remove, driver.GCPSubnetLogConfigTag)
+		} else {
+			set[driver.GCPSubnetLogConfigTag] = logs
+		}
+	}
+
+	next := *cur
+	next.Tags = removeTagMapKeys(mergeTagMap(cur.Tags, set), remove)
+
+	if p.CIDRBlock != "" {
+		if err := checkExpansion(cur.CIDRBlock, p.CIDRBlock); err != nil {
+			return nil, nil, err
+		}
+
+		next.CIDRBlock = p.CIDRBlock
+	}
+
+	if p.CIDRBlock == "" && next.Tags[driver.GCPSubnetSecondaryTag] == cur.Tags[driver.GCPSubnetSecondaryTag] {
+		return set, remove, nil
+	}
+
+	return set, remove, m.checkSubnetRanges(ctx, &next, secondaryRanges(&next))
 }
 
-// networkCIDR parses an IPv4 or IPv6 range and requires the address to be the
-// network address of its prefix, as compute does for every range field.
-func networkCIDR(s string) (*net.IPNet, bool) {
-	ip, n, err := net.ParseCIDR(s)
-	if err != nil || !ip.Equal(n.IP) {
-		return nil, false
+// checkExpansion checks the new primary range of an expansion: it strictly
+// contains the current one and is a range a subnetwork may have.
+func checkExpansion(current, expanded string) error {
+	if err := checkWider(current, expanded); err != nil {
+		return err
 	}
 
-	return n, true
+	return checkPrimaryRange("ipCidrRange", expanded)
+}
+
+// checkPrimaryRange requires an IPv4 range of a subnetwork's size that starts at
+// its network address.
+func checkPrimaryRange(field, cidr string) error {
+	n, ok := parseCIDR(cidr)
+	if !ok {
+		return invalidField(field, cidr, "Invalid CIDR range.")
+	}
+
+	if !validSubnetMask(n) {
+		return invalidField(field, cidr, subnetMaskDetail)
+	}
+
+	return nil
 }
 
 // validSubnetMask reports whether n is an IPv4 range of a size a subnetwork may
-// have. It is the whole rule for a primary range.
+// have.
 func validSubnetMask(n *net.IPNet) bool {
 	ones, bits := n.Mask.Size()
 
@@ -170,39 +195,301 @@ func validSecondaryMask(n *net.IPNet) bool {
 	return validSubnetMask(n) || (bits == ipv6Bits && ones == ipv6SecondaryPrefixLen)
 }
 
-// CheckGCPSubnetworkRanges checks a subnetwork's own ranges: it rejects a
-// malformed or wrongly sized secondary range, a duplicate or empty range name,
-// and ranges overlapping each other.
-func (*Mock) CheckGCPSubnetworkRanges(_ context.Context, primary string, secondary []driver.GCPSecondaryRange) error {
-	type ownRange struct {
-		n    *net.IPNet
-		cidr string
-	}
-
-	var mine []ownRange
-
-	if n, ok := networkCIDR(primary); ok {
-		mine = append(mine, ownRange{n, primary})
-	}
-
-	names := map[string]bool{}
-
-	for i, s := range secondary {
-		n, err := secondaryCIDR(i, s, names)
-		if err != nil {
+// checkSubnetSettings checks the primary range, purpose, stack type and role of
+// a new subnetwork.
+func checkSubnetSettings(cidr, purpose, stack, role string) error {
+	if cidr != "" {
+		if err := checkPrimaryRange("resource.ipCidrRange", cidr); err != nil {
 			return err
 		}
-
-		names[s.RangeName] = true
-
-		mine = append(mine, ownRange{n, s.IPCIDRRange})
 	}
 
-	for i := range mine {
-		for j := i + 1; j < len(mine); j++ {
-			if mine[i].n.Contains(mine[j].n.IP) || mine[j].n.Contains(mine[i].n.IP) {
-				return cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid IPCidrRange: %s conflicts with %s of the same subnetwork.", mine[j].cidr, mine[i].cidr)
+	switch purpose {
+	case "", purposePrivate, purposePrivateRFC1918, purposePrivateNAT, purposePSC, purposePeerMigration:
+	default:
+		if !driver.GCPProxyOnlyPurpose(purpose) {
+			return invalidField("resource.purpose", purpose,
+				"Must be PRIVATE, PRIVATE_RFC_1918, PRIVATE_NAT, PRIVATE_SERVICE_CONNECT, PEER_MIGRATION, "+
+					"REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER.")
+		}
+	}
+
+	if err := checkStackType(stack); err != nil {
+		return err
+	}
+
+	return checkSubnetRole(role, purpose)
+}
+
+func checkStackType(stack string) error {
+	switch stack {
+	case "", stackIPv4Only, stackDual, stackIPv6Only:
+		return nil
+	}
+
+	return invalidField("resource.stackType", stack, "Must be IPV4_ONLY, IPV4_IPV6 or IPV6_ONLY.")
+}
+
+// checkNewSubnet runs the checks CreateSubnet makes on a subnetwork about to be
+// stored. The caller holds peeringMu.
+func (m *Mock) checkNewSubnet(ctx context.Context, s *subnetData) error {
+	if name, ok := s.Tags[subnetNameTag]; ok {
+		if err := checkNewName(name); err != nil {
+			return err
+		}
+	}
+
+	purpose := s.Tags[driver.GCPSubnetPurposeTag]
+
+	if err := checkSubnetSettings(s.CIDRBlock, purpose, s.Tags[driver.GCPSubnetStackTag],
+		s.Tags[driver.GCPSubnetRoleTag]); err != nil {
+		return err
+	}
+
+	if logs := s.Tags[driver.GCPSubnetLogConfigTag]; logs != "" {
+		if _, err := mergeFlowLogs(nil, json.RawMessage(logs), "", purpose); err != nil {
+			return err
+		}
+	}
+
+	return m.checkSubnetRanges(ctx, s, secondaryRanges(s))
+}
+
+// FindSubnetworkGCP implements driver.GCPNetworks.
+func (m *Mock) FindSubnetworkGCP(ctx context.Context, name, region string) (*driver.SubnetInfo, error) {
+	infos, err := m.DescribeSubnets(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range infos {
+		if infos[i].Tags[subnetNameTag] == name && (region == "" || infos[i].AvailabilityZone == region) {
+			return &infos[i], nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "subnetwork %s not found", name)
+}
+
+// NewSubnetworkGCP implements driver.GCPNetworks.
+func (m *Mock) NewSubnetworkGCP(ctx context.Context, s *driver.GCPNewSubnetwork) (*driver.SubnetConfig, error) {
+	if err := checkNewName(s.Name); err != nil {
+		return nil, err
+	}
+
+	if err := checkSubnetSettings(s.IPCIDRRange, s.Purpose, s.StackType, s.Role); err != nil {
+		return nil, err
+	}
+
+	if _, err := m.FindSubnetworkGCP(ctx, s.Name, s.Region); err == nil {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "subnetwork %s already exists", s.Name)
+	}
+
+	tags, err := subnetTags(s)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := driver.SubnetConfig{CIDRBlock: s.IPCIDRRange, AvailabilityZone: s.Region, Tags: tags}
+
+	if s.Network == "" {
+		return &cfg, nil // CreateSubnet asks for the network
+	}
+
+	network, err := m.networkOfRef(ctx, s.Network)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.VPCID = network.ID
+
+	return &cfg, m.checkSubnetRanges(ctx, &subnetData{VPCID: network.ID, CIDRBlock: s.IPCIDRRange}, s.Secondary)
+}
+
+// subnetTags returns the tags a new subnetwork is stored with.
+func subnetTags(s *driver.GCPNewSubnetwork) (map[string]string, error) {
+	tags := copyTags(s.Tags)
+	if tags == nil {
+		tags = map[string]string{}
+	}
+
+	tags[subnetNameTag] = s.Name
+
+	logs, err := mergeFlowLogs(s.EnableFlowLogs, s.LogConfig, "", s.Purpose)
+	if err != nil {
+		return nil, err
+	}
+
+	if logs != "" {
+		tags[driver.GCPSubnetLogConfigTag] = logs
+	}
+
+	if s.StackType != "" {
+		tags[driver.GCPSubnetStackTag] = s.StackType
+	}
+
+	if s.Role != "" {
+		tags[driver.GCPSubnetRoleTag] = s.Role
+	}
+
+	if s.Purpose != "" {
+		tags[driver.GCPSubnetPurposeTag] = s.Purpose
+	}
+
+	if len(s.Secondary) > 0 {
+		b, err := json.Marshal(s.Secondary)
+		if err != nil {
+			return nil, err
+		}
+
+		tags[driver.GCPSubnetSecondaryTag] = string(b)
+	}
+
+	return tags, nil
+}
+
+func checkSubnetRole(role, purpose string) error {
+	switch {
+	case role == "":
+		return nil
+	case role != driver.GCPSubnetRoleActive && role != driver.GCPSubnetRoleBackup:
+		return invalidField("resource.role", role, "Must be ACTIVE or BACKUP.")
+	case purpose != "" && !driver.GCPProxyOnlyPurpose(purpose):
+		return invalidField("resource.role", role, "Role is only valid for proxy-only subnetworks.")
+	}
+
+	return nil
+}
+
+// CheckSubnetworkPatchGCP implements driver.GCPNetworks.
+func (m *Mock) CheckSubnetworkPatchGCP(ctx context.Context, id, role string, secondary []driver.GCPSecondaryRange) error {
+	s, ok := m.subnets.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "subnetwork %q not found", id)
+	}
+
+	if err := checkSubnetRole(role, s.Tags[driver.GCPSubnetPurposeTag]); err != nil {
+		return err
+	}
+
+	if len(secondary) == 0 {
+		return nil
+	}
+
+	return m.checkSubnetRanges(ctx, s, secondary)
+}
+
+// CheckSubnetworkExpansionGCP implements driver.GCPNetworks. The new range must
+// contain the current one and overlap no other range of the network.
+func (m *Mock) CheckSubnetworkExpansionGCP(ctx context.Context, id, cidr string) error {
+	if cidr == "" {
+		return cerrors.New(cerrors.InvalidArgument, "ipCidrRange required")
+	}
+
+	s, ok := m.subnets.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "subnetwork %q not found", id)
+	}
+
+	if err := checkExpansion(s.CIDRBlock, cidr); err != nil {
+		return err
+	}
+
+	next := *s
+	next.CIDRBlock = cidr
+
+	return m.checkSubnetRanges(ctx, &next, secondaryRanges(s))
+}
+
+func checkWider(current, wider string) error {
+	_, cur, err := net.ParseCIDR(current)
+	if err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "current range %q is not a valid CIDR", current)
+	}
+
+	_, next, err := net.ParseCIDR(wider)
+	if err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "range %q is not a valid CIDR", wider)
+	}
+
+	curOnes, _ := cur.Mask.Size()
+	if ones, _ := next.Mask.Size(); ones >= curOnes || !next.Contains(cur.IP) {
+		return cerrors.Newf(cerrors.InvalidArgument, "range %q must be a superset of the current range %q", wider, current)
+	}
+
+	return nil
+}
+
+func secondaryRanges(s *subnetData) []driver.GCPSecondaryRange {
+	var out []driver.GCPSecondaryRange
+
+	_ = json.Unmarshal([]byte(s.Tags[driver.GCPSubnetSecondaryTag]), &out)
+
+	return out
+}
+
+// parseCIDR parses a range that starts at its network address, as compute
+// wants for every range field.
+func parseCIDR(s string) (*net.IPNet, bool) {
+	ip, n, err := net.ParseCIDR(s)
+	if err != nil || !ip.Equal(n.IP) {
+		return nil, false
+	}
+
+	return n, true
+}
+
+func overlap(a, b *net.IPNet) bool { return a.Contains(b.IP) || b.Contains(a.IP) }
+
+// subnetRange is a range under check.
+type subnetRange struct {
+	net  *net.IPNet
+	cidr string
+	kind string
+}
+
+// checkSubnetRanges refuses a range of s that is malformed or overlaps another
+// one of its network.
+func (m *Mock) checkSubnetRanges(ctx context.Context, s *subnetData, secondary []driver.GCPSecondaryRange) error {
+	mine, err := rangesOf(s.CIDRBlock, secondary)
+	if err != nil {
+		return err
+	}
+
+	if err := m.checkSiblings(ctx, s, mine); err != nil {
+		return err
+	}
+
+	if err := m.checkPeerSubnets(s.VPCID, mine); err != nil {
+		return err
+	}
+
+	return m.checkReservedRanges(ctx, s.VPCID, mine)
+}
+
+// checkPeerSubnets refuses a range that overlaps a subnetwork of an actively
+// peered network, or of another network actively peered with that one: both
+// subnet routes would meet in the network in between.
+func (m *Mock) checkPeerSubnets(vpcID string, mine []subnetRange) error {
+	self, ok := m.vpcs.Get(vpcID)
+	if !ok {
+		return nil
+	}
+
+	for _, peer := range m.activePeers(self) {
+		for _, n := range append([]peerNetwork{peer}, m.activePeers(peer.data)...) {
+			if n.data.ID == self.ID {
+				continue
+			}
+
+			for _, other := range m.subnets.SortedValues() {
+				if other.VPCID != n.data.ID {
+					continue
+				}
+
+				if err := conflictWith(other, mine, n.path); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -210,65 +497,150 @@ func (*Mock) CheckGCPSubnetworkRanges(_ context.Context, primary string, seconda
 	return nil
 }
 
-// secondaryCIDR parses the secondary range at index i and rejects one that is
-// malformed or wrongly sized, or whose name is empty or in taken.
-func secondaryCIDR(i int, s driver.GCPSecondaryRange, taken map[string]bool) (*net.IPNet, error) {
-	n, ok := networkCIDR(s.IPCIDRRange)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary IpCidrRange: %s.", s.IPCIDRRange)
-	}
-
-	if !validSecondaryMask(n) {
-		return nil, invalidField("resource.secondaryIpRanges["+strconv.Itoa(i)+"].ipCidrRange", s.IPCIDRRange, secondaryMaskDetail)
-	}
-
-	if s.RangeName == "" || taken[s.RangeName] {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary range name: '%s'.", s.RangeName)
-	}
-
-	return n, nil
-}
-
-// CheckGCPSubnetworkExpansion checks the new primary range of an expansion: it
-// must strictly contain the current one (expandIpCidrRange only grows a range)
-// and be a network-aligned range of a valid size.
-func (*Mock) CheckGCPSubnetworkExpansion(_ context.Context, current, expanded string) error {
-	if err := validateSuperset(current, expanded); err != nil {
+// checkSiblings refuses a range that overlaps another subnetwork of the network
+// of s.
+func (m *Mock) checkSiblings(ctx context.Context, s *subnetData, mine []subnetRange) error {
+	others, err := m.DescribeSubnets(ctx, nil)
+	if err != nil {
 		return err
 	}
 
-	n, ok := networkCIDR(expanded)
-	if !ok {
-		return invalidField("ipCidrRange", expanded, "Invalid CIDR range.")
-	}
-
-	if !validSubnetMask(n) {
-		return invalidField("ipCidrRange", expanded, subnetMaskDetail)
+	for i := range others {
+		if o, ok := m.subnets.Get(others[i].ID); ok && o.VPCID == s.VPCID && o.ID != s.ID {
+			if err := conflictWith(o, mine, ""); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
 }
 
-// validateSuperset reports whether expanded strictly contains current: the
-// same-base, broader-prefix relationship GCP requires of expandIpCidrRange.
-func validateSuperset(current, expanded string) error {
-	_, curNet, err := net.ParseCIDR(current)
-	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "current range %q is not a valid CIDR", current)
+// checkReservedRanges refuses a range that overlaps a VPC_PEERING range of the
+// same network.
+func (m *Mock) checkReservedRanges(ctx context.Context, vpcID string, mine []subnetRange) error {
+	v, ok := m.vpcs.Get(vpcID)
+	if !ok {
+		return nil
 	}
 
-	_, newNet, err := net.ParseCIDR(expanded)
+	reserved, err := m.ListGCPAddresses(ctx, m.project(ctx), driver.GCPScopeGlobal)
 	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "range %q is not a valid CIDR", expanded)
+		return err
 	}
 
-	curOnes, _ := curNet.Mask.Size()
-	newOnes, _ := newNet.Mask.Size()
+	for i := range reserved {
+		obj, err := addressObject(reserved[i].Body)
+		if err != nil || str(obj, "purpose") != purposeVPCPeering || lastSegment(str(obj, fieldNetwork)) != v.Tags[NetworkNameTag] {
+			continue
+		}
 
-	if newOnes >= curOnes || !newNet.Contains(curNet.IP) {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"range %q must be a superset of the current range %q", expanded, current)
+		prefix, _ := num(obj, fieldPrefixLength)
+
+		n, ok := parseCIDR(str(obj, fieldAddress) + "/" + strconv.Itoa(int(prefix)))
+		if !ok {
+			continue
+		}
+
+		for _, r := range mine {
+			if overlap(r.net, n) {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"Invalid IPCidrRange: %s conflicts with the allocated IP range '%s'.", r.cidr, reserved[i].Name)
+			}
+		}
 	}
 
 	return nil
+}
+
+// primaryRange is what Compute Engine calls the primary range in a message.
+const primaryRange = "IPCidrRange"
+
+// rangesOf parses the ranges of one subnetwork, which may not overlap each
+// other. The primary one was checked before.
+func rangesOf(primary string, secondary []driver.GCPSecondaryRange) ([]subnetRange, error) {
+	var out []subnetRange
+
+	if n, ok := parseCIDR(primary); ok {
+		out = append(out, subnetRange{n, primary, primaryRange})
+	}
+
+	names := map[string]bool{"": true}
+
+	for i, s := range secondary {
+		n, ok := parseCIDR(s.IPCIDRRange)
+		if !ok {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary IpCidrRange: %s.", s.IPCIDRRange)
+		}
+
+		if !validSecondaryMask(n) {
+			return nil, invalidField("resource.secondaryIpRanges["+strconv.Itoa(i)+"].ipCidrRange", s.IPCIDRRange, secondaryMaskDetail)
+		}
+
+		if names[s.RangeName] {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary range name: '%s'.", s.RangeName)
+		}
+
+		names[s.RangeName] = true
+
+		out = append(out, subnetRange{n, s.IPCIDRRange, "secondary IpCidrRange"})
+	}
+
+	for i := range out {
+		for j := i + 1; j < len(out); j++ {
+			if overlap(out[i].net, out[j].net) {
+				return nil, cerrors.Newf(cerrors.InvalidArgument,
+					"Invalid IPCidrRange: %s conflicts with %s of the same subnetwork.", out[j].cidr, out[i].cidr)
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// conflictWith reports the first of mine that overlaps a range of other. peer is
+// the path of the network of other when that is a peered one, or "".
+func conflictWith(other *subnetData, mine []subnetRange, peer string) error {
+	secondary := secondaryRanges(other)
+	theirs := append(make([]string, 0, len(secondary)+1), other.CIDRBlock)
+
+	for _, r := range secondary {
+		theirs = append(theirs, r.IPCIDRRange)
+	}
+
+	name := other.Tags[subnetNameTag]
+	if name == "" {
+		name = other.ID
+	}
+
+	for _, r := range mine {
+		for _, t := range theirs {
+			if n, ok := parseCIDR(t); ok && overlap(r.net, n) {
+				where := ""
+				if peer != "" {
+					where = " of peered network '" + peer + "'"
+				}
+
+				return cerrors.Newf(cerrors.InvalidArgument, "Invalid %s: %s conflicts with existing subnetwork '%s' in region '%s'%s.",
+					r.kind, r.cidr, name, other.AvailabilityZone, where)
+			}
+		}
+	}
+
+	return nil
+}
+
+// CheckConnectorRangeGCP implements driver.GCPNetworks.
+func (m *Mock) CheckConnectorRangeGCP(ctx context.Context, network, cidr string) error {
+	v, err := m.FindNetworkGCP(ctx, lastSegment(network))
+	if err != nil {
+		return cerrors.Newf(cerrors.NotFound, "network %q was not found", network)
+	}
+
+	n, ok := parseCIDR(cidr)
+	if !ok {
+		return nil
+	}
+
+	return m.checkSiblings(ctx, &subnetData{VPCID: v.ID}, []subnetRange{{n, cidr, primaryRange}})
 }

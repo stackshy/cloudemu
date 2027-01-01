@@ -8,9 +8,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // caSnapshot is the full serialized state of the Container Apps mock: every
 // managed environment and container app keyed by its (lowercased) ARM id. Both
@@ -19,18 +20,19 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type caSnapshot struct {
 	Environments json.RawMessage `json:"environments,omitempty"`
 	Apps         json.RawMessage `json:"apps,omitempty"`
-	// DaprComponents and Storages are the environments' children. A snapshot
-	// written before they existed has neither key.
+	// DaprComponents and Storages are the environments' children.
 	DaprComponents json.RawMessage `json:"daprComponents,omitempty"`
 	Storages       json.RawMessage `json:"storages,omitempty"`
-	// Jobs and Executions came later still.
-	Jobs       json.RawMessage `json:"jobs,omitempty"`
-	Executions json.RawMessage `json:"executions,omitempty"`
+	Jobs           json.RawMessage `json:"jobs,omitempty"`
+	Executions     json.RawMessage `json:"executions,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Container Apps hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -64,26 +66,25 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("containerapps: snapshot executions: %w", err)
 	}
 
-	return json.Marshal(caSnapshot{
+	return snapshot.Encoded(caSnapshot{
 		Environments: envs, Apps: apps, DaprComponents: dapr, Storages: storages, Jobs: jobs, Executions: executions,
 	})
 }
 
-// Restore replaces the state with the snapshot. A kind of resource the snapshot
-// does not have, as in one from an older version, ends up empty. A snapshot that
-// does not decode leaves the state as it was.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// Restore replaces the state with the snapshot. A store the snapshot leaves out
+// ends up empty. A snapshot that does not decode leaves the state as it was.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap caSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("containerapps: parse snapshot: %w", err)
 	}
 
-	envs, envsErr := decodeStore[Environment](snap.Environments, "environments")
-	apps, appsErr := decodeStore[ContainerApp](snap.Apps, "apps")
-	dapr, daprErr := decodeStore[envChildRecord[DaprComponent]](snap.DaprComponents, "dapr components")
-	storages, storagesErr := decodeStore[envChildRecord[EnvStorage]](snap.Storages, "storages")
-	jobs, jobsErr := decodeStore[Job](snap.Jobs, "jobs")
-	executions, executionsErr := decodeStore[executionRecord](snap.Executions, "executions")
+	envs, envsErr := decodeStore[driver.Environment](snap.Environments, "environments", memstore.WithCounter(m.writes))
+	apps, appsErr := decodeStore[driver.ContainerApp](snap.Apps, "apps", memstore.WithCounter(m.writes))
+	dapr, daprErr := decodeStore[envChildRecord[driver.DaprComponent]](snap.DaprComponents, "dapr components", memstore.WithCounter(m.writes))
+	storages, storagesErr := decodeStore[envChildRecord[driver.EnvStorage]](snap.Storages, "storages", memstore.WithCounter(m.writes))
+	jobs, jobsErr := decodeStore[driver.Job](snap.Jobs, "jobs", memstore.WithCounter(m.writes))
+	executions, executionsErr := decodeStore[executionRecord](snap.Executions, "executions", memstore.WithCounter(m.writes))
 
 	if err := errors.Join(envsErr, appsErr, daprErr, storagesErr, jobsErr, executionsErr); err != nil {
 		return err
@@ -110,8 +111,8 @@ func replaceStore[V any](dst, src *memstore.Store[V]) {
 	}
 }
 
-func decodeStore[V any](data json.RawMessage, what string) (*memstore.Store[V], error) {
-	s := memstore.New[V]()
+func decodeStore[V any](data json.RawMessage, what string, counted memstore.Option) (*memstore.Store[V], error) {
+	s := memstore.New[V](counted)
 
 	if len(data) == 0 {
 		return s, nil

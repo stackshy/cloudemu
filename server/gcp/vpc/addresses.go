@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -44,17 +45,17 @@ func (s *addressStore) insert(ctx context.Context, project, scope, name string, 
 	return s.store.InsertGCPAddress(ctx, netdriver.GCPAddress{Project: project, Scope: scope, Name: name, Body: body})
 }
 
-func (s *addressStore) get(ctx context.Context, project, scope, name string) (json.RawMessage, bool) {
+func (s *addressStore) get(ctx context.Context, project, scope, name string) (json.RawMessage, error) {
 	if s.store == nil {
-		return nil, false
+		return nil, errAddressesUnsupported
 	}
 
 	a, err := s.store.GetGCPAddress(ctx, project, scope, name)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 
-	return a.Body, true
+	return a.Body, nil
 }
 
 func (s *addressStore) list(ctx context.Context, project, scope string) []json.RawMessage {
@@ -97,21 +98,12 @@ func (s *addressStore) allByScope(ctx context.Context, project string) map[strin
 	return out
 }
 
-func (s *addressStore) delete(ctx context.Context, project, scope, name string) bool {
-	return s.store != nil && s.store.DeleteGCPAddress(ctx, project, scope, name) == nil
-}
-
-// allocIP hands out the next IP from the provider's synthetic reserved range.
-// Real GCP allocates an address at reservation time; a caller reading back
-// status RESERVED with an actual IP is what unblocks PSA/VPC-peering range setup.
-func (s *addressStore) allocIP(ctx context.Context) string {
+func (s *addressStore) delete(ctx context.Context, project, scope, name string) error {
 	if s.store == nil {
-		return ""
+		return errAddressesUnsupported
 	}
 
-	ip, _ := s.store.AllocateGCPAddressIP(ctx)
-
-	return ip
+	return s.store.DeleteGCPAddress(ctx, project, scope, name)
 }
 
 // scopeOf keys an address by the scope it was reserved in, so a global
@@ -132,7 +124,7 @@ func (h *Handler) routeAddresses(w http.ResponseWriter, r *http.Request, rp gcpr
 		if r.Method == http.MethodGet {
 			h.aggregatedListAddresses(w, r, rp)
 		} else {
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -145,7 +137,7 @@ func (h *Handler) routeAddresses(w http.ResponseWriter, r *http.Request, rp gcpr
 		case http.MethodGet:
 			h.listAddresses(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -155,7 +147,7 @@ func (h *Handler) routeAddresses(w http.ResponseWriter, r *http.Request, rp gcpr
 		if rp.Action == setLabelsAction && r.Method == http.MethodPost {
 			h.setAddressLabels(w, r, rp)
 		} else {
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -167,7 +159,7 @@ func (h *Handler) routeAddresses(w http.ResponseWriter, r *http.Request, rp gcpr
 	case http.MethodDelete:
 		h.deleteAddress(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -183,76 +175,62 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 	}
 
 	if err := json.Unmarshal(raw, &named); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed address body")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed address body"))
 		return
 	}
 
-	if h.addresses.store == nil {
-		writeAddressErr(w, errAddressesUnsupported)
-		return
-	}
-
-	if _, exists := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), named.Name); exists {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"address "+named.Name+" already exists")
-
-		return
-	}
-
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "address body must be a JSON object")
-		return
-	}
-
-	if err := h.checkRules(func(rules netdriver.GCPNetworkRules) error {
-		return rules.CheckGCPAddressInsert(r.Context(),
-			netdriver.GCPAddress{Project: rp.Project, Scope: scopeOf(rp), Name: named.Name, Body: raw})
-	}); err != nil {
-		writeRuleError(w, err)
-		return
-	}
-
-	// Hold the subnet's allocation lock from picking the IP until the address
-	// is stored, so concurrent reservations never share an IP.
-	unlock := h.lockAddressAlloc(rp, body)
-	defer unlock()
-
-	if err := h.assignAddress(r.Context(), rp, hostOf(r), named.Name, body); err != nil {
-		writeAddressErr(w, err)
-		return
-	}
-
-	err := h.addresses.insert(r.Context(), rp.Project, scopeOf(rp), named.Name,
-		h.enrichAddress(r.Context(), body, rp, hostOf(r), named.Name))
+	filled, needsIP, err := h.gce.NewAddressGCP(r.Context(), &netdriver.GCPAddress{
+		Project: rp.Project, Scope: scopeOf(rp), Name: named.Name, Body: raw,
+	})
 	if err != nil {
 		writeAddressErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		rp.Scope, rp.ScopeName, resourceAddresses, named.Name, "insert"))
+	ip := ""
+
+	if needsIP {
+		if ip, err = h.gce.AllocateGCPAddressIP(r.Context()); err != nil {
+			writeAddressErr(w, err)
+			return
+		}
+	}
+
+	err = h.addresses.insert(r.Context(), rp.Project, scopeOf(rp), named.Name,
+		enrichAddress(filled, rp, hostOf(r), named.Name, ip))
+	if err != nil {
+		writeAddressErr(w, err)
+		return
+	}
+
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
-// enrichAddress fills the server-assigned fields real GCP stamps on a reserved
-// address: kind, id, status=RESERVED, an allocated IP, selfLink, region and
-// creationTimestamp, while preserving everything the caller sent (purpose,
-// prefixLength, addressType, …). Without this a Get reads back all-empty.
+// enrichAddress adds the fields that name the address and its place to a body
+// the provider filled: kind, id, status, selfLink, region and the self link of
+// its subnetwork, and ip when it is set.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) enrichAddress(ctx context.Context, body map[string]any, rp gcprest.ResourcePath,
-	host, name string,
-) json.RawMessage {
+func enrichAddress(raw json.RawMessage, rp gcprest.ResourcePath, host, name, ip string) json.RawMessage {
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+		return raw
+	}
+
+	if subnetRef := internalSubnet(rp, body); subnetRef != "" {
+		region, subnet := subnetRefParts(subnetRef, rp.ScopeName)
+		body["subnetwork"] = gcprest.SelfLink(host, refProject(subnetRef, rp.Project), gcprest.ScopeRegions, region,
+			resourceSubnetworks, subnet)
+	}
+
+	if ip != "" {
+		body["address"] = ip
+	}
+
 	body["kind"] = "compute#address"
 	body["id"] = numericID(rp.Project + "/" + scopeOf(rp) + "/" + name)
 	body["status"] = "RESERVED"
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, name)
-	body["creationTimestamp"] = nowRFC3339()
-
-	// labelFingerprint is stamped by the provider on insert.
-	if addr, ok := body["address"].(string); !ok || addr == "" {
-		body["address"] = h.addresses.allocIP(ctx)
-	}
 
 	if rp.Scope == gcprest.ScopeRegions {
 		body["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + rp.ScopeName
@@ -265,15 +243,14 @@ func (h *Handler) enrichAddress(ctx context.Context, body map[string]any, rp gcp
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getAddress(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	body, ok := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"address "+rp.ResourceName+" not found")
+	body, err := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "address "+rp.ResourceName+" not found"))
 
 		return
 	}
 
-	body = reflectAddressUsage(body, h.addressUsersByIP(r.Context(), hostOf(r), rp.Project))
+	body = reflectAddressUsage(body, h.addressUsersByIP(r.Context(), hostOf(r), rp.Project), hostOf(r))
 
 	gcprest.WriteJSON(w, http.StatusOK, body)
 }
@@ -285,7 +262,7 @@ func (h *Handler) listAddresses(w http.ResponseWriter, r *http.Request, rp gcpre
 
 	items := make([]json.RawMessage, 0, len(all))
 	for _, body := range all {
-		items = append(items, reflectAddressUsage(body, usersByIP))
+		items = append(items, reflectAddressUsage(body, usersByIP, hostOf(r)))
 	}
 
 	page, next, ok := gcplist.FilterPage(w, r, items, rawName)
@@ -324,7 +301,7 @@ func (h *Handler) aggregatedListAddresses(w http.ResponseWriter, r *http.Request
 		}
 
 		for _, b := range bodies {
-			all = append(all, gcplist.Scoped[json.RawMessage]{Scope: key, Item: reflectAddressUsage(b, usersByIP)})
+			all = append(all, gcplist.Scoped[json.RawMessage]{Scope: key, Item: reflectAddressUsage(b, usersByIP, host)})
 		}
 	}
 
@@ -370,37 +347,22 @@ func rawName(body json.RawMessage) string {
 func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	host := hostOf(r)
 
-	// Real GCP refuses to delete a reserved address an instance still holds via
-	// an accessConfig natIP, returning 400 resourceInUseByAnotherResource (the
-	// same in-use guard the disk/subnetwork deletes carry). The address deletes
-	// cleanly once the instance releasing it is gone.
-	body, ok := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"address "+rp.ResourceName+" not found")
+	if _, err := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName); err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "address "+rp.ResourceName+" not found"))
 
 		return
 	}
 
-	if ip := addressIP(body); ip != "" {
-		if users := h.addressUsersByIP(r.Context(), host, rp.Project)[ip]; len(users) > 0 {
-			addrLink := gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName)
-			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-				"The address resource '"+addrLink+"' is already being used by '"+users[0]+"'")
-
-			return
+	if err := h.addresses.delete(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName); err != nil {
+		if used, ok := cerrors.DetailOf[netdriver.GCPInUse](err); ok {
+			err = used.Refusal(host + gcprest.BasePrefix)
 		}
-	}
 
-	if !h.addresses.delete(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"address "+rp.ResourceName+" not found")
-
+		writeNetError(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(host, rp.Project,
-		rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // instAccessConfigsTag mirrors the compute wire handler's internal tag key
@@ -469,26 +431,26 @@ func natIPsOf(tags map[string]string) []string {
 // address body when an instance holds its IP. Real GCP flips a reserved address
 // RESERVED->IN_USE while an instance's accessConfig references it, then back to
 // RESERVED once the instance is gone; deriving it from the instance scan keeps
-// the two consistent without cross-handler mutation.
-func reflectAddressUsage(body json.RawMessage, usersByIP map[string][]string) json.RawMessage {
-	if len(usersByIP) == 0 {
-		return body
-	}
-
+// the two consistent without cross-handler mutation. The users the provider
+// records for an internal address are rendered as self links.
+func reflectAddressUsage(body json.RawMessage, usersByIP map[string][]string, host string) json.RawMessage {
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil || m == nil {
 		return body
 	}
 
-	ip, _ := m["address"].(string)
+	changed := qualifyUsers(m, host)
 
-	users := usersByIP[ip]
-	if len(users) == 0 {
-		return body
+	ip, _ := m["address"].(string)
+	if users := usersByIP[ip]; len(users) > 0 {
+		m["status"] = "IN_USE"
+		m["users"] = users
+		changed = true
 	}
 
-	m["status"] = "IN_USE"
-	m["users"] = users
+	if !changed {
+		return body
+	}
 
 	out, err := json.Marshal(m)
 	if err != nil {
@@ -496,6 +458,22 @@ func reflectAddressUsage(body json.RawMessage, usersByIP map[string][]string) js
 	}
 
 	return out
+}
+
+// qualifyUsers turns the relative paths the provider records in an address's
+// users into the self links GCP returns. It reports whether it changed any.
+func qualifyUsers(m map[string]any, host string) bool {
+	users, _ := m["users"].([]any)
+	changed := false
+
+	for i, u := range users {
+		if s, ok := u.(string); ok && strings.HasPrefix(s, "projects/") {
+			users[i] = strings.TrimSuffix(host, "/") + "/compute/v1/" + s
+			changed = true
+		}
+	}
+
+	return changed
 }
 
 // addressIP extracts the allocated IP from a stored address body.
@@ -513,7 +491,7 @@ func addressIP(body json.RawMessage) string {
 // driver without the address capability with 501.
 func writeAddressErr(w http.ResponseWriter, err error) {
 	if cerrors.GetCode(err) == cerrors.Unimplemented {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", cerrors.Message(err))
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, cerrors.Message(err)))
 		return
 	}
 

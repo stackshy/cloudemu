@@ -149,6 +149,7 @@ func TestSDKSubnetPatchRequiresFingerprint(t *testing.T) {
 
 func TestSDKProxyOnlySubnetRoleAndListUsable(t *testing.T) {
 	ts := newGCPNetServer(t)
+	deleteDefaultNetwork(t, ts)
 	ctx := context.Background()
 	nets := newNetClient(t, ts.URL, ts.Client())
 	subs := newSubClient(t, ts.URL, ts.Client())

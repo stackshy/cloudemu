@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -25,10 +27,10 @@ func ptrInt32(i int32) *int32 { return &i }
 func newGCPNetServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "proj-a", "proj-b"))
 	// Register Compute too so the shared operations-polling endpoint is wired
 	// up. Networks return Operation envelopes the SDK polls there.
-	srv := gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE})
+	srv := gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -209,6 +211,7 @@ func TestSDKNetworkDefaultRoutingModeMtu(t *testing.T) {
 // networks.list. Real GCP rejects the insert with 404; no VPC is created.
 func TestSDKFirewallMissingNetworkRejected(t *testing.T) {
 	ts := newGCPNetServer(t)
+	deleteDefaultNetwork(t, ts)
 	ctx := context.Background()
 
 	fwClient, err := gcpcompute.NewFirewallsRESTClient(ctx,
@@ -379,56 +382,26 @@ func TestSDKNetworkFirewallPolicyEnforcementOrderDefault(t *testing.T) {
 }
 
 // TestSDKFirewallDefaultsToDefaultNetwork verifies that firewalls.insert
-// without network resolves global/networks/default: it returns 404 (without
-// creating a phantom VPC or picking another network) when default is absent,
-// and attaches to default when present.
+// without network attaches the rule to global/networks/default, and returns 404
+// (without creating a phantom VPC or picking another network) once that network
+// is gone.
 func TestSDKFirewallDefaultsToDefaultNetwork(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := t.Context()
 
 	netClient := newNetClient(t, ts.URL, ts.Client())
 	fwClient := newFwClient(t, ts.URL, ts.Client())
-
-	_, err := fwClient.Insert(ctx, &computepb.InsertFirewallRequest{
-		Project: testProject,
-		FirewallResource: &computepb.Firewall{
-			Name:    ptrStr("fw-no-net"),
-			Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
-		},
-	})
-	if err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("insert without default network: err = %v, want 404", err)
+	rule := func(name string) *computepb.InsertFirewallRequest {
+		return &computepb.InsertFirewallRequest{
+			Project: testProject,
+			FirewallResource: &computepb.Firewall{
+				Name:    ptrStr(name),
+				Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
+			},
+		}
 	}
 
-	st, body := rawCall(t, ts, "GET", "global/networks", "")
-	wantCode(t, "list networks after 404", st, 200, body)
-
-	if items, _ := body["items"].([]any); len(items) != 0 {
-		t.Fatalf("networks.list after 404 = %v, want empty", items)
-	}
-
-	insertNet(t, ctx, netClient, "other")
-
-	_, err = fwClient.Insert(ctx, &computepb.InsertFirewallRequest{
-		Project: testProject,
-		FirewallResource: &computepb.Firewall{
-			Name:    ptrStr("fw-no-net-2"),
-			Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
-		},
-	})
-	if err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("insert with only non-default network: err = %v, want 404", err)
-	}
-
-	insertNet(t, ctx, netClient, "default")
-
-	op, err := fwClient.Insert(ctx, &computepb.InsertFirewallRequest{
-		Project: testProject,
-		FirewallResource: &computepb.Firewall{
-			Name:    ptrStr("fw-default"),
-			Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
-		},
-	})
+	op, err := fwClient.Insert(ctx, rule("fw-default"))
 	waitFwOp(t, ctx, op, err)
 
 	got := getFw(t, ctx, fwClient, "fw-default")
@@ -436,5 +409,36 @@ func TestSDKFirewallDefaultsToDefaultNetwork(t *testing.T) {
 
 	if !strings.HasSuffix(got.GetNetwork(), wantSuffix) {
 		t.Fatalf("firewall network = %q, want suffix %q", got.GetNetwork(), wantSuffix)
+	}
+
+	st, body := rawCall(t, ts, "DELETE", "global/firewalls/fw-default", "")
+	wantCode(t, "delete the rule", st, 200, body)
+	deleteDefaultNetwork(t, ts)
+	insertNet(t, ctx, netClient, "other")
+
+	if _, err = fwClient.Insert(ctx, rule("fw-no-net")); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("insert without default network: err = %v, want 404", err)
+	}
+
+	st, body = rawCall(t, ts, "GET", "global/networks", "")
+	wantCode(t, "list networks after 404", st, 200, body)
+
+	if items, _ := body["items"].([]any); len(items) != 1 {
+		t.Fatalf("networks.list after 404 = %v, want only %q", items, "other")
+	}
+}
+
+// deleteDefaultNetwork leaves the test project without networks: a new project
+// has the network "default", whose firewall rules go first.
+func deleteDefaultNetwork(t *testing.T, ts *httptest.Server) {
+	t.Helper()
+
+	for _, path := range []string{
+		"global/firewalls/default-allow-internal", "global/firewalls/default-allow-ssh",
+		"global/firewalls/default-allow-rdp", "global/firewalls/default-allow-icmp", "global/networks/default",
+	} {
+		if st, b := rawCall(t, ts, http.MethodDelete, path, ""); st != http.StatusOK {
+			t.Fatalf("delete %s: %d %v", path, st, b)
+		}
 	}
 }

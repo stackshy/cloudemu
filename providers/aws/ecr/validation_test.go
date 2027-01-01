@@ -2,7 +2,6 @@ package ecr
 
 import (
 	"context"
-	stderrors "errors"
 	"strings"
 	"testing"
 
@@ -40,9 +39,7 @@ func TestPutImageDigestMustMatchManifest(t *testing.T) {
 		Digest: "sha256:" + strings.Repeat("0", 64),
 	})
 
-	var ex interface{ ECRException() string }
-	require.True(t, stderrors.As(err, &ex), "err = %v", err)
-	assert.Equal(t, "ImageDigestDoesNotMatchException", ex.ECRException())
+	assert.Equal(t, "ImageDigestDoesNotMatchException", cerrors.ReasonOf(err))
 	assert.True(t, cerrors.IsInvalidArgument(err))
 
 	img, err := m.PutImage(ctx, &driver.ImageManifest{

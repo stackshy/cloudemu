@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataproc/driver"
 )
 
@@ -15,7 +17,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

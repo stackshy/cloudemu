@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -205,7 +207,7 @@ func TestCapacityProviderTagsAndSnapshot(t *testing.T) {
 	assert.Empty(t, tags)
 	assert.True(t, errors.IsInvalidArgument(m.TagResource(ctx, fargate, []driver.Tag{{Key: "a", Value: "b"}})))
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := newTestMock()

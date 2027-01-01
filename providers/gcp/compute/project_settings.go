@@ -1,106 +1,54 @@
 package compute
 
 import (
-	"encoding/base64"
-	"encoding/binary"
-	"hash/fnv"
-	"strings"
+	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// NetworkTierPremium is the default network tier of a project.
-const NetworkTierPremium = "PREMIUM"
-
-// MetadataItem is one project-wide (common instance) metadata entry.
-type MetadataItem struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-// ProjectSettings is the per-project Compute state that is not tied to a
-// resource: the common instance metadata and the default network tier.
-// Version bumps on every metadata write so the fingerprint changes even when a
-// write restores earlier content.
-type ProjectSettings struct {
-	Items       []MetadataItem `json:"items,omitempty"`
-	Version     int64          `json:"version,omitempty"`
-	NetworkTier string         `json:"networkTier,omitempty"`
-}
-
-// Fingerprint returns the optimistic-concurrency token of the common instance
-// metadata.
-func (p *ProjectSettings) Fingerprint() string {
-	h := fnv.New64a()
-
-	var ver [8]byte
-
-	binary.BigEndian.PutUint64(ver[:], uint64(p.Version)) //nolint:gosec // version is never negative
-
-	_, _ = h.Write(ver[:])
-
-	for _, it := range p.Items {
-		_, _ = h.Write([]byte(it.Key))
-		_, _ = h.Write([]byte{0})
-		_, _ = h.Write([]byte(it.Value))
-		_, _ = h.Write([]byte{0})
-	}
-
-	var out [8]byte
-
-	binary.BigEndian.PutUint64(out[:], h.Sum64())
-
-	return base64.StdEncoding.EncodeToString(out[:])
-}
-
-func (p *ProjectSettings) clone() *ProjectSettings {
+func cloneSettings(p *driver.GCPProjectSettings) *driver.GCPProjectSettings {
 	cp := *p
-	cp.Items = append([]MetadataItem(nil), p.Items...)
+	cp.Items = append([]driver.GCPMetadataItem(nil), p.Items...)
 
 	if cp.NetworkTier == "" {
-		cp.NetworkTier = NetworkTierPremium
+		cp.NetworkTier = driver.GCPNetworkTierPremium
 	}
 
 	return &cp
 }
 
-// SameFingerprint compares two fingerprints. The field is bytes on the wire and
-// gcloud re-encodes it with the URL-safe base64 alphabet, which the API accepts.
-func SameFingerprint(a, b string) bool {
-	std := strings.NewReplacer("-", "+", "_", "/", "=", "")
-
-	return std.Replace(a) == std.Replace(b)
-}
-
 // GetProjectSettingsGCP returns the Compute settings of project. A project that
-// was never written reports empty metadata and the PREMIUM tier. GCP-specific;
-// reached via a type assertion from the GCE handler.
-func (m *Mock) GetProjectSettingsGCP(project string) *ProjectSettings {
+// was never written reports empty metadata and the PREMIUM tier.
+func (m *Mock) GetProjectSettingsGCP(_ context.Context, project string) (*driver.GCPProjectSettings, error) {
 	cur, ok := m.projectSettings.Get(project)
 	if !ok {
-		cur = &ProjectSettings{}
+		cur = &driver.GCPProjectSettings{}
 	}
 
-	return cur.clone()
+	return cloneSettings(cur), nil
 }
 
 // SetCommonInstanceMetadataGCP replaces the project's common instance metadata.
 // fingerprint, when non-empty, must match the current one; a mismatch is a
-// FailedPrecondition. GCP-specific; reached via a type assertion from the GCE
-// handler.
-func (m *Mock) SetCommonInstanceMetadataGCP(project, fingerprint string, items []MetadataItem) error {
+// GCPReasonConditionNotMet.
+//
+//cloudemu:operation compute
+func (m *Mock) SetCommonInstanceMetadataGCP(_ context.Context, project, fingerprint string, items []driver.GCPMetadataItem) error {
 	var opErr error
 
-	items = append([]MetadataItem(nil), items...)
+	items = append([]driver.GCPMetadataItem(nil), items...)
 
-	m.projectSettings.SetIfAbsent(project, &ProjectSettings{})
-	m.projectSettings.Update(project, func(cur *ProjectSettings) *ProjectSettings {
-		if fingerprint != "" && !SameFingerprint(fingerprint, cur.Fingerprint()) {
-			opErr = cerrors.New(cerrors.FailedPrecondition, "common instance metadata fingerprint does not match")
+	m.projectSettings.SetIfAbsent(project, &driver.GCPProjectSettings{})
+	m.projectSettings.Update(project, func(cur *driver.GCPProjectSettings) *driver.GCPProjectSettings {
+		if fingerprint != "" && !driver.SameGCPFingerprint(fingerprint, cur.Fingerprint()) {
+			opErr = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet,
+				"common instance metadata fingerprint does not match")
 			return cur
 		}
 
-		next := cur.clone()
+		next := cloneSettings(cur)
 		next.Items = items
 		next.Version++
 
@@ -111,15 +59,17 @@ func (m *Mock) SetCommonInstanceMetadataGCP(project, fingerprint string, items [
 }
 
 // SetDefaultNetworkTierGCP sets the project's default network tier (PREMIUM or
-// STANDARD). GCP-specific; reached via a type assertion from the GCE handler.
-func (m *Mock) SetDefaultNetworkTierGCP(project, tier string) error {
-	if tier != NetworkTierPremium && tier != "STANDARD" {
+// STANDARD).
+//
+//cloudemu:operation compute
+func (m *Mock) SetDefaultNetworkTierGCP(_ context.Context, project, tier string) error {
+	if tier != driver.GCPNetworkTierPremium && tier != "STANDARD" {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'networkTier': '%s'.", tier)
 	}
 
-	m.projectSettings.SetIfAbsent(project, &ProjectSettings{})
-	m.projectSettings.Update(project, func(cur *ProjectSettings) *ProjectSettings {
-		next := cur.clone()
+	m.projectSettings.SetIfAbsent(project, &driver.GCPProjectSettings{})
+	m.projectSettings.Update(project, func(cur *driver.GCPProjectSettings) *driver.GCPProjectSettings {
+		next := cloneSettings(cur)
 		next.NetworkTier = tier
 
 		return next

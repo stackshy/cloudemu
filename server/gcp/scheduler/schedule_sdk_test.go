@@ -21,7 +21,7 @@ import (
 func newClockedSchedulerService(t *testing.T, now time.Time) *sched.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(now)))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(now)))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Scheduler: cloud.Scheduler}))
 	t.Cleanup(ts.Close)
 

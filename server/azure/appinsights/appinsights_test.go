@@ -23,7 +23,7 @@ func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM, Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM, Monitor: cloudP.Monitor, AppInsights: cloudP.AppInsights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg-ai")

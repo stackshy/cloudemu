@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
@@ -88,7 +89,7 @@ func (m *Mock) withTags(r *srec, arn string) *srec {
 // searchAdapter flattens the stored resources of one search type.
 type searchAdapter struct {
 	known []string // the SDK property names a filter may use
-	list  func() []*srec
+	list  func(ctx context.Context) []*srec
 }
 
 // searchAdapters maps a search Resource to its adapter. Resource types that are
@@ -162,12 +163,12 @@ var searchResources = map[string]bool{ //nolint:gochecknoglobals // enum values
 	driver.SearchHyperParameterTuningJob: true, driver.SearchModelCard: true, driver.SearchPipelineVersion: true, driver.SearchJob: true,
 }
 
-func (m *Mock) searchTrainingJobs() []*srec {
+func (m *Mock) searchTrainingJobs(ctx context.Context) []*srec {
 	vals := m.trainingJobs.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
 	for _, j := range vals {
-		o := m.observeTrainingJob(j)
+		o := m.observeTrainingJob(ctx, j)
 		r := newRec(o.JobName).str("TrainingJobName", o.JobName).str("TrainingJobArn", o.JobARN).str("TrainingJobStatus", o.Status).
 			str("SecondaryStatus", o.SecondaryStatus).str("RoleArn", o.RoleARN).str("FailureReason", o.FailureReason).
 			at("CreationTime", o.CreationTime).at("LastModifiedTime", o.LastModifiedTime).
@@ -195,12 +196,12 @@ func (m *Mock) searchTrainingJobs() []*srec {
 	return out
 }
 
-func (m *Mock) searchTuningJobs() []*srec {
+func (m *Mock) searchTuningJobs(ctx context.Context) []*srec {
 	vals := m.tuningJobs.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
 	for _, j := range vals {
-		o := m.observeTuningJob(j)
+		o := m.observeTuningJob(ctx, j)
 		r := newRec(o.JobName).str("HyperParameterTuningJobName", o.JobName).str("HyperParameterTuningJobArn", o.JobARN).
 			str("HyperParameterTuningJobStatus", o.Status).at("CreationTime", o.CreationTime).at("LastModifiedTime", o.LastModifiedTime).
 			at("HyperParameterTuningEndTime", o.HPOJobEndTime)
@@ -210,7 +211,7 @@ func (m *Mock) searchTuningJobs() []*srec {
 	return out
 }
 
-func (m *Mock) searchEndpoints() []*srec {
+func (m *Mock) searchEndpoints(ctx context.Context) []*srec {
 	m.epMu.Lock()
 	now := m.opts.Clock.Now()
 	stored := m.endpoints.SortedValues()
@@ -222,8 +223,7 @@ func (m *Mock) searchEndpoints() []*srec {
 		}
 	}
 
-	// Search lists carry no ctx; the event queue is flushed with a background one.
-	m.unlockEndpoints(context.Background())
+	m.unlockEndpoints(ctx)
 
 	out := make([]*srec, 0, len(live))
 
@@ -236,33 +236,37 @@ func (m *Mock) searchEndpoints() []*srec {
 	return out
 }
 
-func (m *Mock) searchExperiments() []*srec {
-	vals := m.experiments.SortedValues()
+// searchRecs is the record of every stored item, in key order.
+func searchRecs[T any](store *memstore.Store[T], rec func(T) *srec) []*srec {
+	vals := store.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
-	for _, e := range vals {
+	for _, v := range vals {
+		out = append(out, rec(v))
+	}
+
+	return out
+}
+
+func (m *Mock) searchExperiments(_ context.Context) []*srec {
+	return searchRecs(m.experiments, func(e *driver.Experiment) *srec {
 		r := newRec(e.ExperimentName).str("ExperimentName", e.ExperimentName).str("ExperimentArn", e.ExperimentARN).
 			str("Description", e.Description).at("CreationTime", e.CreationTime).at("LastModifiedTime", e.CreationTime)
-		out = append(out, m.withTags(r, e.ExperimentARN))
-	}
 
-	return out
+		return m.withTags(r, e.ExperimentARN)
+	})
 }
 
-func (m *Mock) searchTrials() []*srec {
-	vals := m.trials.SortedValues()
-	out := make([]*srec, 0, len(vals))
-
-	for _, t := range vals {
+func (m *Mock) searchTrials(_ context.Context) []*srec {
+	return searchRecs(m.trials, func(t *driver.Trial) *srec {
 		r := newRec(t.TrialName).str("TrialName", t.TrialName).str("TrialArn", t.TrialARN).str("ExperimentName", t.ExperimentName).
 			at("CreationTime", t.CreationTime).at("LastModifiedTime", t.CreationTime)
-		out = append(out, m.withTags(r, t.TrialARN))
-	}
 
-	return out
+		return m.withTags(r, t.TrialARN)
+	})
 }
 
-func (m *Mock) searchTrialComponents() []*srec {
+func (m *Mock) searchTrialComponents(_ context.Context) []*srec {
 	vals := m.trialComponents.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -307,7 +311,7 @@ func (m *Mock) searchTrialComponents() []*srec {
 	return out
 }
 
-func (m *Mock) searchModelPackages() []*srec {
+func (m *Mock) searchModelPackages(_ context.Context) []*srec {
 	vals := m.packages.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -322,7 +326,7 @@ func (m *Mock) searchModelPackages() []*srec {
 }
 
 //nolint:dupl // per-resource shim mirrors the SDK shape
-func (m *Mock) searchPackageGroups() []*srec {
+func (m *Mock) searchPackageGroups(_ context.Context) []*srec {
 	vals := m.packageGroups.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -336,7 +340,7 @@ func (m *Mock) searchPackageGroups() []*srec {
 }
 
 //nolint:dupl // per-resource shim mirrors the SDK shape
-func (m *Mock) searchPipelines() []*srec {
+func (m *Mock) searchPipelines(_ context.Context) []*srec {
 	vals := m.pipelines.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -349,7 +353,7 @@ func (m *Mock) searchPipelines() []*srec {
 	return out
 }
 
-func (m *Mock) searchExecutions() []*srec {
+func (m *Mock) searchExecutions(_ context.Context) []*srec {
 	vals := m.executions.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -367,7 +371,7 @@ func (m *Mock) searchExecutions() []*srec {
 	return out
 }
 
-func (m *Mock) searchFeatureGroups() []*srec {
+func (m *Mock) searchFeatureGroups(_ context.Context) []*srec {
 	vals := m.featureGroups.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -381,7 +385,7 @@ func (m *Mock) searchFeatureGroups() []*srec {
 	return out
 }
 
-func (m *Mock) searchProjects() []*srec {
+func (m *Mock) searchProjects(_ context.Context) []*srec {
 	vals := m.projects.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -395,7 +399,7 @@ func (m *Mock) searchProjects() []*srec {
 	return out
 }
 
-func (m *Mock) searchModels() []*srec {
+func (m *Mock) searchModels(_ context.Context) []*srec {
 	vals := m.models.SortedValues()
 	out := make([]*srec, 0, len(vals))
 
@@ -750,7 +754,7 @@ func evalNested(r *srec, n *driver.SearchNested) (bool, error) {
 // Search finds resources of one type matching an expression, sorted and paged.
 //
 //nolint:gocritic,gocyclo // large value params mirror the driver interface; validation branches mirror the service's rules
-func (m *Mock) Search(_ context.Context, req driver.SearchRequest) (*driver.SearchResult, error) {
+func (m *Mock) Search(ctx context.Context, req driver.SearchRequest) (*driver.SearchResult, error) {
 	if !searchResources[req.Resource] {
 		return nil, errors.Newf(errors.InvalidArgument, "resource %q is not a valid search resource", req.Resource)
 	}
@@ -769,21 +773,21 @@ func (m *Mock) Search(_ context.Context, req driver.SearchRequest) (*driver.Sear
 		known[k] = true
 	}
 
-	ctx := &searchCtx{resource: req.Resource, known: known}
+	props := &searchCtx{resource: req.Resource, known: known}
 	if req.Expression != nil {
-		if err := ctx.validate(req.Expression, 1); err != nil {
+		if err := props.validate(req.Expression, 1); err != nil {
 			return nil, err
 		}
 	}
 
 	sortBy := orDefault(req.SortBy, "LastModifiedTime")
-	if !ctx.knownName(sortBy) {
+	if !props.knownName(sortBy) {
 		return nil, errors.Newf(errors.InvalidArgument, "Unknown property name: %s", sortBy)
 	}
 
 	matches := make([]*srec, 0)
 
-	for _, r := range adapter.list() {
+	for _, r := range adapter.list(ctx) {
 		ok := true
 
 		if req.Expression != nil {
@@ -866,7 +870,7 @@ func sortRecs(recs []*srec, by string, desc bool) {
 
 // GetSearchSuggestions suggests searchable HyperParameters and Tags property
 // names (the ones the resources actually carry) beginning with the hint.
-func (m *Mock) GetSearchSuggestions(_ context.Context, resource, hint string) ([]string, error) {
+func (m *Mock) GetSearchSuggestions(ctx context.Context, resource, hint string) ([]string, error) {
 	if !searchResources[resource] {
 		return nil, errors.Newf(errors.InvalidArgument, "resource %q is not a valid search resource", resource)
 	}
@@ -882,7 +886,7 @@ func (m *Mock) GetSearchSuggestions(_ context.Context, resource, hint string) ([
 
 	names := map[string]bool{}
 
-	for _, r := range adapter.list() {
+	for _, r := range adapter.list(ctx) {
 		for _, t := range r.tags {
 			names["Tags."+t.Key] = true
 		}

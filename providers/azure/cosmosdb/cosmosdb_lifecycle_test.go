@@ -493,8 +493,7 @@ func TestScanFilters(t *testing.T) {
 	assert.Zero(t, scan(driver.ScanFilter{Field: "kind", Op: "OR", Value: "fruit"}).Count)
 }
 
-// TestTTL exercises deterministic lazy TTL expiry using the fake
-// clock, including the BatchGetItems no-TTL-check divergence.
+// TestTTL exercises deterministic lazy TTL expiry using the fake clock.
 func TestTTL(t *testing.T) {
 	ctx := context.Background()
 	m, clk := e2eSuiteMock()
@@ -533,13 +532,11 @@ func TestTTL(t *testing.T) {
 	// Advance past s1's expiry but not s2's.
 	clk.Advance(61 * time.Second)
 
-	// BatchGetItems does NOT check TTL: expired s1 is still returned here
-	// (documented divergence); do this before GetItem lazily deletes it.
+	// No read returns the expired s1; the first one deletes it.
 	batch, err := m.BatchGetItems(ctx, "sessions", []map[string]any{{"pk": "s1"}})
 	require.NoError(t, err)
-	assert.Len(t, batch, 1, "BatchGetItems skips TTL checks by design")
+	assert.Empty(t, batch)
 
-	// Scan and Query skip (but do not delete) expired items.
 	res, err = m.Scan(ctx, driver.ScanInput{Table: "sessions"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, res.Count)
@@ -551,7 +548,6 @@ func TestTTL(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, qres.Count)
 
-	// GetItem on the expired item returns NotFound and lazily deletes it.
 	_, err = m.GetItem(ctx, "sessions", map[string]any{"pk": "s1"})
 	require.Error(t, err)
 	assert.True(t, cerrors.IsNotFound(err))

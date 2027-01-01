@@ -2,7 +2,6 @@ package vnet
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 
@@ -10,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -125,15 +126,15 @@ func TestNetworkResourcesSurviveSnapshot(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	again, err := dst.Snapshot(ctx, false)
+	again, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
-	assert.JSONEq(t, string(data), string(again))
+	assert.JSONEq(t, string(data.State), string(again.State))
 
 	g, err := dst.GetAzureNetworkResource(ctx, driver.AzureTypeIPGroups, "rg", "g")
 	require.NoError(t, err)
@@ -147,19 +148,41 @@ func TestNICInUseError(t *testing.T) {
 	ctx := context.Background()
 	m := newNICMock(t)
 
-	_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", dynamicConfig("subnet-1"))
 	require.NoError(t, err)
 	require.NoError(t, m.AttachNetworkInterface(ctx, "rg", "nic", "vm-1"))
 
-	var inUse *driver.AzureNICInUseError
-
 	err = m.AttachNetworkInterface(ctx, "rg", "nic", "vm-2")
-	require.True(t, errors.As(err, &inUse))
+	assert.Equal(t, driver.AzureReasonNICInUse, cerrors.ReasonOf(err))
+
+	inUse, ok := cerrors.DetailOf[driver.AzureNICHolder](err)
+	require.True(t, ok)
 	assert.Equal(t, "vm-1", inUse.VMID)
 	assert.True(t, cerrors.IsFailedPrecondition(err), "still a FailedPrecondition")
 
 	err = m.DeleteNetworkInterface(ctx, "rg", "nic")
-	require.True(t, errors.As(err, &inUse))
+	assert.Equal(t, driver.AzureReasonNICInUse, cerrors.ReasonOf(err))
+}
+
+func TestRouteTableRoutesEnforcedByProvider(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	good := driver.AzureRoute{Name: "good", AddressPrefix: "0.0.0.0/0", NextHopType: "Internet"}
+	stored := driver.AzureRouteTableMetadata{Location: "eastus", Routes: []driver.AzureRoute{good}}
+	require.NoError(t, m.PutAzureRouteTableMetadata(ctx, "rt", stored))
+
+	for name, bad := range map[string]driver.AzureRoute{
+		"appliance without IP": {Name: "bad", AddressPrefix: "10.1.0.0/16", NextHopType: "VirtualAppliance"},
+		"unknown next hop":     {Name: "bad", AddressPrefix: "10.1.0.0/16", NextHopType: "Teleport"},
+	} {
+		err := m.PutAzureRouteTableMetadata(ctx, "rt", driver.AzureRouteTableMetadata{Routes: []driver.AzureRoute{good, bad}})
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: %v", name, err)
+
+		got, ok := m.GetAzureRouteTableMetadata(ctx, "rt")
+		assert.True(t, ok, name)
+		assert.Equal(t, stored, got, "%s: the stored table must stay as it was", name)
+	}
 }
 
 func TestNSGRulesEnforcedByProvider(t *testing.T) {
@@ -175,21 +198,16 @@ func TestNSGRulesEnforcedByProvider(t *testing.T) {
 		return driver.AzureNSGRule{Name: name, Priority: prio, Direction: "Inbound", Access: "Allow", Protocol: "Tcp"}
 	}
 
-	var re *driver.AzureRuleError
-
 	err = m.PutAzureNSGMetadata(ctx, sg.ID, driver.AzureNSGMetadata{SecurityRules: []driver.AzureNSGRule{rule("a", 100), rule("b", 100)}})
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeSecurityRuleConflict, re.Code)
+	assert.Equal(t, driver.AzureReasonSecurityRuleConflict, cerrors.ReasonOf(err))
 
 	require.NoError(t, m.PutAzureNSGMetadata(ctx, sg.ID, driver.AzureNSGMetadata{SecurityRules: []driver.AzureNSGRule{rule("a", 100)}}))
 
 	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("b", 100))
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeSecurityRuleConflict, re.Code)
+	assert.Equal(t, driver.AzureReasonSecurityRuleConflict, cerrors.ReasonOf(err))
 
 	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("c", 5000))
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeSecurityRuleInvalidPriority, re.Code)
+	assert.Equal(t, driver.AzureReasonSecurityRuleInvalidPriority, cerrors.ReasonOf(err))
 	assert.True(t, cerrors.IsInvalidArgument(err))
 
 	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("DenyAllInBound", 200))
@@ -207,15 +225,23 @@ func TestPeeringOverlapEnforcedByProvider(t *testing.T) {
 	vpc, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	require.NoError(t, err)
 
-	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.0.128.0/17"}})
-
-	var re *driver.AzureRuleError
-	require.True(t, errors.As(err, &re))
-	assert.Equal(t, driver.AzureCodeVnetAddressSpacesOverlap, re.Code)
-	assert.Equal(t, []string{"10.0.0.0/16"}, re.Prefixes)
-
-	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.1.0.0/16"}})
+	same, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.128.0/17"})
 	require.NoError(t, err)
+
+	other, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.1.0.0/16"})
+	require.NoError(t, err)
+
+	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteVirtualNetworkID: same.ID})
+
+	assert.Equal(t, driver.AzureReasonVnetAddressSpacesOverlap, cerrors.ReasonOf(err))
+
+	overlap, ok := cerrors.DetailOf[driver.AzureOverlappingPrefixes](err)
+	require.True(t, ok)
+	assert.Equal(t, []string{"10.0.0.0/16"}, overlap.Prefixes)
+
+	p, err := m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteVirtualNetworkID: other.ID})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"10.1.0.0/16"}, p.RemoteAddressSpace)
 }
 
 // A zone group put racing an endpoint delete never writes the endpoint back.

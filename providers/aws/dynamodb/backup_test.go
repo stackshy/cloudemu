@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -125,6 +126,43 @@ func TestListBackupsFiltersByTable(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, 1, len(only))
 	assertEqual(t, "t1", only[0].SourceTable.Name)
+}
+
+func TestListBackupsFiltersByType(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	createTestTable(m, "t")
+
+	own, err := m.CreateBackup(ctx, "t", "own")
+	requireNoError(t, err)
+	managed, err := m.CreateAWSBackup(ctx, "t", "managed")
+	requireNoError(t, err)
+
+	for filter, want := range map[string]string{
+		"": own.BackupArn, "USER": own.BackupArn, "ALL": own.BackupArn, "SYSTEM": "", "AWS_BACKUP": managed.BackupArn,
+	} {
+		got, err := m.ListBackupsFiltered(ctx, driver.BackupFilter{Type: filter})
+		requireNoError(t, err)
+
+		arn := ""
+		if len(got) > 0 {
+			arn = got[0].BackupArn
+		}
+
+		if len(got) > 1 || arn != want {
+			t.Errorf("BackupType %q lists %d backups, first %q, want %q", filter, len(got), arn, want)
+		}
+	}
+
+	list, err := m.ListBackups(ctx, "")
+	requireNoError(t, err)
+
+	if len(list) != 1 || list[0].BackupArn != own.BackupArn {
+		t.Errorf("ListBackups = %v, want only the user's own backup", list)
+	}
+
+	_, err = m.ListBackupsFiltered(ctx, driver.BackupFilter{Type: "OTHER"})
+	assertEqual(t, true, cerrors.IsInvalidArgument(err))
 }
 
 func TestRestoreTableToPointInTimeRequiresPITR(t *testing.T) {

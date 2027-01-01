@@ -71,6 +71,20 @@ func (fn *ruleFunc) findMaker() bool {
 	return m.kind != notMaker
 }
 
+// describesErrors reports whether d returns a wire.Table or a codec. Both say
+// how errors are written and create none, so what d holds and a call of it are
+// translation.
+func describesErrors(d *ast.FuncDecl) bool {
+	res := d.Type.Results
+	if res == nil || res.NumFields() != 1 {
+		return false
+	}
+
+	name := typeName(res.List[0].Type)
+
+	return name == "Table" || name == "Codec"
+}
+
 // makes reports how the refusal n depends on the call of the function.
 func (fn *ruleFunc) makes(n ast.Node, stack []ast.Node) makerKind {
 	if call, ok := n.(*ast.CallExpr); ok && fn.maker(call).kind == makesIf {

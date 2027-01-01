@@ -3,6 +3,8 @@ package cloudwatch
 import (
 	"encoding/base64"
 	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // decodeOffsetToken parses a NextToken made by encodeOffsetToken. An empty
@@ -26,7 +28,7 @@ func decodeOffsetToken(tok string) (offset int, ok bool) {
 	return n, true
 }
 
-// offsetFromToken decodes a NextToken. A bad token returns a wireError with
+// offsetFromToken decodes a NextToken. A bad token returns an error with
 // the given code, since ops document different codes for it.
 func offsetFromToken(tok, code string) (int, error) {
 	n, ok := decodeOffsetToken(tok)
@@ -50,7 +52,7 @@ func pageWindow(total, start, size int) (from, to, next int) {
 		start = total
 	}
 
-	end := start + size
+	end := pagination.End(start, size, total)
 	if end >= total {
 		return start, total, 0
 	}

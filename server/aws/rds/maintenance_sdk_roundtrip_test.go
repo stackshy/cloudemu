@@ -12,13 +12,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsrds "github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -36,15 +35,7 @@ func newClockedSDKClient(t *testing.T, start time.Time) (*awsrds.Client, *awspro
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	client := awsrds.NewFromConfig(cfg, func(o *awsrds.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -175,7 +166,7 @@ func TestSDKRDSModifyDBClusterDeferredEngineVersion(t *testing.T) {
 
 	// Advance into maintenance window and tick.
 	fc.Advance(20 * time.Minute)
-	cloud.RDS.Tick(fc.Now())
+	cloud.RDS.Tick(context.Background(), fc.Now())
 
 	clDesc, err := client.DescribeDBClusters(ctx, &awsrds.DescribeDBClustersInput{
 		DBClusterIdentifier: aws.String("cl-maint"),
@@ -363,7 +354,7 @@ func TestSDKRDSReviewRound4Regressions(t *testing.T) {
 	}
 
 	fc.Advance(time.Hour)
-	cloud.RDS.Tick(fc.Now())
+	cloud.RDS.Tick(context.Background(), fc.Now())
 	descAfter, err := client.DescribeDBInstances(ctx, &awsrds.DescribeDBInstancesInput{
 		DBInstanceIdentifier: aws.String("r4-db"),
 	})
@@ -407,13 +398,9 @@ func TestSDKRDSReviewRound5Regressions(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
+
+	var err error
 
 	client := awsrds.NewFromConfig(cfg, func(o *awsrds.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +24,7 @@ func TestPowerOffKeepsAllocated(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "stopped", got[0].PowerState)
 }
 
@@ -42,7 +42,7 @@ func TestDeallocateReleasesCompute(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
@@ -65,7 +65,7 @@ func TestStartInstancesIdempotentOnRunning(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateRunning, got[0].State)
+	assert.Equal(t, driver.StateRunning, got[0].State)
 	assert.Equal(t, "running", got[0].PowerState)
 }
 
@@ -87,7 +87,7 @@ func TestPowerOffIdempotentOnStopped(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "stopped", got[0].PowerState)
 }
 
@@ -109,13 +109,13 @@ func TestDeallocateIdempotentOnDeallocated(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
 // TestDeallocateAfterPowerOffReleasesCompute checks the cross-action case:
 // the lifecycle FSM settles both PowerOff and Deallocate at the same
-// compute.StateStopped, so calling Deallocate on a VM already PowerOff'd
+// driver.StateStopped, so calling Deallocate on a VM already PowerOff'd
 // must not hit the (illegal) same-state FSM edge, and must still perform
 // its real effect of releasing the allocated compute.
 func TestDeallocateAfterPowerOffReleasesCompute(t *testing.T) {
@@ -133,7 +133,7 @@ func TestDeallocateAfterPowerOffReleasesCompute(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
@@ -156,7 +156,7 @@ func TestPowerOffAfterDeallocateStaysDeallocated(t *testing.T) {
 	got, err := m.DescribeInstances(ctx, []string{id}, nil)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, compute.StateStopped, got[0].State)
+	assert.Equal(t, driver.StateStopped, got[0].State)
 	assert.Equal(t, "deallocated", got[0].PowerState)
 }
 
@@ -211,6 +211,31 @@ func TestGenerateKeyPairReturnsRealKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
 	assert.Equal(t, got.PublicKey, keys[0].PublicKey)
+}
+
+func TestGenerateKeyPairOfType(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "key-1", Tags: map[string]string{subTag: "sub-1", rgTag: "rg-1"}})
+	require.NoError(t, err)
+
+	for encryptionType, prefix := range map[string]string{"RSA": "ssh-rsa ", "Ed25519": "ssh-ed25519 "} {
+		got, err := m.GenerateKeyPairOfType(ctx, "sub-1", "rg-1", "key-1", encryptionType)
+		require.NoError(t, err)
+		assert.Contains(t, got.PrivateKey, "PRIVATE KEY")
+		assert.Contains(t, got.PublicKey, prefix)
+
+		stored, err := m.GetKeyPairScoped(ctx, "sub-1", "rg-1", "key-1")
+		require.NoError(t, err)
+		assert.Equal(t, got.PublicKey, stored.PublicKey)
+	}
+
+	_, err = m.GenerateKeyPairOfType(ctx, "sub-1", "rg-1", "key-1", "DSA")
+	assert.True(t, cerrors.IsInvalidArgument(err), "want InvalidArgument, got %v", err)
+
+	_, err = m.GenerateKeyPairOfType(ctx, "sub-1", "rg-1", "nope", "Ed25519")
+	assert.True(t, cerrors.IsNotFound(err), "want NotFound, got %v", err)
 }
 
 func TestGenerateKeyPairMissing(t *testing.T) {
