@@ -18,10 +18,10 @@ func (*Mock) PurgePhase() int { return scope.PurgePhaseNetworkUsers }
 func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 	return cmp.Or(
 		containers.HeldValue(m.firewalls, in, "Microsoft.Network", "azureFirewalls", func(v *driver.AzureFirewall) (scope.Scope, string) {
-			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+			return scope.Scope{Subscription: v.Subscription, ResourceGroup: v.ResourceGroup}, v.Name
 		}),
 		containers.HeldValue(m.policies, in, "Microsoft.Network", "firewallPolicies", func(v *driver.FirewallPolicy) (scope.Scope, string) {
-			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+			return scope.Scope{Subscription: v.Subscription, ResourceGroup: v.ResourceGroup}, v.Name
 		}),
 	), nil
 }
@@ -29,6 +29,8 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 // Purge deletes every firewall of the resource group in, then the policies they
 // use.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	ctx = scope.WithSubscription(ctx, in.Subscription)
+
 	if in.ResourceGroup == "" {
 		return nil
 	}
