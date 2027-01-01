@@ -130,6 +130,10 @@ func (m *Mock) RunQuery(ctx context.Context, query driver.FirestoreQuery) (*driv
 // matches checks a query and returns copies of the documents it selects, each
 // with its collection under fieldCollPath.
 func (m *Mock) matches(ctx context.Context, q *driver.FirestoreQuery) ([]map[string]any, error) {
+	if err := checkQueryArrays(q); err != nil {
+		return nil, err
+	}
+
 	if err := m.CheckDatabase(q.Project, q.Database); err != nil {
 		return nil, err
 	}
@@ -178,7 +182,7 @@ func (m *Mock) selected(ctx context.Context, q *driver.FirestoreQuery) ([]map[st
 		return nil, err
 	}
 
-	prefix := databaseKey(q.Project, q.Database) + tableSep
+	prefix := firestorevalue.NamespacePrefix(q.Project, q.Database)
 
 	var items []map[string]any
 
@@ -202,7 +206,9 @@ func (m *Mock) selected(ctx context.Context, q *driver.FirestoreQuery) ([]map[st
 // collectionItems returns copies of the documents of one collection, tagged
 // with where each belongs. One that was never written is empty.
 func (m *Mock) collectionItems(ctx context.Context, q *driver.FirestoreQuery, coll string) ([]map[string]any, error) {
-	res, err := m.Scan(ctx, driver.ScanInput{Table: tableName(databaseKey(q.Project, q.Database), coll), Limit: wholeCollection})
+	res, err := m.Scan(ctx, driver.ScanInput{
+		Table: firestorevalue.CollectionKey(q.Project, q.Database, coll), Limit: wholeCollection,
+	})
 	if err != nil {
 		if cerrors.IsNotFound(err) {
 			return nil, nil
@@ -254,7 +260,7 @@ func (m *Mock) ListOrdered(ctx context.Context, list driver.FirestoreList) (*dri
 	}
 
 	res, err := m.Scan(ctx, driver.ScanInput{
-		Table: tableName(databaseKey(list.Project, list.Database), list.Collection), Limit: wholeCollection,
+		Table: firestorevalue.CollectionKey(list.Project, list.Database, list.Collection), Limit: wholeCollection,
 	})
 	if err != nil {
 		return nil, err

@@ -3,6 +3,8 @@ package cloudwatch
 import (
 	"encoding/base64"
 	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // decodeOffsetToken parses a NextToken made by encodeOffsetToken. An empty
@@ -50,7 +52,7 @@ func pageWindow(total, start, size int) (from, to, next int) {
 		start = total
 	}
 
-	end := start + size
+	end := pagination.End(start, size, total)
 	if end >= total {
 		return start, total, 0
 	}

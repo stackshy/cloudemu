@@ -189,7 +189,7 @@ func TestChaosReachesCloudAsset(t *testing.T) {
 	outage := engine.Apply(chaos.ServiceOutage("cloudasset", time.Hour))
 
 	_, createErr := svc.Feeds.Create("projects/demo", feedRequest()).Context(t.Context()).Do()
-	_, exportErr := svc.V1.ExportAssets("projects/demo", &cloudasset.ExportAssetsRequest{}).Context(t.Context()).Do()
+	_, exportErr := svc.V1.ExportAssets("projects/demo", exportRequest()).Context(t.Context()).Do()
 
 	for call, err := range map[string]error{"create": createErr, "export": exportErr} {
 		var apiErr *googleapi.Error

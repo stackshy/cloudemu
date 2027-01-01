@@ -25,21 +25,27 @@
 == create a disk without creation data or size
 400 application/json
 {"error":{"code":"InvalidParameter","message":"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'."}}
+== create a disk without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a disk with an unknown create option
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The value 'Bogus' of parameter 'creationData.createOption' is not valid. Supported values: Empty, Attach, Copy, CopyFromSanSnapshot, CopyStart, FromImage, Import, ImportSecure, Restore, Upload, UploadPreparedSecure."}}
 == create a disk without a create option
 202 application/json
 {"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/d","name":"d","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"225a677a-b636-0209-4080-892f4cfc1b16"}}
-== get the disk without a location
+== get the disk without a create option
 200 application/json
 {"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/d","name":"d","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"225a677a-b636-0209-4080-892f4cfc1b16"}}
 == create a disk in another region
 202 application/json
 {"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
 == repeat the disk without a location
-202 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":12,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
 == get the disk of another region
 200 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":12,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
 == get a missing disk
 404 application/json
 {"error":{"code":"ResourceNotFound","message":"disk ghost not found"}}

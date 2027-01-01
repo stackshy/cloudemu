@@ -76,6 +76,12 @@ type PrivateEndpointConnection struct {
 	ProvisioningState string
 }
 
+// PrivateEndpointConnectionConfig describes a private-endpoint connection update.
+type PrivateEndpointConnectionConfig struct {
+	Status      string
+	Description string
+}
+
 // ServiceUpdate carries the mutable fields of a search service PATCH.
 type ServiceUpdate struct {
 	ReplicaCount     int
@@ -146,6 +152,9 @@ type SearchControl interface {
 	ListSharedPrivateLinks(ctx context.Context, resourceGroup, name string) ([]SharedPrivateLink, error)
 
 	PutPrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName, status string) (*PrivateEndpointConnection, error)
+	UpsertPrivateEndpointConnection(
+		ctx context.Context, resourceGroup, name, connName string, cfg PrivateEndpointConnectionConfig,
+	) (*PrivateEndpointConnection, error)
 	GetPrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) (*PrivateEndpointConnection, error)
 	DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) error
 	ListPrivateEndpointConnections(ctx context.Context, resourceGroup, name string) ([]PrivateEndpointConnection, error)

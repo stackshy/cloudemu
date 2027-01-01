@@ -72,10 +72,12 @@ type Mock struct {
 	channels *memstore.Store[*driver.NotificationChannelInfo]
 	// gcpMu makes each Cloud Monitoring resource or time series change atomic.
 	// It is never held while notifications are delivered.
-	gcpMu            sync.Mutex
-	resources        *memstore.Store[*resource]
-	history          []driver.AlarmHistoryEntry
-	opts             *config.Options
+	gcpMu     sync.Mutex
+	resources *memstore.Store[*resource]
+	history   []driver.AlarmHistoryEntry
+	opts      *config.Options
+	// projectID finds the project a project number names.
+	projectID        func(number string) (string, bool)
 	webhookDeliverer WebhookDeliverer
 	pubsubPublisher  PubSubPublisher
 	// webhooks runs the webhook deliveries; Close and Restore stop them.

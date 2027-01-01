@@ -265,3 +265,56 @@ func TestGlobalNameInASecondSubscription(t *testing.T) {
 		w.check(c, twinSubA, twinSubB, "a")
 	}
 }
+
+// TestFactoryChildrenInTwoSubscriptions gives a data factory of the same group
+// and name in each subscription its own linked service and dataset, then
+// deletes the factory of the second one.
+func TestFactoryChildrenInTwoSubscriptions(t *testing.T) {
+	c := newCasClient(t)
+
+	factory := func(sub string) string { return twinGroup(sub) + "/providers/Microsoft.DataFactory/factories/adf" }
+	children := []string{"/linkedservices/ls", "/datasets/ds"}
+
+	for _, sub := range []string{twinSubA, twinSubB} {
+		c.mustPut(twinGroup(sub), `{"location":"eastus"}`)
+		c.mustPut(factory(sub), `{"location":"eastus"}`)
+		c.mustPut(factory(sub)+children[0], `{"properties":{"type":"AzureBlobStorage","description":"`+sub+`","typeProperties":{}}}`)
+		c.mustPut(factory(sub)+children[1], `{"properties":{"type":"Binary","description":"`+sub+
+			`","linkedServiceName":{"referenceName":"ls","type":"LinkedServiceReference"}}}`)
+	}
+
+	check := func(when, sub, other string) {
+		t.Helper()
+
+		for _, child := range children {
+			list, _, _ := strings.Cut(child[1:], "/")
+
+			for _, path := range []string{factory(sub) + child, factory(sub) + "/" + list} {
+				code, out := c.do(http.MethodGet, path, "")
+				body, _ := json.Marshal(out)
+
+				if code != http.StatusOK || !strings.Contains(string(body), `"description":"`+sub+`"`) ||
+					strings.Contains(string(body), other) {
+					t.Errorf("%s, GET %s = %d %s; want only the child of %s", when, path, code, body, sub)
+				}
+			}
+		}
+	}
+
+	check("both", twinSubA, twinSubB)
+	check("both", twinSubB, twinSubA)
+
+	if code, out := c.do(http.MethodDelete, factory(twinSubB), ""); code != http.StatusOK {
+		t.Fatalf("delete factory: %d %v", code, out)
+	}
+
+	check("after the delete", twinSubA, twinSubB)
+
+	c.mustPut(factory(twinSubB), `{"location":"eastus"}`)
+
+	for _, child := range children {
+		if code, _ := c.do(http.MethodGet, factory(twinSubB)+child, ""); code != http.StatusNotFound {
+			t.Errorf("GET %s of the new factory = %d, want 404", child, code)
+		}
+	}
+}

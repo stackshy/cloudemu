@@ -89,13 +89,6 @@ const (
 	// list.
 	subresAnywhereCaches = "anywhereCaches"
 	subresManagedFolders = "managedFolders"
-	// defaultProjectNumber is the numeric project number every bucket reports.
-	// Real GCS always includes a non-zero projectNumber on the bucket resource;
-	// cloudemu doesn't model per-project numeric identifiers (buckets aren't
-	// project-scoped internally), so every bucket reports this fixed
-	// placeholder, mirroring the emulator's other fixed default account/project
-	// identifiers (e.g. config.Options.AccountID's "123456789012" default).
-	defaultProjectNumber = "123456789012"
 )
 
 // Handler serves GCS JSON REST requests against a storage.Bucket driver.
@@ -119,6 +112,10 @@ type Handler struct {
 	// hmac is the optional capability backing project-scoped service-account HMAC
 	// keys; nil makes the /projects/{p}/hmacKeys endpoints report not-implemented.
 	hmac storagedriver.GCSHMACKeys
+
+	// serviceAccount is the optional capability naming the Cloud Storage service
+	// account of a project; nil makes that endpoint report not-implemented.
+	serviceAccount storagedriver.GCSServiceAccount
 
 	// acl is the optional capability persisting bucket, default object and object
 	// ACLs; nil makes those endpoints report not-implemented.
@@ -152,6 +149,7 @@ func New(b storagedriver.Bucket) *Handler {
 	lifecycle, _ := b.(storagedriver.GCSLifecycle)
 	iamCfg, _ := b.(storagedriver.GCSIAMConfig)
 	hmac, _ := b.(storagedriver.GCSHMACKeys)
+	serviceAccount, _ := b.(storagedriver.GCSServiceAccount)
 	retention, _ := b.(storagedriver.GCSRetention)
 	acl, _ := b.(storagedriver.GCSACLs)
 	owner, _ := b.(storagedriver.GCSBucketOwner)
@@ -179,6 +177,8 @@ func New(b storagedriver.Bucket) *Handler {
 		acl:       acl,
 		owner:     owner,
 		resumable: resumable,
+
+		serviceAccount: serviceAccount,
 	}
 }
 
@@ -581,7 +581,7 @@ func (h *Handler) bucketView(r *http.Request, name, created string) bucketResour
 		Kind:             "storage#bucket",
 		ID:               name,
 		Name:             name,
-		ProjectNumber:    defaultProjectNumber,
+		ProjectNumber:    attrs.ProjectNumber,
 		SelfLink:         selfLink(r, "/storage/v1/b/"+name),
 		Location:         attrs.Location,
 		LocationType:     locationType(attrs.Location),

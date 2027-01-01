@@ -1,13 +1,13 @@
 # setup store
-PUT rg:Microsoft.AppConfiguration/configurationStores/st?api-version=2023-03-01
+PUT rg:Microsoft.AppConfiguration/configurationStores/store1?api-version=2023-03-01
 {"location":"eastus","sku":{"name":"standard"}}
 
 # setup regenerate a key
-POST rg:Microsoft.AppConfiguration/configurationStores/st/regenerateKey?api-version=2023-03-01
+POST rg:Microsoft.AppConfiguration/configurationStores/store1/regenerateKey?api-version=2023-03-01
 {"id":"Primary"}
 
 # regenerate a missing key
-POST rg:Microsoft.AppConfiguration/configurationStores/st/regenerateKey?api-version=2023-03-01
+POST rg:Microsoft.AppConfiguration/configurationStores/store1/regenerateKey?api-version=2023-03-01
 {"id":"Tertiary"}
 
 # regenerate a key of a missing store

@@ -2,10 +2,14 @@ package datafactory
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
 
@@ -348,5 +352,214 @@ func TestReturnedCopyIsIsolated(t *testing.T) {
 
 	if got.Tags["a"] != "1" {
 		t.Errorf("store aliased a caller/returned map: got %q", got.Tags["a"])
+	}
+}
+
+func TestPatchPublicNetworkAccessAndIfMatchETag(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+
+	created := mustCreate(t, src, driver.FactoryConfig{
+		Name: "adf-etag", ResourceGroup: "rg1", Location: "eastus",
+	})
+	if created.ETag == "" {
+		t.Fatal("create must assign a non-empty ETag")
+	}
+
+	// PUT with If-Match on a missing factory must fail with Aborted.
+	if _, _, err := src.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-missing", ResourceGroup: "rg1", Location: "eastus", IfMatch: created.ETag,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PUT If-Match on missing factory: got %v, want Aborted", err)
+	}
+
+	// Stale If-Match on PATCH fails without mutating the factory.
+	disabled := driver.PublicNetworkAccessDisabled
+	if _, err := src.PatchFactory(ctx, "rg1", "adf-etag", driver.FactoryUpdate{
+		PublicNetworkAccess: &disabled, IfMatch: `"stale"`,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PATCH stale If-Match: got %v, want Aborted", err)
+	}
+
+	if got, _ := src.GetFactory(ctx, "rg1", "adf-etag"); got.PublicNetworkAccess != driver.PublicNetworkAccessEnabled {
+		t.Fatalf("stale PATCH mutated publicNetworkAccess to %q", got.PublicNetworkAccess)
+	}
+
+	// Invalid and empty publicNetworkAccess on PATCH are rejected.
+	for _, bad := range []string{"", "Invalid"} {
+		v := bad
+		if _, err := src.PatchFactory(ctx, "rg1", "adf-etag", driver.FactoryUpdate{
+			PublicNetworkAccess: &v,
+		}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("PATCH publicNetworkAccess=%q: got %v, want InvalidArgument", bad, err)
+		}
+	}
+
+	// Matching If-Match updates publicNetworkAccess and advances ETag.
+	patched, err := src.PatchFactory(ctx, "rg1", "adf-etag", driver.FactoryUpdate{
+		PublicNetworkAccess: &disabled, IfMatch: created.ETag,
+	})
+	if err != nil {
+		t.Fatalf("PATCH matching If-Match: %v", err)
+	}
+
+	if patched.PublicNetworkAccess != driver.PublicNetworkAccessDisabled {
+		t.Fatalf("publicNetworkAccess = %q, want Disabled", patched.PublicNetworkAccess)
+	}
+
+	if patched.ETag == "" || patched.ETag == created.ETag {
+		t.Fatalf("PATCH ETag did not advance: created=%q patched=%q", created.ETag, patched.ETag)
+	}
+
+	// Snapshot/restore preserves ETag and subsequent PUT with If-Match: * advances it.
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := newMock()
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	restored, err := dst.GetFactory(ctx, "rg1", "adf-etag")
+	if err != nil || restored.ETag != patched.ETag {
+		t.Fatalf("restored ETag mismatch: got %+v err=%v want %q", restored, err, patched.ETag)
+	}
+
+	// Stale PUT If-Match (using original create ETag) fails with Aborted.
+	if _, _, err := dst.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-etag", ResourceGroup: "rg1", Location: "eastus", IfMatch: created.ETag,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PUT stale If-Match: got %v, want Aborted", err)
+	}
+
+	updated, _, err := dst.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-etag", ResourceGroup: "rg1", Location: "eastus", IfMatch: "*",
+		PublicNetworkAccess: driver.PublicNetworkAccessEnabled,
+	})
+	if err != nil {
+		t.Fatalf("PUT If-Match *: %v", err)
+	}
+
+	if updated.ETag == "" || updated.ETag == patched.ETag {
+		t.Fatalf("PUT ETag did not advance: prev=%q updated=%q", patched.ETag, updated.ETag)
+	}
+}
+
+func TestPatchMissingFactoryAndETagSequenceLifecycle(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithAccountID("sub-123"), config.WithClock(fc))
+	m := New(opts)
+
+	// Unconditional PATCH on a missing factory returns NotFound; conditional returns Aborted.
+	if _, err := m.PatchFactory(ctx, "rg1", "missing", driver.FactoryUpdate{}); !cerrors.IsNotFound(err) {
+		t.Fatalf("unconditional PATCH missing: got %v, want NotFound", err)
+	}
+
+	if _, err := m.PatchFactory(ctx, "rg1", "missing", driver.FactoryUpdate{IfMatch: `"any"`}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("conditional PATCH missing: got %v, want Aborted", err)
+	}
+
+	// Delete-and-recreate under unchanged FakeClock yields a distinct ETag.
+	first := mustCreate(t, m, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
+
+	if err := m.DeleteFactory(ctx, "rg1", "adf-seq"); err != nil {
+		t.Fatalf("DeleteFactory: %v", err)
+	}
+
+	second := mustCreate(t, m, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
+	if second.ETag == first.ETag {
+		t.Fatalf("recreated factory reused ETag %q under unchanged clock", first.ETag)
+	}
+
+	// Snapshot/restore preserves etagSeq so a post-restore recreate still advances.
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	restoredMock := New(opts)
+	if err := restoredMock.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if err := restoredMock.DeleteFactory(ctx, "rg1", "adf-seq"); err != nil {
+		t.Fatalf("DeleteFactory after restore: %v", err)
+	}
+
+	third := mustCreate(t, restoredMock, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
+	if third.ETag == second.ETag || third.ETag == first.ETag {
+		t.Fatalf("post-restore recreated factory reused ETag: first=%q second=%q third=%q", first.ETag, second.ETag, third.ETag)
+	}
+}
+
+func TestIfMatchRejectsWeakETags(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	created := mustCreate(t, m, driver.FactoryConfig{
+		Name: "adf-weak", ResourceGroup: "rg1", Location: "eastus",
+		Tags: map[string]string{"env": "dev"}, PublicNetworkAccess: driver.PublicNetworkAccessEnabled,
+	})
+
+	disabled := driver.PublicNetworkAccessDisabled
+	for _, weak := range []string{"W/" + created.ETag, "w/" + created.ETag} {
+		if _, _, err := m.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+			Name: "adf-weak", ResourceGroup: "rg1", Location: "eastus",
+			Tags: map[string]string{"env": "prod"}, PublicNetworkAccess: disabled, IfMatch: weak,
+		}); cerrors.GetCode(err) != cerrors.Aborted {
+			t.Fatalf("PUT weak If-Match %s: got %v, want Aborted", weak, err)
+		}
+
+		if _, err := m.PatchFactory(ctx, "rg1", "adf-weak", driver.FactoryUpdate{
+			Tags: map[string]string{"env": "prod"}, PublicNetworkAccess: &disabled, IfMatch: weak,
+		}); cerrors.GetCode(err) != cerrors.Aborted {
+			t.Fatalf("PATCH weak If-Match %s: got %v, want Aborted", weak, err)
+		}
+	}
+
+	got, err := m.GetFactory(ctx, "rg1", "adf-weak")
+	if err != nil {
+		t.Fatalf("GetFactory: %v", err)
+	}
+
+	if got.ETag != created.ETag || got.PublicNetworkAccess != driver.PublicNetworkAccessEnabled || got.Tags["env"] != "dev" {
+		t.Fatalf("weak If-Match modified factory: got %+v, want %+v", got, created)
+	}
+}
+
+func TestListOperations(t *testing.T) {
+	m := newMock()
+
+	ops, err := m.ListOperations(context.Background())
+	if err != nil {
+		t.Fatalf("ListOperations: %v", err)
+	}
+
+	if len(ops) == 0 {
+		t.Fatal("expected non-empty operations catalog")
+	}
+
+	for i, op := range ops {
+		if !strings.HasPrefix(op.Name, "Microsoft.DataFactory/") {
+			t.Errorf("op[%d].Name = %q, want Microsoft.DataFactory/ prefix", i, op.Name)
+		}
+
+		if op.Provider != "Microsoft.DataFactory" || op.Resource == "" || op.Operation == "" || op.Description == "" {
+			t.Errorf("op[%d] incomplete display metadata: %+v", i, op)
+		}
+	}
+
+	origName := ops[0].Name
+	ops[0].Name = "mutated"
+
+	again, err := m.ListOperations(context.Background())
+	if err != nil {
+		t.Fatalf("ListOperations second call: %v", err)
+	}
+
+	if again[0].Name != origName {
+		t.Errorf("catalog mutated via returned slice: got %q, want %q", again[0].Name, origName)
 	}
 }

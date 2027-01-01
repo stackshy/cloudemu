@@ -43,11 +43,17 @@ type armSQLContainerCreateProps struct {
 // armSQLContainerResource reuses the data plane's partitionKeyDef and
 // uniqueKeyPolicy shapes so the two planes agree on container structure.
 type armSQLContainerResource struct {
-	ID              string           `json:"id"`
-	PartitionKey    *partitionKeyDef `json:"partitionKey,omitempty"`
-	DefaultTTL      *int32           `json:"defaultTtl,omitempty"`
-	UniqueKeyPolicy *uniqueKeyPolicy `json:"uniqueKeyPolicy,omitempty"`
-	IndexingPolicy  map[string]any   `json:"indexingPolicy,omitempty"`
+	ID                       string           `json:"id"`
+	PartitionKey             *partitionKeyDef `json:"partitionKey,omitempty"`
+	DefaultTTL               *int32           `json:"defaultTtl,omitempty"`
+	UniqueKeyPolicy          *uniqueKeyPolicy `json:"uniqueKeyPolicy,omitempty"`
+	IndexingPolicy           map[string]any   `json:"indexingPolicy,omitempty"`
+	ConflictResolutionPolicy map[string]any   `json:"conflictResolutionPolicy,omitempty"`
+	ComputedProperties       []map[string]any `json:"computedProperties,omitempty"`
+	VectorEmbeddingPolicy    map[string]any   `json:"vectorEmbeddingPolicy,omitempty"`
+	FullTextPolicy           map[string]any   `json:"fullTextPolicy,omitempty"`
+	GeospatialConfig         map[string]any   `json:"geospatialConfig,omitempty"`
+	AnalyticalStorageTTL     *int32           `json:"analyticalStorageTtl,omitempty"`
 }
 
 type armSQLContainerGetResults struct {
@@ -64,14 +70,20 @@ type armSQLContainerGetProps struct {
 }
 
 type armSQLContainerGetResource struct {
-	ID              string           `json:"id"`
-	PartitionKey    *partitionKeyDef `json:"partitionKey,omitempty"`
-	DefaultTTL      *int32           `json:"defaultTtl,omitempty"`
-	UniqueKeyPolicy *uniqueKeyPolicy `json:"uniqueKeyPolicy,omitempty"`
-	IndexingPolicy  map[string]any   `json:"indexingPolicy,omitempty"`
-	RID             string           `json:"_rid,omitempty"`
-	TS              int64            `json:"_ts,omitempty"`
-	ETag            string           `json:"_etag,omitempty"`
+	ID                       string           `json:"id"`
+	PartitionKey             *partitionKeyDef `json:"partitionKey,omitempty"`
+	DefaultTTL               *int32           `json:"defaultTtl,omitempty"`
+	UniqueKeyPolicy          *uniqueKeyPolicy `json:"uniqueKeyPolicy,omitempty"`
+	IndexingPolicy           map[string]any   `json:"indexingPolicy,omitempty"`
+	ConflictResolutionPolicy map[string]any   `json:"conflictResolutionPolicy,omitempty"`
+	ComputedProperties       []map[string]any `json:"computedProperties,omitempty"`
+	VectorEmbeddingPolicy    map[string]any   `json:"vectorEmbeddingPolicy,omitempty"`
+	FullTextPolicy           map[string]any   `json:"fullTextPolicy,omitempty"`
+	GeospatialConfig         map[string]any   `json:"geospatialConfig,omitempty"`
+	AnalyticalStorageTTL     *int32           `json:"analyticalStorageTtl,omitempty"`
+	RID                      string           `json:"_rid,omitempty"`
+	TS                       int64            `json:"_ts,omitempty"`
+	ETag                     string           `json:"_etag,omitempty"`
 }
 
 // Throughput -----------------------------------------------------------------

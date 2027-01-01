@@ -95,6 +95,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	}
 
 	switch rp.SubResource {
+	case "restart":
+		if err := h.store.Restart(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":

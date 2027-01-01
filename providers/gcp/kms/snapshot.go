@@ -18,6 +18,7 @@ type kmsSnapshot struct {
 	KeyRings json.RawMessage `json:"keyRings,omitempty"`
 	Keys     json.RawMessage `json:"cryptoKeys,omitempty"`
 	Versions json.RawMessage `json:"cryptoKeyVersions,omitempty"`
+	Autokeys json.RawMessage `json:"autokeyConfigs,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -38,6 +39,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		{&snap.KeyRings, m.keyRings.Snapshot},
 		{&snap.Keys, m.keys.Snapshot},
 		{&snap.Versions, m.versions.Snapshot},
+		{&snap.Autokeys, m.autokeys.Snapshot},
 	} {
 		b, err := d.fn()
 		if err != nil {
@@ -68,6 +70,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		{snap.KeyRings, m.keyRings.LoadSnapshot},
 		{snap.Keys, m.keys.LoadSnapshot},
 		{snap.Versions, m.versions.LoadSnapshot},
+		{snap.Autokeys, m.autokeys.LoadSnapshot},
 	} {
 		if len(l.src) == 0 {
 			continue

@@ -3,13 +3,14 @@
 
 This page lists what CloudEmu can do for Communication on Azure. In Go, it is the interface `driver.CommunicationServices` of the `communication` service. See also [all Azure services](./README.md).
 
-## Operations (5)
+## Operations (6)
 
 - `CreateOrUpdate`: CreateOrUpdate creates a new communicationServices resource or updates an
 - `Delete`: Delete removes the resource, reporting whether it existed.
 - `Get`: Get returns the resource, or a NotFound error.
 - `ListByResourceGroup`: ListByResourceGroup returns every resource in the group, sorted by name.
 - `ListBySubscription`: ListBySubscription returns every resource in the subscription, sorted by name.
+- `RegenerateKey`: RegenerateKey rotates either the Primary or Secondary access key of an
 
 ## Not in scope
 

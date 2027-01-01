@@ -3,15 +3,17 @@
 
 This page lists what CloudEmu can do for Dataform on GCP. In Go, it is the interface `driver.Dataform` of the `dataform` service. See also [all GCP services](./README.md).
 
-## Operations (7)
+## Operations (9)
 
 - `CreateRepository`
 - `DeleteRepository`
+- `GetConfig`: GetConfig returns the settings of a location, empty until they are set.
 - `GetRepository`
 - `HasRepositories`
 - `ListRepositories`
 - `OwnsRepository`: OwnsRepository reports whether the named repository exists and
 - `PatchRepository`
+- `UpdateConfig`: UpdateConfig writes the fields of cfg that mask names, all when empty.
 
 ## Not in scope
 

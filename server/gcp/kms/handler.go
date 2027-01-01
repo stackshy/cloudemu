@@ -233,17 +233,29 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the key rings, also under the doubled version the Terraform
 // provider sends, and the verbs on a location.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
+	autokey := sharedpath.Routes(serviceLabel, claimsAutokey,
+		"/v1/projects/{project}/"+autokeySeg, "/v1/folders/{folder}/"+autokeySeg,
+		// The verb is part of the last segment, so the template cannot name it.
+		"/v1/folders/{folder}",
+	)
+	autokey = append(autokey, sharedpath.ProjectVerbs().Choose(serviceLabel, claimsAutokey))
+
+	return server.WithCodec(gcprest.OnePlatform, append(append(autokey, sharedpath.Routes(serviceLabel, h.claims,
 		pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
 		"/v1"+pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
 		"/v1"+pathPrefix+"{project}/locations/{location}",
-	),
+	)...),
 		sharedpath.Locations().Choose(serviceLabel, h.claims),
 	))
 }
 
 // ServeHTTP routes on the parsed endpoint kind.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if parent, effective, ok := autokeyParent(r.URL.Path); ok {
+		h.serveAutokey(w, r, parent, effective)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud KMS path"))

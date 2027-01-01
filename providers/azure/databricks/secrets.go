@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"regexp"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -24,6 +25,22 @@ type secretValue struct {
 	LastUpdated int64
 }
 
+// scopeName is the documented form of a secret scope name.
+var scopeName = regexp.MustCompile(`^[A-Za-z0-9_.@-]{1,128}$`)
+
+func checkScopeName(name string) error {
+	if name == "" {
+		return errors.New(errors.InvalidArgument, "scope is required")
+	}
+
+	if !scopeName.MatchString(name) {
+		return errors.Newf(errors.InvalidArgument,
+			"scope name %q must have at most 128 alphanumeric characters, dashes, underscores, @ and periods", name)
+	}
+
+	return nil
+}
+
 // CreateSecretScope creates an empty scope.
 func (m *Mock) CreateSecretScope(_ context.Context, workspaceID string, scope driver.SecretScope) error {
 	ws, done, err := m.openWorkspace(workspaceID)
@@ -32,8 +49,8 @@ func (m *Mock) CreateSecretScope(_ context.Context, workspaceID string, scope dr
 	}
 	defer done()
 
-	if scope.Name == "" {
-		return errors.New(errors.InvalidArgument, "scope is required")
+	if err := checkScopeName(scope.Name); err != nil {
+		return err
 	}
 
 	scope.BackendType = cmp.Or(scope.BackendType, driver.SecretScopeDatabricks)

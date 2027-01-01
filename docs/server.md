@@ -46,6 +46,8 @@ curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json
 
 On port 4566 this makes S3 buckets and DynamoDB tables. The same file on 4569 makes Cloud Storage buckets and Firestore collections.
 
+On GCP, each table maps to a collection in the default Firestore database. A table with only a partition key uses that value as the document ID; numbers are written as fixed decimal values (`1000000`, not `1e+06`) and booleans as `true` or `false`. When a table also has a sort key, the document ID is `k:<partition>.<sort>`. Bytes outside the ASCII unreserved set are percent-encoded, and `%`, `.` and `/` are always encoded, so different key pairs cannot collide on the separator. Key values must be non-empty strings, booleans or numbers.
+
 To load files at every start, put them in a folder and add `--init-dir <folder>`. They go into every cloud that is running.
 
 ## Empty it

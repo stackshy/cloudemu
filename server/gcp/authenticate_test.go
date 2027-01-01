@@ -24,6 +24,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -655,5 +657,46 @@ func TestIssuedTokenStopsWhenAccountDisabledOrDeleted(t *testing.T) {
 
 	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
 		t.Fatalf("token of a deleted account = %d, want 401", code)
+	}
+}
+
+// TestAuditLogNamesTheSignedInCaller: with auth on, an audit entry names the
+// service account that made the call. The admin token is no account.
+func TestAuditLogNamesTheSignedInCaller(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	tok, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatalf("sign-in: %v", err)
+	}
+
+	env.mustOK(http.MethodPut, "/v1/projects/"+authProject+"/topics/by-account", tok.AccessToken, "{}")
+	env.mustOK(http.MethodPut, "/v1/projects/"+authProject+"/topics/by-admin", adminBearer, "{}")
+
+	events, err := env.cloud.CloudLogging.GetLogEvents(scope.WithProject(context.Background(), authProject),
+		&logdriver.LogQueryInput{LogGroup: auditLogName})
+	if err != nil {
+		t.Fatalf("read audit log: %v", err)
+	}
+
+	want := map[string]string{"by-account": authSAEmail, "by-admin": "cloudemu@localhost"}
+
+	for i := range events {
+		for topic, caller := range want {
+			if !strings.Contains(events[i].Message, "topics/"+topic+`"`) {
+				continue
+			}
+
+			if !strings.Contains(events[i].Message, `"principalEmail":"`+caller+`"`) {
+				t.Errorf("entry of %s does not name %s: %s", topic, caller, events[i].Message)
+			}
+
+			delete(want, topic)
+		}
+	}
+
+	if len(want) != 0 {
+		t.Errorf("no audit entry for %v", want)
 	}
 }

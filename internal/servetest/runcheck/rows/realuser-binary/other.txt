@@ -47,7 +47,9 @@ cmd/cloudemu:TestGuardInjectReachesEveryListener/oci
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/other
+cmd/cloudemu:TestHelpAndUnknownOptionsChangeNothing
 cmd/cloudemu:TestHelpIsNoError
+cmd/cloudemu:TestHelpPrintsTheUsage
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestKubectlExecWithPersistence
@@ -55,6 +57,7 @@ cmd/cloudemu:TestLatencyDoesNotBlockSnapshot/chaos_delay
 cmd/cloudemu:TestLatencyDoesNotBlockSnapshot/serve_latency
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestLongRequestsDoNotBlockSnapshot
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistConsistency/P09
@@ -70,6 +73,7 @@ cmd/cloudemu:TestPersistRestorePolicy/P06
 cmd/cloudemu:TestPersistRestorePolicy/P14
 cmd/cloudemu:TestPersistRestorePolicy/P14-empty-sections
 cmd/cloudemu:TestPollTCP
+cmd/cloudemu:TestPortChecksFollowServeFlags
 cmd/cloudemu:TestProcessAlive
 cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
@@ -270,6 +274,8 @@ cmd/cloudemu:TestServeWorkers/serve/oci-alarm-ticks
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/with_persist
 cmd/cloudemu:TestSnapshotNeverHoldsChildWithoutParent/without_persist
+cmd/cloudemu:TestSnapshotRefusesHomeWithoutValue
+cmd/cloudemu:TestSnapshotRefusesUnknownOptions
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
@@ -306,6 +312,7 @@ cmd/cloudemu:TestWaitForEndpointsTimeout
 cmd/cloudemu:TestWaitServerReady
 cmd/cloudemu:TestWriteDoctorReportAllClear
 cmd/cloudemu:TestWriteDoctorReportBlockingPort
+cmd/cloudemu:TestWriteEnvPrintsTheOCIOnRamp
 internal/servetest:TestAzureCLIProxy
 internal/servetest:TestAzureCLIProxyConcurrent
 internal/servetest:TestCheckErrorsGoldenRoundTrip

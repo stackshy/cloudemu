@@ -305,7 +305,8 @@ func (m *Mock) GetDatabase(ctx context.Context, server, name string) (*rdsdriver
 	return &out, nil
 }
 
-// ListDatabases returns every logical database on a server.
+// ListDatabases returns every logical database on a server, or NotFound when
+// there is no such server.
 func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Database, error) {
 	if err := m.otherSubscription(ctx, server); err != nil {
 		return nil, err
@@ -313,6 +314,10 @@ func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Da
 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if err := m.requireServer(server); err != nil {
+		return nil, err
+	}
 
 	out := []rdsdriver.Database{}
 

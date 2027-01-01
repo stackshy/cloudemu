@@ -146,13 +146,14 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, id string, body fu
 
 // subscriptionJSON is the Subscription object ARM returns for Get and List.
 type subscriptionJSON struct {
-	ID                  string       `json:"id"`
-	SubscriptionID      string       `json:"subscriptionId"`
-	DisplayName         string       `json:"displayName"`
-	State               string       `json:"state"`
-	TenantID            string       `json:"tenantId"`
-	AuthorizationSource string       `json:"authorizationSource"`
-	Policies            policiesJSON `json:"subscriptionPolicies"`
+	ID                  string            `json:"id"`
+	SubscriptionID      string            `json:"subscriptionId"`
+	DisplayName         string            `json:"displayName"`
+	State               string            `json:"state"`
+	TenantID            string            `json:"tenantId"`
+	AuthorizationSource string            `json:"authorizationSource"`
+	Policies            policiesJSON      `json:"subscriptionPolicies"`
+	Tags                map[string]string `json:"tags,omitempty"`
 }
 
 type policiesJSON struct {
@@ -178,5 +179,6 @@ func render(s *driver.Subscription) subscriptionJSON {
 			QuotaID:             publicOffer,
 			SpendingLimit:       "Off",
 		},
+		Tags: s.Tags,
 	}
 }

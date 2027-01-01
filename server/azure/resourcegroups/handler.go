@@ -45,6 +45,7 @@ const (
 type Backend interface {
 	driver.ResourceGroups
 	driver.Membership
+	driver.GroupRequirer
 }
 
 // Handler serves the resource-group collection and its members.
@@ -84,6 +85,12 @@ func NewWithStore(store Backend, engine *resourcediscovery.Engine, opts ...confi
 	}
 
 	return &Handler{store: store, engine: engine}
+}
+
+// Require refuses a resource group that does not exist, for the listings other
+// handlers serve inside a group.
+func (h *Handler) Require(sub, name string) error {
+	return h.store.RequireResourceGroup(sub, name)
 }
 
 // routeKind classifies a resource-group request path.

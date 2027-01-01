@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -47,7 +48,7 @@ func (m *Mock) resolveNICs(
 	if len(cfg.NetworkInterfaces) > 0 {
 		for _, ref := range cfg.NetworkInterfaces {
 			refs = append(refs, ref)
-			ids = append(ids, idgen.AzureID(m.opts.AccountID, ref.ResourceGroup, networkProvider, nicType, ref.Name))
+			ids = append(ids, idgen.AzureID(scope.SubscriptionOr(ctx, m.opts.AccountID), ref.ResourceGroup, networkProvider, nicType, ref.Name))
 		}
 	} else {
 		for _, id := range cfg.NetworkInterfaceIDs {

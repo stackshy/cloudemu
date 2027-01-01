@@ -41,8 +41,14 @@ type hmacKeysListResponse struct {
 	Items []hmacKeyMetadata `json:"items,omitempty"`
 }
 
-// projectRoute dispatches /projects/{project}/hmacKeys[/{accessId}] requests.
+// projectRoute dispatches /projects/{project}/serviceAccount and
+// /projects/{project}/hmacKeys[/{accessId}] requests.
 func (h *Handler) projectRoute(w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) == pathBO && parts[2] == subresServiceAccount {
+		h.getServiceAccount(w, r, parts[1])
+		return
+	}
+
 	// parts is ["projects", project, "hmacKeys", accessId?].
 	if len(parts) < pathBO || parts[2] != subresHMACKeys {
 		writeErr(w, cerrors.New(cerrors.NotFound, "unknown project resource"))

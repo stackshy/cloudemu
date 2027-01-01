@@ -120,13 +120,8 @@ func TestCascadeDeleteServerRemovesLogicalDatabases(t *testing.T) {
 		t.Fatalf("DeleteCluster: %v", err)
 	}
 
-	list, err := m.ListDatabases(ctx, "srv1")
-	if err != nil {
-		t.Fatalf("ListDatabases after server delete: %v", err)
-	}
-
-	if len(list) != 0 {
-		t.Fatalf("databases survived server delete: %+v", list)
+	if _, err := m.ListDatabases(ctx, "srv1"); !cerrors.IsNotFound(err) {
+		t.Fatalf("ListDatabases after server delete: got %v, want NotFound", err)
 	}
 
 	if _, err := m.GetDatabase(ctx, "srv1", "db1"); !cerrors.IsNotFound(err) {
@@ -143,6 +138,10 @@ func TestCascadeDeleteServerRemovesLogicalDatabases(t *testing.T) {
 	// Re-creating the server and a same-named database afterward must not
 	// resurrect anything from the deleted server: the store starts clean.
 	mustServer(t, m, "srv1")
+
+	if list, err := m.ListDatabases(ctx, "srv1"); err != nil || len(list) != 0 {
+		t.Fatalf("databases survived server delete: %+v, %v", list, err)
+	}
 
 	db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "db1"})
 	if err != nil {

@@ -13,7 +13,9 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -46,8 +48,14 @@ const (
 type Mock struct {
 	containers.Reporter
 
-	factories *memstore.Store[driver.Factory]
-	opts      *config.Options
+	mu                   sync.Mutex
+	etagSeq              *memstore.Cell[uint64]
+	factories            *memstore.Store[driver.Factory]
+	linkedServices       *memstore.Store[driver.LinkedService]
+	linkedServiceETagSeq *memstore.Cell[uint64]
+	datasets             *memstore.Store[driver.Dataset]
+	datasetETagSeq       *memstore.Cell[uint64]
+	opts                 *config.Options
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -58,10 +66,28 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes:    writes,
-		factories: memstore.New[driver.Factory](counted),
-		opts:      opts,
+		writes:               writes,
+		etagSeq:              memstore.NewCell[uint64](0, counted),
+		factories:            memstore.New[driver.Factory](counted),
+		linkedServices:       memstore.New[driver.LinkedService](counted),
+		linkedServiceETagSeq: memstore.NewCell[uint64](0, counted),
+		datasets:             memstore.New[driver.Dataset](counted),
+		datasetETagSeq:       memstore.NewCell[uint64](0, counted),
+		opts:                 opts,
 	}
+}
+
+func (m *Mock) nextETagSeq() uint64 {
+	var seq uint64
+
+	_ = m.etagSeq.Mutate(func(v *uint64) error {
+		*v++
+		seq = *v
+
+		return nil
+	})
+
+	return seq
 }
 
 // key keys the store by (subscription, resourceGroup, name). ARM names are
@@ -74,6 +100,38 @@ func key(sub, rg, name string) string {
 // sub is the subscription of the call about (rg, name), see scope.SubscriptionHolding.
 func (m *Mock) sub(ctx context.Context, rg, name string) string {
 	return scope.SubscriptionHolding(ctx, m.factories, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(name))
+}
+
+// nextFactoryETag derives a quoted ETag that changes on every write (including
+// delete-and-recreate under an unchanged clock) while remaining deterministic
+// across snapshot restores.
+func nextFactoryETag(k, createTime, prevETag string, seq uint64) string {
+	return `"` + idgen.SyntheticGUID(fmt.Sprintf("datafactory/etag/%s/%s/%d/%s", k, createTime, seq, prevETag)) + `"`
+}
+
+func etagMatches(stored, given string) bool {
+	given = strings.TrimSpace(given)
+	if strings.HasPrefix(given, "W/") || strings.HasPrefix(given, "w/") {
+		return false
+	}
+
+	return strings.Trim(strings.TrimSpace(stored), `"`) == strings.Trim(given, `"`)
+}
+
+func checkFactoryIfMatch(existed bool, existingETag, ifMatch, name string) error {
+	if ifMatch == "" {
+		return nil
+	}
+
+	if !existed {
+		return cerrors.Newf(cerrors.Aborted, "if-match precondition failed: factory %q does not exist", name)
+	}
+
+	if strings.TrimSpace(ifMatch) != "*" && !etagMatches(existingETag, ifMatch) {
+		return cerrors.Newf(cerrors.Aborted, "if-match etag %s does not match factory %q", ifMatch, name)
+	}
+
+	return nil
 }
 
 // CreateOrUpdateFactory stores a factory as a full replace and reports whether it
@@ -91,9 +149,16 @@ func (m *Mock) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConf
 		sub = m.sub(ctx, cfg.ResourceGroup, cfg.Name)
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	k := key(sub, cfg.ResourceGroup, cfg.Name)
 
 	existing, existed := m.factories.Get(k)
+	if err := checkFactoryIfMatch(existed, existing.ETag, cfg.IfMatch, cfg.Name); err != nil {
+		return nil, false, err
+	}
+
 	if existed && cfg.Location != "" &&
 		subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(cfg.Location) {
 		return nil, false, cerrors.Newf(
@@ -134,6 +199,7 @@ func (m *Mock) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConf
 		f.CreateTime = m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05.0000000Z07:00")
 	}
 
+	f.ETag = nextFactoryETag(k, f.CreateTime, existing.ETag, m.nextETagSeq())
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), !existed, nil
@@ -155,36 +221,102 @@ func (m *Mock) GetFactory(ctx context.Context, resourceGroup, name string) (*dri
 func (m *Mock) UpdateFactory(
 	ctx context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
 ) (*driver.Factory, error) {
+	return m.PatchFactory(ctx, resourceGroup, name, driver.FactoryUpdate{
+		Tags:     tags,
+		Identity: identity,
+	})
+}
+
+func validatePatchUpdate(upd *driver.FactoryUpdate) error {
+	if upd.Identity != nil {
+		if err := validateIdentity(upd.Identity); err != nil {
+			return err
+		}
+	}
+
+	if upd.PublicNetworkAccess != nil {
+		if *upd.PublicNetworkAccess == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid publicNetworkAccess %q: must be Enabled or Disabled", "")
+		}
+
+		if err := validatePublicNetworkAccess(*upd.PublicNetworkAccess); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// PatchFactory applies a partial update to an existing factory, validating
+// identity and publicNetworkAccess and enforcing an optional If-Match ETag.
+func (m *Mock) PatchFactory(ctx context.Context, resourceGroup, name string, upd driver.FactoryUpdate) (*driver.Factory, error) {
+	if err := validatePatchUpdate(&upd); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	k := key(m.sub(ctx, resourceGroup, name), resourceGroup, name)
 
 	f, ok := m.factories.Get(k)
+	if err := checkFactoryIfMatch(ok, f.ETag, upd.IfMatch, name); err != nil {
+		return nil, err
+	}
+
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
 
-	if tags != nil {
-		f.Tags = copyStringMap(tags)
+	if upd.Tags != nil {
+		f.Tags = copyStringMap(upd.Tags)
 	}
 
-	if identity != nil {
-		if err := validateIdentity(identity); err != nil {
-			return nil, err
-		}
-
-		f.Identity = resolveIdentity(identity, resourceGroup, name)
+	if upd.Identity != nil {
+		f.Identity = resolveIdentity(upd.Identity, resourceGroup, name)
 	}
 
+	if upd.PublicNetworkAccess != nil {
+		f.PublicNetworkAccess = *upd.PublicNetworkAccess
+	}
+
+	f.ETag = nextFactoryETag(k, f.CreateTime, f.ETag, m.nextETagSeq())
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), nil
 }
 
-// DeleteFactory deletes a factory.
+// DeleteFactory deletes a factory and cascades to its child datasets and linked services.
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
 
-	if !m.factories.Delete(key(m.sub(ctx, resourceGroup, name), resourceGroup, name)) {
+	sub := m.sub(ctx, resourceGroup, name)
+	k := key(sub, resourceGroup, name)
+
+	m.mu.Lock()
+
+	factory, existed := m.factories.Get(k)
+	if !existed {
+		m.mu.Unlock()
+
 		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
+	}
+
+	m.factories.Delete(k)
+	cascadedDS := m.deleteDatasetsLocked(sub, resourceGroup, name)
+	cascadedLS := m.deleteLinkedServicesLocked(sub, resourceGroup, name)
+
+	m.mu.Unlock()
+
+	var nilErr error
+	for _, dsName := range cascadedDS {
+		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
+			datasetsFullType, factory.Name, dsName)
+	}
+
+	for _, lsName := range cascadedLS {
+		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
+			linkedServicesFullType, factory.Name, lsName)
 	}
 
 	return nil
@@ -385,7 +517,7 @@ func cloneAnyMap(in map[string]any) map[string]any {
 	return out
 }
 
-// cloneAnyValue recursively deep-copies a decoded JSON value.
+// cloneAnyValue recursively deep-copies a decoded JSON value or typed Go map/slice.
 func cloneAnyValue(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -398,8 +530,77 @@ func cloneAnyValue(v any) any {
 
 		return out
 	default:
+		return cloneReflectValue(v)
+	}
+}
+
+func cloneReflectValue(v any) any {
+	if v == nil {
+		return nil
+	}
+
+	rv := reflect.ValueOf(v)
+
+	switch rv.Kind() { //nolint:exhaustive // only maps and slices can alias mutable heap storage here
+	case reflect.Map:
+		if rv.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeMapWithSize(rv.Type(), rv.Len())
+		iter := rv.MapRange()
+
+		for iter.Next() {
+			setClonedMapEntry(out, iter.Key(), iter.Value(), rv.Type().Elem())
+		}
+
+		return out.Interface()
+	case reflect.Slice:
+		if rv.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
+		for i := range rv.Len() {
+			setClonedSliceElem(out, i, rv.Index(i), rv.Type().Elem())
+		}
+
+		return out.Interface()
+	default:
 		return v
 	}
+}
+
+func setClonedMapEntry(dst, key, val reflect.Value, elemType reflect.Type) {
+	cloned := cloneAnyValue(val.Interface())
+	if cloned == nil {
+		dst.SetMapIndex(key, reflect.Zero(elemType))
+		return
+	}
+
+	cv := reflect.ValueOf(cloned)
+	if cv.Type().AssignableTo(elemType) {
+		dst.SetMapIndex(key, cv)
+		return
+	}
+
+	dst.SetMapIndex(key, val)
+}
+
+func setClonedSliceElem(dst reflect.Value, idx int, val reflect.Value, elemType reflect.Type) {
+	cloned := cloneAnyValue(val.Interface())
+	if cloned == nil {
+		dst.Index(idx).Set(reflect.Zero(elemType))
+		return
+	}
+
+	cv := reflect.ValueOf(cloned)
+	if cv.Type().AssignableTo(elemType) {
+		dst.Index(idx).Set(cv)
+		return
+	}
+
+	dst.Index(idx).Set(val)
 }
 
 // guidNodeMask isolates the low 48 bits used as a GUID's final node segment.

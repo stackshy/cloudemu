@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -26,6 +27,11 @@ const (
 
 // CreateTask stores a task on an existing queue.
 func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfig) (*driver.Task, error) {
+	requested := cfg.Name
+	if !strings.HasPrefix(requested, queue+"/tasks/") {
+		requested = scope.ByProjectID(requested, m.projectID)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -35,7 +41,7 @@ func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfi
 
 	now := m.opts.Clock.Now()
 
-	name, err := m.taskName(queue, cfg.Name)
+	name, err := m.taskName(queue, requested)
 	if err != nil {
 		return nil, err
 	}

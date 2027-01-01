@@ -1,20 +1,31 @@
 package explorer
 
-// Expression mirrors the Cost Explorer Expression members the Savings Plans
-// operations read. Only AND of Dimensions is supported by these operations.
+// Expression mirrors the Cost Explorer Expression members. GetCostAndUsage and
+// GetCostForecast accept And, Or, Not, Dimensions and Tags (and reject
+// CostCategories and ProductAttributes); the Savings Plans operations accept
+// only AND of Dimensions.
 type Expression struct {
-	And            []Expression
-	Or             []Expression
-	Not            *Expression
-	Dimensions     *DimensionFilter
-	Tags           *struct{}
-	CostCategories *struct{}
+	And               []Expression
+	Or                []Expression
+	Not               *Expression
+	Dimensions        *DimensionFilter
+	Tags              *TagFilter
+	CostCategories    *struct{}
+	ProductAttributes *struct{}
 }
 
 // DimensionFilter mirrors DimensionValues inside an Expression.
 type DimensionFilter struct {
-	Key    string
-	Values []string
+	Key          string
+	Values       []string
+	MatchOptions []string
+}
+
+// TagFilter mirrors TagValues inside an Expression.
+type TagFilter struct {
+	Key          string
+	Values       []string
+	MatchOptions []string
 }
 
 // SortDefinition mirrors SortDefinition.

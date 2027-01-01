@@ -26,12 +26,17 @@ func (x *Explorer) GetCostAndUsage(ctx context.Context, in *CostAndUsageInput) (
 		return nil, err
 	}
 
+	pred, err := x.compileFilter(in.Filter)
+	if err != nil {
+		return nil, err
+	}
+
 	metrics := in.Metrics
 	if len(metrics) == 0 {
 		metrics = []string{metricUnblended}
 	}
 
-	byService, err := cost.ServiceMonthly(ctx, x.inv)
+	byService, err := cost.FilteredServiceMonthly(ctx, x.inv, pred)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +110,12 @@ func (x *Explorer) GetCostForecast(ctx context.Context, in *CostForecastInput) (
 		return nil, err
 	}
 
-	byService, err := cost.ServiceMonthly(ctx, x.inv)
+	pred, err := x.compileFilter(in.Filter)
+	if err != nil {
+		return nil, err
+	}
+
+	byService, err := cost.FilteredServiceMonthly(ctx, x.inv, pred)
 	if err != nil {
 		return nil, err
 	}

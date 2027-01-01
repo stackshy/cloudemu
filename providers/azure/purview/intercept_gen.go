@@ -120,3 +120,16 @@ func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) 
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
 		func(ctx context.Context) (driver.Keys, error) { return a.Mock.ListKeys(ctx, sub, rg, name) })
 }
+
+func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOperations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "purview", Native: a.native, Operation: "ListOperations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.Operation, error) { return a.Mock.ListOperations(ctx) })
+}

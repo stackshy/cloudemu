@@ -72,12 +72,12 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters)
+	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters) || isVersionsPath(&rp)
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters)
+	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters, resourceTypeLocations)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -85,6 +85,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if isVersionsPath(&rp) {
+		h.listKubernetesVersions(w, r, &rp)
 		return
 	}
 

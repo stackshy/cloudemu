@@ -26,4 +26,5 @@ type Synapse interface {
 	IntegrationRuntimes
 	SQLControls
 	FirewallRules
+	Operations
 }

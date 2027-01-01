@@ -3,6 +3,8 @@ package resourcegroupstaggingapi
 import (
 	"encoding/base64"
 	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // page resolves the [from,to) window and the next PaginationToken for a slice of
@@ -19,7 +21,7 @@ func page(total int, token string, size int) (from, to int, next string) {
 		size = total - start
 	}
 
-	end := start + size
+	end := pagination.End(start, size, total)
 	if end >= total {
 		return start, total, ""
 	}

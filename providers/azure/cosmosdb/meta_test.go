@@ -89,11 +89,19 @@ func TestMetaSnapshotRoundTrip(t *testing.T) {
 	src := newTestMock()
 	meta := src.Meta()
 	ttl := int32(60)
+	analyticalTTL := int32(-1)
+	conflict := map[string]any{"mode": "LastWriterWins", "conflictResolutionPath": "/_ts"}
+	computed := []map[string]any{{"name": "cp", "query": "SELECT VALUE LOWER(c.name) FROM c"}}
+	vector := map[string]any{"vectorEmbeddings": []any{map[string]any{"path": "/v", "dataType": "float32"}}}
+	fullText := map[string]any{"defaultLanguage": "en-US"}
+	geospatial := map[string]any{"type": "Geometry"}
 
 	meta.RegisterDatabase("acc1/db1")
 	meta.SetOffer("acc1/db1/c1", driver.CosmosOffer{Autoscale: true, AutoscaleMax: 4000})
 	meta.SetContainerSettings("acc1/db1/c1", driver.CosmosContainerSettings{
 		DefaultTTL: &ttl, UniqueKeys: [][]string{{"/email"}}, IndexingPolicy: map[string]any{"indexingMode": "consistent"},
+		ConflictResolutionPolicy: conflict, ComputedProperties: computed, VectorEmbeddingPolicy: vector,
+		FullTextPolicy: fullText, GeospatialConfig: geospatial, AnalyticalStorageTTL: &analyticalTTL,
 	})
 	meta.SetMongoSettings("acc1/db1/m1", driver.CosmosMongoCollectionSettings{
 		ShardKey: map[string]string{"k": "Hash"}, Indexes: json.RawMessage(`[{"key":{"keys":["_id"]}}]`),
@@ -122,6 +130,13 @@ func TestMetaSnapshotRoundTrip(t *testing.T) {
 	assert.Equal(t, ttl, *cs.DefaultTTL)
 	assert.Equal(t, [][]string{{"/email"}}, cs.UniqueKeys)
 	assert.Equal(t, "consistent", cs.IndexingPolicy["indexingMode"])
+	assert.Equal(t, conflict, cs.ConflictResolutionPolicy)
+	assert.Equal(t, computed, cs.ComputedProperties)
+	assert.Equal(t, vector, cs.VectorEmbeddingPolicy)
+	assert.Equal(t, fullText, cs.FullTextPolicy)
+	assert.Equal(t, geospatial, cs.GeospatialConfig)
+	require.NotNil(t, cs.AnalyticalStorageTTL)
+	assert.Equal(t, analyticalTTL, *cs.AnalyticalStorageTTL)
 
 	ms, ok := got.MongoSettings("acc1/db1/m1")
 	require.True(t, ok)

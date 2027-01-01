@@ -153,3 +153,36 @@ func TestSDKRDSCreateInstanceValidEngineAndClass(t *testing.T) {
 		t.Fatalf("CreateDBInstance with a valid engine/class should succeed: %v", err)
 	}
 }
+
+// TestSDKRDSCreateInstanceRefusedValues: an identifier, a master password and a
+// storage size outside the documented limits are each InvalidParameterValue.
+func TestSDKRDSCreateInstanceRefusedValues(t *testing.T) {
+	client := newSDKClient(t)
+
+	tests := []struct {
+		name, id, password string
+		storage            int32
+	}{
+		{name: "identifier", id: "Bad_Name--", password: "password123", storage: 20},
+		{name: "password", id: "short-pw", password: "p", storage: 20},
+		{name: "storage", id: "small-disk", password: "password123", storage: 5},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.CreateDBInstance(context.Background(), &awsrds.CreateDBInstanceInput{
+				DBInstanceIdentifier: aws.String(tc.id),
+				Engine:               aws.String("mysql"),
+				DBInstanceClass:      aws.String("db.t3.micro"),
+				MasterUsername:       aws.String("admin"),
+				MasterUserPassword:   aws.String(tc.password),
+				AllocatedStorage:     aws.Int32(tc.storage),
+			})
+
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterValue" {
+				t.Fatalf("CreateDBInstance = %v, want InvalidParameterValue", err)
+			}
+		})
+	}
+}

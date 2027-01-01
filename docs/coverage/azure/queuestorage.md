@@ -67,6 +67,12 @@ AzureNamespaces is the optional Azure Service Bus namespace surface, found
 - `SetNetworkRuleSet`
 - `UpdateNamespace`
 
+### AzureQueueAccounts
+
+AzureQueueAccounts knows the storage account queues are in.
+
+- `AccountName`: AccountName returns account, or the name of the default account when it
+
 ### AzureQueueStorage
 
 AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,
