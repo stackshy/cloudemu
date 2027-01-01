@@ -164,8 +164,15 @@ func TestOCIEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OCIEndpoint: %v", err)
 	}
-	if code := status(t, oci+"/n/"); code != http.StatusOK {
-		t.Fatalf("GET %s/n/ = %d, want 200", oci, code)
+	resp, err := http.Get(oci + "/n/")
+	if err != nil {
+		t.Fatalf("GET %s/n/: %v", oci, err)
+	}
+	defer resp.Body.Close()
+
+	var namespace string
+	if err := json.NewDecoder(resp.Body).Decode(&namespace); err != nil || namespace == "" || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s/n/ = %d, namespace %q, %v; want 200 and a namespace", oci, resp.StatusCode, namespace, err)
 	}
 }
 

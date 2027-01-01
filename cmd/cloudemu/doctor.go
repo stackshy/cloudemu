@@ -31,6 +31,7 @@ const (
 	labelGCP        = "GCP"
 	labelKubernetes = "Kubernetes"
 	labelOCI        = "OCI"
+	labelGCPGRPC    = "GCP gRPC"
 )
 
 // errPreflightBlocker is returned when a required port is in use, so runDoctor
@@ -58,7 +59,7 @@ type portCheck struct {
 }
 
 // portChecks returns the ports a serve started with c would bind. An empty
-// --k8s-port turns that endpoint off, so it isn't checked.
+// --k8s-port or --gcp-grpc-port turns that endpoint off, so it isn't checked.
 func portChecks(c *serveflags.CommonConfig) ([]portCheck, error) {
 	started, err := serveflags.ParseProviders(c.Providers)
 	if err != nil {
@@ -69,6 +70,10 @@ func portChecks(c *serveflags.CommonConfig) ([]portCheck, error) {
 		{labelAWS, c.AWSPort, slices.Contains(started, provAWS)},
 		{labelAzure, c.AzurePort, slices.Contains(started, provAzure)},
 		{labelGCP, c.GCPPort, slices.Contains(started, provGCP)},
+	}
+
+	if c.GCPGRPCPort != "" {
+		checks = append(checks, portCheck{labelGCPGRPC, c.GCPGRPCPort, true})
 	}
 
 	if c.K8sPort != "" {
@@ -176,6 +181,8 @@ func portFlagHint(label string) string {
 		return provGCP
 	case labelKubernetes:
 		return "k8s"
+	case labelGCPGRPC:
+		return "gcp-grpc"
 	default:
 		return provOCI
 	}
@@ -201,6 +208,10 @@ func runDoctor(args []string) error {
 
 	if err := fs.Parse(args); err != nil {
 		return ignoreHelp(err)
+	}
+
+	if err := serveflags.RejectArgs(fs); err != nil {
+		return err
 	}
 
 	ports, err := portChecks(&c)

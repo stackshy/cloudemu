@@ -145,7 +145,8 @@ func (c *Container) GCPEndpoint(ctx context.Context) (string, error) {
 }
 
 // OCIEndpoint is the host URL for the OCI surface. OCI is off by default: start
-// the container with "--providers", "aws,azure,gcp,oci" as its command.
+// the container with testcontainers.WithCmd("serve", "--host", "0.0.0.0",
+// "--providers", "aws,azure,gcp,oci").
 func (c *Container) OCIEndpoint(ctx context.Context) (string, error) {
 	return c.PortEndpoint(ctx, ociPort, "http")
 }

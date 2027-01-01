@@ -157,15 +157,16 @@ func portChecksFor(t *testing.T, args ...string) []portCheck {
 // would start, spelled as serve accepts them.
 func TestPortChecksFollowServeFlags(t *testing.T) {
 	got := map[string]portCheck{}
-	for _, p := range portChecksFor(t, "--providers", "AWS, oci", "--k8s-port", "", "--oci-port", "5571") {
+	for _, p := range portChecksFor(t, "--providers", "AWS, oci", "--k8s-port", "", "--oci-port", "5571", "--gcp-grpc-port", "5572") {
 		got[p.label] = p
 	}
 
 	want := map[string]portCheck{
-		"AWS":   {"AWS", "4566", true},
-		"Azure": {"Azure", "4568", false},
-		"GCP":   {"GCP", "4569", false},
-		"OCI":   {"OCI", "5571", true},
+		"AWS":      {"AWS", "4566", true},
+		"Azure":    {"Azure", "4568", false},
+		"GCP":      {"GCP", "4569", false},
+		"OCI":      {"OCI", "5571", true},
+		"GCP gRPC": {"GCP gRPC", "5572", true},
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("checks = %+v, want %+v", got, want)
@@ -173,6 +174,11 @@ func TestPortChecksFollowServeFlags(t *testing.T) {
 
 	if err := runDoctor([]string{"--providers", "awss"}); !errors.Is(err, serveflags.ErrUnknownProvider) {
 		t.Fatalf("unknown provider: %v, want ErrUnknownProvider", err)
+	}
+
+	// Parsing stops at "false", so the port after it would not be checked.
+	if err := runDoctor([]string{"--quiet", "false", "--oci-port", "5571"}); err == nil || !strings.Contains(err.Error(), "false") {
+		t.Fatalf("trailing argument: %v, want an error that names it", err)
 	}
 }
 
