@@ -65,14 +65,20 @@ func PartialFailure(err error) error {
 	return NewSearchError(cerrors.GetCode(err), cerrors.ReasonOf(err), cerrors.Message(err), f)
 }
 
+// Keys of an error object.
+const (
+	keyType   = "type"
+	keyReason = "reason"
+)
+
 // ErrorObject is the error object of the REST API for err.
 func ErrorObject(err error) map[string]any {
-	obj := map[string]any{"type": cerrors.ReasonOf(err), "reason": cerrors.Message(err)}
+	obj := map[string]any{keyType: cerrors.ReasonOf(err), keyReason: cerrors.Message(err)}
 	f, _ := cerrors.DetailOf[SearchFailure](err)
 	maps.Copy(obj, f.Meta)
 
 	if f.Cause != nil {
-		obj["caused_by"] = map[string]any{"type": f.Cause.Type, "reason": f.Cause.Reason}
+		obj["caused_by"] = map[string]any{keyType: f.Cause.Type, keyReason: f.Cause.Reason}
 	}
 
 	return obj
