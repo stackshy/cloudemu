@@ -80,10 +80,29 @@ type Config struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{loc}/operations/{op}
 	Done       bool
-	TargetName string // the resource the operation acted on
-	Type       string // create | update | delete
+	TargetName string    // the resource the operation acted on
+	Type       string    // create | update | delete
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 	// Resource is the resource as the call left it, nil after a delete.
 	Resource *Resource
+	// APIVersion is the API version that started the operation, empty for a
+	// call that named none.
+	APIVersion string
+}
+
+type apiVersionKey struct{}
+
+// WithAPIVersion names the API version of the request that starts an operation,
+// so the operation can report it on every later poll.
+func WithAPIVersion(ctx context.Context, version string) context.Context {
+	return context.WithValue(ctx, apiVersionKey{}, version)
+}
+
+// APIVersionFrom returns the request's API version, or "".
+func APIVersionFrom(ctx context.Context) string {
+	version, _ := ctx.Value(apiVersionKey{}).(string)
+
+	return version
 }
 
 // APIGateway is the control-plane interface a provider implements. Apis and

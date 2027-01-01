@@ -1,6 +1,7 @@
 package lro_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -127,8 +128,9 @@ func TestRecordedOperationSDK(t *testing.T) {
 		t.Fatalf("Cancel: %v", err)
 	}
 
-	if op, err = client.Get(opName).Do(); err != nil || op.Error == nil || op.Error.Code != 1 {
-		t.Fatalf("Get after Cancel = %+v, %v, want error code 1", op, err)
+	after, err := client.Get(opName).Do()
+	if err != nil || !after.Done || after.Error != nil || !bytes.Equal(after.Response, op.Response) || !bytes.Equal(after.Metadata, op.Metadata) {
+		t.Fatalf("Get after Cancel = %+v, %v, want the same completed result", after, err)
 	}
 
 	if _, err := client.Delete(opName).Do(); err != nil {

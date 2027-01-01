@@ -15,7 +15,6 @@ server/azure/managedlustre	drift	-	its wire tests send raw requests: no test dri
 server/azure/purview	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/recoveryservices	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/redisenterprise	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
-server/azure/signalr	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/streamanalytics	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/tenants	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/webpubsub	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)

@@ -213,7 +213,8 @@ func (h *Handler) lroPatch(ctx context.Context, coll string, cfg *pcadriver.Conf
 
 // deleteResource handles DELETE .../{collection}/{id}. Certificates cannot be
 // deleted in the real API (they expire or are revoked), so a delete there is
-// rejected. The others return a completed LRO with no response.
+// rejected. Authority deletes return the soft-deleted resource. Pool and
+// template deletes return google.protobuf.Empty.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.coll == certificatesColl {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed,
@@ -232,7 +233,16 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		gcpiam.DeletePolicies(r.Context(), h.iam, iamName(rt))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	if op.Resource != nil {
+		writeResourceOperation(w, metas()[rt.coll], op, op.Resource)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: gcprest.EmptyAny(),
+	})
 }
 
 // driverDelete dispatches a delete to the collection's driver method.
@@ -267,7 +277,11 @@ func writeResourceOperation(w http.ResponseWriter, m meta, op *pcadriver.Operati
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: m.responseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: m.responseAny(raw),
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.
