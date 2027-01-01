@@ -1,6 +1,7 @@
 package datafactory
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -10,9 +11,9 @@ import (
 
 const linkedServiceResourceType = "Microsoft.DataFactory/factories/linkedservices"
 
-// linkedServiceJSON is the ARM wire representation of a Data Factory linked service.
+// subResourceJSON is the ARM wire representation of a Data Factory child resource.
 // Azure Data Factory SubResource schemas serialize etag in lowercase.
-type linkedServiceJSON struct {
+type subResourceJSON struct {
 	ID         string         `json:"id,omitempty"`
 	Name       string         `json:"name,omitempty"`
 	Type       string         `json:"type,omitempty"`
@@ -20,13 +21,82 @@ type linkedServiceJSON struct {
 	Properties map[string]any `json:"properties,omitempty"`
 }
 
-type linkedServiceListResult struct {
-	Value    []linkedServiceJSON `json:"value"`
-	NextLink string              `json:"nextLink,omitempty"`
+type subResourceListResult struct {
+	Value    []subResourceJSON `json:"value"`
+	NextLink string            `json:"nextLink,omitempty"`
+}
+
+type subResourceOps struct {
+	put  func(context.Context, *azurearm.ResourcePath, string, map[string]any) (subResourceJSON, error)
+	get  func(context.Context, *azurearm.ResourcePath, string) (subResourceJSON, bool, error)
+	del  func(context.Context, *azurearm.ResourcePath) (bool, error)
+	list func(context.Context, *azurearm.ResourcePath) ([]subResourceJSON, error)
 }
 
 func (h *Handler) serveLinkedServices(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if azurearm.TooDeep(w, r, rp, linkedServiceMaxDepth) {
+	ops := h.linkedServiceOps()
+	h.serveSubResourceOps(w, r, rp, &ops)
+}
+
+//nolint:dupl // distinct driver calls for linked service and dataset CRUD.
+func (h *Handler) linkedServiceOps() subResourceOps {
+	return subResourceOps{
+		put: func(ctx context.Context, rp *azurearm.ResourcePath, ifMatch string, props map[string]any) (subResourceJSON, error) {
+			stored, err := h.df.CreateOrUpdateLinkedService(ctx, dfdriver.LinkedServiceConfig{
+				Subscription:  rp.Subscription,
+				ResourceGroup: rp.ResourceGroup,
+				FactoryName:   rp.ResourceName,
+				Name:          rp.SubResourceName,
+				IfMatch:       ifMatch,
+				Properties:    props,
+			})
+			if err != nil {
+				return subResourceJSON{}, err
+			}
+
+			return toLinkedServiceJSON(stored), nil
+		},
+		get: func(ctx context.Context, rp *azurearm.ResourcePath, ifNoneMatch string) (subResourceJSON, bool, error) {
+			stored, notModified, err := h.df.GetLinkedService(
+				ctx, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName, ifNoneMatch,
+			)
+			if err != nil {
+				return subResourceJSON{}, false, err
+			}
+
+			return toLinkedServiceJSON(stored), notModified, nil
+		},
+		del: func(ctx context.Context, rp *azurearm.ResourcePath) (bool, error) {
+			return h.df.DeleteLinkedService(ctx, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
+		},
+		list: func(ctx context.Context, rp *azurearm.ResourcePath) ([]subResourceJSON, error) {
+			stored, err := h.df.ListLinkedServicesByFactory(ctx, rp.ResourceGroup, rp.ResourceName)
+			if err != nil {
+				return nil, err
+			}
+
+			out := make([]subResourceJSON, 0, len(stored))
+			for i := range stored {
+				out = append(out, toLinkedServiceJSON(&stored[i]))
+			}
+
+			return out, nil
+		},
+	}
+}
+
+func toLinkedServiceJSON(ls *dfdriver.LinkedService) subResourceJSON {
+	return subResourceJSON{
+		ID:         ls.ID,
+		Name:       ls.Name,
+		Type:       linkedServiceResourceType,
+		ETag:       ls.ETag,
+		Properties: ls.Properties,
+	}
+}
+
+func (h *Handler) serveSubResourceOps(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, ops *subResourceOps) {
+	if azurearm.TooDeep(w, r, rp, subResourceMaxDepth) {
 		return
 	}
 
@@ -36,51 +106,47 @@ func (h *Handler) serveLinkedServices(w http.ResponseWriter, r *http.Request, rp
 			return
 		}
 
-		h.listLinkedServices(w, r, rp)
+		items, err := ops.list(r.Context(), rp)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, subResourceListResult{Value: items})
 
 		return
 	}
 
 	switch r.Method {
 	case http.MethodPut:
-		h.putLinkedService(w, r, rp)
+		h.putSubResource(w, r, rp, ops)
 	case http.MethodGet:
-		h.getLinkedService(w, r, rp)
+		h.getSubResource(w, r, rp, ops)
 	case http.MethodDelete:
-		h.deleteLinkedService(w, r, rp)
+		h.deleteSubResource(w, r, rp, ops)
 	default:
 		writeMethodNotAllowed(w)
 	}
 }
 
-func (h *Handler) putLinkedService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	var body linkedServiceJSON
+func (*Handler) putSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, ops *subResourceOps) {
+	var body subResourceJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	stored, err := h.df.CreateOrUpdateLinkedService(r.Context(), dfdriver.LinkedServiceConfig{
-		Subscription:  rp.Subscription,
-		ResourceGroup: rp.ResourceGroup,
-		FactoryName:   rp.ResourceName,
-		Name:          rp.SubResourceName,
-		IfMatch:       strings.Join(r.Header.Values("If-Match"), ", "),
-		Properties:    body.Properties,
-	})
+	stored, err := ops.put(r.Context(), rp, strings.Join(r.Header.Values("If-Match"), ", "), body.Properties)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	w.Header().Set("ETag", stored.ETag)
-	azurearm.WriteJSON(w, http.StatusOK, toLinkedServiceJSON(stored))
+	azurearm.WriteJSON(w, http.StatusOK, stored)
 }
 
-func (h *Handler) getLinkedService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	stored, notModified, err := h.df.GetLinkedService(
-		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName,
-		strings.Join(r.Header.Values("If-None-Match"), ", "),
-	)
+func (*Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, ops *subResourceOps) {
+	stored, notModified, err := ops.get(r.Context(), rp, strings.Join(r.Header.Values("If-None-Match"), ", "))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -93,11 +159,11 @@ func (h *Handler) getLinkedService(w http.ResponseWriter, r *http.Request, rp *a
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toLinkedServiceJSON(stored))
+	azurearm.WriteJSON(w, http.StatusOK, stored)
 }
 
-func (h *Handler) deleteLinkedService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.df.DeleteLinkedService(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
+func (*Handler) deleteSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, ops *subResourceOps) {
+	existed, err := ops.del(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -109,29 +175,4 @@ func (h *Handler) deleteLinkedService(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *Handler) listLinkedServices(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	stored, err := h.df.ListLinkedServicesByFactory(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	out := linkedServiceListResult{Value: make([]linkedServiceJSON, 0, len(stored))}
-	for i := range stored {
-		out.Value = append(out.Value, toLinkedServiceJSON(&stored[i]))
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, out)
-}
-
-func toLinkedServiceJSON(ls *dfdriver.LinkedService) linkedServiceJSON {
-	return linkedServiceJSON{
-		ID:         ls.ID,
-		Name:       ls.Name,
-		Type:       linkedServiceResourceType,
-		ETag:       ls.ETag,
-		Properties: ls.Properties,
-	}
 }

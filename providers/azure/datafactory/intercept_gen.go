@@ -26,6 +26,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CreateOrUpdateDataset(ctx context.Context, cfg driver.DatasetConfig) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateDataset(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "CreateOrUpdateDataset", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.Dataset, error) { return a.Mock.CreateOrUpdateDataset(ctx, cfg) })
+}
+
 func (a *API) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConfig) (*driver.Factory, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -53,6 +66,23 @@ func (a *API) CreateOrUpdateLinkedService(ctx context.Context, cfg driver.Linked
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.LinkedService, error) {
 			return a.Mock.CreateOrUpdateLinkedService(ctx, cfg)
+		})
+}
+
+func (a *API) DeleteDataset(ctx context.Context, resourceGroup string, factoryName string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteDataset(ctx, resourceGroup, factoryName, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "DeleteDataset", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "factoryName": factoryName, "name": name}
+		},
+		func(ctx context.Context) (bool, error) {
+			return a.Mock.DeleteDataset(ctx, resourceGroup, factoryName, name)
 		})
 }
 
@@ -86,6 +116,23 @@ func (a *API) DeleteLinkedService(ctx context.Context, resourceGroup string, fac
 		})
 }
 
+func (a *API) GetDataset(ctx context.Context, resourceGroup string, factoryName string, name string, ifNoneMatch string) (*driver.Dataset, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDataset(ctx, resourceGroup, factoryName, name, ifNoneMatch)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "GetDataset", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "factoryName": factoryName, "name": name, "ifNoneMatch": ifNoneMatch}
+		},
+		func(ctx context.Context) (*driver.Dataset, bool, error) {
+			return a.Mock.GetDataset(ctx, resourceGroup, factoryName, name, ifNoneMatch)
+		})
+}
+
 func (a *API) GetFactory(ctx context.Context, resourceGroup string, name string) (*driver.Factory, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -113,6 +160,23 @@ func (a *API) GetLinkedService(ctx context.Context, resourceGroup string, factor
 		},
 		func(ctx context.Context) (*driver.LinkedService, bool, error) {
 			return a.Mock.GetLinkedService(ctx, resourceGroup, factoryName, name, ifNoneMatch)
+		})
+}
+
+func (a *API) ListDatasetsByFactory(ctx context.Context, resourceGroup string, factoryName string) ([]driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListDatasetsByFactory(ctx, resourceGroup, factoryName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "ListDatasetsByFactory", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "factoryName": factoryName}
+		},
+		func(ctx context.Context) ([]driver.Dataset, error) {
+			return a.Mock.ListDatasetsByFactory(ctx, resourceGroup, factoryName)
 		})
 }
 
