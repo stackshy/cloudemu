@@ -41,9 +41,9 @@ func prepareJob(obj *unstructured.Unstructured) error {
 	return invalidFields(kindJob, apiGroupBatch, obj.GetName(), errs)
 }
 
-// prepareCronJob validates the schedule and the Job template of a CronJob. It
+// validateCronJob checks the schedule and the Job template of a CronJob. It
 // answers 422 for an invalid one.
-func prepareCronJob(obj *unstructured.Unstructured) error {
+func validateCronJob(obj *unstructured.Unstructured) error {
 	errs := validateSchedule(obj)
 	errs = append(errs, validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec")...)
 

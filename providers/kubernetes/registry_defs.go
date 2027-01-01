@@ -83,7 +83,7 @@ func batchRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupBatch, version: "v1", kind: "CronJob", listKind: "CronJobList",
 			plural: "cronjobs", namespaced: true, hasStatus: true,
-			prepareCreate: prepareCronJob, validateUpdate: prepareCronJob,
+			validateCreate: validateCronJob, validateUpdate: validateCronJob,
 			categories: []string{categoryAll},
 		},
 	}
