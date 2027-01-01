@@ -217,7 +217,7 @@ func TestDefaultParameterGroupName(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := DefaultParameterGroupName(tt.engine, tt.version); got != tt.want {
+		if got := driver.DefaultParameterGroupName(tt.engine, tt.version); got != tt.want {
 			t.Errorf("DefaultParameterGroupName(%q, %q) = %q, want %q", tt.engine, tt.version, got, tt.want)
 		}
 	}

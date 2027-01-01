@@ -203,21 +203,8 @@ func toRepositoryJSON(r *crdriver.Repository) repositoryJSON {
 		CreatedAt:                  epochSeconds(r.CreatedAt),
 		ImageTagMutability:         r.ImageTagMutability,
 		ImageScanningConfiguration: &imageScanningConfigJSON{ScanOnPush: r.ScanOnPush},
-		EncryptionConfiguration:    toEncryptionConfigJSON(r),
+		EncryptionConfiguration:    &encryptionConfigJSON{EncryptionType: r.EncryptionType, KmsKey: r.KmsKey},
 	}
-}
-
-// toEncryptionConfigJSON renders a repository's encryption configuration. Real
-// ECR always reports one, defaulting to AES256 for repositories created before
-// the field was modeled, so a repository with no stored type is reported as
-// AES256 rather than omitted.
-func toEncryptionConfigJSON(r *crdriver.Repository) *encryptionConfigJSON {
-	encType := r.EncryptionType
-	if encType == "" {
-		encType = "AES256"
-	}
-
-	return &encryptionConfigJSON{EncryptionType: encType, KmsKey: r.KmsKey}
 }
 
 func toImageDetailJSON(d *crdriver.ImageDetail) imageDetailJSON {
@@ -253,14 +240,4 @@ func artifactMediaType(manifest string) string {
 	}
 
 	return doc.Config.MediaType
-}
-
-// imageReference picks the digest if present, otherwise the tag, the form the
-// driver's findImage resolves.
-func imageReference(id imageIDJSON) string {
-	if id.ImageDigest != "" {
-		return id.ImageDigest
-	}
-
-	return id.ImageTag
 }

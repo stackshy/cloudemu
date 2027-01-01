@@ -8,55 +8,57 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 func TestCreateKey(t *testing.T) {
+	ctx := t.Context()
 	tests := []struct {
 		name       string
-		shape      KeyShape
+		shape      driver.OCIKeyShape
 		mode       string
 		expectErr  cerrors.Code
 		expectMode string
 	}{
 		{
 			name:       "AES key defaults to HSM",
-			shape:      KeyShape{Algorithm: AlgorithmAES, Length: 32},
+			shape:      driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32},
 			expectMode: ProtectionModeHSM,
 		},
 		{
 			name:       "software RSA key",
-			shape:      KeyShape{Algorithm: AlgorithmRSA, Length: 256},
+			shape:      driver.OCIKeyShape{Algorithm: AlgorithmRSA, Length: 256},
 			mode:       ProtectionModeSoftware,
 			expectMode: ProtectionModeSoftware,
 		},
 		{
 			name:       "ECDSA key with a curve",
-			shape:      KeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: "NIST_P256"},
+			shape:      driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: "NIST_P256"},
 			expectMode: ProtectionModeHSM,
 		},
 		{
 			name:      "unknown algorithm",
-			shape:     KeyShape{Algorithm: "TWOFISH", Length: 32},
+			shape:     driver.OCIKeyShape{Algorithm: "TWOFISH", Length: 32},
 			expectErr: cerrors.InvalidArgument,
 		},
 		{
 			name:      "bad length for the algorithm",
-			shape:     KeyShape{Algorithm: AlgorithmAES, Length: 17},
+			shape:     driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 17},
 			expectErr: cerrors.InvalidArgument,
 		},
 		{
 			name:      "ECDSA without a curve",
-			shape:     KeyShape{Algorithm: AlgorithmECDSA, Length: 32},
+			shape:     driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 32},
 			expectErr: cerrors.InvalidArgument,
 		},
 		{
 			name:      "curve on a non-ECDSA key",
-			shape:     KeyShape{Algorithm: AlgorithmAES, Length: 32, CurveID: "NIST_P256"},
+			shape:     driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32, CurveID: "NIST_P256"},
 			expectErr: cerrors.InvalidArgument,
 		},
 		{
 			name:      "unknown protection mode",
-			shape:     KeyShape{Algorithm: AlgorithmAES, Length: 32},
+			shape:     driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32},
 			mode:      "PAPER",
 			expectErr: cerrors.InvalidArgument,
 		},
@@ -66,10 +68,10 @@ func TestCreateKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTestMock()
 
-			v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+			v, err := m.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 			require.NoError(t, err)
 
-			info, err := m.CreateKey(&KeySpec{
+			info, err := m.CreateKey(ctx, &driver.OCIKeySpec{
 				CompartmentID:  testCompartment,
 				VaultID:        v.ID,
 				DisplayName:    "k",
@@ -94,130 +96,137 @@ func TestCreateKey(t *testing.T) {
 }
 
 func TestCreateKeyRequiresAnActiveVault(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	_, err = m.ScheduleVaultDeletion(v.ID, "", "")
+	_, err = m.ScheduleVaultDeletion(ctx, v.ID, "", "")
 	require.NoError(t, err)
 
-	shape := KeyShape{Algorithm: AlgorithmAES, Length: 32}
+	shape := driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32}
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k", Shape: shape})
+	_, err = m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k", Shape: shape})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, VaultID: "ocid1.vault.oc1.iad.x", DisplayName: "k", Shape: shape})
+	_, err = m.CreateKey(ctx, &driver.OCIKeySpec{
+		CompartmentID: testCompartment, VaultID: "ocid1.vault.oc1.iad.x", DisplayName: "k", Shape: shape,
+	})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+	_, err = m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err), "the sole vault is pending")
 
-	_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, VaultID: v.ID, Shape: shape})
+	_, err = m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, VaultID: v.ID, Shape: shape})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }
 
 func TestListKeysFiltersByCompartmentAndVault(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 
 	vaultA, _ := newVaultAndKey(t, m, testCompartment)
 	vaultB, _ := newVaultAndKey(t, m, otherCompart)
 
-	mine, err := m.ListKeys(testCompartment, vaultA)
+	mine, err := m.ListKeys(ctx, testCompartment, vaultA)
 	require.NoError(t, err)
 	require.Len(t, mine, 1)
 	assert.Equal(t, vaultA, mine[0].VaultID)
 
-	byVault, err := m.ListKeys(otherCompart, vaultB)
+	byVault, err := m.ListKeys(ctx, otherCompart, vaultB)
 	require.NoError(t, err)
 	assert.Len(t, byVault, 1)
 
-	crossed, err := m.ListKeys(testCompartment, vaultB)
+	crossed, err := m.ListKeys(ctx, testCompartment, vaultB)
 	require.NoError(t, err)
 	assert.Empty(t, crossed)
 }
 
 func TestKeyScheduledDeletionAndCancellation(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	_, keyID := newVaultAndKey(t, m, testCompartment)
 
-	scheduled, err := m.ScheduleKeyDeletion(keyID, "", "")
+	scheduled, err := m.ScheduleKeyDeletion(ctx, keyID, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 	assert.Equal(t, "2026-01-31T00:00:00Z", scheduled.TimeOfDeletion)
 
-	_, err = m.ScheduleKeyDeletion(keyID, "", "")
+	_, err = m.ScheduleKeyDeletion(ctx, keyID, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	// A key pending deletion cannot be rotated.
-	_, err = m.CreateKeyVersion(keyID)
+	_, err = m.CreateKeyVersion(ctx, keyID)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	restored, err := m.CancelKeyDeletion(keyID, "")
+	restored, err := m.CancelKeyDeletion(ctx, keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, restored.LifecycleState)
 
-	_, err = m.CancelKeyDeletion(keyID, "")
+	_, err = m.CancelKeyDeletion(ctx, keyID, "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 }
 
 func TestKeyRotationCreatesVersions(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	_, keyID := newVaultAndKey(t, m, testCompartment)
 
-	first, err := m.GetKey(keyID)
+	first, err := m.GetKey(ctx, keyID)
 	require.NoError(t, err)
 
-	rotated, err := m.CreateKeyVersion(keyID)
+	rotated, err := m.CreateKeyVersion(ctx, keyID)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.CurrentKeyVersion, rotated.ID)
 
-	after, err := m.GetKey(keyID)
+	after, err := m.GetKey(ctx, keyID)
 	require.NoError(t, err)
 	assert.Equal(t, rotated.ID, after.CurrentKeyVersion)
 
-	versions, err := m.ListKeyVersions(keyID)
+	versions, err := m.ListKeyVersions(ctx, keyID)
 	require.NoError(t, err)
 	require.Len(t, versions, 2)
 	assert.Equal(t, first.CurrentKeyVersion, versions[0].ID)
 	assert.Equal(t, rotated.ID, versions[1].ID)
 
-	got, err := m.GetKeyVersion(keyID, rotated.ID)
+	got, err := m.GetKeyVersion(ctx, keyID, rotated.ID)
 	require.NoError(t, err)
 	assert.Equal(t, keyID, got.KeyID)
 
-	_, err = m.GetKeyVersion(keyID, "ocid1.keyversion.oc1.iad.missing")
+	_, err = m.GetKeyVersion(ctx, keyID, "ocid1.keyversion.oc1.iad.missing")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.ListKeyVersions("ocid1.key.oc1.iad.missing")
+	_, err = m.ListKeyVersions(ctx, "ocid1.key.oc1.iad.missing")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
 func TestUpdateAndMoveKey(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 	_, keyID := newVaultAndKey(t, m, testCompartment)
 
 	name := "renamed"
 
-	got, err := m.UpdateKey(keyID, Update{DisplayName: &name, FreeformTags: map[string]string{"a": "b"}})
+	got, err := m.UpdateKey(ctx, keyID, driver.OCIVaultUpdate{DisplayName: &name, FreeformTags: map[string]string{"a": "b"}})
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", got.DisplayName)
 	assert.Equal(t, "b", got.FreeformTags["a"])
 
-	_, err = m.ChangeKeyCompartment(keyID, otherCompart, "")
+	_, err = m.ChangeKeyCompartment(ctx, keyID, otherCompart, "")
 	require.NoError(t, err)
 
-	movedKey, err := m.GetKey(keyID)
+	movedKey, err := m.GetKey(ctx, keyID)
 	require.NoError(t, err)
 	assert.Equal(t, otherCompart, movedKey.CompartmentID)
 
-	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeKeyCompartment(keyID, "", "")))
-	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeKeyCompartment("ocid1.key.oc1.iad.x", otherCompart, "")))
+	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeKeyCompartment(ctx, keyID, "", "")))
+	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeKeyCompartment(ctx, "ocid1.key.oc1.iad.x", otherCompart, "")))
 
-	_, err = m.UpdateKey("ocid1.key.oc1.iad.x", Update{})
+	_, err = m.UpdateKey(ctx, "ocid1.key.oc1.iad.x", driver.OCIVaultUpdate{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.GetKey("ocid1.key.oc1.iad.x")
+	_, err = m.GetKey(ctx, "ocid1.key.oc1.iad.x")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
@@ -227,28 +236,29 @@ func TestUpdateAndMoveKey(t *testing.T) {
 // terraform-provider-oci's oci_kms_key waits on ENABLED, so a key reporting
 // ACTIVE hangs the apply.
 func TestKeyStatesAreEnabledAndResourceStatesAreActive(t *testing.T) {
+	ctx := t.Context()
 	m := newTestMock()
 
-	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+	v, err := m.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, v.LifecycleState, "a vault is ACTIVE")
 
-	k, err := m.CreateKey(&KeySpec{
+	k, err := m.CreateKey(ctx, &driver.OCIKeySpec{
 		CompartmentID: testCompartment, VaultID: v.ID, DisplayName: "k",
-		Shape: KeyShape{Algorithm: AlgorithmAES, Length: 32},
+		Shape: driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, k.LifecycleState, "a key is ENABLED, never ACTIVE")
 
-	kv, err := m.GetKeyVersion(k.ID, k.CurrentKeyVersion)
+	kv, err := m.GetKeyVersion(ctx, k.ID, k.CurrentKeyVersion)
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, kv.LifecycleState, "a key version is ENABLED, never ACTIVE")
 
-	rotated, err := m.CreateKeyVersion(k.ID)
+	rotated, err := m.CreateKeyVersion(ctx, k.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, rotated.LifecycleState, "a rotated key version is ENABLED")
 
-	s, err := m.CreateOCISecret(&SecretSpec{
+	s, err := m.CreateOCISecret(ctx, &driver.OCISecretSpec{
 		CompartmentID: testCompartment, VaultID: v.ID, KeyID: k.ID,
 		Name: "s", Content: []byte("v"),
 	})
@@ -262,15 +272,16 @@ func TestKeyStatesAreEnabledAndResourceStatesAreActive(t *testing.T) {
 // With no vault named, CreateKey and ListKeys resolve the tenancy's only
 // vault, whatever its compartment or state, and refuse anything else.
 func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
-	shape := KeyShape{Algorithm: AlgorithmAES, Length: 32}
+	ctx := t.Context()
+	shape := driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32}
 
 	t.Run("no vault", func(t *testing.T) {
 		m := newTestMock()
 
-		_, err := m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+		_, err := m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
-		_, err = m.ListKeys(testCompartment, "")
+		_, err = m.ListKeys(ctx, testCompartment, "")
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	})
 
@@ -278,12 +289,12 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 		m := newTestMock()
 		vaultID, _ := newVaultAndKey(t, m, otherCompart)
 
-		k, err := m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+		k, err := m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 		require.NoError(t, err)
 		assert.Equal(t, vaultID, k.VaultID)
 		assert.Equal(t, testCompartment, k.CompartmentID)
 
-		keys, err := m.ListKeys(testCompartment, "")
+		keys, err := m.ListKeys(ctx, testCompartment, "")
 		require.NoError(t, err)
 		require.Len(t, keys, 1)
 		assert.Equal(t, k.ID, keys[0].ID)
@@ -293,13 +304,13 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 		m := newTestMock()
 		vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-		_, err := m.ScheduleVaultDeletion(vaultID, "", "")
+		_, err := m.ScheduleVaultDeletion(ctx, vaultID, "", "")
 		require.NoError(t, err)
 
-		_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+		_, err = m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 		assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-		keys, err := m.ListKeys(testCompartment, "")
+		keys, err := m.ListKeys(ctx, testCompartment, "")
 		require.NoError(t, err)
 		require.Len(t, keys, 1)
 		assert.Equal(t, keyID, keys[0].ID)
@@ -316,7 +327,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 			}},
 			{"one active, one pending", func(t *testing.T, m *Mock) {
 				retired, _ := newVaultAndKey(t, m, testCompartment)
-				_, err := m.ScheduleVaultDeletion(retired, "", "")
+				_, err := m.ScheduleVaultDeletion(ctx, retired, "", "")
 				require.NoError(t, err)
 				newVaultAndKey(t, m, testCompartment)
 			}},
@@ -331,11 +342,11 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 				m := newTestMock()
 				tc.setup(t, m)
 
-				_, err := m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
+				_, err := m.CreateKey(ctx, &driver.OCIKeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
 				require.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 				assert.Contains(t, err.Error(), "--oci-kms-endpoint-domain")
 
-				_, err = m.ListKeys(testCompartment, "")
+				_, err = m.ListKeys(ctx, testCompartment, "")
 				assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 			})
 		}

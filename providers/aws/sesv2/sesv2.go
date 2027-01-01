@@ -64,29 +64,24 @@ type Mock struct {
 
 type contactListData struct {
 	cl       driver.ContactList
-	contacts *memstore.Store[*driver.Contact]
-	mu       sync.RWMutex
+	contacts *memstore.Store[*driver.Contact] //clonegen:share
 }
 
 type tenantData struct {
 	t         driver.Tenant
-	resources *memstore.Store[driver.TenantResource]
-	mu        sync.RWMutex
+	resources *memstore.Store[driver.TenantResource] //clonegen:share
 }
 
 type identityData struct {
 	id driver.Identity
-	mu sync.RWMutex
 }
 
 type configSetData struct {
 	cs driver.ConfigurationSet
-	mu sync.RWMutex
 }
 
 type templateData struct {
 	tpl driver.Template
-	mu  sync.RWMutex
 }
 
 // New creates a new SES v2 mock with the given configuration options.
@@ -164,15 +159,20 @@ func mergeTags(dst, src map[string]string) (map[string]string, error) {
 // so a token maps to the CNAME target "<token>.dkim.amazonses.com".
 const dkimSigningHostedZone = "dkim.amazonses.com"
 
-// dkimTokens returns deterministic DKIM selector tokens. A token is a
+// dkimTokens returns fresh DKIM selector tokens. A token is a
 // domain-independent selector used to build a "<token>._domainkey.<domain>"
-// CNAME record (matching real SES Easy DKIM tokens, which never embed the
-// domain), so the name argument only seeds uniqueness.
-func dkimTokens(string) []string {
+// CNAME record, matching real SES Easy DKIM tokens, which never embed the
+// domain.
+func dkimTokens() ([]string, error) {
 	toks := make([]string, 0, dkimTokenCount)
 	for i := 0; i < dkimTokenCount; i++ {
-		toks = append(toks, idgen.GenerateID(""))
+		tok, err := idgen.DKIMToken()
+		if err != nil {
+			return nil, err
+		}
+
+		toks = append(toks, tok)
 	}
 
-	return toks
+	return toks, nil
 }

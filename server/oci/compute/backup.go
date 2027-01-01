@@ -1,13 +1,11 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // backupOps serves /volumeBackups and /bootVolumeBackups, which are the same
@@ -34,13 +32,6 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, boot bool
 		volumeID = req.BootVolumeID
 	}
 
-	if volumeID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			backupSourceField(boot)+" is required")
-
-		return
-	}
-
 	info, err := h.extras.CreateVolumeBackup(r.Context(), volumeID, req.DisplayName, req.Type, boot,
 		freeformOf(req.FreeformTags))
 	if err != nil {
@@ -48,9 +39,7 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, boot bool
 		return
 	}
 
-	compartmentID := h.compartmentOf(volumeID)
-	h.place(info.ID, compartmentID)
-	h.accept(w, "CREATE_VOLUME_BACKUP", compartmentID, "volumebackup", workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toBackupResponse(info))
 }
 
@@ -80,16 +69,9 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request, boot bool)
 }
 
 func (h *Handler) getBackup(w http.ResponseWriter, r *http.Request, id string, boot bool) {
-	info, err := h.findBackup(r.Context(), id)
+	info, err := h.extras.GetVolumeBackup(r.Context(), id, boot)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	if h.isBootBackup(id) != boot {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound,
-			"backup "+id+" is not a "+backupCollection(boot)+" member")
-
 		return
 	}
 
@@ -114,29 +96,15 @@ func (h *Handler) updateBackup(w http.ResponseWriter, r *http.Request, id string
 }
 
 func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.compute.DeleteSnapshot(r.Context(), id); err != nil {
+	if err := h.compute.DeleteSnapshot(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_VOLUME_BACKUP", compartmentID, "volumebackup", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// findBackup reads one backup, reporting OCI's not-found for an unknown OCID.
-func (h *Handler) findBackup(ctx context.Context, id string) (*computedriver.SnapshotInfo, error) {
-	infos, err := h.compute.DescribeSnapshots(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "volume backup %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) isBootBackup(id string) bool {
@@ -169,20 +137,4 @@ func (h *Handler) toBackupResponse(info *computedriver.SnapshotInfo) backupRespo
 	}
 
 	return out
-}
-
-func backupSourceField(boot bool) string {
-	if boot {
-		return "bootVolumeId"
-	}
-
-	return "volumeId"
-}
-
-func backupCollection(boot bool) string {
-	if boot {
-		return segBootVolumeBackups
-	}
-
-	return segVolumeBackups
 }

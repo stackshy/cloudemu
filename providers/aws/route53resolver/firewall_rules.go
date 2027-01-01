@@ -2,10 +2,10 @@ package route53resolver
 
 import (
 	"context"
-	"sort"
 	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
@@ -13,8 +13,6 @@ import (
 func fwRuleKey(groupID, domainListID, qtype string) string {
 	return groupID + "|" + domainListID + "|" + qtype
 }
-
-func cloneFWRule(r *driver.FirewallRule) driver.FirewallRule { return *r }
 
 // ruleFromInput materializes a stored rule from an input, stamping timestamps.
 func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule {
@@ -46,11 +44,6 @@ func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule 
 
 // refreshRuleCount recomputes a rule group's RuleCount. Caller holds m.mu.
 func (m *Mock) refreshRuleCount(groupID string) {
-	g, ok := m.fwRuleGroups.Get(groupID)
-	if !ok {
-		return
-	}
-
 	var n int
 
 	for _, r := range m.fwRules.All() {
@@ -59,7 +52,11 @@ func (m *Mock) refreshRuleCount(groupID string) {
 		}
 	}
 
-	g.RuleCount = i32(n)
+	_, _ = m.fwRuleGroups.Mutate(groupID, func(p **driver.FirewallRuleGroup) error {
+		(*p).RuleCount = i32(n)
+
+		return nil
+	})
 }
 
 func (m *Mock) createRuleLocked(in *driver.FirewallRuleInput) (*driver.FirewallRule, error) {
@@ -113,7 +110,7 @@ func (m *Mock) deleteRuleLocked(groupID, domainListID, qtype string) (*driver.Fi
 	m.fwRules.Delete(key)
 	m.refreshRuleCount(groupID)
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
@@ -128,7 +125,7 @@ func (m *Mock) CreateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 		return nil, err
 	}
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -149,7 +146,7 @@ func (m *Mock) UpdateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 		return nil, err
 	}
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -169,29 +166,28 @@ func (m *Mock) ListFirewallRules(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	out := make([]driver.FirewallRule, 0)
-
-	for _, r := range m.fwRules.All() {
-		if r.FirewallRuleGroupID == groupID {
-			out = append(out, cloneFWRule(r))
-		}
+	size, err := pageSize(o, boundsDefault)
+	if err != nil {
+		return nil, "", err
 	}
 
-	// Deterministic order: by priority, then a stable tiebreaker on
-	// (domain-list, qtype) so equal-priority rules never reorder across calls.
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Priority != out[j].Priority {
-			return out[i].Priority < out[j].Priority
-		}
+	stored, _, _ := pagination.StorePage(m.fwRules, groupID+"|", "", 0, nil)
 
-		if out[i].FirewallDomainListID != out[j].FirewallDomainListID {
-			return out[i].FirewallDomainListID < out[j].FirewallDomainListID
-		}
+	out := make([]driver.FirewallRule, 0, len(stored))
+	for _, r := range stored {
+		out = append(out, *r.Clone())
+	}
 
-		return out[i].Qtype < out[j].Qtype
-	})
+	// Rules list by priority; domain list and qtype (the rest of the key)
+	// break ties, so a page ends at a position the next one starts after.
+	page, next, err := pagination.SortedPage(out, func(r driver.FirewallRule) []string {
+		return []string{pagination.IntPosition(int64(r.Priority)), r.FirewallDomainListID, r.Qtype}
+	}, pagination.Ascending, o.NextToken, size)
+	if err != nil {
+		return nil, "", driver.ErrInvalidNextToken()
+	}
 
-	return paginate(out, o, boundsDefault)
+	return page, next, nil
 }
 
 // BatchCreateFirewallRules is atomic: it validates every entry (group exists,
@@ -243,7 +239,7 @@ func (m *Mock) applyRuleBatch(in []driver.FirewallRuleInput) []driver.FirewallRu
 
 	for i := range in {
 		r := m.ruleFromInput(&in[i])
-		out = append(out, cloneFWRule(r))
+		out = append(out, *r.Clone())
 
 		m.fwRules.Set(fwRuleKey(in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype), r)
 		m.refreshRuleCount(in[i].FirewallRuleGroupID)
@@ -277,7 +273,7 @@ func (m *Mock) BatchUpdateFirewallRules(
 
 	for i := range in {
 		r, _ := m.updateRuleLocked(&in[i])
-		out = append(out, cloneFWRule(r))
+		out = append(out, *r.Clone())
 	}
 
 	return out, nil

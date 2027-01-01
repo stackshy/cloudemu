@@ -71,20 +71,20 @@ func (d taggedDiscovery) DiscoverResources(ctx context.Context) ([]resourcedisco
 }
 
 func (d taggedDiscovery) discoverECS(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	clusters, err := d.p.ECS.ListClusters(ctx)
+	clusters, err := d.p.ECS.Mock.ListClusters(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, clusters, func(ctx context.Context, c ecsdriver.Cluster) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.ECS.ListTagsForResource(ctx, c.ARN)
+		tags, err := d.p.ECS.Mock.ListTagsForResource(ctx, c.ARN)
 
 		return row("ecs", "cluster", c.Name, c.ARN, tagsToMap(tags, ecsKV)), err
 	})
 }
 
 func (d taggedDiscovery) discoverOpenSearch(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	domains, err := d.p.OpenSearch.ListDomainNames(ctx, "")
+	domains, err := d.p.OpenSearch.Mock.ListDomainNames(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -94,52 +94,52 @@ func (d taggedDiscovery) discoverOpenSearch(ctx context.Context) ([]resourcedisc
 
 func (d taggedDiscovery) openSearchRow(ctx context.Context, dom opensearchdriver.DomainInfo) (resourcediscovery.DiscoveredResource, error) {
 	arn := idgen.AWSARN("es", d.p.Region, d.p.AccountID, "domain/"+dom.DomainName)
-	tags, err := d.p.OpenSearch.ListTags(ctx, arn)
+	tags, err := d.p.OpenSearch.Mock.ListTags(ctx, arn)
 
 	return row("es", "domain", dom.DomainName, arn, tags), err
 }
 
 func (d taggedDiscovery) discoverSFN(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	machines, err := d.p.SFN.ListStateMachines(ctx)
+	machines, err := d.p.SFN.Mock.ListStateMachines(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, machines, func(ctx context.Context, s sfndriver.StateMachine) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.SFN.ListTagsForResource(ctx, s.ARN)
+		tags, err := d.p.SFN.Mock.ListTagsForResource(ctx, s.ARN)
 
 		return row("states", "stateMachine", s.Name, s.ARN, tags), err
 	})
 }
 
 func (d taggedDiscovery) discoverSSM(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	params, err := d.p.SSM.DescribeParameters(ctx)
+	params, err := d.p.SSM.Mock.DescribeParameters(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, params, func(ctx context.Context, p ssmdriver.ParameterMetadata) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.SSM.ListParameterTags(ctx, p.Name)
+		tags, err := d.p.SSM.Mock.ListParameterTags(ctx, p.Name)
 
 		return row("ssm", "parameter", p.Name, p.ARN, tags), err
 	})
 }
 
 func (d taggedDiscovery) discoverKMS(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	keys, err := d.p.KMS.ListKeys(ctx)
+	keys, err := d.p.KMS.Mock.ListKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, keys, func(ctx context.Context, k kmsdriver.KeyMetadata) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.KMS.ListResourceTags(ctx, k.KeyID)
+		tags, err := d.p.KMS.Mock.ListResourceTags(ctx, k.KeyID)
 
 		return row("kms", "key", k.KeyID, k.ARN, tags), err
 	})
 }
 
 func (d taggedDiscovery) discoverNetworkFirewall(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	nf := d.p.NetworkFirewall
+	nf := d.p.NetworkFirewall.Mock
 
 	collectors := []func() ([]resourcediscovery.DiscoveredResource, error){
 		func() ([]resourcediscovery.DiscoveredResource, error) {
@@ -233,7 +233,7 @@ func allPages[T any](list func(token string) ([]T, string, error)) ([]T, error) 
 }
 
 func (d taggedDiscovery) discoverSESv2(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	identities, err := d.p.SESV2.ListEmailIdentities(ctx)
+	identities, err := d.p.SESV2.Mock.ListEmailIdentities(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -246,39 +246,39 @@ func (d taggedDiscovery) discoverSESv2(ctx context.Context) ([]resourcediscovery
 }
 
 func (d taggedDiscovery) discoverVPCLattice(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	services, err := d.p.VPCLattice.ListServices(ctx)
+	services, err := d.p.VPCLattice.Mock.ListServices(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, services, func(ctx context.Context, s vpclatticedriver.Service) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.VPCLattice.ListTagsForResource(ctx, s.ARN)
+		tags, err := d.p.VPCLattice.Mock.ListTagsForResource(ctx, s.ARN)
 
 		return row("vpc-lattice", "service", s.ID, s.ARN, tags), err
 	})
 }
 
 func (d taggedDiscovery) discoverMemoryDB(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	clusters, err := d.p.MemoryDB.DescribeClusters(ctx, nil)
+	clusters, err := d.p.MemoryDB.Mock.DescribeClusters(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, clusters, func(ctx context.Context, c mdbdriver.Cluster) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.MemoryDB.ListTags(ctx, c.ARN)
+		tags, err := d.p.MemoryDB.Mock.ListTags(ctx, c.ARN)
 
 		return row("memorydb", "cluster", c.Name, c.ARN, tagsToMap(tags, mdbKV)), err
 	})
 }
 
 func (d taggedDiscovery) discoverKeyspaces(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	keyspaces, err := d.p.Keyspaces.ListKeyspaces(ctx)
+	keyspaces, err := d.p.Keyspaces.Mock.ListKeyspaces(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, keyspaces, func(ctx context.Context, k ksdriver.Keyspace) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.Keyspaces.ListTagsForResource(ctx, k.ARN)
+		tags, err := d.p.Keyspaces.Mock.ListTagsForResource(ctx, k.ARN)
 
 		return row("cassandra", "keyspace", k.Name, k.ARN, tagsToMap(tags, ksKV)), err
 	})
@@ -288,7 +288,7 @@ func (d taggedDiscovery) discoverResolver(ctx context.Context) ([]resourcediscov
 	var endpoints []r53rdriver.ResolverEndpoint
 
 	for opts := (r53rdriver.ListOptions{}); ; {
-		page, next, err := d.p.Route53Resolver.ListResolverEndpoints(ctx, opts)
+		page, next, err := d.p.Route53Resolver.Mock.ListResolverEndpoints(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -306,7 +306,7 @@ func (d taggedDiscovery) discoverResolver(ctx context.Context) ([]resourcediscov
 		var tags []r53rdriver.Tag
 
 		for opts := (r53rdriver.ListOptions{}); ; {
-			page, next, err := d.p.Route53Resolver.ListTagsForResource(ctx, e.ARN, opts)
+			page, next, err := d.p.Route53Resolver.Mock.ListTagsForResource(ctx, e.ARN, opts)
 			if err != nil {
 				return resourcediscovery.DiscoveredResource{}, err
 			}
@@ -325,20 +325,20 @@ func (d taggedDiscovery) discoverResolver(ctx context.Context) ([]resourcediscov
 }
 
 func (d taggedDiscovery) discoverEventBridge(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	buses, err := d.p.EventBridge.ListEventBuses(ctx, scope.Scope{})
+	buses, err := d.p.EventBridge.Mock.ListEventBuses(ctx, scope.Scope{})
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, buses, func(ctx context.Context, b ebdriver.EventBusInfo) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.EventBridge.ListResourceTags(ctx, b.ARN)
+		tags, err := d.p.EventBridge.Mock.ListResourceTags(ctx, b.ARN)
 
 		return row("events", "event-bus", b.Name, b.ARN, tags), err
 	})
 }
 
 func (d taggedDiscovery) discoverACM(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	certs, err := d.p.ACM.ListCertificates(ctx, acmdriver.ListFilter{})
+	certs, err := d.p.ACM.Mock.ListCertificates(ctx, acmdriver.ListFilter{})
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +352,7 @@ func (d taggedDiscovery) discoverACM(ctx context.Context) ([]resourcediscovery.D
 // groups, following every page. Each carries its tags in the same store the
 // tagger mutates.
 func (d taggedDiscovery) discoverCodeArtifact(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	ca := d.p.CodeArtifact
+	ca := d.p.CodeArtifact.Mock
 
 	domains, err := allPages(func(token string) ([]*cadriver.Domain, string, error) {
 		return ca.ListDomains(ctx, cadriver.Page{NextToken: token, MaxResults: pageLimit})
@@ -410,13 +410,13 @@ func (d taggedDiscovery) discoverCodeArtifact(ctx context.Context) ([]resourcedi
 }
 
 func (d taggedDiscovery) discoverCloudTrail(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	trails, err := d.p.CloudTrail.DescribeTrails(ctx, nil)
+	trails, err := d.p.CloudTrail.Mock.DescribeTrails(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 
 	return project(ctx, trails, func(ctx context.Context, t cloudtraildriver.Trail) (resourcediscovery.DiscoveredResource, error) {
-		byARN, err := d.p.CloudTrail.ListTags(ctx, []string{t.TrailARN})
+		byARN, err := d.p.CloudTrail.Mock.ListTags(ctx, []string{t.TrailARN})
 
 		return row("cloudtrail", "trail", t.Name, t.TrailARN, byARN[t.TrailARN]), err
 	})
@@ -426,7 +426,7 @@ func (d taggedDiscovery) discoverWAFv2(ctx context.Context) ([]resourcediscovery
 	var out []resourcediscovery.DiscoveredResource
 
 	for _, sc := range []string{wafv2driver.ScopeRegional, wafv2driver.ScopeCloudFront} {
-		acls, err := d.p.WAFv2.ListWebACLs(ctx, sc)
+		acls, err := d.p.WAFv2.Mock.ListWebACLs(ctx, sc)
 		if err != nil {
 			return nil, err
 		}
@@ -441,7 +441,7 @@ func (d taggedDiscovery) discoverWAFv2(ctx context.Context) ([]resourcediscovery
 
 func (d taggedDiscovery) discoverGlue(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
 	names, err := listAll(func(token string) ([]string, string, error) {
-		return d.p.Glue.ListJobs(ctx, gluedriver.TablePagination{NextToken: token, MaxResults: pageLimit})
+		return d.p.Glue.Mock.ListJobs(ctx, gluedriver.TablePagination{NextToken: token, MaxResults: pageLimit})
 	})
 	if err != nil {
 		return nil, err
@@ -455,19 +455,19 @@ func (d taggedDiscovery) discoverGlue(ctx context.Context) ([]resourcediscovery.
 // deleted after ListJobs then reports NotFound and is skipped, instead of
 // surfacing as a row for a resource that is gone.
 func (d taggedDiscovery) glueJobRow(ctx context.Context, name string) (resourcediscovery.DiscoveredResource, error) {
-	if _, err := d.p.Glue.GetJob(ctx, name); err != nil {
+	if _, err := d.p.Glue.Mock.GetJob(ctx, name); err != nil {
 		return resourcediscovery.DiscoveredResource{}, err
 	}
 
 	arn := idgen.AWSARN("glue", d.p.Region, d.p.AccountID, "job/"+name)
-	tags, err := d.p.Glue.GetTags(ctx, arn)
+	tags, err := d.p.Glue.Mock.GetTags(ctx, arn)
 
 	return row("glue", "job", name, arn, tags), err
 }
 
 func (d taggedDiscovery) discoverKafka(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
 	clusters, err := listAll(func(token string) ([]kafkadriver.Cluster, string, error) {
-		return d.p.Kafka.ListClusters(ctx, "", kafkadriver.Page{NextToken: token, MaxResults: pageLimit})
+		return d.p.Kafka.Mock.ListClusters(ctx, "", kafkadriver.Page{NextToken: token, MaxResults: pageLimit})
 	})
 	if err != nil {
 		return nil, err
@@ -478,14 +478,14 @@ func (d taggedDiscovery) discoverKafka(ctx context.Context) ([]resourcediscovery
 
 //nolint:gocritic // hugeParam: the signature is project's by-value per-item callback.
 func (d taggedDiscovery) kafkaRow(ctx context.Context, c kafkadriver.Cluster) (resourcediscovery.DiscoveredResource, error) {
-	tags, err := d.p.Kafka.ListTagsForResource(ctx, c.ClusterARN)
+	tags, err := d.p.Kafka.Mock.ListTagsForResource(ctx, c.ClusterARN)
 
 	return row("kafka", "cluster", c.ClusterName, c.ClusterARN, tags), err
 }
 
 func (d taggedDiscovery) discoverKinesis(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
 	streams, err := listAll(func(token string) ([]kinesisdriver.StreamSummary, string, error) {
-		res, err := d.p.Kinesis.ListStreams(ctx, token, "", pageLimit)
+		res, err := d.p.Kinesis.Mock.ListStreams(ctx, token, "", pageLimit)
 		if err != nil {
 			return nil, "", err
 		}
@@ -505,7 +505,7 @@ func (d taggedDiscovery) discoverKinesis(ctx context.Context) ([]resourcediscove
 
 //nolint:gocritic // hugeParam: the signature is project's by-value per-item callback.
 func (d taggedDiscovery) kinesisRow(ctx context.Context, s kinesisdriver.StreamSummary) (resourcediscovery.DiscoveredResource, error) {
-	tags, err := d.p.Kinesis.ListTagsForResource(ctx, s.StreamARN)
+	tags, err := d.p.Kinesis.Mock.ListTagsForResource(ctx, s.StreamARN)
 
 	return row("kinesis", "stream", s.StreamName, s.StreamARN, tags), err
 }
@@ -521,7 +521,7 @@ func (d taggedDiscovery) discoverGuardDuty(ctx context.Context) ([]resourcedisco
 
 func (d taggedDiscovery) listGuardDutyDetectors(ctx context.Context) ([]string, error) {
 	return listAll(func(token string) ([]string, string, error) {
-		return d.p.GuardDuty.ListDetectors(ctx, guarddutydriver.Page{NextToken: token, MaxResults: pageLimit})
+		return d.p.GuardDuty.Mock.ListDetectors(ctx, guarddutydriver.Page{NextToken: token, MaxResults: pageLimit})
 	})
 }
 
@@ -533,7 +533,7 @@ func (d taggedDiscovery) listGuardDutyDetectors(ctx context.Context) ([]string, 
 // row is reported as NotFound so project skips it. Otherwise the original error
 // propagates.
 func (d taggedDiscovery) guardDutyRow(ctx context.Context, id string) (resourcediscovery.DiscoveredResource, error) {
-	det, err := d.p.GuardDuty.GetDetector(ctx, id)
+	det, err := d.p.GuardDuty.Mock.GetDetector(ctx, id)
 	if err != nil {
 		if ids, lerr := d.listGuardDutyDetectors(ctx); lerr == nil && !slices.Contains(ids, id) {
 			return resourcediscovery.DiscoveredResource{}, cerrors.Newf(cerrors.NotFound, "detector %s was deleted", id)
@@ -554,7 +554,7 @@ func (d taggedDiscovery) discoverConfig(ctx context.Context) ([]resourcediscover
 	)
 
 	for {
-		rules, next, err := d.p.Config.DescribeConfigRules(ctx, nil, configservicedriver.Page{NextToken: token, Limit: pageLimit})
+		rules, next, err := d.p.Config.Mock.DescribeConfigRules(ctx, nil, configservicedriver.Page{NextToken: token, Limit: pageLimit})
 		if err != nil {
 			return nil, err
 		}

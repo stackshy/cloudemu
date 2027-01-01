@@ -39,6 +39,12 @@ func RequestScopeFrom(ctx context.Context) *RequestScope {
 	return s
 }
 
+// WithoutRequestScope returns ctx outside any scoped request, for work the
+// request causes but that is not part of it, such as a stream's Lambda.
+func WithoutRequestScope(ctx context.Context) context.Context {
+	return context.WithValue(ctx, requestScopeKey{}, (*RequestScope)(nil))
+}
+
 // Operation is the wire operation the scope belongs to.
 func (s *RequestScope) Operation() string { return s.operation }
 

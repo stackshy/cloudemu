@@ -1,0 +1,14 @@
+== setup workspace
+201
+== delete a missing saved search
+404 application/json
+{"error":{"code":"NotFound","message":"savedSearches none not found"}}
+== delete a missing data export
+404 application/json
+{"error":{"code":"NotFound","message":"dataExports none not found"}}
+== delete a missing table
+204 application/json
+
+== delete a saved search of a missing workspace
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"log group \"ghost\" not found"}}

@@ -90,8 +90,10 @@ func TestCreateServerEchoesProtocolsAndEndpointDetails(t *testing.T) {
 	ctx := context.Background()
 
 	id, err := m.CreateServer(ctx, driver.Server{
-		Protocols:    []string{driver.ProtocolSFTP, driver.ProtocolFTPS},
-		EndpointType: driver.EndpointTypeVPC,
+		Protocols:            []string{driver.ProtocolSFTP, driver.ProtocolFTPS},
+		EndpointType:         driver.EndpointTypeVPC,
+		IdentityProviderType: driver.IdentityProviderDirectory,
+		Certificate:          testCertARN,
 		EndpointDetails: &driver.EndpointDetails{
 			VpcID:     "vpc-123",
 			SubnetIDs: []string{"subnet-a", "subnet-b"},
@@ -254,7 +256,10 @@ func TestUpdateServerAndUser(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
-	id, _ := m.CreateServer(ctx, driver.Server{})
+	id, _ := m.CreateServer(ctx, driver.Server{
+		EndpointType:         driver.EndpointTypeVPC,
+		IdentityProviderType: driver.IdentityProviderDirectory,
+	})
 
 	err := m.UpdateServer(ctx, id, driver.ServerUpdate{
 		Protocols:          []string{driver.ProtocolSFTP, driver.ProtocolFTP},

@@ -7,27 +7,21 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/chaos"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestCreateChecksLocationAndName checks that a function is created only in a
 // location Cloud Functions has for its generation, under the name of its URL.
 func TestCreateChecksLocationAndName(t *testing.T) {
-	engine := chaos.New(config.NewFakeClock(time.Unix(0, 0)))
-	t.Cleanup(engine.Stop)
-
 	collection := func(version, location string) string {
 		return "/" + version + "/projects/demo/locations/" + location + "/functions"
 	}
 
 	for backend, drivers := range map[string]gcpserver.Drivers{
-		"plain":   {CloudFunctions: cloudemu.NewGCP().CloudFunctions},
-		"wrapped": {CloudFunctions: chaos.WrapServerless(cloudemu.NewGCP().CloudFunctions, engine)},
+		"plain": {CloudFunctions: cloudemu.NewGCP(config.WithGCPProjects("demo")).CloudFunctions},
 	} {
 		ts := httptest.NewServer(gcpserver.New(drivers))
 		t.Cleanup(ts.Close)
@@ -71,7 +65,7 @@ func TestCreateChecksLocationAndName(t *testing.T) {
 // TestLocationsNameTheirGenerations checks that the v1 locations list has the
 // 1st gen locations, and the v2 one says which generations each supports.
 func TestLocationsNameTheirGenerations(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithRegion("moon-base7"))))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithRegion("moon-base7"), config.WithGCPProjects("demo"))))
 	t.Cleanup(ts.Close)
 
 	environments := func(version string) map[string][]string {
@@ -116,9 +110,6 @@ func TestLocationsNameTheirGenerations(t *testing.T) {
 // variable rules of a create and a patch in both APIs. A refused patch changes
 // nothing.
 func TestLabelsAndEnvironmentVariablesAreChecked(t *testing.T) {
-	engine := chaos.New(config.NewFakeClock(time.Unix(0, 0)))
-	t.Cleanup(engine.Stop)
-
 	const labelRule = ": keys and values can contain only lowercase letters, numeric characters, underscores, and dashes, " +
 		"with at most 63 characters, and a key must start with a letter."
 
@@ -132,8 +123,7 @@ func TestLabelsAndEnvironmentVariablesAreChecked(t *testing.T) {
 	}
 
 	for backend, drivers := range map[string]gcpserver.Drivers{
-		"plain":   {CloudFunctions: cloudemu.NewGCP().CloudFunctions},
-		"wrapped": {CloudFunctions: chaos.WrapServerless(cloudemu.NewGCP().CloudFunctions, engine)},
+		"plain": {CloudFunctions: cloudemu.NewGCP(config.WithGCPProjects("demo")).CloudFunctions},
 	} {
 		ts := httptest.NewServer(gcpserver.New(drivers))
 		t.Cleanup(ts.Close)

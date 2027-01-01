@@ -1,13 +1,16 @@
 package kubernetes
 
 import (
-	"net/http"
 	"reflect"
 	"sort"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	metav1validation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // apiGroupApps is the API group Deployments (and other workload controllers)
@@ -28,109 +31,37 @@ const resourcePods = "pods"
 // dispatch across the package.
 const kindPod = "Pod"
 
-// serveDeployments dispatches /apis/apps/v1/{namespaces/{ns}/deployments|
-// deployments} requests. Deployments are the first apps/v1 resource so the
-// route group check is different from the core/v1 handlers.
-func (s *ClusterState) serveDeployments(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != apiGroupApps || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: deployments are only served at /apis/apps/v1")
-
-		return
-	}
-
-	if route.Namespace == "" {
-		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: deployments cluster-wide: method not allowed: "+r.Method)
-
-			return
-		}
-
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchDeployments(w, r, "")
-
-			return
-		}
-
-		s.listDeploymentsAllNamespaces(w, r)
-
-		return
-	}
-
-	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
-	}
-
-	if route.Name == "" {
-		s.serveDeploymentCollection(w, r, route.Namespace)
-
-		return
-	}
-
-	s.serveDeploymentItem(w, r, route.Namespace, route.Name)
+// doDeployments serves /apis/apps/v1/{namespaces/{ns}/deployments|
+// deployments}.
+func (s *ClusterState) doDeployments(req *Request) (*Result, error) {
+	return s.doNamespaced(req, &namespacedKind{
+		group: apiGroupApps, plural: resourceDeployments, item: "deployment item",
+		list: s.listDeployments, create: s.createDeployment, get: s.getDeployment,
+		update: s.updateDeployment, patch: s.patchDeployment, del: s.deleteDeployment,
+	})
 }
 
-func (s *ClusterState) serveDeploymentCollection(w http.ResponseWriter, r *http.Request, namespace string) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchDeployments(w, r, namespace)
-
-			return
-		}
-
-		s.listDeployments(w, r, namespace)
-	case http.MethodPost:
-		s.createDeployment(w, r, namespace)
-	default:
-		writeMethodNotAllowed(w, "k8s api: deployments collection: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) watchDeployments(w http.ResponseWriter, r *http.Request, namespace string) {
-	serveWatch(s, w, r, s.wDeployments, namespace, apiVersionAppsV1, "Deployment",
-		func() []appsv1.Deployment { return s.collectDeploymentsLocked(namespace) })
-}
-
-func (s *ClusterState) serveDeploymentItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getDeployment(w, r, namespace, name)
-	case http.MethodPut:
-		s.updateDeployment(w, r, namespace, name)
-	case http.MethodPatch:
-		s.patchDeployment(w, r, namespace, name)
-	case http.MethodDelete:
-		s.deleteDeployment(w, r, namespace, name)
-	default:
-		writeMethodNotAllowed(w, "k8s api: deployment item: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) createDeployment(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) createDeployment(req *Request, namespace string) (*Result, error) {
 	var in appsv1.Deployment
-	if !readJSON(w, r, &in) {
-		return
+	if err := decodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.createDeploymentLocked(w, r, namespace, &in)
+	return s.createDeploymentLocked(req, namespace, &in)
 }
 
 // createDeploymentLocked persists a new Deployment and reconciles it. The caller
 // holds s.mu. Shared by the POST create path and server-side apply-create.
-func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Request, namespace string, in *appsv1.Deployment) {
+func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in *appsv1.Deployment) (*Result, error) {
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: deployment: metadata.name is required")
-
-		return
+		return nil, badRequest("deployment: metadata.name is required")
 	}
 
-	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
-		return
+	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
+		return nil, err
 	}
 
 	in.Namespace = namespace
@@ -138,23 +69,23 @@ func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Req
 	key := deploymentKey(namespace, in.Name)
 
 	if _, ok := s.deployments[key]; ok {
-		writeAlreadyExists(w, "k8s api: deployment already exists: "+key)
-
-		return
+		return nil, objectAlreadyExists(apiGroupApps, resourceDeployments, in.Name)
 	}
 
-	s.stamp(&in.ObjectMeta, r)
+	s.stamp(&in.ObjectMeta, req)
 	in.TypeMeta = metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"}
 	in.Generation = 1
 
-	if handled := s.admit(w, opCreate, gvrDeployments(), in); handled {
-		return
+	if err := s.admission(req, opCreate, gvrDeployments(), in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, in)
+	if err := invalidFields("Deployment", apiGroupApps, in.Name, validateDeploymentSelector(in)); err != nil {
+		return nil, err
+	}
 
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	dep := *in
@@ -163,39 +94,52 @@ func (s *ClusterState) createDeploymentLocked(w http.ResponseWriter, r *http.Req
 	// endpoints so the deployment is actually "up", not just stored.
 	s.reconcileDeploymentLocked(&dep)
 	s.wDeployments.publish(EventAdded, namespace, *dep.DeepCopy())
-	writeJSON(w, http.StatusCreated, &dep)
+
+	return &Result{Object: dep.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) listDeployments(w http.ResponseWriter, r *http.Request, namespace string) {
+// validateDeploymentSelector refuses a selector that doesn't match the labels of
+// the pod template, as the apiserver does (ValidateDeploymentSpec). A missing
+// selector is not checked here.
+func validateDeploymentSelector(dep *appsv1.Deployment) field.ErrorList {
+	if dep.Spec.Selector == nil {
+		return nil
+	}
+
+	spec := field.NewPath("spec")
+	lbls := dep.Spec.Template.Labels
+	errs := metav1validation.ValidateLabelSelector(dep.Spec.Selector,
+		metav1validation.LabelSelectorValidationOptions{}, spec.Child("selector"))
+
+	if len(dep.Spec.Selector.MatchLabels)+len(dep.Spec.Selector.MatchExpressions) == 0 {
+		errs = append(errs, field.Invalid(spec.Child("selector"), dep.Spec.Selector, "empty selector is invalid for deployment"))
+	}
+
+	selector, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	if err != nil {
+		errs = append(errs, field.Invalid(spec.Child("selector"), dep.Spec.Selector, "invalid label selector"))
+	} else if !selector.Matches(labels.Set(lbls)) {
+		errs = append(errs, field.Invalid(spec.Child("template", "metadata", "labels"), lbls,
+			"`selector` does not match template `labels`"))
+	}
+
+	return errs
+}
+
+func (s *ClusterState) listDeployments(req *Request, namespace string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s, s.collectDeploymentsLocked(namespace), w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, s.collectDeploymentsLocked(namespace), req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &appsv1.DeploymentList{
+	return s.typedList(&appsv1.DeploymentList{
 		TypeMeta: metav1.TypeMeta{Kind: "DeploymentList", APIVersion: "apps/v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
-}
-
-func (s *ClusterState) listDeploymentsAllNamespaces(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	items, cont, ok := listPage(s, s.collectDeploymentsLocked(""), w, r)
-	if !ok {
-		return
-	}
-
-	s.writeList(w, r, &appsv1.DeploymentList{
-		TypeMeta: metav1.TypeMeta{Kind: "DeploymentList", APIVersion: "apps/v1"},
-		ListMeta: metav1.ListMeta{Continue: cont},
-		Items:    items,
-	})
+	}), nil
 }
 
 func (s *ClusterState) collectDeploymentsLocked(namespace string) []appsv1.Deployment {
@@ -217,30 +161,28 @@ func (s *ClusterState) collectDeploymentsLocked(namespace string) []appsv1.Deplo
 	return items
 }
 
-func (s *ClusterState) getDeployment(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) getDeployment(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+namespace+"/"+name)
-
-		return
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
-	s.writeObject(w, r, dep.DeepCopy())
+	return typedObject(dep.DeepCopy()), nil
 }
 
-func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) updateDeployment(req *Request, namespace, name string) (*Result, error) {
 	var in appsv1.Deployment
-	if !readJSON(w, r, &in) {
-		return
+	if err := decodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	// The body must carry exactly the URL's name, and a set namespace must
 	// match (upstream checkName).
-	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	key := deploymentKey(namespace, name)
@@ -250,27 +192,27 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 
 	cur, ok := s.deployments[key]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+key)
-
-		return
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = cur.TypeMeta
 	in.Generation = generationFor(cur.Generation, &in.Spec, &cur.Spec)
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
-	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, &in) {
-		return
+	if err := newFinalizersError(apiGroupApps, "Deployment", cur, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
+	if err := deploymentUpdateError(cur, &in); err != nil {
+		return nil, err
+	}
 
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	dep := in
@@ -283,10 +225,11 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 		s.reconcileDeploymentLocked(&dep)
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
 	}
-	writeJSON(w, http.StatusOK, &dep)
+
+	return &Result{Object: dep.DeepCopy()}, nil
 }
 
-func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*Result, error) {
 	key := deploymentKey(namespace, name)
 
 	s.mu.Lock()
@@ -295,45 +238,44 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 	cur, ok := s.deployments[key]
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
-		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionAppsV1,
+		if req.PatchType == contentTypeApplyPatch {
+			in, err := applyTypedObject(s, req, apiVersionAppsV1,
 				&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
-			if !aok {
-				return
+			if err != nil {
+				return nil, err
 			}
 
 			in.Name = name
-			s.createDeploymentLocked(w, r, namespace, in)
 
-			return
+			return s.createDeploymentLocked(req, namespace, in)
 		}
 
-		writeNotFound(w, "k8s api: deployment not found: "+key)
-
-		return
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
-	patched, ok := applyOrPatchTyped(s, w, r, apiVersionAppsV1, cur)
-	if !ok {
-		return
+	patched, err := applyOrPatch(s, req, apiVersionAppsV1, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(patched.Name, patched.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
-	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.ResourceVersion = s.rvForLocked(req)
 	patched.Generation = generationFor(cur.Generation, &patched.Spec, &cur.Spec)
 
-	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, patched) {
-		return
+	if err := newFinalizersError(apiGroupApps, "Deployment", cur, patched); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
+	if err := deploymentUpdateError(cur, patched); err != nil {
+		return nil, err
+	}
 
-		return
+	if req.dryRun() {
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	// A patch that drops the last finalizer from a Terminating object completes
@@ -342,15 +284,25 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 		delete(s.deployments, key)
 		s.collectGarbageLocked(patched.UID)
 		s.wDeployments.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
 
-		return
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	s.deployments[key] = patched
 	s.reconcileDeploymentLocked(patched)
 	s.wDeployments.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+
+	return &Result{Object: patched.DeepCopy()}, nil
+}
+
+// deploymentUpdateError answers 422, as the apiserver does, to an update or
+// patch whose selector doesn't match the pod template or is a new one. A change
+// of only the selector breaks both rules and gets both causes.
+func deploymentUpdateError(cur, next *appsv1.Deployment) error {
+	errs := append(validateDeploymentSelector(next),
+		validation.ValidateImmutableField(next.Spec.Selector, cur.Spec.Selector, field.NewPath("spec", "selector"))...)
+
+	return invalidFields("Deployment", apiGroupApps, cur.Name, errs)
 }
 
 // generationFor advances metadata.generation only when the spec actually
@@ -364,7 +316,7 @@ func generationFor(cur int64, newSpec, oldSpec *appsv1.DeploymentSpec) int64 {
 	return cur + 1
 }
 
-func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) deleteDeployment(req *Request, namespace, name string) (*Result, error) {
 	key := deploymentKey(namespace, name)
 
 	s.mu.Lock()
@@ -372,38 +324,34 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	dep, ok := s.deployments[key]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+key)
-
-		return
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
-	if !checkPreconditions(w, r, "Deployment", dep) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "Deployment", dep); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
-
-		return
+	if req.dryRun() {
+		return &Result{Object: dep.DeepCopy()}, nil
 	}
 
 	// Finalizer-gated deletion: a Deployment with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
-	s.applyPropagationLocked(r, apiGroupApps, "Deployment", dep)
+	s.propagateLocked(&req.Options.Delete, apiGroupApps, "Deployment", dep)
 
 	if s.markForDeletion(&dep.ObjectMeta) {
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
 
-		return
+		return &Result{Object: dep.DeepCopy()}, nil
 	}
 
 	delete(s.deployments, key)
 	// Cascade: garbage-collect the Pods this Deployment owns.
 	s.collectGarbageLocked(dep.UID)
 	s.wDeployments.publish(EventDeleted, namespace, *dep.DeepCopy())
-	writeJSON(w, http.StatusOK, dep.DeepCopy())
+
+	return &Result{Object: dep.DeepCopy()}, nil
 }
 
 func deploymentKey(namespace, name string) string {

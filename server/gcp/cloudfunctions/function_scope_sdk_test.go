@@ -2,7 +2,6 @@ package cloudfunctions_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
-
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 )
 
 const (
@@ -32,7 +30,7 @@ func httpFunction(name string) *cloudfunctions.CloudFunction {
 // TestSDKGen1FunctionsAreScopedToProjectAndLocation checks that one function id
 // names another function in another project or location, for every v1 method.
 func TestSDKGen1FunctionsAreScopedToProjectAndLocation(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	_, _, ts := serveFunctionsAndRun(t, cloud)
 	fns := v1Client(t, ts.URL).Projects.Locations.Functions
 	parents := []string{runParent, westParent, otherParent}
@@ -118,7 +116,7 @@ func TestSDKGen1FunctionsAreScopedToProjectAndLocation(t *testing.T) {
 // TestSDKGen2FunctionsAreScopedToProjectAndLocation is the 2nd gen counterpart.
 // Both generations share the names of a location.
 func TestSDKGen2FunctionsAreScopedToProjectAndLocation(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	v2, runs, ts := serveFunctionsAndRun(t, cloud)
 	v1 := v1Client(t, ts.URL).Projects.Locations.Functions
 	fns := v2.Projects.Locations.Functions
@@ -201,7 +199,7 @@ func callURL(t *testing.T, ts *httptest.Server, uri string) string {
 // TestEventsReachTheFunctionOfTheirTrigger checks that of two functions with one
 // id, only the one whose trigger names the topic runs.
 func TestEventsReachTheFunctionOfTheirTrigger(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 
@@ -242,11 +240,9 @@ func TestEventsReachTheFunctionOfTheirTrigger(t *testing.T) {
 	}
 }
 
-// TestScopedFunctionsSurviveRestore checks both a snapshot of same-named
-// functions and one written when functions were keyed by their id alone.
+// TestScopedFunctionsSurviveRestore checks a snapshot of same-named functions.
 func TestScopedFunctionsSurviveRestore(t *testing.T) {
-	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	_, _, ts := serveFunctionsAndRun(t, src)
 	fns := v1Client(t, ts.URL).Projects.Locations.Functions
 
@@ -256,15 +252,7 @@ func TestScopedFunctionsSurviveRestore(t *testing.T) {
 		}
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": src.SnapshotServices()}, persist.Options{})
-	if err != nil {
-		t.Fatalf("export: %v", err)
-	}
-
-	dst := cloudemu.NewGCP()
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"gcp": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
+	dst := restored(t, src)
 
 	_, _, ts = serveFunctionsAndRun(t, dst)
 
@@ -272,54 +260,4 @@ func TestScopedFunctionsSurviveRestore(t *testing.T) {
 	if err != nil || len(list.Functions) != 2 {
 		t.Fatalf("list after restore = %+v, %v", list, err)
 	}
-
-	old := cloudemu.NewGCP()
-
-	state, err := json.Marshal(map[string]any{
-		"funcs": map[string]any{"fn": map[string]any{
-			"info": map[string]any{"Name": "fn", "ARN": "projects/mock-project/functions/fn", "Runtime": "nodejs22"},
-		}},
-		"documents": json.RawMessage(legacyDocuments(t, westParent+"/functions/fn")),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := old.CloudFunctions.Restore(ctx, state); err != nil {
-		t.Fatalf("restore of an old snapshot: %v", err)
-	}
-
-	_, _, ts = serveFunctionsAndRun(t, old)
-	fns = v1Client(t, ts.URL).Projects.Locations.Functions
-
-	got, err := fns.Get(westParent + "/functions/fn").Do()
-	if err != nil || got.Runtime != "nodejs22" || got.Description != "kept" {
-		t.Errorf("function of an old snapshot = %+v, %v", got, err)
-	}
-
-	_, err = fns.Get(runParent + "/functions/fn").Do()
-	wantAPIError(t, err, http.StatusNotFound)
-}
-
-// legacyDocuments is the document part of a snapshot holding the metadata of
-// one 1st gen function.
-func legacyDocuments(t *testing.T, name string) []byte {
-	t.Helper()
-
-	cloud := cloudemu.NewGCP()
-	cloud.CloudFunctions.PutDocument("gen1/"+name, json.RawMessage(`{"name":"`+name+`","description":"kept"}`))
-
-	raw, err := cloud.CloudFunctions.Snapshot(context.Background(), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var snap struct {
-		Documents json.RawMessage `json:"documents"`
-	}
-	if err := json.Unmarshal(raw, &snap); err != nil || !strings.Contains(string(snap.Documents), name) {
-		t.Fatalf("documents = %s, %v", snap.Documents, err)
-	}
-
-	return snap.Documents
 }

@@ -2,18 +2,13 @@ package cloudfunctions
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const environmentGen2 = "GEN_2"
-
-// locator is the backend's region catalog, which has no equivalent in the
-// portable serverless driver.
-type locator interface {
-	Locations() []string
-	DefaultLocation() string
-}
 
 type locationResource struct {
 	Name       string `json:"name"`
@@ -43,13 +38,12 @@ func matchesLocationsList(r *http.Request) bool {
 
 // v2LocationMetadata is the google.cloud.functions.v2.LocationMetadata of a
 // location with the generations it supports.
-func (h *Handler) v2LocationMetadata(location string) map[string]any {
-	var environments []string
+func v2LocationMetadata(generations []sdrv.FunctionGeneration) map[string]any {
+	names := map[sdrv.FunctionGeneration]string{sdrv.FunctionGen1: environmentGen1, sdrv.FunctionGen2: environmentGen2}
+	environments := make([]string, 0, len(generations))
 
-	for _, env := range []string{environmentGen1, environmentGen2} {
-		if h.functionRules().CheckFunctionLocation(location, env) == nil {
-			environments = append(environments, env)
-		}
+	for _, g := range generations {
+		environments = append(environments, names[g])
 	}
 
 	return map[string]any{
@@ -67,28 +61,28 @@ func (h *Handler) listLocations(w http.ResponseWriter, r *http.Request, project,
 		return
 	}
 
-	backend, ok := h.fn.(locator)
-	if !ok {
-		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "locations are not available from this backend")
-		return
-	}
-
 	filter, ok := compileFilter(w, r)
 	if !ok {
 		return
 	}
 
-	ids := backend.Locations()
+	generation := sdrv.FunctionGen2
+	if environment == environmentGen1 {
+		generation = sdrv.FunctionGen1
+	}
+
+	ids := h.gcp.Locations()
 	all := make([]locationResource, 0, len(ids))
 
 	for _, id := range ids {
-		if h.functionRules().CheckFunctionLocation(id, environment) != nil {
+		offered := h.gcp.LocationGenerations(id)
+		if !slices.Contains(offered, generation) {
 			continue
 		}
 
 		loc := locationResource{Name: "projects/" + project + "/locations/" + id, LocationID: id}
 		if environment == environmentGen2 {
-			loc.Metadata = h.v2LocationMetadata(id)
+			loc.Metadata = v2LocationMetadata(offered)
 		}
 
 		if filter.Match(loc) {

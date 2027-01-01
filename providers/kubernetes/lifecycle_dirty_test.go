@@ -1,6 +1,7 @@
 package kubernetes_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ func TestTickReportsAdvanceForDirtySeam(t *testing.T) {
 	defer done()
 
 	// Nothing staged yet → an idle tick reports no change.
-	if f.state.Tick() {
+	if f.state.Tick(context.Background()) {
 		t.Fatal("Tick() = true on an idle cluster; want false")
 	}
 
@@ -30,7 +31,7 @@ func TestTickReportsAdvanceForDirtySeam(t *testing.T) {
 	doAccept(t, http.MethodPost, f.base+"/api/v1/namespaces/default/pods", "", podBody).Body.Close()
 
 	// Before its transition is due, a tick advances nothing.
-	if f.state.Tick() {
+	if f.state.Tick(context.Background()) {
 		t.Fatal("Tick() = true before the Pod's transition was due; want false")
 	}
 
@@ -38,7 +39,7 @@ func TestTickReportsAdvanceForDirtySeam(t *testing.T) {
 	// report the change so the ticker marks state dirty.
 	f.clock.Advance(2 * time.Second)
 
-	if !f.state.Tick() {
+	if !f.state.Tick(context.Background()) {
 		t.Fatal("Tick() = false after a staged Pod advanced; want true (dirty seam would miss the change)")
 	}
 }

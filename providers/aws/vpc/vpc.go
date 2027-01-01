@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Time format and mock constants.
@@ -31,6 +32,11 @@ const (
 	// stateAvailable is the "ready for use" state name shared by VPCs, subnets,
 	// and most VPC resources.
 	stateAvailable = "available"
+	// stateAssociated, stateAttached and stateDeleteComplete are the shared
+	// association, attachment and final-delete state names.
+	stateAssociated     = "associated"
+	stateAttached       = "attached"
+	stateDeleteComplete = "delete-complete"
 )
 
 // VPC IPv4 CIDR netmask bounds. EC2 requires a VPC block between a /16 and a
@@ -104,6 +110,8 @@ type Mock struct {
 	// record. The stores handle their own map-level locking; this covers the
 	// read-modify-write the callers do on top.
 	mu sync.RWMutex
+
+	instanceResolver InstanceResolver
 
 	vpcs           *memstore.Store[*vpcData]
 	subnets        *memstore.Store[*subnetData]
@@ -371,14 +379,12 @@ func (m *Mock) seedDefaultVPC() {
 		Tags:  map[string]string{},
 	})
 
-	if rt, ok := m.routeTables.Get(rtID); ok {
-		rt.Routes = append(rt.Routes, driver.Route{
-			DestinationCIDR: "0.0.0.0/0",
-			TargetID:        igwID,
-			TargetType:      RouteTargetGateway,
-			State:           "active",
-		})
-	}
+	m.appendRoute(rtID, &driver.Route{
+		DestinationCIDR: "0.0.0.0/0",
+		TargetID:        igwID,
+		TargetType:      RouteTargetGateway,
+		State:           routeStateActive,
+	})
 }
 
 // CreateVPC creates a new VPC with the given configuration.
@@ -543,9 +549,13 @@ func (m *Mock) deleteDefaultSecurityGroup(vpcID string) {
 // deleted, mirroring real EC2's Deleting -> Deleted cascade. Peering never
 // blocks the delete, so this runs after the VPC is gone.
 func (m *Mock) markVPCPeeringsDeleted(vpcID string) {
-	for _, p := range m.peerings.All() {
+	for id, p := range m.peerings.All() {
 		if p.RequesterVPC == vpcID || p.AccepterVPC == vpcID {
-			p.Status = PeeringStatusDeleted
+			_, _ = m.peerings.Mutate(id, func(pp **peeringData) error {
+				(*pp).Status = PeeringStatusDeleted
+
+				return nil
+			})
 		}
 	}
 }
@@ -629,8 +639,18 @@ func (m *Mock) DescribeVPCs(_ context.Context, ids []string) ([]driver.VPCInfo, 
 	return describeResources(m.vpcs, ids, toVPCInfo), nil
 }
 
+// requestRegion returns the region carried by the request scope, falling back
+// to the mock's configured region.
+func (m *Mock) requestRegion(ctx context.Context) string {
+	if req, ok := scope.FromContext(ctx); ok && req.Region != "" {
+		return req.Region
+	}
+
+	return m.opts.Region
+}
+
 // CreateSubnet creates a new subnet with the given configuration.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	if cfg.VPCID == "" {
 		return nil, errors.Newf(errors.InvalidArgument, "VPC ID is required")
 	}
@@ -661,11 +681,16 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 	id := idgen.GenerateID("subnet-")
 	tags := copyTags(cfg.Tags)
 
+	zone := cfg.AvailabilityZone
+	if zone == "" {
+		zone = m.requestRegion(ctx) + "a"
+	}
+
 	s := &subnetData{
 		ID:               id,
 		VPCID:            cfg.VPCID,
 		CIDRBlock:        cfg.CIDRBlock,
-		AvailabilityZone: cfg.AvailabilityZone,
+		AvailabilityZone: zone,
 		State:            "available",
 		Tags:             tags,
 	}
@@ -1109,14 +1134,11 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 		return err
 	}
 
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
-		return errors.Newf(errors.NotFound, "security group %q not found", groupID)
-	}
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		sg.IngressRules = append(sg.IngressRules, rule)
 
-	sg.IngressRules = append(sg.IngressRules, rule)
-
-	return nil
+		return nil
+	})
 }
 
 // AddEgressRule adds an egress rule to the specified security group.
@@ -1127,52 +1149,56 @@ func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.Secu
 		return err
 	}
 
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
-		return errors.Newf(errors.NotFound, "security group %q not found", groupID)
-	}
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		sg.EgressRules = append(sg.EgressRules, rule)
 
-	sg.EgressRules = append(sg.EgressRules, rule)
-
-	return nil
+		return nil
+	})
 }
 
 // RemoveIngressRule removes a matching ingress rule from the specified security group.
 //
 //nolint:gocritic // hugeParam: rule is passed by value to satisfy the Networking driver interface.
 func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
-		return errors.Newf(errors.NotFound, "security group %q not found", groupID)
-	}
-
-	for i := range sg.IngressRules {
-		if sg.IngressRules[i].Matches(&rule) {
-			sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
-			return nil
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		for i := range sg.IngressRules {
+			if sg.IngressRules[i].Matches(&rule) {
+				sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
+				return nil
+			}
 		}
-	}
 
-	return errors.Newf(errors.NotFound, "ingress rule not found in security group %q", groupID)
+		return errors.Newf(errors.NotFound, "ingress rule not found in security group %q", groupID)
+	})
 }
 
 // RemoveEgressRule removes a matching egress rule from the specified security group.
 //
 //nolint:gocritic // hugeParam: rule is passed by value to satisfy the Networking driver interface.
 func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		for i := range sg.EgressRules {
+			if sg.EgressRules[i].Matches(&rule) {
+				sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
+				return nil
+			}
+		}
+
+		return errors.Newf(errors.NotFound, "egress rule not found in security group %q", groupID)
+	})
+}
+
+// editSecurityGroup applies edit to a clone of the stored group and stores it
+// when edit returns nil.
+func (m *Mock) editSecurityGroup(groupID string, edit func(*sgData) error) error {
+	found, err := m.securityGroups.Mutate(groupID, func(p **sgData) error {
+		return edit(*p)
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "security group %q not found", groupID)
 	}
 
-	for i := range sg.EgressRules {
-		if sg.EgressRules[i].Matches(&rule) {
-			sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
-			return nil
-		}
-	}
-
-	return errors.Newf(errors.NotFound, "egress rule not found in security group %q", groupID)
+	return err
 }
 
 // UpdateVPCTags merges the given tags into the VPC's tag map. Existing keys
@@ -1181,14 +1207,16 @@ func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.S
 // the duration; the new map is built fresh and swapped in atomically so
 // concurrent readers iterating the old map are unaffected.
 func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
-		v.Tags = mergeTagMap(v.Tags, tags)
-		return v
-	}) {
-		return errors.Newf(errors.NotFound, "VPC %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
+			v.Tags = merge(v.Tags)
+			return v
+		}) {
+			return errors.Newf(errors.NotFound, "VPC %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveVPCTags removes the given tag keys from a VPC. Unknown keys are ignored.
@@ -1205,14 +1233,16 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 
 // UpdateSubnetTags merges tags into the subnet's tag map.
 func (m *Mock) UpdateSubnetTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
-		s.Tags = mergeTagMap(s.Tags, tags)
-		return s
-	}) {
-		return errors.Newf(errors.NotFound, "subnet %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.subnets.Update(id, func(s *subnetData) *subnetData {
+			s.Tags = merge(s.Tags)
+			return s
+		}) {
+			return errors.Newf(errors.NotFound, "subnet %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveSubnetTags removes the given tag keys from a subnet.
@@ -1229,14 +1259,16 @@ func (m *Mock) RemoveSubnetTags(_ context.Context, id string, keys []string) err
 
 // UpdateSecurityGroupTags merges tags into the security group's tag map.
 func (m *Mock) UpdateSecurityGroupTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
-		sg.Tags = mergeTagMap(sg.Tags, tags)
-		return sg
-	}) {
-		return errors.Newf(errors.NotFound, "security group %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
+			sg.Tags = merge(sg.Tags)
+			return sg
+		}) {
+			return errors.Newf(errors.NotFound, "security group %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveSecurityGroupTags removes the given tag keys from a security group.

@@ -62,9 +62,9 @@ func (h *Handler) setSecret(w http.ResponseWriter, r *http.Request, name string)
 }
 
 func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, name, version string) {
-	// Disabled, not-yet-valid and expired gating lives in the driver (against
-	// the injected clock, so it is deterministic under a FakeClock) rather than
-	// here, so it maps through writeCErr like every other driver error.
+	// The driver refuses a disabled version, so that maps through writeCErr like
+	// every other driver error. The nbf and exp dates of a secret never block a
+	// get.
 	kv, err := h.kv.GetKeyVaultSecret(r.Context(), vaultFromRequest(r), name, version)
 	if err != nil {
 		writeCErr(w, err)

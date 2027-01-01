@@ -79,31 +79,9 @@ type testIamPermissionsResponse struct {
 // operation is the google.longrunning.Operation envelope used by mutating
 // endpoints. Real GCP returns done=false initially and clients poll; our mock
 // returns done=true immediately so SDKs see completion on the first call.
-type operation struct {
-	Name     string         `json:"name"`
-	Metadata map[string]any `json:"metadata,omitempty"`
-	Done     bool           `json:"done"`
-	Response map[string]any `json:"response,omitempty"`
-	Error    *opError       `json:"error,omitempty"`
-}
-
-// anyTypeKey is the google.protobuf.Any type discriminator in an operation
-// response.
+// anyTypeKey is the field of a google.protobuf.Any that names its type.
 const anyTypeKey = "@type"
 
-// emptyResponse is a delete operation's response, a google.protobuf.Empty Any.
-// The gapic clients' DeleteFunction Wait rejects a done operation without one.
-func emptyResponse() map[string]any {
-	return map[string]any{anyTypeKey: "type.googleapis.com/google.protobuf.Empty"}
-}
-
-type opError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-// generateDownloadURLRequest is the body of the v1
-// functions/{name}:generateDownloadUrl. A zero versionId is the current version.
 type generateDownloadURLRequest struct {
 	VersionID int64Field `json:"versionId"`
 }

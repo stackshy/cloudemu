@@ -1,0 +1,106 @@
+== a queue name that is too short
+400 OutOfRangeInput
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeInput</Code><Message>The specified resource name length is not within the permissible limits.</Message></Error>
+== an invalid queue name
+400 InvalidResourceName
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidResourceName</Code><Message>The specified resource name contains invalid characters.</Message></Error>
+== a queue
+201 -
+
+== the queue again
+204 -
+
+== the queue again with metadata
+409 QueueAlreadyExists
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueAlreadyExists</Code><Message>The specified queue already exists.</Message></Error>
+== metadata of a missing queue
+404 QueueNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueNotFound</Code><Message>queue &#34;ghost&#34; not found</Message></Error>
+== a message to a missing queue
+404 QueueNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueNotFound</Code><Message>queue &#34;ghost&#34; not found</Message></Error>
+== messages of a missing queue
+404 QueueNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueNotFound</Code><Message>queue &#34;ghost&#34; not found</Message></Error>
+== peek a missing queue
+404 QueueNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueNotFound</Code><Message>queue &#34;ghost&#34; not found</Message></Error>
+== clear a missing queue
+404 QueueNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueNotFound</Code><Message>queue &#34;ghost&#34; not found</Message></Error>
+== delete a missing queue
+404 QueueNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>QueueNotFound</Code><Message>queue &#34;ghost&#34; not found</Message></Error>
+== a message with a zero messagettl
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>messagettl is out of range</Message></Error>
+== a message with a messagettl that is no number
+400 InvalidQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidQueryParameterValue</Code><Message>Value for one of the query parameters specified in the request URI is invalid.</Message></Error>
+== messages without numofmessages
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<QueueMessagesList></QueueMessagesList>
+== no messages
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>One of the query parameters specified in the request URI is outside the permissible range.</Message><QueryParameterName>numofmessages</QueryParameterName><QueryParameterValue>0</QueryParameterValue><MinimumAllowed>1</MinimumAllowed><MaximumAllowed>32</MaximumAllowed></Error>
+== too many messages
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>One of the query parameters specified in the request URI is outside the permissible range.</Message><QueryParameterName>numofmessages</QueryParameterName><QueryParameterValue>33</QueryParameterValue><MinimumAllowed>1</MinimumAllowed><MaximumAllowed>32</MaximumAllowed></Error>
+== peek too many messages
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>One of the query parameters specified in the request URI is outside the permissible range.</Message><QueryParameterName>numofmessages</QueryParameterName><QueryParameterValue>33</QueryParameterValue><MinimumAllowed>1</MinimumAllowed><MaximumAllowed>32</MaximumAllowed></Error>
+== delete a message without a receipt
+400 InvalidQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidQueryParameterValue</Code><Message>popreceipt is required</Message></Error>
+== delete a missing message
+404 MessageNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MessageNotFound</Code><Message>message with receipt handle &#34;x&#34; not found</Message></Error>
+== update a message without a receipt
+400 InvalidQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidQueryParameterValue</Code><Message>popreceipt is required</Message></Error>
+== update a message without a visibility timeout
+400 InvalidQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidQueryParameterValue</Code><Message>visibilitytimeout is required</Message></Error>
+== update a message with a negative visibility timeout
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>visibilitytimeout is out of range</Message></Error>
+== update a message with a visibility timeout over seven days
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>visibilitytimeout is out of range</Message></Error>
+== update a message with a visibility timeout that is no number
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>visibilitytimeout is out of range</Message></Error>
+== update a missing message
+404 MessageNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MessageNotFound</Code><Message>message &#34;m&#34; with the specified pop receipt was not found</Message></Error>
+== queues
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<EnumerationResults ServiceEndpoint="https://acct.queue.core.windows.net/"><Queues><Queue><Name>orders</Name></Queue></Queues><NextMarker></NextMarker></EnumerationResults>
+== too many queues
+400 OutOfRangeQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeQueryParameterValue</Code><Message>One of the query parameters specified in the request URI is outside the permissible range.</Message><QueryParameterName>maxresults</QueryParameterName><QueryParameterValue>5001</QueryParameterValue><MinimumAllowed>1</MinimumAllowed><MaximumAllowed>5000</MaximumAllowed></Error>

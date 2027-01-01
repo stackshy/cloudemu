@@ -76,27 +76,28 @@ func (m *Mock) StartLiveTail(ctx context.Context, in *driver.StartLiveTailInput)
 	}
 
 	m.liveTailMu.Lock()
-
-	if len(m.liveTails) >= maxLiveTailSessions {
-		m.liveTailMu.Unlock()
-
-		return nil, errors.Newf(errors.ResourceExhausted,
-			"The maximum number of concurrent Live Tail sessions (%d) has been reached", maxLiveTailSessions)
-	}
-
 	m.liveTails[t.id] = t
 	m.liveTailMu.Unlock()
 
-	started := m.sessions.Start(func(stop context.Context) { m.runLiveTail(ctx, stop.Done(), t) })
-	if !started {
-		m.liveTailMu.Lock()
-		delete(m.liveTails, t.id)
-		m.liveTailMu.Unlock()
+	if m.sessions.Submit(func(stop context.Context) { m.runLiveTail(ctx, stop.Done(), t) }) {
+		return t, nil
+	}
 
+	m.forgetLiveTail(t)
+
+	if m.sessions.Context().Err() != nil {
 		return nil, errors.New(errors.Unavailable, "The service is shutting down")
 	}
 
-	return t, nil
+	return nil, errors.Newf(errors.ResourceExhausted,
+		"The maximum number of concurrent Live Tail sessions (%d) has been reached", maxLiveTailSessions)
+}
+
+func (m *Mock) forgetLiveTail(t *liveTail) {
+	m.liveTailMu.Lock()
+	defer m.liveTailMu.Unlock()
+
+	delete(m.liveTails, t.id)
 }
 
 // Close ends every open Live Tail session: the state it tails is being
@@ -232,9 +233,7 @@ func (m *Mock) runLiveTail(ctx context.Context, stop <-chan struct{}, t *liveTai
 
 	defer func() {
 		ticker.Stop()
-		m.liveTailMu.Lock()
-		delete(m.liveTails, t.id)
-		m.liveTailMu.Unlock()
+		m.forgetLiveTail(t)
 		close(t.out)
 	}()
 

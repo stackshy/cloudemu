@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
@@ -33,11 +34,6 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, rt route
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", serviceIDParam+" is required")
-		return
-	}
-
 	seedService(fields, resourceName(rt.project, rt.location, id))
 
 	res, op, err := h.db.CreateService(r.Context(), &msdriver.Config{
@@ -48,7 +44,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // getService handles GET .../services/{id}.
@@ -71,11 +67,11 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b msdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v msdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -84,7 +80,7 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, rt route)
 	for i := range page.Items {
 		raw, mErr := toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -115,33 +111,13 @@ func (h *Handler) patchService(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // deleteService handles DELETE .../services/{id}. The operation completes inline
 // with no response.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteService(r.Context(), rt.project, rt.location, rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

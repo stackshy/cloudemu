@@ -11,13 +11,14 @@ package sqs
 
 import (
 	"context"
-	"errors"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -40,6 +41,8 @@ const iamService = "sqs"
 // to build the typed exception, and the header for ErrorCode() to resolve to the
 // code they actually check. See errQueryCodeNonExistentQueue.
 const errNonExistentQueue = "QueueDoesNotExist"
+
+const errInvalidParameterValue = "InvalidParameterValue"
 
 // SQS's awsQueryCompatible legacy Query-protocol error codes, carried in the
 // X-Amzn-Query-Error response header alongside each JSON __type (see
@@ -89,11 +92,34 @@ func (h *Handler) senderID(r *http.Request) string {
 	return h.identities.Resolve(r).UserID
 }
 
-// Matches identifies SQS requests by their X-Amz-Target header. SQS shares
-// the same content-type as DynamoDB (application/x-amz-json-1.0) so the
-// header prefix is the only reliable discriminator.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the JSON protocol, the calls of
+// the query protocol, and the queue URL path, where older clients send a
+// query call for that queue.
+func (*Handler) Routes() []server.Route {
+	routes := append(server.QueryRoutes(server.QueryAPI{SigningName: iamService, Version: "2012-11-05"}, claimsAction),
+		server.Route{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}},
+		server.Route{Service: iamService, Match: server.Match{Template: "/{account}/{queue}"}, Owns: func(r *http.Request) bool {
+			return server.IsUnsignedQuery(r) && queuePath.MatchString(r.URL.Path)
+		}},
+	)
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+// queuePath is the path of a queue URL (/<account>/<queue>).
+var queuePath = regexp.MustCompile(`^/\d{12}/[A-Za-z0-9_-]{1,80}(\.fifo)?/?$`)
+
+// claimsAction reports whether a query call that names no service, only
+// action, is SQS's.
+func claimsAction(action string) bool {
+	switch action {
+	case "AddPermission", "RemovePermission": //nolint:goconst // SNS has the permission verbs too
+		return false
+	}
+
+	_, served := queueOps[action]
+
+	return served
 }
 
 // ServeHTTP serves an SQS request in the JSON protocol, or in the query
@@ -161,8 +187,7 @@ func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request) {
 	case "ListMessageMoveTasks":
 		h.listMessageMoveTasks(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, codeUnknownOperation, "unknown operation: "+op))
 	}
 }
 
@@ -177,11 +202,8 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributes(w, req.Attributes, queueAttrOpCreate, req.Attributes[attrFifoQueue] == attrTrue) {
-		return
-	}
-
 	cfg := mqdriver.QueueConfig{
+		Attributes:                    req.Attributes,
 		Name:                          req.QueueName,
 		FIFO:                          req.Attributes[attrFifoQueue] == attrTrue,
 		Tags:                          req.Tags,
@@ -212,6 +234,12 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
+	getter, ok := h.mq.(mqdriver.QueueURLGetter)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetQueueUrl not supported"))
+		return
+	}
+
 	var req struct {
 		QueueName string `json:"QueueName"`
 	}
@@ -220,21 +248,13 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	queues, err := h.mq.ListQueues(r.Context(), "")
+	url, err := getter.GetQueueURL(r.Context(), req.QueueName)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	for i := range queues {
-		if queues[i].Name == req.QueueName {
-			wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, queues[i].URL)})
-			return
-		}
-	}
-
-	wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
-		errNonExistentQueue, errQueryCodeNonExistentQueue, "queue not found: "+req.QueueName)
+	wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, url)})
 }
 
 func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +307,7 @@ func paginateURLs(urls []string, maxResults int, token string) (page []string, n
 	}
 
 	end := len(urls)
-	if maxResults > 0 && start+maxResults < end {
+	if maxResults > 0 && maxResults < end-start {
 		end = start + maxResults
 	}
 
@@ -327,11 +347,6 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if reason := validateSystemAttributes(req.SystemAttributes); reason != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
 		return
 	}
 
@@ -389,7 +404,7 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Pointers let the provider tell an explicit 0 from an omitted field.
-	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{
+	msgs, err := h.receive(r.Context(), mqdriver.ReceiveMessageInput{
 		QueueURL:             req.QueueURL,
 		MaxMessages:          derefInt(req.MaxNumberOfMessages),
 		MaxMessagesSet:       req.MaxNumberOfMessages != nil,
@@ -420,6 +435,20 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{"Messages": out})
+}
+
+// receive receives messages. A long poll that a shutdown ends answers without
+// messages, as one whose wait time is over: the client polls again.
+func (h *Handler) receive(ctx context.Context, input mqdriver.ReceiveMessageInput) ([]mqdriver.Message, error) {
+	waiting, cancel := wire.UntilShutdown(ctx)
+	defer cancel()
+
+	msgs, err := h.mq.ReceiveMessages(waiting, input)
+	if err != nil && waiting.Err() != nil && ctx.Err() == nil {
+		return nil, nil
+	}
+
+	return msgs, err
 }
 
 // buildReceiveEntry shapes one received message into the SQS wire response,
@@ -487,7 +516,7 @@ func (h *Handler) changeMessageVisibility(w http.ResponseWriter, r *http.Request
 // missing queue keeps the standard QueueDoesNotExist mapping.
 func writeReceiptErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ReceiptHandleIsInvalid", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, codeInvalidReceiptHandle))
 		return
 	}
 
@@ -495,6 +524,12 @@ func writeReceiptErr(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Request) {
+	changer, ok := h.mq.(mqdriver.BatchVisibilityChanger)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ChangeMessageVisibilityBatch not supported"))
+		return
+	}
+
 	var req struct {
 		QueueURL string `json:"QueueUrl"`
 		Entries  []struct {
@@ -508,37 +543,22 @@ func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
+	entries := make([]mqdriver.BatchVisibilityEntry, len(req.Entries))
+	for i, e := range req.Entries {
+		entries[i] = mqdriver.BatchVisibilityEntry{ID: e.ID, ReceiptHandle: e.ReceiptHandle, VisibilityTimeout: e.VisibilityTimeout}
 	}
 
-	if !validateBatchEntryIDs(w, ids) {
+	res, err := changer.ChangeVisibilityBatch(r.Context(), req.QueueURL, entries)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	successful := make([]map[string]any, 0, len(req.Entries))
-	failed := make([]map[string]any, 0)
-
-	for i := range req.Entries {
-		err := h.mq.ChangeVisibility(r.Context(), req.QueueURL, req.Entries[i].ReceiptHandle, req.Entries[i].VisibilityTimeout)
-		if err != nil {
-			failed = append(failed, map[string]any{
-				"Id": req.Entries[i].ID, "Code": "ReceiptHandleIsInvalid",
-				"Message": cerrors.Message(err), "SenderFault": true,
-			})
-
-			continue
-		}
-
-		successful = append(successful, map[string]any{"Id": req.Entries[i].ID})
-	}
-
-	wire.WriteJSON(w, map[string]any{"Successful": successful, "Failed": failed})
+	writeEntryResults(w, res)
 }
 
 func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Request) {
-	lister, ok := h.mq.(dlqSourceLister)
+	lister, ok := h.mq.(mqdriver.DeadLetterSourceLister)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ListDeadLetterSourceQueues not supported"))
 		return
@@ -593,22 +613,6 @@ func (h *Handler) sendMessageBatch(w http.ResponseWriter, r *http.Request) {
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
-	}
-
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
-	}
-
-	if !validateBatchEntryIDs(w, ids) {
-		return
-	}
-
-	for i := range req.Entries {
-		if reason := validateSystemAttributes(req.Entries[i].SystemAttributes); reason != "" {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
-			return
-		}
 	}
 
 	bodyByID := make(map[string]string, len(req.Entries))
@@ -695,15 +699,6 @@ func (h *Handler) deleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
-	}
-
-	if !validateBatchEntryIDs(w, ids) {
-		return
-	}
-
 	entries := make([]mqdriver.BatchDeleteEntry, 0, len(req.Entries))
 	for i := range req.Entries {
 		entries = append(entries, mqdriver.BatchDeleteEntry{
@@ -718,6 +713,12 @@ func (h *Handler) deleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeEntryResults(w, res)
+}
+
+// writeEntryResults answers a batch request whose successful entries have only
+// their id.
+func writeEntryResults(w http.ResponseWriter, res *mqdriver.BatchDeleteResult) {
 	successful := make([]map[string]any, 0, len(res.Successful))
 	for i := range res.Successful {
 		successful = append(successful, map[string]any{"Id": res.Successful[i]})
@@ -758,16 +759,8 @@ func batchFailed(failed []mqdriver.BatchSendFailEntry) []map[string]any {
 	return out
 }
 
-// queueTagger is the AWS-specific SQS tagging surface. It's not part of the
-// portable MessageQueue driver, so the handler type-asserts for it.
-type queueTagger interface {
-	TagQueue(ctx context.Context, queueURL string, tags map[string]string) error
-	UntagQueue(ctx context.Context, queueURL string, keys []string) error
-	ListQueueTags(ctx context.Context, queueURL string) (map[string]string, error)
-}
-
 func (h *Handler) tagQueue(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.mq.(queueTagger)
+	tagger, ok := h.mq.(mqdriver.SQSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -791,7 +784,7 @@ func (h *Handler) tagQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) untagQueue(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.mq.(queueTagger)
+	tagger, ok := h.mq.(mqdriver.SQSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -816,7 +809,7 @@ func (h *Handler) untagQueue(w http.ResponseWriter, r *http.Request) {
 
 //nolint:dupl // uniform optional-interface handler shape; distinct SQS operation.
 func (h *Handler) listQueueTags(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.mq.(queueTagger)
+	tagger, ok := h.mq.(mqdriver.SQSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -839,37 +832,8 @@ func (h *Handler) listQueueTags(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, map[string]any{"Tags": tags})
 }
 
-// attrConfigurator is the AWS-specific richer attribute surface (RedrivePolicy,
-// ContentBasedDeduplication, Policy, KmsMasterKeyId) that the numeric-only
-// portable driver cannot express. The handler type-asserts for it.
-type attrConfigurator interface {
-	SetQueueAttributesRaw(ctx context.Context, queueURL string, attrs map[string]string) error
-}
-
-// dlqSourceLister exposes ListDeadLetterSourceQueues (AWS-specific).
-type dlqSourceLister interface {
-	ListDeadLetterSourceQueues(ctx context.Context, dlqURL string) ([]string, error)
-}
-
-// queuePermissioner exposes the SQS AddPermission/RemovePermission access-policy
-// surface (AWS-specific). The handler type-asserts for it.
-type queuePermissioner interface {
-	AddPermission(ctx context.Context, queueURL, label string, accountIDs, actions []string) error
-	RemovePermission(ctx context.Context, queueURL, label string) error
-}
-
-// messageMover exposes the SQS dead-letter-queue redrive surface
-// (StartMessageMoveTask/CancelMessageMoveTask/ListMessageMoveTasks). It is
-// AWS-specific and not part of the portable MessageQueue driver, so the handler
-// type-asserts for it.
-type messageMover interface {
-	StartMessageMoveTask(ctx context.Context, sourceARN, destARN string, maxRate int) (string, error)
-	CancelMessageMoveTask(ctx context.Context, taskHandle string) (int64, error)
-	ListMessageMoveTasks(ctx context.Context, sourceARN string, maxResults int) ([]mqdriver.MessageMoveTask, error)
-}
-
 func (h *Handler) startMessageMoveTask(w http.ResponseWriter, r *http.Request) {
-	mover, ok := h.mq.(messageMover)
+	mover, ok := h.mq.(mqdriver.MessageMover)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "StartMessageMoveTask not supported"))
 		return
@@ -896,7 +860,7 @@ func (h *Handler) startMessageMoveTask(w http.ResponseWriter, r *http.Request) {
 
 //nolint:dupl // uniform optional-interface handler shape; distinct SQS operation.
 func (h *Handler) cancelMessageMoveTask(w http.ResponseWriter, r *http.Request) {
-	mover, ok := h.mq.(messageMover)
+	mover, ok := h.mq.(mqdriver.MessageMover)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "CancelMessageMoveTask not supported"))
 		return
@@ -920,7 +884,7 @@ func (h *Handler) cancelMessageMoveTask(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) listMessageMoveTasks(w http.ResponseWriter, r *http.Request) {
-	mover, ok := h.mq.(messageMover)
+	mover, ok := h.mq.(mqdriver.MessageMover)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ListMessageMoveTasks not supported"))
 		return
@@ -979,23 +943,8 @@ func moveTaskResult(t *mqdriver.MessageMoveTask) map[string]any {
 	return entry
 }
 
-// writeMoveTaskErr maps canonical errors to the SQS message-move error codes.
-func writeMoveTaskErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
-			"UnsupportedOperation", errQueryCodeUnsupportedOperation, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
-}
-
 func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
-	perm, ok := h.mq.(queuePermissioner)
+	perm, ok := h.mq.(mqdriver.SQSPermissions)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "AddPermission not supported"))
 		return
@@ -1021,7 +970,7 @@ func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) removePermission(w http.ResponseWriter, r *http.Request) {
-	perm, ok := h.mq.(queuePermissioner)
+	perm, ok := h.mq.(mqdriver.SQSPermissions)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "RemovePermission not supported"))
 		return
@@ -1168,19 +1117,9 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.mq.GetQueueInfo(r.Context(), req.QueueURL)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if !validateQueueAttributes(w, req.Attributes, queueAttrOpSet, info.FIFO) {
-		return
-	}
-
 	// Prefer the richer AWS-specific setter so RedrivePolicy/ContentBasedDeduplication/
 	// Policy/KmsMasterKeyId are applied (DLQ redrive wiring depends on this).
-	if cfg, ok := h.mq.(attrConfigurator); ok {
+	if cfg, ok := h.mq.(mqdriver.SQSAttributeSetter); ok {
 		if err := cfg.SetQueueAttributesRaw(r.Context(), req.QueueURL, req.Attributes); err != nil {
 			writeErr(w, err)
 			return
@@ -1238,24 +1177,6 @@ func derefInt(p *int) int {
 	}
 
 	return *p
-}
-
-// writeErr maps CloudEmu canonical errors to SQS-shaped HTTP error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, mqdriver.ErrMissingParameter), errors.Is(err, mqdriver.ErrMissingMessageGroupID):
-		wire.WriteJSONError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
-	case errors.Is(err, mqdriver.ErrInvalidMessageContents):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, errNonExistentQueue, errQueryCodeNonExistentQueue, cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "QueueNameExists", errQueryCodeQueueAlreadyExists, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -123,6 +125,68 @@ func TestSDKStageAndCommitBlockList(t *testing.T) {
 
 	if got := e.download(t, "k1"); got != "Hello, block world" {
 		t.Errorf("committed blob = %q, want %q", got, "Hello, block world")
+	}
+}
+
+func TestSDKStageBlockRefusesAnotherIDLength(t *testing.T) {
+	e := newBlobEnv(t)
+	ctx := context.Background()
+	bb := e.blockBlob(t, "/ctr1/k1")
+
+	stage := func(id string) error {
+		_, err := bb.StageBlock(ctx, id, streaming.NopCloser(bytes.NewReader([]byte("x"))), nil)
+
+		return err
+	}
+
+	if err := stage("YQ=="); err != nil {
+		t.Fatalf("first block: %v", err)
+	}
+
+	err := stage("YWJjZGVm")
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidBlobOrBlock" {
+		t.Fatalf("block with a longer ID: want 400 InvalidBlobOrBlock, got %v", err)
+	}
+
+	if err := stage("Yg=="); err != nil {
+		t.Fatalf("block with an ID of the same length: %v", err)
+	}
+
+	if _, err := bb.CommitBlockList(ctx, []string{"YQ==", "Yg=="}, nil); err != nil {
+		t.Fatalf("CommitBlockList: %v", err)
+	}
+}
+
+// Put Blob drops the uncommitted blocks, so they can't be committed and an ID of
+// another length is fine again.
+func TestSDKPutBlobDropsStagedBlocks(t *testing.T) {
+	e := newBlobEnv(t)
+	ctx := context.Background()
+	bb := e.blockBlob(t, "/ctr1/k1")
+
+	if _, err := bb.StageBlock(ctx, "YQ==", streaming.NopCloser(bytes.NewReader([]byte("old"))), nil); err != nil {
+		t.Fatalf("StageBlock: %v", err)
+	}
+
+	if _, err := bb.Upload(ctx, streaming.NopCloser(bytes.NewReader([]byte("whole"))), nil); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+
+	_, err := bb.CommitBlockList(ctx, []string{"YQ=="}, nil)
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidBlockList" {
+		t.Fatalf("commit of a dropped block: want 400 InvalidBlockList, got %v", err)
+	}
+
+	if _, err := bb.StageBlock(ctx, "YWJjZGVm", streaming.NopCloser(bytes.NewReader([]byte("new"))), nil); err != nil {
+		t.Fatalf("block with a longer ID after Put Blob: %v", err)
+	}
+
+	if got := e.download(t, "k1"); got != "whole" {
+		t.Errorf("blob = %q, want %q", got, "whole")
 	}
 }
 

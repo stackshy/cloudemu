@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // md5DigestLen is the length of a raw MD5 digest in bytes.
@@ -23,12 +25,12 @@ func checkContentMD5(w http.ResponseWriter, h http.Header, body []byte) bool {
 
 	want, err := base64.StdEncoding.DecodeString(sent)
 	if err != nil || len(want) != md5DigestLen {
-		writeError(w, http.StatusBadRequest, "InvalidDigest", "The Content-MD5 you specified was invalid.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidDigest", "The Content-MD5 you specified was invalid."))
 		return false
 	}
 
 	if !bytes.Equal(want, md5Sum(body)) {
-		writeError(w, http.StatusBadRequest, "BadDigest", "The Content-MD5 you specified did not match what we received.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "BadDigest", "The Content-MD5 you specified did not match what we received."))
 		return false
 	}
 

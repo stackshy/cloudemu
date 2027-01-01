@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -39,7 +41,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 		t.Fatalf("publish layer: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -80,6 +82,22 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	}
 }
 
+// TestSnapshotKeepsSavedCode: a snapshot without bodies keeps the code that is
+// saved already.
+func TestSnapshotKeepsSavedCode(t *testing.T) {
+	m := newEngineMock(newFakeEngine())
+
+	if _, err := m.CreateFunction(t.Context(), driver.FunctionConfig{
+		Name: "kept", Runtime: "python312", Handler: "h", Code: []byte("zip"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := snapshottest.KeepsSaved(t.Context(), m); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestSnapshotFunctionSource checks that the deployment package survives a
 // restore, except in a metadata-only snapshot, and that an update replaces it
 // only when it carries code.
@@ -96,16 +114,16 @@ func TestSnapshotFunctionSource(t *testing.T) {
 			t.Fatalf("update: %v", err)
 		}
 
-		if got, err := src.FunctionSource("fn1"); err != nil || string(got) != step.want {
+		if got, err := src.FunctionSource(ctx, "fn1"); err != nil || string(got) != step.want {
 			t.Fatalf("source after update %q = %q, %v, want %q", step.code, got, err, step.want)
 		}
 	}
 
-	got, _ := src.FunctionSource("fn1")
+	got, _ := src.FunctionSource(ctx, "fn1")
 	got[0] = 'X'
 
 	for assets, want := range map[bool]string{true: "two", false: ""} {
-		raw, err := src.Snapshot(ctx, assets)
+		raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: assets})
 		if err != nil {
 			t.Fatalf("snapshot: %v", err)
 		}
@@ -115,19 +133,19 @@ func TestSnapshotFunctionSource(t *testing.T) {
 			t.Fatalf("restore: %v", err)
 		}
 
-		restored, err := dst.FunctionSource("fn1")
+		restored, err := dst.FunctionSource(ctx, "fn1")
 		if string(restored) != want || cerrors.IsNotFound(err) != (want == "") {
 			t.Errorf("assets %v: source = %q, %v, want %q", assets, restored, err, want)
 		}
 	}
 
-	if _, err := src.FunctionSource("none"); !cerrors.IsNotFound(err) {
+	if _, err := src.FunctionSource(ctx, "none"); !cerrors.IsNotFound(err) {
 		t.Errorf("source of a missing function: %v, want NotFound", err)
 	}
 
-	src.DropFunctionSource("fn1")
+	src.dropSource("fn1")
 
-	if _, err := src.FunctionSource("fn1"); !cerrors.IsNotFound(err) {
+	if _, err := src.FunctionSource(ctx, "fn1"); !cerrors.IsNotFound(err) {
 		t.Errorf("source after a drop: %v, want NotFound", err)
 	}
 }

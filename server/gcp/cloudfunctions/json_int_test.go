@@ -39,11 +39,13 @@ func send(t *testing.T, method, url, body string) (status int, reply string) {
 // integer may be sent as a number or a string. An int64 is returned as a string
 // and an int32 as a number.
 func TestIntegersAcceptNumbersAndStrings(t *testing.T) {
-	ts, _ := newUploadServer(t)
+	ts, _, cloud := newUploadCloud(t)
+	// Without Cloud Storage the named object and generation are not read.
+	cloud.CloudFunctions.SetObjects(nil)
 
 	for id, value := range map[string]string{"num": `123`, "str": `"123"`, "exp": `1.23e2`, "expstr": `"123.0"`} {
 		code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId="+id,
-			`{"buildConfig":{"runtime":"nodejs22","entryPoint":"h","source":{"storageSource":{"bucket":"b","object":"o",`+
+			`{"buildConfig":{"runtime":"nodejs22","entryPoint":"h","source":{"storageSource":{"bucket":"sources","object":"o",`+
 				`"generation":`+value+`}}},"serviceConfig":{"timeoutSeconds":`+value+`,"maxInstanceCount":`+value+`}}`)
 		if code != http.StatusOK {
 			t.Errorf("v2 create with %s = %d %s", value, code, body)

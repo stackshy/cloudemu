@@ -1,13 +1,19 @@
 package synapse
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/stackshy/cloudemu/v2/services/synapse/driver"
+)
 
 // ARM resource type strings reported in response bodies.
 const (
-	armTypeWorkspace   = providerName + "/workspaces"
-	armTypeSQLPool     = providerName + "/workspaces/sqlPools"
-	armTypeBigDataPool = providerName + "/workspaces/bigDataPools"
-	armTypeIntRuntime  = providerName + "/workspaces/integrationRuntimes"
+	armTypeWorkspace    = providerName + "/workspaces"
+	armTypeSQLPool      = providerName + "/workspaces/sqlPools"
+	armTypeBigDataPool  = providerName + "/workspaces/bigDataPools"
+	armTypeIntRuntime   = providerName + "/workspaces/integrationRuntimes"
+	armTypeSQLControl   = providerName + "/workspaces/managedIdentitySqlControlSettings"
+	armTypeFirewallRule = providerName + "/workspaces/firewallRules"
 )
 
 // listEnvelope is the ARM {value:[...]} collection response. nextLink is omitted:
@@ -28,12 +34,11 @@ type workspaceRequest struct {
 }
 
 type workspaceReqProps struct {
-	DefaultDataLakeStorage        *dataLakeStorage `json:"defaultDataLakeStorage,omitempty"`
-	SQLAdministratorLogin         string           `json:"sqlAdministratorLogin,omitempty"`
-	SQLAdministratorLoginPassword string           `json:"sqlAdministratorLoginPassword,omitempty"`
-	ManagedResourceGroupName      string           `json:"managedResourceGroupName,omitempty"`
-	ManagedVirtualNetwork         string           `json:"managedVirtualNetwork,omitempty"`
-	PublicNetworkAccess           string           `json:"publicNetworkAccess,omitempty"`
+	DefaultDataLakeStorage   *dataLakeStorage `json:"defaultDataLakeStorage,omitempty"`
+	SQLAdministratorLogin    string           `json:"sqlAdministratorLogin,omitempty"`
+	ManagedResourceGroupName string           `json:"managedResourceGroupName,omitempty"`
+	ManagedVirtualNetwork    string           `json:"managedVirtualNetwork,omitempty"`
+	PublicNetworkAccess      string           `json:"publicNetworkAccess,omitempty"`
 }
 
 type dataLakeStorage struct {
@@ -103,6 +108,25 @@ type sqlPoolRespProps struct {
 	MaxSizeBytes       *int64 `json:"maxSizeBytes,omitempty"`
 	CreateMode         string `json:"createMode,omitempty"`
 	StorageAccountType string `json:"storageAccountType,omitempty"`
+}
+
+// sqlPoolSettingResponse is a transparentDataEncryption or geoBackupPolicies
+// resource; each uses one of the two properties.
+type sqlPoolSettingResponse struct {
+	ID         string              `json:"id"`
+	Name       string              `json:"name"`
+	Type       string              `json:"type"`
+	Location   string              `json:"location"`
+	Properties sqlPoolSettingProps `json:"properties"`
+}
+
+type sqlPoolSettingRequest struct {
+	Properties sqlPoolSettingProps `json:"properties"`
+}
+
+type sqlPoolSettingProps struct {
+	Status driver.SettingState `json:"status,omitempty"` // transparentDataEncryption
+	State  driver.SettingState `json:"state,omitempty"`  // geoBackupPolicies
 }
 
 // --- Big Data (Spark) pools ---
@@ -182,4 +206,61 @@ type integrationRuntimeStatusProps struct {
 	Type            string `json:"type"`
 	State           string `json:"state"`
 	DataFactoryName string `json:"dataFactoryName,omitempty"`
+}
+
+// --- Managed identity SQL control setting ---
+
+type sqlControlRequest struct {
+	Properties struct {
+		Grant struct {
+			DesiredState driver.SettingState `json:"desiredState"`
+		} `json:"grantSqlControlToManagedIdentity"`
+	} `json:"properties"`
+}
+
+type sqlControlResponse struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Type       string          `json:"type"`
+	Properties sqlControlProps `json:"properties"`
+}
+
+type sqlControlProps struct {
+	Grant sqlControlGrant `json:"grantSqlControlToManagedIdentity"`
+}
+
+type sqlControlGrant struct {
+	DesiredState driver.SettingState `json:"desiredState"`
+	ActualState  driver.SettingState `json:"actualState"`
+}
+
+// --- IP firewall rules ---
+
+type firewallRuleProps struct {
+	StartIPAddress string `json:"startIpAddress"`
+	EndIPAddress   string `json:"endIpAddress"`
+}
+
+type firewallRuleRequest struct {
+	Properties firewallRuleProps `json:"properties"`
+}
+
+type firewallRuleRespProps struct {
+	firewallRuleProps
+	ProvisioningState string `json:"provisioningState"`
+}
+
+type firewallRuleResponse struct {
+	ID         string                `json:"id"`
+	Name       string                `json:"name"`
+	Type       string                `json:"type"`
+	Properties firewallRuleRespProps `json:"properties"`
+}
+
+type replaceAllFirewallRulesRequest struct {
+	IPFirewallRules map[string]firewallRuleProps `json:"ipFirewallRules"`
+}
+
+type replaceAllFirewallRulesResponse struct {
+	OperationID string `json:"operationId"`
 }

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -24,7 +25,8 @@ import (
 func gen2Fixture(t *testing.T) (string, *cloudfunctions2.Service, *cloudfunctionsv1.Service) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	seedSource(t, cloud)
 	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
 
 	ts := httptest.NewServer(srv)
@@ -84,7 +86,7 @@ func TestGen2InvokeThroughDriver(t *testing.T) {
 			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
-				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},
+				StorageSource: &cloudfunctions2.StorageSource{Bucket: "sources", Object: "o.zip"},
 			},
 		},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "512M", TimeoutSeconds: 120},

@@ -1,14 +1,15 @@
 package gcp_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	rmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
@@ -16,7 +17,7 @@ func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
 	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 
-	created, err := cloud.ResourceManager.Create(&resourcemanager.Project{ID: "build-sa-test"})
+	created, err := cloud.ResourceManager.CreateProject(context.Background(), &rmdriver.CreateProjectInput{ID: "build-sa-test"})
 	if err != nil {
 		t.Fatalf("Create project: %v", err)
 	}
@@ -24,7 +25,7 @@ func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
 	// The account is named after the project number, also when the request names
 	// the project by its ID.
 	for project, number := range map[string]string{
-		"cloudemu":     resourcemanager.ImplicitNumber,
+		"cloudemu":     rmdriver.DefaultProjectNumber,
 		created.ID:     created.Number,
 		created.Number: created.Number,
 		"987654321098": "987654321098",

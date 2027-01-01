@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -13,29 +14,31 @@ const latestVersion = "$LATEST"
 
 // PublishVersion snapshots the current function state as an immutable generation.
 func (m *Mock) PublishVersion(_ context.Context, functionName, description string) (*driver.FunctionVersion, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	var verStr, sha string
 
-	key, fd, err := m.lookup(functionName)
+	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
+
+	key, _, err := m.lookup(functionName)
 	if err != nil {
 		return nil, err
 	}
 
-	verNum := fd.nextVersion
-	fd.nextVersion++
+	if !m.funcs.Update(key, func(fd funcData) funcData {
+		verStr = strconv.Itoa(fd.nextVersion)
+		sha = codeSHA(&fd.info)
 
-	verStr := strconv.Itoa(verNum)
-	sha := codeSHA(&fd.info)
-	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
+		fd.nextVersion++
+		fd.versions = append(fd.versions, &versionData{
+			config:    snapshotConfig(&fd.info),
+			version:   verStr,
+			codeSHA:   sha,
+			createdAt: now,
+		})
 
-	vd := &versionData{
-		config:    snapshotConfig(&fd.info),
-		version:   verStr,
-		codeSHA:   sha,
-		createdAt: now,
+		return fd
+	}) {
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
 	}
-	fd.versions = append(fd.versions, vd)
-	m.funcs.Set(key, fd)
 
 	return &driver.FunctionVersion{
 		FunctionName: functionName,

@@ -4,6 +4,7 @@ package tablestorage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -12,11 +13,16 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
-// Compile-time check that Mock implements driver.TableStorage.
-var _ driver.TableStorage = (*Mock)(nil)
+// Compile-time checks: Mock implements driver.TableStorage and saves its state.
+var (
+	_ driver.TableStorage    = (*Mock)(nil)
+	_ snapshot.Snapshottable = (*Mock)(nil)
+)
 
 // timestampProp and etagProp are the reserved system properties Table Storage
 // injects on read. They are never persisted from a caller-supplied entity.
@@ -34,6 +40,10 @@ const (
 	// edmInt64 is the OData type for a 64-bit integer, which Azure encodes on the
 	// wire as a JSON string alongside an odataTypeSuffix companion.
 	edmInt64 = "Edm.Int64"
+
+	// edmDouble marks a JSON number as floating point even when its value is
+	// whole and its canonical JSON representation has no decimal point.
+	edmDouble = "Edm.Double"
 )
 
 // storedEntity is one row plus its server-maintained system properties.
@@ -94,8 +104,8 @@ func makeETag(ts time.Time) string {
 
 // CreateTable creates a new empty table.
 func (m *Mock) CreateTable(_ context.Context, name string) error {
-	if name == "" {
-		return errors.New(errors.InvalidArgument, "table name is required")
+	if _, table := storagedriver.SplitAzureContainerKey(name); !storagedriver.ValidAzureTableName(table) {
+		return errors.NewReason(errors.InvalidArgument, "InvalidResourceName", "The specified resource name contains invalid characters.")
 	}
 
 	m.mu.Lock()
@@ -106,6 +116,22 @@ func (m *Mock) CreateTable(_ context.Context, name string) error {
 	}
 
 	m.tables[name] = &tableData{entities: make(map[string]*storedEntity)}
+
+	return nil
+}
+
+// CheckTable returns ErrTableNotFound unless the table exists.
+func (m *Mock) CheckTable(_ context.Context, name string) error {
+	_, err := m.table(name)
+
+	return err
+}
+
+// CheckTableACL refuses Get and Set Table ACL on a missing table.
+func (m *Mock) CheckTableACL(_ context.Context, name string) error {
+	if _, err := m.table(name); err != nil {
+		return errors.NewReason(errors.NotFound, "TableNotFound", "The table specified does not exist.")
+	}
 
 	return nil
 }
@@ -253,6 +279,10 @@ func (m *Mock) updateLocked(
 
 // DeleteEntity removes an entity, honoring the If-Match precondition.
 func (m *Mock) DeleteEntity(_ context.Context, table, partitionKey, rowKey, ifMatch string) error {
+	if err := requireDeleteIfMatch(ifMatch); err != nil {
+		return err
+	}
+
 	td, err := m.table(table)
 	if err != nil {
 		return err
@@ -282,6 +312,16 @@ func deleteLocked(td *tableData, partitionKey, rowKey, ifMatch string) error {
 	return nil
 }
 
+// requireDeleteIfMatch rejects an unconditional delete. Azure requires an
+// If-Match header; "*" is the explicit wildcard for an unconditional delete.
+func requireDeleteIfMatch(ifMatch string) error {
+	if ifMatch == "" {
+		return errors.New(errors.InvalidArgument, "the If-Match header is required for Delete Entity")
+	}
+
+	return nil
+}
+
 // checkIfMatch enforces an If-Match precondition. An empty or "*" value matches
 // unconditionally; any other value must equal the current ETag or the operation
 // fails with 412 UpdateConditionNotSatisfied.
@@ -291,7 +331,7 @@ func checkIfMatch(currentETag, ifMatch string) error {
 	}
 
 	if ifMatch != currentETag {
-		return errors.New(errors.FailedPrecondition, "the update condition specified in the request was not satisfied")
+		return errors.New(errors.Aborted, "the update condition specified in the request was not satisfied")
 	}
 
 	return nil
@@ -336,23 +376,46 @@ func sanitize(e driver.Entity) driver.Entity {
 func coerceEDMTypes(e driver.Entity) {
 	for k, v := range e {
 		edmType, _ := e[k+odataTypeSuffix].(string)
-		if edmType != edmInt64 {
-			continue
-		}
 
-		s, ok := v.(string)
-		if !ok {
-			continue
-		}
+		switch edmType {
+		case edmInt64:
+			s, ok := v.(string)
+			if !ok {
+				continue
+			}
 
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			e[k] = n
+			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+				e[k] = n
+			}
+		case edmDouble:
+			if n, ok := edmDoubleValue(v); ok {
+				e[k] = n
+			}
 		}
 	}
 }
 
+func edmDoubleValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := strconv.ParseFloat(n.String(), 64)
+
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
 // QueryEntities returns a page of entities matching opts, ordered by
-// (PartitionKey, RowKey), honoring the OData $filter, a partition restriction,
+// (PartitionKey, RowKey), honoring the OData $filter, a partition or key restriction,
 // $top, $select and a continuation position.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
@@ -396,16 +459,23 @@ func (td *tableData) sortedEntities() []*storedEntity {
 	return out
 }
 
+const maxQueryPageSize = 1000
+
 // page applies partition restriction, filter, continuation, $top and $select
 // to the ordered entities, returning one result page.
 func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) driver.QueryResult {
+	limit := opts.Top
+	if limit <= 0 || limit > maxQueryPageSize {
+		limit = maxQueryPageSize
+	}
+
 	var res driver.QueryResult
 
 	for _, se := range ordered {
 		pk := asString(se.props["PartitionKey"])
 		rk := asString(se.props["RowKey"])
 
-		if opts.PartitionKey != "" && pk != opts.PartitionKey {
+		if !inScope(opts, pk, rk) {
 			continue
 		}
 
@@ -417,7 +487,7 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 			continue
 		}
 
-		if opts.Top > 0 && len(res.Entities) == opts.Top {
+		if len(res.Entities) == limit {
 			res.NextPartitionKey = pk
 			res.NextRowKey = rk
 
@@ -428,6 +498,15 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 	}
 
 	return res
+}
+
+// inScope reports whether opts asks for the entity with these keys at all.
+func inScope(opts *driver.QueryOptions, pk, rk string) bool {
+	if opts.PartitionKey != "" && pk != opts.PartitionKey {
+		return false
+	}
+
+	return opts.Within == nil || opts.Within.Contains(pk, rk)
 }
 
 // afterContinuation reports whether (pk, rk) sorts at or after the continuation
@@ -444,8 +523,27 @@ func afterContinuation(pk, rk, nextPK, nextRK string) bool {
 	return rk >= nextRK
 }
 
+// maxBatchOps is the Table service limit of operations per change set.
+const maxBatchOps = 100
+
 // ApplyBatch atomically applies an entity group transaction.
 func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp) ([]driver.BatchResult, error) {
+	if len(ops) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "empty change set")
+	}
+
+	if len(ops) > maxBatchOps {
+		return nil, errors.New(errors.InvalidArgument, "change set exceeds 100 operations")
+	}
+
+	if err := checkBatchEntities(ops); err != nil {
+		return nil, err
+	}
+
+	if err := checkBatchDeleteIfMatch(ops); err != nil {
+		return nil, err
+	}
+
 	td, err := m.table(table)
 	if err != nil {
 		return nil, err
@@ -467,13 +565,52 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 		if opErr != nil {
 			td.entities = snapshot
 
-			return nil, &driver.BatchError{Index: i, Err: opErr}
+			return nil, errors.WithDetail(opErr, driver.BatchFailure{Index: i})
 		}
 
 		results[i] = driver.BatchResult{ETag: etag}
 	}
 
 	return results, nil
+}
+
+// checkBatchEntities enforces the rules of an entity group transaction: every op
+// targets the same partition, and an entity appears at most once.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/performing-entity-group-transactions
+func checkBatchEntities(ops []driver.BatchOp) error {
+	seen := make(map[string]struct{}, len(ops))
+
+	for i := range ops {
+		if ops[i].PartitionKey != ops[0].PartitionKey {
+			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchPartitions,
+				"all commands in a batch transaction must operate on the same partition key")
+		}
+
+		if _, dup := seen[ops[i].RowKey]; dup {
+			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchDuplicate,
+				"an entity can appear only once in a batch transaction")
+		}
+
+		seen[ops[i].RowKey] = struct{}{}
+	}
+
+	return nil
+}
+
+// checkBatchDeleteIfMatch rejects a change set whose delete omits If-Match. The
+// returned BatchFailure identifies the offending operation before any op runs.
+func checkBatchDeleteIfMatch(ops []driver.BatchOp) error {
+	for i := range ops {
+		if ops[i].Type != driver.BatchDelete {
+			continue
+		}
+
+		if err := requireDeleteIfMatch(ops[i].IfMatch); err != nil {
+			return errors.WithDetail(err, driver.BatchFailure{Index: i})
+		}
+	}
+
+	return nil
 }
 
 // applyOp applies a single batch op; td.mu must be held.
@@ -517,4 +654,182 @@ func (se *storedEntity) clone() *storedEntity {
 func asString(v any) string {
 	s, _ := v.(string)
 	return s
+}
+
+// tableStorageSnapshot is the full state of the Table Storage mock. LastTS
+// travels with it so an entity written after a restore gets a later Timestamp,
+// and so a new etag, than every earlier one, whatever the clock says.
+type tableStorageSnapshot struct {
+	Tables map[string]tableSnapshot `json:"tables,omitempty"`
+	LastTS time.Time                `json:"lastTs"`
+}
+
+type tableSnapshot struct {
+	Entities map[string]entitySnapshot `json:"entities,omitempty"` // by entityKey
+}
+
+type entitySnapshot struct {
+	Properties map[string]json.RawMessage `json:"properties"`
+	// Types names the Go type of each property a plain JSON decode would
+	// change, such as an Edm.Int64 beyond the integers a float64 holds.
+	Types     map[string]string `json:"types,omitempty"`
+	Timestamp time.Time         `json:"timestamp"`
+	ETag      string            `json:"etag"`
+}
+
+// Types an entitySnapshot names.
+const (
+	typeInt   = "int"
+	typeInt32 = "int32"
+	typeInt64 = "int64"
+	typeTime  = "time"
+	typeBytes = "bytes"
+)
+
+// Snapshot captures every table and its entities. IncludeBodies is unused: an
+// entity is a row, not an object body.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	snap := tableStorageSnapshot{Tables: make(map[string]tableSnapshot, len(m.tables))}
+
+	for name, td := range m.tables {
+		ts, err := td.snapshot()
+		if err != nil {
+			return nil, fmt.Errorf("tablestorage: snapshot table %s: %w", name, err)
+		}
+
+		snap.Tables[name] = ts
+	}
+
+	// Read last, so it is no earlier than the Timestamp of any saved entity.
+	m.tsMu.Lock()
+	snap.LastTS = m.lastTS
+	m.tsMu.Unlock()
+
+	return snapshot.Encoded(snap)
+}
+
+// Restore rebuilds every table with the same entities, Timestamps and etags.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	var snap tableStorageSnapshot
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
+		return fmt.Errorf("tablestorage: parse snapshot: %w", err)
+	}
+
+	tables := make(map[string]*tableData, len(snap.Tables))
+
+	for name, ts := range snap.Tables {
+		td, err := ts.restore()
+		if err != nil {
+			return fmt.Errorf("tablestorage: restore table %s: %w", name, err)
+		}
+
+		tables[name] = td
+	}
+
+	m.tsMu.Lock()
+	m.lastTS = snap.LastTS
+	m.tsMu.Unlock()
+
+	m.mu.Lock()
+	m.tables = tables
+	m.mu.Unlock()
+
+	return nil
+}
+
+func (td *tableData) snapshot() (tableSnapshot, error) {
+	td.mu.RLock()
+	defer td.mu.RUnlock()
+
+	out := tableSnapshot{Entities: make(map[string]entitySnapshot, len(td.entities))}
+
+	for key, se := range td.entities {
+		es := entitySnapshot{
+			Properties: make(map[string]json.RawMessage, len(se.props)), Types: map[string]string{},
+			Timestamp: se.timestamp, ETag: se.etag,
+		}
+
+		for name, v := range se.props {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return tableSnapshot{}, fmt.Errorf("property %s: %w", name, err)
+			}
+
+			es.Properties[name] = raw
+
+			if t := typeOf(v); t != "" {
+				es.Types[name] = t
+			}
+		}
+
+		out.Entities[key] = es
+	}
+
+	return out, nil
+}
+
+func (ts tableSnapshot) restore() (*tableData, error) {
+	td := &tableData{entities: make(map[string]*storedEntity, len(ts.Entities))}
+
+	for key, es := range ts.Entities {
+		props := make(driver.Entity, len(es.Properties))
+
+		for name, raw := range es.Properties {
+			v, err := decodeProperty(es.Types[name], raw)
+			if err != nil {
+				return nil, fmt.Errorf("property %s: %w", name, err)
+			}
+
+			props[name] = v
+		}
+
+		td.entities[key] = &storedEntity{props: props, timestamp: es.Timestamp, etag: es.ETag}
+	}
+
+	return td, nil
+}
+
+// typeOf names the type of a property value, or "" when JSON keeps it.
+func typeOf(v any) string {
+	switch v.(type) {
+	case int:
+		return typeInt
+	case int32:
+		return typeInt32
+	case int64:
+		return typeInt64
+	case time.Time:
+		return typeTime
+	case []byte:
+		return typeBytes
+	default:
+		return ""
+	}
+}
+
+func decodeProperty(typ string, raw json.RawMessage) (any, error) {
+	switch typ {
+	case typeInt:
+		return decodeAs[int](raw)
+	case typeInt32:
+		return decodeAs[int32](raw)
+	case typeInt64:
+		return decodeAs[int64](raw)
+	case typeTime:
+		return decodeAs[time.Time](raw)
+	case typeBytes:
+		return decodeAs[[]byte](raw)
+	default:
+		return decodeAs[any](raw)
+	}
+}
+
+func decodeAs[T any](raw json.RawMessage) (any, error) {
+	var v T
+	err := json.Unmarshal(raw, &v)
+
+	return v, err
 }

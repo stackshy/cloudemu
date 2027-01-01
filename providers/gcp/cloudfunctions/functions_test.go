@@ -205,7 +205,7 @@ func TestUpdateFunction(t *testing.T) {
 		wantErr   bool
 		errSubstr string
 	}{
-		{name: "update memory and runtime", funcName: "f1", cfg: driver.FunctionConfig{Runtime: "go122", Memory: 512}},
+		{name: "update memory and runtime", funcName: "f1", cfg: driver.FunctionConfig{Runtime: "go126", Memory: 512}},
 		{name: "not found", funcName: "missing", cfg: driver.FunctionConfig{Memory: 256}, wantErr: true, errSubstr: "not found"},
 	}
 
@@ -218,7 +218,7 @@ func TestUpdateFunction(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.errSubstr)
 			default:
 				require.NoError(t, err)
-				assert.Equal(t, "go122", info.Runtime)
+				assert.Equal(t, "go126", info.Runtime)
 				assert.Equal(t, 512, info.Memory)
 				assert.Equal(t, 30, info.Timeout) // unchanged
 			}

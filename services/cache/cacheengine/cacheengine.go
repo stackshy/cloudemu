@@ -27,13 +27,20 @@ func IsRedisFamily(engine string) bool {
 // engine is supported, overriding the synthetic endpoint with the real
 // host:port a client connects to. No-op otherwise.
 func Provision(ctx context.Context, engine config.CacheEngine, info *cachedriver.CacheInfo) error {
+	return ProvisionWithToken(ctx, engine, info, "")
+}
+
+// ProvisionWithToken is Provision for a cache that asks its clients for a
+// token. An empty token means none.
+func ProvisionWithToken(ctx context.Context, engine config.CacheEngine, info *cachedriver.CacheInfo, token string) error {
 	if engine == nil || !IsRedisFamily(info.Engine) {
 		return nil
 	}
 
 	res, err := engine.Provision(ctx, config.CacheProvisionRequest{
-		CacheID: info.Name,
-		Engine:  info.Engine,
+		CacheID:   info.Name,
+		Engine:    info.Engine,
+		AuthToken: token,
 	})
 	if err != nil {
 		return cerrors.Newf(cerrors.Internal, "provision cache engine: %v", err)
@@ -55,4 +62,15 @@ func Deprovision(ctx context.Context, engine config.CacheEngine, info *cachedriv
 	}
 
 	return nil
+}
+
+// Release is Deprovision for a resource whose record is already deleted: the
+// delete stands whatever the engine does, so a failure goes to failed (see
+// config.Options.EngineTeardownFailed) and not to the caller. It runs after the
+// provider lock is released and also when the client of the delete is gone. The
+// caller holds the resource's engine key, so a create of the same name waits.
+func Release(ctx context.Context, engine config.CacheEngine, info *cachedriver.CacheInfo, failed func(id string, err error)) {
+	if err := Deprovision(context.WithoutCancel(ctx), engine, info); err != nil {
+		failed(info.Name, err)
+	}
 }

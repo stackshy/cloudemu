@@ -107,8 +107,8 @@ func (m *Mock) planTagAccessor(planID string) tagAccessor {
 	}
 }
 
-// detectorTagAccessor returns a tagAccessor for a detector, holding the detector
-// lock across the whole read-modify-write.
+// detectorTagAccessor returns a tagAccessor for a detector; an update is one
+// atomic edit of the detector.
 func (m *Mock) detectorTagAccessor(detectorID string) tagAccessor {
 	return tagAccessor{
 		read: func() (map[string]string, bool) {
@@ -117,23 +117,16 @@ func (m *Mock) detectorTagAccessor(detectorID string) tagAccessor {
 				return nil, false
 			}
 
-			dd.mu.RLock()
-			defer dd.mu.RUnlock()
-
 			return copyTags(dd.detector.Tags), true
 		},
 		update: func(mutate func(map[string]string) map[string]string) bool {
-			dd, ok := m.detectors.Get(detectorID)
-			if !ok {
-				return false
-			}
+			found, _ := m.detectors.Mutate(detectorID, func(cur **detectorData) error {
+				(*cur).detector.Tags = mutate(copyTags((*cur).detector.Tags))
 
-			dd.mu.Lock()
-			defer dd.mu.Unlock()
+				return nil
+			})
 
-			dd.detector.Tags = mutate(copyTags(dd.detector.Tags))
-
-			return true
+			return found
 		},
 	}
 }
@@ -164,9 +157,6 @@ func (m *Mock) readChildTags(detectorID, kind, id string) (map[string]string, bo
 		return nil, false
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	switch kind {
 	case kindIPSet:
 		if r, found := dd.ipSets[id]; found {
@@ -193,9 +183,8 @@ func (m *Mock) readChildTags(detectorID, kind, id string) (map[string]string, bo
 	return nil, false
 }
 
-// updateChildTags applies mutate to a child resource's tags atomically under the
-// detector lock (read current, mutate, write back in one hold), so concurrent
-// tag updates cannot lose each other's writes.
+// updateChildTags applies mutate to a child resource's tags in one atomic edit
+// of the detector, so concurrent tag updates cannot lose each other's writes.
 //
 //nolint:gocyclo // one arm per taggable per-detector child resource type; large by API design.
 func (m *Mock) updateChildTags(detectorID, kind, id string, mutate func(map[string]string) map[string]string) bool {
@@ -204,48 +193,51 @@ func (m *Mock) updateChildTags(detectorID, kind, id string, mutate func(map[stri
 		return false
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	changed := false
 
-	switch kind {
-	case kindIPSet:
-		if r, found := dd.ipSets[id]; found {
-			r.Tags = mutate(copyTags(r.Tags))
-			dd.ipSets[id] = r
+	_ = m.editDetector(dd, func(cur *detectorData) error {
+		switch kind {
+		case kindIPSet:
+			if r, found := cur.ipSets[id]; found {
+				r.Tags = mutate(copyTags(r.Tags))
+				cur.ipSets[id] = r
 
-			return true
+				changed = true
+			}
+		case kindThreatIntelSet:
+			if r, found := cur.threatIS[id]; found {
+				r.Tags = mutate(copyTags(r.Tags))
+				cur.threatIS[id] = r
+
+				changed = true
+			}
+		case kindThreatEntitySet:
+			if r, found := cur.threatES[id]; found {
+				r.Tags = mutate(copyTags(r.Tags))
+				cur.threatES[id] = r
+
+				changed = true
+			}
+		case kindTrustedEntitySet:
+			if r, found := cur.trustES[id]; found {
+				r.Tags = mutate(copyTags(r.Tags))
+				cur.trustES[id] = r
+
+				changed = true
+			}
+		case kindFilter:
+			if r, found := cur.filters[id]; found {
+				r.Tags = mutate(copyTags(r.Tags))
+				cur.filters[id] = r
+
+				changed = true
+			}
 		}
-	case kindThreatIntelSet:
-		if r, found := dd.threatIS[id]; found {
-			r.Tags = mutate(copyTags(r.Tags))
-			dd.threatIS[id] = r
 
-			return true
-		}
-	case kindThreatEntitySet:
-		if r, found := dd.threatES[id]; found {
-			r.Tags = mutate(copyTags(r.Tags))
-			dd.threatES[id] = r
+		return nil
+	})
 
-			return true
-		}
-	case kindTrustedEntitySet:
-		if r, found := dd.trustES[id]; found {
-			r.Tags = mutate(copyTags(r.Tags))
-			dd.trustES[id] = r
-
-			return true
-		}
-	case kindFilter:
-		if r, found := dd.filters[id]; found {
-			r.Tags = mutate(copyTags(r.Tags))
-			dd.filters[id] = r
-
-			return true
-		}
-	}
-
-	return false
+	return changed
 }
 
 // ListTagsForResource returns a deep copy of the tags on the resource an ARN

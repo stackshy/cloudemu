@@ -11,9 +11,8 @@ import (
 // does not merge). Each method swaps in a FRESH struct with a fresh copy of the
 // supplied map under the store's lock (copy-on-write): the shared stored
 // pointer is never mutated in place, so a reader holding a prior snapshot is
-// unaffected. It returns NotFound when the resource is absent. The wire
-// handler folds any wire-internal cloudemu: anchor tags into the map it passes,
-// so those survive.
+// unaffected. It returns NotFound when the resource is absent. These replace
+// the anchor tags too; ReplaceTags (tags.go) keeps them.
 
 // ReplaceVPCTags sets the virtual network's tags wholesale.
 func (m *Mock) ReplaceVPCTags(_ context.Context, id string, tags map[string]string) error {
@@ -78,11 +77,11 @@ func (m *Mock) ReplaceAddressTags(_ context.Context, allocationID string, tags m
 // read-modify-write cannot interleave and lose the tag replacement, and applies
 // the change copy-on-write under the nics store lock so it is consistent with
 // Snapshot's store.All() read.
-func (m *Mock) ReplaceNetworkInterfaceTags(_ context.Context, resourceGroup, name string, tags map[string]string) error {
+func (m *Mock) ReplaceNetworkInterfaceTags(ctx context.Context, resourceGroup, name string, tags map[string]string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	if !m.nics.Update(nicKey(resourceGroup, name), func(n *nicData) *nicData {
+	if !m.nics.Update(nicKey(m.subOf(ctx, m.nics, groupKey(resourceGroup, name)), resourceGroup, name), func(n *nicData) *nicData {
 		cp := *n
 		cp.Tags = copyTags(tags)
 

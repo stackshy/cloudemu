@@ -9,16 +9,21 @@ import (
 
 // PutFunctionConcurrency sets max instances (concurrency) for a Cloud Function.
 func (m *Mock) PutFunctionConcurrency(_ context.Context, cfg driver.ConcurrencyConfig) error {
-	key, fd, err := m.lookup(cfg.FunctionName)
+	key, _, err := m.lookup(cfg.FunctionName)
 	if err != nil {
 		return err
 	}
 
-	fd.concurrency = &driver.ConcurrencyConfig{
-		FunctionName:                 cfg.FunctionName,
-		ReservedConcurrentExecutions: cfg.ReservedConcurrentExecutions,
+	if !m.funcs.Update(key, func(fd funcData) funcData {
+		fd.concurrency = &driver.ConcurrencyConfig{
+			FunctionName:                 cfg.FunctionName,
+			ReservedConcurrentExecutions: cfg.ReservedConcurrentExecutions,
+		}
+
+		return fd
+	}) {
+		return cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
 	}
-	m.funcs.Set(key, fd)
 
 	return nil
 }
@@ -41,13 +46,18 @@ func (m *Mock) GetFunctionConcurrency(_ context.Context, functionName string) (*
 
 // DeleteFunctionConcurrency removes the max instances configuration for a Cloud Function.
 func (m *Mock) DeleteFunctionConcurrency(_ context.Context, functionName string) error {
-	key, fd, err := m.lookup(functionName)
+	key, _, err := m.lookup(functionName)
 	if err != nil {
 		return err
 	}
 
-	fd.concurrency = nil
-	m.funcs.Set(key, fd)
+	if !m.funcs.Update(key, func(fd funcData) funcData {
+		fd.concurrency = nil
+
+		return fd
+	}) {
+		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	}
 
 	return nil
 }

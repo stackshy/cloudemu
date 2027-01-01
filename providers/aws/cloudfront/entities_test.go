@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudfront"
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -233,7 +235,7 @@ func TestEntitiesSnapshotRestore(t *testing.T) {
 	kg, err := m.CreateEntity(ctx, driver.EntityKeyGroup, &driver.EntityInput{Name: "g", Members: []string{pk.ID}})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

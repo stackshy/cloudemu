@@ -5,9 +5,10 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // launchInstances starts n running EC2 instances on the server behind client
@@ -19,7 +20,7 @@ func launchInstances(t *testing.T, client *elb.Client, n int) []string {
 	ec2Client := ec2.New(ec2.Options{
 		Region:       opts.Region,
 		BaseEndpoint: opts.BaseEndpoint,
-		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials:  sdkconfig.AWS("", "", "test", "test", "").Credentials,
 	})
 
 	out, err := ec2Client.RunInstances(context.Background(), &ec2.RunInstancesInput{

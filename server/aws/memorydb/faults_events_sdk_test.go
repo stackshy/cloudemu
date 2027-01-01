@@ -3,10 +3,12 @@ package memorydb_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awsmemorydb "github.com/aws/aws-sdk-go-v2/service/memorydb"
 	mdbtypes "github.com/aws/aws-sdk-go-v2/service/memorydb/types"
 	"github.com/aws/smithy-go"
@@ -153,5 +155,50 @@ func TestSDKDescribeEventsFilters(t *testing.T) {
 	_, err := c.DescribeEvents(ctx, &awsmemorydb.DescribeEventsInput{SourceType: "bogus"})
 	if !errors.As(err, &api) || api.ErrorCode() != "InvalidParameterValueException" {
 		t.Errorf("bogus source type: got %v", err)
+	}
+}
+
+func TestSDKUnknownNodeTypeIsRefused(t *testing.T) {
+	c := newSDKClient(t)
+	ctx := context.Background()
+
+	if _, err := c.CreateCluster(ctx, &awsmemorydb.CreateClusterInput{
+		ClusterName: aws.String("c1"), NodeType: aws.String("db.t4g.small"), ACLName: aws.String("open-access"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	bogus := aws.String("db.bogus.huge")
+
+	for name, call := range map[string]func() error{
+		"CreateCluster": func() error {
+			_, err := c.CreateCluster(ctx, &awsmemorydb.CreateClusterInput{
+				ClusterName: aws.String("c2"), NodeType: bogus, ACLName: aws.String("open-access"),
+			})
+
+			return err
+		},
+		"UpdateCluster": func() error {
+			_, err := c.UpdateCluster(ctx, &awsmemorydb.UpdateClusterInput{ClusterName: aws.String("c1"), NodeType: bogus})
+
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := call()
+
+			var (
+				api  smithy.APIError
+				resp *awshttp.ResponseError
+			)
+
+			if !errors.As(err, &api) || api.ErrorCode() != "InvalidParameterValueException" {
+				t.Errorf("got %v, want InvalidParameterValueException", err)
+			}
+
+			if !errors.As(err, &resp) || resp.HTTPStatusCode() != http.StatusBadRequest {
+				t.Errorf("got %v, want status 400", err)
+			}
+		})
 	}
 }

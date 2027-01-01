@@ -6,6 +6,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/outbound/outboundtest"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -237,7 +240,7 @@ func TestDispatchPathPatternFilter(t *testing.T) {
 
 	pattern, err := json.Marshal([]eventFilter{
 		{Attribute: "type", Value: "google.cloud.firestore.document.v1.written"},
-		{Attribute: "document", Operator: OperatorMatchPathPattern, Value: "users/{id}"},
+		{Attribute: "document", Operator: driver.EventarcMatchPathPattern, Value: "users/{id}"},
 	})
 	require.NoError(t, err)
 
@@ -254,4 +257,35 @@ func TestDispatchPathPatternFilter(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, fn.count())
+}
+
+// TestDispatchDoesNotBlockPublish: PutEvents returns while a trigger's HTTP
+// endpoint hangs, and a restore and a close both end the deliveries of the
+// state they replace.
+func TestDispatchDoesNotBlockPublish(t *testing.T) {
+	const channel = "eventarc-us-central1"
+
+	ctx := context.Background()
+	m, _ := newTestMock()
+	hook := outboundtest.Hang(t)
+
+	createTestChannel(t, m, channel)
+	setTrigger(t, m, channel, "trg", typeFilterPattern(t, pubsubEventType), &triggerDestination{HTTPEndpoint: &httpDestination{URI: hook.URL}})
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+
+	publish := func() {
+		events := make([]driver.Event, maxDeliveries+20)
+		for i := range events {
+			events[i] = driver.Event{EventBus: channel, DetailType: pubsubEventType}
+		}
+
+		res, err := m.PutEvents(ctx, events)
+		require.NoError(t, err)
+		assert.Equal(t, len(events), res.SuccessCount)
+	}
+
+	outboundtest.CheckQueued(t, hook, maxDeliveries, publish, func() error { return m.Restore(ctx, seg) })
+	outboundtest.CheckQueued(t, hook, maxDeliveries, publish, m.Close)
 }

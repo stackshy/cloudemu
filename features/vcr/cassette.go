@@ -153,11 +153,17 @@ var volatileHeaders = map[string]bool{
 
 // recordableHeaders copies src, dropping the volatile/hop-by-hop headers. Returns
 // nil when nothing survives, so an empty map is omitted from the JSON.
-func recordableHeaders(src http.Header) http.Header {
+//
+// Content-Length is kept for a HEAD request: a HEAD answer has no body, so the
+// transport has nothing to recompute the length from on replay and a client that
+// needs it (aws s3 cp reads HeadObject's Content-Length) would see none.
+func recordableHeaders(src http.Header, method string) http.Header {
 	var out http.Header
 
 	for k, vals := range src {
-		if volatileHeaders[http.CanonicalHeaderKey(k)] {
+		canon := http.CanonicalHeaderKey(k)
+
+		if volatileHeaders[canon] && !(method == http.MethodHead && canon == "Content-Length") {
 			continue
 		}
 

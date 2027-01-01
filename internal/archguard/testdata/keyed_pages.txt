@@ -1,0 +1,1 @@
+providers/aws/sagemaker/lineage.go:Mock.QueryLineage	allow	-	pages the vertices a graph walk reaches from one start ARN, not a store listing

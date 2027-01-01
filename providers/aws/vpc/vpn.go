@@ -32,7 +32,7 @@ func (m *Mock) CreateCustomerGateway(_ context.Context, cfg driver.CustomerGatew
 	}
 	m.customerGateways.Set(cgw.ID, cgw)
 
-	out := cloneCustomerGateway(cgw)
+	out := *cgw.Clone()
 
 	return &out, nil
 }
@@ -70,7 +70,7 @@ func (m *Mock) CreateVPNGateway(_ context.Context, cfg driver.VPNGatewayConfig) 
 	}
 	m.vpnGateways.Set(vgw.ID, vgw)
 
-	out := cloneVPNGateway(vgw)
+	out := *vgw.Clone()
 
 	return &out, nil
 }
@@ -97,8 +97,7 @@ func (m *Mock) AttachVPNGateway(_ context.Context, vpnGatewayID, vpcID string) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	vgw, ok := m.vpnGateways.Get(vpnGatewayID)
-	if !ok {
+	if !m.vpnGateways.Has(vpnGatewayID) {
 		return nil, errors.Newf(errors.NotFound, "vpn gateway %q not found", vpnGatewayID)
 	}
 
@@ -106,10 +105,15 @@ func (m *Mock) AttachVPNGateway(_ context.Context, vpnGatewayID, vpcID string) (
 		return nil, errors.Newf(errors.InvalidArgument, "vpc %q not found", vpcID)
 	}
 
-	vgw.AttachedVPCID = vpcID
-	vgw.AttachmentState = "attached"
+	var out driver.VPNGateway
 
-	out := cloneVPNGateway(vgw)
+	_, _ = m.vpnGateways.Mutate(vpnGatewayID, func(p **driver.VPNGateway) error {
+		(*p).AttachedVPCID = vpcID
+		(*p).AttachmentState = stateAttached
+		out = *(*p).Clone()
+
+		return nil
+	})
 
 	return &out, nil
 }
@@ -119,19 +123,22 @@ func (m *Mock) DetachVPNGateway(_ context.Context, vpnGatewayID, vpcID string) e
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	vgw, ok := m.vpnGateways.Get(vpnGatewayID)
-	if !ok {
+	found, err := m.vpnGateways.Mutate(vpnGatewayID, func(p **driver.VPNGateway) error {
+		vgw := *p
+		if vgw.AttachedVPCID != vpcID {
+			return errors.Newf(errors.InvalidArgument, "vpn gateway %q is not attached to vpc %q", vpnGatewayID, vpcID)
+		}
+
+		vgw.AttachedVPCID = ""
+		vgw.AttachmentState = "detached"
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "vpn gateway %q not found", vpnGatewayID)
 	}
 
-	if vgw.AttachedVPCID != vpcID {
-		return errors.Newf(errors.InvalidArgument, "vpn gateway %q is not attached to vpc %q", vpnGatewayID, vpcID)
-	}
-
-	vgw.AttachedVPCID = ""
-	vgw.AttachmentState = "detached"
-
-	return nil
+	return err
 }
 
 // CreateVPNConnection creates a site-to-site VPN connection.
@@ -166,7 +173,7 @@ func (m *Mock) CreateVPNConnection(_ context.Context, cfg driver.VPNConnectionCo
 	}
 	m.vpnConnections.Set(vpn.ID, vpn)
 
-	out := cloneVPNConnection(vpn)
+	out := *vpn.Clone()
 
 	return &out, nil
 }
@@ -193,18 +200,21 @@ func (m *Mock) CreateVPNConnectionRoute(_ context.Context, vpnConnectionID, dest
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	vpn, ok := m.vpnConnections.Get(vpnConnectionID)
-	if !ok {
+	found, _ := m.vpnConnections.Mutate(vpnConnectionID, func(p **driver.VPNConnection) error {
+		vpn := *p
+		for _, rt := range vpn.Routes {
+			if rt.DestinationCIDR == destinationCIDR {
+				return nil
+			}
+		}
+
+		vpn.Routes = append(vpn.Routes, driver.VPNConnectionRoute{DestinationCIDR: destinationCIDR, State: "available"})
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "vpn connection %q not found", vpnConnectionID)
 	}
-
-	for _, rt := range vpn.Routes {
-		if rt.DestinationCIDR == destinationCIDR {
-			return nil
-		}
-	}
-
-	vpn.Routes = append(vpn.Routes, driver.VPNConnectionRoute{DestinationCIDR: destinationCIDR, State: "available"})
 
 	return nil
 }
@@ -214,20 +224,23 @@ func (m *Mock) DeleteVPNConnectionRoute(_ context.Context, vpnConnectionID, dest
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	vpn, ok := m.vpnConnections.Get(vpnConnectionID)
-	if !ok {
+	found, _ := m.vpnConnections.Mutate(vpnConnectionID, func(p **driver.VPNConnection) error {
+		vpn := *p
+		kept := vpn.Routes[:0:0]
+
+		for _, rt := range vpn.Routes {
+			if rt.DestinationCIDR != destinationCIDR {
+				kept = append(kept, rt)
+			}
+		}
+
+		vpn.Routes = kept
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "vpn connection %q not found", vpnConnectionID)
 	}
-
-	kept := vpn.Routes[:0:0]
-
-	for _, rt := range vpn.Routes {
-		if rt.DestinationCIDR != destinationCIDR {
-			kept = append(kept, rt)
-		}
-	}
-
-	vpn.Routes = kept
 
 	return nil
 }
@@ -237,8 +250,7 @@ func (m *Mock) ModifyVPNConnection(_ context.Context, id, transitGatewayID, vpnG
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	vpn, ok := m.vpnConnections.Get(id)
-	if !ok {
+	if !m.vpnConnections.Has(id) {
 		return nil, errors.Newf(errors.NotFound, "vpn connection %q not found", id)
 	}
 
@@ -250,39 +262,30 @@ func (m *Mock) ModifyVPNConnection(_ context.Context, id, transitGatewayID, vpnG
 		return nil, errors.Newf(errors.InvalidArgument, "vpn gateway %q not found", vpnGatewayID)
 	}
 
-	if transitGatewayID != "" {
-		vpn.TransitGatewayID = transitGatewayID
-		vpn.VPNGatewayID = ""
-	}
+	var out driver.VPNConnection
 
-	if vpnGatewayID != "" {
-		vpn.VPNGatewayID = vpnGatewayID
-		vpn.TransitGatewayID = ""
-	}
+	_, _ = m.vpnConnections.Mutate(id, func(p **driver.VPNConnection) error {
+		vpn := *p
+		if transitGatewayID != "" {
+			vpn.TransitGatewayID = transitGatewayID
+			vpn.VPNGatewayID = ""
+		}
 
-	out := cloneVPNConnection(vpn)
+		if vpnGatewayID != "" {
+			vpn.VPNGatewayID = vpnGatewayID
+			vpn.TransitGatewayID = ""
+		}
+
+		out = *vpn.Clone()
+
+		return nil
+	})
 
 	return &out, nil
 }
 
-func cloneCustomerGateway(c *driver.CustomerGateway) driver.CustomerGateway {
-	out := *c
-	out.Tags = copyTags(c.Tags)
+func cloneCustomerGateway(x *driver.CustomerGateway) driver.CustomerGateway { return *x.Clone() }
 
-	return out
-}
+func cloneVPNConnection(x *driver.VPNConnection) driver.VPNConnection { return *x.Clone() }
 
-func cloneVPNGateway(v *driver.VPNGateway) driver.VPNGateway {
-	out := *v
-	out.Tags = copyTags(v.Tags)
-
-	return out
-}
-
-func cloneVPNConnection(v *driver.VPNConnection) driver.VPNConnection {
-	out := *v
-	out.Tags = copyTags(v.Tags)
-	out.Routes = append([]driver.VPNConnectionRoute(nil), v.Routes...)
-
-	return out
-}
+func cloneVPNGateway(x *driver.VPNGateway) driver.VPNGateway { return *x.Clone() }

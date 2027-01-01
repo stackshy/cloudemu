@@ -13,8 +13,6 @@ const (
 
 	maxDurationWholeDigits    = 12
 	maxDurationFractionDigits = 9
-	// fractionGroup is the number of digits a fraction is written in: 3, 6 or 9.
-	fractionGroup = 3
 )
 
 func isDuration(s string) bool {
@@ -43,24 +41,4 @@ func timeoutSeconds(duration string) int {
 	}
 
 	return int(math.Ceil(seconds))
-}
-
-// canonicalDuration writes a non-negative Duration as the protobuf JSON mapping
-// does: with a fraction of 3, 6 or 9 digits, or none.
-func canonicalDuration(duration string) string {
-	whole, fraction, _ := strings.Cut(strings.TrimSuffix(duration, "s"), ".")
-
-	if whole = strings.TrimLeft(whole, "0"); whole == "" {
-		whole = "0"
-	}
-
-	if fraction = strings.TrimRight(fraction, "0"); fraction == "" {
-		return whole + "s"
-	}
-
-	for len(fraction)%fractionGroup != 0 {
-		fraction += "0"
-	}
-
-	return whole + "." + fraction + "s"
 }

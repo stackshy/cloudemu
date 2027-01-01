@@ -6,18 +6,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
 	"google.golang.org/api/option"
-
-	"github.com/stackshy/cloudemu/v2"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
+
+// seedSource writes the bucket object the tests name as their source.
+func seedSource(t *testing.T, cloud *gcpprov.Provider) {
+	t.Helper()
+
+	ctx := context.Background()
+	if err := cloud.GCS.CreateBucket(ctx, "sources"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	for _, object := range []string{"o", "o.zip"} {
+		if err := cloud.GCS.PutObject(ctx, "sources", object, []byte("zip"), "application/zip", nil); err != nil {
+			t.Fatalf("PutObject: %v", err)
+		}
+	}
+}
 
 func newGCPV2Service(t *testing.T) *cloudfunctions2.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	seedSource(t, cloud)
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -49,7 +67,7 @@ func TestSDKGen2CreateGetListDelete(t *testing.T) {
 			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
-				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},
+				StorageSource: &cloudfunctions2.StorageSource{Bucket: "sources", Object: "o.zip"},
 			},
 		},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{
@@ -183,7 +201,7 @@ func TestSDKGen2TrafficAndConcurrency(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		BuildConfig:   &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello", Source: gen2Source()},
-		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M"},
+		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M", AvailableCpu: "1"},
 	}).FunctionId("traffic").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

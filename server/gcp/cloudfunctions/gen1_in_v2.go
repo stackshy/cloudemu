@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -28,22 +29,30 @@ const (
 // functionForV2 returns the function p names in its v2 shape, whichever
 // generation it is.
 func (h *Handler) functionForV2(ctx context.Context, p v2Path) (*gen2Function, error) {
-	h.mu.RLock()
-	fn := h.loadGen2(p.fullName())
-	h.mu.RUnlock()
-
-	if fn != nil {
-		return fn, nil
+	fn, err := h.gcp.GetGen2Function(ctx, p.fullName())
+	if err == nil {
+		return gen2FunctionOf(fn), nil
 	}
+
+	if !cerrors.IsNotFound(err) {
+		return nil, err
+	}
+
+	// The answer for a function neither generation has in this location.
+	notFound := err
 
 	info, err := h.fn.GetFunction(ctx, p.fullName())
 	if err != nil {
 		return nil, err
 	}
 
-	found := h.gen1Functions(functionPath{project: p.project, location: p.location}, []sdrv.FunctionInfo{*info})
-	if err := h.functionRules().CheckFunctionExists(p.name, len(found) > 0); err != nil {
+	found, err := h.gen1Functions(ctx, functionPath{project: p.project, location: p.location}, []sdrv.FunctionInfo{*info})
+	if err != nil {
 		return nil, err
+	}
+
+	if len(found) == 0 {
+		return nil, notFound
 	}
 
 	out := gen1InV2(&found[0])
@@ -58,7 +67,10 @@ func (h *Handler) gen1ListForV2(ctx context.Context, p v2Path) ([]gen2Function, 
 		return nil, err
 	}
 
-	gen1 := h.gen1Functions(functionPath{project: p.project, location: p.location}, infos)
+	gen1, err := h.gen1Functions(ctx, functionPath{project: p.project, location: p.location}, infos)
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]gen2Function, 0, len(gen1))
 	for i := range gen1 {

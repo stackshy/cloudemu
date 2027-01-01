@@ -1,292 +1,59 @@
 package cloudfunctions
 
 import (
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
+	"net/http"
 	"net/url"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
-// gen1Meta is the GCP-specific gen1 (v1) output-only metadata a real client
-// reads back from Get/List but that has no portable Serverless-driver field:
-// the runtime service account, ingress policy, docker registry, the current
-// build id and the monotonically increasing deploy generation (versionId).
-type gen1Meta struct {
-	serviceAccountEmail string
-	ingressSettings     string
-	dockerRegistry      string
-	buildID             string
-	versionID           int64
-	// The remaining fields are client-owned inputs a real gen1 client reads back
-	// from Get/List. They have no portable Serverless-driver equivalent, so the
-	// wire handler carries them here and echoes them from toCloudFunction.
-	description                string
-	eventTrigger               *eventTrigger
-	sourceRepository           *sourceRepository
-	sourceArchiveURL           string
-	sourceUploadURL            string
-	maxInstances               int32Field
-	minInstances               int32Field
-	vpcConnector               string
-	vpcConnectorEgressSettings string
-	// timeout is the timeout as a Duration: the backend keeps whole seconds only.
-	timeout string
-}
-
-// newGen1Meta builds metadata from a v1 function with defaults applied.
-func newGen1Meta(body *cloudFunction) *gen1Meta {
-	return &gen1Meta{
-		serviceAccountEmail:        body.ServiceAccountEmail,
-		ingressSettings:            body.IngressSettings,
-		dockerRegistry:             body.DockerRegistry,
-		buildID:                    newBuildID(),
-		versionID:                  1,
-		description:                body.Description,
-		eventTrigger:               body.EventTrigger,
-		sourceRepository:           body.SourceRepository,
-		sourceArchiveURL:           body.SourceArchiveURL,
-		sourceUploadURL:            body.SourceUploadURL,
-		maxInstances:               body.MaxInstances,
-		minInstances:               body.MinInstances,
-		vpcConnector:               body.VPCConnector,
-		vpcConnectorEgressSettings: body.VPCConnectorEgressSettings,
-		timeout:                    canonicalDuration(body.Timeout),
-	}
-}
-
-// defaultGen1Meta supplies metadata for functions created through the Go API.
-func (h *Handler) defaultGen1Meta(project string) *gen1Meta {
-	var body cloudFunction
-
-	h.applyGen1Defaults(&body, functionPath{project: project})
-
-	return newGen1Meta(&body)
-}
-
-// putGen1Meta stores freshly created metadata under the function's canonical name.
-func (h *Handler) putGen1Meta(name string, m *gen1Meta) {
-	h.mu.Lock()
-	h.saveGen1(name, m)
-	h.mu.Unlock()
-}
-
-// bumpGen1Meta advances the deploy generation for an updated function: versionId
-// increments, a new build id is cut, and the gen1 metadata carried in the PATCH
-// body is applied under the update mask. A function whose metadata is missing
-// (created straight through the portable API) is seeded first so the bump still
-// lands on version 2.
-func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string, mask updateMask) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	m := h.loadGen1(name)
-	if m == nil {
-		m = h.defaultGen1Meta(project)
+// metadata is what a v1 create or patch body says about a function besides the
+// portable fields.
+func (cf *cloudFunction) metadata() sdrv.Gen1Metadata {
+	m := sdrv.Gen1Metadata{
+		ServiceAccountEmail:        cf.ServiceAccountEmail,
+		IngressSettings:            cf.IngressSettings,
+		DockerRegistry:             cf.DockerRegistry,
+		Description:                cf.Description,
+		SourceRepository:           (*sdrv.Gen1SourceRepository)(cf.SourceRepository),
+		SourceArchiveURL:           cf.SourceArchiveURL,
+		SourceUploadURL:            cf.SourceUploadURL,
+		MaxInstances:               int(cf.MaxInstances),
+		MinInstances:               int(cf.MinInstances),
+		VPCConnector:               cf.VPCConnector,
+		VPCConnectorEgressSettings: cf.VPCConnectorEgressSettings,
+		// The portable function keeps whole seconds, the metadata the fraction too.
+		Timeout: cf.Timeout,
 	}
 
-	// serviceAccountEmail/ingressSettings/dockerRegistry always have a value in real
-	// gen1: maskGen1Patch turned a cleared one into its default.
-	if body.ServiceAccountEmail != "" {
-		m.serviceAccountEmail = body.ServiceAccountEmail
-	}
-
-	if body.IngressSettings != "" {
-		m.ingressSettings = body.IngressSettings
-	}
-
-	if body.DockerRegistry != "" {
-		m.dockerRegistry = body.DockerRegistry
-	}
-
-	if timeoutSeconds(body.Timeout) != 0 {
-		m.timeout = canonicalDuration(body.Timeout)
-	}
-
-	applyGen1PatchFields(m, body, mask)
-
-	m.versionID++
-	m.buildID = newBuildID()
-	h.saveGen1(name, m)
-}
-
-// applyGen1PatchFields applies the client-owned gen1 fields from a PATCH body
-// under the update mask: a masked field absent from the body is cleared, while an
-// unmasked (legacy) PATCH merges only non-zero values.
-func applyGen1PatchFields(m *gen1Meta, body *cloudFunction, mask updateMask) {
-	applyMaskedStr(mask, "description", &m.description, body.Description)
-	applyMaskedStr(mask, "vpcConnector", &m.vpcConnector, body.VPCConnector)
-	applyMaskedStr(mask, "vpcConnectorEgressSettings", &m.vpcConnectorEgressSettings, body.VPCConnectorEgressSettings)
-	applyMaskedInt(mask, fieldMaxInstances, &m.maxInstances, body.MaxInstances)
-	applyMaskedInt(mask, fieldMinInstances, &m.minInstances, body.MinInstances)
-
-	m.eventTrigger = mergeGen1EventTrigger(m.eventTrigger, body.EventTrigger, mask)
-
-	applyGen1Source(m, body, mask)
-}
-
-const (
-	maskEventTrigger              = "eventTrigger"
-	maskEventTriggerEventType     = "eventTrigger.eventType"
-	maskEventTriggerResource      = "eventTrigger.resource"
-	maskEventTriggerService       = "eventTrigger.service"
-	maskEventTriggerFailurePolicy = "eventTrigger.failurePolicy"
-)
-
-func shouldValidateGen1Trigger(patch *eventTrigger, mask updateMask) bool {
-	if !mask.explicit() {
-		return patch != nil
-	}
-
-	return maskCoversEventTriggerField(mask)
-}
-
-func cloneEventTrigger(et *eventTrigger) *eventTrigger {
-	if et == nil {
-		return nil
-	}
-
-	cp := *et
-	if et.FailurePolicy != nil {
-		cp.FailurePolicy = cloneFailurePolicy(et.FailurePolicy)
-	}
-
-	return &cp
-}
-
-func cloneFailurePolicy(fp *failurePolicy) *failurePolicy {
-	if fp == nil {
-		return nil
-	}
-
-	cp := *fp
-
-	if fp.Retry != nil {
-		retry := make(map[string]any, len(*fp.Retry))
-		for k, v := range *fp.Retry {
-			retry[k] = v
+	if et := cf.EventTrigger; et != nil {
+		m.EventTrigger = &sdrv.Gen1EventTrigger{
+			EventType: et.EventType, Resource: et.Resource, Service: et.Service,
 		}
 
-		cp.Retry = &retry
-	}
-
-	return &cp
-}
-
-func mergeGen1EventTrigger(cur, patch *eventTrigger, mask updateMask) *eventTrigger {
-	if mask.covers(maskEventTrigger) {
-		if mask.explicit() {
-			return cloneEventTrigger(patch)
+		if fp := et.FailurePolicy; fp != nil {
+			m.EventTrigger.FailurePolicy = &sdrv.Gen1FailurePolicy{}
+			if fp.Retry != nil {
+				m.EventTrigger.FailurePolicy.Retry = *fp.Retry
+			}
 		}
-
-		return mergeUnmaskedEventTrigger(cur, patch)
 	}
 
-	if !maskCoversEventTriggerField(mask) {
-		return cloneEventTrigger(cur)
-	}
-
-	return applyEventTriggerFieldMask(cur, patch, mask)
+	return m
 }
 
-func mergeUnmaskedEventTrigger(cur, patch *eventTrigger) *eventTrigger {
-	if patch == nil {
-		return cloneEventTrigger(cur)
+// checkGen1 lets a v1 call through unless it names a gen2 function, which the
+// v1 API does not know. It writes the 404 and returns false for one.
+func (h *Handler) checkGen1(w http.ResponseWriter, r *http.Request, p functionPath) bool {
+	if err := h.gcp.CheckGen1Name(r.Context(), p.fullName()); err != nil {
+		writeErr(w, err)
+		return false
 	}
 
-	out := cloneEventTrigger(cur)
-	if out == nil {
-		return cloneEventTrigger(patch)
-	}
-
-	if patch.EventType != "" {
-		out.EventType = patch.EventType
-	}
-
-	if patch.Resource != "" {
-		out.Resource = patch.Resource
-	}
-
-	if patch.Service != "" {
-		out.Service = patch.Service
-	}
-
-	if patch.FailurePolicy != nil {
-		out.FailurePolicy = cloneFailurePolicy(patch.FailurePolicy)
-	}
-
-	return out
-}
-
-func maskCoversEventTriggerField(mask updateMask) bool {
-	return mask.covers(maskEventTriggerEventType) ||
-		mask.covers(maskEventTriggerResource) ||
-		mask.covers(maskEventTriggerService) ||
-		mask.covers(maskEventTriggerFailurePolicy)
-}
-
-// applyEventTriggerFieldMask applies the masked eventTrigger fields to the stored
-// trigger. Clearing fields of a function that has no event trigger changes
-// nothing: an empty trigger would replace its httpsTrigger.
-func applyEventTriggerFieldMask(cur, patch *eventTrigger, mask updateMask) *eventTrigger {
-	out := cloneEventTrigger(cur)
-	if out == nil {
-		out = &eventTrigger{}
-	}
-
-	var src eventTrigger
-	if patch != nil {
-		src = *patch
-	}
-
-	applyMaskedStr(mask, maskEventTriggerEventType, &out.EventType, src.EventType)
-	applyMaskedStr(mask, maskEventTriggerResource, &out.Resource, src.Resource)
-	applyMaskedStr(mask, maskEventTriggerService, &out.Service, src.Service)
-
-	if mask.covers(maskEventTriggerFailurePolicy) {
-		out.FailurePolicy = cloneFailurePolicy(src.FailurePolicy)
-	}
-
-	if cur == nil && *out == (eventTrigger{}) {
-		return nil
-	}
-
-	return out
-}
-
-// gen1MetaFor returns a copy of the stored metadata for name, or freshly
-// defaulted metadata (versionId 1) when none is stored, the case for a function
-// created directly through the portable API rather than the wire handler.
-func (h *Handler) gen1MetaFor(name, project string) gen1Meta {
-	h.mu.RLock()
-	m := h.loadGen1(name)
-	h.mu.RUnlock()
-
-	if m != nil {
-		return *m
-	}
-
-	return *h.defaultGen1Meta(project)
-}
-
-// gen2ServiceAccount is the Compute Engine default service account real gen2
-// Cloud Functions runs a function as when none is specified. The numeric project
-// number is unknown to the emulator, so the project id stands in.
-func gen2ServiceAccount(project string) string {
-	return project + "-compute@developer.gserviceaccount.com"
-}
-
-// newBuildID returns a random build identifier, the value real Cloud Functions
-// assigns per deploy and echoes back as buildId.
-func newBuildID() string {
-	b := make([]byte, buildIDBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "build-0"
-	}
-
-	return "build-" + hex.EncodeToString(b)
+	return true
 }
 
 // pageRange is a half-open [start, end) slice of a sorted result set.

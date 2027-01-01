@@ -323,7 +323,7 @@ func createPatchTarget(t *testing.T, svc *cloudfunctions2.Service) *cloudfunctio
 	if _, err := svc.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
 		BuildConfig: &cloudfunctions2.BuildConfig{
 			Runtime: "nodejs22", EntryPoint: "h", AutomaticUpdatePolicy: &cloudfunctions2.AutomaticUpdatePolicy{},
-			Source: &cloudfunctions2.Source{StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"}},
+			Source: &cloudfunctions2.Source{StorageSource: &cloudfunctions2.StorageSource{Bucket: "sources", Object: "o.zip"}},
 		},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{
 			EnvironmentVariables: map[string]string{"X": "1"}, MaxInstanceCount: 5, MinInstanceCount: 1, AvailableMemory: "1Gi",
@@ -534,7 +534,9 @@ func TestGen1PatchReplacesSource(t *testing.T) {
 	}
 
 	uploadURL := genUploadURL(t, ts)
-	put(t, uploadURL, []byte("uploaded"))
+	if code := put(t, uploadURL, []byte("uploaded")); code != http.StatusOK {
+		t.Fatalf("PUT %s = %d", uploadURL, code)
+	}
 
 	if code := createFn(t, ts, "src-fn", "hello", uploadURL); code != http.StatusOK {
 		t.Fatalf("create = %d", code)

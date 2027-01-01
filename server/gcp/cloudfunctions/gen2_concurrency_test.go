@@ -28,7 +28,7 @@ func TestSDKGen2ConcurrentGetPatch(t *testing.T) {
 			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
-				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},
+				StorageSource: &cloudfunctions2.StorageSource{Bucket: "sources", Object: "o.zip"},
 			},
 			EnvironmentVariables: map[string]string{"K": "V"},
 		},
@@ -53,7 +53,7 @@ func TestSDKGen2ConcurrentGetPatch(t *testing.T) {
 		for i := 0; i < iterations; i++ {
 			_, err := svc.Projects.Locations.Functions.Patch(name, &cloudfunctions2.Function{
 				ServiceConfig: &cloudfunctions2.ServiceConfig{
-					AvailableMemory:      strconv.Itoa(i) + "M",
+					AvailableMemory:      strconv.Itoa(256+i) + "M",
 					EnvironmentVariables: map[string]string{"FOO": strconv.Itoa(i)},
 				},
 			}).UpdateMask("serviceConfig").Context(ctx).Do()

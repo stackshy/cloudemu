@@ -3,6 +3,7 @@ package apprunner
 import (
 	"context"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -21,7 +22,11 @@ func (m *Mock) createLogGroups(ctx context.Context, svc *driver.Service) {
 		return
 	}
 
-	for _, name := range logGroupNames(svc) {
-		_, _ = m.logs.CreateLogGroup(ctx, logdriver.LogGroupConfig{Name: name})
-	}
+	names := logGroupNames(svc)
+
+	lifecycle.Defer(ctx, func(ctx context.Context) {
+		for _, name := range names {
+			_, _ = m.logs.CreateLogGroup(ctx, logdriver.LogGroupConfig{Name: name})
+		}
+	})
 }

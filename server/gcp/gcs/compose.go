@@ -3,6 +3,8 @@ package gcs
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -10,12 +12,12 @@ import (
 // named source objects' bytes into the destination.
 func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, dstKey string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	if h.composer == nil {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "compose not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "compose not supported"))
 		return
 	}
 
@@ -41,7 +43,7 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		}
 	}
 
-	if err := withCustomerKey(r, attrs); err != nil {
+	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -51,13 +53,11 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
-	prev, replaced := h.objectResourceForEvent(r, bucket, dstKey, nil)
-
 	info, err := h.composer.ComposeWithAttrsGCS(
 		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, parsePrecondition(r.URL.Query()),
 	)
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -70,7 +70,6 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
 	writeResource(w, r, resource)
-	h.emitWritten(r, bucket, &resource, &prev, replaced)
 
 	if body.DeleteSourceObjects {
 		h.deleteSources(r, bucket, dstKey, srcs)

@@ -22,6 +22,7 @@ func newTestEngine() (*Engine, *ec2.Mock, *vpc.Mock, *route53.Mock) {
 	ec2Mock := ec2.New(opts)
 	vpcMock := vpc.New(opts)
 	dnsMock := route53.New(opts)
+	ec2Mock.SetSubnetResolver(vpcMock)
 	engine := New(ec2Mock, vpcMock, dnsMock)
 
 	return engine, ec2Mock, vpcMock, dnsMock
@@ -128,7 +129,8 @@ func TestPortInRange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := portInRange(tt.port, tt.fromPort, tt.toPort)
+			packet := traffic{port: tt.port, protocol: "tcp"}
+			result := packet.portMatches(&netdriver.PacketRule{Protocol: "tcp", FromPort: tt.fromPort, ToPort: tt.toPort})
 			assert.Equal(t, tt.expected, result)
 		})
 	}
@@ -169,7 +171,8 @@ func TestProtocolMatches(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := protocolMatches(tt.ruleProtocol, tt.queryProtocol)
+			packet := traffic{port: 80, protocol: tt.queryProtocol}
+			result := packet.portMatches(&netdriver.PacketRule{Protocol: netdriver.PacketProtocol(tt.ruleProtocol)})
 			assert.Equal(t, tt.expected, result)
 		})
 	}
@@ -356,69 +359,72 @@ func TestEvaluateSecurityGroupsReferencedGroupDenied(t *testing.T) {
 	assert.Contains(t, verdict.Reason, "no ingress rule")
 }
 
-// matchRules must honor each populated selector (CIDR, IPv6CIDR,
+// A security group rule must honor each populated selector (CIDR, IPv6CIDR,
 // ReferencedGroupID), never match on an empty/unpopulated selector, and treat
-// an unresolvable prefix-list rule as non-matching (documented limitation).
+// a rule with an unknown prefix list as non-matching.
 func TestRuleSelectorMatching(t *testing.T) {
 	tests := []struct {
 		name  string
 		rule  netdriver.SecurityRule
-		src   ruleSource
+		src   netdriver.Attachment
 		match bool
 	}{
 		{
 			name:  "IPv4 CIDR matches",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.0.0.0/16"},
-			src:   ruleSource{ip: "10.0.1.5"},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5"},
 			match: true,
 		},
 		{
 			name:  "IPv4 CIDR outside range",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.0.0.0/16"},
-			src:   ruleSource{ip: "192.168.1.1"},
+			src:   netdriver.Attachment{PrivateIP: "192.168.1.1"},
 			match: false,
 		},
 		{
 			name:  "IPv6 CIDR matches IPv6 source",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::/32"},
-			src:   ruleSource{ip: "2001:db8::1"},
+			src:   netdriver.Attachment{PrivateIP: "2001:db8::1"},
 			match: true,
 		},
 		{
 			name:  "IPv6 CIDR does not match outside source",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::/32"},
-			src:   ruleSource{ip: "2001:dead::1"},
+			src:   netdriver.Attachment{PrivateIP: "2001:dead::1"},
 			match: false,
 		},
 		{
 			name:  "referenced group matches member",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, ReferencedGroupID: "sg-app"},
-			src:   ruleSource{ip: "10.0.1.5", groupIDs: []string{"sg-app", "sg-shared"}},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5", SecurityGroupIDs: []string{"sg-app", "sg-shared"}},
 			match: true,
 		},
 		{
 			name:  "referenced group does not match non-member",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, ReferencedGroupID: "sg-app"},
-			src:   ruleSource{ip: "10.0.1.5", groupIDs: []string{"sg-other"}},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5", SecurityGroupIDs: []string{"sg-other"}},
 			match: false,
 		},
 		{
 			name:  "empty selector never matches",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443},
-			src:   ruleSource{ip: "10.0.1.5", groupIDs: []string{"sg-app"}},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5", SecurityGroupIDs: []string{"sg-app"}},
 			match: false,
 		},
 		{
 			name:  "prefix-list rule is unresolvable and does not match",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, PrefixListID: "pl-1234"},
-			src:   ruleSource{ip: "10.0.1.5"},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5"},
 			match: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			match := matchRules([]netdriver.SecurityRule{tt.rule}, "sg-test", 443, "tcp", tt.src)
+			group := &netdriver.SecurityGroupInfo{ID: "sg-test", IngressRules: []netdriver.SecurityRule{tt.rule}}
+			packet := traffic{port: 443, protocol: "tcp", peer: &tt.src}
+
+			match := packet.match(packet.firstMatch(netdriver.SecurityGroupRules(group, nil)))
 			if tt.match {
 				require.NotNil(t, match)
 				assert.Equal(t, "sg-test", match.GroupID)
@@ -531,7 +537,7 @@ func TestCanConnectSameVPC(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -539,16 +545,10 @@ func TestCanConnectSameVPC(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -568,7 +568,7 @@ func TestCanConnectBlockedBySG(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -576,16 +576,10 @@ func TestCanConnectBlockedBySG(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -606,7 +600,7 @@ func TestCanConnectReferencedGroupAllowed(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
 
 	// dst allows ingress from the source SG by reference, no CIDR.
 	err := vpcMock.AddIngressRule(ctx, dstSGID, netdriver.SecurityRule{
@@ -619,15 +613,11 @@ func TestCanConnectReferencedGroupAllowed(t *testing.T) {
 		SubnetID: subnetID, SecurityGroups: []string{srcSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID))
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID))
-
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
 		SrcInstanceID: srcInstances[0].ID,
 		DstInstanceID: dstInstances[0].ID,
@@ -662,15 +652,11 @@ func TestCanConnectReferencedGroupNotMember(t *testing.T) {
 		SubnetID: subnetID, SecurityGroups: []string{srcSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID))
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID))
-
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
 		SrcInstanceID: srcInstances[0].ID,
 		DstInstanceID: dstInstances[0].ID,
@@ -704,16 +690,10 @@ func TestCanConnectCrossVPCPeering(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpc1ID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnet2ID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpc2ID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -730,8 +710,8 @@ func TestCanConnectCrossVPCNoPeering(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpc1ID, subnet1ID, srcSGID, _ := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
-	vpc2ID, subnet2ID, _, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.1.0.0/16", true)
+	_, subnet1ID, srcSGID, _ := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
+	_, subnet2ID, _, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.1.0.0/16", true)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -739,16 +719,10 @@ func TestCanConnectCrossVPCNoPeering(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpc1ID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnet2ID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpc2ID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -766,7 +740,7 @@ func TestCanConnectInstanceNotRunning(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -774,16 +748,10 @@ func TestCanConnectInstanceNotRunning(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID)
 	require.NoError(t, err)
 
 	// Stop the source instance.
@@ -836,9 +804,6 @@ func TestTraceRoute(t *testing.T) {
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnet.ID, SecurityGroups: []string{sg.ID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(instances[0].ID, v.ID)
 	require.NoError(t, err)
 
 	hops, err := engine.TraceRoute(ctx, instances[0].ID, "8.8.8.8")
@@ -929,8 +894,6 @@ func TestTraceRouteUnassociatedSubnetUsesMainTable(t *testing.T) {
 		SubnetID: subnet.ID, SecurityGroups: []string{sg.ID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(instances[0].ID, v.ID))
-
 	hops, err := engine.TraceRoute(ctx, instances[0].ID, "8.8.8.8")
 	require.NoError(t, err)
 	require.NotEmpty(t, hops)

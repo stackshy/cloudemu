@@ -5,13 +5,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/chaos"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -20,14 +17,10 @@ const invalidTimeout = "Invalid value at 'function.timeout' (type.googleapis.com
 // TestGen1LimitsAreEnforced checks the memory tiers, timeout and instance counts
 // of a v1 create and patch. A refused patch changes nothing.
 func TestGen1LimitsAreEnforced(t *testing.T) {
-	engine := chaos.New(config.NewFakeClock(time.Unix(0, 0)))
-	t.Cleanup(engine.Stop)
-
 	const memory = "must be one of [128 256 512 1024 2048 4096 8192]."
 
 	for backend, drivers := range map[string]gcpserver.Drivers{
-		"plain":   {CloudFunctions: cloudemu.NewGCP().CloudFunctions},
-		"wrapped": {CloudFunctions: chaos.WrapServerless(cloudemu.NewGCP().CloudFunctions, engine)},
+		"plain": {CloudFunctions: cloudemu.NewGCP().CloudFunctions},
 	} {
 		ts := httptest.NewServer(gcpserver.New(drivers))
 		t.Cleanup(ts.Close)

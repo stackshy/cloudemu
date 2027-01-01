@@ -173,3 +173,25 @@ func TestValidationRejectsBadInput(t *testing.T) {
 		t.Fatalf("valid job: %v", err)
 	}
 }
+
+func TestGetExecutionTaskOfAnotherExecution(t *testing.T) {
+	m := newMockWithJob(t)
+
+	first, err := m.RunJob(t.Context(), "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := m.RunJob(t.Context(), "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.GetExecutionTask(t.Context(), first.Name, first.Name+"-0"); err != nil {
+		t.Errorf("own task: %v", err)
+	}
+
+	if _, err := m.GetExecutionTask(t.Context(), first.Name, second.Name+"-0"); !cerrors.IsNotFound(err) {
+		t.Errorf("task of another execution = %v, want NotFound", err)
+	}
+}

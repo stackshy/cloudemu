@@ -96,23 +96,30 @@ type Server struct {
 	Protocols               []string
 	SecurityPolicyName      string
 	Certificate             string
-	WorkflowDetails         *WorkflowDetails
-	State                   string
-	UserCount               int32
-	Tags                    map[string]string
+	// PreAuthenticationLoginBanner and PostAuthenticationLoginBanner are the
+	// texts a client sees before and after it signs in.
+	PreAuthenticationLoginBanner  string
+	PostAuthenticationLoginBanner string
+	WorkflowDetails               *WorkflowDetails
+	State                         string
+	UserCount                     int32
+	Tags                          map[string]string
 }
 
 // ServerUpdate is the mutable-field delta applied by UpdateServer. A nil field
 // is left unchanged.
 type ServerUpdate struct {
-	EndpointType            *string
-	EndpointDetails         *EndpointDetails
-	IdentityProviderDetails map[string]string
-	LoggingRole             *string
-	Protocols               []string
-	SecurityPolicyName      *string
-	Certificate             *string
-	WorkflowDetails         *WorkflowDetails
+	EndpointType                  *string
+	EndpointDetails               *EndpointDetails
+	IdentityProviderType          *string
+	IdentityProviderDetails       map[string]string
+	LoggingRole                   *string
+	Protocols                     []string
+	SecurityPolicyName            *string
+	Certificate                   *string
+	PreAuthenticationLoginBanner  *string
+	PostAuthenticationLoginBanner *string
+	WorkflowDetails               *WorkflowDetails
 }
 
 // User is a user hosted on a SERVICE_MANAGED server.

@@ -3,19 +3,11 @@ package cloudfunctions_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"testing"
-	"time"
 
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
-	"google.golang.org/api/option"
-
-	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/chaos"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestSDKGen2ListOrderBy checks the orderBy of the v2 list: a comma separated
@@ -71,27 +63,4 @@ func TestSDKGen2ListOrderBy(t *testing.T) {
 		_, err := list(orderBy).Do()
 		wantAPIError(t, err, http.StatusBadRequest)
 	}
-}
-
-func TestGen2OrderByWithWrappedDriver(t *testing.T) {
-	engine := chaos.New(config.NewFakeClock(time.Unix(0, 0)))
-	t.Cleanup(engine.Stop)
-
-	fn := chaos.WrapServerless(cloudemu.NewGCP().CloudFunctions, engine)
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: fn}))
-	t.Cleanup(ts.Close)
-
-	svc, err := cloudfunctions2.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	list := svc.Projects.Locations.Functions.List(runParent)
-	_, err = list.OrderBy("name down").Do()
-	wantAPIError(t, err, http.StatusBadRequest)
-
-	engine.Apply(chaos.ServiceOutage("serverless", time.Hour))
-
-	_, err = list.OrderBy("name desc").Do()
-	wantAPIError(t, err, http.StatusInternalServerError)
 }

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -49,11 +49,21 @@ func (m *Mock) resolveSecrets(ctx context.Context, project string, in []driver.C
 	return out, nil
 }
 
+// SetProjectNumberResolver lets a secret name its project by number. The
+// factory calls it once, before the provider is used.
+func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) { m.projectID = fn }
+
 // secretValue reads one version of a secret named by id or by
 // projects/{p}/secrets/{id}.
 func (m *Mock) secretValue(ctx context.Context, project, name, version string) (string, error) {
 	if rest, ok := strings.CutPrefix(name, "projects/"); ok {
 		project, _, _ = strings.Cut(rest, "/")
+	}
+
+	if m.projectID != nil {
+		if id, ok := m.projectID(project); ok {
+			project = id
+		}
 	}
 
 	id := lastSegment(name)
@@ -62,7 +72,7 @@ func (m *Mock) secretValue(ctx context.Context, project, name, version string) (
 		version = ""
 	}
 
-	v, err := m.secrets.GetSecretValue(projectctx.WithProject(ctx, project), id, version)
+	v, err := m.secrets.GetSecretValue(scope.WithProject(ctx, project), id, version)
 	if err != nil {
 		return "", cerrors.Newf(cerrors.FailedPrecondition, "secret %q: %s", id, cerrors.Message(err))
 	}

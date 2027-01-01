@@ -1,0 +1,179 @@
+[codes]
+## writePoolErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ParentResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "AuthorizationFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr Throttled
+status: 429
+Content-Type: application/json
+Retry-After: 1
+
+{
+  "error": {
+    "code": "TooManyRequests",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr ResourceExhausted
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidParameter",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ServiceUnavailable",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidAuthenticationToken",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePoolErr Aborted
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 InvalidResourceType
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceType",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

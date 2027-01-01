@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/storage"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -43,7 +44,8 @@ func TestGCSBucketACLLifecycle(t *testing.T) {
 		t.Fatalf("ACL.List: %v", err)
 	}
 
-	if !hasRule(rules, "project-owners-123456789012", storage.RoleOwner) {
+	owners := projectOwners(t, ctx, bkt)
+	if !hasRule(rules, owners, storage.RoleOwner) {
 		t.Errorf("new bucket ACL missing project-owners OWNER: %+v", rules)
 	}
 
@@ -271,7 +273,7 @@ func TestGCSACLRejectedUnderUniformBucketLevelAccess(t *testing.T) {
 // TestGCSACLRESTUpdatePatch covers PUT/PATCH on one entry through raw REST, the
 // verbs the Terraform provider uses and the Go client does not expose.
 func TestGCSACLRESTUpdatePatch(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS}))
 
 	t.Cleanup(ts.Close)
@@ -318,7 +320,7 @@ func TestGCSACLRESTUpdatePatch(t *testing.T) {
 		t.Errorf("patch of a missing entity with no role = %d, want 400", code)
 	}
 
-	if code, _ = do(http.MethodGet, "/b/rest-acl/defaultObjectAcl/project-owners-123456789012", ""); code != http.StatusOK {
+	if code, _ = do(http.MethodGet, "/b/rest-acl/defaultObjectAcl/project-owners-"+cloudP.ResourceManager.NumberForID("p"), ""); code != http.StatusOK {
 		t.Errorf("get default object ACL entry = %d, want 200", code)
 	}
 

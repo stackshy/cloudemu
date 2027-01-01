@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,17 +50,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	src := newTestMock()
 	lbARN, tgARN := seedLB(t, src)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	lbs, err := dst.DescribeLoadBalancers(ctx, []string{lbARN})
@@ -82,14 +84,52 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
 
-	assert.True(t, bytes.Equal(data, data2))
+	assert.True(t, bytes.Equal(data.State, data2.State))
+}
+
+// A rule and a listener that name no protocol or tier are stored with the
+// defaults, and those of an old snapshot get them when it is restored.
+func TestRuleDefaultsStored(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	arn := seedFR(t, m, "fr")
+
+	check := func(m *Mock) {
+		assert.Equal(t, "TCP", storedTag(t, m, arn, driver.GCPRuleProtocolTag))
+		assert.Equal(t, "PREMIUM", storedTag(t, m, arn, driver.GCPRuleNetworkTierTag))
+
+		listeners, err := m.DescribeListeners(ctx, arn)
+		require.NoError(t, err)
+		require.Len(t, listeners, 1)
+		assert.Equal(t, "TCP", listeners[0].Protocol)
+	}
+
+	li, err := m.CreateListener(ctx, driver.ListenerConfig{LBARN: arn, Port: 80})
+	require.NoError(t, err)
+	check(m)
+
+	m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
+		lb.Tags = nil
+		return lb
+	})
+	m.listeners.Update(li.ARN, func(l driver.ListenerInfo) driver.ListenerInfo {
+		l.Protocol = ""
+		return l
+	})
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+	check(dst)
 }

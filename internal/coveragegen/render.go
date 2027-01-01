@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
 
 const (
@@ -14,11 +16,11 @@ const (
 
 	dirPerm  = 0o755 // generated docs directories
 	filePerm = 0o644 // generated docs files
-	twoCols  = 2     // two-column tables (Operation/Description)
 )
 
-func render(root string, services []*Service) error {
-	outDir := filepath.Join(root, "docs", "coverage")
+// render writes the coverage docs for services into outDir. The hand-written
+// nongoals fragments are read from srcDir, the committed docs/coverage.
+func render(srcDir, outDir string, services []*Service) error {
 	if err := os.MkdirAll(filepath.Join(outDir, "nongoals"), dirPerm); err != nil {
 		return err
 	}
@@ -32,7 +34,7 @@ func render(root string, services []*Service) error {
 	}
 
 	for _, prov := range providerOrder {
-		if err := renderProvider(outDir, prov, services); err != nil {
+		if err := renderProvider(srcDir, outDir, prov, services); err != nil {
 			return err
 		}
 	}
@@ -42,8 +44,8 @@ func render(root string, services []*Service) error {
 
 // renderProvider writes a provider folder: an index plus one native-named page
 // per service that provider implements. A provider that implements nothing
-// (OCI today) gets only a foundation-only index.
-func renderProvider(outDir, prov string, services []*Service) error {
+// gets only an index that says so.
+func renderProvider(srcDir, outDir, prov string, services []*Service) error {
 	provDir := filepath.Join(outDir, prov)
 	if err := os.MkdirAll(provDir, dirPerm); err != nil {
 		return err
@@ -56,7 +58,7 @@ func renderProvider(outDir, prov string, services []*Service) error {
 
 	for _, svc := range owned {
 		native := svc.Providers[prov]
-		page := renderProviderPage(outDir, prov, native, svc)
+		page := renderProviderPage(srcDir, prov, native, svc)
 
 		if err := writeFile(filepath.Join(provDir, pageBase(native)+".md"), page); err != nil {
 			return err
@@ -90,29 +92,17 @@ func renderMatrix(services []*Service) string {
 	fmt.Fprintln(&b, genNotice)
 	fmt.Fprintln(&b, "# Capability coverage")
 	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "Every service cloudemu emulates and the native name each provider exposes it under.")
-	fmt.Fprintln(&b, "Each cell links to that provider's operation-level page; per-provider indexes are in")
-	fmt.Fprintln(&b, "[aws/](./aws/), [azure/](./azure/), [gcp/](./gcp/), and [oci/](./oci/). This page is")
-	fmt.Fprintln(&b, "generated from the driver interfaces in `services/*/driver` plus the provider-native")
-	fmt.Fprintln(&b, "wire handlers each provider's server registers, so it cannot promise a capability the")
-	fmt.Fprintln(&b, "code does not implement. Machine-readable: [`coverage.json`](./coverage.json).")
+	fmt.Fprintln(&b, "This is every service CloudEmu has. Follow a link to see the operations of that service.")
+	fmt.Fprintln(&b, "If you only use one cloud, go to its own list: [AWS](./aws/), [Azure](./azure/),")
+	fmt.Fprintln(&b, "[GCP](./gcp/) or [OCI](./oci/).")
+	fmt.Fprintln(&b)
+	fmt.Fprintln(&b, "The name at the start of a line is the one CloudEmu uses in its Go code. Clouds that have the")
+	fmt.Fprintln(&b, "same kind of service share a line. These pages are generated from the code. Scripts and AI")
+	fmt.Fprintln(&b, "agents can read [`coverage.json`](./coverage.json).")
 	fmt.Fprintln(&b)
 
-	header := append([]string{"Service"}, providerTitles()...)
-	header = append(header, "Operations")
-	fmt.Fprintln(&b, tableRow(header))
-	fmt.Fprintln(&b, tableRule(len(header)))
-
 	for _, svc := range services {
-		cells := make([]string, 0, len(providerOrder)+twoCols)
-		cells = append(cells, "`"+svc.Name+"`")
-
-		for _, prov := range providerOrder {
-			cells = append(cells, matrixCell(prov, svc))
-		}
-
-		cells = append(cells, fmt.Sprintf("%d", len(svc.Operations)))
-		fmt.Fprintln(&b, tableRow(cells))
+		fmt.Fprintf(&b, "- `%s`: %s\n", svc.Name, matrixEntry(svc))
 	}
 
 	renderProviderNotes(&b, services)
@@ -120,24 +110,37 @@ func renderMatrix(services []*Service) string {
 	return b.String()
 }
 
-// matrixCell links a provider's native name to its page, or "-" if unsupported.
-func matrixCell(prov string, svc *Service) string {
-	native := svc.Providers[prov]
-	if native == "" {
-		return "-"
+// matrixEntry links the page of every provider that has the service.
+func matrixEntry(svc *Service) string {
+	var links []string
+
+	for _, prov := range providerOrder {
+		if native := svc.Providers[prov]; native != "" {
+			links = append(links, fmt.Sprintf("%s [%s](./%s/%s.md)", providerTitle(prov), native, prov, pageBase(native)))
+		}
 	}
 
-	return fmt.Sprintf("[%s](./%s/%s.md)", native, prov, pageBase(native))
+	if len(links) == 0 {
+		links = append(links, "no cloud yet")
+	}
+
+	return strings.Join(links, ", ") + " (" + operationCount(len(svc.Operations)) + ")"
 }
 
-// renderProviderNotes flags any provider whose services are all unimplemented,
-// so an all-dash column reads as "foundation only" rather than "not a provider".
+func operationCount(n int) string {
+	if n == 1 {
+		return "1 operation"
+	}
+
+	return fmt.Sprintf("%d operations", n)
+}
+
+// renderProviderNotes names every provider that has no services, because the
+// list above does not show it.
 func renderProviderNotes(b *strings.Builder, services []*Service) {
-	for i, prov := range providerOrder {
+	for _, prov := range providerOrder {
 		if len(providerServices(prov, services)) == 0 {
-			fmt.Fprintf(b, "\n> **%s**: foundation only. The provider scaffold exists "+
-				"(identity, IDs, wire layer) but no services are implemented yet, so every "+
-				"row above is `-`. See [%s/](./%s/).\n", providerTitles()[i], prov, prov)
+			fmt.Fprintf(b, "\n%s has no services yet.\n", providerTitle(prov))
 		}
 	}
 }
@@ -151,58 +154,48 @@ func renderProviderIndex(prov string, owned []*Service) string {
 	fmt.Fprintf(&b, "# %s coverage\n\n", title)
 
 	if len(owned) == 0 {
-		fmt.Fprintf(&b, "**%s is foundation only.** The provider scaffold exists (identity, IDs, "+
-			"wire layer, shared driver interfaces) but no services are implemented yet, so there "+
-			"are no pages here. See the [architecture notes](../../architecture.md) for status.\n", title)
+		fmt.Fprintf(&b, "CloudEmu has no %s services yet.\n", title)
 
 		return b.String()
 	}
 
-	fmt.Fprintf(&b, "Services cloudemu emulates for %s, by native name. "+
-		"Back to the [cross-provider matrix](../README.md).\n\n", title)
-	fmt.Fprintln(&b, tableRow([]string{title + " service", "Portable service", "Operations"}))
-	fmt.Fprintln(&b, tableRule(3)) //nolint:mnd // three-column index table
+	fmt.Fprintf(&b, "These are the %s services CloudEmu has. Follow a link to see the operations. "+
+		"The [list of all clouds](../README.md) shows what the others have.\n\n", title)
 
 	for _, svc := range owned {
 		native := svc.Providers[prov]
-
-		portable := "`" + svc.Name + "`"
-		if svc.Interface == providerNativeInterface {
-			portable = "(provider-native)"
-		}
-
-		fmt.Fprintln(&b, tableRow([]string{
-			fmt.Sprintf("[%s](./%s.md)", native, pageBase(native)),
-			portable,
-			fmt.Sprintf("%d", len(svc.Operations)),
-		}))
+		fmt.Fprintf(&b, "- [%s](./%s.md): %s\n", native, pageBase(native), operationCount(len(svc.Operations)))
 	}
 
 	return b.String()
 }
 
-func renderProviderPage(outDir, prov, native string, svc *Service) string {
+func renderProviderPage(srcDir, prov, native string, svc *Service) string {
 	var b strings.Builder
 
 	fmt.Fprintln(&b, genNotice)
 	fmt.Fprintf(&b, "# %s\n\n", native)
 
+	title := providerTitle(prov)
+
+	fmt.Fprintf(&b, "This page lists what CloudEmu can do for %s on %s. ", native, title)
+
 	if svc.Interface == providerNativeInterface {
-		fmt.Fprintf(&b, "provider-native %s wire service (%s-only) · no portable driver · [%s index](./README.md)\n\n",
-			"`"+svc.Name+"`", providerTitle(prov), providerTitle(prov))
+		fmt.Fprintf(&b, "Only %s has this service (`%s`), so it has no Go interface shared with other clouds. ", title, svc.Name)
 	} else {
-		fmt.Fprintf(&b, "%s's %s service · portable interface `driver.%s` · [%s index](./README.md)\n\n",
-			providerTitle(prov), "`"+svc.Name+"`", svc.Interface, providerTitle(prov))
+		fmt.Fprintf(&b, "In Go, it is the interface `driver.%s` of the `%s` service. ", svc.Interface, svc.Name)
 	}
 
+	fmt.Fprintf(&b, "See also [all %s services](./README.md).\n\n", title)
+
 	fmt.Fprintf(&b, "## Operations (%d)\n\n", len(svc.Operations))
-	renderOpTable(&b, svc.Operations)
+	renderOpList(&b, svc.Operations)
 
 	renderCapabilities(&b, prov, svc)
 
 	fmt.Fprintln(&b, "## Not in scope")
 	fmt.Fprintln(&b)
-	fmt.Fprint(&b, nonGoals(outDir, svc.Name))
+	fmt.Fprint(&b, nonGoals(srcDir, svc.Name))
 
 	return b.String()
 }
@@ -220,7 +213,7 @@ func renderCapabilities(b *strings.Builder, prov string, svc *Service) {
 	var covered []Capability
 
 	for _, capability := range svc.Capabilities {
-		if covers(methods, capability.Operations) {
+		if driverscan.Covers(methods, capability.Operations) {
 			covered = append(covered, capability)
 		}
 	}
@@ -231,7 +224,7 @@ func renderCapabilities(b *strings.Builder, prov string, svc *Service) {
 
 	fmt.Fprintln(b, "## Optional capabilities")
 	fmt.Fprintln(b)
-	fmt.Fprintln(b, "Discovered by type assertion; only some providers implement these.")
+	fmt.Fprintln(b, "Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.")
 	fmt.Fprintln(b)
 
 	for _, capability := range covered {
@@ -241,16 +234,17 @@ func renderCapabilities(b *strings.Builder, prov string, svc *Service) {
 			fmt.Fprintf(b, "%s\n\n", capability.Doc)
 		}
 
-		renderOpTable(b, capability.Operations)
+		renderOpList(b, capability.Operations)
 	}
 }
 
-func renderOpTable(b *strings.Builder, ops []Operation) {
-	fmt.Fprintln(b, tableRow([]string{"Operation", "Description"}))
-	fmt.Fprintln(b, tableRule(twoCols))
-
+func renderOpList(b *strings.Builder, ops []Operation) {
 	for _, op := range ops {
-		fmt.Fprintln(b, tableRow([]string{"`" + op.Name + "`", op.Doc}))
+		if op.Doc == "" {
+			fmt.Fprintf(b, "- `%s`\n", op.Name)
+		} else {
+			fmt.Fprintf(b, "- `%s`: %s\n", op.Name, op.Doc)
+		}
 	}
 
 	fmt.Fprintln(b)
@@ -258,13 +252,14 @@ func renderOpTable(b *strings.Builder, ops []Operation) {
 
 // nonGoals inlines a hand-maintained fragment if present, else a default line.
 // Fragments are keyed by portable service name and shared across providers.
-func nonGoals(outDir, service string) string {
-	data, err := os.ReadFile(filepath.Join(outDir, "nongoals", service+".md"))
+func nonGoals(srcDir, service string) string {
+	data, err := os.ReadFile(filepath.Join(srcDir, "nongoals", service+".md"))
 	if err == nil && strings.TrimSpace(string(data)) != "" {
 		return strings.TrimRight(string(data), "\n") + "\n"
 	}
 
-	return "_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._\n"
+	return "Nothing is written down for this service yet. The README says " +
+		"[what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.\n"
 }
 
 func writeJSON(path string, services []*Service) error {
@@ -293,25 +288,5 @@ func providerTitle(prov string) string {
 	return strings.ToUpper(prov)
 }
 
-func providerTitles() []string {
-	out := make([]string, len(providerOrder))
-	for i, p := range providerOrder {
-		out[i] = providerTitle(p)
-	}
-
-	return out
-}
-
 // pageBase is the file stem for a native service name (S3 -> s3).
 func pageBase(native string) string { return strings.ToLower(native) }
-
-func tableRow(cells []string) string { return "| " + strings.Join(cells, " | ") + " |" }
-
-func tableRule(n int) string {
-	parts := make([]string, n)
-	for i := range parts {
-		parts[i] = "---"
-	}
-
-	return "| " + strings.Join(parts, " | ") + " |"
-}

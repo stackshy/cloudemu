@@ -120,10 +120,13 @@ func TestIfMatchOverTheWire(t *testing.T) {
 	old := decode(t, f.do(http.MethodGet, "/20180608/keys/"+keyID, nil))["currentKeyVersion"].(string)
 	require.Equal(t, http.StatusOK, f.do(http.MethodPost, "/20180608/keys/"+keyID+"/keyVersions", nil).Code)
 
-	w := f.do(http.MethodPut, "/20180608/secrets/"+secretID, map[string]any{
-		"secretContent": map[string]any{"contentType": "BASE64", "content": "djI="},
-	})
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	// Two more versions make version 1 DEPRECATED, so it can be scheduled for deletion.
+	for _, content := range []string{"djI=", "djM="} {
+		w := f.do(http.MethodPut, "/20180608/secrets/"+secretID, map[string]any{
+			"secretContent": map[string]any{"contentType": "BASE64", "content": content},
+		})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
 
 	for _, resource := range []string{
 		"/20180608/keys/" + keyID + "/keyVersions/" + old,

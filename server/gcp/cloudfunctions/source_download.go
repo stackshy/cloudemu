@@ -5,14 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
-
-// sourceStore is a backend that keeps the deployment package of each function.
-type sourceStore interface {
-	FunctionSource(name string) ([]byte, error)
-	DropFunctionSource(name string)
-}
 
 // generateDownloadURLV2 serves the v2 functions:generateDownloadUrl. The URL
 // points back at this server's downloadSource action, as the upload URL does at
@@ -45,14 +39,21 @@ func (h *Handler) generateDownloadURL(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	fn, err := h.functionForV2(r.Context(), v2Path{project: p.project, location: p.location, name: p.name})
+	name := p.fullName()
+
+	// The v1 method is that of a 1st gen function.
+	err := h.gcp.CheckGen1Name(r.Context(), name)
 	if err == nil {
-		err = h.functionRules().CheckFunctionExists(p.name, fn.Environment == environmentGen1)
+		_, err = h.fn.GetFunction(r.Context(), name)
 	}
 
 	if err == nil && req.VersionID != 0 {
-		err = h.functionRules().CheckFunctionRevision(
-			p.name, fn.Environment, strconv.FormatInt(int64(req.VersionID), 10), orEmpty(fn.ServiceConfig).Revision)
+		var meta *sdrv.Gen1Metadata
+
+		if meta, err = h.gcp.Gen1Metadata(r.Context(), name); err == nil {
+			err = h.gcp.CheckFunctionRevision(name,
+				strconv.FormatInt(int64(req.VersionID), 10), strconv.FormatInt(meta.Version, 10))
+		}
 	}
 
 	if err != nil {
@@ -94,16 +95,5 @@ func (h *Handler) sourceArchive(ctx context.Context, p v2Path) ([]byte, error) {
 		return nil, err
 	}
 
-	if backend, ok := h.fn.(sourceStore); ok {
-		return backend.FunctionSource(p.fullName())
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "function %s has no source archive to download", p.name)
-}
-
-// dropSource removes the archive of a function whose new source has none.
-func (h *Handler) dropSource(name string) {
-	if backend, ok := h.fn.(sourceStore); ok {
-		backend.DropFunctionSource(name)
-	}
+	return h.gcp.FunctionSource(ctx, p.fullName())
 }

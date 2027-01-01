@@ -2,7 +2,9 @@ package cloudfunctions
 
 import (
 	"cmp"
+	"context"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -43,6 +45,7 @@ const (
 	gen2AuditLogEvent    = "google.cloud.audit.log.v1.written"
 	eventFilterBucket    = "bucket"
 	eventFilterService   = "serviceName"
+	eventFilterMethod    = "methodName"
 	gen1TopicFormat      = "projects/{project}/topics/{topic}"
 	gen1BucketFormat     = "projects/_/buckets/{bucket}"
 	gen1FirestoreFormat  = "projects/{project}/databases/{database}/documents/{path}"
@@ -50,6 +53,19 @@ const (
 	gen1AnalyticsFormat  = "projects/{project}/events/{event}"
 	gen1ProjectFormat    = "projects/{project}"
 	gen1AnyProjectFormat = "projects/..."
+)
+
+// The fields of the v1 source oneof.
+const (
+	fieldSourceArchive    = "sourceArchiveUrl"
+	fieldSourceUpload     = "sourceUploadUrl"
+	fieldSourceRepository = "sourceRepository"
+)
+
+// The proto paths of the runtime environment variables of a v1 and a v2 deploy.
+const (
+	gen1EnvironmentField = "function.environment_variables"
+	gen2EnvironmentField = "function.service_config.environment_variables"
 )
 
 // ValidateFunctionName rejects a function id outside the naming rule.
@@ -67,6 +83,8 @@ const defaultRegion = "us-central1"
 
 // Locations are the regions Cloud Functions is offered in, always including the
 // mock's own.
+//
+//cloudemu:nointercept reads the region table; no Cloud Functions operation
 func (m *Mock) Locations() []string {
 	regions := publishedRegions()
 
@@ -77,8 +95,27 @@ func (m *Mock) Locations() []string {
 	return regions
 }
 
+// LocationGenerations implements driver.GCPFunctions.
+//
+//cloudemu:nointercept reads the region table; no Cloud Functions operation
+func (m *Mock) LocationGenerations(location string) []driver.FunctionGeneration {
+	var out []driver.FunctionGeneration
+
+	if m.checkLocation(location, EnvironmentGen1) == nil {
+		out = append(out, driver.FunctionGen1)
+	}
+
+	if m.checkLocation(location, EnvironmentGen2) == nil {
+		out = append(out, driver.FunctionGen2)
+	}
+
+	return out
+}
+
 // DefaultLocation is the region of a function created without one, such as
 // through the Go library.
+//
+//cloudemu:nointercept reads the region table; no Cloud Functions operation
 func (m *Mock) DefaultLocation() string {
 	if m.opts.Region == "" || !gcpRegionPattern.MatchString(m.opts.Region) {
 		return defaultRegion
@@ -98,37 +135,10 @@ func ValidateRuntime(field, runtime string) error {
 	return nil
 }
 
-// Gen1Trigger describes the trigger of a 1st gen function. Event holds the
-// eventTrigger of an event-driven function and is nil for an HTTP one.
-type Gen1Trigger struct {
-	HTTPS bool
-	Event *EventTrigger
-}
-
-// EventTrigger is the part of an eventTrigger the rules check.
-type EventTrigger struct {
-	EventType string
-	Resource  string
-}
-
-// EventFilter is one eventTrigger.eventFilters entry of a 2nd gen function.
-type EventFilter struct {
-	Attribute string
-	Operator  string
-	Value     string
-}
-
-// Gen2EventTrigger is the part of a 2nd gen eventTrigger the rules check.
-type Gen2EventTrigger struct {
-	EventType    string
-	PubsubTopic  string
-	EventFilters []EventFilter
-}
-
 // ValidateGen1Trigger applies the v1 trigger oneof: a function has exactly one
 // of httpsTrigger and eventTrigger, and an eventTrigger names a valid eventType
 // and a resource matching the pattern expected for that eventType.
-func ValidateGen1Trigger(t Gen1Trigger) error {
+func ValidateGen1Trigger(t driver.Gen1Trigger) error {
 	switch {
 	case !t.HTTPS && t.Event == nil:
 		return cerrors.New(cerrors.InvalidArgument,
@@ -202,8 +212,8 @@ func gen1ResourcePattern(eventType string) (pattern *regexp.Regexp, format strin
 // required and well-formed, pubsubTopic is only allowed for Pub/Sub
 // messagePublished events and must match projects/{project}/topics/{topic},
 // Cloud Storage triggers need a bucket filter, and audit log triggers need a
-// serviceName filter.
-func ValidateGen2EventTrigger(et Gen2EventTrigger) error {
+// serviceName and a methodName filter.
+func ValidateGen2EventTrigger(et *driver.Gen2EventTrigger) error {
 	if et.EventType == "" {
 		return cerrors.New(cerrors.InvalidArgument, "function.event_trigger.event_type: field is required.")
 	}
@@ -225,20 +235,30 @@ func ValidateGen2EventTrigger(et Gen2EventTrigger) error {
 			"function.event_trigger.event_type: invalid eventType %q.", et.EventType)
 	}
 
+	return validateGen2EventFilters(et)
+}
+
+func validateGen2EventFilters(et *driver.Gen2EventTrigger) error {
 	if strings.HasPrefix(et.EventType, gen2StoragePrefix) && !hasEventFilter(et.EventFilters, eventFilterBucket) {
 		return cerrors.New(cerrors.InvalidArgument,
 			"function.event_trigger.event_filters: a Cloud Storage trigger requires a non-empty 'bucket' filter.")
 	}
 
-	if et.EventType == gen2AuditLogEvent && !hasEventFilter(et.EventFilters, eventFilterService) {
-		return cerrors.New(cerrors.InvalidArgument,
-			"function.event_trigger.event_filters: an audit-log trigger requires a non-empty 'serviceName' filter.")
+	if et.EventType != gen2AuditLogEvent {
+		return nil
+	}
+
+	for _, attribute := range []string{eventFilterService, eventFilterMethod} {
+		if !hasEventFilter(et.EventFilters, attribute) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"function.event_trigger.event_filters: an audit-log trigger requires a non-empty '%s' filter.", attribute)
+		}
 	}
 
 	return nil
 }
 
-func hasEventFilter(filters []EventFilter, attr string) bool {
+func hasEventFilter(filters []driver.Gen2EventFilter, attr string) bool {
 	for _, f := range filters {
 		if f.Attribute == attr && f.Value != "" {
 			return true
@@ -248,11 +268,10 @@ func hasEventFilter(filters []EventFilter, attr string) bool {
 	return false
 }
 
-// Rules holds the stateless Cloud Functions rules shared with wrapped drivers.
-type Rules struct{}
-
-// FunctionOrderDescending validates the field and direction of a v2 orderBy term.
-func (Rules) FunctionOrderDescending(field, direction string, scalar bool) (bool, error) {
+// FunctionOrderDescending implements driver.GCPFunctions.
+//
+//cloudemu:nointercept checks a list parameter; the client operation is ListGen2Functions
+func (*Mock) FunctionOrderDescending(field, direction string, scalar bool) (bool, error) {
 	const descending = "desc"
 
 	if direction != "" && direction != "asc" && direction != descending {
@@ -267,56 +286,21 @@ func (Rules) FunctionOrderDescending(field, direction string, scalar bool) (bool
 	return direction == descending, nil
 }
 
-// CheckFunctionExists rejects a request for a function that does not exist.
-func (Rules) CheckFunctionExists(functionID string, exists bool) error {
-	if !exists {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionID)
-	}
-
-	return nil
-}
-
-// CheckFunctionRevision rejects a v2 get of a version a 1st gen function does
-// not have. Only the current version is kept. The revision is only valid for a
-// 1st gen function, so it does not affect a 2nd gen one.
-func (Rules) CheckFunctionRevision(functionID, environment, requested, current string) error {
-	if requested == "" || environment != EnvironmentGen1 || requested == current {
+// CheckFunctionRevision implements driver.GCPFunctions. Only the current
+// version of a 1st gen function is kept.
+//
+//cloudemu:nointercept checks a get parameter; the client operation is GetFunction
+func (*Mock) CheckFunctionRevision(name, requested, current string) error {
+	if requested == "" || requested == current {
 		return nil
 	}
 
-	return cerrors.Newf(cerrors.NotFound, "revision %s of function %s not found", requested, functionID)
+	return cerrors.Newf(cerrors.NotFound, "revision %s of function %s not found", requested, functionID(name))
 }
 
-// CheckRunServiceName rejects a 2nd gen deploy whose Cloud Run service name
-// belongs to a service the function does not own.
-func (Rules) CheckRunServiceName(service string, taken bool) error {
-	if taken {
-		return cerrors.Newf(cerrors.AlreadyExists,
-			"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
-				"Please redeploy the function with a different name.", service)
-	}
-
-	return nil
-}
-
-// FunctionEntryPoint defaults the entry point of a function to its ID.
-func (Rules) FunctionEntryPoint(functionID, entryPoint string) string {
-	return cmp.Or(entryPoint, functionID)
-}
-
-// ApplyGen1Defaults fills unset deployment settings.
-func (r Rules) ApplyGen1Defaults(project, functionID string, settings *driver.Gen1Settings) {
-	const (
-		defaultMemoryMB       = 256
-		defaultTimeoutSeconds = 60
-	)
-
-	settings.EntryPoint = r.FunctionEntryPoint(functionID, settings.EntryPoint)
-	settings.MemoryMB = cmp.Or(settings.MemoryMB, defaultMemoryMB)
-	settings.TimeoutSeconds = cmp.Or(settings.TimeoutSeconds, defaultTimeoutSeconds)
-	settings.ServiceAccountEmail = cmp.Or(settings.ServiceAccountEmail, project+"@appspot.gserviceaccount.com")
-	settings.IngressSettings = cmp.Or(settings.IngressSettings, "ALLOW_ALL")
-	settings.DockerRegistry = cmp.Or(settings.DockerRegistry, "ARTIFACT_REGISTRY")
+// gen1Limits are the v1 deployment limits. A zero value is unset.
+type gen1Limits struct {
+	memoryMB, timeoutSeconds, minInstances, maxInstances int
 }
 
 // Limits of a 1st gen function, from https://cloud.google.com/functions/quotas.
@@ -327,32 +311,32 @@ func gen1MemoryTiers() []int {
 	return []int{128, 256, 512, 1024, 2048, 4096, 8192}
 }
 
-// CheckGen1Limits rejects v1 deployment limits outside the published ranges. A
+// checkGen1Limits rejects v1 deployment limits outside the published ranges. A
 // zero value is unset: it takes the default, or for the instances no limit.
-func (Rules) CheckGen1Limits(limits driver.Gen1Limits) error {
+func checkGen1Limits(limits gen1Limits) error {
 	switch tiers := gen1MemoryTiers(); {
-	case limits.MemoryMB != 0 && !slices.Contains(tiers, limits.MemoryMB):
+	case limits.memoryMB != 0 && !slices.Contains(tiers, limits.memoryMB):
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"function.available_memory_mb: invalid value %d, must be one of %v.", limits.MemoryMB, tiers)
-	case limits.TimeoutSeconds < 0 || limits.TimeoutSeconds > maxGen1TimeoutSeconds:
+			"function.available_memory_mb: invalid value %d, must be one of %v.", limits.memoryMB, tiers)
+	case limits.timeoutSeconds < 0 || limits.timeoutSeconds > maxGen1TimeoutSeconds:
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"function.timeout: invalid value %ds, must be positive and at most %ds.", limits.TimeoutSeconds, maxGen1TimeoutSeconds)
-	case limits.MinInstances < 0:
+			"function.timeout: invalid value %ds, must be positive and at most %ds.", limits.timeoutSeconds, maxGen1TimeoutSeconds)
+	case limits.minInstances < 0:
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"function.min_instances: invalid value %d, must not be negative.", limits.MinInstances)
-	case limits.MaxInstances < 0:
+			"function.min_instances: invalid value %d, must not be negative.", limits.minInstances)
+	case limits.maxInstances < 0:
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"function.max_instances: invalid value %d, must not be negative.", limits.MaxInstances)
-	case limits.MaxInstances != 0 && limits.MinInstances > limits.MaxInstances:
+			"function.max_instances: invalid value %d, must not be negative.", limits.maxInstances)
+	case limits.maxInstances != 0 && limits.minInstances > limits.maxInstances:
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"function.min_instances: %d must not be greater than max_instances %d.", limits.MinInstances, limits.MaxInstances)
+			"function.min_instances: %d must not be greater than max_instances %d.", limits.minInstances, limits.maxInstances)
 	}
 
 	return nil
 }
 
-// CheckFunctionLabels rejects label keys and values outside the label rules.
-func (Rules) CheckFunctionLabels(labels map[string]string) error {
+// checkLabels rejects label keys and values outside the label rules.
+func checkLabels(labels map[string]string) error {
 	const rule = "keys and values can contain only lowercase letters, numeric characters, underscores, and dashes, " +
 		"with at most 63 characters, and a key must start with a letter."
 
@@ -370,9 +354,9 @@ func (Rules) CheckFunctionLabels(labels map[string]string) error {
 	return nil
 }
 
-// CheckFunctionEnvironment rejects the keys a runtime environment variable
+// checkEnvironment rejects the keys a runtime environment variable
 // cannot have: https://docs.cloud.google.com/functions/docs/configuring/env-var.
-func (Rules) CheckFunctionEnvironment(field string, variables map[string]string) error {
+func checkEnvironment(field string, variables map[string]string) error {
 	const reservedPrefix = "X_GOOGLE_"
 
 	for _, key := range slices.Sorted(maps.Keys(variables)) {
@@ -395,10 +379,10 @@ func (Rules) CheckFunctionEnvironment(field string, variables map[string]string)
 	return nil
 }
 
-// CheckFunctionSource applies the source oneof of a deploy: exactly one of its
+// checkSource applies the source oneof of a deploy: exactly one of its
 // members is set. message is the proto path of the message with the oneof, and
 // set lists the members the request sets.
-func (Rules) CheckFunctionSource(message, oneof string, members, set []string) error {
+func checkSource(message, oneof string, members, set []string) error {
 	switch len(set) {
 	case 0:
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -440,9 +424,9 @@ func publishedRegions() []string {
 	return regions
 }
 
-// CheckFunctionLocation rejects a deploy to a location Cloud Functions does not
+// checkPublishedLocation rejects a deploy to a location Cloud Functions does not
 // offer to the environment, GEN_1 or GEN_2.
-func (Rules) CheckFunctionLocation(location, environment string) error {
+func checkPublishedLocation(location, environment string) error {
 	if environment == EnvironmentGen1 && slices.Contains(gen2OnlyRegions(), location) {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"location: %q does not support %s functions; use %s or another location.", location, EnvironmentGen1, EnvironmentGen2)
@@ -455,20 +439,20 @@ func (Rules) CheckFunctionLocation(location, environment string) error {
 	return nil
 }
 
-// CheckFunctionLocation also accepts the backend's own region when it is one
-// Google does not list.
-func (m *Mock) CheckFunctionLocation(location, environment string) error {
+// checkLocation also accepts the backend's own region when it is one Google
+// does not list.
+func (m *Mock) checkLocation(location, environment string) error {
 	if location == m.DefaultLocation() && !slices.Contains(publishedRegions(), location) {
 		return nil
 	}
 
-	return m.Rules.CheckFunctionLocation(location, environment)
+	return checkPublishedLocation(location, environment)
 }
 
-// FunctionID returns the id a create gives a function under parent, from the
+// newFunctionID returns the id a create gives a function under parent, from the
 // resource name in its body or, without one, the functionId parameter. A name
 // under another project or location does not belong to parent.
-func (Rules) FunctionID(parent, name, functionID string) (string, error) {
+func newFunctionID(parent, name, functionID string) (string, error) {
 	collection := parent + "/functions/"
 
 	id, qualified := strings.CutPrefix(name, collection)
@@ -482,4 +466,160 @@ func (Rules) FunctionID(parent, name, functionID string) (string, error) {
 	}
 
 	return id, ValidateFunctionName(id)
+}
+
+// NewFunctionID implements driver.GCPFunctions.
+//
+//cloudemu:nointercept reads the name of a create; no Cloud Functions operation
+func (m *Mock) NewFunctionID(parent, name, requested string, generation driver.FunctionGeneration) (string, error) {
+	environment := EnvironmentGen1
+	if generation == driver.FunctionGen2 {
+		environment = EnvironmentGen2
+	}
+
+	if err := m.checkLocation(path.Base(parent), environment); err != nil {
+		return "", err
+	}
+
+	return newFunctionID(parent, name, requested)
+}
+
+// checkDeployMaps applies the rules of the labels and the runtime environment
+// variables of a deploy. field is the proto path of the variables.
+func checkDeployMaps(labels map[string]string, field string, variables map[string]string) error {
+	if err := checkLabels(labels); err != nil {
+		return err
+	}
+
+	return checkEnvironment(field, variables)
+}
+
+// checkGen1Config applies the rules of a 1st gen function to the portable
+// settings a deploy sets. An unset one is not checked.
+func checkGen1Config(cfg *driver.FunctionConfig) error {
+	if err := checkDeployMaps(cfg.Tags, gen1EnvironmentField, cfg.Environment); err != nil {
+		return err
+	}
+
+	return checkGen1Limits(gen1Limits{memoryMB: cfg.Memory, timeoutSeconds: cfg.Timeout})
+}
+
+// checkGen1Deploy applies the rules of what a 1st gen deploy leaves a function
+// with besides its portable settings.
+func checkGen1Deploy(meta *driver.Gen1Metadata) error {
+	if et := meta.EventTrigger; et != nil {
+		if err := ValidateGen1Trigger(driver.Gen1Trigger{Event: et}); err != nil {
+			return err
+		}
+	}
+
+	return checkGen1Limits(gen1Limits{minInstances: meta.MinInstances, maxInstances: meta.MaxInstances})
+}
+
+// gen1Sources lists the members of the v1 source oneof meta sets.
+func gen1Sources(meta *driver.Gen1Metadata) []string {
+	var set []string
+
+	if meta.SourceArchiveURL != "" {
+		set = append(set, fieldSourceArchive)
+	}
+
+	if meta.SourceRepository != nil && meta.SourceRepository.URL != "" {
+		set = append(set, fieldSourceRepository)
+	}
+
+	if meta.SourceUploadURL != "" {
+		set = append(set, fieldSourceUpload)
+	}
+
+	return set
+}
+
+func checkGen1Source(meta *driver.Gen1Metadata) error {
+	return checkSource("function", "source_code",
+		[]string{fieldSourceArchive, fieldSourceRepository, fieldSourceUpload}, gen1Sources(meta))
+}
+
+// ValidateGen1Function implements driver.GCPFunctions.
+//
+//cloudemu:nointercept a check before the intercepted create; no Cloud Functions operation
+func (*Mock) ValidateGen1Function(runtime string, trigger driver.Gen1Trigger) error {
+	if err := ValidateRuntime("function.runtime", runtime); err != nil {
+		return err
+	}
+
+	return ValidateGen1Trigger(trigger)
+}
+
+// ValidateGen1Deployment implements driver.GCPFunctions.
+//
+//cloudemu:nointercept a check before the intercepted create; no Cloud Functions operation
+//nolint:gocritic // hugeParam: interface method signature.
+func (m *Mock) ValidateGen1Deployment(cfg driver.FunctionConfig, meta driver.Gen1Metadata, trigger driver.Gen1Trigger) error {
+	if err := m.validateRuntime("function.runtime", cfg.Runtime, EnvironmentGen1); err != nil {
+		return err
+	}
+
+	if err := ValidateGen1Trigger(trigger); err != nil {
+		return err
+	}
+
+	if err := checkGen1Config(&cfg); err != nil {
+		return err
+	}
+
+	if err := checkGen1Deploy(&meta); err != nil {
+		return err
+	}
+
+	return checkGen1Source(&meta)
+}
+
+// The memory in MB and the timeout in seconds of a 1st gen function that is
+// created without them.
+const (
+	gen1DefaultMemory  = 256
+	gen1DefaultTimeout = 60
+)
+
+// NewGen1Deployment implements driver.GCPFunctions.
+//
+//cloudemu:nointercept the second step of the intercepted NewGen1Function
+func (*Mock) NewGen1Deployment(_ context.Context, cfg *driver.FunctionConfig) error {
+	cfg.Handler = cmp.Or(cfg.Handler, functionID(cfg.Name))
+	cfg.Memory = cmp.Or(cfg.Memory, gen1DefaultMemory)
+	cfg.Timeout = cmp.Or(cfg.Timeout, gen1DefaultTimeout)
+
+	return nil
+}
+
+// NewGen1Function implements driver.GCPFunctions.
+func (*Mock) NewGen1Function(_ context.Context, cfg *driver.FunctionConfig, fromSource bool) error {
+	if fromSource && cfg.Handler == "" {
+		return cerrors.New(cerrors.InvalidArgument, "entryPoint is required")
+	}
+
+	if cfg.Memory == 0 {
+		cfg.Memory = gen1DefaultMemory
+	}
+
+	if cfg.Timeout == 0 {
+		cfg.Timeout = gen1DefaultTimeout
+	}
+
+	return nil
+}
+
+// CheckGen1Name implements driver.GCPFunctions.
+func (m *Mock) CheckGen1Name(ctx context.Context, name string) error {
+	_, err := m.GetGen2Function(ctx, name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return err
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "function %s not found", name[strings.LastIndex(name, "/")+1:])
 }

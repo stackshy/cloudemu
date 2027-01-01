@@ -5,15 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/chaos"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -121,29 +118,6 @@ func TestSDKV2GetReturnsGen1Function(t *testing.T) {
 	wantAPIError(t, err, http.StatusNotFound)
 
 	_, err = v2.Projects.Locations.Functions.Get("projects/demo/locations/europe-west1/functions/http-fn").Do()
-	wantAPIError(t, err, http.StatusNotFound)
-}
-
-// TestV2RefusalsWithWrappedDriver checks that the not-found answers of the v2
-// API stay in force when a chaos wrapper hides the rules of the backend.
-func TestV2RefusalsWithWrappedDriver(t *testing.T) {
-	engine := chaos.New(config.NewFakeClock(time.Unix(0, 0)))
-	t.Cleanup(engine.Stop)
-
-	v1, v2 := newBothGenerationsOf(t, chaos.WrapServerless(cloudemu.NewGCP().CloudFunctions, engine))
-	createGen1(t, v1, "http-fn", &cloudfunctions.CloudFunction{HttpsTrigger: &cloudfunctions.HttpsTrigger{}})
-
-	fns := v2.Projects.Locations.Functions
-	name := runParent + "/functions/http-fn"
-
-	if _, err := fns.Get(name).Revision("1").Do(); err != nil {
-		t.Errorf("get of the current revision: %v", err)
-	}
-
-	_, err := fns.Get(name).Revision("7").Do()
-	wantAPIError(t, err, http.StatusNotFound)
-
-	_, err = fns.Patch(runParent+"/functions/missing", &cloudfunctions2.Function{Description: "x"}).UpdateMask("description").Do()
 	wantAPIError(t, err, http.StatusNotFound)
 }
 

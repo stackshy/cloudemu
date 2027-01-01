@@ -133,8 +133,8 @@ func (m *Mock) StopDataSourceSyncJob(_ context.Context, indexID, dataSourceID st
 
 // addDeletedMetric credits the documents a BatchDeleteDocument removed to the
 // data source sync job it names.
-func (m *Mock) addDeletedMetric(indexID string, t *driver.SyncJobMetricTarget, deleted int) {
-	m.recordDeletionMetric(indexID, t.DataSourceID, deleted)
+func (m *Mock) addDeletedMetric(ctx context.Context, indexID string, t *driver.SyncJobMetricTarget, deleted int) {
+	m.recordDeletionMetric(ctx, indexID, t.DataSourceID, deleted)
 
 	key := syncKey(dataSourceKey(indexID, t.DataSourceID), t.DataSourceSyncJobID)
 

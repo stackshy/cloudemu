@@ -8,9 +8,12 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // publishPath is the data-plane publish path a topic endpoint exposes:
@@ -24,95 +27,122 @@ const maxPublishBytes = 1 << 20
 // is taken from the request Host's leftmost label ({topic}.{region}-1.
 // eventgrid.azure.net), matching how a real publisher addresses a topic.
 type PublishHandler struct {
-	bus  ebdriver.EventBus
-	keys publishKeySource
-}
-
-// publishKeySource returns the shared access keys of the topic info describes.
-// The ARM Handler implements it; without one, publish requests are not
-// authenticated.
-type publishKeySource interface {
-	topicPublishKeys(info *ebdriver.EventBusInfo) []string
+	bus ebdriver.EventBus
+	// keys returns the shared access keys publishers sign with. It is nil when
+	// bus keeps none; publish requests are then not authenticated.
+	keys ebdriver.EventGridTopicKeys
 }
 
 // NewPublishHandler returns the Event Grid data-plane publish handler backed by b.
 func NewPublishHandler(b ebdriver.EventBus) *PublishHandler {
-	return &PublishHandler{bus: b}
+	p := &PublishHandler{bus: b}
+
+	if k, ok := b.(ebdriver.EventGridTopicKeys); ok {
+		p.keys = k
+	}
+
+	return p
 }
 
-// SetKeySource makes the handler authenticate publishers against the topic
-// keys the ARM handler h reports.
-func (p *PublishHandler) SetKeySource(h *Handler) {
-	p.keys = h
+// AuthScheme is how the callers of an Event Grid endpoint sign in.
+const AuthScheme server.AuthScheme = "azure-event-grid"
+
+// AccessKeys returns the shared access keys publishers to topic sign with.
+// checked is false when the bus keeps no keys or has no such topic.
+func (p *PublishHandler) AccessKeys(ctx context.Context, topic string) (keys []string, checked bool, err error) {
+	if p.keys == nil || topic == "" {
+		return nil, false, nil
+	}
+
+	_, err = p.bus.GetEventBus(ctx, topic)
+	if cerrors.IsNotFound(err) {
+		return nil, false, nil
+	}
+
+	if err != nil {
+		return nil, true, err
+	}
+
+	k, err := p.keys.TopicKeys(ctx, topic)
+	if err != nil {
+		return nil, true, err
+	}
+
+	return []string{k.Key1, k.Key2}, true, nil
 }
 
-// Matches claims POST requests to the /api/events publish path.
-func (*PublishHandler) Matches(r *http.Request) bool {
+// LocalAuthDisabled reports whether topic takes Entra tokens only.
+func (p *PublishHandler) LocalAuthDisabled(ctx context.Context, topic string) bool {
+	info, err := p.bus.GetEventBus(ctx, topic)
+
+	return err == nil && info.DisableLocalAuth
+}
+
+// claims accepts POST requests to the /api/events publish path.
+func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath
 }
 
-// topicFromHost extracts the topic name from an Event Grid topic host of the
-// form {topic}.{region}-1.eventgrid.azure.net.
-func topicFromHost(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i]
-	}
-
-	label, _, ok := strings.Cut(host, ".")
-	if !ok {
-		return ""
-	}
-
-	if !strings.Contains(host, "eventgrid") {
-		return ""
-	}
-
-	return label
+// Routes declares the event publish path.
+func (p *PublishHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
+		Service: providerName, DataPlane: scope.DataPlaneEventGrid, Auth: AuthScheme,
+		Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
+	}})
 }
 
-// ServeHTTP authenticates the publisher, decodes the batch in the topic's input
+// HostSuffixes returns the DNS suffixes of the topic and namespace endpoints in
+// every cloud, each with its leading dot.
+func HostSuffixes() []string {
+	return []string{".eventgrid.azure.net", ".eventgrid.azure.cn", ".eventgrid.azure.us"}
+}
+
+// hostResource returns the topic or namespace the request's host names, or ""
+// when the host is not an Event Grid endpoint.
+func hostResource(r *http.Request) string {
+	req, _ := scope.FromContext(r.Context())
+
+	return req.DataPlane.Key
+}
+
+// ServeHTTP decodes the batch in the topic's input
 // schema and publishes it to the topic named by the request Host.
-func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	topic := topicFromHost(r.Host)
+func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	topic := hostResource(r)
 	if topic == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequest",
-			"publish host must be {topic}.{region}-1.eventgrid.azure.net")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequest,
+			"publish host must be {topic}.{region}-1.eventgrid.azure.net"))
 
 		return
 	}
 
 	ctx := withDeliveryDepth(r)
 
-	info, err := h.bus.GetEventBus(ctx, topic)
+	info, err := p.bus.GetEventBus(ctx, topic)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The topic "+topic+" was not found.")
-		return
-	}
-
-	if h.keys != nil && !publishAuthorized(r, h.keys.topicPublishKeys(info), time.Now()) {
-		writePublishUnauthorized(w)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The topic "+topic+" was not found."))
 		return
 	}
 
 	if strings.EqualFold(info.PublicNetworkAccess, "Disabled") {
-		azurearm.WriteError(w, http.StatusForbidden, "Forbidden", "Publishing to "+topic+
-			" is rejected because public network access is disabled for the topic.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.PermissionDenied, azurearm.ReasonForbidden, "Publishing to "+topic+
+			" is rejected because public network access is disabled for the topic."))
 
 		return
 	}
 
-	body, ok := readPublishBody(w, r)
+	body, ok := readPublishBody(w, r, p.bus)
 	if !ok {
 		return
 	}
 
 	events, msg := decodePublishedEvents(info.InputSchema, body, topic)
 	if msg != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, msg))
 		return
 	}
 
-	if _, err := h.bus.PutEvents(ctx, events); err != nil {
+	if _, err := p.bus.PutEvents(ctx, events); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -120,27 +150,20 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// writePublishUnauthorized answers a publish request that carries no valid
-// credential, with Event Grid's message.
-func writePublishUnauthorized(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusUnauthorized, "Unauthorized",
-		"Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key.")
-}
-
-// readPublishBody reads at most maxPublishBytes. A larger batch is answered 413,
-// as Event Grid does for a batch over 1 MB.
-func readPublishBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+// readPublishBody reads a published batch. It reads one byte over
+// maxPublishBytes at most, so the backend can refuse a batch that is too large.
+func readPublishBody(w http.ResponseWriter, r *http.Request, bus any) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxPublishBytes+1))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "could not read the request body")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "could not read the request body"))
 		return nil, false
 	}
 
-	if len(body) > maxPublishBytes {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge",
-			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded.")
-
-		return nil, false
+	if batches, ok := bus.(ebdriver.EventGridBatches); ok {
+		if err := batches.CheckBatchSize(len(body)); err != nil {
+			azurearm.WriteCErr(w, err)
+			return nil, false
+		}
 	}
 
 	return body, true

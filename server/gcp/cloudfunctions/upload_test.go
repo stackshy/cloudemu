@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -58,12 +60,21 @@ func functionName(id string) string { return strings.TrimPrefix(functionsPath, "
 func newUploadServer(t *testing.T) (*httptest.Server, *recordingEngine) {
 	t.Helper()
 
+	ts, eng, _ := newUploadCloud(t)
+
+	return ts, eng
+}
+
+// newUploadCloud is newUploadServer with the provider behind it.
+func newUploadCloud(t *testing.T) (*httptest.Server, *recordingEngine, *gcpprov.Provider) {
+	t.Helper()
+
 	eng := newRecordingEngine()
-	cloud := cloudemu.NewGCP(config.WithFunctionEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithFunctionEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(ts.Close)
 
-	return ts, eng
+	return ts, eng, cloud
 }
 
 func genUploadURL(t *testing.T, ts *httptest.Server) string {
@@ -124,6 +135,11 @@ func createFn(t *testing.T, ts *httptest.Server, name, entryPoint, uploadURL str
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(resp.Body)
+		t.Logf("create %s = %d %s", name, resp.StatusCode, msg)
+	}
+
 	return resp.StatusCode
 }
 
@@ -183,10 +199,7 @@ func TestUploadDoubleConsumeRejected(t *testing.T) {
 	}
 }
 
-// TestEntryPointDefaultsToFunctionID checks that a deploy without an entryPoint
-// runs the function named after its id, in both APIs and also after a patch that
-// clears the field.
-func TestEntryPointDefaultsToFunctionID(t *testing.T) {
+func TestUploadMissingEntryPointRejected(t *testing.T) {
 	ts, _ := newUploadServer(t)
 
 	uploadURL := genUploadURL(t, ts)
@@ -194,11 +207,24 @@ func TestEntryPointDefaultsToFunctionID(t *testing.T) {
 		t.Fatalf("PUT status = %d", code)
 	}
 
-	if code := createFn(t, ts, "uploaded", "", uploadURL); code != http.StatusOK {
-		t.Fatalf("v1 create without entryPoint = %d, want 200", code)
+	if code := createFn(t, ts, "fn1", "", uploadURL); code != http.StatusBadRequest {
+		t.Fatalf("create without entryPoint = %d, want 400", code)
+	}
+}
+
+// TestEntryPointDefaultsToFunctionID checks that a deploy without an entryPoint
+// runs the function named after its id, in both APIs and also after a patch that
+// clears the field.
+func TestEntryPointDefaultsToFunctionID(t *testing.T) {
+	ts, _ := newUploadServer(t)
+
+	code, reply := send(t, http.MethodPost, ts.URL+functionsPath+"?functionId=uploaded",
+		`{"runtime":"python312","httpsTrigger":{},"sourceRepository":{"url":"`+gen1Source().Url+`"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("v1 create without entryPoint = %d %s", code, reply)
 	}
 
-	code, reply := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=second",
+	code, reply = send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=second",
 		`{"buildConfig":{"runtime":"nodejs22","source":{"repoSource":{"repoName":"r"}}}}`)
 	if code != http.StatusOK {
 		t.Fatalf("v2 create without entryPoint = %d %s", code, reply)

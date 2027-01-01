@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -200,7 +201,7 @@ func TestSDKArtifactRegistryListPaging(t *testing.T) {
 // previously failed to decode into the string field ("cannot unmarshal number").
 // Create with a set Format must now succeed.
 func TestGAPICCreateRepositoryFormatEnum(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.DriversFrom(cloud))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

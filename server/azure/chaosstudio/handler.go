@@ -2,20 +2,21 @@
 // (Microsoft.Chaos/experiments). Real armchaos / go-azure-sdk experiments client
 // requests hit this handler the same way they hit management.azure.com.
 //
-// Real Azure runs CreateOrUpdate/Delete as long-running operations; the emulator
-// completes them synchronously (sync-200/201) with provisioningState=Succeeded,
-// so there is no LRO plumbing to wire. This is the ARM control plane only: no
-// faults are injected, and the targets/capabilities resources nested under other
-// providers are out of scope.
+// Real Azure runs CreateOrUpdate/Delete as long-running operations. The emulator
+// finishes both at once: a create answers with provisioningState=Succeeded, a
+// PATCH or delete with 202 and the poll URL of the finished operation. This is the ARM
+// control plane only: no faults are injected, and the targets/capabilities
+// resources nested under other providers are out of scope.
 package chaosstudio
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/chaosstudio"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
 )
 
 const (
@@ -24,46 +25,43 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal experiment backend the handler needs.
-// *chaosstudio.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *chaosstudio.Input,
-	) (chaosstudio.Experiment, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (chaosstudio.Experiment, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]chaosstudio.Experiment, error)
-	ListBySubscription(ctx context.Context, sub string) ([]chaosstudio.Experiment, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.Chaos/experiments ARM requests.
 type Handler struct {
-	store Store
+	store driver.ChaosStudio
 }
 
 // New returns an experiment handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ChaosStudio) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets an experiment ARM URL. The provider and type
+// claims reports whether r targets an experiment ARM URL. The provider and type
 // are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return strings.EqualFold(rp.Provider, providerName) &&
-		strings.EqualFold(rp.ResourceType, resourceType)
+		(strings.EqualFold(rp.ResourceType, resourceType) || isTargetTypesPath(&rp))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, typeLocations)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if isTargetTypesPath(&rp) {
+		h.serveTargetTypes(w, r, &rp)
 		return
 	}
 
@@ -88,19 +86,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every experiment under sub/rg so a resource-group
-// delete cascades into its experiments.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -149,7 +141,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toResponse(&s))
+	// The experiments client accepts only 202 for an update.
+	azurearm.WriteAsyncUpdate(w, r, toResponse(&s))
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -163,30 +156,23 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The experiments client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	// The experiments client accepts only 202 for a delete.
+	azurearm.WriteAsyncDelete(w, r)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []chaosstudio.Experiment
+		items []driver.Experiment
 		err   error
 	)
 
@@ -213,8 +199,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 // selectors/steps and pointer identity are carried through verbatim so an absent
 // field falls back to the stored value in the driver, which makes a PATCH body,
 // where every field is optional, merge correctly on its own.
-func inputFromRequest(req *experimentRequest) chaosstudio.Input {
-	in := chaosstudio.Input{
+func inputFromRequest(req *experimentRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}

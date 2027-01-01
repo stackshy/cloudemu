@@ -1,0 +1,75 @@
+== create unknown
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeName
+{"Message":"Unknown Attribute Nope.","__type":"InvalidAttributeName"}
+== create fifo only
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeName
+{"Message":"Unknown Attribute ContentBasedDeduplication.","__type":"InvalidAttributeName"}
+== create range
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeValue
+{"Message":"Invalid value for the parameter DelaySeconds.","__type":"InvalidAttributeValue"}
+== create number
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeValue
+{"Message":"Invalid value for the parameter VisibilityTimeout.","__type":"InvalidAttributeValue"}
+== set unknown
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeName
+{"Message":"Unknown Attribute Nope.","__type":"InvalidAttributeName"}
+== set create only
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeName
+{"Message":"Unknown Attribute FifoQueue.","__type":"InvalidAttributeName"}
+== set range
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidAttributeValue
+{"Message":"Invalid value for the parameter MaximumMessageSize.","__type":"InvalidAttributeValue"}
+== set no queue
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: QueueDoesNotExist
+X-Amzn-Query-Error: AWS.SimpleQueueService.NonExistentQueue;Sender
+{"Message":"queue \"http://127.0.0.1/123456789012/none\" not found","__type":"QueueDoesNotExist"}
+== queue url
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: QueueDoesNotExist
+X-Amzn-Query-Error: AWS.SimpleQueueService.NonExistentQueue;Sender
+{"Message":"queue not found: none","__type":"QueueDoesNotExist"}
+== send
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+{"Message":"The message system attribute 'AWSTraceHeader' must have data type 'String'.","__type":"InvalidParameterValue"}
+== send batch none
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: EmptyBatchRequest
+X-Amzn-Query-Error: AWS.SimpleQueueService.EmptyBatchRequest;Sender
+{"Message":"The batch request doesn't contain any entries.","__type":"EmptyBatchRequest"}
+== send batch eleven
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyEntriesInBatchRequest
+X-Amzn-Query-Error: AWS.SimpleQueueService.TooManyEntriesInBatchRequest;Sender
+{"Message":"Maximum number of entries per request are 10. You have sent 11.","__type":"TooManyEntriesInBatchRequest"}
+== send batch repeated
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: BatchEntryIdsNotDistinct
+X-Amzn-Query-Error: AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender
+{"Message":"Id e repeated.","__type":"BatchEntryIdsNotDistinct"}
+== send batch system attribute
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+{"Message":"Message system attribute name 'X' is invalid. The only valid message system attribute is 'AWSTraceHeader'.","__type":"InvalidParameterValue"}
+== send batch system attribute type
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValue
+{"Message":"The message system attribute 'AWSTraceHeader' must have data type 'String'.","__type":"InvalidParameterValue"}
+== delete batch repeated
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: BatchEntryIdsNotDistinct
+X-Amzn-Query-Error: AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender
+{"Message":"Id e repeated.","__type":"BatchEntryIdsNotDistinct"}
+== visibility batch repeated
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: BatchEntryIdsNotDistinct
+X-Amzn-Query-Error: AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender
+{"Message":"Id e repeated.","__type":"BatchEntryIdsNotDistinct"}

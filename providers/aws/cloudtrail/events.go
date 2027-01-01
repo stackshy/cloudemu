@@ -38,6 +38,8 @@ const (
 // reads. It is called by the wire server as API activity flows through it, so
 // the emulator's audit trail reflects real API calls rather than staying empty.
 // It is part of the AWS-only EventRecorder capability (see the driver package).
+//
+//cloudemu:nointercept the sink the server reports every request to; no AWS operation
 func (m *Mock) RecordEvent(e *driver.Event) {
 	now := m.now()
 
@@ -46,6 +48,10 @@ func (m *Mock) RecordEvent(e *driver.Event) {
 	e.EventTime = now
 	if e.EventID == "" {
 		e.EventID = idgen.GenerateID("")
+	}
+
+	if e.Username == "" {
+		e.Username = callerName(e.CallerARN)
 	}
 
 	if e.CloudTrailEvent == "" {
@@ -78,12 +84,11 @@ func (m *Mock) cloudTrailEventJSON(e *driver.Event, now time.Time) string {
 		"managementEvent":    true,
 		"eventCategory":      "Management",
 		"recipientAccountId": m.opts.AccountID,
-		"userIdentity": map[string]any{
-			"type":        "IAMUser",
-			"accountId":   m.opts.AccountID,
-			"accessKeyId": e.AccessKeyID,
-			"userName":    e.Username,
-		},
+		"userIdentity":       m.userIdentity(e),
+	}
+
+	if e.ErrorCode != "" {
+		doc["errorCode"], doc["errorMessage"] = e.ErrorCode, e.ErrorMessage
 	}
 
 	b, err := json.Marshal(doc)
@@ -201,4 +206,76 @@ func attributeMatches(e *driver.Event, key, value string) bool {
 	default:
 		return false
 	}
+}
+
+// The kinds of caller in the resource of an ARN.
+const (
+	callerSession   = "assumed-role"
+	callerFederated = "federated-user"
+	callerRoot      = "root"
+)
+
+// identityElement is a userIdentity or sessionIssuer element.
+type identityElement struct {
+	Type        string `json:"type"`
+	PrincipalID string `json:"principalId,omitempty"`
+	ARN         string `json:"arn,omitempty"`
+	AccountID   string `json:"accountId"`
+	AccessKeyID string `json:"accessKeyId,omitempty"`
+	UserName    string `json:"userName,omitempty"`
+	// SessionContext holds the sessionIssuer: the role of a role session.
+	SessionContext map[string]identityElement `json:"sessionContext,omitempty"`
+}
+
+// callerParts splits the resource of a caller ARN: the kind ("user",
+// "assumed-role", "federated-user" or "root"), the name, and the role of an
+// assumed-role session. The path of a user is left out.
+func callerParts(arn string) (kind, name, role string) {
+	resource := arn[strings.LastIndex(arn, ":")+1:]
+
+	kind, rest, _ := strings.Cut(resource, "/")
+	name = rest[strings.LastIndex(rest, "/")+1:]
+
+	if kind == callerSession {
+		role, name, _ = strings.Cut(rest, "/")
+	}
+
+	return kind, name, role
+}
+
+// callerName is the Username of an event: the name of the user, or of the
+// session of a role.
+func callerName(arn string) string {
+	kind, name, _ := callerParts(arn)
+	if kind == callerRoot {
+		return kind
+	}
+
+	return name
+}
+
+// userIdentity is the userIdentity element of an event record, in the shape
+// CloudTrail has for the kind of caller.
+func (m *Mock) userIdentity(e *driver.Event) identityElement {
+	id := identityElement{
+		Type: "IAMUser", PrincipalID: e.CallerID, ARN: e.CallerARN, AccountID: m.opts.AccountID, AccessKeyID: e.AccessKeyID,
+	}
+
+	switch kind, _, role := callerParts(e.CallerARN); kind {
+	case callerSession:
+		roleID, _, _ := strings.Cut(e.CallerID, ":")
+		id.Type = "AssumedRole"
+		id.SessionContext = map[string]identityElement{"sessionIssuer": {
+			Type: "Role", PrincipalID: roleID, ARN: idgen.AWSARN("iam", "", m.opts.AccountID, "role/"+role),
+			AccountID: m.opts.AccountID, UserName: role,
+		}}
+	case callerFederated:
+		id.Type = "FederatedUser"
+	case callerRoot:
+		id.Type = "Root"
+	default:
+		id.UserName = e.Username
+	}
+
+	return id
 }

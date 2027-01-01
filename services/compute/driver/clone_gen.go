@@ -3,9 +3,61 @@
 package driver
 
 import (
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"maps"
 	"slices"
 )
+
+// Clone returns a deep copy of x.
+func (x *ImageInfo) Clone() *ImageInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+	c.BlockDeviceMappings = slices.Clone(c.BlockDeviceMappings)
+	c.LaunchPermissions = slices.Clone(c.LaunchPermissions)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *KeyPairInfo) Clone() *KeyPairInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *LaunchTemplate) Clone() *LaunchTemplate {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.InstanceConfig = c.InstanceConfig.Clone()
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *LaunchTemplateVersion) Clone() *LaunchTemplateVersion {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.InstanceConfig = c.InstanceConfig.Clone()
+
+	return &c
+}
 
 // Clone returns a deep copy of x.
 func (x *ManagedIdentity) Clone() *ManagedIdentity {
@@ -20,10 +72,134 @@ func (x *ManagedIdentity) Clone() *ManagedIdentity {
 }
 
 // Clone returns a deep copy of x.
+func (x *OCIBootVolume) Clone() *OCIBootVolume {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIBootVolumeAttachment) Clone() *OCIBootVolumeAttachment {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIVNICAttachment) Clone() *OCIVNICAttachment {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIVolumeAttachment) Clone() *OCIVolumeAttachment {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *OCIVolumeGroup) Clone() *OCIVolumeGroup {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.VolumeIDs = slices.Clone(c.VolumeIDs)
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *PlacementGroup) Clone() *PlacementGroup {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *ReservedInstancesModification) Clone() *ReservedInstancesModification {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.SourceIDs = slices.Clone(c.SourceIDs)
+	c.Results = slices.Clone(c.Results)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *SnapshotInfo) Clone() *SnapshotInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+	c.CreateVolumePermissions = slices.Clone(c.CreateVolumePermissions)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *SpotInstanceRequest) Clone() *SpotInstanceRequest {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.InstanceConfig = c.InstanceConfig.Clone()
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
+func (x *VolumeInfo) Clone() *VolumeInfo {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x Instance) Clone() Instance {
 	x.SecurityGroups = slices.Clone(x.SecurityGroups)
 	x.Tags = maps.Clone(x.Tags)
 	x.Zones = slices.Clone(x.Zones)
+	x.NetworkInterfaceIDs = slices.Clone(x.NetworkInterfaceIDs)
+	x.NetworkTags = slices.Clone(x.NetworkTags)
+	x.ServiceAccounts = slices.Clone(x.ServiceAccounts)
+	x.ServiceAccountScopes = slices.Clone(x.ServiceAccountScopes)
 	if x.Operator != nil {
 		p1 := *x.Operator
 		x.Operator = &p1
@@ -39,6 +215,74 @@ func (x Instance) Clone() Instance {
 		p3 := *x.Plan
 		x.Plan = &p3
 	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x InstanceConfig) Clone() InstanceConfig {
+	x.Tags = maps.Clone(x.Tags)
+	x.SecurityGroups = slices.Clone(x.SecurityGroups)
+	x.Zones = slices.Clone(x.Zones)
+	x.TagSpecifications = slices.Clone(x.TagSpecifications)
+	for i1 := range x.TagSpecifications {
+		x.TagSpecifications[i1].Tags = maps.Clone(x.TagSpecifications[i1].Tags)
+	}
+	if x.Identity != nil {
+		x.Identity = x.Identity.Clone()
+	}
+	if x.Plan != nil {
+		p2 := *x.Plan
+		x.Plan = &p2
+	}
+	x.NetworkInterfaces = slices.Clone(x.NetworkInterfaces)
+	x.BlockDeviceMappings = slices.Clone(x.BlockDeviceMappings)
+	x.NetworkInterfaceIDs = slices.Clone(x.NetworkInterfaceIDs)
+	x.NetworkTags = slices.Clone(x.NetworkTags)
+	x.ServiceAccounts = slices.Clone(x.ServiceAccounts)
+	x.ServiceAccountScopes = slices.Clone(x.ServiceAccountScopes)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCIInstanceDetails) Clone() OCIInstanceDetails {
+	x.Metadata = maps.Clone(x.Metadata)
+	x.ExtendedMetadata, _ = memstore.CloneTree(x.ExtendedMetadata).(map[string]any)
+	if x.ShapeConfig != nil {
+		p1 := *x.ShapeConfig
+		x.ShapeConfig = &p1
+	}
+	if x.AgentConfig != nil {
+		p2 := *x.AgentConfig
+		x.AgentConfig = &p2
+	}
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCILaunchSpec) Clone() OCILaunchSpec {
+	if x.ShapeConfig != nil {
+		p1 := *x.ShapeConfig
+		x.ShapeConfig = &p1
+	}
+	x.NSGIDs = slices.Clone(x.NSGIDs)
+	x.Metadata = maps.Clone(x.Metadata)
+	x.Tags = maps.Clone(x.Tags)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x OCIPoolPlacement) Clone() OCIPoolPlacement {
+	x.FaultDomains = slices.Clone(x.FaultDomains)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x ScalingPolicy) Clone() ScalingPolicy {
 
 	return x
 }

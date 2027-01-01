@@ -81,7 +81,7 @@ func oldImage(item map[string]any, present bool) map[string]any {
 }
 
 // checkConditionLocked evaluates cond against the current stored item, returning
-// a *driver.ConditionalCheckFailed (carrying the conflicting item) on a failed
+// driver.ReasonConditionalCheckFailed (carrying the conflicting item) on a failed
 // condition, the parse error on a malformed expression, or nil when it passes.
 // Caller must hold m.mu.
 func checkConditionLocked(cond driver.Condition, item map[string]any, present bool) error {
@@ -91,7 +91,8 @@ func checkConditionLocked(cond driver.Condition, item map[string]any, present bo
 	}
 
 	if !ok {
-		return &driver.ConditionalCheckFailed{Item: oldImage(item, present)}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionalCheckFailed, "The conditional request failed").
+			WithDetails(driver.ReturnedItem{Item: oldImage(item, present)})
 	}
 
 	return nil
@@ -101,13 +102,13 @@ func checkConditionLocked(cond driver.Condition, item map[string]any, present bo
 // mutating operation: ConsumedWriteCapacityUnits on {TableName} and the
 // SuccessfulRequestLatency of op on {TableName, Operation}.
 func (m *Mock) emitWriteMetrics(ctx context.Context, table, op string, start time.Time) {
-	m.emitMetric("ConsumedWriteCapacityUnits", 1, unitCount, map[string]string{"TableName": table})
+	m.emitMetric(ctx, "ConsumedWriteCapacityUnits", 1, unitCount, map[string]string{dimTableName: table})
 	m.emitRequestLatency(ctx, table, op, start)
 }
 
 // PutItemConditional writes item only if cond passes, evaluating the condition
 // and the write atomically under m.mu. It returns the previous stored item (nil
-// if none) for ReturnValues=ALL_OLD, or a *driver.ConditionalCheckFailed when the
+// if none) for ReturnValues=ALL_OLD, or driver.ReasonConditionalCheckFailed when the
 // condition fails.
 func (m *Mock) PutItemConditional(
 	ctx context.Context, table string, item map[string]any, cond driver.Condition,
@@ -118,6 +119,8 @@ func (m *Mock) PutItemConditional(
 	if err != nil {
 		return nil, err
 	}
+
+	var changes streamBatch
 
 	m.mu.Lock()
 
@@ -142,9 +145,9 @@ func (m *Mock) PutItemConditional(
 	}
 
 	td.items.Set(key, stored)
-	m.recordStreamEvent(td, oldItem, stored, hadOld)
+	m.recordStreamEvent(&changes, td, oldItem, stored, hadOld)
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	m.emitWriteMetrics(ctx, table, opPutItem, start)
 
@@ -153,7 +156,7 @@ func (m *Mock) PutItemConditional(
 
 // DeleteItemConditional deletes the item at key only if cond passes, evaluating
 // the condition and the delete atomically under m.mu. It returns the deleted
-// item (nil if none) for ReturnValues=ALL_OLD, or a *driver.ConditionalCheckFailed
+// item (nil if none) for ReturnValues=ALL_OLD, or driver.ReasonConditionalCheckFailed
 // when the condition fails.
 func (m *Mock) DeleteItemConditional(
 	ctx context.Context, table string, key map[string]any, cond driver.Condition,
@@ -164,6 +167,8 @@ func (m *Mock) DeleteItemConditional(
 	if err != nil {
 		return nil, err
 	}
+
+	var changes streamBatch
 
 	m.mu.Lock()
 
@@ -189,11 +194,11 @@ func (m *Mock) DeleteItemConditional(
 	td.items.Delete(k)
 
 	if hadOld {
-		m.recordStreamRemove(td, oldItem)
+		m.recordStreamRemove(&changes, td, oldItem)
 	}
 
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	m.emitWriteMetrics(ctx, table, opDeleteItem, start)
 
@@ -203,7 +208,7 @@ func (m *Mock) DeleteItemConditional(
 // UpdateItemConditional applies input's update only if cond passes, evaluating
 // the condition and the update atomically under m.mu (upserting a missing item
 // exactly like UpdateItem). It returns the post-update item and the pre-update
-// image (nil when the item was created), or a *driver.ConditionalCheckFailed when
+// image (nil when the item was created), or driver.ReasonConditionalCheckFailed when
 // the condition fails.
 //
 //nolint:gocritic // hugeParam: input mirrors the driver's UpdateItem signature.
@@ -212,9 +217,15 @@ func (m *Mock) UpdateItemConditional(
 ) (updated, old map[string]any, err error) {
 	start := m.opts.Clock.Now()
 
+	if err = expressAttributeUpdates(&input, &cond); err != nil {
+		return nil, nil, err
+	}
+
 	if cond, err = prepareCondition(cond); err != nil {
 		return nil, nil, err
 	}
+
+	var changes streamBatch
 
 	m.mu.Lock()
 
@@ -252,9 +263,9 @@ func (m *Mock) UpdateItemConditional(
 	}
 
 	td.items.Set(k, result)
-	m.recordStreamEvent(td, oldItem, result, true)
+	m.recordStreamEvent(&changes, td, oldItem, result, true)
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	m.emitWriteMetrics(ctx, input.Table, opUpdateItem, start)
 
@@ -276,30 +287,76 @@ func updateBaseImage(item map[string]any, present bool, key map[string]any) (bas
 // is evaluated, and only if all pass are all writes applied. The whole set runs
 // under a single hold of m.mu, so the transaction is all-or-nothing and isolated
 // from concurrent single-item writes. On any failed condition it returns a
-// *driver.TransactionCanceled naming the failed operations and writes nothing.
+// driver.ReasonTransactionCanceled naming the failed operations and writes nothing.
 func (m *Mock) TransactWrite(ctx context.Context, ops []driver.TransactOp, clientRequestToken string) error {
 	start := m.opts.Clock.Now()
+
+	if err := m.checkTransactItems(ops); err != nil {
+		return err
+	}
 
 	ops, err := prepareTransactOps(ops)
 	if err != nil {
 		return err
 	}
 
-	committed, err := m.transactWriteLocked(ctx, ops, clientRequestToken)
+	changes, committed, err := m.transactWriteLocked(ops, clientRequestToken)
 	if err != nil {
 		return err
 	}
+
+	m.deliverStreams(ctx, changes)
 
 	// Metrics are published after m.mu is released. A committed transaction
 	// consumes 2 write capacity units per item, as real DynamoDB transactions do;
 	// an idempotent replay is a successful request that writes nothing.
 	for _, table := range transactTables(ops) {
 		if committed {
-			m.emitMetric("ConsumedWriteCapacityUnits", transactWCUPerItem*float64(transactItemCount(ops, table)),
-				unitCount, map[string]string{"TableName": table})
+			m.emitMetric(ctx, "ConsumedWriteCapacityUnits", transactWCUPerItem*float64(transactItemCount(ops, table)),
+				unitCount, map[string]string{dimTableName: table})
 		}
 
 		m.emitRequestLatency(ctx, table, opTransactWriteItems, start)
+	}
+
+	return nil
+}
+
+const maxTransactItems = 100
+
+// checkTransactItems refuses a transaction that is too long or has two
+// operations on one item.
+func (m *Mock) checkTransactItems(ops []driver.TransactOp) error {
+	if len(ops) > maxTransactItems {
+		return cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value at 'transactItems' "+
+			"failed to satisfy constraint: Member must have length less than or equal to %d", maxTransactItems)
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	type target struct{ table, partition, sort string }
+
+	seen := make(map[target]struct{}, len(ops))
+
+	for i := range ops {
+		td, ok := m.tables[ops[i].Table]
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "table %s not found", ops[i].Table)
+		}
+
+		key := opKeySource(&ops[i])
+		id := target{table: ops[i].Table, partition: expr.CanonicalKey(key[td.config.PartitionKey])}
+
+		if td.config.SortKey != "" {
+			id.sort = expr.CanonicalKey(key[td.config.SortKey])
+		}
+
+		if _, dup := seen[id]; dup {
+			return cerrors.New(cerrors.InvalidArgument, "Transaction request cannot include multiple operations on one item")
+		}
+
+		seen[id] = struct{}{}
 	}
 
 	return nil
@@ -340,49 +397,48 @@ func transactItemCount(ops []driver.TransactOp, table string) int {
 }
 
 // transactWriteLocked runs the transaction under m.mu. committed reports whether
-// writes were applied (false for an idempotent replay).
+// writes were applied (false for an idempotent replay); the caller delivers their
+// change records after the unlock.
 func (m *Mock) transactWriteLocked(
-	ctx context.Context, ops []driver.TransactOp, clientRequestToken string,
-) (committed bool, err error) {
+	ops []driver.TransactOp, clientRequestToken string,
+) (changes streamBatch, committed bool, err error) {
 	m.mu.Lock()
-	// flush registers before the unlock defer so it runs after the lock is
-	// released (defers are LIFO), delivering stream records outside m.mu.
-	defer func() { m.flushStreamDeliveries(ctx) }()
 	defer m.mu.Unlock()
 
 	if done, terr := m.checkTransactToken(clientRequestToken, ops); done {
-		return false, terr
+		return nil, false, terr
 	}
 
 	tds, err := m.resolveTransactTables(ops)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 
 	failed, err := evalTransactConditions(tds, ops)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 
 	if len(failed) > 0 {
-		return false, &driver.TransactionCanceled{FailedConditions: failed}
+		return nil, false, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonTransactionCanceled,
+			"transaction canceled: one or more condition checks failed").WithDetails(driver.CancellationReasons{FailedConditions: failed})
 	}
 
 	plans, err := planTransactMutations(tds, ops)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 
-	m.commitTransactMutations(plans)
+	m.commitTransactMutations(&changes, plans)
 	m.rememberTransactToken(clientRequestToken, ops)
 
-	return true, nil
+	return changes, true, nil
 }
 
 // checkTransactToken applies TransactWriteItems idempotency. A replay carrying a
 // ClientRequestToken still inside the window short-circuits: done=true with a
 // nil error returns the cached success without re-applying when the request body
-// matches, or an *IdempotentParameterMismatch when the same token carries a
+// matches, or ReasonIdempotentParameterMismatch when the same token carries a
 // different body. done=false means apply the transaction normally. Caller holds
 // m.mu.
 func (m *Mock) checkTransactToken(token string, ops []driver.TransactOp) (done bool, err error) {
@@ -398,7 +454,8 @@ func (m *Mock) checkTransactToken(token string, ops []driver.TransactOp) (done b
 	}
 
 	if rec.fingerprint != transactFingerprint(ops) {
-		return true, &driver.IdempotentParameterMismatch{}
+		return true, cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonIdempotentParameterMismatch,
+			"Request parameters do not match the parameters of a previous call with the same client request token")
 	}
 
 	return true, nil
@@ -612,7 +669,7 @@ func planTransactUpdate(td *tableData, op *driver.TransactOp) (txMutation, error
 // commitTransactMutations applies every staged write and records its stream
 // event. Conditions and computes have already succeeded, so this cannot fail.
 // Caller must hold m.mu.
-func (m *Mock) commitTransactMutations(plans []txMutation) {
+func (m *Mock) commitTransactMutations(changes *streamBatch, plans []txMutation) {
 	for i := range plans {
 		p := plans[i]
 
@@ -623,11 +680,11 @@ func (m *Mock) commitTransactMutations(plans []txMutation) {
 			p.td.items.Delete(p.key)
 
 			if p.hadOld {
-				m.recordStreamRemove(p.td, p.oldItem)
+				m.recordStreamRemove(changes, p.td, p.oldItem)
 			}
 		default:
 			p.td.items.Set(p.key, p.newItem)
-			m.recordStreamEvent(p.td, p.oldItem, p.newItem, p.hadOld)
+			m.recordStreamEvent(changes, p.td, p.oldItem, p.newItem, p.hadOld)
 		}
 	}
 }

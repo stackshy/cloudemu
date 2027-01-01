@@ -30,7 +30,7 @@ func (h *Handler) parseOrderBy(raw string) ([]orderTerm, error) {
 
 		index, scalar := sortableField(lowerCamel(field))
 
-		descending, err := h.functionRules().FunctionOrderDescending(field, direction, scalar)
+		descending, err := h.gcp.FunctionOrderDescending(field, direction, scalar)
 		if err != nil {
 			return nil, err
 		}

@@ -28,20 +28,27 @@ func (m *Mock) StartSchemaCreation(_ context.Context, apiID string, definition [
 
 	text := string(definition)
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var out string
 
-	if err = checkSchema(text); err != nil {
-		ad.schemaStatus = driver.SchemaStatus{Status: driver.SchemaFailed, Details: err.Error()}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if err = checkSchema(text); err != nil {
+			ad.schemaStatus = driver.SchemaStatus{Status: driver.SchemaFailed, Details: err.Error()}
 
-		return driver.SchemaProcessing, nil
-	}
+			out = driver.SchemaProcessing
 
-	ad.schemaSDL = text
-	ad.schemaSet = true
-	ad.schemaStatus = driver.SchemaStatus{Status: driver.SchemaSuccess, Details: schemaCreated}
+			return nil
+		}
 
-	return driver.SchemaProcessing, nil
+		ad.schemaSDL = text
+		ad.schemaSet = true
+		ad.schemaStatus = driver.SchemaStatus{Status: driver.SchemaSuccess, Details: schemaCreated}
+
+		out = driver.SchemaProcessing
+
+		return nil
+	})
+
+	return out, err
 }
 
 func checkSchema(text string) error {
@@ -59,9 +66,6 @@ func (m *Mock) GetSchemaCreationStatus(_ context.Context, apiID string) (*driver
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := ad.schemaStatus
 	if out.Status == "" {
@@ -82,9 +86,6 @@ func (m *Mock) GetIntrospectionSchema(_ context.Context, apiID, format string) (
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	if !ad.schemaSet {
 		return nil, notFound("GraphQL schema not found for API %s", apiID)
@@ -111,7 +112,7 @@ func checkFormat(format string) error {
 	return nil
 }
 
-// parsed returns the parsed stored schema; the caller holds ad.mu.
+// parsed returns the parsed stored schema.
 func (ad *apiData) parsed() (*gqlschema.Schema, error) {
 	s, err := gqlschema.Parse(ad.schemaSDL)
 	if err != nil {

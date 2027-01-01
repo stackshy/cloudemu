@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -25,7 +26,7 @@ const gapicParent = "projects/demo/locations/us-central1"
 func gapicOptions(t *testing.T) []option.ClientOption {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("demo"))))
 	t.Cleanup(ts.Close)
 
 	return []option.ClientOption{

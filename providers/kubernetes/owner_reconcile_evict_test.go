@@ -254,7 +254,7 @@ func TestOwnerReconcile_LifecycleReapPodIsReplaced(t *testing.T) {
 	}
 
 	f.clock.Advance(2 * time.Second)
-	f.api.TickAll()
+	f.api.TickAll(context.Background())
 
 	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
 		t.Fatalf("after reap: live pods = %d, want 1 replacement", len(live))
@@ -345,5 +345,42 @@ func TestOwnerReconcile_DirectDeleteDeploymentEmitsOneModified(t *testing.T) {
 
 	if n := strings.Count(string(body), `"type":"MODIFIED"`); n != 1 {
 		t.Fatalf("deployment MODIFIED events after one pod delete = %d, want 1", n)
+	}
+}
+
+// makeStatefulSet builds a StatefulSet manifest with a single "data"
+// volumeClaimTemplate. extraSpec is merged into spec (e.g. a
+// persistentVolumeClaimRetentionPolicy).
+func makeStatefulSet(name string, replicas int, extraSpec map[string]any) map[string]any {
+	spec := map[string]any{
+		"replicas":    int64(replicas),
+		"serviceName": name,
+		"selector":    map[string]any{"matchLabels": map[string]any{"app": name}},
+		"template": map[string]any{
+			"metadata": map[string]any{"labels": map[string]any{"app": name}},
+			"spec": map[string]any{
+				"containers": []any{map[string]any{"name": "c", "image": "nginx"}},
+			},
+		},
+		"volumeClaimTemplates": []any{
+			map[string]any{
+				"metadata": map[string]any{"name": "data"},
+				"spec": map[string]any{
+					"accessModes": []any{"ReadWriteOnce"},
+					"resources":   map[string]any{"requests": map[string]any{"storage": "1Gi"}},
+				},
+			},
+		},
+	}
+
+	for k, v := range extraSpec {
+		spec[k] = v
+	}
+
+	return map[string]any{
+		"apiVersion": "apps/v1",
+		"kind":       "StatefulSet",
+		"metadata":   map[string]any{"name": name},
+		"spec":       spec,
 	}
 }

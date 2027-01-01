@@ -2,9 +2,11 @@ package vcn
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -29,7 +31,11 @@ type securityListData struct {
 }
 
 // CreateNetworkACL creates a security list in a VCN.
-func (m *Mock) CreateNetworkACL(_ context.Context, vpcID string, tags map[string]string) (*driver.NetworkACL, error) {
+func (m *Mock) CreateNetworkACL(ctx context.Context, vpcID string, tags map[string]string) (*driver.NetworkACL, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -41,18 +47,18 @@ func (m *Mock) CreateNetworkACL(_ context.Context, vpcID string, tags map[string
 		return nil, cerrors.Newf(cerrors.NotFound, "VCN %q not found", vpcID)
 	}
 
-	return m.addSecurityList(vpcID, tags, false), nil
+	return m.addSecurityList(ctx, vpcID, tags, false), nil
 }
 
 // newDefaultSecurityList creates the security list OCI attaches to a new VCN.
-func (m *Mock) newDefaultSecurityList(v *vcnData) string {
-	sl := m.addSecurityList(v.ID, nil, true)
+func (m *Mock) newDefaultSecurityList(ctx context.Context, v *vcnData) string {
+	sl := m.addSecurityList(ctx, v.ID, nil, true)
 
 	return sl.ID
 }
 
 // addSecurityList stores a security list carrying OCI's default rule set.
-func (m *Mock) addSecurityList(vcnID string, tags map[string]string, isDefault bool) *driver.NetworkACL {
+func (m *Mock) addSecurityList(ctx context.Context, vcnID string, tags map[string]string, isDefault bool) *driver.NetworkACL {
 	id := m.newOCID(typeSecurityList)
 	sl := &securityListData{
 		ID:        id,
@@ -63,7 +69,7 @@ func (m *Mock) addSecurityList(vcnID string, tags map[string]string, isDefault b
 	}
 
 	m.securityLists.Set(id, sl)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toSecurityListInfo(sl)
 
@@ -137,6 +143,7 @@ func (m *Mock) AddNetworkACLRule(_ context.Context, aclID string, rule *driver.N
 
 	added := *rule
 	added.Action = actionAllow
+	added.CIDR = orAnywhere(added.CIDR)
 
 	return mutate(m.securityLists, aclID, securityListNotFound(aclID), func(sl *securityListData) error {
 		for _, r := range sl.Rules {
@@ -146,12 +153,10 @@ func (m *Mock) AddNetworkACLRule(_ context.Context, aclID string, rule *driver.N
 			}
 		}
 
-		rules := appendItem(sl.Rules, added)
-		sort.SliceStable(rules, func(i, j int) bool {
-			return rules[i].RuleNumber < rules[j].RuleNumber
+		sl.Rules = append(sl.Rules, added)
+		sort.SliceStable(sl.Rules, func(i, j int) bool {
+			return sl.Rules[i].RuleNumber < sl.Rules[j].RuleNumber
 		})
-
-		sl.Rules = rules
 
 		return nil
 	})
@@ -165,7 +170,7 @@ func (m *Mock) RemoveNetworkACLRule(_ context.Context, aclID string, ruleNumber 
 	return mutate(m.securityLists, aclID, securityListNotFound(aclID), func(sl *securityListData) error {
 		for i, r := range sl.Rules {
 			if r.RuleNumber == ruleNumber && r.Egress == egress {
-				sl.Rules = removeAt(sl.Rules, i)
+				sl.Rules = slices.Delete(sl.Rules, i, i+1)
 
 				return nil
 			}
@@ -173,6 +178,15 @@ func (m *Mock) RemoveNetworkACLRule(_ context.Context, aclID string, ruleNumber 
 
 		return cerrors.Newf(cerrors.NotFound, "rule %d not found in security list %q", ruleNumber, aclID)
 	})
+}
+
+// orAnywhere is the source or destination of a rule that names none.
+func orAnywhere(cidr string) string {
+	if cidr == "" {
+		return cidrAnywhere
+	}
+
+	return cidr
 }
 
 func securityListNotFound(id string) error {
@@ -185,8 +199,13 @@ func (m *Mock) ReplaceNetworkACLRules(_ context.Context, aclID string, rules []d
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	replacement := slices.Clone(rules)
+	for i := range replacement {
+		replacement[i].CIDR = orAnywhere(replacement[i].CIDR)
+	}
+
 	if !m.securityLists.Update(aclID, func(sl *securityListData) *securityListData {
-		sl.Rules = append([]driver.NetworkACLRule(nil), rules...)
+		sl.Rules = replacement
 		return sl
 	}) {
 		return securityListNotFound(aclID)

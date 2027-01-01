@@ -1,0 +1,56 @@
+== setup create a gateway
+201
+== get a gateway child
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/applicationGateways/gw/frontendPorts/http","name":"http","type":"Microsoft.Network/applicationGateways/frontendPorts","etag":"W/\"4e2dc804-b3fd-b7f9-6f2c-92d405ecdeae\"","properties":{"port":80,"provisioningState":"Succeeded"}}
+== get a missing gateway child
+404 application/json
+{"error":{"code":"NotFound","message":"frontendPorts ghost not found"}}
+== get a child of a missing gateway
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"application gateway \"ghost\" not found"}}
+== get an unknown gateway collection
+404 application/json
+{"error":{"code":"NotFound","message":"unknown application gateway sub-resource widgets"}}
+== create a gateway without a location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/applicationGateways/bare","name":"bare","type":"Microsoft.Network/applicationGateways","location":"eastus","etag":"W/\"383da5e1-d1d0-2ac5-d5fd-0c81e19a1b79\"","properties":{"operationalState":"Running","provisioningState":"Succeeded"}}
+== create a bastion in a subnet of another name
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Subnet /subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/default used by Bastion host must be named AzureBastionSubnet."}}
+== create a bastion in a subnet of another case
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Subnet /subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/azurebastionsubnet used by Bastion host must be named AzureBastionSubnet."}}
+== create a bastion without a sku or location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/bastionHosts/b","name":"b","type":"Microsoft.Network/bastionHosts","location":"eastus","etag":"W/\"8734d349-2f6a-b11b-ae57-fcab6e081403\"","sku":{"name":"Standard"},"properties":{"disableCopyPaste":false,"dnsName":"bst-ec6b0a23-378e-46ac-98e8-b5d306302c49.bastion.azure.com","enableFileCopy":false,"enableIpConnect":false,"enableKerberos":false,"enableShareableLink":false,"enableTunneling":false,"ipConfigurations":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/bastionHosts/b/bastionHostIpConfigurations/c","name":"c","etag":"W/\"f74ccc50-e723-30b9-7742-eb74e5e5d257\"","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"},"privateIPAllocationMethod":"Dynamic","provisioningState":"Succeeded"}}],"provisioningState":"Succeeded","scaleUnits":2}}
+== create a bastion without ipConfigurations
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Bastion host sku Standard requires at least one ipConfiguration."}}
+== create a bastion with an unknown sku
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Invalid Bastion host sku \"Ultra\". Allowed values are Developer, Basic, Standard, Premium."}}
+== create a bastion with scaleUnits out of range
+400 application/json
+{"error":{"code":"InvalidParameter","message":"scaleUnits must be between 2 and 50, got 99."}}
+== create a Basic bastion with scaleUnits 5
+400 application/json
+{"error":{"code":"InvalidParameter","message":"scaleUnits cannot be set to 5 for Bastion host sku Basic; host scaling requires Standard or Premium."}}
+== create a Basic bastion with enableTunneling
+400 application/json
+{"error":{"code":"InvalidParameter","message":"enableTunneling requires Bastion host sku Standard or Premium, not Basic."}}
+== setup create a firewall policy
+201
+== setup create a firewall with the policy
+201
+== delete a policy a firewall uses
+400 application/json
+{"error":{"code":"FirewallPolicyInUse","message":"Firewall policy pol is referenced by Azure Firewall fw and cannot be deleted. Remove the association first."}}
+== delete a missing policy
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"firewall policy \"ghost\" not found"}}
+== setup delete the firewall
+200
+== delete the free policy
+200 application/json
+

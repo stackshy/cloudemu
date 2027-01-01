@@ -3,8 +3,7 @@ package cloudwatch
 // This file implements the CloudWatch composite-alarm operations over the
 // rpc-v2-cbor protocol, backing the aws_cloudwatch_composite_alarm Terraform
 // resource: PutCompositeAlarm creates one, DescribeAlarms surfaces them in the
-// CompositeAlarms list, and DeleteAlarms removes them. The store is an AWS-local
-// optional capability so the shared Monitoring interface stays unchanged.
+// CompositeAlarms list, and DeleteAlarms removes them.
 
 import (
 	"context"
@@ -23,24 +22,14 @@ const (
 	alarmTypeMetric    = "MetricAlarm"
 )
 
-// compositeAlarmStore is the AWS-local capability behind the composite-alarm
-// operations.
-type compositeAlarmStore interface {
-	PutCompositeAlarm(ctx context.Context, cfg mondriver.CompositeAlarmConfig) error
-	DescribeCompositeAlarms(ctx context.Context, names []string) ([]mondriver.CompositeAlarmInfo, error)
-	DeleteCompositeAlarms(ctx context.Context, names []string) error
-}
-
-// alarmBatchDeleter deletes metric and composite alarms in one checked call.
-// The AWS backend implements it so the one-composite limit and the
-// referenced-alarm guard apply before anything is deleted.
-type alarmBatchDeleter interface {
-	DeleteAlarms(ctx context.Context, names []string) error
-}
-
 // compositeErr maps a backend error of the composite alarm operations to the
-// ValidationError that CloudWatch returns for them.
+// ValidationError that CloudWatch returns for them. An error that names its own
+// code keeps it.
 func compositeErr(err error) error {
+	if cerrors.ReasonOf(err) != "" {
+		return err
+	}
+
 	if cerrors.IsInvalidArgument(err) || cerrors.IsFailedPrecondition(err) {
 		return newWireError(errValidation, cerrors.Message(err))
 	}
@@ -65,15 +54,15 @@ type putCompositeAlarmInput struct {
 }
 
 func (h *Handler) putCompositeAlarm(w http.ResponseWriter, r *http.Request, body []byte) {
-	store, ok := h.monitoring.(compositeAlarmStore)
+	store, ok := h.monitoring.(mondriver.CompositeAlarms)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "composite alarms not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "composite alarms not supported"))
 		return
 	}
 
 	var in putCompositeAlarmInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -139,16 +128,10 @@ func wantsAlarmType(alarmTypes []string, want string) bool {
 	return false
 }
 
-// alarmQuerier is the AWS backend capability that answers DescribeAlarms with
-// every filter applied in the provider.
-type alarmQuerier interface {
-	QueryAlarms(ctx context.Context, q *mondriver.AlarmQuery) (*mondriver.AlarmQueryResult, error)
-}
-
 // queryAlarmsCore runs the DescribeAlarms filters for both protocols. A backend
-// without alarmQuerier has metric alarms only.
+// without mondriver.AlarmQuerier has metric alarms only.
 func (h *Handler) queryAlarmsCore(ctx context.Context, in *describeAlarmsInput) (*mondriver.AlarmQueryResult, error) {
-	if qa, ok := h.monitoring.(alarmQuerier); ok {
+	if qa, ok := h.monitoring.(mondriver.AlarmQuerier); ok {
 		res, err := qa.QueryAlarms(ctx, &mondriver.AlarmQuery{
 			Names:        in.AlarmNames,
 			NamePrefix:   in.AlarmNamePrefix,
@@ -322,7 +305,7 @@ func optTime(t time.Time) *time.Time {
 // incorrect alarm names: the correctly named alarms are still deleted and no
 // ResourceNotFound is returned.
 func (h *Handler) deleteAlarmsCore(ctx context.Context, names []string) error {
-	if d, ok := h.monitoring.(alarmBatchDeleter); ok {
+	if d, ok := h.monitoring.(mondriver.AlarmBatchDeleter); ok {
 		return compositeErr(d.DeleteAlarms(ctx, names))
 	}
 
@@ -333,7 +316,7 @@ func (h *Handler) deleteAlarmsCore(ctx context.Context, names []string) error {
 	}
 
 	// A name that is not a metric alarm may be a composite alarm.
-	if store, ok := h.monitoring.(compositeAlarmStore); ok {
+	if store, ok := h.monitoring.(mondriver.CompositeAlarms); ok {
 		return compositeErr(store.DeleteCompositeAlarms(ctx, names))
 	}
 

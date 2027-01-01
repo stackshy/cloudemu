@@ -1,7 +1,7 @@
 // Package batch provides an in-memory mock of Azure Batch
 // (Microsoft.Batch/batchAccounts), the ARM control plane only. It manages the
 // batchAccount lifecycle (create/update/get/delete/list) plus the account-key
-// actions (listKeys/regenerateKey/syncAutoStorageKeys), and the nested
+// actions (listKeys/regenerateKeys/syncAutoStorageKeys), and the nested
 // Microsoft.Batch/batchAccounts/pools child resource (create/update/get/delete/
 // list plus the resize/stopResize actions and their allocationState state
 // machine).
@@ -34,18 +34,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.Batch"
-	// accountType is the ARM account resource type segment.
-	accountType = "batchAccounts"
-	// poolType is the ARM child resource type segment.
-	poolType = "pools"
-
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -80,79 +76,32 @@ const (
 	keyNameSecondary = "Secondary"
 )
 
-// Account is a stored Microsoft.Batch/batchAccounts resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
-type Account struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-
-	PoolAllocationMode   string `json:"poolAllocationMode"`
-	AutoStorageAccountID string `json:"autoStorageAccountId,omitempty"`
-
-	// Computed, stable fields.
-	AccountEndpoint                       string `json:"accountEndpoint"`
-	NodeManagementEndpoint                string `json:"nodeManagementEndpoint"`
-	ProvisioningState                     string `json:"provisioningState"`
-	DedicatedCoreQuota                    int    `json:"dedicatedCoreQuota"`
-	LowPriorityCoreQuota                  int    `json:"lowPriorityCoreQuota"`
-	DedicatedCoreQuotaPerVMFamilyEnforced bool   `json:"dedicatedCoreQuotaPerVMFamilyEnforced"`
-	PoolQuota                             int    `json:"poolQuota"`
-	ActiveJobAndJobScheduleQuota          int    `json:"activeJobAndJobScheduleQuota"`
-
-	// Account keys, minted once at create and regenerated only on demand. The
-	// generation counters make a regenerate deterministic yet distinct: the key
-	// derives from the seed plus its generation, so regenerating one key never
-	// perturbs the other.
-	PrimaryKey      string `json:"primaryKey"`
-	SecondaryKey    string `json:"secondaryKey"`
-	PrimaryKeyGen   int    `json:"primaryKeyGen"`
-	SecondaryKeyGen int    `json:"secondaryKeyGen"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the account.
-func (a *Account) ARMID() string {
-	return idgen.AzureID(a.Subscription, a.ResourceGroup, providerNamespace, accountType, a.Name)
-}
-
-// AccountKeys is the {accountName, primary, secondary} triple listKeys and
-// regenerateKey return.
-type AccountKeys struct {
-	AccountName string
-	Primary     string
-	Secondary   string
-}
-
-// AccountInput carries the mutable fields of an account create/update request.
-// The pointer fields distinguish "not supplied" (nil, preserve existing) from an
-// explicit value, so a PATCH overlays only what it names.
-type AccountInput struct {
-	Tags                 map[string]string
-	PoolAllocationMode   *string
-	AutoStorageAccountID *string
-}
-
 // Mock is the in-memory backend for batch accounts and their pools.
 type Mock struct {
+	containers.Reporter
+
 	mu       sync.RWMutex
-	accounts *memstore.Store[*Account]
-	pools    *memstore.Store[*Pool]
+	accounts *memstore.Store[*driver.Account]
+	pools    *memstore.Store[*driver.Pool]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty batch mock.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		accounts: memstore.New[*Account](),
-		pools:    memstore.New[*Pool](),
+		writes:   writes,
+		accounts: memstore.New[*driver.Account](counted),
+		pools:    memstore.New[*driver.Pool](counted),
 	}
 }
 
 // accountKey is the case-insensitive store key for an account.
 func accountKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, accountType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.AccountType, name))
 }
 
 // CreateOrUpdateAccount creates a new account or updates an existing one. The
@@ -161,10 +110,10 @@ func accountKey(sub, rg, name string) string {
 // and is preserved on update. It returns the stored account and whether it was
 // newly created.
 func (m *Mock) CreateOrUpdateAccount(
-	_ context.Context, sub, rg, name, location string, in *AccountInput,
-) (Account, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.AccountInput,
+) (driver.Account, bool, error) {
 	if err := validateAccount(sub, rg, name, location); err != nil {
-		return Account{}, false, err
+		return driver.Account{}, false, err
 	}
 
 	m.mu.Lock()
@@ -175,7 +124,7 @@ func (m *Mock) CreateOrUpdateAccount(
 	existing, existed := m.accounts.Get(k)
 	created := !existed
 
-	var a Account
+	var a driver.Account
 	if existed {
 		a = *existing
 	} else {
@@ -190,10 +139,10 @@ func (m *Mock) CreateOrUpdateAccount(
 
 // newAccount seeds a fresh account with its immutable identity, its computed,
 // stable fields and its minted keys.
-func newAccount(sub, rg, name, location string) Account {
+func newAccount(sub, rg, name, location string) driver.Account {
 	id := accountKey(sub, rg, name)
 
-	return Account{
+	return driver.Account{
 		Subscription:                 sub,
 		ResourceGroup:                rg,
 		Name:                         name,
@@ -212,13 +161,13 @@ func newAccount(sub, rg, name, location string) Account {
 }
 
 // GetAccount returns the account, or a NotFound error.
-func (m *Mock) GetAccount(_ context.Context, sub, rg, name string) (Account, error) {
+func (m *Mock) GetAccount(_ context.Context, sub, rg, name string) (driver.Account, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	a, ok := m.accounts.Get(accountKey(sub, rg, name))
 	if !ok {
-		return Account{}, cerrors.Newf(cerrors.NotFound, "batch account %q not found", name)
+		return driver.Account{}, cerrors.Newf(cerrors.NotFound, "batch account %q not found", name)
 	}
 
 	return cloneAccount(a), nil
@@ -226,13 +175,15 @@ func (m *Mock) GetAccount(_ context.Context, sub, rg, name string) (Account, err
 
 // DeleteAccount removes the account and cascades to every pool under it,
 // reporting whether the account existed.
-func (m *Mock) DeleteAccount(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteAccount(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Batch/batchAccounts", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	existed := m.accounts.Delete(accountKey(sub, rg, name))
 
-	prefix := accountKey(sub, rg, name) + "/" + poolType + "/"
+	prefix := accountKey(sub, rg, name) + "/" + driver.PoolType + "/"
 	for pk := range m.pools.All() {
 		if strings.HasPrefix(pk, prefix) {
 			m.pools.Delete(pk)
@@ -243,33 +194,33 @@ func (m *Mock) DeleteAccount(_ context.Context, sub, rg, name string) (bool, err
 }
 
 // ListAccountsByResourceGroup returns every account in the group, sorted by name.
-func (m *Mock) ListAccountsByResourceGroup(_ context.Context, sub, rg string) ([]Account, error) {
-	return m.filterAccounts(func(a *Account) bool {
+func (m *Mock) ListAccountsByResourceGroup(_ context.Context, sub, rg string) ([]driver.Account, error) {
+	return m.filterAccounts(func(a *driver.Account) bool {
 		return strings.EqualFold(a.Subscription, sub) && strings.EqualFold(a.ResourceGroup, rg)
 	}), nil
 }
 
 // ListAccountsBySubscription returns every account in the subscription, sorted by
 // name.
-func (m *Mock) ListAccountsBySubscription(_ context.Context, sub string) ([]Account, error) {
-	return m.filterAccounts(func(a *Account) bool {
+func (m *Mock) ListAccountsBySubscription(_ context.Context, sub string) ([]driver.Account, error) {
+	return m.filterAccounts(func(a *driver.Account) bool {
 		return strings.EqualFold(a.Subscription, sub)
 	}), nil
 }
 
 // DiscoverAccounts returns every stored account, for the inventory walk.
-func (m *Mock) DiscoverAccounts(_ context.Context) ([]Account, error) {
-	return m.filterAccounts(func(*Account) bool { return true }), nil
+func (m *Mock) DiscoverAccounts(_ context.Context) ([]driver.Account, error) {
+	return m.filterAccounts(func(*driver.Account) bool { return true }), nil
 }
 
 // ListKeys returns the account's stable keys, or a NotFound error.
-func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) (AccountKeys, error) {
+func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) (driver.AccountKeys, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	a, ok := m.accounts.Get(accountKey(sub, rg, name))
 	if !ok {
-		return AccountKeys{}, cerrors.Newf(cerrors.NotFound, "batch account %q not found", name)
+		return driver.AccountKeys{}, cerrors.Newf(cerrors.NotFound, "batch account %q not found", name)
 	}
 
 	return accountKeys(a), nil
@@ -277,7 +228,7 @@ func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) (AccountKeys, e
 
 // RegenerateKey regenerates only the named key ("Primary" or "Secondary"),
 // leaving the other key byte-stable, and returns both keys.
-func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyName string) (AccountKeys, error) {
+func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyName string) (driver.AccountKeys, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -285,7 +236,7 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyName string) (
 
 	a, ok := m.accounts.Get(k)
 	if !ok {
-		return AccountKeys{}, cerrors.Newf(cerrors.NotFound, "batch account %q not found", name)
+		return driver.AccountKeys{}, cerrors.Newf(cerrors.NotFound, "batch account %q not found", name)
 	}
 
 	updated := *a
@@ -298,7 +249,7 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyName string) (
 		updated.SecondaryKeyGen++
 		updated.SecondaryKey = mintKey("secondary/" + k + "#" + strconv.Itoa(updated.SecondaryKeyGen))
 	default:
-		return AccountKeys{}, cerrors.Newf(cerrors.InvalidArgument, "invalid keyName %q", keyName)
+		return driver.AccountKeys{}, cerrors.Newf(cerrors.InvalidArgument, "invalid keyName %q", keyName)
 	}
 
 	m.accounts.Set(k, &updated)
@@ -306,28 +257,33 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyName string) (
 	return accountKeys(&updated), nil
 }
 
-// AccountExists reports whether the named account is stored, without cloning it.
-func (m *Mock) AccountExists(_ context.Context, sub, rg, name string) bool {
+// SyncAutoStorageKeys accepts the call of an account that exists. Without a real
+// storage account behind it there is no key to read again.
+func (m *Mock) SyncAutoStorageKeys(_ context.Context, sub, rg, name string) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.accounts.Has(accountKey(sub, rg, name))
+	if !m.accounts.Has(accountKey(sub, rg, name)) {
+		return cerrors.Newf(cerrors.NotFound, "batch account %s not found", name)
+	}
+
+	return nil
 }
 
-// PurgeResourceGroup deletes every account and pool under sub/rg, so a
+// Purge deletes every account and pool under sub/rg, so a
 // resource-group delete cascades into its batch resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, a := range m.accounts.All() {
-		if strings.EqualFold(a.Subscription, sub) && strings.EqualFold(a.ResourceGroup, rg) {
+		if strings.EqualFold(a.Subscription, in.Subscription) && strings.EqualFold(a.ResourceGroup, in.ResourceGroup) {
 			m.accounts.Delete(k)
 		}
 	}
 
 	for k, p := range m.pools.All() {
-		if strings.EqualFold(p.Subscription, sub) && strings.EqualFold(p.ResourceGroup, rg) {
+		if strings.EqualFold(p.Subscription, in.Subscription) && strings.EqualFold(p.ResourceGroup, in.ResourceGroup) {
 			m.pools.Delete(k)
 		}
 	}
@@ -336,11 +292,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filterAccounts returns the accounts matching pred, sorted by name.
-func (m *Mock) filterAccounts(pred func(*Account) bool) []Account {
+func (m *Mock) filterAccounts(pred func(*driver.Account) bool) []driver.Account {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Account
+	var out []driver.Account
 
 	for _, a := range m.accounts.All() {
 		if pred(a) {
@@ -356,7 +312,7 @@ func (m *Mock) filterAccounts(pred func(*Account) bool) []Account {
 // applyAccountInput overlays the mutable request fields onto a, leaving the
 // immutable location and computed fields untouched. A nil pointer/map means "not
 // supplied": the stored value is preserved, so a PATCH merges only what it names.
-func applyAccountInput(a *Account, in *AccountInput) {
+func applyAccountInput(a *driver.Account, in *driver.AccountInput) {
 	if in.Tags != nil {
 		a.Tags = maps.Clone(in.Tags)
 	}
@@ -375,8 +331,8 @@ func applyAccountInput(a *Account, in *AccountInput) {
 }
 
 // accountKeys projects a stored account onto its listKeys triple.
-func accountKeys(a *Account) AccountKeys {
-	return AccountKeys{AccountName: a.Name, Primary: a.PrimaryKey, Secondary: a.SecondaryKey}
+func accountKeys(a *driver.Account) driver.AccountKeys {
+	return driver.AccountKeys{AccountName: a.Name, Primary: a.PrimaryKey, Secondary: a.SecondaryKey}
 }
 
 // accountEndpoint derives the stable account endpoint from its name and location,
@@ -425,7 +381,7 @@ func mintKey(seed string) string {
 
 // cloneAccount deep-copies a stored account so callers never alias the backing
 // store.
-func cloneAccount(a *Account) Account {
+func cloneAccount(a *driver.Account) driver.Account {
 	out := *a
 	out.Tags = maps.Clone(a.Tags)
 

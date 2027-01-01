@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,15 +15,11 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mongocluster/armmongocluster"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newSDKClients(t *testing.T) (*armmongocluster.FirewallRulesClient, *armmongocluster.MongoClustersClient, *mongocluster.Mock) {
 	t.Helper()
@@ -41,12 +36,12 @@ func newSDKClients(t *testing.T) (*armmongocluster.FirewallRulesClient, *armmong
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	rules, err := armmongocluster.NewFirewallRulesClient("sub1", fakeCred{}, opts)
+	rules, err := armmongocluster.NewFirewallRulesClient("sub1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	clusters, err := armmongocluster.NewMongoClustersClient("sub1", fakeCred{}, opts)
+	clusters, err := armmongocluster.NewMongoClustersClient("sub1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +78,7 @@ func TestSDKFirewallRules(t *testing.T) {
 	_, err := putRule(ctx, rules, "mc1", "office", "10.0.0.1", "10.0.0.9")
 	wantSDKStatus(t, err, http.StatusNotFound, "rule on a missing cluster")
 
-	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "mc1", "eastus", &mongocluster.ClusterInput{}); err != nil {
+	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "mc1", "eastus", &driver.ClusterInput{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,5 +130,126 @@ func TestSDKFirewallRules(t *testing.T) {
 
 	if _, err := delCluster.PollUntilDone(ctx, nil); err != nil {
 		t.Fatalf("delete cluster poll: %v", err)
+	}
+}
+
+// TestSDKRestoreFromMissingSourceIsNotFound checks the ARM error a real client
+// sees, not only the status code: a restore from a source that does not exist is
+// a 404 with a ResourceNotFound code, and no cluster is left behind (#2564).
+func TestSDKRestoreFromMissingSourceIsNotFound(t *testing.T) {
+	_, clusters, _ := newSDKClients(t)
+	ctx := context.Background()
+
+	body := armmongocluster.MongoCluster{
+		Location: to.Ptr("westus2"),
+		Properties: &armmongocluster.Properties{
+			CreateMode: to.Ptr(armmongocluster.CreateModePointInTimeRestore),
+			RestoreParameters: &armmongocluster.RestoreParameters{
+				SourceResourceID: to.Ptr("/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.DocumentDB/mongoClusters/missing"),
+			},
+		},
+	}
+
+	_, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil)
+	if err == nil {
+		t.Fatal("a restore from a missing source must fail")
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("error %v, want an azcore.ResponseError", err)
+	}
+
+	if respErr.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d, want %d", respErr.StatusCode, http.StatusNotFound)
+	}
+
+	if respErr.ErrorCode != "ResourceNotFound" {
+		t.Fatalf("code %q, want ResourceNotFound", respErr.ErrorCode)
+	}
+
+	if _, err := clusters.Get(ctx, "rg1", "rs1", nil); err == nil {
+		t.Fatal("a refused restore must not create the cluster")
+	}
+}
+
+// TestSDKRestoreSourceMustBeAMongoClusterID checks the parser fix through a real
+// client: an id in another provider namespace names an existing cluster, so a
+// label-scanning parser accepted it and only this case catches that (#2564).
+func TestSDKRestoreSourceMustBeAMongoClusterID(t *testing.T) {
+	_, clusters, mock := newSDKClients(t)
+	ctx := context.Background()
+
+	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "source1", "westus2", &driver.ClusterInput{}); err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	body := armmongocluster.MongoCluster{
+		Location: to.Ptr("westus2"),
+		Properties: &armmongocluster.Properties{
+			CreateMode: to.Ptr(armmongocluster.CreateModePointInTimeRestore),
+			RestoreParameters: &armmongocluster.RestoreParameters{
+				SourceResourceID: to.Ptr("/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Other/mongoClusters/source1"),
+			},
+		},
+	}
+
+	_, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil)
+	if err == nil {
+		t.Fatal("a source id in another namespace must be refused")
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("error %v, want an azcore.ResponseError", err)
+	}
+
+	if respErr.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want %d", respErr.StatusCode, http.StatusBadRequest)
+	}
+
+	if respErr.ErrorCode != "InvalidParameter" {
+		t.Fatalf("code %q, want InvalidParameter", respErr.ErrorCode)
+	}
+
+	if _, err := clusters.Get(ctx, "rg1", "rs1", nil); err == nil {
+		t.Fatal("a refused restore must not create the cluster")
+	} else if !errors.As(err, &respErr) || respErr.ErrorCode != "ResourceNotFound" {
+		t.Fatalf("get after a refused restore: error %v, want code ResourceNotFound", err)
+	}
+}
+
+// TestSDKRepeatedRestoreSucceedsAfterTheSourceIsDeleted keeps the request
+// repeatable, the way Terraform repeats a PUT: once the target exists, the same
+// restore request must still be accepted after the source is gone (#2564).
+func TestSDKRepeatedRestoreSucceedsAfterTheSourceIsDeleted(t *testing.T) {
+	_, clusters, mock := newSDKClients(t)
+	ctx := context.Background()
+
+	source, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "source1", "westus2", &driver.ClusterInput{})
+	if err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	body := armmongocluster.MongoCluster{
+		Location: to.Ptr("westus2"),
+		Properties: &armmongocluster.Properties{
+			CreateMode: to.Ptr(armmongocluster.CreateModePointInTimeRestore),
+			RestoreParameters: &armmongocluster.RestoreParameters{
+				SourceResourceID: to.Ptr(source.ARMID()),
+			},
+		},
+	}
+
+	if _, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if _, err := mock.DeleteCluster(ctx, "sub1", "rg1", "source1"); err != nil {
+		t.Fatalf("delete the source cluster: %v", err)
+	}
+
+	if _, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil); err != nil {
+		t.Fatalf("repeat the same request after the source is gone: %v", err)
 	}
 }

@@ -243,7 +243,7 @@ func bodyMessages(msg string) string {
 			"maxInstances minInstances vpcConnector vpcConnectorEgressSettings ingressSettings kmsKeyName " +
 			"buildWorkerPool buildId buildName secretEnvironmentVariables:SecretEnvVar secretVolumes:SecretVolume " +
 			"sourceToken dockerRepository dockerRegistry buildServiceAccount automaticUpdatePolicy:AutomaticUpdatePolicy " +
-			"onDeployUpdatePolicy:OnDeployUpdatePolicy satisfiesPzi satisfiesPzs",
+			"onDeployUpdatePolicy:OnDeployUpdatePolicy satisfiesPzi satisfiesPzs buildpackStack",
 		"SourceRepository": "url deployedUrl",
 		"HttpsTrigger":     "url securityLevel",
 		"EventTrigger":     "eventType resource service failurePolicy:FailurePolicy",
