@@ -20508,10 +20508,6 @@
             "name": "ListSchemas"
           },
           {
-            "name": "RemoveSchemaRevision",
-            "doc": "RemoveSchemaRevision deletes a revision and returns the deleted one."
-          },
-          {
             "name": "RollbackSchema",
             "doc": "RollbackSchema adds a revision that copies an earlier one."
           },

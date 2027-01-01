@@ -114,9 +114,9 @@ func TestSchemaRevisions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, second, got, "the current revision")
 
-	got, err = m.RemoveSchemaRevision(ctx, "order@"+first.RevisionID, "")
+	got, err = m.DeleteSchemaRevision(ctx, "order@"+first.RevisionID, "")
 	require.NoError(t, err)
-	assert.Equal(t, first, got)
+	assert.Equal(t, second, got, "the current revision")
 
 	_, err = m.DeleteSchemaRevision(ctx, "order", second.RevisionID)
 	assert.True(t, cerrors.IsFailedPrecondition(err), "%v", err)

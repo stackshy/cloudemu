@@ -608,21 +608,6 @@ func (a *API) ReceiveMessagesWithOptions(ctx context.Context, queue string, opts
 		})
 }
 
-func (a *API) RemoveSchemaRevision(ctx context.Context, name string, revisionID string) (*driver.PubSubSchema, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.RemoveSchemaRevision(ctx, name, revisionID)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteSchemaRevision", CanFail: true},
-		func() map[string]any { return map[string]any{"name": name, "revisionID": revisionID} },
-		func(ctx context.Context) (*driver.PubSubSchema, error) {
-			return a.Mock.RemoveSchemaRevision(ctx, name, revisionID)
-		})
-}
-
 func (a *API) RollbackSchema(ctx context.Context, name string, revisionID string) (*driver.PubSubSchema, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

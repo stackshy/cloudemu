@@ -4156,7 +4156,6 @@ services/messagequeue/driver.PubSubSchemas.GetSchema(context.Context, string) (*
 services/messagequeue/driver.PubSubSchemas.GetSchemaIAMPolicy(context.Context, string) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubSchemas.ListSchemaRevisions(context.Context, string) ([]PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.ListSchemas(context.Context) ([]PubSubSchema, error)
-services/messagequeue/driver.PubSubSchemas.RemoveSchemaRevision(context.Context, string, string) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.RollbackSchema(context.Context, string, string) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.SetSchemaIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubSchemas.ValidateSchema(context.Context, PubSubSchemaDefinition) error

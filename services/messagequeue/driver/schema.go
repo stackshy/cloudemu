@@ -57,8 +57,6 @@ type PubSubSchemas interface {
 	// revisionID) and returns the current revision. The only revision of a
 	// schema cannot be deleted.
 	DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*PubSubSchema, error)
-	// RemoveSchemaRevision deletes a revision and returns the deleted one.
-	RemoveSchemaRevision(ctx context.Context, name, revisionID string) (*PubSubSchema, error)
 	// DeleteSchema deletes a schema. The topics that use it reject messages from
 	// then on.
 	DeleteSchema(ctx context.Context, name string) error

@@ -235,42 +235,22 @@ func (m *Mock) RollbackSchema(ctx context.Context, name, revisionID string) (*dr
 // revisionID when the name carries none, and returns the current revision. The
 // only remaining revision cannot be deleted.
 func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
-	_, current, err := m.deleteRevision(ctx, name, revisionID)
-
-	return current, err
-}
-
-// RemoveSchemaRevision is DeleteSchemaRevision answering with the deleted
-// revision, as the REST deleteRevision does.
-// https://cloud.google.com/pubsub/docs/delete-schema-revision
-//
-//cloudemu:name DeleteSchemaRevision
-func (m *Mock) RemoveSchemaRevision(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
-	deleted, _, err := m.deleteRevision(ctx, name, revisionID)
-
-	return deleted, err
-}
-
-func (m *Mock) deleteRevision(
-	ctx context.Context, name, revisionID string,
-) (deleted, current *driver.PubSubSchema, err error) {
 	id, revID, _ := strings.Cut(name, "@")
 	if revID == "" {
 		revID = revisionID
 	}
 
 	if revID == "" {
-		return nil, nil, invalidArg("Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
+		return nil, invalidArg("Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
 	}
 
-	current, err = m.changeRevision(ctx, id, revID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
+	return m.changeRevision(ctx, id, revID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
 		if len(st.Revisions) == 1 {
 			return nil, cerrors.New(cerrors.FailedPrecondition,
 				"cannot delete the only revision of a schema; delete the schema instead")
 		}
 
 		gone := st.Revisions[i]
-		deleted = st.at(key, i)
 
 		dead := maps.Clone(st.Deleted)
 		if dead == nil {
@@ -283,11 +263,6 @@ func (m *Mock) deleteRevision(
 
 		return st.at(key, len(st.Revisions)-1), nil
 	})
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return deleted, current, nil
 }
 
 // changeSchema runs fn on a schema under the store's lock.
