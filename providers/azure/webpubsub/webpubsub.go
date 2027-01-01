@@ -162,12 +162,6 @@ func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err er
 // updates, and rotated keys persist across snapshots because they are stored in
 // the resource record.
 func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (driver.WebPubSub, error) {
-	kind := strings.ToLower(keyType)
-	if kind != "primary" && kind != "secondary" && kind != "salt" {
-		return driver.WebPubSub{}, cerrors.Newf(cerrors.InvalidArgument,
-			"invalid keyType %q: must be Primary, Secondary, or Salt", keyType)
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -176,6 +170,12 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (
 	existing, ok := m.store.Get(k)
 	if !ok {
 		return driver.WebPubSub{}, cerrors.Newf(cerrors.NotFound, "webPubSub %q not found", name)
+	}
+
+	kind := strings.ToLower(keyType)
+	if kind != "primary" && kind != "secondary" && kind != "salt" {
+		return driver.WebPubSub{}, cerrors.Newf(cerrors.InvalidArgument,
+			"invalid keyType %q: must be Primary, Secondary, or Salt", keyType)
 	}
 
 	s := clone(existing)

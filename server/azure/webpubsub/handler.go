@@ -105,6 +105,11 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
+		if rp.Depth > 2 {
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
+			return
+		}
+
 		h.regenerateKey(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
@@ -201,9 +206,18 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	azurearm.WriteJSON(w, http.StatusOK, toKeysResponse(&s))
 }
 
+func (h *Handler) resourceExists(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	if _, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
 func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var req regenerateKeyRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	if !azurearm.DecodeJSONFor(w, r, &req, func() bool { return h.resourceExists(w, r, rp) }) {
 		return
 	}
 

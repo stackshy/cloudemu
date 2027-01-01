@@ -413,4 +413,8 @@ func TestRegenerateKey(t *testing.T) {
 	if _, err := m.RegenerateKey(ctx, "sub", "rg", "missing", driver.KeyTypePrimary); !cerrors.IsNotFound(err) {
 		t.Errorf("missing resource: err = %v, want NotFound", err)
 	}
+
+	if _, err := m.RegenerateKey(ctx, "sub", "rg", "missing", "Bogus"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing resource with invalid keyType: err = %v, want NotFound", err)
+	}
 }

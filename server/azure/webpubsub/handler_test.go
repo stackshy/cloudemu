@@ -400,18 +400,51 @@ func TestWireRegenerateKey(t *testing.T) {
 		t.Errorf("Salt rotation did not change both keys: before=%+v after=%+v", afterSecondary, afterSalt)
 	}
 
-	// Invalid keyType returns 400.
-	if code, raw := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Bogus"}`); code != http.StatusBadRequest {
-		t.Errorf("Bogus keyType status = %d (%s), want 400", code, raw)
+	assertARMError := func(name string, code int, raw []byte, wantStatus int, wantCode string) {
+		t.Helper()
+		if code != wantStatus {
+			t.Errorf("%s: status = %d (%s), want %d", name, code, raw, wantStatus)
+			return
+		}
+
+		var env struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Errorf("%s: decode error body %q: %v", name, raw, err)
+			return
+		}
+
+		if env.Error.Code != wantCode {
+			t.Errorf("%s: error.code = %q (%s), want %q", name, env.Error.Code, raw, wantCode)
+		}
 	}
 
-	// Empty keyType returns 400.
-	if code, raw := do(t, srv, http.MethodPost, regenPath, `{}`); code != http.StatusBadRequest {
-		t.Errorf("empty keyType status = %d (%s), want 400", code, raw)
-	}
+	// Invalid keyType returns 400 InvalidRequestContent.
+	code, raw = do(t, srv, http.MethodPost, regenPath, `{"keyType":"Bogus"}`)
+	assertARMError("Bogus keyType", code, raw, http.StatusBadRequest, "InvalidParameter")
 
-	// Missing resource returns 404.
-	if code, raw := do(t, srv, http.MethodPost, basePath+"nope/regenerateKey"+apiVer, `{"keyType":"Primary"}`); code != http.StatusNotFound {
-		t.Errorf("missing resource status = %d (%s), want 404", code, raw)
+	// Empty keyType returns 400 InvalidRequestContent.
+	code, raw = do(t, srv, http.MethodPost, regenPath, `{}`)
+	assertARMError("empty keyType", code, raw, http.StatusBadRequest, "InvalidParameter")
+
+	// Extra path segments are rejected with 404 InvalidResourceType without rotating keys.
+	code, raw = do(t, srv, http.MethodPost, basePath+"keywp/regenerateKey/ignored"+apiVer, `{"keyType":"Primary"}`)
+	assertARMError("extra path segment", code, raw, http.StatusNotFound, "InvalidResourceType")
+
+	// Missing resource returns 404 ResourceNotFound for valid, empty, malformed, and invalid-keyType bodies.
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"missing valid", `{"keyType":"Primary"}`},
+		{"missing empty", ""},
+		{"missing malformed", "{"},
+		{"missing invalid keyType", `{"keyType":"Bogus"}`},
+	} {
+		code, raw = do(t, srv, http.MethodPost, basePath+"nope/regenerateKey"+apiVer, tc.body)
+		assertARMError(tc.name, code, raw, http.StatusNotFound, "ResourceNotFound")
 	}
 }
