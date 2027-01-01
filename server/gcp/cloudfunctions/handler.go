@@ -813,17 +813,6 @@ func lastSegment(name string) string {
 	return name
 }
 
-func parseTimeoutSeconds(t string) int {
-	t = strings.TrimSuffix(t, "s")
-
-	n, err := strconv.Atoi(t)
-	if err != nil {
-		return 0
-	}
-
-	return n
-}
-
 func (h *Handler) toCloudFunction(ctx context.Context, info *sdrv.FunctionInfo, p functionPath) (cloudFunction, error) {
 	p.name = info.Name
 
