@@ -94,6 +94,77 @@ func TestPointInTimeRestoreReservedTargetRejected(t *testing.T) {
 	assertEqual(t, masterDatabaseSKUTier, master.SKUTier)
 }
 
+func TestCopySystemMasterRejected(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv1")
+
+	master, err := m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{name: "bare", source: masterDatabaseName},
+		{name: "arm", source: master.ARN},
+	}
+	for _, tc := range cases {
+		target := "copy-" + tc.name
+		_, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+			Server:           "srv1",
+			Name:             target,
+			CreateMode:       createModeCopy,
+			SourceDatabaseID: tc.source,
+		})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("Copy from master (%s): got %v, want InvalidArgument", tc.name, err)
+		}
+		if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonCannotUseReservedDatabaseName {
+			t.Fatalf("Copy from master (%s) reason = %q, want %q",
+				tc.name, got, rdsdriver.AzureReasonCannotUseReservedDatabaseName)
+		}
+		if _, getErr := m.GetDatabase(ctx, "srv1", target); !cerrors.IsNotFound(getErr) {
+			t.Fatalf("copy target %q after rejected Copy: got %v, want NotFound", target, getErr)
+		}
+	}
+
+	master, err = m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, masterDatabaseSKUName, master.SKUName)
+	assertEqual(t, masterDatabaseSKUTier, master.SKUTier)
+}
+
+func TestCopyLegacyUserMasterAllowed(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv1")
+
+	// A snapshot from before master became server-managed may carry a
+	// user-created Master record without the system Kind.
+	m.databases.Set(dbKey("srv1", "Master"), rdsdriver.Database{
+		Server:      "srv1",
+		Name:        "Master",
+		SKUName:     "S3",
+		SKUTier:     "Standard",
+		SKUCapacity: 100,
+		Collation:   "SQL_Latin1_General_CP1_CS_AS",
+	})
+
+	copied, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+		Server:           "srv1",
+		Name:             "legacy-copy",
+		CreateMode:       createModeCopy,
+		SourceDatabaseID: "Master",
+	})
+	requireNoError(t, err)
+	assertEqual(t, "", copied.Kind)
+	assertEqual(t, "S3", copied.SKUName)
+	assertEqual(t, "Standard", copied.SKUTier)
+	assertEqual(t, 100, copied.SKUCapacity)
+	assertEqual(t, "SQL_Latin1_General_CP1_CS_AS", copied.Collation)
+}
+
 func TestCreateDatabaseReservedMasterCasingRejected(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

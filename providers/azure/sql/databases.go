@@ -103,9 +103,9 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", cfg.Server)
 	}
 
-	// Reject invalid PITR system-database cases before the duplicate-target path
-	// turns a PUT against master into an update.
-	if err := m.validateSystemDatabasePITR(&cfg); err != nil {
+	// Reject invalid source/copy system-database cases before the duplicate-target
+	// path turns a PUT against master into an update.
+	if err := m.validateSystemDatabaseSource(&cfg); err != nil {
 		return nil, err
 	}
 
@@ -223,14 +223,16 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
-// validateSystemDatabasePITR rejects PointInTimeRestore requests that target
-// or source the built-in master database. The caller holds m.mu.
-func (m *Mock) validateSystemDatabasePITR(cfg *rdsdriver.DatabaseConfig) error {
-	if cfg.CreateMode != createModePITR {
+// validateSystemDatabaseSource rejects PointInTimeRestore requests that target
+// or source the built-in master database, and Copy requests whose stored source
+// is a system database. Stored Kind distinguishes that source from a legacy
+// user-created Master database. The caller holds m.mu.
+func (m *Mock) validateSystemDatabaseSource(cfg *rdsdriver.DatabaseConfig) error {
+	if !isSourceCopyMode(cfg.CreateMode) {
 		return nil
 	}
 
-	if isMasterDatabaseName(cfg.Name) {
+	if cfg.CreateMode == createModePITR && isMasterDatabaseName(cfg.Name) {
 		return cerrors.NewReason(
 			cerrors.InvalidArgument,
 			rdsdriver.AzureReasonRestoreIneligibleDatabaseName,
@@ -243,7 +245,7 @@ func (m *Mock) validateSystemDatabasePITR(cfg *rdsdriver.DatabaseConfig) error {
 		srcServer, srcName = cfg.Server, cfg.SourceDatabaseID
 	}
 
-	if isMasterDatabaseName(srcName) {
+	if cfg.CreateMode == createModePITR && isMasterDatabaseName(srcName) {
 		return cerrors.NewReason(
 			cerrors.InvalidArgument,
 			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
@@ -251,7 +253,12 @@ func (m *Mock) validateSystemDatabasePITR(cfg *rdsdriver.DatabaseConfig) error {
 		)
 	}
 
-	if src, found := m.databases.Get(dbKey(srcServer, srcName)); found && src.Kind == masterDatabaseKind {
+	src, found := m.databases.Get(dbKey(srcServer, srcName))
+	if !found || src.Kind != masterDatabaseKind {
+		return nil
+	}
+
+	if cfg.CreateMode == createModePITR {
 		return cerrors.NewReason(
 			cerrors.InvalidArgument,
 			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
@@ -259,7 +266,11 @@ func (m *Mock) validateSystemDatabasePITR(cfg *rdsdriver.DatabaseConfig) error {
 		)
 	}
 
-	return nil
+	return cerrors.NewReason(
+		cerrors.InvalidArgument,
+		rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+		"cannot copy system database "+srcName,
+	)
 }
 
 // applyCopySource resolves the copy/restore source database named by

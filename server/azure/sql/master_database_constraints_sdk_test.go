@@ -116,6 +116,59 @@ func TestSDKAzureSQLPointInTimeRestoreMasterTargetRejected(t *testing.T) {
 	assertMasterDefaults(t, unchanged.Database)
 }
 
+func TestSDKAzureSQLDatabaseCopyFromMasterRejected(t *testing.T) {
+	cf := newFactory(t)
+	mustCreateSQLServer(t, cf)
+
+	ctx := context.Background()
+	dbs := cf.NewDatabasesClient()
+
+	master, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
+	if err != nil {
+		t.Fatalf("Get master: %v", err)
+	}
+	if master.ID == nil {
+		t.Fatal("master database missing ARM ID")
+	}
+
+	poller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "copied", armsql.Database{
+		Location: to.Ptr("eastus"),
+		Properties: &armsql.DatabaseProperties{
+			CreateMode:       to.Ptr(armsql.CreateModeCopy),
+			SourceDatabaseID: master.ID,
+		},
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+	if err == nil {
+		t.Fatal("Copy from master: expected error")
+	}
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) {
+		t.Fatalf("Copy from master: expected azcore.ResponseError, got %T: %v", err, err)
+	}
+	if re.StatusCode != http.StatusBadRequest {
+		t.Errorf("Copy from master: status %d, want 400", re.StatusCode)
+	}
+	if re.ErrorCode != "CannotUseReservedDatabaseName" {
+		t.Errorf("Copy from master: code %q, want CannotUseReservedDatabaseName", re.ErrorCode)
+	}
+
+	if _, err := dbs.Get(ctx, "rg-1", "srv1", "copied", nil); err == nil {
+		t.Fatal("copy target was created despite rejected Copy")
+	} else if status := statusOf(t, err); status != http.StatusNotFound {
+		t.Fatalf("Get rejected copy target: status %d, want 404", status)
+	}
+
+	unchanged, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
+	if err != nil {
+		t.Fatalf("Get master after rejected Copy: %v", err)
+	}
+	assertMasterDefaults(t, unchanged.Database)
+}
+
 func TestSDKAzureSQLOrdinaryMasterUpdateStillAllowed(t *testing.T) {
 	cf := newFactory(t)
 	mustCreateSQLServer(t, cf)
