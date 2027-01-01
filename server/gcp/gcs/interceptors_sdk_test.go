@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/storage"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/api/googleapi"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -16,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/v2/server/gcp/gcs"
 )
 
 // TestSDKInterceptorsOnProvider: an error injected on the provider reaches the
@@ -75,20 +77,20 @@ func TestGCSValidationInterceptors(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"ValidateStorageClassGCS": func() error { return backend.ValidateStorageClassGCS(ctx, "STANDARD") },
 		"ValidateEncryptionGCS":   func() error { return backend.ValidateEncryptionGCS(ctx, nil) },
-		"ListObjectACLGCS": func() error {
+		"ListACLGCS": func() error {
 			_, err := backend.ListObjectACLGCS(ctx, "bucket", "obj", 1)
 			return err
 		},
-		"GetObjectACLGCS": func() error {
+		"GetACLGCS": func() error {
 			_, err := backend.GetObjectACLGCS(ctx, "bucket", "obj", "allUsers", 1)
 			return err
 		},
-		"SetObjectACLGCS": func() error {
+		"SetACLGCS": func() error {
 			_, err := backend.SetObjectACLGCS(ctx, "bucket", "obj", "insert", 1, nil)
 			return err
 		},
-		"DeleteObjectACLGCS": func() error { return backend.DeleteObjectACLGCS(ctx, "bucket", "obj", "allUsers", 1) },
-		"LockBucketRetentionPolicyIfGCS": func() error {
+		"DeleteACLGCS": func() error { return backend.DeleteObjectACLGCS(ctx, "bucket", "obj", "allUsers", 1) },
+		"LockBucketRetentionPolicyGCS": func() error {
 			return backend.LockBucketRetentionPolicyIfGCS(ctx, "bucket", nil)
 		},
 	} {
@@ -101,5 +103,40 @@ func TestGCSValidationInterceptors(t *testing.T) {
 		if len(calls) != 1 || !errors.Is(calls[0].Error, injected) {
 			t.Errorf("recorded %s calls = %+v", name, calls)
 		}
+	}
+}
+
+// Existing rules must still reach requests that now pass extra selectors to the driver.
+func TestGCSRecordedOperationNames(t *testing.T) {
+	const bucket = "/storage/v1/b/intercepted"
+	const acl = bucket + "/o/k/acl"
+	const entry = acl + "/allUsers?generation=1"
+
+	for _, tc := range []struct {
+		op, method, path, body string
+	}{
+		{"BucketIAMPolicy", http.MethodGet, bucket + "/iam?optionsRequestedPolicyVersion=3", ""},
+		{"LockBucketRetentionPolicyGCS", http.MethodPost, bucket + "/lockRetentionPolicy?ifMetagenerationMatch=1", ""},
+		{"SetBucketExtrasGCS", http.MethodPut, bucket, "{}"},
+		{"HeadObject", http.MethodHead, "/intercepted/k?generation=1", ""},
+		{"HeadObjectGCS", http.MethodGet, bucket + "/o/k?generation=1", ""},
+		{"ListACLGCS", http.MethodGet, acl + "?generation=1", ""},
+		{"GetACLGCS", http.MethodGet, entry, ""},
+		{"SetACLGCS", http.MethodPut, entry, `{"role":"READER"}`},
+		{"DeleteACLGCS", http.MethodDelete, entry, ""},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
+			backend := cloudemu.NewGCP(config.WithInterceptors(rec, inj)).GCS
+			require.NoError(t, backend.CreateBucket(t.Context(), "intercepted"))
+			injected := cerrors.New(cerrors.PermissionDenied, "injected")
+			inj.Set(inject.Rule{Native: "gcs", Operation: tc.op}, injected, inject.NewCountdown(1))
+
+			w := serveWrapped(gcs.New(backend), tc.method, tc.path, tc.body, "")
+			require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+			calls := rec.CallsFor("storage", tc.op)
+			require.Len(t, calls, 1)
+			require.ErrorIs(t, calls[0].Error, injected)
+		})
 	}
 }

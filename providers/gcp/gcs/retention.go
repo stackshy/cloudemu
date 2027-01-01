@@ -47,6 +47,8 @@ func (m *Mock) LockBucketRetentionPolicyGCS(_ context.Context, bucket string) er
 
 // LockBucketRetentionPolicyIfGCS checks the required metageneration under the
 // same lock as the policy change, so a stale request cannot lock a new policy.
+//
+//cloudemu:name LockBucketRetentionPolicyGCS
 func (m *Mock) LockBucketRetentionPolicyIfGCS(_ context.Context, bucket string, match *int64) error {
 	if match == nil {
 		return cerrors.NewReason(cerrors.InvalidArgument, "required", "Required parameter: ifMetagenerationMatch")

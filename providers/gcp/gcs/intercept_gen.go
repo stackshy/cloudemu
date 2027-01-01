@@ -145,7 +145,7 @@ func (a *API) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, re
 		return a.Mock.BucketIAMPolicyAtVersionGCS(ctx, bucket, requested)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketIAMPolicyAtVersionGCS", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketIAMPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "requested": requested} },
 		func(ctx context.Context) ([]byte, error) {
 			return a.Mock.BucketIAMPolicyAtVersionGCS(ctx, bucket, requested)
@@ -489,7 +489,7 @@ func (a *API) DeleteObjectACLGCS(ctx context.Context, bucket string, object stri
 		return a.Mock.DeleteObjectACLGCS(ctx, bucket, object, entity, generation)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "DeleteObjectACLGCS", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "DeleteACLGCS", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "object": object, "entity": entity, "generation": generation}
 		},
@@ -737,7 +737,7 @@ func (a *API) GetObjectACLGCS(ctx context.Context, bucket string, object string,
 		return a.Mock.GetObjectACLGCS(ctx, bucket, object, entity, generation)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObjectACLGCS", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetACLGCS", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "object": object, "entity": entity, "generation": generation}
 		},
@@ -772,6 +772,21 @@ func (a *API) GetObjectTagging(ctx context.Context, bucket string, key string) (
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObjectTagging", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key} },
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.GetObjectTagging(ctx, bucket, key) })
+}
+
+func (a *API) HeadMediaGCS(ctx context.Context, bucket string, key string, generation *int64) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.HeadMediaGCS(ctx, bucket, key, generation)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "HeadObject", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "generation": generation} },
+		func(ctx context.Context) (*driver.ObjectInfo, error) {
+			return a.Mock.HeadMediaGCS(ctx, bucket, key, generation)
+		})
 }
 
 func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*driver.ObjectInfo, error) {
@@ -898,7 +913,7 @@ func (a *API) ListObjectACLGCS(ctx context.Context, bucket string, object string
 		return a.Mock.ListObjectACLGCS(ctx, bucket, object, generation)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListObjectACLGCS", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListACLGCS", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "object": object, "generation": generation}
 		},
@@ -986,7 +1001,7 @@ func (a *API) LockBucketRetentionPolicyIfGCS(ctx context.Context, bucket string,
 		return a.Mock.LockBucketRetentionPolicyIfGCS(ctx, bucket, match)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "LockBucketRetentionPolicyIfGCS", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "LockBucketRetentionPolicyGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "match": match} },
 		func(ctx context.Context) error { return a.Mock.LockBucketRetentionPolicyIfGCS(ctx, bucket, match) })
 }
@@ -1139,7 +1154,7 @@ func (a *API) ReplaceBucketExtrasGCS(ctx context.Context, bucket string, setting
 		return a.Mock.ReplaceBucketExtrasGCS(ctx, bucket, settings)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ReplaceBucketExtrasGCS", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetBucketExtrasGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "settings": settings} },
 		func(ctx context.Context) error { return a.Mock.ReplaceBucketExtrasGCS(ctx, bucket, settings) })
 }
@@ -1322,7 +1337,7 @@ func (a *API) SetObjectACLGCS(ctx context.Context, bucket string, object string,
 		return a.Mock.SetObjectACLGCS(ctx, bucket, object, mode, generation, entry)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetObjectACLGCS", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetACLGCS", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "object": object, "mode": mode, "generation": generation, "entry": entry}
 		},

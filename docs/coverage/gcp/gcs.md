@@ -109,6 +109,7 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 - `GetBucketGCS`: GetBucketGCS returns one bucket, or NotFound.
 - `GetNotificationConfig`: GetNotificationConfig returns a bucket's notification config by id
 - `GetObjectGCS`: GetObjectGCS returns an object's bytes+info, selecting a specific
+- `HeadMediaGCS`: HeadMediaGCS selects the generation for a direct media HEAD request.
 - `HeadObjectGCS`: HeadObjectGCS returns an object's info, selecting a specific generation
 - `ListNotificationConfigs`: ListNotificationConfigs returns every notification config on a bucket
 - `ListObjectGenerations`: ListObjectGenerations returns every generation (current + archived) of the

@@ -1584,7 +1584,7 @@ func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key 
 		return
 	}
 
-	info, err := h.ext.HeadObjectGCS(r.Context(), bucket, key, gen)
+	info, err := h.ext.HeadMediaGCS(r.Context(), bucket, key, gen)
 	if err != nil {
 		writeReadErr(w, r, err)
 		return

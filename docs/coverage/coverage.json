@@ -31535,6 +31535,10 @@
             "doc": "GetObjectGCS returns an object's bytes+info, selecting a specific"
           },
           {
+            "name": "HeadMediaGCS",
+            "doc": "HeadMediaGCS selects the generation for a direct media HEAD request."
+          },
+          {
             "name": "HeadObjectGCS",
             "doc": "HeadObjectGCS returns an object's info, selecting a specific generation"
           },

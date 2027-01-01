@@ -6251,6 +6251,7 @@ services/storage/driver.GCSExtensions.DeleteObjectGCS(context.Context, string, s
 services/storage/driver.GCSExtensions.GetBucketGCS(context.Context, string) (*BucketInfo, error)
 services/storage/driver.GCSExtensions.GetNotificationConfig(context.Context, string, string) (GCSNotificationConfig, error)
 services/storage/driver.GCSExtensions.GetObjectGCS(context.Context, string, string, *int64) (*Object, error)
+services/storage/driver.GCSExtensions.HeadMediaGCS(context.Context, string, string, *int64) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.HeadObjectGCS(context.Context, string, string, *int64) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.ListNotificationConfigs(context.Context, string) ([]GCSNotificationConfig, error)
 services/storage/driver.GCSExtensions.ListObjectGenerations(context.Context, string, ListOptions) (*ListResult, error)

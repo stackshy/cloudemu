@@ -960,6 +960,13 @@ func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation 
 	return &driver.Object{Info: info, Data: dataCopy}, nil
 }
 
+// HeadMediaGCS keeps direct media HEAD distinct from JSON metadata reads.
+//
+//cloudemu:name HeadObject
+func (m *Mock) HeadMediaGCS(ctx context.Context, bucket, key string, generation *int64) (*driver.ObjectInfo, error) {
+	return m.HeadObjectGCS(ctx, bucket, key, generation)
+}
+
 // HeadObjectGCS returns an object's info, selecting a specific generation when
 // generation is non-nil (else the live object).
 func (m *Mock) HeadObjectGCS(_ context.Context, bucket, key string, generation *int64) (*driver.ObjectInfo, error) {
@@ -1811,6 +1818,8 @@ func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error)
 
 // BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document when the
 // requested policy version can express it.
+//
+//cloudemu:name BucketIAMPolicy
 func (m *Mock) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, requested *int64) ([]byte, error) {
 	raw, err := m.BucketIAMPolicy(ctx, bucket)
 	if err != nil {

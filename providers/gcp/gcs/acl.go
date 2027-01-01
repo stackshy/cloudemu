@@ -392,6 +392,8 @@ func (m *Mock) ListACLGCS(_ context.Context, bucket, scope, object string) ([]by
 
 // ListObjectACLGCS returns the ACL entries of one generation of an object (live,
 // noncurrent or soft-deleted) as a JSON array.
+//
+//cloudemu:name ListACLGCS
 func (m *Mock) ListObjectACLGCS(_ context.Context, bucket, object string, generation int64) ([]byte, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -420,6 +422,8 @@ func (m *Mock) GetACLGCS(_ context.Context, bucket, scope, object, entity string
 }
 
 // GetObjectACLGCS reads one entry of a specific object generation.
+//
+//cloudemu:name GetACLGCS
 func (m *Mock) GetObjectACLGCS(_ context.Context, bucket, object, entity string, generation int64) ([]byte, error) {
 	return m.getACL(bucket, aclScopeObject, object, entity, &generation)
 }
@@ -466,6 +470,8 @@ func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string
 }
 
 // SetObjectACLGCS writes an entry on the selected object generation.
+//
+//cloudemu:name SetACLGCS
 func (m *Mock) SetObjectACLGCS(ctx context.Context, bucket, object, mode string, generation int64, entry []byte) ([]byte, error) {
 	return m.setACL(ctx, bucket, aclScopeObject, object, mode, &generation, entry)
 }
@@ -581,6 +587,8 @@ func (m *Mock) DeleteACLGCS(ctx context.Context, bucket, scope, object, entity s
 }
 
 // DeleteObjectACLGCS removes an entry from the selected object generation.
+//
+//cloudemu:name DeleteACLGCS
 func (m *Mock) DeleteObjectACLGCS(ctx context.Context, bucket, object, entity string, generation int64) error {
 	return m.deleteACL(ctx, bucket, aclScopeObject, object, entity, &generation)
 }

@@ -56,6 +56,8 @@ func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[st
 }
 
 // ReplaceBucketExtrasGCS replaces the settings, clearing omitted fields.
+//
+//cloudemu:name SetBucketExtrasGCS
 func (m *Mock) ReplaceBucketExtrasGCS(_ context.Context, bucket string, settings map[string]json.RawMessage) error {
 	return m.updateExtras(bucket, settings, true)
 }

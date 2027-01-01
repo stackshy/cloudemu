@@ -1599,6 +1599,8 @@ type GCSExtensions interface {
 	// GetObjectGCS returns an object's bytes+info, selecting a specific
 	// generation when generation is non-nil (else the live object).
 	GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*Object, error)
+	// HeadMediaGCS selects the generation for a direct media HEAD request.
+	HeadMediaGCS(ctx context.Context, bucket, key string, generation *int64) (*ObjectInfo, error)
 	// HeadObjectGCS returns an object's info, selecting a specific generation
 	// when generation is non-nil (else the live object).
 	HeadObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*ObjectInfo, error)
