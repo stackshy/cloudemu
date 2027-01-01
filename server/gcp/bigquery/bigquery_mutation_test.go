@@ -726,6 +726,14 @@ func TestPatchNullClearsTableField(t *testing.T) {
 	if tbl := mustDo(t, ts, http.MethodGet, tables+"/v1", ""); tbl["view"] != nil || tbl["type"] != "TABLE" {
 		t.Fatalf("view = %v, type = %v after a PATCH with null, want a TABLE without a view", tbl["view"], tbl["type"])
 	}
+
+	// Keys match without regard to case when decoded, so the later "View" wins.
+	mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"v2"},"view":{"query":"SELECT 1"}}`)
+	mustDo(t, ts, http.MethodPatch, tables+"/v2", `{"view":{"query":"SELECT 2"},"View":null}`)
+
+	if tbl := mustDo(t, ts, http.MethodGet, tables+"/v2", ""); tbl["view"] != nil || tbl["type"] != "TABLE" {
+		t.Fatalf("view = %v, type = %v after a repeated view key, want a TABLE without a view", tbl["view"], tbl["type"])
+	}
 }
 
 // TestInsertDatasetNamesAuthenticatedCreator checks that the handler passes the

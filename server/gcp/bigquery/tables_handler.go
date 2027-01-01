@@ -251,7 +251,7 @@ func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[st
 		patch.ViewSet = true
 		patch.View = viewFromWire(wt.View)
 		_, sent := patchFields(keys["view"])["query"]
-		patch.ViewQueryNull = sent && patch.View.Query == ""
+		patch.ViewQueryNull = sent && patch.View != nil && patch.View.Query == ""
 	}
 
 	if keys["expirationTime"] != nil {
