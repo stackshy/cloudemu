@@ -100,6 +100,9 @@ func crossNamespaceSelected(pod *corev1.Pod, scope *quotaScope) bool {
 		return crosses
 	case corev1.ScopeSelectorOpDoesNotExist:
 		return !crosses
+	case corev1.ScopeSelectorOpIn, corev1.ScopeSelectorOpNotIn:
+		// This scope takes no values, so these operators match no Pod.
+		return false
 	default:
 		return false
 	}
