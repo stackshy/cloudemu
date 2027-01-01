@@ -5,19 +5,23 @@ import (
 	"fmt"
 	"maps"
 	"sync"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
+type firestoreSeedStore interface {
+	dbdriver.Database
+	dbdriver.FirestoreDocuments
+}
+
 // gcpSeedDatabase adapts provider-agnostic table fixtures to the table keys and
 // document IDs the Firestore REST handler uses. The handler namespaces every
 // collection by project and database and keys documents on firestorevalue.KeyID;
 // fixture tables carry a bare collection name and a user field for their key.
 type gcpSeedDatabase struct {
-	dbdriver.Database
+	firestoreSeedStore
 	project       string
 	mu            sync.Mutex
 	partitionKeys map[string]string
@@ -25,11 +29,11 @@ type gcpSeedDatabase struct {
 
 var _ dbdriver.Database = (*gcpSeedDatabase)(nil)
 
-func newGCPSeedDatabase(database dbdriver.Database, project string) *gcpSeedDatabase {
+func newGCPSeedDatabase(database firestoreSeedStore, project string) *gcpSeedDatabase {
 	return &gcpSeedDatabase{
-		Database:      database,
-		project:       project,
-		partitionKeys: make(map[string]string),
+		firestoreSeedStore: database,
+		project:            project,
+		partitionKeys:      make(map[string]string),
 	}
 }
 
@@ -53,7 +57,7 @@ func (d *gcpSeedDatabase) CreateTable(ctx context.Context, cfg dbdriver.TableCon
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	err := d.Database.CreateTable(ctx, cfg)
+	err := d.firestoreSeedStore.CreateTable(ctx, cfg)
 	if err == nil {
 		d.partitionKeys[table] = partitionKey
 	} else if cerrors.IsAlreadyExists(err) {
@@ -95,14 +99,18 @@ func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[st
 		item = make(map[string]any)
 	}
 
-	item[firestorevalue.KeyID] = id
-	tableKey := d.tableKey(table)
-	existing, err := d.Database.GetItem(ctx, tableKey, map[string]any{firestorevalue.KeyID: id})
-	if err != nil && !cerrors.IsNotFound(err) {
-		return fmt.Errorf("firestore seed item in collection %q: read existing document %q: %w", table, id, err)
+	_, err := d.Commit(ctx, dbdriver.FirestoreCommit{
+		Project:  d.project,
+		Database: dbdriver.FirestoreDefaultDatabase,
+		Writes: []dbdriver.FirestoreWrite{{
+			FirestoreDocument: dbdriver.FirestoreDocument{Collection: table, ID: id},
+			Kind:              dbdriver.FirestoreUpdate,
+			Fields:            item,
+		}},
+	})
+	if err != nil {
+		return fmt.Errorf("firestore seed item in collection %q: %w", table, err)
 	}
 
-	firestorevalue.StampTimes(item, existing, time.Now().UTC())
-
-	return d.Database.PutItem(ctx, tableKey, item)
+	return nil
 }

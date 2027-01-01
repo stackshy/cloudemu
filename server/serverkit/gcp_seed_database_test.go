@@ -173,6 +173,68 @@ func TestGCPSeedDatabasePreservesExistingCreateTime(t *testing.T) {
 	}
 }
 
+func TestGCPSeedDatabaseUsesProviderClockAndCommitOrder(t *testing.T) {
+	ctx := t.Context()
+	seededAt := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
+	clock := config.NewFakeClock(seededAt)
+	cloud := cloudemu.NewGCP(
+		config.WithProjectID(seedFirestoreProject),
+		config.WithClock(clock),
+	)
+	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+	fixtures := seed.Fixtures{Tables: []seed.Table{{
+		Name:         "users",
+		PartitionKey: "id",
+		Items:        []map[string]any{{"id": "u1", "name": "Ada"}},
+	}}}
+
+	if err := seed.Apply(ctx, fixtures, seed.Target{Database: database}); err != nil {
+		t.Fatalf("seed.Apply: %v", err)
+	}
+
+	collection := seedFirestoreProject + "\x00(default)\x00users"
+	key := map[string]any{firestorevalue.KeyID: "u1"}
+	seeded, err := cloud.Firestore.Mock.GetItem(ctx, collection, key)
+	if err != nil {
+		t.Fatalf("GetItem after seed: %v", err)
+	}
+
+	seededCreate, createOK := seeded[firestorevalue.KeyCreateTime].(time.Time)
+	seededUpdate, updateOK := seeded[firestorevalue.KeyUpdateTime].(time.Time)
+	if !createOK || !seededCreate.Equal(seededAt) || !updateOK || !seededUpdate.Equal(seededAt) {
+		t.Fatalf("seeded times = create %#v, update %#v; want both %v",
+			seeded[firestorevalue.KeyCreateTime], seeded[firestorevalue.KeyUpdateTime], seededAt)
+	}
+
+	committed, err := cloud.Firestore.Mock.Commit(ctx, dbdriver.FirestoreCommit{
+		Project:  seedFirestoreProject,
+		Database: dbdriver.FirestoreDefaultDatabase,
+		Writes: []dbdriver.FirestoreWrite{{
+			FirestoreDocument: dbdriver.FirestoreDocument{Collection: "users", ID: "u1"},
+			Kind:              dbdriver.FirestoreUpdate,
+			Fields:            map[string]any{"id": "u1", "name": "Updated"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Commit after seed: %v", err)
+	}
+
+	updated, err := cloud.Firestore.Mock.GetItem(ctx, collection, key)
+	if err != nil {
+		t.Fatalf("GetItem after Commit: %v", err)
+	}
+
+	updatedCreate, createOK := updated[firestorevalue.KeyCreateTime].(time.Time)
+	updatedUpdate, updateOK := updated[firestorevalue.KeyUpdateTime].(time.Time)
+	if !createOK || !updatedCreate.Equal(seededCreate) {
+		t.Fatalf("createTime after Commit = %#v, want preserved %v", updated[firestorevalue.KeyCreateTime], seededCreate)
+	}
+	if !updateOK || !updatedUpdate.Equal(committed.CommitTime) || !updatedUpdate.After(seededUpdate) {
+		t.Fatalf("updateTime after Commit = %#v, want commit time %v after %v",
+			updated[firestorevalue.KeyUpdateTime], committed.CommitTime, seededUpdate)
+	}
+}
+
 func TestGCPSeedDatabaseRejectsInvalidDocumentIDs(t *testing.T) {
 	tests := []struct {
 		name            string
