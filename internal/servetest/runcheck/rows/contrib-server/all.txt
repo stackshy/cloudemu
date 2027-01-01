@@ -25,6 +25,7 @@ contrib/server:TestEnforceAuthAuthorizesQueryAndREST/s3/virtual-hosted
 contrib/server:TestEnforceAuthAuthorizesQueryAndREST/sqs
 contrib/server:TestEnforceAuthAuthorizesQueryAndREST/sqs_queue_scope
 contrib/server:TestEnforceAuthCloudFront
+contrib/server:TestEnforceAuthEKS
 contrib/server:TestEnforceAuthLambda
 contrib/server:TestEnforceAuthNetworkFirewall
 contrib/server:TestEnforceAuthRejectsInvalidSignature/enforced_rejects
