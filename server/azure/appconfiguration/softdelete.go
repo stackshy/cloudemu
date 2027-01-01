@@ -15,6 +15,11 @@ const (
 	typeDeletedStores = "deletedConfigurationStores"
 	typeLocations     = "locations"
 	actionPurge       = "purge"
+
+	// The deepest paths: {l}/checkNameAvailability and
+	// {l}/deletedConfigurationStores/{name}/purge.
+	checkNameMaxDepth = 2
+	purgeMaxDepth     = 4
 )
 
 // isSubscriptionPath reports whether rp is a name check or a deleted-store
@@ -35,6 +40,15 @@ func isSubscriptionPath(rp *azurearm.ResourcePath) bool {
 }
 
 func (h *Handler) serveSubscription(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	maxDepth := purgeMaxDepth
+	if strings.EqualFold(rp.SubResource, typeCheckName) {
+		maxDepth = checkNameMaxDepth
+	}
+
+	if azurearm.TooDeep(w, r, rp, maxDepth) {
+		return
+	}
+
 	switch {
 	case strings.EqualFold(rp.ResourceType, typeCheckName), strings.EqualFold(rp.SubResource, typeCheckName):
 		h.checkName(w, r)
@@ -97,12 +111,18 @@ func (h *Handler) getDeleted(w http.ResponseWriter, r *http.Request, rp *azurear
 }
 
 func (h *Handler) purgeDeleted(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.store.PurgeDeleted(r.Context(), rp.Subscription, rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
+	err := h.store.PurgeDeleted(r.Context(), rp.Subscription, rp.ResourceName, rp.SubResourceName)
 
-	w.WriteHeader(http.StatusOK)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusOK)
+	case cerrors.IsNotFound(err):
+		// Purge Deleted answers 204 for a store that is not there:
+		// https://learn.microsoft.com/rest/api/appconfiguration/configuration-stores/purge-deleted
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		azurearm.WriteCErr(w, err)
+	}
 }
 
 func toDeleted(s *driver.ConfigurationStore) deletedStoreResponse {
