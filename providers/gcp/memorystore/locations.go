@@ -12,7 +12,7 @@ import (
 var _ driver.RedisLocations = (*Mock)(nil)
 
 // regionPattern matches a region name such as us-central1.
-var regionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
+var regionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+\d+$`)
 
 // ListRedisLocations returns the regions the emulator lists for Memorystore,
 // the mock's own among them. Each has the zones a, b and c.

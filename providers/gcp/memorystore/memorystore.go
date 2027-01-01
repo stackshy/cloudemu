@@ -298,7 +298,8 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	tags := make(map[string]string, len(cfg.Tags))
 	maps.Copy(tags, cfg.Tags)
 
-	if err = checkRequest(spec, tags, tier); err != nil {
+	err = checkRequest(spec, tags, tier)
+	if err != nil {
 		return nil, err
 	}
 
@@ -543,7 +544,8 @@ func (m *Mock) updateInstance(
 			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
 	}
 
-	if err = checkLabels(cfg.Tags, cd.info.Tags); err != nil {
+	err = checkLabels(cfg.Tags, cd.info.Tags)
+	if err != nil {
 		return nil, err
 	}
 
