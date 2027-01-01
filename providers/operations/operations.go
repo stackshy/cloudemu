@@ -62,8 +62,8 @@ type entry struct {
 	// saved is the JSON of op. A registry is saved far more often than a record
 	// is made, so each record is encoded once and not once per snapshot.
 	saved json.RawMessage
-	// Like the resource's settle window, this delay is transient. Snapshots
-	// keep the terminal result (including cancellation) and restore it done.
+	// pendingUntil keeps the operation in flight until the provider clock
+	// reaches this time. Active deadlines are saved in the registry snapshot.
 	pendingUntil time.Time
 }
 

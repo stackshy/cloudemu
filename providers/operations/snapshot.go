@@ -6,17 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// registrySnapshot is the saved state: the records in creation order, and the
-// last sequence number handed out, which may belong to a deleted record.
+// registrySnapshot is the saved state: the records in creation order, the last
+// sequence number handed out (which may belong to a deleted record), and any
+// active settle deadlines for in-flight operations.
 type registrySnapshot struct {
-	Operations []json.RawMessage `json:"operations,omitempty"` // each an opdriver.Operation
-	Seq        uint64            `json:"seq,omitempty"`
+	Operations []json.RawMessage    `json:"operations,omitempty"` // each an opdriver.Operation
+	Seq        uint64               `json:"seq,omitempty"`
+	Pending    map[string]time.Time `json:"pending,omitempty"`
 }
 
 // keyOperations is the name of registrySnapshot.Operations.
@@ -27,19 +30,35 @@ func (m *Mock) Snapshot(context.Context, snapshot.Options) (snapshot.Frozen, err
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return frozen{records: m.under(func(string) bool { return true }), seq: m.seq}, nil
+	records := m.under(func(string) bool { return true })
+	now := m.clock.Now()
+
+	var pending map[string]time.Time
+
+	for _, r := range records {
+		if now.Before(r.pendingUntil) {
+			if pending == nil {
+				pending = map[string]time.Time{}
+			}
+
+			pending[r.op.Name] = r.pendingUntil
+		}
+	}
+
+	return frozen{records: records, seq: m.seq, pending: pending}, nil
 }
 
 // frozen is the registry at the moment of a Snapshot.
 type frozen struct {
 	records []*entry
 	seq     uint64
+	pending map[string]time.Time
 }
 
 // Encode writes a registrySnapshot. The records are in JSON already, and
 // json.Marshal would go through all of it again.
 func (f frozen) Encode(_ context.Context, e *snapshot.Encoder) error {
-	rest, err := json.Marshal(registrySnapshot{Seq: f.seq})
+	rest, err := json.Marshal(registrySnapshot{Seq: f.seq, Pending: f.pending})
 	if err != nil || len(f.records) == 0 {
 		return errors.Join(err, e.Compact(rest))
 	}
@@ -52,7 +71,7 @@ func (f frozen) Encode(_ context.Context, e *snapshot.Encoder) error {
 	}
 
 	parts = append(parts, []byte("]"))
-	if f.seq > 0 {
+	if f.seq > 0 || len(f.pending) > 0 {
 		parts = append(parts, comma)
 	}
 
@@ -62,10 +81,12 @@ func (f frozen) Encode(_ context.Context, e *snapshot.Encoder) error {
 // Restore loads the records in their saved order. A registry with lower caps
 // than the saved one keeps the newest records.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
-	records, seq, err := savedRecords(seg.State)
+	records, seq, pending, err := savedRecords(seg.State)
 	if err != nil {
 		return fmt.Errorf("operations: parse snapshot: %w", err)
 	}
+
+	now := m.clock.Now()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -74,6 +95,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	clear(m.parents)
 
 	for _, r := range records {
+		if until, ok := pending[r.op.Name]; ok && now.Before(until) {
+			r.pendingUntil = until
+		}
+
 		m.add(r)
 	}
 
@@ -84,7 +109,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 // savedRecords reads a registrySnapshot. A record keeps its JSON, so the next
 // snapshot does not encode it again.
-func savedRecords(state json.RawMessage) (records []*entry, seq uint64, err error) {
+func savedRecords(state json.RawMessage) (records []*entry, seq uint64, pending map[string]time.Time, err error) {
 	in := snapshot.NewJSONReader(bytes.NewReader(state))
 
 	var scratch []byte
@@ -106,10 +131,12 @@ func savedRecords(state json.RawMessage) (records []*entry, seq uint64, err erro
 			return in.Array(next)
 		case "seq":
 			return in.Value(&seq)
+		case "pending":
+			return in.Value(&pending)
 		default:
 			return in.Value(new(json.RawMessage))
 		}
 	})
 
-	return records, seq, err
+	return records, seq, pending, err
 }

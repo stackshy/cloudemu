@@ -16,6 +16,7 @@ import (
 type savedRegistry struct {
 	Operations []opdriver.Operation `json:"operations,omitempty"`
 	Seq        uint64               `json:"seq,omitempty"`
+	Pending    map[string]time.Time `json:"pending,omitempty"`
 }
 
 func state(t testing.TB, m *Mock) string {
@@ -35,12 +36,23 @@ func wantState(t *testing.T, m *Mock) {
 	ops, err := m.ListOperations(context.Background(), "projects", opdriver.Filter{ParentPrefix: true})
 	requireNoError(t, err)
 
-	// A snapshot retains the result, skipping the simulated wait.
+	now := m.clock.Now()
+
+	var pending map[string]time.Time
+
 	for i := range ops {
 		ops[i].Done = true
+
+		if r, ok := m.records.Get(ops[i].Name); ok && now.Before(r.pendingUntil) {
+			if pending == nil {
+				pending = map[string]time.Time{}
+			}
+
+			pending[ops[i].Name] = r.pendingUntil
+		}
 	}
 
-	want, err := json.Marshal(savedRegistry{Operations: ops, Seq: m.seq})
+	want, err := json.Marshal(savedRegistry{Operations: ops, Seq: m.seq, Pending: pending})
 	requireNoError(t, err)
 	assertEqual(t, state(t, m), string(want))
 }
