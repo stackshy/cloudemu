@@ -36,7 +36,7 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 		http.StatusBadRequest: {
 			"BadDigest", codeBadRequest, "EntityTooLarge", "EntityTooSmall", "IllegalLocationConstraintException", "InvalidPolicyDocument",
 			"IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
-			codeInvalidRequest, "InvalidPartOrder", codeInvalidTag, "MalformedXML", "TooManyConfigurations",
+			codeInvalidRequest, "InvalidPartOrder", codeInvalidTag, "MalformedPolicy", "MalformedXML", "TooManyConfigurations",
 		},
 		http.StatusMovedPermanently: {"PermanentRedirect"},
 		denied:                      {codeInvalidObjectState, "ObjectAlreadyInActiveTierError"},
