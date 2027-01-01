@@ -124,6 +124,25 @@ func TestConditionalUpdateIfMatch(t *testing.T) {
 	}
 }
 
+func TestDeleteEntityRequiresIfMatch(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	_ = m.CreateTable(ctx, "tbl")
+	seed(t, m, "tbl", "p", "r", driver.Entity{"V": 1.0})
+
+	if err := m.DeleteEntity(ctx, "tbl", "p", "r", ""); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("DeleteEntity without If-Match error = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetEntity(ctx, "tbl", "p", "r"); err != nil {
+		t.Fatalf("entity removed despite missing If-Match: %v", err)
+	}
+
+	if err := m.DeleteEntity(ctx, "tbl", "p", "r", driver.MatchAny); err != nil {
+		t.Fatalf("DeleteEntity with wildcard If-Match: %v", err)
+	}
+}
+
 func TestApplyBatchAtomicRollback(t *testing.T) {
 	ctx := context.Background()
 	m := newMock(t)
@@ -147,6 +166,40 @@ func TestApplyBatchAtomicRollback(t *testing.T) {
 	// The first insert must have been rolled back.
 	if _, err := m.GetEntity(ctx, "tbl", "p", "fresh"); !cerrors.IsNotFound(err) {
 		t.Errorf("entity 'fresh' present after rollback (err=%v), want NotFound", err)
+	}
+}
+
+func TestApplyBatchDeleteRequiresIfMatch(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	_ = m.CreateTable(ctx, "tbl")
+	seed(t, m, "tbl", "p", "victim", nil)
+
+	ops := []driver.BatchOp{
+		{
+			Type: driver.BatchInsert, PartitionKey: "p", RowKey: "fresh",
+			Entity: driver.Entity{"PartitionKey": "p", "RowKey": "fresh"},
+		},
+		{Type: driver.BatchDelete, PartitionKey: "p", RowKey: "victim"},
+	}
+
+	_, err := m.ApplyBatch(ctx, "tbl", ops)
+	failed, ok := cerrors.DetailOf[driver.BatchFailure](err)
+	if !ok || failed.Index != 1 || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("ApplyBatch without delete If-Match = %v, want InvalidArgument at index 1", err)
+	}
+
+	if _, err := m.GetEntity(ctx, "tbl", "p", "fresh"); !cerrors.IsNotFound(err) {
+		t.Errorf("entity 'fresh' present after rejected batch (err=%v), want NotFound", err)
+	}
+
+	if _, err := m.GetEntity(ctx, "tbl", "p", "victim"); err != nil {
+		t.Errorf("entity 'victim' removed by rejected batch: %v", err)
+	}
+
+	ops[1].IfMatch = driver.MatchAny
+	if _, err := m.ApplyBatch(ctx, "tbl", ops); err != nil {
+		t.Fatalf("ApplyBatch with wildcard delete If-Match: %v", err)
 	}
 }
 
@@ -230,6 +283,29 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 	for _, e := range res.Entities {
 		if e["Amount@odata.type"] != edmInt64 {
 			t.Errorf("projection dropped @odata.type companion: %v", e)
+		}
+	}
+}
+
+func TestFilterInt64LiteralPreservesPrecision(t *testing.T) {
+	m := newMock(t)
+	if err := m.CreateTable(context.Background(), "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	seed(t, m, "tbl", "p", "1", driver.Entity{"big": "9007199254740993", "big@odata.type": edmInt64})
+	seed(t, m, "tbl", "p", "2", driver.Entity{"big": "9007199254740992", "big@odata.type": edmInt64})
+
+	for _, tc := range []struct {
+		filter string
+		want   []string
+	}{
+		{"big eq 9007199254740993L", []string{"1"}},
+		{"big gt 9007199254740992L", []string{"1"}},
+	} {
+		got := queryRowKeys(t, m, "tbl", tc.filter)
+		if !sameSet(got, tc.want) {
+			t.Errorf("filter %q = %v, want %v", tc.filter, got, tc.want)
 		}
 	}
 }

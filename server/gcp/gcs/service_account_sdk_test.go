@@ -41,6 +41,15 @@ func TestProjectServiceAccount(t *testing.T) {
 	if account.Kind != "storage#serviceAccount" || account.EmailAddress != want {
 		t.Errorf("service account = %q %q, want storage#serviceAccount %q", account.Kind, account.EmailAddress, want)
 	}
+
+	account, err = svc.Projects.ServiceAccount.Get(project).Fields("email_address").Do()
+	if err != nil {
+		t.Fatalf("get only the address: %v", err)
+	}
+
+	if account.Kind != "" || account.EmailAddress != want {
+		t.Errorf("selected fields = %q %q, want only the address %q", account.Kind, account.EmailAddress, want)
+	}
 }
 
 // TestServiceAccountOfAnotherProject: each project has its own number, and a

@@ -517,6 +517,10 @@ func dynamoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 			"pk":    &ddbtypes.AttributeValueMemberS{Value: "item-1"},
 			"owner": &ddbtypes.AttributeValueMemberS{Value: "alice"},
 			"count": &ddbtypes.AttributeValueMemberN{Value: "3"},
+			"photo": &ddbtypes.AttributeValueMemberB{Value: []byte("png")},
+			"tags":  &ddbtypes.AttributeValueMemberSS{Value: []string{"a", "b"}},
+			"sizes": &ddbtypes.AttributeValueMemberNS{Value: []string{"1", "2"}},
+			"parts": &ddbtypes.AttributeValueMemberBS{Value: [][]byte{[]byte("x"), []byte("y")}},
 		},
 	}); err != nil {
 		return nil, err
@@ -532,7 +536,11 @@ func dynamoTableWant() servetest.Observed {
 		"gsi.byOwner.count": "1",
 		"item.count":        "N:3",
 		"item.owner":        "S:alice",
+		"item.parts":        "BS:[x y]",
+		"item.photo":        "B:png",
 		"item.pk":           "S:item-1",
+		"item.sizes":        "NS:[1 2]",
+		"item.tags":         "SS:[a b]",
 	}
 }
 
@@ -657,6 +665,14 @@ func dynamoValue(v ddbtypes.AttributeValue) string {
 		return "S:" + x.Value
 	case *ddbtypes.AttributeValueMemberN:
 		return "N:" + x.Value
+	case *ddbtypes.AttributeValueMemberB:
+		return fmt.Sprintf("B:%s", x.Value)
+	case *ddbtypes.AttributeValueMemberSS:
+		return fmt.Sprintf("SS:%v", x.Value)
+	case *ddbtypes.AttributeValueMemberNS:
+		return fmt.Sprintf("NS:%v", x.Value)
+	case *ddbtypes.AttributeValueMemberBS:
+		return fmt.Sprintf("BS:%s", x.Value)
 	default:
 		return fmt.Sprintf("%T", v)
 	}
