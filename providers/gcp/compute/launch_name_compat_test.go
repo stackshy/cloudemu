@@ -149,6 +149,14 @@ func TestLaunchReservationDoesNotBlockOtherNames(t *testing.T) {
 			done <- errors.New("second batch name was not reserved")
 			return
 		}
+		if _, err := provider.RunInstances(ctx, nativeSeedConfig("web", ""), 1); !cerrors.IsAlreadyExists(err) {
+			done <- errors.New("unscoped zone ignored reserved name")
+			return
+		}
+		if _, err := provider.RunInstances(scope.AllProjects(ctx), nativeSeedConfig("web", "us-central1-a"), 1); !cerrors.IsAlreadyExists(err) {
+			done <- errors.New("all-project lookup ignored reserved name")
+			return
+		}
 		if err := provider.RenameInstanceGCP(ctx, original[0].ID, "original", "web"); !cerrors.IsAlreadyExists(err) {
 			done <- errors.New("rename ignored reserved name")
 			return

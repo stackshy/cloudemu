@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/seedctx"
@@ -170,8 +171,8 @@ type Mock struct {
 	// deviceNames serializes the attaches that take a default device name, so two
 	// disks never get the same one. It is taken before the store locks.
 	deviceNames   sync.Mutex
-	instanceNames sync.Mutex
-	pendingNames  map[instanceName]struct{}
+	nameMu        sync.Mutex
+	instanceNames idempotency.Keys
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
 	projectSettings *memstore.Store[*driver.GCPProjectSettings]
@@ -361,23 +362,42 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
-	portableName := seedctx.InstanceNames(ctx) && cfg.Tags[driver.GCPNameTag] == "" &&
-		driver.ValidateGCPResourceName(cfg.Tags[portableNameTag]) == nil
-	if portableName || cfg.Tags[driver.GCPNameTag] != "" {
-		tags, release, err := m.reserveLaunchNames(ctx, cfg.Tags, count, portableName)
+	batchBase := ""
+
+	if seedctx.InstanceNames(ctx) {
+		cfg.Tags = withLabels(cfg.Tags)
+		batchBase = m.seedInstanceTags(cfg.Tags)
+	}
+
+	if batchBase != "" || cfg.Tags[driver.GCPNameTag] != "" {
+		release, err := m.reserveLaunchNames(ctx, cfg.Tags, count, batchBase)
 		if err != nil {
 			return nil, err
 		}
 
-		cfg.Tags = tags
-
 		defer release()
 	}
 
-	return m.runInstances(ctx, &cfg, count, portableName)
+	return m.runInstances(ctx, &cfg, count, batchBase)
 }
 
-func (m *Mock) runInstances(ctx context.Context, cfg *driver.InstanceConfig, count int, portableName bool) ([]driver.Instance, error) {
+func (m *Mock) seedInstanceTags(tags map[string]string) string {
+	if !driver.KnownGCPZone(tags[driver.GCPZoneTag]) {
+		tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+	}
+
+	if driver.ValidateGCPResourceName(tags[driver.GCPNameTag]) == nil {
+		return ""
+	}
+
+	if name := tags[portableNameTag]; driver.ValidateGCPResourceName(name) == nil {
+		return name
+	}
+
+	return idgen.GenerateID("gce-")
+}
+
+func (m *Mock) runInstances(ctx context.Context, cfg *driver.InstanceConfig, count int, batchBase string) ([]driver.Instance, error) {
 	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)
 	if err != nil {
 		return nil, err
@@ -396,7 +416,7 @@ func (m *Mock) runInstances(ctx context.Context, cfg *driver.InstanceConfig, cou
 	for i := 0; i < count; i++ {
 		id := idgen.GCPID(project, "instances", idgen.GenerateID("gce-"))
 
-		tags := launchTags(cfg.Tags, project, portableName, i)
+		tags := launchTags(cfg.Tags, project, batchBase, i)
 
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)

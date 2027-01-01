@@ -80,8 +80,8 @@ func (m *Mock) RenameInstanceGCP(ctx context.Context, instanceID, current, name 
 		return err
 	}
 
-	m.instanceNames.Lock()
-	defer m.instanceNames.Unlock()
+	m.nameMu.Lock()
+	defer m.nameMu.Unlock()
 
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
@@ -93,9 +93,12 @@ func (m *Mock) RenameInstanceGCP(ctx context.Context, instanceID, current, name 
 			"Invalid value for field 'currentName': '%s'. Must match the instance's current name.", current)
 	}
 
-	if err := m.instanceNameAvailable(ctx, name, inst.Tags[driver.GCPZoneTag]); err != nil {
+	release, err := m.reserveInstanceName(ctx, name, inst.Tags[driver.GCPZoneTag])
+	if err != nil {
 		return err
 	}
+
+	defer release()
 
 	return m.updateStopped(instanceID, "name",
 		&instanceUpdate{GCPInstanceUpdate: driver.GCPInstanceUpdate{Set: map[string]string{driver.GCPNameTag: name}}})

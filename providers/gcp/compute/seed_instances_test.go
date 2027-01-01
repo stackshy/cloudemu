@@ -1,6 +1,7 @@
 package compute_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -119,6 +120,7 @@ func TestSeedBatchNameCollision(t *testing.T) {
 		firstSize int
 		next      driver.InstanceConfig
 		nextSize  int
+		retryName string
 	}{
 		{
 			name:      "batch after existing native instance",
@@ -126,6 +128,7 @@ func TestSeedBatchNameCollision(t *testing.T) {
 			firstSize: 1,
 			next:      portableSeedConfig("web"),
 			nextSize:  3,
+			retryName: "web",
 		},
 		{
 			name:      "native launch after seeded batch",
@@ -158,6 +161,11 @@ func TestSeedBatchNameCollision(t *testing.T) {
 			if len(vms) != tt.firstSize {
 				t.Fatalf("found %d VMs, want only the original %d", len(vms), tt.firstSize)
 			}
+			if tt.retryName != "" {
+				if _, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), portableSeedConfig(tt.retryName), 1); err != nil {
+					t.Fatalf("rejected batch left %q reserved: %v", tt.retryName, err)
+				}
+			}
 		})
 	}
 }
@@ -177,21 +185,41 @@ func TestSeedNamesScopedToZoneAndProject(t *testing.T) {
 	}
 }
 
-func TestInvalidPortableNamesStayLabels(t *testing.T) {
-	for _, name := range []string{"Web", "my server", strings.Repeat("a", 64)} {
+func TestSeedFallbackNames(t *testing.T) {
+	for _, name := range []string{"", "Web", "my server", strings.Repeat("a", 64)} {
 		t.Run(name, func(t *testing.T) {
-			provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
-			instances, err := provider.RunInstances(seedctx.WithInstanceNames(t.Context()), portableSeedConfig(name), 3)
-			if err != nil {
-				t.Fatal(err)
+			provider := compute.New(config.NewOptions(config.WithRegion("europe-west1"), config.WithProjectID("seed-project")))
+			ctx := seedctx.WithInstanceNames(t.Context())
+			cfg := portableSeedConfig(name)
+			if name == "" {
+				cfg.Tags = nil
 			}
-			if len(instances) != 3 {
-				t.Fatalf("got %d VMs, want 3", len(instances))
-			}
-			for _, vm := range instances {
-				if vm.Tags[driver.GCPNameTag] != "" || vm.Tags["Name"] != name {
-					t.Errorf("invalid portable name should remain only a label: %v", vm.Tags)
+			inputTags := maps.Clone(cfg.Tags)
+			names := make(map[string]bool)
+			for range 2 {
+				instances, err := provider.RunInstances(ctx, cfg, 3)
+				if err != nil {
+					t.Fatal(err)
 				}
+				if len(instances) != 3 {
+					t.Fatalf("got %d VMs, want 3", len(instances))
+				}
+				for _, vm := range instances {
+					got := vm.Tags[driver.GCPNameTag]
+					if err := driver.ValidateGCPResourceName(got); err != nil {
+						t.Fatalf("generated invalid name %q: %v", got, err)
+					}
+					if names[got] {
+						t.Fatalf("duplicate seeded instance name %q", got)
+					}
+					names[got] = true
+					if vm.Tags[driver.GCPZoneTag] != "europe-west1-b" || vm.Tags["Name"] != name {
+						t.Fatalf("unexpected seeded tags: %v", vm.Tags)
+					}
+				}
+			}
+			if !maps.Equal(cfg.Tags, inputTags) {
+				t.Fatalf("input tags mutated: %v", cfg.Tags)
 			}
 		})
 	}

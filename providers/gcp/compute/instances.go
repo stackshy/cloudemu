@@ -108,83 +108,108 @@ func (m *Mock) defaultLaunchZone() string {
 	return "us-central1-a"
 }
 
-type instanceName struct {
-	project, zone, name string
-}
-
-func (m *Mock) reserveLaunchNames(
-	ctx context.Context, tags map[string]string, count int, portableName bool,
-) (prepared map[string]string, release func(), err error) {
-	if portableName && tags[driver.GCPZoneTag] == "" {
-		tags = copyTags(tags)
-		tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+func (m *Mock) reserveLaunchNames(ctx context.Context, tags map[string]string, count int, batchBase string) (func(), error) {
+	if batchBase == "" && count != 1 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "an explicit instance name requires count 1")
 	}
 
-	if !portableName && count != 1 {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "an explicit instance name requires count 1")
-	}
+	m.nameMu.Lock()
+	defer m.nameMu.Unlock()
 
-	names := make([]instanceName, 0, count)
+	held := make([]func(), 0, count)
+	release := func() {
+		for _, unlock := range held {
+			unlock()
+		}
+	}
 
 	for i := range count {
 		name := tags[driver.GCPNameTag]
-		if portableName {
-			name = batchName(tags[portableNameTag], i)
+		if batchBase != "" {
+			name = batchName(batchBase, i)
 		}
 
-		names = append(names, instanceName{project: m.project(ctx), zone: tags[driver.GCPZoneTag], name: name})
-	}
+		unlock, err := m.reserveInstanceName(ctx, name, tags[driver.GCPZoneTag])
+		if err != nil {
+			release()
 
-	release, err = m.reserveNames(ctx, names)
-
-	return tags, release, err
-}
-
-func (m *Mock) reserveNames(ctx context.Context, names []instanceName) (func(), error) {
-	m.instanceNames.Lock()
-	defer m.instanceNames.Unlock()
-
-	for _, name := range names {
-		if err := m.instanceNameAvailable(ctx, name.name, name.zone); err != nil {
 			return nil, err
 		}
+
+		held = append(held, unlock)
 	}
 
-	if m.pendingNames == nil {
-		m.pendingNames = make(map[instanceName]struct{})
+	return release, nil
+}
+
+func (m *Mock) reserveInstanceName(ctx context.Context, name, zone string) (func(), error) {
+	unlock := m.tryInstanceName(ctx, name, zone)
+	if unlock == nil {
+		return nil, m.instanceNameConflict(ctx, name, zone)
 	}
 
-	for _, name := range names {
-		m.pendingNames[name] = struct{}{}
+	if err := m.instanceNameIsFree(ctx, name, zone); err != nil {
+		unlock()
+
+		return nil, err
+	}
+
+	return unlock, nil
+}
+
+func (m *Mock) tryInstanceName(ctx context.Context, name, zone string) func() {
+	keys := &m.instanceNames
+	if scope.IsAllProjects(ctx) {
+		return keys.TryHoldKey(name)
+	}
+
+	releaseGlobal := keys.TryShareKey(name)
+	if releaseGlobal == nil {
+		return nil
+	}
+
+	local := scope.Key(m.project(ctx), name)
+	lock := keys.TryShareKey
+
+	if zone == "" {
+		lock = keys.TryHoldKey
+	}
+
+	releaseProject := lock(local)
+	if releaseProject == nil {
+		releaseGlobal()
+
+		return nil
+	}
+
+	if zone == "" {
+		return func() {
+			releaseProject()
+			releaseGlobal()
+		}
+	}
+
+	releaseZone := keys.TryHoldKey(scope.Key(local, zone))
+	if releaseZone == nil {
+		releaseProject()
+		releaseGlobal()
+
+		return nil
 	}
 
 	return func() {
-		m.instanceNames.Lock()
-		defer m.instanceNames.Unlock()
-
-		for _, name := range names {
-			delete(m.pendingNames, name)
-		}
-	}, nil
-}
-
-func (m *Mock) instanceNameAvailable(ctx context.Context, name, zone string) error {
-	for pending := range m.pendingNames {
-		if pending.name == name && inZone(pending.zone, zone) &&
-			(scope.IsAllProjects(ctx) || pending.project == m.project(ctx)) {
-			return m.instanceNameConflict(ctx, name, zone)
-		}
+		releaseZone()
+		releaseProject()
+		releaseGlobal()
 	}
-
-	return m.instanceNameIsFree(ctx, name, zone)
 }
 
-func launchTags(src map[string]string, project string, portableName bool, index int) map[string]string {
+func launchTags(src map[string]string, project, batchBase string, index int) map[string]string {
 	tags := withLabels(src)
-
 	tags[ProjectTag] = project
-	if portableName {
-		tags[driver.GCPNameTag] = batchName(tags[portableNameTag], index)
+
+	if batchBase != "" {
+		tags[driver.GCPNameTag] = batchName(batchBase, index)
 	}
 
 	return tags
