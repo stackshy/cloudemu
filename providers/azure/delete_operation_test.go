@@ -61,3 +61,19 @@ func mustSucceed(t *testing.T, err error) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// An update of an experiment is long-running too; its create is not.
+func TestExperimentUpdateRecordsAnOperation(t *testing.T) {
+	p := azure.New()
+
+	for i, want := range []bool{false, true} {
+		ctx := opdriver.WithSlot(context.Background())
+
+		_, _, err := p.ChaosStudio.CreateOrUpdate(ctx, "sub1", "rg1", "ex-one", "eastus", &chaosdriver.Input{})
+		mustSucceed(t, err)
+
+		if _, ok := opdriver.SlotFrom(ctx).Operation(); ok != want {
+			t.Errorf("call %d recorded an operation = %v, want %v", i, ok, want)
+		}
+	}
+}

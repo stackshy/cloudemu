@@ -4,7 +4,7 @@
 //
 // Real Azure runs CreateOrUpdate/Delete as long-running operations. The emulator
 // finishes both at once: a create answers with provisioningState=Succeeded, a
-// delete with 202 and the poll URL of the finished operation. This is the ARM
+// PATCH or delete with 202 and the poll URL of the finished operation. This is the ARM
 // control plane only: no faults are injected, and the targets/capabilities
 // resources nested under other providers are out of scope.
 package chaosstudio
@@ -136,7 +136,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toResponse(&s))
+	// The experiments client accepts only 202 for an update.
+	azurearm.WriteAsyncUpdate(w, r, toResponse(&s))
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

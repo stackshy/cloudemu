@@ -157,6 +157,12 @@ func TestChaosExperimentDeleteIsLongRunning(t *testing.T) {
 	}, nil)
 	finish(t, poller, err)
 
+	upd, err := client.BeginUpdate(ctx, lroRG, "ex-one",
+		armchaos.ExperimentUpdate{Tags: map[string]*string{"env": to.Ptr("dev")}}, nil)
+	if got := finish(t, upd, err); got.Tags["env"] == nil || *got.Tags["env"] != "dev" {
+		t.Fatalf("tags after update = %v", got.Tags)
+	}
+
 	del, err := client.BeginDelete(ctx, lroRG, "ex-one", nil)
 	finish(t, del, err)
 

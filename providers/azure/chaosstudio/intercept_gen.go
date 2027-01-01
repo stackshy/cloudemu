@@ -35,12 +35,15 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "CreateOrUpdate", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
 		func(ctx context.Context) (driver.Experiment, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
+		},
+		func(ctx context.Context, out driver.Experiment, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateOperation(ctx, sub, rg, name, location, in, out, out2)
 		})
 }
 

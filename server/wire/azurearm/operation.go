@@ -100,6 +100,20 @@ func WriteAsyncDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// WriteAsyncUpdate answers a PATCH that ARM runs as a long-running operation:
+// 202 with the resource and the poll URL of the operation the call started, and
+// 200 when it started none.
+func WriteAsyncUpdate(w http.ResponseWriter, r *http.Request, resource any) {
+	status := http.StatusOK
+	if _, ok := opdriver.SlotFrom(r.Context()).Operation(); ok {
+		status = http.StatusAccepted
+
+		AcceptAsync(w, r)
+	}
+
+	WriteJSON(w, status, resource)
+}
+
 // armCase returns the poll path of op, whose name is in lower case, in the
 // spelling ARM sends. The resource provider answers in camel case, ARM itself
 // (/subscriptions/{sub}/operationresults/{id}) in lower case.
