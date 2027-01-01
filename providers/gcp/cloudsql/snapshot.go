@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
@@ -27,6 +28,7 @@ type cloudsqlSnapshot struct {
 	SSLCerts      json.RawMessage   `json:"sslCerts,omitempty"`
 	BackupSeq     int64             `json:"backupSeq,omitempty"`
 	RootPasswords map[string]string `json:"rootPasswords,omitempty"`
+	Leftovers     map[string]string `json:"leftovers,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
@@ -41,6 +43,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	snap.BackupSeq = m.backupSeq
 	snap.RootPasswords = m.rootPasswords
+	snap.Leftovers = maps.Clone(m.leftovers)
 	m.mu.RUnlock()
 
 	return snapshot.Encoded(snap)
@@ -91,6 +94,9 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if snap.RootPasswords != nil {
 		m.rootPasswords = snap.RootPasswords
 	}
+
+	m.leftovers = map[string]string{}
+	maps.Copy(m.leftovers, snap.Leftovers)
 
 	return nil
 }

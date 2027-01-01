@@ -11,6 +11,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -199,7 +201,7 @@ func TestSameNameWaitsForEngineCall(t *testing.T) {
 }
 
 // TestFailedDropKeepsTheName: a database the engine could not drop is not
-// handed to another project.
+// handed to another project, also after a save and restore.
 func TestFailedDropKeepsTheName(t *testing.T) {
 	ctxA := scope.WithProject(context.Background(), "proj-a")
 	ctxB := scope.WithProject(context.Background(), "proj-b")
@@ -210,6 +212,12 @@ func TestFailedDropKeepsTheName(t *testing.T) {
 	_, err := m.CreateInstance(ctxA, cfg)
 	requireNoError(t, err)
 	requireNoError(t, m.DeleteInstance(ctxA, "db"))
+
+	data, err := snapshottest.Take(ctxA, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	m = New(config.NewOptions(config.WithDatabaseEngine(eng), testClock()))
+	requireNoError(t, m.Restore(ctxA, data))
 
 	_, err = m.CreateInstance(ctxB, cfg)
 	requireNoError(t, err)

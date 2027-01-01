@@ -98,8 +98,7 @@ type Mock struct {
 
 	// leftovers maps an instance name whose database the engine failed to drop
 	// to the key of the deleted instance, so another project does not get that
-	// database (guarded by mu). It is not saved: a restored state starts with
-	// an empty engine.
+	// database (guarded by mu).
 	leftovers map[string]string
 
 	opts       *config.Options
