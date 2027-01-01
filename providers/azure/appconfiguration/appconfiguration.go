@@ -114,6 +114,9 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 	}
 
 	switch {
+	case existed && strings.EqualFold(in.CreateMode, createModeRecover):
+		// A repeated recovery changes nothing.
+		return clone(existing), false, nil
 	case existed:
 		s = *existing
 	case back != nil:
