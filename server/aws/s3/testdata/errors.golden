@@ -952,6 +952,13 @@ Content-Type: application/xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Error><Code>InvalidRequest</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
 
+## writeError 400 MalformedPolicy
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MalformedPolicy</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
 ## writeError 400 MalformedXML
 status: 400
 Content-Type: application/xml
