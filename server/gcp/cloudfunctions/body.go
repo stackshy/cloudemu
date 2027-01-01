@@ -104,6 +104,7 @@ func (b *bodyReader) readFields(at, enumPath, msg string, obj map[string]any) {
 		}
 
 		value := obj[key]
+
 		if name != key {
 			// Both spellings name one field, so neither value can be chosen.
 			if _, twice := obj[name]; twice {
