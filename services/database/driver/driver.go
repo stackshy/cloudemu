@@ -357,6 +357,12 @@ type AccountAttributes struct {
 	// BoundedStaleness, its staleness bounds). Empty DefaultConsistencyLevel
 	// means the account uses Cosmos's Session default.
 	ConsistencyPolicy ConsistencyPolicy
+	// BackupPolicy is the account's backup mode and its settings. Empty Type
+	// means the account uses Azure's Periodic default.
+	BackupPolicy BackupPolicy
+	// MinimalTLSVersion mirrors the ARM `minimalTlsVersion` property (Tls /
+	// Tls11 / Tls12). Empty means the account uses Azure's Tls12 default.
+	MinimalTLSVersion string
 	// KeyVersions counts how often each account key (primary, secondary,
 	// primaryReadonly, secondaryReadonly) was regenerated, so a regenerated key
 	// differs from the one it replaced. Absent means never regenerated.
@@ -370,6 +376,17 @@ type ConsistencyPolicy struct {
 	DefaultConsistencyLevel string // Session (default) / Strong / BoundedStaleness / Eventual / ConsistentPrefix
 	MaxIntervalInSeconds    int32  // BoundedStaleness only
 	MaxStalenessPrefix      int64  // BoundedStaleness only
+}
+
+// BackupPolicy mirrors the ARM Cosmos `backupPolicy` shape: the backup mode
+// (Periodic or Continuous) plus the settings of that mode. The periodic fields
+// apply only to Periodic, ContinuousTier only to Continuous.
+type BackupPolicy struct {
+	Type                           string // Periodic (default) / Continuous
+	BackupIntervalInMinutes        int32  // Periodic only
+	BackupRetentionIntervalInHours int32  // Periodic only
+	BackupStorageRedundancy        string // Periodic only: Geo / Local / Zone
+	ContinuousTier                 string // Continuous only: Continuous7Days / Continuous30Days
 }
 
 // TableAttributes is an OPTIONAL capability, discovered by type assertion (like

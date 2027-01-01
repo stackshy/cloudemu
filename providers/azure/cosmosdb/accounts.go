@@ -19,6 +19,11 @@ const (
 	// The staleness bounds Azure shows on every account that set none.
 	defaultMaxIntervalSeconds = 5
 	defaultMaxStalenessPrefix = 100
+
+	// The periodic backup settings Azure shows on every account that set none.
+	defaultBackupIntervalMinutes   = 240
+	defaultBackupRetentionHours    = 8
+	defaultBackupStorageRedundancy = "Geo"
 )
 
 // withAccountDefaults fills what an account did not set. It runs on read, so
@@ -35,6 +40,17 @@ func withAccountDefaults(a driver.AccountAttributes) driver.AccountAttributes {
 	cp.DefaultConsistencyLevel = cmp.Or(cp.DefaultConsistencyLevel, "Session")
 	cp.MaxIntervalInSeconds = cmp.Or(cp.MaxIntervalInSeconds, defaultMaxIntervalSeconds)
 	cp.MaxStalenessPrefix = cmp.Or(cp.MaxStalenessPrefix, defaultMaxStalenessPrefix)
+
+	a.MinimalTLSVersion = cmp.Or(a.MinimalTLSVersion, "Tls12")
+
+	bp := &a.BackupPolicy
+	bp.Type = cmp.Or(bp.Type, "Periodic")
+
+	if bp.Type == "Periodic" {
+		bp.BackupIntervalInMinutes = cmp.Or(bp.BackupIntervalInMinutes, defaultBackupIntervalMinutes)
+		bp.BackupRetentionIntervalInHours = cmp.Or(bp.BackupRetentionIntervalInHours, defaultBackupRetentionHours)
+		bp.BackupStorageRedundancy = cmp.Or(bp.BackupStorageRedundancy, defaultBackupStorageRedundancy)
+	}
 
 	return a
 }
