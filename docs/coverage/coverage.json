@@ -31248,6 +31248,15 @@
         ]
       },
       {
+        "name": "GCSServiceAccount",
+        "doc": "GCSServiceAccount names the Cloud Storage service account of a project.",
+        "operations": [
+          {
+            "name": "ServiceAccountEmailGCS"
+          }
+        ]
+      },
+      {
         "name": "GCSSoftDelete",
         "doc": "GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring",
         "operations": [
