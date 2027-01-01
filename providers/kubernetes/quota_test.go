@@ -1313,6 +1313,35 @@ func TestResourceQuota_PVCBetaStorageClassAnnotation(t *testing.T) {
 		fastStorageKey: "3Gi",
 		fastPVCsKey:    "1",
 	})
+
+	// Updating an existing PVC's beta storage-class annotation to move it into another class is refused.
+	createObject(t, base+pvcsURL, newPVC("slow-pvc", "slow", "3Gi"))
+
+	moved := newPVC("slow-pvc", "slow", "3Gi")
+	moved.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "fast"}
+
+	resp = do(t, http.MethodPut, base+pvcsURL+"/slow-pvc", mustJSON(t, moved))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+
+	var invalid metav1.Status
+	mustDecode(t, resp.Body, &invalid)
+	resp.Body.Close()
+	assert.Equal(t, metav1.StatusReasonInvalid, invalid.Reason)
+	assert.Contains(t, invalid.Message, "immutable")
+
+	resp = do(t, http.MethodGet, base+pvcsURL+"/slow-pvc", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var unchanged corev1.PersistentVolumeClaim
+	mustDecode(t, resp.Body, &unchanged)
+	resp.Body.Close()
+	assert.Empty(t, unchanged.Annotations[corev1.BetaStorageClassAnnotation])
+	require.NotNil(t, unchanged.Spec.StorageClassName)
+	assert.Equal(t, "slow", *unchanged.Spec.StorageClassName)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		fastStorageKey: "3Gi",
+		fastPVCsKey:    "1",
+	})
 }
 
 func TestResourceQuota_ClientGoPVCExpansion(t *testing.T) {

@@ -215,6 +215,18 @@ func pvcStorageClassName(obj *unstructured.Unstructured) string {
 	return sc
 }
 
+func pvcStorageClassImmutableStatus(pvcName string) *metav1.Status {
+	const statusUnprocessableEntity int32 = 422
+
+	return &metav1.Status{
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
+		Status:   metav1.StatusFailure,
+		Code:     statusUnprocessableEntity,
+		Reason:   metav1.StatusReasonInvalid,
+		Message:  fmt.Sprintf("PersistentVolumeClaim %q is invalid: storage class is immutable", pvcName),
+	}
+}
+
 // sumPVCStorageLocked sums spec.resources.requests.storage across all PVCs in
 // namespace (filtered to storageClass when non-empty).
 func sumPVCStorageLocked(store *registryStore, namespace, storageClass string) resource.Quantity {

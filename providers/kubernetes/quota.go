@@ -104,6 +104,10 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, 
 // patch without mutating status.used. Callers hold s.mu and call
 // releaseQuotaLocked after storing a successful resize.
 func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *unstructured.Unstructured) *metav1.Status {
+	if pvcStorageClassName(cur) != pvcStorageClassName(next) {
+		return pvcStorageClassImmutableStatus(next.GetName())
+	}
+
 	store := s.reg.stores[regKey("", "v1", "resourcequotas")]
 	if store == nil {
 		return nil
