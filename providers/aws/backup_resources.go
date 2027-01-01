@@ -235,8 +235,8 @@ func (b volumeBackup) Describe(ctx context.Context, resourceArn string) (*backup
 	return &backup.Resource{
 		Name: v.Tags["Name"], SizeBytes: int64(v.Size) * bytesPerGiB, Encrypted: v.Encrypted, KmsKeyArn: v.KmsKeyID, Tags: v.Tags,
 		RestoreMetadata: map[string]string{
-			"volumeId": v.ID, "volumeSize": strconv.Itoa(v.Size), "volumeType": v.VolumeType, "iops": strconv.Itoa(v.IOPS),
-			"throughput": strconv.Itoa(v.Throughput), "encrypted": strconv.FormatBool(v.Encrypted), "kmsKeyId": v.KmsKeyID,
+			"volumeId": v.ID, "volumeSize": strconv.Itoa(v.Size), propVolumeType: v.VolumeType, propIOPS: strconv.Itoa(v.IOPS),
+			propThroughput: strconv.Itoa(v.Throughput), propVolumeEncrypted: strconv.FormatBool(v.Encrypted), "kmsKeyId": v.KmsKeyID,
 			"availabilityZone": v.AvailabilityZone,
 		},
 	}, nil
@@ -284,7 +284,7 @@ func (b volumeBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (
 	}
 
 	cfg := computedriver.VolumeConfig{
-		SnapshotID: snapshot.ID, VolumeType: setting(req, "volumeType"), AvailabilityZone: req.Lookup("availabilityZone"),
+		SnapshotID: snapshot.ID, VolumeType: setting(req, propVolumeType), AvailabilityZone: req.Lookup("availabilityZone"),
 		KmsKeyID: req.Lookup("kmsKeyId"), Tags: req.Tags,
 	}
 
@@ -294,15 +294,15 @@ func (b volumeBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (
 
 	// Performance recorded for one volume type does not fit another one.
 	perf := req
-	if t := req.Lookup("volumeType"); t != "" && t != req.Original["volumeType"] {
+	if t := req.Lookup(propVolumeType); t != "" && t != req.Original[propVolumeType] {
 		perf = &backup.RestoreRequest{Metadata: req.Metadata}
 	}
 
-	if cfg.IOPS, err = intSetting(perf, "iops"); err != nil {
+	if cfg.IOPS, err = intSetting(perf, propIOPS); err != nil {
 		return "", err
 	}
 
-	if cfg.Throughput, err = intSetting(perf, "throughput"); err != nil {
+	if cfg.Throughput, err = intSetting(perf, propThroughput); err != nil {
 		return "", err
 	}
 
@@ -328,7 +328,7 @@ func volumeShape(req *backup.RestoreRequest, snapshot *computedriver.SnapshotInf
 			"Invalid restore metadata volumeSize: %d GiB is smaller than the snapshot's %d GiB", size, snapshot.Size)
 	}
 
-	encrypted, err = boolSetting(req, "encrypted", false)
+	encrypted, err = boolSetting(req, propVolumeEncrypted, false)
 
 	return size, encrypted || snapshot.Encrypted, err
 }
@@ -360,7 +360,7 @@ func (b instanceBackup) Describe(ctx context.Context, resourceArn string) (*back
 		return nil, err
 	}
 
-	if len(found) == 0 || found[0].State == "terminated" {
+	if len(found) == 0 || found[0].State == ec2StateTerminated {
 		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 

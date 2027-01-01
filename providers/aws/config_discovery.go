@@ -48,6 +48,9 @@ const (
 	cfgSecret        = "AWS::SecretsManager::Secret" //nolint:gosec // a resource type, not a credential
 )
 
+// ec2StateTerminated is the state of an instance that no longer exists.
+const ec2StateTerminated = "terminated"
+
 // Property names the configuration documents share.
 const (
 	propName               = "name"
@@ -59,6 +62,10 @@ const (
 	propCIDR               = "cidrBlock"
 	propAZ                 = "availabilityZone"
 	propKmsKeyID           = "kmsKeyId"
+	propVolumeType         = "volumeType"
+	propVolumeEncrypted    = "encrypted"
+	propThroughput         = "throughput"
+	propIOPS               = "iops"
 	propEngine             = "engine"
 	propGroupID            = "groupId"
 	propFifoQueue          = "FifoQueue"
@@ -366,7 +373,7 @@ func (c configInventory) instances(ctx context.Context, out configDetails) error
 	for i := range list {
 		in := &list[i]
 		// EC2 lists a terminated instance for a while; to Config it is deleted.
-		if in.State == "terminated" {
+		if in.State == ec2StateTerminated {
 			continue
 		}
 
@@ -444,9 +451,9 @@ func (c configInventory) volumes(ctx context.Context, out configDetails) error {
 		out.add(cfgVolume, v.ID, &configDetail{
 			az: v.AvailabilityZone, created: createdAt(v.CreatedAt),
 			config: map[string]any{
-				propVolumeID: v.ID, "size": v.Size, "volumeType": v.VolumeType, propState: v.State, propAZ: v.AvailabilityZone,
-				"encrypted": v.Encrypted, propKmsKeyID: v.KmsKeyID, "snapshotId": v.SnapshotID, "iops": v.IOPS,
-				"throughput": v.Throughput, "attachments": attachments,
+				propVolumeID: v.ID, "size": v.Size, propVolumeType: v.VolumeType, propState: v.State, propAZ: v.AvailabilityZone,
+				propVolumeEncrypted: v.Encrypted, propKmsKeyID: v.KmsKeyID, "snapshotId": v.SnapshotID, propIOPS: v.IOPS,
+				propThroughput: v.Throughput, "attachments": attachments,
 			},
 		})
 	}
