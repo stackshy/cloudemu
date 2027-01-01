@@ -179,7 +179,6 @@ providers/gcp/firestore.Mock.transactions	transient	-	open transactions; a resta
 providers/gcp/gcs.bucketMeta.softExpiry	derived	-	restoreBucket re-adds each soft-deleted generation
 providers/gcp/gke.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/gke.Mock.nodePoolSettle	transient	-	settle window; a restored resource reports its settled state
-providers/gcp/gke.Mock.opSettle	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/gke.Mock.syncs	transient	-	node syncs in flight
 providers/gcp/managedkafka.Mock.creating	transient	-	settle window; a restored resource reports its settled state
 providers/gcp/memorystore.Mock.creating	transient	-	creates in flight

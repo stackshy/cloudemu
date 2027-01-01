@@ -239,7 +239,7 @@ func assertBucketOperation(t *testing.T, svc *logging.Service, name string, rete
 		t.Errorf("unexpected bucket operation metadata: %s", op.Metadata)
 	}
 
-	if op.Name != name || !op.Done || bucket.RetentionDays != retentionDays {
+	if op.Name != name || !op.Done || op.Error != nil || bucket.RetentionDays != retentionDays {
 		t.Errorf("Operations.Get(%s) = %+v, bucket %+v; want done with retentionDays %d", name, op, bucket, retentionDays)
 	}
 }
@@ -289,10 +289,7 @@ func TestSDKBucketOperationsAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := ops.Get(op.Name).Context(ctx).Do()
-	if err != nil || got.Error == nil || got.Error.Code != 1 || len(got.Response) != 0 {
-		t.Fatalf("Get after cancel = %+v, %v", got, err)
-	}
+	assertBucketOperation(t, restored, op.Name, 8)
 }
 
 func TestSDKEmptyTextPayload(t *testing.T) {

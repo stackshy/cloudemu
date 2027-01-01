@@ -123,8 +123,9 @@ type CreateEnvironmentConfig struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{loc}/operations/{op}
 	Done       bool
-	TargetName string // the environment the operation acted on
-	Type       string // create | update | delete
+	TargetName string    // the environment the operation acted on
+	Type       string    // create | update | delete
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // Composer is the environment control-plane interface a provider implements.

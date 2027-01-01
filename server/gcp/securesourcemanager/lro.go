@@ -3,16 +3,21 @@ package securesourcemanager
 import (
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
+const opMetaTypeURL = "type.googleapis.com/google.cloud.securesourcemanager.v1.OperationMetadata"
+
 // RenderOperationResult implements gcprest.ResultRenderer for a poll of a
-// Secure Source Manager operation: the resource as the call left it, and
-// nothing after a delete. The metadata is not emulated.
+// Secure Source Manager operation: the resource as the call left it,
+// google.protobuf.Empty after a delete, and the OperationMetadata.
 func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
+	metadata = gcprest.OperationMetadata(opMetaTypeURL, op.Created, op.Target, op.Type)
+
 	if op.Result == nil {
-		return nil, nil, nil
+		return gcprest.EmptyAny(), metadata, nil
 	}
 
 	var res ssmdriver.Resource
@@ -29,7 +34,7 @@ func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metad
 			return nil, nil, bErr
 		}
 
-		return branchRuleAny(raw), nil, nil
+		return branchRuleAny(raw), metadata, nil
 	}
 
 	col := h.collections()[rt.resource]
@@ -39,5 +44,5 @@ func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metad
 		return nil, nil, err
 	}
 
-	return col.responseAny(raw), nil, nil
+	return col.responseAny(raw), metadata, nil
 }

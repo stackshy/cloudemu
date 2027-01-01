@@ -24128,7 +24128,7 @@
     "operations": [
       {
         "name": "CancelOperation",
-        "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+        "doc": "CancelOperation cancels pending work, preserves a finished result, or returns NotFound."
       },
       {
         "name": "DeleteOperation",
@@ -24164,7 +24164,7 @@
         "operations": [
           {
             "name": "CancelOperation",
-            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+            "doc": "CancelOperation cancels pending work, preserves a finished result, or returns NotFound."
           },
           {
             "name": "DeleteOperation",
