@@ -36,9 +36,11 @@ import (
 )
 
 const (
-	managedVNetSubResource = "managedVirtualNetworks"
-	operationsType         = "operations"
-	operationsPath         = "providers/" + providerName + "/operations"
+	managedVNetSubResource    = "managedVirtualNetworks"
+	linkedServicesSubResource = "linkedservices"
+	linkedServiceMaxDepth     = 3
+	operationsType            = "operations"
+	operationsPath            = "providers/" + providerName + "/operations"
 )
 
 type emptyListResult struct {
@@ -68,7 +70,7 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return rp.Provider == providerName && rp.ResourceType == factoriesType
+	return strings.EqualFold(rp.Provider, providerName) && strings.EqualFold(rp.ResourceType, factoriesType)
 }
 
 // Routes declares the ARM resource types the handler serves.
@@ -112,6 +114,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if rp.SubResource != "" {
 		if strings.EqualFold(rp.SubResource, managedVNetSubResource) && rp.SubResourceName == "" {
 			h.listManagedVirtualNetworks(w, r, &rp)
+			return
+		}
+
+		if strings.EqualFold(rp.SubResource, linkedServicesSubResource) {
+			h.serveLinkedServices(w, r, &rp)
 			return
 		}
 

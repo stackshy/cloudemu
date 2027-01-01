@@ -57,14 +57,17 @@ func appsRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupApps, version: "v1", kind: "ReplicaSet", listKind: "ReplicaSetList",
 			plural: "replicasets", namespaced: true, hasStatus: true, hasScale: true, reconcile: reconcileReplicaSet,
+			categories: []string{categoryAll},
 		},
 		{
 			group: apiGroupApps, version: "v1", kind: "StatefulSet", listKind: "StatefulSetList",
 			plural: "statefulsets", namespaced: true, hasStatus: true, hasScale: true, reconcile: reconcileStatefulSet,
+			categories: []string{categoryAll},
 		},
 		{
 			group: apiGroupApps, version: "v1", kind: "DaemonSet", listKind: "DaemonSetList",
 			plural: "daemonsets", namespaced: true, hasStatus: true, reconcile: reconcileDaemonSet,
+			categories: []string{categoryAll},
 		},
 	}
 }
@@ -75,11 +78,13 @@ func batchRegistryDefs() []*resourceDef {
 			group: apiGroupBatch, version: "v1", kind: "Job", listKind: "JobList",
 			plural: "jobs", namespaced: true, hasStatus: true, reconcile: reconcileJob,
 			prepareCreate: prepareJob, prepareUpdate: keepJobSelector,
+			categories: []string{categoryAll},
 		},
 		{
 			group: apiGroupBatch, version: "v1", kind: "CronJob", listKind: "CronJobList",
 			plural: "cronjobs", namespaced: true, hasStatus: true,
 			prepareCreate: prepareCronJob, validateUpdate: prepareCronJob,
+			categories: []string{categoryAll},
 		},
 	}
 }
@@ -137,6 +142,7 @@ func autoscalingRegistryDefs() []*resourceDef {
 			group: apiGroupAutoscaling, version: "v2", kind: "HorizontalPodAutoscaler",
 			listKind: "HorizontalPodAutoscalerList", plural: "horizontalpodautoscalers", namespaced: true, hasStatus: true,
 			validateCreate: validateHPA, validateUpdate: validateHPA, reconcile: reconcileHPA,
+			categories: []string{categoryAll},
 		},
 	}
 }

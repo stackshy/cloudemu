@@ -18,7 +18,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations
 - [ChaosStudio](./chaosstudio.md): 5 operations
-- [Communication](./communication.md): 5 operations
+- [Communication](./communication.md): 6 operations
 - [ContainerApps](./containerapps.md): 38 operations
 - [ContainerInstances](./containerinstances.md): 10 operations
 - [CosmosDB](./cosmosdb.md): 24 operations
@@ -26,7 +26,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Cosmosaccount](./cosmosaccount.md): 10 operations
 - [CostManagement](./costmanagement.md): 1 operation
 - [DNS](./dns.md): 16 operations
-- [DataFactory](./datafactory.md): 7 operations
+- [DataFactory](./datafactory.md): 12 operations
 - [Databricks](./databricks.md): 46 operations
 - [Deployments](./deployments.md): 11 operations
 - [DevCenter](./devcenter.md): 5 operations

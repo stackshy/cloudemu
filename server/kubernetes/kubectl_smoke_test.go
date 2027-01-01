@@ -58,6 +58,7 @@ func TestKubectlSmoke(t *testing.T) {
 	manifest := writeSmokeDeploymentManifest(t)
 	runKubectl(t, kubectlPath, kubeconfig, "apply", "-f", manifest)
 	runKubectl(t, kubectlPath, kubeconfig, "get", "deploy", "-n", "default")
+	runKubectl(t, kubectlPath, kubeconfig, "get", "all", "-n", "default")
 	runKubectl(t, kubectlPath, kubeconfig, "explain", "deployment")
 }
 

@@ -1439,6 +1439,7 @@ services/communication/driver.CommunicationServices.Delete(context.Context, stri
 services/communication/driver.CommunicationServices.Get(context.Context, string, string, string) (Communication, error)
 services/communication/driver.CommunicationServices.ListByResourceGroup(context.Context, string, string) ([]Communication, error)
 services/communication/driver.CommunicationServices.ListBySubscription(context.Context, string) ([]Communication, error)
+services/communication/driver.CommunicationServices.RegenerateKey(context.Context, string, string, string, string) (Communication, error)
 services/composer/driver.Composer.CreateEnvironment(context.Context, *CreateEnvironmentConfig) (*Environment, *Operation, error)
 services/composer/driver.Composer.DeleteEnvironment(context.Context, string, string, string) (*Operation, error)
 services/composer/driver.Composer.GetEnvironment(context.Context, string, string, string) (*Environment, error)
@@ -2390,13 +2391,19 @@ services/datacatalog/driver.DataCatalog.PatchEntryGroup(context.Context, *EntryG
 services/datacatalog/driver.DataCatalog.PatchTag(context.Context, *TagConfig, []string) (*Tag, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplate(context.Context, *TagTemplateConfig, []string) (*TagTemplate, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplateField(context.Context, *TagTemplateFieldConfig, []string) (*TagTemplate, error)
+services/datafactory/driver.Factories embeds LinkedServices
 services/datafactory/driver.Factories.CreateOrUpdateFactory(context.Context, FactoryConfig) (*Factory, bool, error)
 services/datafactory/driver.Factories.DeleteFactory(context.Context, string, string) error
 services/datafactory/driver.Factories.GetFactory(context.Context, string, string) (*Factory, error)
 services/datafactory/driver.Factories.ListFactories(context.Context) ([]Factory, error)
 services/datafactory/driver.Factories.ListFactoriesByResourceGroup(context.Context, string) ([]Factory, error)
 services/datafactory/driver.Factories.ListOperations(context.Context) ([]Operation, error)
+services/datafactory/driver.Factories.PatchFactory(context.Context, string, string, FactoryUpdate) (*Factory, error)
 services/datafactory/driver.Factories.UpdateFactory(context.Context, string, string, map[string]string, *ManagedIdentity) (*Factory, error)
+services/datafactory/driver.LinkedServices.CreateOrUpdateLinkedService(context.Context, LinkedServiceConfig) (*LinkedService, error)
+services/datafactory/driver.LinkedServices.DeleteLinkedService(context.Context, string, string, string) (bool, error)
+services/datafactory/driver.LinkedServices.GetLinkedService(context.Context, string, string, string, string) (*LinkedService, bool, error)
+services/datafactory/driver.LinkedServices.ListLinkedServicesByFactory(context.Context, string, string) ([]LinkedService, error)
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
 services/dataform/driver.Dataform.GetRepository(context.Context, string, string, string) (*Repository, error)
@@ -6192,6 +6199,7 @@ services/storage/driver.GCSRetention.BucketRetentionPolicyGCS(context.Context, s
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS(context.Context, string) error
 services/storage/driver.GCSRetention.SetBucketRetentionPolicyGCS(context.Context, string, int64) error
 services/storage/driver.GCSRewriter.RewriteObjectGCS(context.Context, *GCSRewriteRequest) (*GCSRewriteResult, error)
+services/storage/driver.GCSServiceAccount.ServiceAccountEmailGCS(context.Context, string) (string, error)
 services/storage/driver.GCSSoftDelete.BucketSoftDeletePolicyGCS(context.Context, string) (int64, string, error)
 services/storage/driver.GCSSoftDelete.HeadSoftDeletedGCS(context.Context, string, string, int64) (*ObjectInfo, error)
 services/storage/driver.GCSSoftDelete.ListSoftDeletedGCS(context.Context, string, *ListOptions) (*ListResult, error)
