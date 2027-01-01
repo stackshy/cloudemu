@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const accessConnectorsType = "accessConnectors"
@@ -26,7 +27,7 @@ const emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
 func (m *Mock) CreateOrUpdateAccessConnector(
-	_ context.Context, cfg driver.AccessConnectorConfig,
+	ctx context.Context, cfg driver.AccessConnectorConfig,
 ) (*driver.AccessConnector, error) {
 	switch {
 	case cfg.Name == "":
@@ -37,7 +38,12 @@ func (m *Mock) CreateOrUpdateAccessConnector(
 		return nil, errors.New(errors.InvalidArgument, "location is required")
 	}
 
-	k := key(cfg.ResourceGroup, cfg.Name)
+	sub := cfg.Subscription
+	if sub == "" {
+		sub = m.connectorSub(ctx, cfg.ResourceGroup, cfg.Name)
+	}
+
+	k := key(sub, cfg.ResourceGroup, cfg.Name)
 
 	if existing, ok := m.accessConnectors.Get(k); ok {
 		// ARM PUT is create-or-update: apply the mutable fields to a copy and
@@ -51,7 +57,6 @@ func (m *Mock) CreateOrUpdateAccessConnector(
 		return cloneAccessConnector(&updated), nil
 	}
 
-	sub := m.subOrDefault(cfg.Subscription)
 	ac := &driver.AccessConnector{
 		ID:                idgen.AzureID(sub, cfg.ResourceGroup, providerNamespace, accessConnectorsType, cfg.Name),
 		Name:              cfg.Name,
@@ -70,8 +75,8 @@ func (m *Mock) CreateOrUpdateAccessConnector(
 }
 
 // GetAccessConnector returns an access connector by resource group and name.
-func (m *Mock) GetAccessConnector(_ context.Context, resourceGroup, name string) (*driver.AccessConnector, error) {
-	ac, ok := m.accessConnectors.Get(key(resourceGroup, name))
+func (m *Mock) GetAccessConnector(ctx context.Context, resourceGroup, name string) (*driver.AccessConnector, error) {
+	ac, ok := m.accessConnectors.Get(key(m.connectorSub(ctx, resourceGroup, name), resourceGroup, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "access connector %q not found", name)
 	}
@@ -82,9 +87,9 @@ func (m *Mock) GetAccessConnector(_ context.Context, resourceGroup, name string)
 // UpdateAccessConnector applies a PATCH (tags and/or identity) to an access
 // connector.
 func (m *Mock) UpdateAccessConnector(
-	_ context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
+	ctx context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
 ) (*driver.AccessConnector, error) {
-	k := key(resourceGroup, name)
+	k := key(m.connectorSub(ctx, resourceGroup, name), resourceGroup, name)
 
 	ac, ok := m.accessConnectors.Get(k)
 	if !ok {
@@ -111,7 +116,7 @@ func (m *Mock) UpdateAccessConnector(
 func (m *Mock) DeleteAccessConnector(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/accessConnectors", name)
 
-	if !m.accessConnectors.Delete(key(resourceGroup, name)) {
+	if !m.accessConnectors.Delete(key(m.connectorSub(ctx, resourceGroup, name), resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "access connector %q not found", name)
 	}
 
@@ -120,12 +125,12 @@ func (m *Mock) DeleteAccessConnector(ctx context.Context, resourceGroup, name st
 
 // ListAccessConnectorsByResourceGroup lists access connectors in a resource group.
 func (m *Mock) ListAccessConnectorsByResourceGroup(
-	_ context.Context, resourceGroup string,
+	ctx context.Context, resourceGroup string,
 ) ([]driver.AccessConnector, error) {
 	out := make([]driver.AccessConnector, 0)
 
 	for _, ac := range m.accessConnectors.All() {
-		if strings.EqualFold(ac.ResourceGroup, resourceGroup) {
+		if strings.EqualFold(ac.ResourceGroup, resourceGroup) && scope.Lists(ctx, ac.Subscription) {
 			out = append(out, *cloneAccessConnector(ac))
 		}
 	}
@@ -136,11 +141,15 @@ func (m *Mock) ListAccessConnectorsByResourceGroup(
 }
 
 // ListAccessConnectors lists all access connectors in the subscription.
-func (m *Mock) ListAccessConnectors(_ context.Context) ([]driver.AccessConnector, error) {
+func (m *Mock) ListAccessConnectors(ctx context.Context) ([]driver.AccessConnector, error) {
 	all := m.accessConnectors.All()
 	out := make([]driver.AccessConnector, 0, len(all))
 
 	for _, ac := range all {
+		if !scope.Lists(ctx, ac.Subscription) {
+			continue
+		}
+
 		out = append(out, *cloneAccessConnector(ac))
 	}
 
