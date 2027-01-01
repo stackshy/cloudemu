@@ -16,8 +16,10 @@ var _ snapshot.Versioned = (*Mock)(nil)
 // and round-trips through the generic memstore helper; the *config.Options is
 // intentionally not captured.
 type dfSnapshot struct {
-	Factories json.RawMessage `json:"factories,omitempty"`
-	ETagSeq   uint64          `json:"etagSeq,omitempty"`
+	Factories            json.RawMessage `json:"factories,omitempty"`
+	ETagSeq              uint64          `json:"etagSeq,omitempty"`
+	LinkedServices       json.RawMessage `json:"linkedServices,omitempty"`
+	LinkedServiceETagSeq uint64          `json:"linkedServiceETagSeq,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -27,15 +29,27 @@ func (m *Mock) Generation() uint64 { return m.writes.Load() }
 // the factory mock holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
-	seq := m.etagSeq.Load()
-	f, err := m.factories.Snapshot()
-	m.mu.Unlock()
+	defer m.mu.Unlock()
 
+	seq := m.etagSeq.Load()
+	lsSeq := m.linkedServiceETagSeq.Load()
+
+	f, err := m.factories.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("azure data factory: snapshot factories: %w", err)
 	}
 
-	return snapshot.Encoded(dfSnapshot{Factories: f, ETagSeq: seq})
+	ls, err := m.linkedServices.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("azure data factory: snapshot linked services: %w", err)
+	}
+
+	return snapshot.Encoded(dfSnapshot{
+		Factories:            f,
+		ETagSeq:              seq,
+		LinkedServices:       ls,
+		LinkedServiceETagSeq: lsSeq,
+	})
 }
 
 // Restore rebuilds the mock's state under the original identities: every
@@ -57,6 +71,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	_ = m.etagSeq.Mutate(func(v *uint64) error {
 		*v = snap.ETagSeq
+
+		return nil
+	})
+
+	if len(snap.LinkedServices) > 0 {
+		if err := m.linkedServices.LoadSnapshot(snap.LinkedServices); err != nil {
+			return fmt.Errorf("azure data factory: restore linked services: %w", err)
+		}
+	}
+
+	_ = m.linkedServiceETagSeq.Mutate(func(v *uint64) error {
+		*v = snap.LinkedServiceETagSeq
 
 		return nil
 	})
