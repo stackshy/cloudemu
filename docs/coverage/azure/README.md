@@ -88,4 +88,4 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Tenants](./tenants.md): 1 operation
 - [VNet](./vnet.md): 57 operations
 - [VirtualMachines](./virtualmachines.md): 37 operations
-- [WebPubSub](./webpubsub.md): 5 operations
+- [WebPubSub](./webpubsub.md): 6 operations
