@@ -80,6 +80,9 @@ func (m *Mock) RenameInstanceGCP(ctx context.Context, instanceID, current, name 
 		return err
 	}
 
+	m.instanceNames.Lock()
+	defer m.instanceNames.Unlock()
+
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)

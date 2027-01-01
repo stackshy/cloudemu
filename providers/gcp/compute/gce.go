@@ -168,7 +168,8 @@ type Mock struct {
 	templateUse sync.Mutex
 	// deviceNames serializes the attaches that take a default device name, so two
 	// disks never get the same one. It is taken before the store locks.
-	deviceNames sync.Mutex
+	deviceNames   sync.Mutex
+	instanceNames sync.Mutex
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
 	projectSettings *memstore.Store[*driver.GCPProjectSettings]
@@ -358,10 +359,17 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
-	portableName := cfg.Tags[driver.GCPNameTag] == "" && cfg.Tags[portableNameTag] != ""
-	if portableName && cfg.Tags[driver.GCPZoneTag] == "" {
-		cfg.Tags = copyTags(cfg.Tags)
-		cfg.Tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+	portableName := cfg.Tags[driver.GCPNameTag] == "" && driver.ValidateGCPResourceName(cfg.Tags[portableNameTag]) == nil
+	if portableName || cfg.Tags[driver.GCPNameTag] != "" {
+		m.instanceNames.Lock()
+		defer m.instanceNames.Unlock()
+
+		tags, err := m.prepareLaunchNames(ctx, cfg.Tags, count, portableName)
+		if err != nil {
+			return nil, err
+		}
+
+		cfg.Tags = tags
 	}
 
 	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)

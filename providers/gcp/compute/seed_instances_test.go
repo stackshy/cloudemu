@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestSeedInstanceLookup(t *testing.T) {
@@ -107,5 +108,172 @@ func TestLongNamedBatch(t *testing.T) {
 	}
 	if !names[name] {
 		t.Fatalf("missing original name %q", name)
+	}
+}
+
+func TestSeedBatchNameCollision(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		first     driver.InstanceConfig
+		firstSize int
+		next      driver.InstanceConfig
+		nextSize  int
+	}{
+		{
+			name:      "batch after existing native instance",
+			first:     nativeSeedConfig("web-2", "us-central1-a"),
+			firstSize: 1,
+			next:      portableSeedConfig("web"),
+			nextSize:  3,
+		},
+		{
+			name:      "native launch after seeded batch",
+			first:     portableSeedConfig("web"),
+			firstSize: 3,
+			next:      nativeSeedConfig("web-2", "us-central1-a"),
+			nextSize:  1,
+		},
+		{
+			name:      "overlapping portable batches",
+			first:     portableSeedConfig("web"),
+			firstSize: 3,
+			next:      portableSeedConfig("web-2"),
+			nextSize:  2,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
+			if _, err := provider.RunInstances(ctx, tt.first, tt.firstSize); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := provider.RunInstances(ctx, tt.next, tt.nextSize); !cerrors.IsAlreadyExists(err) {
+				t.Errorf("overlapping launch = %v, want AlreadyExists", err)
+			}
+			vms, err := provider.DescribeInstances(ctx, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(vms) != tt.firstSize {
+				t.Fatalf("found %d VMs, want only the original %d", len(vms), tt.firstSize)
+			}
+		})
+	}
+}
+
+func TestSeedNamesScopedToZoneAndProject(t *testing.T) {
+	provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
+	ctx := t.Context()
+	if _, err := provider.RunInstances(ctx, portableSeedConfig("web"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.RunInstances(ctx, nativeSeedConfig("web", "us-central1-b"), 1); err != nil {
+		t.Fatal(err)
+	}
+	other := scope.WithProject(ctx, "other")
+	if _, err := provider.RunInstances(other, portableSeedConfig("web"), 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidPortableNamesStayLabels(t *testing.T) {
+	for _, name := range []string{"Web", "my server", strings.Repeat("a", 64)} {
+		t.Run(name, func(t *testing.T) {
+			provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
+			instances, err := provider.RunInstances(t.Context(), portableSeedConfig(name), 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(instances) != 3 {
+				t.Fatalf("got %d VMs, want 3", len(instances))
+			}
+			for _, vm := range instances {
+				if vm.Tags[driver.GCPNameTag] != "" || vm.Tags["Name"] != name {
+					t.Errorf("invalid portable name should remain only a label: %v", vm.Tags)
+				}
+			}
+		})
+	}
+}
+
+func portableSeedConfig(name string) driver.InstanceConfig {
+	return driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", Tags: map[string]string{"Name": name}}
+}
+
+func nativeSeedConfig(name, zone string) driver.InstanceConfig {
+	return driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", Tags: map[string]string{
+		driver.GCPNameTag: name, driver.GCPZoneTag: zone,
+	}}
+}
+
+func TestConcurrentSeedBatches(t *testing.T) {
+	provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
+	ctx := t.Context()
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			_, err := provider.RunInstances(ctx, portableSeedConfig("web"), 3)
+			results <- err
+		}()
+	}
+	close(start)
+	succeeded := 0
+	for range 2 {
+		err := <-results
+		if err == nil {
+			succeeded++
+		} else if !cerrors.IsAlreadyExists(err) {
+			t.Fatal(err)
+		}
+	}
+	if succeeded != 1 {
+		t.Fatalf("%d successful competing batches, want 1", succeeded)
+	}
+	vms, err := provider.DescribeInstances(ctx, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vms) != 3 {
+		t.Fatalf("found %d VMs, want 3", len(vms))
+	}
+}
+
+func TestSeedAndRenameCollision(t *testing.T) {
+	provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
+	ctx := t.Context()
+	vms, err := provider.RunInstances(ctx, nativeSeedConfig("original", "us-central1-a"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.StopInstances(ctx, []string{vms[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() {
+		<-start
+		results <- provider.RenameInstanceGCP(ctx, vms[0].ID, "original", "web")
+	}()
+	go func() {
+		<-start
+		_, err := provider.RunInstances(ctx, portableSeedConfig("web"), 1)
+		results <- err
+	}()
+	close(start)
+
+	succeeded := 0
+	for range 2 {
+		err := <-results
+		if err == nil {
+			succeeded++
+		} else if !cerrors.IsAlreadyExists(err) {
+			t.Fatal(err)
+		}
+	}
+	if succeeded != 1 {
+		t.Fatalf("%d successful competing name writes, want 1", succeeded)
 	}
 }

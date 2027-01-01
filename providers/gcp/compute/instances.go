@@ -107,6 +107,26 @@ func (m *Mock) defaultLaunchZone() string {
 	return "us-central1-a"
 }
 
+func (m *Mock) prepareLaunchNames(ctx context.Context, tags map[string]string, count int, portableName bool) (map[string]string, error) {
+	if !portableName {
+		return tags, m.instanceNameIsFree(ctx, tags[driver.GCPNameTag], tags[driver.GCPZoneTag])
+	}
+
+	if tags[driver.GCPZoneTag] == "" {
+		tags = copyTags(tags)
+		tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+	}
+
+	for i := range count {
+		name := batchName(tags[portableNameTag], i)
+		if err := m.instanceNameIsFree(ctx, name, tags[driver.GCPZoneTag]); err != nil {
+			return nil, err
+		}
+	}
+
+	return tags, nil
+}
+
 func launchTags(src map[string]string, project string, portableName bool, index int) map[string]string {
 	tags := withLabels(src)
 
