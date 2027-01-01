@@ -456,7 +456,7 @@ func TestVaultARMUpdateTagsFullReplace(t *testing.T) {
 }
 
 // TestVaultARMUpdateMissingVaultIs404 confirms PATCH on a vault name that was
-// never created 404s the same way GET/DELETE do.
+// never created 404s the same way GET does.
 func TestVaultARMUpdateMissingVaultIs404(t *testing.T) {
 	ts := newVaultServer(t)
 	base := ts.URL
@@ -561,14 +561,5 @@ func TestVaultInResourceGraph(t *testing.T) {
 
 	if row["name"] != "vault-arg" {
 		t.Errorf("ARG row name = %v, want vault-arg", row["name"])
-	}
-}
-
-func TestVaultARMDeleteMissingReturns204(t *testing.T) {
-	ts := newVaultServer(t)
-
-	status, _ := doJSON(t, http.MethodDelete, vaultURL(ts.URL, vaultSub, vaultRG, "nope"), nil)
-	if status != http.StatusNoContent {
-		t.Fatalf("delete missing vault status = %d, want 204", status)
 	}
 }

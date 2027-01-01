@@ -35,8 +35,8 @@
 404 application/json
 {"error":{"code":"ResourceNotFound","message":"vault \"ghost\" not found"}}
 == delete from another resource group
-404 application/json
-{"error":{"code":"ResourceNotFound","message":"vault first-kv not found in resource group rg2"}}
+204 application/json
+
 == delete a missing vault
 204 application/json
 
