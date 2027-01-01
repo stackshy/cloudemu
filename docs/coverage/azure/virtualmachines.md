@@ -145,6 +145,12 @@ AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
 
 - `FindVM`
 
+### AzureOperations
+
+AzureOperations is an optional Azure-only capability for the
+
+- `ListOperations`
+
 ### AzurePlatformImages
 
 AzurePlatformImages is an OPTIONAL, type-asserted capability implemented by

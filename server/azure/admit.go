@@ -55,6 +55,11 @@ func versionRule(urlPath string, route *server.Route) server.APIVersionRule {
 // carries the version of the request around it, which is one of another type.
 func (a versionAdmitter) checkDated(version, urlPath string, internal bool) error {
 	if version == "" {
+		// Microsoft.Synapse/operations (and armsynapse.OperationsClient.List) omits api-version.
+		if ns, typ := typeOfPath(urlPath); strings.EqualFold(ns, "Microsoft.Synapse") && strings.EqualFold(typ, "operations") {
+			return nil
+		}
+
 		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingAPIVersion,
 			"The api-version query parameter (?api-version=) is required for all requests.")
 	}

@@ -31,6 +31,8 @@ import (
 const (
 	providerName    = "Microsoft.Synapse"
 	typeWorkspaces  = "workspaces"
+	typeOperations  = "operations"
+	operationsPath  = "providers/" + providerName + "/operations"
 	childSQLPools   = "sqlPools"
 	childBigData    = "bigDataPools"
 	childIntRuntime = "integrationRuntimes"
@@ -60,8 +62,12 @@ func New(synapse driver.Synapse) *Handler {
 	return &Handler{synapse: synapse}
 }
 
-// claims reports whether r targets a Microsoft.Synapse/workspaces URL.
+// claims reports whether r targets a Microsoft.Synapse/workspaces or operations URL.
 func (*Handler) claims(r *http.Request) bool {
+	if isOperationsPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 
 	return ok && strings.EqualFold(rp.Provider, providerName) &&
@@ -70,11 +76,21 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, typeWorkspaces)
+	return server.ARMRoutes(providerName, h.claims, typeWorkspaces, typeOperations)
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
 }
 
 // ServeHTTP routes a request by the parsed ARM path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))

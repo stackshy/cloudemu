@@ -561,3 +561,80 @@ func intRuntimeNames(items []*armsynapse.IntegrationRuntimeResource) []string {
 
 	return names
 }
+
+func TestSDKListOperations(t *testing.T) {
+	ctx := context.Background()
+	ts := newServer(t)
+
+	client, err := armsynapse.NewOperationsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewOperationsClient: %v", err)
+	}
+
+	// Real armsynapse.OperationsClient.List omits api-version and expects a bare JSON array.
+	resp, err := client.List(ctx, nil)
+	if err != nil {
+		t.Fatalf("OperationsClient.List: %v", err)
+	}
+
+	if len(resp.AvailableRpOperationArray) == 0 {
+		t.Fatal("expected non-empty AvailableRpOperationArray")
+	}
+
+	seen := make(map[string]bool, len(resp.AvailableRpOperationArray))
+	for i, op := range resp.AvailableRpOperationArray {
+		if op == nil || op.Name == nil || !strings.HasPrefix(*op.Name, "Microsoft.Synapse/") {
+			t.Fatalf("op[%d] invalid: %+v", i, op)
+		}
+
+		if op.Display == nil || op.Display.Provider == nil || *op.Display.Provider != "Microsoft.Synapse" ||
+			op.Display.Resource == nil || *op.Display.Resource == "" ||
+			op.Display.Operation == nil || *op.Display.Operation == "" {
+			t.Errorf("op[%d] (%s) incomplete display: %+v", i, *op.Name, op.Display)
+		}
+
+		if op.IsDataAction == nil || *op.IsDataAction != "false" {
+			t.Errorf("op[%d] (%s) isDataAction = %v, want \"false\"", i, *op.Name, op.IsDataAction)
+		}
+
+		seen[*op.Name] = true
+	}
+
+	for _, want := range []string{"Microsoft.Synapse/operations/read", "Microsoft.Synapse/workspaces/read"} {
+		if !seen[want] {
+			t.Errorf("operations catalog missing %q", want)
+		}
+	}
+
+	reqVer, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		ts.URL+"/providers/Microsoft.Synapse/operations?api-version=2021-06-01", nil)
+	if err != nil {
+		t.Fatalf("new GET request: %v", err)
+	}
+
+	respVer, err := ts.Client().Do(reqVer)
+	if err != nil {
+		t.Fatalf("GET with api-version: %v", err)
+	}
+	defer respVer.Body.Close()
+
+	if respVer.StatusCode != http.StatusOK {
+		t.Errorf("GET with api-version status = %d, want 200", respVer.StatusCode)
+	}
+
+	reqPost, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		ts.URL+"/providers/Microsoft.Synapse/operations?api-version=2021-06-01", nil)
+	if err != nil {
+		t.Fatalf("new POST request: %v", err)
+	}
+
+	respPost, err := ts.Client().Do(reqPost)
+	if err != nil {
+		t.Fatalf("POST operations: %v", err)
+	}
+	defer respPost.Body.Close()
+
+	if respPost.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST operations status = %d, want 405", respPost.StatusCode)
+	}
+}
