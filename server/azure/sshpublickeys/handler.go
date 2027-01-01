@@ -17,13 +17,12 @@ import (
 )
 
 const (
-	providerName    = "Microsoft.Compute"
-	resourceType    = "sshPublicKeys"
-	armNameTag      = "cloudemu:azureSSHKeyName"
-	rgTag           = "cloudemu:azureRG"
-	subTag          = "cloudemu:azureSub" // the subscription a resource was created in
-	publicKeyTag    = "cloudemu:publicKey"
-	defaultLocation = "eastus"
+	providerName = "Microsoft.Compute"
+	resourceType = "sshPublicKeys"
+	armNameTag   = "cloudemu:azureSSHKeyName"
+	rgTag        = "cloudemu:azureRG"
+	subTag       = "cloudemu:azureSub" // the subscription a resource was created in
+	publicKeyTag = "cloudemu:publicKey"
 )
 
 // Handler serves Microsoft.Compute/sshPublicKeys requests.
@@ -117,7 +116,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 		// A subscription-wide list has no resourceGroups segment, so each id
 		// takes the group the key was created in.
 		scope.ResourceGroup = tagOr(keys[i].Tags, rgTag, rp.ResourceGroup)
-		out = append(out, toSSHKeyResponse(&keys[i], scope, ""))
+		out = append(out, toSSHKeyResponse(&keys[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, sshKeyListResponse{Value: out})
@@ -162,10 +161,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
+	location := computedriver.ResourceLocationOf(h.compute, req.Location)
 
 	body := toSSHKeyResponse(key, rp, location)
 	if req.Properties.PublicKey != "" {
@@ -234,7 +230,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toSSHKeyResponse(updated, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toSSHKeyResponse(updated, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -245,7 +241,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toSSHKeyResponse(key, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toSSHKeyResponse(key, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -350,10 +346,6 @@ func (h *Handler) deleteKey(ctx context.Context, rp azurearm.ResourcePath) error
 
 //nolint:gocritic // rp is a request-scoped value
 func toSSHKeyResponse(key *computedriver.KeyPairInfo, rp azurearm.ResourcePath, location string) sshKeyResponse {
-	if location == "" {
-		location = defaultLocation
-	}
-
 	name := tagOr(key.Tags, armNameTag, key.Name)
 
 	pub := tagOr(key.Tags, publicKeyTag, key.PublicKey)

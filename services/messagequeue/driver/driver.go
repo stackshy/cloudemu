@@ -468,3 +468,10 @@ type MessageQueue interface {
 	// Purge
 	PurgeQueue(ctx context.Context, queue string) error
 }
+
+// AzureQueueAccounts knows the storage account queues are in.
+type AzureQueueAccounts interface {
+	// AccountName returns account, or the name of the default account when it
+	// is empty.
+	AccountName(account string) string
+}
