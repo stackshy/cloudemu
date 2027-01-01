@@ -3,6 +3,8 @@ package firestore
 import (
 	"context"
 	"math/big"
+	"slices"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -22,6 +24,8 @@ func (m *Mock) RunAggregationQuery(
 		return nil, cerrors.New(cerrors.InvalidArgument, "at least one aggregation required")
 	}
 
+	aggregations = withAliases(aggregations)
+
 	if err := validateAggregations(aggregations); err != nil {
 		return nil, err
 	}
@@ -33,9 +37,13 @@ func (m *Mock) RunAggregationQuery(
 		return nil, err
 	}
 
-	res := &driver.FirestoreAggregationResult{Values: make([]any, len(aggregations))}
+	res := &driver.FirestoreAggregationResult{
+		Values: make([]any, len(aggregations)), Aliases: make([]string, len(aggregations)),
+	}
 
 	for i := range aggregations {
+		res.Aliases[i] = aggregations[i].Alias
+
 		if res.Values[i], err = aggregate(&aggregations[i], docs); err != nil {
 			return nil, err
 		}
@@ -64,6 +72,22 @@ func aggregate(a *driver.FirestoreAggregation, docs []map[string]any) (any, erro
 	}
 }
 
+// withAliases returns a copy of the aggregations in which each one without an
+// alias is named "field_<n>", where n counts those without one.
+func withAliases(in []driver.FirestoreAggregation) []driver.FirestoreAggregation {
+	out := slices.Clone(in)
+	unnamed := 0
+
+	for i := range out {
+		if out[i].Alias == "" {
+			unnamed++
+			out[i].Alias = "field_" + strconv.Itoa(unnamed)
+		}
+	}
+
+	return out
+}
+
 // validateAggregations refuses a count bound that is not positive and an alias
 // used twice.
 func validateAggregations(aggregations []driver.FirestoreAggregation) error {
@@ -75,7 +99,7 @@ func validateAggregations(aggregations []driver.FirestoreAggregation) error {
 				"aggregations[%d].count.upTo must be greater than zero, got %d", i, *a.UpTo)
 		}
 
-		if a.Alias != "" && seen[a.Alias] {
+		if seen[a.Alias] {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"aggregations[%d]: alias %q is not unique across all aggregation aliases", i, a.Alias)
 		}

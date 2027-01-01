@@ -88,9 +88,8 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
-	aggregations := driverAggregations(saq.Aggregations)
-
-	res, err := h.docs.RunAggregationQuery(r.Context(), driverQuery(p, &saq.StructuredQuery), aggregations)
+	res, err := h.docs.RunAggregationQuery(
+		r.Context(), driverQuery(p, &saq.StructuredQuery), driverAggregations(saq.Aggregations))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -98,7 +97,7 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 
 	fields := make(map[string]value, len(res.Values))
 	for i, v := range res.Values {
-		fields[aggregations[i].Alias] = goValueToFirestore(v)
+		fields[res.Aliases[i]] = goValueToFirestore(v)
 	}
 
 	writeJSON(w, http.StatusOK, []aggregationResponseEntry{{
@@ -108,12 +107,9 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 }
 
 // driverAggregations decodes the aggregations of a request. One that sets no
-// operator keeps the zero kind, which the driver refuses. One without an alias
-// is named "field_<n>", where n counts those without one.
+// operator keeps the zero kind, which the driver refuses.
 func driverAggregations(in []aggregation) []dbdriver.FirestoreAggregation {
 	out := make([]dbdriver.FirestoreAggregation, len(in))
-	unnamed := 0
-
 	for i := range in {
 		switch a := &in[i]; {
 		case a.Count != nil:
@@ -125,10 +121,6 @@ func driverAggregations(in []aggregation) []dbdriver.FirestoreAggregation {
 		}
 
 		out[i].Alias = in[i].Alias
-		if out[i].Alias == "" {
-			unnamed++
-			out[i].Alias = "field_" + strconv.Itoa(unnamed)
-		}
 	}
 
 	return out

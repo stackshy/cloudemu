@@ -97,7 +97,10 @@ type FirestoreAggregation struct {
 
 // FirestoreAggregationResult holds one value per aggregation.
 type FirestoreAggregationResult struct {
-	Values   []any
+	Values []any
+	// Aliases are the names of the values, with the default of each aggregation
+	// that gave none.
+	Aliases  []string
 	ReadTime time.Time
 }
 
