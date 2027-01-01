@@ -76,23 +76,24 @@ type queueProperties struct {
 }
 
 type queueSettings struct {
-	Status                              string `json:"status,omitempty"`
-	MaxSizeInMegabytes                  int32  `json:"maxSizeInMegabytes,omitempty"`
-	MaxDeliveryCount                    int32  `json:"maxDeliveryCount,omitempty"`
-	MaxMessageSizeInKilobytes           int64  `json:"maxMessageSizeInKilobytes,omitempty"`
-	LockDuration                        string `json:"lockDuration,omitempty"`
-	DefaultMessageTimeToLive            string `json:"defaultMessageTimeToLive,omitempty"`
-	AutoDeleteOnIdle                    string `json:"autoDeleteOnIdle,omitempty"`
-	DuplicateDetectionHistoryTimeWindow string `json:"duplicateDetectionHistoryTimeWindow,omitempty"`
-	ForwardTo                           string `json:"forwardTo,omitempty"`
-	ForwardDeadLetteredTo               string `json:"forwardDeadLetteredMessagesTo,omitempty"`
-	UserMetadata                        string `json:"-"`
-	RequiresDuplicateDetection          bool   `json:"requiresDuplicateDetection"`
-	RequiresSession                     bool   `json:"requiresSession"`
-	DeadLetteringOnExpiration           bool   `json:"deadLetteringOnMessageExpiration"`
-	EnablePartitioning                  bool   `json:"enablePartitioning"`
-	EnableExpress                       bool   `json:"enableExpress"`
-	EnableBatchedOperations             *bool  `json:"enableBatchedOperations,omitempty"`
+	Status                              string                            `json:"status,omitempty"`
+	MaxSizeInMegabytes                  int32                             `json:"maxSizeInMegabytes,omitempty"`
+	MaxDeliveryCount                    int32                             `json:"maxDeliveryCount,omitempty"`
+	MaxMessageSizeInKilobytes           int64                             `json:"maxMessageSizeInKilobytes,omitempty"`
+	LockDuration                        string                            `json:"lockDuration,omitempty"`
+	DefaultMessageTimeToLive            string                            `json:"defaultMessageTimeToLive,omitempty"`
+	AutoDeleteOnIdle                    string                            `json:"autoDeleteOnIdle,omitempty"`
+	DuplicateDetectionHistoryTimeWindow string                            `json:"duplicateDetectionHistoryTimeWindow,omitempty"`
+	ForwardTo                           string                            `json:"forwardTo,omitempty"`
+	ForwardDeadLetteredTo               string                            `json:"forwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata                        string                            `json:"-"`
+	RequiresDuplicateDetection          bool                              `json:"requiresDuplicateDetection"`
+	RequiresSession                     bool                              `json:"requiresSession"`
+	DeadLetteringOnExpiration           bool                              `json:"deadLetteringOnMessageExpiration"`
+	EnablePartitioning                  bool                              `json:"enablePartitioning"`
+	EnableExpress                       bool                              `json:"enableExpress"`
+	EnableBatchedOperations             *bool                             `json:"enableBatchedOperations,omitempty"`
+	AuthorizationRules                  []mqdriver.AzureAuthorizationRule `json:"-"`
 }
 
 type countDetails struct {
@@ -122,18 +123,19 @@ type topicProperties struct {
 }
 
 type topicSettings struct {
-	Status                              string `json:"status,omitempty"`
-	MaxMessageSizeInKilobytes           int64  `json:"maxMessageSizeInKilobytes,omitempty"`
-	MaxSizeInMegabytes                  int32  `json:"maxSizeInMegabytes,omitempty"`
-	DefaultMessageTimeToLive            string `json:"defaultMessageTimeToLive,omitempty"`
-	AutoDeleteOnIdle                    string `json:"autoDeleteOnIdle,omitempty"`
-	DuplicateDetectionHistoryTimeWindow string `json:"duplicateDetectionHistoryTimeWindow,omitempty"`
-	UserMetadata                        string `json:"-"`
-	RequiresDuplicateDetection          bool   `json:"requiresDuplicateDetection"`
-	EnablePartitioning                  bool   `json:"enablePartitioning"`
-	EnableExpress                       bool   `json:"enableExpress"`
-	EnableBatchedOperations             *bool  `json:"enableBatchedOperations,omitempty"`
-	SupportOrdering                     bool   `json:"supportOrdering"`
+	Status                              string                            `json:"status,omitempty"`
+	MaxMessageSizeInKilobytes           int64                             `json:"maxMessageSizeInKilobytes,omitempty"`
+	MaxSizeInMegabytes                  int32                             `json:"maxSizeInMegabytes,omitempty"`
+	DefaultMessageTimeToLive            string                            `json:"defaultMessageTimeToLive,omitempty"`
+	AutoDeleteOnIdle                    string                            `json:"autoDeleteOnIdle,omitempty"`
+	DuplicateDetectionHistoryTimeWindow string                            `json:"duplicateDetectionHistoryTimeWindow,omitempty"`
+	UserMetadata                        string                            `json:"-"`
+	RequiresDuplicateDetection          bool                              `json:"requiresDuplicateDetection"`
+	EnablePartitioning                  bool                              `json:"enablePartitioning"`
+	EnableExpress                       bool                              `json:"enableExpress"`
+	EnableBatchedOperations             *bool                             `json:"enableBatchedOperations,omitempty"`
+	SupportOrdering                     bool                              `json:"supportOrdering"`
+	AuthorizationRules                  []mqdriver.AzureAuthorizationRule `json:"-"`
 }
 
 // subscriptionResource is the ARM JSON shape for .../topics/subscriptions.
@@ -166,6 +168,7 @@ type subscriptionSettings struct {
 	ForwardTo                  string                      `json:"forwardTo,omitempty"`
 	ForwardDeadLetteredTo      string                      `json:"forwardDeadLetteredMessagesTo,omitempty"`
 	UserMetadata               string                      `json:"-"`
+	DefaultRuleName            string                      `json:"-"`
 	DefaultRule                *mqdriver.AzureRuleSettings `json:"-"`
 }
 

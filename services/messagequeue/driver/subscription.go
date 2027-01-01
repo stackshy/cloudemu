@@ -21,6 +21,7 @@ type AzureSubscriptionSettings struct {
 	ForwardTo                  string
 	ForwardDeadLetteredTo      string
 	UserMetadata               string
+	DefaultRuleName            string
 	DefaultRule                *AzureRuleSettings
 }
 

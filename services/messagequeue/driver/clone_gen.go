@@ -97,6 +97,10 @@ func (x AzureQueueSettings) Clone() AzureQueueSettings {
 		p1 := *x.EnableBatchedOperations
 		x.EnableBatchedOperations = &p1
 	}
+	x.AuthorizationRules = slices.Clone(x.AuthorizationRules)
+	for i2 := range x.AuthorizationRules {
+		x.AuthorizationRules[i2].Rights = slices.Clone(x.AuthorizationRules[i2].Rights)
+	}
 
 	return x
 }
@@ -123,6 +127,10 @@ func (x AzureTopicSettings) Clone() AzureTopicSettings {
 	if x.EnableBatchedOperations != nil {
 		p1 := *x.EnableBatchedOperations
 		x.EnableBatchedOperations = &p1
+	}
+	x.AuthorizationRules = slices.Clone(x.AuthorizationRules)
+	for i2 := range x.AuthorizationRules {
+		x.AuthorizationRules[i2].Rights = slices.Clone(x.AuthorizationRules[i2].Rights)
 	}
 
 	return x

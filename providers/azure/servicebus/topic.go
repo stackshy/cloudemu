@@ -23,9 +23,11 @@ type topicRecord struct {
 	UpdatedAt time.Time
 }
 
-func (t *topicRecord) topic(name string) *driver.AzureTopic {
+func (t *topicRecord) topic(st *namespaceState, name string) *driver.AzureTopic {
 	return &driver.AzureTopic{
-		Name: name, Settings: t.Settings.Clone(), SubscriptionCount: len(t.Subs), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Name: name, Settings: t.Settings.Clone(),
+		AuthorizationRules: sortedAuthRules(st, t.AuthRules),
+		SubscriptionCount:  len(t.Subs), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -50,36 +52,15 @@ func (m *Mock) PutTopic(
 	var out *driver.AzureTopic
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if hasKeyFold(st.Queues, name) {
+		if _, exists := st.Topics[name]; !exists && hasKeyFold(st.Queues, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
-		settings := in.Clone()
-		rec, existed := st.Topics[name]
+		var terr error
 
-		if err := cmp.Or(checkTopicTier(st, &settings), checkTopicLimits(&settings, rec)); err != nil {
-			return err
-		}
+		out, terr = m.putTopicInState(ctx, st, name, in)
 
-		fillTopicDefaults(&settings)
-
-		if existed && len(rec.Subs) > 0 {
-			if err := m.propagateTopicDupWindow(ctx, rec, settings.DuplicateDetectionHistoryTimeWindow); err != nil {
-				return err
-			}
-		}
-
-		now := m.opts.Clock.Now().UTC()
-
-		if !existed {
-			rec = &topicRecord{Subs: map[string]*subscriptionRecord{}, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
-			st.Topics[name] = rec
-		}
-
-		rec.Settings, rec.UpdatedAt = settings, now
-		out = rec.topic(name)
-
-		return nil
+		return terr
 	})
 
 	return out, err
@@ -146,7 +127,7 @@ func (m *Mock) GetTopic(_ context.Context, ns driver.AzureNamespaceRef, name str
 		return nil, topicNotFound(name)
 	}
 
-	return rec.topic(name), nil
+	return rec.topic(st, name), nil
 }
 
 // ListTopics lists the topics of a namespace by name.
@@ -158,7 +139,7 @@ func (m *Mock) ListTopics(_ context.Context, ns driver.AzureNamespaceRef) ([]dri
 
 	out := make([]driver.AzureTopic, 0, len(st.Topics))
 	for _, name := range slices.Sorted(maps.Keys(st.Topics)) {
-		out = append(out, *st.Topics[name].topic(name))
+		out = append(out, *st.Topics[name].topic(st, name))
 	}
 
 	return out, nil

@@ -313,7 +313,7 @@ func (h *Handler) serveAtomEntity(w http.ResponseWriter, r *http.Request, nsRef 
 func (h *Handler) putAtomEntity(w http.ResponseWriter, r *http.Request, nsRef mqdriver.AzureNamespaceRef, name string) {
 	decoded, err := readAtomEntity(r)
 	if err != nil {
-		writeDataPlaneError(w, http.StatusBadRequest, "invalid Atom XML body: "+err.Error())
+		writeAtomDecodeErr(w, err)
 		return
 	}
 

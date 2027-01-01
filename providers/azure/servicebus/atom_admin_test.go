@@ -2,10 +2,14 @@ package servicebus
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -270,5 +274,211 @@ func TestPropagateTopicDupWindowRollback(t *testing.T) {
 
 	if windows["sub-a"] != 600 || windows["sub-b"] != 600 {
 		t.Fatalf("windows after rollback = %v, want sub-a=600 sub-b=600", windows)
+	}
+}
+
+func TestAtomCustomDefaultRuleAndNameValidation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	ref := driver.AzureNamespaceRef{Subscription: "sub-1", ResourceGroup: "rg-1", Name: "nsatomrules"}
+
+	if _, _, err := m.PutNamespace(ctx, ref, &driver.AzureNamespaceInput{Location: "eastus"}); err != nil {
+		t.Fatalf("PutNamespace: %v", err)
+	}
+
+	if _, err := m.CreateTopic(ctx, ref, "t1", &driver.AzureTopicSettings{}); err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	if _, err := m.CreateSubscription(ctx, ref, "t1", "orders-sub", &driver.AzureSubscriptionSettings{
+		DefaultRuleName: "orders",
+		DefaultRule: &driver.AzureRuleSettings{
+			FilterType: filterTypeSQL,
+			SQLFilter:  &driver.AzureSQLExpression{Expression: "1=0"},
+		},
+	}); err != nil {
+		t.Fatalf("CreateSubscription: %v", err)
+	}
+
+	subRef := &driver.AzureSubscriptionRef{Namespace: ref, Topic: "t1", Name: "orders-sub"}
+
+	got, err := m.GetRule(ctx, subRef, "orders")
+	if err != nil || got.Settings.SQLFilter == nil || got.Settings.SQLFilter.Expression != "1=0" {
+		t.Fatalf("GetRule(orders) = (%+v, %v)", got, err)
+	}
+
+	if _, err := m.GetRule(ctx, subRef, defaultRuleName); !cerrors.IsNotFound(err) {
+		t.Fatalf("GetRule($Default) err = %v, want NotFound", err)
+	}
+
+	if _, err := m.CreateSubscription(ctx, ref, "t1", "a/b", &driver.AzureSubscriptionSettings{}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("CreateSubscription(a/b) err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.PutSubscription(ctx, ref, "t1", "a/b", &driver.AzureSubscriptionSettings{}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PutSubscription(a/b) err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.CreateSubscription(ctx, ref, "t1", "bad-def", &driver.AzureSubscriptionSettings{
+		DefaultRuleName: "a/b",
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("CreateSubscription(DefaultRuleName=a/b) err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.CreateRule(ctx, subRef, "a/b", &driver.AzureRuleSettings{}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("CreateRule(a/b) err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.PutRule(ctx, subRef, "a/b", &driver.AzureRuleSettings{}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PutRule(a/b) err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.UpdateRule(ctx, subRef, "a/b", &driver.AzureRuleSettings{}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("UpdateRule(a/b) err = %v, want InvalidArgument", err)
+	}
+}
+
+func TestAtomQueueAndTopicAuthorizationRules(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newTestMock()
+	ref := driver.AzureNamespaceRef{Subscription: "sub-1", ResourceGroup: "rg-1", Name: "nsatomauth"}
+
+	if _, _, err := m.PutNamespace(ctx, ref, &driver.AzureNamespaceInput{Location: "eastus"}); err != nil {
+		t.Fatalf("PutNamespace: %v", err)
+	}
+
+	t0 := clk.Now().UTC()
+	q, err := m.CreateNamespaceQueue(ctx, ref, "qauth", &driver.AzureQueueSettings{
+		AuthorizationRules: []driver.AzureAuthorizationRule{
+			{Name: "app", Rights: []string{"listen", "send"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateNamespaceQueue: %v", err)
+	}
+
+	if len(q.AuthorizationRules) != 1 || q.AuthorizationRules[0].PrimaryKey == "" || q.AuthorizationRules[0].SecondaryKey == "" {
+		t.Fatalf("queue AuthorizationRules = %+v", q.AuthorizationRules)
+	}
+
+	origKey := q.AuthorizationRules[0].PrimaryKey
+	if !q.AuthorizationRules[0].CreatedAt.Equal(t0) || !q.AuthorizationRules[0].UpdatedAt.Equal(t0) {
+		t.Fatalf("timestamps = (%v, %v), want %v", q.AuthorizationRules[0].CreatedAt, q.AuthorizationRules[0].UpdatedAt, t0)
+	}
+
+	clk.Advance(time.Minute)
+	t1 := clk.Now().UTC()
+
+	// Updating rights with omitted keys keeps keys and CreatedAt, updates UpdatedAt.
+	q, err = m.UpdateNamespaceQueue(ctx, ref, "qauth", &driver.AzureQueueSettings{
+		AuthorizationRules: []driver.AzureAuthorizationRule{
+			{Name: "app", Rights: []string{"Send"}},
+		},
+	})
+	if err != nil || len(q.AuthorizationRules) != 1 || q.AuthorizationRules[0].PrimaryKey != origKey ||
+		!q.AuthorizationRules[0].CreatedAt.Equal(t0) || !q.AuthorizationRules[0].UpdatedAt.Equal(t1) {
+		t.Fatalf("UpdateNamespaceQueue = (%+v, %v)", q, err)
+	}
+
+	// ARM PutNamespaceQueue with nil AuthorizationRules preserves existing rules.
+	q, err = m.PutNamespaceQueue(ctx, ref, "qauth", &driver.AzureQueueSettings{MaxDeliveryCount: 9})
+	if err != nil || len(q.AuthorizationRules) != 1 || q.AuthorizationRules[0].PrimaryKey != origKey {
+		t.Fatalf("PutNamespaceQueue(nil auth) = (%+v, %v)", q, err)
+	}
+
+	// Invalid rights, duplicate names, and >12 rules fail atomically.
+	tooMany := make([]driver.AzureAuthorizationRule, maxAuthRulesPerScope+1)
+	for i := range tooMany {
+		tooMany[i] = driver.AzureAuthorizationRule{Name: fmt.Sprintf("r%d", i), Rights: []string{"Listen"}}
+	}
+
+	for _, bad := range [][]driver.AzureAuthorizationRule{
+		{{Name: "app", Rights: []string{"Manage"}}},
+		{{Name: "dup", Rights: []string{"Listen"}}, {Name: "DUP", Rights: []string{"Send"}}},
+		tooMany,
+	} {
+		if _, err := m.UpdateNamespaceQueue(ctx, ref, "qauth", &driver.AzureQueueSettings{AuthorizationRules: bad}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("UpdateNamespaceQueue(%+v) err = %v, want InvalidArgument", bad, err)
+		}
+	}
+
+	gotQ, err := m.GetNamespaceQueue(ctx, ref, "qauth")
+	if err != nil || len(gotQ.AuthorizationRules) != 1 || gotQ.AuthorizationRules[0].Name != "app" {
+		t.Fatalf("GetNamespaceQueue after failed updates = (%+v, %v)", gotQ, err)
+	}
+
+	// Empty non-nil slice clears rules.
+	q, err = m.UpdateNamespaceQueue(ctx, ref, "qauth", &driver.AzureQueueSettings{AuthorizationRules: []driver.AzureAuthorizationRule{}})
+	if err != nil || len(q.AuthorizationRules) != 0 {
+		t.Fatalf("UpdateNamespaceQueue(clear) = (%+v, %v)", q, err)
+	}
+
+	// Same round trip for topics.
+	top, err := m.CreateTopic(ctx, ref, "tauth", &driver.AzureTopicSettings{
+		AuthorizationRules: []driver.AzureAuthorizationRule{
+			{Name: "pub", Rights: []string{"Send"}, PrimaryKey: "pk1", SecondaryKey: "sk1"},
+		},
+	})
+	if err != nil || len(top.AuthorizationRules) != 1 || top.AuthorizationRules[0].PrimaryKey != "pk1" {
+		t.Fatalf("CreateTopic = (%+v, %v)", top, err)
+	}
+
+	top, err = m.PutTopic(ctx, ref, "tauth", &driver.AzureTopicSettings{})
+	if err != nil || len(top.AuthorizationRules) != 1 || top.AuthorizationRules[0].PrimaryKey != "pk1" {
+		t.Fatalf("PutTopic(nil auth) = (%+v, %v)", top, err)
+	}
+
+	top, err = m.UpdateTopic(ctx, ref, "tauth", &driver.AzureTopicSettings{AuthorizationRules: []driver.AzureAuthorizationRule{}})
+	if err != nil || len(top.AuthorizationRules) != 0 {
+		t.Fatalf("UpdateTopic(clear) = (%+v, %v)", top, err)
+	}
+}
+
+func TestLegacySnapshotSameNameQueueAndTopicUpdate(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestMock()
+	ref := driver.AzureNamespaceRef{Subscription: "sub-1", ResourceGroup: "rg-1", Name: "nslegacy"}
+
+	if _, _, err := src.PutNamespace(ctx, ref, &driver.AzureNamespaceInput{Location: "eastus"}); err != nil {
+		t.Fatalf("PutNamespace: %v", err)
+	}
+
+	if _, err := src.CreateNamespaceQueue(ctx, ref, "shared", &driver.AzureQueueSettings{MaxDeliveryCount: 5}); err != nil {
+		t.Fatalf("CreateNamespaceQueue: %v", err)
+	}
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		t.Fatalf("Take snapshot: %v", err)
+	}
+
+	var snap serviceBusSnapshot
+	if err := json.Unmarshal(data.State, &snap); err != nil {
+		t.Fatalf("unmarshal snapshot: %v", err)
+	}
+
+	ns := snap.Namespaces[namespaceKey(ref.Name)]
+	ns.Topics["shared"] = &topicRecord{
+		Settings:  driver.AzureTopicSettings{MaxSizeInMegabytes: defaultMaxSizeMB},
+		Subs:      map[string]*subscriptionRecord{},
+		AuthRules: map[string]*authRuleRecord{},
+	}
+
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+
+	dst, _ := newTestMock()
+	if err := dst.Restore(ctx, snapshot.Segment{State: raw}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	if _, err := dst.PutNamespaceQueue(ctx, ref, "shared", &driver.AzureQueueSettings{MaxDeliveryCount: 8}); err != nil {
+		t.Fatalf("PutNamespaceQueue(shared) on legacy snapshot: %v", err)
+	}
+
+	if _, err := dst.PutTopic(ctx, ref, "shared", &driver.AzureTopicSettings{UserMetadata: "ok"}); err != nil {
+		t.Fatalf("PutTopic(shared) on legacy snapshot: %v", err)
 	}
 }

@@ -70,10 +70,12 @@ type queueRecord struct {
 	UpdatedAt     time.Time
 }
 
-func (m *Mock) queue(ctx context.Context, name string, rec *queueRecord) *driver.AzureQueue {
+func (m *Mock) queue(ctx context.Context, st *namespaceState, name string, rec *queueRecord) *driver.AzureQueue {
 	return &driver.AzureQueue{
 		Name: name, URL: rec.URL, DeadLetterURL: rec.DeadLetterURL, Settings: rec.Settings.Clone(),
-		Counts: m.entityCounts(ctx, rec.URL, rec.DeadLetterURL), CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
+		AuthorizationRules: sortedAuthRules(st, rec.AuthRules),
+		Counts:             m.entityCounts(ctx, rec.URL, rec.DeadLetterURL),
+		CreatedAt:          rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
 	}
 }
 
@@ -85,45 +87,15 @@ func (m *Mock) PutNamespaceQueue(
 	var out *driver.AzureQueue
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if hasKeyFold(st.Topics, name) {
+		if _, exists := st.Queues[name]; !exists && hasKeyFold(st.Topics, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
-		settings := in.Clone()
-		rec, existed := st.Queues[name]
+		var qerr error
 
-		if err := cmp.Or(checkQueueTier(st, &settings), checkQueueLimits(&settings, rec)); err != nil {
-			return err
-		}
+		out, qerr = m.putQueueInState(ctx, st, name, in)
 
-		fillQueueDefaults(&settings)
-
-		now := m.opts.Clock.Now().UTC()
-		cfg := &driver.QueueConfig{
-			Name:                       st.Name + "/" + name,
-			VisibilityTimeout:          lockDurationSeconds(settings.LockDuration),
-			DeadLetterOnExpiration:     settings.DeadLetteringOnExpiration,
-			RequiresDuplicateDetection: settings.RequiresDuplicateDetection,
-			DuplicateDetectionWindow:   dupDetectionWindow(settings.DuplicateDetectionHistoryTimeWindow),
-			RequiresSession:            settings.RequiresSession,
-		}
-
-		if !existed {
-			rec = &queueRecord{AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
-			st.Queues[name] = rec
-		}
-
-		var err error
-
-		rec.URL, rec.DeadLetterURL, err = m.putStores(ctx, rec.URL, rec.DeadLetterURL, cfg, int(settings.MaxDeliveryCount))
-		if err != nil {
-			return err
-		}
-
-		rec.Settings, rec.UpdatedAt = settings, now
-		out = m.queue(ctx, name, rec)
-
-		return nil
+		return qerr
 	})
 
 	return out, err
@@ -141,7 +113,7 @@ func (m *Mock) GetNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRe
 		return nil, cerrors.Newf(cerrors.NotFound, "queue not found: %s", name)
 	}
 
-	return m.queue(ctx, name, rec), nil
+	return m.queue(ctx, st, name, rec), nil
 }
 
 // ListNamespaceQueues lists the queues of a namespace by name.
@@ -153,7 +125,7 @@ func (m *Mock) ListNamespaceQueues(ctx context.Context, ns driver.AzureNamespace
 
 	out := make([]driver.AzureQueue, 0, len(st.Queues))
 	for _, name := range slices.Sorted(maps.Keys(st.Queues)) {
-		out = append(out, *m.queue(ctx, name, st.Queues[name]))
+		out = append(out, *m.queue(ctx, st, name, st.Queues[name]))
 	}
 
 	return out, nil

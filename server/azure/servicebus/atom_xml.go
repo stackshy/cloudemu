@@ -23,6 +23,7 @@ const (
 	atomFilterSQL         = "SqlFilter"
 	atomFilterTrue        = "TrueFilter"
 	atomFilterFalse       = "FalseFilter"
+	atomAuthRuleTypeSAS   = "SharedAccessAuthorizationRule"
 	atomExprTrue          = "1=1"
 	atomExprFalse         = "1=0"
 	atomZeroTime          = "0001-01-01T00:00:00"
@@ -90,53 +91,128 @@ type atomNamespaceInfo struct {
 	MessagingSKU  string   `xml:"MessagingSKU,omitempty"`
 }
 
+type atomAuthorizationRule struct {
+	XMLNSInstance string   `xml:"xmlns:i,attr"`
+	Type          string   `xml:"i:type,attr"`
+	ClaimType     string   `xml:"ClaimType"`
+	ClaimValue    string   `xml:"ClaimValue"`
+	Rights        []string `xml:"Rights>AccessRights"`
+	CreatedTime   string   `xml:"CreatedTime,omitempty"`
+	ModifiedTime  string   `xml:"ModifiedTime,omitempty"`
+	KeyName       string   `xml:"KeyName"`
+	PrimaryKey    string   `xml:"PrimaryKey"`
+	SecondaryKey  string   `xml:"SecondaryKey"`
+}
+
+type atomAuthorizationRuleIn struct {
+	NSIType      string   `xml:"http://www.w3.org/2001/XMLSchema-instance type,attr"`
+	PlainType    string   `xml:"type,attr"`
+	ClaimType    string   `xml:"ClaimType"`
+	ClaimValue   string   `xml:"ClaimValue"`
+	Rights       []string `xml:"Rights>AccessRights"`
+	KeyName      string   `xml:"KeyName"`
+	PrimaryKey   string   `xml:"PrimaryKey"`
+	SecondaryKey string   `xml:"SecondaryKey"`
+}
+
+func (r *atomAuthorizationRuleIn) ruleType() string {
+	if r.NSIType != "" {
+		return r.NSIType
+	}
+
+	return r.PlainType
+}
+
 type atomQueueDescription struct {
 	XMLName xml.Name `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect QueueDescription"`
 
-	LockDuration       string            `xml:"LockDuration,omitempty"`
-	MaxSizeInMegabytes int32             `xml:"MaxSizeInMegabytes,omitempty"`
-	RequiresDupDetect  bool              `xml:"RequiresDuplicateDetection"`
-	RequiresSession    bool              `xml:"RequiresSession"`
-	DefaultMsgTTL      string            `xml:"DefaultMessageTimeToLive,omitempty"`
-	DLQOnExpiration    bool              `xml:"DeadLetteringOnMessageExpiration"`
-	DupDetectWindow    string            `xml:"DuplicateDetectionHistoryTimeWindow,omitempty"`
-	MaxDeliveryCount   int32             `xml:"MaxDeliveryCount,omitempty"`
-	EnableBatchedOps   *bool             `xml:"EnableBatchedOperations,omitempty"`
-	Status             string            `xml:"Status,omitempty"`
-	ForwardTo          string            `xml:"ForwardTo,omitempty"`
-	ForwardDLQTo       string            `xml:"ForwardDeadLetteredMessagesTo,omitempty"`
-	UserMetadata       string            `xml:"UserMetadata,omitempty"`
-	AutoDeleteOnIdle   string            `xml:"AutoDeleteOnIdle,omitempty"`
-	EnablePartitioning bool              `xml:"EnablePartitioning"`
-	EnableExpress      bool              `xml:"EnableExpress"`
-	MaxMsgSizeKB       int64             `xml:"MaxMessageSizeInKilobytes,omitempty"`
-	MessageCount       int64             `xml:"MessageCount"`
-	CreatedAt          string            `xml:"CreatedAt,omitempty"`
-	UpdatedAt          string            `xml:"UpdatedAt,omitempty"`
-	AccessedAt         string            `xml:"AccessedAt,omitempty"`
-	CountDetails       *atomCountDetails `xml:"CountDetails,omitempty"`
+	LockDuration       string                  `xml:"LockDuration,omitempty"`
+	MaxSizeInMegabytes int32                   `xml:"MaxSizeInMegabytes,omitempty"`
+	RequiresDupDetect  bool                    `xml:"RequiresDuplicateDetection"`
+	RequiresSession    bool                    `xml:"RequiresSession"`
+	DefaultMsgTTL      string                  `xml:"DefaultMessageTimeToLive,omitempty"`
+	DLQOnExpiration    bool                    `xml:"DeadLetteringOnMessageExpiration"`
+	DupDetectWindow    string                  `xml:"DuplicateDetectionHistoryTimeWindow,omitempty"`
+	MaxDeliveryCount   int32                   `xml:"MaxDeliveryCount,omitempty"`
+	EnableBatchedOps   *bool                   `xml:"EnableBatchedOperations,omitempty"`
+	AuthorizationRules []atomAuthorizationRule `xml:"AuthorizationRules>AuthorizationRule,omitempty"`
+	Status             string                  `xml:"Status,omitempty"`
+	ForwardTo          string                  `xml:"ForwardTo,omitempty"`
+	ForwardDLQTo       string                  `xml:"ForwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata       string                  `xml:"UserMetadata,omitempty"`
+	AutoDeleteOnIdle   string                  `xml:"AutoDeleteOnIdle,omitempty"`
+	EnablePartitioning bool                    `xml:"EnablePartitioning"`
+	EnableExpress      bool                    `xml:"EnableExpress"`
+	MaxMsgSizeKB       int64                   `xml:"MaxMessageSizeInKilobytes,omitempty"`
+	MessageCount       int64                   `xml:"MessageCount"`
+	CreatedAt          string                  `xml:"CreatedAt,omitempty"`
+	UpdatedAt          string                  `xml:"UpdatedAt,omitempty"`
+	AccessedAt         string                  `xml:"AccessedAt,omitempty"`
+	CountDetails       *atomCountDetails       `xml:"CountDetails,omitempty"`
+}
+
+type atomQueueDescriptionIn struct {
+	XMLName xml.Name `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect QueueDescription"`
+
+	LockDuration       string                    `xml:"LockDuration,omitempty"`
+	MaxSizeInMegabytes int32                     `xml:"MaxSizeInMegabytes,omitempty"`
+	RequiresDupDetect  bool                      `xml:"RequiresDuplicateDetection"`
+	RequiresSession    bool                      `xml:"RequiresSession"`
+	DefaultMsgTTL      string                    `xml:"DefaultMessageTimeToLive,omitempty"`
+	DLQOnExpiration    bool                      `xml:"DeadLetteringOnMessageExpiration"`
+	DupDetectWindow    string                    `xml:"DuplicateDetectionHistoryTimeWindow,omitempty"`
+	MaxDeliveryCount   int32                     `xml:"MaxDeliveryCount,omitempty"`
+	EnableBatchedOps   *bool                     `xml:"EnableBatchedOperations,omitempty"`
+	AuthorizationRules []atomAuthorizationRuleIn `xml:"AuthorizationRules>AuthorizationRule"`
+	Status             string                    `xml:"Status,omitempty"`
+	ForwardTo          string                    `xml:"ForwardTo,omitempty"`
+	ForwardDLQTo       string                    `xml:"ForwardDeadLetteredMessagesTo,omitempty"`
+	UserMetadata       string                    `xml:"UserMetadata,omitempty"`
+	AutoDeleteOnIdle   string                    `xml:"AutoDeleteOnIdle,omitempty"`
+	EnablePartitioning bool                      `xml:"EnablePartitioning"`
+	EnableExpress      bool                      `xml:"EnableExpress"`
+	MaxMsgSizeKB       int64                     `xml:"MaxMessageSizeInKilobytes,omitempty"`
 }
 
 type atomTopicDescription struct {
 	XMLName xml.Name `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect TopicDescription"`
 
-	DefaultMsgTTL      string            `xml:"DefaultMessageTimeToLive,omitempty"`
-	MaxSizeInMegabytes int32             `xml:"MaxSizeInMegabytes,omitempty"`
-	RequiresDupDetect  bool              `xml:"RequiresDuplicateDetection"`
-	DupDetectWindow    string            `xml:"DuplicateDetectionHistoryTimeWindow,omitempty"`
-	EnableBatchedOps   *bool             `xml:"EnableBatchedOperations,omitempty"`
-	Status             string            `xml:"Status,omitempty"`
-	SupportOrdering    bool              `xml:"SupportOrdering"`
-	UserMetadata       string            `xml:"UserMetadata,omitempty"`
-	AutoDeleteOnIdle   string            `xml:"AutoDeleteOnIdle,omitempty"`
-	EnablePartitioning bool              `xml:"EnablePartitioning"`
-	EnableExpress      bool              `xml:"EnableExpress"`
-	MaxMsgSizeKB       int64             `xml:"MaxMessageSizeInKilobytes,omitempty"`
-	SubscriptionCount  int               `xml:"SubscriptionCount"`
-	CreatedAt          string            `xml:"CreatedAt,omitempty"`
-	UpdatedAt          string            `xml:"UpdatedAt,omitempty"`
-	AccessedAt         string            `xml:"AccessedAt,omitempty"`
-	CountDetails       *atomCountDetails `xml:"CountDetails,omitempty"`
+	DefaultMsgTTL      string                  `xml:"DefaultMessageTimeToLive,omitempty"`
+	MaxSizeInMegabytes int32                   `xml:"MaxSizeInMegabytes,omitempty"`
+	RequiresDupDetect  bool                    `xml:"RequiresDuplicateDetection"`
+	DupDetectWindow    string                  `xml:"DuplicateDetectionHistoryTimeWindow,omitempty"`
+	EnableBatchedOps   *bool                   `xml:"EnableBatchedOperations,omitempty"`
+	AuthorizationRules []atomAuthorizationRule `xml:"AuthorizationRules>AuthorizationRule,omitempty"`
+	Status             string                  `xml:"Status,omitempty"`
+	SupportOrdering    bool                    `xml:"SupportOrdering"`
+	UserMetadata       string                  `xml:"UserMetadata,omitempty"`
+	AutoDeleteOnIdle   string                  `xml:"AutoDeleteOnIdle,omitempty"`
+	EnablePartitioning bool                    `xml:"EnablePartitioning"`
+	EnableExpress      bool                    `xml:"EnableExpress"`
+	MaxMsgSizeKB       int64                   `xml:"MaxMessageSizeInKilobytes,omitempty"`
+	SubscriptionCount  int                     `xml:"SubscriptionCount"`
+	CreatedAt          string                  `xml:"CreatedAt,omitempty"`
+	UpdatedAt          string                  `xml:"UpdatedAt,omitempty"`
+	AccessedAt         string                  `xml:"AccessedAt,omitempty"`
+	CountDetails       *atomCountDetails       `xml:"CountDetails,omitempty"`
+}
+
+type atomTopicDescriptionIn struct {
+	XMLName xml.Name `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect TopicDescription"`
+
+	DefaultMsgTTL      string                    `xml:"DefaultMessageTimeToLive,omitempty"`
+	MaxSizeInMegabytes int32                     `xml:"MaxSizeInMegabytes,omitempty"`
+	RequiresDupDetect  bool                      `xml:"RequiresDuplicateDetection"`
+	DupDetectWindow    string                    `xml:"DuplicateDetectionHistoryTimeWindow,omitempty"`
+	EnableBatchedOps   *bool                     `xml:"EnableBatchedOperations,omitempty"`
+	AuthorizationRules []atomAuthorizationRuleIn `xml:"AuthorizationRules>AuthorizationRule"`
+	Status             string                    `xml:"Status,omitempty"`
+	SupportOrdering    bool                      `xml:"SupportOrdering"`
+	UserMetadata       string                    `xml:"UserMetadata,omitempty"`
+	AutoDeleteOnIdle   string                    `xml:"AutoDeleteOnIdle,omitempty"`
+	EnablePartitioning bool                      `xml:"EnablePartitioning"`
+	EnableExpress      bool                      `xml:"EnableExpress"`
+	MaxMsgSizeKB       int64                     `xml:"MaxMessageSizeInKilobytes,omitempty"`
 }
 
 type atomSubscriptionDescription struct {
@@ -330,22 +406,32 @@ func (dec atomDecoder) decodeEntity(r io.Reader) (*decodedEntity, error) {
 	return out, nil
 }
 
-func (atomDecoder) decodeEntityElement(xdec *xml.Decoder, se *xml.StartElement) (*decodedEntity, error) {
+func (dec atomDecoder) decodeEntityElement(xdec *xml.Decoder, se *xml.StartElement) (*decodedEntity, error) {
 	switch se.Name.Local {
 	case "QueueDescription":
-		var d atomQueueDescription
+		var d atomQueueDescriptionIn
 		if err := xdec.DecodeElement(&d, se); err != nil {
 			return nil, err
 		}
 
-		return &decodedEntity{kind: atomKindQueue, queue: queueSettingsFromAtom(&d)}, nil
+		q, err := dec.queueSettingsFromAtom(&d)
+		if err != nil {
+			return nil, err
+		}
+
+		return &decodedEntity{kind: atomKindQueue, queue: q}, nil
 	case "TopicDescription":
-		var d atomTopicDescription
+		var d atomTopicDescriptionIn
 		if err := xdec.DecodeElement(&d, se); err != nil {
 			return nil, err
 		}
 
-		return &decodedEntity{kind: atomKindTopic, topic: topicSettingsFromAtom(&d)}, nil
+		t, err := dec.topicSettingsFromAtom(&d)
+		if err != nil {
+			return nil, err
+		}
+
+		return &decodedEntity{kind: atomKindTopic, topic: t}, nil
 	default:
 		return nil, fmt.Errorf("%w: %s", errUnsupportedEntityDescription, se.Name.Local)
 	}
@@ -475,7 +561,12 @@ func readAtomRule(r *http.Request) (*mqdriver.AzureRuleSettings, error) {
 	})
 }
 
-func queueSettingsFromAtom(d *atomQueueDescription) *mqdriver.AzureQueueSettings {
+func (dec atomDecoder) queueSettingsFromAtom(d *atomQueueDescriptionIn) (*mqdriver.AzureQueueSettings, error) {
+	authRules, err := dec.decodeAtomAuthRules(d.AuthorizationRules)
+	if err != nil {
+		return nil, err
+	}
+
 	return &mqdriver.AzureQueueSettings{
 		Status:                              d.Status,
 		MaxSizeInMegabytes:                  d.MaxSizeInMegabytes,
@@ -494,10 +585,16 @@ func queueSettingsFromAtom(d *atomQueueDescription) *mqdriver.AzureQueueSettings
 		EnablePartitioning:                  d.EnablePartitioning,
 		EnableExpress:                       d.EnableExpress,
 		EnableBatchedOperations:             d.EnableBatchedOps,
-	}
+		AuthorizationRules:                  authRules,
+	}, nil
 }
 
-func topicSettingsFromAtom(d *atomTopicDescription) *mqdriver.AzureTopicSettings {
+func (dec atomDecoder) topicSettingsFromAtom(d *atomTopicDescriptionIn) (*mqdriver.AzureTopicSettings, error) {
+	authRules, err := dec.decodeAtomAuthRules(d.AuthorizationRules)
+	if err != nil {
+		return nil, err
+	}
+
 	return &mqdriver.AzureTopicSettings{
 		Status:                              d.Status,
 		MaxMessageSizeInKilobytes:           d.MaxMsgSizeKB,
@@ -511,7 +608,56 @@ func topicSettingsFromAtom(d *atomTopicDescription) *mqdriver.AzureTopicSettings
 		EnableExpress:                       d.EnableExpress,
 		EnableBatchedOperations:             d.EnableBatchedOps,
 		SupportOrdering:                     d.SupportOrdering,
+		AuthorizationRules:                  authRules,
+	}, nil
+}
+
+func (atomDecoder) decodeAtomAuthRules(in []atomAuthorizationRuleIn) ([]mqdriver.AzureAuthorizationRule, error) {
+	// Return a non-nil slice so Atom PUT always replaces the full rule set,
+	// letting SDK updates clear all rules while ARM PUT (nil) preserves them.
+	out := make([]mqdriver.AzureAuthorizationRule, 0, len(in))
+
+	for i := range in {
+		r := &in[i]
+		if typ := r.ruleType(); typ != "" && !strings.EqualFold(typ, atomAuthRuleTypeSAS) {
+			return nil, fmt.Errorf("%w: authorization rule type %s is not supported", errUnsupportedAtomFeature, typ)
+		}
+
+		out = append(out, mqdriver.AzureAuthorizationRule{
+			Name:         r.KeyName,
+			Rights:       r.Rights,
+			PrimaryKey:   r.PrimaryKey,
+			SecondaryKey: r.SecondaryKey,
+		})
 	}
+
+	return out, nil
+}
+
+func atomAuthRulesFromDriver(rules []mqdriver.AzureAuthorizationRule) []atomAuthorizationRule {
+	if len(rules) == 0 {
+		return nil
+	}
+
+	out := make([]atomAuthorizationRule, 0, len(rules))
+
+	for i := range rules {
+		r := &rules[i]
+		out = append(out, atomAuthorizationRule{
+			XMLNSInstance: xmlSchemaInstanceNS,
+			Type:          atomAuthRuleTypeSAS,
+			ClaimType:     "SharedAccessKey",
+			ClaimValue:    "None",
+			Rights:        r.Rights,
+			CreatedTime:   formatAtomTime(r.CreatedAt),
+			ModifiedTime:  formatAtomTime(r.UpdatedAt),
+			KeyName:       r.Name,
+			PrimaryKey:    r.PrimaryKey,
+			SecondaryKey:  r.SecondaryKey,
+		})
+	}
+
+	return out
 }
 
 func subSettingsFromAtom(d *atomSubscriptionDescriptionIn) (*mqdriver.AzureSubscriptionSettings, error) {
@@ -536,6 +682,7 @@ func subSettingsFromAtom(d *atomSubscriptionDescriptionIn) (*mqdriver.AzureSubsc
 			return nil, err
 		}
 
+		out.DefaultRuleName = d.DefaultRule.Name
 		out.DefaultRule = rule
 	}
 
@@ -684,6 +831,7 @@ func queueAtomEntry(baseURL string, q *mqdriver.AzureQueue) atomEntry {
 				DupDetectWindow:    s.DuplicateDetectionHistoryTimeWindow,
 				MaxDeliveryCount:   s.MaxDeliveryCount,
 				EnableBatchedOps:   s.EnableBatchedOperations,
+				AuthorizationRules: atomAuthRulesFromDriver(q.AuthorizationRules),
 				Status:             s.Status,
 				ForwardTo:          s.ForwardTo,
 				ForwardDLQTo:       s.ForwardDeadLetteredTo,
@@ -725,6 +873,7 @@ func topicAtomEntry(baseURL string, t *mqdriver.AzureTopic) atomEntry {
 				RequiresDupDetect:  s.RequiresDuplicateDetection,
 				DupDetectWindow:    s.DuplicateDetectionHistoryTimeWindow,
 				EnableBatchedOps:   s.EnableBatchedOperations,
+				AuthorizationRules: atomAuthRulesFromDriver(t.AuthorizationRules),
 				Status:             s.Status,
 				SupportOrdering:    s.SupportOrdering,
 				UserMetadata:       s.UserMetadata,
@@ -787,37 +936,17 @@ func ruleAtomEntry(baseURL, topic, sub string, rule *mqdriver.AzureRule) atomEnt
 	id := baseURL + "/" + topic + "/Subscriptions/" + sub + "/Rules/" + rule.Name
 	body := atomRuleDescription{Name: rule.Name}
 
-	if rule.Settings.FilterType == atomFilterCorrelation && rule.Settings.CorrelationFilter != nil {
-		cf := rule.Settings.CorrelationFilter
+	switch {
+	case rule.Settings.FilterType == atomFilterCorrelation:
+		body.Filter = atomCorrelationFilterFromDriver(rule.Settings.CorrelationFilter)
+	case rule.Settings.SQLFilter != nil:
+		body.Filter = atomSQLFilterFromDriver(rule.Settings.SQLFilter)
+	default:
+		// Always emit <Filter> so azservicebus/admin does not panic reading desc.Filter.Type.
 		body.Filter = &atomRuleFilter{
-			XMLNSInstance:    xmlSchemaInstanceNS,
-			Type:             atomFilterCorrelation,
-			CorrelationID:    cf.CorrelationID,
-			MessageID:        cf.MessageID,
-			To:               cf.To,
-			ReplyTo:          cf.ReplyTo,
-			Label:            cf.Label,
-			SessionID:        cf.SessionID,
-			ReplyToSessionID: cf.ReplyToSessionID,
-			ContentType:      cf.ContentType,
-			Properties:       atomRulePropsFromMap(cf.Properties),
-		}
-	} else if rule.Settings.SQLFilter != nil {
-		filterType := atomFilterSQL
-
-		switch rule.Settings.SQLFilter.Expression {
-		case atomExprTrue:
-			filterType = atomFilterTrue
-		case atomExprFalse:
-			filterType = atomFilterFalse
-		}
-
-		body.Filter = &atomRuleFilter{
-			XMLNSInstance:      xmlSchemaInstanceNS,
-			Type:               filterType,
-			SQLExpression:      rule.Settings.SQLFilter.Expression,
-			CompatibilityLevel: rule.Settings.SQLFilter.CompatibilityLevel,
-			RequiresPreprocess: rule.Settings.SQLFilter.RequiresPreprocess,
+			XMLNSInstance: xmlSchemaInstanceNS,
+			Type:          atomFilterTrue,
+			SQLExpression: atomExprTrue,
 		}
 	}
 
@@ -840,6 +969,47 @@ func ruleAtomEntry(baseURL, topic, sub string, rule *mqdriver.AzureRule) atomEnt
 		Title:   atomText{Type: atomTextType, Text: rule.Name},
 		Link:    &atomLink{Rel: atomRelSelf, Href: id},
 		Content: atomContent{Type: atomContentTypeXML, Body: body},
+	}
+}
+
+func atomCorrelationFilterFromDriver(cf *mqdriver.AzureCorrelationFilter) *atomRuleFilter {
+	out := &atomRuleFilter{
+		XMLNSInstance: xmlSchemaInstanceNS,
+		Type:          atomFilterCorrelation,
+	}
+	if cf == nil {
+		return out
+	}
+
+	out.CorrelationID = cf.CorrelationID
+	out.MessageID = cf.MessageID
+	out.To = cf.To
+	out.ReplyTo = cf.ReplyTo
+	out.Label = cf.Label
+	out.SessionID = cf.SessionID
+	out.ReplyToSessionID = cf.ReplyToSessionID
+	out.ContentType = cf.ContentType
+	out.Properties = atomRulePropsFromMap(cf.Properties)
+
+	return out
+}
+
+func atomSQLFilterFromDriver(sf *mqdriver.AzureSQLExpression) *atomRuleFilter {
+	filterType := atomFilterSQL
+
+	switch sf.Expression {
+	case atomExprTrue:
+		filterType = atomFilterTrue
+	case atomExprFalse:
+		filterType = atomFilterFalse
+	}
+
+	return &atomRuleFilter{
+		XMLNSInstance:      xmlSchemaInstanceNS,
+		Type:               filterType,
+		SQLExpression:      sf.Expression,
+		CompatibilityLevel: sf.CompatibilityLevel,
+		RequiresPreprocess: sf.RequiresPreprocess,
 	}
 }
 

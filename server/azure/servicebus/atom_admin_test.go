@@ -662,3 +662,196 @@ func assertSDKTopicSubAndRules(t *testing.T, ctx context.Context, client *admin.
 		t.Fatalf("DeleteTopic: %v", err)
 	}
 }
+
+func TestAtomAdminCustomDefaultRuleAndARMFilterlessRules(t *testing.T) {
+	ts := newAtomServer(t)
+	client := newAtomAdminClient(t, ts)
+	ctx := context.Background()
+
+	if _, err := client.CreateTopic(ctx, "t-def", nil); err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	if _, err := client.CreateSubscription(ctx, "t-def", "sub-orders", &admin.CreateSubscriptionOptions{
+		Properties: &admin.SubscriptionProperties{
+			DefaultRule: &admin.RuleProperties{Name: "orders", Filter: &admin.FalseFilter{}},
+		},
+	}); err != nil {
+		t.Fatalf("CreateSubscription: %v", err)
+	}
+
+	gotOrders, err := client.GetRule(ctx, "t-def", "sub-orders", "orders", nil)
+	if err != nil || gotOrders == nil {
+		t.Fatalf("GetRule(orders) = (%+v, %v)", gotOrders, err)
+	}
+
+	if _, ok := gotOrders.Filter.(*admin.FalseFilter); !ok {
+		t.Fatalf("orders filter = %#v, want *admin.FalseFilter", gotOrders.Filter)
+	}
+
+	if gotDef, err := client.GetRule(ctx, "t-def", "sub-orders", "$Default", nil); err != nil || gotDef != nil {
+		t.Fatalf("GetRule($Default) = (%+v, %v), want (nil, nil)", gotDef, err)
+	}
+
+	if _, err := client.UpdateRule(ctx, "t-def", "sub-orders", admin.RuleProperties{
+		Name:   "orders",
+		Filter: &admin.TrueFilter{},
+	}); err != nil {
+		t.Fatalf("UpdateRule(orders): %v", err)
+	}
+
+	if _, err := client.DeleteRule(ctx, "t-def", "sub-orders", "orders", nil); err != nil {
+		t.Fatalf("DeleteRule(orders): %v", err)
+	}
+
+	// ARM rules created without a filter body must still emit <Filter> so azservicebus/admin does not panic.
+	ruleBase := "/subscriptions/" + atomTestSub + "/resourceGroups/" + atomTestRG +
+		"/providers/Microsoft.ServiceBus/namespaces/" + atomTestNS +
+		"/topics/t-def/subscriptions/sub-orders/rules/"
+	armDo(t, ts, http.MethodPut, ruleBase+"corr-empty?api-version=2022-10-01-preview",
+		`{"properties":{"filterType":"CorrelationFilter"}}`, http.StatusOK)
+	armDo(t, ts, http.MethodPut, ruleBase+"default-empty?api-version=2022-10-01-preview",
+		`{"properties":{}}`, http.StatusOK)
+
+	gotCorr, err := client.GetRule(ctx, "t-def", "sub-orders", "corr-empty", nil)
+	if err != nil || gotCorr == nil {
+		t.Fatalf("GetRule(corr-empty) = (%+v, %v)", gotCorr, err)
+	}
+
+	if _, ok := gotCorr.Filter.(*admin.CorrelationFilter); !ok {
+		t.Fatalf("corr-empty filter = %#v, want *admin.CorrelationFilter", gotCorr.Filter)
+	}
+
+	gotEmpty, err := client.GetRule(ctx, "t-def", "sub-orders", "default-empty", nil)
+	if err != nil || gotEmpty == nil {
+		t.Fatalf("GetRule(default-empty) = (%+v, %v)", gotEmpty, err)
+	}
+
+	if _, ok := gotEmpty.Filter.(*admin.TrueFilter); !ok {
+		t.Fatalf("default-empty filter = %#v, want *admin.TrueFilter", gotEmpty.Filter)
+	}
+
+	pager := client.NewListRulesPager("t-def", "sub-orders", nil)
+	seen := map[string]bool{}
+
+	for pager.More() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListRules: %v", err)
+		}
+
+		for _, r := range page.Rules {
+			seen[r.Name] = true
+		}
+	}
+
+	if !seen["corr-empty"] || !seen["default-empty"] {
+		t.Fatalf("ListRules seen = %v, want corr-empty and default-empty", seen)
+	}
+}
+
+func TestAtomAdminQueueAndTopicAuthorizationRules(t *testing.T) {
+	ts := newAtomServer(t)
+	client := newAtomAdminClient(t, ts)
+	ctx := context.Background()
+
+	rules := []admin.AuthorizationRule{{
+		KeyName:      to.Ptr("qkey"),
+		AccessRights: []admin.AccessRight{admin.AccessRightListen, admin.AccessRightSend},
+		PrimaryKey:   to.Ptr("pk-atom-1"),
+		SecondaryKey: to.Ptr("sk-atom-1"),
+	}}
+
+	if _, err := client.CreateQueue(ctx, "q-auth", &admin.CreateQueueOptions{
+		Properties: &admin.QueueProperties{AuthorizationRules: rules},
+	}); err != nil {
+		t.Fatalf("CreateQueue: %v", err)
+	}
+
+	gotQ, err := client.GetQueue(ctx, "q-auth", nil)
+	if err != nil || len(gotQ.AuthorizationRules) != 1 {
+		t.Fatalf("GetQueue = (%+v, %v)", gotQ, err)
+	}
+
+	rule := gotQ.AuthorizationRules[0]
+	if rule.KeyName == nil || *rule.KeyName != "qkey" ||
+		rule.PrimaryKey == nil || *rule.PrimaryKey != "pk-atom-1" ||
+		rule.SecondaryKey == nil || *rule.SecondaryKey != "sk-atom-1" ||
+		rule.CreatedTime == nil || rule.CreatedTime.IsZero() ||
+		rule.ModifiedTime == nil || rule.ModifiedTime.IsZero() ||
+		len(rule.AccessRights) != 2 {
+		t.Fatalf("queue auth rule = %+v", rule)
+	}
+
+	// Cross-API: ARM listKeys sees the Atom-created rule; ARM rule shows up in Atom GetQueue.
+	armQueueAuth := "/subscriptions/" + atomTestSub + "/resourceGroups/" + atomTestRG +
+		"/providers/Microsoft.ServiceBus/namespaces/" + atomTestNS + "/queues/q-auth/authorizationRules/"
+	keys := armDo(t, ts, http.MethodPost, armQueueAuth+"qkey/listKeys?api-version=2022-10-01-preview", "", http.StatusOK)
+
+	if !strings.Contains(keys, `"primaryKey":"pk-atom-1"`) {
+		t.Fatalf("ARM listKeys = %s, want primaryKey pk-atom-1", keys)
+	}
+
+	armDo(t, ts, http.MethodPut, armQueueAuth+"armkey?api-version=2022-10-01-preview",
+		`{"properties":{"rights":["Listen"]}}`, http.StatusOK)
+
+	gotQ, err = client.GetQueue(ctx, "q-auth", nil)
+	if err != nil || len(gotQ.AuthorizationRules) != 2 {
+		t.Fatalf("GetQueue after ARM rule = (%+v, %v), want 2 rules", gotQ, err)
+	}
+
+	// UpdateQueue with nil AuthorizationRules clears rules.
+	gotQ.AuthorizationRules = nil
+	if _, err := client.UpdateQueue(ctx, "q-auth", gotQ.QueueProperties, nil); err != nil {
+		t.Fatalf("UpdateQueue(clear auth): %v", err)
+	}
+
+	gotQ, err = client.GetQueue(ctx, "q-auth", nil)
+	if err != nil || len(gotQ.AuthorizationRules) != 0 {
+		t.Fatalf("GetQueue after clear = (%+v, %v), want 0 rules", gotQ, err)
+	}
+
+	// Topic AuthorizationRules round trip and clear.
+	if _, err := client.CreateTopic(ctx, "t-auth", &admin.CreateTopicOptions{
+		Properties: &admin.TopicProperties{AuthorizationRules: rules},
+	}); err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	gotT, err := client.GetTopic(ctx, "t-auth", nil)
+	if err != nil || len(gotT.AuthorizationRules) != 1 || gotT.AuthorizationRules[0].KeyName == nil ||
+		*gotT.AuthorizationRules[0].KeyName != "qkey" {
+		t.Fatalf("GetTopic = (%+v, %v)", gotT, err)
+	}
+
+	gotT.AuthorizationRules = nil
+	if _, err := client.UpdateTopic(ctx, "t-auth", gotT.TopicProperties, nil); err != nil {
+		t.Fatalf("UpdateTopic(clear auth): %v", err)
+	}
+
+	gotT, err = client.GetTopic(ctx, "t-auth", nil)
+	if err != nil || len(gotT.AuthorizationRules) != 0 {
+		t.Fatalf("GetTopic after clear = (%+v, %v), want 0 rules", gotT, err)
+	}
+
+	// Unsupported AuthorizationRule i:type returns 501 without creating the queue.
+	badAuthXML := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+		`<QueueDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect" ` +
+		`xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><AuthorizationRules>` +
+		`<AuthorizationRule i:type="OtherRule"><KeyName>k</KeyName></AuthorizationRule>` +
+		`</AuthorizationRules></QueueDescription></content></entry>`
+	atomDo(t, ts, atomHost, http.MethodPut, "/q-bad-auth", badAuthXML, nil, http.StatusNotImplemented)
+	atomDo(t, ts, atomHost, http.MethodGet, "/q-bad-auth", "", nil, http.StatusNotFound)
+}
+
+func TestAtomAdminRejectsSlashInSubscriptionAndRuleNames(t *testing.T) {
+	ts := newAtomServer(t)
+
+	atomDo(t, ts, atomHost, http.MethodPut, "/t-slash", topicEntryXML, nil, http.StatusCreated)
+	atomDo(t, ts, atomHost, http.MethodPut, "/t-slash/Subscriptions/a/b", subEntryXML, nil, http.StatusBadRequest)
+	atomDo(t, ts, atomHost, http.MethodGet, "/t-slash/Subscriptions/a/b", "", nil, http.StatusNotFound)
+
+	atomDo(t, ts, atomHost, http.MethodPut, "/t-slash/Subscriptions/s1", subEntryXML, nil, http.StatusCreated)
+	atomDo(t, ts, atomHost, http.MethodPut, "/t-slash/Subscriptions/s1/Rules/a/b", ruleEntryXML, nil, http.StatusBadRequest)
+	atomDo(t, ts, atomHost, http.MethodGet, "/t-slash/Subscriptions/s1/Rules/a/b", "", nil, http.StatusNotFound)
+}

@@ -25,6 +25,9 @@ type AzureQueueSettings struct {
 	EnablePartitioning                  bool
 	EnableExpress                       bool
 	EnableBatchedOperations             *bool
+	// AuthorizationRules replaces the queue's SAS authorization rules when
+	// non-nil; nil leaves existing rules unchanged on update.
+	AuthorizationRules []AzureAuthorizationRule
 }
 
 // AzureMessageCounts are the live message counts of a queue or subscription.
@@ -38,13 +41,14 @@ type AzureMessageCounts struct {
 // address its messages and those of its $DeadLetterQueue in the MessageQueue
 // methods.
 type AzureQueue struct {
-	Name          string
-	URL           string
-	DeadLetterURL string
-	Settings      AzureQueueSettings
-	Counts        AzureMessageCounts
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	Name               string
+	URL                string
+	DeadLetterURL      string
+	Settings           AzureQueueSettings
+	AuthorizationRules []AzureAuthorizationRule
+	Counts             AzureMessageCounts
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // AzureNamespaceQueues is the optional Service Bus queue surface.

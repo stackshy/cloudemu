@@ -31,6 +31,10 @@ const (
 func (m *Mock) PutRule(
 	_ context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings,
 ) (*driver.AzureRule, error) {
+	if err := checkRuleName(name); err != nil {
+		return nil, err
+	}
+
 	if err := checkRuleLimits(in); err != nil {
 		return nil, err
 	}
@@ -131,7 +135,19 @@ func normalizeRule(in *driver.AzureRuleSettings) *driver.AzureRuleSettings {
 		out.CorrelationFilter = nil
 	}
 
+	if out.FilterType == filterTypeCorrelation && out.CorrelationFilter == nil {
+		out.CorrelationFilter = &driver.AzureCorrelationFilter{}
+	}
+
 	return out
+}
+
+func checkRuleName(name string) error {
+	if name == "" || strings.Contains(name, "/") {
+		return badRequest("invalid rule name: %s", name)
+	}
+
+	return nil
 }
 
 // checkRuleLimits enforces the SQL filter and action length quota.
