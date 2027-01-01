@@ -6939,6 +6939,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey rotates either the Primary or Secondary access key of an"
       }
     ],
     "providers": {

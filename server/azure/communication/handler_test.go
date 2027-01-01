@@ -241,12 +241,35 @@ func TestWireListKeysIsStable(t *testing.T) {
 		t.Errorf("listKeys not stable:\n a=%s\n b=%s", raw, raw2)
 	}
 
-	// regenerateKey returns the same deterministic keys.
+	// regenerateKey rotates only the requested key and persists the new key for subsequent listKeys calls.
 	regenPath := basePath + "acs1/regenerateKey" + apiVer
 
-	_, raw3 := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Primary"}`)
-	if !bytes.Equal(raw, raw3) {
-		t.Errorf("regenerateKey not stable:\n a=%s\n c=%s", raw, raw3)
+	code3, raw3 := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Primary"}`)
+	if code3 != http.StatusOK {
+		t.Fatalf("regenerateKey status = %d (%s)", code3, raw3)
+	}
+
+	var rotated keysResp
+	if err := json.Unmarshal(raw3, &rotated); err != nil {
+		t.Fatalf("unmarshal rotated keys: %v", err)
+	}
+	if rotated.PrimaryKey == "" || rotated.PrimaryKey == first.PrimaryKey {
+		t.Errorf("PrimaryKey did not rotate: before=%q after=%q", first.PrimaryKey, rotated.PrimaryKey)
+	}
+	if rotated.PrimaryConnectionString == first.PrimaryConnectionString {
+		t.Errorf("PrimaryConnectionString did not rotate: %q", rotated.PrimaryConnectionString)
+	}
+	if rotated.SecondaryKey != first.SecondaryKey || rotated.SecondaryConnectionString != first.SecondaryConnectionString {
+		t.Errorf("Secondary key changed on Primary rotation: before=%+v after=%+v", first, rotated)
+	}
+
+	_, raw4 := do(t, srv, http.MethodPost, keysPath, "")
+	if !bytes.Equal(raw3, raw4) {
+		t.Errorf("listKeys after regenerateKey mismatch:\n regen=%s\n list=%s", raw3, raw4)
+	}
+
+	if badCode, _ := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Invalid"}`); badCode != http.StatusBadRequest {
+		t.Errorf("invalid keyType status = %d, want 400", badCode)
 	}
 }
 
