@@ -228,7 +228,12 @@ func checkParent(parent string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid organization ID '%s' in parent '%s': it must be numeric.", org, parent)
 	}
 
-	project := strings.TrimPrefix(parent, projectParent)
+	project, ok := strings.CutPrefix(parent, projectParent)
+	if !ok {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid parent '%s': it must be '%s{project}' or "+
+			"'%s{organization}'.", parent, projectParent, orgParent)
+	}
+
 	if validProject(project) {
 		return nil
 	}

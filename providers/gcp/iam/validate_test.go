@@ -130,6 +130,11 @@ func TestCheckParent(t *testing.T) {
 			"': it must be at most 30 lowercase letters, digits and hyphens, start with a letter and not end with a hyphen.")
 	}
 
+	for _, parent := range []string{"", "demo", "my-project-1", "123456", "folders/123"} {
+		requireInvalid(t, m.CheckParent(context.Background(), parent),
+			"Invalid parent '"+parent+"': it must be 'projects/{project}' or 'organizations/{organization}'.")
+	}
+
 	for _, org := range []string{"", "acme", "12a"} {
 		requireInvalid(t, m.CheckParent(context.Background(), "organizations/"+org),
 			"Invalid organization ID '"+org+"' in parent 'organizations/"+org+"': it must be numeric.")
