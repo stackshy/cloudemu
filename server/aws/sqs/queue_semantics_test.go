@@ -166,7 +166,7 @@ func TestSDKSQSCreateQueueDefaultVisibility(t *testing.T) {
 
 // A queue accepts messages up to the 1 MiB default, while a lowered
 // MaximumMessageSize still rejects larger messages with InvalidParameterValue.
-func TestSDKSQSMaximumMessageSize(t *testing.T) {
+func TestSDKSQSSendMessageTooLong(t *testing.T) {
 	client, _ := newSDKClient(t)
 	ctx := context.Background()
 

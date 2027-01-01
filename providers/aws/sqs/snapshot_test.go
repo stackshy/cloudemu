@@ -57,41 +57,6 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSnapshotLegacyDefaultMaxMessageSizeCreateQueue protects queues restored
-// from snapshots made before the default changed. Omitting MaximumMessageSize
-// on CreateQueue remains idempotent for the old default without relaxing
-// conflict checks for a different stored limit.
-func TestSnapshotLegacyDefaultMaxMessageSizeCreateQueue(t *testing.T) {
-	ctx := context.Background()
-	src, _ := newTestMock()
-
-	q, err := src.CreateQueue(ctx, driver.QueueConfig{
-		Name:           "legacy-size",
-		MaxMessageSize: legacyDefaultMaxMessageSize,
-	})
-	requireNoError(t, err)
-
-	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
-	requireNoError(t, err)
-
-	dst, _ := newTestMock()
-	requireNoError(t, dst.Restore(ctx, data))
-
-	restored, err := dst.CreateQueue(ctx, driver.QueueConfig{Name: "legacy-size"})
-	requireNoError(t, err)
-	assertEqual(t, q.URL, restored.URL)
-
-	attrs, err := dst.GetQueueAttributes(ctx, q.URL)
-	requireNoError(t, err)
-	assertEqual(t, legacyDefaultMaxMessageSize, attrs.MaximumMessageSize)
-
-	_, err = dst.SendMessage(ctx, driver.SendMessageInput{
-		QueueURL: q.URL,
-		Body:     string(bytes.Repeat([]byte("x"), 300000)),
-	})
-	assertError(t, err, true)
-}
-
 // TestSnapshotKeepsLastAccessed checks a queue nobody used since its creation
 // snapshots the same time before and after a restore when the clock is not in
 // UTC.

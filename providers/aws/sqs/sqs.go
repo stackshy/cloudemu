@@ -37,18 +37,17 @@ var (
 )
 
 const (
-	defaultVisibilityTimeout    = 30
-	defaultMaxMessageSize       = 1048576
-	legacyDefaultMaxMessageSize = 262144
-	defaultMessageRetention     = 345600
-	defaultKmsDataKeyReuse      = 300
-	dedupScopeQueue             = "queue"
-	fifoThroughputPerQueue      = "perQueue"
-	attrTrue                    = "true"
-	maxReceiveMessages          = 10
-	deduplicationWindow         = 5 * time.Minute
-	maxReceiveWaitSeconds       = 20
-	longPollInterval            = 50 * time.Millisecond
+	defaultVisibilityTimeout = 30
+	defaultMaxMessageSize    = 1048576
+	defaultMessageRetention  = 345600
+	defaultKmsDataKeyReuse   = 300
+	dedupScopeQueue          = "queue"
+	fifoThroughputPerQueue   = "perQueue"
+	attrTrue                 = "true"
+	maxReceiveMessages       = 10
+	deduplicationWindow      = 5 * time.Minute
+	maxReceiveWaitSeconds    = 20
+	longPollInterval         = 50 * time.Millisecond
 )
 
 // sqsMessage represents an internal message stored in a queue.
@@ -487,17 +486,13 @@ func resolveFifoThroughputLimit(cfg *driver.QueueConfig) string {
 
 // sameQueueConfig reports whether an existing queue's stored attributes match
 // the incoming CreateQueue config, which is what makes CreateQueue idempotent
-// (identical re-create returns the existing URL). The sole compatibility
-// exception treats an omitted maximum size as matching the legacy 256 KiB
-// default so queues restored from older snapshots remain re-creatable by name.
+// (identical re-create returns the existing URL).
 func sameQueueConfig(existing *queueData, cfg *driver.QueueConfig) bool {
 	maxSize, retention := queueSizeDefaults(cfg)
-	maxSizeMatches := existing.maxMessageSize == maxSize ||
-		(cfg.MaxMessageSize == 0 && existing.maxMessageSize == legacyDefaultMaxMessageSize)
 
 	return existing.info.FIFO == cfg.FIFO &&
 		existing.visibilityTimeout == resolveVisibilityTimeout(cfg) &&
-		maxSizeMatches &&
+		existing.maxMessageSize == maxSize &&
 		existing.messageRetention == retention &&
 		existing.delaySeconds == cfg.DelaySeconds &&
 		existing.receiveWaitTime == cfg.ReceiveMessageWaitTimeSeconds &&
