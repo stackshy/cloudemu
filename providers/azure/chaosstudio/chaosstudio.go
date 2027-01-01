@@ -147,6 +147,8 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Experiment, 
 }
 
 // Delete removes the resource, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
 	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Chaos/experiments", name)
 

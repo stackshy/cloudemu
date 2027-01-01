@@ -2,11 +2,11 @@
 // (Microsoft.Chaos/experiments). Real armchaos / go-azure-sdk experiments client
 // requests hit this handler the same way they hit management.azure.com.
 //
-// Real Azure runs CreateOrUpdate/Delete as long-running operations; the emulator
-// completes them synchronously (sync-200/201) with provisioningState=Succeeded,
-// so there is no LRO plumbing to wire. This is the ARM control plane only: no
-// faults are injected, and the targets/capabilities resources nested under other
-// providers are out of scope.
+// Real Azure runs CreateOrUpdate/Delete as long-running operations. The emulator
+// finishes both at once: a create answers with provisioningState=Succeeded, a
+// delete with 202 and the poll URL of the finished operation. This is the ARM
+// control plane only: no faults are injected, and the targets/capabilities
+// resources nested under other providers are out of scope.
 package chaosstudio
 
 import (
@@ -150,20 +150,13 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The experiments client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	// The experiments client accepts only 202 for a delete.
+	azurearm.WriteAsyncDelete(w, r)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

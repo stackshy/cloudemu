@@ -87,6 +87,19 @@ func AcceptAsync(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(retryAfterHeader, "0")
 }
 
+// WriteAsyncDelete answers a DELETE that ARM runs as a long-running operation:
+// 202 with the poll URL of the operation the call started. A call that started
+// none, as for a resource that was not there, is a finished delete: 204.
+func WriteAsyncDelete(w http.ResponseWriter, r *http.Request) {
+	if _, ok := opdriver.SlotFrom(r.Context()).Operation(); !ok {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	AcceptAsync(w, r)
+	w.WriteHeader(http.StatusAccepted)
+}
+
 // armCase returns the poll path of op, whose name is in lower case, in the
 // spelling ARM sends. The resource provider answers in camel case, ARM itself
 // (/subscriptions/{sub}/operationresults/{id}) in lower case.
