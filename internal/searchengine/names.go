@@ -51,6 +51,7 @@ const (
 	paramDocValues       = "doc_values"
 	paramQuoteAnalyzer   = "search_quote_analyzer"
 	paramMeta            = "meta"
+	paramStore           = "store"
 	paramNorms           = "norms"
 	paramScalingFactor   = "scaling_factor"
 

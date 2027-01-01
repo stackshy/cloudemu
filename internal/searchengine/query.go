@@ -3,6 +3,7 @@ package searchengine
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -171,8 +172,8 @@ func readBoost(body map[string]any) (float64, error) {
 }
 
 func parseBoost(s string) (float64, error) {
-	b, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	b, err := strconv.ParseFloat(s, 32)
+	if err != nil || math.IsNaN(b) || math.IsInf(b, 0) {
 		return 0, parsing("failed to parse [boost] value [%s]", s)
 	}
 
@@ -647,7 +648,7 @@ func (q *queryCompiler) bound(f *field, v any, roundUp bool) (number, error) {
 		return intNumber(ms), nil
 	}
 
-	n, why := f.parseNumber(s, false)
+	n, why := f.parseNumber(numberText(v), false)
 	if why != "" {
 		return number{}, q.x.shardError("failed to create query: %s", why)
 	}

@@ -345,42 +345,6 @@ func TestSnapshotKeepsIndexesAndWindows(t *testing.T) {
 	}
 }
 
-// A snapshot of a build without a data plane has no cluster in its domains.
-func TestRestoreDomainWithoutCluster(t *testing.T) {
-	src, dst := newMock(t), newMock(t)
-	ctx := context.Background()
-
-	createDomain(t, src, "dom")
-
-	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var all map[string]json.RawMessage
-	if err := json.Unmarshal(raw.State, &all); err != nil {
-		t.Fatal(err)
-	}
-
-	domains := map[string]map[string]json.RawMessage{}
-
-	if err := json.Unmarshal(all["domains"], &domains); err != nil || domains["dom"]["cluster"] == nil {
-		t.Fatalf("domains = %s, %v", all["domains"], err)
-	}
-
-	delete(domains["dom"], "cluster")
-
-	if raw.State, err = json.Marshal(map[string]any{"domains": domains}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := dst.Restore(ctx, raw); err != nil {
-		t.Fatal(err)
-	}
-
-	putDoc(t, dst, "dom", "i", "1", `{"a":1}`)
-}
-
 func TestDomainRaces(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	m := opensearch.New(config.NewOptions(config.WithClock(clock)))

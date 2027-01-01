@@ -37,15 +37,34 @@ func (n number) compare(o number) int {
 		return cmp.Compare(n.i, o.i)
 	}
 
-	return cmp.Compare(n.f, o.f)
+	return compareFloats(n.f, o.f)
 }
 
-func (n number) json() any {
-	if n.isInt {
-		return n.i
+// compareFloats orders -0.0 before 0.0, as the index does.
+func compareFloats(a, b float64) int {
+	if a == 0 && b == 0 {
+		return cmp.Compare(math.Copysign(1, a), math.Copysign(1, b))
 	}
 
-	return n.f
+	return cmp.Compare(a, b)
+}
+
+// infinity is how JSON carries an infinite sort value.
+const infinity = "Infinity"
+
+func (n number) json() any {
+	switch {
+	case n.isInt:
+		return n.i
+	case math.IsInf(n.f, 1):
+		return infinity
+	case math.IsInf(n.f, -1):
+		return "-" + infinity
+	case n.f == 0 && math.Signbit(n.f):
+		return json.Number("-0.0") // "-0" is a whole number, which has no sign
+	default:
+		return n.f
+	}
 }
 
 // exact writes n so that it reads back as the same number.
@@ -152,6 +171,10 @@ func (e *extraction) object(src map[string]any, prefix string, parent object, de
 
 	for _, k := range slices.Sorted(maps.Keys(src)) {
 		if strings.Trim(k, ".") == "" || strings.HasPrefix(k, ".") || strings.HasSuffix(k, ".") {
+			if e.restoring {
+				continue // stored where the mapping did not look at the name
+			}
+
 			return mapperParsing("failed to parse: field name [%s] is not valid", k)
 		}
 
@@ -432,11 +455,14 @@ func (f *field) index(values []any, id string) (*fieldData, error) {
 // exists reports whether the index knows that the document has the field. pos is
 // the position after its last text value, zero without one.
 func (f *field) exists(fd *fieldData, pos int) bool {
-	if f.kind == kindText {
-		return pos > 0 && !f.notIndexed
+	switch f.kind {
+	case kindText:
+		return pos > 0 && (!f.notIndexed || (f.stored && f.noNorms))
+	case kindBoolean:
+		return len(fd.tokens) > 0
+	default:
+		return len(fd.tokens)+len(fd.nums) > 0 && (!f.notIndexed || !f.noDocValues || f.stored)
 	}
-
-	return len(fd.tokens)+len(fd.nums) > 0
 }
 
 // checkTerms rejects a term that is too long for the index.
@@ -507,7 +533,7 @@ func (f *field) indexNumber(fd *fieldData, v any) string {
 		return s + " cannot be converted to " + f.javaType() + " without data loss"
 	}
 
-	n, why := f.parseNumber(s, true)
+	n, why := f.parseNumber(numberText(v), true)
 	if why == "" {
 		fd.nums = append(fd.nums, n)
 	}
@@ -607,11 +633,21 @@ func wholePart(s string, v float64) (whole int64, fraction, ok bool) {
 	return n.Int64(), !r.IsInt(), n.IsInt64()
 }
 
+// numberText is the text of a number. Only a string or a decimal holds a
+// negative zero.
+func numberText(v any) string {
+	if v == json.Number("-0") {
+		return "0"
+	}
+
+	return scalarString(v)
+}
+
 // parseNumber parses s for a numeric field. With truncate set a decimal is cut
 // to an integer field's value, as indexing does; a query keeps it.
 func (f *field) parseNumber(s string, truncate bool) (n number, why string) {
-	v, err := strconv.ParseFloat(s, 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || strings.ContainsAny(s, "xX_") {
+	v, ok := parseDecimal(s)
+	if !ok {
 		return number{}, "For input string: " + strconv.Quote(s)
 	}
 
@@ -619,17 +655,26 @@ func (f *field) parseNumber(s string, truncate bool) (n number, why string) {
 		return f.cut(v, s, truncate)
 	}
 
-	switch {
-	case f.kind == kindFloat:
+	switch f.kind {
+	case kindFloat:
 		v = float64(float32(v))
 		if math.IsInf(v, 0) {
 			return number{}, "[float] supports only finite values, but got [" + s + "]"
 		}
-	case f.kind == kindScaledFloat && truncate:
-		v = f.scaled(v)
+	case kindScaledFloat:
+		if truncate || v == 0 {
+			v = f.scaled(v)
+		}
 	}
 
 	return number{f: v}, ""
+}
+
+// parseDecimal parses a finite number that is written as a decimal.
+func parseDecimal(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(s, 64)
+
+	return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && !strings.ContainsAny(s, "xX_")
 }
 
 // cut turns the decimal s, whose value is about v, into the value of an integer
@@ -663,6 +708,10 @@ func (f *field) scaled(v float64) float64 {
 	whole := math.Floor(v)
 	if v-whole >= half {
 		whole++
+	}
+
+	if whole == 0 {
+		return 0 // not the negative one
 	}
 
 	return min(max(whole, math.MinInt64), math.MaxInt64) / f.scalingFactor

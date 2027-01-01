@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -188,7 +189,7 @@ func (r *SearchRequest) flag(k string, v any) (err error) {
 	case "min_score":
 		r.hasMinScore = true
 
-		if r.minScore, err = strconv.ParseFloat(scalarString(v), 64); err != nil {
+		if r.minScore, err = strconv.ParseFloat(scalarString(v), 32); err != nil {
 			return parsing("failed to parse [min_score] value [%s]", scalarString(v))
 		}
 	case "timeout":
@@ -326,6 +327,10 @@ func (v View) match(x *Index, hits []scored, m matcher, req *SearchRequest) ([]s
 
 		if !ok || (req.hasMinScore && score < req.minScore) {
 			continue
+		}
+
+		if math.IsInf(score, 0) || math.IsNaN(score) {
+			return nil, driver.Unsupported("a score that does not fit a 32-bit float")
 		}
 
 		h := scored{x: x, doc: d, score: score}

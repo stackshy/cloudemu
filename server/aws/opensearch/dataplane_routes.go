@@ -47,8 +47,9 @@ const (
 	fieldError   = "error"
 	fieldStatus  = "status"
 
-	paramTrue  = "true"
-	paramFalse = "false"
+	paramTrue    = "true"
+	paramFalse   = "false"
+	paramTimeout = "timeout"
 )
 
 // routeKey is the shape of a path: the API with or without an index and an ID.
@@ -147,7 +148,7 @@ func parseClusterRoute(segs []string) (key routeKey, index string) {
 // have no effect here, since every operation completes at once.
 func commonParams() map[string][]string {
 	return map[string][]string{
-		"pretty": nil, "human": nil, "error_trace": nil, "filter_path": nil, "timeout": nil, "master_timeout": nil,
+		"pretty": nil, "human": nil, "error_trace": nil, "filter_path": nil, paramTimeout: nil, "master_timeout": nil,
 		"cluster_manager_timeout": nil,
 	}
 }
@@ -400,7 +401,7 @@ func (c *call) searchBody() ([]byte, error) {
 		}
 	}
 
-	for _, name := range []string{"from", "size", "track_total_hits", "version", "seq_no_primary_term", "track_scores"} {
+	for _, name := range []string{"from", "size", "track_total_hits", "version", "seq_no_primary_term", "track_scores", paramTimeout} {
 		if c.query.Has(name) {
 			body[name] = queryValue(c.query.Get(name))
 		}

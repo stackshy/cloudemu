@@ -275,6 +275,7 @@ func TestSearchAfterHasTheTypeOfTheField(t *testing.T) {
 	}{
 		{"d", `"now"`, cerrors.Internal, "illegal_state_exception"}, {"d", `"now-1d"`, cerrors.Internal, "illegal_state_exception"},
 		{"d", `"86400000"`, cerrors.InvalidArgument, illegalArgument}, {"i", `"2.5"`, cerrors.InvalidArgument, illegalArgument},
+		{"i", `"2147483648"`, cerrors.InvalidArgument, illegalArgument},
 		{"l", `"x"`, cerrors.InvalidArgument, illegalArgument}, {"f", `1e39`, cerrors.InvalidArgument, illegalArgument},
 	} {
 		_, err := c.Search("i", []byte(`{"sort":["`+tt.field+`"],"search_after":[`+tt.after+`]}`), ResolveOptions{})

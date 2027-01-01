@@ -48,6 +48,7 @@ type field struct {
 	unsupported     string
 	notIndexed      bool
 	noDocValues     bool
+	stored          bool
 	fielddata       bool // a text field that can be sorted on
 	ignoreAbove     int  // in UTF-16 units
 	nullValue       any
@@ -400,7 +401,7 @@ func (c *compiler) param(f *field, name, k string, v any) error {
 	s := scalarString(v)
 
 	switch k {
-	case paramDocValues, "store", paramMeta, paramGlobalOrdinals, paramFielddata, "term_vector", "index_prefixes",
+	case paramDocValues, paramStore, paramMeta, paramGlobalOrdinals, paramFielddata, "term_vector", "index_prefixes",
 		"index_phrases", "fielddata_frequency_filter", paramCoerce, paramNorms, keyIndex, paramIgnoreMalformed:
 		f.flag(k, s)
 	case keyAnalyzer, paramSearchAnalyzer, paramQuoteAnalyzer:
@@ -448,6 +449,8 @@ func (f *field) flag(k, s string) {
 		f.notIndexed = s == dynamicFalse
 	case paramDocValues:
 		f.noDocValues = s == dynamicFalse
+	case paramStore:
+		f.stored = s == dynamicTrue
 	case paramFielddata:
 		f.fielddata = f.kind == kindText && s == dynamicTrue
 	case paramNorms:

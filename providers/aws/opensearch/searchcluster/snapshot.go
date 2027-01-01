@@ -3,6 +3,7 @@ package searchcluster
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -112,6 +113,9 @@ func (ds *docSnapshot) source() json.RawMessage {
 	return ds.Source
 }
 
+// errNullIndex reports a snapshot that was edited by hand.
+var errNullIndex = errors.New("searchcluster: parse snapshot: an index is null")
+
 // Restore replaces the cluster's state with a snapshot.
 func (c *Cluster) Restore(raw json.RawMessage) error {
 	v, err := searchengine.Decode(raw)
@@ -131,6 +135,10 @@ func (c *Cluster) Restore(raw json.RawMessage) error {
 	indexes := make(map[string]*index, len(snap.Indexes))
 
 	for i, s := range snap.Indexes {
+		if s == nil {
+			return errNullIndex
+		}
+
 		g, _ := list[i].(map[string]any)
 		s.Mapping, _ = g["mapping"].(map[string]any)
 

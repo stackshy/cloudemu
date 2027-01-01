@@ -207,12 +207,12 @@ func (q *queryCompiler) matchText(f *field, params map[string]any, boost float64
 		return nil, err
 	case len(terms) == 0:
 		return matchNone, nil
-	case len(terms) > maxClauseCount:
-		return nil, q.x.shardError("failed to create query: maxClauseCount is set to %d", maxClauseCount)
 	case phrase && len(terms) > 1:
-		q.last = clauseShape{leaves: 1}
+		q.last = clauseShape{leaves: 1} // one clause, however many terms it has
 
 		return q.phrase(f, terms, boost), nil
+	case len(terms) > maxClauseCount:
+		return nil, q.x.shardError("failed to create query: maxClauseCount is set to %d", maxClauseCount)
 	default:
 		q.last = termsShape(distinct(terms), need, boost)
 

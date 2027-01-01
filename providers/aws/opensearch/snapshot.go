@@ -49,9 +49,8 @@ type domainSnapshot struct {
 	ReadyAt  time.Time                    `json:"readyAt,omitzero"`
 	DeleteAt time.Time                    `json:"deleteAt,omitzero"`
 	SampleAt time.Time                    `json:"metricsSampleAt,omitzero"`
-	// Cluster is the domain's indexes and documents. A snapshot from a build
-	// without a data plane has none.
-	Cluster json.RawMessage `json:"cluster,omitempty"`
+	// Cluster is the domain's indexes and documents.
+	Cluster json.RawMessage `json:"cluster"`
 }
 
 // Snapshot captures the mock's entire state as JSON, the documents of every
@@ -130,7 +129,7 @@ func (m *Mock) snapshotStores(snap *opensearchSnapshot) error {
 // records hold) is preserved, so a restore is transparent to clients.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap opensearchSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("opensearch: parse snapshot: %w", err)
 	}
 
@@ -165,10 +164,8 @@ func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) error {
 		}
 
 		cluster := searchcluster.New(m.opts.Clock)
-		if len(ds.Cluster) > 0 {
-			if err := cluster.Restore(ds.Cluster); err != nil {
-				return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
-			}
+		if err := cluster.Restore(ds.Cluster); err != nil {
+			return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
 		}
 
 		m.clusters[name] = cluster

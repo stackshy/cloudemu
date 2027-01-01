@@ -151,7 +151,8 @@ func (k *sortKey) order(s string) error {
 	return nil
 }
 
-// sortValue is the value of one document for one sort key.
+// sortValue is the value of one document for one sort key. Only a text can be
+// missing: a number then has the value of boundSort.missing.
 type sortValue struct {
 	missing bool
 	isText  bool
@@ -195,9 +196,10 @@ func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
 		case f == nil && k.unmappedType == "":
 			return nil, x.shardError("No mapping found for [%s] in order to sort on", k.field)
 		case f == nil:
-			out = append(out, boundSort{key: k, kind: k.unmappedType, formats: defaultDateFormat})
-
-			continue
+			var err error
+			if f, err = x.unmapped(k.unmappedType); err != nil {
+				return nil, err
+			}
 		}
 
 		if err := x.sortable(f); err != nil {
@@ -208,6 +210,22 @@ func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
 	}
 
 	return out, nil
+}
+
+// unmapped is the field a sort uses for an unmapped_type.
+func (x *Index) unmapped(kind string) (*field, error) {
+	if kind == "string" {
+		kind = kindKeyword
+	}
+
+	switch searchable, known := kindSupport(kind); {
+	case !known:
+		return nil, x.shardFailure(typeIllegalArgument, "No mapper found for type [%s]", kind)
+	case !searchable:
+		return nil, driver.Unsupported("the sort option [unmapped_type: %s]", kind)
+	}
+
+	return &field{name: "__anonymous_" + kind, kind: kind, formats: defaultDateFormat}, nil
 }
 
 // sortable refuses a sort on a field without sortable values.
@@ -241,7 +259,7 @@ func (b *boundSort) value(h *scored) sortValue {
 
 	fd := h.doc.Fields[b.key.field]
 	if fd == nil || len(fd.tokens)+len(fd.nums) == 0 {
-		return sortValue{missing: true}
+		return b.missing()
 	}
 
 	if len(fd.nums) > 0 {
@@ -258,6 +276,34 @@ func (b *boundSort) value(h *scored) sortValue {
 	default:
 		return sortValue{num: intNumber(0)}
 	}
+}
+
+// missing is the sort value of a document without the field. For a number it is
+// the smallest or the largest value of its type, which sorts it first or last.
+func (b *boundSort) missing() sortValue {
+	smallest := b.key.missingFirst != b.key.desc
+
+	switch b.kind {
+	case kindText, kindKeyword:
+		return sortValue{missing: true}
+	case kindFloat, kindDouble, kindScaledFloat:
+		if smallest {
+			return sortValue{num: number{f: math.Inf(-1)}}
+		}
+
+		return sortValue{num: number{f: math.Inf(1)}}
+	}
+
+	lo, hi := int64(math.MinInt32), int64(math.MaxInt32)
+	if b.kind == kindLong || b.kind == kindDate {
+		lo, hi = math.MinInt64, math.MaxInt64
+	}
+
+	if smallest {
+		return sortValue{num: intNumber(lo)}
+	}
+
+	return sortValue{num: intNumber(hi)}
 }
 
 func (b *boundSort) largest() bool {
@@ -291,7 +337,7 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 	case a.isText:
 		c = cmp.Compare(a.text, b.text)
 	case k.wide:
-		c = cmp.Compare(a.num.f, b.num.f)
+		c = compareFloats(a.num.f, b.num.f)
 	default:
 		c = a.num.compare(b.num)
 	}
@@ -375,7 +421,7 @@ func (h *scored) reached(sorts []boundSort, cursor []sortValue) bool {
 func (v View) cursorValue(b *boundSort, raw any) (sortValue, error) {
 	switch {
 	case raw == nil:
-		return sortValue{missing: true}, nil
+		return b.missing(), nil
 	case b.kind == kindKeyword || b.kind == kindText:
 		return sortValue{isText: true, text: scalarString(raw)}, nil
 	case b.kind == kindDate && !isNumber(raw):
@@ -410,24 +456,22 @@ func isNumber(v any) bool {
 }
 
 // cursorNumber converts a number, or a string that holds one. A JSON decimal is
-// cut for a field of whole numbers. A string must fit the type; only a long
-// takes a decimal, rounded down.
+// cut for a field of whole numbers.
 func cursorNumber(b *boundSort, raw any) (sortValue, error) {
 	s := scalarString(raw)
 	num := field{kind: cursorKind(b)}
 
-	_, _, whole := intBounds(num.kind)
-	if whole && !isNumber(raw) {
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return sortValue{num: intNumber(n)}, nil
-		}
-
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil || num.kind != kindLong {
+	n, ok := number{}, false
+	if _, _, whole := intBounds(num.kind); !whole {
+		n, ok = infinite(s)
+	} else if !isNumber(raw) {
+		if n, ok = wholeCursor(s, num.kind); !ok {
 			return sortValue{}, badCursor(b)
 		}
+	}
 
-		s = strconv.FormatFloat(math.Floor(f), 'f', -1, 64)
+	if ok {
+		return sortValue{num: n}, nil
 	}
 
 	n, why := num.parseNumber(s, true)
@@ -438,6 +482,41 @@ func cursorNumber(b *boundSort, raw any) (sortValue, error) {
 	return sortValue{num: n}, nil
 }
 
+// infinite reads the infinity that stands for a missing decimal.
+func infinite(s string) (number, bool) {
+	switch s {
+	case infinity:
+		return number{f: math.Inf(1)}, true
+	case "-" + infinity:
+		return number{f: math.Inf(-1)}, true
+	default:
+		return number{}, false
+	}
+}
+
+// wholeCursor reads a string for a field of whole numbers. It must fit the type;
+// only a long takes a decimal, rounded down and cut to its range.
+func wholeCursor(s, kind string) (number, bool) {
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+		lo, hi, _ := intBounds(kind)
+
+		return intNumber(n), n >= lo && n <= hi
+	}
+
+	f, err := strconv.ParseFloat(s, 64)
+
+	switch {
+	case err != nil || kind != kindLong || math.IsNaN(f):
+		return number{}, false
+	case f >= math.MaxInt64:
+		return intNumber(math.MaxInt64), true
+	case f <= math.MinInt64:
+		return intNumber(math.MinInt64), true
+	default:
+		return intNumber(int64(math.Floor(f))), true
+	}
+}
+
 // cursorKind is the numeric type a cursor value gets.
 func cursorKind(b *boundSort) string {
 	switch {
@@ -445,7 +524,7 @@ func cursorKind(b *boundSort) string {
 		return kindFloat
 	case b.kind == kindDate:
 		return kindLong
-	case b.key.field == sortDoc, b.kind == kindBoolean:
+	case b.key.field == sortDoc, slices.Contains([]string{kindBoolean, kindShort, kindByte}, b.kind):
 		return kindInteger
 	case b.kind == kindScaledFloat:
 		return kindDouble
