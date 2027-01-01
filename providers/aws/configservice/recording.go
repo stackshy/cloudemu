@@ -254,7 +254,8 @@ func (m *Mock) storeItem(key string, item *driver.ConfigurationItem) {
 // strictly increasing per resource so history stays ordered when two changes
 // share a clock reading.
 func (m *Mock) stamp(key string, item *driver.ConfigurationItem) {
-	item.CaptureTime = m.now()
+	// The API carries times in milliseconds, so a caller can send this one back.
+	item.CaptureTime = m.now().Truncate(time.Millisecond)
 
 	if item.AccountID == "" {
 		item.AccountID = m.opts.AccountID

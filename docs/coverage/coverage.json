@@ -8451,6 +8451,10 @@
         "name": "BatchGetResourceConfig"
       },
       {
+        "name": "CheckAggregateResourceSource",
+        "doc": "CheckAggregateResourceSource returns an error when the aggregator has"
+      },
+      {
         "name": "DeleteAggregationAuthorization"
       },
       {

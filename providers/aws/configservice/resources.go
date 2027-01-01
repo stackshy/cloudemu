@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -129,8 +128,7 @@ func windowItems(past []driver.ConfigurationItem, w driver.HistoryWindow) []driv
 	out := make([]driver.ConfigurationItem, 0, len(past))
 
 	for i := range past {
-		// The API carries times in milliseconds.
-		at := past[i].CaptureTime.Truncate(time.Millisecond)
+		at := past[i].CaptureTime
 		if (!w.Earlier.IsZero() && at.Before(w.Earlier)) || (!w.Later.IsZero() && at.After(w.Later)) {
 			continue
 		}

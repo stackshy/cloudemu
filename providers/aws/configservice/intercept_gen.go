@@ -73,6 +73,19 @@ func (a *API) BatchGetResourceConfig(ctx context.Context, keys []driver.Resource
 		})
 }
 
+func (a *API) CheckAggregateResourceSource(ctx context.Context, aggregatorName string, key *driver.ResourceKey) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckAggregateResourceSource(ctx, aggregatorName, key)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "configservice", Native: a.native, Operation: "CheckAggregateResourceSource", CanFail: true},
+		func() map[string]any { return map[string]any{"aggregatorName": aggregatorName, "key": key} },
+		func(ctx context.Context) error { return a.Mock.CheckAggregateResourceSource(ctx, aggregatorName, key) })
+}
+
 func (a *API) DeleteAggregationAuthorization(ctx context.Context, authAccountID string, authRegion string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

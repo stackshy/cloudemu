@@ -1744,6 +1744,7 @@ services/compute/driver.VolumeModifier.ModifyVolume(context.Context, ModifyVolum
 services/configservice/driver.Config.AssociateResourceTypes(context.Context, string, []string) (ConfigurationRecorder, error)
 services/configservice/driver.Config.BatchGetAggregateResourceConfig(context.Context, string, []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
 services/configservice/driver.Config.BatchGetResourceConfig(context.Context, []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
+services/configservice/driver.Config.CheckAggregateResourceSource(context.Context, string, *ResourceKey) error
 services/configservice/driver.Config.DeleteAggregationAuthorization(context.Context, string, string) error
 services/configservice/driver.Config.DeleteConfigRule(context.Context, string) error
 services/configservice/driver.Config.DeleteConfigurationAggregator(context.Context, string) error

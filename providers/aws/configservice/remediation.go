@@ -31,7 +31,7 @@ func (m *Mock) PutRemediationConfigurations(
 			return nil, noSuchConfigRule(cfgs[i].ConfigRuleName)
 		}
 
-		if rd.rule.CreatedBy != "" {
+		if rd.packOwned() {
 			return nil, invalidParameter("the rule %q belongs to %s, and its remediation cannot be changed",
 				cfgs[i].ConfigRuleName, rd.rule.CreatedBy)
 		}
@@ -77,8 +77,16 @@ func (m *Mock) DescribeRemediationConfigurations(
 	return out, nil
 }
 
-// DeleteRemediationConfiguration removes remediation for a rule.
+// DeleteRemediationConfiguration removes remediation for a rule, unless a
+// conformance pack deployed it.
 func (m *Mock) DeleteRemediationConfiguration(_ context.Context, ruleName, _ string) error {
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
+	if rd, ok := m.rules.Get(ruleName); ok && rd.packOwned() && m.remediation.Has(ruleName) {
+		return packOwned(ruleName)
+	}
+
 	if !m.remediation.Delete(ruleName) {
 		return noSuchRemediationConfig(ruleName)
 	}

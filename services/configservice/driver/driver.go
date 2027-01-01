@@ -114,6 +114,9 @@ type Config interface {
 		ctx context.Context, aggregatorName string, page Page,
 	) (total int64, counts []ResourceCount, next string, err error)
 	GetAggregateResourceConfig(ctx context.Context, aggregatorName, resourceType, resourceID string) (*ConfigurationItem, error)
+	// CheckAggregateResourceSource returns an error when the aggregator has
+	// nothing from the source that key names.
+	CheckAggregateResourceSource(ctx context.Context, aggregatorName string, key *ResourceKey) error
 	BatchGetAggregateResourceConfig(ctx context.Context, aggregatorName string, keys []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
 	ListAggregateDiscoveredResources(ctx context.Context, aggregatorName, resourceType string, page Page) ([]ResourceKey, string, error)
 	SelectAggregateResourceConfig(ctx context.Context, aggregatorName, expression string, page Page) ([]string, string, error)

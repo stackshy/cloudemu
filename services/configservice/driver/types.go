@@ -381,6 +381,10 @@ type ResourceKey struct {
 	// part of the identity. DeletionTime is zero unless the resource was deleted.
 	ResourceName string
 	DeletionTime time.Time
+	// SourceAccountID and SourceRegion name the source in the aggregate calls.
+	// A key without them is about this account and Region.
+	SourceAccountID string
+	SourceRegion    string
 }
 
 // ResourceCount is the number of discovered resources of a type, or of a group

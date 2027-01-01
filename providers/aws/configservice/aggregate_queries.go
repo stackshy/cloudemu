@@ -234,6 +234,34 @@ func (m *Mock) groupCounts(key string, total int64, byType []driver.ResourceCoun
 	return []driver.ResourceCount{{GroupName: name, Count: total}}
 }
 
+func notDiscovered(resourceType, resourceID string) error {
+	return tagged(driver.ExResourceNotDiscovered, notFoundCode, "resource %s/%s has not been discovered", resourceType, resourceID)
+}
+
+// isLocal reports whether key is about this account and Region, the only source
+// an aggregator has here.
+func (m *Mock) isLocal(key *driver.ResourceKey) bool {
+	if key.SourceAccountID == "" && key.SourceRegion == "" {
+		return true
+	}
+
+	return key.SourceAccountID == m.opts.AccountID && key.SourceRegion == m.opts.Region
+}
+
+// CheckAggregateResourceSource refuses a key of another account or Region,
+// where the aggregator discovered nothing.
+func (m *Mock) CheckAggregateResourceSource(_ context.Context, aggregatorName string, key *driver.ResourceKey) error {
+	if !m.aggregators.Has(aggregatorName) {
+		return noSuchAggregator(aggregatorName)
+	}
+
+	if !m.isLocal(key) {
+		return notDiscovered(key.ResourceType, key.ResourceID)
+	}
+
+	return nil
+}
+
 // GetAggregateResourceConfig returns a locally-recorded resource item, gated on
 // the local source being authorized.
 func (m *Mock) GetAggregateResourceConfig(
@@ -244,15 +272,9 @@ func (m *Mock) GetAggregateResourceConfig(
 		return nil, err
 	}
 
-	if !authorized {
-		return nil, tagged(driver.ExResourceNotDiscovered, notFoundCode,
-			"resource %s/%s has not been discovered", resourceType, resourceID)
-	}
-
 	item, ok := m.resources.Get(resourceKey(resourceType, resourceID))
-	if !ok {
-		return nil, tagged(driver.ExResourceNotDiscovered, notFoundCode,
-			"resource %s/%s has not been discovered", resourceType, resourceID)
+	if !authorized || !ok {
+		return nil, notDiscovered(resourceType, resourceID)
 	}
 
 	out := copyItem(item)
@@ -261,7 +283,8 @@ func (m *Mock) GetAggregateResourceConfig(
 }
 
 // BatchGetAggregateResourceConfig returns local items for the requested keys,
-// gated on the local source being authorized.
+// gated on the local source being authorized. A key of another source is
+// unprocessed.
 func (m *Mock) BatchGetAggregateResourceConfig(
 	ctx context.Context, aggregatorName string, keys []driver.ResourceKey,
 ) (found []driver.ConfigurationItem, unprocessed []driver.ResourceKey, err error) {
@@ -276,7 +299,19 @@ func (m *Mock) BatchGetAggregateResourceConfig(
 		return nil, append([]driver.ResourceKey(nil), keys...), nil
 	}
 
-	return m.batchGet(keys)
+	local := make([]driver.ResourceKey, 0, len(keys))
+
+	for i := range keys {
+		if m.isLocal(&keys[i]) {
+			local = append(local, keys[i])
+		} else {
+			unprocessed = append(unprocessed, keys[i])
+		}
+	}
+
+	found, missing, err := m.batchGet(local)
+
+	return found, append(unprocessed, missing...), err
 }
 
 // ListAggregateDiscoveredResources lists local resource keys, gated on the local

@@ -24,7 +24,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [CloudWatchLogs](./cloudwatchlogs.md): 17 operations
 - [CodeArtifact](./codeartifact.md): 15 operations
 - [Cognito](./cognito.md): 50 operations
-- [Config](./config.md): 103 operations
+- [Config](./config.md): 104 operations
 - [CostExplorer](./costexplorer.md): 7 operations
 - [DynamoDB](./dynamodb.md): 24 operations
 - [EC2](./ec2.md): 37 operations

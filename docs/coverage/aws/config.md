@@ -3,11 +3,12 @@
 
 This page lists what CloudEmu can do for Config on AWS. In Go, it is the interface `driver.Config` of the `configservice` service. See also [all AWS services](./README.md).
 
-## Operations (103)
+## Operations (104)
 
 - `AssociateResourceTypes`: Recorder resource-type association.
 - `BatchGetAggregateResourceConfig`
 - `BatchGetResourceConfig`
+- `CheckAggregateResourceSource`: CheckAggregateResourceSource returns an error when the aggregator has
 - `DeleteAggregationAuthorization`
 - `DeleteConfigRule`
 - `DeleteConfigurationAggregator`

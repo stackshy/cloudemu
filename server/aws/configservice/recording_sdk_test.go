@@ -20,6 +20,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -42,22 +43,30 @@ type world struct {
 	sns    *sns.Client
 	sqs    *sqs.Client
 	bus    *eventbridge.Client
+	iam    *iam.Client
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 
+	return newWorldIn(t, "us-east-1")
+}
+
+func newWorldIn(t *testing.T, region string) *world {
+	t.Helper()
+
 	// A time with milliseconds, which a response has to keep.
 	clock := config.NewFakeClock(time.Date(2026, 3, 4, 5, 6, 7, 123456789, time.UTC))
-	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(clock))))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(clock), config.WithRegion(region))))
 	t.Cleanup(ts.Close)
 
-	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
+	cfg := sdkconfig.AWS(ts.URL, region, "test", "test", "")
 
 	return &world{
 		url: ts.URL, config: cfgsdk.NewFromConfig(cfg), ec2: ec2.NewFromConfig(cfg),
 		s3:  s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true }),
 		sns: sns.NewFromConfig(cfg), sqs: sqs.NewFromConfig(cfg), bus: eventbridge.NewFromConfig(cfg),
+		iam: iam.NewFromConfig(cfg),
 	}
 }
 
@@ -571,4 +580,69 @@ func TestSDKAggregateIdentifiersOfOtherSources(t *testing.T) {
 
 	in.ResourceIdentifier = &local
 	must(w.config.GetAggregateResourceConfig(ctx, in))(t)
+}
+
+func TestSDKDetailsRefuseInsufficientData(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+	must(w.config.PutConfigRule(ctx, managedRule("r", "S3_BUCKET_VERSIONING_ENABLED")))(t)
+
+	byRule := &cfgsdk.GetComplianceDetailsByConfigRuleInput{ConfigRuleName: aws.String("r")}
+	byResource := &cfgsdk.GetComplianceDetailsByResourceInput{ResourceType: aws.String("AWS::S3::Bucket"), ResourceId: aws.String("cfg-logs")}
+
+	if n := len(must(w.config.GetComplianceDetailsByConfigRule(ctx, byRule))(t).EvaluationResults); n != 1 {
+		t.Errorf("%d results by rule, want 1", n)
+	}
+
+	if n := len(must(w.config.GetComplianceDetailsByResource(ctx, byResource))(t).EvaluationResults); n != 1 {
+		t.Errorf("%d results by resource, want 1", n)
+	}
+
+	byRule.ComplianceTypes = []cfgtypes.ComplianceType{cfgtypes.ComplianceTypeInsufficientData}
+	byResource.ComplianceTypes = byRule.ComplianceTypes
+
+	_, err := w.config.GetComplianceDetailsByConfigRule(ctx, byRule)
+	wantCode(t, err, "InvalidParameterValueException")
+
+	_, err = w.config.GetComplianceDetailsByResource(ctx, byResource)
+	wantCode(t, err, "InvalidParameterValueException")
+}
+
+func TestSDKRecordsIAMOnlyInOlderRegions(t *testing.T) {
+	ctx := context.Background()
+
+	for region, want := range map[string]int{"us-east-1": 1, "ap-south-2": 0} {
+		w := newWorldIn(t, region)
+		must(w.iam.CreateUser(ctx, &iam.CreateUserInput{UserName: aws.String("u")}))(t)
+		must(w.config.PutConfigurationRecorder(ctx, &cfgsdk.PutConfigurationRecorderInput{
+			ConfigurationRecorder: &cfgtypes.ConfigurationRecorder{
+				Name: aws.String("default"), RoleARN: aws.String("arn:aws:iam::123456789012:role/config"),
+				RecordingGroup: &cfgtypes.RecordingGroup{AllSupported: true, IncludeGlobalResourceTypes: true},
+			},
+		}))(t)
+		must(w.s3.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("cfg-logs"), CreateBucketConfiguration: location(region)}))(t)
+		must(w.config.PutDeliveryChannel(ctx, &cfgsdk.PutDeliveryChannelInput{DeliveryChannel: &cfgtypes.DeliveryChannel{
+			Name: aws.String("default"), S3BucketName: aws.String("cfg-logs"),
+		}}))(t)
+		must(w.config.StartConfigurationRecorder(ctx, &cfgsdk.StartConfigurationRecorderInput{
+			ConfigurationRecorderName: aws.String("default"),
+		}))(t)
+
+		found := must(w.config.ListDiscoveredResources(ctx, &cfgsdk.ListDiscoveredResourcesInput{
+			ResourceType: cfgtypes.ResourceTypeUser,
+		}))(t).ResourceIdentifiers
+		if len(found) != want {
+			t.Errorf("%s: %d IAM users recorded, want %d", region, len(found), want)
+		}
+	}
+}
+
+// location is the bucket configuration for a region: none in us-east-1.
+func location(region string) *s3types.CreateBucketConfiguration {
+	if region == "us-east-1" {
+		return nil
+	}
+
+	return &s3types.CreateBucketConfiguration{LocationConstraint: s3types.BucketLocationConstraint(region)}
 }

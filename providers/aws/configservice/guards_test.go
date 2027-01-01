@@ -2,6 +2,7 @@ package configservice
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,9 +88,83 @@ func TestPackRemediationCannotBeReplaced(t *testing.T) {
 		t.Errorf("replacing a pack remediation: %s", got)
 	}
 
+	if got := apiException(t, m.DeleteRemediationConfiguration(ctx, ssh, "")); got != driver.ExResourceInUse {
+		t.Errorf("deleting a pack remediation: %s", got)
+	}
+
 	rem, _ := m.DescribeRemediationConfigurations(ctx, []string{ssh})
 	if len(rem) != 1 || rem[0].TargetID != "AWS-DisablePublicAccessForSecurityGroup" {
 		t.Fatalf("remediation: %+v", rem)
+	}
+}
+
+func TestAggregateKeysOfOtherSources(t *testing.T) {
+	m, a, _ := newAccount(t)
+	ctx := context.Background()
+
+	a.set(securityGroup("sg-1", nil))
+	startRecorder(t, m, "")
+
+	if _, err := m.PutConfigurationAggregator(ctx, driver.ConfigurationAggregator{
+		Name:           "agg",
+		AccountSources: []driver.AccountAggregationSource{{AccountIDs: []string{m.opts.AccountID}, AllAwsRegions: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.PutAggregationAuthorization(ctx, m.opts.AccountID, m.opts.Region, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	key := func(account, region string) driver.ResourceKey {
+		return driver.ResourceKey{ResourceType: typeSecurityGroup, ResourceID: "sg-1", SourceAccountID: account, SourceRegion: region}
+	}
+	local, unnamed := key(m.opts.AccountID, m.opts.Region), key("", "")
+	otherAccount, otherRegion := key("999999999999", m.opts.Region), key(m.opts.AccountID, "eu-west-1")
+
+	found, rest, err := m.BatchGetAggregateResourceConfig(ctx, "agg", []driver.ResourceKey{local, otherAccount, otherRegion, unnamed})
+	if err != nil || len(found) != 2 || !slices.Equal(rest, []driver.ResourceKey{otherAccount, otherRegion}) {
+		t.Fatalf("found %d, unprocessed %+v, %v", len(found), rest, err)
+	}
+
+	for _, k := range []driver.ResourceKey{local, unnamed} {
+		if err := m.CheckAggregateResourceSource(ctx, "agg", &k); err != nil {
+			t.Errorf("source %q %q: %v", k.SourceAccountID, k.SourceRegion, err)
+		}
+	}
+
+	for _, k := range []driver.ResourceKey{otherAccount, otherRegion} {
+		if got := apiException(t, m.CheckAggregateResourceSource(ctx, "agg", &k)); got != driver.ExResourceNotDiscovered {
+			t.Errorf("source %q %q: %s", k.SourceAccountID, k.SourceRegion, got)
+		}
+	}
+
+	if got := apiException(t, m.CheckAggregateResourceSource(ctx, "nope", &local)); got != driver.ExNoSuchConfigurationAggregator {
+		t.Errorf("unknown aggregator: %s", got)
+	}
+}
+
+// A capture time is good as both ends of a window, also when the clock has more
+// than milliseconds.
+func TestHistoryWindowTakesTheCaptureTime(t *testing.T) {
+	m, a, clock := newAccount(t)
+	ctx := context.Background()
+
+	clock.Advance(123456789 * time.Nanosecond)
+	a.set(securityGroup("sg-1", nil))
+	startRecorder(t, m, "")
+
+	items, _, err := m.GetResourceConfigHistory(ctx, typeSecurityGroup, "sg-1", driver.Page{})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("history: %+v %v", items, err)
+	}
+
+	at := items[0].CaptureTime
+
+	got, _, err := m.GetResourceConfigHistory(ctx, typeSecurityGroup, "sg-1",
+		driver.Page{Filter: &driver.Filter{Window: driver.HistoryWindow{Earlier: at, Later: at}}})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("window at %s: %+v %v", at, got, err)
 	}
 }
 
