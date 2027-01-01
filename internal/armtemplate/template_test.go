@@ -210,6 +210,9 @@ func TestOutputCopyErrors(t *testing.T) {
 		"no count":        {`{"input":"x"}`, "must be an integer"},
 		"negative count":  {`{"count":-1,"input":"x"}`, "must not be negative"},
 		"too many":        {`{"count":801,"input":"x"}`, "must not exceed 800"},
+		"fraction":        {`{"count":2.5,"input":"x"}`, "must be an integer"},
+		"just below 0":    {`{"count":-0.5,"input":"x"}`, "must be an integer"},
+		"just above 800":  {`{"count":800.5,"input":"x"}`, "must be an integer"},
 		"failing input":   {`{"count":1,"input":"[parameters('nope')]"}`, "'nope' is not found"},
 		"index after end": {`{"count":1,"input":"[createArray('a')[copyIndex(1)]]"}`, "index"},
 	} {
