@@ -1,0 +1,17 @@
+# https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/status/
+status: 404
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 404,
+  "details": {
+    "kind": "configmaps",
+    "name": "x"
+  },
+  "kind": "Status",
+  "message": "configmaps \"x\" not found",
+  "metadata": {},
+  "reason": "NotFound",
+  "status": "Failure"
+}

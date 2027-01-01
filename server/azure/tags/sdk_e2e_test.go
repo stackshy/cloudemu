@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,6 +16,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -24,14 +25,6 @@ const (
 	testSub   = "00000000-0000-0000-0000-000000000001"
 	testScope = "subscriptions/" + testSub
 )
-
-// fakeCred is a static-token credential; the emulator ignores the header but the
-// SDK still requires a credential implementation.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -61,7 +54,7 @@ func newClient(t *testing.T) *armresources.TagsClient {
 func newClientServer(t *testing.T) (*armresources.TagsClient, *httptest.Server) {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))
 	srv := azureserver.New(azureserver.DriversFrom(cloudP))
 
 	ts := httptest.NewTLSServer(srv)
@@ -69,7 +62,7 @@ func newClientServer(t *testing.T) (*armresources.TagsClient, *httptest.Server) 
 
 	ensureRG(t, ts, testSub, "rg-1")
 
-	client, err := armresources.NewTagsClient(testSub, fakeCred{}, armClientOptions(ts))
+	client, err := armresources.NewTagsClient(testSub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

@@ -1,0 +1,12 @@
+[pairs]
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

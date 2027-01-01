@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // DeliverFunctionTrigger invokes every deployed function whose function.json
@@ -88,7 +89,7 @@ func (m *Mock) appsBoundBy(bindingType string, match func(b map[string]any) bool
 
 // siteHasTrigger reports whether any non-disabled function of the site
 // declares a matching trigger binding.
-func siteHasTrigger(meta *SiteMeta, bindingType string, match func(b map[string]any) bool) bool {
+func siteHasTrigger(meta *driver.SiteMeta, bindingType string, match func(b map[string]any) bool) bool {
 	for _, fn := range meta.Functions {
 		if fn.IsDisabled {
 			continue

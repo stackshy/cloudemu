@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
@@ -45,7 +46,7 @@ func decodeRestoreBlob(w http.ResponseWriter, r *http.Request, kind string) ([]b
 
 	blob, err := base64.RawURLEncoding.DecodeString(req.Value)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", "invalid "+kind+" backup blob")
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid "+kind+" backup blob"))
 
 		return nil, false
 	}

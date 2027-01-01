@@ -1,22 +1,14 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-// repositoryTagger is the AWS-specific ECR tagging surface, asserted against
-// the provider (not part of the portable ContainerRegistry driver).
-type repositoryTagger interface {
-	TagRepository(ctx context.Context, name string, tags map[string]string) error
-	UntagRepository(ctx context.Context, name string, keys []string) error
-	ListRepositoryTags(ctx context.Context, name string) (map[string]string, error)
-}
 
 type ecrTag struct {
 	Key   string `json:"Key"`
@@ -36,8 +28,8 @@ func repoFromARN(arn string) string {
 	return arn
 }
 
-func (h *Handler) repoTagger() (repositoryTagger, bool) {
-	t, ok := h.registry.(repositoryTagger)
+func (h *Handler) repoTagger() (crdriver.RepositoryTagger, bool) {
+	t, ok := h.registry.(crdriver.RepositoryTagger)
 
 	return t, ok
 }

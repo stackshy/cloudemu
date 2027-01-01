@@ -2,10 +2,11 @@ package secretmanager
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/internal/secretfilter"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -24,49 +25,13 @@ func filterItem(resource any) map[string]any {
 		return nil
 	}
 
-	return lowerMap(m)
-}
-
-func lowerMap(m map[string]any) map[string]any {
-	out := make(map[string]any, len(m))
-
-	for k, v := range m {
-		low := lowerValue(v)
-		out[strings.ToLower(k)] = low
-		out[snakeCase(k)] = low
-	}
-
-	return out
-}
-
-func lowerValue(v any) any {
-	switch t := v.(type) {
-	case string:
-		return strings.ToLower(t)
-	case map[string]any:
-		return lowerMap(t)
-	case []any:
-		out := make([]any, len(t))
-		for i := range t {
-			out[i] = lowerValue(t[i])
-		}
-
-		return out
-	}
-
-	return v
-}
-
-func snakeCase(s string) string {
-	upper := regexp.MustCompile(`[A-Z]`)
-
-	return strings.ToLower(upper.ReplaceAllString(s, "_$0"))
+	return m
 }
 
 func filterVersions(scope, secret string, versions []secretsdriver.SecretVersion, rep *secretsdriver.GCPReplication,
 	filter string,
 ) ([]secretsdriver.SecretVersion, error) {
-	match, err := compileFilter(filter)
+	match, err := secretfilter.Compile(filter)
 	if err != nil {
 		return nil, err
 	}
@@ -91,16 +56,11 @@ func totalSize(filter string, n int) int {
 	return n
 }
 
-// newerSecret orders secrets newest first.
+// secretPosition orders secrets newest first, then by name.
 //
-//nolint:gocritic // hugeParam: the comparator signature is fixed by pagination.
-func newerSecret(a, b secretsdriver.SecretInfo) bool {
-	at, aErr := time.Parse(time.RFC3339Nano, a.CreatedAt)
-	bt, bErr := time.Parse(time.RFC3339Nano, b.CreatedAt)
+//nolint:gocritic // hugeParam: the signature is fixed by pagination.
+func secretPosition(s secretsdriver.SecretInfo) []string {
+	created, _ := time.Parse(time.RFC3339Nano, s.CreatedAt)
 
-	if aErr == nil && bErr == nil && !at.Equal(bt) {
-		return at.After(bt)
-	}
-
-	return a.Name < b.Name
+	return []string{pagination.IntPosition(^created.UnixNano()), s.Name}
 }

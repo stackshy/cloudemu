@@ -2,7 +2,9 @@ package batch
 
 import (
 	"net/http"
+	"strconv"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
@@ -57,7 +59,14 @@ func (h *Handler) describeJobDefinitions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	page, next, ok := paginate(w, jds, req.MaxResults, req.NextToken)
+	page, next, ok := paginate(w, jds, func(jd driver.JobDefinition) []string {
+		revision := int64(jd.Revision)
+
+		return []string{
+			requestPlace(req.JobDefinitions, jd.Name, jd.Name+":"+strconv.FormatInt(revision, 10)),
+			jd.Name, pagination.IntPosition(revision),
+		}
+	}, req.MaxResults, req.NextToken)
 	if !ok {
 		return
 	}

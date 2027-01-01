@@ -4,7 +4,7 @@ import (
 	"context"
 	"sort"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // accessPolicyARNPrefix is the shared prefix of every EKS access policy ARN.

@@ -184,6 +184,10 @@ func validateLifecycleCommon(name, description string) error {
 
 // CreateLifecyclePolicy creates a retention lifecycle policy.
 func (m *Mock) CreateLifecyclePolicy(_ context.Context, in *driver.CreatePolicyInput) (*driver.Policy, error) {
+	if _, err := compactPolicy(in.Policy); err != nil {
+		return nil, err
+	}
+
 	if err := validateLifecycleCommon(in.Name, in.Description); err != nil {
 		return nil, err
 	}
@@ -283,6 +287,12 @@ func policyCoversAny(p *driver.Policy, resources []string) bool {
 
 // UpdateLifecyclePolicy updates a lifecycle policy, enforcing policyVersion.
 func (m *Mock) UpdateLifecyclePolicy(_ context.Context, in *driver.UpdatePolicyInput) (*driver.Policy, error) {
+	if in.Policy != nil {
+		if _, err := compactPolicy(in.Policy); err != nil {
+			return nil, err
+		}
+	}
+
 	if !validLifecycleTypes[in.Type] {
 		return nil, validation("invalid policy type: %q", in.Type)
 	}
@@ -312,6 +322,28 @@ func (m *Mock) DeleteLifecyclePolicy(_ context.Context, policyType, name string)
 	}
 
 	return m.deletePolicy(m.lifecyclePolicies, policyType, name)
+}
+
+var _ driver.TypedLifecyclePolicies = (*Mock)(nil)
+
+// EffectiveLifecyclePolicies implements driver.TypedLifecyclePolicies. Retention
+// is the only type there is.
+//
+//cloudemu:name BatchGetEffectiveLifecyclePolicy
+func (m *Mock) EffectiveLifecyclePolicies(
+	ctx context.Context, resources []driver.LifecycleResource,
+) (details []driver.EffectiveLifecyclePolicy, errs []driver.EffectiveLifecyclePolicyError, err error) {
+	names := make([]string, 0, len(resources))
+
+	for _, r := range resources {
+		if r.Type != driver.LifecyclePolicyRetention {
+			return nil, nil, validation("invalid policy type: %q", r.Type)
+		}
+
+		names = append(names, r.Resource)
+	}
+
+	return m.BatchGetEffectiveLifecyclePolicy(ctx, names)
 }
 
 // BatchGetEffectiveLifecyclePolicy resolves the retention that applies to each

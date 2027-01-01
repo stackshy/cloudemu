@@ -2,9 +2,8 @@ package notifications
 
 // OCI Notifications REST shapes.
 
-// definedTags is OCI's namespaced tag map. CloudEmu does not model tag
-// namespaces, so it is echoed back empty and refused on the way in.
-type definedTags map[string]map[string]any
+// definedTags is OCI's namespaced tag map.
+type definedTags map[string]map[string]string
 
 type createTopicRequest struct {
 	Name          string            `json:"name"`

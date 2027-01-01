@@ -1,13 +1,12 @@
 package apimanagement
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // Child collection path segments under .../service/{name}/.
@@ -25,32 +24,6 @@ const (
 	actListSecrets   = "listsecrets"
 	actListValue     = "listvalue"
 )
-
-// childStore is the child-resource half of Store.
-type childStore interface {
-	ListResources(ctx context.Context, sub, rg, svc, key string) ([]apimanagement.ChildResource, error)
-	GetResource(ctx context.Context, sub, rg, svc, key, name string) (apimanagement.ChildResource, error)
-	PutResource(
-		ctx context.Context, sub, rg, svc, key, name string, props json.RawMessage, ifMatch string, merge bool,
-	) (apimanagement.ChildResource, bool, error)
-	DeleteResource(ctx context.Context, sub, rg, svc, key, name, ifMatch string) (bool, error)
-	ResourceSecrets(ctx context.Context, sub, rg, svc, key, name string) (json.RawMessage, error)
-
-	GetPolicy(ctx context.Context, sub, rg, svc string) (apimanagement.ChildResource, error)
-	PutPolicy(ctx context.Context, sub, rg, svc, value, format, ifMatch string) (apimanagement.ChildResource, bool, error)
-	DeletePolicy(ctx context.Context, sub, rg, svc, ifMatch string) (bool, error)
-
-	GetPortalSetting(ctx context.Context, sub, rg, svc, name string) (apimanagement.ChildResource, error)
-	PutPortalSetting(
-		ctx context.Context, sub, rg, svc, name string, props json.RawMessage, ifMatch string,
-	) (apimanagement.ChildResource, error)
-	DelegationValidationKey(ctx context.Context, sub, rg, svc string) (string, error)
-
-	GetTenantAccess(ctx context.Context, sub, rg, svc, name string) (apimanagement.TenantAccess, error)
-	UpdateTenantAccess(
-		ctx context.Context, sub, rg, svc, name string, enabled *bool, ifMatch string,
-	) (apimanagement.TenantAccess, error)
-}
 
 // childSegments returns the path segments after .../service/{name}/. ParsePath
 // keeps only the first few trailing segments, so the child router reads the
@@ -104,8 +77,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 
 // unsupportedChild answers a child path the emulator does not model.
 func unsupportedChild(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-		"unsupported API Management sub-resource "+what)
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+		"unsupported API Management sub-resource "+what))
 }
 
 // writeChild writes a child resource with its ETag header.
@@ -205,7 +178,7 @@ func (h *Handler) putPolicy(w http.ResponseWriter, r *http.Request, c *childScop
 // portalsettings/delegation/listSecrets.
 func (h *Handler) servePortal(w http.ResponseWriter, r *http.Request, c *childScope) {
 	switch {
-	case len(c.segs) == actionSegs && strings.EqualFold(c.segs[1], apimanagement.PortalDelegation) &&
+	case len(c.segs) == actionSegs && strings.EqualFold(c.segs[1], driver.PortalDelegation) &&
 		strings.EqualFold(c.segs[2], actListSecrets) && r.Method == http.MethodPost:
 		h.delegationSecrets(w, r, c)
 	case len(c.segs) != itemSegs:

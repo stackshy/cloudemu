@@ -1,24 +1,14 @@
 package aws
 
 import (
-	"encoding/xml"
-	"io"
 	"net/http"
 	"strings"
 
-	"github.com/fxamacker/cbor/v2"
-
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-)
-
-const (
-	codeUnknownOperation = "UnknownOperationException"
-	codeInvalidAction    = "InvalidAction"
-	codeNotImplemented   = "NotImplemented"
-
-	smithyProtocolHeader = "Smithy-Protocol"
-	smithyProtocolCBOR   = "rpc-v2-cbor"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 )
 
 // writeUnknownOperation answers a request no registered handler claimed with
@@ -37,6 +27,8 @@ const (
 //     (https://docs.aws.amazon.com/AWSEC2/latest/APIReference/errors-overview.html);
 //     the SDK reads it through ec2query/awsquery GetErrorResponseComponents
 //     (ec2 deserializers.go awsEc2query_deserializeOpError*).
+//   - a query form that did not parse: 400 InvalidRequest as XML with the reason;
+//     one posted to / without an Action: 400 MissingAction.
 //   - restJson (JSON content type or accept): 404 UnknownOperationException as JSON.
 //   - restXml (anything else): 501 NotImplemented as XML.
 //
@@ -44,46 +36,26 @@ const (
 // the Azure and GCP SetNotImplemented precedent of a structured 4xx/5xx body.
 func writeUnknownOperation(w http.ResponseWriter, r *http.Request) {
 	switch {
+	case QueryFormError(r) != nil:
+		awsquery.WriteRequestCErr(w, r,
+			cerrors.NewReason(cerrors.InvalidArgument, awsquery.ReasonInvalidRequest, QueryFormError(r).Error()))
 	case r.Header.Get("X-Amz-Target") != "":
-		wire.WriteJSONError(w, http.StatusBadRequest, codeUnknownOperation,
-			"cloudemu does not implement operation "+r.Header.Get("X-Amz-Target")+".")
-	case r.Header.Get(smithyProtocolHeader) == smithyProtocolCBOR:
-		writeUnknownOperationCBOR(w)
+		awsjson.WriteCErr(w, awsjson.Errors(), cerrors.New(cerrors.Unimplemented,
+			"cloudemu does not implement operation "+r.Header.Get("X-Amz-Target")+"."))
+	case r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol:
+		awscbor.WriteCErr(w, awscbor.Errors(), cerrors.New(cerrors.Unimplemented, "cloudemu does not implement this operation."))
 	case r.FormValue("Action") != "":
-		awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidAction,
-			"The action "+r.FormValue("Action")+" is not valid for this web service.")
+		awsquery.WriteRequestCErr(w, r,
+			cerrors.New(cerrors.Unimplemented, "The action "+r.FormValue("Action")+" is not valid for this web service."))
+	case r.URL.Path == "/" && awsquery.IsFormPost(r):
+		awsquery.WriteRequestCErr(w, r, cerrors.NewReason(cerrors.InvalidArgument, awsquery.ReasonMissingAction,
+			"The request must contain the parameter Action."))
 	case wantsJSON(r):
-		wire.WriteJSONError(w, http.StatusNotFound, codeUnknownOperation,
-			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
+		awsjson.WriteCErr(w, awsjson.RESTErrors(), cerrors.New(cerrors.Unimplemented,
+			"cloudemu does not implement "+r.Method+" "+r.URL.Path+"."))
 	default:
-		writeRestXMLNotImplemented(w, r)
+		awsrestxml.WriteNotImplemented(w, "cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	}
-}
-
-// writeRestXMLNotImplemented writes the restXml error body (<Error> at the
-// root, as S3, Route 53 and CloudFront send), which the SDK restxml error
-// deserializers read.
-func writeRestXMLNotImplemented(w http.ResponseWriter, r *http.Request) {
-	var msg strings.Builder
-
-	_ = xml.EscapeText(&msg, []byte("cloudemu does not implement "+r.Method+" "+r.URL.Path+"."))
-
-	w.Header().Set("Content-Type", "application/xml")
-	w.WriteHeader(http.StatusNotImplemented)
-	_, _ = io.WriteString(w, xml.Header+"<Error><Code>"+codeNotImplemented+"</Code><Message>"+msg.String()+
-		"</Message><RequestId>"+awsquery.RequestID+"</RequestId></Error>")
-}
-
-func writeUnknownOperationCBOR(w http.ResponseWriter) {
-	body, _ := cbor.Marshal(map[string]any{
-		"__type":  codeUnknownOperation,
-		"message": "cloudemu does not implement this operation.",
-	})
-
-	w.Header().Set(smithyProtocolHeader, smithyProtocolCBOR)
-	w.Header().Set("Content-Type", "application/cbor")
-	w.WriteHeader(http.StatusBadRequest)
-	_, _ = w.Write(body)
 }
 
 // restJSONServices are the SigV4 credential-scope names of REST services that

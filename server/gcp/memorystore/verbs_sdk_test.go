@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -23,7 +24,7 @@ import (
 func newVerbClient(t *testing.T) (*gapic.CloudRedisClient, context.Context) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	if err := cloud.GCS.CreateBucket(context.Background(), "backups"); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
 	}

@@ -3,6 +3,8 @@ package apigateway_test
 import (
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -10,7 +12,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	src := newMock(t)
 	apiID, _, resID := deployProxyAPI(t, src, "hello", "GET", lambdaURI)
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

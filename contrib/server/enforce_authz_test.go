@@ -300,22 +300,36 @@ func TestEnforceAuthAuthorizesQueryAndREST(t *testing.T) {
 		_, err = sender.sqs.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String("q2")})
 		wantCode(t, "CreateQueue", err, "AccessDeniedException")
 
-		// A query-form SendMessage is served by EC2's catch-all, never by SQS,
-		// and is authorized as ec2:SendMessage.
-		status, body := signedForm(t, endpoint, sender.cred, "sqs", url.Values{
-			"Action": {"SendMessage"}, "QueueUrl": {aws.ToString(q.QueueUrl)}, "MessageBody": {"forged"},
-		})
-		if status != http.StatusForbidden || !strings.Contains(body, "ec2:SendMessage") {
-			t.Fatalf("query-form SendMessage: %d %s", status, body)
+		// A query-form request signed for sqs is served by SQS and authorized
+		// as the SQS action, like the JSON form: sqs:SendMessage lets it
+		// through, and a user without it (even one granted the EC2 action of
+		// the same name, which the request once ran as) is refused.
+		form := url.Values{"Action": {"SendMessage"}, "QueueUrl": {aws.ToString(q.QueueUrl)}, "MessageBody": {"query"}}
+
+		status, body := signedForm(t, endpoint, sender.cred, "sqs", form)
+		if status != http.StatusOK || !strings.Contains(body, "<SendMessageResponse") {
+			t.Fatalf("query-form SendMessage with sqs:SendMessage: %d %s", status, body)
 		}
+
+		other := boot.newUser(t, "ec2-sender", allowDoc("ec2:SendMessage", "sqs:GetQueueAttributes"))
+
+		form.Set("MessageBody", "forged")
+
+		status, body = signedForm(t, endpoint, other, "sqs", form)
+		if status != http.StatusForbidden || !strings.Contains(body, "sqs:SendMessage") {
+			t.Fatalf("query-form SendMessage without sqs:SendMessage: %d %s, want 403 naming sqs:SendMessage", status, body)
+		}
+
+		_, err = clientsFor(t, endpoint, other).sqs.SendMessage(ctx, &sqs.SendMessageInput{QueueUrl: q.QueueUrl, MessageBody: aws.String("forged")})
+		wantCode(t, "JSON SendMessage without sqs:SendMessage", err, "AccessDeniedException")
 
 		attrs, err := boot.sqs.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
 			QueueUrl: q.QueueUrl, AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameApproximateNumberOfMessages},
 		})
 		wantOK(t, "GetQueueAttributes", err)
 
-		if n := attrs.Attributes[string(sqstypes.QueueAttributeNameApproximateNumberOfMessages)]; n != "1" {
-			t.Fatalf("queue holds %s messages, want 1", n)
+		if n := attrs.Attributes[string(sqstypes.QueueAttributeNameApproximateNumberOfMessages)]; n != "2" {
+			t.Fatalf("queue holds %s messages, want 2 (the JSON and the query send)", n)
 		}
 	})
 

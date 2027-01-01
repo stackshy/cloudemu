@@ -61,11 +61,13 @@ const (
 )
 
 type token struct {
-	kind tokKind
-	text string
-	num  float64
-	b    bool
-	t    time.Time
+	kind      tokKind
+	text      string
+	num       float64
+	integer   int64
+	isInteger bool
+	b         bool
+	t         time.Time
 }
 
 //nolint:gocyclo,cyclop // a flat lexer switch is clearer than fragmenting it.
@@ -160,12 +162,30 @@ func readNumber(s string, i int) (token, int, error) {
 
 	raw := strings.TrimRight(s[i:j], "LlfFdD")
 
-	n, err := strconv.ParseFloat(raw, 64)
+	tok, err := parseNumericLiteral(s[i:j], raw)
 	if err != nil {
-		return token{}, 0, errFilter("invalid numeric literal in $filter")
+		return token{}, 0, err
 	}
 
-	return token{kind: tokNumber, num: n}, j, nil
+	return tok, j, nil
+}
+
+func parseNumericLiteral(literal, raw string) (token, error) {
+	if !strings.ContainsAny(raw, ".eE") && !strings.ContainsAny(literal, "fFdD") {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return token{}, errFilter("invalid numeric literal in $filter")
+		}
+
+		return token{kind: tokNumber, integer: n, isInteger: true}, nil
+	}
+
+	n, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return token{}, errFilter("invalid numeric literal in $filter")
+	}
+
+	return token{kind: tokNumber, num: n}, nil
 }
 
 func isNumberByte(c byte) bool {
@@ -381,7 +401,11 @@ func (p *parser) parseOperand() (operand, error) {
 		v := t.text
 		return func(driver.Entity) any { return v }, nil
 	case tokNumber:
-		v := t.num
+		var v any = t.num
+		if t.isInteger {
+			v = t.integer
+		}
+
 		return func(driver.Entity) any { return v }, nil
 	case tokBool:
 		v := t.b
@@ -451,6 +475,20 @@ func compareValues(a, b any) (int, bool) {
 }
 
 func cmpAsNumbers(a, b any) (int, bool) {
+	ai, aok := toInt64(a)
+	bi, bok := toInt64(b)
+
+	if aok && bok {
+		switch {
+		case ai < bi:
+			return -1, true
+		case ai > bi:
+			return 1, true
+		default:
+			return 0, true
+		}
+	}
+
 	an, aok := toFloat(a)
 	bn, bok := toFloat(b)
 
@@ -492,6 +530,23 @@ func cmpAsStrings(a, b any) (int, bool) {
 	}
 
 	return 0, false
+}
+
+func toInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int8:
+		return int64(n), true
+	case int16:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case int64:
+		return n, true
+	default:
+		return 0, false
+	}
 }
 
 func toFloat(v any) (float64, bool) {

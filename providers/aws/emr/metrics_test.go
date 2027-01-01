@@ -67,9 +67,10 @@ func metricSumAndCount(
 func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name: strp("metrics-cluster"),
 		Instances: &driver.JobFlowInstancesConfig{
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
 			InstanceGroups: []driver.InstanceGroupConfigInput{
 				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
 				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},
@@ -82,19 +83,19 @@ func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("first Tick must publish metrics")
 	}
 
 	fc.Advance(4*time.Minute + 59*time.Second)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick before 5-minute period must not publish")
 	}
 
 	fc.Advance(time.Second)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick at 5-minute boundary must publish")
 	}
 
@@ -126,11 +127,12 @@ func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name: strp("master-only"),
 		Instances: &driver.JobFlowInstancesConfig{
-			InstanceCount:      i32p(1),
-			MasterInstanceType: strp("m5.xlarge"),
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
+			InstanceCount:               i32p(1),
+			MasterInstanceType:          strp("m5.xlarge"),
 		},
 		Steps: []driver.StepConfig{
 			{Name: strp("s1"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: strp("a.jar")}},
@@ -149,7 +151,7 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 	stored.Steps[1].State = stepPending
 	m.mu.Unlock()
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must publish for live cluster")
 	}
 
@@ -177,13 +179,13 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 }
 
 func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
-	mNoMon := New(&config.Options{})
-	if mNoMon.Tick(time.Now()) {
+	mNoMon := New(config.NewOptions())
+	if mNoMon.Tick(context.Background(), time.Now()) {
 		t.Fatal("Tick without monitoring must be a no-op")
 	}
 
 	m, _, fc := tickRig()
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name:      strp("term"),
 		Instances: &driver.JobFlowInstancesConfig{InstanceCount: i32p(1), MasterInstanceType: strp("m5.xlarge")},
 	})
@@ -191,17 +193,17 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("first Tick must publish")
 	}
 
-	if err := m.TerminateJobFlows([]string{c.ID}); err != nil {
+	if err := m.TerminateJobFlows(t.Context(), []string{c.ID}); err != nil {
 		t.Fatalf("TerminateJobFlows: %v", err)
 	}
 
 	fc.Advance(5 * time.Minute)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("terminated cluster must not publish")
 	}
 
@@ -216,10 +218,11 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name:         strp("yarn-cluster"),
 		ReleaseLabel: strp("emr-7.1.0"),
 		Instances: &driver.JobFlowInstancesConfig{
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
 			InstanceGroups: []driver.InstanceGroupConfigInput{
 				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
 				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},
@@ -237,7 +240,7 @@ func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 	stored.Steps[0].State = stepRunning
 	m.mu.Unlock()
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must publish metrics")
 	}
 
@@ -266,10 +269,11 @@ func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name:         strp("auto-term-metrics"),
 		ReleaseLabel: strp("emr-7.1.0"),
 		Instances: &driver.JobFlowInstancesConfig{
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
 			InstanceGroups: []driver.InstanceGroupConfigInput{
 				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
 				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},
@@ -281,7 +285,7 @@ func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must publish metrics")
 	}
 
@@ -292,13 +296,13 @@ func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 		}
 	}
 
-	if err := m.RemoveAutoTerminationPolicy(c.ID); err != nil {
+	if err := m.RemoveAutoTerminationPolicy(t.Context(), c.ID); err != nil {
 		t.Fatalf("RemoveAutoTerminationPolicy: %v", err)
 	}
 
 	fc.Advance(5 * time.Minute)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must still publish base cluster metrics after policy removal")
 	}
 

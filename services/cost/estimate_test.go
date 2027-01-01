@@ -98,3 +98,18 @@ func TestServiceMonthly_SumsSameService(t *testing.T) {
 	require.Len(t, byService, 1)
 	assert.InDelta(t, 2*one, byService["compute"], 1e-9, "two same-service resources sum into one bucket")
 }
+
+func TestEstimate_CopiesTags(t *testing.T) {
+	tags := map[string]string{"env": "prod"}
+	res := []resourcediscovery.Resource{
+		{Provider: "azure", Service: "compute", Type: "Instance", ID: "vm-1", SKU: "Standard_D2s_v3", Region: "eastus", Tags: tags},
+	}
+
+	lines, _, err := Estimate(context.Background(), fakeInventory{res: res})
+	require.NoError(t, err)
+	require.Len(t, lines, 1)
+	assert.Equal(t, map[string]string{"env": "prod"}, lines[0].Tags)
+
+	lines[0].Tags["env"] = "mutated"
+	assert.Equal(t, "prod", tags["env"], "mutating Line.Tags must not affect resource Tags")
+}

@@ -38,15 +38,6 @@ type shareAttributes struct {
 	WeightFactor    *float64 `json:"weightFactor"`
 }
 
-//nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
-func cloneSchedulingPolicy(p driver.SchedulingPolicy) driver.SchedulingPolicy {
-	p.FairsharePolicy = copyRaw(p.FairsharePolicy)
-	p.QuotaSharePolicy = copyRaw(p.QuotaSharePolicy)
-	p.Tags = copyTags(p.Tags)
-
-	return p
-}
-
 // isSet reports whether a raw JSON member was actually supplied (not absent or
 // an explicit null).
 func isSet(raw json.RawMessage) bool {
@@ -151,7 +142,7 @@ func (m *Mock) CreateSchedulingPolicy(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "scheduling policy %q already exists", in.Name)
 	}
 
-	out := cloneSchedulingPolicy(p)
+	out := p.Clone()
 
 	return &out, nil
 }
@@ -177,12 +168,12 @@ func (m *Mock) DescribeSchedulingPolicies(_ context.Context, arns []string) ([]d
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "arns accepts at most %d entries, got %d", maxDescribeArns, len(arns))
 	}
 
-	return describeByNames(m.schedPolicies, arns, kindSchedulingPolicy, cloneSchedulingPolicy), nil
+	return describeByNames(m.schedPolicies, arns, kindSchedulingPolicy, driver.SchedulingPolicy.Clone), nil
 }
 
 // ListSchedulingPolicies returns every policy, ordered by name.
 func (m *Mock) ListSchedulingPolicies(_ context.Context) ([]driver.SchedulingPolicy, error) {
-	return describeByNames(m.schedPolicies, nil, kindSchedulingPolicy, cloneSchedulingPolicy), nil
+	return describeByNames(m.schedPolicies, nil, kindSchedulingPolicy, driver.SchedulingPolicy.Clone), nil
 }
 
 // UpdateSchedulingPolicy replaces the policy details. A fair-share policy can't
@@ -212,7 +203,7 @@ func (m *Mock) UpdateSchedulingPolicy(_ context.Context, in driver.UpdateSchedul
 	}
 
 	m.schedPolicies.Update(name, func(p driver.SchedulingPolicy) driver.SchedulingPolicy {
-		next := cloneSchedulingPolicy(p)
+		next := p.Clone()
 		if isSet(in.FairsharePolicy) {
 			next.FairsharePolicy = copyRaw(in.FairsharePolicy)
 		}

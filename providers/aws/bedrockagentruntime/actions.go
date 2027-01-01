@@ -314,5 +314,5 @@ func nonNil(m map[string]string) map[string]string {
 // Lambda function); the wire layer answers it with DependencyFailedException
 // naming the resource.
 func dependencyFailed(resource, format string, args ...any) error {
-	return &driver.ResourceError{Err: errors.Newf(errors.Unavailable, format, args...), ResourceName: resource}
+	return errors.Newf(errors.Unavailable, format, args...).WithDetails(driver.ErrorDetails{ResourceName: resource})
 }

@@ -1,0 +1,5 @@
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>bucket &#34;x06a-bucket&#34; already exists</Message></Error>

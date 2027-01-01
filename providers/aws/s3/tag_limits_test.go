@@ -2,7 +2,6 @@ package s3
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -22,22 +21,16 @@ func nTags(n int) map[string]string {
 	return tags
 }
 
-// assertTagError checks err is a *driver.TagError with the given S3 code that
-// also reads as InvalidArgument.
-func assertTagError(t *testing.T, err error, code string) {
+// assertTagError checks err is an InvalidArgument with the given reason.
+func assertTagError(t *testing.T, err error, reason string) {
 	t.Helper()
 
-	var te *driver.TagError
-	if !errors.As(err, &te) {
-		t.Fatalf("err = %v (%T), want *driver.TagError", err, err)
-	}
-
-	if te.Code != code {
-		t.Fatalf("TagError.Code = %q, want %q (message %q)", te.Code, code, te.Message)
+	if got := cerrors.ReasonOf(err); got != reason {
+		t.Fatalf("reason = %q, want %q (%v)", got, reason, err)
 	}
 
 	if !cerrors.IsInvalidArgument(err) {
-		t.Fatalf("TagError does not read as InvalidArgument: %v", err)
+		t.Fatalf("err does not read as InvalidArgument: %v", err)
 	}
 }
 
@@ -52,14 +45,14 @@ func TestValidateObjectTags(t *testing.T) {
 	}{
 		{name: "empty", tags: nil},
 		{name: "ten tags", tags: nTags(10)},
-		{name: "eleven tags", tags: nTags(11), code: "BadRequest"},
+		{name: "eleven tags", tags: nTags(11), code: driver.S3ReasonTooManyTags},
 		{name: "key 128", tags: map[string]string{strings.Repeat("k", 128): "v"}},
-		{name: "key 129", tags: map[string]string{strings.Repeat("k", 129): "v"}, code: "InvalidTag"},
+		{name: "key 129", tags: map[string]string{strings.Repeat("k", 129): "v"}, code: driver.S3ReasonInvalidTag},
 		{name: "value 256", tags: map[string]string{"k": strings.Repeat("v", 256)}},
-		{name: "value 257", tags: map[string]string{"k": strings.Repeat("v", 257)}, code: "InvalidTag"},
+		{name: "value 257", tags: map[string]string{"k": strings.Repeat("v", 257)}, code: driver.S3ReasonInvalidTag},
 		{name: "key 64 surrogate pairs", tags: map[string]string{strings.Repeat(clef, 64): "v"}},
-		{name: "key 65 surrogate pairs", tags: map[string]string{strings.Repeat(clef, 65): "v"}, code: "InvalidTag"},
-		{name: "aws prefix", tags: map[string]string{"aws:created": "v"}, code: "InvalidTag"},
+		{name: "key 65 surrogate pairs", tags: map[string]string{strings.Repeat(clef, 65): "v"}, code: driver.S3ReasonInvalidTag},
+		{name: "aws prefix", tags: map[string]string{"aws:created": "v"}, code: driver.S3ReasonInvalidTag},
 	}
 
 	m := newTestMock()
@@ -85,7 +78,7 @@ func TestPutObjectTaggingEnforcesLimits(t *testing.T) {
 	requireNoError(t, m.PutObject(ctx, "b", "k", []byte("x"), "text/plain", nil))
 	requireNoError(t, m.PutObjectTagging(ctx, "b", "k", map[string]string{"keep": "me"}))
 
-	assertTagError(t, m.PutObjectTagging(ctx, "b", "k", nTags(11)), "BadRequest")
+	assertTagError(t, m.PutObjectTagging(ctx, "b", "k", nTags(11)), driver.S3ReasonTooManyTags)
 
 	// A rejected set leaves the previous tags in place.
 	got, err := m.GetObjectTagging(ctx, "b", "k")
@@ -103,13 +96,13 @@ func TestMultipartAndCopyTagsEnforceLimits(t *testing.T) {
 	requireNoError(t, m.PutObject(ctx, "b", "src", []byte("x"), "text/plain", nil))
 
 	_, err := m.CreateMultipartUploadWithTagging(ctx, "b", "k", "text/plain", nTags(11))
-	assertTagError(t, err, "BadRequest")
+	assertTagError(t, err, driver.S3ReasonTooManyTags)
 
 	_, err = m.CopyObjectV2(ctx, &driver.CopyObjectRequest{
 		DstBucket: "b", DstKey: "dst", Src: driver.CopySource{Bucket: "b", Key: "src"},
 		ReplaceTags: true, Tags: map[string]string{"k": strings.Repeat("v", 257)},
 	})
-	assertTagError(t, err, "InvalidTag")
+	assertTagError(t, err, driver.S3ReasonInvalidTag)
 
 	if _, err := m.HeadObject(ctx, "b", "dst"); !cerrors.IsNotFound(err) {
 		t.Fatalf("rejected copy left a destination object: err=%v", err)
@@ -135,10 +128,10 @@ func TestCreateBucketWithOptions(t *testing.T) {
 
 	// An invalid tag set is rejected before the bucket exists.
 	err = m.CreateBucketWithOptions(ctx, "bad", driver.CreateBucketOptions{Tags: map[string]string{"aws:x": "y"}})
-	assertTagError(t, err, "InvalidTag")
+	assertTagError(t, err, driver.S3ReasonInvalidTag)
 
 	err = m.CreateBucketWithOptions(ctx, "bad", driver.CreateBucketOptions{Tags: map[string]string{strings.Repeat("k", 129): "y"}})
-	assertTagError(t, err, "InvalidTag")
+	assertTagError(t, err, driver.S3ReasonInvalidTag)
 
 	if m.buckets.Has("bad") {
 		t.Fatal("bucket created despite an invalid tag set")

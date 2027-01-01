@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -13,33 +14,26 @@ const (
 	signingCertSuffix         = ".pem"
 )
 
+// certificateSigner holds the certificate of the deliveries. It is a file the
+// server hands out, not an operation of SNS.
+type certificateSigner interface {
+	SigningCertificatePEM() ([]byte, error)
+}
+
 // isSigningCertPath reports whether path addresses the certificate that http(s)
 // deliveries are signed with.
 func isSigningCertPath(path string) bool {
 	return strings.HasPrefix(path, signingCertPrefix) && strings.HasSuffix(path, signingCertSuffix)
 }
 
-// matchesSubscriberLink claims the two GET requests SNS hands subscribers: the
-// SubscribeURL (Action=ConfirmSubscription in the query) and the SigningCertURL.
-func matchesSubscriberLink(r *http.Request) bool {
-	if isSigningCertPath(r.URL.Path) {
-		return true
-	}
-
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	return r.Form.Get("Action") == actionConfirmSubscription
-}
-
 func (h *Handler) serveSigningCert(w http.ResponseWriter) {
-	ex, ok := h.extras(w)
+	signer, ok := h.notif.(certificateSigner)
 	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "operation not supported"))
 		return
 	}
 
-	pem, err := ex.SigningCertificatePEM()
+	pem, err := signer.SigningCertificatePEM()
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -86,13 +80,10 @@ func (h *Handler) getDataProtectionPolicy(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// PublicRequest marks the two subscriber links as served without credentials: a
-// subscriber endpoint holds no AWS credentials, and real SNS authenticates the
-// SubscribeURL by its token alone. Every other SNS request needs auth.
-func (*Handler) PublicRequest(r *http.Request) bool {
-	if r.Method != http.MethodGet {
-		return false
-	}
-
-	return isSigningCertPath(r.URL.Path) || r.URL.Query().Get("Action") == actionConfirmSubscription
+// isConfirmLink reports whether r is a SubscribeURL. A subscriber endpoint
+// holds no AWS credentials, and real SNS authenticates the link by its token
+// alone. It reads the Action that ServeHTTP runs, the first one, so a second
+// Action cannot make another operation public.
+func isConfirmLink(r *http.Request) bool {
+	return r.URL.Query().Get("Action") == actionConfirmSubscription
 }

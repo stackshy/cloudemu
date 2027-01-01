@@ -24,13 +24,14 @@ package virtualmachines
 
 import (
 	"net/http"
+	"slices"
 	"strings"
-	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // providerName is the ARM provider this handler serves.
@@ -43,12 +44,17 @@ const resourceType = "virtualMachines"
 // the same handler when the backing driver exposes scale-set methods.
 const resourceTypeScaleSets = "virtualMachineScaleSets"
 
-// resourceTypeLocations is the resource type used for async operation
-// status endpoints (Microsoft.Compute/locations/{loc}/operationStatuses/{id}).
+// resourceTypeLocations is the resource type of the per-location listings.
 const resourceTypeLocations = "locations"
 
 // resourceTypeSKUs is the subscription-scoped Microsoft.Compute/skus listing.
 const resourceTypeSKUs = "skus"
+
+// resourceTypeOperations is the tenant-scoped Microsoft.Compute/operations listing.
+const (
+	resourceTypeOperations = "operations"
+	operationsPath         = "providers/" + providerName + "/operations"
+)
 
 // Power-action verbs shared by the single-VM sub-resource dispatch and the
 // whole-VMSS power dispatch. Compared case-insensitively (ARM action segments
@@ -65,29 +71,25 @@ const (
 // Handler serves ARM JSON requests for Microsoft.Compute/virtualMachines.
 type Handler struct {
 	compute computedriver.Compute
-	// net is the networking driver used to validate that a VM's networkProfile
-	// references an existing NIC. It is optional: a nil net (or one that does
-	// not implement AzureNetworkInterfaces) skips the existence check.
-	net netdriver.Networking
-	// keyVault validates a disk encryption set's key vault and key. It is
-	// optional: nil skips the check.
-	keyVault secretsdriver.Secrets
+	// networkServed is false in a server without the network service. Its
+	// clients cannot create a network interface, so a VM's networkProfile is
+	// echoed but not passed on.
+	networkServed bool
 }
 
-// SetKeyVault wires the Key Vault driver a disk encryption set's activeKey is
-// validated against. Without it the key reference is stored unchecked.
-func (h *Handler) SetKeyVault(kv secretsdriver.Secrets) { h.keyVault = kv }
-
-// New returns a virtualMachines handler backed by c. net is the networking
-// driver used to validate networkProfile NIC references; pass nil to disable
-// the check (e.g. when no networking driver is wired).
-func New(c computedriver.Compute, net netdriver.Networking) *Handler {
-	return &Handler{compute: c, net: net}
+// New returns a virtualMachines handler backed by c. networkServed tells whether
+// the same server serves the network interfaces a VM references.
+func New(c computedriver.Compute, networkServed bool) *Handler {
+	return &Handler{compute: c, networkServed: networkServed}
 }
 
-// Matches returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
-// or our async-operation status endpoints.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
+// or another type the handler serves.
+func (*Handler) claims(r *http.Request) bool {
+	if isOperationsPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -98,27 +100,57 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
+	case resourceType, resourceTypeScaleSets, resourceTypeAvailabilitySets,
 		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs,
 		resourceTypeHostGroups, resourceTypeCapacityReservationGroups, resourceTypeGalleries:
 		return true
+	case resourceTypeLocations:
+		// The operation polls of a location belong to their own handler.
+		return !operations.IsPollPath(r.URL.Path)
 	}
 
 	return false
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		resourceType,
+		resourceTypeScaleSets,
+		resourceTypeLocations,
+		resourceTypeAvailabilitySets,
+		resourceTypeProximityPlacementGroups,
+		resourceTypeDiskEncryptionSets,
+		resourceTypeSKUs,
+		resourceTypeHostGroups,
+		resourceTypeCapacityReservationGroups,
+		resourceTypeGalleries,
+		resourceTypeOperations,
+	)
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
 }
 
 // ServeHTTP routes the request to the matching operation. Unrecognized
 // combinations of (method, sub-resource) return 501 so misuse is visible
 // rather than swallowed.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
 	if rp.ResourceType == resourceTypeLocations {
-		serveLocation(w, r, rp)
+		h.serveLocation(w, r, rp)
 		return
 	}
 
@@ -164,28 +196,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveLocation routes the Microsoft.Compute/locations/{l}/... endpoints:
-// async operation status/results, the per-location vmSizes listing and the
-// marketplace VM image catalog.
+// the per-location vmSizes listing and the marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+func (h *Handler) serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
-	case "operationstatuses":
-		serveOperationStatus(w, r, rp)
-	case resultSegment:
-		serveOperationResult(w, rp.SubResourceName)
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
 	case "publishers":
-		serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
+		h.serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
 }
 
-// catalogSegments returns the path segments following ".../publishers".
+// catalogSegments returns the path segments following ".../publishers",
+// without empty segments (Azure counts "//" as one separator).
 func catalogSegments(urlPath string) []string {
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	parts := slices.DeleteFunc(strings.Split(strings.Trim(urlPath, "/"), "/"), func(p string) bool { return p == "" })
 
 	for i, p := range parts {
 		if strings.EqualFold(p, "publishers") {
@@ -194,32 +222,6 @@ func catalogSegments(urlPath string) []string {
 	}
 
 	return nil
-}
-
-// serveOperationStatus answers the async-operation polling endpoint that the
-// Azure SDK hits after we 202-Accepted a long-running op. Since our backing
-// driver is synchronous, we always return Succeeded.
-//
-//nolint:gocritic // rp is a request-scoped value
-func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	if r.Method != http.MethodGet {
-		writeNotImplemented(w, r.Method+" "+r.URL.Path)
-		return
-	}
-
-	end := time.Now().UTC()
-
-	start, ok := azurearm.OperationStart(r.Context())
-	if !ok {
-		start = end
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
-		"name":      rp.SubResourceName,
-		"status":    provisioningSucceeded,
-		"startTime": start.Format(time.RFC3339),
-		"endTime":   end.Format(time.RFC3339),
-	})
 }
 
 //nolint:gocritic // rp travels through the dispatch chain once per request
@@ -353,5 +355,5 @@ func (h *Handler) serveBootDiagnostics(w http.ResponseWriter, r *http.Request, r
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "not implemented: "+what)
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+what))
 }

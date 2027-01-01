@@ -5,6 +5,7 @@ import (
 
 	bt "google.golang.org/api/bigtableadmin/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
@@ -56,7 +57,7 @@ func (h *Handler) tableVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 		h.undeleteTable(w, r, rt)
 	default:
 		if !h.serveIamVerb(w, r, rt.name, rt.verb) {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported verb: "+rt.verb)
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported verb: "+rt.verb))
 		}
 	}
 }
@@ -100,7 +101,7 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	page, next, ok := paginate(w, r, tables)
+	page, next, ok := paginate(w, r, tables, func(v btdriver.Table) string { return v.Name })
 	if !ok {
 		return
 	}

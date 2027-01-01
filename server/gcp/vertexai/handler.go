@@ -11,24 +11,25 @@
 // predict / generateContent are synchronous data-plane calls.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions,
-// Cloud SQL and GKE; Matches narrows on the Vertex collection segment so this
+// Cloud SQL and GKE; the route narrows on the Vertex collection segment so this
 // handler claims only its own URLs. It also claims /v1/publishers/ for the
 // Model Garden generateContent surface.
 //
-// LRO polling note: the operations collection
-// (.../locations/{l}/operations/{id}) is intentionally not claimed here. The
-// GKE handler, registered ahead of Vertex on the shared prefix, already owns
-// it. This is safe because every Vertex mutation completes done-on-arrival with
-// its result inlined (above), so a client never needs to poll. If a future
-// non-done Vertex op is introduced, route operations through a shared
-// per-location operations handler before relying on polling.
+// The operations collection (.../locations/{l}/operations/{id}) is not claimed
+// here: the shared location-operations handler (server/gcp/lro) serves it from
+// the provider's records and has OperationRenderer render the Vertex AI ones.
 package vertexai
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -37,8 +38,26 @@ const (
 	publishersPrefix = "/v1/publishers/"
 	v1beta1Prefix    = "/v1beta1/projects/"
 	publishersColl   = "publishers"
-	locationsSeg     = "locations"
-	maxBodyBytes     = 6 << 20
+	endpointsColl    = "endpoints"
+	datasetsColl     = "datasets"
+	modelsColl       = "models"
+
+	featureGroupsColl    = "featureGroups"
+	featuresColl         = "features"
+	onlineStoresColl     = "featureOnlineStores"
+	featureViewsColl     = "featureViews"
+	featurestoresColl    = "featurestores"
+	entityTypesColl      = "entityTypes"
+	indexesColl          = "indexes"
+	indexEndpointsColl   = "indexEndpoints"
+	metadataStoresColl   = "metadataStores"
+	tensorboardsColl     = "tensorboards"
+	schedulesColl        = "schedules"
+	runtimesColl         = "notebookRuntimes"
+	runtimeTemplatesColl = "notebookRuntimeTemplates"
+
+	locationsSeg = "locations"
+	maxBodyBytes = 6 << 20
 
 	actionCancel                = "cancel"
 	actionGenerateContent       = "generateContent"
@@ -50,16 +69,16 @@ const (
 // explicitly so it never shadows the sibling functions/instances/clusters
 // handlers on the shared locations prefix.
 //
-//nolint:gochecknoglobals // immutable routing set shared by Matches and dispatch
+//nolint:gochecknoglobals // immutable routing set shared by the route and dispatch
 var vertexCollections = map[string]bool{
-	"datasets": true, "models": true, "endpoints": true,
+	datasetsColl: true, modelsColl: true, endpointsColl: true,
 	"customJobs": true, "batchPredictionJobs": true,
 	"hyperparameterTuningJobs": true, "trainingPipelines": true,
 	"pipelineJobs": true, "tuningJobs": true, "cachedContents": true,
-	"featurestores": true, "featureGroups": true, "featureOnlineStores": true,
-	"indexes": true, "indexEndpoints": true, "metadataStores": true,
-	"tensorboards": true, "schedules": true, "notebookRuntimes": true,
-	"notebookRuntimeTemplates": true,
+	featurestoresColl: true, featureGroupsColl: true, onlineStoresColl: true,
+	indexesColl: true, indexEndpointsColl: true, metadataStoresColl: true,
+	tensorboardsColl: true, schedulesColl: true, runtimesColl: true,
+	runtimeTemplatesColl: true,
 }
 
 // collectionHandler serves one Vertex collection's requests.
@@ -75,9 +94,9 @@ type Handler struct {
 func New(svc driver.VertexAI) *Handler {
 	h := &Handler{svc: svc}
 	h.routes = map[string]collectionHandler{
-		"models":                   h.serveModels,
-		"endpoints":                h.serveEndpoints,
-		"datasets":                 h.serveDatasets,
+		modelsColl:                 h.serveModels,
+		endpointsColl:              h.serveEndpoints,
+		datasetsColl:               h.serveDatasets,
 		"customJobs":               h.serveCustomJobs,
 		"batchPredictionJobs":      h.serveBatchPredictionJobs,
 		"hyperparameterTuningJobs": h.serveHyperparameterTuningJobs,
@@ -85,24 +104,24 @@ func New(svc driver.VertexAI) *Handler {
 		"pipelineJobs":             h.servePipelineJobs,
 		"tuningJobs":               h.serveTuningJobs,
 		"cachedContents":           h.serveCachedContents,
-		"featurestores":            h.serveFeaturestores,
-		"featureGroups":            h.serveFeatureGroups,
-		"featureOnlineStores":      h.serveFeatureOnlineStores,
-		"indexes":                  h.serveIndexes,
-		"indexEndpoints":           h.serveIndexEndpoints,
-		"metadataStores":           h.serveMetadataStores,
-		"tensorboards":             h.serveTensorboards,
-		"schedules":                h.serveSchedules,
-		"notebookRuntimes":         h.serveNotebookRuntimes,
-		"notebookRuntimeTemplates": h.serveNotebookRuntimeTemplates,
+		featurestoresColl:          h.serveFeaturestores,
+		featureGroupsColl:          h.serveFeatureGroups,
+		onlineStoresColl:           h.serveFeatureOnlineStores,
+		indexesColl:                h.serveIndexes,
+		indexEndpointsColl:         h.serveIndexEndpoints,
+		metadataStoresColl:         h.serveMetadataStores,
+		tensorboardsColl:           h.serveTensorboards,
+		schedulesColl:              h.serveSchedules,
+		runtimesColl:               h.serveNotebookRuntimes,
+		runtimeTemplatesColl:       h.serveNotebookRuntimeTemplates,
 	}
 
 	return h
 }
 
-// Matches claims the Vertex collection URLs and the publishers generateContent
+// claims accepts the Vertex collection URLs and the publishers generateContent
 // surface.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if sharedpath.Yield(r, sharedpath.AIPlatform, sharedpath.IntrusionDetection) {
 		return false
 	}
@@ -142,11 +161,32 @@ func (*Handler) Matches(r *http.Request) bool {
 	return vertexCollections[collection]
 }
 
+// Routes declares the Vertex collections and publisher models and, shared, the
+// endpoints and the collection verbs.
+func (h *Handler) Routes() []server.Route {
+	routes := sharedpath.Routes(sharedpath.AIPlatform, h.claims,
+		publishersPrefix+"**",
+		pathPrefix+"{project}/locations/{location}/"+publishersColl+"/**",
+		v1beta1Prefix+"{project}/locations/{location}/"+publishersColl+"/**",
+	)
+
+	for _, c := range slices.Sorted(maps.Keys(vertexCollections)) {
+		if c != endpointsColl {
+			routes = append(routes, sharedpath.LocationRoutes(sharedpath.AIPlatform, h.claims, c)...)
+		}
+	}
+
+	return server.WithCodec(gcprest.OnePlatform, append(routes,
+		sharedpath.Shared(endpointsColl).Choose(sharedpath.AIPlatform, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.AIPlatform, h.claims),
+	))
+}
+
 // v1beta1Collections are the Vertex collections also served under /v1beta1/,
 // on the same handlers as v1 (the google-beta Terraform provider calls them).
 //
 //nolint:gochecknoglobals // immutable routing set
-var v1beta1Collections = map[string]bool{"endpoints": true}
+var v1beta1Collections = map[string]bool{endpointsColl: true}
 
 // vPath is a parsed Vertex REST path.
 type vPath struct {
@@ -244,14 +284,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	p, ok := parsePath(r.URL.Path)
 	if !ok {
-		writeError(w, http.StatusNotFound, "notFound", "unsupported path: "+r.URL.Path)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+r.URL.Path))
 
 		return
 	}
 
 	serve, ok := h.routes[p.collection]
 	if !ok {
-		writeError(w, http.StatusNotFound, "notFound", "unsupported collection: "+p.collection)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unsupported collection: "+p.collection))
 
 		return
 	}

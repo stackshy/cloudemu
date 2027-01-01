@@ -39,9 +39,6 @@ func (m *Mock) GetContactList(_ context.Context, name string) (*driver.ContactLi
 		return nil, err
 	}
 
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	out := d.cl
 	out.Topics = append([]driver.Topic(nil), d.cl.Topics...)
 	out.Tags = copyTags(d.cl.Tags)
@@ -51,19 +48,17 @@ func (m *Mock) GetContactList(_ context.Context, name string) (*driver.ContactLi
 
 // UpdateContactList replaces a contact list's description and topics.
 func (m *Mock) UpdateContactList(_ context.Context, in driver.ContactListInput) error {
-	d, err := m.getContactList(in.Name)
-	if err != nil {
+	if _, err := m.getContactList(in.Name); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editContactList(in.Name, func(cl *driver.ContactList) error {
+		cl.Description = in.Description
+		cl.Topics = append([]driver.Topic(nil), in.Topics...)
+		cl.UpdatedAt = m.now()
 
-	d.cl.Description = in.Description
-	d.cl.Topics = append([]driver.Topic(nil), in.Topics...)
-	d.cl.UpdatedAt = m.now()
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteContactList removes a contact list.
@@ -81,11 +76,9 @@ func (m *Mock) ListContactLists(_ context.Context) ([]driver.ContactList, error)
 	out := make([]driver.ContactList, 0, len(all))
 
 	for _, d := range all {
-		d.mu.RLock()
 		cl := d.cl
 		cl.Tags = copyTags(d.cl.Tags)
 		out = append(out, cl)
-		d.mu.RUnlock()
 	}
 
 	return out, nil
@@ -201,6 +194,19 @@ func (m *Mock) getContactList(name string) (*contactListData, error) {
 	}
 
 	return d, nil
+}
+
+// editContactList applies fn to a copy of the contact list name and stores it
+// when fn succeeds.
+func (m *Mock) editContactList(name string, fn func(*driver.ContactList) error) error {
+	found, err := m.contactLists.Mutate(name, func(p **contactListData) error {
+		return fn(&(*p).cl)
+	})
+	if !found {
+		return errContactListNotFound(name)
+	}
+
+	return err
 }
 
 func errContactListNotFound(name string) error {

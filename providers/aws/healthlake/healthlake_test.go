@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/healthlake"
 	"github.com/stackshy/cloudemu/v2/services/healthlake/driver"
 )
@@ -33,13 +34,13 @@ func assertEqual[T comparable](t *testing.T, got, want T) {
 func assertException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("expected *driver.APIError, got %T: %v", err, err)
+		t.Fatalf("expected *cerrors.Error, got %T: %v", err, err)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 }
 
@@ -185,6 +186,58 @@ func TestListAndFilter(t *testing.T) {
 	none, _, err := m.ListFHIRDatastores(ctx, driver.ListFilter{DatastoreStatus: driver.StatusDeleting}, driver.Page{})
 	requireNoError(t, err)
 	assertEqual(t, len(none), 0)
+}
+
+// ListFHIRDatastores takes a MaxResults between 1 and 500; a request that
+// sends none keeps the default page size, and anything outside the range is a
+// ValidationException with no page (#2270).
+func TestListFHIRDatastoresPageSize(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	createDatastore(t, m, "alpha")
+	createDatastore(t, m, "beta")
+
+	cases := []struct {
+		name string
+		page driver.Page
+		ok   bool
+	}{
+		{"negative", driver.Page{MaxResults: -5}, false},
+		{"not sent", driver.Page{}, true},
+		{"smallest page", driver.Page{MaxResults: 1}, true},
+		{"largest page", driver.Page{MaxResults: 500}, true},
+		{"one above the largest", driver.Page{MaxResults: 501}, false},
+		{"far above the largest", driver.Page{MaxResults: 1000}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, next, err := m.ListFHIRDatastores(ctx, driver.ListFilter{}, tc.page)
+
+			if !tc.ok {
+				assertException(t, err, driver.ExValidation)
+
+				if out != nil || next != "" {
+					t.Fatalf("refused page returned %d stores and token %q", len(out), next)
+				}
+
+				return
+			}
+
+			requireNoError(t, err)
+
+			if tc.page.MaxResults == 1 {
+				assertEqual(t, len(out), 1)
+				assertEqual(t, next != "", true)
+
+				return
+			}
+
+			assertEqual(t, len(out), 2)
+			assertEqual(t, next, "")
+		})
+	}
 }
 
 func TestTagLifecycle(t *testing.T) {

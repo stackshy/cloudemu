@@ -1,21 +1,13 @@
 package iam
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// serviceLinkedRoleCreator is the AWS-specific CreateServiceLinkedRole surface.
-// It's not part of the portable IAM driver, so the handler type-asserts for it.
-type serviceLinkedRoleCreator interface {
-	CreateServiceLinkedRole(
-		ctx context.Context, awsServiceName, customSuffix, description string,
-	) (*iamdriver.RoleInfo, error)
-}
 
 type createServiceLinkedRoleResponse struct {
 	XMLName  xml.Name                      `xml:"CreateServiceLinkedRoleResponse"`
@@ -29,9 +21,9 @@ type createServiceLinkedRoleResult struct {
 }
 
 func (h *Handler) createServiceLinkedRole(w http.ResponseWriter, r *http.Request) {
-	creator, ok := h.iam.(serviceLinkedRoleCreator)
+	creator, ok := h.iam.(iamdriver.ServiceLinkedRoleCreator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "service-linked roles not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "service-linked roles not supported"))
 		return
 	}
 

@@ -2,7 +2,6 @@ package secretmanager
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -106,8 +105,7 @@ func TestVersionLifecycleEtagPrecondition(t *testing.T) {
 	_, err = m.DisableSecretVersion(ctx, info.Name, v1.VersionID, "stale-etag")
 	require.Error(t, err)
 
-	var preErr *driver.GCPSecretPreconditionError
-	require.True(t, errors.As(err, &preErr), "want a *GCPSecretPreconditionError, got %T", err)
+	assert.Equal(t, driver.GCPReasonEtagMismatch, cerrors.ReasonOf(err))
 
 	// The mismatched call must not have applied the transition.
 	unchanged, err := m.ListSecretVersions(ctx, info.Name)
@@ -161,8 +159,7 @@ func TestPatchSecretEtagPrecondition(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	var preErr *driver.GCPSecretPreconditionError
-	require.True(t, errors.As(err, &preErr), "want a *GCPSecretPreconditionError, got %T", err)
+	assert.Equal(t, driver.GCPReasonEtagMismatch, cerrors.ReasonOf(err))
 
 	// The mismatched call must not have applied the patch.
 	unchanged, err := m.GetSecret(ctx, info.Name)

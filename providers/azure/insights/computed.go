@@ -3,6 +3,8 @@ package insights
 import (
 	"crypto/rand"
 	"encoding/hex"
+
+	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 const (
@@ -15,27 +17,27 @@ const (
 // applyComputed fills in the fields Azure computes. Fields fixed at create
 // (a DCR's immutableId, a query rule's createdWithApiVersion) are carried over
 // from the existing resource on update.
-func applyComputed(res, existing *Resource, apiVersion string) {
+func applyComputed(res, existing *driver.Resource, apiVersion string) {
 	p := res.Properties
 
 	switch res.Type {
-	case TypeMetricAlerts:
+	case driver.TypeMetricAlerts:
 		setDefault(p, "provisioningState", provisioningSucceeded)
 		// autoMitigate defaults to true when the request omits it.
 		setDefault(p, "autoMitigate", true)
-	case TypeScheduledQueryRules:
+	case driver.TypeScheduledQueryRules:
 		computeScheduledQueryRule(res, existing, apiVersion)
-	case TypeDataCollectionRules:
+	case driver.TypeDataCollectionRules:
 		p["provisioningState"] = provisioningSucceeded
 		p["immutableId"] = immutableID(existing)
-	case TypeWebTests, TypeSolutions:
+	case driver.TypeWebTests, driver.TypeSolutions:
 		p["provisioningState"] = provisioningSucceeded
-	case TypeAutoscaleSettings:
+	case driver.TypeAutoscaleSettings:
 		setDefault(p, "name", res.Name)
 	}
 }
 
-func computeScheduledQueryRule(res, existing *Resource, apiVersion string) {
+func computeScheduledQueryRule(res, existing *driver.Resource, apiVersion string) {
 	if res.Extra == nil {
 		res.Extra = map[string]any{}
 	}
@@ -60,7 +62,7 @@ func computeScheduledQueryRule(res, existing *Resource, apiVersion string) {
 
 // immutableID returns the DCR's immutable id: "dcr-" and 32 random hex digits,
 // fixed at create. A deleted and recreated rule gets a new one.
-func immutableID(existing *Resource) string {
+func immutableID(existing *driver.Resource) string {
 	if existing != nil {
 		if v := str(existing.Properties, "immutableId"); v != "" {
 			return v

@@ -8,6 +8,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventhub/armeventhub"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKEventHubNamespaceNetworkRuleSet covers networkRuleSets/default, which
@@ -16,7 +18,7 @@ func TestSDKEventHubNamespaceNetworkRuleSet(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	nc, err := armeventhub.NewNamespacesClient(subID, fakeCred{}, clientOpts(ts))
+	nc, err := armeventhub.NewNamespacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("client: %v", err)
 	}

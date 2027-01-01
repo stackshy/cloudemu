@@ -5,7 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -110,4 +113,28 @@ func TestAutoscaling(t *testing.T) {
 	if err != nil || inst.Autoscaling != nil || inst.ProcessingUnits != 1000 {
 		t.Fatalf("disable: %v %+v", err, inst)
 	}
+}
+
+func TestRefuseMissingID(t *testing.T) {
+	m := New(config.NewOptions(), operations.New(config.RealClock{}, operations.Limits{}))
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "instance", Message: "instanceId is required", Call: func() error {
+			_, _, err := m.CreateInstance(t.Context(), spdriver.CreateInstanceConfig{Name: "projects/p/instances/"})
+
+			return err
+		}},
+		{Name: "database", Message: "createStatement must be of the form CREATE DATABASE `name`", Call: func() error {
+			_, _, err := m.CreateDatabase(t.Context(), spdriver.CreateDatabaseConfig{
+				Parent: "projects/p/instances/i", Name: "projects/p/instances/i/databases/",
+			})
+
+			return err
+		}},
+		{Name: "restored database", Message: "databaseId is required", Call: func() error {
+			_, _, err := m.RestoreDatabase(t.Context(), "projects/p/instances/i/databases/", "b")
+
+			return err
+		}},
+	})
 }

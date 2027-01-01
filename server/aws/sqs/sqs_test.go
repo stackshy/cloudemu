@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/sqs"
 )
 
@@ -31,7 +32,7 @@ func TestMatchesAcceptsAmazonSQSTarget(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-Amz-Target", "AmazonSQS.CreateQueue")
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("Matches should accept AmazonSQS.* target")
 	}
 }
@@ -42,7 +43,7 @@ func TestMatchesRejectsDynamoDBTarget(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-Amz-Target", "DynamoDB_20120810.PutItem")
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("Matches should reject DynamoDB target")
 	}
 }

@@ -11,47 +11,46 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awskinesis "github.com/aws/aws-sdk-go-v2/service/kinesis"
 	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	kinesisserver "github.com/stackshy/cloudemu/v2/server/aws/kinesis"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-// liveFixture is a Kinesis wire server whose SubscribeToShard lifetime and poll
-// interval are shortened, plus a count of SubscribeToShard handlers still
+// liveFixture is a Kinesis wire server plus a count of SubscribeToShard handlers still
 // running so tests can prove a subscription's handler returns (no leak).
 type liveFixture struct {
+	cloud  *awsprovider.Provider
 	c      *awskinesis.Client
 	active atomic.Int32
 }
 
-func newLiveFixture(t *testing.T, lifetime time.Duration) *liveFixture {
+func newLiveFixture(t *testing.T) *liveFixture {
 	t.Helper()
 
-	return newLiveFixtureWith(t, lifetime, nil, nil)
+	return newLiveFixtureWith(t, nil, nil)
 }
 
-// newLiveFixtureWith is newLiveFixture plus an optional handler tweak (e.g. a
-// shorter heartbeat) and an optional shutdown notifier stamped onto every
-// request's base context, the way cloudemu serve does.
-func newLiveFixtureWith(
-	t *testing.T, lifetime time.Duration, tweak func(*kinesisserver.Handler), shutdown *wire.ShutdownNotifier,
-) *liveFixture {
+// newLiveFixtureWith is newLiveFixture plus an optional provider clock and an
+// optional shutdown context stamped onto every request's base context, the
+// way cloudemu serve does.
+func newLiveFixtureWith(t *testing.T, clock config.Clock, shutdown context.Context) *liveFixture {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
-	h := kinesisserver.New(cloud.Kinesis)
-	h.SetSubscriptionTimings(lifetime, 20*time.Millisecond)
-
-	if tweak != nil {
-		tweak(h)
+	var opts []config.Option
+	if clock != nil {
+		opts = append(opts, config.WithClock(clock))
 	}
 
-	f := &liveFixture{}
+	cloud := cloudemu.NewAWS(opts...)
+	h := kinesisserver.New(cloud.Kinesis)
+
+	f := &liveFixture{cloud: cloud}
 
 	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".SubscribeToShard") {
@@ -63,19 +62,13 @@ func newLiveFixtureWith(
 	}))
 
 	if shutdown != nil {
-		ts.Config.BaseContext = func(net.Listener) context.Context { return shutdown.Context(context.Background()) }
+		ts.Config.BaseContext = func(net.Listener) context.Context { return wire.WithShutdown(context.Background(), shutdown) }
 	}
 
 	ts.Start()
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	f.c = awskinesis.NewFromConfig(cfg, func(o *awskinesis.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -178,7 +171,7 @@ func putData(t *testing.T, c *awskinesis.Client, stream, data string) {
 // close. Records written after subscribing (from LATEST) must arrive on the
 // same stream, in order, and closing the stream must end the server handler.
 func TestSDKSubscribeToShardPushesLiveRecords(t *testing.T) {
-	f := newLiveFixture(t, time.Minute)
+	f := newLiveFixture(t)
 
 	stream, _ := f.subscribe(t, "live", kinesistypes.ShardIteratorTypeLatest)
 
@@ -218,9 +211,10 @@ func TestSDKSubscribeToShardPushesLiveRecords(t *testing.T) {
 }
 
 // TestSDKSubscribeToShardEndsAfterLifetime: a subscription lasts a bounded time
-// (5 minutes in real Kinesis, shortened here) and then the server closes it.
+// (5 minutes of the provider clock) and then the server closes it.
 func TestSDKSubscribeToShardEndsAfterLifetime(t *testing.T) {
-	f := newLiveFixture(t, 300*time.Millisecond)
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	f := newLiveFixtureWith(t, fc, nil)
 
 	stream, _ := f.subscribe(t, "expire", kinesistypes.ShardIteratorTypeTrimHorizon)
 	defer stream.Close()
@@ -228,6 +222,8 @@ func TestSDKSubscribeToShardEndsAfterLifetime(t *testing.T) {
 	if nextEvent(t, stream) == nil {
 		t.Fatal("want the initial event before expiry")
 	}
+
+	fc.Advance(5 * time.Minute)
 
 	if ev := nextEvent(t, stream); ev != nil {
 		t.Fatalf("want the stream to close at the end of its lifetime, got event %+v", ev)
@@ -244,7 +240,7 @@ func TestSDKSubscribeToShardEndsAfterLifetime(t *testing.T) {
 // a reshard, the final event carries ChildShards and no continuation sequence
 // number (the shard-end contract KCL validates), then the stream ends.
 func TestSDKSubscribeToShardSignalsShardEnd(t *testing.T) {
-	f := newLiveFixture(t, time.Minute)
+	f := newLiveFixture(t)
 
 	stream, _ := f.subscribe(t, "reshard", kinesistypes.ShardIteratorTypeTrimHorizon)
 	defer stream.Close()
@@ -289,9 +285,8 @@ func TestSDKSubscribeToShardSignalsShardEnd(t *testing.T) {
 // subscription that delivers nothing for ~35s), each carrying the unchanged
 // continuation so the consumer's checkpoint still advances.
 func TestSDKSubscribeToShardHeartbeatsWhenIdle(t *testing.T) {
-	f := newLiveFixtureWith(t, time.Minute, func(h *kinesisserver.Handler) {
-		h.SetSubscriptionHeartbeat(100 * time.Millisecond)
-	}, nil)
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	f := newLiveFixtureWith(t, fc, nil)
 
 	stream, _ := f.subscribe(t, "idle", kinesistypes.ShardIteratorTypeLatest)
 	defer stream.Close()
@@ -304,6 +299,8 @@ func TestSDKSubscribeToShardHeartbeatsWhenIdle(t *testing.T) {
 	cont := aws.ToString(first.ContinuationSequenceNumber)
 
 	for i := range 2 {
+		fc.Advance(heartbeat)
+
 		ev := nextEvent(t, stream)
 		if ev == nil {
 			t.Fatalf("heartbeat %d: stream closed on an idle shard", i)
@@ -329,10 +326,12 @@ func TestSDKSubscribeToShardHeartbeatsWhenIdle(t *testing.T) {
 
 // TestSDKSubscribeToShardEndsOnServerShutdown: when the serving process begins
 // a graceful shutdown, open subscriptions end promptly instead of holding the
-// shutdown open until its timeout (the subscription lifetime here is a minute).
+// shutdown open until its timeout.
 func TestSDKSubscribeToShardEndsOnServerShutdown(t *testing.T) {
-	shutdown := wire.NewShutdownNotifier()
-	f := newLiveFixtureWith(t, time.Minute, nil, shutdown)
+	shutdown, begin := context.WithCancel(context.Background())
+	defer begin()
+
+	f := newLiveFixtureWith(t, nil, shutdown)
 
 	stream, _ := f.subscribe(t, "shutdown", kinesistypes.ShardIteratorTypeLatest)
 	defer stream.Close()
@@ -341,7 +340,7 @@ func TestSDKSubscribeToShardEndsOnServerShutdown(t *testing.T) {
 		t.Fatal("want the initial event")
 	}
 
-	shutdown.Notify()
+	begin()
 
 	if ev := nextEvent(t, stream); ev != nil {
 		t.Fatalf("want the stream to end on shutdown, got event %+v", ev)

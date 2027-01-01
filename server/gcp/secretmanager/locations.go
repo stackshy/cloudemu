@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -50,7 +52,30 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		return
 	}
 
-	locations, err := h.gcp.ListSecretLocations(r.Context())
+	if rt.id != "" {
+		l, err := h.gcp.GetSecretLocation(r.Context(), rt.id)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, toLocationJSON(rt.project, *l))
+
+		return
+	}
+
+	ctx := scope.WithProject(r.Context(), rt.project)
+
+	var (
+		locations []secretsdriver.GCPLocation
+		err       error
+	)
+
+	if filter := r.URL.Query().Get("filter"); filter != "" {
+		locations, err = h.gcp.ListSecretLocationsFiltered(ctx, filter)
+	} else {
+		locations, err = h.gcp.ListSecretLocations(ctx)
+	}
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -61,31 +86,15 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		all = append(all, toLocationJSON(rt.project, l))
 	}
 
-	if rt.id != "" {
-		writeLocation(w, all, rt.id)
-		return
-	}
-
-	page, err := pagination.PaginateSorted(all,
-		func(a, b locationJSON) bool { return a.LocationID < b.LocationID },
+	page, err := pagination.KeyedPage(all,
+		func(v locationJSON) []string { return []string{v.LocationID} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, listLocationsResponse{Locations: page.Items, NextPageToken: page.NextPageToken})
-}
-
-func writeLocation(w http.ResponseWriter, all []locationJSON, id string) {
-	for _, l := range all {
-		if l.LocationID == id {
-			gcprest.WriteJSON(w, http.StatusOK, l)
-			return
-		}
-	}
-
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "location "+id+" not found")
 }
 
 func toLocationJSON(project string, l secretsdriver.GCPLocation) locationJSON {
