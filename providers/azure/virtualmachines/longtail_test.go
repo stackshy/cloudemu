@@ -448,3 +448,57 @@ func TestGenerateKeyPairScopedSyncsPublicKeyTag(t *testing.T) {
 	assert.Equal(t, generated.PublicKey, got.PublicKey)
 	assert.Equal(t, generated.PublicKey, got.Tags[publicKeyTagName], "generate left the placeholder in the publicKey tag")
 }
+
+// TestUpdateKeyPairAfterGenerateSyncsPublicKeyTag proves the unscoped
+// UpdateKeyPair re-derives the publicKey tag from the stored key, like the
+// scoped writer: after a generate, readers prefer the tag over PublicKey,
+// so an update supplying a new key, a tags-only update, or both must leave
+// the tag recording the stored key — not the generated one it still held.
+func TestUpdateKeyPairAfterGenerateSyncsPublicKeyTag(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "k1"})
+	require.NoError(t, err)
+
+	generated, err := m.GenerateKeyPair(ctx, "k1")
+	require.NoError(t, err)
+	require.NotEmpty(t, generated.PublicKey)
+
+	keyB := validTestKeyB
+
+	updated, err := m.UpdateKeyPair(ctx, "k1", &keyB, nil)
+	require.NoError(t, err)
+	assert.Equal(t, validTestKeyB, updated.PublicKey)
+	assert.Equal(t, validTestKeyB, updated.Tags[publicKeyTagName],
+		"update with a new key left the generated key in the publicKey tag")
+
+	got, err := m.GetKeyPairScoped(ctx, "", "", "k1")
+	require.NoError(t, err)
+	assert.Equal(t, validTestKeyB, got.Tags[publicKeyTagName])
+
+	// A tags-only update after a generate records the generated key, so the
+	// replaced tag set cannot drop it.
+	_, err = m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "k2"})
+	require.NoError(t, err)
+
+	generated, err = m.GenerateKeyPair(ctx, "k2")
+	require.NoError(t, err)
+	require.NotEmpty(t, generated.PublicKey)
+
+	updated, err = m.UpdateKeyPair(ctx, "k2", nil, map[string]string{"team": "infra"})
+	require.NoError(t, err)
+	assert.Equal(t, generated.PublicKey, updated.PublicKey)
+	assert.Equal(t, generated.PublicKey, updated.Tags[publicKeyTagName],
+		"tags-only update dropped the generated key from the publicKey tag")
+	assert.Equal(t, "infra", updated.Tags["team"])
+
+	// A new key together with tags records that key and keeps the tags.
+	keyA := validTestKey
+
+	updated, err = m.UpdateKeyPair(ctx, "k1", &keyA, map[string]string{"team": "x"})
+	require.NoError(t, err)
+	assert.Equal(t, validTestKey, updated.PublicKey)
+	assert.Equal(t, validTestKey, updated.Tags[publicKeyTagName])
+	assert.Equal(t, "x", updated.Tags["team"])
+}
