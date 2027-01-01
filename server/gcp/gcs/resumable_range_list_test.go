@@ -568,7 +568,7 @@ func TestSDKGCSListFilters(t *testing.T) {
 	ctx := context.Background()
 	bucket := newGCSTestClient(t).Bucket("sdk-list-filters")
 
-	if err := bucket.Create(ctx, "p", nil); err != nil {
+	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 

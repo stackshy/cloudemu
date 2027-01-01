@@ -293,7 +293,7 @@ func TestDefaultKMSKeyNameValidation(t *testing.T) {
 	}
 
 	for _, key := range []string{"not-a-kms-key", "projects/bad project/locations/us/keyRings/r/cryptoKeys/k"} {
-		code, body, _ := rawStatus(t, http.MethodPost, url+"/storage/v1/b?project=p",
+		code, body, _ := rawStatus(t, http.MethodPost, url+"/storage/v1/b?project=p1",
 			`{"name":"kms-insert","encryption":{"defaultKmsKeyName":"`+key+`"}}`, nil)
 		if code != http.StatusBadRequest {
 			t.Errorf("insert %q: got %d %s, want 400", key, code, body)
