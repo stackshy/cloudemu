@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -60,7 +61,7 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 	ch.Arn = m.arn("delivery-channel/" + ch.Name)
 	ch.LastStatus = ""
 	ch.SnapshotDelivery = nil
-	m.channels.Set(ch.Name, &channelData{ch: ch})
+	m.channels.Set(ch.Name, &channelData{ch: ch, id: idgen.UUID()})
 
 	return nil
 }

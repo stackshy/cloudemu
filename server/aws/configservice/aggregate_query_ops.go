@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -187,13 +188,8 @@ func (h *Handler) getAggregateDiscoveredResourceCounts(w http.ResponseWriter, r 
 }
 
 type aggResourceIdentifierReq struct {
-	ConfigurationAggregatorName string `json:"ConfigurationAggregatorName"`
-	ResourceIdentifier          *struct {
-		ResourceType    string `json:"ResourceType"`
-		ResourceID      string `json:"ResourceId"`
-		SourceAccountID string `json:"SourceAccountId"`
-		SourceRegion    string `json:"SourceRegion"`
-	} `json:"ResourceIdentifier"`
+	ConfigurationAggregatorName string                   `json:"ConfigurationAggregatorName"`
+	ResourceIdentifier          *aggregateIdentifierJSON `json:"ResourceIdentifier"`
 }
 
 func (h *Handler) getAggregateResourceConfig(w http.ResponseWriter, r *http.Request) {
@@ -209,25 +205,35 @@ func (h *Handler) getAggregateResourceConfig(w http.ResponseWriter, r *http.Requ
 			return nil, err
 		}
 
+		if !h.isLocal(req.ResourceIdentifier) {
+			return nil, cerrors.NewReasonf(cerrors.NotFound, cfgdriver.ExResourceNotDiscovered,
+				"resource %s/%s has not been discovered", req.ResourceIdentifier.ResourceType, req.ResourceIdentifier.ResourceID)
+		}
+
 		return map[string]any{"ConfigurationItem": itemToWire(item)}, nil
 	})
 }
 
 type batchGetAggReq struct {
-	ConfigurationAggregatorName string `json:"ConfigurationAggregatorName"`
-	ResourceIdentifiers         []struct {
-		ResourceType    string `json:"ResourceType"`
-		ResourceID      string `json:"ResourceId"`
-		SourceAccountID string `json:"SourceAccountId"`
-		SourceRegion    string `json:"SourceRegion"`
-	} `json:"ResourceIdentifiers"`
+	ConfigurationAggregatorName string                    `json:"ConfigurationAggregatorName"`
+	ResourceIdentifiers         []aggregateIdentifierJSON `json:"ResourceIdentifiers"`
 }
 
 func (h *Handler) batchGetAggregateResourceConfig(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *batchGetAggReq) (any, error) {
 		keys := make([]cfgResourceKey, 0, len(req.ResourceIdentifiers))
-		for _, id := range req.ResourceIdentifiers {
-			keys = append(keys, cfgResourceKey{ResourceType: id.ResourceType, ResourceID: id.ResourceID})
+		unprocessed := []aggregateIdentifierJSON{}
+
+		for i := range req.ResourceIdentifiers {
+			id := &req.ResourceIdentifiers[i]
+			if !h.isLocal(id) {
+				unprocessed = append(unprocessed, *id)
+				continue
+			}
+
+			keys = append(keys, cfgResourceKey{
+				ResourceType: id.ResourceType, ResourceID: id.ResourceID, ResourceName: id.ResourceName,
+			})
 		}
 
 		found, unproc, err := h.cfg.BatchGetAggregateResourceConfig(ctx, req.ConfigurationAggregatorName, keys)
@@ -240,10 +246,8 @@ func (h *Handler) batchGetAggregateResourceConfig(w http.ResponseWriter, r *http
 			items = append(items, itemToWire(&found[i]))
 		}
 
-		unprocessed := make([]aggregateIdentifierJSON, 0, len(unproc))
 		for _, k := range unproc {
-			unprocessed = append(unprocessed,
-				h.aggregateIdentifier(k))
+			unprocessed = append(unprocessed, h.aggregateIdentifier(k))
 		}
 
 		return map[string]any{
@@ -258,6 +262,12 @@ type aggregateIdentifierJSON struct {
 	ResourceName    string `json:"ResourceName,omitempty"`
 	SourceAccountID string `json:"SourceAccountId"`
 	SourceRegion    string `json:"SourceRegion"`
+}
+
+// isLocal reports whether an identifier is about this account and Region, the
+// only source an aggregator has here.
+func (h *Handler) isLocal(id *aggregateIdentifierJSON) bool {
+	return id.SourceAccountID == h.accountID && id.SourceRegion == h.region
 }
 
 func (h *Handler) aggregateIdentifier(k cfgResourceKey) aggregateIdentifierJSON {

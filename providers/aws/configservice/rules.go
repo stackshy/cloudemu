@@ -558,15 +558,12 @@ func managedRuleFor(rule *driver.ConfigRule) (managedRule, bool) {
 // ruleParameters decodes a rule's InputParameters. Config passes parameter
 // values as strings; plain JSON numbers and booleans are accepted too.
 func ruleParameters(doc string) (map[string]string, error) {
-	out := map[string]string{}
-	if strings.TrimSpace(doc) == "" {
-		return out, nil
+	raw, err := rawParameters(doc)
+	if err != nil {
+		return nil, err
 	}
 
-	raw := map[string]json.RawMessage{}
-	if err := json.Unmarshal([]byte(doc), &raw); err != nil {
-		return nil, invalidParameter("InputParameters must be a JSON object")
-	}
+	out := make(map[string]string, len(raw))
 
 	for k, v := range raw {
 		var s string
@@ -580,6 +577,35 @@ func ruleParameters(doc string) (map[string]string, error) {
 	return out, nil
 }
 
+func rawParameters(doc string) (map[string]json.RawMessage, error) {
+	raw := map[string]json.RawMessage{}
+	if strings.TrimSpace(doc) == "" {
+		return raw, nil
+	}
+
+	if err := json.Unmarshal([]byte(doc), &raw); err != nil {
+		return nil, invalidParameter("InputParameters must be a JSON object")
+	}
+
+	return raw, nil
+}
+
+// scalarParameters rejects an object, a list or a null as a parameter value.
+func scalarParameters(doc string) error {
+	raw, err := rawParameters(doc)
+	if err != nil {
+		return err
+	}
+
+	for name, v := range raw {
+		if strings.ContainsRune("{[n", rune(v[0])) {
+			return invalidParameter("the InputParameters value of %q must be a string, a number or a boolean", name)
+		}
+	}
+
+	return nil
+}
+
 // validateInputParameters rejects malformed InputParameters and, for the
 // managed rules evaluated here, unknown, missing or mistyped parameters.
 func validateInputParameters(rule *driver.ConfigRule) error {
@@ -591,6 +617,10 @@ func validateInputParameters(rule *driver.ConfigRule) error {
 	mr, ok := managedRuleFor(rule)
 	if !ok {
 		return nil
+	}
+
+	if err := scalarParameters(rule.InputParameters); err != nil {
+		return err
 	}
 
 	for name, value := range params {
@@ -1031,11 +1061,11 @@ func checkDBBackup(in *ruleInput) verdict {
 		return compliantIf(false, "Automated backups are not enabled for the DB instance.")
 	}
 
-	if v, err := strconv.Atoi(in.params["backupRetentionMinimum"]); err == nil && cfg.BackupRetentionPeriod < v {
+	if v, err := strconv.Atoi(strings.TrimSpace(in.params["backupRetentionMinimum"])); err == nil && cfg.BackupRetentionPeriod < v {
 		return compliantIf(false, fmt.Sprintf("The backup retention period is shorter than %d days.", v))
 	}
 
-	if v, err := strconv.Atoi(in.params["backupRetentionPeriod"]); err == nil && cfg.BackupRetentionPeriod != v {
+	if v, err := strconv.Atoi(strings.TrimSpace(in.params["backupRetentionPeriod"])); err == nil && cfg.BackupRetentionPeriod != v {
 		return compliantIf(false, fmt.Sprintf("The backup retention period is not %d days.", v))
 	}
 

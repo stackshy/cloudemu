@@ -388,10 +388,9 @@ func (m *Mock) notify(ctx context.Context, subject string, message any) {
 		return
 	}
 
-	channels := m.allChannels()
-	for i := range channels {
-		ch := &channels[i]
-		if ch.SnsTopicARN == "" {
+	for _, k := range sortedKeys(m.channels.Keys()) {
+		cd, ok := m.channels.Get(k)
+		if !ok || cd.ch.SnsTopicARN == "" {
 			continue
 		}
 
@@ -405,28 +404,40 @@ func (m *Mock) notify(ctx context.Context, subject string, message any) {
 			title = title[:maxSubject-len("...")] + "..."
 		}
 
-		_, err = m.topics.Publish(ctx, notifdriver.PublishInput{
-			TopicID: ch.SnsTopicARN[strings.LastIndexByte(ch.SnsTopicARN, ':')+1:],
-			Subject: title,
-			Message: string(body),
-		})
+		topic, err := m.localTopic(cd.ch.SnsTopicARN)
+		if err == nil {
+			_, err = m.topics.Publish(ctx, notifdriver.PublishInput{TopicID: topic, Subject: title, Message: string(body)})
+		}
 
-		m.recordStream(ch.Name, err)
+		m.recordStream(cd, err)
 	}
 }
 
-func (m *Mock) recordStream(channel string, err error) {
-	cd, ok := m.channels.Get(channel)
-	if !ok {
-		return
+// localTopic returns the name of the topic an ARN stands for. Only topics of this
+// account and Region are reachable: one elsewhere is not the topic here that has
+// the same name.
+func (m *Mock) localTopic(arn string) (string, error) {
+	prefix := "sns:" + m.opts.Region + ":" + m.opts.AccountID + ":"
+
+	_, rest, _ := strings.Cut(strings.TrimPrefix(arn, "arn:"), ":")
+	if name, ok := strings.CutPrefix(rest, prefix); ok {
+		return name, nil
 	}
 
+	return "", errors.Newf(errors.NotFound, "the topic %s is not in this account and Region", arn)
+}
+
+func (m *Mock) recordStream(cd *channelData, err error) {
 	status, code, msg := driver.DeliverySuccess, "", ""
 	if err != nil {
 		status, code, msg = driver.DeliveryFailure, errorCode(err), errors.Message(err)
 	}
 
 	_ = m.editChannel(cd, func(cur *channelData) error {
+		if cur.id != cd.id {
+			return noSuchDeliveryChannel(cd.ch.Name)
+		}
+
 		if cur.ch.LastStatus != status {
 			cur.ch.LastStatusChangeTime = m.now()
 		}

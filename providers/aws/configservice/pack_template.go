@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -104,6 +106,11 @@ func (m *Mock) packTemplate(ctx context.Context, pack *driver.ConformancePack) (
 		return "", templateError("the template object must be at most %d bytes", maxTemplateS3Object)
 	}
 
+	// An empty template would drop every rule of the pack.
+	if len(bytes.TrimSpace(data)) == 0 {
+		return "", templateError("the template %s is empty", pack.TemplateS3URI)
+	}
+
 	return string(data), nil
 }
 
@@ -119,6 +126,10 @@ func decodePackTemplate(body string) (map[string]any, error) {
 
 		if err := dec.Decode(&tree); err != nil {
 			return nil, templateError("the template is not valid JSON: %v", errors.Message(err))
+		}
+
+		if _, err := dec.Token(); !stderrors.Is(err, io.EOF) {
+			return nil, templateError("the template is not valid JSON: there is content after the template object")
 		}
 	} else {
 		var err error
@@ -202,26 +213,44 @@ func (m *Mock) resolvePack(pack *driver.ConformancePack, t *cfn.Template) (*pack
 
 		switch res.Type {
 		case cfnConfigRule:
-			rule, pErr := planRule(id, doc)
+			name, pErr := plan.addRule(id, doc, seen)
 			if pErr != nil {
 				return nil, pErr
 			}
 
-			if seen[rule.ConfigRuleName] {
-				return nil, templateError("the rule name %q is used more than once", rule.ConfigRuleName)
+			r.Resources[id] = cfn.ResolvedResource{RefValue: name}
+		case cfnRemediation:
+			cfg, pErr := planRemediation(id, doc)
+			if pErr != nil {
+				return nil, pErr
 			}
 
-			seen[rule.ConfigRuleName] = true
-			r.Resources[id] = cfn.ResolvedResource{RefValue: rule.ConfigRuleName}
-			plan.rules = append(plan.rules, rule)
-		case cfnRemediation:
-			plan.remediations = append(plan.remediations, planRemediation(doc))
+			plan.remediations = append(plan.remediations, cfg)
 		default:
 			return nil, templateError("resource %s has the type %s, which a conformance pack does not support", id, res.Type)
 		}
 	}
 
 	return plan, checkPlan(plan, seen)
+}
+
+// addRule plans the config rule of a template resource and returns its name.
+// seen holds the names the template uses.
+func (p *packPlan) addRule(id string, props map[string]any, seen map[string]bool) (string, error) {
+	rule, err := planRule(id, props)
+	if err != nil {
+		return "", err
+	}
+
+	if seen[rule.ConfigRuleName] {
+		return "", templateError("the rule name %q is used more than once", rule.ConfigRuleName)
+	}
+
+	seen[rule.ConfigRuleName] = true
+
+	p.rules = append(p.rules, rule)
+
+	return rule.ConfigRuleName, nil
 }
 
 func checkPlan(plan *packPlan, rules map[string]bool) error {
@@ -233,6 +262,11 @@ func checkPlan(plan *packPlan, rules map[string]bool) error {
 		c := &plan.remediations[i]
 		if !rules[c.ConfigRuleName] {
 			return templateError("a remediation configuration names the rule %q, which is not in the template", c.ConfigRuleName)
+		}
+
+		if c.TargetType != remediationTarget {
+			return templateError("the remediation configuration of rule %q must have the TargetType %s",
+				c.ConfigRuleName, remediationTarget)
 		}
 
 		if c.TargetID == "" {
@@ -331,9 +365,15 @@ func inputParameters(node any) (string, error) {
 	case string:
 		return v, nil
 	case map[string]any:
-		out := make(map[string]string, len(v))
+		out := make(map[string]any, len(v))
+
 		for k, p := range v {
-			out[k] = cfn.Stringify(p)
+			switch p.(type) {
+			case nil, map[string]any, []any:
+				out[k] = p // validateRule decides whether the rule takes it
+			default:
+				out[k] = cfn.Stringify(p)
+			}
 		}
 
 		b, err := json.Marshal(out)
@@ -355,7 +395,32 @@ func stringItems(node any) []string {
 	return out
 }
 
-func planRemediation(props map[string]any) driver.RemediationConfiguration {
+// Documented bounds of the automatic remediation settings.
+const (
+	maxRemediationAttempts = 25
+	maxRetrySeconds        = 2678000
+)
+
+// remediationTarget is the one kind of target a remediation can have.
+const remediationTarget = "SSM_DOCUMENT"
+
+// boundedInt reads an optional integer property between 1 and limit. A property
+// that is not there is 0.
+func boundedInt(id string, props map[string]any, name string, limit int64) (int64, error) {
+	s := cfn.PropString(props, name)
+	if s == "" {
+		return 0, nil
+	}
+
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 1 || n > limit {
+		return 0, templateError("resource %s: %s must be a number between 1 and %d", id, name, limit)
+	}
+
+	return n, nil
+}
+
+func planRemediation(id string, props map[string]any) (driver.RemediationConfiguration, error) {
 	cfg := driver.RemediationConfiguration{
 		ConfigRuleName:   cfn.PropString(props, "ConfigRuleName"),
 		TargetType:       cfn.PropString(props, "TargetType"),
@@ -366,12 +431,16 @@ func planRemediation(props map[string]any) driver.RemediationConfiguration {
 		CreatedByService: serviceConformancePacks,
 	}
 
-	if n, err := strconv.ParseInt(cfn.PropString(props, "MaximumAutomaticAttempts"), 10, 32); err == nil {
-		cfg.MaximumAutomaticAttempts = int32(n)
+	attempts, err := boundedInt(id, props, "MaximumAutomaticAttempts", maxRemediationAttempts)
+	if err != nil {
+		return cfg, err
 	}
 
-	if n, err := strconv.ParseInt(cfn.PropString(props, "RetryAttemptSeconds"), 10, 64); err == nil {
-		cfg.RetryAttemptSeconds = n
+	cfg.MaximumAutomaticAttempts = int32(attempts) //nolint:gosec // at most maxRemediationAttempts
+
+	cfg.RetryAttemptSeconds, err = boundedInt(id, props, "RetryAttemptSeconds", maxRetrySeconds)
+	if err != nil {
+		return cfg, err
 	}
 
 	if params, ok := props["Parameters"].(map[string]any); ok {
@@ -384,7 +453,7 @@ func planRemediation(props map[string]any) driver.RemediationConfiguration {
 		}
 	}
 
-	return cfg
+	return cfg, nil
 }
 
 // deployPlan makes the config rules of a pack match plan: rules that are new in
@@ -394,6 +463,12 @@ func (m *Mock) deployPlan(pack *driver.ConformancePack, plan *packPlan) error {
 	deployed, dropped, added := m.matchRules(pack, plan)
 	if m.rules.Len()-len(dropped)+added > maxConfigRules {
 		return templateError("the pack's rules would exceed the limit of %d config rules", maxConfigRules)
+	}
+
+	for name, as := range deployed {
+		if pack.Rules[name] != as && m.rules.Has(as) {
+			return templateError("the pack cannot deploy the rule %q: a config rule named %q exists", name, as)
+		}
 	}
 
 	for _, name := range dropped {

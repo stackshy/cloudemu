@@ -53,6 +53,9 @@ type recorderData struct {
 // channelData is a stored delivery channel.
 type channelData struct {
 	ch driver.DeliveryChannel
+	// id tells the channel from a later one with the same name, and so the same
+	// ARN.
+	id string
 }
 
 // ruleData is a stored config rule.

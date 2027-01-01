@@ -290,6 +290,20 @@ func (m *Mock) DeleteConformancePack(_ context.Context, name string) error {
 	return nil
 }
 
+// packHasRules rejects a rule filter that names a rule the pack did not deploy.
+func packHasRules(p *driver.ConformancePack, names []string) error {
+	deployed := deployedRules(p)
+
+	for _, name := range names {
+		if !containsString(deployed, name) {
+			return tagged(driver.ExNoSuchConfigRuleInConformancePack, notFoundCode,
+				"the conformance pack %q has no config rule %q", p.ConformancePackName, name)
+		}
+	}
+
+	return nil
+}
+
 // matches reports whether value passes a filter list; an empty list passes all.
 func matches(want []string, value string) bool {
 	return len(want) == 0 || containsString(want, value)
@@ -304,9 +318,17 @@ func (m *Mock) GetConformancePackComplianceDetails(
 		return nil, "", err
 	}
 
+	f := page.Narrow().Pack
+	if len(f.ResourceIDs) > 0 && f.ResourceType == "" {
+		return nil, "", invalidParameter("the filter ResourceIds requires ResourceType")
+	}
+
+	if err := packHasRules(&pack, f.ConfigRuleNames); err != nil {
+		return nil, "", err
+	}
+
 	m.syncResources(ctx)
 
-	f := page.Narrow().Pack
 	out := []driver.Evaluation{}
 
 	for _, e := range m.packEvaluations(&pack) {
@@ -340,9 +362,13 @@ func (m *Mock) DescribeConformancePackCompliance(
 		return nil, "", err
 	}
 
+	f := page.Narrow().Pack
+	if err := packHasRules(&pack, f.ConfigRuleNames); err != nil {
+		return nil, "", err
+	}
+
 	m.syncResources(ctx)
 
-	f := page.Narrow().Pack
 	out := []driver.ConfigRule{}
 
 	rules := m.packRules(&pack)

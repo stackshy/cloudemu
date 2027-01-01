@@ -1,0 +1,295 @@
+package configservice
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
+)
+
+func filtered(f driver.ComplianceFilter) driver.Page {
+	return driver.Page{Filter: &driver.Filter{Pack: f}}
+}
+
+func putPack(t *testing.T, m *Mock, pack driver.ConformancePack) {
+	t.Helper()
+
+	pack.ConformancePackName = "p"
+	if _, err := m.PutConformancePack(context.Background(), pack); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEmptyTemplateObjectKeepsThePack(t *testing.T) {
+	m, _, _ := newAccount(t)
+	body := packTemplate
+	m.SetTemplateFetcher(func(context.Context, string, string) ([]byte, error) { return []byte(body), nil })
+
+	pack := driver.ConformancePack{TemplateS3URI: "s3://bkt/pack.yaml"}
+	putPack(t, m, pack)
+
+	pack.ConformancePackName = "p"
+
+	for _, body = range []string{"", " \n"} {
+		_, err := m.PutConformancePack(context.Background(), pack)
+		if got := apiException(t, err); got != driver.ExConformancePackTemplateValidation {
+			t.Errorf("template %q: %s", body, got)
+		}
+	}
+
+	if m.rules.Len() != 2 {
+		t.Fatalf("the pack has %d rules left", m.rules.Len())
+	}
+}
+
+func TestPackDoesNotTakeOverARule(t *testing.T) {
+	m, _, _ := newAccount(t)
+	ctx := context.Background()
+	startRecorder(t, m, "")
+
+	only := packTemplate[:strings.Index(packTemplate, "  Tags:")]
+	putPack(t, m, driver.ConformancePack{TemplateBody: only})
+
+	mine := "tagged-" + onePack(t, m).ConformancePackID
+	if err := m.PutConfigRule(ctx, managed(mine, "EIP_ATTACHED", "")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := m.PutConformancePack(ctx, driver.ConformancePack{ConformancePackName: "p", TemplateBody: packTemplate})
+	if got := apiException(t, err); got != driver.ExConformancePackTemplateValidation {
+		t.Errorf("colliding name: %s", got)
+	}
+
+	if err := m.DeleteConformancePack(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+
+	rules, _, err := m.DescribeConfigRules(ctx, []string{mine}, driver.Page{})
+	if err != nil || rules[0].Source.SourceIdentifier != "EIP_ATTACHED" {
+		t.Fatalf("the account's own rule: %+v %v", rules, err)
+	}
+}
+
+func TestPackRemediationCannotBeReplaced(t *testing.T) {
+	m, _, _ := newAccount(t)
+	ctx := context.Background()
+	startRecorder(t, m, "")
+	putPack(t, m, driver.ConformancePack{TemplateBody: packTemplate})
+
+	ssh := onePack(t, m).Rules["no-ssh"]
+	_, err := m.PutRemediationConfigurations(ctx, []driver.RemediationConfiguration{{
+		ConfigRuleName: ssh, TargetType: remediationTarget, TargetID: "Mine",
+	}})
+
+	if got := apiException(t, err); got != driver.ExInvalidParameterValue {
+		t.Errorf("replacing a pack remediation: %s", got)
+	}
+
+	rem, _ := m.DescribeRemediationConfigurations(ctx, []string{ssh})
+	if len(rem) != 1 || rem[0].TargetID != "AWS-DisablePublicAccessForSecurityGroup" {
+		t.Fatalf("remediation: %+v", rem)
+	}
+}
+
+func TestPackComplianceFilters(t *testing.T) {
+	m, a, _ := newAccount(t)
+	ctx := context.Background()
+
+	a.set(securityGroup("sg-1", nil))
+	startRecorder(t, m, "")
+	putPack(t, m, driver.ConformancePack{TemplateBody: packTemplate})
+
+	_, _, err := m.GetConformancePackComplianceDetails(ctx, "p", filtered(driver.ComplianceFilter{ResourceIDs: []string{"sg-1"}}))
+	if got := apiException(t, err); got != driver.ExInvalidParameterValue {
+		t.Errorf("ids without a type: %s", got)
+	}
+
+	unknown := filtered(driver.ComplianceFilter{ConfigRuleNames: []string{"no-ssh"}})
+	if _, _, err = m.GetConformancePackComplianceDetails(ctx, "p", unknown); apiException(t, err) != driver.ExNoSuchConfigRuleInConformancePack {
+		t.Errorf("details of an unknown rule: %v", err)
+	}
+
+	if _, _, err = m.DescribeConformancePackCompliance(ctx, "p", unknown); apiException(t, err) != driver.ExNoSuchConfigRuleInConformancePack {
+		t.Errorf("compliance of an unknown rule: %v", err)
+	}
+
+	got, _, err := m.GetConformancePackComplianceDetails(ctx, "p", filtered(driver.ComplianceFilter{
+		ResourceIDs: []string{"sg-1"}, ResourceType: typeSecurityGroup, ConfigRuleNames: []string{onePack(t, m).Rules["no-ssh"]},
+	}))
+	if err != nil || len(got) != 1 {
+		t.Errorf("a valid filter: %+v %v", got, err)
+	}
+}
+
+func TestDetailsRefuseInsufficientData(t *testing.T) {
+	m, _, _ := newAccount(t)
+	ctx := context.Background()
+	startRecorder(t, m, "")
+
+	if err := m.PutConfigRule(ctx, managed("r", "EIP_ATTACHED", "")); err != nil {
+		t.Fatal(err)
+	}
+
+	page := driver.Page{Filter: &driver.Filter{ComplianceTypes: []string{driver.ComplianceInsufficientData}}}
+	if _, _, err := m.GetComplianceDetailsByConfigRule(ctx, "r", page); apiException(t, err) != driver.ExInvalidParameterValue {
+		t.Errorf("by rule: %v", err)
+	}
+
+	if _, _, err := m.GetComplianceDetailsByResource(ctx, typeSecurityGroup, "sg-1", page); apiException(t, err) != driver.ExInvalidParameterValue {
+		t.Errorf("by resource: %v", err)
+	}
+
+	if rules, _, err := m.DescribeComplianceByConfigRule(ctx, nil, page); err != nil || len(rules) != 1 {
+		t.Errorf("the rule list takes it: %v %v", rules, err)
+	}
+}
+
+func TestManagedRuleParameterValues(t *testing.T) {
+	m, _, _ := newAccount(t)
+	ctx := context.Background()
+	startRecorder(t, m, "")
+
+	for _, value := range []string{`{"a":1}`, `["a"]`, `null`} {
+		err := m.PutConfigRule(ctx, managed("r", "REQUIRED_TAGS", `{"tag1Key":`+value+`}`))
+		if got := apiException(t, err); got != driver.ExInvalidParameterValue {
+			t.Errorf("tag1Key %s: %s", value, got)
+		}
+	}
+
+	rule := managed("r", "DB_INSTANCE_BACKUP_ENABLED", `{"backupRetentionMinimum":" 7 "}`)
+	db := item(typeDBInstance, `{"backupRetentionPeriod":3}`, nil)
+	db.Discovered = true
+
+	results, ok := checkItems(&rule, []driver.ConfigurationItem{*db}, time.Time{})
+	if got := results[resourceKey(db.ResourceType, db.ResourceID)].ComplianceType; !ok || got != driver.ComplianceNonCompliant {
+		t.Errorf("3 days against a padded minimum of 7: %q", got)
+	}
+}
+
+// onEvent runs fn once, when the first event of a kind reaches the bus.
+type onEvent struct {
+	*account
+	changeType string
+	fn         func()
+}
+
+func (o *onEvent) PublishServiceEvent(ctx context.Context, source, detailType string, detail any, arns []string) {
+	o.account.PublishServiceEvent(ctx, source, detailType, detail, arns)
+
+	if d, ok := detail.(itemChangeDetail); ok && o.fn != nil && d.ConfigurationItemDiff.ChangeType == o.changeType {
+		fn := o.fn
+		o.fn = nil
+		fn()
+	}
+}
+
+func TestReportAfterADeletionSurvivesItsCleanup(t *testing.T) {
+	m, a, clock := newAccount(t)
+	ctx := context.Background()
+
+	a.set(securityGroup("sg-1", nil))
+	startRecorder(t, m, "")
+
+	custom := driver.ConfigRule{ConfigRuleName: "c", Source: &driver.RuleSource{
+		Owner: "CUSTOM_LAMBDA", SourceIdentifier: "arn:aws:lambda:us-east-1:123456789012:function:f",
+	}}
+	if err := m.PutConfigRule(ctx, custom); err != nil {
+		t.Fatal(err)
+	}
+
+	report := func(compliance string) {
+		if err := m.PutExternalEvaluation(ctx, "c", driver.Evaluation{
+			ComplianceResourceType: typeSecurityGroup, ComplianceResourceID: "sg-1", ComplianceType: compliance,
+		}); err != nil {
+			t.Error(err)
+		}
+	}
+	report(driver.ComplianceNonCompliant)
+
+	m.SetEventPublisher(&onEvent{account: a, changeType: changeDelete, fn: func() {
+		clock.Advance(time.Second)
+		a.set(securityGroup("sg-1", map[string]string{"new": "1"}))
+		m.Tick(ctx, time.Time{})
+		report(driver.ComplianceCompliant)
+	}})
+
+	clock.Advance(time.Second)
+	a.remove(typeSecurityGroup, "sg-1")
+	m.Tick(ctx, time.Time{})
+
+	if got := ruleCompliance(t, m, "c"); got != driver.ComplianceCompliant {
+		t.Fatalf("the result for the new resource: %s", got)
+	}
+
+	a.remove(typeSecurityGroup, "sg-1")
+	m.Tick(ctx, time.Time{})
+
+	if got := ruleCompliance(t, m, "c"); got != driver.ComplianceInsufficientData {
+		t.Fatalf("after the second deletion: %s", got)
+	}
+}
+
+// swapStore replaces the delivery channel while a snapshot is being written.
+type swapStore struct {
+	*account
+	swap func()
+}
+
+func (s *swapStore) PutObject(ctx context.Context, bucket, key string, data []byte, typ string, meta map[string]string) error {
+	s.swap()
+
+	return s.account.PutObject(ctx, bucket, key, data, typ, meta)
+}
+
+func TestDeliveryDoesNotReportOnAReplacedChannel(t *testing.T) {
+	m, a, _ := newAccount(t)
+	ctx := context.Background()
+	startRecorder(t, m, "")
+
+	m.SetSnapshotStore(&swapStore{account: a, swap: func() {
+		if err := m.StopConfigurationRecorder(ctx, "default"); err != nil {
+			t.Error(err)
+		}
+
+		if err := m.DeleteDeliveryChannel(ctx, "default"); err != nil {
+			t.Error(err)
+		}
+
+		putChannel(t, m, "default")
+	}})
+
+	if _, err := m.DeliverConfigSnapshot(ctx, "default"); err != nil {
+		t.Fatal(err)
+	}
+
+	st, _ := m.DescribeDeliveryChannelStatus(ctx, nil)
+	if len(st) != 1 || st[0].SnapshotDelivery != nil {
+		t.Fatalf("the new channel reports a delivery it never made: %+v", st)
+	}
+}
+
+func TestSnapshotKeyKeepsThePrefix(t *testing.T) {
+	m, _, _ := newAccount(t)
+
+	for prefix, want := range map[string]string{"": "AWSLogs/", "a//b": "a//b/AWSLogs/", "/x": "/x/AWSLogs/"} {
+		if got := m.snapshotKey(&driver.DeliveryChannel{S3KeyPrefix: prefix}, "id", m.now()); !strings.HasPrefix(got, want) {
+			t.Errorf("prefix %q: %s", prefix, got)
+		}
+	}
+}
+
+func TestNotificationsStayOffSameNameTopics(t *testing.T) {
+	for _, arn := range []string{"arn:aws:sns:eu-west-1:123456789012:cfg", "arn:aws:sns:us-east-1:999999999999:cfg"} {
+		m, a, _ := newAccount(t)
+		startRecorder(t, m, arn)
+		a.set(securityGroup("sg-1", nil))
+		m.Tick(context.Background(), time.Time{})
+
+		st, _ := m.DescribeDeliveryChannelStatus(context.Background(), nil)
+		if len(a.mails) != 0 || st[0].LastStatus != driver.DeliveryFailure {
+			t.Errorf("%s: %d messages, status %s", arn, len(a.mails), st[0].LastStatus)
+		}
+	}
+}

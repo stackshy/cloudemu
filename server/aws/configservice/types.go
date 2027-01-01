@@ -2,6 +2,7 @@ package configservice
 
 import (
 	"encoding/json"
+	"math"
 	"time"
 
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
@@ -47,7 +48,9 @@ func epochOrNil(t time.Time) *float64 {
 		return nil
 	}
 
-	secs := float64(t.Unix())
+	const millis = 1000
+
+	secs := float64(t.UnixMilli()) / millis
 
 	return &secs
 }
@@ -59,7 +62,7 @@ func timeFromEpoch(secs *float64) time.Time {
 
 	const millis = 1000
 
-	return time.UnixMilli(int64(*secs * millis)).UTC()
+	return time.UnixMilli(int64(math.Round(*secs * millis))).UTC()
 }
 
 // --- Configuration recorder (lowerCamel document members) ---

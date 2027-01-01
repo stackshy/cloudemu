@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/configquery"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -27,8 +28,10 @@ const fieldItemStatus = "configurationItemStatus"
 
 // Properties of an item whose names are common words.
 const (
-	fieldArn  = "arn"
-	fieldTags = "tags"
+	fieldArn     = "arn"
+	fieldTags    = "tags"
+	fieldZone    = "availabilityZone"
+	fieldCreated = "resourceCreationTime"
 )
 
 // itemVersion is the version of the configuration item format.
@@ -38,29 +41,42 @@ const itemVersion = "1.3"
 // name.
 func selectRow(i *driver.ConfigurationItem) map[string]any {
 	row := map[string]any{
-		"accountId":                    i.AccountID,
-		fieldArn:                       i.Arn,
-		"awsRegion":                    i.AwsRegion,
-		"configuration":                json.RawMessage(orNull(i.Configuration)),
-		"configurationItemCaptureTime": eventTime(i.CaptureTime),
-		fieldItemStatus:                i.ConfigurationState,
-		"resourceId":                   i.ResourceID,
-		"resourceName":                 i.ResourceName,
-		fieldResourceType:              i.ResourceType,
-		"supplementaryConfiguration":   rawValues(i.SupplementaryConfig),
-		fieldTags:                      i.Tags,
-		"version":                      itemVersion,
+		"configuration":              json.RawMessage(orNull(i.Configuration)),
+		"supplementaryConfiguration": rawValues(i.SupplementaryConfig),
+		fieldTags:                    i.Tags,
 	}
 
-	if i.AvailabilityZone != "" {
-		row["availabilityZone"] = i.AvailabilityZone
-	}
-
-	if !i.ResourceCreated.IsZero() {
-		row["resourceCreationTime"] = eventTime(i.ResourceCreated)
+	for f, v := range selectScalars(i) {
+		if v != "" || (f != fieldZone && f != fieldCreated) {
+			row[f] = v
+		}
 	}
 
 	return row
+}
+
+// selectScalars returns the top-level scalar fields of an item by their
+// documented names. It leaves the documents of the item alone, so a condition on
+// one of these fields does not parse them.
+func selectScalars(i *driver.ConfigurationItem) map[string]string {
+	created := ""
+	if !i.ResourceCreated.IsZero() {
+		created = eventTime(i.ResourceCreated)
+	}
+
+	return map[string]string{
+		"accountId":                    i.AccountID,
+		fieldArn:                       i.Arn,
+		fieldZone:                      i.AvailabilityZone,
+		"awsRegion":                    i.AwsRegion,
+		"configurationItemCaptureTime": eventTime(i.CaptureTime),
+		fieldItemStatus:                i.ConfigurationState,
+		fieldCreated:                   created,
+		"resourceId":                   i.ResourceID,
+		"resourceName":                 i.ResourceName,
+		fieldResourceType:              i.ResourceType,
+		"version":                      itemVersion,
+	}
 }
 
 // orNull returns s when it is JSON, and null when it is empty. A configuration
@@ -99,93 +115,18 @@ func invalidExpression(format string, args ...any) error {
 // a WHERE clause the emulator can't model) is a typed InvalidExpressionException
 // rather than silently-wrong rows.
 func parseSelect(expression string) (selectQuery, error) {
-	q := selectQuery{}
-
-	expr := strings.TrimSpace(strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(expression))
-	// Drop a single trailing semicolon if present.
-	expr = strings.TrimSuffix(expr, ";")
-
-	lower := strings.ToLower(expr)
-	if !strings.HasPrefix(lower, "select ") {
-		return q, invalidExpression("expression must start with SELECT")
+	parsed, err := configquery.Parse(expression)
+	if err != nil {
+		return selectQuery{}, invalidExpression("%v", err)
 	}
 
-	rest := strings.TrimSpace(expr[len("select "):])
-	lowerRest := strings.ToLower(rest)
+	q := selectQuery{fields: parsed.Fields}
 
-	// Split off an optional WHERE clause.
-	whereIdx := indexKeyword(lowerRest, "where")
-
-	selectPart := rest
-	wherePart := ""
-
-	if whereIdx >= 0 {
-		selectPart = strings.TrimSpace(rest[:whereIdx])
-		wherePart = strings.TrimSpace(rest[whereIdx+len("where"):])
+	if parsed.Filtered {
+		err = q.parseWhere(parsed.Where)
 	}
 
-	if err := q.parseProjection(selectPart); err != nil {
-		return q, err
-	}
-
-	if whereIdx >= 0 {
-		if err := q.parseWhere(wherePart); err != nil {
-			return q, err
-		}
-	}
-
-	return q, nil
-}
-
-func (q *selectQuery) parseProjection(selectPart string) error {
-	if selectPart == "" {
-		return invalidExpression("SELECT projection is empty")
-	}
-
-	if selectPart == driver.AllSelectFields {
-		q.fields = driver.ScalarSelectFields()
-
-		return nil
-	}
-
-	for _, f := range strings.Split(selectPart, ",") {
-		if strings.TrimSpace(f) == "" {
-			return invalidExpression("empty projected field")
-		}
-
-		field, ok := driver.SelectField(f)
-		if !ok {
-			return invalidExpression("unsupported projected field %q", strings.TrimSpace(f))
-		}
-
-		q.fields = append(q.fields, field)
-	}
-
-	return nil
-}
-
-// indexKeyword returns the byte index of a standalone lowercase keyword in s
-// (bounded by spaces), or -1. s must already be lowercased.
-func indexKeyword(s, kw string) int {
-	from := 0
-
-	for {
-		i := strings.Index(s[from:], kw)
-		if i < 0 {
-			return -1
-		}
-
-		abs := from + i
-		beforeOK := abs == 0 || s[abs-1] == ' '
-		afterIdx := abs + len(kw)
-		afterOK := afterIdx >= len(s) || s[afterIdx] == ' '
-
-		if beforeOK && afterOK {
-			return abs
-		}
-
-		from = abs + len(kw)
-	}
+	return q, err
 }
 
 // projectItem renders a single configuration item into the query's projection.
@@ -382,8 +323,8 @@ func whereProperty(name string) (condition, error) {
 		return condition{path: strings.Split(name[len(configurationPrefix):], ".")}, nil
 	}
 
-	field, ok := driver.SelectField(name)
-	if !ok || (field != fieldItemStatus && !slices.Contains(driver.ScalarSelectFields(), field)) {
+	field, ok := configquery.Field(name)
+	if !ok || (field != fieldItemStatus && !slices.Contains(configquery.ScalarFields(), field)) {
 		return condition{}, invalidExpression("unsupported WHERE column %q", name)
 	}
 
@@ -416,9 +357,7 @@ func (q *selectQuery) matches(item *driver.ConfigurationItem) bool {
 // array has one per element.
 func (c *condition) actual(item *driver.ConfigurationItem) []string {
 	if c.path == nil {
-		s, _ := selectRow(item)[c.field].(string)
-
-		return []string{s}
+		return []string{selectScalars(item)[c.field]}
 	}
 
 	var doc any

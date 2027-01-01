@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -96,6 +95,10 @@ func (m *Mock) DeliverConfigSnapshot(ctx context.Context, channelName string) (s
 	}
 
 	_ = m.editChannel(cd, func(cur *channelData) error {
+		if cur.id != cd.id {
+			return noSuchDeliveryChannel(channelName)
+		}
+
 		if prev := cur.ch.SnapshotDelivery; prev != nil && info.LastSuccessfulTime.IsZero() {
 			info.LastSuccessfulTime = prev.LastSuccessfulTime
 		}
@@ -122,12 +125,17 @@ func (m *Mock) isRecording() bool {
 }
 
 // snapshotKey is the object key Config writes a snapshot under. The date in the
-// path has no leading zeros.
+// path has no leading zeros. The prefix is used as it is: S3 keys are not paths.
 func (m *Mock) snapshotKey(ch *driver.DeliveryChannel, id string, at time.Time) string {
 	account, region := m.opts.AccountID, m.opts.Region
 
-	return path.Join(ch.S3KeyPrefix, "AWSLogs", account, "Config", region, at.Format("2006/1/2"), "ConfigSnapshot",
-		fmt.Sprintf("%s_Config_%s_ConfigSnapshot_%s_%s.json.gz", account, region, at.Format("20060102T150405Z"), id))
+	key := fmt.Sprintf("AWSLogs/%s/Config/%s/%s/ConfigSnapshot/%s_Config_%s_ConfigSnapshot_%s_%s.json.gz",
+		account, region, at.Format("2006/1/2"), account, region, at.Format("20060102T150405Z"), id)
+	if ch.S3KeyPrefix == "" {
+		return key
+	}
+
+	return ch.S3KeyPrefix + "/" + key
 }
 
 func (m *Mock) writeSnapshot(ctx context.Context, bucket, key, id string) error {

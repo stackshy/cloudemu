@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/internal/configquery"
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -197,10 +198,10 @@ func selectResp(expression string, rows []string, next string) map[string]any {
 		Name string `json:"Name"`
 	}
 
-	names := cfgdriver.SelectedFields(expression)
-	fields := make([]fieldJSON, 0, len(names))
+	query, _ := configquery.Parse(expression) // the provider ran it, so it parses
+	fields := make([]fieldJSON, 0, len(query.Fields))
 
-	for _, name := range names {
+	for _, name := range query.Fields {
 		fields = append(fields, fieldJSON{Name: name})
 	}
 

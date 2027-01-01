@@ -48,6 +48,7 @@ type recorderSnapshot struct {
 // channelSnapshot mirrors channelData.
 type channelSnapshot struct {
 	Ch driver.DeliveryChannel `json:"ch"`
+	ID string                 `json:"id,omitempty"`
 }
 
 // ruleSnapshot mirrors ruleData, including the synthesized evaluations and the
@@ -99,7 +100,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Channels = make(map[string]*channelSnapshot, m.channels.Len())
 
 		for k, cd := range m.channels.All() {
-			snap.Channels[k] = &channelSnapshot{Ch: cd.ch}
+			snap.Channels[k] = &channelSnapshot{Ch: cd.ch, ID: cd.id}
 		}
 	}
 
@@ -208,7 +209,7 @@ func (m *Mock) restorePromoted(snap *configSnapshot) {
 	}
 
 	for k, cs := range snap.Channels {
-		m.channels.Set(k, &channelData{ch: cs.Ch})
+		m.channels.Set(k, &channelData{ch: cs.Ch, id: cs.ID})
 	}
 
 	for k, rs := range snap.Rules {

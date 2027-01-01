@@ -17,13 +17,23 @@ func (m *Mock) PutRemediationConfigurations(
 		return nil, invalidParameter("RemediationConfigurations must not be empty")
 	}
 
+	// Packs replace their rules and remediations under this lock.
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
 	for i := range cfgs {
 		if cfgs[i].ConfigRuleName == "" {
 			return nil, invalidParameter("ConfigRuleName is required")
 		}
 
-		if !m.rules.Has(cfgs[i].ConfigRuleName) {
+		rd, ok := m.rules.Get(cfgs[i].ConfigRuleName)
+		if !ok {
 			return nil, noSuchConfigRule(cfgs[i].ConfigRuleName)
+		}
+
+		if rd.rule.CreatedBy != "" {
+			return nil, invalidParameter("the rule %q belongs to %s, and its remediation cannot be changed",
+				cfgs[i].ConfigRuleName, rd.rule.CreatedBy)
 		}
 
 		if cfgs[i].TargetID == "" {

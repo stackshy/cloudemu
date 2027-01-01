@@ -242,11 +242,31 @@ func builtIn(t *configType, id string) bool {
 	return t.name == cfgKeyspace && keyspaces.IsSystemKeyspace(id)
 }
 
+// withoutGlobalIAM reports the Regions where Config does not record IAM users,
+// groups, roles and policies: those it has supported only since February 2022.
+func withoutGlobalIAM(region string) bool {
+	switch region {
+	case "ap-east-2", "ap-south-2", "ap-southeast-4", "ap-southeast-5", "ap-southeast-6", "ap-southeast-7", "ca-west-1",
+		"eu-central-2", "eu-south-2", "il-central-1", "me-central-1", "mx-central-1":
+		return true
+	default:
+		return false
+	}
+}
+
 // recordedHere reports whether this region's recorder sees the resource: S3
-// buckets are recorded where they live, and some global types in one region.
+// buckets are recorded where they live, and some global types in one region or
+// not in every one.
 func (c configInventory) recordedHere(t *configType, region string) bool {
 	if t.home != "" {
 		return c.p.Region == t.home
+	}
+
+	switch t.name {
+	case cfgUser, cfgRole, cfgGroup, cfgPolicy:
+		if withoutGlobalIAM(c.p.Region) {
+			return false
+		}
 	}
 
 	return region == "" || region == c.p.Region

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cfgsdk "github.com/aws/aws-sdk-go-v2/service/configservice"
@@ -27,6 +28,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -45,7 +47,9 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 
-	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+	// A time with milliseconds, which a response has to keep.
+	clock := config.NewFakeClock(time.Date(2026, 3, 4, 5, 6, 7, 123456789, time.UTC))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 
 	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
@@ -501,4 +505,70 @@ func TestSDKAnswersComeFromTheProvider(t *testing.T) {
 		info.LastStatusChangeTime != nil {
 		t.Errorf("stream status without a topic: %+v", info)
 	}
+}
+
+func TestSDKHistoryUpToTheCaptureTime(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+
+	in := &cfgsdk.GetResourceConfigHistoryInput{ResourceType: cfgtypes.ResourceTypeBucket, ResourceId: aws.String("cfg-logs")}
+	items := must(w.config.GetResourceConfigHistory(ctx, in))(t).ConfigurationItems
+
+	if len(items) != 1 || items[0].ConfigurationItemCaptureTime.Nanosecond() != 123000000 {
+		t.Fatalf("history: %+v", items)
+	}
+
+	in.EarlierTime, in.LaterTime = items[0].ConfigurationItemCaptureTime, items[0].ConfigurationItemCaptureTime
+	if got := must(w.config.GetResourceConfigHistory(ctx, in))(t).ConfigurationItems; len(got) != 1 {
+		t.Fatalf("the item is not in a window that ends at its capture time")
+	}
+}
+
+func TestSDKAggregateIdentifiersOfOtherSources(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+
+	const account = "123456789012"
+
+	must(w.config.PutConfigurationAggregator(ctx, &cfgsdk.PutConfigurationAggregatorInput{
+		ConfigurationAggregatorName: aws.String("agg"),
+		AccountAggregationSources:   []cfgtypes.AccountAggregationSource{{AccountIds: []string{account}, AllAwsRegions: true}},
+	}))(t)
+	must(w.config.PutAggregationAuthorization(ctx, &cfgsdk.PutAggregationAuthorizationInput{
+		AuthorizedAccountId: aws.String(account), AuthorizedAwsRegion: aws.String("us-east-1"),
+	}))(t)
+
+	id := func(account, region, name string) cfgtypes.AggregateResourceIdentifier {
+		return cfgtypes.AggregateResourceIdentifier{
+			ResourceType: cfgtypes.ResourceTypeBucket, ResourceId: aws.String(name), ResourceName: aws.String(name),
+			SourceAccountId: aws.String(account), SourceRegion: aws.String(region),
+		}
+	}
+	local, foreign := id(account, "us-east-1", "cfg-logs"), id("999999999999", "eu-west-1", "cfg-logs")
+
+	got := must(w.config.BatchGetAggregateResourceConfig(ctx, &cfgsdk.BatchGetAggregateResourceConfigInput{
+		ConfigurationAggregatorName: aws.String("agg"),
+		ResourceIdentifiers:         []cfgtypes.AggregateResourceIdentifier{local, foreign, id(account, "us-east-1", "nope")},
+	}))(t)
+	if len(got.BaseConfigurationItems) != 1 || len(got.UnprocessedResourceIdentifiers) != 2 {
+		t.Fatalf("batch: %+v", got)
+	}
+
+	u := got.UnprocessedResourceIdentifiers[0]
+	if *u.SourceAccountId != "999999999999" || *u.SourceRegion != "eu-west-1" || *u.ResourceName != "cfg-logs" {
+		t.Errorf("the other source came back as %s %s", *u.SourceAccountId, *u.SourceRegion)
+	}
+
+	if u = got.UnprocessedResourceIdentifiers[1]; *u.ResourceName != "nope" || *u.SourceAccountId != account {
+		t.Errorf("the unknown resource came back as %s in %s", *u.ResourceName, *u.SourceAccountId)
+	}
+
+	in := &cfgsdk.GetAggregateResourceConfigInput{ConfigurationAggregatorName: aws.String("agg"), ResourceIdentifier: &foreign}
+	_, err := w.config.GetAggregateResourceConfig(ctx, in)
+	wantCode(t, err, "ResourceNotDiscoveredException")
+
+	in.ResourceIdentifier = &local
+	must(w.config.GetAggregateResourceConfig(ctx, in))(t)
 }

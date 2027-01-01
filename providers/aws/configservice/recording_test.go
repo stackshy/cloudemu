@@ -586,7 +586,14 @@ func TestConformancePackTemplateErrorsChangeNothing(t *testing.T) {
 		"bad reference": rule(`"ConfigRuleName":{"Ref":"Nope"},"Source":{"Owner":"AWS","SourceIdentifier":"X"}`),
 		"no value": `{"Parameters":{"P":{"Type":"String"}},"Resources":{"R":{"Type":"AWS::Config::ConfigRule",` +
 			`"Properties":{"Source":{"Owner":"AWS","SourceIdentifier":"X"}}}}}`,
-		"too large": rule(`"Description":"` + strings.Repeat("x", maxTemplateBody) + `"`),
+		"content after the object": rule(`"Source":{"Owner":"AWS","SourceIdentifier":"X"}`) + `{}`,
+		"object as a parameter": rule(`"Source":{"Owner":"AWS","SourceIdentifier":"REQUIRED_TAGS"},` +
+			`"InputParameters":{"tag1Key":{"a":"b"}}`),
+		"no target type":     strings.Replace(packTemplate, "      TargetType: SSM_DOCUMENT\n", "", 1),
+		"attempts no number": packTemplate + "      MaximumAutomaticAttempts: many\n",
+		"too many attempts":  packTemplate + "      MaximumAutomaticAttempts: 26\n",
+		"retry of zero":      packTemplate + "      RetryAttemptSeconds: 0\n",
+		"too large":          rule(`"Description":"` + strings.Repeat("x", maxTemplateBody) + `"`),
 	} {
 		_, err := m.PutConformancePack(ctx, driver.ConformancePack{ConformancePackName: "p", TemplateBody: body})
 		if got := apiException(t, err); got != driver.ExConformancePackTemplateValidation {

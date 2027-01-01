@@ -306,13 +306,14 @@ func copyEvaluation(e *driver.Evaluation) *driver.Evaluation {
 }
 
 // dropDeletedEvaluations forgets the results of deleted resources in every
-// rule, custom ones included.
+// rule, custom ones included. The deletion has been published by now, so the
+// resource may exist again: what was reported after the deletion stays then.
 func (m *Mock) dropDeletedEvaluations(changes []itemChange) {
-	gone := map[string]bool{}
+	gone := map[string]time.Time{}
 
 	for i := range changes {
 		if changes[i].kind == changeDelete {
-			gone[resourceKey(changes[i].item.ResourceType, changes[i].item.ResourceID)] = true
+			gone[resourceKey(changes[i].item.ResourceType, changes[i].item.ResourceID)] = changes[i].item.CaptureTime
 		}
 	}
 
@@ -329,7 +330,12 @@ func (m *Mock) dropDeletedEvaluations(changes []itemChange) {
 			continue
 		}
 
-		isGone := func(e driver.Evaluation) bool { return gone[evaluationKey(&e)] }
+		isGone := func(e driver.Evaluation) bool {
+			key := evaluationKey(&e)
+			at, deleted := gone[key]
+
+			return deleted && (!m.resources.Has(key) || !e.OrderingTimestamp.After(at))
+		}
 		if !slices.ContainsFunc(rd.evals, isGone) {
 			continue
 		}
@@ -524,11 +530,29 @@ func withCompliance(evals []driver.Evaluation, types []string) []driver.Evaluati
 	return out
 }
 
+// validDetailTypes checks the ComplianceTypes of the detail operations. They
+// list results, so INSUFFICIENT_DATA is not one of the values they take.
+func validDetailTypes(types []string) error {
+	for _, ct := range types {
+		switch ct {
+		case driver.ComplianceCompliant, driver.ComplianceNonCompliant, driver.ComplianceNotApplicable:
+		default:
+			return invalidParameter("ComplianceTypes does not take the value %q", ct)
+		}
+	}
+
+	return nil
+}
+
 // GetComplianceDetailsByConfigRule returns the per-resource evaluations recorded
 // for a rule, optionally only those with one of the given compliance types.
 func (m *Mock) GetComplianceDetailsByConfigRule(
 	ctx context.Context, ruleName string, page driver.Page,
 ) ([]driver.Evaluation, string, error) {
+	if err := validDetailTypes(page.Narrow().ComplianceTypes); err != nil {
+		return nil, "", err
+	}
+
 	m.syncResources(ctx)
 
 	rd, ok := m.rules.Get(ruleName)
@@ -544,6 +568,10 @@ func (m *Mock) GetComplianceDetailsByConfigRule(
 func (m *Mock) GetComplianceDetailsByResource(
 	ctx context.Context, resourceType, resourceID string, page driver.Page,
 ) ([]driver.Evaluation, string, error) {
+	if err := validDetailTypes(page.Narrow().ComplianceTypes); err != nil {
+		return nil, "", err
+	}
+
 	m.syncResources(ctx)
 
 	var out []driver.Evaluation

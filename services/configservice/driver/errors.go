@@ -10,6 +10,7 @@ const (
 	ExNoSuchBucket                              = "NoSuchBucketException"
 	ExNoSuchConfigurationAggregator             = "NoSuchConfigurationAggregatorException"
 	ExNoSuchConformancePack                     = "NoSuchConformancePackException"
+	ExNoSuchConfigRuleInConformancePack         = "NoSuchConfigRuleInConformancePackException"
 	ExNoSuchOrganizationConfigRule              = "NoSuchOrganizationConfigRuleException"
 	ExNoSuchOrganizationConformancePack         = "NoSuchOrganizationConformancePackException"
 	ExNoSuchRemediationConfiguration            = "NoSuchRemediationConfigurationException"
