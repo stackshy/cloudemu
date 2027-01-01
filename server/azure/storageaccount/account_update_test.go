@@ -127,7 +127,7 @@ func TestSDKStorageAccountPropertiesValidation(t *testing.T) {
 			Kind:     to.Ptr(armstorage.KindStorageV2),
 			SKU:      &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)},
 			Properties: &armstorage.AccountPropertiesCreateParameters{
-				AccessTier:         tc.accessTier,
+				AccessTier:        tc.accessTier,
 				MinimumTLSVersion: tc.minTLS,
 			},
 		}, nil)
@@ -147,7 +147,7 @@ func TestSDKStorageAccountPropertiesValidation(t *testing.T) {
 		Kind:     to.Ptr(armstorage.KindStorageV2),
 		SKU:      &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)},
 		Properties: &armstorage.AccountPropertiesCreateParameters{
-			AccessTier:         to.Ptr(armstorage.AccessTierHot),
+			AccessTier:        to.Ptr(armstorage.AccessTierHot),
 			MinimumTLSVersion: to.Ptr(armstorage.MinimumTLSVersionTLS12),
 		},
 	}, nil)
