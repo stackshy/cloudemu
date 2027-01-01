@@ -88,12 +88,18 @@ type Mock struct {
 	mu      sync.Mutex
 	uploads sourceUploads
 	objects ObjectStore // optional: Cloud Storage, where sources are read and v2 uploads go
+	// projectNumber is optional: the number of a project ID, "" when unknown.
+	projectNumber func(project string) string
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
 func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
+
+// SetProjectNumbers wires the lookup of a project's number, which names its
+// default service account.
+func (m *Mock) SetProjectNumbers(fn func(project string) string) { m.projectNumber = fn }
 
 // SetLogSink wires the Cloud Logging target that Invoke writes each
 // invocation's execution log lines (and any captured stdout/stderr) into.
@@ -303,6 +309,47 @@ func (m *Mock) FunctionSource(_ context.Context, name string) ([]byte, error) {
 	}
 
 	return bytes.Clone(fd.code.Bytes()), nil
+}
+
+// redeploy updates a function and returns how to take the update back, for a
+// deploy whose next step fails.
+func (m *Mock) redeploy(ctx context.Context, name string, cfg driver.FunctionConfig) (revert func(), err error) {
+	key, old, err := m.lookup(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err = m.updateFunction(ctx, name, cfg); err != nil {
+		return nil, err
+	}
+
+	return func() { m.revertDeploy(context.WithoutCancel(ctx), key, &old, len(cfg.Code) > 0) }, nil
+}
+
+// revertDeploy restores the settings and package of old, and deploys that
+// package again when the engine got another one.
+func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData, redeployed bool) {
+	m.funcs.Update(key, func(cur funcData) funcData {
+		cur.info, cur.engineBacked = old.info, old.engineBacked
+		cur.code, cur.framework = old.code, old.framework
+
+		return cur
+	})
+
+	if !redeployed {
+		return
+	}
+
+	// Best effort: the caller reports the failure that led here.
+	if !old.engineBacked {
+		_ = funcengine.Remove(ctx, m.opts.FunctionEngine, key)
+		return
+	}
+
+	_, _ = funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
+		Name: key, Runtime: old.info.Runtime, Handler: old.info.Handler, Framework: old.framework,
+		Code: old.code.Bytes(), Environment: old.info.Environment, Timeout: old.info.Timeout,
+	})
 }
 
 // dropSource forgets the deployment package of a function, for a deploy from a

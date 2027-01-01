@@ -29383,6 +29383,10 @@
             "doc": "GenerateGen2UploadURL mints an upload token for a v2 deploy and returns"
           },
           {
+            "name": "GetDefaultServiceAccount",
+            "doc": "GetDefaultServiceAccount returns the resource name of the service account"
+          },
+          {
             "name": "GetGen2Function"
           },
           {

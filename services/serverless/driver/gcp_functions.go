@@ -86,6 +86,9 @@ type GCPFunctions interface {
 	LocationGenerations(location string) []FunctionGeneration
 	// DefaultLocation is the region of a function created without one.
 	DefaultLocation() string
+	// GetDefaultServiceAccount returns the resource name of the service account
+	// that builds of a project run as.
+	GetDefaultServiceAccount(ctx context.Context, project string) (string, error)
 	// ListRuntimes lists the language runtimes of both generations.
 	ListRuntimes(ctx context.Context) ([]GCPRuntime, error)
 }
@@ -144,6 +147,8 @@ type Gen2RepoSource struct {
 	TagName    string `json:"tagName,omitempty"`
 	CommitSHA  string `json:"commitSha,omitempty"`
 	Dir        string `json:"dir,omitempty"`
+	// InvertRegex builds the revisions that do not match the branch or tag.
+	InvertRegex bool `json:"invertRegex,omitempty"`
 }
 
 // Gen2StorageSource is a source zip in Cloud Storage.

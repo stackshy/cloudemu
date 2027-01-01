@@ -2,8 +2,10 @@ package cloudfunctions_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
@@ -187,5 +189,63 @@ func TestSDKV2ListReturnsBothGenerations(t *testing.T) {
 	if et == nil || et.Service != "storage.googleapis.com" || et.RetryPolicy != "RETRY_POLICY_DO_NOT_RETRY" ||
 		len(et.EventFilters) != 1 || et.EventFilters[0].Value != "projects/_/buckets/b" {
 		t.Errorf("bucket trigger = %+v", et)
+	}
+}
+
+// TestSDKV2Gen1TriggerByEventType checks that a Firestore document under a
+// "topics" collection is not read as a Pub/Sub topic.
+func TestSDKV2Gen1TriggerByEventType(t *testing.T) {
+	v1, v2 := newBothGenerations(t)
+	const document = "projects/demo/databases/(default)/documents/topics/{id}"
+
+	createGen1(t, v1, "doc-fn", &cloudfunctions.CloudFunction{EventTrigger: &cloudfunctions.EventTrigger{
+		EventType: "providers/cloud.firestore/eventTypes/document.write", Resource: document,
+	}})
+
+	got, err := v2.Projects.Locations.Functions.Get(runParent + "/functions/doc-fn").Do()
+	if err != nil {
+		t.Fatalf("v2 get: %v", err)
+	}
+
+	et := got.EventTrigger
+	if et == nil || et.PubsubTopic != "" || len(et.EventFilters) != 1 || et.EventFilters[0].Value != document {
+		t.Errorf("eventTrigger = %+v, want the document as a resource filter", et)
+	}
+}
+
+// TestV2RepoSourceInvertRegex checks that invertRegex is stored. The REST
+// client has no such field, so the requests are written out.
+func TestV2RepoSourceInvertRegex(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloudemu.NewGCP().CloudFunctions}))
+	t.Cleanup(ts.Close)
+
+	send := func(method, path, body string) string {
+		t.Helper()
+
+		req, err := http.NewRequestWithContext(context.Background(), method, ts.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		got, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: status %d: %s %v", method, path, resp.StatusCode, got, err)
+		}
+
+		return string(got)
+	}
+
+	send(http.MethodPost, "/v2/"+runParent+"/functions?functionId=inv",
+		`{"buildConfig":{"runtime":"python312","entryPoint":"Hello",`+
+			`"source":{"repoSource":{"repoName":"r","branchName":"main","invertRegex":true}}}}`)
+
+	if got := send(http.MethodGet, "/v2/"+runParent+"/functions/inv", ""); !strings.Contains(got, `"invertRegex":true`) {
+		t.Errorf("function = %s, want invertRegex", got)
 	}
 }

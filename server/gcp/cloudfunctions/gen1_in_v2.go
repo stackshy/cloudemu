@@ -136,9 +136,12 @@ func gen1TriggerInV2(et *eventTrigger) *gen2EventTrigger {
 		out.RetryPolicy = retryPolicyOn
 	}
 
-	if strings.Contains(et.Resource, "/topics/") {
+	// A Firestore document path can hold "/topics/" too, so the type decides.
+	switch et.EventType {
+	case "google.pubsub.topic.publish", "providers/cloud.pubsub/eventTypes/topic.publish",
+		"google.cloud.pubsub.topic.v1.messagePublished":
 		out.PubsubTopic = et.Resource
-	} else {
+	default:
 		out.EventFilters = []gen2EventFilter{{Attribute: eventFilterResource, Value: et.Resource}}
 	}
 

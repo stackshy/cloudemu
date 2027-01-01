@@ -1,12 +1,12 @@
 package cloudfunctions
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -17,13 +17,12 @@ const (
 // BuildAccountHandler serves the one Cloud Build v1 method that gcloud functions
 // deploy calls before it creates a function: getDefaultServiceAccount.
 type BuildAccountHandler struct {
-	projectNumber func(ctx context.Context, project string) string
+	fns sdrv.GCPFunctions
 }
 
-// NewBuildAccountHandler returns the handler. projectNumber returns the project
-// number of a project ID, which names the project's default service account.
-func NewBuildAccountHandler(projectNumber func(ctx context.Context, project string) string) *BuildAccountHandler {
-	return &BuildAccountHandler{projectNumber: projectNumber}
+// NewBuildAccountHandler returns the handler over fns.
+func NewBuildAccountHandler(fns sdrv.GCPFunctions) *BuildAccountHandler {
+	return &BuildAccountHandler{fns: fns}
 }
 
 type defaultServiceAccountResponse struct {
@@ -69,19 +68,14 @@ func (h *BuildAccountHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	number := project
-	if !isProjectNumber(project) {
-		number = h.projectNumber(r.Context(), project)
+	account, err := h.fns.GetDefaultServiceAccount(r.Context(), project)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	writeJSON(w, http.StatusOK, defaultServiceAccountResponse{
 		Name:                "projects/" + project + "/locations/" + location + "/" + defaultServiceAcctSeg,
-		ServiceAccountEmail: "projects/" + project + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com",
+		ServiceAccountEmail: account,
 	})
-}
-
-// isProjectNumber reports whether project is a project number: a project ID
-// starts with a letter.
-func isProjectNumber(project string) bool {
-	return strings.Trim(project, "0123456789") == ""
 }

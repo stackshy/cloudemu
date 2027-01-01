@@ -277,6 +277,19 @@ func (a *API) GetAlias(ctx context.Context, arg1 string, aliasName string) (*dri
 		func(ctx context.Context) (*driver.Alias, error) { return a.Mock.GetAlias(ctx, arg1, aliasName) })
 }
 
+func (a *API) GetDefaultServiceAccount(ctx context.Context, project string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDefaultServiceAccount(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetDefaultServiceAccount", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (string, error) { return a.Mock.GetDefaultServiceAccount(ctx, project) })
+}
+
 func (a *API) GetEventSourceMapping(ctx context.Context, uuid string) (*driver.EventSourceMappingInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -29,18 +29,26 @@ const (
 // reads the records the provider keeps.
 type OperationsHandler struct {
 	ops opdriver.Operations
+	// loggingDefault leaves a list that names no API to Cloud Logging.
+	loggingDefault bool
 }
 
 // NewOperations returns the Cloud Functions operations handler over ops.
-func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
+// loggingDefault is set when Cloud Logging is served and Cloud Run is not: the
+// list of a location that names no API is then Logging's.
+func NewOperations(ops opdriver.Operations, loggingDefault bool) *OperationsHandler {
+	return &OperationsHandler{ops: ops, loggingDefault: loggingDefault}
+}
 
 // claims accepts /v1/operations/{op}, and
 // /v2/projects/{p}/locations/{l}/operations/{op} for an op with the v2 prefix.
 // The other v2 operations are Cloud Run's. The list is the same URL in several
 // APIs: it is claimed only when claimsList says so.
-func (*OperationsHandler) claims(r *http.Request) bool {
+func (h *OperationsHandler) claims(r *http.Request) bool {
 	if parent, ok := operationsParent(r.URL.Path); ok {
-		return r.Method == http.MethodGet && claimsList(r, parent)
+		yields := h.loggingDefault && !sharedpath.Is(r, sharedpath.CloudFunctions)
+
+		return r.Method == http.MethodGet && !yields && claimsList(r, parent)
 	}
 
 	_, ok := operationName(r.URL.Path)

@@ -198,3 +198,44 @@ func TestGapicGen2LocationsList(t *testing.T) {
 		t.Errorf("second location: %v, want Done", err)
 	}
 }
+
+// TestOperationsListLeftToLogging checks that without Cloud Run a list that
+// names no API stays with Cloud Logging.
+func TestOperationsListLeftToLogging(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	srv := gcpserver.New(gcpserver.Drivers{
+		CloudFunctions: cloud.CloudFunctions, CloudLogging: cloud.CloudLogging, Operations: cloud.Operations,
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	fns, err := cloudfunctions2.NewService(context.Background(),
+		option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = fns.Projects.Locations.Functions.Create(runParent, &cloudfunctions2.Function{
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello", Source: gen2Source()},
+	}).FunctionId("fn").Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for host, want := range map[string]int{"": 0, "/cloudfunctions.googleapis.com/": 1} {
+		c, err := cloudfunctions2.NewService(context.Background(),
+			option.WithEndpoint(ts.URL+host), option.WithoutAuthentication())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := c.Projects.Locations.Operations.List(runParent).Do()
+		if err != nil {
+			t.Fatalf("host %q: list: %v", host, err)
+		}
+
+		if len(got.Operations) != want {
+			t.Errorf("host %q: %d operations, want %d", host, len(got.Operations), want)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -478,4 +479,182 @@ func TestGen1ConcurrentBumps(t *testing.T) {
 	got, err := m.Gen1Metadata(t.Context(), testName)
 	requireNoError(t, err)
 	assertEqual(t, int64(bumps+1), got.Version)
+}
+
+// rejectingEngine refuses one package.
+type rejectingEngine struct {
+	*fakeEngine
+	reject string
+}
+
+//nolint:gocritic // fn is the by-value DTO defined by the FunctionEngine contract
+func (e *rejectingEngine) Deploy(ctx context.Context, fn config.FunctionDeployment) error {
+	if string(fn.Code) == e.reject {
+		return cerrors.New(cerrors.InvalidArgument, "bad package")
+	}
+
+	return e.fakeEngine.Deploy(ctx, fn)
+}
+
+func bucketZip(object string) *driver.Gen2Source {
+	return &driver.Gen2Source{StorageSource: &driver.Gen2StorageSource{Bucket: "sources", Object: object}}
+}
+
+// TestGen2FailedPatchChangesNothing fails a patch in the engine and in Cloud
+// Run: the function, its service and the deployed code stay, and so does a
+// staged upload.
+func TestGen2FailedPatchChangesNothing(t *testing.T) {
+	ctx := t.Context()
+	engine := &rejectingEngine{fakeEngine: newFakeEngine(), reject: "bad"}
+	opts := config.NewOptions(config.WithFunctionEngine(engine))
+	run := cloudrun.New(opts)
+	objects := gcs.New(opts)
+	m := New(opts)
+	m.SetRun(run)
+	m.SetObjects(objects)
+
+	requireNoError(t, objects.CreateBucket(ctx, "sources"))
+	requireNoError(t, objects.PutObject(ctx, "sources", "good.zip", []byte("good"), "application/zip", nil))
+	requireNoError(t, objects.PutObject(ctx, "sources", "bad.zip", []byte("bad"), "application/zip", nil))
+
+	in := gen2Input()
+	in.BuildConfig.Source = bucketZip("good.zip")
+	created, err := m.CreateGen2Function(ctx, testName, in)
+	requireNoError(t, err)
+
+	before, err := run.GetService(ctx, "hello")
+	requireNoError(t, err)
+
+	unchanged := func() {
+		t.Helper()
+
+		got, getErr := m.GetGen2Function(ctx, testName)
+		requireNoError(t, getErr)
+		assertEqual(t, created.Revision, got.Revision)
+		assertEqual(t, "good.zip", got.BuildConfig.Source.StorageSource.Object)
+
+		svc, getErr := run.GetService(ctx, "hello")
+		requireNoError(t, getErr)
+		assertEqual(t, before.Etag, svc.Etag)
+
+		code, getErr := m.FunctionSource(ctx, testName)
+		requireNoError(t, getErr)
+		assertEqual(t, "good", string(code))
+
+		for _, deployed := range engine.deployed {
+			assertEqual(t, "good", string(deployed))
+		}
+	}
+
+	_, err = m.UpdateGen2Function(ctx, testName,
+		driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{Source: bucketZip("bad.zip")}}, nil)
+	assertCode(t, cerrors.InvalidArgument, err)
+	unchanged()
+
+	// Somebody else takes the service name.
+	requireNoError(t, run.DeleteService(ctx, "hello"))
+	before, err = run.CreateService(ctx, rundrv.ServiceConfig{
+		Name: "hello", Location: before.Location, Project: before.Project,
+		Containers: []rundrv.Container{{Image: "i"}},
+	})
+	requireNoError(t, err)
+
+	token, err := m.GenerateUploadURL(ctx)
+	requireNoError(t, err)
+	requireNoError(t, m.PutUpload(ctx, token, []byte("next")))
+
+	_, err = m.UpdateGen2Function(ctx, testName, driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{
+		Source: &driver.Gen2Source{StorageSource: &driver.Gen2StorageSource{
+			Bucket: driver.Gen2UploadBucketPrefix + "p1", Object: token + ".zip",
+		}},
+	}}, nil)
+	assertCode(t, cerrors.AlreadyExists, err)
+	unchanged()
+
+	code, err := m.TakeUpload(ctx, token)
+	requireNoError(t, err)
+	assertEqual(t, "next", string(code))
+}
+
+// TestGen2BothUpdatePoliciesRefused checks the runtime update policy oneof on a
+// create and on a patch.
+func TestGen2BothUpdatePoliciesRefused(t *testing.T) {
+	ctx := t.Context()
+	m, _ := withRun(config.RealClock{})
+	both := &driver.Gen2BuildConfig{AutomaticUpdatePolicy: true, OnDeployUpdatePolicy: true}
+
+	in := gen2Input()
+	in.BuildConfig.AutomaticUpdatePolicy, in.BuildConfig.OnDeployUpdatePolicy = true, true
+	_, err := m.CreateGen2Function(ctx, testName, in)
+	assertCode(t, cerrors.InvalidArgument, err)
+
+	_, err = m.CreateGen2Function(ctx, testName, gen2Input())
+	requireNoError(t, err)
+
+	_, err = m.UpdateGen2Function(ctx, testName, driver.Gen2Function{BuildConfig: both}, nil)
+	assertCode(t, cerrors.InvalidArgument, err)
+
+	got, err := m.UpdateGen2Function(ctx, testName, driver.Gen2Function{BuildConfig: both},
+		[]string{"buildConfig.onDeployUpdatePolicy"})
+	requireNoError(t, err)
+	assertEqual(t, true, got.BuildConfig.OnDeployUpdatePolicy)
+	assertEqual(t, false, got.BuildConfig.AutomaticUpdatePolicy)
+}
+
+// TestGen1BumpSourceFollowsMask checks which source a v1 patch writes, and that
+// the archive goes only when a repository replaces it.
+func TestGen1BumpSourceFollowsMask(t *testing.T) {
+	const archive = "gs://sources/fn.zip"
+
+	repo := func(url string) driver.Gen1Metadata {
+		return driver.Gen1Metadata{SourceRepository: &driver.Gen1SourceRepository{URL: url}}
+	}
+
+	for name, tc := range map[string]struct {
+		patch    driver.Gen1Metadata
+		mask     []string
+		replaced bool
+	}{
+		"outside the mask":    {patch: repo("https://r"), mask: []string{"description"}},
+		"empty without mask":  {patch: repo("")},
+		"url named":           {patch: repo("https://r"), mask: []string{"sourceRepository.url"}, replaced: true},
+		"repository unmasked": {patch: repo("https://r"), replaced: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			m := newEngineMock(newFakeEngine())
+			cfg := engineFuncConfig()
+			cfg.Name = testName
+
+			_, err := m.CreateFunction(ctx, cfg)
+			requireNoError(t, err)
+			requireNoError(t, m.PutGen1Metadata(ctx, testName, driver.Gen1Metadata{SourceArchiveURL: archive}))
+			requireNoError(t, m.BumpGen1Metadata(ctx, testName, tc.patch, tc.mask))
+
+			meta, err := m.Gen1Metadata(ctx, testName)
+			requireNoError(t, err)
+			_, sourceErr := m.FunctionSource(ctx, testName)
+
+			if tc.replaced {
+				assertEqual(t, "", meta.SourceArchiveURL)
+				assertCode(t, cerrors.NotFound, sourceErr)
+
+				return
+			}
+
+			assertEqual(t, archive, meta.SourceArchiveURL)
+			requireNoError(t, sourceErr)
+		})
+	}
+}
+
+func TestDefaultServiceAccount(t *testing.T) {
+	m := New(config.NewOptions())
+	m.SetProjectNumbers(func(string) string { return "42" })
+
+	for project, number := range map[string]string{"p1": "42", "777": "777"} {
+		got, err := m.GetDefaultServiceAccount(t.Context(), project)
+		requireNoError(t, err)
+		assertEqual(t, "projects/"+project+"/serviceAccounts/"+number+"-compute@developer.gserviceaccount.com", got)
+	}
 }

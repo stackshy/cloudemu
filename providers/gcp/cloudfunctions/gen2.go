@@ -15,6 +15,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	rmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -87,7 +88,17 @@ func (m *Mock) CreateGen2Function(ctx context.Context, name string, fn driver.Ge
 	fn = fn.Clone()
 	fn.Revision = 1
 
-	code, err := m.gen2Source(ctx, &fn)
+	code, unstage, err := m.gen2Source(ctx, &fn)
+
+	// A refused create leaves the upload for another try.
+	deployed := false
+
+	defer func() {
+		if !deployed {
+			unstage()
+		}
+	}()
+
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +117,7 @@ func (m *Mock) CreateGen2Function(ctx context.Context, name string, fn driver.Ge
 
 	m.gen2.Set(name, fn)
 
+	deployed = true
 	fn = fn.Clone()
 
 	return &fn, nil
@@ -158,6 +170,10 @@ func (m *Mock) UpdateGen2Function(
 
 	cur, patch, mask := stored.Clone(), fn.Clone(), newUpdateMask(paths)
 
+	if err = checkUpdatePolicies(patch.BuildConfig, mask); err != nil {
+		return nil, err
+	}
+
 	next, err := mergeGen2(&cur, &patch, mask)
 	if err != nil {
 		return nil, err
@@ -169,21 +185,37 @@ func (m *Mock) UpdateGen2Function(
 		return nil, err
 	}
 
-	code, replaced, err := m.patchedSource(ctx, &cur, next, &patch, mask)
+	code, replaced, unstage, err := m.patchedSource(ctx, &cur, next, &patch, mask)
+
+	// A refused patch leaves the upload for another try.
+	deployed := false
+
+	defer func() {
+		if !deployed {
+			unstage()
+		}
+	}()
+
 	if err != nil {
 		return nil, err
 	}
 
 	m.completeGen2(next, id, false)
 
-	if err = m.deployRun(ctx, id, next); err != nil {
+	// The engine goes first: a Cloud Run revision cannot be taken back, the
+	// portable function can. NotFound when it was deleted through the Go library.
+	revert, err := m.redeploy(ctx, name, gen2Config(name, next, code))
+	if err != nil {
 		return nil, err
 	}
 
-	// NotFound when the portable function was deleted through the Go library.
-	if _, err = m.updateFunction(ctx, name, gen2Config(name, next, code)); err != nil {
+	if err = m.deployRun(ctx, id, next); err != nil {
+		revert()
+
 		return nil, err
 	}
+
+	deployed = true
 
 	// A new source without code, such as a repository, leaves no archive.
 	if replaced && len(code) == 0 {
@@ -258,6 +290,10 @@ func (m *Mock) validateGen2(fn *driver.Gen2Function) error {
 		return err
 	}
 
+	if err := checkUpdatePolicies(fn.BuildConfig, nil); err != nil {
+		return err
+	}
+
 	err := checkDeployMaps(fn.Labels, gen2EnvironmentField, orEmpty(fn.ServiceConfig).EnvironmentVariables)
 	if err != nil {
 		return err
@@ -268,6 +304,19 @@ func (m *Mock) validateGen2(fn *driver.Gen2Function) error {
 	}
 
 	return nil
+}
+
+// checkUpdatePolicies refuses a create or patch that writes both runtime update
+// policies, which are one oneof.
+func checkUpdatePolicies(bc *driver.Gen2BuildConfig, mask updateMask) error {
+	config := orEmpty(bc)
+	if !config.AutomaticUpdatePolicy || !config.OnDeployUpdatePolicy ||
+		!mask.covers("buildConfig.automaticUpdatePolicy") || !mask.covers("buildConfig.onDeployUpdatePolicy") {
+		return nil
+	}
+
+	return checkSource("function.build_config", "runtime_update_policy", nil,
+		[]string{"automatic_update_policy", "on_deploy_update_policy"})
 }
 
 // checkGen2Source applies the source oneof of a deploy.
@@ -297,29 +346,31 @@ func checkGen2Source(fn *driver.Gen2Function) error {
 // function then keeps the code it was deployed with.
 func (m *Mock) patchedSource(
 	ctx context.Context, cur, next, patch *driver.Gen2Function, mask updateMask,
-) (code []byte, changed bool, err error) {
+) (code []byte, changed bool, unstage func(), err error) {
+	unstage = func() {}
+
 	named := orEmpty(patch.BuildConfig).Source != nil
 	if mask.explicit() {
 		named = mask.covers(fieldBuildSource) || mask.reachesInto(fieldBuildSource)
 	}
 
 	if !named {
-		return nil, false, nil
+		return nil, false, unstage, nil
 	}
 
 	changed = !reflect.DeepEqual(orEmpty(cur.BuildConfig).Source, orEmpty(next.BuildConfig).Source)
 	if changed {
 		if srcErr := checkGen2Source(next); srcErr != nil {
-			return nil, false, srcErr
+			return nil, false, unstage, srcErr
 		}
 	}
 
-	code, err = m.gen2Source(ctx, next)
+	code, unstage, err = m.gen2Source(ctx, next)
 	if err != nil && (changed || !cerrors.IsNotFound(err)) {
-		return nil, false, err
+		return nil, false, unstage, err
 	}
 
-	return code, changed, nil
+	return code, changed, unstage, nil
 }
 
 // gen2Config is the portable function behind fn, which runs when fn is
@@ -359,21 +410,30 @@ func mergeGen2Env(build, service map[string]string) map[string]string {
 // the bucket object it names, which must exist. The function keeps these bytes,
 // so a later change of the object does not reach it. There is no code for a
 // repository, which the emulator does not read, or without Cloud Storage: the
-// function then echoes its request.
-func (m *Mock) gen2Source(ctx context.Context, fn *driver.Gen2Function) ([]byte, error) {
+// function then echoes its request. A staged upload is used up; unstage, never
+// nil, puts it back for a deploy that fails.
+func (m *Mock) gen2Source(ctx context.Context, fn *driver.Gen2Function) (code []byte, unstage func(), err error) {
+	unstage = func() {}
+
 	source := orEmpty(orEmpty(fn.BuildConfig).Source).StorageSource
 	if source == nil {
-		return nil, nil
+		return nil, unstage, nil
 	}
 
 	if strings.HasPrefix(source.Bucket, driver.Gen2UploadBucketPrefix) {
-		// The slot of an upload that went to the bucket is empty.
-		if code := m.uploads.take(strings.TrimSuffix(source.Object, ".zip")); code.Len() > 0 {
-			return code.Bytes(), nil
+		if slot, ok := m.uploads.takeSlot(strings.TrimSuffix(source.Object, ".zip")); ok {
+			unstage = func() { m.uploads.put(slot) }
+
+			// The slot of an upload that went to the bucket is empty.
+			if slot.code.Len() > 0 {
+				return slot.code.Bytes(), unstage, nil
+			}
 		}
 	}
 
-	return m.bucketSource(ctx, source)
+	code, err = m.bucketSource(ctx, source)
+
+	return code, unstage, err
 }
 
 // bucketSource reads the object source names, of its generation when it has one.
@@ -524,6 +584,27 @@ func memoryBytes(v string) (float64, bool) {
 	n, err := strconv.ParseFloat(v[:cut], 64)
 
 	return n * unit, known && err == nil
+}
+
+// GetDefaultServiceAccount implements driver.GCPFunctions. The account is the
+// Compute Engine default one, named after the project number. project is an ID
+// or already a number.
+func (m *Mock) GetDefaultServiceAccount(_ context.Context, project string) (string, error) {
+	number := project
+
+	// A project ID starts with a letter.
+	if strings.Trim(project, "0123456789") != "" {
+		number = ""
+		if m.projectNumber != nil {
+			number = m.projectNumber(project)
+		}
+
+		if number == "" {
+			number = rmdriver.DefaultProjectNumber
+		}
+	}
+
+	return "projects/" + project + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com", nil
 }
 
 // gen2ServiceAccount is the Compute Engine default service account, which a

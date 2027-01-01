@@ -54,7 +54,8 @@ func (m *Mock) BumpGen1Metadata(ctx context.Context, name string, meta driver.Ge
 	})
 
 	// The archive of the previous source is not the one of a repository source.
-	if patch.SourceRepository != nil && newUpdateMask(mask).covers(fieldSourceRepository) {
+	applied := maskedSource(&patch, newUpdateMask(mask))
+	if applied.SourceRepository != nil && applied.SourceRepository.URL != "" {
 		m.dropSource(name)
 	}
 

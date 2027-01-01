@@ -82,6 +82,14 @@ func (s *sourceUploads) find(token string) (sourceUpload, bool) {
 	return s.slots[i], true
 }
 
+// takeSlot returns the slot of token and drops it.
+func (s *sourceUploads) takeSlot(token string) (sourceUpload, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.takeLocked(token)
+}
+
 // take returns the code of the slot of token and drops the slot. An unknown
 // token has no code.
 func (s *sourceUploads) take(token string) memstore.Body {

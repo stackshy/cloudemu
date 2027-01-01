@@ -7,8 +7,6 @@
 package gcp
 
 import (
-	"context"
-
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
@@ -631,12 +629,16 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		cfHandler := cloudfunctions.New(d.CloudFunctions, cfOpts...)
 		cfHandler.SetIAMStore(d.ResourceIAM)
 
+		hs = append(hs, cfHandler)
+
 		// Cloud Build's default service account, which gcloud functions deploy
 		// reads before it creates a build.
-		hs = append(hs, cfHandler, cloudfunctions.NewBuildAccountHandler(projectNumber(d.ResourceManager)))
+		if fns, ok := d.CloudFunctions.(sdrv.GCPFunctions); ok {
+			hs = append(hs, cloudfunctions.NewBuildAccountHandler(fns))
+		}
 
 		if d.Operations != nil {
-			hs = append(hs, cloudfunctions.NewOperations(d.Operations))
+			hs = append(hs, cloudfunctions.NewOperations(d.Operations, d.CloudLogging != nil && d.CloudRun == nil))
 		}
 	}
 
@@ -1036,18 +1038,4 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	}
 
 	return hs, iamH
-}
-
-// projectNumber reads the number of a project, the default one without a
-// Resource Manager or a project record.
-func projectNumber(rm resourcemanagerdriver.ResourceManager) func(context.Context, string) string {
-	return func(ctx context.Context, project string) string {
-		if rm != nil {
-			if p, err := rm.GetProject(ctx, project); err == nil {
-				return p.Number
-			}
-		}
-
-		return resourcemanagerdriver.DefaultProjectNumber
-	}
 }

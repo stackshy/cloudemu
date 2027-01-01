@@ -64,6 +64,8 @@ type gen2RepoSource struct {
 	TagName    string `json:"tagName,omitempty"`
 	CommitSHA  string `json:"commitSha,omitempty"`
 	Dir        string `json:"dir,omitempty"`
+
+	InvertRegex bool `json:"invertRegex,omitempty"`
 }
 
 type gen2StorageSource struct {

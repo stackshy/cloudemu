@@ -52,6 +52,7 @@ GCPFunctions is an optional capability only GCP Cloud Functions has: the
 - `FunctionSource`: FunctionSource returns the deployment package of a function.
 - `Gen1Metadata`: Gen1Metadata returns the metadata of a function. One created through the
 - `GenerateGen2UploadURL`: GenerateGen2UploadURL mints an upload token for a v2 deploy and returns
+- `GetDefaultServiceAccount`: GetDefaultServiceAccount returns the resource name of the service account
 - `GetGen2Function`
 - `ListGen1Metadata`: ListGen1Metadata returns the stored metadata, ordered by name.
 - `ListGen2Functions`: ListGen2Functions returns every 2nd gen function, ordered by name.

@@ -296,9 +296,10 @@ func mergeGen1(dst, src *driver.Gen1Metadata, mask updateMask) {
 // mergeGen1Source records the deploy source of a patch. A function has a single
 // source, so a new one replaces whichever it had.
 func mergeGen1Source(dst, src *driver.Gen1Metadata, mask updateMask) {
-	if len(gen1Sources(src)) > 0 {
-		dst.SourceArchiveURL, dst.SourceUploadURL = src.SourceArchiveURL, src.SourceUploadURL
-		dst.SourceRepository = src.SourceRepository
+	in := maskedSource(src, mask)
+	if len(gen1Sources(&in)) > 0 {
+		dst.SourceArchiveURL, dst.SourceUploadURL = in.SourceArchiveURL, in.SourceUploadURL
+		dst.SourceRepository = in.SourceRepository
 
 		return
 	}
@@ -314,6 +315,18 @@ func mergeGen1Source(dst, src *driver.Gen1Metadata, mask updateMask) {
 	if mask.names(fieldSourceRepository) {
 		dst.SourceRepository = nil
 	}
+}
+
+// maskedSource is the source fields a patch writes. The repository follows the
+// mask; a new archive or upload shows whatever the mask says.
+func maskedSource(src *driver.Gen1Metadata, mask updateMask) driver.Gen1Metadata {
+	out := driver.Gen1Metadata{SourceArchiveURL: src.SourceArchiveURL, SourceUploadURL: src.SourceUploadURL}
+
+	if mask.covers(fieldSourceRepository) || mask.reachesInto(fieldSourceRepository) {
+		out.SourceRepository = src.SourceRepository
+	}
+
+	return out
 }
 
 func triggerFieldsNamed(mask updateMask) bool {
