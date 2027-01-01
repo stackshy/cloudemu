@@ -59,3 +59,22 @@ func cliEnv(t *testing.T, inst *servetest.Instance) error {
 
 	return nil
 }
+
+// TestWriteEnvPrintsTheOCIOnRamp checks the OCI comment line and that it
+// follows --oci-port and --host.
+func TestWriteEnvPrintsTheOCIOnRamp(t *testing.T) {
+	for want, args := range map[string][]string{
+		`# OCI:   client.Host = "http://127.0.0.1:4571"`: nil,
+		`client.Host = "http://10.0.0.5:5571"`:           {"--host", "10.0.0.5", "--oci-port", "5571"},
+	} {
+		var sb strings.Builder
+
+		if err := writeEnv(&sb, args); err != nil {
+			t.Fatalf("writeEnv %q: %v", args, err)
+		}
+
+		if !strings.Contains(sb.String(), want) {
+			t.Errorf("env %q lacks %q:\n%s", args, want, sb.String())
+		}
+	}
+}
