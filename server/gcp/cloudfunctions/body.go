@@ -105,6 +105,12 @@ func (b *bodyReader) readFields(at, enumPath, msg string, obj map[string]any) {
 
 		value := obj[key]
 		if name != key {
+			// Both spellings name one field, so neither value can be chosen.
+			if _, twice := obj[name]; twice {
+				b.wrong = append(b.wrong, duplicateField(at, key, name))
+				continue
+			}
+
 			obj[name] = value
 			delete(obj, key)
 		}
@@ -164,6 +170,16 @@ func invalidValue(at, typ string, value any) string {
 	}
 
 	return "Invalid value at '" + at + "' (type.googleapis.com/" + typ + "), " + text
+}
+
+// duplicateField is the message for a field sent under both of its names.
+func duplicateField(at, key, name string) string {
+	msg := "Invalid JSON payload received. Field " + strconv.Quote(key)
+	if at != "" {
+		msg += " at '" + at + "'"
+	}
+
+	return msg + " is already set as " + strconv.Quote(name) + "."
 }
 
 // unknownField is the message Google's API frontend answers for an unknown

@@ -2,7 +2,7 @@ package cloudfunctions
 
 import (
 	"encoding/json"
-	"math"
+	"math/big"
 	"reflect"
 	"strconv"
 )
@@ -70,13 +70,17 @@ func parseJSONInt(b []byte, bits int, typ reflect.Type) (int64, error) {
 		return v, nil
 	}
 
-	// The first value out of range is a power of two, which a float64 holds exactly.
-	limit := math.Ldexp(1, bits-1)
-
-	f, err := n.Float64()
-	if err != nil || f != math.Trunc(f) || f < -limit || f >= limit {
+	// A big.Rat holds every decimal and exponent form exactly; a float64 would
+	// round before the checks.
+	r, ok := new(big.Rat).SetString(n.String())
+	if !ok || !r.IsInt() || !r.Num().IsInt64() {
 		return 0, invalid
 	}
 
-	return int64(f), nil
+	v := r.Num().Int64()
+	if bits < int64Bits && (v < -1<<(bits-1) || v >= 1<<(bits-1)) {
+		return 0, invalid
+	}
+
+	return v, nil
 }

@@ -116,3 +116,29 @@ func TestIntegersRejectOtherValues(t *testing.T) {
 		t.Errorf("generation above int64 = %d %s", code, body)
 	}
 }
+
+// TestIntegersKeepEveryDigit: a decimal form is not rounded through a float64.
+func TestIntegersKeepEveryDigit(t *testing.T) {
+	ts, _, cloud := newUploadCloud(t)
+	cloud.CloudFunctions.SetObjects(nil)
+
+	build := func(generation string) string {
+		return `{"buildConfig":{"runtime":"nodejs22","source":{"storageSource":{"bucket":"b","object":"o","generation":` +
+			generation + `}}}}`
+	}
+
+	code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=big", build(`"9007199254740993.0"`))
+	if code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, body)
+	}
+
+	if _, got := send(t, http.MethodGet, ts.URL+v2Functions+"/big", ""); !strings.Contains(got, `"9007199254740993"`) {
+		t.Errorf("generation was rounded: %s", got)
+	}
+
+	for _, value := range []string{`"-9223372036854775809"`, `"9223372036854775807.5"`} {
+		if code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=out", build(value)); code != http.StatusBadRequest {
+			t.Errorf("generation %s = %d %s", value, code, body)
+		}
+	}
+}

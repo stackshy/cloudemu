@@ -141,3 +141,13 @@ func TestDocumentedBodyFieldsAreAccepted(t *testing.T) {
 		t.Errorf("v2 create = %d %s", code, reply)
 	}
 }
+
+// TestFieldSentUnderBothNames: neither value can be chosen.
+func TestFieldSentUnderBothNames(t *testing.T) {
+	ts, _ := newUploadServer(t)
+
+	code, reply := send(t, http.MethodPost, ts.URL+v1Functions+"?functionId=twice",
+		deployBody("v1", `,"max_instances":5,"maxInstances":2`))
+	wantRefusal(t, code, reply,
+		`Invalid JSON payload received. Field "max_instances" at 'function' is already set as "maxInstances".`)
+}
