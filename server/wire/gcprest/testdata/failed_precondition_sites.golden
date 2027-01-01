@@ -120,6 +120,8 @@ providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition
 providers/gcp/loadbalancer CheckGCPUnused | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'
 providers/gcp/memorystore FailoverCache | FailedPrecondition |  | 400 failedPrecondition | failover is only supported on STANDARD_HA instances
 providers/gcp/memorystore RescheduleMaintenance | FailedPrecondition |  | 400 failedPrecondition | instance %q has no scheduled maintenance
+providers/gcp/monitoring checkSnoozeUpdate | FailedPrecondition |  | 400 failedPrecondition | Snooze %s has ended and can no longer be updated.
+providers/gcp/monitoring checkSnoozeUpdate | FailedPrecondition |  | 400 failedPrecondition | Snooze %s has started, so its interval.start_time can no longer be updated.
 providers/gcp/monitoring deleteChannelLocked | FailedPrecondition |  | 400 failedPrecondition | Cannot delete notification channel %s: it is referenced by %d alerting policies.
 providers/gcp/monitoring deleteChildGroupsLocked | FailedPrecondition |  | 400 failedPrecondition | Group %s has child groups and cannot be deleted.
 providers/gcp/privateca DeleteCaPool | FailedPrecondition |  | 400 failedPrecondition | caPool %q still has certificate authorities; delete them first
