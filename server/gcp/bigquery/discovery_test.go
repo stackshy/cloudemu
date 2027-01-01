@@ -1,6 +1,7 @@
 package bigquery_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,28 +20,7 @@ func TestDiscoveryDocument(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	doc := mustDo(t, ts, http.MethodGet, "/$discovery/rest?version=v2", "")
-	if doc["id"] != "bigquery:v2" || doc["kind"] != "discovery#restDescription" {
-		t.Fatalf("id = %v, kind = %v, want the BigQuery v2 document", doc["id"], doc["kind"])
-	}
-
-	// A client sends its calls to these URLs, so they must name this server.
-	for field, want := range map[string]string{
-		"rootUrl":     ts.URL + "/",
-		"mtlsRootUrl": ts.URL + "/",
-		"baseUrl":     ts.URL + "/bigquery/v2/",
-		"servicePath": "bigquery/v2/",
-	} {
-		if doc[field] != want {
-			t.Errorf("%s = %v, want %s", field, doc[field], want)
-		}
-	}
-
-	resources, _ := doc["resources"].(map[string]any)
-	for _, name := range []string{"datasets", "tables"} {
-		if resources[name] == nil {
-			t.Errorf("the document has no %s resource", name)
-		}
-	}
+	checkDiscoveryDocument(t, doc, ts.URL)
 
 	// The document of another API or version is not BigQuery's to serve.
 	for _, path := range []string{
@@ -58,6 +38,45 @@ func TestDiscoveryDocument(t *testing.T) {
 	}
 
 	mustDo(t, ts, http.MethodGet, strings.TrimPrefix(doc["baseUrl"].(string), ts.URL)+"projects/p/datasets", "")
+}
+
+func checkDiscoveryDocument(t *testing.T, doc map[string]any, host string) {
+	t.Helper()
+
+	if doc["id"] != "bigquery:v2" || doc["kind"] != "discovery#restDescription" {
+		t.Fatalf("id = %v, kind = %v, want the BigQuery v2 document", doc["id"], doc["kind"])
+	}
+
+	// A client sends its calls to these URLs, so they must name this server.
+	for field, want := range map[string]string{
+		"rootUrl":     host + "/",
+		"mtlsRootUrl": host + "/",
+		"baseUrl":     host + "/bigquery/v2/",
+		"servicePath": "bigquery/v2/",
+	} {
+		if doc[field] != want {
+			t.Errorf("%s = %v, want %s", field, doc[field], want)
+		}
+	}
+
+	endpoints, _ := doc["endpoints"].([]any)
+	if len(endpoints) == 0 {
+		t.Fatal("missing regional endpoints")
+	}
+
+	for _, item := range endpoints {
+		endpoint, _ := item.(map[string]any)
+		if endpoint["endpointUrl"] != host+"/" {
+			t.Errorf("endpoint for %v = %v, want %s/", endpoint["location"], endpoint["endpointUrl"], host)
+		}
+	}
+
+	resources, _ := doc["resources"].(map[string]any)
+	for _, name := range []string{"datasets", "tables"} {
+		if resources[name] == nil {
+			t.Errorf("the document has no %s resource", name)
+		}
+	}
 }
 
 // rawStatus sends a request and returns only its status code, because a path
@@ -133,7 +152,16 @@ func TestDiscoveryDocumentAPIHint(t *testing.T) {
 			}
 
 			if resp.StatusCode != want {
-				t.Errorf("status = %d, want %d", resp.StatusCode, want)
+				t.Fatalf("status = %d, want %d", resp.StatusCode, want)
+			}
+
+			if tc.served {
+				var doc map[string]any
+				if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+					t.Fatal(err)
+				}
+
+				checkDiscoveryDocument(t, doc, "http://"+req.Host)
 			}
 		})
 	}

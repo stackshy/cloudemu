@@ -54,5 +54,13 @@ func serveDiscovery(w http.ResponseWriter, r *http.Request) {
 	doc["mtlsRootUrl"] = host + "/"
 	doc["baseUrl"] = host + servicePath
 
+	// A client with a matching location uses its regional URL before rootUrl.
+	endpoints, _ := doc["endpoints"].([]any)
+	for _, item := range endpoints {
+		if endpoint, ok := item.(map[string]any); ok {
+			endpoint["endpointUrl"] = host + "/"
+		}
+	}
+
 	gcprest.WriteJSON(w, http.StatusOK, doc)
 }
