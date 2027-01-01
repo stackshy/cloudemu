@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 var _ driver.AzureLogging = (*Mock)(nil)
@@ -25,6 +27,25 @@ const (
 	freeRetentionDays = 7
 	skuFree           = "free"
 	defaultSKUName    = "PerGB2018"
+	minDailyQuotaGb   = -1
+	accessEnabled     = "Enabled"
+	accessDisabled    = "Disabled"
+)
+
+var (
+	workspaceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{2,61}[A-Za-z0-9]$`)
+
+	// validSKUs holds the lowercased WorkspaceSkuNameEnum values from Workspaces.json (2025-02-01).
+	validSKUs = map[string]bool{ //nolint:gochecknoglobals // static lookup table
+		"free":                true,
+		"standard":            true,
+		"premium":             true,
+		"pernode":             true,
+		"pergb2018":           true,
+		"standalone":          true,
+		"capacityreservation": true,
+		"lacluster":           true,
+	}
 )
 
 // ARMState holds the workspace ARM metadata and child resources, keyed by the
@@ -41,9 +62,13 @@ func NewARMState(opts ...memstore.Option) *ARMState {
 	return &ARMState{meta: memstore.New[*driver.WorkspaceMeta](opts...), children: memstore.New[*driver.ChildResource](opts...)}
 }
 
-// ValidateWorkspace checks a workspace's retention against its SKU. retention 0
-// means unset.
+// ValidateWorkspace checks a workspace's SKU and its retention against that SKU.
+// An empty SKU means unset; retention 0 means unset.
 func ValidateWorkspace(sku string, retention int) error {
+	if sku != "" && !validSKUs[strings.ToLower(sku)] {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid SKU name %q", sku)
+	}
+
 	if retention == 0 {
 		return nil
 	}
@@ -67,14 +92,78 @@ func ValidateWorkspace(sku string, retention int) error {
 	return nil
 }
 
+func validateWorkspaceName(name string) error {
+	if !workspaceNameRe.MatchString(name) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"workspace name %q is not valid: must match %s", name, workspaceNameRe.String())
+	}
+
+	return nil
+}
+
+func validateWorkspaceSettings(settings driver.WorkspaceSettings) error {
+	if settings.DailyQuotaGb != nil && *settings.DailyQuotaGb < minDailyQuotaGb {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"'workspaceCapping.dailyQuotaGb' value of %v is not valid: must be >= %d",
+			*settings.DailyQuotaGb, minDailyQuotaGb)
+	}
+
+	if err := validateNetworkAccess("publicNetworkAccessForIngestion", settings.IngestionAccess); err != nil {
+		return err
+	}
+
+	return validateNetworkAccess("publicNetworkAccessForQuery", settings.QueryAccess)
+}
+
+func validateNetworkAccess(field, value string) error {
+	if value == "" || strings.EqualFold(value, accessEnabled) || strings.EqualFold(value, accessDisabled) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"invalid %s %q: must be %s or %s", field, value, accessEnabled, accessDisabled)
+}
+
+func (m *Mock) validateWorkspaceLocation(key, name, location string, created bool) error {
+	if created {
+		if strings.TrimSpace(location) == "" {
+			return cerrors.New(cerrors.InvalidArgument, "location is required")
+		}
+
+		return nil
+	}
+
+	if location == "" {
+		return nil
+	}
+
+	if meta, ok := m.arm.meta.Get(key); ok && meta.Location != "" &&
+		subsdriver.NormalizeLocation(meta.Location) != subsdriver.NormalizeLocation(location) {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"cannot change location of existing workspace %q from %q to %q",
+			name, meta.Location, location)
+	}
+
+	return nil
+}
+
 // CreateOrUpdateWorkspace creates a workspace or updates the one of that name
 // in the scope. The settings are replaced, as a PUT does; an empty location,
-// SKU or tag map and a zero retention keep the stored value.
+// SKU or tag map and a zero retention keep the stored value on update.
 func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, bool, error) {
+	if err := validateWorkspaceName(cfg.Name); err != nil {
+		return nil, false, err
+	}
+
 	m.arm.writeMu.Lock()
 	defer m.arm.writeMu.Unlock()
 
 	key := m.groupKey(cfg.Scope, cfg.Name)
+	created := !m.groups.Has(key)
+
+	if err := m.validateWorkspaceLocation(key, cfg.Name, cfg.Location, created); err != nil {
+		return nil, false, err
+	}
 
 	sku := cfg.SKU
 	if sku == "" {
@@ -85,7 +174,9 @@ func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.Workspac
 		return nil, false, err
 	}
 
-	created := !m.groups.Has(key)
+	if err := validateWorkspaceSettings(cfg.Settings); err != nil {
+		return nil, false, err
+	}
 
 	write := m.UpdateLogGroup
 	if created {
@@ -206,7 +297,7 @@ func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup,
 }
 
 // UpsertMeta records a workspace's metadata on create/update. The customerId
-// GUID is assigned once and kept across updates.
+// GUID and location are assigned once and kept across updates.
 func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings driver.WorkspaceSettings) *driver.WorkspaceMeta {
 	meta := &driver.WorkspaceMeta{CustomerID: workspaceGUID(resourceID)}
 
@@ -214,7 +305,7 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings dr
 		meta = cloneMeta(old)
 	}
 
-	if location != "" {
+	if meta.Location == "" && location != "" {
 		meta.Location = location
 	}
 

@@ -13,8 +13,8 @@ import (
 func isolationWorkspace(t *testing.T, m *Mock, settings driver.WorkspaceSettings) {
 	t.Helper()
 
-	cfg := driver.WorkspaceConfig{Settings: settings}
-	cfg.Name = "ws1"
+	cfg := driver.WorkspaceConfig{Settings: settings, Location: "eastus"}
+	cfg.Name = "ws-one"
 	cfg.Scope = scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
 
 	if _, _, err := m.CreateOrUpdateWorkspace(context.Background(), &cfg); err != nil {
@@ -30,14 +30,14 @@ func TestWorkspaceSettingsAreCopies(t *testing.T) {
 
 	quota, cmk = 100, true
 
-	got, err := m.GetWorkspace(ctx, "sub", "rg", "ws1")
+	got, err := m.GetWorkspace(ctx, "sub", "rg", "ws-one")
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
 
 	*got.Meta.Settings.DailyQuotaGb, *got.Meta.Settings.ForceCmk = 100, true
 
-	got, err = m.GetWorkspace(ctx, "sub", "rg", "ws1")
+	got, err = m.GetWorkspace(ctx, "sub", "rg", "ws-one")
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestDeleteWorkspaceWaitsForWriters(t *testing.T) {
 
 	go func() {
 		close(started)
-		done <- m.DeleteWorkspace(context.Background(), "sub", "rg", "ws1")
+		done <- m.DeleteWorkspace(context.Background(), "sub", "rg", "ws-one")
 	}()
 
 	<-started

@@ -16,7 +16,7 @@ func TestUpdateWorkspace(t *testing.T) {
 	m := New(config.NewOptions())
 	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
 	input := func() *driver.WorkspaceConfig {
-		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws", Scope: at}}
+		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws-one", Scope: at}}
 	}
 
 	_, err := m.UpdateWorkspace(ctx, input())
@@ -69,7 +69,7 @@ func TestUpdateWorkspaceConcurrent(t *testing.T) {
 	m := New(config.NewOptions())
 	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
 	input := func(s driver.WorkspaceSettings) *driver.WorkspaceConfig {
-		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws", Scope: at}, Settings: s}
+		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws-one", Scope: at}, Location: "eastus", Settings: s}
 	}
 
 	for range 100 {
@@ -89,7 +89,7 @@ func TestUpdateWorkspaceConcurrent(t *testing.T) {
 
 		wg.Wait()
 
-		got, err := m.GetWorkspace(ctx, "sub", "rg", "ws")
+		got, err := m.GetWorkspace(ctx, "sub", "rg", "ws-one")
 		if err != nil {
 			t.Fatalf("get: %v", err)
 		}

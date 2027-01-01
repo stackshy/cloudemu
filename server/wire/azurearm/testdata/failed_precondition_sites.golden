@@ -76,6 +76,7 @@ providers/azure/keyvault opKey | FailedPrecondition |  | table of server/azure/k
 providers/azure/kusto locationChange | FailedPrecondition |  | table of server/azure/kusto | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/loadbalancer DeleteAzureLBBackendPool | FailedPrecondition |  | 409 Conflict | backend address pool %q is in use by %s and cannot be deleted
 providers/azure/loadbalancer checkNotInUse | FailedPrecondition | InUseLoadBalancerCannotBeDeleted | 400 InUseLoadBalancerCannotBeDeleted | Load balancer %s is in use by network interface %s through %s. Remove the association before deleting the load balancer.
+providers/azure/loganalytics validateWorkspaceLocation | FailedPrecondition |  | 409 Conflict | cannot change location of existing workspace %q from %q to %q
 providers/azure/managedlustre mutateArchive | FailedPrecondition |  | 409 Conflict | archive requires HSM settings to be configured
 providers/azure/mysqlflex FailoverInstance | FailedPrecondition |  | 409 Conflict | MySQL Flexible Server %q has no standby to fail over to; high availability is not enabled
 providers/azure/mysqlflex FailoverInstance | FailedPrecondition |  | 409 Conflict | MySQL Flexible Server %q is in state %q; failover requires %q
