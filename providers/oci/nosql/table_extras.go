@@ -125,9 +125,14 @@ func (m *Mock) GetOCITable(_ context.Context, compartmentID, nameOrID string) (*
 }
 
 // ListOCITables returns the tables in a compartment, ordered by name. A
-// non-empty name narrows the listing to that one table, as OCI's name query
-// parameter does.
+// non-empty name is a shell-glob pattern that narrows the listing, as OCI's
+// name query parameter does.
 func (m *Mock) ListOCITables(_ context.Context, compartmentID, name string) ([]driver.OCITable, error) {
+	matches, err := nameMatcher(name)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -141,7 +146,7 @@ func (m *Mock) ListOCITables(_ context.Context, compartmentID, name string) ([]d
 			continue
 		}
 
-		if name != "" && !strings.EqualFold(t.Name, name) {
+		if !matches(t.Name) {
 			continue
 		}
 
