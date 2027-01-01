@@ -105,8 +105,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
-		// Keys are deterministic and stable; a regenerate returns the same keys.
-		h.listKeys(w, r, rp)
+		h.regenerateKey(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}
@@ -194,6 +193,21 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	s, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toKeysResponse(&s))
+}
+
+func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var req regenerateKeyRequest
+	if !azurearm.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	s, err := h.store.RegenerateKey(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.KeyType)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

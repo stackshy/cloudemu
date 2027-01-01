@@ -10,6 +10,7 @@ This page lists what CloudEmu can do for WebPubSub on Azure. In Go, it is the in
 - `Get`: Get returns the resource, or a NotFound error.
 - `ListByResourceGroup`: ListByResourceGroup returns every resource in the group, sorted by name.
 - `ListBySubscription`: ListBySubscription returns every resource in the subscription, sorted by name.
+- `RegenerateKey`: RegenerateKey replaces the requested access key (Primary, Secondary or Salt)
 - `Restart`: Restart restarts an existing resource, or returns NotFound if it is missing.
 
 ## Not in scope

@@ -33920,6 +33920,10 @@
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey replaces the requested access key (Primary, Secondary or Salt)"
+      },
+      {
         "name": "Restart",
         "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }

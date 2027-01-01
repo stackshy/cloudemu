@@ -324,3 +324,94 @@ func TestWireRestart(t *testing.T) {
 		t.Errorf("restart deleted resource: %d (%s), want 404", code, raw)
 	}
 }
+
+func TestWireRegenerateKey(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "keywp" + apiVer
+	listPath := basePath + "keywp/listKeys" + apiVer
+	regenPath := basePath + "keywp/regenerateKey" + apiVer
+
+	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", code, raw)
+	}
+
+	_, raw := do(t, srv, http.MethodPost, listPath, "")
+	var initial keysResp
+	if err := json.Unmarshal(raw, &initial); err != nil {
+		t.Fatalf("unmarshal initial keys: %v", err)
+	}
+
+	// Regenerate Primary -> new primaryKey, same secondaryKey, persisted in listKeys.
+	code, raw := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Primary"}`)
+	if code != http.StatusOK {
+		t.Fatalf("regenerate Primary status = %d (%s), want 200", code, raw)
+	}
+
+	var afterPrimary keysResp
+	if err := json.Unmarshal(raw, &afterPrimary); err != nil {
+		t.Fatalf("unmarshal primary keys: %v", err)
+	}
+
+	if afterPrimary.PrimaryKey == initial.PrimaryKey || afterPrimary.PrimaryConnectionString == initial.PrimaryConnectionString {
+		t.Errorf("Primary key did not rotate: before=%+v after=%+v", initial, afterPrimary)
+	}
+
+	if afterPrimary.SecondaryKey != initial.SecondaryKey || afterPrimary.SecondaryConnectionString != initial.SecondaryConnectionString {
+		t.Errorf("Secondary key changed when regenerating Primary: before=%+v after=%+v", initial, afterPrimary)
+	}
+
+	_, raw = do(t, srv, http.MethodPost, listPath, "")
+	var listed keysResp
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		t.Fatalf("unmarshal listed keys: %v", err)
+	}
+
+	if listed != afterPrimary {
+		t.Errorf("listKeys = %+v, want %+v", listed, afterPrimary)
+	}
+
+	// Regenerate Secondary -> new secondaryKey, same primaryKey.
+	code, raw = do(t, srv, http.MethodPost, regenPath, `{"keyType":"Secondary"}`)
+	if code != http.StatusOK {
+		t.Fatalf("regenerate Secondary status = %d (%s), want 200", code, raw)
+	}
+
+	var afterSecondary keysResp
+	if err := json.Unmarshal(raw, &afterSecondary); err != nil {
+		t.Fatalf("unmarshal secondary keys: %v", err)
+	}
+
+	if afterSecondary.PrimaryKey != afterPrimary.PrimaryKey || afterSecondary.SecondaryKey == afterPrimary.SecondaryKey {
+		t.Errorf("Secondary rotation mismatch: before=%+v after=%+v", afterPrimary, afterSecondary)
+	}
+
+	// Regenerate Salt -> both keys rotate.
+	code, raw = do(t, srv, http.MethodPost, regenPath, `{"keyType":"Salt"}`)
+	if code != http.StatusOK {
+		t.Fatalf("regenerate Salt status = %d (%s), want 200", code, raw)
+	}
+
+	var afterSalt keysResp
+	if err := json.Unmarshal(raw, &afterSalt); err != nil {
+		t.Fatalf("unmarshal salt keys: %v", err)
+	}
+
+	if afterSalt.PrimaryKey == afterSecondary.PrimaryKey || afterSalt.SecondaryKey == afterSecondary.SecondaryKey {
+		t.Errorf("Salt rotation did not change both keys: before=%+v after=%+v", afterSecondary, afterSalt)
+	}
+
+	// Invalid keyType returns 400.
+	if code, raw := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Bogus"}`); code != http.StatusBadRequest {
+		t.Errorf("Bogus keyType status = %d (%s), want 400", code, raw)
+	}
+
+	// Empty keyType returns 400.
+	if code, raw := do(t, srv, http.MethodPost, regenPath, `{}`); code != http.StatusBadRequest {
+		t.Errorf("empty keyType status = %d (%s), want 400", code, raw)
+	}
+
+	// Missing resource returns 404.
+	if code, raw := do(t, srv, http.MethodPost, basePath+"nope/regenerateKey"+apiVer, `{"keyType":"Primary"}`); code != http.StatusNotFound {
+		t.Errorf("missing resource status = %d (%s), want 404", code, raw)
+	}
+}
