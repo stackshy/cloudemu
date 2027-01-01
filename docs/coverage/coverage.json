@@ -11493,12 +11493,6 @@
         "doc": "UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and"
       }
     ],
-    "providers": {}
-  },
-  {
-    "service": "datafactory-azure",
-    "interface": "provider-native",
-    "operations": [],
     "providers": {
       "azure": "DataFactory"
     }
