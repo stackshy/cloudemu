@@ -82,11 +82,12 @@ func (m *Mock) FindAzurePrivateEndpoint(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateEndpoints", name)
+	sub := m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/privateEndpoints", name)
 
 	// Serialized with the endpoint's other writers so a concurrent DNS zone
 	// group put cannot write a deleted endpoint back.
-	key := privateLinkKey(m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, name)), resourceGroup, name)
+	key := privateLinkKey(sub, resourceGroup, name)
 
 	m.peMu.Lock()
 	pe, _ := m.azurePrivateEndpoints.Get(key)
@@ -95,7 +96,7 @@ func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, na
 
 	if existed {
 		// The endpoint is gone whatever happens to its records.
-		_ = m.settleRecords(ctx, key, recordsOf(endpointRecordName(&pe), pe.DNSZoneGroups))
+		_ = m.settleRecords(ctx, key, m.recordsOf(&pe, endpointRecordName(&pe), pe.DNSZoneGroups))
 	}
 
 	return existed
@@ -161,9 +162,8 @@ func (m *Mock) FindAzurePrivateLinkService(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateLinkServices", name)
-
 	sub := m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/privateLinkServices", name)
 
 	return m.azurePrivateLinkServices.Delete(privateLinkKey(sub, resourceGroup, name))
 }

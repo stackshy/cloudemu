@@ -64,9 +64,10 @@ func (m *Mock) FindAzureVirtualNetworkGateway(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureVirtualNetworkGateway(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/virtualNetworkGateways", name)
+	sub := m.subOf(ctx, m.azureVNGateways, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/virtualNetworkGateways", name)
 
-	return m.azureVNGateways.Delete(gatewayKey(m.subOf(ctx, m.azureVNGateways, groupKey(resourceGroup, name)), resourceGroup, name))
+	return m.azureVNGateways.Delete(gatewayKey(sub, resourceGroup, name))
 }
 
 // ListAzureVirtualNetworkGateways returns the gateways in a resource group, or all
@@ -131,9 +132,10 @@ func (m *Mock) FindAzureLocalNetworkGateway(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureLocalNetworkGateway(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/localNetworkGateways", name)
+	sub := m.subOf(ctx, m.azureLNGateways, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/localNetworkGateways", name)
 
-	return m.azureLNGateways.Delete(gatewayKey(m.subOf(ctx, m.azureLNGateways, groupKey(resourceGroup, name)), resourceGroup, name))
+	return m.azureLNGateways.Delete(gatewayKey(sub, resourceGroup, name))
 }
 
 // ListAzureLocalNetworkGateways returns the local gateways in a resource group, or
@@ -198,9 +200,10 @@ func (m *Mock) FindAzureVirtualNetworkGatewayConnection(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureVirtualNetworkGatewayConnection(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/connections", name)
+	sub := m.subOf(ctx, m.azureGWConnections, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/connections", name)
 
-	return m.azureGWConnections.Delete(gatewayKey(m.subOf(ctx, m.azureGWConnections, groupKey(resourceGroup, name)), resourceGroup, name))
+	return m.azureGWConnections.Delete(gatewayKey(sub, resourceGroup, name))
 }
 
 // ListAzureVirtualNetworkGatewayConnections returns the connections in a resource

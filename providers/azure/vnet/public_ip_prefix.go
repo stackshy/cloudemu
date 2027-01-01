@@ -103,9 +103,10 @@ func (m *Mock) FindAzurePublicIPPrefix(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePublicIPPrefix(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/publicIPPrefixes", name)
+	sub := m.subOf(ctx, m.azurePrefixes, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/publicIPPrefixes", name)
 
-	return m.azurePrefixes.Delete(prefixKey(m.subOf(ctx, m.azurePrefixes, groupKey(resourceGroup, name)), resourceGroup, name))
+	return m.azurePrefixes.Delete(prefixKey(sub, resourceGroup, name))
 }
 
 // ListAzurePublicIPPrefixes returns the prefixes in a resource group, or all when

@@ -559,6 +559,7 @@ func wireCrossService(p *Provider) {
 	p.VNet.SetSubscriptions(p.Subscriptions.Exists)
 	p.LB.SetSubscriptions(p.Subscriptions.Exists)
 	p.Firewall.SetSubscriptions(p.Subscriptions.Exists)
+	p.CosmosPostgreSQL.SetSubscriptions(p.Subscriptions.Exists)
 	p.VirtualMachines.SetKeyVault(p.KeyVault.Mock)
 	p.VNet.SetVMPower(p.VirtualMachines.Mock)
 	p.VNet.SetLoadBalancers(p.LB.Mock)

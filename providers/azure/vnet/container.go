@@ -117,7 +117,7 @@ func (m *Mock) heldNative(in scope.Scope) string {
 // attached any more; a NAT gateway lets go of its public IP before that is
 // released. What uses a resource from another group does not keep it.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
-	ctx = scope.WithSubscription(ctx, in.Subscription)
+	ctx = scope.Covering(ctx, in)
 	rg := in.ResourceGroup
 	if rg == "" {
 		return nil
@@ -129,7 +129,7 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	nics, err := m.ListNetworkInterfaces(ctx, rg)
 	err = errors.Join(err,
 		containers.DeleteEach(nics, func(v *driver.AzureNIC) error {
-			return m.DeleteNetworkInterface(ctx, v.ResourceGroup, v.Name)
+			return m.DeleteNetworkInterface(scope.WithSubscription(ctx, v.Subscription), v.ResourceGroup, v.Name)
 		}),
 		purgeTagged(ctx, m.natGateways, rg, func(v *natGatewayData) (string, string) { return v.Subscription, v.Tags[tagNATGatewayGroup] },
 			func(id string) error { return m.deleteNATGateway(ctx, id) }),

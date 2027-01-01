@@ -64,6 +64,27 @@ func Reaches(named, have, fallback string, exists func(subscription string) bool
 	return strings.EqualFold(have, fallback) && !exists(named)
 }
 
+// Means returns the subscription that an ARM id naming subscription named means
+// in a resource of subscription from: the one it names when that is from or
+// exists, else fallback. An id that names none means from.
+func Means(named, from, fallback string, exists func(subscription string) bool) string {
+	if named == "" {
+		return from
+	}
+
+	if strings.EqualFold(named, from) || exists(named) {
+		return named
+	}
+
+	return fallback
+}
+
+// Covering is ctx for a call about all that in covers. Without a subscription
+// that is every one, also when ctx names one.
+func Covering(ctx context.Context, in Scope) context.Context {
+	return WithSubscription(AllSubscriptions(ctx), in.Subscription)
+}
+
 // OneOf answers which subscriptions exist for a service that is not wired to
 // the store of them: those of the configuration.
 func OneOf(fallback string, others []string) func(subscription string) bool {

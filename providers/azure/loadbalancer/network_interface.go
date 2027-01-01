@@ -1,6 +1,7 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -56,16 +57,19 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 	var out []attachment
 
 	for i := range nics {
+		sub := cmp.Or(nics[i].Subscription, m.opts.AccountID)
+
 		for j := range nics[i].IPConfigs {
 			cfg := &nics[i].IPConfigs[j]
 			member := driver.AzureLBPoolMember{
-				Subscription: nics[i].Subscription, ResourceGroup: nics[i].ResourceGroup,
+				Subscription: sub, ResourceGroup: nics[i].ResourceGroup,
 				NetworkInterface: nics[i].Name, IPConfiguration: cfg.Name,
 			}
 
 			for _, refs := range [][]string{cfg.LBBackendPoolIDs, cfg.LBInboundNatRuleIDs} {
 				for _, id := range refs {
 					if child, ok := netdriver.ParseAzureResourceID(id); ok {
+						child.Subscription = scope.Means(child.Subscription, sub, m.opts.AccountID, m.subscriptionExists)
 						out = append(out, attachment{child: child, member: member})
 					}
 				}
@@ -76,23 +80,18 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 	return out
 }
 
-// on reports whether a references a child of a load balancer rg/name.
-func (a *attachment) on(rg, name string) bool {
-	return strings.EqualFold(a.child.ResourceGroup, rg) && strings.EqualFold(a.child.Name, name)
-}
-
-// attachedTo reports whether a references a child of the load balancer
-// sub/rg/name, see scope.Reaches.
-func (m *Mock) attachedTo(a *attachment, sub, rg, name string) bool {
-	return a.on(rg, name) && scope.Reaches(a.child.Subscription, sub, m.opts.AccountID, m.subscriptionExists)
+// on reports whether a references a child of the load balancer sub/rg/name.
+func (a *attachment) on(sub, rg, name string) bool {
+	return strings.EqualFold(a.child.Subscription, sub) && strings.EqualFold(a.child.ResourceGroup, rg) &&
+		strings.EqualFold(a.child.Name, name)
 }
 
 // withMembers fills in the members of lb's backend pools from refs.
-func (m *Mock) withMembers(lb *driver.AzureLoadBalancer, refs []attachment) {
+func withMembers(lb *driver.AzureLoadBalancer, refs []attachment) {
 	lb.PoolMembers = nil
 
 	for i := range refs {
-		if !m.attachedTo(&refs[i], lb.Subscription, lb.ResourceGroup, lb.Name) || !strings.EqualFold(refs[i].child.Child, childPools) {
+		if !refs[i].on(lb.Subscription, lb.ResourceGroup, lb.Name) || !strings.EqualFold(refs[i].child.Child, childPools) {
 			continue
 		}
 
@@ -115,7 +114,7 @@ func (m *Mock) checkNotInUse(ctx context.Context, sub, rg, name string) error {
 	refs := m.attachments(ctx)
 
 	for i := range refs {
-		if !m.attachedTo(&refs[i], sub, rg, name) {
+		if !refs[i].on(sub, rg, name) {
 			continue
 		}
 

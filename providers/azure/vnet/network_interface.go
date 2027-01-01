@@ -356,14 +356,14 @@ func (m *Mock) AttachNetworkInterface(ctx context.Context, resourceGroup, name, 
 // DetachNetworkInterface clears the NIC's virtualMachine back-reference, but
 // only when it currently points at vmID. Detaching a NIC that is unattached,
 // already deleted, or attached to a different VM is a no-op: a stale or
-// duplicate detach must not disturb a real, current attachment. vmID says which
-// NIC is meant when several subscriptions have one of that group and name.
-func (m *Mock) DetachNetworkInterface(_ context.Context, resourceGroup, name, vmID string) error {
+// duplicate detach must not disturb a real, current attachment. In a call that
+// names no subscription vmID says which NIC of that group and name is meant.
+func (m *Mock) DetachNetworkInterface(ctx context.Context, resourceGroup, name, vmID string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
 	for _, key := range m.nics.Keys() {
-		if _, local, ok := scope.Split(key); !ok || local != groupKey(resourceGroup, name) {
+		if sub, local, ok := scope.Split(key); !ok || local != groupKey(resourceGroup, name) || !scope.Lists(ctx, sub) {
 			continue
 		}
 

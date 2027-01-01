@@ -22,12 +22,14 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 // links included: the whole group goes away, so the refusal a plain
 // zone delete applies to linked zones does not hold here.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
-	ctx = scope.WithSubscription(ctx, in.Subscription)
+	ctx = scope.Covering(ctx, in)
 
 	all, err := m.ListPrivateZones(ctx, in.ResourceGroup)
 	if err != nil || in.ResourceGroup == "" {
 		return err
 	}
 
-	return containers.DeleteEach(all, func(v *driver.PrivateZone) error { return m.deletePrivateZone(ctx, v.ResourceGroup, v.Name, true) })
+	return containers.DeleteEach(all, func(v *driver.PrivateZone) error {
+		return m.deletePrivateZone(scope.WithSubscription(ctx, v.Subscription), v.ResourceGroup, v.Name, true)
+	})
 }

@@ -203,7 +203,8 @@ func (m *Mock) firewallUsing(sub, rg, policy string) string {
 		rest, _ := strings.CutPrefix(strings.ToLower(all[i].FirewallPolicyID), "/subscriptions/")
 
 		named, local, _ := strings.Cut(rest, "/")
-		if strings.EqualFold(local, want) && scope.Reaches(named, sub, m.opts.AccountID, m.subscriptionExists) {
+		if strings.EqualFold(local, want) &&
+			strings.EqualFold(scope.Means(named, all[i].Subscription, m.opts.AccountID, m.subscriptionExists), sub) {
 			return all[i].Name
 		}
 	}

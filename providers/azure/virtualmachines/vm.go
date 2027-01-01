@@ -488,7 +488,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 	vmID := m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags})
 
-	nics, nicIDs, err := m.resolveNICs(m.nicContext(ctx, cfg.Tags, &cfg), &cfg, vmID)
+	nics, nicIDs, err := m.resolveNICs(m.nicContext(ctx, cfg.Tags, &cfg), &cfg, vmID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -594,21 +594,19 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 	}
 
 	vmID := m.armResourceID(inst)
-	attached := make([]driver.AzureNICRef, 0, len(refs))
+	nics := m.nicsAt(refs, inst.NetworkInterfaceIDs, inst.Tags)
 
-	for _, ref := range refs {
-		if err := m.attachNIC(ctx, ref, vmID); err != nil {
-			for _, done := range attached {
-				_ = m.network.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+	for i, nic := range nics {
+		if err := m.attachNIC(ctx, nic, vmID); err != nil {
+			for _, done := range nics[:i] {
+				_ = m.detachNIC(ctx, done, vmID)
 			}
 
 			return err
 		}
-
-		attached = append(attached, ref)
 	}
 
-	inst.NICRefs = attached
+	inst.NICRefs = slices.Clone(refs)
 
 	return nil
 }
@@ -627,8 +625,8 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 
 	var errs []error
 
-	for _, ref := range inst.NICRefs {
-		if err := m.network.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+	for _, nic := range m.heldNICs(inst) {
+		if err := m.detachNIC(ctx, nic, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -648,23 +646,22 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 // attachments untouched. It only reads inst; the caller stores the desired
 // set as inst.NICRefs, whose first entry stays the primary NIC. A no-op when
 // no NetworkLookup is wired.
-func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []driver.AzureNICRef) error {
-	vmID := m.armResourceID(inst)
-	desiredSet := nicRefSet(desired)
+func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []nicAt) error {
+	vmID, held := m.armResourceID(inst), m.heldNICs(inst)
 
-	if err := m.attachNewNICs(ctx, vmID, nicRefSet(inst.NICRefs), desired); err != nil {
+	if err := m.attachNewNICs(ctx, vmID, nicSet(held), desired); err != nil {
 		return err
 	}
 
-	return m.detachRemovedNICs(ctx, vmID, inst.NICRefs, desiredSet)
+	return m.detachRemovedNICs(ctx, vmID, held, nicSet(desired))
 }
 
-// nicRefSet indexes a slice of NIC references as a set, for membership tests
-// during reconcile.
-func nicRefSet(refs []driver.AzureNICRef) map[driver.AzureNICRef]bool {
-	set := make(map[driver.AzureNICRef]bool, len(refs))
-	for _, ref := range refs {
-		set[ref] = true
+// nicSet indexes a slice of NICs as a set, for membership tests during
+// reconcile.
+func nicSet(nics []nicAt) map[nicAt]bool {
+	set := make(map[nicAt]bool, len(nics))
+	for _, nic := range nics {
+		set[nic] = true
 	}
 
 	return set
@@ -675,48 +672,48 @@ func nicRefSet(refs []driver.AzureNICRef) map[driver.AzureNICRef]bool {
 // during this call if one fails, so a failed attach leaves the VM's existing
 // attachments untouched.
 func (m *Mock) attachNewNICs(
-	ctx context.Context, vmID string, current map[driver.AzureNICRef]bool, desired []driver.AzureNICRef,
+	ctx context.Context, vmID string, current map[nicAt]bool, desired []nicAt,
 ) error {
-	seen := make(map[driver.AzureNICRef]bool, len(desired))
-	attached := make([]driver.AzureNICRef, 0, len(desired))
+	seen := make(map[nicAt]bool, len(desired))
+	attached := make([]nicAt, 0, len(desired))
 
-	for _, ref := range desired {
-		if seen[ref] || current[ref] {
-			seen[ref] = true
+	for _, nic := range desired {
+		if seen[nic] || current[nic] {
+			seen[nic] = true
 
 			continue
 		}
 
-		seen[ref] = true
+		seen[nic] = true
 
-		if err := m.attachNIC(ctx, ref, vmID); err != nil {
+		if err := m.attachNIC(ctx, nic, vmID); err != nil {
 			for _, done := range attached {
-				_ = m.network.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+				_ = m.detachNIC(ctx, done, vmID)
 			}
 
 			return err
 		}
 
-		attached = append(attached, ref)
+		attached = append(attached, nic)
 	}
 
 	return nil
 }
 
 // detachRemovedNICs detaches every currently-attached NIC absent from
-// desiredSet, best-effort: every removal is attempted so one failure doesn't
+// desired, best-effort: every removal is attempted so one failure doesn't
 // strand the rest still holding a stale back-reference.
 func (m *Mock) detachRemovedNICs(
-	ctx context.Context, vmID string, current []driver.AzureNICRef, desiredSet map[driver.AzureNICRef]bool,
+	ctx context.Context, vmID string, current []nicAt, desired map[nicAt]bool,
 ) error {
 	var errs []error
 
-	for _, ref := range current {
-		if desiredSet[ref] {
+	for _, nic := range current {
+		if desired[nic] {
 			continue
 		}
 
-		if err := m.network.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.detachNIC(ctx, nic, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -891,14 +888,14 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// present-vs-omitted discriminator for data disks.
 	nicCtx := m.nicContext(ctx, inst.Tags, &cfg)
 
-	nics, nicIDs, err := m.resolveNICs(nicCtx, &cfg, m.armResourceID(inst))
+	nics, nicIDs, err := m.resolveNICs(nicCtx, &cfg, m.armResourceID(inst), m.heldNICs(inst))
 	if err != nil {
 		return err
 	}
 
 	setNICs := len(nics) > 0
 	if setNICs {
-		if err := m.reconcileNICs(nicCtx, inst, nics); err != nil {
+		if err := m.reconcileNICs(nicCtx, inst, m.nicsAt(nics, nicIDs, inst.Tags)); err != nil {
 			return err
 		}
 	}

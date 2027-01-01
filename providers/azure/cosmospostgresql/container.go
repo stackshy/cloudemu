@@ -18,7 +18,7 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 
 // Purge deletes every cluster in the resource group in.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
-	ctx = scope.WithSubscription(ctx, in.Subscription)
+	ctx = scope.Covering(ctx, in)
 
 	all, err := m.ListClustersByResourceGroup(ctx, in.ResourceGroup)
 	if err != nil || in.ResourceGroup == "" {

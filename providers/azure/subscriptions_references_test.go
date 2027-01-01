@@ -153,8 +153,9 @@ func nicIn(sub string) string {
 	return "/subscriptions/" + sub + "/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic"
 }
 
-// putNIC creates the interface rg/nic on a network of its own.
-func putNIC(t *testing.T, p *azure.Provider, ctx context.Context) {
+// putNIC creates the interface rg/nic on a network of its own, in the backend
+// pools that are named.
+func putNIC(t *testing.T, p *azure.Provider, ctx context.Context, pools ...string) {
 	t.Helper()
 
 	vnet, err := p.VNet.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
@@ -164,7 +165,7 @@ func putNIC(t *testing.T, p *azure.Provider, ctx context.Context) {
 	noError(t, err)
 
 	_, err = p.VNet.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", netdriver.AzureNICConfig{
-		IPConfigs: []netdriver.AzureIPConfig{{Name: "ip", SubnetID: subnet.ID}},
+		IPConfigs: []netdriver.AzureIPConfig{{Name: "ip", SubnetID: subnet.ID, LBBackendPoolIDs: pools}},
 	})
 	noError(t, err)
 }

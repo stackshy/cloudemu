@@ -74,7 +74,7 @@ func (m *Mock) GetAzureLoadBalancer(ctx context.Context, rg, name string) (*driv
 //nolint:gocritic // hugeParam: a stored value, copied by the clone.
 func (m *Mock) readAzureLB(ctx context.Context, lb driver.AzureLoadBalancer) *driver.AzureLoadBalancer {
 	out := cloneAzureLB(lb)
-	m.withMembers(&out, m.attachments(ctx))
+	withMembers(&out, m.attachments(ctx))
 
 	return &out
 }
@@ -120,7 +120,7 @@ func (m *Mock) ListAzureLoadBalancers(ctx context.Context, rg string) ([]driver.
 		}
 
 		lb := cloneAzureLB(all[i])
-		m.withMembers(&lb, refs)
+		withMembers(&lb, refs)
 
 		out = append(out, lb)
 	}

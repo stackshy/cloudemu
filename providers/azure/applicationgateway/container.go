@@ -21,7 +21,7 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 
 // Purge deletes every application gateway in the resource group in.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
-	ctx = scope.WithSubscription(ctx, in.Subscription)
+	ctx = scope.Covering(ctx, in)
 
 	all, err := m.ListAzureApplicationGateways(ctx, in.ResourceGroup)
 	if err != nil || in.ResourceGroup == "" {
@@ -29,6 +29,6 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	}
 
 	return containers.DeleteEach(all, func(v *driver.AzureAppGateway) error {
-		return m.DeleteAzureApplicationGateway(ctx, v.ResourceGroup, v.Name)
+		return m.DeleteAzureApplicationGateway(scope.WithSubscription(ctx, v.Subscription), v.ResourceGroup, v.Name)
 	})
 }

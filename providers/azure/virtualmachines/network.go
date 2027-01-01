@@ -1,7 +1,9 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,9 +43,10 @@ func (m *Mock) SetNetworkLookup(n NetworkLookup) {
 // resolveNICs returns the network interfaces cfg names, as references and as
 // ARM ids. One that does not exist, or is attached to a VM other than vmID, is
 // refused before anything is written. The VM keeps no subnet of its
-// own: that follows from its interfaces, which can move.
+// own: that follows from its interfaces, which can move. held are the ones the
+// VM has: a reference without a subscription to one of them means that one.
 func (m *Mock) resolveNICs(
-	ctx context.Context, cfg *driver.InstanceConfig, vmID string,
+	ctx context.Context, cfg *driver.InstanceConfig, vmID string, held []nicAt,
 ) (refs []driver.AzureNICRef, ids []string, err error) {
 	refs, ids, err = m.namedNICs(ctx, cfg)
 	if err != nil || m.network == nil {
@@ -51,7 +54,12 @@ func (m *Mock) resolveNICs(
 	}
 
 	for i, ref := range refs {
-		nic, err := m.network.GetNetworkInterface(ctx, ref.ResourceGroup, ref.Name)
+		in := ctx
+		if at := slices.IndexFunc(held, func(h nicAt) bool { return h.AzureNICRef == ref }); at >= 0 && len(cfg.NetworkInterfaces) > 0 {
+			in = held[at].in(ctx)
+		}
+
+		nic, err := m.network.GetNetworkInterface(in, ref.ResourceGroup, ref.Name)
 		if err != nil {
 			return nil, nil, nicReferenceError(ref, err)
 		}
@@ -109,14 +117,55 @@ func nicID(subscription string, ref driver.AzureNICRef) string {
 	return idgen.AzureID(subscription, ref.ResourceGroup, networkProvider, nicType, ref.Name)
 }
 
+// nicAt is a network interface and its subscription in lower case, "" when the
+// VM does not know it.
+type nicAt struct {
+	driver.AzureNICRef
+
+	sub string
+}
+
+// in scopes ctx to the subscription of the interface.
+func (n nicAt) in(ctx context.Context) context.Context { return scope.WithSubscription(ctx, n.sub) }
+
+// nicsAt returns refs with the subscription each has in ids, the ARM ids of the
+// interfaces of a VM with tags.
+func (m *Mock) nicsAt(refs []driver.AzureNICRef, ids []string, tags map[string]string) []nicAt {
+	subs := make(map[driver.AzureNICRef]string, len(ids))
+	vmSub := cmp.Or(tags[subTag], m.opts.AccountID)
+
+	for _, id := range ids {
+		if ref, named, ok := parseNICID(id); ok {
+			subs[ref] = strings.ToLower(scope.Means(named, vmSub, m.opts.AccountID, m.subscriptionExists))
+		}
+	}
+
+	out := make([]nicAt, 0, len(refs))
+	for _, ref := range refs {
+		out = append(out, nicAt{AzureNICRef: ref, sub: subs[ref]})
+	}
+
+	return out
+}
+
+// heldNICs returns the network interfaces attached to inst.
+func (m *Mock) heldNICs(inst *instanceData) []nicAt {
+	return m.nicsAt(inst.NICRefs, inst.NetworkInterfaceIDs, inst.Tags)
+}
+
 // attachNIC points one network interface at vmID. The interface can disappear
 // after resolveNICs, so a missing one is reported the same way here.
-func (m *Mock) attachNIC(ctx context.Context, ref driver.AzureNICRef, vmID string) error {
-	if err := m.network.AttachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
-		return nicReferenceError(ref, err)
+func (m *Mock) attachNIC(ctx context.Context, nic nicAt, vmID string) error {
+	if err := m.network.AttachNetworkInterface(nic.in(ctx), nic.ResourceGroup, nic.Name, vmID); err != nil {
+		return nicReferenceError(nic.AzureNICRef, err)
 	}
 
 	return nil
+}
+
+// detachNIC takes one network interface off vmID.
+func (m *Mock) detachNIC(ctx context.Context, nic nicAt, vmID string) error {
+	return m.network.DetachNetworkInterface(nic.in(ctx), nic.ResourceGroup, nic.Name, vmID)
 }
 
 // nicReferenceError turns the network service's NotFound into the refusal of

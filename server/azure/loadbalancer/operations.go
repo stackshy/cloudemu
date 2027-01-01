@@ -373,7 +373,7 @@ func toLBJSON(rp *azurearm.ResourcePath, lb *lbdriver.AzureLoadBalancer) loadBal
 	props := &loadBalancerProps{
 		ProvisioningState:        provisioningStateSucceeded,
 		FrontendIPConfigurations: frontendsJSON(lbID, lb.Frontends),
-		BackendAddressPools:      poolsJSON(lbID, lb.BackendPools, poolMembers(rp.Subscription, lb)),
+		BackendAddressPools:      poolsJSON(lbID, lb.BackendPools, poolMembers(lb)),
 		Probes:                   probesJSON(lbID, lb.Probes),
 		LoadBalancingRules:       rulesJSON(lbID, lb.Rules),
 		InboundNatRules:          natRulesJSON(lbID, lb.NatRules),

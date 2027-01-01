@@ -45,8 +45,8 @@ func TestPoolMembersOnEveryRead(t *testing.T) {
 	})
 
 	want := map[string][]driver.AzureLBPoolMember{"web": {
-		{ResourceGroup: "rg-nic", NetworkInterface: "a", IPConfiguration: "ipc"},
-		{ResourceGroup: "rg-nic", NetworkInterface: "b", IPConfiguration: "ipc"},
+		{Subscription: m.opts.AccountID, ResourceGroup: "rg-nic", NetworkInterface: "a", IPConfiguration: "ipc"},
+		{Subscription: m.opts.AccountID, ResourceGroup: "rg-nic", NetworkInterface: "b", IPConfiguration: "ipc"},
 	}}
 
 	created, err := m.CreateOrUpdateAzureLoadBalancer(ctx, memberRG, "lb", driver.AzureLoadBalancer{
