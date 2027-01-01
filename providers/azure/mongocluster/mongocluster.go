@@ -334,6 +334,13 @@ func validateCluster(sub, rg, name, location string) error {
 	}
 }
 
+// The restore source messages are kept as constants so a long literal does not
+// push the call sites past the line limit.
+const (
+	restoreSourceRequired    = "restoreParameters.sourceResourceId is required for a PointInTimeRestore"
+	restoreSourceNotACluster = "restoreParameters.sourceResourceId %q is not a mongoCluster resource id"
+)
+
 // restoreCreateMode is the createMode that copies an existing cluster.
 const restoreCreateMode = "pointintimerestore"
 
@@ -346,12 +353,12 @@ func (m *Mock) requireRestoreSource(sub string, in *driver.ClusterInput) error {
 	}
 
 	if in.RestoreParameters == nil || in.RestoreParameters.SourceResourceID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "restoreParameters.sourceResourceId is required for a PointInTimeRestore")
+		return cerrors.New(cerrors.InvalidArgument, restoreSourceRequired)
 	}
 
 	sourceSub, sourceRG, sourceName := splitClusterResourceID(sub, in.RestoreParameters.SourceResourceID)
 	if sourceName == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "restoreParameters.sourceResourceId %q is not a mongoCluster resource id", in.RestoreParameters.SourceResourceID)
+		return cerrors.Newf(cerrors.InvalidArgument, restoreSourceNotACluster, in.RestoreParameters.SourceResourceID)
 	}
 
 	if _, ok := m.clusters.Get(clusterKey(sourceSub, sourceRG, sourceName)); !ok {
@@ -361,24 +368,26 @@ func (m *Mock) requireRestoreSource(sub string, in *driver.ClusterInput) error {
 	return nil
 }
 
-// splitClusterResourceID reads the subscription, resource group and name out of
-// an ARM resource id, falling back to the request subscription when the id does
-// not carry one.
+// splitClusterResourceID reads the subscription, resource group and name out of a
+// mongoCluster ARM resource id. The id is read by position, so a resource group
+// named "subscriptions" or a foreign namespace cannot pass for a mongoCluster,
+// and the name comes back empty when the id is not one.
 func splitClusterResourceID(fallbackSub, id string) (sub, rg, name string) {
 	sub = fallbackSub
 	parts := strings.Split(strings.Trim(id, "/"), "/")
-	for i := 0; i+1 < len(parts); i++ {
-		switch strings.ToLower(parts[i]) {
-		case "subscriptions":
-			sub = parts[i+1]
-		case "resourcegroups":
-			rg = parts[i+1]
-		case "mongoclusters":
-			name = parts[i+1]
-		}
+	if len(parts) != 8 {
+		return sub, "", ""
 	}
 
-	return sub, rg, name
+	if !strings.EqualFold(parts[0], "subscriptions") ||
+		!strings.EqualFold(parts[2], "resourceGroups") ||
+		!strings.EqualFold(parts[4], "providers") ||
+		!strings.EqualFold(parts[5], driver.ProviderNamespace) ||
+		!strings.EqualFold(parts[6], driver.ClusterType) {
+		return sub, "", ""
+	}
+
+	return parts[1], parts[3], parts[7]
 }
 
 // cloneStorage deep-copies a storage block so callers never alias the backing store.

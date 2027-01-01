@@ -354,3 +354,41 @@ func TestRestoreWithoutSourceIDIsRejected(t *testing.T) {
 		t.Fatalf("error %v, want code %s", err, cerrors.InvalidArgument)
 	}
 }
+
+func TestRestoreSourceMustBeAMongoClusterID(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	if _, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "source1", "West US 2", standardInput()); err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{
+		SourceResourceID: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Other/mongoClusters/source1",
+	}
+
+	_, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in)
+	if err == nil || cerrors.GetCode(err) != cerrors.InvalidArgument {
+		t.Fatalf("a foreign namespace: error %v, want code %s", err, cerrors.InvalidArgument)
+	}
+}
+
+func TestRestoreSourceInGroupNamedSubscriptions(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	source, _, err := m.CreateOrUpdateCluster(ctx, "sub", "subscriptions", "source1", "West US 2", standardInput())
+	if err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{SourceResourceID: source.ARMID()}
+
+	if _, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in); err != nil || !created {
+		t.Fatalf("a resource group named subscriptions: created %v, error %v", created, err)
+	}
+}
