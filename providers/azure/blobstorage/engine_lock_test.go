@@ -41,26 +41,10 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 	})
 }
 
-// Put Blob deletes the replaced bytes once the new blob can be read. A block
-// staged meanwhile belongs to the next commit, so the Put Blob must not drop it.
-func TestPutBlobKeepsBlocksStagedAfterTheBlobShows(t *testing.T) {
-	puts := map[string]func(ctx context.Context, m *Mock) error{
-		"block blob": func(ctx context.Context, m *Mock) error {
-			return m.PutObject(ctx, "c1", "k1", []byte("new"), "text/plain", nil)
-		},
-		"append blob": func(ctx context.Context, m *Mock) error {
-			_, err := m.CreateAppendBlob(ctx, "c1", "k1", "text/plain", nil)
-
-			return err
-		},
-		"page blob": func(ctx context.Context, m *Mock) error {
-			_, err := m.CreatePageBlob(ctx, "c1", "k1", 512, nil, nil)
-
-			return err
-		},
-	}
-
-	for name, put := range puts {
+// A new blob deletes the replaced bytes once it can be read. A block staged
+// meanwhile belongs to the next commit, so the blocks must be dropped before.
+func TestOverwriteKeepsBlocksStagedAfterTheBlobShows(t *testing.T) {
+	for name, overwrite := range blobOverwrites() {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			rec := &enginetest.Recorder{}
@@ -69,7 +53,7 @@ func TestPutBlobKeepsBlocksStagedAfterTheBlobShows(t *testing.T) {
 			require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("old"), "text/plain", nil))
 
 			rec.During(t, "storage.Delete",
-				func() error { return put(ctx, m) },
+				func() error { return overwrite(ctx, m) },
 				func() error { return m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("next")) })
 
 			ctr, ok := m.containers.Get("c1")

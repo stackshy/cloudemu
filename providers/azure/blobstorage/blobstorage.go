@@ -710,10 +710,11 @@ func (m *Mock) storeBlob(ctx context.Context, ctr *containerMeta, obj *blobObjec
 	})
 }
 
-// storePutBlob stores the blob of a Put Blob, which also drops the uncommitted
-// blocks of the name. They go before the blob shows, so a block that is staged
-// once the blob can be read stays.
+// storePutBlob stores the blob of a Put Blob or a Copy Blob, which also drop the
+// uncommitted blocks of the name. They go before the blob shows, so a block that
+// is staged once the blob can be read stays.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/put-block#remarks
+// https://learn.microsoft.com/en-us/rest/api/storageservices/copy-blob#remarks
 func (m *Mock) storePutBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
 	m.editBlob(ctx, ctr, obj.Key, func() {
 		ctr.staging.Delete(obj.Key)
@@ -926,7 +927,7 @@ func (m *Mock) copyBlobInternal(ctx context.Context, req *driver.CopyObjectReque
 		ContentDisposition: srcObj.ContentDisposition, CacheControl: srcObj.CacheControl,
 	}
 
-	m.storeBlob(ctx, dstCtr, dstObj)
+	m.storePutBlob(ctx, dstCtr, dstObj)
 
 	m.emitMetric(ctx, dstBucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobCreatedAPI(ctx, dstObj, dstBucket, blobEventAPICopyBlob)
@@ -1174,6 +1175,7 @@ func (m *Mock) CompleteMultipartUpload(
 	}
 
 	m.editBlob(ctx, ctr, key, func() {
+		ctr.staging.Delete(key) // The new blob replaces the uncommitted blocks, see storePutBlob.
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(key, obj)
 	})

@@ -80,26 +80,50 @@ func TestStageBlockRefusesAnotherIDLength(t *testing.T) {
 	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("after expiry")))
 }
 
-// Put Blob drops the uncommitted blocks of the blob, so they neither fix the
-// length of the next ID nor can be committed any more.
-func TestPutBlobDropsStagedBlocks(t *testing.T) {
-	puts := map[string]func(ctx context.Context, m *Mock) error{
-		"block blob": func(ctx context.Context, m *Mock) error {
+// blobOverwrites are the calls that replace the whole blob k1 in the container c1
+// and with it drop its uncommitted blocks.
+func blobOverwrites() map[string]func(ctx context.Context, m *Mock) error {
+	return map[string]func(ctx context.Context, m *Mock) error{
+		"put block blob": func(ctx context.Context, m *Mock) error {
 			return m.PutObject(ctx, "c1", "k1", []byte("whole"), "text/plain", nil)
 		},
-		"append blob": func(ctx context.Context, m *Mock) error {
+		"put append blob": func(ctx context.Context, m *Mock) error {
 			_, err := m.CreateAppendBlob(ctx, "c1", "k1", "text/plain", nil)
 
 			return err
 		},
-		"page blob": func(ctx context.Context, m *Mock) error {
+		"put page blob": func(ctx context.Context, m *Mock) error {
 			_, err := m.CreatePageBlob(ctx, "c1", "k1", 512, nil, nil)
 
 			return err
 		},
-	}
+		"copy blob": func(ctx context.Context, m *Mock) error {
+			if err := m.PutObject(ctx, "c1", "source", []byte("copied"), "text/plain", nil); err != nil {
+				return err
+			}
 
-	for name, put := range puts {
+			return m.CopyObject(ctx, "c1", "k1", driver.CopySource{Bucket: "c1", Key: "source"})
+		},
+		"multipart upload": func(ctx context.Context, m *Mock) error {
+			up, err := m.CreateMultipartUpload(ctx, "c1", "k1", "text/plain")
+			if err != nil {
+				return err
+			}
+
+			part, err := m.UploadPart(ctx, "c1", "k1", up.UploadID, 1, []byte("parts"))
+			if err != nil {
+				return err
+			}
+
+			return m.CompleteMultipartUpload(ctx, "c1", "k1", up.UploadID, []driver.UploadPart{*part})
+		},
+	}
+}
+
+// A new blob drops the uncommitted blocks of its name, so they neither fix the
+// length of the next ID nor can be committed any more.
+func TestOverwriteDropsStagedBlocks(t *testing.T) {
+	for name, overwrite := range blobOverwrites() {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			m := newTestMock()
@@ -107,7 +131,7 @@ func TestPutBlobDropsStagedBlocks(t *testing.T) {
 
 			require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
 			require.NoError(t, m.StageBlock(ctx, "c1", "k2", "YQ==", []byte("other blob")))
-			require.NoError(t, put(ctx, m))
+			require.NoError(t, overwrite(ctx, m))
 
 			_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("YQ=="), "text/plain", nil, nil)
 			require.Error(t, err)
@@ -116,7 +140,7 @@ func TestPutBlobDropsStagedBlocks(t *testing.T) {
 			require.True(t, ok)
 
 			_, staged := ctr.staging.Get("k1")
-			assert.False(t, staged, "Put Blob leaves no uncommitted blocks")
+			assert.False(t, staged, "the new blob leaves no uncommitted blocks")
 
 			// The blocks of another blob stay.
 			_, err = m.CommitBlockList(ctx, "c1", "k2", latestBlocks("YQ=="), "text/plain", nil, nil)
@@ -125,15 +149,19 @@ func TestPutBlobDropsStagedBlocks(t *testing.T) {
 	}
 }
 
-// After a Put Blob, the next Put Block can have an ID of another length.
-func TestPutBlobAllowsAnotherBlockIDLength(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-	require.NoError(t, m.CreateBucket(ctx, "c1"))
+// After a new block blob, the next Put Block can have an ID of another length.
+func TestOverwriteAllowsAnotherBlockIDLength(t *testing.T) {
+	for _, name := range []string{"put block blob", "copy blob", "multipart upload"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			m := newTestMock()
+			require.NoError(t, m.CreateBucket(ctx, "c1"))
 
-	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
-	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("whole"), "text/plain", nil))
-	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
+			require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
+			require.NoError(t, blobOverwrites()[name](ctx, m))
+			require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
+		})
+	}
 }
 
 // Two uploads at once with IDs of different lengths cannot both go in.
