@@ -135,6 +135,13 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.SignalR, err
 	return clone(s), nil
 }
 
+// Restart checks that the resource exists. The emulator runs no workloads, so
+// there is nothing to change in the stored resource.
+func (m *Mock) Restart(ctx context.Context, sub, rg, name string) error {
+	_, err := m.Get(ctx, sub, rg, name)
+	return err
+}
+
 // Delete removes the resource, reporting whether it existed.
 func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
 	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.SignalRService/signalR", name)

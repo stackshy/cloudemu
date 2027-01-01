@@ -104,6 +104,22 @@ func decode(t *testing.T, raw []byte) wireResp {
 	return out
 }
 
+// errorCode returns error.code of an ARM error body.
+func errorCode(t *testing.T, raw []byte) string {
+	t.Helper()
+
+	var out struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal error: %v (%s)", err, raw)
+	}
+
+	return out.Error.Code
+}
+
 const createBody = `{
 	"location": "East US",
 	"tags": {"env": "dev"},
@@ -272,4 +288,62 @@ func TestWireList(t *testing.T) {
 	if len(out.Value) != 2 {
 		t.Errorf("list len = %d, want 2", len(out.Value))
 	}
+}
+
+func TestWireRestart(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "sig1" + apiVer
+	restartPath := basePath + "sig1/restart" + apiVer
+
+	wantMissing := func(state string) {
+		t.Helper()
+
+		code, raw := do(t, srv, http.MethodPost, restartPath, "")
+		if code != http.StatusNotFound || errorCode(t, raw) != "ResourceNotFound" {
+			t.Errorf("restart %s: %d (%s), want 404 ResourceNotFound", state, code, raw)
+		}
+	}
+
+	wantMissing("missing")
+
+	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", code, raw)
+	}
+
+	getCode, before := do(t, srv, http.MethodGet, path, "")
+	if getCode != http.StatusOK {
+		t.Fatalf("get before restart: %d (%s)", getCode, before)
+	}
+
+	code, raw := do(t, srv, http.MethodPost, restartPath, "")
+	if code != http.StatusNoContent {
+		t.Errorf("restart: %d (%s), want 204", code, raw)
+	}
+
+	if len(raw) != 0 && code == http.StatusNoContent {
+		t.Errorf("restart returned a body: %s", raw)
+	}
+
+	getCode, after := do(t, srv, http.MethodGet, path, "")
+	if getCode != http.StatusOK || !bytes.Equal(before, after) {
+		t.Errorf("restart changed the resource:\n before: %s\n after: %s", before, after)
+	}
+
+	code, raw = do(t, srv, http.MethodGet, restartPath, "")
+	if code != http.StatusMethodNotAllowed || errorCode(t, raw) != "MethodNotAllowed" {
+		t.Errorf("GET restart: %d (%s), want 405 MethodNotAllowed", code, raw)
+	}
+
+	deeper := basePath + "sig1/restart/extra" + apiVer
+
+	code, raw = do(t, srv, http.MethodPost, deeper, "")
+	if code != http.StatusNotFound || errorCode(t, raw) != "InvalidResourceType" {
+		t.Errorf("POST restart/extra: %d (%s), want 404 InvalidResourceType", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodDelete, path, ""); code != http.StatusOK {
+		t.Fatalf("delete: %d (%s)", code, raw)
+	}
+
+	wantMissing("deleted")
 }
