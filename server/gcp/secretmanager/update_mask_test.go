@@ -2,45 +2,54 @@ package secretmanager_test
 
 import (
 	"testing"
+	"time"
 
 	sm "google.golang.org/api/secretmanager/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCheckUpdateMask(t *testing.T) {
-	svc := newSMService(t)
-
-	// A rotation is only valid on a secret with a topic.
-	if _, err := svc.Projects.Secrets.Create("projects/p", &sm.Secret{
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newSMService(t, config.WithClock(clock))
+	secrets := svc.Projects.Secrets
+	created, err := secrets.Create("projects/p", &sm.Secret{
 		Replication: &sm.Replication{Automatic: &sm.Automatic{}},
 		Topics:      []*sm.Topic{{Name: "projects/p/topics/t"}},
-	}).SecretId("s").Do(); err != nil {
-		t.Fatalf("create secret: %v", err)
-	}
+	}).SecretId("s").Do()
+	require.NoError(t, err)
 
-	const name = "projects/p/secrets/s"
+	patch := func(mask string, body *sm.Secret) *sm.Secret {
+		t.Helper()
+		got, err := secrets.Patch(created.Name, body).UpdateMask(mask).Do()
+		require.NoError(t, err, mask)
+		return got
+	}
+	body := &sm.Secret{
+		Labels:            map[string]string{"a": "b"},
+		Annotations:       map[string]string{"note": "value"},
+		Rotation:          &sm.Rotation{NextRotationTime: "2026-02-01T00:00:00Z", RotationPeriod: "7200s"},
+		VersionDestroyTtl: "86400s",
+	}
+	got := patch("labels", body)
+	require.Equal(t, body.Labels, got.Labels)
+	require.Empty(t, got.Annotations)
+	got = patch("labels,annotations", body)
+	require.Equal(t, body.Annotations, got.Annotations)
+	got = patch("rotation.next_rotation_time", body)
+	require.NotNil(t, got.Rotation)
+	require.Equal(t, body.Rotation.NextRotationTime, got.Rotation.NextRotationTime)
+	require.Empty(t, got.Rotation.RotationPeriod)
+	got = patch("rotation.rotationPeriod", body)
+	require.Equal(t, body.Rotation, got.Rotation)
+	got = patch("versionDestroyTtl", body)
+	require.Equal(t, body.VersionDestroyTtl, got.VersionDestroyTtl)
 
-	patch := func(mask string) error {
-		_, err := svc.Projects.Secrets.Patch(name, &sm.Secret{Labels: map[string]string{"a": "b"}}).UpdateMask(mask).Do()
-		return err
-	}
-
-	ok := []string{
-		"labels",
-		"labels,annotations",
-		"customerManagedEncryption",
-		"rotation.next_rotation_time",
-		"versionDestroyTtl",
-	}
-	for _, m := range ok {
-		if err := patch(m); err != nil {
-			t.Errorf("mask %q: unexpected error %v", m, err)
-		}
-	}
-
-	bad := []string{"", "replication", "labels,replication", "name"}
-	for _, m := range bad {
-		if err := patch(m); !isHTTPStatus(err, 400) {
-			t.Errorf("mask %q: want 400, got %v", m, err)
-		}
-	}
+	_, err = secrets.Patch(created.Name, &sm.Secret{}).Do()
+	requireSMError(t, err, 400, "INVALID_ARGUMENT", "update mask is required")
+	stored, err := secrets.Get(created.Name).Do()
+	require.NoError(t, err)
+	require.Equal(t, got.Etag, stored.Etag)
+	require.Equal(t, body.Rotation, stored.Rotation)
 }

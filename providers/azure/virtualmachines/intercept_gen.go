@@ -1588,6 +1588,19 @@ func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate,
 		func(ctx context.Context) ([]driver.LaunchTemplate, error) { return a.Mock.ListLaunchTemplates(ctx) })
 }
 
+func (a *API) ListOperations(ctx context.Context) ([]driver.AzureOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOperations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListOperations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.AzureOperation, error) { return a.Mock.ListOperations(ctx) })
+}
+
 func (a *API) ListPlatformImageOffers(ctx context.Context, publisher string) ([]driver.AzureImageOffer, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

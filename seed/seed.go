@@ -23,6 +23,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/seedctx"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -487,11 +488,13 @@ func applyInstances(ctx context.Context, instances []Instance, d computedriver.C
 		if count < 1 {
 			count = 1
 		}
+
 		cfg := computedriver.InstanceConfig{ImageID: in.ImageID, InstanceType: in.InstanceType}
 		if in.Name != "" {
 			cfg.Tags = map[string]string{"Name": in.Name}
 		}
-		if _, err := d.RunInstances(ctx, cfg, count); err != nil {
+
+		if _, err := d.RunInstances(seedctx.WithInstanceNames(ctx), cfg, count); err != nil {
 			if !ignoreExisting || !cerrors.IsAlreadyExists(err) {
 				return fmt.Errorf("seed instance (%s): %w", in.ImageID, err)
 			}

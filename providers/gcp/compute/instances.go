@@ -13,6 +13,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // tagTrue is a set flag in the tags of an instance.
@@ -97,6 +98,140 @@ func putDevices(tags map[string]string, i *driver.GCPNewInstance) {
 	tags[driver.GCPAccessConfigsTag] = encodeTag(filled)
 }
 
+const portableNameTag = "Name"
+
+func (m *Mock) defaultLaunchZone() string {
+	if region, ok := driver.FindGCPRegion(m.opts.Region); ok {
+		return region.ZoneNames()[0]
+	}
+
+	return "us-central1-a"
+}
+
+func (m *Mock) reserveLaunchNames(ctx context.Context, tags map[string]string, count int, batchBase string) (func(), error) {
+	if batchBase == "" && count != 1 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "an explicit instance name requires count 1")
+	}
+
+	m.nameMu.Lock()
+	defer m.nameMu.Unlock()
+
+	held := make([]func(), 0, count)
+	release := func() {
+		for _, unlock := range held {
+			unlock()
+		}
+	}
+
+	for i := range count {
+		name := tags[driver.GCPNameTag]
+		if batchBase != "" {
+			name = batchName(batchBase, i)
+		}
+
+		unlock, err := m.reserveInstanceName(ctx, name, tags[driver.GCPZoneTag])
+		if err != nil {
+			release()
+
+			return nil, err
+		}
+
+		held = append(held, unlock)
+	}
+
+	return release, nil
+}
+
+func (m *Mock) reserveInstanceName(ctx context.Context, name, zone string) (func(), error) {
+	unlock := m.tryInstanceName(ctx, name, zone)
+	if unlock == nil {
+		return nil, m.instanceNameConflict(ctx, name, zone)
+	}
+
+	if err := m.instanceNameIsFree(ctx, name, zone); err != nil {
+		unlock()
+
+		return nil, err
+	}
+
+	return unlock, nil
+}
+
+func (m *Mock) tryInstanceName(ctx context.Context, name, zone string) func() {
+	keys := &m.instanceNames
+	if scope.IsAllProjects(ctx) {
+		return keys.TryHoldKey(name)
+	}
+
+	releaseGlobal := keys.TryShareKey(name)
+	if releaseGlobal == nil {
+		return nil
+	}
+
+	local := scope.Key(m.project(ctx), name)
+	lock := keys.TryShareKey
+
+	if zone == "" {
+		lock = keys.TryHoldKey
+	}
+
+	releaseProject := lock(local)
+	if releaseProject == nil {
+		releaseGlobal()
+
+		return nil
+	}
+
+	if zone == "" {
+		return func() {
+			releaseProject()
+			releaseGlobal()
+		}
+	}
+
+	releaseZone := keys.TryHoldKey(scope.Key(local, zone))
+	if releaseZone == nil {
+		releaseProject()
+		releaseGlobal()
+
+		return nil
+	}
+
+	return func() {
+		releaseZone()
+		releaseProject()
+		releaseGlobal()
+	}
+}
+
+func launchTags(src map[string]string, project, batchBase string, index int) map[string]string {
+	tags := withLabels(src)
+	tags[ProjectTag] = project
+
+	if batchBase != "" {
+		tags[driver.GCPNameTag] = batchName(batchBase, index)
+	}
+
+	return tags
+}
+
+func batchName(name string, index int) string {
+	if index == 0 {
+		return name
+	}
+
+	const maxNameLength = 63
+
+	suffix := "-" + strconv.Itoa(index+1)
+	candidate := name[:min(len(name), maxNameLength-len(suffix))] + suffix
+
+	if candidate == name {
+		return name[:maxNameLength-2] + "-1"
+	}
+
+	return candidate
+}
+
 func (m *Mock) checkInstanceName(ctx context.Context, name, zone string) error {
 	if name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance name required")
@@ -107,11 +242,15 @@ func (m *Mock) checkInstanceName(ctx context.Context, name, zone string) error {
 
 func (m *Mock) instanceNameIsFree(ctx context.Context, name, zone string) error {
 	if _, err := m.FindInstanceGCP(ctx, name, zone); err == nil {
-		return cerrors.Newf(cerrors.AlreadyExists, "The resource 'projects/%s/zones/%s/instances/%s' already exists",
-			m.project(ctx), zone, name)
+		return m.instanceNameConflict(ctx, name, zone)
 	}
 
 	return nil
+}
+
+func (m *Mock) instanceNameConflict(ctx context.Context, name, zone string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "The resource 'projects/%s/zones/%s/instances/%s' already exists",
+		m.project(ctx), zone, name)
 }
 
 func (m *Mock) checkInstanceFields(ctx context.Context, i *driver.GCPNewInstance) error {

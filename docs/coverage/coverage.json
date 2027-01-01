@@ -7369,6 +7369,16 @@
         ]
       },
       {
+        "name": "AzureOperations",
+        "doc": "AzureOperations exposes the Microsoft.Compute provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Compute provider operations catalog."
+          }
+        ]
+      },
+      {
         "name": "AzurePlatformImages",
         "doc": "AzurePlatformImages is an OPTIONAL, type-asserted capability implemented by",
         "operations": [
@@ -11536,6 +11546,10 @@
       {
         "name": "ListFactoriesByResourceGroup",
         "doc": "ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered"
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
       },
       {
         "name": "UpdateFactory",
@@ -24320,6 +24334,10 @@
         "doc": "CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
       },
       {
+        "name": "CreateRecordSetIfAbsent",
+        "doc": "CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists."
+      },
+      {
         "name": "DeletePrivateZone",
         "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },
@@ -24420,6 +24438,10 @@
       {
         "name": "ListKeys",
         "doc": "ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Purview provider operations catalog."
       }
     ],
     "providers": {
@@ -28156,7 +28178,11 @@
           },
           {
             "name": "GetSecretIAMPolicy",
-            "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+            "doc": "GetSecretIAMPolicy returns the default version 1 view of the policy."
+          },
+          {
+            "name": "GetSecretIAMPolicyVersion",
+            "doc": "GetSecretIAMPolicyVersion returns the policy with up to the requested"
           },
           {
             "name": "GetSecretLocation"
@@ -28168,6 +28194,10 @@
           {
             "name": "ListSecretLocations",
             "doc": "ListSecretLocations returns the locations of the request project."
+          },
+          {
+            "name": "ListSecretLocationsFiltered",
+            "doc": "ListSecretLocationsFiltered applies a Secret Manager list filter before pagination."
           },
           {
             "name": "PatchSecret",
@@ -32300,6 +32330,10 @@
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
       {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
+      },
+      {
         "name": "ListSQLPools",
         "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
       },
@@ -32424,6 +32458,16 @@
           {
             "name": "StopIntegrationRuntime",
             "doc": "StopIntegrationRuntime stops an integration runtime."
+          }
+        ]
+      },
+      {
+        "name": "Operations",
+        "doc": "Operations exposes the Microsoft.Synapse provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
           }
         ]
       },

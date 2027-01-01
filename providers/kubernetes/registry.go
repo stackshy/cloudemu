@@ -35,6 +35,11 @@ type resourceDef struct {
 	// prepareUpdate carries server-generated fields over to a replacement.
 	prepareCreate func(obj *unstructured.Unstructured) error
 	prepareUpdate func(cur, next *unstructured.Unstructured)
+	// validateCreate checks a new object after admission, as webhooks changed it.
+	validateCreate func(obj *unstructured.Unstructured) error
+	// validateUpdate checks a replacement or patched object after admission, as
+	// the apiserver validates an update like a create.
+	validateUpdate func(obj *unstructured.Unstructured) error
 	// selectableFields are the dot paths a CRD version declares usable in a
 	// fieldSelector (spec.versions[].selectableFields).
 	selectableFields []string
@@ -362,6 +367,12 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 		return nil, err
 	}
 
+	if st.def.validateCreate != nil {
+		if err := st.def.validateCreate(obj); err != nil {
+			return nil, err
+		}
+	}
+
 	// Quota counts against the URL's namespace.
 	namespace := req.Namespace
 
@@ -443,6 +454,10 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 	}
 
 	if err := s.admission(req, opUpdate, st.def.gvr(), in); err != nil {
+		return nil, err
+	}
+
+	if err := st.validateUpdated(in); err != nil {
 		return nil, err
 	}
 
@@ -540,6 +555,10 @@ func (s *ClusterState) registryPatch(st *registryStore, req *Request) (*Result, 
 	}
 
 	if err := s.admission(req, opUpdate, st.def.gvr(), patched); err != nil {
+		return nil, err
+	}
+
+	if err := st.validateUpdated(patched); err != nil {
 		return nil, err
 	}
 
@@ -720,6 +739,14 @@ func (st *registryStore) prepareNew(obj *unstructured.Unstructured) error {
 	}
 
 	return st.def.prepareCreate(obj)
+}
+
+func (st *registryStore) validateUpdated(obj *unstructured.Unstructured) error {
+	if st.def.validateUpdate == nil {
+		return nil
+	}
+
+	return st.def.validateUpdate(obj)
 }
 
 func (st *registryStore) carryOver(cur, next *unstructured.Unstructured) {

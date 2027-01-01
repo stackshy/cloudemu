@@ -31,6 +31,8 @@ import (
 const (
 	providerName    = "Microsoft.Synapse"
 	typeWorkspaces  = "workspaces"
+	typeOperations  = "operations"
+	operationsPath  = "providers/" + providerName + "/operations"
 	childSQLPools   = "sqlPools"
 	childBigData    = "bigDataPools"
 	childIntRuntime = "integrationRuntimes"
@@ -68,13 +70,49 @@ func (*Handler) claims(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, typeWorkspaces)
 }
 
+func (*Handler) ownsOperations(r *http.Request) bool {
+	return isOperationsPath(r.URL.Path)
+}
+
+func (*Handler) ownsNonGetOperations(r *http.Request) bool {
+	return isOperationsPath(r.URL.Path) && r.Method != http.MethodGet
+}
+
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, typeWorkspaces)
+	routes := server.ARMRoutes(providerName, h.claims, typeWorkspaces)
+	routes = append(routes,
+		server.Route{
+			Service:    providerName,
+			Match:      server.Match{ARM: &server.ARMType{Namespace: providerName, Type: typeOperations}},
+			Owns:       h.ownsNonGetOperations,
+			Codec:      azurearm.ARM,
+			APIVersion: server.APIVersionDated,
+		},
+		server.Route{
+			Service:    providerName,
+			Match:      server.Match{Template: "/{providers}/{namespace}/{operations}", Methods: []string{http.MethodGet}},
+			Owns:       h.ownsOperations,
+			Codec:      azurearm.ARM,
+			APIVersion: server.APIVersionDatedOptional,
+		},
+	)
+
+	return routes
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
 }
 
 // ServeHTTP routes a request by the parsed ARM path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))

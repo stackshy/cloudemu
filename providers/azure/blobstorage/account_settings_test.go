@@ -2,11 +2,14 @@ package blobstorage
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 func TestAccountSettingsSetGetDelete(t *testing.T) {
@@ -44,6 +47,75 @@ func TestAccountSettingsSetGetDelete(t *testing.T) {
 
 	if existed, _ := m.DeleteAccountSetting(ctx, "st1", "fileServices"); existed {
 		t.Error("second delete reported present")
+	}
+}
+
+func TestManagementPolicyRules(t *testing.T) {
+	ctx := context.Background()
+
+	const del = `{"baseBlob":{"delete":{"daysAfterModificationGreaterThan":30}}}`
+
+	rule := func(name, blobTypes, actions string) string {
+		return `{"name":"` + name + `","type":"Lifecycle","definition":{"filters":{"blobTypes":` + blobTypes +
+			`},"actions":` + actions + `}}`
+	}
+
+	for name, tc := range map[string]struct {
+		rules   string
+		message string
+	}{
+		"one rule":                {rules: rule("a", `["blockBlob"]`, del)},
+		"names differ in case":    {rules: rule("a", `["blockBlob"]`, del) + "," + rule("A", `["blockBlob"]`, del)},
+		"both blob types":         {rules: rule("a", `["blockBlob","appendBlob"]`, del)},
+		"blob type in lower case": {rules: rule("a", `["blockblob"]`, del)},
+		"snapshot action only":    {rules: rule("a", `["blockBlob"]`, `{"snapshot":{"delete":{"daysAfterCreationGreaterThan":1}}}`)},
+		"version action only":     {rules: rule("a", `["blockBlob"]`, `{"version":{"delete":{"daysAfterCreationGreaterThan":1}}}`)},
+		"same name twice": {
+			rules:   rule("a", `["blockBlob"]`, del) + "," + rule("a", `["appendBlob"]`, del),
+			message: "ManagementPolicy rule a is invalid. The rule name is not unique in the policy.",
+		},
+		"unknown blob type": {
+			rules:   rule("a", `["blockBlob","fooBlob"]`, del),
+			message: "ManagementPolicy rule a is invalid. Invalid value for parameter : blobType ",
+		},
+		"no actions":    {rules: rule("a", `["blockBlob"]`, `{}`), message: "ManagementPolicy rule a is invalid. Invalid value for parameter : actions "},
+		"null actions":  {rules: rule("a", `["blockBlob"]`, `null`), message: "ManagementPolicy rule a is invalid. Invalid value for parameter : actions "},
+		"empty actions": {rules: rule("a", `["blockBlob"]`, `{"baseBlob":{}}`), message: "ManagementPolicy rule a is invalid. Invalid value for parameter : actions "},
+		"no enabled action": {
+			rules:   rule("a", `["blockBlob"]`, `{"baseBlob":{"delete":null,"enableAutoTierToHotFromCool":false}}`),
+			message: "ManagementPolicy rule a is invalid. Invalid value for parameter : actions ",
+		},
+		"no definition":     {rules: `{"name":"a"}`, message: "ManagementPolicy rule a is invalid. Invalid value for parameter : actions "},
+		"second rule wrong": {rules: rule("a", `["blockBlob"]`, del) + "," + rule("b", `["blockBlob"]`, `{}`), message: "ManagementPolicy rule b is invalid. Invalid value for parameter : actions "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+
+			old := `{"policy":{"rules":[]}}`
+			if _, err := m.SetAccountSetting(ctx, "st1", driver.AzureManagementPolicyKind, []byte(old)); err != nil {
+				t.Fatal(err)
+			}
+
+			want := `{"policy":{"rules":[` + tc.rules + `]}}`
+
+			_, err := m.SetAccountSetting(ctx, "st1", driver.AzureManagementPolicyKind, []byte(want))
+			if tc.message == "" && err != nil {
+				t.Fatalf("policy refused: %v", err)
+			}
+
+			if tc.message != "" {
+				want = old
+
+				if !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != "InvalidManagementPolicyRule" ||
+					!strings.Contains(err.Error(), tc.message) {
+					t.Fatalf("err = %v, want InvalidManagementPolicyRule with %q", err, tc.message)
+				}
+			}
+
+			if got, _, _ := m.AccountSetting(ctx, "st1", driver.AzureManagementPolicyKind); string(got.Properties) != want {
+				t.Errorf("stored policy = %s, want %s", got.Properties, want)
+			}
+		})
 	}
 }
 

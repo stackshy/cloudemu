@@ -862,7 +862,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		ctx := context.Background()
 
 		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-			ID: "db1", Engine: "mysql", InstanceClass: "db.t3.micro", AllocatedStorage: 20, MasterUserPassword: "old",
+			ID: "db1", Engine: "mysql", InstanceClass: "db.t3.micro", AllocatedStorage: 20, MasterUserPassword: "old-password",
 		})
 		requireNoError(t, err)
 		_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
@@ -895,7 +895,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		if m.pendingModSchedule[got.ARN] == nil {
 			t.Fatal("pendingModSchedule cleared on failed modify")
 		}
-		assertEqual(t, "old", m.rootPasswords["db1"])
+		assertEqual(t, "old-password", m.rootPasswords["db1"])
 
 		evAfter, _, err := m.DescribeEvents(ctx, rdsdriver.DescribeEventsInput{SourceType: "db-instance", SourceIdentifier: "db1"})
 		requireNoError(t, err)
@@ -908,7 +908,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		ctx := context.Background()
 
 		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-			ID: "pg", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "old",
+			ID: "pg", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "old-password",
 			InstanceClass: "db.t3.micro",
 		})
 		requireNoError(t, err)

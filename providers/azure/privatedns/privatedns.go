@@ -525,19 +525,59 @@ func (m *Mock) ListVirtualNetworkLinks(_ context.Context, rg, zone string) ([]dr
 func (m *Mock) CreateOrUpdateRecordSet(
 	_ context.Context, rg, zone, recordType, name string, rs driver.RecordSet,
 ) (*driver.RecordSet, bool, error) {
-	if name == "" {
-		return nil, false, cerrors.New(cerrors.InvalidArgument, "record set name is required")
-	}
-
-	if !m.zones.Has(zoneKey(rg, zone)) {
-		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
-	}
-
-	if err := validateRecordData(recordType, rs.RecordData); err != nil {
+	stored, err := m.newRecordSet(rg, zone, recordType, name, &rs)
+	if err != nil {
 		return nil, false, err
 	}
 
 	_, existed := m.records.Get(recordKey(rg, zone, recordType, name))
+
+	m.records.Set(recordKey(rg, zone, recordType, name), stored)
+
+	out := stored.Clone()
+
+	return &out, !existed, nil
+}
+
+// CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when
+// the zone already has one of that type and name.
+//
+//nolint:gocritic // hugeParam: value copied defensively.
+func (m *Mock) CreateRecordSetIfAbsent(
+	_ context.Context, rg, zone, recordType, name string, rs driver.RecordSet,
+) (*driver.RecordSet, error) {
+	// A delete of the zone must not run between its check and the write.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, err := m.newRecordSet(rg, zone, recordType, name, &rs)
+	if err != nil {
+		return nil, err
+	}
+
+	if !m.records.SetIfAbsent(recordKey(rg, zone, recordType, name), stored) {
+		return nil, cerrors.Newf(cerrors.Aborted, "record set %q already exists", name)
+	}
+
+	out := stored.Clone()
+
+	return &out, nil
+}
+
+// newRecordSet builds the record set to store under an existing zone, without
+// storing it.
+func (m *Mock) newRecordSet(rg, zone, recordType, name string, rs *driver.RecordSet) (driver.RecordSet, error) {
+	if name == "" {
+		return driver.RecordSet{}, cerrors.New(cerrors.InvalidArgument, "record set name is required")
+	}
+
+	if !m.zones.Has(zoneKey(rg, zone)) {
+		return driver.RecordSet{}, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
+	}
+
+	if err := validateRecordData(recordType, rs.RecordData); err != nil {
+		return driver.RecordSet{}, err
+	}
 
 	stored := rs.Clone()
 	stored.Name = name
@@ -545,11 +585,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 	stored.ResourceGroup = rg
 	stored.RecordType = strings.ToUpper(recordType)
 
-	m.records.Set(recordKey(rg, zone, recordType, name), stored)
-
-	out := stored.Clone()
-
-	return &out, !existed, nil
+	return stored, nil
 }
 
 // GetRecordSet returns the stored record set.

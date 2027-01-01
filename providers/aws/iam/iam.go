@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -20,6 +21,16 @@ const timeFormat = "2006-01-02T15:04:05Z"
 // defaultMaxSessionDuration is the AWS default (1 hour) for a role's session
 // duration when the create request does not specify one.
 const defaultMaxSessionDuration = 3600
+
+// The longest names AWS accepts.
+const (
+	maxUserNameLen  = 64
+	maxRoleNameLen  = 64
+	maxGroupNameLen = 128
+)
+
+// namePattern holds the characters AWS allows in user, group and role names.
+var namePattern = regexp.MustCompile(`^[\w+=,.@-]+$`)
 
 // The driver interfaces Mock implements.
 var (
@@ -166,6 +177,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		return nil, errors.Newf(errors.InvalidArgument, "user name is required")
 	}
 
+	if err := checkName("userName", cfg.Name, maxUserNameLen); err != nil {
+		return nil, err
+	}
+
 	if m.users.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "user %q already exists", cfg.Name)
 	}
@@ -282,6 +297,10 @@ func (m *Mock) ListUsers(_ context.Context) ([]driver.UserInfo, error) {
 func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.RoleInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.Newf(errors.InvalidArgument, "role name is required")
+	}
+
+	if err := checkName("roleName", cfg.Name, maxRoleNameLen); err != nil {
+		return nil, err
 	}
 
 	if m.roles.Has(cfg.Name) {
@@ -1031,6 +1050,10 @@ func (m *Mock) CreateGroup(
 		)
 	}
 
+	if err := checkName("groupName", cfg.Name, maxGroupNameLen); err != nil {
+		return nil, err
+	}
+
 	if m.groups.Has(cfg.Name) {
 		return nil, errors.Newf(
 			errors.AlreadyExists, "group %q already exists", cfg.Name,
@@ -1667,4 +1690,23 @@ func toAccessKeyInfo(ak *accessKeyData) driver.AccessKeyInfo {
 		Status:          ak.Status,
 		CreatedAt:       ak.CreatedAt,
 	}
+}
+
+// checkName refuses a name with a character AWS does not allow, or with more
+// than maxLen characters. field is the request field the message names.
+func checkName(field, name string, maxLen int) error {
+	if !namePattern.MatchString(name) {
+		return errors.NewReasonf(errors.InvalidArgument, "ValidationError",
+			"The specified value for %s is invalid. It must contain only alphanumeric characters "+
+				"and/or the following: +=,.@_-", field)
+	}
+
+	// The pattern allows only ASCII, so bytes are characters here.
+	if len(name) > maxLen {
+		return errors.NewReasonf(errors.InvalidArgument, "ValidationError",
+			"1 validation error detected: Value at '%s' failed to satisfy constraint: "+
+				"Member must have length less than or equal to %d", field, maxLen)
+	}
+
+	return nil
 }

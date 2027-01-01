@@ -129,14 +129,15 @@ type FaultPolicy struct {
 // Scenario is the body of POST /_cloudemu/chaos. Durations are Go duration
 // strings.
 type Scenario struct {
-	Scenario string  `json:"scenario"`
-	Cloud    string  `json:"cloud,omitempty"`
-	Service  string  `json:"service,omitempty"`
-	Native   string  `json:"native,omitempty"`
-	Duration string  `json:"duration"`
-	Latency  string  `json:"latency,omitempty"`
-	Rate     float64 `json:"rate,omitempty"`
-	RPS      int     `json:"rps,omitempty"`
+	Scenario  string  `json:"scenario"`
+	Cloud     string  `json:"cloud,omitempty"`
+	Service   string  `json:"service,omitempty"`
+	Native    string  `json:"native,omitempty"`
+	Operation string  `json:"operation,omitempty"`
+	Duration  string  `json:"duration"`
+	Latency   string  `json:"latency,omitempty"`
+	Rate      float64 `json:"rate,omitempty"`
+	RPS       int     `json:"rps,omitempty"`
 }
 
 // Inject makes the provider calls f selects fail with its code.

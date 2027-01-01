@@ -3,6 +3,7 @@ package guardduty_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -298,6 +299,79 @@ func TestSDKDuplicateFilterReturnsBadRequest(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "BadRequestException" {
 		t.Fatalf("want BadRequestException, got %v", err)
 	}
+}
+
+func TestSDKFilterActions(t *testing.T) {
+	ctx := context.Background()
+	c := newGDClient(t)
+
+	det, err := c.CreateDetector(ctx, &awsgd.CreateDetectorInput{Enable: aws.Bool(true)})
+	if err != nil {
+		t.Fatalf("CreateDetector: %v", err)
+	}
+
+	checkBadRequest := func(op string, err error) {
+		t.Helper()
+
+		var apiErr smithy.APIError
+		var response interface{ HTTPStatusCode() int }
+
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "BadRequestException" ||
+			!errors.As(err, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
+			t.Fatalf("%s: got %v, want HTTP 400 BadRequestException", op, err)
+		}
+	}
+
+	name := aws.String("severity")
+	checkFilter := func(action gdtypes.FilterAction, description string) {
+		t.Helper()
+
+		got, err := c.GetFilter(ctx, &awsgd.GetFilterInput{DetectorId: det.DetectorId, FilterName: name})
+		if err != nil {
+			t.Fatalf("GetFilter: %v", err)
+		}
+
+		if got.Action != action || aws.ToString(got.Description) != description {
+			t.Fatalf("got (%q, %q), want (%q, %q)", got.Action, aws.ToString(got.Description), action, description)
+		}
+	}
+
+	in := &awsgd.CreateFilterInput{
+		DetectorId: det.DetectorId, Name: name, Action: "BOGUS",
+		FindingCriteria: &gdtypes.FindingCriteria{
+			Criterion: map[string]gdtypes.Condition{"severity": {Equals: []string{"8"}}},
+		},
+	}
+	_, err = c.CreateFilter(ctx, in)
+	checkBadRequest("CreateFilter", err)
+
+	// Reusing the name proves that the rejected create did not store a filter.
+	in.Action = ""
+	if _, err := c.CreateFilter(ctx, in); err != nil {
+		t.Fatalf("CreateFilter without action: %v", err)
+	}
+
+	checkFilter(gdtypes.FilterActionNoop, "")
+
+	if _, err := c.UpdateFilter(ctx, &awsgd.UpdateFilterInput{
+		DetectorId: det.DetectorId, FilterName: name, Action: gdtypes.FilterActionArchive,
+	}); err != nil {
+		t.Fatalf("UpdateFilter to ARCHIVE: %v", err)
+	}
+
+	_, err = c.UpdateFilter(ctx, &awsgd.UpdateFilterInput{
+		DetectorId: det.DetectorId, FilterName: name, Action: "BOGUS", Description: aws.String("rejected"),
+	})
+	checkBadRequest("UpdateFilter", err)
+	checkFilter(gdtypes.FilterActionArchive, "")
+
+	if _, err := c.UpdateFilter(ctx, &awsgd.UpdateFilterInput{
+		DetectorId: det.DetectorId, FilterName: name, Description: aws.String("updated"),
+	}); err != nil {
+		t.Fatalf("UpdateFilter without action: %v", err)
+	}
+
+	checkFilter(gdtypes.FilterActionArchive, "updated")
 }
 
 func TestSDKMembersLifecycle(t *testing.T) {

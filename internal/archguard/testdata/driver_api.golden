@@ -1501,6 +1501,7 @@ services/compute/driver.AzureNamedStorage.FindSnapshot(context.Context, string, 
 services/compute/driver.AzureNamedStorage.ImageSource(context.Context, AzureImageSource) (ImageConfig, error)
 services/compute/driver.AzureNamedStorage.SnapshotSource(context.Context, string) (string, error)
 services/compute/driver.AzureNamedVMs.FindVM(context.Context, string, string) (*Instance, error)
+services/compute/driver.AzureOperations.ListOperations(context.Context) ([]AzureOperation, error)
 services/compute/driver.AzurePlatformImages.GetPlatformImageOffer(context.Context, string, string) (*AzureImageOffer, error)
 services/compute/driver.AzurePlatformImages.GetPlatformImageSKU(context.Context, string, string, string) (*AzureImageSKU, error)
 services/compute/driver.AzurePlatformImages.GetPlatformImageVersion(context.Context, string, string, string, string) (*AzureImageSKU, error)
@@ -2407,6 +2408,7 @@ services/datafactory/driver.Factories.DeleteFactory(context.Context, string, str
 services/datafactory/driver.Factories.GetFactory(context.Context, string, string) (*Factory, error)
 services/datafactory/driver.Factories.ListFactories(context.Context) ([]Factory, error)
 services/datafactory/driver.Factories.ListFactoriesByResourceGroup(context.Context, string) ([]Factory, error)
+services/datafactory/driver.Factories.ListOperations(context.Context) ([]Operation, error)
 services/datafactory/driver.Factories.UpdateFactory(context.Context, string, string, map[string]string, *ManagedIdentity) (*Factory, error)
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
@@ -5028,6 +5030,7 @@ services/privatedns/driver.PrivateDNS.CreateOrUpdatePrivateZone(context.Context,
 services/privatedns/driver.PrivateDNS.CreateOrUpdateRecordSet(context.Context, string, string, string, string, RecordSet) (*RecordSet, bool, error)
 services/privatedns/driver.PrivateDNS.CreateOrUpdateVirtualNetworkLink(context.Context, string, string, string, VirtualNetworkLink) (*VirtualNetworkLink, bool, error)
 services/privatedns/driver.PrivateDNS.CreatePrivateZoneIfAbsent(context.Context, string, string, PrivateZone) (*PrivateZone, error)
+services/privatedns/driver.PrivateDNS.CreateRecordSetIfAbsent(context.Context, string, string, string, string, RecordSet) (*RecordSet, error)
 services/privatedns/driver.PrivateDNS.DeletePrivateZone(context.Context, string, string) error
 services/privatedns/driver.PrivateDNS.DeleteRecordSet(context.Context, string, string, string, string) error
 services/privatedns/driver.PrivateDNS.DeleteVirtualNetworkLink(context.Context, string, string, string) error
@@ -5046,6 +5049,7 @@ services/purview/driver.Purview.Get(context.Context, string, string, string) (Ac
 services/purview/driver.Purview.ListByResourceGroup(context.Context, string, string) ([]Account, error)
 services/purview/driver.Purview.ListBySubscription(context.Context, string) ([]Account, error)
 services/purview/driver.Purview.ListKeys(context.Context, string, string, string) (Keys, error)
+services/purview/driver.Purview.ListOperations(context.Context) ([]Operation, error)
 services/recoveryservices/driver.RecoveryServices.CreateOrUpdatePolicy(context.Context, string, string, string, string, json.RawMessage) (BackupPolicy, bool, error)
 services/recoveryservices/driver.RecoveryServices.CreateOrUpdateVault(context.Context, string, string, string, string, *VaultInput) (Vault, bool, error)
 services/recoveryservices/driver.RecoveryServices.DeletePolicy(context.Context, string, string, string, string) (bool, error)
@@ -5494,9 +5498,11 @@ services/secrets/driver.GCPSecrets.DestroySecretVersion(context.Context, string,
 services/secrets/driver.GCPSecrets.DisableSecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.EnableSecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.GetSecretIAMPolicy(context.Context, string) (*GCPIAMPolicy, error)
+services/secrets/driver.GCPSecrets.GetSecretIAMPolicyVersion(context.Context, string, int) (*GCPIAMPolicy, error)
 services/secrets/driver.GCPSecrets.GetSecretLocation(context.Context, string) (*GCPLocation, error)
 services/secrets/driver.GCPSecrets.GetSecretVersion(context.Context, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.ListSecretLocations(context.Context) ([]GCPLocation, error)
+services/secrets/driver.GCPSecrets.ListSecretLocationsFiltered(context.Context, string) ([]GCPLocation, error)
 services/secrets/driver.GCPSecrets.PatchSecret(context.Context, string, GCPSecretPatch) (*SecretInfo, error)
 services/secrets/driver.GCPSecrets.SetSecretIAMPolicy(context.Context, string, GCPIAMPolicy) (*GCPIAMPolicy, error)
 services/secrets/driver.GCPSecrets.TestSecretIAMPermissions(context.Context, string, []string) ([]string, error)
@@ -6333,6 +6339,7 @@ services/synapse/driver.IntegrationRuntimes.GetIntegrationRuntime(context.Contex
 services/synapse/driver.IntegrationRuntimes.ListIntegrationRuntimes(context.Context, WorkspaceRef) ([]IntegrationRuntime, error)
 services/synapse/driver.IntegrationRuntimes.StartIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntimeStatus, error)
 services/synapse/driver.IntegrationRuntimes.StopIntegrationRuntime(context.Context, WorkspaceRef, string) error
+services/synapse/driver.Operations.ListOperations(context.Context) ([]Operation, error)
 services/synapse/driver.SQLControls.GetSQLControl(context.Context, WorkspaceRef) (*SQLControl, error)
 services/synapse/driver.SQLControls.SetSQLControl(context.Context, WorkspaceRef, SettingState) (*SQLControl, error)
 services/synapse/driver.SQLPools.CreateOrUpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
@@ -6347,6 +6354,7 @@ services/synapse/driver.SQLPools.UpdateSQLPool(context.Context, WorkspaceRef, st
 services/synapse/driver.Synapse embeds BigDataPools
 services/synapse/driver.Synapse embeds FirewallRules
 services/synapse/driver.Synapse embeds IntegrationRuntimes
+services/synapse/driver.Synapse embeds Operations
 services/synapse/driver.Synapse embeds SQLControls
 services/synapse/driver.Synapse embeds SQLPools
 services/synapse/driver.Synapse embeds Workspaces

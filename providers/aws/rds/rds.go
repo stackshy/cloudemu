@@ -390,15 +390,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "Engine is required")
 	}
 
-	if err := validateEngine(cfg.Engine); err != nil {
-		return nil, err
-	}
-
-	if err := validateInstanceClass(cfg.InstanceClass); err != nil {
-		return nil, err
-	}
-
-	if err := validateBackupRetentionPeriod(cfg.BackupRetentionPeriod); err != nil {
+	if err := validateNewInstance(&cfg); err != nil {
 		return nil, err
 	}
 
