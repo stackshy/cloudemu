@@ -39,6 +39,7 @@ func validateDatabaseID(id string) error {
 const (
 	maskName = "name"
 	maskEtag = "etag"
+	maskTags = "tags"
 
 	maskOutputOnly = "output-only"
 	maskImmutable  = "immutable"
@@ -55,7 +56,7 @@ var (
 	// cmekConfig is fixed at creation: "You can't enable CMEK on existing
 	// databases" (https://cloud.google.com/firestore/native/docs/cmek).
 	databaseMaskFixed = map[string]string{
-		"locationId": maskImmutable, "databaseEdition": maskImmutable, "tags": maskImmutable, "cmekConfig": maskImmutable,
+		"locationId": maskImmutable, "databaseEdition": maskImmutable, maskTags: maskImmutable, "cmekConfig": maskImmutable,
 		"uid": maskOutputOnly, "createTime": maskOutputOnly, "updateTime": maskOutputOnly, "deleteTime": maskOutputOnly,
 		"versionRetentionPeriod": maskOutputOnly, "earliestVersionTime": maskOutputOnly, "keyPrefix": maskOutputOnly,
 		"previousId": maskOutputOnly, "sourceInfo": maskOutputOnly, "freeTier": maskOutputOnly,

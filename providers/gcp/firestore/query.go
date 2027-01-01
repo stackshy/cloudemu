@@ -318,6 +318,7 @@ func shapeResults(items []map[string]any, q *driver.FirestoreQuery) []map[string
 	items = applyCursor(items, keys, q.StartAt, true)
 	items = applyCursor(items, keys, q.EndAt, false)
 	items = applyOffsetLimit(items, q.Offset, q.Limit)
+
 	if q.HasLimit && q.Limit == 0 {
 		items = nil
 	}

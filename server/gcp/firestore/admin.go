@@ -300,7 +300,7 @@ func (h *AdminHandler) listDatabases(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	var out []map[string]any
+	out := make([]map[string]any, 0, len(dbs))
 	for i := range dbs {
 		out = append(out, renderDatabase(&dbs[i]))
 	}
