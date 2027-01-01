@@ -6194,6 +6194,7 @@ services/storage/driver.GCSRetention.BucketRetentionPolicyGCS(context.Context, s
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS(context.Context, string) error
 services/storage/driver.GCSRetention.SetBucketRetentionPolicyGCS(context.Context, string, int64) error
 services/storage/driver.GCSRewriter.RewriteObjectGCS(context.Context, *GCSRewriteRequest) (*GCSRewriteResult, error)
+services/storage/driver.GCSServiceAccount.ServiceAccountEmailGCS(context.Context, string) (string, error)
 services/storage/driver.GCSSoftDelete.BucketSoftDeletePolicyGCS(context.Context, string) (int64, string, error)
 services/storage/driver.GCSSoftDelete.HeadSoftDeletedGCS(context.Context, string, string, int64) (*ObjectInfo, error)
 services/storage/driver.GCSSoftDelete.ListSoftDeletedGCS(context.Context, string, *ListOptions) (*ListResult, error)
