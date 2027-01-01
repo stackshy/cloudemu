@@ -827,6 +827,7 @@ func (s *ClusterState) markPodSucceededLocked(pod *corev1.Pod) {
 
 	now := s.now()
 	pod.Status.Phase = corev1.PodSucceeded
+	s.releaseQuotaLocked(pod.Namespace, kindPod, resourcePods)
 
 	for i := range pod.Status.ContainerStatuses {
 		pod.Status.ContainerStatuses[i].Ready = false

@@ -174,19 +174,21 @@ func TestResourceQuota_StatusFilledOnCreate(t *testing.T) {
 	createObject(t, base+"/api/v1/namespaces/default/pods", newQuotaPod("running", ""))
 	createObject(t, base+"/api/v1/namespaces/default/pods", newQuotaPod("failed", corev1.PodFailed))
 	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
-		"configmaps":             resource.MustParse("10"),
-		"pods":                   resource.MustParse("5"),
-		"count/pods":             resource.MustParse("6"),
-		"count/deployments.apps": resource.MustParse("2"),
-		"requests.cpu":           resource.MustParse("4"),
+		"configmaps":              resource.MustParse("10"),
+		"pods":                    resource.MustParse("5"),
+		"count/pods":              resource.MustParse("6"),
+		"count/deployments.apps":  resource.MustParse("2"),
+		"requests.cpu":            resource.MustParse("4"),
+		"requests.nvidia.com/gpu": resource.MustParse("2"),
 	}))
 
 	wantQuotaStatus(t, base,
 		map[corev1.ResourceName]string{
-			"configmaps": "10", "pods": "5", "count/pods": "6", "count/deployments.apps": "2", "requests.cpu": "4",
+			"configmaps": "10", "pods": "5", "count/pods": "6", "count/deployments.apps": "2",
+			"requests.cpu": "4", "requests.nvidia.com/gpu": "2",
 		},
 		map[corev1.ResourceName]string{
-			"configmaps": "1", "pods": "1", "count/pods": "2", "count/deployments.apps": "0",
+			"configmaps": "1", "pods": "1", "count/pods": "2", "count/deployments.apps": "0", "requests.cpu": "0",
 		})
 }
 
@@ -720,4 +722,425 @@ func quantityValues(list corev1.ResourceList) map[corev1.ResourceName]int64 {
 	}
 
 	return out
+}
+
+func newResourcePod(name string, req, lim corev1.ResourceList) *corev1.Pod {
+	return &corev1.Pod{
+		TypeMeta:   metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name:  "app",
+			Image: "nginx:1.27",
+			Resources: corev1.ResourceRequirements{
+				Requests: req,
+				Limits:   lim,
+			},
+		}}},
+	}
+}
+
+func newPVC(name, storageClass, storage string) *corev1.PersistentVolumeClaim {
+	pvc := &corev1.PersistentVolumeClaim{
+		TypeMeta:   metav1.TypeMeta{Kind: "PersistentVolumeClaim", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+	}
+
+	if storageClass != "" {
+		sc := storageClass
+		pvc.Spec.StorageClassName = &sc
+	}
+
+	if storage != "" {
+		pvc.Spec.Resources.Requests = corev1.ResourceList{
+			corev1.ResourceStorage: resource.MustParse(storage),
+		}
+	}
+
+	return pvc
+}
+
+func wantForbiddenMsg(t *testing.T, url string, obj any, wantSubstr string) {
+	t.Helper()
+
+	resp := do(t, http.MethodPost, url, mustJSON(t, obj))
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST %s: got %d, want 403", url, resp.StatusCode)
+	}
+
+	var status metav1.Status
+	mustDecode(t, resp.Body, &status)
+
+	if status.Reason != metav1.StatusReasonForbidden {
+		t.Fatalf("reason: got %q, want Forbidden", status.Reason)
+	}
+
+	if !strings.Contains(status.Message, wantSubstr) {
+		t.Fatalf("message: got %q, want substring %q", status.Message, wantSubstr)
+	}
+}
+
+// TestResourceQuota_ComputeEnforcedAndReleased covers issue #2407: status.hard
+// and status.used are populated for compute limits, oversize and unspecified
+// pods are refused with 403, pods accumulate across creates, and deletion or
+// completion frees usage.
+func TestResourceQuota_ComputeEnforcedAndReleased(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"requests.cpu": "1", "limits.memory": "1Gi"}
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"requests.cpu":  resource.MustParse("1"),
+		"limits.memory": resource.MustParse("1Gi"),
+	}))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "0", "limits.memory": "0"})
+
+	big := newResourcePod("big",
+		corev1.ResourceList{"cpu": resource.MustParse("8")},
+		corev1.ResourceList{"cpu": resource.MustParse("8"), "memory": resource.MustParse("8Gi")},
+	)
+	wantForbiddenMsg(t, base+podsPath, big, "exceeded quota: q")
+	wantForbiddenMsg(t, base+podsPath, newQuotaPod("none", ""), "must specify limits.memory,requests.cpu")
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "0", "limits.memory": "0"})
+
+	halfReq := corev1.ResourceList{"cpu": resource.MustParse("500m")}
+	halfLim := corev1.ResourceList{"memory": resource.MustParse("512Mi")}
+	createObject(t, base+podsPath, newResourcePod("p1", halfReq, halfLim))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "500m", "limits.memory": "512Mi"})
+
+	// Dry-run of an allowed pod must not mutate status.used; over-limit dry-run returns 403.
+	resp := do(t, http.MethodPost, base+podsPath+"?dryRun=All", mustJSON(t, newResourcePod("dry", halfReq, halfLim)))
+	resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "500m", "limits.memory": "512Mi"})
+	wantForbiddenMsg(t, base+podsPath+"?dryRun=All", big, "exceeded quota: q")
+
+	createObject(t, base+podsPath, newResourcePod("p2", halfReq, halfLim))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "1", "limits.memory": "1Gi"})
+
+	extra := newResourcePod("p3", corev1.ResourceList{"cpu": resource.MustParse("100m")},
+		corev1.ResourceList{"memory": resource.MustParse("64Mi")})
+	wantForbiddenMsg(t, base+podsPath, extra, "exceeded quota: q")
+
+	// Deleting p1 releases its compute usage and makes room for another pod.
+	resp = do(t, http.MethodDelete, base+podsPath+"/p1", nil)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "500m", "limits.memory": "512Mi"})
+
+	createObject(t, base+podsPath, extra)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "600m", "limits.memory": "576Mi"})
+}
+
+func TestResourceQuota_ComputeKeysAliasesAndContainers(t *testing.T) {
+	cases := []struct {
+		name string
+		hard corev1.ResourceList
+		pod  *corev1.Pod
+		want string
+		used map[corev1.ResourceName]string
+	}{
+		{
+			name: "legacy cpu and memory aliases",
+			hard: corev1.ResourceList{"cpu": resource.MustParse("1"), "memory": resource.MustParse("1Gi")},
+			pod:  newResourcePod("a", corev1.ResourceList{"cpu": resource.MustParse("250m"), "memory": resource.MustParse("256Mi")}, nil),
+			used: map[corev1.ResourceName]string{"cpu": "250m", "memory": "256Mi"},
+		},
+		{
+			name: "implicit request from limit",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("1")},
+			pod:  newResourcePod("b", nil, corev1.ResourceList{"cpu": resource.MustParse("400m")}),
+			used: map[corev1.ResourceName]string{"requests.cpu": "400m"},
+		},
+		{
+			name: "limits.cpu requires explicit limit",
+			hard: corev1.ResourceList{"limits.cpu": resource.MustParse("1")},
+			pod:  newResourcePod("c", corev1.ResourceList{"cpu": resource.MustParse("200m")}, nil),
+			want: "must specify limits.cpu",
+		},
+		{
+			name: "limits.cpu and requests.memory enforced",
+			hard: corev1.ResourceList{"limits.cpu": resource.MustParse("2"), "requests.memory": resource.MustParse("1Gi")},
+			pod:  newResourcePod("d", corev1.ResourceList{"memory": resource.MustParse("256Mi")}, corev1.ResourceList{"cpu": resource.MustParse("500m")}),
+			used: map[corev1.ResourceName]string{"limits.cpu": "500m", "requests.memory": "256Mi"},
+		},
+		{
+			name: "multi-container sums app containers",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("1")},
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "multi"},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{
+					{Name: "c1", Image: "nginx", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("300m")}}},
+					{Name: "c2", Image: "nginx", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("400m")}}},
+				}},
+			},
+			used: map[corev1.ResourceName]string{"requests.cpu": "700m"},
+		},
+		{
+			name: "missing resource on second container refused",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("1")},
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "miss-second"},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{
+					{Name: "c1", Image: "nginx", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("300m")}}},
+					{Name: "c2", Image: "nginx"},
+				}},
+			},
+			want: "must specify requests.cpu",
+		},
+		{
+			name: "regular init container uses max",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("2")},
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "init-max"},
+				Spec: corev1.PodSpec{
+					InitContainers: []corev1.Container{
+						{Name: "i1", Image: "busybox", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("900m")}}},
+					},
+					Containers: []corev1.Container{
+						{Name: "c1", Image: "nginx", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("300m")}}},
+					},
+				},
+			},
+			used: map[corev1.ResourceName]string{"requests.cpu": "900m"},
+		},
+		{
+			name: "sidecar init container adds to app sum",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("2")},
+			pod: func() *corev1.Pod {
+				always := corev1.ContainerRestartPolicyAlways
+
+				return &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "sidecar"},
+					Spec: corev1.PodSpec{
+						InitContainers: []corev1.Container{{
+							Name: "sidecar", Image: "envoy", RestartPolicy: &always,
+							Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("400m")}},
+						}},
+						Containers: []corev1.Container{{
+							Name: "c1", Image: "nginx",
+							Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("300m")}},
+						}},
+					},
+				}
+			}(),
+			used: map[corev1.ResourceName]string{"requests.cpu": "700m"},
+		},
+		{
+			name: "pod-level spec.resources wins",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("2")},
+			pod: &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "pod-level"},
+				Spec: corev1.PodSpec{
+					Resources:  &corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("600m")}},
+					Containers: []corev1.Container{{Name: "c1", Image: "nginx"}},
+				},
+			},
+			used: map[corev1.ResourceName]string{"requests.cpu": "600m"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+
+			createObject(t, base+quotasPath, newQuota(tc.hard))
+
+			if tc.want != "" {
+				wantForbiddenMsg(t, base+podsPath, tc.pod, tc.want)
+				return
+			}
+
+			createObject(t, base+podsPath, tc.pod)
+
+			wantHard := make(map[corev1.ResourceName]string, len(tc.hard))
+			for k, v := range tc.hard {
+				wantHard[k] = v.String()
+			}
+
+			wantQuotaStatus(t, base, wantHard, tc.used)
+		})
+	}
+}
+
+func TestResourceQuota_LimitRangeScopeAndPhaseRelease(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	pods := f.cs.CoreV1().Pods("default")
+
+	// LimitRange defaults allow an unspecified pod to satisfy compute quotas.
+	_, err := f.cs.CoreV1().LimitRanges("default").Create(ctx, &corev1.LimitRange{
+		ObjectMeta: metav1.ObjectMeta{Name: "lr"},
+		Spec: corev1.LimitRangeSpec{Limits: []corev1.LimitRangeItem{{
+			Type:           corev1.LimitTypeContainer,
+			DefaultRequest: corev1.ResourceList{"cpu": resource.MustParse("200m")},
+			Default:        corev1.ResourceList{"memory": resource.MustParse("256Mi")},
+		}}},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = quotas.Create(ctx, newQuota(corev1.ResourceList{
+		"requests.cpu":  resource.MustParse("1"),
+		"limits.memory": resource.MustParse("1Gi"),
+	}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = pods.Create(ctx, newQuotaPod("defaulted", ""), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	got, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	usedCPU := got.Status.Used[corev1.ResourceName("requests.cpu")]
+	usedMem := got.Status.Used[corev1.ResourceName("limits.memory")]
+	assert.Equal(t, "200m", usedCPU.String())
+	assert.Equal(t, "256Mi", usedMem.String())
+
+	// Transitioning to Succeeded releases compute usage.
+	_, err = pods.Patch(ctx, "defaulted", types.MergePatchType,
+		[]byte(`{"status":{"phase":"Succeeded"}}`), metav1.PatchOptions{})
+	require.NoError(t, err)
+
+	got, err = quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	usedCPU = got.Status.Used[corev1.ResourceName("requests.cpu")]
+	usedMem = got.Status.Used[corev1.ResourceName("limits.memory")]
+	assert.Equal(t, "0", usedCPU.String())
+	assert.Equal(t, "0", usedMem.String())
+
+	// Scoped compute quota counts only matching pods.
+	_, err = quotas.Create(ctx, &corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{Name: "term-q"},
+		Spec: corev1.ResourceQuotaSpec{
+			Scopes: []corev1.ResourceQuotaScope{corev1.ResourceQuotaScopeTerminating},
+			Hard:   corev1.ResourceList{"requests.cpu": resource.MustParse("500m")},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	// Non-terminating pod passes even though it requests more than term-q allows.
+	_, err = pods.Create(ctx, newResourcePod("long", corev1.ResourceList{"cpu": resource.MustParse("800m")},
+		corev1.ResourceList{"memory": resource.MustParse("128Mi")}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	termQ, err := quotas.Get(ctx, "term-q", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	termCPU := termQ.Status.Used[corev1.ResourceName("requests.cpu")]
+	assert.Equal(t, "0", termCPU.String())
+
+	deadline := int64(30)
+	termPod := newResourcePod("short", corev1.ResourceList{"cpu": resource.MustParse("800m")},
+		corev1.ResourceList{"memory": resource.MustParse("128Mi")})
+	termPod.Spec.ActiveDeadlineSeconds = &deadline
+
+	_, err = pods.Create(ctx, termPod, metav1.CreateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+}
+
+func TestResourceQuota_MultiQuotaAtomicityAndPreexisting(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	// Pre-existing pod is reflected immediately when quota is created.
+	createObject(t, base+podsPath, newResourcePod("existing",
+		corev1.ResourceList{"cpu": resource.MustParse("250m")},
+		corev1.ResourceList{"memory": resource.MustParse("256Mi")}))
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"pods":          resource.MustParse("5"),
+		"requests.cpu":  resource.MustParse("1"),
+		"limits.memory": resource.MustParse("1Gi"),
+	}))
+	createObject(t, base+quotasPath, &corev1.ResourceQuota{
+		TypeMeta:   metav1.TypeMeta{Kind: "ResourceQuota", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "tight-mem"},
+		Spec:       corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{"limits.memory": resource.MustParse("512Mi")}},
+	})
+
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{"pods": "5", "requests.cpu": "1", "limits.memory": "1Gi"},
+		map[corev1.ResourceName]string{"pods": "1", "requests.cpu": "250m", "limits.memory": "256Mi"})
+
+	// Pod fits q but exceeds tight-mem: refused, and q stays unchanged.
+	wantForbiddenMsg(t, base+podsPath, newResourcePod("too-big-mem",
+		corev1.ResourceList{"cpu": resource.MustParse("100m")},
+		corev1.ResourceList{"memory": resource.MustParse("512Mi")}), "exceeded quota: tight-mem")
+
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{"pods": "5", "requests.cpu": "1", "limits.memory": "1Gi"},
+		map[corev1.ResourceName]string{"pods": "1", "requests.cpu": "250m", "limits.memory": "256Mi"})
+}
+
+func TestResourceQuota_PVCStorageAndStorageClass(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	const pvcsURL = "/api/v1/namespaces/default/persistentvolumeclaims"
+
+	// Pre-existing PVC appears in quota status immediately on creation.
+	createObject(t, base+pvcsURL, newPVC("old", "fast", "2Gi"))
+
+	hard := map[corev1.ResourceName]string{
+		"requests.storage": "10Gi",
+		"fast.storageclass.kubernetes.io/requests.storage":       "5Gi",
+		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "2",
+	}
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"requests.storage": resource.MustParse("10Gi"),
+		"fast.storageclass.kubernetes.io/requests.storage":       resource.MustParse("5Gi"),
+		"fast.storageclass.kubernetes.io/persistentvolumeclaims": resource.MustParse("2"),
+	}))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		"requests.storage": "2Gi",
+		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
+		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+	})
+
+	// Missing storage request is refused.
+	wantForbiddenMsg(t, base+pvcsURL, newPVC("nostorage", "fast", ""), "must specify")
+
+	// Valid slow PVC counts against global requests.storage only.
+	createObject(t, base+pvcsURL, newPVC("slow-1", "slow", "4Gi"))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		"requests.storage": "6Gi",
+		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
+		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+	})
+
+	// Fast PVC exceeding storage-class limit is refused.
+	wantForbiddenMsg(t, base+pvcsURL, newPVC("fast-big", "fast", "4Gi"),
+		"exceeded quota: q, requested: fast.storageclass.kubernetes.io/requests.storage=4Gi")
+
+	// Global requests.storage exceeded is refused.
+	wantForbiddenMsg(t, base+pvcsURL, newPVC("slow-big", "slow", "5Gi"),
+		"exceeded quota: q, requested: requests.storage=5Gi")
+
+	// Resize within quota succeeds; resize over quota fails.
+	resp := do(t, http.MethodPut, base+pvcsURL+"/slow-1", mustJSON(t, newPVC("slow-1", "slow", "6Gi")))
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		"requests.storage": "8Gi",
+		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
+		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+	})
+
+	resp = do(t, http.MethodPut, base+pvcsURL+"/slow-1", mustJSON(t, newPVC("slow-1", "slow", "9Gi")))
+	resp.Body.Close()
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	// Deleting slow-1 frees storage usage.
+	resp = do(t, http.MethodDelete, base+pvcsURL+"/slow-1", nil)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		"requests.storage": "2Gi",
+		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
+		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+	})
 }

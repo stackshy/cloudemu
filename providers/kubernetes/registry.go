@@ -386,7 +386,7 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 	if req.dryRun() {
 		// A dry run must report the same 403 a real create would when the
 		// namespace is at its quota limit: check (without reserving) before echo.
-		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural, nil); status != nil {
+		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural, obj); status != nil {
 			return nil, statusError(status)
 		}
 
@@ -396,7 +396,7 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 	}
 
 	// Quota is reserved only on a real (non-dry-run) create.
-	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural); status != nil {
+	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural, obj); status != nil {
 		return nil, statusError(status)
 	}
 
@@ -484,6 +484,12 @@ func (s *ClusterState) storeChangedLocked(st *registryStore, req *Request, cur, 
 		return nil, err
 	}
 
+	if st.def.plural == resourcePVCs && !finalizersDrainedUnstructured(next) {
+		if status := s.checkPVCResizeQuotaLocked(req.Namespace, cur, next); status != nil {
+			return nil, statusError(status)
+		}
+	}
+
 	if req.dryRun() {
 		next.SetResourceVersion(s.peekClusterRVLocked())
 
@@ -502,6 +508,10 @@ func (s *ClusterState) storeChangedLocked(st *registryStore, req *Request, cur, 
 	}
 
 	st.items[key] = next
+
+	if st.def.plural == resourcePVCs {
+		s.releaseQuotaLocked(next.GetNamespace(), st.def.kind, st.def.plural)
+	}
 
 	s.reconcileRegistryLocked(st, next)
 
