@@ -69,9 +69,9 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 	return out
 }
 
-// on reports whether a references a child of the load balancer rg/name.
-func (a *attachment) on(rg, name string) bool {
-	return strings.EqualFold(a.child.ResourceGroup, rg) && strings.EqualFold(a.child.Name, name)
+// on reports whether a references a child of the load balancer sub/rg/name.
+func (a *attachment) on(sub, rg, name string) bool {
+	return strings.EqualFold(a.child.Subscription, sub) && strings.EqualFold(a.child.ResourceGroup, rg) && strings.EqualFold(a.child.Name, name)
 }
 
 // withMembers fills in the members of lb's backend pools from refs.
@@ -79,7 +79,7 @@ func withMembers(lb *driver.AzureLoadBalancer, refs []attachment) {
 	lb.PoolMembers = nil
 
 	for i := range refs {
-		if !refs[i].on(lb.ResourceGroup, lb.Name) || !strings.EqualFold(refs[i].child.Child, childPools) {
+		if !refs[i].on(lb.Subscription, lb.ResourceGroup, lb.Name) || !strings.EqualFold(refs[i].child.Child, childPools) {
 			continue
 		}
 
@@ -98,11 +98,11 @@ func withMembers(lb *driver.AzureLoadBalancer, refs []attachment) {
 }
 
 // checkNotInUse refuses to delete a load balancer a NIC still references.
-func (m *Mock) checkNotInUse(ctx context.Context, rg, name string) error {
+func (m *Mock) checkNotInUse(ctx context.Context, sub, rg, name string) error {
 	refs := m.attachments(ctx)
 
 	for i := range refs {
-		if !refs[i].on(rg, name) {
+		if !refs[i].on(sub, rg, name) {
 			continue
 		}
 

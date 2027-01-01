@@ -129,6 +129,9 @@ type AzureLoadBalancer struct {
 	// pool name. It is computed from the network interfaces on read and ignored
 	// on write.
 	PoolMembers map[string][]AzureLBPoolMember `json:",omitempty"`
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure
