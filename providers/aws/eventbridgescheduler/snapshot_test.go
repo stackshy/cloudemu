@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eventbridgescheduler"
 )
 
@@ -18,7 +20,7 @@ func TestSnapshotRestore(t *testing.T) {
 	sched, err := src.CreateSchedule(ctx, scheduleInput("s1", "g1"))
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := eventbridgescheduler.New(config.NewOptions())
@@ -42,10 +44,37 @@ func TestSnapshotRestore(t *testing.T) {
 func TestSnapshotEmpty(t *testing.T) {
 	ctx := context.Background()
 
-	data, err := newMock().Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, newMock(), snapshot.Options{})
 	requireNoError(t, err)
 
 	if err := eventbridgescheduler.New(config.NewOptions()).Restore(ctx, data); err != nil {
 		t.Fatalf("restore empty snapshot: %v", err)
+	}
+}
+
+// TestSnapshotKeepsUnsetStartDate proves a schedule without a start or end date
+// still has none after a restore, instead of the JSON value null.
+func TestSnapshotKeepsUnsetStartDate(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+
+	want, err := src.CreateSchedule(ctx, scheduleInput("s1", ""))
+	requireNoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	dst := newMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	got, err := dst.GetSchedule(ctx, "", "s1")
+	requireNoError(t, err)
+
+	if got.StartDate != nil || got.EndDate != nil {
+		t.Fatalf("restored dates = %q, %q, want none", got.StartDate, got.EndDate)
+	}
+
+	if string(got.Target) != string(want.Target) || string(got.FlexibleTimeWindow) != string(want.FlexibleTimeWindow) {
+		t.Fatalf("restored target = %s, window = %s", got.Target, got.FlexibleTimeWindow)
 	}
 }

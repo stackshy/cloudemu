@@ -14,16 +14,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v3"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// fakeCred is a static-token credential for tests. The handler ignores the
-// Authorization header but the SDK still demands a TokenCredential.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newWebAppsClient(t *testing.T, ts *httptest.Server) *armappservice.WebAppsClient {
 	t.Helper()
@@ -46,7 +39,7 @@ func newWebAppsClient(t *testing.T, ts *httptest.Server) *armappservice.WebAppsC
 		},
 	}
 
-	clientFactory, err := armappservice.NewClientFactory(subID, fakeCred{}, opts)
+	clientFactory, err := armappservice.NewClientFactory(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

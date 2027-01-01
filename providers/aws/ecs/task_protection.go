@@ -156,7 +156,7 @@ func (m *Mock) protectOne(
 		}
 	}
 
-	updated := cloneTask(t)
+	updated := *t.Clone()
 	updated.ProtectionEnabled = enable
 	updated.ProtectionExpiresAt = expires
 	m.tasks.Set(updated.ARN, &updated)

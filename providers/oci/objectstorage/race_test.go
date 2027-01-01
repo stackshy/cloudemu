@@ -22,7 +22,7 @@ func TestConcurrentObjectOperations(t *testing.T) {
 	))
 	ctx := context.Background()
 
-	_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{
+	_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{
 		Name: testBucket, CompartmentID: testCompartment, Versioning: objectstorage.VersioningEnabled,
 	})
 	require.NoError(t, err)
@@ -65,7 +65,7 @@ func TestConcurrentMultipartUploads(t *testing.T) {
 	))
 	ctx := context.Background()
 
-	_, err := m.CreateBucketWith(ctx, objectstorage.BucketSpec{
+	_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{
 		Name: testBucket, CompartmentID: testCompartment,
 	})
 	require.NoError(t, err)
@@ -82,7 +82,7 @@ func TestConcurrentMultipartUploads(t *testing.T) {
 
 			key := fmt.Sprintf("big-%d", n)
 
-			up, upErr := m.CreateMultipartUploadWith(ctx, testBucket, objectstorage.MultipartUploadSpec{Object: key})
+			up, upErr := m.CreateMultipartUploadWith(ctx, testBucket, driver.OCIMultipartUploadSpec{Object: key})
 			if upErr != nil {
 				return
 			}

@@ -3,6 +3,7 @@ package functions_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -248,6 +249,36 @@ func TestInvokeRunsRegisteredHandler(t *testing.T) {
 	out := readBody(t, resp)
 	if out != `{"got":"hello"}` {
 		t.Fatalf("body = %q, want {\"got\":\"hello\"}", out)
+	}
+}
+
+// TestInvokeErrorIsNotRenderedAsHTML: the error text of a function can repeat
+// the request, so it is plain text that a browser does not sniff.
+func TestInvokeErrorIsNotRenderedAsHTML(t *testing.T) {
+	cloud := cloudemu.NewAzure()
+	srv := httptest.NewServer(azureserver.New(azureserver.Drivers{Functions: cloud.Functions}))
+	t.Cleanup(srv.Close)
+
+	ensureRG(t, http.DefaultClient, srv.URL, subID, rgName)
+
+	body := `{"kind":"functionapp","location":"eastus","properties":{"siteConfig":{}}}`
+	if r := doRequest(t, srv, http.MethodPut, sitesURL("fail")+apiVer, body); r.StatusCode != http.StatusOK {
+		t.Fatalf("PUT fail = %d", r.StatusCode)
+	}
+
+	cloud.Functions.RegisterHandler("fail", func(_ context.Context, payload []byte) ([]byte, error) {
+		return nil, errors.New(string(payload))
+	})
+
+	const script = "<script>alert(1)</script>"
+
+	resp := doRequest(t, srv, http.MethodPost, "/api/fail", script)
+	if got := readBody(t, resp); resp.StatusCode != http.StatusInternalServerError || got != script {
+		t.Fatalf("invoke = %d %q, want 500 and the error text", resp.StatusCode, got)
+	}
+
+	if ct := resp.Header.Get("Content-Type"); ct != "text/plain; charset=utf-8" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("Content-Type = %q, X-Content-Type-Options = %q", ct, resp.Header.Get("X-Content-Type-Options"))
 	}
 }
 

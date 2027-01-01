@@ -2,10 +2,14 @@ package vnet_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // Finding: a subnet CreateOrUpdate was create-only: re-PUTting an existing
@@ -16,8 +20,8 @@ func TestSDKSubnetUpdateAddressPrefix(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-cidr", "10.0.0.0/16")
 
@@ -59,9 +63,9 @@ func TestSDKSubnetNSGDisassociation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg-disassoc", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),
@@ -119,8 +123,8 @@ func TestSDKPeeringDeleteDisconnectsReciprocal(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-a", "10.0.0.0/16")
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-b", "10.1.0.0/16")
@@ -177,10 +181,10 @@ func TestSDKNICNSGCrossRGRejected(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	// The NSG lives only in rgB.
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-b", "nsg-x", armnetwork.SecurityGroup{
@@ -237,9 +241,9 @@ func TestSDKSubnetNSGCrossRGRejected(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-b", "nsg-y", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),
@@ -267,4 +271,94 @@ func TestSDKSubnetNSGCrossRGRejected(t *testing.T) {
 	if got := respStatus(t, err); got != 404 {
 		t.Fatalf("cross-RG NSG reference: status = %d, want 404", got)
 	}
+}
+
+// A virtual network PUT with a subnet Azure can't create changes nothing: a new
+// network is not stored, and an existing one keeps its tags and subnets.
+func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	space := &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.5.0.0/16")}}
+
+	put := func(name, env string, space *armnetwork.AddressSpace, subnets map[string]*string) error {
+		body := armnetwork.VirtualNetwork{
+			Location:   to.Ptr("eastus"),
+			Tags:       map[string]*string{"env": to.Ptr(env)},
+			Properties: &armnetwork.VirtualNetworkPropertiesFormat{AddressSpace: space},
+		}
+
+		for _, sn := range []string{"kept", "good", "bad"} {
+			if cidr, ok := subnets[sn]; ok {
+				body.Properties.Subnets = append(body.Properties.Subnets,
+					&armnetwork.Subnet{Name: to.Ptr(sn), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: cidr}})
+			}
+		}
+
+		_, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", name, body, nil)
+
+		return err
+	}
+
+	wantRefused := func(what string, err error, status int, code string) {
+		t.Helper()
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != status || respErr.ErrorCode != code {
+			t.Fatalf("%s: want %d %s, got %v", what, status, code, err)
+		}
+	}
+
+	wantExisting := func(what, env string) {
+		t.Helper()
+
+		got, err := vnets.Get(ctx, "rg-1", "existing", nil)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+
+		subnets := got.Properties.Subnets
+		if len(got.Tags) != 1 || *got.Tags["env"] != env || len(subnets) != 1 ||
+			*subnets[0].Name != "kept" || *subnets[0].Properties.AddressPrefix != "10.5.9.0/24" {
+			t.Fatalf("%s: tags %v and %d subnets, want env=%s and the subnet kept", what, got.Tags, len(subnets), env)
+		}
+	}
+
+	if err := put("existing", "old", space, map[string]*string{"kept": to.Ptr("10.5.9.0/24")}); err != nil {
+		t.Fatal(err)
+	}
+
+	wantExisting("before", "old")
+
+	for what, bad := range map[string]struct {
+		cidr *string
+		code string
+	}{
+		"smaller than /29": {to.Ptr("10.5.0.0/30"), "InvalidParameter"},
+		"host bits":        {to.Ptr("10.5.0.5/24"), "InvalidCIDRNotation"},
+		"no prefix":        {nil, "InvalidParameter"},
+	} {
+		subnets := map[string]*string{"good": to.Ptr("10.5.1.0/24"), "bad": bad.cidr}
+
+		wantRefused(what+" in a new network", put("new", "new", space, subnets), 400, bad.code)
+
+		_, err := vnets.Get(ctx, "rg-1", "new", nil)
+		wantRefused(what+": get the refused network", err, 404, "ResourceNotFound")
+
+		wantRefused(what+" in an existing network", put("existing", "new", space, subnets), 400, bad.code)
+		wantRefused(what+" without an address space", put("existing", "new", nil, subnets), 400, bad.code)
+		wantExisting(what, "old")
+	}
+
+	// A stored subnet named without a prefix keeps the one it has.
+	if err := put("existing", "new", space, map[string]*string{"kept": nil}); err != nil {
+		t.Fatalf("stored subnet without a prefix: %v", err)
+	}
+
+	wantExisting("after", "new")
 }

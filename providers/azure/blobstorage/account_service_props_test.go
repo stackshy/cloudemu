@@ -2,7 +2,6 @@ package blobstorage
 
 import (
 	"context"
-	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -67,10 +69,10 @@ func TestAppendBlockConditions(t *testing.T) {
 	pos, small := int64(0), int64(4)
 
 	_, _, _, err = m.AppendBlockWithConditions(ctx, "ctr", "log", []byte("d"), driver.AppendBlockConditions{AppendPosition: &pos})
-	requireOpError(t, err, http.StatusPreconditionFailed, "AppendPositionConditionNotMet")
+	requireOpError(t, err, cerrors.FailedPrecondition, "AppendPositionConditionNotMet")
 
 	_, _, _, err = m.AppendBlockWithConditions(ctx, "ctr", "log", []byte("de"), driver.AppendBlockConditions{MaxSize: &small})
-	requireOpError(t, err, http.StatusPreconditionFailed, "MaxBlobSizeConditionNotMet")
+	requireOpError(t, err, cerrors.FailedPrecondition, "MaxBlobSizeConditionNotMet")
 
 	at := int64(3)
 
@@ -113,7 +115,7 @@ func TestEncryptionScopes(t *testing.T) {
 	require.Len(t, list, 1)
 	assert.Equal(t, "Disabled", list[0].State)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored, _ := newMock()

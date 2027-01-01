@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -27,7 +28,11 @@ type natGatewayData struct {
 // CreateInternetGateway creates an internet gateway. OCI attaches it to a VCN
 // in the same call; the portable driver splits creation from attachment, so a
 // gateway starts detached.
-func (m *Mock) CreateInternetGateway(_ context.Context, cfg driver.InternetGatewayConfig) (*driver.InternetGateway, error) {
+func (m *Mock) CreateInternetGateway(ctx context.Context, cfg driver.InternetGatewayConfig) (*driver.InternetGateway, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -39,14 +44,15 @@ func (m *Mock) CreateInternetGateway(_ context.Context, cfg driver.InternetGatew
 	}
 
 	m.igws.Set(id, igw)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toIGWInfo(igw)
 
 	return &info, nil
 }
 
-// DeleteInternetGateway deletes an internet gateway once it is detached.
+// DeleteInternetGateway deletes an internet gateway once it is detached and no
+// route rule targets it.
 func (m *Mock) DeleteInternetGateway(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -58,6 +64,10 @@ func (m *Mock) DeleteInternetGateway(_ context.Context, id string) error {
 
 	if igw.State == StateAttached {
 		return cerrors.Newf(cerrors.FailedPrecondition, "internet gateway %q is still attached", id)
+	}
+
+	if err := m.checkNotRouted("internet gateway", id); err != nil {
+		return err
 	}
 
 	m.igws.Delete(id)
@@ -80,6 +90,9 @@ func (m *Mock) AttachInternetGateway(_ context.Context, igwID, vpcID string) err
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Looked up before mutate, which holds the lock of the store.
+	occupied := m.vcnHasInternetGateway(vpcID)
+
 	return mutate(m.igws, igwID, igwNotFound(igwID), func(igw *igwData) error {
 		if igw.State == StateAttached {
 			return cerrors.Newf(cerrors.FailedPrecondition, "internet gateway %q is already attached", igwID)
@@ -89,6 +102,10 @@ func (m *Mock) AttachInternetGateway(_ context.Context, igwID, vpcID string) err
 			return cerrors.Newf(cerrors.NotFound, "VCN %q not found", vpcID)
 		}
 
+		if occupied {
+			return cerrors.Newf(cerrors.FailedPrecondition, "VCN %q already has an internet gateway", vpcID)
+		}
+
 		igw.VCNID = vpcID
 		igw.State = StateAttached
 
@@ -96,7 +113,9 @@ func (m *Mock) AttachInternetGateway(_ context.Context, igwID, vpcID string) err
 	})
 }
 
-// DetachInternetGateway detaches an internet gateway from its VCN.
+// DetachInternetGateway detaches an internet gateway from its VCN. OCI has no
+// detach of its own, it is the first half of a delete, so a route rule that
+// targets the gateway refuses it here already and the gateway stays attached.
 func (m *Mock) DetachInternetGateway(_ context.Context, igwID, vpcID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -107,10 +126,20 @@ func (m *Mock) DetachInternetGateway(_ context.Context, igwID, vpcID string) err
 				"internet gateway %q is not attached to VCN %q", igwID, vpcID)
 		}
 
+		if err := m.checkNotRouted("internet gateway", igwID); err != nil {
+			return err
+		}
+
 		igw.VCNID = ""
 		igw.State = StateDetached
 
 		return nil
+	})
+}
+
+func (m *Mock) vcnHasInternetGateway(vcnID string) bool {
+	return m.igws.Any(func(_ string, igw *igwData) bool {
+		return igw.VCNID == vcnID && igw.State == StateAttached
 	})
 }
 
@@ -121,7 +150,13 @@ func igwNotFound(id string) error {
 // CreateNATGateway creates a NAT gateway. OCI hangs a NAT gateway off the VCN
 // rather than a subnet, so cfg.SubnetID may name either and the VCN is
 // resolved from whichever it is.
-func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -140,13 +175,13 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 		SubnetID:  subnetID,
 		VCNID:     vcnID,
 		PublicIP:  mockPublicIP(id),
-		State:     StateAvailable,
+		State:     driver.OCIStateAvailable,
 		CreatedAt: m.now(),
 		Tags:      copyTags(cfg.Tags),
 	}
 
 	m.natGateways.Set(id, nat)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toNATGatewayInfo(nat)
 
@@ -167,15 +202,20 @@ func (m *Mock) resolveVCN(id string) (vcnID, subnetID string, err error) {
 	return "", "", cerrors.Newf(cerrors.NotFound, "VCN or subnet %q not found", id)
 }
 
-// DeleteNATGateway deletes a NAT gateway.
+// DeleteNATGateway deletes a NAT gateway that no route rule targets.
 func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.natGateways.Delete(id) {
+	if !m.natGateways.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "NAT gateway %q not found", id)
 	}
 
+	if err := m.checkNotRouted("NAT gateway", id); err != nil {
+		return err
+	}
+
+	m.natGateways.Delete(id)
 	m.forget(id)
 
 	return nil

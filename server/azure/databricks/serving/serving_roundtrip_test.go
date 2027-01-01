@@ -9,6 +9,8 @@ import (
 	"github.com/databricks/databricks-sdk-go/config"
 	dbserving "github.com/databricks/databricks-sdk-go/service/serving"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/serving"
 )
@@ -16,8 +18,7 @@ import (
 func newServingClient(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New()
-	srv.Register(serving.New())
+	srv := server.MustNew(servetest.OpenGates("azure"), serving.New(cloudemu.NewAzure().Databricks))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

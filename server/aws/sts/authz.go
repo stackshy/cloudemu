@@ -89,7 +89,9 @@ func (h *Handler) assumeRoleChecks(r *http.Request) []awsauthz.Check {
 func (h *Handler) assumedRoleARN(r *http.Request) string {
 	roleArn := r.Form.Get("RoleArn")
 
-	role, ok := h.requestedRole(r, roleArn, roleNameFromArn(roleArn))
+	name, _ := h.sessions.AssumedRole(r.Context(), roleArn, "")
+
+	role, ok := h.requestedRole(r, roleArn, name)
 	if !ok {
 		return ""
 	}

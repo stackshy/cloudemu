@@ -3,6 +3,7 @@ package search
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
 
@@ -100,7 +101,7 @@ func (h *DataPlaneHandler) indexerAction(w http.ResponseWriter, r *http.Request,
 			},
 		})
 	default:
-		dpErr(w, http.StatusNotFound, "unknown indexer action: "+action)
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown indexer action: "+action))
 	}
 }
 
@@ -174,8 +175,13 @@ func (h *DataPlaneHandler) putDataSource(w http.ResponseWriter, r *http.Request,
 // --- Skillsets ---
 
 func skillsetJSON(s *srchdriver.Skillset) map[string]any {
+	skills := s.Skills
+	if skills == nil {
+		skills = []map[string]any{}
+	}
+
 	return map[string]any{
-		"name": s.Name, "description": s.Description, "skills": make([]any, s.SkillCount), "@odata.etag": s.ETag,
+		"name": s.Name, fieldDescription: s.Description, "skills": skills, "@odata.etag": s.ETag,
 	}
 }
 
@@ -226,7 +232,7 @@ func (h *DataPlaneHandler) putSkillset(w http.ResponseWriter, r *http.Request, s
 	}
 
 	sk, err := h.dp.CreateOrUpdateSkillset(r.Context(), service, srchdriver.Skillset{
-		Name: body.Name, Description: body.Description, SkillCount: len(body.Skills),
+		Name: body.Name, Description: body.Description, Skills: body.Skills, SkillCount: len(body.Skills),
 	})
 	writeDP(w, skillsetJSON, sk, err)
 }

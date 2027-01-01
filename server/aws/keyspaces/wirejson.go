@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
@@ -19,13 +20,13 @@ import (
 func writeJSON(w http.ResponseWriter, v any) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
 	var decoded any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

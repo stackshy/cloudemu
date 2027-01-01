@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -18,7 +19,7 @@ import (
 // message a Firestore client sees. Real Firestore never prefixes its error
 // messages with an internal error-taxonomy name.
 func TestFirestoreRunQueryInvalidFilterOmitsCodePrefix(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 
 	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore})
 	ts := httptest.NewServer(srv)
@@ -67,7 +68,7 @@ func TestFirestoreRunQueryInvalidFilterOmitsCodePrefix(t *testing.T) {
 // there is baking the filter error's already-clean Message into the wrapper's
 // Message field, not calling ferr.Error() into it.
 func TestFirestoreAggregationQueryInvalidFilterOmitsCodePrefix(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 
 	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore})
 	ts := httptest.NewServer(srv)

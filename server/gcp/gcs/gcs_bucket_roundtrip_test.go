@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -150,7 +151,7 @@ func TestGCSBucketLabelMergePatch(t *testing.T) {
 // `versioning { enabled = false }` block perpetually diffs, is asserted on the
 // raw JSON.
 func TestGCSBucketVersioningDisabledWireField(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(e2eProject))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

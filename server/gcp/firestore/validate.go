@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 const (
@@ -19,14 +17,13 @@ const (
 	autoIDAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 	keyNullValue   = "nullValue"
+	nullValueName  = "NULL_VALUE" // the NullValue enum's only name
 	keyDoubleValue = "doubleValue"
-	jsonNull       = "null"
 )
 
 var (
-	errValueType   = errors.New("a Value must set exactly one known value type")
-	errNestedArray = errors.New("an array value cannot directly contain another array value")
-	errValueText   = errors.New("invalid scalar value")
+	errValueType = errors.New("a Value must set exactly one known value type")
+	errValueText = errors.New("invalid scalar value")
 )
 
 //nolint:gochecknoglobals // static set of the Value oneof members
@@ -90,7 +87,7 @@ func singleMember(b []byte) (string, json.RawMessage, error) {
 	return "", nil, errValueType
 }
 
-// checkContents rejects scalar text that does not parse and nested arrays.
+// checkContents rejects scalar text that does not parse.
 func (v *value) checkContents() error {
 	var err error
 
@@ -101,12 +98,6 @@ func (v *value) checkContents() error {
 		_, err = time.Parse(time.RFC3339Nano, *v.TimestampValue)
 	case v.BytesValue != nil:
 		_, err = decodeBytes(*v.BytesValue)
-	case v.ArrayValue != nil:
-		for i := range v.ArrayValue.Values {
-			if v.ArrayValue.Values[i].ArrayValue != nil {
-				return errNestedArray
-			}
-		}
 	}
 
 	if err != nil {
@@ -166,86 +157,6 @@ func (v value) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(map[string]string{keyDoubleValue: name})
-}
-
-// validateDocumentPath asks the backing store whether it accepts every id
-// segment of a collection path and, when present, the document id.
-func (h *Handler) validateDocumentPath(collection, id string) *apiError {
-	v, ok := h.db.(dbdriver.DocumentValidator)
-	if !ok {
-		return nil
-	}
-
-	segs := strings.Split(collection, "/")
-	if id != "" {
-		segs = append(segs, id)
-	}
-
-	for _, s := range segs {
-		if err := v.ValidateResourceID(s); err != nil {
-			return errFromDriver(err)
-		}
-	}
-
-	return nil
-}
-
-// validateDocument asks the backing store whether it accepts the fields of a
-// document.
-func (h *Handler) validateDocument(fields map[string]any) *apiError {
-	v, ok := h.db.(dbdriver.DocumentValidator)
-	if !ok {
-		return nil
-	}
-
-	if err := v.ValidateDocument(fields); err != nil {
-		return errFromDriver(err)
-	}
-
-	return nil
-}
-
-// validateTransforms asks the backing store whether it accepts field
-// transforms, so applyTransforms only sees ones it can apply.
-func (h *Handler) validateTransforms(transforms []fieldTransform) *apiError {
-	v, ok := h.db.(dbdriver.DocumentValidator)
-	if !ok {
-		return nil
-	}
-
-	native := make([]dbdriver.FieldTransform, len(transforms))
-	for i := range transforms {
-		native[i] = transforms[i].native()
-	}
-
-	if err := v.ValidateFieldTransforms(native); err != nil {
-		return errFromDriver(err)
-	}
-
-	return nil
-}
-
-// validateAggregations asks the backing store whether it accepts the
-// aggregations of a query, named by aliases.
-func (h *Handler) validateAggregations(aggs []aggregation, aliases []string) *apiError {
-	v, ok := h.db.(dbdriver.DocumentValidator)
-	if !ok {
-		return nil
-	}
-
-	native := make([]dbdriver.Aggregation, len(aggs))
-	for i := range aggs {
-		native[i].Alias = aliases[i]
-		if c := aggs[i].Count; c != nil {
-			native[i].CountUpTo = (*int64)(c.UpTo)
-		}
-	}
-
-	if err := v.ValidateAggregations(native); err != nil {
-		return errFromDriver(err)
-	}
-
-	return nil
 }
 
 // autoID returns a random 20 character document id, the form Firestore assigns.

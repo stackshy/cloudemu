@@ -43,6 +43,9 @@ type AzureVirtualNetworkGateway struct {
 	ActiveActive     bool
 	IPConfigurations []AzureGatewayIPConfiguration
 	BgpSettings      *AzureGatewayBgpSettings
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureLocalNetworkGateway is one Microsoft.Network/localNetworkGateways
@@ -56,6 +59,9 @@ type AzureLocalNetworkGateway struct {
 	FQDN             string
 	AddressPrefixes  []string
 	BgpSettings      *AzureGatewayBgpSettings
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureVirtualNetworkGatewayConnection is one Microsoft.Network/connections
@@ -74,6 +80,9 @@ type AzureVirtualNetworkGatewayConnection struct {
 	SharedKey                string
 	RoutingWeight            int32
 	EnableBGP                bool
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource
@@ -85,6 +94,9 @@ type AzureNetworkGateways interface {
 	PutAzureVirtualNetworkGateway(ctx context.Context, gw AzureVirtualNetworkGateway) AzureVirtualNetworkGateway
 	// GetAzureVirtualNetworkGateway returns the gateway identified by (resourceGroup, name).
 	GetAzureVirtualNetworkGateway(ctx context.Context, resourceGroup, name string) (AzureVirtualNetworkGateway, bool)
+	// FindAzureVirtualNetworkGateway is GetAzureVirtualNetworkGateway with NotFound and
+	// AzureReasonNotFound for a missing gateway.
+	FindAzureVirtualNetworkGateway(ctx context.Context, resourceGroup, name string) (AzureVirtualNetworkGateway, error)
 	// DeleteAzureVirtualNetworkGateway removes the gateway, reporting whether it existed.
 	DeleteAzureVirtualNetworkGateway(ctx context.Context, resourceGroup, name string) bool
 	// ListAzureVirtualNetworkGateways returns the gateways in a resource group, or
@@ -95,6 +107,9 @@ type AzureNetworkGateways interface {
 	PutAzureLocalNetworkGateway(ctx context.Context, gw AzureLocalNetworkGateway) AzureLocalNetworkGateway
 	// GetAzureLocalNetworkGateway returns the local gateway identified by (resourceGroup, name).
 	GetAzureLocalNetworkGateway(ctx context.Context, resourceGroup, name string) (AzureLocalNetworkGateway, bool)
+	// FindAzureLocalNetworkGateway is GetAzureLocalNetworkGateway with NotFound and
+	// AzureReasonNotFound for a missing local gateway.
+	FindAzureLocalNetworkGateway(ctx context.Context, resourceGroup, name string) (AzureLocalNetworkGateway, error)
 	// DeleteAzureLocalNetworkGateway removes the local gateway, reporting whether it existed.
 	DeleteAzureLocalNetworkGateway(ctx context.Context, resourceGroup, name string) bool
 	// ListAzureLocalNetworkGateways returns the local gateways in a resource group,
@@ -109,6 +124,9 @@ type AzureNetworkGateways interface {
 	GetAzureVirtualNetworkGatewayConnection(
 		ctx context.Context, resourceGroup, name string,
 	) (AzureVirtualNetworkGatewayConnection, bool)
+	// FindAzureVirtualNetworkGatewayConnection is GetAzureVirtualNetworkGatewayConnection with NotFound and
+	// AzureReasonNotFound for a missing connection.
+	FindAzureVirtualNetworkGatewayConnection(ctx context.Context, resourceGroup, name string) (AzureVirtualNetworkGatewayConnection, error)
 	// DeleteAzureVirtualNetworkGatewayConnection removes the connection, reporting whether it existed.
 	DeleteAzureVirtualNetworkGatewayConnection(ctx context.Context, resourceGroup, name string) bool
 	// ListAzureVirtualNetworkGatewayConnections returns the connections in a resource

@@ -1,23 +1,25 @@
 package aps
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
-// maxQueryInt bounds a parsed query integer so the result fits an int32 without
-// overflow; APS MaxResults tops out well below this.
-const maxQueryInt = 1 << 20
-
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	ws, err := h.aps.CreateWorkspace(r.Context(), &driver.CreateWorkspaceInput{
+	alias, aliasSet := raw["alias"]
+
+	ws, err := h.aps.CreateWorkspace(ctx, &driver.CreateWorkspaceInput{
 		Alias:       stringField(raw, "alias"),
+		AliasSet:    aliasSet && string(alias) != "null",
 		KmsKeyArn:   stringField(raw, "kmsKeyArn"),
 		ClientToken: stringField(raw, "clientToken"),
 		Tags:        tagsFromBody(raw),
@@ -41,7 +43,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		body["tags"] = ws.Tags
 	}
 
-	writeJSON(w, body)
+	writeJSON(w, http.StatusAccepted, body)
 }
 
 func (h *Handler) describeWorkspace(w http.ResponseWriter, r *http.Request, id string) {
@@ -52,7 +54,7 @@ func (h *Handler) describeWorkspace(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	writeJSON(w, map[string]any{"workspace": workspaceToWire(ws)})
+	writeJSON(w, http.StatusOK, map[string]any{fieldWorkspace: workspaceToWire(ws)})
 }
 
 func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id string) {
@@ -62,16 +64,18 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	workspaces, next, err := h.aps.ListWorkspaces(r.Context(), q.Get("alias"), driver.Page{
-		NextToken:  q.Get("nextToken"),
-		MaxResults: atoiDefault(q.Get("maxResults")),
-	})
+	page, ok := decodePage(w, q)
+	if !ok {
+		return
+	}
+
+	workspaces, next, err := h.aps.ListWorkspaces(r.Context(), q.Get("alias"), page)
 	if err != nil {
 		writeErr(w, err)
 
@@ -88,7 +92,7 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 		body["nextToken"] = next
 	}
 
-	writeJSON(w, body)
+	writeJSON(w, http.StatusOK, body)
 }
 
 // serveAlias handles POST /workspaces/{id}/alias (UpdateWorkspaceAlias).
@@ -99,35 +103,18 @@ func (h *Handler) serveAlias(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	if err := h.aps.UpdateWorkspaceAlias(r.Context(), id, stringField(raw, "alias")); err != nil {
+	if err := h.aps.UpdateWorkspaceAlias(ctx, id, stringField(raw, "alias")); err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	writeJSON(w, map[string]any{})
-}
-
-// atoiDefault parses a non-negative query int32, returning 0 when empty or
-// invalid. It is bounded by maxQueryInt so the conversion cannot overflow.
-func atoiDefault(s string) int32 {
-	n := 0
-
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0
-		}
-
-		n = n*10 + int(c-'0')
-		if n > maxQueryInt {
-			return maxQueryInt
-		}
-	}
-
-	return int32(n)
+	w.WriteHeader(http.StatusNoContent)
 }

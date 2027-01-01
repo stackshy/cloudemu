@@ -89,8 +89,7 @@ type listJobsResponse struct {
 	NextPageToken string    `json:"nextPageToken,omitempty"`
 }
 
-// toDriverConfig converts a decoded wire job into a driver JobConfig, defaulting
-// an unset HTTP method to POST (Cloud Scheduler's documented default).
+// toDriverConfig converts a decoded wire job into a driver JobConfig.
 func (j *jobJSON) toDriverConfig(name string) scheddriver.JobConfig {
 	return scheddriver.JobConfig{
 		Name:                name,
@@ -112,7 +111,7 @@ func (t *httpTargetJSON) toDriver() *scheddriver.HTTPTarget {
 
 	out := &scheddriver.HTTPTarget{
 		URI:        t.URI,
-		HTTPMethod: defaultMethod(t.HTTPMethod),
+		HTTPMethod: methodToDriver(t.HTTPMethod),
 		Headers:    t.Headers,
 		Body:       t.Body,
 	}
@@ -142,7 +141,7 @@ func (t *appEngineTargetJSON) toDriver() *scheddriver.AppEngineHTTPTarget {
 	}
 
 	out := &scheddriver.AppEngineHTTPTarget{
-		HTTPMethod:  defaultMethod(t.HTTPMethod),
+		HTTPMethod:  methodToDriver(t.HTTPMethod),
 		RelativeURI: t.RelativeURI,
 		Headers:     t.Headers,
 		Body:        t.Body,
@@ -169,11 +168,11 @@ func (c *retryConfigJSON) toDriver() *scheddriver.RetryConfig {
 	}
 }
 
-// defaultMethod returns POST for an empty method, matching Cloud Scheduler's
-// HTTP_METHOD_UNSPECIFIED default.
-func defaultMethod(m string) string {
-	if m == "" {
-		return methodPost
+// methodToDriver maps the proto zero value HTTP_METHOD_UNSPECIFIED to an unset
+// method.
+func methodToDriver(m string) string {
+	if m == methodUnspecified {
+		return ""
 	}
 
 	return m

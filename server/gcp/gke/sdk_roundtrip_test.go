@@ -124,8 +124,13 @@ func TestSDKGKEUpdateAndDelete(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
+	before, err := svc.Projects.Locations.Clusters.Get(clusterName(project, loc, "alpha")).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
 	if _, err := svc.Projects.Locations.Clusters.SetResourceLabels(clusterName(project, loc, "alpha"),
-		&container.SetLabelsRequest{ResourceLabels: map[string]string{"env": "test"}}).
+		&container.SetLabelsRequest{ResourceLabels: map[string]string{"env": "test"}, LabelFingerprint: before.LabelFingerprint}).
 		Context(ctx).Do(); err != nil {
 		t.Fatalf("setResourceLabels: %v", err)
 	}
@@ -220,8 +225,14 @@ func TestSDKGKEClusterSetters(t *testing.T) {
 			return err
 		}},
 		{"setResourceLabels", func() error {
-			_, err := svc.Projects.Locations.Clusters.SetResourceLabels(cname, &container.SetLabelsRequest{
-				ResourceLabels: map[string]string{"team": "core"},
+			cur, err := svc.Projects.Locations.Clusters.Get(cname).Context(ctx).Do()
+			if err != nil {
+				return err
+			}
+
+			_, err = svc.Projects.Locations.Clusters.SetResourceLabels(cname, &container.SetLabelsRequest{
+				ResourceLabels:   map[string]string{"team": "core"},
+				LabelFingerprint: cur.LabelFingerprint,
 			}).Context(ctx).Do()
 			return err
 		}},
@@ -355,8 +366,9 @@ func TestSDKGKEOperations(t *testing.T) {
 		t.Fatal("expected at least one operation")
 	}
 
+	// The operation has already completed, so GKE refuses to cancel it.
 	if _, err := svc.Projects.Locations.Operations.Cancel(parent(project, loc)+"/operations/"+op.Name,
-		&container.CancelOperationRequest{}).Context(ctx).Do(); err != nil {
-		t.Fatalf("operations.cancel: %v", err)
+		&container.CancelOperationRequest{}).Context(ctx).Do(); err == nil {
+		t.Fatal("operations.cancel of a DONE operation succeeded")
 	}
 }

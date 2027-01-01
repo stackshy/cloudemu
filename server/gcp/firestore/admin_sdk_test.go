@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -25,8 +26,8 @@ import (
 func newAdminTestServer(t *testing.T) (*httptest.Server, *admin.FirestoreAdminClient) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "rp"))
+	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -248,7 +249,7 @@ func TestSDKFirestoreAdminVersionRetention(t *testing.T) {
 // TestSDKFirestoreAdminAndDataPlaneCoexist proves the routing disambiguation:
 // admin database ops and data-plane document ops both work on the SAME server.
 func TestSDKFirestoreAdminAndDataPlaneCoexist(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "rp"))
 
 	ctx := context.Background()
 	// Data-plane driver needs the table pre-declared (mirrors the doc-id key).
@@ -922,6 +923,8 @@ func TestFirestoreAdminCreateIndexDuplicate(t *testing.T) {
 
 	for _, body := range []string{
 		first,
+		// A JSON null is an unset field.
+		`{"queryScope":null,"apiScope":null,"fields":[{"fieldPath":"a","order":"ASCENDING","arrayConfig":null},{"fieldPath":"b","order":"DESCENDING"}]}`,
 		`{"queryScope":1,"apiScope":0,"fields":[{"fieldPath":"a","order":1},{"fieldPath":"b","order":2}]}`,
 		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"},{"fieldPath":"__name__","order":"DESCENDING"}]}`,
 		`{"density":null,"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"DESCENDING"}]}`,

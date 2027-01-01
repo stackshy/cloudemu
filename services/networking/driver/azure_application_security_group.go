@@ -16,6 +16,9 @@ type AzureApplicationSecurityGroup struct {
 	ResourceGroup string
 	Location      string
 	Tags          map[string]string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureApplicationSecurityGroups is the Azure-only application-security-group
@@ -29,6 +32,9 @@ type AzureApplicationSecurityGroups interface {
 	// GetAzureApplicationSecurityGroup returns the ASG identified by
 	// (resourceGroup, name).
 	GetAzureApplicationSecurityGroup(ctx context.Context, resourceGroup, name string) (AzureApplicationSecurityGroup, bool)
+	// FindAzureApplicationSecurityGroup is GetAzureApplicationSecurityGroup with NotFound and
+	// AzureReasonNotFound for a missing security group.
+	FindAzureApplicationSecurityGroup(ctx context.Context, resourceGroup, name string) (AzureApplicationSecurityGroup, error)
 	// DeleteAzureApplicationSecurityGroup removes the ASG, reporting whether it
 	// existed.
 	DeleteAzureApplicationSecurityGroup(ctx context.Context, resourceGroup, name string) bool

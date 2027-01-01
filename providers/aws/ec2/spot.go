@@ -71,15 +71,20 @@ func (m *Mock) RequestSpotInstances(
 // CancelSpotRequests cancels spot requests and terminates instances for one-time requests.
 func (m *Mock) CancelSpotRequests(ctx context.Context, requestIDs []string) error {
 	for _, reqID := range requestIDs {
-		req, ok := m.spotRequests.Get(reqID)
-		if !ok {
+		var req driver.SpotInstanceRequest
+
+		found, _ := m.spotRequests.Mutate(reqID, func(p **driver.SpotInstanceRequest) error {
+			(*p).Status = spotStatusCanceled
+			req = **p
+
+			return nil
+		})
+		if !found {
 			return cerrors.Newf(cerrors.NotFound, "spot request %q not found", reqID)
 		}
 
-		req.Status = spotStatusCanceled
-
 		if req.Type == spotTypeOneTime && req.InstanceID != "" {
-			if err := m.TerminateInstances(ctx, []string{req.InstanceID}); err != nil {
+			if err := m.terminate(ctx, []string{req.InstanceID}); err != nil {
 				return err
 			}
 		}

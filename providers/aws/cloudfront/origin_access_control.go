@@ -76,7 +76,7 @@ func (m *Mock) CreateOriginAccessControl(_ context.Context, cfg *driver.OriginAc
 	id := newDistributionID()
 	oac := driver.OriginAccessControl{
 		ID:     id,
-		ARN:    idgen.AWSARN("cloudfront", "", m.accountID(), arnOACPrefix+id),
+		ARN:    idgen.AWSARN(arnService, "", m.accountID(), arnOACPrefix+id),
 		ETag:   newETag(),
 		Config: *cfg,
 		Seq:    m.nextSeq(),

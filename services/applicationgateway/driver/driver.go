@@ -57,6 +57,9 @@ type AzureAppGateway struct {
 	// OperationalState is the read-only properties.operationalState: Running
 	// from creation, Stopped after a stop action, Running again after start.
 	OperationalState string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // Application Gateway operational states.
@@ -65,11 +68,16 @@ const (
 	AppGatewayStopped = "Stopped"
 )
 
+// ReasonChildNotFound is the ARM code of a child the gateway does not have.
+const ReasonChildNotFound = "NotFound"
+
 // AzureApplicationGateways is the Azure-only Application Gateway store, keyed by
 // (resourceGroup, name) to match ARM addressing. CreateOrUpdate is a full
 // replace: a child or top-level property absent from the payload is dropped,
 // matching ARM's PUT semantics. An empty resourceGroup on List means
 // subscription-wide.
+//
+//cloudemu:primary
 type AzureApplicationGateways interface {
 	// CreateOrUpdateAzureApplicationGateway stores gw as a full replace and
 	// reports whether it did not previously exist (created==true → HTTP 201, else
@@ -80,6 +88,9 @@ type AzureApplicationGateways interface {
 	// GetAzureApplicationGateway returns the gateway identified by
 	// (resourceGroup, name), or NotFound.
 	GetAzureApplicationGateway(ctx context.Context, rg, name string) (*AzureAppGateway, error)
+	// GetAzureApplicationGatewayChild returns the child named child of a nested
+	// collection, in any casing, or NotFound.
+	GetAzureApplicationGatewayChild(ctx context.Context, rg, name, collection, child string) (*AzureAppGatewayChild, error)
 	// DeleteAzureApplicationGateway removes the gateway, returning NotFound if it
 	// does not exist.
 	DeleteAzureApplicationGateway(ctx context.Context, rg, name string) error

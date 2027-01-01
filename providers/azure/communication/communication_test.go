@@ -7,17 +7,21 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/communication"
+	"github.com/stackshy/cloudemu/v2/services/communication/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *communication.Mock {
 	return communication.New(config.NewOptions())
 }
 
-func standardInput() *communication.Input {
-	return &communication.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:          map[string]string{"env": "dev"},
-		Identity:      &communication.Identity{Type: "SystemAssigned"},
+		Identity:      &driver.Identity{Type: "SystemAssigned"},
 		DataLocation:  "United States",
 		LinkedDomains: []string{"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Communication/emailServices/es/domains/d"},
 	}
@@ -143,11 +147,11 @@ func TestUserAssignedIdentityMintsIDs(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ua"
-	in := &communication.Input{
+	in := &driver.Input{
 		DataLocation: "United States",
-		Identity: &communication.Identity{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]communication.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	}
 
@@ -170,7 +174,7 @@ func TestValidateRejectsMissingDataLocation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "acs1", &communication.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "acs1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing dataLocation: err = %v, want InvalidArgument", err)
 	}
 }
@@ -227,7 +231,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -246,7 +250,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -278,5 +282,79 @@ func TestDiscoverCommunication(t *testing.T) {
 	items, err := m.DiscoverCommunication(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("discover: err=%v n=%d", err, len(items))
+	}
+}
+
+func TestRegenerateKey(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "acs1", standardInput())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	rot1, err := m.RegenerateKey(ctx, "sub", "rg", "acs1", "Primary")
+	if err != nil {
+		t.Fatalf("regenerate primary: %v", err)
+	}
+	if rot1.PrimaryKey == "" || rot1.PrimaryKey == created.PrimaryKey {
+		t.Errorf("PrimaryKey did not change: before=%q after=%q", created.PrimaryKey, rot1.PrimaryKey)
+	}
+	if rot1.SecondaryKey != created.SecondaryKey {
+		t.Errorf("SecondaryKey changed on Primary rotation: before=%q after=%q", created.SecondaryKey, rot1.SecondaryKey)
+	}
+
+	rot2, err := m.RegenerateKey(ctx, "sub", "rg", "acs1", "Secondary")
+	if err != nil {
+		t.Fatalf("regenerate secondary: %v", err)
+	}
+	if rot2.SecondaryKey == "" || rot2.SecondaryKey == created.SecondaryKey {
+		t.Errorf("SecondaryKey did not change: before=%q after=%q", created.SecondaryKey, rot2.SecondaryKey)
+	}
+	if rot2.PrimaryKey != rot1.PrimaryKey {
+		t.Errorf("PrimaryKey changed on Secondary rotation: before=%q after=%q", rot1.PrimaryKey, rot2.PrimaryKey)
+	}
+
+	// Keys stay rotated across updates.
+	updated, createdAgain, err := m.CreateOrUpdate(ctx, "sub", "rg", "acs1", &driver.Input{DataLocation: "United States", Tags: map[string]string{"env": "prod"}})
+	if err != nil || createdAgain {
+		t.Fatalf("update: created=%v err=%v", createdAgain, err)
+	}
+	if updated.PrimaryKey != rot2.PrimaryKey || updated.SecondaryKey != rot2.SecondaryKey {
+		t.Errorf("rotated keys lost on update: got (%q, %q), want (%q, %q)", updated.PrimaryKey, updated.SecondaryKey, rot2.PrimaryKey, rot2.SecondaryKey)
+	}
+
+	// Keys stay rotated across snapshot/restore.
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	restored := newMock()
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	got, err := restored.Get(ctx, "sub", "rg", "acs1")
+	if err != nil {
+		t.Fatalf("get after restore: %v", err)
+	}
+	if got.PrimaryKey != rot2.PrimaryKey || got.SecondaryKey != rot2.SecondaryKey {
+		t.Errorf("rotated keys lost across snapshot/restore: got (%q, %q), want (%q, %q)", got.PrimaryKey, got.SecondaryKey, rot2.PrimaryKey, rot2.SecondaryKey)
+	}
+
+	// Rotating again after snapshot/restore produces a fresh key that does not repeat earlier keys.
+	rot3, err := restored.RegenerateKey(ctx, "sub", "rg", "acs1", "Primary")
+	if err != nil {
+		t.Fatalf("regenerate primary after restore: %v", err)
+	}
+	if rot3.PrimaryKey == created.PrimaryKey || rot3.PrimaryKey == rot1.PrimaryKey || rot3.PrimaryKey == rot2.PrimaryKey {
+		t.Errorf("rotated primary after restore repeated an earlier key: %q", rot3.PrimaryKey)
+	}
+
+	if _, err := m.RegenerateKey(ctx, "sub", "rg", "acs1", "Bogus"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("invalid keyType err = %v, want InvalidArgument", err)
+	}
+	if _, err := m.RegenerateKey(ctx, "sub", "rg", "missing", "Primary"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing resource err = %v, want NotFound", err)
 	}
 }

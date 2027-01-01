@@ -1,0 +1,54 @@
+== setup a bucket
+200
+== versioning without a status
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>IllegalVersioningConfigurationException</Code><Message>the versioning status must be Enabled or Suspended</Message></Error>
+== versioning with another status
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>IllegalVersioningConfigurationException</Code><Message>the versioning status must be Enabled or Suspended</Message></Error>
+== another versioning status of a missing bucket
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>IllegalVersioningConfigurationException</Code><Message>the versioning status must be Enabled or Suspended</Message></Error>
+== part 0 of a missing upload
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== part 10001 of a missing upload
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== an unreadable part number
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== part 1 of a missing upload
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== complete a missing upload without parts
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MalformedXML</Code><Message>the CompleteMultipartUpload request must contain at least one part</Message></Error>
+== complete a missing upload
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== setup an object without a content type
+200
+== type the object without a content type
+200 binary/octet-stream
+x
+== setup a lifecycle without a minimum size
+200
+== the lifecycle
+200 application/xml
+<LifecycleConfiguration><Rule><ID>r</ID><Status>Enabled</Status><Filter><Prefix></Prefix></Filter><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>
+== setup an archived object
+200
+== restore with an unknown tier
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MalformedXML</Code><Message>The XML you provided was not well-formed or did not validate against our published schema</Message></Error>

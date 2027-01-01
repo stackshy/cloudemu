@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -149,7 +150,7 @@ func (m *Mock) CreateExportTask(ctx context.Context, in *driver.CreateExportTask
 	m.exports.Set(task.ID, task)
 	m.exportMu.Unlock()
 
-	m.flushExports(ctx)
+	lifecycle.Defer(ctx, m.flushExports)
 
 	return task.ID, nil
 }
@@ -186,6 +187,16 @@ func (m *Mock) activeExport(now time.Time) bool {
 }
 
 func validateExportRequest(in *driver.CreateExportTaskInput) error {
+	for _, f := range []struct {
+		name string
+		at   time.Time
+	}{{"from", in.From}, {"to", in.To}} {
+		if f.at.IsZero() {
+			return cerrors.New(cerrors.InvalidArgument,
+				"1 validation error detected: Value null at '"+f.name+"' failed to satisfy constraint: Member must not be null")
+		}
+	}
+
 	if err := validateLogGroupName(in.LogGroupName); err != nil {
 		return err
 	}
@@ -217,6 +228,10 @@ func validateExportRequest(in *driver.CreateExportTaskInput) error {
 // DescribeExportTasks lists export tasks, newest first, narrowed by task ID
 // and status code.
 func (m *Mock) DescribeExportTasks(ctx context.Context, in driver.DescribeExportTasksInput) ([]driver.ExportTask, error) {
+	if err := checkPageSize("limit", in.PageSize, maxDescribeExportTasks); err != nil {
+		return nil, err
+	}
+
 	if in.StatusCode != "" && !validExportStatus(in.StatusCode) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"1 validation error detected: Value '%s' at 'statusCode' failed to satisfy constraint: "+
@@ -373,8 +388,6 @@ func (m *Mock) writeExport(ctx context.Context, t *exportTask) error {
 func exportStreamBody(s *logStream, from, to time.Time) (body []byte, n int, err error) {
 	var lines strings.Builder
 
-	s.mu.RLock()
-
 	for i := range s.events {
 		e := &s.events[i]
 		if e.Timestamp.Before(from) || e.Timestamp.After(to) {
@@ -388,8 +401,6 @@ func exportStreamBody(s *logStream, from, to time.Time) (body []byte, n int, err
 
 		n++
 	}
-
-	s.mu.RUnlock()
 
 	if n == 0 {
 		return nil, 0, nil

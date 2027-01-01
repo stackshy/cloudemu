@@ -2,6 +2,9 @@ package aps
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
@@ -17,6 +20,47 @@ func epochOrNil(t time.Time) *float64 {
 	secs := float64(t.Unix())
 
 	return &secs
+}
+
+// Query parameters.
+const (
+	queryClientToken = "clientToken"
+	queryNextToken   = "nextToken"
+	queryMaxResults  = "maxResults"
+)
+
+// fieldWorkspace is a body member: a workspace, or the id of one.
+const fieldWorkspace = "workspace"
+
+// decodePage reads the paging query parameters, writing a ValidationException if
+// maxResults is not a number. The service checks its range.
+func decodePage(w http.ResponseWriter, q url.Values) (driver.Page, bool) {
+	page := driver.Page{NextToken: q.Get(queryNextToken)}
+
+	if !q.Has(queryMaxResults) {
+		return page, true
+	}
+
+	v := q.Get(queryMaxResults)
+
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		msg := "maxResults is not a valid integer: " + strconv.Quote(v)
+		writeValidation(w, &errorBody{
+			Message: msg, Reason: reasonFieldValidation, FieldList: []validationField{{Name: queryMaxResults, Message: msg}},
+		})
+
+		return page, false
+	}
+
+	// A zero page size means none was sent, so a zero that was sent goes to the
+	// service as another number out of range.
+	page.MaxResults = int32(n)
+	if n == 0 {
+		page.MaxResults = -1
+	}
+
+	return page, true
 }
 
 // statusBlock renders a {statusCode: ...} status object.
@@ -128,11 +172,11 @@ func alertManagerToWire(d *driver.AlertManagerDefinition) map[string]any {
 // DescribeLoggingConfiguration LoggingConfigurationMetadata object.
 func loggingToWire(workspaceID string, l *driver.LoggingConfiguration) map[string]any {
 	return map[string]any{
-		"workspace":   workspaceID,
-		"logGroupArn": l.LogGroupArn,
-		"status":      statusBlock(l.Status),
-		"createdAt":   epochOrNil(l.CreatedAt),
-		"modifiedAt":  epochOrNil(l.ModifiedAt),
+		fieldWorkspace: workspaceID,
+		"logGroupArn":  l.LogGroupArn,
+		"status":       statusBlock(l.Status),
+		"createdAt":    epochOrNil(l.CreatedAt),
+		"modifiedAt":   epochOrNil(l.ModifiedAt),
 	}
 }
 

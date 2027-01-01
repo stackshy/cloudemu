@@ -1,0 +1,256 @@
+# databases of a missing account
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases?api-version=2023-04-15
+
+# setup the account
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+{"location":"westus"}
+
+# an unknown account in the path
+GET https://localhost/nobody/dbs
+Authorization: type%3Dmaster%26ver%3D1.0%26sig%3Dx
+
+# database without an id
+POST https://acct.documents.azure.com/dbs
+{}
+
+# database with a slash
+POST https://acct.documents.azure.com/dbs
+{"id":"a/b"}
+
+# setup a database
+POST https://acct.documents.azure.com/dbs
+{"id":"db"}
+
+# the database again
+POST https://acct.documents.azure.com/dbs
+{"id":"db"}
+
+# a missing database
+GET https://acct.documents.azure.com/dbs/ghost
+
+# delete a missing database
+DELETE https://acct.documents.azure.com/dbs/ghost
+
+# containers of a missing database
+GET https://acct.documents.azure.com/dbs/ghost/colls
+
+# container in a missing database
+POST https://acct.documents.azure.com/dbs/ghost/colls
+{"id":"c"}
+
+# container without an id
+POST https://acct.documents.azure.com/dbs/db/colls
+{}
+
+# container with a question mark
+POST https://acct.documents.azure.com/dbs/db/colls
+{"id":"a?b"}
+
+# setup a container
+POST https://acct.documents.azure.com/dbs/db/colls
+{"id":"c","partitionKey":{"paths":["/pk"],"kind":"Hash"}}
+
+# setup a container with the id as key
+POST https://acct.documents.azure.com/dbs/db/colls
+{"id":"byid","partitionKey":{"paths":["/id"],"kind":"Hash"}}
+
+# document without an id
+POST https://acct.documents.azure.com/dbs/db/colls/c/docs
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"pk":"a"}
+
+# document without an id in a missing container
+POST https://acct.documents.azure.com/dbs/db/colls/ghost/docs
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"pk":"a"}
+
+# document in a missing container
+POST https://acct.documents.azure.com/dbs/db/colls/ghost/docs
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"1","pk":"b"}
+
+# document with another partition key
+POST https://acct.documents.azure.com/dbs/db/colls/c/docs
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"1","pk":"b"}
+
+# document with another id as partition key
+POST https://acct.documents.azure.com/dbs/db/colls/byid/docs
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"1"}
+
+# setup a document
+POST https://acct.documents.azure.com/dbs/db/colls/c/docs
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"1","pk":"a"}
+
+# setup a document without the header
+POST https://acct.documents.azure.com/dbs/db/colls/c/docs
+{"id":"2","pk":"b"}
+
+# replace with another partition key
+PUT https://acct.documents.azure.com/dbs/db/colls/c/docs/1
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"1","pk":"b"}
+
+# replace in a missing container
+PUT https://acct.documents.azure.com/dbs/db/colls/ghost/docs/1
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"1","pk":"b"}
+
+# replace a missing document
+PUT https://acct.documents.azure.com/dbs/db/colls/c/docs/9
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"id":"9","pk":"a"}
+
+# setup a replace without id and partition key
+PUT https://acct.documents.azure.com/dbs/db/colls/c/docs/1
+X-Ms-Documentdb-Partitionkey: ["a"]
+{"v":1}
+
+# a missing offer
+GET https://acct.documents.azure.com/offers/abc
+
+# replace a missing offer
+PUT https://acct.documents.azure.com/offers/abc
+{"content":{"offerThroughput":500}}
+
+# setup a stored procedure
+POST https://acct.documents.azure.com/dbs/db/colls/c/sprocs
+{"id":"sp","body":"function(){}"}
+
+# replace a stored procedure with another id
+PUT https://acct.documents.azure.com/dbs/db/colls/c/sprocs/sp
+{"id":"other","body":"function(){}"}
+
+# sql unknown path
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/what/ever/x/y?api-version=2023-04-15
+
+# sql missing database
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/ghost?api-version=2023-04-15
+
+# sql delete a missing database
+DELETE rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/ghost?api-version=2023-04-15
+
+# sql database without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/n?api-version=2023-04-15
+{"properties":{}}
+
+# sql database without an id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/n?api-version=2023-04-15
+{"properties":{"resource":{}}}
+
+# sql database with an invalid id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/n?api-version=2023-04-15
+{"properties":{"resource":{"id":"a#b"}}}
+
+# sql children of a missing database
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/ghost/containers?api-version=2023-04-15
+
+# sql child in a missing database
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/ghost/containers/c?api-version=2023-04-15
+{"properties":{"resource":{"id":"c"}}}
+
+# sql child without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/n?api-version=2023-04-15
+{"properties":{}}
+
+# sql child without an id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/n?api-version=2023-04-15
+{"properties":{"resource":{}}}
+
+# sql child with an invalid id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/n?api-version=2023-04-15
+{"properties":{"resource":{"id":"a?b"}}}
+
+# sql throughput of a missing database
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/ghost/throughputSettings/default?api-version=2023-04-15
+
+# sql throughput of a missing child
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/ghost/throughputSettings/default?api-version=2023-04-15
+
+# sql throughput of a database without one
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/throughputSettings/default?api-version=2023-04-15
+
+# sql throughput without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/throughputSettings/default?api-version=2023-04-15
+{"properties":{}}
+
+# sql throughput without a value
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/throughputSettings/default?api-version=2023-04-15
+{"properties":{"resource":{"throughput":0}}}
+
+# sql migrate without throughput
+POST rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/throughputSettings/default/migrateToAutoscale?api-version=2023-04-15
+
+# mongo unknown path
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/what/ever/x/y?api-version=2023-04-15
+
+# mongo missing database
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/ghost?api-version=2023-04-15
+
+# mongo delete a missing database
+DELETE rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/ghost?api-version=2023-04-15
+
+# mongo database without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/n?api-version=2023-04-15
+{"properties":{}}
+
+# mongo database without an id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/n?api-version=2023-04-15
+{"properties":{"resource":{}}}
+
+# mongo database with an invalid id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/n?api-version=2023-04-15
+{"properties":{"resource":{"id":"a#b"}}}
+
+# mongo children of a missing database
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/ghost/collections?api-version=2023-04-15
+
+# mongo child in a missing database
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/ghost/collections/c?api-version=2023-04-15
+{"properties":{"resource":{"id":"c"}}}
+
+# mongo child without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/collections/n?api-version=2023-04-15
+{"properties":{}}
+
+# mongo child without an id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/collections/n?api-version=2023-04-15
+{"properties":{"resource":{}}}
+
+# mongo child with an invalid id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/collections/n?api-version=2023-04-15
+{"properties":{"resource":{"id":"a?b"}}}
+
+# mongo throughput of a missing database
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/ghost/throughputSettings/default?api-version=2023-04-15
+
+# mongo throughput of a missing child
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/collections/ghost/throughputSettings/default?api-version=2023-04-15
+
+# mongo throughput of a database without one
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/throughputSettings/default?api-version=2023-04-15
+
+# mongo throughput without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/throughputSettings/default?api-version=2023-04-15
+{"properties":{}}
+
+# mongo throughput without a value
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/throughputSettings/default?api-version=2023-04-15
+{"properties":{"resource":{"throughput":0}}}
+
+# mongo migrate without throughput
+POST rg:Microsoft.DocumentDB/databaseAccounts/acct/mongodbDatabases/db/throughputSettings/default/migrateToAutoscale?api-version=2023-04-15
+
+# script without a resource
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/c/storedProcedures/sp2?api-version=2023-04-15
+{"properties":{}}
+
+# script with another id
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/c/storedProcedures/sp2?api-version=2023-04-15
+{"properties":{"resource":{"id":"x","body":"function(){}"}}}
+
+# script without a body
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db/containers/c/storedProcedures/sp2?api-version=2023-04-15
+{"properties":{"resource":{"id":"sp2"}}}

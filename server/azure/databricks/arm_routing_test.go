@@ -32,6 +32,7 @@ func TestARMRoutingCaseInsensitive(t *testing.T) {
 
 	if _, err := cloudP.Databricks.CreateOrUpdateAccessConnector(context.Background(), dbxdriver.AccessConnectorConfig{
 		Name:          routeAC,
+		Subscription:  routeSub,
 		ResourceGroup: routeRG,
 		Location:      "eastus",
 	}); err != nil {

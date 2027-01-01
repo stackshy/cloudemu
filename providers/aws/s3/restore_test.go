@@ -44,12 +44,12 @@ func putClass(t *testing.T, m *Mock, key, sc string) {
 func assertInvalidObjectState(t *testing.T, err error, sc string) {
 	t.Helper()
 
-	var se *driver.InvalidObjectStateError
-	if !errors.As(err, &se) {
-		t.Fatalf("err = %v (%T), want *driver.InvalidObjectStateError", err, err)
+	state, ok := cerrors.DetailOf[driver.ObjectStateDetail](err)
+	if !ok || !errors.Is(err, driver.ErrInvalidObjectState) {
+		t.Fatalf("err = %v (%T), want driver.ErrInvalidObjectState with its detail", err, err)
 	}
 
-	assertEqual(t, sc, se.StorageClass)
+	assertEqual(t, sc, state.StorageClass)
 
 	if !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("InvalidObjectState does not read as FailedPrecondition: %v", err)

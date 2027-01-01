@@ -22,8 +22,12 @@ func prepareUptimeCheck(doc map[string]any) error {
 		return invalidField(field+".display_name", "a display name is required.")
 	}
 
-	d, err := parseDuration(str(doc, "timeout"))
-	if err != nil || d < time.Second || d > maxUptimeTimeout {
+	d, err := parseDuration(field+".timeout", str(doc, "timeout"))
+	if err != nil {
+		return err
+	}
+
+	if d < time.Second || d > maxUptimeTimeout {
 		return invalidField(field+".timeout", "must be between 1 and 60 seconds.")
 	}
 

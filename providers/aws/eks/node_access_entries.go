@@ -3,7 +3,7 @@ package eks
 import (
 	"strings"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // windowsAMIPrefix starts every Windows managed nodegroup AMI type, such as

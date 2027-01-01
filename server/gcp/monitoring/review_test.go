@@ -14,6 +14,7 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -21,7 +22,11 @@ import (
 func listSeries(t *testing.T, svc *monitoring.Service, project, filter string) []*monitoring.TimeSeries {
 	t.Helper()
 
-	now := time.Now()
+	return listSeriesAt(t, svc, project, filter, time.Now())
+}
+
+func listSeriesAt(t *testing.T, svc *monitoring.Service, project, filter string, now time.Time) []*monitoring.TimeSeries {
+	t.Helper()
 
 	out, err := svc.Projects.TimeSeries.List("projects/" + project).Filter(filter).
 		IntervalStartTime(rfc(now.Add(-time.Hour))).IntervalEndTime(rfc(now.Add(time.Hour))).Do()
@@ -34,7 +39,7 @@ func listSeries(t *testing.T, svc *monitoring.Service, project, filter string) [
 
 func TestEmittedMetricsHaveTheirMonitoredResource(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
 	t.Cleanup(ts.Close)
 
@@ -322,7 +327,7 @@ func TestDistributionAlignersAndRegexFilter(t *testing.T) {
 // Writing 200 series on top of a long history must not rescan it per series.
 func TestManySeriesOnLongHistory(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
 	t.Cleanup(ts.Close)
 
@@ -413,5 +418,137 @@ func TestDistributionBucketLimits(t *testing.T) {
 		case err != nil:
 			t.Errorf("%s: %v", tc.name, err)
 		}
+	}
+}
+
+// TestReducedDeltaKeepsItsInterval checks that a cross-series reduction keeps
+// the alignment window of DELTA points, also after a secondary aggregation, and
+// leaves GAUGE points at a single instant.
+func TestReducedDeltaKeepsItsInterval(t *testing.T) {
+	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newScopedClient(t, config.WithClock(clk))
+	end := clk.Now().Truncate(time.Second)
+
+	for i := range 4 {
+		for _, label := range []string{"x", "y"} {
+			s := intSeries(end.Add(time.Duration(i-3)*time.Minute), int64(10*(i+1)), label)
+			s.MetricKind = "CUMULATIVE"
+			s.Points[0].Interval.StartTime = rfc(end.Add(-time.Hour))
+
+			if err := write(svc, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	list := func(aligner string) *monitoring.ProjectsTimeSeriesListCall {
+		return svc.Projects.TimeSeries.List(parent).Filter(`metric.type="` + custom + `"`).
+			IntervalStartTime(rfc(end.Add(-2 * time.Minute))).IntervalEndTime(rfc(end)).
+			AggregationAlignmentPeriod("60s").AggregationPerSeriesAligner(aligner).AggregationCrossSeriesReducer("REDUCE_SUM")
+	}
+	secondary := list("ALIGN_DELTA").SecondaryAggregationAlignmentPeriod("60s").
+		SecondaryAggregationPerSeriesAligner("ALIGN_SUM").SecondaryAggregationCrossSeriesReducer("REDUCE_MAX")
+
+	tests := []struct {
+		name, kind string
+		call       *monitoring.ProjectsTimeSeriesListCall
+		width      time.Duration
+	}{
+		{"delta", "DELTA", list("ALIGN_DELTA"), time.Minute},
+		{"secondary", "DELTA", secondary, time.Minute},
+		{"gauge", "GAUGE", list("ALIGN_RATE"), 0},
+	}
+
+	for _, tc := range tests {
+		out, err := tc.call.Do()
+		if err != nil || len(out.TimeSeries) != 1 || out.TimeSeries[0].MetricKind != tc.kind || len(out.TimeSeries[0].Points) != 3 {
+			t.Fatalf("%s: series = %+v, %v", tc.name, out, err)
+		}
+
+		for i, p := range out.TimeSeries[0].Points {
+			wantEnd := end.Add(-time.Duration(i) * time.Minute)
+			if p.Interval.EndTime != rfc(wantEnd) || p.Interval.StartTime != rfc(wantEnd.Add(-tc.width)) {
+				t.Errorf("%s point %d: interval %+v, want %v ending at %v", tc.name, i, p.Interval, tc.width, wantEnd)
+			}
+		}
+	}
+}
+
+// Two stored series that are one series of the API hold points with the same
+// end time; a page cut between them loses none.
+func TestPagePointsWithOneEndTime(t *testing.T) {
+	cloudP := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
+	t.Cleanup(ts.Close)
+
+	svc := newClient(t, ts)
+	end := time.Now().Truncate(time.Second)
+	datum := func(value float64, at time.Time, dims map[string]string) mondriver.MetricDatum {
+		return mondriver.MetricDatum{
+			Namespace: "custom.googleapis.com", MetricName: "twice", Value: value, Timestamp: at, Dimensions: dims,
+		}
+	}
+
+	if err := cloudP.CloudMonitoring.PutMetricData(t.Context(), []mondriver.MetricDatum{
+		datum(1, end.Add(-time.Minute), map[string]string{"a": "1"}),
+		datum(2, end, map[string]string{"a": "1"}),
+		datum(3, end, map[string]string{"a": "1", "project_id": "mock-project"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(size int64) (points int) {
+		call := svc.Projects.TimeSeries.List("projects/mock-project").Filter(`metric.type="custom.googleapis.com/twice"`).
+			IntervalStartTime(rfc(end.Add(-time.Hour))).IntervalEndTime(rfc(end)).PageSize(size)
+
+		if err := call.Pages(t.Context(), func(page *monitoring.ListTimeSeriesResponse) error {
+			for _, s := range page.TimeSeries {
+				points += len(s.Points)
+			}
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		return points
+	}
+
+	if all, paged := list(100), list(1); all != 3 || paged != all {
+		t.Fatalf("%d points in one page, %d in pages of one, want 3", all, paged)
+	}
+}
+
+// gcloud cancels an active snooze by sending its start back cut to
+// milliseconds, with a new end and no update mask.
+func TestSnoozeCancelWithMillisecondStart(t *testing.T) {
+	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newScopedClient(t, config.WithClock(clk))
+
+	policy, err := svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{testCondition()},
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := clk.Now().Add(123456 * time.Microsecond)
+	snooze := &monitoring.Snooze{
+		DisplayName: "s", Criteria: &monitoring.Criteria{Policies: []string{policy.Name}},
+		Interval: &monitoring.TimeInterval{StartTime: rfc(start), EndTime: rfc(start.Add(time.Hour))},
+	}
+
+	created, err := svc.Projects.Snoozes.Create(parent, snooze).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Advance(time.Minute)
+
+	snooze.Interval = &monitoring.TimeInterval{StartTime: rfc(start.Truncate(time.Millisecond)), EndTime: rfc(clk.Now())}
+
+	got, err := svc.Projects.Snoozes.Patch(created.Name, snooze).Do()
+	if err != nil || got.Interval.EndTime != rfc(clk.Now()) {
+		t.Fatalf("cancel = %+v, %v", got, err)
 	}
 }

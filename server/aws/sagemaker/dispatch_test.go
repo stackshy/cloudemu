@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	smmock "github.com/stackshy/cloudemu/v2/providers/aws/sagemaker"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
@@ -47,7 +48,7 @@ func TestMatches(t *testing.T) {
 				r.Header.Set("X-Amz-Target", tc.target)
 			}
 
-			assert.Equal(t, tc.want, h.Matches(r))
+			assert.Equal(t, tc.want, servetest.Claims(h, r))
 		})
 	}
 }

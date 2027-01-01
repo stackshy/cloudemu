@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // runtimeSnapshot is the serialized state of the runtime mock. Document-content
 // handles are kept until they expire, so a presigned URL survives a restart.
@@ -25,8 +25,11 @@ type runtimeSnapshot struct {
 	DocTokens     json.RawMessage `json:"documentContentTokens,omitempty"`
 }
 
-// Snapshot captures the mock's state as JSON. includeAssets is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's state as JSON. IncludeBodies is unused.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap runtimeSnapshot
 
 	dumps := []struct {
@@ -52,13 +55,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state from a Snapshot.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap runtimeSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("bedrockagentruntime: parse snapshot: %w", err)
 	}
 

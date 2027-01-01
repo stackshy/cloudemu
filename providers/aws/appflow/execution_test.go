@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appflow"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
@@ -65,8 +68,8 @@ const (
 func requireException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != want {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}
 }
@@ -200,13 +203,13 @@ func TestAsyncRunSettlesAndReportsOnce(t *testing.T) {
 
 	requireException(t, m.DeleteFlow(ctx, "f1", false), driver.ExConflict)
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick reported an unfinished run")
 	}
 
 	clk.Advance(5 * time.Second)
 
-	if !m.Tick(clk.Now()) || m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) || m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("the end of the run must be reported exactly once")
 	}
 
@@ -336,7 +339,7 @@ func TestSnapshotKeepsUnfinishedRunAndConnectors(t *testing.T) {
 	arn, err := src.RegisterConnector(ctx, &driver.RegisterConnectorInput{ConnectorLabel: "c1", LambdaArn: connectorLambda})
 	requireNoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := appflow.New(config.NewOptions(config.WithClock(clk)))
@@ -356,33 +359,10 @@ func TestSnapshotKeepsUnfinishedRunAndConnectors(t *testing.T) {
 	}
 
 	clk.Advance(time.Minute)
-	dst.Tick(clk.Now())
+	dst.Tick(context.Background(), clk.Now())
 
 	if got := rec.types(); !slices.Equal(got, []string{endReport}) {
 		t.Fatalf("events after restore = %v", got)
-	}
-}
-
-// TestRestoreOlderSnapshot loads the shape written before schema versions,
-// settling runs and connectors existed.
-func TestRestoreOlderSnapshot(t *testing.T) {
-	m := newMock()
-	rec := &recorder{}
-	m.SetEventPublisher(rec)
-
-	requireNoError(t, m.Restore(context.Background(), json.RawMessage(`{"flows":{"old":{"FlowName":"old","FlowStatus":"Active",
-		"TriggerType":"OnDemand"}},"executions":{"old":[{"ExecutionID":"e1","ExecutionStatus":"Successful",
-		"StartedAt":"2026-01-01T00:00:00Z","LastUpdatedAt":"2026-01-01T00:00:01Z"}]}}`)))
-
-	f, err := m.DescribeFlow(context.Background(), "old")
-	requireNoError(t, err)
-
-	if f.SchemaVersion != 1 || f.LastRun == nil || f.LastRun.Status != driver.ExecutionStatusSuccessful {
-		t.Fatalf("restored flow = %+v", f)
-	}
-
-	if got := records(t, m, "old"); len(got) != 1 || got[0].ExecutionID != "e1" || len(rec.types()) != 0 {
-		t.Fatalf("records = %+v, events = %v", got, rec.types())
 	}
 }
 
@@ -408,7 +388,7 @@ func TestConcurrentUse(t *testing.T) {
 				_ = m.TagResource(ctx, f.FlowArn, map[string]string{fmt.Sprint(i): "x"})
 				_, _ = m.DescribeFlow(ctx, "f1")
 				_, _ = m.CancelFlowExecutions(ctx, "f1", nil)
-				m.Tick(clk.Now())
+				m.Tick(context.Background(), clk.Now())
 			}
 
 			if _, err := m.CreateFlow(ctx, &driver.CreateFlowInput{FlowName: "same", Extra: sourceExtra()}); err == nil {

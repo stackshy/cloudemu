@@ -3,10 +3,10 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) imageOps() crud {
@@ -26,23 +26,16 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	if req.InstanceID == "" {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage")
+	// Without a compartment the driver refuses the request, whatever its source.
+	if req.InstanceID == "" && req.CompartmentID != "" {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"))
 
 		return
 	}
 
-	info, err := h.compute.CreateImage(r.Context(), computedriver.ImageConfig{
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
+	info, err := h.compute.CreateImage(ctx, computedriver.ImageConfig{
 		InstanceID:  req.InstanceID,
 		Name:        req.DisplayName,
 		Description: req.DisplayName,
@@ -53,15 +46,13 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.place(info.ID, req.CompartmentID)
-
 	img, err := h.extras.GetImage(r.Context(), info.ID)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "CREATE_IMAGE", req.CompartmentID, "image", workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, toImageResponse(img))
 }
 
@@ -110,18 +101,18 @@ func (h *Handler) updateImage(w http.ResponseWriter, r *http.Request, id string)
 }
 
 func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.compute.DeregisterImage(r.Context(), id); err != nil {
+	if err := h.compute.DeregisterImage(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_IMAGE", compartmentID, "image", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func toImageResponse(img *ocicompute.Image) imageResponse {
+func toImageResponse(img *computedriver.OCIImage) imageResponse {
 	return imageResponse{
 		ID:                     img.ID,
 		CompartmentID:          img.CompartmentID,

@@ -1,0 +1,90 @@
+# a queue name that is too short
+PUT https://acct.queue.core.windows.net/q
+
+# an invalid queue name
+PUT https://acct.queue.core.windows.net/a_bc
+
+# a queue
+PUT https://acct.queue.core.windows.net/orders
+
+# the queue again
+PUT https://acct.queue.core.windows.net/orders
+
+# the queue again with metadata
+PUT https://acct.queue.core.windows.net/orders
+x-ms-meta-a: b
+
+# metadata of a missing queue
+GET https://acct.queue.core.windows.net/ghost?comp=metadata
+
+# a message to a missing queue
+POST https://acct.queue.core.windows.net/ghost/messages
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# messages of a missing queue
+GET https://acct.queue.core.windows.net/ghost/messages
+
+# peek a missing queue
+GET https://acct.queue.core.windows.net/ghost/messages?peekonly=true
+
+# clear a missing queue
+DELETE https://acct.queue.core.windows.net/ghost/messages
+
+# delete a missing queue
+DELETE https://acct.queue.core.windows.net/ghost
+
+# a message with a zero messagettl
+POST https://acct.queue.core.windows.net/orders/messages?messagettl=0
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# a message with a messagettl that is no number
+POST https://acct.queue.core.windows.net/orders/messages?messagettl=x
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# messages without numofmessages
+GET https://acct.queue.core.windows.net/orders/messages
+
+# no messages
+GET https://acct.queue.core.windows.net/orders/messages?numofmessages=0
+
+# too many messages
+GET https://acct.queue.core.windows.net/orders/messages?numofmessages=33
+
+# peek too many messages
+GET https://acct.queue.core.windows.net/orders/messages?peekonly=true&numofmessages=33
+
+# delete a message without a receipt
+DELETE https://acct.queue.core.windows.net/orders/messages/m
+
+# delete a missing message
+DELETE https://acct.queue.core.windows.net/orders/messages/m?popreceipt=eA==
+
+# update a message without a receipt
+PUT https://acct.queue.core.windows.net/orders/messages/m?visibilitytimeout=1
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# update a message without a visibility timeout
+PUT https://acct.queue.core.windows.net/orders/messages/m?popreceipt=eA==
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# update a message with a negative visibility timeout
+PUT https://acct.queue.core.windows.net/orders/messages/m?popreceipt=eA==&visibilitytimeout=-1
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# update a message with a visibility timeout over seven days
+PUT https://acct.queue.core.windows.net/orders/messages/m?popreceipt=eA==&visibilitytimeout=604801
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# update a message with a visibility timeout that is no number
+PUT https://acct.queue.core.windows.net/orders/messages/m?popreceipt=eA==&visibilitytimeout=x
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# update a missing message
+PUT https://acct.queue.core.windows.net/orders/messages/m?popreceipt=eA==&visibilitytimeout=1
+<QueueMessage><MessageText>hi</MessageText></QueueMessage>
+
+# queues
+GET https://acct.queue.core.windows.net/?comp=list
+
+# too many queues
+GET https://acct.queue.core.windows.net/?comp=list&maxresults=5001

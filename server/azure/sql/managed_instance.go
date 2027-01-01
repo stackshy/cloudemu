@@ -1,7 +1,9 @@
 package sql
 
 import (
+	"cmp"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -73,7 +75,7 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 	case rp.SubResource == subMIStart || rp.SubResource == subMIStop || rp.SubResource == subMIFailover:
 		h.serveManagedInstanceAction(w, r, rp, mi)
 	case rp.SubResource != "":
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported sub-resource: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported sub-resource: "+rp.SubResource))
 	case rp.ResourceName == "":
 		h.listManagedInstances(w, r, rp, mi)
 	default:
@@ -246,7 +248,14 @@ func (*Handler) listManagedInstances(
 
 	out := make([]armManagedInstance, 0, len(items))
 	for i := range items {
-		out = append(out, toARMManagedInstance(&items[i], rp))
+		// The path of a list has no name, and no group for a whole subscription.
+		at := *rp
+		at.ResourceName = items[i].Name
+		at.ResourceGroup = cmp.Or(items[i].Scope.ResourceGroup, rp.ResourceGroup)
+
+		if rp.ResourceGroup == "" || strings.EqualFold(at.ResourceGroup, rp.ResourceGroup) {
+			out = append(out, toARMManagedInstance(&items[i], &at))
+		}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armManagedInstance]{Value: out})

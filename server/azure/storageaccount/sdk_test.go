@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -23,15 +22,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newAccountsClient(t *testing.T) *armstorage.AccountsClient {
 	t.Helper()
@@ -71,7 +65,7 @@ func newAccountsClientFor(t *testing.T, cloudP *azureprovider.Provider) *armstor
 		},
 	}
 
-	client, err := armstorage.NewAccountsClient("sub-1", fakeCred{}, opts)
+	client, err := armstorage.NewAccountsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return client
@@ -243,4 +237,39 @@ func TestSDKStorageAccountCreateReturns200LROContract(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, put(), "create must be 200 (LRO sync-terminal), never 201")
 	assert.Equal(t, http.StatusOK, put(), "re-apply stays 200")
+}
+
+func TestSDKStorageAccountUnknownLocation(t *testing.T) {
+	ctx := context.Background()
+	client := newAccountsClient(t)
+
+	create := func(name, location string) error {
+		poller, err := client.BeginCreate(ctx, "rg-1", name, armstorage.AccountCreateParameters{
+			Location: to.Ptr(location),
+			Kind:     to.Ptr(armstorage.KindStorageV2),
+			SKU:      &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)},
+		}, nil)
+		if err != nil {
+			return err
+		}
+
+		_, err = poller.PollUntilDone(ctx, nil)
+
+		return err
+	}
+
+	err := create("acctnowhere", "nowhere")
+	require.Error(t, err)
+
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusBadRequest, respErr.StatusCode)
+	assert.Equal(t, "LocationNotAvailableForResourceType", respErr.ErrorCode)
+
+	for name, location := range map[string]string{
+		"acctwest":     "westeurope",
+		"acctmalaysia": "malaysiasouth",
+	} {
+		require.NoError(t, create(name, location), "location %q", location)
+	}
 }

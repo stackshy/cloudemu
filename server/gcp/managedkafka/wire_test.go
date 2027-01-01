@@ -1,7 +1,6 @@
 package managedkafka
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,8 +9,12 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mkprovider "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
 const (
@@ -22,7 +25,21 @@ const (
 func standaloneServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(New(mkprovider.New(config.NewOptions(config.WithProjectID("p")))))
+	ops := operations.New(config.RealClock{}, operations.Limits{})
+	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p")), ops))
+	opsH := NewOperations(ops)
+	poller := lro.New(ops, map[string]gcprest.ResultRenderer{mkdriver.OperationService: h})
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case servetest.Claims(poller, r):
+			poller.ServeHTTP(w, r)
+		case servetest.Claims(opsH, r):
+			opsH.ServeHTTP(w, r)
+		default:
+			h.ServeHTTP(w, r)
+		}
+	}))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -87,7 +104,7 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 		t.Fatalf("operation metadata: %v", op["metadata"])
 	}
 
-	full := wireCluster + `,"kafkaVersion":"4.3.x","rebalanceConfig":{"mode":"NO_REBALANCE"},` +
+	full := wireCluster + `,"kafkaVersion":"3.7.x","rebalanceConfig":{"mode":"NO_REBALANCE"},` +
 		`"tlsConfig":{"sslPrincipalMappingRules":"DEFAULT","trustConfig":{"casConfigs":[{"caPool":"projects/x/locations/y/caPools/z"}]}},` +
 		`"updateOptions":{"allowBrokerDownscaleOnClusterUpscale":true},"brokerCapacityConfig":{"diskSizeGib":"150"}}`
 
@@ -96,7 +113,7 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 	}
 
 	code, got := call(t, ts, http.MethodGet, loc+"/clusters/n2", "")
-	if code != http.StatusOK || got["kafkaVersion"] != "4.3.x" ||
+	if code != http.StatusOK || got["kafkaVersion"] != "3.7.x" ||
 		dig(got, "tlsConfig", "sslPrincipalMappingRules") != "DEFAULT" ||
 		dig(got, "updateOptions", "allowBrokerDownscaleOnClusterUpscale") != true ||
 		dig(got, "brokerCapacityConfig", "diskSizeGib") != "150" || dig(got, "rebalanceConfig", "mode") != "NO_REBALANCE" {
@@ -138,10 +155,9 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 	}
 }
 
-// TestStandaloneOperationPoll: a standalone package server resolves its own
-// operation polls with the typed response and metadata, and 404s a name it
-// never issued (it used to answer done with no response for any name).
-func TestStandaloneOperationPoll(t *testing.T) {
+// TestOperationPoll: the poller answers with the typed response and metadata,
+// and 404s a name nobody made.
+func TestOperationPoll(t *testing.T) {
 	ts := standaloneServer(t)
 
 	code, op := call(t, ts, http.MethodPost, loc+"/clusters?clusterId=c1", wireCluster+`}`)
@@ -167,8 +183,18 @@ func TestStandaloneOperationPoll(t *testing.T) {
 		t.Fatalf("delete: %d %v", code, del)
 	}
 
-	if code, _ := call(t, ts, http.MethodGet, loc+"/operations", ""); code != http.StatusNotFound {
-		t.Fatalf("operations collection: %d, want 404", code)
+	code, list := call(t, ts, http.MethodGet, loc+"/operations", "")
+	if ops, _ := list["operations"].([]any); code != http.StatusOK || len(ops) != 2 {
+		t.Fatalf("operations list: %d %v, want the create and the delete", code, list)
+	}
+
+	code, list = call(t, ts, http.MethodGet, "/v1/projects/p/locations/europe-west1/operations", "")
+	if ops, ok := list["operations"].([]any); code != http.StatusOK || !ok || len(ops) != 0 {
+		t.Fatalf("operations list elsewhere: %d %v, want an empty list", code, list)
+	}
+
+	if code, _ := call(t, ts, http.MethodPost, loc+"/operations", "{}"); code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST operations: %d, want 405", code)
 	}
 }
 
@@ -219,7 +245,7 @@ func TestWireRoutingErrors(t *testing.T) {
 		}
 	}
 
-	h := New(mkprovider.New(config.NewOptions()))
+	h := New(mkprovider.New(config.NewOptions(), operations.New(config.RealClock{}, operations.Limits{})))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, request(http.MethodGet, "/v1/projects/p/regions/r/clusters", ""))
 
@@ -231,9 +257,9 @@ func TestWireRoutingErrors(t *testing.T) {
 // fakeSibling is a ClusterSibling owning a fixed set of cluster ids.
 type fakeSibling struct{ ids map[string]bool }
 
-func (f fakeSibling) HasClusters(context.Context, string, string) bool { return len(f.ids) > 0 }
+func (f fakeSibling) HasClusters(string, string) bool { return len(f.ids) > 0 }
 
-func (f fakeSibling) OwnsCluster(_ context.Context, _, _, id string) bool { return f.ids[id] }
+func (f fakeSibling) OwnsCluster(_, _, id string) bool { return f.ids[id] }
 
 // TestMatchesWithSibling covers ownership routing against a wired sibling.
 func TestMatchesWithSibling(t *testing.T) {
@@ -267,8 +293,8 @@ func TestMatchesWithSibling(t *testing.T) {
 				r.Body = nil
 			}
 
-			if got := h.Matches(r); got != tc.want {
-				t.Fatalf("Matches(%s %s %s) = %v, want %v", tc.method, tc.path, tc.body, got, tc.want)
+			if got := servetest.Claims(h, r); got != tc.want {
+				t.Fatalf("claims(%s %s %s) = %v, want %v", tc.method, tc.path, tc.body, got, tc.want)
 			}
 		})
 	}
@@ -292,10 +318,7 @@ func TestSharedCreateRefusesTakenIDs(t *testing.T) {
 		}
 	}
 
-	// A fresh id with a wired shared registry registers its op there.
-	reg := lro.NewRegistry()
-	h.SetOperationRegistry(reg)
-
+	// A fresh id is created.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, request(http.MethodPost, loc+"/clusters?clusterId=fresh", wireCluster+`}`))
 

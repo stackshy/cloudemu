@@ -11,33 +11,23 @@
 //	GET    /v1/projects/{p}/databases/{db}                                : get database
 //	PATCH  /v1/projects/{p}/databases/{db}?updateMask=...                 : patch database (LRO)
 //	DELETE /v1/projects/{p}/databases/{db}?etag=...                       : delete database (LRO)
-//	GET/DELETE /v1/projects/{p}/databases/{db}/operations/{op}            : poll/delete LRO
-//	GET    /v1/projects/{p}/databases/{db}/operations                     : list LROs
 //	POST   /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes  : create index (LRO)
 //	GET    /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes[/{i}] : list/get index
 //	DELETE /v1/projects/{p}/databases/{db}/collectionGroups/{cg}/indexes/{i}   : delete index
 //
-// Routing note: the document Handler.Matches greedily claims every
-// /v1/projects/ path. This admin handler is registered before it (see
-// server/gcp/gcp.go) and its Matches claims only the admin shapes above; every
-// path whose segment after databases/{db} is documents (or absent) is left to
-// the data-plane handler, so the two coexist on one server without either
-// shadowing the other.
+// Routing note: this handler's route claims only the admin shapes above. A path
+// whose segment after databases/{db} is documents belongs to the data-plane
+// handler.
 package firestore
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
-	"sync/atomic"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -46,41 +36,23 @@ import (
 
 // Admin API path segments.
 const (
-	keyType             = "@type"
-	defaultDatabaseID   = "(default)"
 	segCollectionGroups = "collectionGroups"
 	segIndexes          = "indexes"
 	segFields           = "fields"
-	segOperations       = "operations"
 )
 
-// operationRec is a completed long-running operation: the typed response a poll
-// replays (already carrying its Any @type) plus its typed metadata (some
-// clients read the created resource name out of metadata, e.g. the Terraform
-// firestore_index resource reads metadata.index), keyed by the operation
-// resource name.
-type operationRec struct {
-	response map[string]any
-	metadata map[string]any
-}
-
-// AdminHandler serves the Firestore Admin API. Databases, indexes and field
-// settings live in the backing store of the document plane, behind
-// dbdriver.DocumentAdmin; only the long-running operations are kept here.
+// AdminHandler serves the Firestore Admin API over the driver's
+// dbdriver.FirestoreAdmin.
 type AdminHandler struct {
-	ops *memstore.Store[operationRec]
-
-	opSeq atomic.Uint64
-
-	data    *Handler             // document plane, for database lifecycle and export/import
+	data    *Handler             // document plane, source and target of export/import
 	objects storagedriver.Bucket // destination of exports, source of imports
 }
 
 // AdminOption configures an AdminHandler.
 type AdminOption func(*AdminHandler)
 
-// WithData connects the admin API to the document data plane, so databases it
-// creates are served and can be exported and imported.
+// WithData connects the admin API to the document data plane, whose driver
+// holds the databases, indexes and fields.
 func WithData(data *Handler) AdminOption { return func(h *AdminHandler) { h.data = data } }
 
 // WithObjectStore sets the Cloud Storage backend that export and import use.
@@ -88,9 +60,10 @@ func WithObjectStore(objects storagedriver.Bucket) AdminOption {
 	return func(h *AdminHandler) { h.objects = objects }
 }
 
-// NewAdmin returns a Firestore Admin API handler without operations.
+// NewAdmin returns a Firestore Admin API handler. Without a driver that has an
+// admin API every call is 501.
 func NewAdmin(opts ...AdminOption) *AdminHandler {
-	h := &AdminHandler{ops: memstore.New[operationRec]()}
+	h := &AdminHandler{}
 
 	for _, o := range opts {
 		o(h)
@@ -99,53 +72,33 @@ func NewAdmin(opts ...AdminOption) *AdminHandler {
 	return h
 }
 
-// store returns the part of the backing store that manages databases, or nil
-// when it has none.
-func (h *AdminHandler) store() dbdriver.DocumentAdmin {
+// admin is the admin API of the document plane's driver, nil without one.
+func (h *AdminHandler) admin() dbdriver.FirestoreAdmin {
 	if h.data == nil {
 		return nil
 	}
 
-	admin, _ := h.data.db.(dbdriver.DocumentAdmin)
+	a, _ := h.data.db.(dbdriver.FirestoreAdmin)
 
-	return admin
-}
-
-// databaseExists reports whether index and field operations may target a
-// database: the (default) one, or any created through this API or restored.
-func (h *AdminHandler) databaseExists(ctx context.Context, project, database string) bool {
-	if database == defaultDatabaseID {
-		return true
-	}
-
-	if _, err := h.store().GetDocumentDatabase(ctx, project, database); err == nil {
-		return true
-	}
-
-	reg, ok := h.data.db.(databaseRegistry)
-
-	return ok && reg.DatabaseExists(project, database)
+	return a
 }
 
 // adminPath is a parsed Firestore Admin URL.
 type adminPath struct {
-	project      string
-	database     string // "" for the databases collection
-	operation    string // set for .../operations/{op}
-	collGroup    string // set for .../collectionGroups/{cg}
-	index        string // set for .../collectionGroups/{cg}/indexes/{i}
-	field        string // set for .../collectionGroups/{cg}/fields/{f}
-	isIndexColl  bool   // .../collectionGroups/{cg}/indexes (collection)
-	isFieldColl  bool   // .../collectionGroups/{cg}/fields (collection)
-	isDatabase   bool   // .../databases/{db} (resource, no sub-collection)
-	isDatabases  bool   // .../databases (collection)
-	isOpColl     bool   // .../operations (collection)
-	isOperations bool   // .../operations/{op}
+	project     string
+	database    string // "" for the databases collection
+	collGroup   string // set for .../collectionGroups/{cg}
+	index       string // set for .../collectionGroups/{cg}/indexes/{i}
+	field       string // set for .../collectionGroups/{cg}/fields/{f}
+	isIndexColl bool   // .../collectionGroups/{cg}/indexes (collection)
+	isFieldColl bool   // .../collectionGroups/{cg}/fields (collection)
+	isDatabase  bool   // .../databases/{db} (resource, no sub-collection)
+	isDatabases bool   // .../databases (collection)
 }
 
 // parseAdminPath splits an admin URL into its components. It returns ok=false
 // for any shape this handler does not own (notably the data-plane's
-// .../documents paths), so Matches can defer those to the document handler.
+// .../documents paths), so the route can defer those to the document handler.
 func parseAdminPath(urlPath string) (adminPath, bool) {
 	rest, ok := strings.CutPrefix(urlPath, "/v1/")
 	if !ok {
@@ -176,38 +129,14 @@ func parseAdminPath(urlPath string) (adminPath, bool) {
 	return p, true
 }
 
-// parseAdminSubPath handles paths below databases/{db}: operations and
-// collectionGroups/.../indexes. It returns false for documents (data-plane) and
-// any other unrecognized sub-resource.
+// parseAdminSubPath handles paths below databases/{db}/collectionGroups. It
+// returns false for documents (data-plane) and any other sub-resource.
 func parseAdminSubPath(parts []string, p *adminPath) bool {
 	p.database = parts[3]
 
-	const (
-		idxSub    = 4
-		opNameLen = 6 // projects/p/databases/db/operations/op
-	)
+	const idxSub = 4
 
-	switch parts[idxSub] {
-	case segOperations:
-		if len(parts) == idxSub+1 {
-			p.isOpColl = true
-			return true
-		}
-
-		if len(parts) != opNameLen {
-			return false
-		}
-
-		p.operation = parts[5]
-		p.isOperations = true
-
-		return true
-	case segCollectionGroups:
-		return parseCollectionGroupPath(parts, p)
-	default:
-		// documents (data-plane) and anything else: not ours.
-		return false
-	}
+	return parts[idxSub] == segCollectionGroups && parseCollectionGroupPath(parts, p)
 }
 
 // parseCollectionGroupPath dispatches a .../collectionGroups/{cg}/... path to the
@@ -229,9 +158,9 @@ func parseCollectionGroupPath(parts []string, p *adminPath) bool {
 	}
 }
 
-// Matches claims exactly the Firestore Admin shapes and defers everything else
+// claims accepts exactly the Firestore Admin shapes and defers everything else
 // (including the data-plane's .../documents paths) to the document handler.
-func (*AdminHandler) Matches(r *http.Request) bool {
+func (*AdminHandler) claims(r *http.Request) bool {
 	if _, _, ok := parseTransferPath(r.URL.Path); ok {
 		return true
 	}
@@ -247,6 +176,17 @@ func (*AdminHandler) Matches(r *http.Request) bool {
 	return ok
 }
 
+// Routes declares the databases with their indexes and fields. The routes are
+// more exact than the data plane's.
+func (h *AdminHandler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
+		databasesTemplate,
+		databasesTemplate+"/{database}",
+		databasesTemplate+"/{database}/"+segCollectionGroups+"/**",
+		databasesTemplate+"/{database}/"+segOperations+"/**",
+	))
+}
+
 // lastSegment returns the final /-delimited segment of a URL path.
 func lastSegment(urlPath string) string {
 	if i := strings.LastIndex(urlPath, "/"); i >= 0 {
@@ -258,8 +198,8 @@ func lastSegment(urlPath string) string {
 
 // ServeHTTP dispatches an admin request by parsed shape and method.
 func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.store() == nil {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "the database backend has no Firestore Admin API")
+	if h.admin() == nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "this backend has no Firestore Admin API"))
 		return
 	}
 
@@ -270,7 +210,7 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	p, ok := parseAdminPath(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown firestore admin path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown firestore admin path"))
 		return
 	}
 
@@ -279,10 +219,6 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveDatabasesCollection(w, r, &p)
 	case p.isDatabase:
 		h.serveDatabaseResource(w, r, &p)
-	case p.isOpColl:
-		h.serveOperationsCollection(w, r, &p)
-	case p.isOperations:
-		h.serveOperation(w, r, &p)
 	case p.isIndexColl:
 		h.serveIndexCollection(w, r, &p)
 	case p.isFieldColl:
@@ -303,7 +239,7 @@ func (h *AdminHandler) serveDatabasesCollection(w http.ResponseWriter, r *http.R
 	case http.MethodGet:
 		h.listDatabases(w, r, p)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -317,13 +253,8 @@ func (h *AdminHandler) serveDatabaseResource(w http.ResponseWriter, r *http.Requ
 	case http.MethodDelete:
 		h.deleteDatabase(w, r, p)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// dbName is the resource name of a database.
-func dbName(project, databaseID string) string {
-	return "projects/" + project + "/databases/" + databaseID
 }
 
 // createDatabase implements FirestoreAdmin.CreateDatabase (an LRO). The
@@ -337,53 +268,91 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 
 	databaseID := r.URL.Query().Get("databaseId")
 	if databaseID == "" {
-		databaseID = stringField(body, jsonName) // fall back to a name segment if present
+		databaseID = stringField(body, keyName) // fall back to a name segment if present
 	}
 
-	if databaseID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "databaseId is required")
-		return
-	}
-
-	rec, err := h.store().CreateDocumentDatabase(r.Context(), p.project, databaseID, body)
+	cfg, err := databaseConfig(p.project, databaseID, body)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.writeDoneOperation(w, p.project, databaseID, databaseAnyResponse(rec))
+	db, err := h.admin().CreateFirestoreDatabase(r.Context(), cfg)
+	writeDatabaseOperation(w, r, db, err)
 }
 
 // getDatabase implements FirestoreAdmin.GetDatabase.
 func (h *AdminHandler) getDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	rec, err := h.store().GetDocumentDatabase(r.Context(), p.project, p.database)
+	db, err := h.admin().GetFirestoreDatabase(r.Context(), p.project, p.database)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, renderDatabase(rec))
+	gcprest.WriteJSON(w, http.StatusOK, renderDatabase(db))
 }
 
 // listDatabases implements FirestoreAdmin.ListDatabases.
 func (h *AdminHandler) listDatabases(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	databases, err := h.store().ListDocumentDatabases(r.Context(), p.project)
+	dbs, err := h.admin().ListFirestoreDatabases(r.Context(), p.project)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	out := make([]map[string]any, 0, len(databases))
-	for i := range databases {
-		out = append(out, renderDatabase(&databases[i]))
+	var out []map[string]any
+	for i := range dbs {
+		out = append(out, renderDatabase(&dbs[i]))
 	}
 
-	resp := map[string]any{}
-	if len(out) > 0 {
-		resp["databases"] = out
+	writeList(w, "databases", out, "")
+}
+
+// writeList answers a list call with items under key. Proto3 JSON leaves an
+// empty list and an empty page token out.
+func writeList(w http.ResponseWriter, key string, items []map[string]any, next string) {
+	out := map[string]any{}
+	if len(items) > 0 {
+		out[key] = items
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, resp)
+	if next != "" {
+		out["nextPageToken"] = next
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
+}
+
+// writeFilteredList answers a list call with the page that the request's filter,
+// pageSize and pageToken select. The filter may only name filterFields.
+func writeFilteredList(
+	w http.ResponseWriter, r *http.Request, key string, items []map[string]any, filterFields ...string,
+) {
+	page, next, err := gcplist.AIP(items,
+		func(item map[string]any) string { return stringField(item, keyName) },
+		func(item map[string]any) map[string]any { return item },
+		r.URL.Query(), filterFields...)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	writeList(w, key, page, next)
+}
+
+// renderAll renders the items of a list, or writes err.
+func renderAll[T any](w http.ResponseWriter, items []T, err error, render func(*T) map[string]any) ([]map[string]any, bool) {
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return nil, false
+	}
+
+	out := make([]map[string]any, 0, len(items))
+	for i := range items {
+		out = append(out, render(&items[i]))
+	}
+
+	return out, true
 }
 
 // patchDatabase implements FirestoreAdmin.UpdateDatabase (an LRO). Fields named
@@ -395,225 +364,30 @@ func (h *AdminHandler) patchDatabase(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	changes, err := h.store().DocumentDatabaseChanges(p.project, p.database, r.URL.Query()["updateMask"], body)
+	update, err := databaseUpdate(body, splitMask(r.URL.Query().Get("updateMask")))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	// Only a type change depends on the documents, so scan them only then.
-	empty := false
-
-	if _, ok := changes[jsonType]; ok {
-		if empty, err = h.databaseEmpty(r.Context(), p); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-	}
-
-	updated, err := h.store().UpdateDocumentDatabase(r.Context(), p.project, p.database, changes, empty)
-	if err != nil {
-		writeAdminErr(w, err)
-		return
-	}
-
-	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(updated))
+	db, err := h.admin().UpdateFirestoreDatabase(r.Context(), p.project, p.database, update)
+	writeDatabaseOperation(w, r, db, err)
 }
 
-// writeAdminErr writes a Firestore Admin error response. FailedPrecondition
-// maps to HTTP 400 per google.rpc.Code (matching the data plane), while other
-// codes delegate to gcprest.WriteCErr.
-func writeAdminErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
-	gcprest.WriteCErr(w, err)
-}
-
-// databaseEmpty reports whether a database holds no documents.
-func (h *AdminHandler) databaseEmpty(ctx context.Context, p *adminPath) (bool, error) {
-	docs, err := h.data.exportedDocuments(ctx, p, nil)
-
-	return len(docs) == 0, err
-}
-
-// deleteDatabase implements FirestoreAdmin.DeleteDatabase (an LRO). A database
-// with delete protection enabled cannot be deleted; a supplied etag must match.
+// deleteDatabase implements FirestoreAdmin.DeleteDatabase (an LRO), whose
+// response is the deleted Database.
 func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	rec, err := h.store().DeleteDocumentDatabase(r.Context(), p.project, p.database, r.URL.Query().Get("etag"))
+	db, err := h.admin().DeleteFirestoreDatabase(r.Context(), p.project, p.database, r.URL.Query().Get("etag"))
+	writeDatabaseOperation(w, r, db, err)
+}
+
+func writeDatabaseOperation(w http.ResponseWriter, r *http.Request, db *dbdriver.FirestoreDatabase, err error) {
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	// DeleteDatabase's LRO response is the deleted Database.
-	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(rec))
-}
-
-// serveOperationsCollection handles GET on a database's operations collection
-// (projects.databases.operations.list).
-func (h *AdminHandler) serveOperationsCollection(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	if r.Method != http.MethodGet {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
-		return
-	}
-
-	h.listOperations(w, r, p)
-}
-
-// listOperations implements google.longrunning.Operations.ListOperations for a
-// database.
-func (h *AdminHandler) listOperations(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	prefix := "projects/" + p.project + "/databases/" + p.database + "/" + segOperations + "/"
-
-	var ops []map[string]any
-
-	for _, key := range h.ops.Keys() {
-		if !strings.HasPrefix(key, prefix) {
-			continue
-		}
-
-		if rec, ok := h.ops.Get(key); ok {
-			ops = append(ops, doneOperationJSON(key, rec.response, rec.metadata))
-		}
-	}
-
-	writeAdminList(w, r, segOperations, ops, jsonName, "done", "metadata", "response", "error")
-}
-
-// writeAdminList writes the page of items that the filter, pageSize and
-// pageToken parameters select, sorted by resource name, under key. The filter
-// may only name filterFields. Without a pageSize the page holds every result.
-// An empty list is omitted per proto3 JSON rules.
-func writeAdminList(
-	w http.ResponseWriter, r *http.Request, key string, items []map[string]any, filterFields ...string,
-) {
-	q := r.URL.Query()
-
-	filter, err := gcpfilter.CompileAIP(q.Get("filter"), filterFields...)
-	if err != nil {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
-			"invalid filter %q; supported fields: %s", q.Get("filter"), strings.Join(filterFields, ", ")))
-		return
-	}
-
-	size, err := parsePageSize(q.Get("pageSize"), len(items))
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	kept := make([]map[string]any, 0, len(items))
-
-	for _, item := range items {
-		if filter.Match(item) {
-			kept = append(kept, item)
-		}
-	}
-
-	name := func(item map[string]any) string { return stringField(item, jsonName) }
-
-	page, next, err := gcplist.Page(kept, name, gcplist.Params{Size: size, Token: q.Get("pageToken")})
-	if err != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
-		return
-	}
-
-	out := map[string]any{}
-	if len(page) > 0 {
-		out[key] = page
-	}
-
-	if next != "" {
-		out["nextPageToken"] = next
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, out)
-}
-
-// parsePageSize parses the pageSize of a query parameter or JSON body, an int32.
-// Absent or zero means def.
-func parsePageSize(raw string, def int) (int, error) {
-	if raw == "" {
-		return def, nil
-	}
-
-	n, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil || n < 0 {
-		return 0, cerrors.Newf(cerrors.InvalidArgument, "invalid pageSize %q: must be a non-negative integer", raw)
-	}
-
-	if n == 0 {
-		return def, nil
-	}
-
-	return int(n), nil
-}
-
-// serveOperation handles GET (poll) and DELETE on an admin operation name.
-func (h *AdminHandler) serveOperation(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	name := "projects/" + p.project + "/databases/" + p.database + "/operations/" + p.operation
-
-	switch r.Method {
-	case http.MethodGet:
-		rec, ok := h.ops.Get(name)
-		if !ok {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
-			return
-		}
-
-		gcprest.WriteJSON(w, http.StatusOK, doneOperationJSON(name, rec.response, rec.metadata))
-	case http.MethodDelete:
-		if !h.ops.Delete(name) {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
-			return
-		}
-
-		gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
-	}
-}
-
-// writeDoneOperation records a completed operation whose Any response is
-// resp (already carrying its @type) and writes the operation envelope. Because
-// every CloudEmu mutation completes synchronously the operation is returned
-// already done; it is also stored so a client that polls the operation name
-// resolves the same done result.
-func (h *AdminHandler) writeDoneOperation(w http.ResponseWriter, project, database string, resp map[string]any) {
-	h.writeDoneOperationMeta(w, project, database, resp, nil)
-}
-
-// writeDoneOperationMeta is writeDoneOperation with typed operation metadata
-// (nil when the operation carries none).
-func (h *AdminHandler) writeDoneOperationMeta(
-	w http.ResponseWriter, project, database string, resp, metadata map[string]any,
-) {
-	name := "projects/" + project + "/databases/" + database + "/operations/" + h.nextOpID()
-	h.ops.Set(name, operationRec{response: resp, metadata: metadata})
-	gcprest.WriteJSON(w, http.StatusOK, doneOperationJSON(name, resp, metadata))
-}
-
-// nextOpID returns a unique operation id.
-func (h *AdminHandler) nextOpID() string {
-	return strconv.FormatUint(h.opSeq.Add(1), 10) + "-" + randHex()
-}
-
-// doneOperationJSON builds a completed google.longrunning.Operation envelope.
-func doneOperationJSON(name string, response, metadata map[string]any) map[string]any {
-	out := map[string]any{
-		"name":     name,
-		"done":     true,
-		"response": response,
-	}
-
-	if metadata != nil {
-		out["metadata"] = metadata
-	}
-
-	return out
+	writeOperation(w, r, renderDatabase(db), typeDatabase)
 }
 
 // decodeAdminBody reads a JSON object body into a generic map. An empty body is
@@ -631,7 +405,7 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 			return map[string]any{}, true
 		}
 
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return nil, false
 	}
@@ -643,13 +417,33 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 	return body, true
 }
 
-// randHex returns 8 random hex characters for operation/uid suffixes.
-func randHex() string {
-	var b [4]byte
+// splitMask parses a comma-separated updateMask into a set of JSON names (a
+// snake_case path is the same path). An empty mask returns nil, which patch
+// treats as "apply every field present in the body".
+func splitMask(raw string) map[string]bool {
+	var out map[string]bool
 
-	if _, err := rand.Read(b[:]); err != nil {
-		return "0"
+	for _, f := range strings.Split(raw, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			if out == nil {
+				out = map[string]bool{}
+			}
+
+			out[jsonName(f)] = true
+		}
 	}
 
-	return hex.EncodeToString(b[:])
+	return out
+}
+
+// jsonName is the lowerCamelCase form of a proto field path.
+func jsonName(path string) string {
+	words := strings.Split(path, "_")
+	for i := 1; i < len(words); i++ {
+		if words[i] != "" {
+			words[i] = strings.ToUpper(words[i][:1]) + words[i][1:]
+		}
+	}
+
+	return strings.Join(words, "")
 }

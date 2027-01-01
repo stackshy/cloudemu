@@ -29,7 +29,7 @@ import (
 func newEnumGAPIC(t *testing.T) (*artifactregistry.Client, *httptest.Server, crdriver.ContainerRegistry) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"),
 		config.WithClock(config.NewFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))),
 		config.WithProjectID("demo"),
 	)

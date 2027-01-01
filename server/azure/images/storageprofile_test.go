@@ -51,6 +51,42 @@ func putRaw(t *testing.T, ts *httptest.Server, path, body string) {
 	}
 }
 
+// putRawExpect is putRaw for requests that must be refused: it returns the
+// response so the caller can assert the status and body.
+func putRawExpect(t *testing.T, ts *httptest.Server, wantStatus int, path, body string) (*http.Response, string) {
+	t.Helper()
+
+	req, _ := http.NewRequest(http.MethodPut, ts.URL+path+wireAPIVersion, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	dump, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("PUT %s: status %d body=%s, want %d", path, resp.StatusCode, dump, wantStatus)
+	}
+
+	return resp, string(dump)
+}
+
+// getRaw returns the status and body of a GET on path.
+func getRaw(t *testing.T, ts *httptest.Server, path string) (*http.Response, string) {
+	t.Helper()
+
+	resp, err := ts.Client().Get(ts.URL + path + wireAPIVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	dump, _ := io.ReadAll(resp.Body)
+	return resp, string(dump)
+}
+
 // TestImageGetHasStorageProfileAndSource verifies a cold GET on a captured image
 // returns the osDisk storageProfile and the sourceVirtualMachine reference.
 func TestImageGetHasStorageProfileAndSource(t *testing.T) {

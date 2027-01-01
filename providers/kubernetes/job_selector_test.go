@@ -100,3 +100,63 @@ func TestJobUserSelectorNeedsManualSelector(t *testing.T) {
 	_, err = jobs.Create(ctx, none, metav1.CreateOptions{})
 	assert.True(t, apierrors.IsInvalid(err), "got %v", err)
 }
+
+func TestJobRestartPolicyMustEnd(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+
+	const required = `Required value: valid values: "OnFailure", "Never"`
+
+	cases := []struct {
+		name          string
+		policy        corev1.RestartPolicy
+		failurePolicy bool
+		want          string
+	}{
+		{name: "never", policy: corev1.RestartPolicyNever},
+		{name: "never-failure-policy", policy: corev1.RestartPolicyNever, failurePolicy: true},
+		{name: "on-failure", policy: corev1.RestartPolicyOnFailure},
+		{name: "missing", want: required},
+		{name: "always", policy: corev1.RestartPolicyAlways, want: required},
+		{name: "unknown", policy: "Sometimes", want: `Unsupported value: "Sometimes": supported values: "OnFailure", "Never"`},
+		{
+			name: "on-failure-failure-policy", policy: corev1.RestartPolicyOnFailure, failurePolicy: true,
+			want: `Invalid value: "OnFailure": only "Never" is supported when podFailurePolicy is specified`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			job := testJob(tc.name)
+			job.Spec.Template.Spec.RestartPolicy = tc.policy
+
+			if tc.failurePolicy {
+				job.Spec.PodFailurePolicy = &batchv1.PodFailurePolicy{Rules: []batchv1.PodFailurePolicyRule{}}
+			}
+
+			cron := &batchv1.CronJob{
+				ObjectMeta: metav1.ObjectMeta{Name: tc.name},
+				Spec:       batchv1.CronJobSpec{Schedule: "@hourly", JobTemplate: batchv1.JobTemplateSpec{Spec: job.Spec}},
+			}
+
+			check := func(kind, field string, err error) {
+				t.Helper()
+
+				if tc.want == "" {
+					require.NoError(t, err)
+
+					return
+				}
+
+				require.True(t, apierrors.IsInvalid(err), "got %v", err)
+				assert.EqualError(t, err, kind+`.batch "`+tc.name+`" is invalid: `+field+": "+tc.want)
+			}
+
+			_, err := f.cs.BatchV1().Jobs("default").Create(ctx, job, metav1.CreateOptions{})
+			check("Job", "spec.template.spec.restartPolicy", err)
+
+			_, err = f.cs.BatchV1().CronJobs("default").Create(ctx, cron, metav1.CreateOptions{})
+			check("CronJob", "spec.jobTemplate.spec.template.spec.restartPolicy", err)
+		})
+	}
+}

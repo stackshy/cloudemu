@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -61,7 +62,7 @@ func standaloneCRUD(kind subResourceKind) bool {
 const subResourceMaxDepth = 3
 
 // serveSubResource routes a request addressing one load-balancer sub-resource
-// collection or child. Registered before any whole-LB handler runs.
+// collection or child.
 func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if azurearm.TooDeep(w, r, rp, subResourceMaxDepth) {
 		return
@@ -101,7 +102,7 @@ func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *a
 func (h *Handler) listSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind subResourceKind) {
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "load balancer not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "load balancer not found"))
 		return
 	}
 
@@ -113,7 +114,7 @@ func (h *Handler) listSubResource(w http.ResponseWriter, r *http.Request, rp *az
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	members := h.poolMembers(r.Context(), rp.Subscription)
+	members := poolMembers(lb)
 
 	azurearm.WriteJSON(w, http.StatusOK, subResourceListResult{Value: listChildren(lbID, lb, kind, members)})
 }
@@ -123,11 +124,11 @@ func (h *Handler) listSubResource(w http.ResponseWriter, r *http.Request, rp *az
 func (h *Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind subResourceKind) {
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "load balancer not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "load balancer not found"))
 		return
 	}
 
-	lb, err := az.GetAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	lb, err := az.GetAzureLoadBalancerChild(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -135,13 +136,7 @@ func (h *Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	child, found := findChild(lbID, lb, kind, rp.SubResourceName, h.poolMembers(r.Context(), rp.Subscription))
-	if !found {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			rp.SubResource+" "+rp.SubResourceName+" not found")
-
-		return
-	}
+	child, _ := findChild(lbID, lb, kind, rp.SubResourceName, poolMembers(lb))
 
 	azurearm.WriteJSON(w, http.StatusOK, child)
 }
@@ -159,8 +154,7 @@ func (h *Handler) putSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"load balancers are not supported by this driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancers are not supported by this driver"))
 
 		return
 	}
@@ -169,7 +163,7 @@ func (h *Handler) putSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	switch kind {
 	case kindBackendAddressPools:
-		h.putBackendPool(w, r, rp, az, lbID)
+		putBackendPool(w, r, rp, az, lbID)
 	case kindInboundNatRules:
 		putNatRule(w, r, rp, az, lbID)
 	case kindUnknown, kindFrontendIPConfigurations, kindLoadBalancingRules, kindProbes, kindOutboundRules:
@@ -177,7 +171,7 @@ func (h *Handler) putSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 	}
 }
 
-func (h *Handler) putBackendPool(
+func putBackendPool(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, az lbdriver.AzureLoadBalancers, lbID string,
 ) {
 	var body backendPoolJSON
@@ -192,9 +186,9 @@ func (h *Handler) putBackendPool(
 	}
 
 	child, found := findChild(lbID, lb, kindBackendAddressPools, rp.SubResourceName,
-		h.poolMembers(r.Context(), rp.Subscription))
+		poolMembers(lb))
 	if !found {
-		azurearm.WriteError(w, http.StatusInternalServerError, "InternalError", "backend address pool not found after create")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, "backend address pool not found after create"))
 		return
 	}
 
@@ -222,7 +216,7 @@ func putNatRule(
 
 	child, found := findChild(lbID, lb, kindInboundNatRules, rp.SubResourceName, nil)
 	if !found {
-		azurearm.WriteError(w, http.StatusInternalServerError, "InternalError", "inbound NAT rule not found after create")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, "inbound NAT rule not found after create"))
 		return
 	}
 
@@ -241,7 +235,7 @@ func (h *Handler) deleteSubResource(w http.ResponseWriter, r *http.Request, rp *
 
 	az, ok := h.azureLB()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "load balancer not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "load balancer not found"))
 		return
 	}
 

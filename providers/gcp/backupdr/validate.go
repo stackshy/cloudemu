@@ -2,12 +2,14 @@ package backupdr
 
 import (
 	"hash/fnv"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
 
@@ -104,6 +106,10 @@ var mutableFields = map[string]bool{
 // validateCreate checks a create request: the vault id and the required
 // retention duration, plus every optional enum/timestamp the caller supplied.
 func validateCreate(cfg *bdrdriver.BackupVaultConfig) error {
+	if cfg.ID == "" {
+		return gcperr.MissingID("backupVaults")
+	}
+
 	if cfg.Location == "" || cfg.Location == anyLocation {
 		return cerrors.New(cerrors.InvalidArgument, "a concrete location is required")
 	}
@@ -310,13 +316,13 @@ func applyMask(v *bdrdriver.BackupVault, cfg *bdrdriver.BackupVaultConfig, field
 	setters := map[string]func(){
 
 		fieldDescription:   func() { v.Description = cfg.Description },
-		fieldLabels:        func() { v.Labels = cloneStrMap(cfg.Labels) },
-		fieldAnnotations:   func() { v.Annotations = cloneStrMap(cfg.Annotations) },
+		fieldLabels:        func() { v.Labels = maps.Clone(cfg.Labels) },
+		fieldAnnotations:   func() { v.Annotations = maps.Clone(cfg.Annotations) },
 		fieldRetention:     func() { v.BackupMinimumEnforcedRetentionDuration = cfg.BackupMinimumEnforcedRetentionDuration },
 		fieldInheritance:   func() { v.BackupRetentionInheritance = cfg.BackupRetentionInheritance },
 		fieldEffectiveTime: func() { v.EffectiveTime = cfg.EffectiveTime },
 		fieldAccess:        func() { v.AccessRestriction = defaultAccessRestriction(cfg.AccessRestriction) },
-		fieldEncryptionCfg: func() { v.EncryptionConfig = cloneEncryption(cfg.EncryptionConfig) },
+		fieldEncryptionCfg: func() { v.EncryptionConfig = cfg.EncryptionConfig.Clone() },
 	}
 
 	for f := range fields {

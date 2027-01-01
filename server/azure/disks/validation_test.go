@@ -79,6 +79,23 @@ func TestSDKDiskValidation(t *testing.T) {
 		t.Errorf("empty disk without size: want InvalidParameter, got %v", err)
 	}
 
+	noLocation := diskBody("Premium_LRS", 8, armcompute.DiskCreateOptionEmpty)
+	noLocation.Location = nil
+
+	if err := create("nolocation", noLocation); code(err) != "LocationRequired" {
+		t.Errorf("disk without location: want LocationRequired, got %v", err)
+	}
+
+	if err := create("bogusoption", diskBody("Premium_LRS", 8, "Bogus")); code(err) != "InvalidParameter" {
+		t.Errorf("bogus createOption: want InvalidParameter, got %v", err)
+	}
+
+	for _, name := range []string{"nolocation", "bogusoption"} {
+		if _, err := client.Get(ctx, "rg-1", name, nil); code(err) != "ResourceNotFound" {
+			t.Errorf("refused disk %s: want ResourceNotFound, got %v", name, err)
+		}
+	}
+
 	if err := create("ok", diskBody("Premium_LRS", 8, armcompute.DiskCreateOptionEmpty)); code(err) != "InvalidParameter" {
 		t.Errorf("shrink 16->8: want InvalidParameter, got %v", err)
 	}
@@ -93,6 +110,15 @@ func TestSDKDiskValidation(t *testing.T) {
 
 	if g, err := client.Get(ctx, "rg-1", "lower", nil); err != nil || *g.SKU.Name != armcompute.DiskStorageAccountTypesStandardLRS {
 		t.Errorf("sku not normalized: %v %v", g.SKU, err)
+	}
+
+	if err := create("loweroption", diskBody("Premium_LRS", 8, "empty")); err != nil {
+		t.Fatalf("lower-case createOption: %v", err)
+	}
+
+	if g, err := client.Get(ctx, "rg-1", "loweroption", nil); err != nil ||
+		*g.Properties.CreationData.CreateOption != armcompute.DiskCreateOptionEmpty {
+		t.Errorf("createOption not normalized: %+v %v", g.Properties, err)
 	}
 
 	got, err := client.Get(ctx, "rg-1", "ok", nil)

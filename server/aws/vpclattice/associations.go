@@ -117,8 +117,13 @@ func (h *Handler) listSNVpcAssocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, as, snVpcToWire)
+	writeItems(w, r, as, snVpcPosition, snVpcToWire)
 }
+
+// snVpcPosition orders the associations by id.
+//
+//nolint:gocritic // hugeParam: the signature is fixed by pagination.
+func snVpcPosition(a driver.SNVpcAssociation) []string { return []string{a.ID} }
 
 func (h *Handler) serveSNVpcEndpointAssociations(w http.ResponseWriter, r *http.Request, rest []string) {
 	if len(rest) != 0 || r.Method != http.MethodGet {
@@ -134,7 +139,7 @@ func (h *Handler) serveSNVpcEndpointAssociations(w http.ResponseWriter, r *http.
 		return
 	}
 
-	writeItems(w, r, as, snVpcToWire)
+	writeItems(w, r, as, snVpcPosition, snVpcToWire)
 }
 
 // --- SN ↔ Service ---
@@ -229,7 +234,7 @@ func (h *Handler) listSNSvcAssocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, as, snSvcToWire)
+	writeItems(w, r, as, func(v driver.SNServiceAssociation) []string { return []string{v.ID} }, snSvcToWire)
 }
 
 // --- SN ↔ Resource ---
@@ -323,5 +328,5 @@ func (h *Handler) listSNResAssocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, as, snResToWire)
+	writeItems(w, r, as, func(v driver.SNResourceAssociation) []string { return []string{v.ID} }, snResToWire)
 }

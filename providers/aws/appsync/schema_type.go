@@ -46,29 +46,28 @@ func (m *Mock) mutateSchema(apiID string, fn schemaEdit) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		s := &gqlschema.Schema{}
 
-	s := &gqlschema.Schema{}
-
-	if ad.schemaSet {
-		if s, err = ad.parsed(); err != nil {
-			return err
+		if ad.schemaSet {
+			if s, err = ad.parsed(); err != nil {
+				return err
+			}
 		}
-	}
 
-	if ferr := fn(ad, s); ferr != nil {
-		return ferr
-	}
+		if ferr := fn(ad, s); ferr != nil {
+			return ferr
+		}
 
-	ad.schemaSDL = s.SDL()
-	ad.schemaSet = true
+		ad.schemaSDL = s.SDL()
+		ad.schemaSet = true
 
-	if ad.schemaStatus.Status == "" {
-		ad.schemaStatus = driver.SchemaStatus{Status: driver.SchemaSuccess, Details: schemaCreated}
-	}
+		if ad.schemaStatus.Status == "" {
+			ad.schemaStatus = driver.SchemaStatus{Status: driver.SchemaSuccess, Details: schemaCreated}
+		}
 
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) typeOut(apiID string, s *gqlschema.Schema, d *gqlschema.Definition, format string) (driver.Type, error) {
@@ -132,9 +131,6 @@ func (m *Mock) GetType(_ context.Context, apiID, name, format string) (*driver.T
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	s, def, err := ad.lookupType(name)
 	if err != nil {
 		return nil, err
@@ -145,7 +141,7 @@ func (m *Mock) GetType(_ context.Context, apiID, name, format string) (*driver.T
 	return &out, err
 }
 
-// lookupType finds a type in the stored schema; the caller holds ad.mu.
+// lookupType finds a type in the stored schema.
 func (ad *apiData) lookupType(name string) (*gqlschema.Schema, *gqlschema.Definition, error) {
 	if !ad.schemaSet {
 		return nil, nil, notFound("Type %q not found: the API has no schema", name)
@@ -242,9 +238,6 @@ func (m *Mock) ListTypes(_ context.Context, apiID, format string, page driver.Pa
 	if err != nil {
 		return nil, "", err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	if !ad.schemaSet {
 		return []driver.Type{}, "", nil

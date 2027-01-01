@@ -15,13 +15,14 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func newGAPIC(t *testing.T) *gapic.CloudRedisClient {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("demo"))))
 	t.Cleanup(ts.Close)
 
 	c, err := gapic.NewCloudRedisRESTClient(context.Background(),

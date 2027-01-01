@@ -3,13 +3,10 @@ package gcs
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
-
-// statusClientClosedRequest is what GCS answers to a canceled resumable upload.
-const statusClientClosedRequest = 499
 
 // uploadAttrs maps insert-time object metadata to driver attributes.
 func uploadAttrs(meta *uploadMetadata) *storagedriver.GCSObjectAttrs {
@@ -32,21 +29,6 @@ func uploadAttrs(meta *uploadMetadata) *storagedriver.GCSObjectAttrs {
 	return attrs
 }
 
-// cancelResumable drops a resumable session (DELETE on the session URI).
-func (h *Handler) cancelResumable(w http.ResponseWriter, sessionID string) {
-	h.resumableMu.Lock()
-	_, ok := h.resumable[sessionID]
-	delete(h.resumable, sessionID)
-	h.resumableMu.Unlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, "notFound", "resumable upload session not found")
-		return
-	}
-
-	w.WriteHeader(statusClientClosedRequest)
-}
-
 // withRetentionPatch decodes the retention field of an object patch: null or an
 // empty object removes the configuration.
 func withRetentionPatch(upd *storagedriver.GCSObjectUpdate, raw json.RawMessage, override bool) error {
@@ -56,7 +38,7 @@ func withRetentionPatch(upd *storagedriver.GCSObjectUpdate, raw json.RawMessage,
 		return nil
 	}
 
-	var cfg *retentionConfig
+	var cfg *gcsobject.Retention
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return fmt.Errorf("invalid retention: %w", err)
 	}

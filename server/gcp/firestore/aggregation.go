@@ -1,12 +1,11 @@
 package firestore
 
 import (
-	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // runAggregationQueryRequest mirrors google.firestore.v1.RunAggregationQueryRequest:
@@ -47,7 +46,7 @@ type aggInt64 int64
 
 func (a *aggInt64) UnmarshalJSON(b []byte) error {
 	s := strings.Trim(string(b), `"`)
-	if s == "" || s == jsonNull {
+	if s == "" || s == "null" {
 		return nil
 	}
 
@@ -72,9 +71,8 @@ type aggregationResultBody struct {
 	AggregateFields map[string]value `json:"aggregateFields"`
 }
 
-// runAggregationQuery handles POST .../documents:runAggregationQuery. It runs
-// the underlying structured query, then computes COUNT/SUM/AVG over the matched
-// documents and returns a single aggregation result row.
+// runAggregationQuery handles POST .../documents:runAggregationQuery. The answer
+// is a single row.
 func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, base string) {
 	var req runAggregationQueryRequest
 
@@ -84,242 +82,54 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 
 	saq := &req.StructuredAggregationQuery
 
-	if len(saq.StructuredQuery.From) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "from clause required")
+	p, perr := parseFirestorePath(base)
+	if perr != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", perr.Error())
 		return
 	}
 
-	if len(saq.Aggregations) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "at least one aggregation required")
-		return
-	}
+	aggregations := driverAggregations(saq.Aggregations)
 
-	aliases := aggregateAliases(saq.Aggregations)
-	if aerr := h.validateAggregations(saq.Aggregations, aliases); aerr != nil {
-		aerr.write(w)
-		return
-	}
-
-	docs, err := h.aggregationMatches(r, base, &saq.StructuredQuery)
+	res, err := h.docs.RunAggregationQuery(r.Context(), driverQuery(p, &saq.StructuredQuery), aggregations)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	fields, err := computeAggregates(saq.Aggregations, aliases, docs)
-	if err != nil {
-		writeErr(w, err)
-		return
+	fields := make(map[string]value, len(res.Values))
+	for i, v := range res.Values {
+		fields[aggregations[i].Alias] = goValueToFirestore(v)
 	}
 
 	writeJSON(w, http.StatusOK, []aggregationResponseEntry{{
 		Result:   aggregationResultBody{AggregateFields: fields},
-		ReadTime: h.readTime(),
+		ReadTime: wireTime(res.ReadTime),
 	}})
 }
 
-// aggregationMatches resolves the underlying structured query to the set of
-// documents the aggregates run over: it applies the where clause plus the
-// non-select shaping (order/cursor/offset/limit). Select is intentionally
-// skipped so the aggregated fields survive. A never-written collection has no
-// driver table; real Firestore aggregates to zero rows rather than erroring, so
-// NotFound is treated as an empty match.
-func (h *Handler) aggregationMatches(r *http.Request, base string, q *structuredQuery) ([]map[string]any, error) {
-	p, perr := parseFirestorePath(base)
-	if perr != nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, perr.Error())
-	}
-
-	if aerr := validateQuery(q); aerr != nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, aerr.msg)
-	}
-
-	if aerr := validateNameRefs(q, p); aerr != nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, aerr.msg)
-	}
-
-	node, ferr := buildFilterNode(q.Where)
-	if ferr != nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, cerrors.Message(ferr))
-	}
-
-	// A collection-group aggregation (allDescendants) counts/sums across every
-	// collection with the given id at any depth, not just the one directly under
-	// the parent; otherwise it scans the single collection under the parent.
-	var (
-		items []map[string]any
-		serr  error
-	)
-
-	if q.From[0].AllDescendants {
-		items, serr = h.scanCollectionGroup(r.Context(), p, q.From[0].CollectionID)
-	} else {
-		p.collection = joinPath(p.parentPath(), q.From[0].CollectionID)
-		p.documentID = ""
-		items, serr = h.scanCollectionItems(r.Context(), p.tableKey())
-		items = tagItems(items, p.collection)
-	}
-
-	if serr != nil {
-		return nil, serr
-	}
-
-	matched, merr := filterDocuments(items, node)
-	if merr != nil {
-		return nil, merr
-	}
-
-	shape := *q
-	shape.Select = nil
-
-	return shapeResults(matched, &shape), nil
-}
-
-// computeAggregates evaluates every aggregation against the matched documents,
-// keyed by its name in aliases.
-func computeAggregates(aggs []aggregation, aliases []string, docs []map[string]any) (map[string]value, error) {
-	out := make(map[string]value, len(aggs))
-
-	for i := range aggs {
-		v, err := computeOne(aggs[i], docs)
-		if err != nil {
-			return nil, err
-		}
-
-		out[aliases[i]] = v
-	}
-
-	return out, nil
-}
-
-// aggregateAliases returns the result name of every aggregation: its alias, or
-// "field_<n>" where n counts the aggregations without one.
-func aggregateAliases(aggs []aggregation) []string {
-	aliases := make([]string, 0, len(aggs))
+// driverAggregations decodes the aggregations of a request. One that sets no
+// operator keeps the zero kind, which the driver refuses. One without an alias
+// is named "field_<n>", where n counts those without one.
+func driverAggregations(in []aggregation) []dbdriver.FirestoreAggregation {
+	out := make([]dbdriver.FirestoreAggregation, len(in))
 	unnamed := 0
 
-	for i := range aggs {
-		alias := aggs[i].Alias
-		if alias == "" {
+	for i := range in {
+		switch a := &in[i]; {
+		case a.Count != nil:
+			out[i] = dbdriver.FirestoreAggregation{Kind: dbdriver.FirestoreCount, UpTo: (*int64)(a.Count.UpTo)}
+		case a.Sum != nil:
+			out[i] = dbdriver.FirestoreAggregation{Kind: dbdriver.FirestoreSum, Path: a.Sum.Field.FieldPath}
+		case a.Avg != nil:
+			out[i] = dbdriver.FirestoreAggregation{Kind: dbdriver.FirestoreAvg, Path: a.Avg.Field.FieldPath}
+		}
+
+		out[i].Alias = in[i].Alias
+		if out[i].Alias == "" {
 			unnamed++
-			alias = "field_" + strconv.Itoa(unnamed)
-		}
-
-		aliases = append(aliases, alias)
-	}
-
-	return aliases
-}
-
-func computeOne(a aggregation, docs []map[string]any) (value, error) {
-	switch {
-	case a.Count != nil:
-		return countValue(a.Count, len(docs)), nil
-	case a.Sum != nil:
-		return sumValue(a.Sum.Field.FieldPath, docs), nil
-	case a.Avg != nil:
-		return avgValue(a.Avg.Field.FieldPath, docs), nil
-	default:
-		return value{}, cerrors.New(cerrors.InvalidArgument, "aggregation must set one of count/sum/avg")
-	}
-}
-
-// countValue returns the matched-document count, capped at UpTo when the client
-// supplied a count(up_to) bound.
-func countValue(c *countAgg, n int) value {
-	if c.UpTo != nil {
-		if cap64 := int64(*c.UpTo); int64(n) > cap64 {
-			n = int(cap64)
+			out[i].Alias = "field_" + strconv.Itoa(unnamed)
 		}
 	}
 
-	return intValue(int64(n))
-}
-
-// sumValue sums the numeric values of a field across the documents, ignoring
-// documents where the field is absent or non-numeric. It returns an integer
-// when every summand is an integer and the total fits int64, otherwise a double
-// (NaN if any value is NaN). An empty numeric set sums to integer 0, matching
-// real Firestore.
-func sumValue(path string, docs []map[string]any) value {
-	var (
-		intSum   big.Int // exact, so only the final total can overflow int64
-		floatSum float64
-		sawFloat bool
-	)
-
-	for _, d := range docs {
-		switch v := resolveField(d, path).(type) {
-		case int64:
-			intSum.Add(&intSum, big.NewInt(v))
-		case float64:
-			floatSum += v
-			sawFloat = true
-		}
-	}
-
-	if !sawFloat && intSum.IsInt64() {
-		return intValue(intSum.Int64())
-	}
-
-	total, _ := intSum.Float64()
-
-	return doubleValue(total + floatSum)
-}
-
-// avgValue averages the numeric values of a field. It returns a double, or null
-// when no document has a numeric value for the field (matching Firestore, whose
-// average over an empty numeric set is NULL rather than 0).
-func avgValue(path string, docs []map[string]any) value {
-	var sum float64
-
-	count := 0
-
-	for _, d := range docs {
-		f, ok := numericField(d, path)
-		if !ok {
-			continue
-		}
-
-		sum += f
-		count++
-	}
-
-	if count == 0 {
-		return nullValue()
-	}
-
-	return doubleValue(sum / float64(count))
-}
-
-// numericField resolves a document field to a float, reporting whether the
-// stored value was numeric.
-func numericField(item map[string]any, path string) (f float64, ok bool) {
-	switch v := resolveField(item, path).(type) {
-	case int64:
-		return float64(v), true
-	case float64:
-		return v, true
-	default:
-		return 0, false
-	}
-}
-
-func intValue(n int64) value {
-	s := strconv.FormatInt(n, 10)
-
-	return value{IntegerValue: &s}
-}
-
-func doubleValue(f float64) value {
-	return value{DoubleValue: &f}
-}
-
-// nullValueName is the sentinel Firestore uses for a NullValue field.
-const nullValueName = "NULL_VALUE"
-
-func nullValue() value {
-	s := nullValueName
-
-	return value{NullValue: &s}
+	return out
 }

@@ -2,17 +2,18 @@
 // (Microsoft.LoadTestService/loadTests). Real armloadtesting LoadTestsClient
 // requests hit this handler the same way they hit management.azure.com.
 //
-// Every operation is synchronous (sync-200/201): CreateOrUpdate and Delete
-// complete in-line, so there is no long-running-operation plumbing to wire.
+// Every operation finishes in-line: writes answer sync-200/201, a delete 202
+// with the poll URL of the finished operation.
 package loadtesting
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 )
 
 const (
@@ -21,31 +22,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal load-testing backend the handler needs.
-// *loadtesting.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in loadtesting.Input) (loadtesting.LoadTest, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (loadtesting.LoadTest, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]loadtesting.LoadTest, error)
-	ListBySubscription(ctx context.Context, sub string) ([]loadtesting.LoadTest, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.LoadTestService/loadTests ARM requests.
 type Handler struct {
-	store Store
+	store driver.LoadTests
 }
 
 // New returns a load-testing handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.LoadTests) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a loadTests ARM URL. The provider and type
+// claims reports whether r targets a loadTests ARM URL. The provider and type
 // are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -55,10 +45,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -83,19 +78,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every load test under sub/rg so a resource-group
-// delete cascades into its load tests (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -104,7 +93,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := loadtesting.Input{
+	in := driver.Input{
 		Location:   req.Location,
 		Tags:       req.Tags,
 		Identity:   toDriverIdentity(req.Identity),
@@ -157,8 +146,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *loadtesting.LoadTest, req *loadTestRequest) loadtesting.Input {
-	in := loadtesting.Input{
+func mergePatch(existing *driver.LoadTest, req *loadTestRequest) driver.Input {
+	in := driver.Input{
 		Location:    existing.Location,
 		Tags:        existing.Tags,
 		Description: existing.Description,
@@ -196,30 +185,22 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The armloadtesting client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	azurearm.WriteAsyncDelete(w, r)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []loadtesting.LoadTest
+		items []driver.LoadTest
 		err   error
 	)
 
@@ -252,7 +233,7 @@ func descriptionOf(p *propertiesRequest) *string {
 }
 
 // encryptionOf returns the driver encryption from a properties block, or nil.
-func encryptionOf(p *propertiesRequest) *loadtesting.Encryption {
+func encryptionOf(p *propertiesRequest) *driver.Encryption {
 	if p == nil {
 		return nil
 	}
@@ -263,17 +244,17 @@ func encryptionOf(p *propertiesRequest) *loadtesting.Encryption {
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity, so a PATCH that omits identity preserves it. Only the type and the
 // user-assigned id keys are carried; the mock re-mints the ids deterministically.
-func identityInputFrom(in *loadtesting.Identity) *loadtesting.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &loadtesting.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]loadtesting.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = loadtesting.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

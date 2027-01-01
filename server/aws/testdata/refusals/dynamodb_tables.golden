@@ -1,0 +1,104 @@
+== create table short name
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"1 validation error detected: Value 'ab' at 'tableName' failed to satisfy constraint: Member must have length greater than or equal to 3","__type":"ValidationException"}
+== create table long name
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"1 validation error detected: Value 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' at 'tableName' failed to satisfy constraint: Member must have length less than or equal to 255","__type":"ValidationException"}
+== create table name
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"1 validation error detected: Value 'a b c' at 'tableName' failed to satisfy constraint: Member must satisfy regular expression pattern: [a-zA-Z0-9_.-]+","__type":"ValidationException"}
+== create table key not defined
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Some index key attributes are not defined in AttributeDefinitions. Missing attributes: other","__type":"ValidationException"}
+== create table index key not defined
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Some index key attributes are not defined in AttributeDefinitions. Missing attributes: x","__type":"ValidationException"}
+== create table local index key not defined
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Some index key attributes are not defined in AttributeDefinitions. Missing attributes: x","__type":"ValidationException"}
+== create table attribute not used
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Number of attributes in KeySchema does not exactly match number of attributes defined in AttributeDefinitions","__type":"ValidationException"}
+== create table no throughput
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: ProvisionedThroughput must be specified when BillingMode is not PAY_PER_REQUEST","__type":"ValidationException"}
+== create table no read units
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"1 validation error detected: Value '0' at 'provisionedThroughput.readCapacityUnits' failed to satisfy constraint: Member must have value greater than or equal to 1","__type":"ValidationException"}
+== create table no write units
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"1 validation error detected: Value '0' at 'provisionedThroughput.writeCapacityUnits' failed to satisfy constraint: Member must have value greater than or equal to 1","__type":"ValidationException"}
+== create table throughput on demand
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST","__type":"ValidationException"}
+== create table index no throughput
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: ProvisionedThroughput must be specified when BillingMode is not PAY_PER_REQUEST","__type":"ValidationException"}
+== create table index throughput on demand
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST","__type":"ValidationException"}
+== update table no table
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"table none not found","__type":"ResourceNotFoundException"}
+== update table no table settings
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"table none not found","__type":"ResourceNotFoundException"}
+== update table no table index
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"table none not found","__type":"ResourceNotFoundException"}
+== update table index key not defined
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Some index key attributes are not defined in AttributeDefinitions. Missing attributes: x","__type":"ValidationException"}
+== update table index no throughput
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: ProvisionedThroughput must be specified when BillingMode is not PAY_PER_REQUEST","__type":"ValidationException"}
+== update table index throughput on demand
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST","__type":"ValidationException"}
+== update table index twice
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceInUseException
+{"Message":"index by-x already exists","__type":"ResourceInUseException"}
+== update table index missing
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"index none not found","__type":"ResourceNotFoundException"}
+== update table throughput on demand
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST","__type":"ValidationException"}
+== update table to on demand with throughput
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST","__type":"ValidationException"}
+== update table to provisioned without throughput
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"One or more parameter values were invalid: ProvisionedThroughput must be specified when BillingMode is not PAY_PER_REQUEST","__type":"ValidationException"}
+== update table negative units
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"1 validation error detected: Value '-1' at 'provisionedThroughput.readCapacityUnits' failed to satisfy constraint: Member must have value greater than or equal to 1","__type":"ValidationException"}
+== stream unknown
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"stream arn:aws:dynamodb:us-east-1:123456789012:table/none/stream/2026-01-01T00:00:00.000 not found","__type":"ResourceNotFoundException"}

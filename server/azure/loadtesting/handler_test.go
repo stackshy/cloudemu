@@ -155,10 +155,10 @@ func TestWireLifecycle(t *testing.T) {
 		t.Errorf("second PUT drifted dataPlaneURI")
 	}
 
-	// DELETE -> 200, then idempotent 204.
+	// DELETE -> 204, also on a retry. This mock records no operation.
 	status, _ = do(t, srv, http.MethodDelete, path, "")
-	if status != http.StatusOK {
-		t.Errorf("DELETE status = %d, want 200", status)
+	if status != http.StatusNoContent {
+		t.Errorf("DELETE status = %d, want 204", status)
 	}
 
 	status, _ = do(t, srv, http.MethodDelete, path, "")

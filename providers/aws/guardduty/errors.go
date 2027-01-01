@@ -7,25 +7,16 @@ import (
 
 // notFound builds a ResourceNotFoundException-tagged error.
 func notFound(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExResourceNotFound,
-		Err:       errors.Newf(errors.NotFound, format, args...),
-	}
+	return errors.NewReasonf(errors.NotFound, driver.ExResourceNotFound, format, args...)
 }
 
 // conflict builds a ConflictException-tagged error for a duplicate create.
 func conflict(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExConflict,
-		Err:       errors.Newf(errors.AlreadyExists, format, args...),
-	}
+	return errors.NewReasonf(errors.AlreadyExists, driver.ExConflict, format, args...)
 }
 
 // badRequest builds a BadRequestException-tagged error for invalid input. This
 // is the exception real GuardDuty returns for malformed or missing arguments.
 func badRequest(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExBadRequest,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExBadRequest, format, args...)
 }

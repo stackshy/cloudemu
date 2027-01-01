@@ -91,15 +91,15 @@ func (m *Mock) nodeFQDN(c *cpgdriver.Cluster, name, role string) string {
 		}
 	}
 
-	return name + "." + orDefault(c.Location, "eastus") + ".postgres.cosmos.azure.com"
+	return c.NodeFQDN(name)
 }
 
 // GetServer returns a derived node by name.
-func (m *Mock) GetServer(_ context.Context, rg, cluster, name string) (*cpgdriver.Server, error) {
+func (m *Mock) GetServer(ctx context.Context, rg, cluster, name string) (*cpgdriver.Server, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	c, ok := m.clusters.Get(clusterKey(rg, cluster))
+	c, ok := m.cluster(ctx, rg, cluster)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
@@ -117,11 +117,11 @@ func (m *Mock) GetServer(_ context.Context, rg, cluster, name string) (*cpgdrive
 }
 
 // ListServers returns the derived nodes of a cluster.
-func (m *Mock) ListServers(_ context.Context, rg, cluster string) ([]cpgdriver.Server, error) {
+func (m *Mock) ListServers(ctx context.Context, rg, cluster string) ([]cpgdriver.Server, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	c, ok := m.clusters.Get(clusterKey(rg, cluster))
+	c, ok := m.cluster(ctx, rg, cluster)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}

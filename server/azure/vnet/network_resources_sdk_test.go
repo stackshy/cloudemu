@@ -8,6 +8,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // Network watchers: one per region, create 201 / update 200, UpdateTags
@@ -15,7 +17,7 @@ import (
 func TestSDKNetworkWatchers(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	c, _ := armnetwork.NewWatchersClient("sub-1", fakeCred{}, clientOpts(ts))
+	c, _ := armnetwork.NewWatchersClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	var raw *http.Response
 
@@ -70,7 +72,7 @@ func TestSDKNetworkWatchers(t *testing.T) {
 func TestSDKDdosProtectionPlans(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	c, _ := armnetwork.NewDdosProtectionPlansClient("sub-1", fakeCred{}, clientOpts(ts))
+	c, _ := armnetwork.NewDdosProtectionPlansClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	put := func(tags map[string]*string) armnetwork.DdosProtectionPlan {
 		p, err := c.BeginCreateOrUpdate(ctx, "rg-1", "ddos", armnetwork.DdosProtectionPlan{Location: to.Ptr("eastus"), Tags: tags}, nil)
@@ -102,7 +104,7 @@ func TestSDKDdosProtectionPlans(t *testing.T) {
 func TestSDKVirtualWans(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	c, _ := armnetwork.NewVirtualWansClient("sub-1", fakeCred{}, clientOpts(ts))
+	c, _ := armnetwork.NewVirtualWansClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := c.BeginCreateOrUpdate(ctx, "rg-1", "wan", armnetwork.VirtualWAN{Location: to.Ptr("eastus")}, nil)
 	if err != nil {
@@ -132,7 +134,7 @@ func TestSDKVirtualWans(t *testing.T) {
 func TestSDKIPGroups(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	c, _ := armnetwork.NewIPGroupsClient("sub-1", fakeCred{}, clientOpts(ts))
+	c, _ := armnetwork.NewIPGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	put := func(name string, addrs ...string) (armnetwork.IPGroup, error) {
 		list := make([]*string, 0, len(addrs))
@@ -171,7 +173,7 @@ func TestSDKIPGroups(t *testing.T) {
 func TestSDKServiceEndpointPolicies(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	c, _ := armnetwork.NewServiceEndpointPoliciesClient("sub-1", fakeCred{}, clientOpts(ts))
+	c, _ := armnetwork.NewServiceEndpointPoliciesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := c.BeginCreateOrUpdate(ctx, "rg-1", "sep", armnetwork.ServiceEndpointPolicy{
 		Location: to.Ptr("eastus"),

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
@@ -47,7 +48,7 @@ func TestSDKPredefinedTags(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 
-	client, err := armresources.NewTagsClient("123456789012", fakeCred{}, &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	client, err := armresources.NewTagsClient("123456789012", sdkconfig.AzureCredential(), &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
 			cloud.ResourceManager: {Endpoint: ts.URL, Audience: "https://management.azure.com"},
 		}},

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
@@ -136,7 +137,7 @@ func decodeInto(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		writeError(w, http.StatusBadRequest, driver.ExBadRequest, "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}

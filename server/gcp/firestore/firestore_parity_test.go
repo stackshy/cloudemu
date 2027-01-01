@@ -30,7 +30,7 @@ func newParityServer(t *testing.T, opts ...config.Option) *httptest.Server {
 	t.Helper()
 
 	p := cloudemu.NewGCP(opts...)
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Firestore: p.Firestore, Storage: p.GCS, Clock: p.Clock}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Firestore: p.Firestore, Storage: p.GCS, Clock: p.Clock, Operations: p.Operations}))
 	t.Cleanup(ts.Close)
 
 	if err := p.GCS.CreateBucket(context.Background(), "exports"); err != nil {

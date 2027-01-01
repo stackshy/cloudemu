@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
@@ -14,8 +15,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // wafv2Snapshot is the full serialized state of the AWS WAFv2 mock. Every
 // memstore store holds an unexported *xxxData whose only stateful field is a
 // driver value (webACLData/ipSetData/ruleGroupData/regexSetData) or a
-// scope+raw-JSON pair (loggingConfigData), all behind a per-record mutex and
-// invisible to json.Marshal, so each store is promoted to an exported snapshot
+// scope+raw-JSON pair (loggingConfigData), all invisible to json.Marshal, so each store is promoted to an exported snapshot
 // form keyed by its composite "scope/id" (or, for logging, the ResourceArn), the
 // keys that keep the REGIONAL and CLOUDFRONT namespaces from colliding after a
 // restore. The three mutex-guarded side maps: assoc (protected-resource ARN ->
@@ -59,9 +59,9 @@ type loggingSnapshot struct {
 	Cfg   json.RawMessage `json:"cfg,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. WAFv2 is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. WAFv2 is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := wafv2Snapshot{
 		WebACLs:  m.snapshotWebACLs(),
 		IPSets:   m.snapshotIPSets(),
@@ -72,7 +72,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotSideMaps(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotWebACLs() map[string]*webACLSnapshot {
@@ -83,9 +83,7 @@ func (m *Mock) snapshotWebACLs() map[string]*webACLSnapshot {
 	out := make(map[string]*webACLSnapshot, m.webACLs.Len())
 
 	for k, d := range m.webACLs.All() {
-		d.mu.RLock()
 		out[k] = &webACLSnapshot{ACL: d.acl}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -99,9 +97,7 @@ func (m *Mock) snapshotIPSets() map[string]*ipSetSnapshot {
 	out := make(map[string]*ipSetSnapshot, m.ipSets.Len())
 
 	for k, d := range m.ipSets.All() {
-		d.mu.RLock()
 		out[k] = &ipSetSnapshot{Set: d.set}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -115,9 +111,7 @@ func (m *Mock) snapshotRuleGroups() map[string]*ruleGroupSnapshot {
 	out := make(map[string]*ruleGroupSnapshot, m.ruleGrps.Len())
 
 	for k, d := range m.ruleGrps.All() {
-		d.mu.RLock()
 		out[k] = &ruleGroupSnapshot{Grp: d.grp}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -131,9 +125,7 @@ func (m *Mock) snapshotRegexes() map[string]*regexSetSnapshot {
 	out := make(map[string]*regexSetSnapshot, m.regexes.Len())
 
 	for k, d := range m.regexes.All() {
-		d.mu.RLock()
 		out[k] = &regexSetSnapshot{Set: d.set}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -155,24 +147,24 @@ func (m *Mock) snapshotLogCfgs() map[string]*loggingSnapshot {
 
 func (m *Mock) snapshotSideMaps(snap *wafv2Snapshot) {
 	m.assocMu.RLock()
-	snap.Assoc = m.assoc
+	snap.Assoc = maps.Clone(m.assoc)
 	m.assocMu.RUnlock()
 
 	m.policyMu.RLock()
-	snap.Policies = m.policies
+	snap.Policies = maps.Clone(m.policies)
 	m.policyMu.RUnlock()
 
 	m.apiKeyMu.RLock()
-	snap.APIKeys = m.apiKeys
+	snap.APIKeys = maps.Clone(m.apiKeys)
 	m.apiKeyMu.RUnlock()
 }
 
 // Restore rebuilds the mock's state under the original identities: every resource
 // keeps its (scope,id) composite key, ARN, and lock token, so a restore is
 // transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap wafv2Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("wafv2: parse snapshot: %w", err)
 	}
 

@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // --- wire types ---
@@ -53,6 +56,8 @@ type clusterJSON struct {
 	InstancePoolID  string               `json:"instance_pool_id,omitempty"`
 	AzureAttributes *azureAttributesJSON `json:"azure_attributes,omitempty"`
 	ClusterSource   string               `json:"cluster_source,omitempty"`
+
+	AutoterminationMinutes int32 `json:"autotermination_minutes"`
 }
 
 type clusterID struct {
@@ -144,7 +149,7 @@ func (h *DataPlaneHandler) createPool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pool, err := h.dp.CreateInstancePool(r.Context(), dbxdriver.InstancePoolConfig{
+	pool, err := h.dp.CreateInstancePool(r.Context(), scope.DataPlaneID(r.Context()), dbxdriver.InstancePoolConfig{
 		Name: in.InstancePoolName, NodeTypeID: in.NodeTypeID,
 		MinIdleInstances: in.MinIdleInstances, MaxCapacity: in.MaxCapacity,
 		IdleInstanceAutoterminationMinutes: in.IdleInstanceAutoterminationMinutes,
@@ -160,7 +165,7 @@ func (h *DataPlaneHandler) createPool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *DataPlaneHandler) getPool(w http.ResponseWriter, r *http.Request) {
-	pool, err := h.dp.GetInstancePool(r.Context(), r.URL.Query().Get("instance_pool_id"))
+	pool, err := h.dp.GetInstancePool(r.Context(), scope.DataPlaneID(r.Context()), r.URL.Query().Get("instance_pool_id"))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -171,7 +176,7 @@ func (h *DataPlaneHandler) getPool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *DataPlaneHandler) listPools(w http.ResponseWriter, r *http.Request) {
-	pools, err := h.dp.ListInstancePools(r.Context())
+	pools, err := h.dp.ListInstancePools(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -192,7 +197,7 @@ func (h *DataPlaneHandler) editPool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.dp.EditInstancePool(r.Context(), in.InstancePoolID, dbxdriver.InstancePoolConfig{
+	err := h.dp.EditInstancePool(r.Context(), scope.DataPlaneID(r.Context()), in.InstancePoolID, dbxdriver.InstancePoolConfig{
 		Name: in.InstancePoolName, NodeTypeID: in.NodeTypeID,
 		MinIdleInstances: in.MinIdleInstances, MaxCapacity: in.MaxCapacity,
 		IdleInstanceAutoterminationMinutes: in.IdleInstanceAutoterminationMinutes,
@@ -213,7 +218,7 @@ func (h *DataPlaneHandler) deletePool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.dp.DeleteInstancePool(r.Context(), in.InstancePoolID); err != nil {
+	if err := h.dp.DeleteInstancePool(r.Context(), scope.DataPlaneID(r.Context()), in.InstancePoolID); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -251,7 +256,7 @@ func (h *DataPlaneHandler) createCluster(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cluster, err := h.dp.CreateCluster(r.Context(), clusterConfig(&in))
+	cluster, err := h.dp.CreateCluster(r.Context(), scope.DataPlaneID(r.Context()), clusterConfig(&in))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -262,7 +267,7 @@ func (h *DataPlaneHandler) createCluster(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *DataPlaneHandler) getCluster(w http.ResponseWriter, r *http.Request) {
-	cluster, err := h.dp.GetCluster(r.Context(), r.URL.Query().Get("cluster_id"))
+	cluster, err := h.dp.GetCluster(r.Context(), scope.DataPlaneID(r.Context()), r.URL.Query().Get("cluster_id"))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -273,15 +278,21 @@ func (h *DataPlaneHandler) getCluster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *DataPlaneHandler) listClusters(w http.ResponseWriter, r *http.Request) {
-	clusters, err := h.dp.ListClusters(r.Context())
+	clusters, err := h.dp.ListClusters(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
 		return
 	}
 
+	pinnedOnly := queryIsTrue(r, "filter_by.is_pinned")
 	out := make([]clusterJSON, 0, len(clusters))
+
 	for i := range clusters {
+		if pinnedOnly && !clusters[i].Pinned {
+			continue
+		}
+
 		out = append(out, toClusterJSON(&clusters[i]))
 	}
 
@@ -294,7 +305,7 @@ func (h *DataPlaneHandler) editCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.dp.EditCluster(r.Context(), in.ClusterID, clusterConfig(&in)); err != nil {
+	if err := h.dp.EditCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID, clusterConfig(&in)); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -315,15 +326,15 @@ func (h *DataPlaneHandler) clusterLifecycle(w http.ResponseWriter, r *http.Reque
 
 	switch action {
 	case actDelete:
-		err = h.dp.DeleteCluster(r.Context(), in.ClusterID)
+		err = h.dp.DeleteCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	case actPermanentDelete:
-		err = h.dp.PermanentDeleteCluster(r.Context(), in.ClusterID)
+		err = h.dp.PermanentDeleteCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	case actStart:
-		err = h.dp.StartCluster(r.Context(), in.ClusterID)
+		err = h.dp.StartCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	case actRestart:
-		err = h.dp.RestartCluster(r.Context(), in.ClusterID)
+		err = h.dp.RestartCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	default:
-		dpError(w, http.StatusNotFound, "ENDPOINT_NOT_FOUND", "unknown cluster action: "+action)
+		dpWriteErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unknown cluster action: "+action))
 
 		return
 	}
@@ -359,7 +370,7 @@ func (h *DataPlaneHandler) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.dp.CreateJob(r.Context(), dbxdriver.JobConfig{Name: name, SettingsJSON: raw})
+	id, err := h.dp.CreateJob(r.Context(), scope.DataPlaneID(r.Context()), dbxdriver.JobConfig{Name: name, SettingsJSON: raw})
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -372,12 +383,12 @@ func (h *DataPlaneHandler) createJob(w http.ResponseWriter, r *http.Request) {
 func (h *DataPlaneHandler) getJob(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.URL.Query().Get("job_id"), 10, 64)
 	if err != nil {
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "invalid job_id")
+		dpWriteErr(w, cerrors.New(cerrors.InvalidArgument, "invalid job_id"))
 
 		return
 	}
 
-	job, err := h.dp.GetJob(r.Context(), id)
+	job, err := h.dp.GetJob(r.Context(), scope.DataPlaneID(r.Context()), id)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -388,7 +399,7 @@ func (h *DataPlaneHandler) getJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *DataPlaneHandler) listJobs(w http.ResponseWriter, r *http.Request) {
-	jobs, err := h.dp.ListJobs(r.Context())
+	jobs, err := h.dp.ListJobs(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -413,9 +424,9 @@ func (h *DataPlaneHandler) mutateJob(w http.ResponseWriter, r *http.Request, act
 
 	var err error
 	if action == actReset {
-		err = h.dp.ResetJob(r.Context(), in.JobID, cfg)
+		err = h.dp.ResetJob(r.Context(), scope.DataPlaneID(r.Context()), in.JobID, cfg)
 	} else {
-		err = h.dp.UpdateJob(r.Context(), in.JobID, cfg)
+		err = h.dp.UpdateJob(r.Context(), scope.DataPlaneID(r.Context()), in.JobID, cfg)
 	}
 
 	if err != nil {
@@ -433,7 +444,7 @@ func (h *DataPlaneHandler) deleteJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.dp.DeleteJob(r.Context(), in.JobID); err != nil {
+	if err := h.dp.DeleteJob(r.Context(), scope.DataPlaneID(r.Context()), in.JobID); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -448,7 +459,7 @@ func (h *DataPlaneHandler) runJobNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	runID, err := h.dp.RunJobNow(r.Context(), in.JobID)
+	runID, err := h.dp.RunJobNow(r.Context(), scope.DataPlaneID(r.Context()), in.JobID)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -462,7 +473,7 @@ func (h *DataPlaneHandler) runJobNow(w http.ResponseWriter, r *http.Request) {
 
 func (h *DataPlaneHandler) servePermissions(w http.ResponseWriter, r *http.Request, parts []string) {
 	if len(parts) < minPermissionsSegs {
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "permissions path needs object type and id")
+		dpWriteErr(w, cerrors.New(cerrors.InvalidArgument, "permissions path needs object type and id"))
 
 		return
 	}
@@ -482,7 +493,7 @@ func (h *DataPlaneHandler) servePermissions(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *DataPlaneHandler) getPermissions(w http.ResponseWriter, r *http.Request, objectType, objectID string) {
-	perms, err := h.dp.GetPermissions(r.Context(), objectType, objectID)
+	perms, err := h.dp.GetPermissions(r.Context(), scope.DataPlaneID(r.Context()), objectType, objectID)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -506,9 +517,9 @@ func (h *DataPlaneHandler) writePermissions(w http.ResponseWriter, r *http.Reque
 	)
 
 	if merge {
-		perms, err = h.dp.UpdatePermissions(r.Context(), objectType, objectID, acl)
+		perms, err = h.dp.UpdatePermissions(r.Context(), scope.DataPlaneID(r.Context()), objectType, objectID, acl)
 	} else {
-		perms, err = h.dp.SetPermissions(r.Context(), objectType, objectID, acl)
+		perms, err = h.dp.SetPermissions(r.Context(), scope.DataPlaneID(r.Context()), objectType, objectID, acl)
 	}
 
 	if err != nil {
@@ -537,6 +548,7 @@ func clusterConfig(in *clusterJSON) dbxdriver.ClusterConfig {
 		NodeTypeID: in.NodeTypeID, NumWorkers: in.NumWorkers,
 		RuntimeEngine: in.RuntimeEngine, CustomTags: in.CustomTags,
 		PolicyID: in.PolicyID, InstancePoolID: in.InstancePoolID,
+		AutoterminationMinutes: in.AutoterminationMinutes,
 	}
 	if in.Autoscale != nil {
 		cfg.AutoscaleMin = in.Autoscale.MinWorkers
@@ -556,6 +568,7 @@ func toClusterJSON(c *dbxdriver.Cluster) clusterJSON {
 		NodeTypeID: c.NodeTypeID, State: c.State, NumWorkers: c.NumWorkers,
 		RuntimeEngine: c.RuntimeEngine, CustomTags: c.CustomTags,
 		PolicyID: c.PolicyID, InstancePoolID: c.InstancePoolID, ClusterSource: c.ClusterSource,
+		AutoterminationMinutes: c.AutoterminationMinutes,
 	}
 	if c.AutoscaleMax > 0 {
 		out.Autoscale = &autoscaleJSON{MinWorkers: c.AutoscaleMin, MaxWorkers: c.AutoscaleMax}
@@ -610,7 +623,7 @@ func readJobSettings(w http.ResponseWriter, r *http.Request) (raw []byte, name s
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		dpError(w, http.StatusBadRequest, "MALFORMED_REQUEST", "read body: "+err.Error())
+		dpWriteErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonDatabricksMalformedRequest, "read body: "+err.Error()))
 
 		return nil, "", false
 	}

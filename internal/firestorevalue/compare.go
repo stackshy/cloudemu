@@ -6,27 +6,19 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
 )
 
-// A map holding vectorTypeKey with the value vectorTypeName is a vector, with
-// its elements in the array vectorElementsKey.
+// The value types in the order Firestore sorts them.
 const (
-	vectorTypeKey     = "__type__"
-	vectorTypeName    = "__vector__"
-	vectorElementsKey = "value"
-)
-
-// typeRank is the position of a value type in Firestore's value type order.
-type typeRank int
-
-const (
-	rankNull typeRank = iota
+	rankNull = iota
 	rankBool
+	rankNaN
 	rankNumber
-	rankTimestamp
+	rankTime
 	rankString
 	rankBytes
 	rankReference
@@ -36,93 +28,116 @@ const (
 	rankMap
 )
 
-// SameType reports whether a and b are of one type in Firestore's value type
-// order, where integers and doubles are both numbers. A range filter only
-// matches values of the type of its operand.
-func SameType(a, b any) bool { return rankOf(a) == rankOf(b) }
+// A map holding VectorTypeKey with the value VectorTypeName is a vector, the
+// one use of a reserved field name a client may store. Its elements are under
+// vectorElementsKey.
+const (
+	VectorTypeKey     = "__type__"
+	VectorTypeName    = "__vector__"
+	vectorElementsKey = "value"
+)
 
-// Compare orders two document values the way Firestore does and returns -1, 0
-// or 1: first by type, then by the rule of that type. A value of a type
-// Firestore does not have compares as its text, which is how it is returned to
-// clients.
+// Compare orders two stored field values as Firestore does: first by type
+// (null, boolean, number, timestamp, string, bytes, reference, geo point,
+// array, vector, map), then by value. NaN sorts before every other number, a timestamp
+// by its instant, arrays and maps element by element. A Go value of another
+// type compares as the string it is written as on the wire.
 func Compare(a, b any) int {
-	if c := cmp.Compare(rankOf(a), rankOf(b)); c != 0 {
-		return c
+	ra, a := rank(a)
+	rb, b := rank(b)
+
+	if ra != rb {
+		return cmp.Compare(ra, rb)
 	}
 
-	switch a := a.(type) {
-	case nil:
-		return 0
-	case []any:
-		return compareArrays(a, b)
-	case map[string]any:
-		return compareMaps(a, b)
+	switch ra {
+	case rankBool:
+		return compareBools(a.(bool), b.(bool)) //nolint:forcetypeassert // rank checked the type
+	case rankNumber:
+		return compareNumbers(a, b)
+	case rankTime:
+		return a.(time.Time).Compare(b.(time.Time)) //nolint:forcetypeassert // rank checked the type
+	case rankString:
+		return strings.Compare(a.(string), b.(string)) //nolint:forcetypeassert // rank checked the type
+	case rankBytes:
+		return bytes.Compare(a.([]byte), b.([]byte)) //nolint:forcetypeassert // rank checked the type
+	}
+
+	return compareComposite(ra, a, b)
+}
+
+func compareComposite(place int, a, b any) int {
+	switch place {
+	case rankReference:
+		return slices.Compare(segments(a), segments(b))
+	case rankGeoPoint:
+		pa, pb := a.(GeoPoint), b.(GeoPoint) //nolint:forcetypeassert // rank checked the type
+
+		return cmp.Or(cmp.Compare(pa.Latitude, pb.Latitude), cmp.Compare(pa.Longitude, pb.Longitude))
+	case rankArray:
+		return slices.CompareFunc(a.([]any), b.([]any), Compare) //nolint:forcetypeassert // rank checked the type
+	case rankVector:
+		return compareVectors(a.(map[string]any), b.(map[string]any)) //nolint:forcetypeassert // rank checked the type
+	case rankMap:
+		return compareMaps(a.(map[string]any), b.(map[string]any)) //nolint:forcetypeassert // rank checked the type
 	default:
-		return compareScalars(a, b)
+		return 0
 	}
 }
 
-func rankOf(v any) typeRank {
-	switch v := v.(type) {
+// rank returns the place of v's type and v in the one Go type Compare reads
+// for it.
+func rank(v any) (place int, val any) {
+	switch x := v.(type) {
 	case nil:
-		return rankNull
-	case []any:
-		return rankArray
-	case map[string]any:
-		if v[vectorTypeKey] == vectorTypeName {
-			return rankVector
+		return rankNull, nil
+	case bool:
+		return rankBool, x
+	case int:
+		return rankNumber, int64(x)
+	case int32:
+		return rankNumber, int64(x)
+	case int64:
+		return rankNumber, x
+	case float64:
+		if math.IsNaN(x) {
+			return rankNaN, nil
 		}
 
-		return rankMap
-	default:
-		return scalarRank(v)
+		return rankNumber, x
+	case string:
+		return rankString, x
 	}
+
+	return rankTyped(v)
 }
 
-func scalarRank(v any) typeRank {
-	switch v.(type) {
-	case bool:
-		return rankBool
-	case int, int32, int64, float64:
-		return rankNumber
+func rankTyped(v any) (place int, val any) {
+	switch x := v.(type) {
 	case time.Time:
-		return rankTimestamp
+		return rankTime, x
 	case []byte:
-		return rankBytes
+		return rankBytes, x
 	case Reference:
-		return rankReference
-	case GeoPoint, *GeoPoint:
-		return rankGeoPoint
+		return rankReference, x
+	case GeoPoint:
+		return rankGeoPoint, x
+	case *GeoPoint:
+		if x == nil {
+			return rankNull, nil
+		}
+
+		return rankGeoPoint, *x
+	case []any:
+		return rankArray, x
+	case map[string]any:
+		if x[VectorTypeKey] == VectorTypeName {
+			return rankVector, x
+		}
+
+		return rankMap, x
 	default:
-		return rankString
-	}
-}
-
-// compareScalars compares two scalar values of the same rank.
-func compareScalars(a, b any) int {
-	switch a := a.(type) {
-	case bool:
-		bv, _ := b.(bool)
-
-		return compareBools(a, bv)
-	case int, int32, int64, float64:
-		return compareNumbers(a, b)
-	case time.Time:
-		bv, _ := b.(time.Time)
-
-		return a.Compare(bv)
-	case []byte:
-		bv, _ := b.([]byte)
-
-		return bytes.Compare(a, bv)
-	case Reference:
-		bv, _ := b.(Reference)
-
-		return ComparePaths(string(a), string(bv))
-	case GeoPoint, *GeoPoint:
-		return compareGeoPoints(geoPoint(a), geoPoint(b))
-	default:
-		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+		return rankString, fmt.Sprintf("%v", x)
 	}
 }
 
@@ -137,107 +152,54 @@ func compareBools(a, b bool) int {
 	}
 }
 
-// compareNumbers orders integers and doubles together by their exact value, so
-// integers above 2^53 that a double cannot tell apart stay different. NaN sorts
-// before every other number.
+// compareNumbers compares int64 and float64 values without rounding.
 func compareNumbers(a, b any) int {
-	ai, aIsInt := integer(a)
-	bi, bIsInt := integer(b)
-	af, _ := a.(float64)
-	bf, _ := b.(float64)
+	ia, aInt := a.(int64)
+	ib, bInt := b.(int64)
 
-	switch {
-	case aIsInt && bIsInt:
-		return cmp.Compare(ai, bi)
-	case aIsInt:
-		return compareIntToDouble(ai, bf)
-	case bIsInt:
-		return -compareIntToDouble(bi, af)
-	default:
-		return cmp.Compare(af, bf)
-	}
-}
-
-func integer(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int:
-		return int64(n), true
-	case int32:
-		return int64(n), true
-	case int64:
-		return n, true
-	default:
-		return 0, false
-	}
-}
-
-func compareIntToDouble(i int64, f float64) int {
-	const limit = -float64(math.MinInt64) // 2^63, the first double above every int64
-
-	switch {
-	case f >= limit:
-		return -1
-	case math.IsNaN(f) || f < -limit:
-		return 1
+	if aInt && bInt {
+		return cmp.Compare(ia, ib)
 	}
 
-	whole := math.Trunc(f)
-	if c := cmp.Compare(i, int64(whole)); c != 0 {
-		return c
+	fa, aFloat := a.(float64)
+	fb, bFloat := b.(float64)
+
+	if aFloat && bFloat {
+		return cmp.Compare(fa, fb)
 	}
 
-	return cmp.Compare(whole, f)
+	return bigFloat(a).Cmp(bigFloat(b))
 }
 
-func geoPoint(v any) GeoPoint {
-	if p, ok := v.(*GeoPoint); ok && p != nil {
-		return *p
+func bigFloat(v any) *big.Float {
+	if n, ok := v.(int64); ok {
+		return new(big.Float).SetInt64(n)
 	}
 
-	g, _ := v.(GeoPoint)
+	f, _ := v.(float64)
 
-	return g
+	return big.NewFloat(f)
 }
 
-func compareGeoPoints(a, b GeoPoint) int {
-	return cmp.Or(cmp.Compare(a.Latitude, b.Latitude), cmp.Compare(a.Longitude, b.Longitude))
+// segments splits a document reference, which sorts path segment by segment.
+func segments(v any) []string {
+	ref, _ := v.(Reference)
+
+	return strings.Split(string(ref), "/")
 }
 
-// ComparePaths orders two resource paths segment by segment, so a path sorts
-// right after its parent.
-func ComparePaths(a, b string) int {
-	return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/"))
-}
+// compareMaps compares two maps key by key in key order, each key before its
+// value; a map that is the start of the other sorts first.
+func compareMaps(a, b map[string]any) int {
+	ka, kb := slices.Sorted(maps.Keys(a)), slices.Sorted(maps.Keys(b))
 
-// compareArrays compares element by element; a prefix sorts first.
-func compareArrays(a []any, b any) int {
-	bv, _ := b.([]any)
-
-	return slices.CompareFunc(a, bv, Compare)
-}
-
-// compareMaps compares two maps or two vectors. Maps compare their fields in key
-// order, each by key and then by value; a map whose fields are a prefix of the
-// other's sorts first.
-func compareMaps(a map[string]any, b any) int {
-	bm, _ := b.(map[string]any)
-	if rankOf(a) == rankVector {
-		return compareVectors(a, bm)
-	}
-
-	ak, bk := slices.Sorted(maps.Keys(a)), slices.Sorted(maps.Keys(bm))
-
-	for i := range min(len(ak), len(bk)) {
-		if c := strings.Compare(ak[i], bk[i]); c != 0 {
-			return c
-		}
-
-		if c := Compare(a[ak[i]], bm[bk[i]]); c != 0 {
+	for i := range min(len(ka), len(kb)) {
+		if c := cmp.Or(strings.Compare(ka[i], kb[i]), Compare(a[ka[i]], b[kb[i]])); c != 0 {
 			return c
 		}
 	}
 
-	return cmp.Compare(len(ak), len(bk))
+	return cmp.Compare(len(ka), len(kb))
 }
 
 // compareVectors compares by dimension, then element by element.
@@ -245,5 +207,23 @@ func compareVectors(a, b map[string]any) int {
 	av, _ := a[vectorElementsKey].([]any)
 	bv, _ := b[vectorElementsKey].([]any)
 
-	return cmp.Or(cmp.Compare(len(av), len(bv)), compareArrays(av, bv))
+	return cmp.Or(cmp.Compare(len(av), len(bv)), slices.CompareFunc(av, bv, Compare))
+}
+
+// SameType reports whether a and b are of one type in Firestore's value type
+// order, where integers, doubles and NaN are all numbers. A range filter only
+// matches values of the type of its operand.
+func SameType(a, b any) bool {
+	ra, _ := rank(a)
+	rb, _ := rank(b)
+
+	if ra == rankNaN {
+		ra = rankNumber
+	}
+
+	if rb == rankNaN {
+		rb = rankNumber
+	}
+
+	return ra == rb
 }

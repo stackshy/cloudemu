@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -145,7 +145,7 @@ func (m *Mock) ListAgentActionGroups(_ context.Context, agentID, version string,
 		return nil, "", err
 	}
 
-	return paginate(childrenOf(m.actionGroups, versionKey(agentID, version), cloneActionGroup), page)
+	return listStore(m.actionGroups, versionKey(agentID, version)+"/", page, nil, cloneActionGroup)
 }
 
 // checkAgentVersion validates a read's version member and resolves the agent
@@ -200,23 +200,14 @@ func (m *Mock) checkActionGroupName(agentID, selfID, name string) error {
 	return nil
 }
 
-// childrenOf returns copies of the values stored under "<parent>/", sorted by
-// key.
-func childrenOf[V, T any](store interface{ All() map[string]V }, parent string, clone func(V) T) []T {
-	all := store.All()
-	keys := make([]string, 0, len(all))
+// childrenOf returns the values stored under parent+"/" in key order, each
+// copied by clone.
+func childrenOf[V, T any](store pagination.Ranger[V], parent string, clone func(V) T) []T {
+	vals, _, _ := pagination.StorePage(store, parent+"/", "", 0, nil)
 
-	for k := range all {
-		if strings.HasPrefix(k, parent+"/") {
-			keys = append(keys, k)
-		}
-	}
-
-	slices.Sort(keys)
-
-	out := make([]T, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, clone(all[k]))
+	out := make([]T, 0, len(vals))
+	for _, v := range vals {
+		out = append(out, clone(v))
 	}
 
 	return out
