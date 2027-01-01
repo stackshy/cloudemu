@@ -379,7 +379,7 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 	if req.dryRun() {
 		// A dry run must report the same 403 a real create would when the
 		// namespace is at its quota limit: check (without reserving) before echo.
-		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural); status != nil {
+		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural, nil); status != nil {
 			return nil, statusError(status)
 		}
 
@@ -389,7 +389,7 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 	}
 
 	// Quota is reserved only on a real (non-dry-run) create.
-	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural); status != nil {
+	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural, nil); status != nil {
 		return nil, statusError(status)
 	}
 

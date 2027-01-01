@@ -75,7 +75,7 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 	if req.dryRun() {
 		// A dry-run must still report the 403 a real create would when the
 		// namespace is at its Pod quota: check (without reserving) before echo.
-		if status := s.checkQuotaLocked(namespace, "Pod", resourcePods); status != nil {
+		if status := s.checkQuotaLocked(namespace, kindPod, resourcePods, in); status != nil {
 			return nil, statusError(status)
 		}
 
@@ -84,7 +84,7 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 
 	// Quota is checked AND reserved only on a real (non-dry-run) create, so a
 	// dry-run never consumes quota.
-	if status := s.checkAndReserveQuota(namespace, "Pod", resourcePods); status != nil {
+	if status := s.checkAndReserveQuota(namespace, kindPod, resourcePods, in); status != nil {
 		return nil, statusError(status)
 	}
 
