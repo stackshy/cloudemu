@@ -122,7 +122,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	// Restored logical servers retain their server-managed master database.
 	// SetIfAbsent preserves an existing record and materializes it when absent.
-	for _, cluster := range m.clusters.All() {
+	for _, cluster := range m.clusters.All() { //nolint:gocritic // rangeValCopy: memstore exposes cluster values by value
 		m.databases.SetIfAbsent(
 			dbKey(cluster.ID, masterDatabaseName),
 			masterDatabase(cluster.ID, cluster.Location, m.opts.Region),
