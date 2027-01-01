@@ -668,10 +668,13 @@ func TestViewUseLegacySQL(t *testing.T) {
 		wantView(t, mustDo(t, ts, http.MethodPatch, path, `{"description":"d"}`), "SELECT 2", false)
 
 		before := mustDo(t, ts, http.MethodGet, path, "")
-		wantInvalid(t, ts, http.MethodPatch, path, `{"view":{"query":null,"useLegacySql":true},"description":"changed"}`, "view.query")
+		for _, query := range []string{`null`, `""`} {
+			wantInvalid(t, ts, http.MethodPatch, path,
+				`{"view":{"query":`+query+`,"useLegacySql":true},"description":"changed"}`, "view.query")
 
-		if after := mustDo(t, ts, http.MethodGet, path, ""); !reflect.DeepEqual(after, before) {
-			t.Fatalf("removing view.query changed the table: %v, want %v", after, before)
+			if after := mustDo(t, ts, http.MethodGet, path, ""); !reflect.DeepEqual(after, before) {
+				t.Fatalf("view.query %s changed the table: %v, want %v", query, after, before)
+			}
 		}
 
 		// PUT replaces the view, so an omitted flag takes the default again.
