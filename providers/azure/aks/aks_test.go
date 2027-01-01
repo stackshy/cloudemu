@@ -2,6 +2,7 @@ package aks
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strings"
 	"testing"
@@ -521,4 +522,39 @@ func TestClusterFQDNFormat(t *testing.T) {
 	if updated.FQDN != c.FQDN {
 		t.Fatalf("FQDN changed across update: %q -> %q", c.FQDN, updated.FQDN)
 	}
+}
+
+func TestUpdateClusterTagsOmittedKeepsTags(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+		Subscription:  "sub-1",
+		ResourceGroup: "rg-1",
+		Name:          "k8s-tags",
+		Location:      "eastus",
+		Tags:          map[string]string{"keep": "1"},
+		AgentPools:    []driver.AgentPoolInput{{Name: "system", Count: int32Ptr(1), VMSize: "Standard_D2s_v3", Mode: "System"}},
+	})
+	requireNoError(t, err)
+
+	check := func(tags map[string]string, want map[string]string) {
+		t.Helper()
+
+		updated, err := m.UpdateClusterTags(ctx, "rg-1", "k8s-tags", tags)
+		requireNoError(t, err)
+		if !maps.Equal(updated.Tags, want) {
+			t.Fatalf("updated tags = %v, want %v", updated.Tags, want)
+		}
+
+		got, err := m.GetCluster(ctx, "rg-1", "k8s-tags")
+		requireNoError(t, err)
+		if !maps.Equal(got.Tags, want) {
+			t.Fatalf("stored tags = %v, want %v", got.Tags, want)
+		}
+	}
+
+	check(nil, map[string]string{"keep": "1"})
+	check(map[string]string{"new": "2"}, map[string]string{"new": "2"})
+	check(map[string]string{}, map[string]string{})
 }
