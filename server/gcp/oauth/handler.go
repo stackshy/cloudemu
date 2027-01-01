@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
@@ -156,7 +155,7 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 	}
 
 	if err := h.dir.ValidateTokenRequest(r.Context(), j.claims.Scope, j.claims.TargetAudience); err != nil {
-		writeRequestError(w, err)
+		oauth2.WriteCErr(w, err)
 		return
 	}
 
@@ -185,18 +184,6 @@ func writeKeyError(w http.ResponseWriter, err error) {
 		// A deleted, disabled or unknown key id looks like a bad signature to
 		// the caller, as it does on Google.
 		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
-	}
-}
-
-// writeRequestError translates the two validation errors specific to this grant.
-func writeRequestError(w http.ResponseWriter, err error) {
-	switch cerrors.GetCode(err) {
-	case cerrors.InvalidArgument:
-		oauth2.WriteError(w, oauth2.InvalidScope, cerrors.Message(err))
-	case cerrors.Unimplemented:
-		oauth2.WriteError(w, oauth2.InvalidRequest, cerrors.Message(err))
-	default:
-		oauth2.WriteCErr(w, err)
 	}
 }
 

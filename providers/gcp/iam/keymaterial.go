@@ -227,10 +227,14 @@ func errPublicKeyData() error {
 // https://developers.google.com/identity/protocols/oauth2/service-account#error-codes
 func (*Mock) ValidateTokenRequest(_ context.Context, scopes, targetAudience string) error {
 	if targetAudience != "" {
-		return cerrors.New(cerrors.Unimplemented, "cloudemu does not issue ID tokens.")
+		return cerrors.NewReason(cerrors.Unimplemented, driver.ReasonInvalidRequest, "cloudemu does not issue ID tokens.")
 	}
 
-	return validateScopes(strings.Fields(scopes))
+	if err := validateScopes(strings.Fields(scopes)); err != nil {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonInvalidScope, cerrors.Message(err))
+	}
+
+	return nil
 }
 
 func validateScopes(scopes []string) error {

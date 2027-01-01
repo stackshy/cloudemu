@@ -24,6 +24,7 @@ import (
 	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
 const (
@@ -61,11 +62,11 @@ func (f *fakeDir) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 // ValidateTokenRequest knows one scope and no ID tokens.
 func (f *fakeDir) ValidateTokenRequest(_ context.Context, scopes, targetAudience string) error {
 	if targetAudience != "" {
-		return cerrors.New(cerrors.Unimplemented, "cloudemu does not issue ID tokens.")
+		return cerrors.NewReason(cerrors.Unimplemented, oauth2.InvalidRequest, "cloudemu does not issue ID tokens.")
 	}
 
 	if scopes != cloudScope {
-		return cerrors.New(cerrors.InvalidArgument, "bad scope")
+		return cerrors.NewReason(cerrors.InvalidArgument, oauth2.InvalidScope, "bad scope")
 	}
 
 	return f.validateErr

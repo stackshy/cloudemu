@@ -104,6 +104,13 @@ type GCPExtras interface {
 // no longer current. The error is cerrors.Aborted.
 const ReasonStaleRevision = "staleRevision"
 
+// The reasons of a refused ValidateTokenRequest, named after the error codes of
+// RFC 6749.
+const (
+	ReasonInvalidScope   = "invalid_scope"
+	ReasonInvalidRequest = "invalid_request"
+)
+
 // StaleRevision returns the error of a change to the custom role name that lost
 // the race.
 func StaleRevision(name string) error {
