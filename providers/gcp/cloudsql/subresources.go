@@ -616,7 +616,7 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 		return nil, err
 	}
 
-	release := m.engineOps.HoldKeys(ctx, m.key(ctx, destID))
+	release := m.engineOps.HoldKeys(ctx, destID)
 	defer release()
 
 	clone, cfg, err := m.planClone(ctx, sourceID, destID)

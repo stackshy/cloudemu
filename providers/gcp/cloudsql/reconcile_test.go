@@ -47,7 +47,7 @@ func TestReconcileSameNameInTwoProjects(t *testing.T) {
 	ctxB := scope.WithProject(ctx, "p2")
 
 	made := &recordingEngine{host: "127.0.0.1", port: 5432}
-	from := New(config.NewOptions(config.WithDatabaseEngine(made)))
+	from := New(config.NewOptions(config.WithDatabaseEngine(made), testClock()))
 
 	for _, pctx := range []struct {
 		ctx  context.Context
@@ -75,7 +75,7 @@ func TestReconcileSameNameInTwoProjects(t *testing.T) {
 	}
 
 	again := &recordingEngine{host: "127.0.0.2", port: 5432}
-	to := New(config.NewOptions(config.WithDatabaseEngine(again)))
+	to := New(config.NewOptions(config.WithDatabaseEngine(again), testClock()))
 
 	if err := to.Restore(ctx, data); err != nil {
 		t.Fatal(err)
@@ -99,5 +99,32 @@ func TestReconcileSameNameInTwoProjects(t *testing.T) {
 
 	if len(again.deprovisioned) != 1 || again.deprovisioned[0] != first.InstanceID {
 		t.Fatalf("deprovisioned = %v, want only %q", again.deprovisioned, first.InstanceID)
+	}
+}
+
+// TestReconcileSeparatesNamesSavedWithoutEngine: a state saved without an
+// engine has no databases assigned, and two projects must not get one.
+func TestReconcileSeparatesNamesSavedWithoutEngine(t *testing.T) {
+	ctx := t.Context()
+	from := New(config.NewOptions(testClock()))
+
+	for _, project := range []string{"p1", "p2"} {
+		_, err := from.CreateInstance(scope.WithProject(ctx, project),
+			rdsdriver.InstanceConfig{ID: "orders", Engine: "POSTGRES_15"})
+		requireNoError(t, err)
+	}
+
+	data, err := snapshottest.Take(ctx, from, snapshot.Options{})
+	requireNoError(t, err)
+
+	eng := &recordingEngine{host: "127.0.0.2", port: 5432}
+	to := New(config.NewOptions(config.WithDatabaseEngine(eng), testClock()))
+	requireNoError(t, to.Restore(ctx, data))
+	requireNoError(t, to.ReconcileEngines(ctx))
+
+	want := qualifiedDatabase("p2", "orders")
+	if len(eng.provisioned) != 2 || eng.provisioned[0].InstanceID != "orders" ||
+		eng.provisioned[1].InstanceID != want || eng.provisioned[1].DBName != want {
+		t.Fatalf("provisioned = %+v, want orders and %s", eng.provisioned, want)
 	}
 }

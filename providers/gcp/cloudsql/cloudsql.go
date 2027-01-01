@@ -61,8 +61,10 @@ var _ rdsdriver.ReplicaReplication = (*Mock)(nil)
 type Mock struct {
 	mu sync.RWMutex
 
-	// engineOps holds an instance while its real database is created,
-	// changed or removed, so no engine call runs under mu.
+	// engineOps holds an instance name while its real database is created,
+	// changed or removed, so no engine call runs under mu. The key is the name
+	// alone: projects share one engine, and a create must not pick a database
+	// name while another project is still provisioning or dropping it.
 	engineOps idempotency.Keys
 
 	// instances and snapshots are keyed "project/id": both ids are unique
@@ -94,6 +96,12 @@ type Mock struct {
 	// a secret store; it is never logged.
 	rootPasswords map[string]string
 
+	// leftovers maps an instance name whose database the engine failed to drop
+	// to the key of the deleted instance, so another project does not get that
+	// database (guarded by mu). It is not saved: a restored state starts with
+	// an empty engine.
+	leftovers map[string]string
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 }
@@ -107,6 +115,7 @@ func New(opts *config.Options) *Mock {
 		users:         memstore.New[rdsdriver.User](),
 		sslCerts:      memstore.New[rdsdriver.SslCert](),
 		rootPasswords: map[string]string{},
+		leftovers:     map[string]string{},
 		instSettle:    settle.NewSet(),
 		opts:          opts,
 	}
@@ -177,8 +186,9 @@ func qualifiedDatabase(project, id string) string {
 }
 
 // assignDatabaseLocked gives inst a physical database of its own when an engine
-// is configured and another project has an instance of the same name: the engine
-// tells instances apart by name only. The caller holds the lock.
+// is configured and another project has an instance of the same name, or left a
+// database of that name behind: the engine tells instances apart by name only.
+// The caller holds the lock.
 func (m *Mock) assignDatabaseLocked(ctx context.Context, inst *rdsdriver.Instance) {
 	if m.opts.DatabaseEngine == nil {
 		return
@@ -189,7 +199,7 @@ func (m *Mock) assignDatabaseLocked(ctx context.Context, inst *rdsdriver.Instanc
 	taken := m.instances.Any(func(key string, other rdsdriver.Instance) bool {
 		return other.ID == inst.ID && key != own
 	})
-	if taken {
+	if left, ok := m.leftovers[inst.ID]; taken || (ok && left != own) {
 		inst.DBName = qualifiedDatabase(m.project(ctx), inst.ID)
 	}
 }
@@ -323,9 +333,9 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	}
 
 	// A replica also holds its primary, which cannot be deleted meanwhile.
-	keys := []string{m.key(ctx, cfg.ID)}
+	keys := []string{cfg.ID}
 	if cfg.MasterInstanceName != "" {
-		keys = append(keys, m.key(ctx, cfg.MasterInstanceName))
+		keys = append(keys, cfg.MasterInstanceName)
 	}
 
 	release := m.engineOps.HoldKeys(ctx, keys...)
@@ -571,7 +581,7 @@ func (m *Mock) ModifyInstance(
 ) (*rdsdriver.Instance, error) {
 	key := m.key(ctx, id)
 
-	release := m.engineOps.HoldKeys(ctx, key)
+	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
 	if err := m.rotateRootPassword(ctx, id, &input); err != nil {
@@ -764,7 +774,7 @@ func mergeSettingsExtra(stored, incoming string) string {
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	key := m.key(ctx, id)
 
-	release := m.engineOps.HoldKeys(ctx, key)
+	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
 	inst, err := m.checkDelete(ctx, id)
@@ -789,9 +799,35 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	// Tear down the real database backing the instance, if any.
 	backing := *inst
 	backing.ID = m.engineID(ctx, inst)
-	dbengine.Release(ctx, m.opts.DatabaseEngine, &backing, m.opts.EngineTeardownFailed)
+	m.releaseDatabase(ctx, key, &backing)
 
 	return nil
+}
+
+// releaseDatabase drops the database of the deleted instance stored under key.
+// A database under the bare instance name that the engine fails to drop is
+// remembered, so another project does not open it.
+func (m *Mock) releaseDatabase(ctx context.Context, key string, backing *rdsdriver.Instance) {
+	_, name, _ := scope.Split(key)
+	dropped := true
+
+	dbengine.Release(ctx, m.opts.DatabaseEngine, backing, func(id string, err error) {
+		dropped = false
+		m.opts.EngineTeardownFailed(id, err)
+	})
+
+	if backing.ID != name {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if dropped {
+		delete(m.leftovers, name)
+	} else {
+		m.leftovers[name] = key
+	}
 }
 
 // checkDelete returns the instance called id, or why it cannot be deleted.
@@ -1151,7 +1187,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		return nil, cerrors.New(cerrors.InvalidArgument, "new instance id is required")
 	}
 
-	release := m.engineOps.HoldKeys(ctx, m.key(ctx, input.NewInstanceID))
+	release := m.engineOps.HoldKeys(ctx, input.NewInstanceID)
 	defer release()
 
 	inst, cfg, err := m.planRestore(ctx, &input)

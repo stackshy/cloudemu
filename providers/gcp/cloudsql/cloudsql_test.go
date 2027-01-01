@@ -12,6 +12,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// testClock fixes the time of a mock built without newTestMock.
+func testClock() config.Option {
+	return config.WithClock(config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)))
+}
+
 func newTestMock() *Mock {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(
@@ -809,7 +814,7 @@ func TestDefaultRegion(t *testing.T) {
 		"configured": {[]config.Option{config.WithRegion("europe-west1")}, "europe-west1"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := New(config.NewOptions(tc.opts...))
+			m := New(config.NewOptions(append(tc.opts, testClock())...))
 
 			inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "i", Engine: "POSTGRES_16"})
 			requireNoError(t, err)
@@ -856,4 +861,32 @@ func TestServerCaCertReturnedByProvider(t *testing.T) {
 	}
 
 	assertEqual(t, inst.CreatedAt.AddDate(10, 0, 0), cert.ServerCaCert.ExpiresAt)
+}
+
+// TestReplicaVersionMustMatchPrimary: a refused replica is not stored and is
+// not listed on the primary.
+func TestReplicaVersionMustMatchPrimary(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pri", Engine: "MYSQL_8_0"})
+	requireNoError(t, err)
+
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID: "minor", Engine: "MYSQL_8_0_36", MasterInstanceName: "pri",
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("replica of another version: %v, want InvalidArgument", err)
+	}
+
+	if _, err = m.DescribeInstances(ctx, []string{"minor"}); !cerrors.IsNotFound(err) {
+		t.Fatalf("refused replica: %v, want NotFound", err)
+	}
+
+	pri, err := m.DescribeInstances(ctx, []string{"pri"})
+	requireNoError(t, err)
+	assertEqual(t, 0, len(pri[0].ReadReplicaTargets))
+
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "same", Engine: "MYSQL_8_0", MasterInstanceName: "pri"})
+	requireNoError(t, err)
 }

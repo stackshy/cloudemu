@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -126,8 +127,12 @@ func (m *Mock) ReconcileEngines(ctx context.Context) error {
 		return nil
 	}
 
+	m.separateDatabases(ctx)
+
 	return reconcile.Each("instance", m.instances.Keys(), func(key string) error {
-		release := m.engineOps.HoldKeys(ctx, key)
+		_, name, _ := scope.Split(key)
+
+		release := m.engineOps.HoldKeys(ctx, name)
 		defer release()
 
 		m.mu.RLock()
@@ -154,4 +159,37 @@ func (m *Mock) ReconcileEngines(ctx context.Context) error {
 
 		return nil
 	})
+}
+
+// separateDatabases gives each instance but the first of a name shared by
+// several projects a database of its own. A state saved without an engine has
+// none assigned.
+func (m *Mock) separateDatabases(ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	keys := m.instances.Keys()
+	slices.Sort(keys)
+
+	bare := map[string]bool{}
+
+	for _, key := range keys {
+		inst, ok := m.instances.Get(key)
+		if !ok {
+			continue
+		}
+
+		proj, _, _ := scope.Split(key)
+
+		if m.engineID(scope.WithProject(ctx, proj), &inst) != inst.ID {
+			continue
+		}
+
+		if bare[inst.ID] {
+			inst.DBName = qualifiedDatabase(proj, inst.ID)
+			m.instances.Set(key, inst)
+		}
+
+		bare[inst.ID] = true
+	}
 }

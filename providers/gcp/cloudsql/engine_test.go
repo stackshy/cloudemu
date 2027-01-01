@@ -299,7 +299,7 @@ func lastProvision(t *testing.T, eng *recordingEngine, id string) config.Provisi
 // name in different projects never share a physical database.
 func TestSameNameInTwoProjectsGetsOwnDatabase(t *testing.T) {
 	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
-	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng), testClock()))
 	ctxA := scope.WithProject(context.Background(), "proj-a")
 	ctxB := scope.WithProject(context.Background(), "proj-b")
 
@@ -341,7 +341,7 @@ func TestSameNameInTwoProjectsGetsOwnDatabase(t *testing.T) {
 // collides with another project or a long sibling instance sharing the prefix.
 func TestQualifiedDatabaseFitsPostgresLimit(t *testing.T) {
 	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
-	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng), testClock()))
 	ctxA := scope.WithProject(context.Background(), "acme-platform-production-428113")
 	ctxB := scope.WithProject(context.Background(), "acme-platform-staging-428113")
 
