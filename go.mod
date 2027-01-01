@@ -283,4 +283,6 @@ require (
 
 // gax-go v2.24.1 plus the Go 1.27 ProtoJSONStream fix from v2.27.0 (proto_json_stream_go127.go).
 // v2.25+ require go 1.26, so the fix is vendored to keep this module on go 1.25. Replace is ignored by consumers.
+// Changed against upstream: the build tags of the two proto_json_stream files also ask for goexperiment.jsonv2,
+// so that GOEXPERIMENT=nojsonv2 still builds.
 replace github.com/googleapis/gax-go/v2 => ./third_party/gax-go
