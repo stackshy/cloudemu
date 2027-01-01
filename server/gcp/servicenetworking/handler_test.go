@@ -73,7 +73,7 @@ func TestRemove_RequiresNetwork(t *testing.T) {
 
 			h := newTestHandler(t)
 
-			req := httptest.NewRequest(http.MethodDelete, connPath+tt.query, nil)
+			req := httptest.NewRequest(http.MethodDelete, connPath+"/"+peeringName+tt.query, nil)
 			rec := httptest.NewRecorder()
 
 			h.ServeHTTP(rec, req)
@@ -98,7 +98,7 @@ func TestRemove_DeletesOnlyTheNamedNetwork(t *testing.T) {
 	h := newTestHandler(t)
 
 	req := httptest.NewRequest(http.MethodDelete,
-		connPath+"?network=projects/p/global/networks/a", nil)
+		connPath+"/"+peeringName+"?network=projects/p/global/networks/a", nil)
 	rec := httptest.NewRecorder()
 
 	h.ServeHTTP(rec, req)
@@ -124,7 +124,7 @@ func TestUpsert_BodyIsCapped(t *testing.T) {
 	h := New(snprov.New(config.NewOptions()))
 
 	huge := `{"reservedPeeringRanges":["` + strings.Repeat("a", 2<<20) + `"]}`
-	req := httptest.NewRequest(http.MethodPatch, connPath+"?network=projects/p/global/networks/a",
+	req := httptest.NewRequest(http.MethodPatch, connPath+"/"+peeringName+"?network=projects/p/global/networks/a",
 		strings.NewReader(huge))
 	rec := httptest.NewRecorder()
 
@@ -254,6 +254,9 @@ func TestUnsupportedPathsAreRejected(t *testing.T) {
 		path   string
 		body   string
 	}{
+		{name: "patch on the collection", method: http.MethodPatch, path: connPath, body: created},
+		{name: "put on the collection", method: http.MethodPut, path: connPath, body: created},
+		{name: "delete on the collection", method: http.MethodDelete, path: connPath + "?network=" + network},
 		{name: "no slash before the peering", method: http.MethodPost, path: connPath + peeringName, body: body},
 		{name: "no slash, delete", method: http.MethodDelete, path: connPath + peeringName + "?network=" + network},
 		{name: "no slash, patch", method: http.MethodPatch, path: connPath + peeringName, body: created},

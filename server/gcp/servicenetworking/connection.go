@@ -36,14 +36,21 @@ func splitPath(path string) (service, peering string, deleteAlias, ok bool) {
 	}
 }
 
-// supported reports whether method is served on a path. There is no get of a
-// single connection, and the deleteVerb alias only deletes.
+// supported checks the path for each operation. The collection only supports
+// list and create. The deleteVerb alias only deletes a single connection.
 func supported(method, peering string, deleteAlias bool) bool {
 	if deleteAlias {
 		return method == http.MethodPost || method == http.MethodDelete
 	}
 
-	return method != http.MethodGet || peering == ""
+	switch method {
+	case http.MethodGet:
+		return peering == ""
+	case http.MethodPatch, http.MethodPut, http.MethodDelete:
+		return peering != ""
+	default:
+		return true // POST serves both paths. ServeHTTP handles unknown methods.
+	}
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, service string) {
