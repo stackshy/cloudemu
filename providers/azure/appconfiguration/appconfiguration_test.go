@@ -338,7 +338,9 @@ func TestStorePropertyDefaults(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "defaults", &driver.Input{Location: "eastus"})
+	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "defaults", &driver.Input{
+		Location: "eastus", Sku: &driver.Sku{Name: "standard"},
+	})
 	if err != nil {
 		t.Fatalf("create defaults: %v", err)
 	}
@@ -361,6 +363,7 @@ func TestStorePropertyDefaults(t *testing.T) {
 
 	custom, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "custom", &driver.Input{
 		Location:                  "eastus",
+		Sku:                       &driver.Sku{Name: "standard"},
 		DisableLocalAuth:          &disableLocal,
 		EnablePurgeProtection:     &purge,
 		SoftDeleteRetentionInDays: &retention,

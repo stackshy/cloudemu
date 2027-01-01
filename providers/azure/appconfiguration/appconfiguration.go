@@ -329,7 +329,7 @@ func clone(s *driver.ConfigurationStore) driver.ConfigurationStore {
 	out.Sku = clonePtrSku(s.Sku)
 	out.DisableLocalAuth = orDefault(s.DisableLocalAuth, false)
 	out.EnablePurgeProtection = orDefault(s.EnablePurgeProtection, false)
-	out.SoftDeleteRetentionInDays = orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
+	out.SoftDeleteRetentionInDays = retention(s)
 	out.Encryption = cloneEncryption(s.Encryption)
 	out.DataPlaneProxy = cloneDataPlaneProxy(s.DataPlaneProxy)
 	out.Keys = append([]driver.AccessKey(nil), s.Keys...)
