@@ -129,6 +129,32 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 	}
 }
 
+func TestPatchMergesToggles(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	createStd(t, m)
+
+	// PATCH only apiKey → other toggles preserved.
+	updated, err := m.Update(ctx, "sub", "rg", "graf1", &driver.Input{
+		APIKey: ptr("Enabled"),
+	})
+	if err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	if updated.APIKey != "Enabled" {
+		t.Errorf("apiKey = %q, want Enabled", updated.APIKey)
+	}
+
+	if updated.PublicNetworkAccess != "Enabled" || updated.DeterministicOutboundIP != "Enabled" {
+		t.Errorf("preserved toggles wrong: pna=%q det=%q", updated.PublicNetworkAccess, updated.DeterministicOutboundIP)
+	}
+
+	if updated.GrafanaMajorVersion != "10" {
+		t.Errorf("major version drifted: %q", updated.GrafanaMajorVersion)
+	}
+}
+
 func TestSecondPutResetsOmittedSettings(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
@@ -291,6 +317,13 @@ func TestExplicitNoneClearsIdentity(t *testing.T) {
 
 func TestGetNotFound(t *testing.T) {
 	_, err := newMock().Get(context.Background(), "sub", "rg", "missing")
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("err = %v, want NotFound", err)
+	}
+}
+
+func TestUpdateMissingIsNotFound(t *testing.T) {
+	_, err := newMock().Update(context.Background(), "sub", "rg", "missing", &driver.Input{})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("err = %v, want NotFound", err)
 	}

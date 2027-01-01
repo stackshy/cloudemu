@@ -8,8 +8,8 @@
 package managedgrafana
 
 import (
+	"context"
 	"net/http"
-	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -23,6 +23,12 @@ const (
 	resourceType = "grafana"
 	armType      = providerName + "/" + resourceType
 )
+
+// grafanaUpdater is the PATCH merge of the managed Grafana store. The
+// provider's Mock and its interceptor wrapper implement it.
+type grafanaUpdater interface {
+	Update(ctx context.Context, sub, rg, name string, in *driver.Input) (driver.Grafana, error)
+}
 
 // Handler serves Microsoft.Dashboard/grafana ARM requests.
 type Handler struct {
@@ -113,23 +119,23 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 
 // update applies an ARM PATCH: only the supplied fields are overlaid onto the
 // stored resource; the computed ids, the immutable location and unmentioned
-// fields are preserved. A PATCH on a missing resource is a 404.
+// fields are preserved. The merge runs in one driver call under the provider
+// lock. A PATCH on a missing resource is a 404.
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existing, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
 	var req grafanaRequest
 	if !azurearm.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	in := mergePatch(&existing, &req)
+	in := inputFromRequest(&req)
 
-	s, _, err := h.store.CreateOrUpdate(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, existing.Location, &in)
+	updater, ok := h.store.(grafanaUpdater)
+	if !ok {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "PATCH is not supported by this store"))
+		return
+	}
+
+	s, err := updater.Update(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, &in)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -195,9 +201,9 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-// inputFromRequest builds a create/update Input from a PUT body. Pointer fields
-// are carried through verbatim so an absent field falls back to the default
-// value in the driver.
+// inputFromRequest builds an Input from a PUT or PATCH body. Pointer fields are
+// carried through verbatim: CreateOrUpdate falls back to the ARM default for an
+// absent field, and Update keeps the stored value.
 func inputFromRequest(req *grafanaRequest) driver.Input {
 	in := driver.Input{
 		Tags:     req.Tags,
@@ -220,114 +226,4 @@ func inputFromRequest(req *grafanaRequest) driver.Input {
 	}
 
 	return in
-}
-
-// mergePatch builds the Input for a PATCH: the stored resource fills in every
-// field the request leaves out, so the driver's full-replace create/update
-// changes only what the PATCH names. Location is immutable and always comes
-// from the stored resource.
-func mergePatch(existing *driver.Grafana, req *grafanaRequest) driver.Input {
-	in := inputFromExisting(existing)
-
-	if req.Tags != nil {
-		in.Tags = req.Tags
-	}
-
-	if req.Sku != nil {
-		in.Sku = toDriverSku(req.Sku)
-	}
-
-	if req.Identity != nil {
-		in.Identity = toDriverIdentity(req.Identity)
-	}
-
-	if req.Properties != nil {
-		mergeProperties(&in, req.Properties)
-	}
-
-	return in
-}
-
-// inputFromExisting builds a full Input from the stored resource, so a PATCH
-// keeps every field it does not name.
-func inputFromExisting(s *driver.Grafana) driver.Input {
-	in := driver.Input{
-		Tags:                 s.Tags,
-		Sku:                  s.Sku,
-		Identity:             identityInputFrom(s.Identity),
-		PublicNetworkAccess:  stringPtr(s.PublicNetworkAccess),
-		ZoneRedundancy:       stringPtr(s.ZoneRedundancy),
-		APIKey:               stringPtr(s.APIKey),
-		DeterministicOutIP:   stringPtr(s.DeterministicOutboundIP),
-		DomainNameLabelScope: stringPtr(s.DomainNameLabelScope),
-		GrafanaMajorVersion:  stringPtr(s.GrafanaMajorVersion),
-	}
-
-	if len(s.MonitorWorkspaceIDs) > 0 {
-		ids := slices.Clone(s.MonitorWorkspaceIDs)
-		in.MonitorWorkspaceIDs = &ids
-	}
-
-	return in
-}
-
-// mergeProperties overlays the properties present in p onto in.
-func mergeProperties(in *driver.Input, p *propertiesRequest) {
-	if p.PublicNetworkAccess != nil {
-		in.PublicNetworkAccess = p.PublicNetworkAccess
-	}
-
-	if p.ZoneRedundancy != nil {
-		in.ZoneRedundancy = p.ZoneRedundancy
-	}
-
-	if p.APIKey != nil {
-		in.APIKey = p.APIKey
-	}
-
-	if p.DeterministicOutboundIP != nil {
-		in.DeterministicOutIP = p.DeterministicOutboundIP
-	}
-
-	if p.DomainNameLabelScope != nil {
-		in.DomainNameLabelScope = p.DomainNameLabelScope
-	}
-
-	if p.GrafanaMajorVersion != nil {
-		in.GrafanaMajorVersion = p.GrafanaMajorVersion
-	}
-
-	if p.GrafanaIntegrations != nil {
-		ids := integrationIDs(p.GrafanaIntegrations)
-		in.MonitorWorkspaceIDs = &ids
-	}
-}
-
-// stringPtr returns a pointer to v, or nil when v is empty.
-func stringPtr(v string) *string {
-	if v == "" {
-		return nil
-	}
-
-	return &v
-}
-
-// identityInputFrom rebuilds a create/update identity input from a stored
-// identity. Only the type and the user-assigned id keys are carried, so the
-// mock re-mints the same deterministic ids.
-func identityInputFrom(in *driver.Identity) *driver.Identity {
-	if in == nil {
-		return nil
-	}
-
-	out := &driver.Identity{Type: in.Type}
-
-	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
-		for id := range in.UserAssigned {
-			out.UserAssigned[id] = driver.UserAssignedValue{}
-		}
-	}
-
-	return out
 }
