@@ -132,3 +132,43 @@ func TestSDKFirewallRules(t *testing.T) {
 		t.Fatalf("delete cluster poll: %v", err)
 	}
 }
+
+// TestSDKRestoreFromMissingSourceIsNotFound checks the ARM error a real client
+// sees, not only the status code: a restore from a source that does not exist is
+// a 404 with a ResourceNotFound code, and no cluster is left behind (#2564).
+func TestSDKRestoreFromMissingSourceIsNotFound(t *testing.T) {
+	_, clusters, _ := newSDKClients(t)
+	ctx := context.Background()
+
+	body := armmongocluster.MongoCluster{
+		Location: to.Ptr("westus2"),
+		Properties: &armmongocluster.Properties{
+			CreateMode: to.Ptr(armmongocluster.CreateModePointInTimeRestore),
+			RestoreParameters: &armmongocluster.RestoreParameters{
+				SourceResourceID: to.Ptr("/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.DocumentDB/mongoClusters/missing"),
+			},
+		},
+	}
+
+	_, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil)
+	if err == nil {
+		t.Fatal("a restore from a missing source must fail")
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("error %v, want an azcore.ResponseError", err)
+	}
+
+	if respErr.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d, want %d", respErr.StatusCode, http.StatusNotFound)
+	}
+
+	if respErr.ErrorCode != "ResourceNotFound" {
+		t.Fatalf("code %q, want ResourceNotFound", respErr.ErrorCode)
+	}
+
+	if _, err := clusters.Get(ctx, "rg1", "rs1", nil); err == nil {
+		t.Fatal("a refused restore must not create the cluster")
+	}
+}
