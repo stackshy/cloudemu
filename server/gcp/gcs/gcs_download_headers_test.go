@@ -10,6 +10,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestGCSDownloadSendsObjectHeaders(t *testing.T) {
@@ -343,6 +347,36 @@ func TestGCSMediaContentEncodingAndInvalidGzipHead(t *testing.T) {
 		}
 		if method == http.MethodGet && data != "plain" {
 			t.Errorf("stored bytes = %q", data)
+		}
+	}
+}
+
+// TestGCSTruncatedGzipServedAsStored: a valid gzip header over a cut stream is
+// not transcoded, on GET and on HEAD.
+func TestGCSTruncatedGzipServedAsStored(t *testing.T) {
+	var buf bytes.Buffer
+
+	zw := gzip.NewWriter(&buf)
+	_, err := zw.Write([]byte(strings.Repeat("cloudemu", 100)))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	cut := buf.String()[:buf.Len()-12]
+
+	g := newRawGCS(t)
+	g.createBucket("gzip-cut")
+	status, _, body := g.do(http.MethodPost,
+		"/upload/storage/v1/b/gzip-cut/o?uploadType=media&name=q&contentEncoding=gzip", cut)
+	require.Equal(t, http.StatusOK, status, body)
+
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		resp, data := g.send(method, "/gzip-cut/q", nil)
+		assert.Equal(t, http.StatusOK, resp.StatusCode, method)
+		assert.Equal(t, "gzip", resp.Header.Get("Content-Encoding"), method)
+		assert.EqualValues(t, len(cut), resp.ContentLength, method)
+
+		if method == http.MethodGet {
+			assert.Equal(t, cut, data)
 		}
 	}
 }

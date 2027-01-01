@@ -16,6 +16,7 @@ import (
 const (
 	encodingGzip         = "gzip"
 	directiveNoTransform = "no-transform"
+	gzipCheckBuffer      = 32 << 10
 )
 
 // servesDecompressed reports whether GCS answers a read of the object with
@@ -62,6 +63,12 @@ func setDecompressedHeaders(w http.ResponseWriter, info *storagedriver.ObjectInf
 // nothing and returns false when the data is not gzip, whatever the object's
 // Content-Encoding says; GCS then serves the object as stored.
 func writeDecompressed(w http.ResponseWriter, info *storagedriver.ObjectInfo, data []byte, head bool) bool {
+	// The whole stream is checked before the status is sent, since a truncated
+	// one only fails at its end.
+	if !isGzip(data) {
+		return false
+	}
+
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return false
@@ -82,6 +89,24 @@ func writeDecompressed(w http.ResponseWriter, info *storagedriver.ObjectInfo, da
 	_, _ = io.Copy(w, zr) //nolint:gosec // G110: streamed to the client, never held in memory
 
 	return true
+}
+
+// isGzip reports whether data decompresses to its end, without keeping the
+// output.
+func isGzip(data []byte) bool {
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return false
+	}
+
+	defer zr.Close()
+
+	buf := make([]byte, gzipCheckBuffer)
+	for err == nil {
+		_, err = zr.Read(buf)
+	}
+
+	return errors.Is(err, io.EOF)
 }
 
 // decodeUploadBody unwraps an upload sent with gzip transport encoding, as
