@@ -1,11 +1,11 @@
 name: Security
 
 # Security scanning, separate from CI so it runs in parallel and is easy to
-# read. Each scanner is its own cached job. CodeQL and the dependency review run
-# on PRs, where GitHub shows their findings. All but the review run on push to
-# master and once a day on development, so newly-disclosed CVEs are caught even
-# without a push. The two scanners that only report run nowhere else: they cannot
-# stop a merge, and in the merge queue they took machines from the tests.
+# read. Each scanner is its own cached job. A pull request gets the dependency
+# review, which takes seconds. The scanners of the code, CodeQL among them, run on
+# development once a day and on push to master: CodeQL compiles everything, which
+# took longer than all other checks of a pull request. Its findings are the alerts
+# of the Security tab, so look there before a release.
 on:
   pull_request:
   push:
@@ -74,6 +74,7 @@ jobs:
   codeql:
     name: CodeQL (SAST)
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       security-events: write

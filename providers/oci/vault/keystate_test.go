@@ -322,6 +322,7 @@ func etagCases(t *testing.T, m *Mock) []etagCase {
 	s := newSecret(t, m, testCompartment, "s", "v")
 	vaultID, keyID := s.VaultID, s.KeyID
 	addVersion(t, m, s.ID, "v2", "", StageCurrent)
+	addVersion(t, m, s.ID, "v3", "", StageCurrent) // version 1 is DEPRECATED, so it can be scheduled for deletion
 
 	k, err := m.GetKey(ctx, keyID)
 	require.NoError(t, err)

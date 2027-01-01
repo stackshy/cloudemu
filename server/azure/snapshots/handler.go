@@ -21,7 +21,6 @@ const (
 	subTag          = "cloudemu:azureSub" // the subscription a resource was created in
 	createOptionTag = "cloudemu:createOption"
 	sourceIDTag     = "cloudemu:sourceResourceId"
-	defaultLocation = "eastus"
 )
 
 // Handler serves Microsoft.Compute/snapshots requests.
@@ -110,7 +109,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 		name := tagOr(snaps[i].Tags, armNameTag, snaps[i].ID)
 		scope := rp
 		scope.ResourceName = name
-		out = append(out, toSnapshotResponse(&snaps[i], scope, ""))
+		out = append(out, toSnapshotResponse(&snaps[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, snapshotListResponse{Value: out})
@@ -164,10 +163,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
+	location := computedriver.ResourceLocationOf(h.compute, req.Location)
 
 	body := toSnapshotResponse(snap, rp, location)
 
@@ -192,7 +188,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toSnapshotResponse(snap, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toSnapshotResponse(snap, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -233,10 +229,6 @@ func (h *Handler) find(ctx context.Context, rp azurearm.ResourcePath) (*computed
 
 //nolint:gocritic // rp is a request-scoped value
 func toSnapshotResponse(snap *computedriver.SnapshotInfo, rp azurearm.ResourcePath, location string) snapshotResponse {
-	if location == "" {
-		location = defaultLocation
-	}
-
 	name := tagOr(snap.Tags, armNameTag, rp.ResourceName)
 
 	createOption := tagOr(snap.Tags, createOptionTag, "Copy")

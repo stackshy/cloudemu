@@ -21,6 +21,7 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 	}
 
 	cfg := buildFactoryConfig(rp, &body)
+	cfg.IfMatch = r.Header.Get("If-Match")
 
 	stored, _, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
 	if err != nil {
@@ -28,7 +29,16 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
+	writeFactoryResponse(w, rp, stored)
+}
+
+func writeFactoryResponse(w http.ResponseWriter, rp *azurearm.ResourcePath, stored *dfdriver.Factory) {
+	out := toFactoryJSON(rp, stored)
+	if out.ETag != "" {
+		w.Header().Set("ETag", out.ETag)
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
 func writeErr(w http.ResponseWriter, err error) {
@@ -47,28 +57,42 @@ func (h *Handler) getFactory(w http.ResponseWriter, r *http.Request, rp *azurear
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
+	writeFactoryResponse(w, rp, stored)
 }
 
 // updateFactory handles PATCH .../factories/{name} (Factories.Update). Tags and
 // identity are REPLACED wholesale (resource-level UpdateTags = replace, not
-// merge); every other property is left untouched. Fields omitted from the body
-// leave that field unchanged.
+// merge); publicNetworkAccess updates when present; every other property is
+// left untouched.
 func (h *Handler) updateFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body factoryJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	stored, err := h.df.UpdateFactory(
-		r.Context(), rp.ResourceGroup, rp.ResourceName, body.Tags, fromIdentityJSON(body.Identity),
-	)
+	upd := dfdriver.FactoryUpdate{
+		Tags:     body.Tags,
+		Identity: fromIdentityJSON(body.Identity),
+		IfMatch:  r.Header.Get("If-Match"),
+	}
+
+	if raw, present := body.Properties[publicNetworkKey]; present {
+		s, ok := raw.(string)
+		if !ok {
+			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "publicNetworkAccess must be a string"))
+			return
+		}
+
+		upd.PublicNetworkAccess = &s
+	}
+
+	stored, err := h.df.PatchFactory(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
+	writeFactoryResponse(w, rp, stored)
 }
 
 // deleteFactory removes the factory. Factories.Delete is synchronous: 200 on
@@ -227,12 +251,17 @@ func stringProp(props map[string]any, key string) string {
 func toFactoryJSON(rp *azurearm.ResourcePath, f *dfdriver.Factory) factoryJSON {
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, factoriesType, rp.ResourceName)
 
+	etag := f.ETag
+	if etag == "" {
+		etag = `"` + azurearm.ETag(id) + `"`
+	}
+
 	return factoryJSON{
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       factoryResourceType,
 		Location:   f.Location,
-		ETag:       `"` + azurearm.ETag(id) + `"`,
+		ETag:       etag,
 		Tags:       f.Tags,
 		Identity:   toIdentityJSON(f.Identity),
 		Properties: assembleFactoryProps(f),

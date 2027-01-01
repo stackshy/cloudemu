@@ -690,7 +690,8 @@ func (a *App) buildProvider(
 			Topology:  topology.New(cloud.GCE, cloud.VPC, cloud.CloudDNS),
 			Inventory: oneInventory(cloud.ResourceDiscovery),
 			Seed: &seed.Target{
-				Storage: cloud.GCS.Mock, Database: cloud.Firestore.Mock, Secrets: cloud.SecretManager.Mock, Compute: cloud.GCE.Mock,
+				Storage: cloud.GCS.Mock, Database: newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID),
+				Secrets: cloud.SecretManager.Mock, Compute: cloud.GCE.Mock,
 				Projects: cloud.ResourceManager,
 			},
 		})

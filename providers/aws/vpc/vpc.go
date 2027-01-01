@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Time format and mock constants.
@@ -109,6 +110,8 @@ type Mock struct {
 	// record. The stores handle their own map-level locking; this covers the
 	// read-modify-write the callers do on top.
 	mu sync.RWMutex
+
+	instanceResolver InstanceResolver
 
 	vpcs           *memstore.Store[*vpcData]
 	subnets        *memstore.Store[*subnetData]
@@ -636,8 +639,18 @@ func (m *Mock) DescribeVPCs(_ context.Context, ids []string) ([]driver.VPCInfo, 
 	return describeResources(m.vpcs, ids, toVPCInfo), nil
 }
 
+// requestRegion returns the region carried by the request scope, falling back
+// to the mock's configured region.
+func (m *Mock) requestRegion(ctx context.Context) string {
+	if req, ok := scope.FromContext(ctx); ok && req.Region != "" {
+		return req.Region
+	}
+
+	return m.opts.Region
+}
+
 // CreateSubnet creates a new subnet with the given configuration.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	if cfg.VPCID == "" {
 		return nil, errors.Newf(errors.InvalidArgument, "VPC ID is required")
 	}
@@ -668,11 +681,16 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 	id := idgen.GenerateID("subnet-")
 	tags := copyTags(cfg.Tags)
 
+	zone := cfg.AvailabilityZone
+	if zone == "" {
+		zone = m.requestRegion(ctx) + "a"
+	}
+
 	s := &subnetData{
 		ID:               id,
 		VPCID:            cfg.VPCID,
 		CIDRBlock:        cfg.CIDRBlock,
-		AvailabilityZone: cfg.AvailabilityZone,
+		AvailabilityZone: zone,
 		State:            "available",
 		Tags:             tags,
 	}

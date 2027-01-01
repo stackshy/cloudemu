@@ -26,7 +26,6 @@
 package vpcaccess
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -56,21 +55,10 @@ const (
 // Handler serves vpcaccess.googleapis.com v1 requests against a VPCAccess driver.
 type Handler struct {
 	db vpcdriver.VPCAccess
-
-	// checkNetwork, when set, verifies that a connector's network exists in the
-	// compute networking store and that its range is free of subnetwork ranges.
-	checkNetwork func(ctx context.Context, project, network, cidr string) error
 }
 
 // New returns a Serverless VPC Access handler backed by db.
 func New(db vpcdriver.VPCAccess) *Handler { return &Handler{db: db} }
-
-// SetNetworkChecker wires the cross-check against the compute networks: a
-// connector naming a network that does not exist, or a range overlapping one of
-// its subnetworks, is rejected.
-func (h *Handler) SetNetworkChecker(fn func(ctx context.Context, project, network, cidr string) error) {
-	h.checkNetwork = fn
-}
 
 // route holds the parsed components of a Serverless VPC Access v1 path.
 type route struct {

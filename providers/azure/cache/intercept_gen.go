@@ -359,6 +359,19 @@ func (a *API) RegenerateCacheKey(ctx context.Context, name string, keyType strin
 		})
 }
 
+func (a *API) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceCacheInScope(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ReplaceCacheInScope", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.ReplaceCacheInScope(ctx, cfg) })
+}
+
 func (a *API) Set(ctx context.Context, cacheName string, key string, value []byte, ttl time.Duration) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -246,10 +246,10 @@
 {"error":{"code":400,"message":"versionTemplate.algorithm is required and must be a valid algorithm","errors":[{"message":"versionTemplate.algorithm is required and must be a valid algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == kms destroy duration
 400 application/json
-{"error":{"code":400,"message":"invalid destroyScheduledDuration","errors":[{"message":"invalid destroyScheduledDuration","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"invalid destroyScheduledDuration \"BAD\": it must be a duration in seconds between 86400s and 10368000s","errors":[{"message":"invalid destroyScheduledDuration \"BAD\": it must be a duration in seconds between 86400s and 10368000s","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == kms rotation period
 400 application/json
-{"error":{"code":400,"message":"invalid rotationPeriod","errors":[{"message":"invalid rotationPeriod","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"invalid rotationPeriod \"BAD\": it must be a duration in seconds between 86400s and 3153600000s","errors":[{"message":"invalid rotationPeriod \"BAD\": it must be a duration in seconds between 86400s and 3153600000s","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == kms patched algorithm
 400 application/json
 {"error":{"code":400,"message":"invalid versionTemplate.algorithm","errors":[{"message":"invalid versionTemplate.algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
@@ -1341,10 +1341,10 @@
 {"error":{"code":400,"message":"field persistenceConfig.bad in updateMask cannot be updated","errors":[{"message":"field persistenceConfig.bad in updateMask cannot be updated","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == fcm message without a target
 400 application/json
-{"error":{"code":400,"message":"exactly one of token, topic, condition is required","errors":[{"message":"exactly one of token, topic, condition is required","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"exactly one of fid, token, topic, condition is required","errors":[{"message":"exactly one of fid, token, topic, condition is required","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
 == fcm message with two targets
 400 application/json
-{"error":{"code":400,"message":"exactly one of token, topic, condition may be set","errors":[{"message":"exactly one of token, topic, condition may be set","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"exactly one of fid, token, topic, condition may be set, got token, topic","errors":[{"message":"exactly one of fid, token, topic, condition may be set, got token, topic","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
 == function source without an entry point
 400 application/json
 {"error":{"code":400,"message":"entryPoint is required","status":"INVALID_ARGUMENT"}}

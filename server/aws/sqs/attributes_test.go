@@ -38,7 +38,7 @@ func TestSDKSQSCreateQueueAttributesStored(t *testing.T) {
 	checks := map[string]string{
 		"VisibilityTimeout":      "45",
 		"DelaySeconds":           "7",
-		"MaximumMessageSize":     "262144",
+		"MaximumMessageSize":     "1048576",
 		"MessageRetentionPeriod": "345600",
 	}
 	for k, want := range checks {

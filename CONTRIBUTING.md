@@ -4,7 +4,7 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 ## Your first pull request
 
-1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) that nobody has yet, and write `/take` in a comment. It is then assigned to you, so nobody else starts on it. Each one tells you which file to change and how to see the problem.
+1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) that nobody has yet, and write `/take` in a comment. It is then assigned to you, so nobody else starts on it. You can have three open issues at a time. Each one tells you which file to change and how to see the problem.
 
 2. Fork the repository, then:
 
@@ -21,7 +21,11 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 5. Open the pull request against `development`. Say what you changed and why.
 
-6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, tests it together with the changes before it, and merges it when the tests pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
+6. CodeRabbit writes the first review by itself, and looks again after each push. Fix what it found, or answer under the comment if you think it is wrong. It is a program and makes mistakes. If no review comes, write `@coderabbitai review` in a comment of its own.
+
+   When all its comments are resolved and CI isn't red, one maintainer gets your pull request and the label `human-review`. From then on CodeRabbit stays quiet, and only that maintainer reviews it. If CodeRabbit leaves a comment open that you fixed, resolve it yourself.
+
+7. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, builds changed code together with the changes before it, checks the rules of the code base, and merges it when that passes. If it fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
 
 Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
 
@@ -84,13 +88,15 @@ Most failures need one command. Run it and commit what it changed:
 - **Checks**, generated files: `go generate ./...`
 - **Compat matrix**: `go run ./internal/compatgen`
 
-**Build**, **Test**, **Race** and **Lint** say what is wrong in their log. Race runs the tests with the race detector.
+**Build**, **Test** and **Lint** say what is wrong in their log. Test runs the tests of what you changed.
 
 **Docker image**, **Engines image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
 
 The other steps of **Checks** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
 
-**CodeQL** and **Dependency Review** look for security problems in the code and in new dependencies.
+**Dependency Review** looks for security problems in new dependencies.
+
+Everything else, such as the race detector and all other tests, runs twice a day on `development`.
 
 A test called `TestGuard...` checks a rule and not a feature. Its message says what to do.
 

@@ -42,6 +42,18 @@ func TestChaosApplyListStop(t *testing.T) {
 	assert.JSONEq(t, `{"scenarios":[]}`, send(c, http.MethodGet, "chaos", "").Body.String())
 }
 
+// TestChaosOneOperation: a scenario with an operation leaves the other
+// operations of the service alone.
+func TestChaosOneOperation(t *testing.T) {
+	c, _, engine := faultControl(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+
+	assert.JSONEq(t, `{"id":"c-1","scenario":"outage","native":"s3","operation":"PutObject","expires":"2026-01-01T00:00:30Z"}`,
+		send(c, http.MethodPost, "chaos", `{"scenario":"outage","native":"s3","operation":"PutObject","duration":"30s"}`).Body.String())
+
+	assert.Equal(t, cerrors.Unavailable, cerrors.GetCode(engine.Check(s3Call("PutObject")).Error))
+	assert.NoError(t, engine.Check(s3Call("GetObject")).Error)
+}
+
 func TestChaosFailureRate(t *testing.T) {
 	c, _, engine := faultControl(config.RealClock{})
 
@@ -58,13 +70,14 @@ func TestChaosRefuses(t *testing.T) {
 		{"unknown scenario", http.MethodPost, "chaos", `{"scenario":"flood","native":"s3","duration":"1s"}`, 400, "throttle"},
 		{"unknown cloud", http.MethodPost, "chaos", `{"scenario":"outage","cloud":"ibm","duration":"1s"}`, 400, "unknown cloud"},
 		{"no filter", http.MethodPost, "chaos", `{"scenario":"outage","duration":"1s"}`, 400, "at least one"},
+		{"operation alone", http.MethodPost, "chaos", `{"scenario":"outage","operation":"PutObject","duration":"1s"}`, 400, "at least one"},
 		{"no duration", http.MethodPost, "chaos", `{"scenario":"outage","native":"s3"}`, 400, "duration"},
 		{"negative duration", http.MethodPost, "chaos", `{"scenario":"outage","native":"s3","duration":"-1s"}`, 400, "duration"},
 		{"no latency", http.MethodPost, "chaos", `{"scenario":"latency","native":"s3","duration":"1s"}`, 400, "latency"},
 		{"no rate", http.MethodPost, "chaos", `{"scenario":"failure","native":"s3","duration":"1s"}`, 400, "rate"},
 		{"no rps", http.MethodPost, "chaos", `{"scenario":"throttle","native":"s3","duration":"1s"}`, 400, "rps"},
 		{"own id", http.MethodPost, "chaos", `{"id":"c-9","scenario":"outage","native":"s3","duration":"1s"}`, 400, "set by the server"},
-		{"unknown field", http.MethodPost, "chaos", `{"scenario":"outage","native":"s3","duration":"1s","operation":"x"}`, 400, "operation"},
+		{"unknown field", http.MethodPost, "chaos", `{"scenario":"outage","native":"s3","duration":"1s","region":"x"}`, 400, "region"},
 		{"unknown id", http.MethodDelete, "chaos/c-7", "", 404, "c-7"},
 		{"id without prefix", http.MethodDelete, "chaos/1", "", 404, "no chaos scenario"},
 		{"GET one", http.MethodGet, "chaos/c-1", "", 405, "DELETE"},

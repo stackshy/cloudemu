@@ -19,7 +19,7 @@ func TestReadReplicaSharesEngineBackedSourceEndpoint(t *testing.T) {
 	ctx := context.Background()
 
 	src, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-		ID: "src", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "pw",
+		ID: "src", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret-pw",
 	})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)

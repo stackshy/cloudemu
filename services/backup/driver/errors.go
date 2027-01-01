@@ -9,5 +9,6 @@ const (
 	ExInvalidRequest   = "InvalidRequestException"
 	ExMissingParameter = "MissingParameterValueException"
 	ExLimitExceeded    = "LimitExceededException"
+	ExInvalidState     = "InvalidResourceStateException"
 	ExServiceUnavail   = "ServiceUnavailableException"
 )

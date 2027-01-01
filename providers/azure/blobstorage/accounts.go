@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // Compile-time check that Mock satisfies the Azure storage-account namespace
@@ -463,20 +464,51 @@ func (*Mock) CheckStorageAccountSKU(sku string) error {
 //
 //cloudemu:nointercept a check of the account create and update; no Azure operation
 func (*Mock) CheckStorageAccountProperties(accessTier, minTLS string) error {
-	if accessTier != "" && !validAccessTiers[accessTier] {
+	if !knownAccessTier(accessTier) {
 		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidAccessTier", accessTier+" is not a valid access tier.")
 	}
 
-	if minTLS != "" && !validMinTLSVersions[minTLS] {
+	if !knownMinTLSVersion(minTLS) {
 		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidMinimumTlsVersion", minTLS+" is not a valid minimum TLS version.")
 	}
 
 	return nil
 }
 
-var validAccessTiers = map[string]bool{"Hot": true, "Cool": true, "Cold": true, "Premium": true}
+// CheckStorageAccountLocation refuses a location that is no Azure region.
+//
+//cloudemu:nointercept a check of the account create; no Azure operation
+func (*Mock) CheckStorageAccountLocation(location string) error {
+	if location != "" && !subdriver.IsRegion(location) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, "LocationNotAvailableForResourceType",
+			"The provided location '%s' is not available for resource type 'Microsoft.Storage/storageAccounts'. "+
+				"List of available regions can be found at the locations API.", location)
+	}
 
-var validMinTLSVersions = map[string]bool{"TLS1_0": true, "TLS1_1": true, "TLS1_2": true}
+	return nil
+}
+
+func knownAccessTier(accessTier string) bool {
+	switch accessTier {
+	case "", accessTierHot, accessTierCool, accessTierCold, "Premium":
+		return true
+	default:
+		return false
+	}
+}
+
+func knownMinTLSVersion(version string) bool {
+	switch version {
+	case "", "TLS1_0", "TLS1_1", "TLS1_2":
+		return true
+	default:
+		return false
+	}
+}
+	}
+
+	return nil
+}
 
 // CheckContainerResource refuses an illegal container name on the ARM plane.
 //

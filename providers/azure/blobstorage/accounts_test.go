@@ -301,6 +301,13 @@ func TestAccountRefusals(t *testing.T) {
 		}
 	}
 
+	// Valid regions absent from the original table must be accepted.
+	for _, loc := range []string{"malaysiasouth", "taiwannorthwest", "israelnorthwest", "indiasouthcentral"} {
+		if err := m.CheckStorageAccountLocation(loc); err != nil {
+			t.Errorf("CheckStorageAccountLocation(%q) = %v, want nil", loc, err)
+		}
+	}
+
 	drivertest.RunRefusals(t, []drivertest.Refusal{
 		{Name: "account name", Call: func() error { return m.CheckStorageAccountName("Bad-Name") }, Reason: "AccountNameInvalid",
 			Message: "Bad-Name is not a valid storage account name. Storage account name must be between 3 and 24 " +
@@ -313,6 +320,10 @@ func TestAccountRefusals(t *testing.T) {
 			Message: "Freezing is not a valid access tier."},
 		{Name: "minimum tls", Call: func() error { return m.CheckStorageAccountProperties("", "TLS9") }, Reason: "InvalidMinimumTlsVersion",
 			Message: "TLS9 is not a valid minimum TLS version."},
+		{Name: "unknown location", Call: func() error { return m.CheckStorageAccountLocation("nowhere") },
+			Reason: "LocationNotAvailableForResourceType",
+			Message: "The provided location 'nowhere' is not available for resource type " +
+				"'Microsoft.Storage/storageAccounts'. List of available regions can be found at the locations API."},
 		{Name: "account sas services", Call: accountSAS(driver.AzureSASRequest{ResourceTypes: "s", Permission: "r", Expiry: "e"}),
 			Reason: reasonMissingParameter, Message: "Required parameter signedServices is missing (null)."},
 		{Name: "account sas empty", Call: accountSAS(driver.AzureSASRequest{}),
@@ -353,6 +364,20 @@ func TestStorageAccountInScope(t *testing.T) {
 		if _, err := m.StorageAccountInScope(&ref); !cerrors.IsNotFound(err) {
 			t.Errorf("%+v: err = %v, want NotFound", ref, err)
 		}
+	}
+}
+
+func TestCheckBlobServiceName(t *testing.T) {
+	m := newTestMock()
+
+	for _, name := range []string{"default", "Default"} {
+		if err := m.CheckBlobServiceName(name); err != nil {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+
+	if err := m.CheckBlobServiceName("other"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("another name: err = %v, want InvalidArgument", err)
 	}
 }
 

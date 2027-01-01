@@ -139,6 +139,8 @@ type AzureStorageAccounts interface {
 	CheckStorageAccountSKU(sku string) error
 	// CheckStorageAccountProperties refuses an access tier or minimum TLS version Azure does not define.
 	CheckStorageAccountProperties(accessTier, minTLS string) error
+	// CheckStorageAccountLocation refuses a location that is no Azure region.
+	CheckStorageAccountLocation(location string) error
 	// CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
 	// signature that misses a parameter.
 	CheckAccountSAS(req *AzureSASRequest) error
@@ -156,6 +158,8 @@ type AzureStorageAccounts interface {
 	CheckManagementPolicy(account string) error
 	// CheckManagementPolicyName returns NotFound for any policy but "default".
 	CheckManagementPolicyName(account, name string) error
+	// CheckBlobServiceName refuses any blob service name but "default".
+	CheckBlobServiceName(name string) error
 }
 
 // AzureSASRequest holds the parameters that ListAccountSas and ListServiceSas

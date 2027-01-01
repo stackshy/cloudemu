@@ -49,6 +49,21 @@ const (
 	opStatusAborting = "ABORTING"
 )
 
+// opTypeUpgradeNodes is the operation type of a node pool upgrade, the only
+// operation GKE can cancel.
+const opTypeUpgradeNodes = "UPGRADE_NODES"
+
+// A canceled operation ends DONE with google.rpc code 1.
+const (
+	canceledCode    = 1
+	canceledMessage = "Operation was canceled."
+)
+
+// opTypeUpdateCluster is the operation type of every cluster change that is not
+// a version upgrade. GKE documents SET_LABELS, SET_MASTER_AUTH, SET_NETWORK_POLICY
+// and SET_MAINTENANCE_POLICY as unused in its favor.
+const opTypeUpdateCluster = "UPDATE_CLUSTER"
+
 // stubNodeVersion is the version a node pool reports when none was asked for.
 const stubNodeVersion = "1.30.0-gke.0"
 
@@ -266,8 +281,12 @@ const (
 )
 
 func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Operation, error) {
+	return m.recordNamedOperation(idgen.GenerateID("operation-"), opType, location, target)
+}
+
+func (m *Mock) recordNamedOperation(name, opType, location, target string) (*gkedriver.Operation, error) {
 	rec, err := m.ops.Record(opdriver.Start{
-		Name:    idgen.GenerateID("operation-"),
+		Name:    name,
 		Kind:    opdriver.KindLRO,
 		Service: operationService,
 		Parent:  operationParents + "/" + location,
@@ -283,20 +302,27 @@ func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Oper
 
 // toOperation is a record in GKE's shape, with its settle window applied.
 func (m *Mock) toOperation(rec *opdriver.Operation) *gkedriver.Operation {
-	status := opStatusDone
-	if rec.Canceled {
-		status = opStatusAborting
-	}
-
-	return &gkedriver.Operation{
+	op := &gkedriver.Operation{
 		Name:          rec.Name,
 		Location:      strings.TrimPrefix(rec.Parent, operationParents+"/"),
 		OperationType: rec.Type,
-		Status:        m.opState(rec.Name, status),
+		Status:        m.opState(rec.Name, opStatusDone),
 		TargetLink:    rec.Target,
 		StartTime:     rec.Started,
 		EndTime:       rec.Ended,
 	}
+
+	// The shared record persists cancellation. Only ABORTING is transient,
+	// and it expires at the original upgrade deadline.
+	if rec.Canceled {
+		if op.Status == opStatusRunning {
+			op.Status = opStatusAborting
+		}
+
+		op.ErrorCode, op.ErrorMessage = canceledCode, canceledMessage
+	}
+
+	return op
 }
 
 // recordOperationAsync behaves like recordOperation but additionally opens an
@@ -305,15 +331,18 @@ func (m *Mock) toOperation(rec *opdriver.Operation) *gkedriver.Operation {
 // while its target cluster/node pool is still PROVISIONING/RECONCILING. now and
 // dur are shared with the caller's resource-level settle.Set.Begin call so both
 // windows open and close in lockstep. A non-positive dur (AsyncSettle off)
-// leaves the operation observed DONE immediately, unchanged from before.
+// leaves the operation observed DONE immediately, unchanged from before. The
+// window opens before the record is stored, so no reader sees it DONE first.
 func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*gkedriver.Operation, error) {
-	op, err := m.recordOperation(opType, location, target)
+	name := idgen.GenerateID("operation-")
+	m.opSettle.Begin(name, opStatusRunning, now, dur)
+
+	op, err := m.recordNamedOperation(name, opType, location, target)
 	if err != nil {
+		m.opSettle.Clear(name)
+
 		return nil, err
 	}
-
-	m.opSettle.Begin(op.Name, opStatusRunning, now, dur)
-	op.Status = m.opState(op.Name, op.Status)
 
 	return op, nil
 }
@@ -673,15 +702,28 @@ func (m *Mock) UpdateCluster(
 
 	var effectiveNode string
 
-	op, err := m.mutateClusterOp(opType, location, name, func(c *gkedriver.Cluster) {
+	if uerr := m.updateCluster(location, name, func(c *gkedriver.Cluster) error {
 		effectiveNode = m.applyClusterUpdate(c, &input, clusterKey(location, name))
-	})
-	if err != nil {
-		return nil, err
+
+		return nil
+	}); uerr != nil {
+		return nil, uerr
 	}
 
-	if effectiveNode != "" {
-		m.rollNodePoolVersions(location, name, input.NodePoolID, effectiveNode)
+	target := "locations/" + location + "/clusters/" + name
+
+	var op *gkedriver.Operation
+
+	if opType == opTypeUpgradeNodes {
+		now, settleDur := m.opts.Clock.Now().UTC(), m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
+		m.rollNodePoolVersions(location, name, input.NodePoolID, effectiveNode, now, settleDur)
+		op, err = m.recordOperationAsync(opType, location, target, now, settleDur)
+	} else {
+		op, err = m.recordOperation(opType, location, target)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	if len(input.Locations) > 0 {
@@ -700,6 +742,10 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *gkedriver.Upda
 		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
 	}
 
+	if err := validateUpdateNetworks(input); err != nil {
+		return "", err
+	}
+
 	if err := m.checkUpdateLimits(location, name, input); err != nil {
 		return "", err
 	}
@@ -713,19 +759,28 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *gkedriver.Upda
 		if lerr := validateLocations(location, input.Locations); lerr != nil {
 			return "", lerr
 		}
-
 	}
 
 	input.MasterVersion, input.NodeVersion = masterVersion, nodeVersion
 
 	switch {
 	case nodeVersion != "":
-		return "UPGRADE_NODES", nil
+		return opTypeUpgradeNodes, nil
 	case masterVersion != "":
 		return "UPGRADE_MASTER", nil
 	default:
-		return "UPDATE_CLUSTER", nil
+		return opTypeUpdateCluster, nil
 	}
+}
+
+// validateUpdateNetworks checks the control plane range and the authorized
+// networks an update sets.
+func validateUpdateNetworks(input *gkedriver.UpdateClusterInput) error {
+	if err := validateControlPlaneAccess(input.MasterAuthorizedNetworksConfig, input.ControlPlaneEndpointsConfig); err != nil {
+		return err
+	}
+
+	return validateMasterCIDRPatch(input.Patches)
 }
 
 // checkUpdateLimits checks the node limits an update's new zones or
@@ -832,10 +887,12 @@ func applyClusterBlockUpdates(c *gkedriver.Cluster, in *gkedriver.UpdateClusterI
 	}
 }
 
-// rollNodePoolVersions applies version to the cluster's node pools. When
-// nodePoolID is set only that pool rolls; otherwise every pool in the cluster
-// does.
-func (m *Mock) rollNodePoolVersions(location, clusterName, nodePoolID, version string) {
+// rollNodePoolVersions applies version to the cluster's node pools and opens
+// their reconcile settle windows. When nodePoolID is set only that pool rolls;
+// otherwise every pool in the cluster does.
+func (m *Mock) rollNodePoolVersions(
+	location, clusterName, nodePoolID, version string, now time.Time, settleDur time.Duration,
+) {
 	defer m.syncNodes(location, clusterName)
 
 	m.mu.Lock()
@@ -858,6 +915,7 @@ func (m *Mock) rollNodePoolVersions(location, clusterName, nodePoolID, version s
 
 		np.Version = version
 		m.nodePools.Set(k, np)
+		m.nodePoolSettle.Begin(k, statusReconciling, now, settleDur)
 	}
 }
 
@@ -945,7 +1003,7 @@ func (m *Mock) SetClusterMonitoring(_ context.Context, location, name, service s
 
 // SetMasterAuth implements :setMasterAuth (basic-auth username/password).
 func (m *Mock) SetMasterAuth(_ context.Context, location, name, username string) (*gkedriver.Operation, error) {
-	return m.mutateClusterOp("SET_MASTER_AUTH", location, name, func(c *gkedriver.Cluster) {
+	return m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
 		c.MasterUsername = username
 	})
 }
@@ -957,16 +1015,20 @@ func (m *Mock) SetLegacyAbac(_ context.Context, location, name string, enabled b
 	})
 }
 
-// SetResourceLabels implements :setResourceLabels. When fingerprint is
-// non-empty it must match the cluster's current label fingerprint (optimistic
-// concurrency, as real GKE enforces); a stale value is
-// Aborted. An empty fingerprint skips the check.
+// SetResourceLabels implements :setResourceLabels. fingerprint must match the
+// cluster's current label fingerprint (optimistic concurrency, as real GKE
+// enforces); a missing or stale value fails with FAILED_PRECONDITION.
 func (m *Mock) SetResourceLabels(
 	_ context.Context, location, name string, labels map[string]string, fingerprint string,
 ) (*gkedriver.Operation, error) {
 	if err := m.updateCluster(location, name, func(c *gkedriver.Cluster) error {
-		if fingerprint != "" && fingerprint != labelFingerprint(c.ResourceLabels) {
-			return cerrors.Newf(cerrors.Aborted,
+		if fingerprint == "" {
+			return cerrors.New(cerrors.FailedPrecondition,
+				"labelFingerprint is required: get the cluster to read its current fingerprint.")
+		}
+
+		if fingerprint != labelFingerprint(c.ResourceLabels) {
+			return cerrors.Newf(cerrors.FailedPrecondition,
 				"labelFingerprint %q does not match current labels", fingerprint)
 		}
 
@@ -977,7 +1039,7 @@ func (m *Mock) SetResourceLabels(
 		return nil, err
 	}
 
-	return m.recordOperation("SET_LABELS", location,
+	return m.recordOperation(opTypeUpdateCluster, location,
 		"locations/"+location+"/clusters/"+name)
 }
 
@@ -998,7 +1060,7 @@ func (m *Mock) CompleteIPRotation(_ context.Context, location, name string) (*gk
 func (m *Mock) mutateCluster(
 	location, name string, fn func(*gkedriver.Cluster),
 ) (*gkedriver.Operation, error) {
-	return m.mutateClusterOp("UPDATE_CLUSTER", location, name, fn)
+	return m.mutateClusterOp(opTypeUpdateCluster, location, name, fn)
 }
 
 // mutateClusterOp applies fn to a cluster, advances its etag and records an
@@ -1200,7 +1262,7 @@ func (m *Mock) UpdateNodePool(
 		return nil, verr
 	}
 
-	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *gkedriver.NodePool) {
+	return m.mutateNodePool(location, clusterName, name, opTypeUpgradeNodes, func(np *gkedriver.NodePool) {
 		switch nodeVersion {
 		case "":
 		case "-":
@@ -1386,7 +1448,7 @@ func (m *Mock) SetNodePoolAutoscaling(
 		return nil, err
 	}
 
-	return m.mutateNodePool(location, clusterName, name, "UPDATE_CLUSTER", func(np *gkedriver.NodePool) {
+	return m.mutateNodePool(location, clusterName, name, opTypeUpdateCluster, func(np *gkedriver.NodePool) {
 		np.AutoscalingOn = on
 		np.AutoscalingMin = minNodes
 		np.AutoscalingMax = maxNodes
@@ -1406,7 +1468,7 @@ func (m *Mock) SetNodePoolManagement(
 
 // RollbackNodePool flags an in-progress upgrade as rolled back.
 func (m *Mock) RollbackNodePool(_ context.Context, location, clusterName, name string) (*gkedriver.Operation, error) {
-	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *gkedriver.NodePool) {
+	return m.mutateNodePool(location, clusterName, name, opTypeUpgradeNodes, func(np *gkedriver.NodePool) {
 		np.UpgradeRolledBack = true
 	})
 }
@@ -1464,13 +1526,15 @@ func (m *Mock) updateNodePool(
 	return nil
 }
 
-// GetOperation returns one previously-recorded operation. The location is
-// part of the SDK URL but operation names are globally unique in the mock,
-// so the parameter is unused: kept for parity with the SDK signature.
-func (m *Mock) GetOperation(ctx context.Context, _, name string) (*gkedriver.Operation, error) {
+// GetOperation returns a GKE operation only in the location that started it.
+func (m *Mock) GetOperation(ctx context.Context, location, name string) (*gkedriver.Operation, error) {
 	rec, err := operations.Owned(ctx, m.ops, operationService, name)
 	if err != nil {
 		return nil, err
+	}
+
+	if rec.Parent != operationParents+"/"+location {
+		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found in %q", name, location)
 	}
 
 	return m.toOperation(rec), nil
@@ -1497,25 +1561,31 @@ func (m *Mock) ListOperations(ctx context.Context, location string) ([]gkedriver
 	return out, nil
 }
 
-// CancelOperation marks a recorded operation as canceled. Real GKE cancels
-// long-running ops; the mock's ops are already DONE so this is a no-op for
-// state purposes: we still record the request returned an OK envelope. The
-// location is part of the SDK URL but operation names are globally unique in
-// the mock, so the parameter is unused: kept for parity with the SDK.
-func (m *Mock) CancelOperation(ctx context.Context, _, name string) error {
-	if _, err := operations.Owned(ctx, m.ops, operationService, name); err != nil {
+// CancelOperation cancels a running node pool upgrade. The changes already
+// made to the pool stay in place.
+func (m *Mock) CancelOperation(ctx context.Context, location, name string) error {
+	op, err := m.GetOperation(ctx, location, name)
+	if err != nil {
 		return err
 	}
 
-	if _, err := m.ops.CancelOperation(ctx, name); err != nil {
-		return err
+	switch op.Status {
+	case opStatusDone:
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Operation %q has already completed and can not be canceled.", name)
+	case opStatusAborting:
+		return nil
 	}
 
-	// A cancel supersedes any pending settle window: the ABORTING status must be
-	// observed immediately, not masked by a still-open RUNNING overlay.
-	m.opSettle.Clear(name)
+	if op.OperationType != opTypeUpgradeNodes {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Operation %q of type %s can not be canceled: only node pool upgrade operations support cancellation.",
+			name, op.OperationType)
+	}
 
-	return nil
+	_, err = m.ops.CancelOperation(ctx, name)
+
+	return err
 }
 
 // helpers

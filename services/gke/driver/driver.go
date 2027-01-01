@@ -58,9 +58,7 @@ type GKE interface {
 	HasClusterNamed(name string) bool
 }
 
-// Operation tracks GKE long-running operations. The mock completes every
-// operation immediately (status=DONE) so SDK pollers terminate on the first
-// poll.
+// Operation tracks a GKE long-running operation.
 type Operation struct {
 	Name          string
 	Location      string
@@ -69,4 +67,7 @@ type Operation struct {
 	TargetLink    string
 	StartTime     time.Time
 	EndTime       time.Time
+	// ErrorCode is the google.rpc code, zero on success.
+	ErrorCode    int
+	ErrorMessage string
 }

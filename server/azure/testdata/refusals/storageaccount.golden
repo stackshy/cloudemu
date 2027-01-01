@@ -97,6 +97,18 @@
 == a management policy with properties that are no object
 400 application/json
 {"error":{"code":"InvalidRequestContent","message":"properties must be an object"}}
+== a management policy with two rules of one name
+400 application/json
+{"error":{"code":"InvalidManagementPolicyRule","message":"ManagementPolicy rule a is invalid. The rule name is not unique in the policy."}}
+== a management policy with an unknown blob type
+400 application/json
+{"error":{"code":"InvalidManagementPolicyRule","message":"ManagementPolicy rule a is invalid. Invalid value for parameter : blobType For more information, see - https://aka.ms/managementpolicyexamples"}}
+== a management policy with a rule without an action
+400 application/json
+{"error":{"code":"InvalidManagementPolicyRule","message":"ManagementPolicy rule a is invalid. Invalid value for parameter : actions For more information, see - https://aka.ms/managementpolicyexamples"}}
+== a management policy with rules of a wrong type
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The rules of the management policy are not valid."}}
 == delete a missing management policy
 204 application/json
 

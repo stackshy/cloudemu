@@ -70,6 +70,11 @@ type propertiesResponse struct {
 	Version             string   `json:"version"`
 }
 
+// regenerateKeyRequest is the ARM regenerateKey action body.
+type regenerateKeyRequest struct {
+	KeyType string `json:"keyType"`
+}
+
 // keysResponse is the ARM listKeys action body.
 type keysResponse struct {
 	PrimaryKey              string `json:"primaryKey"`

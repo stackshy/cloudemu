@@ -95,6 +95,7 @@ func TestAzureCostQueryFromLibrary(t *testing.T) {
 	}
 
 	res, err := p.CostManagement.QueryUsage(ctx, "/subscriptions/"+p.SubscriptionID, &costdriver.QueryDefinition{
+		Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true,
 		Granularity: "Daily", Grouping: []costdriver.Grouping{{Type: "Dimension", Name: "ServiceName"}},
 	})
 	if err != nil {

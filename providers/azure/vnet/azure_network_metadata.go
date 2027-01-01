@@ -150,11 +150,19 @@ func (m *Mock) DeleteAzureNSGRule(ctx context.Context, id, ruleName string) (err
 
 // PutAzureRouteTableMetadata stores the Azure-only route-table fields (region,
 // routes and user tags) for the route table with the given driver id, replacing
-// any previously stored metadata.
+// any previously stored metadata. An invalid route is refused, and nothing is
+// stored.
 //
 //cloudemu:operation arm
 func (m *Mock) PutAzureRouteTableMetadata(_ context.Context, id string, meta driver.AzureRouteTableMetadata) error {
+	for i := range meta.Routes {
+		if err := meta.Routes[i].Validate(); err != nil {
+			return err
+		}
+	}
+
 	m.azureRouteTableMeta.Set(id, cloneRouteTableMeta(meta))
+
 	return nil
 }
 

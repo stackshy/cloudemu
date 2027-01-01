@@ -520,6 +520,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
+	if err := h.accounts.CheckStorageAccountLocation(body.Location); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	if body.Properties != nil {
 		if err := h.accounts.CheckStorageAccountProperties(body.Properties.AccessTier, body.Properties.MinimumTLSVersion); err != nil {
 			azurearm.WriteCErr(w, err)

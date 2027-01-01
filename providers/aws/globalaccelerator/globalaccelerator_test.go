@@ -3,6 +3,7 @@ package globalaccelerator_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -72,12 +73,61 @@ func TestCreateAcceleratorComputedFields(t *testing.T) {
 		t.Fatalf("want one IPv4 set of two addresses, got %+v", a.IPSets)
 	}
 
-	if a.DNSName == "" || a.DualStackDNSName == "" {
-		t.Fatalf("dns names must be set: %q / %q", a.DNSName, a.DualStackDNSName)
+	if a.DNSName == "" {
+		t.Fatal("dns name must be set")
+	}
+
+	if a.DualStackDNSName != "" {
+		t.Fatalf("dual-stack dns name = %q, want none for an IPV4 accelerator", a.DualStackDNSName)
 	}
 
 	if !a.Enabled {
 		t.Fatalf("accelerator should default to enabled")
+	}
+}
+
+func TestDualStackDNSNameFollowsIPAddressType(t *testing.T) {
+	for _, tc := range []struct{ from, to string }{
+		{from: "IPV4", to: "DUAL_STACK"},
+		{from: "DUAL_STACK", to: "IPV4"},
+	} {
+		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
+			m := newMock()
+			ctx := context.Background()
+
+			created, err := m.CreateAccelerator(ctx, &driver.CreateAcceleratorInput{Name: "web", IPAddressType: tc.from})
+			requireNoError(t, err, "CreateAccelerator")
+			requireDualStackDNSName(t, created)
+
+			_, err = m.UpdateAccelerator(ctx, &driver.UpdateAcceleratorInput{
+				AcceleratorArn: created.AcceleratorArn, IPAddressType: &tc.to,
+			})
+			requireNoError(t, err, "UpdateAccelerator")
+
+			got, err := m.DescribeAccelerator(ctx, created.AcceleratorArn)
+			requireNoError(t, err, "DescribeAccelerator")
+			requireDualStackDNSName(t, got)
+
+			if got.IPAddressType != tc.to || got.DNSName != created.DNSName {
+				t.Fatalf("after update: type = %q, dns name = %q, want %q and unchanged %q",
+					got.IPAddressType, got.DNSName, tc.to, created.DNSName)
+			}
+		})
+	}
+}
+
+// requireDualStackDNSName fails unless the dual-stack name is set exactly for a
+// DUAL_STACK accelerator.
+func requireDualStackDNSName(t *testing.T, a *driver.Accelerator) {
+	t.Helper()
+
+	want := ""
+	if a.IPAddressType == "DUAL_STACK" {
+		want = strings.Replace(a.DNSName, ".", ".dualstack.", 1)
+	}
+
+	if a.DualStackDNSName != want {
+		t.Fatalf("%s accelerator: dual-stack dns name = %q, want %q", a.IPAddressType, a.DualStackDNSName, want)
 	}
 }
 

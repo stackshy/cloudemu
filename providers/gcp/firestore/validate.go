@@ -2,6 +2,7 @@ package firestore
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -318,4 +319,89 @@ func nameOperand(v any) any {
 	default:
 		return v
 	}
+}
+
+// checkArrays refuses an array directly inside an array anywhere in values.
+// Firestore stores no such value and takes none in a query.
+func checkArrays(values ...any) error {
+	if !slices.ContainsFunc(values, hasNestedArray) {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, driver.FirestoreReasonNestedArray,
+		"an array value cannot directly contain another array value")
+}
+
+func hasNestedArray(v any) bool {
+	switch x := v.(type) {
+	case []any:
+		return slices.ContainsFunc(x, func(e any) bool {
+			_, array := e.([]any)
+			return array || hasNestedArray(e)
+		})
+	case map[string]any:
+		for _, e := range x {
+			if hasNestedArray(e) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func checkWriteArrays(writes []driver.FirestoreWrite) error {
+	for i := range writes {
+		if err := checkArrays(writes[i].Fields); err != nil {
+			return err
+		}
+
+		for j := range writes[i].Transforms {
+			t := &writes[i].Transforms[j]
+			if err := checkArrays(t.Operand, t.Elements); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func checkQueryArrays(q *driver.FirestoreQuery) error {
+	for _, c := range []*driver.FirestoreCursor{q.StartAt, q.EndAt} {
+		if c == nil {
+			continue
+		}
+
+		if err := checkArrays(c.Values...); err != nil {
+			return err
+		}
+	}
+
+	return checkFilterArrays(q.Where)
+}
+
+func checkFilterArrays(f *driver.FirestoreFilter) error {
+	if f == nil {
+		return nil
+	}
+
+	values := []any{f.Value}
+
+	// IN and NOT_IN list whole field values, and a field may hold an array.
+	if list, ok := f.Value.([]any); ok && (f.Op == opIn || f.Op == opNotIn) {
+		values = list
+	}
+
+	if err := checkArrays(values...); err != nil {
+		return err
+	}
+
+	for i := range f.Filters {
+		if err := checkFilterArrays(&f.Filters[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

@@ -98,6 +98,40 @@ func TestSearchFilterTopSelect(t *testing.T) {
 	assert.False(t, hasName, "$select=id should drop name")
 }
 
+func TestSearchOrderByMissingValue(t *testing.T) {
+	url := newServer(t)
+	makeProductsIndex(t, url)
+
+	for name, doc := range map[string]map[string]any{
+		"missing": {"@search.action": "upload", "id": "2", "name": "b"},
+		"null":    {"@search.action": "upload", "id": "2", "name": "b", "price": nil},
+	} {
+		do(t, http.MethodPost, url+"/indexes/products/docs/index", map[string]any{
+			"value": []any{
+				map[string]any{"@search.action": "upload", "id": "1", "name": "a", "price": 5},
+				doc,
+				map[string]any{"@search.action": "upload", "id": "3", "name": "c", "price": 1},
+			},
+		})
+
+		for orderBy, want := range map[string][]any{
+			"price asc":  {"2", "3", "1"},
+			"price desc": {"1", "3", "2"},
+		} {
+			res := do(t, http.MethodPost, url+"/indexes/products/docs/search", map[string]any{
+				"search": "*", "orderby": orderBy,
+			})
+
+			var got []any
+			for _, d := range res["value"].([]any) {
+				got = append(got, d.(map[string]any)["id"])
+			}
+
+			assert.Equal(t, want, got, "%s, %s", name, orderBy)
+		}
+	}
+}
+
 func TestODataParenFormRouting(t *testing.T) {
 	url := newServer(t)
 	makeProductsIndex(t, url)
@@ -203,10 +237,18 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 	})
 	assert.Equal(t, "blob1", ds["name"])
 
+	skill := map[string]any{
+		"@odata.type": "#Microsoft.Skills.Text.SplitSkill",
+		"name":        "split",
+	}
 	ss := do(t, http.MethodPut, url+"/skillsets/enrich", map[string]any{
-		"name": "enrich", "skills": []any{map[string]any{"x": 1}},
+		"name": "enrich", "skills": []any{skill},
 	})
 	assert.Equal(t, "enrich", ss["name"])
+	assert.Equal(t, []any{skill}, ss["skills"])
+
+	gotSS := do(t, http.MethodGet, url+"/skillsets/enrich", nil)
+	assert.Equal(t, []any{skill}, gotSS["skills"])
 
 	ix := do(t, http.MethodPut, url+"/indexers/idxr", map[string]any{
 		"name": "idxr", "dataSourceName": "blob1", "targetIndexName": "products", "skillsetName": "enrich",
@@ -229,7 +271,9 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 
 	assert.Len(t, do(t, http.MethodGet, url+"/indexers", nil)["value"], 1)
 	assert.Len(t, do(t, http.MethodGet, url+"/datasources", nil)["value"], 1)
-	assert.Len(t, do(t, http.MethodGet, url+"/skillsets", nil)["value"], 1)
+	ssList := do(t, http.MethodGet, url+"/skillsets", nil)["value"].([]any)
+	require.Len(t, ssList, 1)
+	assert.Equal(t, []any{skill}, ssList[0].(map[string]any)["skills"])
 	assert.Len(t, do(t, http.MethodGet, url+"/synonymmaps", nil)["value"], 1)
 	assert.Len(t, do(t, http.MethodGet, url+"/aliases", nil)["value"], 1)
 

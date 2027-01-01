@@ -43,6 +43,7 @@ func TestBootVolumeCRUD(t *testing.T) {
 		CompartmentID string            `json:"compartmentId"`
 		DisplayName   string            `json:"displayName"`
 		SizeInGBs     int               `json:"sizeInGBs"`
+		SizeInMBs     int               `json:"sizeInMBs"`
 		VpusPerGB     int               `json:"vpusPerGB"`
 		FreeformTags  map[string]string `json:"freeformTags"`
 		SourceDetails struct {
@@ -64,6 +65,7 @@ func TestBootVolumeCRUD(t *testing.T) {
 	h.decode(resp, &clone)
 	assert.Equal(t, "clone", clone.DisplayName)
 	assert.Equal(t, 60, clone.SizeInGBs)
+	assert.Equal(t, 60*1024, clone.SizeInMBs)
 	assert.Equal(t, "bootVolume", clone.SourceDetails.Type)
 	assert.Equal(t, source, clone.SourceDetails.ID)
 	assert.Equal(t, "AVAILABLE", clone.LifecycleState)
@@ -73,6 +75,7 @@ func TestBootVolumeCRUD(t *testing.T) {
 	h.decode(h.do(http.MethodGet, "/20160918/bootVolumes/"+clone.ID, nil), &got)
 	assert.Equal(t, clone.ID, got.ID)
 	assert.Equal(t, compartment, got.CompartmentID)
+	assert.Equal(t, 60*1024, got.SizeInMBs)
 
 	var updated bootVolume
 
@@ -82,6 +85,7 @@ func TestBootVolumeCRUD(t *testing.T) {
 	}), &updated)
 	assert.Equal(t, "renamed", updated.DisplayName)
 	assert.Equal(t, 100, updated.SizeInGBs)
+	assert.Equal(t, 100*1024, updated.SizeInMBs)
 	assert.Equal(t, 20, updated.VpusPerGB)
 	assert.Equal(t, map[string]string{"env": "dev"}, updated.FreeformTags)
 
@@ -92,6 +96,13 @@ func TestBootVolumeCRUD(t *testing.T) {
 
 	h.decode(h.do(http.MethodGet, "/20160918/bootVolumes?compartmentId="+compartment, nil), &listed)
 	assert.Len(t, listed, 2, "the launch's boot volume and the clone")
+
+	byID := map[string]bootVolume{}
+	for _, bv := range listed {
+		byID[bv.ID] = bv
+	}
+	assert.Equal(t, 50*1024, byID[source].SizeInMBs)
+	assert.Equal(t, 100*1024, byID[clone.ID].SizeInMBs)
 
 	unknown := h.do(http.MethodPost, "/20160918/bootVolumes", map[string]any{
 		"compartmentId": compartment,

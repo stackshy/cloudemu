@@ -4,6 +4,8 @@ package driver
 import (
 	"context"
 	"errors"
+
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // ErrDecryptionFailure marks a secret read that failed because KMS could not
@@ -24,7 +26,8 @@ type SecretConfig struct {
 	Tags        map[string]string
 	// KMSKeyID is the customer KMS key (ARN, key id, or alias) the secret is
 	// encrypted with (AWS Secrets Manager). Empty means the default
-	// aws/secretsmanager key. Ignored by Azure/GCP.
+	// aws/secretsmanager key. GCP takes it as the CMEK key of a regional
+	// secret and rejects it on a global one. Ignored by Azure.
 	KMSKeyID string
 	// OwningService names the AWS service that manages the secret, such as
 	// EventBridge. Its secrets may have a name a caller cannot choose.
@@ -277,8 +280,9 @@ const GCPReasonEtagMismatch = "etagMismatch"
 
 // GCPIAMBinding binds an IAM role to a set of members.
 type GCPIAMBinding struct {
-	Role    string
-	Members []string
+	Role      string
+	Members   []string
+	Condition *resourceiamdriver.Expr `json:",omitempty"`
 }
 
 // GCPIAMPolicy is a GCP IAM policy as served by getIamPolicy/setIamPolicy.
@@ -308,6 +312,8 @@ type GCPSecrets interface {
 	DeleteSecretWithEtag(ctx context.Context, name, etag string) error
 	// ListSecretLocations returns the locations of the request project.
 	ListSecretLocations(ctx context.Context) ([]GCPLocation, error)
+	// ListSecretLocationsFiltered applies a Secret Manager list filter before pagination.
+	ListSecretLocationsFiltered(ctx context.Context, filter string) ([]GCPLocation, error)
 	GetSecretLocation(ctx context.Context, id string) (*GCPLocation, error)
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
@@ -333,9 +339,11 @@ type GCPSecrets interface {
 	// mask. A non-empty patch.Etag must match the secret's currently stored
 	// etag or the call fails with GCPReasonEtagMismatch.
 	PatchSecret(ctx context.Context, name string, patch GCPSecretPatch) (*SecretInfo, error)
-	// GetSecretIAMPolicy returns the secret's stored IAM policy (an empty
-	// versioned policy when none has been set).
+	// GetSecretIAMPolicy returns the default version 1 view of the policy.
 	GetSecretIAMPolicy(ctx context.Context, name string) (*GCPIAMPolicy, error)
+	// GetSecretIAMPolicyVersion returns the policy with up to the requested
+	// version. Request version 3 to read binding conditions.
+	GetSecretIAMPolicyVersion(ctx context.Context, name string, version int) (*GCPIAMPolicy, error)
 	// SetSecretIAMPolicy stores the secret's IAM policy and returns it with a
 	// refreshed etag.
 	SetSecretIAMPolicy(ctx context.Context, name string, policy GCPIAMPolicy) (*GCPIAMPolicy, error)

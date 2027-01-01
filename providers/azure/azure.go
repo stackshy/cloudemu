@@ -552,6 +552,7 @@ func (p *Provider) reporters() []reporter {
 // sinks, native trigger delivery and event publishing) after every service has
 // been constructed.
 func wireCrossService(p *Provider) {
+	p.Subscriptions.SetTagsAtScope(p.ScopeTags.Mock.Get)
 	p.VirtualMachines.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.VirtualMachines.SetNetworkLookup(p.VNet.Mock)
 	p.VirtualMachines.SetKeyVault(p.KeyVault.Mock)

@@ -4,6 +4,7 @@ package costmanagement_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -254,5 +255,49 @@ func TestQueryUsage_GranularAndGrouped(t *testing.T) {
 		assert.True(t, ok, "col 2 (UsageDate) is %T, want number", row[2])
 
 		assert.Equal(t, "USD", row[3], "col 3 must be the currency")
+	}
+}
+
+// TestSDKQueryUsageValidation sends invalid queries through the real
+// armcostmanagement SDK and checks the 400 InvalidParameter response.
+func TestSDKQueryUsageValidation(t *testing.T) {
+	client := newCostClient(t)
+
+	for _, tc := range []struct {
+		name string
+		def  armcostmanagement.QueryDefinition
+	}{
+		{
+			"unknown type",
+			armcostmanagement.QueryDefinition{
+				Type:      to.Ptr(armcostmanagement.ExportType("Bogus")),
+				Timeframe: to.Ptr(armcostmanagement.TimeframeTypeMonthToDate),
+				Dataset:   &armcostmanagement.QueryDataset{},
+			},
+		},
+		{
+			"unknown timeframe",
+			armcostmanagement.QueryDefinition{
+				Type:      to.Ptr(armcostmanagement.ExportTypeActualCost),
+				Timeframe: to.Ptr(armcostmanagement.TimeframeType("Never")),
+				Dataset:   &armcostmanagement.QueryDataset{},
+			},
+		},
+		{
+			"missing dataset",
+			armcostmanagement.QueryDefinition{
+				Type:      to.Ptr(armcostmanagement.ExportTypeActualCost),
+				Timeframe: to.Ptr(armcostmanagement.TimeframeTypeMonthToDate),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.Usage(context.Background(), subscriptionScope, tc.def, nil)
+
+			var responseErr *azcore.ResponseError
+			require.ErrorAs(t, err, &responseErr)
+			assert.Equal(t, http.StatusBadRequest, responseErr.StatusCode)
+			assert.Equal(t, "InvalidParameter", responseErr.ErrorCode)
+		})
 	}
 }

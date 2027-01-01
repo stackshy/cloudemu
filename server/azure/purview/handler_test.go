@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	purviewsrv "github.com/stackshy/cloudemu/v2/server/azure/purview"
 )
 
@@ -312,5 +314,116 @@ func TestWireMatches(t *testing.T) {
 		"/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/x"+apiVer, nil)
 	if servetest.Claims(h, other) {
 		t.Errorf("handler should not match storage path")
+	}
+}
+
+func TestListOperations(t *testing.T) {
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	t.Cleanup(ts.Close)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
+		ts.URL+"/providers/Microsoft.Purview/operations?api-version=2021-07-01", nil)
+	if err != nil {
+		t.Fatalf("new GET request: %v", err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("GET operations: %v", err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET operations status = %d body=%s, want 200", resp.StatusCode, raw)
+	}
+
+	var out struct {
+		Value []struct {
+			Name         string `json:"name"`
+			IsDataAction bool   `json:"isDataAction"`
+			Origin       string `json:"origin"`
+			Display      struct {
+				Provider    string `json:"provider"`
+				Resource    string `json:"resource"`
+				Operation   string `json:"operation"`
+				Description string `json:"description"`
+			} `json:"display"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal operations: %v", err)
+	}
+
+	if len(out.Value) == 0 {
+		t.Fatal("expected non-empty operations catalog")
+	}
+
+	seen := make(map[string]bool, len(out.Value))
+	for i, op := range out.Value {
+		if !strings.HasPrefix(op.Name, "Microsoft.Purview/") {
+			t.Errorf("op[%d].Name = %q, want Microsoft.Purview/ prefix", i, op.Name)
+		}
+
+		if op.Display.Provider != "Microsoft.Purview" || op.Display.Resource == "" || op.Display.Operation == "" {
+			t.Errorf("op[%d] incomplete display: %+v", i, op.Display)
+		}
+
+		seen[op.Name] = true
+	}
+
+	for _, want := range []string{
+		"Microsoft.Purview/operations/read",
+		"Microsoft.Purview/accounts/read",
+		"Microsoft.Purview/checknameavailability/read",
+	} {
+		if !seen[want] {
+			t.Errorf("operations catalog missing %q", want)
+		}
+	}
+
+	if seen["Microsoft.Purview/checkNameAvailability/action"] {
+		t.Error("operations catalog should not include invalid Microsoft.Purview/checkNameAvailability/action")
+	}
+
+	reqPost, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
+		ts.URL+"/providers/Microsoft.Purview/operations?api-version=2021-07-01", nil)
+	if err != nil {
+		t.Fatalf("new POST request: %v", err)
+	}
+
+	respPost, err := ts.Client().Do(reqPost)
+	if err != nil {
+		t.Fatalf("POST operations: %v", err)
+	}
+	defer respPost.Body.Close()
+
+	if respPost.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST operations status = %d, want 405", respPost.StatusCode)
+	}
+
+	reqNoVer, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
+		ts.URL+"/providers/Microsoft.Purview/operations", nil)
+	if err != nil {
+		t.Fatalf("new no-version GET request: %v", err)
+	}
+
+	respNoVer, err := ts.Client().Do(reqNoVer)
+	if err != nil {
+		t.Fatalf("GET without api-version: %v", err)
+	}
+	defer respNoVer.Body.Close()
+
+	noVerBody, err := io.ReadAll(respNoVer.Body)
+	if err != nil {
+		t.Fatalf("read no-version body: %v", err)
+	}
+
+	if respNoVer.StatusCode != http.StatusBadRequest || !strings.Contains(string(noVerBody), "MissingApiVersionParameter") {
+		t.Errorf("GET without api-version: status=%d body=%s, want 400 MissingApiVersionParameter", respNoVer.StatusCode, noVerBody)
 	}
 }

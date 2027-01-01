@@ -84,4 +84,7 @@ ScopedInstances is an OPTIONAL capability, discovered by type assertion, of
 
 ## Not in scope
 
-Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
+- AWS: Redshift audit logging keeps the configuration only. No log files are written, and `DescribeLoggingStatus` reports no delivery times.
+- AWS: Redshift scheduled actions and delayed event notifications run on the `serve` ticker. A library caller calls `Tick`.
+- AWS: Redshift reserved node offerings report the us-east-1 prices in every region.
+- AWS: AWS does not document the body of a Redshift event notification, so the message sent to SNS follows the layout of RDS event notifications.

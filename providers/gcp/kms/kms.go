@@ -64,6 +64,10 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
+func invalid(format string, args ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
+}
+
 func notFound(kind, name string) error {
 	return cerrors.Newf(cerrors.NotFound, "%s %s not found", kind, name)
 }
@@ -137,7 +141,9 @@ func (m *Mock) withPrimary(in *cryptoKey) driver.GCPCryptoKey {
 // SkipInitialVersion or ImportOnly is set, version 1 is created ENABLED (and
 // made primary for ENCRYPT_DECRYPT), matching real Cloud KMS.
 func (m *Mock) CreateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, cfg *driver.GCPKeyConfig) (driver.GCPCryptoKey, error) {
-	cfg, err := resolveKeyConfig(cfg)
+	now := m.clock.Now()
+
+	cfg, err := resolveKeyConfig(cfg, now)
 	if err != nil {
 		return driver.GCPCryptoKey{}, err
 	}
@@ -155,7 +161,6 @@ func (m *Mock) CreateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, cfg *dr
 		return driver.GCPCryptoKey{}, cerrors.Newf(cerrors.AlreadyExists, "CryptoKey %s already exists", name)
 	}
 
-	now := m.clock.Now()
 	ck := cryptoKey{GCPCryptoKey: driver.GCPCryptoKey{
 		Name: name, Purpose: cfg.Purpose, CreateTime: now,
 		RotationPeriod: cfg.RotationPeriod, NextRotationTime: cfg.NextRotationTime,
@@ -233,7 +238,7 @@ func (m *Mock) ListCryptoKeys(_ context.Context, ref *driver.GCPKeyRef) ([]drive
 
 // UpdateCryptoKey applies p to ref's crypto key.
 func (m *Mock) UpdateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, p *driver.GCPKeyPatch) (driver.GCPCryptoKey, error) {
-	if err := checkKeyPatch(p); err != nil {
+	if err := checkKeyPatch(p, m.clock.Now()); err != nil {
 		return driver.GCPCryptoKey{}, err
 	}
 
@@ -255,6 +260,12 @@ func (m *Mock) UpdateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, p *driv
 	} {
 		if src != nil {
 			*dst = *src
+		}
+	}
+
+	if p.RotationPeriod != nil || p.NextRotationTime != nil {
+		if err := checkRotation(ck.Purpose, ck.RotationPeriod, ck.NextRotationTime); err != nil {
+			return driver.GCPCryptoKey{}, err
 		}
 	}
 

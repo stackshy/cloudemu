@@ -79,3 +79,18 @@ func (a *API) ListBastionHosts(ctx context.Context, rg string) ([]driver.Bastion
 		func() map[string]any { return map[string]any{"rg": rg} },
 		func(ctx context.Context) ([]driver.BastionHost, error) { return a.Mock.ListBastionHosts(ctx, rg) })
 }
+
+func (a *API) UpdateBastionHostTags(ctx context.Context, rg string, name string, tags map[string]string) (*driver.BastionHost, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateBastionHostTags(ctx, rg, name, tags)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bastion", Native: a.native, Operation: "UpdateBastionHostTags", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "name": name, "tags": tags} },
+		func(ctx context.Context) (*driver.BastionHost, error) {
+			return a.Mock.UpdateBastionHostTags(ctx, rg, name, tags)
+		})
+}

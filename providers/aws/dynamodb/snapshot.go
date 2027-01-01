@@ -118,6 +118,29 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	return &f, nil
 }
 
+// convertItems returns a copy of items with convert applied to each.
+func convertItems(items []map[string]any, convert func(map[string]any) map[string]any) []map[string]any {
+	out := make([]map[string]any, len(items))
+	for i := range items {
+		out[i] = convert(items[i])
+	}
+
+	return out
+}
+
+// convertRecords returns a copy of records with convert applied to the key and
+// the images of each.
+func convertRecords(records []driver.StreamRecord, convert func(map[string]any) map[string]any) []driver.StreamRecord {
+	out := slices.Clone(records)
+	for i := range out {
+		out[i].Keys = convert(out[i].Keys)
+		out[i].NewImage = convert(out[i].NewImage)
+		out[i].OldImage = convert(out[i].OldImage)
+	}
+
+	return out
+}
+
 // frozenState is the state at the moment of a Snapshot, with the items of the
 // tables apart: they go into the tables when it is encoded.
 type frozenState struct {
@@ -131,15 +154,27 @@ func (f *frozenState) Encode(ctx context.Context, e *snapshot.Encoder) error {
 
 	for name, frozen := range f.Tables {
 		table := *frozen
-		table.Items = maps.Collect(f.items[name].All())
+		table.Items = make(map[string]item, f.items[name].Len())
+
+		for key, it := range f.items[name].All() {
+			table.Items[key] = expr.TagItem(it)
+		}
+
+		table.StreamRecords = convertRecords(table.StreamRecords, expr.TagItem)
 		snap.Tables[name] = &table
+	}
+
+	snap.Backups = make(map[string]*backupSnapshot, len(f.Backups))
+	for arn, b := range f.Backups {
+		snap.Backups[arn] = &backupSnapshot{Info: b.Info, Items: convertItems(b.Items, expr.TagItem)}
 	}
 
 	return snapshot.Value(snap).Encode(ctx, e)
 }
 
 // Restore rebuilds every table under its original name and item keys, retyping
-// item numbers back into expr.Number so exact decimals survive the round-trip.
+// the numbers, binaries and sets of items and stream records, so they survive
+// the round-trip.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dynamoSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -155,7 +190,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 			items:         itemindex.NewItems[item](itemindex.Views(&ts.Config)),
 			ttlConfig:     ts.TTLConfig,
 			streamConfig:  ts.StreamConfig,
-			streamRecords: ts.StreamRecords,
+			streamRecords: convertRecords(ts.StreamRecords, expr.RetypeItem),
 			tags:          ts.Tags,
 			pitrEnabled:   ts.PITREnabled,
 			kinesisDests:  ts.KinesisDests,
@@ -171,12 +206,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for arn, bs := range snap.Backups {
-		items := make([]map[string]any, len(bs.Items))
-		for i, item := range bs.Items {
-			items[i] = expr.RetypeItem(item)
-		}
-
-		m.backups[arn] = &backupData{info: bs.Info, items: items}
+		m.backups[arn] = &backupData{info: bs.Info, items: convertItems(bs.Items, expr.RetypeItem)}
 	}
 
 	for token, rec := range snap.TransactTokens {
