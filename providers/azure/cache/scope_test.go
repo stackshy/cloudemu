@@ -270,3 +270,54 @@ func TestCacheReplaceIsScoped(t *testing.T) {
 		t.Fatalf("err = %v, want NotFound in the other group", err)
 	}
 }
+
+// TestCacheReplaceResultIsACopy: the value a replace hands back does not alias
+// stored state, so a caller editing it cannot change the cache.
+func TestCacheReplaceResultIsACopy(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	enabled := true
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup}); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{
+		Name:               "c1",
+		Scope:              homeGroup,
+		Tags:               map[string]string{"a": "1"},
+		Zones:              []string{"1"},
+		RedisConfiguration: map[string]string{"maxmemory-policy": "noeviction"},
+		EnableNonSSLPort:   &enabled,
+	})
+	if err != nil {
+		t.Fatalf("ReplaceCacheInScope: %v", err)
+	}
+
+	result.Tags["edited"] = "yes"
+	result.Zones[0] = "9"
+	result.RedisConfiguration["maxmemory-policy"] = "allkeys-lru"
+	*result.EnableNonSSLPort = false
+
+	info, err := m.GetCacheInScope(ctx, "c1", homeGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := info.Tags["edited"]; ok {
+		t.Error("editing the returned tags changed the stored cache")
+	}
+
+	if len(info.Zones) != 1 || info.Zones[0] != "1" {
+		t.Errorf("stored zones = %v, want [1]", info.Zones)
+	}
+
+	if info.RedisConfiguration["maxmemory-policy"] != "noeviction" {
+		t.Errorf("stored redisConfiguration = %v, want maxmemory-policy=noeviction", info.RedisConfiguration)
+	}
+
+	if info.EnableNonSSLPort == nil || !*info.EnableNonSSLPort {
+		t.Errorf("stored enableNonSslPort = %v, want true", info.EnableNonSSLPort)
+	}
+}

@@ -349,7 +349,7 @@ func (m *Mock) replaceCache(cfg *driver.CacheConfig) (*driver.CacheInfo, error) 
 	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
 		updated := *cd
 		replaceCacheConfig(&updated.info, cfg)
-		result = withDefaults(updated.info)
+		result = cloneCacheInfo(withDefaults(updated.info))
 
 		return &updated
 	})
@@ -358,6 +358,21 @@ func (m *Mock) replaceCache(cfg *driver.CacheConfig) (*driver.CacheInfo, error) 
 	}
 
 	return &result, nil
+}
+
+// cloneCacheInfo copies the mutable fields of info, so a caller that edits what
+// it is given back cannot change the stored cache without a counted write.
+func cloneCacheInfo(info driver.CacheInfo) driver.CacheInfo {
+	info.Tags = maps.Clone(info.Tags)
+	info.Zones = slices.Clone(info.Zones)
+	info.RedisConfiguration = cloneStringMap(info.RedisConfiguration)
+
+	if info.EnableNonSSLPort != nil {
+		v := *info.EnableNonSSLPort
+		info.EnableNonSSLPort = &v
+	}
+
+	return info
 }
 
 // replaceCacheConfig writes every mutable field of info from cfg, so a setting
