@@ -33,6 +33,9 @@ type natGatewayData struct {
 	SKU                string
 	IdleTimeoutMinutes int
 	Zones              []string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // Azure NAT gateway defaults a real natGateways GET reports when the request
@@ -93,6 +96,7 @@ func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig
 	cfg = applyNATGatewayDefaults(cfg)
 
 	nat := &natGatewayData{
+		Subscription:       m.newSub(ctx),
 		ID:                 id,
 		SubnetID:           cfg.SubnetID,
 		VPCID:              vpcID,
@@ -288,8 +292,8 @@ func (m *Mock) UpdateAzureNATGateway(ctx context.Context, id string, cfg driver.
 }
 
 // DescribeNATGateways returns NAT gateways matching the given IDs, or all if empty.
-func (m *Mock) DescribeNATGateways(_ context.Context, ids []string) ([]driver.NATGateway, error) {
-	return describeResources(m.natGateways, ids, toNATGatewayInfo), nil
+func (m *Mock) DescribeNATGateways(ctx context.Context, ids []string) ([]driver.NATGateway, error) {
+	return describeScoped(ctx, m.natGateways, ids, func(v *natGatewayData) string { return v.Subscription }, toNATGatewayInfo), nil
 }
 
 func toNATGatewayInfo(n *natGatewayData) driver.NATGateway {

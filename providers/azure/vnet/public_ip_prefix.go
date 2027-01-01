@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -23,8 +24,8 @@ const (
 // prefixKey composes the store key from the ARM addressing pair. Resource-group
 // names are case-insensitive in Azure, so it is lower-cased; the prefix name is
 // preserved as-is, mirroring asgKey.
-func prefixKey(resourceGroup, name string) string {
-	return strings.ToLower(resourceGroup) + "/" + name
+func prefixKey(sub, resourceGroup, name string) string {
+	return scope.ARMKey(sub, groupKey(resourceGroup, name))
 }
 
 // PutAzurePublicIPPrefix creates or replaces a prefix in place, keyed by
@@ -36,14 +37,14 @@ func prefixKey(resourceGroup, name string) string {
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: prefix mirrors the AzurePublicIPPrefixes driver signature.
 func (m *Mock) PutAzurePublicIPPrefix(
-	_ context.Context, prefix driver.AzurePublicIPPrefix,
+	ctx context.Context, prefix driver.AzurePublicIPPrefix,
 ) driver.AzurePublicIPPrefix {
 	m.prefixMu.Lock()
 	defer m.prefixMu.Unlock()
 
-	key := prefixKey(prefix.ResourceGroup, prefix.Name)
-
 	stored := clonePrefix(prefix)
+	stored.Subscription = cmp.Or(prefix.Subscription, m.subOf(ctx, m.azurePrefixes, groupKey(prefix.ResourceGroup, prefix.Name)))
+	key := prefixKey(stored.Subscription, prefix.ResourceGroup, prefix.Name)
 
 	if existing, ok := m.azurePrefixes.Get(key); ok {
 		// Re-PUT: the synthesized CIDR and its length are immutable, so carry them
@@ -77,9 +78,9 @@ func (m *Mock) allocatePrefixCIDR(prefixLength int32) string {
 
 // GetAzurePublicIPPrefix returns the prefix identified by (resourceGroup, name).
 func (m *Mock) GetAzurePublicIPPrefix(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePublicIPPrefix, bool) {
-	prefix, ok := m.azurePrefixes.Get(prefixKey(resourceGroup, name))
+	prefix, ok := m.azurePrefixes.Get(prefixKey(m.subOf(ctx, m.azurePrefixes, groupKey(resourceGroup, name)), resourceGroup, name))
 	if !ok {
 		return driver.AzurePublicIPPrefix{}, false
 	}
@@ -104,19 +105,19 @@ func (m *Mock) FindAzurePublicIPPrefix(
 func (m *Mock) DeleteAzurePublicIPPrefix(ctx context.Context, resourceGroup, name string) bool {
 	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/publicIPPrefixes", name)
 
-	return m.azurePrefixes.Delete(prefixKey(resourceGroup, name))
+	return m.azurePrefixes.Delete(prefixKey(m.subOf(ctx, m.azurePrefixes, groupKey(resourceGroup, name)), resourceGroup, name))
 }
 
 // ListAzurePublicIPPrefixes returns the prefixes in a resource group, or all when
 // resourceGroup is empty (subscription-wide list), ordered by key.
 func (m *Mock) ListAzurePublicIPPrefixes(
-	_ context.Context, resourceGroup string,
+	ctx context.Context, resourceGroup string,
 ) []driver.AzurePublicIPPrefix {
 	out := make([]driver.AzurePublicIPPrefix, 0)
 
 	values := m.azurePrefixes.SortedValues()
 	for i := range values {
-		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) || !scope.Lists(ctx, values[i].Subscription) {
 			continue
 		}
 
@@ -133,6 +134,7 @@ func (m *Mock) ListAzurePublicIPPrefixes(
 func clonePrefix(prefix driver.AzurePublicIPPrefix) driver.AzurePublicIPPrefix {
 	out := driver.AzurePublicIPPrefix{
 		Name:          prefix.Name,
+		Subscription:  prefix.Subscription,
 		ResourceGroup: prefix.ResourceGroup,
 		Location:      cmp.Or(prefix.Location, defaultLocation),
 		PrefixLength:  prefix.PrefixLength,

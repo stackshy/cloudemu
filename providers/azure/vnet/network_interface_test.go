@@ -221,7 +221,7 @@ func TestNICDeleteAttachedIsRejected(t *testing.T) {
 	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
 
 	// Simulate attachment to a VM.
-	nic, _ := m.nics.Get(nicKey("rg-1", "nic-a"))
+	nic, _ := m.nics.Get(nicKey(m.opts.AccountID, "rg-1", "nic-a"))
 	nic.VirtualMachineID = "/subscriptions/s/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm-a"
 
 	if err := m.DeleteNetworkInterface(ctx, "rg-1", "nic-a"); !cerrors.IsFailedPrecondition(err) {

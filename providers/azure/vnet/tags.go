@@ -25,7 +25,7 @@ func (m *Mock) ReplaceTags(ctx context.Context, kind, id string, tags map[string
 		return m.ReplaceNetworkInterfaceTags(ctx, rg, name, userTags(tags))
 	}
 
-	return m.replaceKeyedTags(kind, id, userTags(tags))
+	return m.replaceKeyedTags(ctx, kind, id, userTags(tags))
 }
 
 // replaceAnchoredTags replaces the tags of a resource that carries anchor
@@ -101,35 +101,35 @@ func (m *Mock) replaceRouteTableTags(id string, tags map[string]string) error {
 
 // replaceKeyedTags sets the tags of a resource keyed by resource group and
 // name. tags is the caller's fresh copy.
-func (m *Mock) replaceKeyedTags(kind, id string, tags map[string]string) error {
+func (m *Mock) replaceKeyedTags(ctx context.Context, kind, id string, tags map[string]string) error {
 	rg, name := splitTagID(id)
 
 	var found bool
 
 	switch kind {
 	case driver.AzureTagKindApplicationSecurityGroups:
-		found = m.azureASGs.Update(asgKey(rg, name), func(asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationSecurityGroup {
+		found = m.azureASGs.Update(asgKey(m.subOf(ctx, m.azureASGs, groupKey(rg, name)), rg, name), func(asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationSecurityGroup {
 			asg = cloneASG(asg)
 			asg.Tags = tags
 
 			return asg
 		})
 	case driver.AzureTagKindVirtualNetworkGateways:
-		found = m.azureVNGateways.Update(gatewayKey(rg, name), func(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
+		found = m.azureVNGateways.Update(gatewayKey(m.subOf(ctx, m.azureVNGateways, groupKey(rg, name)), rg, name), func(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
 			gw = cloneVNG(gw)
 			gw.Tags = tags
 
 			return gw
 		})
 	case driver.AzureTagKindLocalNetworkGateways:
-		found = m.azureLNGateways.Update(gatewayKey(rg, name), func(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGateway {
+		found = m.azureLNGateways.Update(gatewayKey(m.subOf(ctx, m.azureLNGateways, groupKey(rg, name)), rg, name), func(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGateway {
 			gw = cloneLNG(gw)
 			gw.Tags = tags
 
 			return gw
 		})
 	case driver.AzureTagKindConnections:
-		found = m.azureGWConnections.Update(gatewayKey(rg, name),
+		found = m.azureGWConnections.Update(gatewayKey(m.subOf(ctx, m.azureGWConnections, groupKey(rg, name)), rg, name),
 			func(c driver.AzureVirtualNetworkGatewayConnection) driver.AzureVirtualNetworkGatewayConnection {
 				c = cloneConn(c)
 				c.Tags = tags
@@ -137,7 +137,7 @@ func (m *Mock) replaceKeyedTags(kind, id string, tags map[string]string) error {
 				return c
 			})
 	case driver.AzureTagKindPublicIPPrefixes:
-		found = m.azurePrefixes.Update(prefixKey(rg, name), func(p driver.AzurePublicIPPrefix) driver.AzurePublicIPPrefix {
+		found = m.azurePrefixes.Update(prefixKey(m.subOf(ctx, m.azurePrefixes, groupKey(rg, name)), rg, name), func(p driver.AzurePublicIPPrefix) driver.AzurePublicIPPrefix {
 			p = clonePrefix(p)
 			p.Tags = tags
 
@@ -148,7 +148,7 @@ func (m *Mock) replaceKeyedTags(kind, id string, tags map[string]string) error {
 			return cerrors.Newf(cerrors.InvalidArgument, "resource type %q has no tags to replace", kind)
 		}
 
-		found = m.azureNetResources.Update(netResourceKey(kind, rg, name), func(res driver.AzureNetworkResource) driver.AzureNetworkResource {
+		found = m.azureNetResources.Update(netResourceKey(m.netSub(ctx, kind, rg, name), kind, rg, name), func(res driver.AzureNetworkResource) driver.AzureNetworkResource {
 			res = cloneNetResource(res)
 			res.Tags = tags
 

@@ -41,7 +41,7 @@ func (m *Mock) checkVNetUnused(vnetID string) error {
 
 	for _, nic := range m.nics.SortedValues() {
 		for i := range nic.IPConfigs {
-			if ref, ok := driver.ParseAzureResourceID(nic.IPConfigs[i].SubnetID); ok && ref.Type == typeVirtualNetworks && ref.Name == name {
+			if ref, ok := driver.ParseAzureResourceID(nic.IPConfigs[i].SubnetID); ok && m.namesVNet(ref, vnet) {
 				return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodeInUseSubnetCannotBeDeleted,
 					"virtual network %s has a subnet in use by a network interface", name)
 			}
@@ -86,12 +86,19 @@ func (m *Mock) namesSubnet(armID string, subnet *subnetData) bool {
 	}
 
 	for _, vnet := range m.vpcs.SortedValues() {
-		if vnet.Tags[armVNetNameTag] == ref.Name {
+		if m.namesVNet(ref, vnet) {
 			return vnet.ID == subnet.VPCID
 		}
 	}
 
 	return false
+}
+
+// namesVNet reports whether an ARM id names the virtual network or a child
+// of it. The same group and name in another subscription is another network.
+func (m *Mock) namesVNet(ref driver.AzureResourceID, vnet *vpcData) bool {
+	return ref.Type == typeVirtualNetworks && ref.Name == vnet.Tags[armVNetNameTag] &&
+		strings.EqualFold(ref.ResourceGroup, vnet.Tags[armVNetRGTag]) && m.reaches(ref.Subscription, vnet.Subscription)
 }
 
 // inUseMessage tells what still uses the resource id.
