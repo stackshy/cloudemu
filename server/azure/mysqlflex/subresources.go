@@ -158,10 +158,23 @@ func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm
 	azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
 }
 
-func (*Handler) deleteDatabase(
+func (h *Handler) deleteDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
+	// A missing parent server keeps its 404: only the database itself being gone
+	// answers 204.
+	if _, ok := h.lookupInScope(w, r, rp); !ok {
+		return
+	}
+
 	if err := db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
+		// Azure answers 204 for a resource that is already gone.
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -268,10 +281,23 @@ func (*Handler) getFirewallRule(
 	azurearm.WriteJSON(w, http.StatusOK, toARMFirewallRule(out, rp))
 }
 
-func (*Handler) deleteFirewallRule(
+func (h *Handler) deleteFirewallRule(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, fw rdsdriver.FirewallRules,
 ) {
+	// A missing parent server keeps its 404: only the rule itself being gone
+	// answers 204.
+	if _, ok := h.lookupInScope(w, r, rp); !ok {
+		return
+	}
+
 	if err := fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
+		// Azure answers 204 for a resource that is already gone.
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 		return
 	}

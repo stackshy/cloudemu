@@ -63,3 +63,71 @@ func TestSDKMySQLFlexWireErrorMapping(t *testing.T) {
 		t.Errorf("Get unknown parameter: status %d, want 404", got)
 	}
 }
+
+// TestSDKMySQLFlexDeleteMissingAnswersNoContent is #2793 AZ-280: a delete of a
+// server, database or firewall rule that is already gone answers 204, so a
+// cleanup script that deletes twice succeeds. A delete under a missing parent
+// server still answers 404.
+func TestSDKMySQLFlexDeleteMissingAnswersNoContent(t *testing.T) {
+	cf, _ := newFactory(t)
+	ctx := context.Background()
+
+	mustCreateServer(t, cf)
+
+	dbs := cf.NewDatabasesClient()
+
+	dbPoller, err := dbs.BeginDelete(ctx, "rg-1", "srv1", "ghost", nil)
+	if err == nil {
+		_, err = dbPoller.PollUntilDone(ctx, nil)
+	}
+
+	if err != nil {
+		t.Errorf("delete a database that is gone: %v, want no error", err)
+	}
+
+	fw := cf.NewFirewallRulesClient()
+
+	fwPoller, err := fw.BeginDelete(ctx, "rg-1", "srv1", "ghost", nil)
+	if err == nil {
+		_, err = fwPoller.PollUntilDone(ctx, nil)
+	}
+
+	if err != nil {
+		t.Errorf("delete a firewall rule that is gone: %v, want no error", err)
+	}
+
+	servers := cf.NewServersClient()
+
+	ghostPoller, err := servers.BeginDelete(ctx, "rg-1", "ghost", nil)
+	if err == nil {
+		_, err = ghostPoller.PollUntilDone(ctx, nil)
+	}
+
+	if err != nil {
+		t.Errorf("delete a server that is gone: %v, want no error", err)
+	}
+
+	// The same server deleted twice.
+	for attempt := 1; attempt <= 2; attempt++ {
+		poller, err := servers.BeginDelete(ctx, "rg-1", "srv1", nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+
+		if err != nil {
+			t.Fatalf("delete srv1, attempt %d: %v", attempt, err)
+		}
+	}
+
+	// A child of a server that does not exist keeps its 404.
+	childPoller, err := dbs.BeginDelete(ctx, "rg-1", "ghost", "db1", nil)
+	if err == nil {
+		_, err = childPoller.PollUntilDone(ctx, nil)
+	}
+
+	if err == nil {
+		t.Error("delete a database under a missing server: want 404")
+	} else if got := statusOf(t, err); got != http.StatusNotFound {
+		t.Errorf("delete a database under a missing server: status %d, want 404", got)
+	}
+}
