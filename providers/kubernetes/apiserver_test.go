@@ -131,6 +131,39 @@ func TestNamespace_CreateGetListDelete(t *testing.T) {
 	resp.Body.Close()
 }
 
+// The NamespaceLifecycle admission controller refuses to delete the three
+// system namespaces: 403 Forbidden, and they stay.
+func TestNamespace_SystemNamespacesMayNotBeDeleted(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	ts := httptest.NewServer(k8sserver.New(api))
+
+	t.Cleanup(ts.Close)
+
+	base := ts.URL + "/k8s/" + uid
+
+	for _, name := range []string{"default", "kube-system", "kube-public"} {
+		resp := mustDo(t, http.MethodDelete, base+"/api/v1/namespaces/"+name, nil)
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("delete %s: got %d (%s), want 403", name, resp.StatusCode, body)
+		}
+
+		if !strings.Contains(string(body), "this namespace may not be deleted") {
+			t.Fatalf("delete %s: body %s, want the refusal message", name, body)
+		}
+
+		resp = mustDo(t, http.MethodGet, base+"/api/v1/namespaces/"+name, nil)
+		resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("get %s after refused delete: got %d, want 200", name, resp.StatusCode)
+		}
+	}
+}
+
 func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
@@ -140,6 +173,20 @@ func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 
 	base := ts.URL + "/k8s/" + uid
 
+	// A namespace of its own: the system namespaces may not be deleted, and
+	// this test deletes its namespace at the end.
+	nsBody, _ := json.Marshal(&corev1.Namespace{
+		TypeMeta:   metav1.TypeMeta{Kind: "Namespace", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "demo"},
+	})
+
+	resp := mustDo(t, http.MethodPost, base+"/api/v1/namespaces", nsBody)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create namespace status: got %d, want 201", resp.StatusCode)
+	}
+
+	resp.Body.Close()
+
 	cm := &corev1.ConfigMap{
 		TypeMeta:   metav1.TypeMeta{Kind: "ConfigMap", APIVersion: "v1"},
 		ObjectMeta: metav1.ObjectMeta{Name: "settings"},
@@ -147,7 +194,7 @@ func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 	}
 	body, _ := json.Marshal(cm)
 
-	resp := mustDo(t, http.MethodPost, base+"/api/v1/namespaces/default/configmaps", body)
+	resp = mustDo(t, http.MethodPost, base+"/api/v1/namespaces/demo/configmaps", body)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create status: got %d, want 201", resp.StatusCode)
 	}
@@ -156,7 +203,7 @@ func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 
 	// Patch with merge-patch+json
 	patch := []byte(`{"data":{"log_level":"info","new_key":"value"}}`)
-	req, _ := http.NewRequest(http.MethodPatch, base+"/api/v1/namespaces/default/configmaps/settings", bytes.NewReader(patch))
+	req, _ := http.NewRequest(http.MethodPatch, base+"/api/v1/namespaces/demo/configmaps/settings", bytes.NewReader(patch))
 	req.Header.Set("Content-Type", "application/merge-patch+json")
 
 	resp, err := http.DefaultClient.Do(req)
@@ -178,14 +225,14 @@ func TestConfigMap_LifecycleInNamespace(t *testing.T) {
 	}
 
 	// Cascading delete on namespace removes the configmap.
-	resp = mustDo(t, http.MethodDelete, base+"/api/v1/namespaces/default", nil)
+	resp = mustDo(t, http.MethodDelete, base+"/api/v1/namespaces/demo", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete-namespace status: got %d, want 200", resp.StatusCode)
 	}
 
 	resp.Body.Close()
 
-	resp = mustDo(t, http.MethodGet, base+"/api/v1/namespaces/default/configmaps/settings", nil)
+	resp = mustDo(t, http.MethodGet, base+"/api/v1/namespaces/demo/configmaps/settings", nil)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("get configmap after ns delete: got %d, want 404", resp.StatusCode)
 	}
