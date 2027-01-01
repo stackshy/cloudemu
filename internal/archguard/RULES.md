@@ -467,6 +467,7 @@ The first column is `<package directory>:<test>`, for example `providers/aws/s3:
 | `server/azure/keyvault:TestSDKKeyVaultExpiredSecretForbidsGet` | #2038: Azure serves an expired secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
 | `server/azure/keyvault:TestSDKKeyVaultExpiredSecretGet403` | #2038: Azure serves an expired secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
 | `server/azure/keyvault:TestSDKKeyVaultNotYetValidSecretForbidsGet` | #2038: Azure serves a not-yet-valid secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
+| `server/gcp/cloudfunctions:TestSDKGen2ServiceNameTakenInAnotherRegion` | #2045: Cloud Run services are kept per region, so a service of the same name in another region no longer blocks a function; TestSDKGen2SameServiceNameInAnotherRegion |
 | `server/oci/compute:TestCreatesAndMovesRequireAnExistingCompartment` | #2065: compartments are checked in one place now; TestCompartmentMustExist in server/oci has every case |
 | `server/oci/notifications:TestCreateSubscriptionRefusesDefinedTags` | #2065: defined tags are kept now, not refused; TestDefinedTagsRoundTrip |
 | `server/oci/notifications:TestCreateSubscriptionRequiresAnExistingCompartment` | #2065: compartments are checked in one place now; TestCompartmentMustExist in server/oci has every case |
