@@ -2,10 +2,14 @@ package firestore
 
 import (
 	"cmp"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
+
+// densityUnspecified is the unset value of an index's density.
+const densityUnspecified = "DENSITY_UNSPECIFIED"
 
 // checkEnum refuses a value an enum field does not have. An empty one is unset.
 func checkEnum(field, v string) error {
@@ -62,22 +66,27 @@ func checkDatabaseUpdate(u *driver.FirestoreDatabaseUpdate) error {
 
 	for _, f := range []struct {
 		field string
-		v     *string
+		v     **string
 	}{
-		{driver.FirestoreFieldType, u.Type},
-		{driver.FirestoreFieldConcurrency, u.ConcurrencyMode},
-		{driver.FirestoreFieldAppEngine, u.AppEngineMode},
-		{driver.FirestoreFieldPITR, u.PointInTimeRecovery},
-		{driver.FirestoreFieldDeleteProtection, u.DeleteProtection},
-		{driver.FirestoreFieldRealtimeUpdates, u.RealtimeUpdates},
-		{driver.FirestoreFieldDataAccess, u.FirestoreDataAccess},
-		{driver.FirestoreFieldMongodbAccess, u.MongodbDataAccess},
+		{driver.FirestoreFieldType, &u.Type},
+		{driver.FirestoreFieldConcurrency, &u.ConcurrencyMode},
+		{driver.FirestoreFieldAppEngine, &u.AppEngineMode},
+		{driver.FirestoreFieldPITR, &u.PointInTimeRecovery},
+		{driver.FirestoreFieldDeleteProtection, &u.DeleteProtection},
+		{driver.FirestoreFieldRealtimeUpdates, &u.RealtimeUpdates},
+		{driver.FirestoreFieldDataAccess, &u.FirestoreDataAccess},
+		{driver.FirestoreFieldMongodbAccess, &u.MongodbDataAccess},
 	} {
-		if f.v == nil {
+		// A field the mask leaves out does not change.
+		if len(u.Paths) > 0 && !slices.Contains(u.Paths, f.field) {
+			*f.v = nil
+		}
+
+		if *f.v == nil {
 			continue
 		}
 
-		if err := checkEnum(f.field, *f.v); err != nil {
+		if err := checkEnum(f.field, **f.v); err != nil {
 			return err
 		}
 	}
@@ -94,6 +103,10 @@ func fillIndex(index *driver.FirestoreIndex) error {
 
 	if err := checkEnum(driver.FirestoreFieldAPIScope, index.APIScope); err != nil {
 		return err
+	}
+
+	if index.Density == densityUnspecified {
+		index.Density = ""
 	}
 
 	if err := checkEnum(driver.FirestoreFieldDensity, index.Density); err != nil {

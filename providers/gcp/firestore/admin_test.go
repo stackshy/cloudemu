@@ -350,3 +350,75 @@ func TestFirestoreAdminValues(t *testing.T) {
 		t.Errorf("transfer of a missing database: %v, want NotFound", err)
 	}
 }
+
+func TestFirestoreAdminUpdateMasks(t *testing.T) {
+	m, _ := newAdminMock()
+	ctx := t.Context()
+
+	_, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "mydb", LocationID: "nam5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kind, mode := "DATASTORE_MODE", "PESSIMISTIC"
+	db := must[*driver.FirestoreDatabase](t)(m.UpdateFirestoreDatabase(ctx, "p", "mydb", driver.FirestoreDatabaseUpdate{
+		Paths: []string{driver.FirestoreFieldConcurrency}, Type: &kind, ConcurrencyMode: &mode,
+	}))
+
+	if db.Type != driver.FirestoreTypeNative || db.ConcurrencyMode != mode {
+		t.Errorf("type = %q, concurrencyMode = %q; only the masked field may change", db.Type, db.ConcurrencyMode)
+	}
+
+	ref := driver.FirestoreFieldRef{Project: "p", Database: "mydb", CollectionGroup: "g", FieldPath: "f"}
+	on := true
+
+	field := must[*driver.FirestoreField](t)(m.UpdateFirestoreField(ctx, ref, driver.FirestoreFieldUpdate{
+		Paths: []string{"indexConfig"}, SetIndexConfig: true, TTLEnabled: &on,
+	}))
+	if field.TTLEnabled || !field.HasIndexConfig {
+		t.Errorf("field = %+v; an indexConfig mask must not enable TTL", field)
+	}
+
+	field = must[*driver.FirestoreField](t)(m.UpdateFirestoreField(ctx, ref, driver.FirestoreFieldUpdate{
+		Paths: []string{"ttlConfig"}, SetIndexConfig: true, ClearIndexConfig: true, TTLEnabled: &on,
+	}))
+	if !field.TTLEnabled || !field.HasIndexConfig {
+		t.Errorf("field = %+v; a ttlConfig mask must keep the index config", field)
+	}
+}
+
+// TestFirestoreAdminSameIndex checks the duplicate check against an unspecified
+// density, a config written two ways and an index saved without a density.
+func TestFirestoreAdminSameIndex(t *testing.T) {
+	m, _ := newAdminMock()
+	ctx := t.Context()
+
+	_, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "mydb", LocationID: "nam5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	index := driver.FirestoreIndex{
+		Project: "p", Database: "mydb", CollectionGroup: "g", Density: "DENSITY_UNSPECIFIED",
+		Fields: []driver.FirestoreIndexField{{FieldPath: "v", VectorConfig: `{"dimension":3,"flat":{}}`}},
+	}
+
+	made := must[*driver.FirestoreIndex](t)(m.CreateFirestoreIndex(ctx, index))
+	if made.Density != driver.FirestoreDensitySparseAll {
+		t.Errorf("density = %q, want the default", made.Density)
+	}
+
+	index.Fields = []driver.FirestoreIndexField{{FieldPath: "v", VectorConfig: `{ "flat": {}, "dimension": 3 }`}}
+	if _, err = m.CreateFirestoreIndex(ctx, index); cerrors.GetCode(err) != cerrors.AlreadyExists {
+		t.Errorf("same config spelled differently: err = %v, want AlreadyExists", err)
+	}
+
+	// An index from an older snapshot has no density.
+	old := *made
+	old.Density = ""
+	m.admin.indexes.Set(old.Name(), old)
+
+	if _, err = m.CreateFirestoreIndex(ctx, index); cerrors.GetCode(err) != cerrors.AlreadyExists {
+		t.Errorf("index saved without density: err = %v, want AlreadyExists", err)
+	}
+}

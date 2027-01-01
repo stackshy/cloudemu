@@ -366,6 +366,17 @@ func (m *Mock) UpdateFirestoreField(
 		return nil, err
 	}
 
+	// A part the mask leaves out does not change.
+	if len(u.Paths) > 0 {
+		if !slices.Contains(u.Paths, maskIndexConfig) {
+			u.SetIndexConfig, u.Indexes = false, nil
+		}
+
+		if !slices.Contains(u.Paths, maskTTLConfig) {
+			u.TTLEnabled = nil
+		}
+	}
+
 	indexes := copyFieldIndexes(u.Indexes)
 	if err := fillFieldIndexes(indexes); err != nil {
 		return nil, err

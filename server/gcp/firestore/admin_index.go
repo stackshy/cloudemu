@@ -136,7 +136,7 @@ func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error)
 	index.Unique, _ = body["unique"].(bool)
 
 	density := body[dbdriver.FirestoreFieldDensity]
-	if density == "DENSITY_UNSPECIFIED" || density == float64(0) {
+	if density == float64(0) { // DENSITY_UNSPECIFIED as a number
 		density = nil
 	}
 

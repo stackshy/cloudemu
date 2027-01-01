@@ -1,6 +1,7 @@
 package firestore
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -41,6 +42,9 @@ const (
 	maskEtag = "etag"
 	maskTags = "tags"
 
+	maskIndexConfig = "indexConfig"
+	maskTTLConfig   = "ttlConfig"
+
 	maskOutputOnly = "output-only"
 	maskImmutable  = "immutable"
 )
@@ -62,7 +66,7 @@ var (
 		"previousId": maskOutputOnly, "sourceInfo": maskOutputOnly, "freeTier": maskOutputOnly,
 	}
 
-	fieldMaskFields = []string{"indexConfig", "ttlConfig"}
+	fieldMaskFields = []string{maskIndexConfig, maskTTLConfig}
 	fieldMaskFixed  = map[string]string{maskName: "resource name cannot be changed"}
 )
 
@@ -132,10 +136,28 @@ func checkValueMode(i int, f *driver.FirestoreIndexField) error {
 	return nil
 }
 
+// density is the density of index. One saved without it has the default.
+func density(index *driver.FirestoreIndex) string {
+	return cmp.Or(index.Density, driver.FirestoreDensitySparseAll)
+}
+
+// canonicalJSON writes a JSON value with sorted keys and no spaces, so that two
+// spellings of one config compare as equal. Anything else stays as it is.
+func canonicalJSON(s string) string {
+	var v any
+	if json.Unmarshal([]byte(s), &v) != nil {
+		return s
+	}
+
+	b, _ := json.Marshal(v) // a decoded value always encodes
+
+	return string(b)
+}
+
 // enterprise reports whether only an Enterprise edition database has index: one
 // of the MongoDB compatible API, or with a density other than SPARSE_ALL.
 func enterprise(index *driver.FirestoreIndex) bool {
-	return index.APIScope == driver.FirestoreAPIScopeMongoDB || index.Density != driver.FirestoreDensitySparseAll
+	return index.APIScope == driver.FirestoreAPIScopeMongoDB || density(index) != driver.FirestoreDensitySparseAll
 }
 
 // checkCompositeFields checks the number of fields of a composite index and that
@@ -173,6 +195,11 @@ func checkCompositeFields(index *driver.FirestoreIndex) error {
 // field before it, or ascending after a field that has none.
 func indexDefinition(index *driver.FirestoreIndex) string {
 	fields := slices.Clone(index.Fields)
+	for i := range fields {
+		fields[i].VectorConfig = canonicalJSON(fields[i].VectorConfig)
+		fields[i].SearchConfig = canonicalJSON(fields[i].SearchConfig)
+	}
+
 	named := slices.ContainsFunc(fields, func(f driver.FirestoreIndexField) bool { return f.FieldPath == fieldName })
 
 	if !named && !enterprise(index) && len(fields) > 0 {
@@ -185,7 +212,8 @@ func indexDefinition(index *driver.FirestoreIndex) string {
 	}
 
 	b, _ := json.Marshal([]any{ // strings and bools always encode
-		index.QueryScope, index.APIScope, index.Density, index.Multikey, index.Unique, index.SearchIndexOptions, fields,
+		index.QueryScope, index.APIScope, density(index), index.Multikey, index.Unique,
+		canonicalJSON(index.SearchIndexOptions), fields,
 	})
 
 	return string(b)
