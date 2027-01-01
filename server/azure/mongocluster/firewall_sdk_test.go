@@ -218,3 +218,38 @@ func TestSDKRestoreSourceMustBeAMongoClusterID(t *testing.T) {
 		t.Fatalf("get after a refused restore: error %v, want code ResourceNotFound", err)
 	}
 }
+
+// TestSDKRepeatedRestoreSucceedsAfterTheSourceIsDeleted keeps the request
+// repeatable, the way Terraform repeats a PUT: once the target exists, the same
+// restore request must still be accepted after the source is gone (#2564).
+func TestSDKRepeatedRestoreSucceedsAfterTheSourceIsDeleted(t *testing.T) {
+	_, clusters, mock := newSDKClients(t)
+	ctx := context.Background()
+
+	source, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "source1", "westus2", &driver.ClusterInput{})
+	if err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	body := armmongocluster.MongoCluster{
+		Location: to.Ptr("westus2"),
+		Properties: &armmongocluster.Properties{
+			CreateMode: to.Ptr(armmongocluster.CreateModePointInTimeRestore),
+			RestoreParameters: &armmongocluster.RestoreParameters{
+				SourceResourceID: to.Ptr(source.ARMID()),
+			},
+		},
+	}
+
+	if _, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if _, err := mock.DeleteCluster(ctx, "sub1", "rg1", "source1"); err != nil {
+		t.Fatalf("delete the source cluster: %v", err)
+	}
+
+	if _, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil); err != nil {
+		t.Fatalf("repeat the same request after the source is gone: %v", err)
+	}
+}
