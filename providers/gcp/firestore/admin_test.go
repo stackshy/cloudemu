@@ -413,6 +413,14 @@ func TestFirestoreAdminSameIndex(t *testing.T) {
 		t.Errorf("same config spelled differently: err = %v, want AlreadyExists", err)
 	}
 
+	// ProtoJSON also reads an int32 from a string or a number with a fraction.
+	for _, config := range []string{`{"dimension":"3","flat":{}}`, `{"dimension":3.0,"flat":{}}`} {
+		index.Fields = []driver.FirestoreIndexField{{FieldPath: "v", VectorConfig: config}}
+		if _, err = m.CreateFirestoreIndex(ctx, index); cerrors.GetCode(err) != cerrors.AlreadyExists {
+			t.Errorf("config %s: err = %v, want AlreadyExists", config, err)
+		}
+	}
+
 	// An index from an older snapshot has no density.
 	old := *made
 	old.Density = ""

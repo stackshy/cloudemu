@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -154,6 +155,32 @@ func canonicalJSON(s string) string {
 	return string(b)
 }
 
+// vectorConfigKey is canonicalJSON for a vector config. ProtoJSON reads its
+// int32 dimension from 3, "3" or 3.0 alike, and reads 0 or null as unset.
+func vectorConfigKey(s string) string {
+	var v map[string]any
+	if json.Unmarshal([]byte(s), &v) != nil {
+		return s
+	}
+
+	switch d := v["dimension"].(type) {
+	case string:
+		if n, err := strconv.ParseFloat(d, 64); err == nil {
+			v["dimension"] = n
+		}
+	case nil:
+		delete(v, "dimension")
+	}
+
+	if v["dimension"] == float64(0) {
+		delete(v, "dimension")
+	}
+
+	b, _ := json.Marshal(v) // a decoded value or a parsed number
+
+	return string(b)
+}
+
 // enterprise reports whether only an Enterprise edition database has index: one
 // of the MongoDB compatible API, or with a density other than SPARSE_ALL.
 func enterprise(index *driver.FirestoreIndex) bool {
@@ -196,7 +223,7 @@ func checkCompositeFields(index *driver.FirestoreIndex) error {
 func indexDefinition(index *driver.FirestoreIndex) string {
 	fields := slices.Clone(index.Fields)
 	for i := range fields {
-		fields[i].VectorConfig = canonicalJSON(fields[i].VectorConfig)
+		fields[i].VectorConfig = vectorConfigKey(fields[i].VectorConfig)
 		fields[i].SearchConfig = canonicalJSON(fields[i].SearchConfig)
 	}
 
