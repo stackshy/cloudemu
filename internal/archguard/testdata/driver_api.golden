@@ -1451,6 +1451,7 @@ services/composer/driver.Composer.DeleteEnvironment(context.Context, string, str
 services/composer/driver.Composer.GetEnvironment(context.Context, string, string, string) (*Environment, error)
 services/composer/driver.Composer.GetOperation(context.Context, string) (*Operation, error)
 services/composer/driver.Composer.ListEnvironments(context.Context, string, string) ([]Environment, error)
+services/composer/driver.Composer.ListImageVersions(context.Context, string, string) ([]ImageVersion, error)
 services/composer/driver.Composer.UpdateEnvironment(context.Context, string, string, string, *EnvironmentConfig, map[string]string, []string) (*Environment, *Operation, error)
 services/compute/driver.AzureAvailabilitySets.DeleteAvailabilitySet(context.Context, string, string, string) error
 services/compute/driver.AzureAvailabilitySets.GetAvailabilitySet(context.Context, string, string, string) (*AzureAvailabilitySet, error)
@@ -1954,6 +1955,9 @@ services/containerregistry/driver.ContainerRegistry.PutLifecyclePolicy(context.C
 services/containerregistry/driver.ContainerRegistry.StartImageScan(context.Context, string, string) (*ScanResult, error)
 services/containerregistry/driver.ContainerRegistry.TagImage(context.Context, string, string, string) error
 services/containerregistry/driver.GCPRepositoryUpdater.UpdateRepository(context.Context, string, map[string]string) (*Repository, error)
+services/containerregistry/driver.GCPSettings.LocationSettings(context.Context, string, string) (*GCPLocationSettings, error)
+services/containerregistry/driver.GCPSettings.UpdateProjectConfig(context.Context, *GCPLocationSettings, []string) (*GCPLocationSettings, error)
+services/containerregistry/driver.GCPSettings.UpdateVPCSCConfig(context.Context, *GCPLocationSettings, []string) (*GCPLocationSettings, error)
 services/containerregistry/driver.GCPTagCreator.CreateTag(context.Context, string, string, string) error
 services/containerregistry/driver.GCPTagPatcher.PatchTag(context.Context, string, string, string) error
 services/containerregistry/driver.GCPTagRemover.UntagImage(context.Context, string, string, string) error
@@ -2406,11 +2410,13 @@ services/datafactory/driver.Factories.ListFactoriesByResourceGroup(context.Conte
 services/datafactory/driver.Factories.UpdateFactory(context.Context, string, string, map[string]string, *ManagedIdentity) (*Factory, error)
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
+services/dataform/driver.Dataform.GetConfig(context.Context, string, string) (*Config, error)
 services/dataform/driver.Dataform.GetRepository(context.Context, string, string, string) (*Repository, error)
 services/dataform/driver.Dataform.HasRepositories(string, string) bool
 services/dataform/driver.Dataform.ListRepositories(context.Context, string, string) ([]Repository, error)
 services/dataform/driver.Dataform.OwnsRepository(string, string, string) bool
 services/dataform/driver.Dataform.PatchRepository(context.Context, *RepositoryConfig, []string) (*Repository, error)
+services/dataform/driver.Dataform.UpdateConfig(context.Context, *Config, []string) (*Config, error)
 services/datafusion/driver.DataFusion.CreateInstance(context.Context, *Config) (*Resource, *Operation, error)
 services/datafusion/driver.DataFusion.DeleteInstance(context.Context, string, string, string) (*Operation, error)
 services/datafusion/driver.DataFusion.GetInstance(context.Context, string, string, string) (*Resource, error)
@@ -2446,6 +2452,7 @@ services/datastream/driver.Datastream.CreateConnectionProfile(context.Context, *
 services/datastream/driver.Datastream.CreateStream(context.Context, *Config) (*Resource, *Operation, error)
 services/datastream/driver.Datastream.DeleteConnectionProfile(context.Context, string, string, string) (*Operation, error)
 services/datastream/driver.Datastream.DeleteStream(context.Context, string, string, string) (*Operation, error)
+services/datastream/driver.Datastream.FetchStaticIPs(context.Context, string, string) ([]string, error)
 services/datastream/driver.Datastream.GetConnectionProfile(context.Context, string, string, string) (*Resource, error)
 services/datastream/driver.Datastream.GetOperation(context.Context, string) (*Operation, error)
 services/datastream/driver.Datastream.GetStream(context.Context, string, string, string) (*Resource, error)
@@ -3554,8 +3561,10 @@ services/kms/driver.CloudKMS.CreateCryptoKeyVersion(context.Context, *GCPKeyRef,
 services/kms/driver.CloudKMS.CreateKeyRing(context.Context, *GCPKeyRef) (GCPKeyRing, error)
 services/kms/driver.CloudKMS.Decrypt(context.Context, *GCPKeyRef, []byte, []byte) (GCPCryptoResult, error)
 services/kms/driver.CloudKMS.DestroyCryptoKeyVersion(context.Context, *GCPKeyRef) (GCPKeyVersion, error)
+services/kms/driver.CloudKMS.EffectiveAutokeyConfig(context.Context, string) (GCPAutokeyConfig, error)
 services/kms/driver.CloudKMS.Encrypt(context.Context, *GCPKeyRef, []byte, []byte) (GCPCryptoResult, error)
 services/kms/driver.CloudKMS.GenerateRandomBytes(context.Context, int) ([]byte, error)
+services/kms/driver.CloudKMS.GetAutokeyConfig(context.Context, string) (GCPAutokeyConfig, error)
 services/kms/driver.CloudKMS.GetCryptoKey(context.Context, *GCPKeyRef) (GCPCryptoKey, error)
 services/kms/driver.CloudKMS.GetCryptoKeyVersion(context.Context, *GCPKeyRef) (GCPKeyVersion, error)
 services/kms/driver.CloudKMS.GetKeyRing(context.Context, *GCPKeyRef) (GCPKeyRing, error)
@@ -3566,6 +3575,7 @@ services/kms/driver.CloudKMS.ListKeyRings(context.Context, *GCPKeyRef) ([]GCPKey
 services/kms/driver.CloudKMS.MacSign(context.Context, *GCPKeyRef, []byte) (GCPCryptoResult, error)
 services/kms/driver.CloudKMS.MacVerify(context.Context, *GCPKeyRef, []byte, []byte) (GCPCryptoResult, error)
 services/kms/driver.CloudKMS.RestoreCryptoKeyVersion(context.Context, *GCPKeyRef) (GCPKeyVersion, error)
+services/kms/driver.CloudKMS.UpdateAutokeyConfig(context.Context, *GCPAutokeyConfig, []string) (GCPAutokeyConfig, error)
 services/kms/driver.CloudKMS.UpdateCryptoKey(context.Context, *GCPKeyRef, *GCPKeyPatch) (GCPCryptoKey, error)
 services/kms/driver.CloudKMS.UpdateCryptoKeyPrimaryVersion(context.Context, *GCPKeyRef, string) (GCPCryptoKey, error)
 services/kms/driver.CloudKMS.UpdateCryptoKeyVersion(context.Context, *GCPKeyRef, string) (GCPKeyVersion, error)
@@ -5078,6 +5088,7 @@ services/relationaldb/driver.AlloyDB.HasClusters() bool
 services/relationaldb/driver.AlloyDB.OwnsCluster(string) bool
 services/relationaldb/driver.AlloyDB.PromoteCluster(context.Context, string) (*Cluster, error)
 services/relationaldb/driver.AlloyDB.RestartInstance(context.Context, string, string) (*Instance, error)
+services/relationaldb/driver.AlloyDB.SupportedDatabaseFlags(context.Context) ([]AlloyDBDatabaseFlag, error)
 services/relationaldb/driver.AlloyDB.UpdateAlloyDBBackup(context.Context, string, AlloyDBBackupUpdate) (*ClusterSnapshot, error)
 services/relationaldb/driver.BackupRestorer.RestoreBackup(context.Context, string, string) (*Instance, error)
 services/relationaldb/driver.BatchConfigurations.BatchSetConfigurations(context.Context, string, []ConfigurationConfig) ([]Configuration, error)
@@ -6199,6 +6210,7 @@ services/storage/driver.GCSRetention.BucketRetentionPolicyGCS(context.Context, s
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS(context.Context, string) error
 services/storage/driver.GCSRetention.SetBucketRetentionPolicyGCS(context.Context, string, int64) error
 services/storage/driver.GCSRewriter.RewriteObjectGCS(context.Context, *GCSRewriteRequest) (*GCSRewriteResult, error)
+services/storage/driver.GCSServiceAgents.ServiceAgentEmail(context.Context, string) (string, error)
 services/storage/driver.GCSSoftDelete.BucketSoftDeletePolicyGCS(context.Context, string) (int64, string, error)
 services/storage/driver.GCSSoftDelete.HeadSoftDeletedGCS(context.Context, string, string, int64) (*ObjectInfo, error)
 services/storage/driver.GCSSoftDelete.ListSoftDeletedGCS(context.Context, string, *ListOptions) (*ListResult, error)
@@ -6391,6 +6403,7 @@ services/vertexai/driver.VertexAI embeds metadataAPI
 services/vertexai/driver.VertexAI embeds modelsAPI
 services/vertexai/driver.VertexAI embeds operationsAPI
 services/vertexai/driver.VertexAI embeds pipelinesAPI
+services/vertexai/driver.VertexAI embeds settingsAPI
 services/vertexai/driver.VertexAI embeds vectorSearchAPI
 services/vpcaccess/driver.VPCAccess.CreateConnector(context.Context, *Config) (*Resource, *Operation, error)
 services/vpcaccess/driver.VPCAccess.DeleteConnector(context.Context, string, string, string) (*Operation, error)
