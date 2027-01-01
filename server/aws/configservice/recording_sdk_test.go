@@ -672,3 +672,45 @@ func TestSDKRulesWaitForTheFirstStart(t *testing.T) {
 		t.Error("the rule was not evaluated when the recorder started")
 	}
 }
+
+func TestSDKPackDetailsLeaveOutNotApplicable(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+	must(w.config.PutConformancePack(ctx, &cfgsdk.PutConformancePackInput{
+		ConformancePackName: aws.String("pack"),
+		TemplateBody: aws.String(`
+Resources:
+  Custom:
+    Type: AWS::Config::ConfigRule
+    Properties:
+      ConfigRuleName: custom
+      Source:
+        Owner: CUSTOM_LAMBDA
+        SourceIdentifier: arn:aws:lambda:us-east-1:123456789012:function:check
+        SourceDetails:
+          - EventSource: aws.config
+            MessageType: ConfigurationItemChangeNotification
+`),
+	}))(t)
+
+	rule := must(w.config.DescribeConfigRules(ctx, &cfgsdk.DescribeConfigRulesInput{}))(t).ConfigRules[0].ConfigRuleName
+	for id, compliance := range map[string]cfgtypes.ComplianceType{
+		"a": cfgtypes.ComplianceTypeNotApplicable, "b": cfgtypes.ComplianceTypeCompliant,
+	} {
+		must(w.config.PutExternalEvaluation(ctx, &cfgsdk.PutExternalEvaluationInput{
+			ConfigRuleName: rule,
+			ExternalEvaluation: &cfgtypes.ExternalEvaluation{
+				ComplianceResourceType: aws.String("AWS::S3::Bucket"), ComplianceResourceId: aws.String(id),
+				ComplianceType: compliance, OrderingTimestamp: aws.Time(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)),
+			},
+		}))(t)
+	}
+
+	det := must(w.config.GetConformancePackComplianceDetails(ctx, &cfgsdk.GetConformancePackComplianceDetailsInput{
+		ConformancePackName: aws.String("pack"),
+	}))(t).ConformancePackRuleEvaluationResults
+	if len(det) != 1 || *det[0].EvaluationResultIdentifier.EvaluationResultQualifier.ResourceId != "b" {
+		t.Errorf("details: %+v", det)
+	}
+}

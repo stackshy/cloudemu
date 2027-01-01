@@ -138,7 +138,7 @@ func (h *Handler) deleteRemediationExceptions(w http.ResponseWriter, r *http.Req
 		for i := range failed {
 			fb = append(fb, map[string]any{
 				"FailureMessage": "not found",
-				"FailedItems":    []resourceKeyJSON{resourceKeyToWire(&failed[i])},
+				keyFailedItems:   []resourceKeyJSON{resourceKeyToWire(&failed[i])},
 			})
 		}
 
@@ -182,7 +182,7 @@ func (h *Handler) startRemediationExecution(w http.ResponseWriter, r *http.Reque
 			fk = append(fk, resourceKeyToWire(&failed[i]))
 		}
 
-		return map[string]any{"FailureMessage": "", "FailedItems": fk}, nil
+		return map[string]any{"FailureMessage": "", keyFailedItems: fk}, nil
 	})
 }
 

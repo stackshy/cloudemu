@@ -79,6 +79,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 const (
 	keyNextToken      = "NextToken"
 	keyNextTokenLower = "nextToken"
+	keyFailedItems    = "FailedItems"
 )
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the

@@ -408,3 +408,31 @@ func TestRulesWaitForTheFirstStart(t *testing.T) {
 		t.Error("the rule was not evaluated after the recorder stopped")
 	}
 }
+
+// A custom rule may report NOT_APPLICABLE, which the details of a pack leave out.
+func TestPackDetailsLeaveOutNotApplicable(t *testing.T) {
+	m, _, _ := newAccount(t)
+	ctx := context.Background()
+
+	startRecorder(t, m, "")
+	putPack(t, m, driver.ConformancePack{TemplateBody: packTemplate})
+
+	rule := onePack(t, m).Rules["no-ssh"]
+	for id, compliance := range map[string]string{"sg-1": driver.ComplianceNotApplicable, "sg-2": driver.ComplianceCompliant} {
+		if err := m.PutExternalEvaluation(ctx, rule, driver.Evaluation{
+			ComplianceResourceType: typeSecurityGroup, ComplianceResourceID: id, ComplianceType: compliance,
+			OrderingTimestamp: m.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, _, err := m.GetConformancePackComplianceDetails(ctx, "p", driver.Page{})
+	if err != nil || len(got) != 1 || got[0].ComplianceResourceID != "sg-2" {
+		t.Errorf("pack details: %+v %v", got, err)
+	}
+
+	if got, _, err = m.GetComplianceDetailsByConfigRule(ctx, rule, driver.Page{}); err != nil || len(got) != 2 {
+		t.Errorf("rule details: %+v %v", got, err)
+	}
+}

@@ -309,7 +309,7 @@ type RemediationConfiguration struct {
 	Automatic                bool
 	MaximumAutomaticAttempts int32
 	RetryAttemptSeconds      int64
-	Parameters               map[string]string
+	Parameters               map[string]string // each value is a RemediationParameterValue as JSON
 	CreatedByService         string
 }
 

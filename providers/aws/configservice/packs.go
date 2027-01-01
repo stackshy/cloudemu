@@ -309,8 +309,13 @@ func matches(want []string, value string) bool {
 	return len(want) == 0 || containsString(want, value)
 }
 
-// evaluationPasses reports whether an evaluation is in a pack's detail filter.
+// evaluationPasses reports whether an evaluation is in a pack's details: they
+// only have the results COMPLIANT and NON_COMPLIANT, and those in the filter.
 func evaluationPasses(f *driver.ComplianceFilter, e *driver.Evaluation) bool {
+	if e.ComplianceType != driver.ComplianceCompliant && e.ComplianceType != driver.ComplianceNonCompliant {
+		return false
+	}
+
 	return matches(f.ConfigRuleNames, e.ConfigRuleName) && matches(f.ResourceIDs, e.ComplianceResourceID) &&
 		(f.ComplianceType == "" || f.ComplianceType == e.ComplianceType) &&
 		(f.ResourceType == "" || f.ResourceType == e.ComplianceResourceType)

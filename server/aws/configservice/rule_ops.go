@@ -152,7 +152,7 @@ func (h *Handler) putEvaluations(w http.ResponseWriter, r *http.Request) {
 
 type putExternalEvalReq struct {
 	ConfigRuleName string         `json:"ConfigRuleName"`
-	Evaluation     evaluationJSON `json:"Evaluation"`
+	Evaluation     evaluationJSON `json:"ExternalEvaluation"`
 }
 
 func (h *Handler) putExternalEvaluation(w http.ResponseWriter, r *http.Request) {
