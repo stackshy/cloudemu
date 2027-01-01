@@ -1,3 +1,4 @@
+//nolint:dupl // same child CRUD shape as other Data Factory child resources, distinct resource type.
 package driver
 
 import "context"

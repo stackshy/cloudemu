@@ -51,8 +51,10 @@ providers/azure/databricks CreateMetastore | FailedPrecondition |  | 409 Conflic
 providers/azure/databricks DeleteStorageCredential | FailedPrecondition |  | 409 Conflict | Storage credential '%s' is used by external location '%s'.
 providers/azure/databricks DeleteWorkspaceObject | FailedPrecondition | DIRECTORY_NOT_EMPTY | 409 Conflict | directory is not empty: %s
 providers/azure/databricks notEmpty | FailedPrecondition |  | 409 Conflict | %s '%s' is not empty.
+providers/azure/datafactory CreateOrUpdateDataset | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match dataset %q
 providers/azure/datafactory CreateOrUpdateFactory | FailedPrecondition |  | 409 Conflict | cannot change location of existing factory %q from %q to %q
 providers/azure/datafactory CreateOrUpdateLinkedService | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match linked service %q
+providers/azure/datafactory DeleteLinkedService | FailedPrecondition |  | 409 Conflict | the document cannot be deleted since it is referenced by dataset %q
 providers/azure/datafactory checkFactoryIfMatch | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match factory %q
 providers/azure/datafactory checkFactoryIfMatch | Aborted |  | 412 PreconditionFailed | if-match precondition failed: factory %q does not exist
 providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | dns zone %q already exists

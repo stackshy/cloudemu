@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/testcontainers/testcontainers-go"
+
 	cloudemu "github.com/stackshy/cloudemu/contrib/testcontainers"
 )
 
@@ -138,6 +140,39 @@ func TestEnforceAuthAdminToken(t *testing.T) {
 	}}}
 	if err := ctr.Seed(ctx, fixture); err != nil {
 		t.Fatalf("Seed with the token: %v", err)
+	}
+}
+
+// TestOCIEndpoint starts OCI, which is off by default, and reads its Object
+// Storage namespace at OCIEndpoint.
+func TestOCIEndpoint(t *testing.T) {
+	requireDocker(t)
+	ctx := context.Background()
+
+	ctr, err := cloudemu.Run(ctx, cloudemu.WithImage(image()),
+		testcontainers.WithCmd("serve", "--host", "0.0.0.0", "--providers", "aws,azure,gcp,oci"))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = ctr.Terminate(ctx)
+	})
+
+	oci, err := ctr.OCIEndpoint(ctx)
+	if err != nil {
+		t.Fatalf("OCIEndpoint: %v", err)
+	}
+	resp, err := http.Get(oci + "/n/")
+	if err != nil {
+		t.Fatalf("GET %s/n/: %v", oci, err)
+	}
+	defer resp.Body.Close()
+
+	var namespace string
+	if err := json.NewDecoder(resp.Body).Decode(&namespace); err != nil || namespace == "" || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s/n/ = %d, namespace %q, %v; want 200 and a namespace", oci, resp.StatusCode, namespace, err)
 	}
 }
 

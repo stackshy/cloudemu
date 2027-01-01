@@ -26,7 +26,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Cosmosaccount](./cosmosaccount.md): 10 operations
 - [CostManagement](./costmanagement.md): 1 operation
 - [DNS](./dns.md): 16 operations
-- [DataFactory](./datafactory.md): 12 operations
+- [DataFactory](./datafactory.md): 16 operations
 - [Databricks](./databricks.md): 46 operations
 - [Deployments](./deployments.md): 11 operations
 - [DevCenter](./devcenter.md): 5 operations
@@ -88,4 +88,4 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Tenants](./tenants.md): 1 operation
 - [VNet](./vnet.md): 57 operations
 - [VirtualMachines](./virtualmachines.md): 37 operations
-- [WebPubSub](./webpubsub.md): 5 operations
+- [WebPubSub](./webpubsub.md): 6 operations

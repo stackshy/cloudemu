@@ -3,12 +3,14 @@ package datafactory
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
 
@@ -59,27 +61,17 @@ func stripWeakPrefix(tag string) string {
 }
 
 // splitETagList splits a comma-separated entity-tag header only outside quoted
-// strings so commas inside quoted tags (e.g. "a,*,b") stay intact.
+// strings so commas inside quoted tags (e.g. "a,*,b") stay intact. Per RFC 9110
+// §8.8.3, opaque-tag does not treat '\' as an escape character.
 func splitETagList(header string) []string {
 	var (
 		parts    []string
 		start    int
 		inQuotes bool
-		escaped  bool
 	)
 
 	for i := range len(header) {
 		ch := header[i]
-
-		if escaped {
-			escaped = false
-			continue
-		}
-
-		if inQuotes && ch == '\\' {
-			escaped = true
-			continue
-		}
 
 		if ch == '"' {
 			inQuotes = !inQuotes
@@ -155,7 +147,7 @@ func validateLinkedServiceConfig(cfg *driver.LinkedServiceConfig) error {
 		return cerrors.New(cerrors.InvalidArgument, "factory name is required")
 	}
 
-	if err := validateLinkedServiceName(cfg.Name); err != nil {
+	if err := validateChildResourceName("linked service", cfg.Name); err != nil {
 		return err
 	}
 
@@ -171,24 +163,24 @@ func validateLinkedServiceConfig(cfg *driver.LinkedServiceConfig) error {
 	return nil
 }
 
-// validateLinkedServiceName enforces the Azure Data Factory 2018-06-01 name
+// validateChildResourceName enforces the Azure Data Factory 2018-06-01 name
 // pattern ^[A-Za-z0-9_][^<>*#.%&:\\+?/]*$ with length 1..260.
-func validateLinkedServiceName(name string) error {
+func validateChildResourceName(kind, name string) error {
 	n := utf8.RuneCountInString(name)
 	if n < minLinkedServiceNameLen || n > maxLinkedServiceNameLen {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"linked service name %q must be between 1 and 260 characters", name)
+			"%s name %q must be between 1 and 260 characters", kind, name)
 	}
 
 	first := name[0]
 	if !isASCIIAlnum(first) && first != '_' {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"linked service name %q must start with a letter, digit, or underscore", name)
+			"%s name %q must start with a letter, digit, or underscore", kind, name)
 	}
 
 	if strings.ContainsAny(name[1:], invalidLinkedServiceChr) {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"linked service name %q contains disallowed characters", name)
+			"%s name %q contains disallowed characters", kind, name)
 	}
 
 	return nil
@@ -222,6 +214,70 @@ func maskSecureStrings(v any) {
 		for _, elem := range t {
 			maskSecureStrings(elem)
 		}
+	default:
+		maskSecureStringsReflect(v)
+	}
+}
+
+func maskSecureStringsReflect(v any) {
+	if v == nil {
+		return
+	}
+
+	rv := reflect.ValueOf(v)
+
+	switch rv.Kind() { //nolint:exhaustive // only maps and slices can hold nested SecureString values here
+	case reflect.Map:
+		maskSecureStringReflectMap(rv)
+	case reflect.Slice:
+		for i := range rv.Len() {
+			maskSecureStrings(rv.Index(i).Interface())
+		}
+	}
+}
+
+func maskSecureStringReflectMap(rv reflect.Value) {
+	if rv.IsNil() {
+		return
+	}
+
+	if rv.Type().Key().Kind() == reflect.String {
+		maskSecureStringReflectMapEntry(rv)
+	}
+
+	iter := rv.MapRange()
+	for iter.Next() {
+		maskSecureStrings(iter.Value().Interface())
+	}
+}
+
+func maskSecureStringReflectMapEntry(rv reflect.Value) {
+	keyType := rv.Type().Key()
+
+	typVal := rv.MapIndex(reflect.ValueOf("type").Convert(keyType))
+	if !typVal.IsValid() {
+		return
+	}
+
+	typ, ok := typVal.Interface().(string)
+	if !ok || !strings.EqualFold(typ, "SecureString") {
+		return
+	}
+
+	valKey := reflect.ValueOf("value").Convert(keyType)
+
+	val := rv.MapIndex(valKey)
+	if !val.IsValid() {
+		return
+	}
+
+	if _, isStr := val.Interface().(string); !isStr {
+		return
+	}
+
+	maskVal := reflect.ValueOf(secureStringMask)
+	if maskVal.Type().AssignableTo(rv.Type().Elem()) {
+		rv.SetMapIndex(valKey, maskVal)
 	}
 }
 
@@ -295,19 +351,11 @@ func (m *Mock) CreateOrUpdateLinkedService(_ context.Context, cfg driver.LinkedS
 func (m *Mock) GetLinkedService(
 	_ context.Context, resourceGroup, factoryName, name, ifNoneMatch string,
 ) (*driver.LinkedService, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if _, err := m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
-		return nil, false, err
-	}
-
-	ls, ok := m.linkedServices.Get(linkedServiceKey(resourceGroup, factoryName, name))
-	if !ok {
-		return nil, false, cerrors.Newf(cerrors.NotFound, "linked service %q not found", name)
-	}
-
-	return cloneMaskedLinkedService(&ls), etagMatchesWeak(ls.ETag, ifNoneMatch), nil
+	return getChildByName(
+		m, m.linkedServices, resourceGroup, factoryName, "linked service", name,
+		linkedServiceKey(resourceGroup, factoryName, name), ifNoneMatch,
+		cloneMaskedLinkedService, func(ls *driver.LinkedService) string { return ls.ETag },
+	)
 }
 
 // DeleteLinkedService removes a linked service and reports whether it existed.
@@ -321,11 +369,60 @@ func (m *Mock) DeleteLinkedService(ctx context.Context, resourceGroup, factoryNa
 		return false, err
 	}
 
-	return m.linkedServices.Delete(linkedServiceKey(resourceGroup, factoryName, name)), nil
+	k := linkedServiceKey(resourceGroup, factoryName, name)
+	if ls, exists := m.linkedServices.Get(k); exists {
+		if dsName := m.datasetReferencingLinkedServiceLocked(resourceGroup, factoryName, ls.Name); dsName != "" {
+			return false, cerrors.Newf(cerrors.FailedPrecondition,
+				"the document cannot be deleted since it is referenced by dataset %q", dsName)
+		}
+
+		return m.linkedServices.Delete(k), nil
+	}
+
+	return false, nil
 }
 
 // ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID.
 func (m *Mock) ListLinkedServicesByFactory(_ context.Context, resourceGroup, factoryName string) ([]driver.LinkedService, error) {
+	return listChildrenByFactory(
+		m, m.linkedServices, resourceGroup, factoryName,
+		func(ls *driver.LinkedService) bool {
+			return strings.EqualFold(ls.ResourceGroup, resourceGroup) && strings.EqualFold(ls.FactoryName, factoryName)
+		},
+		cloneMaskedLinkedService, func(ls *driver.LinkedService) string { return ls.ID },
+	)
+}
+
+func getChildByName[T any](
+	m *Mock,
+	store *memstore.Store[T],
+	resourceGroup, factoryName, kind, name, itemKey, ifNoneMatch string,
+	cloneMasked func(*T) *T,
+	etagOf func(*T) string,
+) (out *T, notModified bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, err = m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
+		return nil, false, err
+	}
+
+	item, ok := store.Get(itemKey)
+	if !ok {
+		return nil, false, cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, name)
+	}
+
+	return cloneMasked(&item), etagMatchesWeak(etagOf(&item), ifNoneMatch), nil
+}
+
+func listChildrenByFactory[T any](
+	m *Mock,
+	store *memstore.Store[T],
+	resourceGroup, factoryName string,
+	match func(*T) bool,
+	cloneMasked func(*T) *T,
+	idOf func(*T) string,
+) ([]T, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -333,16 +430,16 @@ func (m *Mock) ListLinkedServicesByFactory(_ context.Context, resourceGroup, fac
 		return nil, err
 	}
 
-	all := m.linkedServices.SortedValues()
-	out := make([]driver.LinkedService, 0)
+	all := store.SortedValues()
+	out := make([]T, 0)
 
 	for i := range all {
-		if strings.EqualFold(all[i].ResourceGroup, resourceGroup) && strings.EqualFold(all[i].FactoryName, factoryName) {
-			out = append(out, *cloneMaskedLinkedService(&all[i]))
+		if match(&all[i]) {
+			out = append(out, *cloneMasked(&all[i]))
 		}
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	sort.Slice(out, func(i, j int) bool { return idOf(&out[i]) < idOf(&out[j]) })
 
 	return out, nil
 }

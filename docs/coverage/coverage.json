@@ -5283,8 +5283,12 @@
             "doc": "ParentCache is GetCacheInScope for a request about a child of the cache."
           },
           {
+            "name": "ReplaceCacheInScope",
+            "doc": "ReplaceCacheInScope replaces the cache's mutable state with cfg when the"
+          },
+          {
             "name": "UpdateCacheInScope",
-            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope."
+            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope, merging"
           }
         ]
       },
@@ -11538,12 +11542,20 @@
     "interface": "Factories",
     "operations": [
       {
+        "name": "CreateOrUpdateDataset",
+        "doc": "CreateOrUpdateDataset creates or replaces a dataset under an existing factory."
+      },
+      {
         "name": "CreateOrUpdateFactory",
         "doc": "CreateOrUpdateFactory stores the factory as a full replace and reports"
       },
       {
         "name": "CreateOrUpdateLinkedService",
         "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+      },
+      {
+        "name": "DeleteDataset",
+        "doc": "DeleteDataset removes a dataset and reports whether it existed."
       },
       {
         "name": "DeleteFactory",
@@ -11554,12 +11566,20 @@
         "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
       },
       {
+        "name": "GetDataset",
+        "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
+      },
+      {
         "name": "GetFactory",
         "doc": "GetFactory returns the factory identified by (resourceGroup, name), or"
       },
       {
         "name": "GetLinkedService",
         "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+      },
+      {
+        "name": "ListDatasetsByFactory",
+        "doc": "ListDatasetsByFactory lists the datasets of a factory, ordered by ID."
       },
       {
         "name": "ListFactories",
@@ -11587,6 +11607,28 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "Datasets",
+        "doc": "Datasets manages the datasets of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDataset",
+            "doc": "CreateOrUpdateDataset creates or replaces a dataset under an existing factory."
+          },
+          {
+            "name": "DeleteDataset",
+            "doc": "DeleteDataset removes a dataset and reports whether it existed."
+          },
+          {
+            "name": "GetDataset",
+            "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListDatasetsByFactory",
+            "doc": "ListDatasetsByFactory lists the datasets of a factory, ordered by ID."
+          }
+        ]
+      },
       {
         "name": "LinkedServices",
         "doc": "LinkedServices manages the linked services of a Data Factory.",
@@ -34021,6 +34063,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "Restart",
+        "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
     ],
     "providers": {

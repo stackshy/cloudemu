@@ -54,7 +54,8 @@ RedisInstances is the optional ARM view of Azure Cache for Redis: a cache is
 - `ForceRebootCache`: ForceRebootCache reboots nodes of a cache of the resource group, which
 - `GetCacheInScope`: GetCacheInScope returns the cache when it lives in the resource group.
 - `ParentCache`: ParentCache is GetCacheInScope for a request about a child of the cache.
-- `UpdateCacheInScope`: UpdateCacheInScope updates the cache when it lives in cfg.Scope.
+- `ReplaceCacheInScope`: ReplaceCacheInScope replaces the cache's mutable state with cfg when the
+- `UpdateCacheInScope`: UpdateCacheInScope updates the cache when it lives in cfg.Scope, merging
 
 ## Not in scope
 

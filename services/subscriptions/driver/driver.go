@@ -19,10 +19,11 @@ const StateEnabled = "Enabled"
 
 // Subscription is one Azure subscription.
 type Subscription struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	State       string `json:"state"`
-	TenantID    string `json:"tenantId"`
+	ID          string            `json:"id"`
+	DisplayName string            `json:"displayName"`
+	State       string            `json:"state"`
+	TenantID    string            `json:"tenantId"`
+	Tags        map[string]string `json:"tags,omitempty"`
 }
 
 // Tenant is a Microsoft Entra tenant.

@@ -2,6 +2,7 @@ package tablestorage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -284,6 +285,73 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 		if e["Amount@odata.type"] != edmInt64 {
 			t.Errorf("projection dropped @odata.type companion: %v", e)
 		}
+	}
+}
+
+// TestDoubleWholeValueRetainsType checks provider compatibility for a typed
+// float64 inserted through ApplyBatch. JSON decoding and wire formatting are
+// covered by the HTTP fidelity tests in server/azure/tablestorage.
+func TestDoubleWholeValueRetainsType(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	entity := driver.Entity{
+		"PartitionKey": "p",
+		"RowKey":       "whole",
+		"x":            float64(1),
+	}
+
+	if _, err := m.ApplyBatch(ctx, "tbl", []driver.BatchOp{{
+		Type:         driver.BatchInsert,
+		PartitionKey: "p",
+		RowKey:       "whole",
+		Entity:       entity,
+	}}); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "tbl", "p", "whole")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if value, ok := got["x"].(float64); !ok || value != 1 {
+		t.Errorf("stored x = %v (%T), want float64(1)", got["x"], got["x"])
+	}
+}
+
+// TestDoubleAnnotationRetainsType covers the provider side of an
+// Edm.Double-annotated whole number arriving before JSON normalization.
+func TestDoubleAnnotationRetainsType(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	entity := driver.Entity{
+		"PartitionKey": "p",
+		"RowKey":       "annotated",
+		"x":            json.Number("1"),
+		"x@odata.type": edmDouble,
+	}
+
+	if _, err := m.InsertEntity(ctx, "tbl", "p", "annotated", entity); err != nil {
+		t.Fatalf("InsertEntity: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "tbl", "p", "annotated")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if value, ok := got["x"].(float64); !ok || value != 1 {
+		t.Errorf("stored x = %v (%T), want float64(1)", got["x"], got["x"])
 	}
 }
 

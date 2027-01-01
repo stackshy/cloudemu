@@ -105,3 +105,16 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.WebP
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]driver.WebPubSub, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
+
+func (a *API) Restart(ctx context.Context, sub string, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Restart(ctx, sub, rg, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "webpubsub", Native: a.native, Operation: "Restart", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
+		func(ctx context.Context) error { return a.Mock.Restart(ctx, sub, rg, name) })
+}
