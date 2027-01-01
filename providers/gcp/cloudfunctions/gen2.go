@@ -222,9 +222,7 @@ func (m *Mock) UpdateGen2Function(
 	}
 
 	if err != nil {
-		revert()
-
-		return nil, err
+		return nil, rolledBack(err, revert())
 	}
 
 	deployed = true
@@ -233,6 +231,16 @@ func (m *Mock) UpdateGen2Function(
 	out := next.Clone()
 
 	return &out, nil
+}
+
+// rolledBack is the error of a refused patch. It also says so when the previous
+// deployment could not be put back.
+func rolledBack(refusal, restore error) error {
+	if restore == nil {
+		return refusal
+	}
+
+	return cerrors.Newf(cerrors.Internal, "%v; the previous deployment could not be restored: %v", refusal, restore)
 }
 
 // DeleteGen2Function implements driver.GCPFunctions.

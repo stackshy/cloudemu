@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -74,7 +75,7 @@ type Mock struct {
 	funcs   *memstore.Store[funcData]
 	gen1    *memstore.Store[driver.Gen1Metadata] // by full resource name, like gen2
 	gen2    *memstore.Store[driver.Gen2Function]
-	deploys idempotency.Keys // short names of the 2nd gen functions being deployed
+	deploys idempotency.Keys // short names of the functions being deployed or updated
 	// gen1Patches holds the 1st gen functions being patched.
 	gen1Patches idempotency.Keys
 	run         RunServices // optional: Cloud Run, where 2nd gen functions run
@@ -314,8 +315,8 @@ func (m *Mock) FunctionSource(_ context.Context, name string) ([]byte, error) {
 }
 
 // redeploy updates a function and returns how to take the update back, for a
-// deploy whose next step fails.
-func (m *Mock) redeploy(ctx context.Context, name string, cfg *driver.FunctionConfig) (revert func(), err error) {
+// deploy whose next step fails. The caller holds the deploy key of the function.
+func (m *Mock) redeploy(ctx context.Context, name string, cfg *driver.FunctionConfig) (revert func() error, err error) {
 	key, old, err := m.lookup(name)
 	if err != nil {
 		return nil, err
@@ -325,38 +326,53 @@ func (m *Mock) redeploy(ctx context.Context, name string, cfg *driver.FunctionCo
 		return nil, err
 	}
 
-	return func() { m.revertDeploy(context.WithoutCancel(ctx), key, &old) }, nil
+	return func() error { return m.revertDeploy(context.WithoutCancel(ctx), key, &old) }, nil
 }
 
 // revertDeploy restores the settings and package of old, and puts the engine
 // back to them.
-func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData) {
-	now, _ := m.funcs.Get(key)
+func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData) error {
+	var now funcData
 
-	m.funcs.Update(key, func(cur funcData) funcData {
+	if !m.funcs.Update(key, func(cur funcData) funcData {
+		now = cur
 		cur.info, cur.engineBacked = old.info, old.engineBacked
 		cur.code, cur.framework = old.code, old.framework
 
 		return cur
-	})
+	}) {
+		return nil // deleted meanwhile
+	}
 
-	// Best effort: the caller reports the failure that led here.
 	if !old.engineBacked {
-		if now.engineBacked {
-			_ = funcengine.Remove(ctx, m.opts.FunctionEngine, key)
+		if !now.engineBacked {
+			return nil
 		}
 
-		return
+		return funcengine.Remove(ctx, m.opts.FunctionEngine, key)
 	}
 
-	if old.code.Len() == 0 {
-		return
+	if old.code.Len() == 0 || sameDeployment(&now, old) {
+		return nil
 	}
 
-	_, _ = funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
+	_, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
 		Name: key, Runtime: old.info.Runtime, Handler: old.info.Handler, Framework: old.framework,
 		Code: old.code.Bytes(), Environment: old.info.Environment, Timeout: old.info.Timeout,
 	})
+	if err != nil {
+		// The engine must not go on running the refused package. The function
+		// stays engine-backed, so calls fail until a deploy or a restore works.
+		return errors.Join(err, funcengine.Remove(ctx, m.opts.FunctionEngine, key))
+	}
+
+	return nil
+}
+
+// sameDeployment reports whether the engine runs a and b the same way.
+func sameDeployment(a, b *funcData) bool {
+	return a.engineBacked == b.engineBacked && a.framework == b.framework &&
+		bytes.Equal(a.code.Bytes(), b.code.Bytes()) && !changesExecution(&a.info, &b.info)
 }
 
 // dropSource forgets the deployment package of a function and takes it out of
@@ -404,6 +420,11 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	// A 2nd gen deploy that fails restores what it found, so an update must not
+	// land in the middle of one.
+	release := m.deploys.HoldKeys(ctx, functionID(name))
+	defer release()
+
 	if _, _, err := m.lookup(name); err != nil {
 		return nil, err
 	}

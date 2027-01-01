@@ -3,6 +3,7 @@ package cloudfunctions
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -575,6 +576,154 @@ func TestGen2FailedPatchChangesNothing(t *testing.T) {
 	code, err := m.TakeUpload(ctx, token)
 	requireNoError(t, err)
 	assertEqual(t, "next", string(code))
+}
+
+// failingRestoreEngine refuses the package "good" once it is armed, which is
+// the rollback of a patch.
+type failingRestoreEngine struct {
+	*fakeEngine
+	armed bool
+}
+
+//nolint:gocritic // fn is the by-value DTO defined by the FunctionEngine contract
+func (e *failingRestoreEngine) Deploy(ctx context.Context, fn config.FunctionDeployment) error {
+	if e.armed && string(fn.Code) == "good" {
+		return cerrors.New(cerrors.Internal, "engine is down")
+	}
+
+	return e.fakeEngine.Deploy(ctx, fn)
+}
+
+func (e *failingRestoreEngine) Remove(ctx context.Context, name string) error {
+	delete(e.deployed, name)
+
+	return e.fakeEngine.Remove(ctx, name)
+}
+
+// TestGen2FailedRestoreIsReported refuses a patch in Cloud Run and then the
+// rollback in the engine: the caller learns it, and the refused package no
+// longer runs.
+func TestGen2FailedRestoreIsReported(t *testing.T) {
+	ctx := t.Context()
+	engine := &failingRestoreEngine{fakeEngine: newFakeEngine()}
+	opts := config.NewOptions(config.WithFunctionEngine(engine))
+	run := cloudrun.New(opts)
+	objects := gcs.New(opts)
+	m := New(opts)
+	m.SetRun(run)
+	m.SetObjects(objects)
+
+	requireNoError(t, objects.CreateBucket(ctx, "sources"))
+	requireNoError(t, objects.PutObject(ctx, "sources", "good.zip", []byte("good"), "application/zip", nil))
+	requireNoError(t, objects.PutObject(ctx, "sources", "next.zip", []byte("next"), "application/zip", nil))
+
+	in := gen2Input()
+	in.BuildConfig.Source = bucketZip("good.zip")
+	_, err := m.CreateGen2Function(ctx, testName, in)
+	requireNoError(t, err)
+
+	takeServiceName(t, run)
+
+	engine.armed = true
+
+	_, err = m.UpdateGen2Function(ctx, testName,
+		driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{Source: bucketZip("next.zip")}}, nil)
+	assertCode(t, cerrors.Internal, err)
+
+	if !strings.Contains(err.Error(), "engine is down") {
+		t.Fatalf("error %q does not name the failed restore", err)
+	}
+
+	if len(engine.deployed) != 0 {
+		t.Fatalf("the engine still runs %q", engine.deployed)
+	}
+}
+
+// heldEngine stops in the deploy of the package "next" until it is let go.
+type heldEngine struct {
+	*fakeEngine
+	entered, let chan struct{}
+}
+
+//nolint:gocritic // fn is the by-value DTO defined by the FunctionEngine contract
+func (e *heldEngine) Deploy(ctx context.Context, fn config.FunctionDeployment) error {
+	if string(fn.Code) == "next" {
+		close(e.entered)
+		<-e.let
+	}
+
+	return e.fakeEngine.Deploy(ctx, fn)
+}
+
+// TestGen2RollbackKeepsLaterUpdate updates a function while a patch that Cloud
+// Run will refuse is under way: the rollback must not undo that update.
+func TestGen2RollbackKeepsLaterUpdate(t *testing.T) {
+	ctx := t.Context()
+	engine := &heldEngine{fakeEngine: newFakeEngine(), entered: make(chan struct{}), let: make(chan struct{})}
+	opts := config.NewOptions(config.WithFunctionEngine(engine))
+	run := cloudrun.New(opts)
+	objects := gcs.New(opts)
+	m := New(opts)
+	m.SetRun(run)
+	m.SetObjects(objects)
+
+	requireNoError(t, objects.CreateBucket(ctx, "sources"))
+	requireNoError(t, objects.PutObject(ctx, "sources", "good.zip", []byte("good"), "application/zip", nil))
+	requireNoError(t, objects.PutObject(ctx, "sources", "next.zip", []byte("next"), "application/zip", nil))
+
+	in := gen2Input()
+	in.BuildConfig.Source = bucketZip("good.zip")
+	_, err := m.CreateGen2Function(ctx, testName, in)
+	requireNoError(t, err)
+
+	takeServiceName(t, run)
+
+	patched, updated := make(chan error, 1), make(chan error, 1)
+
+	go func() {
+		_, patchErr := m.UpdateGen2Function(ctx, testName,
+			driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{Source: bucketZip("next.zip")}}, nil)
+		patched <- patchErr
+	}()
+
+	<-engine.entered
+
+	go func() {
+		_, updateErr := m.UpdateFunction(ctx, testName, driver.FunctionConfig{Timeout: 42})
+		updated <- updateErr
+	}()
+
+	// An update that does not wait for the patch finishes here.
+	select {
+	case updateErr := <-updated:
+		updated <- updateErr
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(engine.let)
+
+	assertCode(t, cerrors.AlreadyExists, <-patched)
+	requireNoError(t, <-updated)
+
+	got, err := m.GetFunction(ctx, testName)
+	requireNoError(t, err)
+	assertEqual(t, 42, got.Timeout)
+}
+
+// takeServiceName gives the service name of the function "hello" to somebody
+// else, so that Cloud Run refuses its next deploy.
+func takeServiceName(t *testing.T, run *cloudrun.Mock) {
+	t.Helper()
+
+	svc, err := run.GetService(t.Context(), "hello")
+	requireNoError(t, err)
+	requireNoError(t, run.DeleteService(t.Context(), "hello"))
+
+	_, err = run.CreateService(t.Context(), rundrv.ServiceConfig{
+		Name: "hello", Location: svc.Location, Project: svc.Project,
+		Containers: []rundrv.Container{{Image: "i"}},
+	})
+	requireNoError(t, err)
 }
 
 // TestGen2BothUpdatePoliciesRefused checks the runtime update policy oneof on a
