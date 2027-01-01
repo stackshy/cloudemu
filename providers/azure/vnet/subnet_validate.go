@@ -93,7 +93,7 @@ func (m *Mock) namesSubnet(armID string, subnet *subnetData) bool {
 	}
 
 	for _, vnet := range m.vpcs.SortedValues() {
-		if vnet.Tags[armVNetNameTag] == ref.Name {
+		if vnet.Tags[armVNetNameTag] == ref.Name && strings.EqualFold(vnet.Tags[armVNetRGTag], ref.ResourceGroup) {
 			return vnet.ID == subnet.VPCID
 		}
 	}

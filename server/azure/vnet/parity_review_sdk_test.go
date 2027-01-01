@@ -160,6 +160,35 @@ func TestVNetPutDroppingInUseSubnet(t *testing.T) {
 	}
 }
 
+// The same PUT is refused when a private endpoint uses the dropped subnet.
+func TestVNetPutDroppingSubnetWithPrivateEndpoint(t *testing.T) {
+	ts := newParityServer(t)
+	ctx := context.Background()
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
+
+	sub := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/virtualNetworks/vn/subnets/s2"
+	if code, body := rawPUT(t, ts, "Microsoft.Network/virtualNetworks/vn/subnets/s2", `{"properties":{"addressPrefix":"10.0.2.0/24"}}`); code >= 300 {
+		t.Fatalf("subnet: %d %s", code, body)
+	}
+
+	if code, body := rawPUT(t, ts, "Microsoft.Network/privateEndpoints/pe",
+		`{"location":"eastus","properties":{"subnet":{"id":"`+sub+`"}}}`); code >= 300 {
+		t.Fatalf("private endpoint: %d %s", code, body)
+	}
+
+	code, body := rawPUT(t, ts, "Microsoft.Network/virtualNetworks/vn",
+		`{"location":"eastus","tags":{"changed":"yes"},"properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]},"subnets":[]}}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "InUseSubnetCannotBeDeleted") ||
+		!strings.Contains(body, "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/privateEndpoints/pe") {
+		t.Fatalf("VNet PUT dropping a subnet with a private endpoint: %d %s", code, body)
+	}
+
+	if _, body := rawGET(t, ts, "Microsoft.Network/virtualNetworks/vn/subnets/s2"); !strings.Contains(body, "10.0.2.0/24") {
+		t.Fatalf("refused PUT still dropped the subnet: %s", body)
+	}
+}
+
 // The Azure-AsyncOperation URL of a PUT names the resource's region.
 func TestAsyncOperationUsesResourceRegion(t *testing.T) {
 	ts := newParityServer(t)

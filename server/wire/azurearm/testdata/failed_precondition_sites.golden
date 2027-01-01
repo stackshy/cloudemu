@@ -118,7 +118,6 @@ providers/azure/virtualmachines modifyStopped | FailedPrecondition |  | table of
 providers/azure/virtualmachines runningInstance | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Virtual machine '%s' is not running. This operation requires the VM to be in the running state.
 providers/azure/vnet AssociateAddress | FailedPrecondition |  | 409 Conflict | public IP %q is already associated
 providers/azure/vnet AttachInternetGateway | FailedPrecondition |  | 409 Conflict | internet gateway %q is already attached
-providers/azure/vnet CheckSubnetUnused | FailedPrecondition | InUseSubnetCannotBeDeleted | 400 InUseSubnetCannotBeDeleted | Subnet %s is in use by %s and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.
 providers/azure/vnet DeleteInternetGateway | FailedPrecondition |  | 409 Conflict | internet gateway %q is still attached
 providers/azure/vnet DeleteNetworkACL | FailedPrecondition |  | 409 Conflict | cannot delete default network ACL %q
 providers/azure/vnet DetachInternetGateway | FailedPrecondition |  | 409 Conflict | internet gateway %q is not attached to vnet %q
@@ -132,6 +131,7 @@ providers/azure/vnet checkVNetUnused | FailedPrecondition | InUseSubnetCannotBeD
 providers/azure/vnet natGatewayAllocation | FailedPrecondition | PublicIPAddressInUse | 400 PublicIPAddressInUse | public IP %q is already associated with %s
 providers/azure/vnet publicIPInUse | FailedPrecondition | PublicIPAddressCannotBeDeleted | 400 PublicIPAddressCannotBeDeleted | Public IP address %s can not be deleted since it is still allocated to %s.
 providers/azure/vnet releaseAddress | FailedPrecondition |  | 409 Conflict | public IP %q is still associated
+providers/azure/vnet subnetInUse | FailedPrecondition | InUseSubnetCannotBeDeleted | 400 InUseSubnetCannotBeDeleted | Subnet %s is in use by %s and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.
 providers/azure/vnet transitionPeering | FailedPrecondition |  | 409 Conflict | peering %q is in state %q, expected %q
 server/azure Check | FailedPrecondition | MissingSubscriptionRegistration | 409 MissingSubscriptionRegistration | ...
 server/azure Check | FailedPrecondition | ScopeLocked | 409 ScopeLocked | The scope '%s' cannot perform '%s' operation because the following scope(s) are locked: '%s'. Please remove the lock and try again.
