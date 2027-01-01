@@ -434,6 +434,13 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.image_build != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
     steps:
+      # On development the Go cache is on the disk three times: unpacked, in
+      # buildkit and taken out again. The preinstalled SDKs make room for it.
+      - name: free disk space
+        if: ${{ github.ref == 'refs/heads/development' }}
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       # The Dockerfile's go-build and module cache mounts live inside
@@ -463,6 +470,15 @@ jobs:
           restore-keys: |
             image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
             image-go-${{ runner.os }}-
+      # Every run adds to the cache and nothing leaves it. One build needs 3.5 GB, so
+      # at twice that it starts again, and this one build is slower.
+      - name: start a big Go cache again
+        if: ${{ github.ref == 'refs/heads/development' }}
+        run: |
+          mkdir -p go-build-cache
+          size="$(du -sm go-build-cache | cut -f1)"
+          echo "go-build-cache: $size MB"
+          if [ "$size" -gt 7000 ]; then sudo rm -rf go-build-cache; mkdir go-build-cache; fi
       - uses: reproducible-containers/buildkit-cache-dance@v3
         with:
           cache-map: |
