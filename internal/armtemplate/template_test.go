@@ -175,6 +175,57 @@ func TestOutputCondition(t *testing.T) {
 	}
 }
 
+func TestOutputCopy(t *testing.T) {
+	s := mustSession(t, `{"$schema":"s","contentVersion":"1","resources":[],
+		"parameters":{"n":{"type":"int","defaultValue":2}},
+		"outputs":{
+			"index":{"type":"array","copy":{"count":"[parameters('n')]","input":"[copyIndex()]"}},
+			"object":{"type":"array","copy":{"count":2,"input":{"name":"[concat('sa', copyIndex(1))]","static":true}}},
+			"none":{"type":"array","copy":{"count":0,"input":"[copyIndex()]"}},
+			"on":{"type":"array","condition":"[true()]","copy":{"count":1,"input":"x"}},
+			"off":{"type":"array","condition":"[false()]","copy":{"count":1,"input":"x"}}}}`, nil)
+
+	got, err := s.Outputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]Output{
+		"index": {Type: "Array", Value: []any{int64(0), int64(1)}},
+		"object": {Type: "Array", Value: []any{
+			map[string]any{"name": "sa1", "static": true}, map[string]any{"name": "sa2", "static": true},
+		}},
+		"none": {Type: "Array", Value: []any{}},
+		"on":   {Type: "Array", Value: []any{"x"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("outputs = %v, want %v", got, want)
+	}
+}
+
+func TestOutputCopyErrors(t *testing.T) {
+	for name, tc := range map[string]struct{ loop, want string }{
+		"not an object":   {`[{"count":2,"input":"x"}]`, "output 'o' must have a copy object"},
+		"no input":        {`{"count":2}`, "output 'o' must have a copy object"},
+		"no count":        {`{"input":"x"}`, "must be an integer"},
+		"negative count":  {`{"count":-1,"input":"x"}`, "must not be negative"},
+		"too many":        {`{"count":801,"input":"x"}`, "must not exceed 800"},
+		"failing input":   {`{"count":1,"input":"[parameters('nope')]"}`, "'nope' is not found"},
+		"index after end": {`{"count":1,"input":"[createArray('a')[copyIndex(1)]]"}`, "index"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := mustSession(t, `{"$schema":"s","contentVersion":"1","resources":[],"outputs":{"o":{"type":"array","copy":`+tc.loop+`}}}`, nil)
+
+			_, err := s.Outputs()
+
+			var terr *Error
+			if !errors.As(err, &terr) || terr.Code != CodeInvalidTemplate || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Outputs() = %v, want InvalidTemplate with %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func planNames(rs []*Resource) []string {
 	out := make([]string, len(rs))
 	for i, r := range rs {

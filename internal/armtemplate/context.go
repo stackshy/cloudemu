@@ -123,7 +123,7 @@ func (c *Context) variable(name string) (any, error) {
 	)
 
 	if loop, isCopy := def.(copyVariable); isCopy {
-		v, err = c.evalVariableCopy(loop)
+		v, err = c.evalCopy(loop.name, loop.count, loop.input)
 	} else {
 		v, err = c.evalValue(def)
 	}
@@ -137,8 +137,10 @@ func (c *Context) variable(name string) (any, error) {
 	return v, nil
 }
 
-func (c *Context) evalVariableCopy(loop copyVariable) (any, error) {
-	count, err := c.copyCount(loop.count)
+// evalCopy evaluates input once for each iteration of a copy loop. copyIndex()
+// names the loop by name, which is empty for an output.
+func (c *Context) evalCopy(name string, rawCount, input any) (any, error) {
+	count, err := c.copyCount(rawCount)
 	if err != nil {
 		return nil, err
 	}
@@ -146,9 +148,9 @@ func (c *Context) evalVariableCopy(loop copyVariable) (any, error) {
 	items := make([]any, 0, count)
 
 	for i := range count {
-		c.pushFrame(loop.name, i)
+		c.pushFrame(name, i)
 
-		item, ierr := c.evalValue(loop.input)
+		item, ierr := c.evalValue(input)
 
 		c.popFrame()
 

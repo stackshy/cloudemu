@@ -1,6 +1,8 @@
 package armdeployments
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -85,6 +87,42 @@ func TestStoredDeploymentIsACopy(t *testing.T) {
 	again, ok := m.Recorded("s", "rg", "d")
 	if !ok || again.Tags["k"] != "v" || again.OutputResources[0] != "id" || again.Outputs["o"].Value.(map[string]any)["k"] != "v" {
 		t.Fatalf("stored deployment changed: %+v", again)
+	}
+}
+
+// TestSecureOutputIsStoredWithoutItsValue: a secure output keeps its type only,
+// however the deployment is read, and the caller's record is left alone.
+func TestSecureOutputIsStoredWithoutItsValue(t *testing.T) {
+	m := New()
+	d := &driver.Deployment{Subscription: "s", ResourceGroup: "rg", Name: "d", Outputs: map[string]driver.Output{
+		"text":   {Type: "SecureString", Value: "topsecret"},
+		"object": {Type: "SecureObject", Value: map[string]any{"k": "topsecret"}},
+		"plain":  {Type: "String", Value: "v"},
+	}}
+	put(t, m, d)
+
+	if d.Outputs["text"].Value != "topsecret" {
+		t.Errorf("the caller's record changed: %+v", d.Outputs)
+	}
+
+	got, err := m.GetDeployment(t.Context(), "s", "rg", "d")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recorded, _ := m.Recorded("s", "rg", "d")
+
+	for from, outs := range map[string]map[string]driver.Output{
+		"get": got.Outputs, "list": list(t, m, "s", "rg")[0].Outputs, "recorded": recorded.Outputs,
+	} {
+		want := map[string]driver.Output{"text": {Type: "SecureString"}, "object": {Type: "SecureObject"}, "plain": {Type: "String", Value: "v"}}
+		if !reflect.DeepEqual(outs, want) {
+			t.Errorf("%s: outputs = %+v, want %+v", from, outs, want)
+		}
+	}
+
+	if frozen, err := m.store.Snapshot(); err != nil || strings.Contains(string(frozen), "topsecret") {
+		t.Errorf("snapshot = %s, %v, want no secure value in it", frozen, err)
 	}
 }
 

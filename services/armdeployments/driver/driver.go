@@ -5,6 +5,7 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -16,11 +17,15 @@ type Parameter struct {
 	Secure bool
 }
 
-// Output is one evaluated template output.
+// Output is one evaluated template output. A stored secure output keeps its
+// type but not its value.
 type Output struct {
 	Type  string
 	Value any //clonegen:tree
 }
+
+// Secure reports whether o is a SecureString or a SecureObject.
+func (o Output) Secure() bool { return strings.HasPrefix(o.Type, "Secure") }
 
 // Operation records what a deployment did to one resource.
 type Operation struct {
