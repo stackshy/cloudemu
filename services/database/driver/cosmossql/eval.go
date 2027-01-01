@@ -24,6 +24,7 @@ func def(v any) evalResult {
 	if n, ok := v.(float64); ok && (math.IsInf(n, 0) || math.IsNaN(n)) {
 		return undefResult()
 	}
+
 	return evalResult{val: v, defined: true}
 }
 
@@ -91,6 +92,7 @@ func (s *Statement) EvalWhere(item map[string]any) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+
 	envs, err = s.expandJoins(envs)
 	if err != nil {
 		return false, err
@@ -143,18 +145,23 @@ func (s *Statement) matchEnvs(envs []rowEnv) ([]rowEnv, error) {
 	if len(s.Joins) == 0 {
 		return s.filterEnvs(envs)
 	}
+
 	var matched []rowEnv
+
 	for _, env := range envs {
 		expanded, err := s.expandJoins([]rowEnv{env})
 		if err != nil {
 			return nil, err
 		}
+
 		rows, err := s.filterEnvs(expanded)
 		if err != nil {
 			return nil, err
 		}
+
 		matched = append(matched, rows...)
 	}
+
 	return matched, nil
 }
 

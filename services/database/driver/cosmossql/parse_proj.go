@@ -302,6 +302,7 @@ func (p *parser) parseIdentExpr() (Expr, error) {
 
 	path := &PathExpr{Parts: parts}
 	p.paths = append(p.paths, pathUse{scope: p.scope, path: path})
+
 	return path, nil
 }
 

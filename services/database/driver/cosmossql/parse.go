@@ -67,20 +67,24 @@ func (u pathUse) resolved() bool {
 	if len(u.path.Parts) == 1 && strings.EqualFold(name, "undefined") {
 		return true
 	}
+
 	for scope := u.scope; scope != nil; scope = scope.outer {
 		stmt := scope.stmt
 		if stmt.From.InExpr == u.path && scope.outer == nil {
 			return true
 		}
+
 		if name == stmt.From.Alias {
 			return true
 		}
+
 		for _, join := range stmt.Joins {
 			if name == join.Alias {
 				return true
 			}
 		}
 	}
+
 	return false
 }
 
@@ -152,6 +156,7 @@ func (p *parser) parseStatementMode(allowNoFrom bool) (*Statement, error) {
 
 	stmt := &Statement{Limit: -1}
 	p.scope = &queryScope{stmt: stmt, outer: p.scope}
+
 	defer func() { p.scope = p.scope.outer }()
 
 	stmt.Distinct = p.accept("DISTINCT")
