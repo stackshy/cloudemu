@@ -389,7 +389,7 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 	}
 
 	// Quota is reserved only on a real (non-dry-run) create.
-	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural, nil); status != nil {
+	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural); status != nil {
 		return nil, statusError(status)
 	}
 

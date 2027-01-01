@@ -37,26 +37,33 @@ func quotaScopes(quota *unstructured.Unstructured) []quotaScope {
 	return append(scopes, selector.MatchExpressions...)
 }
 
-// quotasCounting returns the matches that count pod. A nil pod stands for an
-// object of another kind, which scopes do not select, so all matches stay.
-func quotasCounting(pod *corev1.Pod, matches []quotaMatch) []quotaMatch {
+// quotasSelecting returns the matches whose scopes select pod, a Pod being
+// created. Its phase is not looked at: the client sends it, so it must not let
+// the Pod past a quota. A nil pod stands for an object of another kind, which
+// scopes do not select, so all matches stay.
+func quotasSelecting(pod *corev1.Pod, matches []quotaMatch) []quotaMatch {
 	if pod == nil {
 		return matches
 	}
 
 	return slices.DeleteFunc(matches, func(m quotaMatch) bool {
-		return !quotaCountsPod(pod, m.key, m.scopes)
+		return !podInScopes(pod, m.scopes)
 	})
 }
 
-// quotaCountsPod reports whether a quota with these scopes counts pod under the
-// hard key. Status and enforcement both use it. As upstream, "pods" leaves out
-// finished Pods, while "count/pods" has every stored one.
+// quotaCountsPod reports whether a quota with these scopes counts a stored pod
+// under the hard key. As upstream, "pods" leaves out finished Pods, while
+// "count/pods" has every stored one.
 func quotaCountsPod(pod *corev1.Pod, key string, scopes []quotaScope) bool {
 	if !strings.HasPrefix(key, quotaCountPrefix) && podTerminal(pod) {
 		return false
 	}
 
+	return podInScopes(pod, scopes)
+}
+
+// podInScopes reports whether pod matches every one of scopes.
+func podInScopes(pod *corev1.Pod, scopes []quotaScope) bool {
 	for i := range scopes {
 		if !podInScope(pod, &scopes[i]) {
 			return false

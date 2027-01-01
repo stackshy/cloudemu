@@ -2,7 +2,9 @@ package kubernetes_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -282,8 +284,9 @@ func newCPUPod(name string) *corev1.Pod {
 	return pod
 }
 
-// wantForbidden POSTs obj and fails the test unless it is refused with 403.
-func wantForbidden(t *testing.T, url string, obj any) {
+// wantForbidden POSTs obj and fails the test unless it is refused with the 403
+// of an exceeded quota. It returns the message of that Status.
+func wantForbidden(t *testing.T, url string, obj any) string {
 	t.Helper()
 
 	resp := do(t, http.MethodPost, url, mustJSON(t, obj))
@@ -291,6 +294,102 @@ func wantForbidden(t *testing.T, url string, obj any) {
 
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("POST %s: got %d, want 403", url, resp.StatusCode)
+	}
+
+	var status metav1.Status
+	mustDecode(t, resp.Body, &status)
+
+	if status.Reason != metav1.StatusReasonForbidden {
+		t.Errorf("POST %s: got reason %q, want Forbidden", url, status.Reason)
+	}
+
+	if !strings.Contains(status.Message, "exceeded quota: ") {
+		t.Errorf("POST %s: got message %q, want an exceeded quota", url, status.Message)
+	}
+
+	return status.Message
+}
+
+// TestResourceQuota_SubmittedPhaseNotTrusted pins that a finished phase in the
+// body of a create does not get a Pod past pods=0.
+func TestResourceQuota_SubmittedPhaseNotTrusted(t *testing.T) {
+	for _, phase := range []corev1.PodPhase{corev1.PodSucceeded, corev1.PodFailed} {
+		t.Run(string(phase), func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+
+			createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("0")}))
+			wantForbidden(t, base+podsPath, newQuotaPod("done", phase))
+			wantForbidden(t, base+podsPath+"?dryRun=All", newQuotaPod("done", phase))
+
+			resp := do(t, http.MethodGet, base+podsPath+"/done", nil)
+			resp.Body.Close()
+
+			if resp.StatusCode != http.StatusNotFound {
+				t.Errorf("GET refused pod: got %d, want 404", resp.StatusCode)
+			}
+
+			wantQuotaStatus(t, base,
+				map[corev1.ResourceName]string{"pods": "0"},
+				map[corev1.ResourceName]string{"pods": "0"})
+		})
+	}
+}
+
+// TestResourceQuota_StoredFinishedPodNotCounted pins that a Pod admitted and
+// stored as finished is in the used count of count/pods, but not of pods.
+func TestResourceQuota_StoredFinishedPodNotCounted(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "1", "count/pods": "5"}
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"pods": resource.MustParse("1"), "count/pods": resource.MustParse("5"),
+	}))
+
+	createObject(t, base+podsPath, newQuotaPod("done", corev1.PodSucceeded))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0", "count/pods": "1"})
+
+	createObject(t, base+podsPath, newQuotaPod("running", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1", "count/pods": "2"})
+}
+
+// TestResourceQuota_MessageNamesExceededKey pins that a refusal names the hard
+// key as the quota spells it, in the bare and in the count/ form.
+func TestResourceQuota_MessageNamesExceededKey(t *testing.T) {
+	pod := func(name string) any { return newQuotaPod(name, "") }
+	claim := func(name string) any {
+		return &corev1.PersistentVolumeClaim{
+			TypeMeta:   metav1.TypeMeta{Kind: "PersistentVolumeClaim", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+		}
+	}
+
+	tests := []struct {
+		key  corev1.ResourceName
+		path string
+		obj  func(name string) any
+	}{
+		{"pods", podsPath, pod},
+		{"count/pods", podsPath, pod},
+		{"persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
+		{"count/persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
+	}
+
+	for _, tc := range tests {
+		t.Run(string(tc.key), func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+
+			createObject(t, base+quotasPath, newQuota(corev1.ResourceList{tc.key: resource.MustParse("1")}))
+			createObject(t, base+tc.path, tc.obj("first"))
+
+			want := fmt.Sprintf("exceeded quota: q, requested: %[1]s=1, used: %[1]s=1, limited: %[1]s=1", tc.key)
+			if got := wantForbidden(t, base+tc.path, tc.obj("second")); got != want {
+				t.Errorf("message: got %q, want %q", got, want)
+			}
+		})
 	}
 }
 

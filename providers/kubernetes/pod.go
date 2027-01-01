@@ -72,20 +72,14 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 		return nil, err
 	}
 
-	if req.dryRun() {
-		// A dry-run must still report the 403 a real create would when the
-		// namespace is at its Pod quota: check (without reserving) before echo.
-		if status := s.checkQuotaLocked(namespace, kindPod, resourcePods, in); status != nil {
-			return nil, statusError(status)
-		}
-
-		return &Result{Object: in.DeepCopy(), Created: true}, nil
+	// A dry-run must still report the 403 a real create would when the namespace
+	// is at its Pod quota. The check itself records nothing.
+	if status := s.checkQuotaLocked(namespace, kindPod, resourcePods, in); status != nil {
+		return nil, statusError(status)
 	}
 
-	// Quota is checked AND reserved only on a real (non-dry-run) create, so a
-	// dry-run never consumes quota.
-	if status := s.checkAndReserveQuota(namespace, kindPod, resourcePods, in); status != nil {
-		return nil, statusError(status)
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	pod := *in
@@ -93,6 +87,8 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 	s.materializeNewPodLocked(&pod)
 
 	s.pods[key] = &pod
+	// Counted from the store, because a Pod stored as finished is not in "pods".
+	s.releaseQuotaLocked(namespace, kindPod, resourcePods)
 	// A new Pod may satisfy a Service selector, so refresh endpoints.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())

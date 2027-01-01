@@ -39,18 +39,18 @@ var legacyQuotaResources = map[string]bool{
 // reservation is atomic with the check under the caller's held s.mu.Lock;
 // this method must only be called with that lock already held.
 //
-// pod is the Pod being created, and nil for any other kind. A quota that does
-// not count it, because of its scopes, neither refuses nor records it.
-func (s *ClusterState) checkAndReserveQuota(namespace, kind, resourcePlural string, pod *corev1.Pod) *metav1.Status {
+// A Pod does not use it, because a stored Pod may not count: its create calls
+// checkQuotaLocked, and then releaseQuotaLocked once the Pod is stored.
+func (s *ClusterState) checkAndReserveQuota(namespace, kind, resourcePlural string) *metav1.Status {
 	store := s.reg.stores[regKey("", "v1", "resourcequotas")]
 	if store == nil {
 		return nil
 	}
 
 	group := s.quotaGroupLocked(kind, resourcePlural)
-	matches := quotasCounting(pod, s.matchingQuotasLocked(store, namespace, quotaHardKeys(resourcePlural, group)))
+	matches := s.matchingQuotasLocked(store, namespace, quotaHardKeys(resourcePlural, group))
 
-	if status := quotaEnforce(matches, resourcePlural, group); status != nil {
+	if status := quotaEnforce(matches); status != nil {
 		return status
 	}
 
@@ -61,10 +61,14 @@ func (s *ClusterState) checkAndReserveQuota(namespace, kind, resourcePlural stri
 	return nil
 }
 
-// checkQuotaLocked is the reservation-free variant used on the dry-run path: it
-// returns the same 403 a real create would, WITHOUT mutating any quota's
-// status.used. A --dry-run=server create against an at-limit namespace must
-// report the 403 a real apply would, not a false success. Callers hold s.mu.
+// checkQuotaLocked is the reservation-free variant used for Pods and on the
+// dry-run path: it returns the same 403 a real create would, WITHOUT mutating
+// any quota's status.used. A --dry-run=server create against an at-limit
+// namespace must report the 403 a real apply would, not a false success.
+// Callers hold s.mu.
+//
+// pod is the Pod being created, and nil for any other kind. A quota whose
+// scopes do not select the Pod does not refuse it.
 func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, pod *corev1.Pod) *metav1.Status {
 	store := s.reg.stores[regKey("", "v1", "resourcequotas")]
 	if store == nil {
@@ -72,14 +76,14 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, 
 	}
 
 	group := s.quotaGroupLocked(kind, resourcePlural)
-	matches := quotasCounting(pod, s.matchingQuotasLocked(store, namespace, quotaHardKeys(resourcePlural, group)))
+	matches := quotasSelecting(pod, s.matchingQuotasLocked(store, namespace, quotaHardKeys(resourcePlural, group)))
 
-	return quotaEnforce(matches, resourcePlural, group)
+	return quotaEnforce(matches)
 }
 
 // quotaEnforce returns the 403 Status when creating one more object would meet
 // or exceed any matching quota's hard limit, else nil.
-func quotaEnforce(matches []quotaMatch, resourcePlural, group string) *metav1.Status {
+func quotaEnforce(matches []quotaMatch) *metav1.Status {
 	for _, m := range matches {
 		limit, err := resource.ParseQuantity(m.hardValue)
 		if err != nil {
@@ -87,7 +91,7 @@ func quotaEnforce(matches []quotaMatch, resourcePlural, group string) *metav1.St
 		}
 
 		if int64(m.used) >= limit.Value() {
-			return quotaExceededStatus(m.obj.GetName(), resourcePlural, group, int64(m.used), limit.Value())
+			return quotaExceededStatus(m.obj.GetName(), m.key, int64(m.used), limit.Value())
 		}
 	}
 
@@ -96,9 +100,9 @@ func quotaEnforce(matches []quotaMatch, resourcePlural, group string) *metav1.St
 
 // releaseQuotaLocked recomputes every matching ResourceQuota's status.used for
 // kind/resourcePlural from the live object count in namespace, after an object
-// has been removed. Recompute-from-live (rather than decrement) keeps the count
-// correct even when a cascade removed several objects at once. Callers hold
-// s.mu and must call this AFTER the object(s) have left the store.
+// has been removed or a Pod has been stored. Recompute-from-live (rather than
+// decrement) keeps the count correct even when a cascade removed several objects
+// at once. Callers hold s.mu and must call this AFTER the store has changed.
 func (s *ClusterState) releaseQuotaLocked(namespace, kind, resourcePlural string) {
 	store := s.reg.stores[regKey("", "v1", "resourcequotas")]
 	if store == nil {
@@ -296,9 +300,9 @@ func countInNamespace[T metav1.Object](items map[string]T, namespace string) int
 }
 
 // quotaExceededStatus builds the 403 Forbidden Status a real apiserver
-// returns when a create would exceed a ResourceQuota's hard object count.
-func quotaExceededStatus(quotaName, resourcePlural, group string, used, limit int64) *metav1.Status {
-	key := quotaCountKey(resourcePlural, group)
+// returns when a create would exceed a ResourceQuota's hard object count. key is
+// the hard key that was exceeded, as the quota spells it.
+func quotaExceededStatus(quotaName, key string, used, limit int64) *metav1.Status {
 	msg := fmt.Sprintf("exceeded quota: %s, requested: %s=1, used: %s=%d, limited: %s=%d",
 		quotaName, key, key, used, key, limit)
 
@@ -313,19 +317,25 @@ func quotaExceededStatus(quotaName, resourcePlural, group string, used, limit in
 
 // bumpQuotaUsedLocked records newUsed under hardKey in the quota's
 // status.used (mirroring spec.hard into status.hard, as a real quota
-// controller does) and publishes the change to the resourcequotas watch.
-// Callers hold s.mu.
+// controller does) and publishes the change to the resourcequotas watch. It
+// does nothing when newUsed is already recorded. Callers hold s.mu.
 func (s *ClusterState) bumpQuotaUsedLocked(store *registryStore, obj *unstructured.Unstructured, hardKey string, newUsed int) {
-	if hard, _, err := unstructured.NestedStringMap(obj.Object, "spec", "hard"); err == nil && hard != nil {
-		_ = unstructured.SetNestedStringMap(obj.Object, hard, "status", "hard")
-	}
+	value := strconv.Itoa(newUsed)
 
 	used, _, err := unstructured.NestedStringMap(obj.Object, "status", "used")
 	if err != nil || used == nil {
 		used = map[string]string{}
 	}
 
-	used[hardKey] = strconv.Itoa(newUsed)
+	if used[hardKey] == value {
+		return
+	}
+
+	if hard, _, err := unstructured.NestedStringMap(obj.Object, "spec", "hard"); err == nil && hard != nil {
+		_ = unstructured.SetNestedStringMap(obj.Object, hard, "status", "hard")
+	}
+
+	used[hardKey] = value
 	_ = unstructured.SetNestedStringMap(obj.Object, used, "status", "used")
 
 	s.stampRegistryRVLocked(obj)
