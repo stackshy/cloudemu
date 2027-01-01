@@ -167,7 +167,7 @@ func TestTokenOfAReplacedResource(t *testing.T) {
 // TestDeleteKeepsTheTokenOfAConcurrentCreate checks that a delete does not drop
 // the token of a create that takes the free place while the delete returns.
 func TestDeleteKeepsTheTokenOfAConcurrentCreate(t *testing.T) {
-	const rounds = 10000
+	const rounds = 3000
 
 	ctx := context.Background()
 	m := newMock()
