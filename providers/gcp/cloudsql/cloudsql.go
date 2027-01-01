@@ -168,6 +168,7 @@ const (
 func qualifiedDatabase(project, id string) string {
 	sum := sha256.Sum256([]byte(project + "/" + id))
 	prefixLen := maxDatabaseNameLen - 1 - projectHashLen
+
 	if len(id) > prefixLen {
 		id = id[:prefixLen]
 	}

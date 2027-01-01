@@ -455,13 +455,8 @@ func toWireSslCert(c *rdsdriver.SslCert, project string) sslCert {
 	}
 }
 
-// certTime formats a certificate timestamp. A certificate restored from state
-// that predates the timestamps has none.
+// certTime formats a certificate timestamp.
 func certTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-
 	return t.UTC().Format(rfc3339Milli)
 }
 
