@@ -1762,7 +1762,7 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 			return err
 		}
 
-		stamped, err := withIAMEtag(prepared, riamdriver.NextEtag(currentEtag))
+		stamped, err := stampIAMPolicy(prepared, bucket, riamdriver.NextEtag(currentEtag))
 		if err != nil {
 			return cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
 		}
@@ -1833,6 +1833,10 @@ func prepareBucketIAMPolicy(policyJSON []byte) ([]byte, error) {
 	err = json.Unmarshal(policyJSON, &doc)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	if doc == nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, "invalid IAM policy document: expected an object")
 	}
 
 	doc["version"] = version

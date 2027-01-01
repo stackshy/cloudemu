@@ -1652,9 +1652,8 @@ type GCSExtensions interface {
 	// happen under a single lock, so concurrent setIamPolicy calls that all
 	// read the same etag can't all "win": the lost update a separate
 	// BucketIAMPolicy-then-CompareAndSetBucketIAMPolicy pair would allow.
-	// policyJSON is the client's validated document (kind/resourceId already
-	// stamped by the caller, etag a placeholder); the implementation mints
-	// the real etag from the bucket's actual current state and returns the
+	// The implementation validates the document, stamps the server-owned
+	// fields, mints the etag from the bucket's current state and returns the
 	// final stored document. A document without a version is stored as version 1,
 	// and one with conditions but a version below 3 is an InvalidArgument error.
 	CompareAndSetBucketIAMPolicy(ctx context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error)

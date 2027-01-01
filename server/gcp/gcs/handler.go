@@ -984,46 +984,17 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	// Stamp the server-controlled kind/resourceId now; the etag placeholder
-	// (the client's own, possibly stale, etag) is overwritten below by the
-	// backend with the real, atomically minted value.
-	prepared, sErr := stampIAMPolicy(raw, name, policy.Etag)
-	if sErr != nil {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, sErr.Error()))
-		return
-	}
-
 	// The etag precondition check and the write happen atomically in the
 	// backend (one lock spans read-compare-write), so concurrent setIamPolicy
 	// calls that all read the same etag can't all "win" the way a separate
 	// getIamPolicy-then-setIamPolicy pair here would allow (a lost update).
-	out, pErr := h.ext.CompareAndSetBucketIAMPolicy(r.Context(), name, policy.Etag, prepared)
+	out, pErr := h.ext.CompareAndSetBucketIAMPolicy(r.Context(), name, policy.Etag, raw)
 	if pErr != nil {
 		writeErr(w, pErr)
 		return
 	}
 
 	writeRawJSON(w, out)
-}
-
-// stampIAMPolicy overwrites kind/resourceId/etag on the client-supplied
-// policy document, which real GCS always sets itself, while leaving every other
-// field untouched.
-func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, err
-	}
-
-	doc["kind"] = "storage#policy"
-	doc["resourceId"] = "projects/_/buckets/" + bucket
-	doc["etag"] = etag
-
-	if _, ok := doc["bindings"]; !ok {
-		doc["bindings"] = []iamPolicyBind{}
-	}
-
-	return json.Marshal(doc)
 }
 
 // testIAMPermissions serves /b/{bucket}/iam/testPermissions: the mock grants

@@ -22,15 +22,19 @@ func bucketIAMPolicyEtag(raw []byte) string {
 	return riamdriver.InitialEtag()
 }
 
-// withIAMEtag returns raw with its top-level "etag" field overwritten,
-// leaving every other field (bindings, their conditions included) untouched.
-func withIAMEtag(raw []byte, etag string) ([]byte, error) {
+// stampIAMPolicy sets the server-owned fields on a validated bucket policy.
+func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
 
+	doc["kind"] = "storage#policy"
+	doc["resourceId"] = "projects/_/buckets/" + bucket
 	doc["etag"] = etag
+	if _, ok := doc["bindings"]; !ok {
+		doc["bindings"] = []any{}
+	}
 
 	return json.Marshal(doc)
 }

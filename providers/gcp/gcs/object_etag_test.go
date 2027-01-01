@@ -197,3 +197,16 @@ func TestPrepareBucketIAMPolicyGCS(t *testing.T) {
 		requireCode(t, err, cerrors.InvalidArgument)
 	}
 }
+
+func TestBucketIAMNullPolicy(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	require.NoError(t, m.CreateBucket(ctx, "iam-null"))
+	before, err := m.BucketIAMPolicy(ctx, "iam-null")
+	require.NoError(t, err)
+	_, err = m.CompareAndSetBucketIAMPolicy(ctx, "iam-null", "", []byte(" null "))
+	requireCode(t, err, cerrors.InvalidArgument)
+	after, err := m.BucketIAMPolicy(ctx, "iam-null")
+	require.NoError(t, err)
+	assert.JSONEq(t, string(before), string(after))
+}

@@ -446,3 +446,16 @@ func TestGCSBucketIAMBindingValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGCSBucketIAMNullPolicy(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("iam-null")
+	const path = "/storage/v1/b/iam-null/iam"
+	_, _, before := g.do(http.MethodGet, path, "")
+	if status, _, body := g.do(http.MethodPut, path, "null"); status != http.StatusBadRequest {
+		t.Fatalf("PUT null = %d %s", status, body)
+	}
+	if _, _, after := g.do(http.MethodGet, path, ""); after != before {
+		t.Errorf("null changed the policy to %s", after)
+	}
+}
