@@ -38,8 +38,8 @@ type ipAddressAvailabilityResult struct {
 
 // subnetsToKeep lists the prefixes of the subnets a VNet PUT leaves in place:
 // the inline subnets, or the stored ones when the body has none. An inline
-// subnet without a prefix is listed with an empty one, unless it is stored: then
-// it keeps its prefix.
+// subnet without a prefix is listed with the one it has stored, or with an empty
+// one.
 func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs []subnetRequest) ([]netdriver.AzureSubnetRange, error) {
 	stored, err := h.storedSubnets(ctx, rg, vnetName)
 	if err != nil || subs == nil {
@@ -52,8 +52,13 @@ func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs [
 		name := subs[i].Name
 		prefixes := subs[i].Properties.addressPrefixList()
 
-		if len(prefixes) == 0 && name != "" &&
-			!slices.ContainsFunc(stored, func(s netdriver.AzureSubnetRange) bool { return s.Name == name }) {
+		if len(prefixes) == 0 && name != "" {
+			at := slices.IndexFunc(stored, func(s netdriver.AzureSubnetRange) bool { return s.Name == name })
+			if at >= 0 {
+				keep = append(keep, stored[at])
+				continue
+			}
+
 			prefixes = []string{""}
 		}
 

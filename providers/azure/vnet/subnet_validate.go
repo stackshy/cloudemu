@@ -229,8 +229,7 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 		}
 
 		if m.overlapsSibling(candidate, vpcID, name) {
-			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeNetcfgSubnetRangesOverlap,
-				"Subnet '%s' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.", name)
+			return subnetOverlaps(name)
 		}
 	}
 
@@ -304,9 +303,10 @@ func reservedAddressRanges() []string {
 }
 
 // CheckSubnetsInSpace refuses an address space that is not valid or leaves out
-// a subnet, and a subnet prefix that is not valid. It runs before a virtual
-// network PUT stores anything. A stored subnet is held to the space only, so
-// one saved before a rule existed does not block an update that leaves it alone.
+// a subnet, and a subnet prefix that is not valid or overlaps another subnet. It
+// runs before a virtual network PUT stores anything. A stored subnet is held to
+// the space only, so one saved before a rule existed does not block an update
+// that leaves it alone.
 func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
 	if err := checkAddressSpace(vnetName, space); err != nil {
 		return err
@@ -329,7 +329,32 @@ func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []str
 			subnet.Name, vnetName)
 	}
 
+	return checkSubnetsApart(subnets)
+}
+
+// checkSubnetsApart refuses a subnet that overlaps a stored one or one listed
+// before it.
+func checkSubnetsApart(subnets []driver.AzureSubnetRange) error {
+	for i, subnet := range subnets {
+		if subnet.Stored {
+			continue
+		}
+
+		for j, other := range subnets {
+			if other.Name == subnet.Name || (j > i && !other.Stored) || !cidrsOverlap(subnet.CIDR, other.CIDR) {
+				continue
+			}
+
+			return subnetOverlaps(subnet.Name)
+		}
+	}
+
 	return nil
+}
+
+func subnetOverlaps(name string) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeNetcfgSubnetRangesOverlap,
+		"Subnet '%s' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.", name)
 }
 
 // overlapsSibling reports whether candidate overlaps a subnet of the virtual

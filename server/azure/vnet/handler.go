@@ -393,7 +393,7 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	prefixes := vnetPrefixes(&req)
+	prefixes := h.vnetPrefixes(r.Context(), rp.ResourceGroup, rp.ResourceName, &req)
 
 	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
 		req.Properties.Subnets); verr != nil {
@@ -429,13 +429,21 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	writeAcceptedAsync(w, r, h.vnetResponse(r.Context(), info, rp))
 }
 
-// vnetPrefixes extracts the full address-prefix list from a vnet request.
-func vnetPrefixes(req *vnetRequest) []string {
-	if req.Properties.AddressSpace == nil {
+// vnetPrefixes returns the address prefixes a VNet PUT leaves the network with:
+// those of the body, or, when it has none, those the network already has.
+func (h *Handler) vnetPrefixes(ctx context.Context, rg, name string, req *vnetRequest) []string {
+	if space := req.Properties.AddressSpace; space != nil && len(space.AddressPrefixes) > 0 {
+		return space.AddressPrefixes
+	}
+
+	existing, err := findVNetInGroup(ctx, h.net, rg, name)
+	if err != nil {
 		return nil
 	}
 
-	return req.Properties.AddressSpace.AddressPrefixes
+	_, prefixes := h.vnetLocationPrefixes(ctx, existing)
+
+	return prefixes
 }
 
 // addressPrefixList returns a subnet request's address prefixes, accepting both

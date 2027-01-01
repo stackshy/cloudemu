@@ -73,7 +73,7 @@ type AzureSubnetRange struct {
 	CIDR string
 
 	// Stored marks a subnet the virtual network already has and the request
-	// does not name.
+	// gives no prefix for.
 	Stored bool
 }
 
@@ -88,8 +88,9 @@ type AzureSubnetRules interface {
 	CheckSubnetRanges(ctx context.Context, vpcID, name string, prefixes []string) error
 	// CheckSubnetsInSpace refuses an address space for the virtual network that
 	// is no list of CIDR blocks or that leaves out one of its subnets. It also
-	// refuses a subnet prefix that CheckSubnetRanges refuses on its own, except
-	// for a Stored one. An empty space leaves out nothing.
+	// refuses a subnet prefix that CheckSubnetRanges refuses on its own or that
+	// overlaps another subnet in the list, except for a Stored one. An empty
+	// space leaves out nothing.
 	CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []AzureSubnetRange) error
 }
 

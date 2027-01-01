@@ -166,6 +166,40 @@ func TestCheckSubnetsInSpacePrefixes(t *testing.T) {
 	require.Equal(t, driver.AzureCodeNetcfgSubnetRangeOutsideVnet, cerrors.ReasonOf(err))
 }
 
+func TestCheckSubnetsInSpaceOverlap(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	wide := driver.AzureSubnetRange{Name: "a", CIDR: "10.5.0.0/23"}
+	inside := driver.AzureSubnetRange{Name: "b", CIDR: "10.5.1.0/24"}
+	storedWide, storedInside := wide, inside
+	storedWide.Stored, storedInside.Stored = true, true
+
+	for _, c := range []struct {
+		name    string
+		subnets []driver.AzureSubnetRange
+		refused string
+	}{
+		{"both new", []driver.AzureSubnetRange{wide, inside}, "b"},
+		{"inside a stored one", []driver.AzureSubnetRange{storedWide, inside}, "b"},
+		{"around a stored one", []driver.AzureSubnetRange{wide, storedInside}, "a"},
+		{"both stored", []driver.AzureSubnetRange{storedWide, storedInside}, ""},
+		{"next to each other", []driver.AzureSubnetRange{wide, {Name: "b", CIDR: "10.5.2.0/24"}}, ""},
+		{"two ranges of one subnet", []driver.AzureSubnetRange{{Name: "a", CIDR: "10.5.0.0/24"}, {Name: "a", CIDR: "10.5.1.0/24"}}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := m.CheckSubnetsInSpace(ctx, "vn", []string{"10.5.0.0/16"}, c.subnets)
+			if c.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.Equal(t, driver.AzureCodeNetcfgSubnetRangesOverlap, cerrors.ReasonOf(err))
+			require.Contains(t, cerrors.Message(err), "Subnet '"+c.refused+"'")
+		})
+	}
+}
+
 func TestSubnetRangesIPv6(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
