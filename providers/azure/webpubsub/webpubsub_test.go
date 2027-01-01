@@ -152,6 +152,69 @@ func TestLocationImmutableIsPreservedByCaller(t *testing.T) {
 	}
 }
 
+func TestUpdateRejectsDifferentLocation(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", standardInput()); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	in := standardInput()
+	in.Location = "westus"
+	in.Tags = map[string]string{"env": "moved"}
+
+	_, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", in)
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("update with different location: err = %v, want FailedPrecondition", err)
+	}
+
+	if got := cerrors.ReasonOf(err); got != "InvalidResourceLocation" {
+		t.Errorf("reason = %q, want InvalidResourceLocation", got)
+	}
+
+	stored, err := m.Get(ctx, "sub", "rg", "wps1")
+	if err != nil {
+		t.Fatalf("get after rejected update: %v", err)
+	}
+
+	if stored.Location != "East US" {
+		t.Errorf("stored location = %q, want East US", stored.Location)
+	}
+
+	if stored.Tags["env"] != "dev" {
+		t.Errorf("stored tags mutated on rejected update: %v", stored.Tags)
+	}
+}
+
+func TestUpdateAllowsSameLocationDifferentCasing(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", standardInput()); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for _, loc := range []string{"eastus", "EASTUS", "east us"} {
+		in := standardInput()
+		in.Location = loc
+		in.Tags = map[string]string{"case": loc}
+
+		updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", in)
+		if err != nil || isNew {
+			t.Fatalf("update with location %q: err=%v isNew=%v", loc, err, isNew)
+		}
+
+		if updated.Location != "East US" {
+			t.Errorf("location after %q = %q, want preserved East US", loc, updated.Location)
+		}
+
+		if updated.Tags["case"] != loc {
+			t.Errorf("tags not updated for %q: %v", loc, updated.Tags)
+		}
+	}
+}
+
 func TestSkuTierDerivation(t *testing.T) {
 	ctx := context.Background()
 

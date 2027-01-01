@@ -282,3 +282,117 @@ func TestWireList(t *testing.T) {
 		t.Errorf("list len = %d, want 2", len(out.Value))
 	}
 }
+
+func decodeARMErrorCode(t *testing.T, raw []byte) string {
+	t.Helper()
+
+	var out struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal error: %v (%s)", err, raw)
+	}
+
+	return out.Error.Code
+}
+
+func TestWirePutDifferentLocationReturnsConflict(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "dupwp" + apiVer
+
+	create := `{"location":"eastus","tags":{"env":"dev"},"sku":{"name":"Standard_S1","capacity":1}}`
+	if code, raw := do(t, srv, http.MethodPut, path, create); code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201 (%s)", code, raw)
+	}
+
+	move := `{"location":"westus","tags":{"env":"moved"},"sku":{"name":"Standard_S1","capacity":2}}`
+
+	code, raw := do(t, srv, http.MethodPut, path, move)
+	if code != http.StatusConflict {
+		t.Fatalf("PUT with different location status = %d, want 409 (%s)", code, raw)
+	}
+
+	if errCode := decodeARMErrorCode(t, raw); errCode != "InvalidResourceLocation" {
+		t.Errorf("error code = %q, want InvalidResourceLocation (%s)", errCode, raw)
+	}
+
+	// Stored resource must keep the original location and fields.
+	getCode, getRaw := do(t, srv, http.MethodGet, path, "")
+	if getCode != http.StatusOK {
+		t.Fatalf("get status = %d (%s)", getCode, getRaw)
+	}
+
+	stored := decode(t, getRaw)
+	if stored.Location != "eastus" {
+		t.Errorf("stored location = %q, want eastus", stored.Location)
+	}
+
+	if stored.Tags["env"] != "dev" || stored.Sku.Capacity != 1 {
+		t.Errorf("stored resource mutated after rejected PUT: tags=%v sku=%+v", stored.Tags, stored.Sku)
+	}
+
+	// Same location in another casing or display form must still succeed and keep stored value.
+	sameCasing := `{"location":"East US","tags":{"env":"prod"},"sku":{"name":"Standard_S1","capacity":2}}`
+
+	code, raw = do(t, srv, http.MethodPut, path, sameCasing)
+	if code != http.StatusOK {
+		t.Fatalf("PUT with same location different casing status = %d, want 200 (%s)", code, raw)
+	}
+
+	updated := decode(t, raw)
+	if updated.Location != "eastus" {
+		t.Errorf("updated location = %q, want preserved eastus", updated.Location)
+	}
+
+	if updated.Tags["env"] != "prod" || updated.Sku.Capacity != 2 {
+		t.Errorf("mutable fields not updated: tags=%v sku=%+v", updated.Tags, updated.Sku)
+	}
+}
+
+func TestWirePatchLocationHandling(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "wps1" + apiVer
+
+	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201 (%s)", code, raw)
+	}
+
+	// PATCH without location must succeed and preserve location.
+	code, raw := do(t, srv, http.MethodPatch, path, `{"tags":{"step":"no-loc"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("PATCH without location status = %d, want 200 (%s)", code, raw)
+	}
+
+	if got := decode(t, raw); got.Location != "East US" || got.Tags["step"] != "no-loc" {
+		t.Errorf("after PATCH without location: location=%q tags=%v", got.Location, got.Tags)
+	}
+
+	// PATCH with same location in different casing must succeed and preserve stored location.
+	code, raw = do(t, srv, http.MethodPatch, path, `{"location":"eastus","tags":{"step":"same-loc"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("PATCH with same location status = %d, want 200 (%s)", code, raw)
+	}
+
+	if got := decode(t, raw); got.Location != "East US" || got.Tags["step"] != "same-loc" {
+		t.Errorf("after PATCH same location: location=%q tags=%v", got.Location, got.Tags)
+	}
+
+	// PATCH with different location must return 409 InvalidResourceLocation and leave resource untouched.
+	code, raw = do(t, srv, http.MethodPatch, path, `{"location":"westus","tags":{"step":"moved"}}`)
+	if code != http.StatusConflict {
+		t.Fatalf("PATCH with different location status = %d, want 409 (%s)", code, raw)
+	}
+
+	if errCode := decodeARMErrorCode(t, raw); errCode != "InvalidResourceLocation" {
+		t.Errorf("PATCH error code = %q, want InvalidResourceLocation (%s)", errCode, raw)
+	}
+
+	_, getRaw := do(t, srv, http.MethodGet, path, "")
+	if got := decode(t, getRaw); got.Location != "East US" || got.Tags["step"] != "same-loc" {
+		t.Errorf("resource mutated on rejected PATCH: location=%q tags=%v", got.Location, got.Tags)
+	}
+}

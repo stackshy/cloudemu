@@ -38,6 +38,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 	"github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
@@ -58,6 +59,9 @@ const (
 	firstOctet = 20
 	// octetMod keeps a synthetic octet in the 1..254 range.
 	octetMod = 254
+	// reasonInvalidResourceLocation is the ARM reason code for attempting to
+	// move an existing resource to a different location.
+	reasonInvalidResourceLocation = "InvalidResourceLocation"
 )
 
 // Mock is the in-memory backend for webPubSub resources.
@@ -95,8 +99,10 @@ func key(sub, rg, name string) string {
 // CreateOrUpdate creates a new webPubSub resource or updates an existing one.
 // The computed fields (hostName, externalIP, ports, keys, identity ids) are
 // minted once at create and preserved across updates, so they stay stable.
-// Location is immutable in real Azure and is preserved on update. It returns the
-// stored resource and whether it was newly created.
+// Location is immutable in real Azure: updating an existing resource with a
+// different location fails with FailedPrecondition (InvalidResourceLocation),
+// while the same location in another casing keeps the stored value. It returns
+// the stored resource and whether it was newly created.
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.WebPubSub, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
 		return driver.WebPubSub{}, false, err
@@ -112,6 +118,15 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 
 	s := driver.WebPubSub{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
 	if existed {
+		if subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(in.Location) {
+			return driver.WebPubSub{}, false, cerrors.NewReasonf(
+				cerrors.FailedPrecondition,
+				reasonInvalidResourceLocation,
+				"cannot change location of existing webPubSub %q from %q to %q",
+				name, existing.Location, in.Location,
+			)
+		}
+
 		s = *existing
 	} else {
 		mintComputed(&s, sub, rg, name)

@@ -143,6 +143,7 @@ providers/azure/vnet natGatewayAllocation | FailedPrecondition | PublicIPAddress
 providers/azure/vnet publicIPInUse | FailedPrecondition | PublicIPAddressCannotBeDeleted | 400 PublicIPAddressCannotBeDeleted | Public IP address %s can not be deleted since it is still allocated to %s.
 providers/azure/vnet releaseAddress | FailedPrecondition |  | 409 Conflict | public IP %q is still associated
 providers/azure/vnet transitionPeering | FailedPrecondition |  | 409 Conflict | peering %q is in state %q, expected %q
+providers/azure/webpubsub CreateOrUpdate | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | cannot change location of existing webPubSub %q from %q to %q
 server/azure Check | FailedPrecondition | MissingSubscriptionRegistration | 409 MissingSubscriptionRegistration | ...
 server/azure Check | FailedPrecondition | ScopeLocked | 409 ScopeLocked | The scope '%s' cannot perform '%s' operation because the following scope(s) are locked: '%s'. Please remove the lock and try again.
 server/azure/apimanagement writeErr | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | ...

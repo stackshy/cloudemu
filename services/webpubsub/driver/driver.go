@@ -28,8 +28,11 @@ type WebPubSubService interface {
 	// CreateOrUpdate creates a new webPubSub resource or updates an existing one.
 	// Computed fields (hostName, externalIP, ports, keys, identity ids) are minted
 	// once at create and preserved across updates, so they stay stable. Location
-	// is immutable in real Azure and is preserved on update. It returns the stored
-	// resource and whether it was newly created.
+	// is immutable in real Azure: updating an existing resource with a different
+	// location (compared case- and space-insensitively) fails with
+	// FailedPrecondition (InvalidResourceLocation), while the same location in
+	// another casing keeps the stored value. It returns the stored resource and
+	// whether it was newly created.
 	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (WebPubSub, bool, error)
 	// Get returns the resource, or a NotFound error.
 	Get(ctx context.Context, sub, rg, name string) (WebPubSub, error)
