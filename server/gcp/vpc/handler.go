@@ -785,7 +785,8 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 	// still at the generation the fingerprint was read from.
 	set, remove := subnetPatchTags(&req)
 	patch := netdriver.GCPSubnetPatch{
-		SetTags: set, RemoveTags: remove, RequireGeneration: true, EnableFlowLogs: req.EnableFlowLogs, LogConfig: req.LogConfig,
+		SetTags: set, RemoveTags: remove, RequireGeneration: true, Purpose: req.Purpose, StackType: req.StackType,
+		EnableFlowLogs: req.EnableFlowLogs, LogConfig: req.LogConfig,
 	}
 
 	if req.Fingerprint != "" {
@@ -869,10 +870,6 @@ func subnetPatchTags(req *subnetworkRequest) (set map[string]string, remove []st
 		} else if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
 			set[subnetSecondaryTag] = string(b)
 		}
-	}
-
-	if req.StackType != "" {
-		set[subnetStackTag] = req.StackType
 	}
 
 	if req.Description != "" {

@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 		{"router get", "GET", "regions/us-central1/routers/rt", ""},
 		{"route get", "GET", "global/routes/r1", ""},
 		{"subnet", "POST", "regions/us-central1/subnetworks", `{"name":"s1","network":"global/networks/n1","ipCidrRange":"10.1.0.0/24"}`},
-		{"subnet patch", "PATCH", "regions/us-central1/subnetworks/s1", `{"description":"d"}`},
+		{"subnet patch", "PATCH", "regions/us-central1/subnetworks/s1", `{"description":"d","fingerprint":"%s"}`},
 		{"network 2", "POST", "global/networks", `{"name":"n2","autoCreateSubnetworks":false}`},
 		{"peering", "POST", "global/networks/n1/addPeering", `{"networkPeering":{"name":"p","network":"global/networks/n2"}}`},
 		{"peering range", "POST", "global/addresses",
@@ -46,6 +47,11 @@ func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 	}
 
 	for _, s := range steps {
+		if s.name == "subnet patch" {
+			_, cur := rawCall(t, ts, "GET", s.path, "")
+			s.body = fmt.Sprintf(s.body, cur["fingerprint"])
+		}
+
 		st, b := rawCall(t, ts, s.method, s.path, s.body)
 		wantCode(t, s.name, st, 200, b)
 	}

@@ -23,6 +23,10 @@ type GCPSubnetPatch struct {
 	// RequireGeneration refuses a change without IfGeneration, as
 	// subnetworks.patch refuses a request without a fingerprint.
 	RequireGeneration bool
+	// Purpose and StackType are the values a patch sends. They are checked and
+	// not stored.
+	Purpose   string
+	StackType string
 	// EnableFlowLogs and LogConfig are merged over the stored flow log
 	// settings. A null LogConfig clears them.
 	EnableFlowLogs *bool

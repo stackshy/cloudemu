@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -110,7 +111,7 @@ func TestLegacyNetworkInsertRejected(t *testing.T) {
 // TestExistingLegacyNetworkKeepsIPv4Range reads a legacy network an older
 // snapshot can still hold.
 func TestExistingLegacyNetworkKeepsIPv4Range(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC}))
 	t.Cleanup(ts.Close)
 

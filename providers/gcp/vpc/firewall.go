@@ -134,6 +134,10 @@ func (m *Mock) writeFirewall(
 // checkImmutableFields refuses a change of the network or direction of the rule
 // cur. A network that does not exist is NotFound. The caller holds firewallMu.
 func (m *Mock) checkImmutableFields(cur *driver.GCPFirewall, cfg *driver.GCPFirewallConfig) error {
+	if p, _ := peerOf(cfg.Network, cur.Project); cfg.Network != "" && p != cur.Project {
+		return invalidField("resource.network", cfg.Network, "The network of a firewall rule cannot be changed.")
+	}
+
 	if cfg.Network != "" {
 		v, err := m.interfaceNetwork(cur.Project, cfg.Network)
 		if err != nil {

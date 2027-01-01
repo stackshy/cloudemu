@@ -115,7 +115,11 @@ func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.
 
 	purpose := cur.Tags[driver.GCPSubnetPurposeTag]
 
-	if err := checkStackType(set[driver.GCPSubnetStackTag]); err != nil {
+	if err := checkPurpose(p.Purpose); err != nil {
+		return nil, nil, err
+	}
+
+	if err := checkStackType(p.StackType); err != nil {
 		return nil, nil, err
 	}
 
@@ -204,14 +208,8 @@ func checkSubnetSettings(cidr, purpose, stack, role string) error {
 		}
 	}
 
-	switch purpose {
-	case "", purposePrivate, purposePrivateRFC1918, purposePrivateNAT, purposePSC, purposePeerMigration:
-	default:
-		if !driver.GCPProxyOnlyPurpose(purpose) {
-			return invalidField("resource.purpose", purpose,
-				"Must be PRIVATE, PRIVATE_RFC_1918, PRIVATE_NAT, PRIVATE_SERVICE_CONNECT, PEER_MIGRATION, "+
-					"REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER.")
-		}
+	if err := checkPurpose(purpose); err != nil {
+		return err
 	}
 
 	if err := checkStackType(stack); err != nil {
@@ -219,6 +217,21 @@ func checkSubnetSettings(cidr, purpose, stack, role string) error {
 	}
 
 	return checkSubnetRole(role, purpose)
+}
+
+func checkPurpose(purpose string) error {
+	switch purpose {
+	case "", purposePrivate, purposePrivateRFC1918, purposePrivateNAT, purposePSC, purposePeerMigration:
+		return nil
+	}
+
+	if driver.GCPProxyOnlyPurpose(purpose) {
+		return nil
+	}
+
+	return invalidField("resource.purpose", purpose,
+		"Must be PRIVATE, PRIVATE_RFC_1918, PRIVATE_NAT, PRIVATE_SERVICE_CONNECT, PEER_MIGRATION, "+
+			"REGIONAL_MANAGED_PROXY, GLOBAL_MANAGED_PROXY or INTERNAL_HTTPS_LOAD_BALANCER.")
 }
 
 func checkStackType(stack string) error {

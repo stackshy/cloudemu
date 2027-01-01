@@ -262,7 +262,6 @@ func TestSDKFirewallMissingNetworkRejected(t *testing.T) {
 func TestSDKFirewallRoundTrip(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client, err := gcpcompute.NewFirewallsRESTClient(ctx,
 		option.WithEndpoint(ts.URL),

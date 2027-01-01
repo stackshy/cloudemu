@@ -104,14 +104,15 @@ func TestAddPeeringNameValidation(t *testing.T) {
 	const add = "global/networks/pn-a/addPeering"
 
 	for _, name := range []string{"BAD_NAME", "1abc", "abc-", strings.Repeat("a", 64)} {
-		for field, body := range map[string]string{
-			"networkPeering.name": `{"networkPeering":{"name":"` + name + `","network":"global/networks/pn-b"}}`,
-			"name":                `{"name":"` + name + `","peerNetwork":"global/networks/pn-b"}`,
+		// Both request forms are refused; the provider names the peering's field.
+		for _, body := range []string{
+			`{"networkPeering":{"name":"` + name + `","network":"global/networks/pn-b"}}`,
+			`{"name":"` + name + `","peerNetwork":"global/networks/pn-b"}`,
 		} {
 			st, b := rawCall(t, ts, "POST", add, body)
 			wantCode(t, body, st, http.StatusBadRequest, b)
 
-			if want := "'" + field + "': '" + name + "'"; !strings.Contains(errMessage(b), want) {
+			if want := "'networkPeering.name': '" + name + "'"; !strings.Contains(errMessage(b), want) {
 				t.Errorf("%s: message %q, want it to contain %q", body, errMessage(b), want)
 			}
 		}

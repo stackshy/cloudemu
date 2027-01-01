@@ -3,6 +3,7 @@ package vpc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -50,7 +52,6 @@ func getFw(t *testing.T, ctx context.Context, c *gcpcompute.FirewallsClient, nam
 func TestSDKFirewallPatchAndUpdateMutableFields(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -125,7 +126,6 @@ func TestSDKFirewallPatchAndUpdateMutableFields(t *testing.T) {
 func TestSDKFirewallPatchKeepsInsertDescription(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -206,7 +206,7 @@ func TestSDKFirewallNetworkImmutable(t *testing.T) {
 // and one naming another network is still rejected.
 func TestFirewallPatchWithoutStoredNetwork(t *testing.T) {
 	ctx := scope.WithProject(t.Context(), testProject)
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE}))
 	t.Cleanup(ts.Close)
 
@@ -350,10 +350,15 @@ func TestFirewallPatchNullClearsField(t *testing.T) {
 		t.Fatalf("null description changed omitted fields: %v", b)
 	}
 
-	cleared := []string{"sourceRanges", "destinationRanges", "sourceTags", "targetTags",
+	cleared := []string{"destinationRanges", "sourceTags", "targetTags",
 		"sourceServiceAccounts", "targetServiceAccounts", "logConfig", "disabled"}
 
-	b = patch(`{"priority":null,"` + strings.Join(cleared, `":null,"`) + `":null}`)
+	b = patch(`{"priority":null,"` + strings.Join(cleared, `":null,"`) + `":null,"sourceRanges":null}`)
+	// An ingress rule with no source left is open to every address.
+	if got := fmt.Sprint(b["sourceRanges"]); got != "[0.0.0.0/0]" {
+		t.Errorf("sourceRanges after null = %s, want [0.0.0.0/0]", got)
+	}
+
 	if b["priority"] != float64(1000) {
 		t.Errorf("priority after null = %v, want the default 1000", b["priority"])
 	}

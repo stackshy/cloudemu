@@ -79,7 +79,6 @@ func TestSDKDuplicateSubnetworkConflict(t *testing.T) {
 func TestSDKDuplicateFirewallConflict(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -210,7 +209,6 @@ func TestSDKSubnetworkPatch(t *testing.T) {
 func TestSDKFirewallPatch(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -266,7 +264,6 @@ func TestSDKFirewallPatch(t *testing.T) {
 func TestSDKFirewallEgressAdvancedFields(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -347,7 +344,6 @@ func TestSDKFirewallEgressAdvancedFields(t *testing.T) {
 func TestSDKFirewallExplicitPriorityZero(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
-	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client := newFwClient(t, ts.URL, ts.Client())
 
@@ -501,5 +497,38 @@ func TestSDKSubnetworkPatchClearSecondaryRanges(t *testing.T) {
 	_, got = rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
 	if ranges, _ := got["secondaryIpRanges"].([]any); len(ranges) != 0 {
 		t.Fatalf("secondaryIpRanges after clear = %v, want empty", ranges)
+	}
+}
+
+// TestPatchNullClearsNetworkAndSubnetFields: a null in a merge patch clears the
+// field, as an empty value does.
+func TestPatchNullClearsNetworkAndSubnetFields(t *testing.T) {
+	ts := newGCPNetServer(t)
+	call := func(method, path, body string) map[string]any {
+		t.Helper()
+
+		st, b := rawCall(t, ts, method, path, body)
+		wantCode(t, method+" "+path, st, http.StatusOK, b)
+
+		return b
+	}
+
+	const sub = "regions/us-central1/subnetworks/s"
+
+	call("POST", "global/networks", `{"name":"n","description":"d","autoCreateSubnetworks":false}`)
+	call("POST", "regions/us-central1/subnetworks", `{"name":"s","network":"global/networks/n",`+
+		`"ipCidrRange":"10.0.0.0/24","secondaryIpRanges":[{"rangeName":"a","ipCidrRange":"10.1.0.0/24"}]}`)
+
+	call("PATCH", "global/networks/n", `{"description":null}`)
+
+	if got := call("GET", "global/networks/n", "")["description"]; got != nil {
+		t.Errorf("description = %v, want it cleared", got)
+	}
+
+	fingerprint, _ := call("GET", sub, "")["fingerprint"].(string)
+	call("PATCH", sub, `{"fingerprint":"`+fingerprint+`","secondaryIpRanges":null}`)
+
+	if got := call("GET", sub, "")["secondaryIpRanges"]; got != nil {
+		t.Errorf("secondaryIpRanges = %v, want none", got)
 	}
 }

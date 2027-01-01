@@ -249,7 +249,9 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, gcprest.ScopeRegions, rp.ScopeName, resourceRouters, name)
 	body["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + rp.ScopeName
 
-	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
+	// A reference to another project keeps it, so the provider sees a move.
+	ref, _ := body["network"].(string)
+	qualifyGlobalRef(body, "network", host, refProject(ref, rp.Project), "networks")
 	dropNullElements(body)
 
 	enriched, err := json.Marshal(body)
