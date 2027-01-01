@@ -87,14 +87,6 @@ GCPLoadBalancingChecks is an OPTIONAL, type-asserted capability implemented
 - `FindGCPBackendService`
 - `FindGCPForwardingRule`
 
-### GCPManagedInstanceGroups
-
-GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP
-
-- `ClaimGCPManagedInstanceGroup`: ClaimGCPManagedInstanceGroup takes the name for a new managed group,
-- `RetireGCPManagedInstanceGroup`: RetireGCPManagedInstanceGroup starts the delete of a managed group. It
-- `SetGCPManagedInstanceGroup`: SetGCPManagedInstanceGroup records without any check that the managed group
-
 ### GCPNetworkEndpointStore
 
 GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented

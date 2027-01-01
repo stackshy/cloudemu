@@ -275,17 +275,9 @@ func (m *Mock) DeleteAccessConfigGCP(_ context.Context, instanceID, name string)
 	})
 }
 
-// DeleteInterfaceAccessConfigGCP implements driver.GCPInstanceSettings.
-//
-//cloudemu:operation compute
-func (m *Mock) DeleteInterfaceAccessConfigGCP(ctx context.Context, instanceID string, ac *driver.GCPAccessConfig) error {
-	if ac.Interface != nil {
-		if err := checkInterfaceName(*ac.Interface); err != nil {
-			return err
-		}
-	}
-
-	return m.DeleteAccessConfigGCP(ctx, instanceID, ac.Name)
+// CheckNetworkInterfaceGCP implements driver.GCPResources.
+func (*Mock) CheckNetworkInterfaceGCP(_ context.Context, name string) error {
+	return checkInterfaceName(name)
 }
 
 // editAccessConfigs stores what edit makes of the access configs of an

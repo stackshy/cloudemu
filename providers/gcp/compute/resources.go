@@ -69,6 +69,7 @@ func checkLabels(field string, tags map[string]string) error {
 // Google's disks.insert takes any size above 0 for them; only a disk made with
 // its instance (initializeParams) starts at minInitialDiskGb.
 const (
+	diskTypeStandard    = "pd-standard"
 	minPersistentDiskGb = 1
 	minInitialDiskGb    = 10
 )
@@ -86,7 +87,7 @@ func diskSizeRange(diskType string) (minGb, maxGb int, ok bool) {
 	}
 
 	switch t.Name {
-	case "pd-standard", "pd-balanced", "pd-ssd":
+	case diskTypeStandard, "pd-balanced", "pd-ssd":
 		minGb = minPersistentDiskGb
 	}
 

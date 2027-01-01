@@ -455,14 +455,15 @@ func assemble(d Drivers) *server.Server {
 		EnforceAuth: d.EnforceAuth, AdminToken: d.AdminToken, Verifiers: d.K8sVerifiers,
 	})...)
 
+	batch := &batchHandler{}
+	if d.Compute != nil || d.Networking != nil || d.LB != nil {
+		hs = append(hs, batch)
+	}
+
 	srv := server.MustNew(newGates(&d, auth), hs...)
 
 	// A batch sends each of its calls back through the whole server.
-	for _, h := range hs {
-		if b, ok := h.(*batchHandler); ok {
-			b.server = srv
-		}
-	}
+	batch.server = srv
 
 	return srv
 }
@@ -614,7 +615,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	}
 
 	if d.Compute != nil || d.Networking != nil || d.LB != nil {
-		hs = append(hs, &batchHandler{}, compute.NewFallback())
+		hs = append(hs, compute.NewFallback())
 	}
 
 	// Access Context Manager owns /v1/accessPolicies[/…] and, at the service root,

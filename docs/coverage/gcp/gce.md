@@ -99,7 +99,6 @@ GCPInstanceSettings changes one setting of an instance, each checked under
 
 - `AddAccessConfigGCP`
 - `DeleteAccessConfigGCP`
-- `DeleteInterfaceAccessConfigGCP`: DeleteInterfaceAccessConfigGCP is DeleteAccessConfigGCP for a request that
 - `DetachDeviceGCP`: DetachDeviceGCP detaches the disk an instance has as device.
 - `DiskOfDeviceGCP`: DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an
 - `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
@@ -153,6 +152,7 @@ GCPResourceLabels changes the labels of disks, images and snapshots: set is
 GCPResources finds Compute Engine resources by name and checks new ones. A
 
 - `CheckMachineTypeGCP`: CheckMachineTypeGCP takes a machine type as a bare name or a URL.
+- `CheckNetworkInterfaceGCP`: CheckNetworkInterfaceGCP refuses a network interface an instance does
 - `CheckSerialPortGCP`: CheckSerialPortGCP refuses a serial port an instance does not have. An
 - `FindDiskGCP`
 - `FindImageGCP`

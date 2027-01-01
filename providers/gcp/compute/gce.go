@@ -19,7 +19,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -189,7 +188,7 @@ type Mock struct {
 	monitoring      mondriver.Monitoring
 	// instanceGroups owns the names of the instance groups behind migs. Nil in a
 	// compute mock used without a load balancer.
-	instanceGroups lbdriver.GCPManagedInstanceGroups
+	instanceGroups InstanceGroupNames
 	network        netdriver.GCPNetworkLookup
 }
 
@@ -980,7 +979,7 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 	// back pd-standard on real GCP.
 	volType := cfg.VolumeType
 	if volType == "" {
-		volType = "pd-standard"
+		volType = diskTypeStandard
 	}
 
 	if err := checkDiskSize("resource.sizeGb", volType, cfg.Size); err != nil {

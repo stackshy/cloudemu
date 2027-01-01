@@ -13,6 +13,7 @@ import (
 // tag value fixtures set and check for tag round-trip / filter assertions.
 const (
 	runInstancesCount   = 3
+	tagKeyExtra         = "extra"
 	tagValueConformance = "conformance"
 )
 
@@ -321,7 +322,7 @@ func testModifyInstance(t *testing.T, d computedriver.Compute) {
 
 	inst := mustRunInstances(t, d, 1)[0]
 
-	modifyInput := computedriver.ModifyInstanceInput{InstanceType: "modified-type", Tags: map[string]string{"extra": "tag"}}
+	modifyInput := computedriver.ModifyInstanceInput{InstanceType: "modified-type", Tags: map[string]string{tagKeyExtra: "tag"}}
 	if err := d.ModifyInstance(ctx, inst.ID, modifyInput); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("ModifyInstance(running instance): want FailedPrecondition, got %v", err)
 	}
@@ -340,8 +341,8 @@ func testModifyInstance(t *testing.T, d computedriver.Compute) {
 		t.Errorf("ModifyInstance: InstanceType = %q, want %q", got[0].InstanceType, "modified-type")
 	}
 
-	if got[0].Tags["extra"] != "tag" {
-		t.Errorf("ModifyInstance: Tags[extra] = %q, want %q", got[0].Tags["extra"], "tag")
+	if got[0].Tags[tagKeyExtra] != "tag" {
+		t.Errorf("ModifyInstance: Tags[extra] = %q, want %q", got[0].Tags[tagKeyExtra], "tag")
 	}
 }
 

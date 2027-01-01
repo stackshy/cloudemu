@@ -138,6 +138,19 @@ func (a *API) CheckMachineTypeGCP(ctx context.Context, zone string, machineType 
 		func(ctx context.Context) error { return a.Mock.CheckMachineTypeGCP(ctx, zone, machineType) })
 }
 
+func (a *API) CheckNetworkInterfaceGCP(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNetworkInterfaceGCP(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CheckNetworkInterfaceGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckNetworkInterfaceGCP(ctx, name) })
+}
+
 func (a *API) CheckSerialPortGCP(ctx context.Context, port string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -332,22 +345,6 @@ func (a *API) DeleteInstanceTemplateGCP(ctx context.Context, project string, reg
 		func(ctx context.Context) error { return a.Mock.DeleteInstanceTemplateGCP(ctx, project, region, name) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.deleteInstanceTemplateGCPOperation(ctx, project, region, name)
-		})
-}
-
-func (a *API) DeleteInterfaceAccessConfigGCP(ctx context.Context, instanceID string, ac *driver.GCPAccessConfig) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.DeleteInterfaceAccessConfigGCP(ctx, instanceID, ac)
-	}
-
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteInterfaceAccessConfigGCP", CanFail: true, OpKind: "compute"},
-		func() map[string]any { return map[string]any{"instanceID": instanceID, "ac": ac} },
-		func(ctx context.Context) error { return a.Mock.DeleteInterfaceAccessConfigGCP(ctx, instanceID, ac) },
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteInterfaceAccessConfigGCPOperation(ctx, instanceID, ac)
 		})
 }
 

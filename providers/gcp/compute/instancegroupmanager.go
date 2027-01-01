@@ -9,7 +9,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -51,11 +50,29 @@ func checkTargetSize(field string, size int) error {
 		"Invalid value for field '%s': '%d'. Must be greater than or equal to 0", field, size)
 }
 
+// InstanceGroupNames owns the names of the instance groups that managed instance
+// groups create, which they share with the unmanaged instance groups. The load
+// balancer provider implements it: one lock covers these names, the unmanaged
+// groups and the backends of backend services. scope is a zone or region name.
+type InstanceGroupNames interface {
+	// ClaimGCPManagedInstanceGroup takes the name for a new managed group,
+	// returning AlreadyExists when any instance group has it.
+	ClaimGCPManagedInstanceGroup(project, scope, name string) error
+	// RetireGCPManagedInstanceGroup starts the delete of a managed group. It
+	// returns FailedPrecondition when a backend service uses the group, and
+	// NotFound when there is none or its delete has started. The name stays taken,
+	// and no backend service can use it, until SetGCPManagedInstanceGroup.
+	RetireGCPManagedInstanceGroup(project, scope, name string) error
+	// SetGCPManagedInstanceGroup records without any check that the managed group
+	// exists, or that it is gone and its name is free.
+	SetGCPManagedInstanceGroup(project, scope, name string, exists bool)
+}
+
 // SetInstanceGroups wires the load balancer service that owns the instance group
 // names, so a group that exists there or that a backend service uses is respected.
 //
 //cloudemu:nointercept wiring between services, no operation
-func (m *Mock) SetInstanceGroups(groups lbdriver.GCPManagedInstanceGroups) {
+func (m *Mock) SetInstanceGroups(groups InstanceGroupNames) {
 	m.instanceGroups = groups
 }
 
@@ -64,6 +81,24 @@ func (m *Mock) setInstanceGroup(project, location, name string, exists bool) {
 	if m.instanceGroups != nil {
 		m.instanceGroups.SetGCPManagedInstanceGroup(project, location, name, exists)
 	}
+}
+
+// checkNewInstanceGroupManager checks the zone or region, the name and the size
+// of a new group.
+func (m *Mock) checkNewInstanceGroupManager(ctx context.Context, igm *driver.GCPInstanceGroupManager) error {
+	if err := m.checkScope(scope.WithProject(ctx, m.orDefault(igm.Project)), igm.Zone, igm.Region); err != nil {
+		return err
+	}
+
+	if err := driver.ValidateGCPResourceName(igm.Name); err != nil {
+		return err
+	}
+
+	if err := checkTargetSize(fieldTargetSize, igm.TargetSize); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // CreateInstanceGroupManagerGCP registers a zonal MIG, rejecting a duplicate
@@ -87,15 +122,7 @@ func (m *Mock) CreateInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 		return cerrors.New(cerrors.InvalidArgument, "instance group manager zone or region is required")
 	}
 
-	if err := m.checkScope(scope.WithProject(ctx, m.orDefault(igm.Project)), igm.Zone, igm.Region); err != nil {
-		return err
-	}
-
-	if err := driver.ValidateGCPResourceName(igm.Name); err != nil {
-		return err
-	}
-
-	if err := checkTargetSize(fieldTargetSize, igm.TargetSize); err != nil {
+	if err := m.checkNewInstanceGroupManager(ctx, &igm); err != nil {
 		return err
 	}
 
@@ -175,7 +202,7 @@ func (m *Mock) GetInstanceGroupManagerGCP(_ context.Context, project, scope, nam
 
 // ListInstanceGroupManagersGCP returns every MIG of project in the given zone
 // or region.
-func (m *Mock) ListInstanceGroupManagersGCP(ctx context.Context, project, location string) ([]driver.GCPInstanceGroupManager, error) {
+func (m *Mock) ListInstanceGroupManagersGCP(_ context.Context, project, location string) ([]driver.GCPInstanceGroupManager, error) {
 	if _, region := driver.FindGCPRegion(location); !region && !driver.KnownGCPZone(location) {
 		collection := "/regions/"
 		if zoneSuffix.MatchString(location) {

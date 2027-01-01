@@ -208,10 +208,12 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	iface := r.URL.Query().Get("networkInterface")
-	ac := computedriver.GCPAccessConfig{Name: r.URL.Query().Get("accessConfig"), Interface: &iface}
+	if err = h.gce.CheckNetworkInterfaceGCP(r.Context(), r.URL.Query().Get("networkInterface")); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
-	h.finishInstanceOp(w, r, h.gce.DeleteInterfaceAccessConfigGCP(r.Context(), inst.ID, &ac))
+	h.finishInstanceOp(w, r, h.gce.DeleteAccessConfigGCP(r.Context(), inst.ID, r.URL.Query().Get("accessConfig")))
 }
 
 // setDeletionProtection handles POST .../instances/{name}/

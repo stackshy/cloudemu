@@ -16,8 +16,6 @@ import (
 	pkgscope "github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-var _ driver.GCPManagedInstanceGroups = (*Mock)(nil)
-
 // The nouns errors use for a group.
 const (
 	nounInstanceGroup        = "instance_group"
@@ -311,10 +309,16 @@ func backendGroups(tags map[string]string) []string {
 	return out
 }
 
+// The scope segments of a resource path.
+const (
+	kindRegions = "regions"
+	kindZones   = "zones"
+)
+
 func groupExists(project, collection, scope, name string) error {
-	kind := "regions"
+	kind := kindRegions
 	if zoneName.MatchString(scope) {
-		kind = "zones"
+		kind = kindZones
 	}
 
 	return cerrors.Newf(cerrors.AlreadyExists, "The resource 'projects/%s/%s/%s/%s/%s' already exists",

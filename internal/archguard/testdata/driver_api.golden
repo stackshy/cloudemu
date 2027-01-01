@@ -1596,6 +1596,7 @@ services/compute/driver.GCPCatalog.GetPublicImageGCP(context.Context, string, st
 services/compute/driver.GCPCatalog.GetRegionGCP(context.Context, string) (*GCPRegion, error)
 services/compute/driver.GCPCatalog.GetZoneGCP(context.Context, string) (*GCPZone, error)
 services/compute/driver.GCPCatalog.ListDiskTypesGCP(context.Context, string, string) ([]GCPDiskType, error)
+services/compute/driver.GCPCatalog.ListMachineTypesGCP(context.Context) ([]GCPMachineType, error)
 services/compute/driver.GCPCatalog.PublicImageFromFamilyGCP(context.Context, string, string) (*GCPPublicImage, error)
 services/compute/driver.GCPDisks.AttachDiskGCP(context.Context, string, string, string, bool) error
 services/compute/driver.GCPDisks.ResizeVolumeGCP(context.Context, string, int) error
@@ -1605,6 +1606,7 @@ services/compute/driver.GCPImages.ImageFromFamilyGCP(context.Context, string) (*
 services/compute/driver.GCPInstanceGroupManagers.AllInstanceGroupManagersGCP(context.Context, string) ([]GCPInstanceGroupManager, error)
 services/compute/driver.GCPInstanceGroupManagers.CreateInstanceGroupManagerGCP(context.Context, GCPInstanceGroupManager) error
 services/compute/driver.GCPInstanceGroupManagers.DeleteInstanceGroupManagerGCP(context.Context, string, string, string) error
+services/compute/driver.GCPInstanceGroupManagers.DeleteUnusedInstanceGroupManagerGCP(context.Context, string, string, string) error
 services/compute/driver.GCPInstanceGroupManagers.GetInstanceGroupManagerGCP(context.Context, string, string, string) (*GCPInstanceGroupManager, error)
 services/compute/driver.GCPInstanceGroupManagers.ListInstanceGroupManagersGCP(context.Context, string, string) ([]GCPInstanceGroupManager, error)
 services/compute/driver.GCPInstanceGroupManagers.ResizeInstanceGroupManagerGCP(context.Context, string, string, string, int) error
@@ -1639,10 +1641,13 @@ services/compute/driver.GCPResourceLabels.SetImageLabelsGCP(context.Context, str
 services/compute/driver.GCPResourceLabels.SetSnapshotLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetVolumeLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResources.CheckMachineTypeGCP(context.Context, string, string) error
+services/compute/driver.GCPResources.CheckNetworkInterfaceGCP(context.Context, string) error
+services/compute/driver.GCPResources.CheckSerialPortGCP(context.Context, string) error
 services/compute/driver.GCPResources.FindDiskGCP(context.Context, string, string) (*VolumeInfo, error)
 services/compute/driver.GCPResources.FindImageGCP(context.Context, string) (*ImageInfo, error)
 services/compute/driver.GCPResources.FindInstanceGCP(context.Context, string, string) (*Instance, error)
 services/compute/driver.GCPResources.FindSnapshotGCP(context.Context, string) (*SnapshotInfo, error)
+services/compute/driver.GCPResources.FindSourceDiskGCP(context.Context, string, string, string) (*VolumeInfo, error)
 services/compute/driver.GCPResources.NewDiskGCP(context.Context, *GCPNewDisk) (*VolumeConfig, error)
 services/compute/driver.GCPResources.NewImageGCP(context.Context, *GCPNewImage) (*ImageConfig, error)
 services/compute/driver.GCPResources.NewInstanceDiskGCP(context.Context, string, string, *GCPAttachedDisk) (*VolumeConfig, error)

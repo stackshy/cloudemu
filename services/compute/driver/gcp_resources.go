@@ -27,6 +27,9 @@ type GCPResources interface {
 	// CheckSerialPortGCP refuses a serial port an instance does not have. An
 	// empty port is the default one.
 	CheckSerialPortGCP(ctx context.Context, port string) error
+	// CheckNetworkInterfaceGCP refuses a network interface an instance does
+	// not have.
+	CheckNetworkInterfaceGCP(ctx context.Context, name string) error
 	// NewInstanceDiskGCP is the disk that initializeParams of d describe.
 	NewInstanceDiskGCP(ctx context.Context, name, zone string, d *GCPAttachedDisk) (*VolumeConfig, error)
 	// CheckMachineTypeGCP takes a machine type as a bare name or a URL.
@@ -59,9 +62,6 @@ type GCPInstanceSettings interface {
 	// UpdateAccessConfigGCP changes the PTR settings of the config ac names.
 	UpdateAccessConfigGCP(ctx context.Context, instanceID string, ac *GCPAccessConfig) error
 	DeleteAccessConfigGCP(ctx context.Context, instanceID, name string) error
-	// DeleteInterfaceAccessConfigGCP is DeleteAccessConfigGCP for a request that
-	// also names the interface of the config.
-	DeleteInterfaceAccessConfigGCP(ctx context.Context, instanceID string, ac *GCPAccessConfig) error
 }
 
 // GCPNewDisk is a disks.insert request. Type and the sources are names, paths

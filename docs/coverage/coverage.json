@@ -7775,10 +7775,6 @@
             "name": "DeleteAccessConfigGCP"
           },
           {
-            "name": "DeleteInterfaceAccessConfigGCP",
-            "doc": "DeleteInterfaceAccessConfigGCP is DeleteAccessConfigGCP for a request that"
-          },
-          {
             "name": "DetachDeviceGCP",
             "doc": "DetachDeviceGCP detaches the disk an instance has as device."
           },
@@ -7914,6 +7910,10 @@
           {
             "name": "CheckMachineTypeGCP",
             "doc": "CheckMachineTypeGCP takes a machine type as a bare name or a URL."
+          },
+          {
+            "name": "CheckNetworkInterfaceGCP",
+            "doc": "CheckNetworkInterfaceGCP refuses a network interface an instance does"
           },
           {
             "name": "CheckSerialPortGCP",
@@ -18728,24 +18728,6 @@
           },
           {
             "name": "FindGCPForwardingRule"
-          }
-        ]
-      },
-      {
-        "name": "GCPManagedInstanceGroups",
-        "doc": "GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP",
-        "operations": [
-          {
-            "name": "ClaimGCPManagedInstanceGroup",
-            "doc": "ClaimGCPManagedInstanceGroup takes the name for a new managed group,"
-          },
-          {
-            "name": "RetireGCPManagedInstanceGroup",
-            "doc": "RetireGCPManagedInstanceGroup starts the delete of a managed group. It"
-          },
-          {
-            "name": "SetGCPManagedInstanceGroup",
-            "doc": "SetGCPManagedInstanceGroup records without any check that the managed group"
           }
         ]
       },

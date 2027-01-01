@@ -24,7 +24,7 @@ type GCPResource struct {
 type GCPComputeResourceStore interface {
 	// PutGCPResource stores res, returning AlreadyExists when a resource with
 	// the same (collection, scope, name) already exists. An instance group also
-	// shares its name with the managed ones (see GCPManagedInstanceGroups).
+	// shares its name with the managed ones.
 	PutGCPResource(ctx context.Context, res GCPResource) error
 	// GetGCPResource returns the stored resource, or NotFound.
 	GetGCPResource(ctx context.Context, collection, scope, name string) (*GCPResource, error)
@@ -114,23 +114,3 @@ const (
 	GCPBackendServiceBackendsTag = "cloudemu:gcpBsBackends"
 	GCPBackendServiceNameTag     = "cloudemu:gcpBsName"
 )
-
-// GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP
-// load-balancer provider. It owns the names of the instance groups that managed
-// instance groups create, which they share with the unmanaged instance groups
-// stored as GCPResource values. One lock covers these names, the unmanaged groups
-// and the backends of backend services. The compute provider calls it when a
-// managed instance group is created or deleted. scope is a zone or region name.
-type GCPManagedInstanceGroups interface {
-	// ClaimGCPManagedInstanceGroup takes the name for a new managed group,
-	// returning AlreadyExists when any instance group has it.
-	ClaimGCPManagedInstanceGroup(project, scope, name string) error
-	// RetireGCPManagedInstanceGroup starts the delete of a managed group. It
-	// returns FailedPrecondition when a backend service uses the group, and
-	// NotFound when there is none or its delete has started. The name stays taken,
-	// and no backend service can use it, until SetGCPManagedInstanceGroup.
-	RetireGCPManagedInstanceGroup(project, scope, name string) error
-	// SetGCPManagedInstanceGroup records without any check that the managed group
-	// exists, or that it is gone and its name is free.
-	SetGCPManagedInstanceGroup(project, scope, name string, exists bool)
-}
