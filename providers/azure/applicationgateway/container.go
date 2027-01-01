@@ -15,12 +15,14 @@ func (*Mock) PurgePhase() int { return scope.PurgePhaseNetworkUsers }
 func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 	return containers.HeldValue(m.gws, in, "Microsoft.Network", "applicationGateways",
 		func(v *driver.AzureAppGateway) (scope.Scope, string) {
-			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+			return scope.Scope{Subscription: v.Subscription, ResourceGroup: v.ResourceGroup}, v.Name
 		}), nil
 }
 
 // Purge deletes every application gateway in the resource group in.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	ctx = scope.WithSubscription(ctx, in.Subscription)
+
 	all, err := m.ListAzureApplicationGateways(ctx, in.ResourceGroup)
 	if err != nil || in.ResourceGroup == "" {
 		return err
