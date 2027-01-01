@@ -316,25 +316,6 @@ func (m *Mock) SetSnapshotIAMPolicy(
 	return out, err
 }
 
-// Seek moves a subscription to the snapshot or the time the target names.
-func (m *Mock) Seek(ctx context.Context, subscription string, target driver.PubSubSeekTarget) error {
-	switch {
-	case target.Snapshot != nil && target.Time != nil:
-		return invalidArg("only one of time and snapshot may be set")
-	case target.Snapshot != nil && *target.Snapshot != "":
-		return m.SeekToSnapshot(ctx, subscription, *target.Snapshot)
-	case target.Time != nil && *target.Time != "":
-		t, err := time.Parse(time.RFC3339Nano, *target.Time)
-		if err != nil {
-			return invalidArg("invalid time: %v", err)
-		}
-
-		return m.SeekToTime(ctx, subscription, t)
-	default:
-		return invalidArg("seek requires time or snapshot")
-	}
-}
-
 // SeekToSnapshot returns a subscription to the backlog a snapshot kept. Both
 // must have the same topic.
 func (m *Mock) SeekToSnapshot(ctx context.Context, subscription, snapshot string) error {

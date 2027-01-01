@@ -15,14 +15,6 @@ type PubSubSnapshot struct {
 	ExpireTime time.Time
 }
 
-// PubSubSeekTarget is where subscriptions.seek moves a subscription to. At most
-// one field may be set, even to an empty string.
-type PubSubSeekTarget struct {
-	// Time is an RFC 3339 timestamp.
-	Time     *string
-	Snapshot *string
-}
-
 // PubSubSnapshots is the GCP Pub/Sub snapshot and seek surface. Names are
 // looked up in the request's project; the subscription and the snapshot a call
 // refers to may be full names in another one. An expired snapshot is gone.
@@ -43,8 +35,6 @@ type PubSubSnapshots interface {
 	// SetTopicIAMPolicy.
 	SetSnapshotIAMPolicy(ctx context.Context, name string, policy *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 
-	// Seek moves a subscription to the snapshot or the time the target names.
-	Seek(ctx context.Context, subscription string, target PubSubSeekTarget) error
 	// SeekToSnapshot returns a subscription to the backlog a snapshot of its
 	// topic kept.
 	SeekToSnapshot(ctx context.Context, subscription, snapshot string) error

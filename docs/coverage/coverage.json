@@ -19686,10 +19686,6 @@
             "doc": "PruneTopicLog drops the messages at the head of a topic's log that no"
           },
           {
-            "name": "Seek",
-            "doc": "Seek moves a subscription to the snapshot or the time the target names."
-          },
-          {
             "name": "SeekToSnapshot",
             "doc": "SeekToSnapshot returns a subscription to the backlog a snapshot of its"
           },

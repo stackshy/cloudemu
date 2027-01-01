@@ -75,7 +75,6 @@ PubSubSnapshots is the GCP Pub/Sub snapshot and seek surface. Names are
 - `ListSnapshots`
 - `ListTopicSnapshots`: ListTopicSnapshots lists the snapshots of a topic, which may be in other
 - `PruneTopicLog`: PruneTopicLog drops the messages at the head of a topic's log that no
-- `Seek`: Seek moves a subscription to the snapshot or the time the target names.
 - `SeekToSnapshot`: SeekToSnapshot returns a subscription to the backlog a snapshot of its
 - `SeekToTime`: SeekToTime acknowledges what was published before t, and returns the
 - `SetSnapshotIAMPolicy`: SetSnapshotIAMPolicy replaces the policy under the etag rule of
