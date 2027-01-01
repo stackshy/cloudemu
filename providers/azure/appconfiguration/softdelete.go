@@ -85,9 +85,7 @@ func (m *Mock) remove(k string) bool {
 		return false
 	}
 
-	// A name has one deleted store. State saved by an older version can hold two
-	// live stores with the same name; the one deleted first stays recoverable.
-	if _, held := m.deleted(s.Name); softDeletes(s) && !held {
+	if softDeletes(s) {
 		kept := *s
 		now := m.clock.Now().UTC()
 		days := *retention(s)

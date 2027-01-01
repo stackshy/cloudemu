@@ -9,26 +9,27 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 )
 
-// TestDeleteKeepsTheFirstDeletedStore deletes two live stores with one name, as
-// state saved by an older version can hold them.
-func TestDeleteKeepsTheFirstDeletedStore(t *testing.T) {
+// TestNameHasOneStore refuses a second store with a name, while the first is live
+// and after its delete, so a delete never replaces another deleted store.
+func TestNameHasOneStore(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
 	in := &driver.Input{Location: "eastus", Sku: &driver.Sku{Name: "standard"}}
 
-	first, _, err := m.CreateOrUpdate(ctx, "sub-a", "rg", "shared", in)
-	if err != nil {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub-a", "rg", "shared", in); err != nil {
 		t.Fatal(err)
 	}
 
-	second := clone(&first)
-	second.Subscription = "sub-b"
-	m.store.Set(key("sub-b", "rg", "shared"), &second)
+	if _, _, err := m.CreateOrUpdate(ctx, "sub-b", "rg", "Shared", in); cerrors.GetCode(err) != cerrors.AlreadyExists {
+		t.Errorf("create with a live name = %v, want AlreadyExists", err)
+	}
 
-	for _, sub := range []string{"sub-a", "sub-b"} {
-		if _, err := m.Delete(ctx, sub, "rg", "shared"); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := m.Delete(ctx, "sub-a", "rg", "shared"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub-b", "rg", "shared", in); cerrors.GetCode(err) != cerrors.AlreadyExists {
+		t.Errorf("create with a deleted name = %v, want AlreadyExists", err)
 	}
 
 	if got, err := m.GetDeleted(ctx, "sub-a", "eastus", "shared"); err != nil || got.Subscription != "sub-a" {
