@@ -44,3 +44,20 @@ func Lists(ctx context.Context, subscription string) bool {
 
 	return want == "" || strings.EqualFold(subscription, want)
 }
+
+// Reaches reports whether an ARM id naming subscription named reaches a record
+// of subscription have. An id naming a subscription the cloud was not set up
+// with, as a Go caller may write, reaches the records of fallback.
+func Reaches(named, have, fallback string, others []string) bool {
+	if named == "" || strings.EqualFold(named, have) {
+		return true
+	}
+
+	return strings.EqualFold(have, fallback) && !Known(named, fallback, others)
+}
+
+// Known reports whether the cloud was set up with subscription named.
+func Known(named, fallback string, others []string) bool {
+	return strings.EqualFold(named, fallback) ||
+		slices.ContainsFunc(others, func(o string) bool { return strings.EqualFold(o, named) })
+}
