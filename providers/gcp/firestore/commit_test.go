@@ -416,3 +416,65 @@ func TestCommitMetrics(t *testing.T) {
 		}
 	}
 }
+
+// TestCommitTransformNumbers checks a transform on the value the update of the
+// same write set, at the edges of Firestore's number rules.
+func TestCommitTransformNumbers(t *testing.T) {
+	const exact = int64(1) << 53
+
+	inc := func(n int64) driver.FirestoreTransform {
+		return driver.FirestoreTransform{Op: driver.FirestoreIncrement, Operand: n}
+	}
+	maximum := func(v any) driver.FirestoreTransform {
+		return driver.FirestoreTransform{Op: driver.FirestoreMaximum, Operand: v}
+	}
+	minimum := func(v any) driver.FirestoreTransform {
+		return driver.FirestoreTransform{Op: driver.FirestoreMinimum, Operand: v}
+	}
+
+	for name, tc := range map[string]struct {
+		cur  any
+		tr   driver.FirestoreTransform
+		want any
+	}{
+		"increment saturates up":   {int64(math.MaxInt64), inc(1), int64(math.MaxInt64)},
+		"increment saturates down": {int64(math.MinInt64), inc(-1), int64(math.MinInt64)},
+		"maximum is exact":         {exact, maximum(exact + 1), exact + 1},
+		"minimum is exact":         {exact + 1, minimum(exact), exact},
+		"append equal number": {
+			[]any{int64(3)}, driver.FirestoreTransform{Op: driver.FirestoreAppendMissing, Elements: []any{3.0}},
+			[]any{int64(3)},
+		},
+		"remove equal number": {
+			[]any{int64(3)}, driver.FirestoreTransform{Op: driver.FirestoreRemoveAll, Elements: []any{3.0}}, []any{},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			tc.tr.Path = []string{"f"}
+			w := set(testDoc, map[string]any{"f": tc.cur})
+			w.Transforms = []driver.FirestoreTransform{tc.tr}
+
+			_, err := commitWrites(m, "", w)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, readDocs(t, m, "", testDoc).Items[0]["f"])
+		})
+	}
+
+	for name, tr := range map[string]driver.FirestoreTransform{
+		"maximum of NaN": maximum(math.NaN()), "minimum of NaN": minimum(math.NaN()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			tr.Path = []string{"f"}
+			w := set(testDoc, map[string]any{"f": int64(7)})
+			w.Transforms = []driver.FirestoreTransform{tr}
+
+			_, err := commitWrites(m, "", w)
+			require.NoError(t, err)
+
+			got, ok := readDocs(t, m, "", testDoc).Items[0]["f"].(float64)
+			assert.True(t, ok && math.IsNaN(got), "got %v", got)
+		})
+	}
+}
