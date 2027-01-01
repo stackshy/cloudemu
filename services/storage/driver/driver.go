@@ -1568,6 +1568,8 @@ type GCSBucketMeta struct {
 	// `versioning { enabled = false }` block.
 	Versioning    bool
 	VersioningSet bool
+	// ProjectNumber is the number of the project that owns the bucket.
+	ProjectNumber string
 }
 
 // GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type

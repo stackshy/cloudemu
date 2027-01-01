@@ -846,6 +846,19 @@ func (a *API) GetBatchPredictionJob(ctx context.Context, name string) (*driver.B
 		})
 }
 
+func (a *API) GetCacheConfig(ctx context.Context, project string) (*driver.CacheConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetCacheConfig(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "vertexai", Native: a.native, Operation: "GetCacheConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (*driver.CacheConfig, error) { return a.Mock.GetCacheConfig(ctx, project) })
+}
+
 func (a *API) GetCachedContent(ctx context.Context, name string) (*driver.CachedContent, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1114,6 +1127,21 @@ func (a *API) GetPipelineJob(ctx context.Context, name string) (*driver.Pipeline
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "vertexai", Native: a.native, Operation: "GetPipelineJob", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.PipelineJob, error) { return a.Mock.GetPipelineJob(ctx, name) })
+}
+
+func (a *API) GetRAGEngineConfig(ctx context.Context, project string, location string) (*driver.RAGEngineConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRAGEngineConfig(ctx, project, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "vertexai", Native: a.native, Operation: "GetRAGEngineConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "location": location} },
+		func(ctx context.Context) (*driver.RAGEngineConfig, error) {
+			return a.Mock.GetRAGEngineConfig(ctx, project, location)
+		})
 }
 
 func (a *API) GetSchedule(ctx context.Context, name string) (*driver.Schedule, error) {
@@ -1753,6 +1781,36 @@ func (a *API) UndeployModel(ctx context.Context, endpoint string, deployedModelI
 		func() map[string]any { return map[string]any{"endpoint": endpoint, "deployedModelID": deployedModelID} },
 		func(ctx context.Context) (*driver.Operation, *driver.Endpoint, error) {
 			return a.Mock.UndeployModel(ctx, endpoint, deployedModelID)
+		})
+}
+
+func (a *API) UpdateCacheConfig(ctx context.Context, in *driver.CacheConfig) (*driver.CacheConfig, *driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateCacheConfig(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "vertexai", Native: a.native, Operation: "UpdateCacheConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.CacheConfig, *driver.Operation, error) {
+			return a.Mock.UpdateCacheConfig(ctx, in)
+		})
+}
+
+func (a *API) UpdateRAGEngineConfig(ctx context.Context, in *driver.RAGEngineConfig) (*driver.RAGEngineConfig, *driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRAGEngineConfig(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "vertexai", Native: a.native, Operation: "UpdateRAGEngineConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.RAGEngineConfig, *driver.Operation, error) {
+			return a.Mock.UpdateRAGEngineConfig(ctx, in)
 		})
 }
 

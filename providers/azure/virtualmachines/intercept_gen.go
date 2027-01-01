@@ -1251,6 +1251,21 @@ func (a *API) GetProximityPlacementGroup(ctx context.Context, subscription strin
 		})
 }
 
+func (a *API) GetRunCommand(ctx context.Context, location string, id string) (*driver.RunCommandDocument, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRunCommand(ctx, location, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetRunCommand", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location, "id": id} },
+		func(ctx context.Context) (*driver.RunCommandDocument, error) {
+			return a.Mock.GetRunCommand(ctx, location, id)
+		})
+}
+
 func (a *API) GetScaleSet(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.ScaleSet, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1628,6 +1643,21 @@ func (a *API) ListProximityPlacementGroups(ctx context.Context, subscription str
 		},
 		func(ctx context.Context) ([]driver.AzureProximityPlacementGroup, error) {
 			return a.Mock.ListProximityPlacementGroups(ctx, subscription, resourceGroup)
+		})
+}
+
+func (a *API) ListRunCommands(ctx context.Context, arg1 string) ([]driver.RunCommandDocument, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRunCommands(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListRunCommands", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1} },
+		func(ctx context.Context) ([]driver.RunCommandDocument, error) {
+			return a.Mock.ListRunCommands(ctx, arg1)
 		})
 }
 

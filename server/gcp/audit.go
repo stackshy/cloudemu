@@ -1,6 +1,7 @@
 package gcp
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 
@@ -11,7 +12,7 @@ import (
 
 const (
 	// defaultAuditPrincipal is the caller recorded when a request carries no
-	// identity the emulator can attribute (auth is accepted but not verified).
+	// identity the emulator can attribute: auth is off, or the admin token.
 	defaultAuditPrincipal = "cloudemu@localhost"
 
 	keyCode    = "code"
@@ -54,13 +55,14 @@ func (a *auditor) Begin(r *http.Request, c *server.Call) func(server.Result) {
 	// The entry belongs to the request, so a limit counts it with the request.
 	// A client that hung up does not lose it.
 	ctx := context.WithoutCancel(r.Context())
+	principal := cmp.Or(c.Caller.ID, defaultAuditPrincipal)
 
-	return func(res server.Result) { a.record(ctx, &call, &res) }
+	return func(res server.Result) { a.record(ctx, &call, principal, &res) }
 }
 
 // record writes the entry without a timestamp: Cloud Logging stamps it from its
 // own clock, like every entry it receives.
-func (a *auditor) record(ctx context.Context, call *auditCall, res *server.Result) {
+func (a *auditor) record(ctx context.Context, call *auditCall, principal string, res *server.Result) {
 	project := call.project
 	if project == "" {
 		project = a.defaultProject
@@ -72,7 +74,7 @@ func (a *auditor) record(ctx context.Context, call *auditCall, res *server.Resul
 		"serviceName":        serviceName,
 		"methodName":         call.method,
 		"resourceName":       call.resource,
-		"authenticationInfo": map[string]any{"principalEmail": defaultAuditPrincipal},
+		"authenticationInfo": map[string]any{"principalEmail": principal},
 	}
 
 	severity := "NOTICE"

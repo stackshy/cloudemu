@@ -27,6 +27,34 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckClusterName(ctx context.Context, location string, name string) (driver.NameCheck, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckClusterName(ctx, location, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "CheckClusterName", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location, "name": name} },
+		func(ctx context.Context) (driver.NameCheck, error) {
+			return a.Mock.CheckClusterName(ctx, location, name)
+		})
+}
+
+func (a *API) CheckDatabaseName(ctx context.Context, arg1 driver.ClusterRef, name string) (driver.NameCheck, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckDatabaseName(ctx, arg1, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "kusto", Native: a.native, Operation: "CheckDatabaseName", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "name": name} },
+		func(ctx context.Context) (driver.NameCheck, error) { return a.Mock.CheckDatabaseName(ctx, arg1, name) })
+}
+
 func (a *API) CreateOrUpdateCluster(ctx context.Context, arg1 driver.ClusterRef, in driver.ClusterInput) (*driver.Cluster, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

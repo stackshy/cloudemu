@@ -21,6 +21,8 @@ providers/azure/aks DeleteAgentPool | FailedPrecondition |  | table of server/az
 providers/azure/aks ListClusterCredentials | FailedPrecondition | LocalAccountsDisabled | table of server/azure/aks | Getting static credential is not allowed because this cluster is set to disable local accounts.
 providers/azure/apimanagement checkIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of API Management service %q
 providers/azure/apimanagement childIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of %s %q
+providers/azure/appconfiguration PurgeDeleted | FailedPrecondition |  | 409 Conflict | configuration store %q has purge protection and is purged only when its retention ends
+providers/azure/appconfiguration writable | FailedPrecondition |  | 409 Conflict | a deleted configuration store is recovered in its own resource group and location (%s, %s)
 providers/azure/armdeployments CancelDeployment | FailedPrecondition | DeploymentCannotBeCancelled | 409 DeploymentCannotBeCancelled | The deployment '...' cannot be canceled because it is in the terminal state '...'.
 providers/azure/batch Resize | FailedPrecondition |  | 409 Conflict | pool %q is already resizing
 providers/azure/batch StopResize | FailedPrecondition |  | 409 Conflict | pool %q is not resizing

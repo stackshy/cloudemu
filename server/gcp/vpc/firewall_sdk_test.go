@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -187,6 +188,29 @@ func TestFirewallPriorityRange(t *testing.T) {
 
 	st, b := rawCall(t, ts, "POST", "global/firewalls", `{"name":"fw","priority":65536,"allowed":[{"IPProtocol":"tcp"}]}`)
 	wantCode(t, "priority 65536", st, http.StatusBadRequest, b)
+}
+
+func TestFirewallUnknownProtocol(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := context.Background()
+	client := newFwClient(t, ts.URL, ts.Client())
+
+	_, err := client.Insert(ctx, &computepb.InsertFirewallRequest{
+		Project: testProject,
+		FirewallResource: &computepb.Firewall{
+			Name: ptrStr("fw"), Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("http")}},
+		},
+	})
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest || !strings.Contains(apiErr.Message, "http") {
+		t.Errorf("protocol http = %v, want 400 naming it", err)
+	}
+
+	_, err = client.Get(ctx, &computepb.GetFirewallRequest{Project: testProject, Firewall: "fw"})
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
+		t.Errorf("read after a refused insert = %v, want 404", err)
+	}
 }
 
 func listFw(t *testing.T, ctx context.Context, c *gcpcompute.FirewallsClient) []string {

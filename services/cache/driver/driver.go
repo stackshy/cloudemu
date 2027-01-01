@@ -634,6 +634,9 @@ type RedisInstances interface {
 	// CheckKeyRequest refuses a key rotation of an unknown key, or of a cache
 	// outside the resource group.
 	CheckKeyRequest(ctx context.Context, name string, in scope.Scope, keyType string) error
+	// ForceRebootCache reboots nodes of a cache of the resource group, which
+	// can lose its data. shardID picks a shard of a clustered cache.
+	ForceRebootCache(ctx context.Context, name string, in scope.Scope, rebootType string, shardID *int) error
 }
 
 // NoStartHour is the StartHourUTC of an entry whose request named no hour.

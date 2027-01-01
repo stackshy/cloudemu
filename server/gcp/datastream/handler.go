@@ -164,11 +164,17 @@ func (*Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, profilesColl, streamsColl),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+		sharedpath.Locations().Choose(serviceLabel, claimsStaticIPs),
 	))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if project, location, ok := staticIPsLocation(r.URL.Path); ok {
+		h.fetchStaticIPs(w, r, project, location)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Datastream path"))

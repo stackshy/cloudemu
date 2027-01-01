@@ -83,6 +83,9 @@ type Datastream interface {
 	PatchStream(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	DeleteStream(ctx context.Context, project, location, id string) (*Operation, error)
 
+	// FetchStaticIPs lists the addresses Datastream connects from in a location.
+	FetchStaticIPs(ctx context.Context, project, location string) ([]string, error)
+
 	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 }

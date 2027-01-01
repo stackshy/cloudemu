@@ -102,6 +102,9 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 
 	deliveries deliveries
+
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
 }
 
 // Close stops the deliveries to push endpoints and Eventarc triggers: it

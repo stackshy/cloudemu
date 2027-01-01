@@ -33,10 +33,43 @@ func (m *Mock) byProjectID(name string) string {
 	return projectsPrefix + id + strings.TrimPrefix(project, number)
 }
 
+// checkFeed refuses a feed without the fields Cloud Asset requires: a Pub/Sub
+// topic to publish to, and the assets to watch.
+// https://cloud.google.com/asset-inventory/docs/reference/rest/v1/feeds
+func checkFeed(f *driver.Feed) error {
+	if feedTopic(f.FeedOutputConfig["pubsubDestination"]) == "" {
+		return gcperr.Invalid("feed.feed_output_config.pubsub_destination.topic is required")
+	}
+
+	if len(f.AssetNames) == 0 && len(f.AssetTypes) == 0 {
+		return gcperr.Invalid("feed needs asset_names or asset_types")
+	}
+
+	return nil
+}
+
+// feedTopic is the topic of a Pub/Sub destination, which a Go caller may give
+// as either kind of map.
+func feedTopic(destination any) string {
+	switch d := destination.(type) {
+	case map[string]any:
+		topic, _ := d["topic"].(string)
+		return topic
+	case map[string]string:
+		return d["topic"]
+	default:
+		return ""
+	}
+}
+
 // CreateFeed stores feed under its name.
 func (m *Mock) CreateFeed(_ context.Context, feed *driver.Feed) (*driver.Feed, error) {
 	if strings.HasSuffix(feed.Name, "/feeds/") {
 		return nil, gcperr.MissingID("feeds")
+	}
+
+	if err := checkFeed(feed); err != nil {
+		return nil, err
 	}
 
 	created := feed.Clone()
@@ -84,7 +117,7 @@ func (m *Mock) UpdateFeed(_ context.Context, name string, patch *driver.FeedPatc
 		*f = f.Clone() // the state keeps no memory of the caller's patch
 		updated = f.Clone()
 
-		return nil
+		return checkFeed(f) // a refused patch leaves the feed as it was
 	})
 	if err != nil {
 		return nil, err

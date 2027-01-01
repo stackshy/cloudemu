@@ -34,6 +34,10 @@ func newRawWebhook(t *testing.T) *rawWebhook {
 
 	rw := &rawWebhook{}
 	rw.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		b, _ := io.ReadAll(r.Body)
 
 		rw.mu.Lock()

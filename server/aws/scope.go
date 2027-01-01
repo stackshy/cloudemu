@@ -12,7 +12,8 @@ import (
 
 // scopeResolver puts the region a request addresses on its context, which picks
 // the handlers and the provider that serve it. It runs after the caller
-// authenticated and refuses a region AWS does not have.
+// authenticated and refuses a region AWS does not have, or one that is not the
+// region of the endpoint the request was sent to.
 type scopeResolver struct{ regions *RegionSet }
 
 func newScopeResolver(regions *RegionSet) scopeResolver { return scopeResolver{regions: regions} }
@@ -22,7 +23,7 @@ func (s scopeResolver) Resolve(r *http.Request, _ *server.Call) (context.Context
 	ctx := r.Context()
 
 	region := addressed(ctx)
-	if !s.regions.Known(region) {
+	if !s.regions.Known(region) || otherEndpoint(r) {
 		return nil, scope.Request{}, sigv4.ErrInvalidRegion()
 	}
 

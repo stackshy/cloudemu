@@ -154,6 +154,9 @@ type asgData struct {
 
 // Mock is an in-memory mock implementation of Google Compute Engine.
 type Mock struct {
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
+
 	instances     *memstore.Store[*instanceData]
 	asgs          *memstore.Store[*asgData]
 	spotRequests  *memstore.Store[*driver.SpotInstanceRequest]
