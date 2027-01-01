@@ -185,6 +185,41 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 	assertSDKNotFound(t, err)
 }
 
+// TestVCNSDKOneInternetGateway: a VCN takes only one internet gateway, and a
+// refused create leaves no gateway behind.
+func TestVCNSDKOneInternetGateway(t *testing.T) {
+	n := newSDKNet(t)
+	ctx := context.Background()
+	single, other := n.vcn(t, "10.0.0.0/16"), n.vcn(t, "10.1.0.0/16")
+
+	create := func(vcn core.Vcn) error {
+		_, err := n.CreateInternetGateway(ctx, core.CreateInternetGatewayRequest{
+			CreateInternetGatewayDetails: core.CreateInternetGatewayDetails{
+				CompartmentId: n.compartment, VcnId: vcn.Id, IsEnabled: common.Bool(true),
+			},
+			RequestMetadata: sdkMeta,
+		})
+
+		return err
+	}
+
+	require.NoError(t, create(single))
+
+	err := create(single)
+	svcErr, ok := common.IsServiceError(err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, 409, svcErr.GetHTTPStatusCode())
+	assert.Equal(t, "IncorrectState", svcErr.GetCode())
+
+	require.NoError(t, create(other))
+
+	listed, err := n.ListInternetGateways(ctx, core.ListInternetGatewaysRequest{
+		CompartmentId: n.compartment, RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	assert.Len(t, listed.Items, 2)
+}
+
 func TestVCNSDKRoutingRoundTrip(t *testing.T) {
 	n := newSDKNet(t)
 	ctx := context.Background()
