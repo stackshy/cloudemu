@@ -2,6 +2,7 @@ package kubernetes_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,7 +15,13 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // TestResourceQuota_ObjectCountEnforced pins the object-count enforcement a
@@ -1067,7 +1074,7 @@ func TestResourceQuota_LimitRangeScopeAndPhaseRelease(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = quotas.Create(ctx, newQuota(corev1.ResourceList{
-		"requests.cpu":  resource.MustParse("1"),
+		"requests.cpu":  resource.MustParse("2"),
 		"limits.memory": resource.MustParse("1Gi"),
 	}), metav1.CreateOptions{})
 	require.NoError(t, err)
@@ -1124,6 +1131,7 @@ func TestResourceQuota_LimitRangeScopeAndPhaseRelease(t *testing.T) {
 
 	_, err = pods.Create(ctx, termPod, metav1.CreateOptions{})
 	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "exceeded quota: term-q")
 }
 
 func TestResourceQuota_MultiQuotaAtomicityAndPreexisting(t *testing.T) {
@@ -1171,18 +1179,18 @@ func TestResourceQuota_PVCStorageAndStorageClass(t *testing.T) {
 
 	hard := map[corev1.ResourceName]string{
 		"requests.storage": "10Gi",
-		"fast.storageclass.kubernetes.io/requests.storage":       "5Gi",
-		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "2",
+		"fast.storageclass.storage.k8s.io/requests.storage":       "5Gi",
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": "2",
 	}
 	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
 		"requests.storage": resource.MustParse("10Gi"),
-		"fast.storageclass.kubernetes.io/requests.storage":       resource.MustParse("5Gi"),
-		"fast.storageclass.kubernetes.io/persistentvolumeclaims": resource.MustParse("2"),
+		"fast.storageclass.storage.k8s.io/requests.storage":       resource.MustParse("5Gi"),
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": resource.MustParse("2"),
 	}))
 	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
 		"requests.storage": "2Gi",
-		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
-		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+		"fast.storageclass.storage.k8s.io/requests.storage":       "2Gi",
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": "1",
 	})
 
 	// Missing storage request is refused.
@@ -1192,13 +1200,13 @@ func TestResourceQuota_PVCStorageAndStorageClass(t *testing.T) {
 	createObject(t, base+pvcsURL, newPVC("slow-1", "slow", "4Gi"))
 	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
 		"requests.storage": "6Gi",
-		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
-		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+		"fast.storageclass.storage.k8s.io/requests.storage":       "2Gi",
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": "1",
 	})
 
 	// Fast PVC exceeding storage-class limit is refused.
 	wantForbiddenMsg(t, base+pvcsURL, newPVC("fast-big", "fast", "4Gi"),
-		"exceeded quota: q, requested: fast.storageclass.kubernetes.io/requests.storage=4Gi")
+		"exceeded quota: q, requested: fast.storageclass.storage.k8s.io/requests.storage=4Gi")
 
 	// Global requests.storage exceeded is refused.
 	wantForbiddenMsg(t, base+pvcsURL, newPVC("slow-big", "slow", "5Gi"),
@@ -1210,13 +1218,34 @@ func TestResourceQuota_PVCStorageAndStorageClass(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
 		"requests.storage": "8Gi",
-		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
-		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+		"fast.storageclass.storage.k8s.io/requests.storage":       "2Gi",
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": "1",
 	})
 
 	resp = do(t, http.MethodPut, base+pvcsURL+"/slow-1", mustJSON(t, newPVC("slow-1", "slow", "9Gi")))
-	resp.Body.Close()
 	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	var denied metav1.Status
+	mustDecode(t, resp.Body, &denied)
+	resp.Body.Close()
+	assert.Equal(t, metav1.StatusReasonForbidden, denied.Reason)
+	assert.Contains(t, denied.Message, "exceeded quota: q")
+
+	// Refused resize leaves stored PVC size and quota usage unchanged.
+	resp = do(t, http.MethodGet, base+pvcsURL+"/slow-1", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var slowPVC corev1.PersistentVolumeClaim
+	mustDecode(t, resp.Body, &slowPVC)
+	resp.Body.Close()
+
+	slowStorage := slowPVC.Spec.Resources.Requests[corev1.ResourceStorage]
+	assert.Equal(t, "6Gi", slowStorage.String())
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		"requests.storage": "8Gi",
+		"fast.storageclass.storage.k8s.io/requests.storage":       "2Gi",
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": "1",
+	})
 
 	// Deleting slow-1 frees storage usage.
 	resp = do(t, http.MethodDelete, base+pvcsURL+"/slow-1", nil)
@@ -1224,7 +1253,138 @@ func TestResourceQuota_PVCStorageAndStorageClass(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
 		"requests.storage": "2Gi",
-		"fast.storageclass.kubernetes.io/requests.storage":       "2Gi",
-		"fast.storageclass.kubernetes.io/persistentvolumeclaims": "1",
+		"fast.storageclass.storage.k8s.io/requests.storage":       "2Gi",
+		"fast.storageclass.storage.k8s.io/persistentvolumeclaims": "1",
 	})
+}
+
+func TestResourceQuota_ClientGoPVCExpansion(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	pvcs := f.cs.CoreV1().PersistentVolumeClaims("default")
+
+	const scKey = corev1.ResourceName("fast.storageclass.storage.k8s.io/requests.storage")
+
+	_, err := quotas.Create(ctx, newQuota(corev1.ResourceList{
+		"requests.storage": resource.MustParse("10Gi"),
+		scKey:              resource.MustParse("5Gi"),
+	}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	created, err := pvcs.Create(ctx, newPVC("data", "fast", "3Gi"), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	created.Spec.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("4Gi")
+	updated, err := pvcs.Update(ctx, created, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	q, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedGlobal := q.Status.Used[corev1.ResourceName("requests.storage")]
+	usedSC := q.Status.Used[scKey]
+	assert.Equal(t, "4Gi", usedGlobal.String())
+	assert.Equal(t, "4Gi", usedSC.String())
+
+	updated.Spec.Resources.Requests[corev1.ResourceStorage] = resource.MustParse("6Gi")
+	_, err = pvcs.Update(ctx, updated, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "exceeded quota: q")
+
+	still, err := pvcs.Get(ctx, "data", metav1.GetOptions{})
+	require.NoError(t, err)
+	stillSize := still.Spec.Resources.Requests[corev1.ResourceStorage]
+	assert.Equal(t, "4Gi", stillSize.String())
+
+	q, err = quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedGlobal = q.Status.Used[corev1.ResourceName("requests.storage")]
+	usedSC = q.Status.Used[scKey]
+	assert.Equal(t, "4Gi", usedGlobal.String())
+	assert.Equal(t, "4Gi", usedSC.String())
+
+	require.NoError(t, pvcs.Delete(ctx, "data", metav1.DeleteOptions{}))
+
+	q, err = quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedGlobal = q.Status.Used[corev1.ResourceName("requests.storage")]
+	usedSC = q.Status.Used[scKey]
+	assert.Equal(t, "0", usedGlobal.String())
+	assert.Equal(t, "0", usedSC.String())
+}
+
+func TestResourceQuota_DirectProviderAndSnapshotRestore(t *testing.T) {
+	ctx := t.Context()
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	require.True(t, api.SetClusterOwner(uid, k8sdriver.DistributionGKE, "quota-snap"))
+
+	mustMarshal := func(v any) []byte {
+		b, err := json.Marshal(v)
+		require.NoError(t, err)
+
+		return b
+	}
+
+	_, err := api.Do(ctx, uid, kubernetes.Request{
+		Verb: kubernetes.VerbCreate, Version: "v1", Resource: "pods", Namespace: "default",
+		Body: mustMarshal(newResourcePod("live", corev1.ResourceList{"cpu": resource.MustParse("300m")}, nil)),
+	})
+	require.NoError(t, err)
+
+	_, err = api.Do(ctx, uid, kubernetes.Request{
+		Verb: kubernetes.VerbCreate, Version: "v1", Resource: "resourcequotas", Namespace: "default",
+		Body: mustMarshal(newQuota(corev1.ResourceList{
+			"requests.cpu":     resource.MustParse("1"),
+			"requests.storage": resource.MustParse("5Gi"),
+		})),
+	})
+	require.NoError(t, err)
+
+	_, err = api.Do(ctx, uid, kubernetes.Request{
+		Verb: kubernetes.VerbCreate, Version: "v1", Resource: "pods", Namespace: "default",
+		Body: mustMarshal(newResourcePod("too-big", corev1.ResourceList{"cpu": resource.MustParse("800m")}, nil)),
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeded quota: q")
+
+	_, err = api.Do(ctx, uid, kubernetes.Request{
+		Verb: kubernetes.VerbCreate, Version: "v1", Resource: "persistentvolumeclaims", Namespace: "default",
+		Body: mustMarshal(newPVC("pvc-1", "fast", "2Gi")),
+	})
+	require.NoError(t, err)
+
+	// Simulate an older snapshot whose quota status.used omitted compute/storage entries.
+	snap, err := snapshottest.Take(ctx, api, snapshot.Options{})
+	require.NoError(t, err)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(snap.State, &raw))
+	clusters := raw["clusters"].(map[string]any)
+	cluster := clusters[uid].(map[string]any)
+	reg := cluster["registry"].(map[string]any)
+	rqStore := reg["/v1/resourcequotas"].(map[string]any)
+	items := rqStore["items"].(map[string]any)
+	rq := items["default/q"].(map[string]any)
+	rq["status"] = map[string]any{"hard": map[string]any{"requests.cpu": "1", "requests.storage": "5Gi"}, "used": map[string]any{}}
+
+	patchedSnap, err := json.Marshal(raw)
+	require.NoError(t, err)
+	snap.State = patchedSnap
+
+	restored := kubernetes.NewAPIServer()
+	require.NoError(t, restored.Restore(ctx, snap))
+
+	res, err := restored.Do(ctx, uid, kubernetes.Request{
+		Verb: kubernetes.VerbGet, Version: "v1", Resource: "resourcequotas", Namespace: "default", Name: "q",
+	})
+	require.NoError(t, err)
+
+	obj, ok := res.Object.(*unstructured.Unstructured)
+	require.True(t, ok)
+
+	used, _, err := unstructured.NestedStringMap(obj.Object, "status", "used")
+	require.NoError(t, err)
+	assert.Equal(t, "300m", used["requests.cpu"])
+	assert.Equal(t, "2Gi", used["requests.storage"])
 }

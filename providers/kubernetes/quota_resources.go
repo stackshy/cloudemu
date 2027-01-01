@@ -13,8 +13,8 @@ import (
 
 const (
 	resourcePVCs               = "persistentvolumeclaims"
-	storageClassStorageSuffix  = ".storageclass.kubernetes.io/requests.storage"
-	storageClassPVCCountSuffix = ".storageclass.kubernetes.io/persistentvolumeclaims"
+	storageClassStorageSuffix  = ".storageclass.storage.k8s.io/requests.storage"
+	storageClassPVCCountSuffix = ".storageclass.storage.k8s.io/persistentvolumeclaims"
 )
 
 // podComputeSpec maps a Pod compute ResourceQuota key (including the legacy
@@ -274,7 +274,7 @@ func quotaMissingResourcesStatus(resourcePlural, objName, quotaName string, miss
 		resourcePlural, objName, quotaName, strings.Join(missing, ","))
 
 	return &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: "v1"},
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
 		Status:   metav1.StatusFailure,
 		Code:     statusForbidden,
 		Reason:   metav1.StatusReasonForbidden,
@@ -304,7 +304,7 @@ func quotaQuantitiesExceededStatus(quotaName string, items []quotaExceededItem) 
 		quotaName, strings.Join(reqParts, ","), strings.Join(usedParts, ","), strings.Join(limParts, ","))
 
 	return &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: "v1"},
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
 		Status:   metav1.StatusFailure,
 		Code:     statusForbidden,
 		Reason:   metav1.StatusReasonForbidden,
