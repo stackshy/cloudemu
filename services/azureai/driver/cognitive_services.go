@@ -19,6 +19,8 @@ type AccountConfig struct {
 	// Identity is the managed identity; nil on a PUT of an existing account
 	// keeps the stored one.
 	Identity *azureidentity.Identity
+	// Restore recovers a soft-deleted account instead of creating a new one.
+	Restore bool
 }
 
 // AccountUpdate carries the mutable fields of an account PATCH. A nil pointer
@@ -86,6 +88,9 @@ type ProjectConfig struct {
 	DisplayName   string
 	Description   string
 	Tags          map[string]string
+	// Identity is the managed identity; nil on a PUT of an existing project
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // Project is a Microsoft.CognitiveServices/accounts/projects resource (AI
@@ -98,6 +103,7 @@ type Project struct {
 	Description       string
 	ProvisioningState string
 	Tags              map[string]string
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 
@@ -180,6 +186,13 @@ type Usage struct {
 	Unit         string
 }
 
+// DeletedAccount is a soft-deleted Microsoft.CognitiveServices/accounts resource.
+type DeletedAccount struct {
+	Account            Account
+	DeletionDate       string
+	ScheduledPurgeDate string
+}
+
 // CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 type CognitiveServices interface {
 	// Accounts.
@@ -189,6 +202,9 @@ type CognitiveServices interface {
 	UpdateAccount(ctx context.Context, resourceGroup, name string, upd AccountUpdate) (*Account, error)
 	ListAccountsByResourceGroup(ctx context.Context, resourceGroup string) ([]Account, error)
 	ListAccounts(ctx context.Context) ([]Account, error)
+	GetDeletedAccount(ctx context.Context, location, resourceGroup, name string) (*DeletedAccount, error)
+	ListDeletedAccounts(ctx context.Context) ([]DeletedAccount, error)
+	PurgeDeletedAccount(ctx context.Context, location, resourceGroup, name string) error
 	ListAccountKeys(ctx context.Context, resourceGroup, name string) (*AccountKeys, error)
 	RegenerateAccountKey(ctx context.Context, resourceGroup, name, keyName string) (*AccountKeys, error)
 	ListAccountUsages(ctx context.Context, resourceGroup, name string) ([]Usage, error)
@@ -238,4 +254,26 @@ type CognitiveServices interface {
 	GetPrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) (*PrivateEndpointConnection, error)
 	DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) error
 	ListPrivateEndpointConnections(ctx context.Context, resourceGroup, account string) ([]PrivateEndpointConnection, error)
+
+	// Account connections (accounts/connections).
+	CreateAccountConnection(ctx context.Context, cfg AccountConnectionConfig) (*AccountConnection, error)
+	GetAccountConnection(ctx context.Context, resourceGroup, account, name string) (*AccountConnection, error)
+	UpdateAccountConnection(
+		ctx context.Context, resourceGroup, account, name string, upd AccountConnectionUpdate,
+	) (*AccountConnection, error)
+	DeleteAccountConnection(ctx context.Context, resourceGroup, account, name string) error
+	ListAccountConnections(
+		ctx context.Context, resourceGroup, account string, filter ConnectionListFilter,
+	) ([]AccountConnection, error)
+
+	// Project connections (accounts/projects/connections).
+	CreateProjectConnection(ctx context.Context, cfg AccountConnectionConfig) (*AccountConnection, error)
+	GetProjectConnection(ctx context.Context, resourceGroup, account, project, name string) (*AccountConnection, error)
+	UpdateProjectConnection(
+		ctx context.Context, resourceGroup, account, project, name string, upd AccountConnectionUpdate,
+	) (*AccountConnection, error)
+	DeleteProjectConnection(ctx context.Context, resourceGroup, account, project, name string) error
+	ListProjectConnections(
+		ctx context.Context, resourceGroup, account, project string, filter ConnectionListFilter,
+	) ([]AccountConnection, error)
 }

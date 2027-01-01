@@ -50,14 +50,16 @@ func (h *Handler) listObjectsWith(w http.ResponseWriter, r *http.Request, bucket
 
 // listOptions reads OCI's list parameters. The page starts at the object name
 // "start", inclusive, and holds up to "limit" objects and prefixes.
+// ListObjects also accepts "startAfter" as an exclusive lower bound.
 func listOptions(r *http.Request) driver.ListOptions {
 	q := r.URL.Query()
 
 	return driver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-		MaxKeys:   listLimit(r),
-		PageToken: q.Get("start"),
+		Prefix:     q.Get("prefix"),
+		Delimiter:  q.Get("delimiter"),
+		MaxKeys:    listLimit(r),
+		PageToken:  q.Get("start"),
+		StartAfter: q.Get("startAfter"),
 	}
 }
 

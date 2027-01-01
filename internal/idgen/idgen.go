@@ -294,6 +294,13 @@ const appSyncAPIIDLen = 26
 // the legacy 8-char id breaks TagResource/ListTagsForResource client-side.
 func AppSyncAPIID() (string, error) { return randString(appSyncAPIIDLen, lowerAlphaNum) }
 
+// dkimTokenLen is the length of an SES Easy DKIM selector token.
+const dkimTokenLen = 32
+
+// DKIMToken returns a 32-character lowercase-alphanumeric SES Easy DKIM token,
+// the shape real SES uses for the CNAME records of a domain identity.
+func DKIMToken() (string, error) { return randString(dkimTokenLen, lowerAlphaNum) }
+
 // appSyncDomainLabelLen is the hex length of an AppSync custom-domain CloudFront label.
 const appSyncDomainLabelLen = 13
 

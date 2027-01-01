@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +27,11 @@ var (
 
 // progressDone is the progress of a record whose Start gives none.
 const progressDone = 100
+
+// uuidPattern is the form of a request id. The zero UUID is not a valid one.
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+const zeroUUID = "00000000-0000-0000-0000-000000000000"
 
 // Limits caps how many records the registry keeps. Past a cap the oldest
 // record is dropped. 0 is no cap.
@@ -118,6 +124,7 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		Type:       s.Type,
 		Target:     s.Target,
 		TargetID:   s.TargetID,
+		RequestID:  s.RequestID,
 		ResultPath: s.ResultPath,
 		Done:       true,
 		Err:        s.Err,
@@ -239,6 +246,33 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 	}
 
 	return out, nil
+}
+
+// FirstOperation implements opdriver.Operations.
+func (m *Mock) FirstOperation(_ context.Context, requestID, opType, target string) (*opdriver.Operation, error) {
+	if !uuidPattern.MatchString(requestID) || requestID == zeroUUID {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value for field 'requestId': '%s'. Must be a valid UUID that is not zero.", requestID)
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	for _, r := range m.under(func(string) bool { return true }) {
+		if r.op.RequestID == requestID && r.op.Type == opType && inTarget(r.op.Target, target) {
+			op := r.op.Clone()
+
+			return &op, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "no operation of request %q", requestID)
+}
+
+// inTarget reports whether got is target, or a resource of the collection
+// target when that ends in "/".
+func inTarget(got, target string) bool {
+	return got == target || (strings.HasSuffix(target, "/") && strings.HasPrefix(got, target))
 }
 
 // under returns the records whose parent keep accepts, in creation order.

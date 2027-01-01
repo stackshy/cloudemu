@@ -46,6 +46,10 @@ type Networks interface {
 type Mock struct {
 	containers.Reporter
 
+	// mu serializes zone deletion against link creation: a link must never
+	// be stored under a zone a concurrent delete just removed (or slip past
+	// its link check and survive it). Only memstore operations run under it.
+	mu      sync.Mutex
 	zones   *memstore.Store[driver.PrivateZone]
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
@@ -104,15 +108,12 @@ func recordKey(rg, zone, recordType, name string) string {
 func (m *Mock) CreateOrUpdatePrivateZone(
 	_ context.Context, rg, name string, zone driver.PrivateZone,
 ) (*driver.PrivateZone, bool, error) {
-	if name == "" {
-		return nil, false, cerrors.New(cerrors.InvalidArgument, "private dns zone name is required")
+	stored, err := newZone(rg, name, &zone)
+	if err != nil {
+		return nil, false, err
 	}
 
 	_, existed := m.zones.Get(zoneKey(rg, name))
-
-	stored := zone.Clone()
-	stored.Name = name
-	stored.ResourceGroup = rg
 
 	m.zones.Set(zoneKey(rg, name), stored)
 
@@ -123,6 +124,46 @@ func (m *Mock) CreateOrUpdatePrivateZone(
 	out := m.withCounts(stored)
 
 	return &out, !existed, nil
+}
+
+// CreatePrivateZoneIfAbsent creates a zone with its apex SOA record set, or
+// refuses with Aborted when the resource group already has one of that name.
+//
+//nolint:gocritic // hugeParam: value copied defensively.
+func (m *Mock) CreatePrivateZoneIfAbsent(
+	_ context.Context, rg, name string, zone driver.PrivateZone,
+) (*driver.PrivateZone, error) {
+	stored, err := newZone(rg, name, &zone)
+	if err != nil {
+		return nil, err
+	}
+
+	// A delete must not run between the zone and its record set.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.zones.SetIfAbsent(zoneKey(rg, name), stored) {
+		return nil, cerrors.Newf(cerrors.Aborted, "private dns zone %q already exists", name)
+	}
+
+	m.seedSOA(rg, name)
+
+	out := m.withCounts(stored)
+
+	return &out, nil
+}
+
+// newZone builds the zone to store under rg and name, without storing it.
+func newZone(rg, name string, zone *driver.PrivateZone) (driver.PrivateZone, error) {
+	if name == "" {
+		return driver.PrivateZone{}, cerrors.New(cerrors.InvalidArgument, "private dns zone name is required")
+	}
+
+	stored := zone.Clone()
+	stored.Name = name
+	stored.ResourceGroup = rg
+
+	return stored, nil
 }
 
 // GetPrivateZone returns the stored zone with its computed counts.
@@ -137,10 +178,41 @@ func (m *Mock) GetPrivateZone(_ context.Context, rg, name string) (*driver.Priva
 	return &out, nil
 }
 
-// DeletePrivateZone removes the zone and cascades to its links and records.
-func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err error) {
+// DeletePrivateZone removes the zone and cascades to its records. Like
+// Azure, it refuses while virtual network links remain: the links must
+// be deleted first. Purging a resource group uses the force path in
+// deletePrivateZone instead.
+func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) error {
+	return m.deletePrivateZone(ctx, rg, name, false)
+}
+
+// deletePrivateZone removes the zone and cascades to its links and
+// records. Unless force is set (resource-group purge), a zone that
+// still has virtual network links is refused with FailedPrecondition
+// and left intact, links included.
+//
+// A successful delete is reported to the extensions registry on both
+// paths — a purge that removed a zone without reporting it would leave
+// the zone's overlay entries behind for the next zone of the same name.
+// The report is deferred before the lock is taken, so (defers running
+// LIFO) the mutex is released before Extensions().Deleted runs.
+func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force bool) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.zones.Has(zoneKey(rg, name)) {
+		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
+	}
+
+	if !force && m.hasVirtualNetworkLinks(rg, name) {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonCannotDeleteResource,
+			"Can not delete resource before nested resources are deleted.")
+	}
+
+	// The removal arbitrates concurrent deletes of the same zone: only the
+	// caller that actually removed it succeeds; the rest raced a winner.
 	if !m.zones.Delete(zoneKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
@@ -158,6 +230,17 @@ func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err erro
 	}
 
 	return nil
+}
+
+// hasVirtualNetworkLinks reports whether any link still points at the zone.
+func (m *Mock) hasVirtualNetworkLinks(rg, name string) bool {
+	for _, l := range m.links.SortedValues() {
+		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ListPrivateZones returns the zones in rg, or all when rg is empty.
@@ -239,38 +322,81 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	_ context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
 ) (*driver.VirtualNetworkLink, bool, error) {
-	if id := link.VirtualNetworkID; id != "" && m.networks != nil && !m.networks.HasVirtualNetwork(id) {
-		return nil, false, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidReference,
-			"Resource %s referenced by resource was not found.", id)
+	if err := m.invalidLinkReference(&link); err != nil {
+		return nil, false, err
 	}
 
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "virtual network link name is required")
 	}
 
-	if !m.zones.Has(zoneKey(rg, zone)) {
-		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
-	}
+	// The zone check and the store write are atomic against a concurrent
+	// zone delete (see Mock.mu): after this section the zone either still
+	// exists with the link under it, or the create is refused NotFound.
+	stored, created, err := func() (*driver.VirtualNetworkLink, bool, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 
-	stored := link.Clone()
-	stored.Name = name
-	stored.ZoneName = zone
-	stored.ResourceGroup = rg
+		if !m.zones.Has(zoneKey(rg, zone)) {
+			return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
+		}
 
-	m.linksMu.Lock()
-	defer m.linksMu.Unlock()
+		storedLink := link.Clone()
+		storedLink.Name = name
+		storedLink.ZoneName = zone
+		storedLink.ResourceGroup = rg
 
-	if err := m.checkLinkConflict(&stored); err != nil {
+		m.linksMu.Lock()
+		defer m.linksMu.Unlock()
+
+		if err := m.checkLinkConflict(&storedLink); err != nil {
+			return nil, false, err
+		}
+
+		_, existed := m.links.Get(linkKey(rg, zone, name))
+
+		m.links.Set(linkKey(rg, zone, name), storedLink)
+
+		out := storedLink.Clone()
+
+		return &out, !existed, nil
+	}()
+	if err != nil {
 		return nil, false, err
 	}
 
-	_, existed := m.links.Get(linkKey(rg, zone, name))
+	// The referenced network is re-checked after the store, outside the
+	// locks: a network deleted while this create was in flight (its delete
+	// cascades to its links) either already swept this link — the undo
+	// below finds nothing — or is gone now, and the just-stored link is
+	// taken back out and the create refused, instead of leaving a link to
+	// a dead network behind. A network still present here is deleted only
+	// after this store, and that delete's sweep sees the link.
+	if refErr := m.invalidLinkReference(&link); refErr != nil {
+		m.linksMu.Lock()
 
-	m.links.Set(linkKey(rg, zone, name), stored)
+		if cur, ok := m.links.Get(linkKey(rg, zone, name)); ok && strings.EqualFold(cur.VirtualNetworkID, link.VirtualNetworkID) {
+			m.links.Delete(linkKey(rg, zone, name))
+		}
 
-	out := stored.Clone()
+		m.linksMu.Unlock()
 
-	return &out, !existed, nil
+		return nil, false, refErr
+	}
+
+	return stored, created, nil
+}
+
+// invalidLinkReference reports the refusal for a link whose virtual network
+// does not exist (when networks are wired), or nil when the reference is
+// usable: unchecked when no network is named or none are wired.
+func (m *Mock) invalidLinkReference(link *driver.VirtualNetworkLink) error {
+	if link.VirtualNetworkID == "" || m.networks == nil || m.networks.HasVirtualNetwork(link.VirtualNetworkID) {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidReference,
+		"Resource %s referenced by resource was not found.", link.VirtualNetworkID)
 }
 
 // checkLinkConflict refuses a link whose network already has another link to the

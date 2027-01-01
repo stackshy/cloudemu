@@ -37,6 +37,9 @@ type Operation struct {
 	Target string `json:"target,omitempty"`
 	// TargetID is the target's numeric or short id where the API has one.
 	TargetID string `json:"targetId,omitempty"`
+	// RequestID is the request id a client chose to make a retry safe,
+	// where the API has one.
+	RequestID string `json:"requestId,omitempty"`
 	// ResultPath is the ARM Location (result) path, empty when the resource
 	// provider sends none, and equal to Name when Location is the only URL it
 	// sends (a resource group delete).
@@ -91,6 +94,7 @@ type Start struct {
 	Type       string
 	Target     string
 	TargetID   string
+	RequestID  string
 	ResultPath string
 	Err        *Error
 	Progress   int
@@ -121,6 +125,11 @@ type Operations interface {
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 	// ListOperations returns the records of parent in creation order.
 	ListOperations(ctx context.Context, parent string, f Filter) ([]Operation, error)
+	// FirstOperation returns the first record of the request the client gave
+	// requestID, or a NotFound error. A requestID that is no UUID, or the zero
+	// one, is an InvalidArgument error. A target that ends in "/" is a collection
+	// and matches every resource in it: a create may not name its resource.
+	FirstOperation(ctx context.Context, requestID, opType, target string) (*Operation, error)
 	// CancelOperation cancels pending work, preserves a finished result, or returns NotFound.
 	CancelOperation(ctx context.Context, name string) (*Operation, error)
 	// DeleteOperation removes the record, or returns a NotFound error.

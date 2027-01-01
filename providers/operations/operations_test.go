@@ -175,6 +175,48 @@ func TestListOperationsFilter(t *testing.T) {
 	}
 }
 
+func TestFirstOperationOfARequest(t *testing.T) {
+	ctx, m := context.Background(), New(testClock(), Limits{})
+
+	const (
+		vms = "projects/p/zones/z/instances/"
+		r1  = "11111111-1111-4111-8111-111111111111"
+		r2  = "22222222-2222-4222-8222-222222222222"
+		r3  = "33333333-3333-4333-8333-333333333333"
+	)
+
+	for _, s := range []opdriver.Start{
+		{Name: "other-type", Type: "delete", Target: vms + "vm1", RequestID: r1},
+		{Name: "first", Type: "insert", Target: vms + "vm1", RequestID: r1},
+		{Name: "second", Type: "insert", Target: vms + "vm1", RequestID: r1},
+		{Name: "longer-name", Type: "insert", Target: vms + "vm10", RequestID: r2},
+		{Name: "no-request", Type: "insert", Target: vms + "vm2"},
+	} {
+		s.Kind = opdriver.KindCompute
+		_, err := m.Record(s)
+		requireNoError(t, err)
+	}
+
+	for _, target := range []string{vms + "vm1", vms} {
+		op, err := m.FirstOperation(ctx, r1, "insert", target)
+		requireNoError(t, err)
+		assertEqual(t, op.Name, "first")
+	}
+
+	for _, c := range [][3]string{
+		{r3, "insert", vms}, {r1, "start", vms}, {r1, "insert", "projects/p2/zones/z/instances/"},
+		{r2, "insert", vms + "vm1"},
+	} {
+		_, err := m.FirstOperation(ctx, c[0], c[1], c[2])
+		assertNotFound(t, err)
+	}
+
+	for _, id := range []string{"", "r1", r1[1:], zeroUUID} {
+		_, err := m.FirstOperation(ctx, id, "insert", vms)
+		assertEqual(t, cerrors.GetCode(err), cerrors.InvalidArgument)
+	}
+}
+
 // TestRecordReplacesSameName: a reused name keeps one record, the newest,
 // also when it moves to another parent.
 func TestRecordReplacesSameName(t *testing.T) {

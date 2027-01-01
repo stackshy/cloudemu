@@ -73,6 +73,21 @@ func (a *API) CreateOrUpdateVirtualNetworkLink(ctx context.Context, rg string, z
 		})
 }
 
+func (a *API) CreatePrivateZoneIfAbsent(ctx context.Context, rg string, name string, zone driver.PrivateZone) (*driver.PrivateZone, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreatePrivateZoneIfAbsent(ctx, rg, name, zone)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "privatedns", Native: a.native, Operation: "CreatePrivateZoneIfAbsent", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "name": name, "zone": zone} },
+		func(ctx context.Context) (*driver.PrivateZone, error) {
+			return a.Mock.CreatePrivateZoneIfAbsent(ctx, rg, name, zone)
+		})
+}
+
 func (a *API) DeletePrivateZone(ctx context.Context, rg string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

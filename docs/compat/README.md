@@ -231,6 +231,13 @@ An operation that is not tested yet is there and you can use it. It only has no 
 - Tested with Go: `Publish`
 - Not tested yet: `CreateTopic`, `DeleteTopic`, `GetTopic`, `ListSubscriptions`, `ListTopics`, `Subscribe`, `Unsubscribe`, `UpdateTopic`
 
+## privatedns
+
+**Azure (PrivateDNS)**: 8 of 16 operations tested
+
+- Tested with Go: `CreateOrUpdatePrivateZone`, `CreateOrUpdateRecordSet`, `CreateOrUpdateVirtualNetworkLink`, `DeletePrivateZone`, `DeleteVirtualNetworkLink`, `GetPrivateZone`, `GetRecordSet`, `GetVirtualNetworkLink`
+- Not tested yet: `CreatePrivateZoneIfAbsent`, `DeleteRecordSet`, `ListPrivateZones`, `ListRecordSets`, `ListRecordSetsByType`, `ListVirtualNetworkLinks`, `UpdateRecordSet`, `UpdateVirtualNetworkLink`
+
 ## secrets
 
 **AWS (SecretsManager)**: 7 of 7 operations tested
