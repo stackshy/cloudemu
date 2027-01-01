@@ -172,3 +172,39 @@ func TestSDKRestoreFromMissingSourceIsNotFound(t *testing.T) {
 		t.Fatal("a refused restore must not create the cluster")
 	}
 }
+
+// TestSDKRestoreSourceMustBeAMongoClusterID checks the parser fix through a real
+// client: an id in another provider namespace names an existing cluster, so a
+// label-scanning parser accepted it and only this case catches that (#2564).
+func TestSDKRestoreSourceMustBeAMongoClusterID(t *testing.T) {
+	_, clusters, mock := newSDKClients(t)
+	ctx := context.Background()
+
+	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "source1", "westus2", &driver.ClusterInput{}); err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	body := armmongocluster.MongoCluster{
+		Location: to.Ptr("westus2"),
+		Properties: &armmongocluster.Properties{
+			CreateMode: to.Ptr(armmongocluster.CreateModePointInTimeRestore),
+			RestoreParameters: &armmongocluster.RestoreParameters{
+				SourceResourceID: to.Ptr("/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Other/mongoClusters/source1"),
+			},
+		},
+	}
+
+	_, err := clusters.BeginCreateOrUpdate(ctx, "rg1", "rs1", body, nil)
+	if err == nil {
+		t.Fatal("a source id in another namespace must be refused")
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("error %v, want an azcore.ResponseError", err)
+	}
+
+	if respErr.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status %d, want %d", respErr.StatusCode, http.StatusBadRequest)
+	}
+}
