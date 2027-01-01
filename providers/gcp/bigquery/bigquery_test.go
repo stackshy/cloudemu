@@ -896,3 +896,29 @@ func TestTableSchemaChangeRejectsMiddleInsertion(t *testing.T) {
 		t.Fatalf("append rejected: %v", err)
 	}
 }
+
+func TestPatchRemovesLabels(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	labels := map[string]string{"team": "data", "env": "test"}
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds", Labels: labels})
+	requireNoError(t, err)
+	_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t", Labels: labels})
+	requireNoError(t, err)
+
+	for _, tc := range []struct {
+		remove []string
+		want   map[string]string
+	}{
+		{[]string{"env"}, map[string]string{"team": "data"}},
+		{nil, nil},
+	} {
+		ds, err := m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{LabelsSet: true, LabelsRemoved: tc.remove})
+		requireNoError(t, err)
+		tbl, err := m.PatchTable(ctx, testProject, "ds", "t", &driver.TablePatch{LabelsSet: true, LabelsRemoved: tc.remove})
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(ds.Labels, tc.want) || !reflect.DeepEqual(tbl.Labels, tc.want) {
+			t.Fatalf("dataset labels = %v, table labels = %v, want %v", ds.Labels, tbl.Labels, tc.want)
+		}
+	}
+}

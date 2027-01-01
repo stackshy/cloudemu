@@ -295,3 +295,123 @@ func TestSDKInvalidTableDefaultsAndSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestSDKClearLabels(t *testing.T) {
+	svc := newSDK(t)
+	labels := map[string]string{"team": "data", "env": "test"}
+	ds, err := svc.Datasets.Insert(sdkProject, &bq.Dataset{
+		DatasetReference: &bq.DatasetReference{DatasetId: "ds"}, Labels: labels,
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tbl, err := svc.Tables.Insert(sdkProject, "ds", &bq.Table{
+		TableReference: &bq.TableReference{DatasetId: "ds", TableId: "t"}, Labels: labels,
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ds.Labels) != 2 || len(tbl.Labels) != 2 {
+		t.Fatalf("initial labels = %v, %v", ds.Labels, tbl.Labels)
+	}
+
+	if _, err := svc.Datasets.Patch(sdkProject, "ds", &bq.Dataset{NullFields: []string{"Labels"}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Tables.Patch(sdkProject, "ds", "t", &bq.Table{NullFields: []string{"Labels"}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	ds, err = svc.Datasets.Get(sdkProject, "ds").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tbl, err = svc.Tables.Get(sdkProject, "ds", "t").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ds.Labels) != 0 || len(tbl.Labels) != 0 {
+		t.Fatalf("labels after clear = %v, %v", ds.Labels, tbl.Labels)
+	}
+}
+
+func TestSDKListDatasets(t *testing.T) {
+	svc := newSDK(t)
+	for id, team := range map[string]string{"a": "data", "b": "ops", "c": "data", "_hidden": "data"} {
+		_, err := svc.Datasets.Insert(sdkProject, &bq.Dataset{
+			DatasetReference: &bq.DatasetReference{DatasetId: id}, Labels: map[string]string{"team": team},
+		}).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const filter = "labels.team:data"
+	var token string
+	for _, id := range []string{"a", "c"} {
+		page, err := svc.Datasets.List(sdkProject).Filter(filter).MaxResults(1).PageToken(token).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(page.Datasets) != 1 || page.Datasets[0].Id != sdkProject+":"+id {
+			t.Fatalf("filtered page = %+v, want only %s", page.Datasets, id)
+		}
+
+		token = page.NextPageToken
+		if (token == "") != (id == "c") {
+			t.Fatalf("unexpected token %q after %s", token, id)
+		}
+	}
+
+	all, err := svc.Datasets.List(sdkProject).Filter(filter).All(true).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	for _, ds := range all.Datasets {
+		ids = append(ids, ds.Id)
+	}
+
+	wantIDs(t, ids, sdkProject+":_hidden", sdkProject+":a", sdkProject+":c")
+}
+
+func TestSDKListTables(t *testing.T) {
+	svc := newSDK(t)
+	_, err := svc.Datasets.Insert(sdkProject, &bq.Dataset{DatasetReference: &bq.DatasetReference{DatasetId: "ds"}}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"b", "a"} {
+		_, err := svc.Tables.Insert(sdkProject, "ds", &bq.Table{
+			TableReference: &bq.TableReference{DatasetId: "ds", TableId: id},
+		}).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var token string
+	for _, id := range []string{"a", "b"} {
+		page, err := svc.Tables.List(sdkProject, "ds").MaxResults(1).PageToken(token).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if page.TotalItems != 2 || len(page.Tables) != 1 || page.Tables[0].Id != sdkProject+":ds."+id {
+			t.Fatalf("page = %+v, want only %s and totalItems 2", page, id)
+		}
+
+		token = page.NextPageToken
+		if (token == "") != (id == "b") {
+			t.Fatalf("unexpected token %q after %s", token, id)
+		}
+	}
+}

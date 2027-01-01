@@ -206,8 +206,10 @@ func TestListPageWalk(t *testing.T) {
 	}
 
 	// A missing dataset comes before a page token that cannot be read.
-	if status, body := do(t, ts, http.MethodGet, datasetsPath()+"/absent/tables?pageToken=bogus", ""); status != http.StatusNotFound {
-		t.Fatalf("tables of an absent dataset = %d %v, want 404", status, body)
+	msg := wantError(t, ts, http.MethodGet, datasetsPath()+"/absent/tables?pageToken=bogus", "",
+		http.StatusNotFound, "notFound", "NOT_FOUND")
+	if !strings.Contains(msg, wireProject+":absent") {
+		t.Fatalf("missing dataset error = %q, want %s:absent", msg, wireProject)
 	}
 }
 
