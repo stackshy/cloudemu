@@ -124,7 +124,7 @@ func (m *Mock) UpdateMessage(
 		return driver.AzureUpdateMessageResult{}, err
 	}
 
-	if err := checkStorageVisibility(visibilityTimeout); err != nil {
+	if err := checkStorageVisibility(visibilityTimeout, nil, time.Time{}); err != nil {
 		return driver.AzureUpdateMessageResult{}, err
 	}
 
@@ -147,12 +147,17 @@ func (m *Mock) UpdateMessage(
 
 		r.ownMessages()
 
+		now := m.opts.Clock.Now()
+		if err := checkStorageVisibility(visibilityTimeout, r.messages[i], now); err != nil {
+			return err
+		}
+
 		msg := r.updateMessage(i, func(msg *sbMessage) {
 			if body != nil {
 				msg.Body = *body
 			}
 
-			msg.VisibleAt = m.opts.Clock.Now().Add(seconds(visibilityTimeout))
+			msg.VisibleAt = now.Add(seconds(visibilityTimeout))
 			msg.ReceiptHandle = idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
 		})
 
@@ -276,9 +281,17 @@ func (*Mock) StorageMessageTTL(ttl *int) (int, error) {
 	return *ttl, nil
 }
 
-func checkStorageVisibility(seconds int) error {
-	if seconds < 0 || seconds > maxStorageVisibility {
+// checkStorageVisibility refuses a visibility timeout outside the Queue Storage
+// range or one that would keep msg hidden past its expiry. A nil msg skips the
+// expiry check.
+func checkStorageVisibility(timeout int, msg *sbMessage, now time.Time) error {
+	if timeout < 0 || timeout > maxStorageVisibility {
 		return cerrors.NewReason(cerrors.InvalidArgument, reasonOutOfRangeParameter, "visibilitytimeout is out of range")
+	}
+
+	if msg != nil && !msg.ExpiresAt.IsZero() && now.Add(seconds(timeout)).After(msg.ExpiresAt) {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue",
+			"visibilitytimeout can't be later than the message expiry time")
 	}
 
 	return nil
