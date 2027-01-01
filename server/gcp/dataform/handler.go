@@ -27,13 +27,19 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
 
 const (
-	// apiV1Beta1 is the only API version Dataform exposes.
+	// apiV1Beta1 is the version the Terraform provider (google-beta) uses;
+	// the gapic and discovery clients use apiV1. The Repository schema is the
+	// same in both.
 	apiV1Beta1 = "v1beta1"
+	apiV1      = "v1"
 
 	projectsSeg     = "projects"
 	locationsSeg    = "locations"
@@ -47,6 +53,10 @@ const (
 // driver.
 type Handler struct {
 	db dfdriver.Dataform
+
+	// shared turns on the v1 rules for a server that also mounts Artifact
+	// Registry; see shared.go.
+	shared bool
 }
 
 // route holds the parsed components of a Dataform repositories path. repo is the
@@ -55,25 +65,30 @@ type route struct {
 	project  string
 	location string
 	repo     string
+	v1       bool // the /v1/ path, which Artifact Registry shares
 }
 
 // New returns a Dataform handler backed by db.
 func New(db dfdriver.Dataform) *Handler { return &Handler{db: db} }
 
 // parseRoute extracts the components of a Dataform repositories path under the
-// /v1beta1/ prefix. It accepts the repositories collection and item forms.
+// /v1beta1/ or /v1/ prefix. It accepts the repositories collection and item
+// forms.
 func parseRoute(urlPath string) (route, bool) {
-	prefix := "/" + apiV1Beta1 + "/"
-	if !strings.HasPrefix(urlPath, prefix) {
-		return route{}, false
+	rest, isBeta := strings.CutPrefix(urlPath, "/"+apiV1Beta1+"/")
+	if !isBeta {
+		var isV1 bool
+		if rest, isV1 = strings.CutPrefix(urlPath, "/"+apiV1+"/"); !isV1 {
+			return route{}, false
+		}
 	}
 
-	parts := strings.Split(strings.TrimPrefix(urlPath, prefix), "/")
+	parts := strings.Split(rest, "/")
 	if len(parts) < minParts || parts[0] != projectsSeg || parts[2] != locationsSeg || parts[4] != repositoriesSeg {
 		return route{}, false
 	}
 
-	rt := route{project: parts[1], location: parts[3]}
+	rt := route{project: parts[1], location: parts[3], v1: !isBeta}
 
 	switch len(parts) {
 	case minParts: // repositories collection
@@ -86,13 +101,23 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims the Dataform repositories hierarchy. The repositories
+// claims accepts the Dataform repositories hierarchy. The repositories
 // resource-segment guard keeps it disjoint from every other /v1beta1/projects/
 // handler.
-func (*Handler) Matches(r *http.Request) bool {
-	_, ok := parseRoute(r.URL.Path)
+func (h *Handler) claims(r *http.Request) bool {
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		return false
+	}
 
-	return ok
+	return !rt.v1 || h.matchesV1(r, &rt)
+}
+
+// Routes declares the repositories, shared with other services on v1.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.Dataform, h.claims),
+	})
 }
 
 // ServeHTTP routes on whether the path addresses a collection or an item, then
@@ -100,7 +125,7 @@ func (*Handler) Matches(r *http.Request) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Dataform path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Dataform path"))
 		return
 	}
 
@@ -141,5 +166,5 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

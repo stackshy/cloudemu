@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -23,10 +24,10 @@ type iamSnapshot struct {
 	Roles    map[string]*roleSnapshot   `json:"roles,omitempty"`
 	Policies map[string]*policySnapshot `json:"policies,omitempty"`
 
-	Groups           json.RawMessage `json:"groups,omitempty"`
-	AccessKeys       json.RawMessage `json:"accessKeys,omitempty"`
-	InstanceProfiles json.RawMessage `json:"instanceProfiles,omitempty"`
-	MFADevices       json.RawMessage `json:"mfaDevices,omitempty"`
+	Groups           memstore.Frozen `json:"groups,omitzero"`
+	AccessKeys       memstore.Frozen `json:"accessKeys,omitzero"`
+	InstanceProfiles memstore.Frozen `json:"instanceProfiles,omitzero"`
+	MFADevices       memstore.Frozen `json:"mfaDevices,omitzero"`
 
 	UserPolicies  map[string]map[string]bool `json:"userPolicies,omitempty"`
 	RolePolicies  map[string]map[string]bool `json:"rolePolicies,omitempty"`
@@ -60,6 +61,7 @@ type roleSnapshot struct {
 	Path                string            `json:"path,omitempty"`
 	Description         string            `json:"description,omitempty"`
 	AssumeRolePolicyDoc string            `json:"assumeRolePolicyDoc,omitempty"`
+	TrustPrincipalIDs   map[string]string `json:"trustPrincipalIds,omitempty"`
 	MaxSessionDuration  int               `json:"maxSessionDuration,omitempty"`
 	CreatedAt           string            `json:"createdAt,omitempty"`
 	Tags                map[string]string `json:"tags,omitempty"`
@@ -80,9 +82,9 @@ type policySnapshot struct {
 	VersionCounter int                  `json:"versionCounter,omitempty"`
 }
 
-// Snapshot captures the entire IAM state as JSON. includeAssets is unused. IAM
+// Snapshot captures the entire IAM state as JSON. IncludeBodies is unused. IAM
 // holds no bulk object bodies, so everything is always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -99,12 +101,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		PasswordPolicy:      m.passwordPolicy,
 	}
 
-	if err := m.snapshotStores(&snap); err != nil {
-		return nil, err
-	}
+	m.snapshotStores(&snap)
+
+	// The attachment maps are edited in place under mu.
+	snap, _ = memstore.CloneTree(snap).(iamSnapshot)
 
 	//nolint:gosec // G117: persist intentionally serializes IAM access-key material so a snapshot/restore round-trip is transparent.
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
 }
 
 func (m *Mock) snapshotUsers() map[string]*userSnapshot {
@@ -126,8 +129,9 @@ func (m *Mock) snapshotRoles() map[string]*roleSnapshot {
 	for name, r := range m.roles.All() {
 		out[name] = &roleSnapshot{
 			Name: r.Name, ID: r.ID, ARN: r.ARN, Path: r.Path, Description: r.Description,
-			AssumeRolePolicyDoc: r.AssumeRolePolicyDoc, MaxSessionDuration: r.MaxSessionDuration,
-			CreatedAt: r.CreatedAt, Tags: r.Tags, InlinePolicies: r.inlinePolicies,
+			AssumeRolePolicyDoc: r.AssumeRolePolicyDoc, TrustPrincipalIDs: r.TrustPrincipalIDs,
+			MaxSessionDuration: r.MaxSessionDuration,
+			CreatedAt:          r.CreatedAt, Tags: r.Tags, InlinePolicies: r.inlinePolicies,
 			PermissionsBoundary: r.permissionsBoundary,
 		}
 	}
@@ -151,34 +155,18 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 // snapshotStores dumps the fully-exported stores through the generic memstore
 // helper, preserving their keys (group name, access-key id, profile name, MFA
 // serial).
-func (m *Mock) snapshotStores(snap *iamSnapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.Groups, m.groups.Snapshot},
-		{&snap.AccessKeys, m.accessKeys.Snapshot},
-		{&snap.InstanceProfiles, m.instanceProfiles.Snapshot},
-		{&snap.MFADevices, m.mfaDevices.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("iam: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotStores(snap *iamSnapshot) {
+	snap.Groups = m.groups.Freeze()
+	snap.AccessKeys = m.accessKeys.Freeze()
+	snap.InstanceProfiles = m.instanceProfiles.Freeze()
+	snap.MFADevices = m.mfaDevices.Freeze()
 }
 
 // Restore rebuilds every store and attachment map under the original
 // identities. It is called on a freshly built (empty) mock.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap iamSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("iam: parse snapshot: %w", err)
 	}
 
@@ -235,8 +223,9 @@ func (m *Mock) restoreRoles(roles map[string]*roleSnapshot) {
 	for name, r := range roles {
 		m.roles.Set(name, &roleData{
 			Name: r.Name, ID: r.ID, ARN: r.ARN, Path: r.Path, Description: r.Description,
-			AssumeRolePolicyDoc: r.AssumeRolePolicyDoc, MaxSessionDuration: r.MaxSessionDuration,
-			CreatedAt: r.CreatedAt, Tags: r.Tags, inlinePolicies: r.InlinePolicies,
+			AssumeRolePolicyDoc: r.AssumeRolePolicyDoc, TrustPrincipalIDs: r.TrustPrincipalIDs,
+			MaxSessionDuration: r.MaxSessionDuration,
+			CreatedAt:          r.CreatedAt, Tags: r.Tags, inlinePolicies: r.InlinePolicies,
 			permissionsBoundary: r.PermissionsBoundary,
 		})
 	}
@@ -253,20 +242,16 @@ func (m *Mock) restorePolicies(policies map[string]*policySnapshot) {
 
 func (m *Mock) restoreStores(snap *iamSnapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.Groups, m.groups.LoadSnapshot},
-		{snap.AccessKeys, m.accessKeys.LoadSnapshot},
-		{snap.InstanceProfiles, m.instanceProfiles.LoadSnapshot},
-		{snap.MFADevices, m.mfaDevices.LoadSnapshot},
+		{snap.Groups, m.groups.Thaw},
+		{snap.AccessKeys, m.accessKeys.Thaw},
+		{snap.InstanceProfiles, m.instanceProfiles.Thaw},
+		{snap.MFADevices, m.mfaDevices.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("iam: restore store: %w", err)
 		}

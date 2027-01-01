@@ -8,15 +8,8 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-)
-
-const (
-	statSum         = "Sum"
-	statMinimum     = "Minimum"
-	statMaximum     = "Maximum"
-	statSampleCount = "SampleCount"
-	statAverage     = "Average"
 )
 
 // putMetricDataInput mirrors the AWS wire shape for the operation. Field
@@ -53,7 +46,7 @@ type dimensionCBR struct {
 func (h *Handler) putMetricData(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in putMetricDataInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -75,6 +68,8 @@ type datapointCBR struct {
 	Minimum     *float64  `cbor:"Minimum,omitempty"`
 	Maximum     *float64  `cbor:"Maximum,omitempty"`
 	Unit        string    `cbor:"Unit,omitempty"`
+
+	ExtendedStatistics map[string]float64 `cbor:"ExtendedStatistics,omitempty"`
 }
 
 type getMetricStatisticsOutput struct {
@@ -85,18 +80,18 @@ type getMetricStatisticsOutput struct {
 func (h *Handler) getMetricStatistics(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in getMetricStatisticsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
-	res, err := h.getMetricStatisticsCore(r.Context(), &in)
+	points, err := h.getMetricStatisticsCore(r.Context(), &in)
 	if err != nil {
 		writeDriverErr(w, err)
 		return
 	}
 
-	out := getMetricStatisticsOutput{Label: res.Label}
-	for _, dp := range res.Datapoints {
+	out := getMetricStatisticsOutput{Label: in.MetricName}
+	for _, dp := range points {
 		out.Datapoints = append(out.Datapoints, datapointCBR(dp))
 	}
 
@@ -117,7 +112,7 @@ type listMetricsOutput struct {
 func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in listMetricsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -164,12 +159,15 @@ type putMetricAlarmInput struct {
 	Tags                    []tagCBR             `cbor:"Tags,omitempty"`
 	Metrics                 []metricDataQueryCBR `cbor:"Metrics,omitempty"`
 	ThresholdMetricID       string               `cbor:"ThresholdMetricId,omitempty"`
+
+	EvaluateLowSampleCountPercentile string               `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
+	EvaluationWindow                 *evaluationWindowCBR `cbor:"EvaluationWindow,omitempty"`
 }
 
 func (h *Handler) putMetricAlarm(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in putMetricAlarmInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -195,9 +193,11 @@ func (h *Handler) putMetricAlarm(w http.ResponseWriter, r *http.Request, body []
 		Tags:                    tagsToMap(in.Tags),
 		Metrics:                 toDriverQueries(in.Metrics),
 		ThresholdMetricID:       in.ThresholdMetricID,
+
+		EvaluateLowSampleCountPercentile: in.EvaluateLowSampleCountPercentile,
 	}
 
-	if err := h.putMetricAlarmCore(r.Context(), &cfg, in.Threshold != nil); err != nil {
+	if err := h.putMetricAlarmCore(r.Context(), &cfg, in.Threshold != nil, in.EvaluationWindow.input()); err != nil {
 		writeDriverErr(w, err)
 		return
 	}
@@ -262,6 +262,10 @@ type metricAlarmCBR struct {
 	InsufficientDataActions    []string             `cbor:"InsufficientDataActions,omitempty"`
 	Metrics                    []metricDataQueryCBR `cbor:"Metrics,omitempty"`
 	ThresholdMetricID          string               `cbor:"ThresholdMetricId,omitempty"`
+
+	EvaluateLowSampleCountPercentile   string               `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
+	EvaluationWindow                   *evaluationWindowCBR `cbor:"EvaluationWindow,omitempty"`
+	AlarmConfigurationUpdatedTimestamp *time.Time           `cbor:"AlarmConfigurationUpdatedTimestamp,omitempty"`
 }
 
 type describeAlarmsOutput struct {
@@ -273,7 +277,7 @@ type describeAlarmsOutput struct {
 func (h *Handler) describeAlarms(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAlarmsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -357,6 +361,9 @@ func toMetricAlarmCBR(a *mondriver.AlarmInfo) metricAlarmCBR {
 		InsufficientDataActions: a.InsufficientDataActions,
 		Metrics:                 toQueriesCBR(a.Metrics),
 		ThresholdMetricID:       a.ThresholdMetricID,
+
+		EvaluateLowSampleCountPercentile: a.EvaluateLowSampleCountPercentile,
+		EvaluationWindow:                 toEvaluationWindowCBR(a.EvaluationWindow),
 	}
 
 	if !a.StateUpdatedTimestamp.IsZero() {
@@ -368,6 +375,8 @@ func toMetricAlarmCBR(a *mondriver.AlarmInfo) metricAlarmCBR {
 		ts := a.StateTransitionedTimestamp.UTC()
 		m.StateTransitionedTimestamp = &ts
 	}
+
+	m.AlarmConfigurationUpdatedTimestamp = optTime(a.AlarmConfigurationUpdatedTimestamp)
 
 	return m
 }
@@ -400,7 +409,7 @@ type deleteAlarmsInput struct {
 func (h *Handler) deleteAlarms(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in deleteAlarmsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -416,7 +425,7 @@ func (h *Handler) deleteAlarms(w http.ResponseWriter, r *http.Request, body []by
 func (h *Handler) setAlarmState(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in setAlarmStateInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 

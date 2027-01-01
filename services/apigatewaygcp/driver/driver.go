@@ -82,12 +82,16 @@ type Operation struct {
 	Done       bool
 	TargetName string // the resource the operation acted on
 	Type       string // create | update | delete
+	// Resource is the resource as the call left it, nil after a delete.
+	Resource *Resource
 }
 
 // APIGateway is the control-plane interface a provider implements. Apis and
 // gateways are flat, project+location-scoped collections; configs are nested
 // under an api, so their verbs carry the parent api id. Deleting an api cascades
 // to its configs.
+//
+//cloudemu:primary
 type APIGateway interface {
 	CreateAPI(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetAPI(ctx context.Context, project, location, id string) (*Resource, error)

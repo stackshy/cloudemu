@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"strconv"
@@ -17,14 +16,17 @@ const formTrue = "true"
 // nodeGroupMemberXML mirrors AWS's NodeGroupMember, the per-node membership
 // record a caller reads to enumerate the primary and replicas of a shard.
 type nodeGroupMemberXML struct {
-	CacheClusterID string `xml:"CacheClusterId"`
-	CacheNodeID    string `xml:"CacheNodeId"`
-	CurrentRole    string `xml:"CurrentRole,omitempty"`
+	CacheClusterID            string       `xml:"CacheClusterId"`
+	CacheNodeID               string       `xml:"CacheNodeId"`
+	ReadEndpoint              *endpointXML `xml:"ReadEndpoint,omitempty"`
+	PreferredAvailabilityZone string       `xml:"PreferredAvailabilityZone,omitempty"`
+	CurrentRole               string       `xml:"CurrentRole,omitempty"`
 }
 
 type nodeGroupXML struct {
 	NodeGroupID      string               `xml:"NodeGroupId"`
 	Status           string               `xml:"Status"`
+	Slots            string               `xml:"Slots,omitempty"`
 	PrimaryEndpoint  *endpointXML         `xml:"PrimaryEndpoint,omitempty"`
 	ReaderEndpoint   *endpointXML         `xml:"ReaderEndpoint,omitempty"`
 	NodeGroupMembers []nodeGroupMemberXML `xml:"NodeGroupMembers>NodeGroupMember,omitempty"`
@@ -39,6 +41,20 @@ type replicationGroupXML struct {
 	MemberClusters     []string       `xml:"MemberClusters>ClusterId,omitempty"`
 	ARN                string         `xml:"ARN,omitempty"`
 	NodeGroups         []nodeGroupXML `xml:"NodeGroups>NodeGroup,omitempty"`
+
+	ClusterEnabled        *bool        `xml:"ClusterEnabled"`
+	ClusterMode           string       `xml:"ClusterMode,omitempty"`
+	MultiAZ               string       `xml:"MultiAZ,omitempty"`
+	ConfigurationEndpoint *endpointXML `xml:"ConfigurationEndpoint,omitempty"`
+	UserGroupIDs          []string     `xml:"UserGroupIds>member,omitempty"`
+
+	AtRestEncryptionEnabled   bool             `xml:"AtRestEncryptionEnabled"`
+	TransitEncryptionEnabled  bool             `xml:"TransitEncryptionEnabled"`
+	AuthTokenEnabled          bool             `xml:"AuthTokenEnabled"`
+	KmsKeyID                  string           `xml:"KmsKeyId,omitempty"`
+	SnapshotRetentionLimit    int              `xml:"SnapshotRetentionLimit"`
+	SnapshotWindow            string           `xml:"SnapshotWindow,omitempty"`
+	LogDeliveryConfigurations []logDeliveryXML `xml:"LogDeliveryConfigurations>LogDeliveryConfiguration"`
 }
 
 type replicationGroupResult struct {
@@ -81,6 +97,7 @@ type decreaseReplicaCountResponse struct {
 }
 
 type replicationGroupsList struct {
+	Marker            string                `xml:"Marker,omitempty"`
 	ReplicationGroups []replicationGroupXML `xml:"ReplicationGroups>ReplicationGroup"`
 }
 
@@ -110,7 +127,19 @@ func (h *Handler) createReplicationGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	rg, err := store.CreateReplicationGroup(r.Context(), cachedriver.ReplicationGroupConfig{
+	shards, err := parseShardParams(r.Form)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	cfg := cachedriver.ReplicationGroupConfig{
+		NumNodeGroups:            shards.numNodeGroups,
+		ReplicasPerNodeGroup:     shards.replicas,
+		NodeGroups:               shards.nodeGroups,
+		ClusterMode:              r.Form.Get("ClusterMode"),
+		MultiAZEnabled:           r.Form.Get("MultiAZEnabled") == formTrue,
+		UserGroupIDs:             awsquery.ListStrings(r.Form, "UserGroupIds.member"),
 		ID:                       r.Form.Get("ReplicationGroupId"),
 		Description:              r.Form.Get("ReplicationGroupDescription"),
 		Engine:                   r.Form.Get("Engine"),
@@ -123,7 +152,15 @@ func (h *Handler) createReplicationGroup(w http.ResponseWriter, r *http.Request)
 		AutomaticFailoverEnabled: r.Form.Get("AutomaticFailoverEnabled") == formTrue,
 		SnapshotName:             r.Form.Get("SnapshotName"),
 		SnapshotArns:             awsquery.ListStrings(r.Form, "SnapshotArns.SnapshotArn"),
-	})
+		Tags:                     parseTags(r.Form),
+	}
+
+	if err = parseRGSettings(r.Form, &cfg); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	rg, err := store.CreateReplicationGroup(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -155,6 +192,12 @@ func (h *Handler) describeReplicationGroups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	groups, marker, err := pageOf(r.Form, groups)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := make([]replicationGroupXML, 0, len(groups))
 	for i := range groups {
 		out = append(out, toReplicationGroupXML(&groups[i]))
@@ -162,21 +205,15 @@ func (h *Handler) describeReplicationGroups(w http.ResponseWriter, r *http.Reque
 
 	awsquery.WriteXMLResponse(w, describeReplicationGroupsResponse{
 		Xmlns:    Namespace,
-		Result:   replicationGroupsList{ReplicationGroups: out},
+		Result:   replicationGroupsList{Marker: marker, ReplicationGroups: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
-}
-
-// rgParameterGroupModifier is the AWS-only call that changes a replication
-// group's parameter group. The portable driver doesn't carry it.
-type rgParameterGroupModifier interface {
-	ModifyReplicationGroupParameterGroup(ctx context.Context, id, name string) (*cachedriver.ReplicationGroup, error)
 }
 
 // modifyRGParameterGroup applies a CacheParameterGroupName change. It writes
 // the error and returns false when the change fails.
 func (h *Handler) modifyRGParameterGroup(w http.ResponseWriter, r *http.Request, id, name string) bool {
-	mod, ok := h.cache.(rgParameterGroupModifier)
+	mod, ok := h.cache.(cachedriver.ReplicationGroupParameterGroupModifier)
 	if !ok {
 		writeUnsupported(w, "replication group parameter groups")
 		return false
@@ -205,6 +242,22 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 
 	id := r.Form.Get("ReplicationGroupId")
 
+	// The settings change is checked before anything is applied, so an invalid
+	// one rejects the whole call as on AWS.
+	change, changed, err := parseRGSettingsChange(r.Form)
+	if chk, can := h.cache.(cachedriver.ReplicationGroupSettingsChecker); err == nil && can {
+		err = chk.CheckReplicationGroupSettings(r.Context(), change)
+	}
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !h.modifyRGUserGroups(w, r, id) {
+		return
+	}
+
 	if pg := r.Form.Get("CacheParameterGroupName"); pg != "" {
 		if !h.modifyRGParameterGroup(w, r, id, pg) {
 			return
@@ -217,6 +270,27 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if changed {
+		if rg, ok = h.modifyRGSettings(w, r, id, change); !ok {
+			return
+		}
+	}
+
+	// Applied last: the earlier changes are the ones that can be rejected, so a
+	// rejected request leaves the description as it was.
+	if desc := r.Form.Get("ReplicationGroupDescription"); desc != "" {
+		mod, supported := h.cache.(cachedriver.ReplicationGroupDescriptionModifier)
+		if !supported {
+			writeUnsupported(w, "replication group descriptions")
+			return
+		}
+
+		if rg, err = mod.ModifyReplicationGroupDescription(r.Context(), id, desc); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	awsquery.WriteXMLResponse(w, modifyReplicationGroupResponse{
 		Xmlns:    Namespace,
 		Result:   replicationGroupResult{ReplicationGroup: toReplicationGroupXML(rg)},
@@ -224,15 +298,15 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// applyReplicaCount is the shared core of Increase/DecreaseReplicaCount. Both
-// carry NewReplicaCount, the desired number of read replicas per node group.
-// The emulator models a single (cluster-mode-disabled) node group, so the total
-// member-cluster count is the primary plus NewReplicaCount. This is the path the
-// Terraform AWS provider uses to scale a replication group's num_cache_clusters
-// (it calls Increase/DecreaseReplicaCount, not ModifyReplicationGroup). When
-// NewReplicaCount is absent (the cluster-mode ReplicaConfiguration path, out of
-// scope), the member count is left unchanged.
-func (h *Handler) applyReplicaCount(w http.ResponseWriter, r *http.Request) (replicationGroupXML, bool) {
+// applyReplicaCount is the shared core of Increase/DecreaseReplicaCount. When
+// the driver can scale replicas per shard (ShardManager) the request is passed
+// through with full validation; otherwise it falls back to resizing the group's
+// total member count.
+func (h *Handler) applyReplicaCount(w http.ResponseWriter, r *http.Request, increase bool) (replicationGroupXML, bool) {
+	if mgr, ok := h.cache.(cachedriver.ShardManager); ok {
+		return applyShardedReplicaCount(w, r, mgr, increase)
+	}
+
 	store, ok := h.replicationGroups()
 	if !ok {
 		writeUnsupported(w, "replication groups")
@@ -249,7 +323,6 @@ func (h *Handler) applyReplicaCount(w http.ResponseWriter, r *http.Request) (rep
 			return replicationGroupXML{}, false
 		}
 
-		// Total member clusters = the primary plus the requested replicas.
 		total = replicas + 1
 	}
 
@@ -263,7 +336,7 @@ func (h *Handler) applyReplicaCount(w http.ResponseWriter, r *http.Request) (rep
 }
 
 func (h *Handler) increaseReplicaCount(w http.ResponseWriter, r *http.Request) {
-	rg, ok := h.applyReplicaCount(w, r)
+	rg, ok := h.applyReplicaCount(w, r, true)
 	if !ok {
 		return
 	}
@@ -276,7 +349,7 @@ func (h *Handler) increaseReplicaCount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) decreaseReplicaCount(w http.ResponseWriter, r *http.Request) {
-	rg, ok := h.applyReplicaCount(w, r)
+	rg, ok := h.applyReplicaCount(w, r, false)
 	if !ok {
 		return
 	}
@@ -370,47 +443,58 @@ func toReplicationGroupXML(rg *cachedriver.ReplicationGroup) replicationGroupXML
 		AutomaticFailover:  rg.AutomaticFailover,
 		MemberClusters:     rg.MemberClusters,
 		ARN:                rg.ARN,
+
+		AtRestEncryptionEnabled:   rg.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled:  rg.TransitEncryptionEnabled,
+		AuthTokenEnabled:          rg.AuthTokenEnabled,
+		KmsKeyID:                  rg.KmsKeyID,
+		SnapshotRetentionLimit:    rg.SnapshotRetentionLimit,
+		SnapshotWindow:            rg.SnapshotWindow,
+		LogDeliveryConfigurations: toLogDeliveryXML(rg.LogDeliveryConfigurations),
 	}
 
-	// The primary endpoint is how a caller reaches the cache at all. It reads
-	// NodeGroups[0].PrimaryEndpoint.Address to build the connection string, so
-	// the node group has to be present even for a single-node group. The reader
-	// endpoint and per-node membership let clients scale reads and enumerate the
-	// group's nodes.
-	if rg.PrimaryAddress != "" {
-		ng := nodeGroupXML{
-			NodeGroupID:      "0001",
-			Status:           rg.Status,
-			PrimaryEndpoint:  &endpointXML{Address: rg.PrimaryAddress, Port: rg.PrimaryPort},
-			NodeGroupMembers: nodeGroupMembers(rg.MemberClusters),
-		}
+	enabled := rg.ClusterEnabled
+	x.ClusterEnabled = &enabled
+	x.ClusterMode = rg.ClusterMode
+	x.MultiAZ = rg.MultiAZ
+	x.UserGroupIDs = rg.UserGroupIDs
 
-		if rg.ReaderAddress != "" {
-			ng.ReaderEndpoint = &endpointXML{Address: rg.ReaderAddress, Port: rg.ReaderPort}
-		}
-
-		x.NodeGroups = []nodeGroupXML{ng}
+	if rg.ConfigurationAddress != "" {
+		x.ConfigurationEndpoint = &endpointXML{Address: rg.ConfigurationAddress, Port: rg.ConfigurationPort}
 	}
+
+	x.NodeGroups = shardsXML(rg)
 
 	return x
 }
 
-// nodeGroupMembers builds the per-node membership list from the group's member
-// cluster ids: the first is the primary and the rest are replicas.
-func nodeGroupMembers(members []string) []nodeGroupMemberXML {
-	out := make([]nodeGroupMemberXML, 0, len(members))
+// shardsXML renders the shards. A cluster-mode-disabled group exposes primary
+// and reader endpoints and each member's role; a cluster-mode-enabled group is
+// addressed through its configuration endpoint and reports each shard's slots.
+func shardsXML(rg *cachedriver.ReplicationGroup) []nodeGroupXML {
+	out := make([]nodeGroupXML, 0, len(rg.NodeGroups))
 
-	for i, id := range members {
-		role := "replica"
-		if i == 0 {
-			role = "primary"
+	for i := range rg.NodeGroups {
+		g := &rg.NodeGroups[i]
+		x := nodeGroupXML{NodeGroupID: g.ID, Status: rg.Status, Slots: g.Slots}
+
+		if !rg.ClusterEnabled && rg.PrimaryAddress != "" {
+			x.PrimaryEndpoint = &endpointXML{Address: rg.PrimaryAddress, Port: rg.PrimaryPort}
+			if rg.ReaderAddress != "" {
+				x.ReaderEndpoint = &endpointXML{Address: rg.ReaderAddress, Port: rg.ReaderPort}
+			}
 		}
 
-		out = append(out, nodeGroupMemberXML{
-			CacheClusterID: id,
-			CacheNodeID:    "0001",
-			CurrentRole:    role,
-		})
+		for _, mem := range g.Members {
+			m := nodeGroupMemberXML{CacheClusterID: mem.ClusterID, CacheNodeID: mem.NodeID, PreferredAvailabilityZone: mem.AvailabilityZone}
+			if !rg.ClusterEnabled {
+				m.CurrentRole = mem.Role
+			}
+
+			x.NodeGroupMembers = append(x.NodeGroupMembers, m)
+		}
+
+		out = append(out, x)
 	}
 
 	return out

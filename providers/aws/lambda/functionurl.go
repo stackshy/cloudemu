@@ -52,7 +52,7 @@ func (m *Mock) CreateFunctionURLConfig(_ context.Context, cfg driver.FunctionURL
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return nil, m.errFunctionNotFound(cfg.FunctionName, "")
 	}
 
 	if err := validateFunctionURLQualifier(&fd, cfg.Qualifier); err != nil {
@@ -103,7 +103,7 @@ func (m *Mock) GetFunctionURLConfig(_ context.Context, functionName, qualifier s
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	cfg, ok := fd.urlConfigs[policyKey(qualifier)]
@@ -132,7 +132,7 @@ func (m *Mock) UpdateFunctionURLConfig(_ context.Context, cfg driver.FunctionURL
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return nil, m.errFunctionNotFound(cfg.FunctionName, "")
 	}
 
 	key := policyKey(cfg.Qualifier)
@@ -171,7 +171,7 @@ func (m *Mock) DeleteFunctionURLConfig(_ context.Context, functionName, qualifie
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
@@ -201,7 +201,7 @@ func (m *Mock) ListFunctionURLConfigs(_ context.Context, functionName string) ([
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	out := make([]driver.FunctionURLConfig, 0, len(fd.urlConfigs))
@@ -236,6 +236,17 @@ func (m *Mock) ResolveFunctionURL(_ context.Context, host string) (*driver.Funct
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "no function url found for host %s", host)
+}
+
+// ResolveFunctionURLRequest is ResolveFunctionURL for one invoke through the
+// URL, stamped with the request time on the provider clock.
+func (m *Mock) ResolveFunctionURLRequest(ctx context.Context, host string) (*driver.FunctionURLRequest, error) {
+	cfg, err := m.ResolveFunctionURL(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.FunctionURLRequest{Config: *cfg, Time: m.opts.Clock.Now().UTC()}, nil
 }
 
 // functionURLHost extracts the lowercase host from a generated FunctionURL

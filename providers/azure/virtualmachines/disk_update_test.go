@@ -2,7 +2,6 @@ package virtualmachines
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -184,7 +183,7 @@ func TestPatchVolumeRules(t *testing.T) {
 	// Growing a Premium SSD past its tier raises the tier to the new baseline,
 	// and a tags replacement keeps the named bookkeeping keys.
 	got, err := m.PatchVolume(ctx, premium, driver.AzureDiskPatch{
-		Size: ptrTo(600), Tags: map[string]string{"team": "x"}, KeepTags: []string{"cloudemu:azureDiskName"},
+		Size: ptrTo(600), Tags: map[string]string{"team": "x", "cloudemu:azureDiskName": "other", "cloudemu:azureRG": "other"},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "P30", got.Tier)
@@ -220,13 +219,13 @@ func TestPatchVolumeOSDiskRules(t *testing.T) {
 	assert.True(t, cerrors.IsInvalidArgument(err), "OS disk to PremiumV2: err = %v, want InvalidArgument", err)
 
 	_, err = m.PatchVolume(ctx, vol.ID, driver.AzureDiskPatch{Size: ptrTo(128)})
-	assertDiskErr(t, err, codeOperationNotAllowed)
+	assertDiskErr(t, err, driver.AzureReasonOperationNotAllowed)
 
 	// Powered off from the guest is still allocated.
 	require.NoError(t, m.PowerOff(ctx, insts[0].ID))
 
 	_, err = m.PatchVolume(ctx, vol.ID, driver.AzureDiskPatch{Size: ptrTo(128)})
-	assertDiskErr(t, err, codeOperationNotAllowed)
+	assertDiskErr(t, err, driver.AzureReasonOperationNotAllowed)
 
 	require.NoError(t, m.Deallocate(ctx, insts[0].ID))
 
@@ -249,7 +248,7 @@ func TestPatchVolumeSASExpires(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.PatchVolume(ctx, vol.ID, driver.AzureDiskPatch{Size: ptrTo(128)})
-	assertDiskErr(t, err, codeResizeWhileActiveSAS)
+	assertDiskErr(t, err, driver.AzureReasonResizeWhileActiveSAS)
 	assert.True(t, cerrors.IsFailedPrecondition(err), "an active-SAS refusal is FailedPrecondition (409)")
 
 	clk.Advance(61 * time.Second)
@@ -261,8 +260,6 @@ func TestPatchVolumeSASExpires(t *testing.T) {
 func assertDiskErr(t *testing.T, err error, code string) {
 	t.Helper()
 
-	var de *driver.AzureDiskError
-	if assert.True(t, errors.As(err, &de), "err = %v, want *driver.AzureDiskError", err) {
-		assert.Equal(t, code, de.Code)
-	}
+	assert.True(t, cerrors.IsFailedPrecondition(err), "err = %v, want FailedPrecondition", err)
+	assert.Equal(t, code, cerrors.ReasonOf(err))
 }

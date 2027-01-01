@@ -3,35 +3,22 @@ package cloudwatch
 // This file holds the CBOR codecs for GetMetricData and
 // DescribeAlarmsForMetric (their logic is in core_metric_data.go), plus
 // DescribeAlarmHistory, EnableAlarmActions/DisableAlarmActions, and the
-// alarm tagging operations. The alarm-action and tag operations use AWS-local
-// optional interfaces so the shared Monitoring interface is unchanged.
+// alarm tagging operations.
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 const statusCodeComplete = "Complete"
-
-// alarmActionsToggler is the AWS-local capability behind
-// EnableAlarmActions / DisableAlarmActions.
-type alarmActionsToggler interface {
-	SetAlarmActionsEnabled(ctx context.Context, names []string, enabled bool) error
-}
-
-// alarmTagger is the AWS-local capability behind the alarm tag operations.
-type alarmTagger interface {
-	AddAlarmTags(ctx context.Context, alarmName string, tags map[string]string) error
-	RemoveAlarmTags(ctx context.Context, alarmName string, keys []string) error
-	AlarmTags(ctx context.Context, alarmName string) (map[string]string, error)
-}
 
 type metricCBRRef struct {
 	Namespace  string         `cbor:"Namespace"`
@@ -73,7 +60,7 @@ type getMetricDataOutput struct {
 func (h *Handler) getMetricData(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in getMetricDataInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -99,7 +86,7 @@ func (h *Handler) getMetricData(w http.ResponseWriter, r *http.Request, body []b
 func (h *Handler) describeAlarmsForMetric(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAlarmsForMetricInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -135,9 +122,6 @@ const alarmHistoryPageSize = 100
 // value) is TimestampDescending, newest-first.
 const scanByAscending = "TimestampAscending"
 
-// historyTypeStateUpdate is the default HistoryItemType for a recorded entry.
-const historyTypeStateUpdate = "StateUpdate"
-
 type alarmHistoryItemCBR struct {
 	AlarmName       string    `cbor:"AlarmName"`
 	Timestamp       time.Time `cbor:"Timestamp"`
@@ -156,7 +140,7 @@ type describeAlarmHistoryOutput struct {
 func (h *Handler) describeAlarmHistory(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAlarmHistoryInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -231,7 +215,7 @@ func pageAlarmHistory(items []alarmHistoryItemCBR, in *describeAlarmHistoryInput
 // historyEntryMatches reports whether an entry passes the HistoryItemType and
 // StartDate/EndDate filters of a DescribeAlarmHistory request.
 func historyEntryMatches(e *mondriver.AlarmHistoryEntry, in *describeAlarmHistoryInput, start, end time.Time) bool {
-	if in.HistoryItemType != "" && historyItemType(e) != in.HistoryItemType {
+	if in.HistoryItemType != "" && e.HistoryItemType != in.HistoryItemType {
 		return false
 	}
 
@@ -259,23 +243,13 @@ func historyItemsToCBR(entries []mondriver.AlarmHistoryEntry) []alarmHistoryItem
 		out = append(out, alarmHistoryItemCBR{
 			AlarmName:       entries[i].AlarmName,
 			Timestamp:       entries[i].Timestamp.UTC(),
-			HistoryItemType: historyItemType(&entries[i]),
+			HistoryItemType: entries[i].HistoryItemType,
 			HistorySummary:  entries[i].Reason,
 			HistoryData:     alarmHistoryData(&entries[i]),
 		})
 	}
 
 	return out
-}
-
-// historyItemType returns the entry's classification, defaulting to StateUpdate
-// for entries recorded before the field existed.
-func historyItemType(e *mondriver.AlarmHistoryEntry) string {
-	if e.HistoryItemType == "" {
-		return historyTypeStateUpdate
-	}
-
-	return e.HistoryItemType
 }
 
 // alarmHistoryData builds the HistoryData JSON of a state change. Reason data
@@ -301,13 +275,13 @@ type alarmNamesInput struct {
 func (h *Handler) setAlarmActionsEnabled(w http.ResponseWriter, r *http.Request, body []byte, enabled bool) {
 	var in alarmNamesInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
-	toggler, ok := h.monitoring.(alarmActionsToggler)
+	toggler, ok := h.monitoring.(mondriver.AlarmActionsToggler)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "alarm actions toggle not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return
 	}
 
@@ -340,35 +314,12 @@ type listTagsForResourceOutput struct {
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in tagResourceInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
-	if name, ok := metricStreamNameFromARN(in.ResourceARN); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
-		if !ok {
-			writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "tagging not supported")
-			return
-		}
-
-		if err := tagger.AddMetricStreamTags(r.Context(), name, tagsToMap(in.Tags)); err != nil {
-			writeDriverErr(w, err)
-			return
-		}
-
-		writeCBORResponse(w, struct{}{})
-
-		return
-	}
-
-	tagger, ok := h.monitoring.(alarmTagger)
-	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "tagging not supported")
-		return
-	}
-
-	if err := tagger.AddAlarmTags(r.Context(), alarmNameFromARN(in.ResourceARN), tagsToMap(in.Tags)); err != nil {
-		writeDriverErr(w, err)
+	if err := h.addResourceTagsByARN(r.Context(), in.ResourceARN, tagsToMap(in.Tags)); err != nil {
+		writeTagRouteErr(w, err)
 		return
 	}
 
@@ -378,35 +329,12 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, body []byt
 func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in untagResourceInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
-	if name, ok := metricStreamNameFromARN(in.ResourceARN); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
-		if !ok {
-			writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "tagging not supported")
-			return
-		}
-
-		if err := tagger.RemoveMetricStreamTags(r.Context(), name, in.TagKeys); err != nil {
-			writeDriverErr(w, err)
-			return
-		}
-
-		writeCBORResponse(w, struct{}{})
-
-		return
-	}
-
-	tagger, ok := h.monitoring.(alarmTagger)
-	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "tagging not supported")
-		return
-	}
-
-	if err := tagger.RemoveAlarmTags(r.Context(), alarmNameFromARN(in.ResourceARN), in.TagKeys); err != nil {
-		writeDriverErr(w, err)
+	if err := h.removeResourceTagsByARN(r.Context(), in.ResourceARN, in.TagKeys); err != nil {
+		writeTagRouteErr(w, err)
 		return
 	}
 
@@ -416,41 +344,28 @@ func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, body []b
 func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in listTagsForResourceInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
-	if name, ok := metricStreamNameFromARN(in.ResourceARN); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
-		if !ok {
-			writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "tagging not supported")
-			return
-		}
-
-		tags, err := tagger.MetricStreamTags(r.Context(), name)
-		if err != nil {
-			writeDriverErr(w, err)
-			return
-		}
-
-		writeCBORResponse(w, listTagsForResourceOutput{Tags: mapToTags(tags)})
-
-		return
-	}
-
-	tagger, ok := h.monitoring.(alarmTagger)
-	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "tagging not supported")
-		return
-	}
-
-	tags, err := tagger.AlarmTags(r.Context(), alarmNameFromARN(in.ResourceARN))
+	tags, err := h.resourceTagsByARN(r.Context(), in.ResourceARN)
 	if err != nil {
-		writeDriverErr(w, err)
+		writeTagRouteErr(w, err)
 		return
 	}
 
 	writeCBORResponse(w, listTagsForResourceOutput{Tags: mapToTags(tags)})
+}
+
+// writeTagRouteErr is the rpc-v2-cbor and JSON counterpart of
+// writeTagRouteQueryErr.
+func writeTagRouteErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, errTaggingUnsupported) {
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, err.Error()))
+		return
+	}
+
+	writeMetricStreamDriverErr(w, err)
 }
 
 // alarmNameFromARN extracts the alarm name from a CloudWatch alarm ARN of the

@@ -3,7 +3,6 @@ package lambda
 import (
 	"context"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -11,6 +10,7 @@ import (
 // DeadLetterConfig, TracingConfig) for a function. When create is true, AWS
 // create-time defaults apply (TracingConfig defaults to {Mode: "PassThrough"});
 // when false, only the non-nil fields are overlaid, leaving the rest unchanged.
+// cfg.Layers is ignored: FunctionConfig.Layers sets the layers.
 // It implements the AWS-only optional interface the Lambda server type-asserts
 // for, keeping these AWS-specific settings off the provider-agnostic Serverless
 // surface.
@@ -22,7 +22,7 @@ func (m *Mock) SetFunctionAWSConfig(_ context.Context, name string, cfg driver.A
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+		return m.errFunctionNotFound(name, "")
 	}
 
 	if create {
@@ -32,7 +32,7 @@ func (m *Mock) SetFunctionAWSConfig(_ context.Context, name string, cfg driver.A
 			TracingConfig:    tracingConfigOrDefault(cfg.TracingConfig),
 			Architectures:    cloneArchitectures(cfg.Architectures),
 			EphemeralStorage: cloneEphemeralStorage(cfg.EphemeralStorage),
-			Layers:           cloneLayers(cfg.Layers),
+			Layers:           fd.awsConfig.Layers,
 		}
 		m.funcs.Set(name, fd)
 
@@ -70,10 +70,6 @@ func overlayAWSConfig(dst *driver.AWSFunctionConfig, cfg driver.AWSFunctionConfi
 	if cfg.EphemeralStorage != nil {
 		dst.EphemeralStorage = cloneEphemeralStorage(cfg.EphemeralStorage)
 	}
-
-	if cfg.Layers != nil {
-		dst.Layers = cloneLayers(cfg.Layers)
-	}
 }
 
 // GetFunctionAWSConfig returns a copy of the stored AWS-only settings for a
@@ -81,15 +77,20 @@ func overlayAWSConfig(dst *driver.AWSFunctionConfig, cfg driver.AWSFunctionConfi
 func (m *Mock) GetFunctionAWSConfig(_ context.Context, name string) (driver.AWSFunctionConfig, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return driver.AWSFunctionConfig{}, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(name, "")
 	}
 
+	return cloneAWSConfig(&fd.awsConfig), nil
+}
+
+// cloneAWSConfig deep-copies a function's AWS-only settings.
+func cloneAWSConfig(c *driver.AWSFunctionConfig) driver.AWSFunctionConfig {
 	return driver.AWSFunctionConfig{
-		VPCConfig:        cloneVPCConfig(fd.awsConfig.VPCConfig),
-		DeadLetterConfig: cloneDeadLetterConfig(fd.awsConfig.DeadLetterConfig),
-		TracingConfig:    cloneTracingConfig(fd.awsConfig.TracingConfig),
-		Architectures:    cloneArchitectures(fd.awsConfig.Architectures),
-		EphemeralStorage: cloneEphemeralStorage(fd.awsConfig.EphemeralStorage),
-		Layers:           cloneLayers(fd.awsConfig.Layers),
-	}, nil
+		VPCConfig:        cloneVPCConfig(c.VPCConfig),
+		DeadLetterConfig: cloneDeadLetterConfig(c.DeadLetterConfig),
+		TracingConfig:    cloneTracingConfig(c.TracingConfig),
+		Architectures:    cloneArchitectures(c.Architectures),
+		EphemeralStorage: cloneEphemeralStorage(c.EphemeralStorage),
+		Layers:           cloneLayers(c.Layers),
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -23,8 +24,8 @@ func NewARM(mgr crdriver.AzureRegistryManager) *ARMHandler {
 	return &ARMHandler{mgr: mgr}
 }
 
-// Matches claims ARM Microsoft.ContainerRegistry/registries paths.
-func (*ARMHandler) Matches(r *http.Request) bool {
+// claims accepts ARM Microsoft.ContainerRegistry/registries paths.
+func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -34,11 +35,16 @@ func (*ARMHandler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceTypeRegistries)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *ARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProviderName, h.claims, resourceTypeRegistries)
+}
+
 // ServeHTTP routes on path shape and method.
 func (h *ARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -61,8 +67,7 @@ func (h *ARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.EqualFold(rp.SubResource, "replications"):
 		h.serveReplication(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"ACR sub-resource not implemented: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "ACR sub-resource not implemented: "+rp.SubResource))
 	}
 }
 
@@ -110,8 +115,9 @@ func (h *ARMHandler) createOrUpdateRegistry(w http.ResponseWriter, r *http.Reque
 	}
 
 	cfg := crdriver.AzureRegistryConfig{
-		Location: body.Location,
-		Tags:     fromPtrTags(body.Tags),
+		Subscription: rp.Subscription,
+		Location:     body.Location,
+		Tags:         fromPtrTags(body.Tags),
 	}
 
 	if body.SKU != nil {
@@ -291,7 +297,7 @@ func identityKeys(m map[string]*armUserAssignedIdentity) []string {
 }
 
 func armMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // createdStatus maps an ARM PUT create-or-replace outcome to its status code:

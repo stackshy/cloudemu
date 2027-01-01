@@ -10,10 +10,8 @@ import (
 
 // errInvalidClassifier is returned when a CreateClassifier/UpdateClassifier
 // request carries none of the four classifier sub-objects.
-var errInvalidClassifier = &driver.APIError{
-	Exception: driver.ExInvalidInput,
-	Err:       cerrors.New(cerrors.InvalidArgument, "exactly one classifier definition must be provided"),
-}
+var errInvalidClassifier = cerrors.NewReason(cerrors.InvalidArgument, driver.ExInvalidInput,
+	"exactly one classifier definition must be provided")
 
 // Glue classifiers are a tagged union of Grok/Json/Csv/Xml on the wire. The
 // emulator stores whichever sub-object is present as an opaque definition keyed

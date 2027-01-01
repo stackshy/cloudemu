@@ -15,6 +15,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -29,7 +30,7 @@ const (
 // a form-encoded POST (or GET with Action) whose SigV4 credential scope names
 // the "monitoring" service.
 func isQueryRequest(r *http.Request) bool {
-	if r.Header.Get(protocolHeader) == protocolValue {
+	if r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol {
 		return false // rpc-v2-cbor, handled elsewhere
 	}
 
@@ -41,16 +42,17 @@ func isQueryRequest(r *http.Request) bool {
 	return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == sigV4Service
 }
 
-// serveQuery handles a CloudWatch query-protocol request.
+// serveQuery handles a CloudWatch query-protocol request whose form Action
+// is action. parseErr is the form parse error cloudwatchOp hit, if any.
 //
-//nolint:gocyclo // first-match dispatch over many CloudWatch query actions.
-func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		writeQueryError(w, http.StatusBadRequest, "MalformedQueryString", err.Error())
+//nolint:gocyclo,funlen // first-match dispatch over many CloudWatch query actions.
+func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action string, parseErr error) {
+	if parseErr != nil {
+		writeQueryDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errMalformedQuery, parseErr.Error()))
 		return
 	}
 
-	switch r.Form.Get("Action") {
+	switch action {
 	case opPutMetricData:
 		h.queryPutMetricData(w, r)
 	case opListMetrics:
@@ -59,6 +61,8 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request) {
 		h.queryGetMetricStatistics(w, r)
 	case opGetMetricData:
 		h.queryGetMetricData(w, r)
+	case opGetMetricWidgetImage:
+		h.queryGetMetricWidgetImage(w, r)
 	case opDescribeAlarmsForMetric:
 		h.queryDescribeAlarmsForMetric(w, r)
 	case opPutMetricAlarm:
@@ -110,7 +114,7 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request) {
 	case opDeleteAnomalyDetector:
 		h.queryDeleteAnomalyDetector(w, r)
 	default:
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "unsupported CloudWatch action: "+r.Form.Get("Action"))
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "unsupported CloudWatch action: "+action))
 	}
 }
 
@@ -169,9 +173,10 @@ func (h *Handler) queryListMetrics(w http.ResponseWriter, r *http.Request) {
 
 func queryListMetricsInput(r *http.Request) listMetricsInput {
 	in := listMetricsInput{
-		Namespace:  r.Form.Get("Namespace"),
-		MetricName: r.Form.Get("MetricName"),
-		NextToken:  r.Form.Get("NextToken"),
+		Namespace:      r.Form.Get("Namespace"),
+		MetricName:     r.Form.Get("MetricName"),
+		NextToken:      r.Form.Get("NextToken"),
+		RecentlyActive: r.Form.Get("RecentlyActive"),
 	}
 
 	// Value is optional on a DimensionFilter, so the list ends at the first
@@ -193,21 +198,22 @@ func queryListMetricsInput(r *http.Request) listMetricsInput {
 func (h *Handler) queryGetMetricStatistics(w http.ResponseWriter, r *http.Request) {
 	in := queryGetMetricStatisticsInput(r)
 
-	res, err := h.getMetricStatisticsCore(r.Context(), &in)
+	stats, err := h.getMetricStatisticsCore(r.Context(), &in)
 	if err != nil {
 		writeQueryDriverErr(w, err)
 		return
 	}
 
-	points := make([]datapointXML, 0, len(res.Datapoints))
-	for _, dp := range res.Datapoints {
+	points := make([]datapointXML, 0, len(stats))
+	for _, dp := range stats {
 		points = append(points, datapointXML{
 			Timestamp: dp.Timestamp.Format(time.RFC3339), SampleCount: dp.SampleCount, Average: dp.Average,
 			Sum: dp.Sum, Minimum: dp.Minimum, Maximum: dp.Maximum, Unit: dp.Unit,
+			ExtendedStatistics: extendedStatisticsXML(dp.ExtendedStatistics),
 		})
 	}
 
-	writeQueryResponse(w, "GetMetricStatisticsResponse", getStatsResultXML{Label: res.Label, Datapoints: points})
+	writeQueryResponse(w, "GetMetricStatisticsResponse", getStatsResultXML{Label: in.MetricName, Datapoints: points})
 }
 
 func queryGetMetricStatisticsInput(r *http.Request) getMetricStatisticsInput {
@@ -217,6 +223,8 @@ func queryGetMetricStatisticsInput(r *http.Request) getMetricStatisticsInput {
 		Statistics: queryStringList(r, "Statistics.member."),
 		Dimensions: dimsToCBR(queryDimensions(r, "Dimensions.member.")),
 		Unit:       r.Form.Get("Unit"),
+
+		ExtendedStatistics: queryStringList(r, "ExtendedStatistics.member."),
 	}
 
 	in.Period, _ = strconv.Atoi(r.Form.Get("Period"))
@@ -251,13 +259,52 @@ func (h *Handler) queryPutMetricAlarm(w http.ResponseWriter, r *http.Request) {
 		Tags:                    queryTagPairs(r, "Tags.member."),
 		Metrics:                 toDriverQueries(queryMetricDataQueries(r, "Metrics")),
 		ThresholdMetricID:       r.Form.Get("ThresholdMetricId"),
-	}, r.Form.Has("Threshold"))
+
+		EvaluateLowSampleCountPercentile: r.Form.Get("EvaluateLowSampleCountPercentile"),
+	}, r.Form.Has("Threshold"), queryEvaluationWindow(r))
 	if err != nil {
 		writeQueryDriverErr(w, err)
 		return
 	}
 
 	writeQueryResponse(w, "PutMetricAlarmResponse", nil)
+}
+
+// Form keys of the EvaluationWindow union.
+const (
+	evaluationWindowKey = "EvaluationWindow"
+	slidingWindowKey    = evaluationWindowKey + ".SlidingWindow"
+	wallClockWindowKey  = evaluationWindowKey + ".WallClockWindow"
+)
+
+// queryEvaluationWindow decodes EvaluationWindow from the form. An empty
+// structure member sends no key of its own, so a member counts as set when any
+// key starts with its name. Nil means no EvaluationWindow key was sent.
+func queryEvaluationWindow(r *http.Request) *evaluationWindowInput {
+	var in *evaluationWindowInput
+
+	for key := range r.Form {
+		if key != evaluationWindowKey && !strings.HasPrefix(key, evaluationWindowKey+".") {
+			continue
+		}
+
+		if in == nil {
+			in = &evaluationWindowInput{}
+		}
+
+		switch {
+		case key == slidingWindowKey || strings.HasPrefix(key, slidingWindowKey+"."):
+			in.sliding = true
+		case key == wallClockWindowKey || strings.HasPrefix(key, wallClockWindowKey+"."):
+			in.wall = true
+		}
+	}
+
+	if in != nil {
+		in.timezone = r.Form.Get(wallClockWindowKey + ".Timezone")
+	}
+
+	return in
 }
 
 // queryDescribeAlarms mirrors the rpc-v2-cbor describeAlarms: it renders the
@@ -339,6 +386,9 @@ func toAlarmMemberXML(a *mondriver.AlarmInfo) alarmMemberXML {
 		InsufficientDataActions: a.InsufficientDataActions,
 		Metrics:                 toQueriesXML(a.Metrics),
 		ThresholdMetricID:       a.ThresholdMetricID,
+
+		EvaluateLowSampleCountPercentile: a.EvaluateLowSampleCountPercentile,
+		EvaluationWindow:                 toEvaluationWindowXML(a.EvaluationWindow),
 	}
 
 	if !a.StateUpdatedTimestamp.IsZero() {
@@ -348,6 +398,8 @@ func toAlarmMemberXML(a *mondriver.AlarmInfo) alarmMemberXML {
 	if !a.StateTransitionedTimestamp.IsZero() {
 		m.StateTransitionedTimestamp = a.StateTransitionedTimestamp.UTC().Format(time.RFC3339)
 	}
+
+	m.AlarmConfigurationUpdatedTimestamp = xmlTime(optTime(a.AlarmConfigurationUpdatedTimestamp))
 
 	return m
 }
@@ -424,9 +476,9 @@ func (h *Handler) queryDeleteAlarms(w http.ResponseWriter, r *http.Request) {
 // backing `aws cloudwatch put-composite-alarm` and the Terraform
 // aws_cloudwatch_composite_alarm resource (both speak the query protocol).
 func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(compositeAlarmStore)
+	store, ok := h.monitoring.(mondriver.CompositeAlarms)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "composite alarms not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "composite alarms not supported"))
 		return
 	}
 
@@ -456,9 +508,9 @@ func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request)
 // setAlarmActionsEnabled, backing `aws cloudwatch enable-alarm-actions` /
 // `disable-alarm-actions`.
 func (h *Handler) querySetAlarmActionsEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
-	toggler, ok := h.monitoring.(alarmActionsToggler)
+	toggler, ok := h.monitoring.(mondriver.AlarmActionsToggler)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "alarm actions toggle not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return
 	}
 
@@ -628,6 +680,35 @@ type datapointXML struct {
 	Minimum     *float64 `xml:"Minimum,omitempty"`
 	Maximum     *float64 `xml:"Maximum,omitempty"`
 	Unit        string   `xml:"Unit,omitempty"`
+
+	ExtendedStatistics []extendedStatisticXML `xml:"ExtendedStatistics>entry,omitempty"`
+}
+
+// extendedStatisticXML is one entry of the Datapoint ExtendedStatistics map.
+type extendedStatisticXML struct {
+	Key   string  `xml:"key"`
+	Value float64 `xml:"value"`
+}
+
+// extendedStatisticsXML renders the map sorted by key for stable output.
+func extendedStatisticsXML(m map[string]float64) []extendedStatisticXML {
+	if len(m) == 0 {
+		return nil
+	}
+
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	out := make([]extendedStatisticXML, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, extendedStatisticXML{Key: k, Value: m[k]})
+	}
+
+	return out
 }
 
 type getStatsResultXML struct {
@@ -668,6 +749,10 @@ type alarmMemberXML struct {
 	InsufficientDataActions    []string             `xml:"InsufficientDataActions>member,omitempty"`
 	Metrics                    []metricDataQueryXML `xml:"Metrics>member,omitempty"`
 	ThresholdMetricID          string               `xml:"ThresholdMetricId,omitempty"`
+
+	EvaluateLowSampleCountPercentile   string               `xml:"EvaluateLowSampleCountPercentile,omitempty"`
+	EvaluationWindow                   *evaluationWindowXML `xml:"EvaluationWindow,omitempty"`
+	AlarmConfigurationUpdatedTimestamp string               `xml:"AlarmConfigurationUpdatedTimestamp,omitempty"`
 }
 
 type compositeAlarmMemberXML struct {
@@ -749,7 +834,7 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 		// result structs carry their own <ActionResult> XMLName.
 		inner, err := xml.Marshal(result)
 		if err != nil {
-			writeQueryError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+			writeQueryDriverErr(w, cerrors.New(cerrors.Internal, err.Error()))
 			return
 		}
 
@@ -765,38 +850,4 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(buf.String()))
-}
-
-func writeQueryError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "text/xml")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`<?xml version="1.0"?><ErrorResponse xmlns="` + queryNamespace +
-		`"><Error><Type>Sender</Type><Code>` + code + `</Code><Message>` + xmlEscape(msg) +
-		`</Message></Error><RequestId>` + queryRequestID + `</RequestId></ErrorResponse>`))
-}
-
-func writeQueryDriverErr(w http.ResponseWriter, err error) {
-	if we, ok := asWireError(err); ok {
-		writeQueryError(w, we.status, we.code, we.msg)
-		return
-	}
-
-	code, status := "InternalFailure", http.StatusInternalServerError
-
-	switch {
-	case cerrors.IsNotFound(err):
-		code, status = "ResourceNotFound", http.StatusNotFound
-	case cerrors.IsInvalidArgument(err):
-		code, status = "InvalidParameterValue", http.StatusBadRequest
-	}
-
-	writeQueryError(w, status, code, err.Error())
-}
-
-func xmlEscape(s string) string {
-	var b strings.Builder
-
-	_ = xml.EscapeText(&b, []byte(s))
-
-	return b.String()
 }

@@ -13,11 +13,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	_ "github.com/lib/pq"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestAuroraPostgresE2E runs the real-user flow against Amazon Aurora
@@ -32,7 +33,7 @@ import (
 // cluster (a deterministic choice), so the client connects with dbname set to
 // the cluster identifier.
 func TestAuroraPostgresE2E(t *testing.T) {
-	eng := postgres.New(55451)
+	eng := postgres.New(rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
 	cloud := cloudemu.NewAWS(config.WithDatabaseEngine(eng))

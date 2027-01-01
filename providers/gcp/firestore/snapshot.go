@@ -4,86 +4,168 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
+// snapshotVersion is the Version every Firestore section records. Restore does
+// not read it: persist.FormatVersion decides which layout a file holds.
+const snapshotVersion = 2
+
 // firestoreSnapshot is the full serialized state of the Firestore mock: every
 // collection keyed by name, each with its config (including composite indexes),
 // documents, TTL/listener configuration, snapshot records, sequence counter,
-// and labels. Documents are keyed by their internal store key so they restore
-// under the same identity.
+// and labels, plus the named databases, the time of the last commit and the
+// admin records. Open transactions are not saved: a restore ends them, and
+// their commit then fails like that of an expired transaction.
 type firestoreSnapshot struct {
+	Version     int                            `json:"version,omitempty"`
 	Collections map[string]*collectionSnapshot `json:"collections,omitempty"`
+	Databases   []string                       `json:"databases,omitempty"`
+	LastCommit  time.Time                      `json:"lastCommit,omitzero"`
+	Admin       *adminSnapshot                 `json:"admin,omitempty"`
 }
 
 type collectionSnapshot struct {
-	Config        driver.TableConfig        `json:"config"`
-	Items         map[string]map[string]any `json:"items,omitempty"`
-	TTLConfig     driver.TTLConfig          `json:"ttlConfig,omitempty"`
-	StreamConfig  driver.StreamConfig       `json:"streamConfig,omitempty"`
-	StreamRecords []driver.StreamRecord     `json:"streamRecords,omitempty"`
-	SeqCounter    int64                     `json:"seqCounter,omitempty"`
-	Labels        map[string]string         `json:"labels,omitempty"`
+	Config        driver.TableConfig    `json:"config"`
+	Documents     documents             `json:"documents,omitempty"`
+	TTLConfig     driver.TTLConfig      `json:"ttlConfig,omitempty"`
+	StreamConfig  driver.StreamConfig   `json:"streamConfig,omitempty"`
+	StreamRecords []driver.StreamRecord `json:"streamRecords,omitempty"`
+	SeqCounter    int64                 `json:"seqCounter,omitempty"`
+	Labels        map[string]string     `json:"labels,omitempty"`
 }
 
-// Snapshot captures every collection's full state as JSON. includeAssets is
+// adminSnapshot is the admin API's resources.
+type adminSnapshot struct {
+	Databases []driver.FirestoreDatabase `json:"databases,omitempty"`
+	Indexes   []driver.FirestoreIndex    `json:"indexes,omitempty"`
+	Fields    []driver.FirestoreField    `json:"fields,omitempty"`
+}
+
+func (a *adminRecords) snapshot() *adminSnapshot {
+	return &adminSnapshot{Databases: under(a.databases, ""), Indexes: under(a.indexes, ""), Fields: under(a.fields, "")}
+}
+
+func (a *adminRecords) restore(snap *adminSnapshot) {
+	if snap == nil {
+		return
+	}
+
+	for i := range snap.Databases {
+		a.databases.Set(snap.Databases[i].Name(), snap.Databases[i])
+	}
+
+	for i := range snap.Indexes {
+		a.indexes.Set(snap.Indexes[i].Name(), snap.Indexes[i])
+	}
+
+	for i := range snap.Fields {
+		a.fields.Set(snap.Fields[i].Name(), snap.Fields[i])
+	}
+}
+
+// Snapshot captures every collection's full state as JSON. IncludeBodies is
 // unused: Firestore documents are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snap := firestoreSnapshot{Collections: make(map[string]*collectionSnapshot, len(m.collections))}
+	snap := firestoreSnapshot{
+		Version:     snapshotVersion,
+		Collections: make(map[string]*collectionSnapshot, len(m.collections)),
+		Databases:   m.databaseList(),
+		LastCommit:  m.lastCommit,
+		Admin:       m.admin.snapshot(),
+	}
 
 	for name, cd := range m.collections {
+		// Writers edit the collection's fields in place, and replace documents
+		// and records whole.
+		cfg, _ := memstore.CloneTree(cd.config).(driver.TableConfig)
+
 		snap.Collections[name] = &collectionSnapshot{
-			Config:        cd.config,
-			Items:         cd.items.All(),
+			Config:        cfg,
+			Documents:     cd.items.All(),
 			TTLConfig:     cd.ttlConfig,
 			StreamConfig:  cd.streamConfig,
-			StreamRecords: cd.streamRecords,
+			StreamRecords: slices.Clip(cd.streamRecords),
 			SeqCounter:    cd.seqCounter.Load(),
-			Labels:        cd.labels,
+			Labels:        maps.Clone(cd.labels),
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
 }
 
 // Restore rebuilds every collection under its original name and document keys,
-// retyping document numbers back into expr.Number so exact decimals survive the
-// round-trip.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// with every value in its original type.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap firestoreSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("firestore: parse snapshot: %w", err)
 	}
 
+	collections := make(map[string]*collectionData, len(snap.Collections))
+
+	for name, cs := range snap.Collections {
+		collections[name] = cs.restore()
+	}
+
+	m.restoreState(&snap, collections)
+
+	return nil
+}
+
+// restoreState installs the restored collections, databases and admin records
+// and ends the open transactions. Commit times never go back, so the later last
+// commit stays.
+func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*collectionData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for name, cs := range snap.Collections {
-		cd := &collectionData{
-			config:        cs.Config,
-			items:         memstore.New[map[string]any](),
-			ttlConfig:     cs.TTLConfig,
-			streamConfig:  cs.StreamConfig,
-			streamRecords: cs.StreamRecords,
-			labels:        cs.Labels,
-		}
-		cd.seqCounter.Store(cs.SeqCounter)
+	if m.databases == nil {
+		m.databases = make(map[string]bool, len(snap.Databases))
+	}
 
-		for key, item := range cs.Items {
-			cd.items.Set(key, expr.RetypeItem(item))
-		}
+	for _, key := range snap.Databases {
+		m.databases[key] = true
+	}
 
+	for name, cd := range collections {
 		m.collections[name] = cd
 	}
 
-	return nil
+	if snap.LastCommit.After(m.lastCommit) {
+		m.lastCommit = snap.LastCommit
+	}
+
+	m.transactions = nil
+	m.admin.restore(snap.Admin)
+}
+
+func (cs *collectionSnapshot) restore() *collectionData {
+	cd := &collectionData{
+		config:        cs.Config,
+		items:         itemindex.NewItems[map[string]any](itemindex.Views(&cs.Config)),
+		ttlConfig:     cs.TTLConfig,
+		streamConfig:  cs.StreamConfig,
+		streamRecords: cs.StreamRecords,
+		labels:        cs.Labels,
+	}
+	cd.seqCounter.Store(cs.SeqCounter)
+
+	for key, item := range cs.Documents {
+		cd.items.Set(key, item)
+	}
+
+	return cd
 }

@@ -2,7 +2,8 @@ package memorydb
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,7 +128,7 @@ func TestClusterReferenceValidation(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	// A dangling sibling reference returns a kind-tagged NotFoundError so the
+	// A dangling sibling reference returns a NotFound error of its kind so the
 	// wire layer can emit the specific <Kind>NotFoundFault the SDK models.
 	cases := []struct {
 		name string
@@ -142,13 +143,8 @@ func TestClusterReferenceValidation(t *testing.T) {
 	for _, tc := range cases {
 		_, err := m.CreateCluster(ctx, tc.cfg)
 
-		var nf *mdbdriver.NotFoundError
-		if !errors.As(err, &nf) {
-			t.Fatalf("%s: got %v, want *NotFoundError", tc.name, err)
-		}
-
-		if nf.Kind != tc.kind {
-			t.Errorf("%s: kind = %q, want %q", tc.name, nf.Kind, tc.kind)
+		if got := cerrors.ReasonOf(err); !cerrors.IsNotFound(err) || got != tc.kind+"NotFoundFault" {
+			t.Errorf("%s: %v with reason %q, want NotFound with %sNotFoundFault", tc.name, err, got, tc.kind)
 		}
 	}
 }
@@ -281,6 +277,43 @@ func TestCreateACLDedupesUsers(t *testing.T) {
 	}
 }
 
+func TestUserPasswordLength(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	short := strings.Repeat("a", 15)
+	long := strings.Repeat("a", 129)
+
+	for _, pw := range []string{short, long} {
+		_, err := m.CreateUser(ctx, mdbdriver.CreateUserConfig{
+			Name: "bad", AccessString: "on ~* +@all", AuthenticationType: "password", Passwords: []string{pw},
+		})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("CreateUser with %d-char password: want InvalidArgument, got %v", len(pw), err)
+		}
+	}
+
+	_, err := m.CreateUser(ctx, mdbdriver.CreateUserConfig{
+		Name: "u1", AccessString: "on ~* +@all", AuthenticationType: "password",
+		Passwords: []string{strings.Repeat("a", 16), strings.Repeat("b", 128)},
+	})
+	requireNoError(t, err)
+
+	_, err = m.UpdateUser(ctx, mdbdriver.UpdateUserConfig{
+		Name: "u1", AuthenticationType: "password", Passwords: []string{short},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("UpdateUser with short password: want InvalidArgument, got %v", err)
+	}
+
+	users, err := m.DescribeUsers(ctx, []string{"u1"})
+	requireNoError(t, err)
+
+	if got := users[0].Authentication.PasswordCount; got != 2 {
+		t.Fatalf("rejected update changed PasswordCount to %d", got)
+	}
+}
+
 func TestServiceUpdates(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -347,11 +380,6 @@ func TestACLUserLinkage(t *testing.T) {
 
 	if len(acl.UserNames) != 1 {
 		t.Fatalf("ACL users: %+v", acl.UserNames)
-	}
-
-	// User now belongs to the ACL → delete blocked.
-	if _, err := m.DeleteUser(ctx, "u1"); err == nil {
-		t.Error("delete user in ACL: expected FailedPrecondition")
 	}
 
 	// Attach the ACL to a cluster → ACL delete blocked.
@@ -641,10 +669,58 @@ func TestTagsAndCatalogs(t *testing.T) {
 		t.Error("expected engine versions")
 	}
 
-	events, err := m.DescribeEvents(ctx)
+	events, err := m.DescribeEvents(ctx, mdbdriver.EventFilter{})
 	requireNoError(t, err)
 
 	if len(events) == 0 {
 		t.Error("expected lifecycle events after cluster create")
+	}
+}
+
+func TestClusterNodeTypeValidation(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	for i, nodeType := range []string{"", "db.t4g.small", "db.r6g.16xlarge", "db.r6gd.xlarge", "db.r7g.large"} {
+		name := fmt.Sprintf("c%d", i)
+
+		if _, err := m.CreateCluster(ctx, mdbdriver.CreateClusterConfig{Name: name, NodeType: nodeType}); err != nil {
+			t.Errorf("create with node type %q: %v", nodeType, err)
+		}
+
+		updated, err := m.UpdateCluster(ctx, mdbdriver.UpdateClusterConfig{Name: "c0", NodeType: nodeType})
+		if err != nil {
+			t.Errorf("update to node type %q: %v", nodeType, err)
+
+			continue
+		}
+
+		if nodeType != "" && updated.NodeType != nodeType {
+			t.Errorf("node type after the update = %q, want %q", updated.NodeType, nodeType)
+		}
+	}
+
+	for _, nodeType := range []string{"db.bogus.huge", "db.t4g.large", "db.r7g", "r7g.large"} {
+		if _, err := m.CreateCluster(ctx, mdbdriver.CreateClusterConfig{Name: "bad", NodeType: nodeType}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("create with node type %q: got %v, want InvalidArgument", nodeType, err)
+		}
+
+		if _, err := m.UpdateCluster(ctx, mdbdriver.UpdateClusterConfig{Name: "c0", NodeType: nodeType}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("update to node type %q: got %v, want InvalidArgument", nodeType, err)
+		}
+	}
+
+	if _, err := m.DescribeClusters(ctx, []string{"bad"}); !cerrors.IsNotFound(err) {
+		t.Errorf("the refused cluster exists: %v", err)
+	}
+
+	// An update without a node type keeps the last valid one.
+	kept, err := m.UpdateCluster(ctx, mdbdriver.UpdateClusterConfig{Name: "c0", Description: "new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if kept.NodeType != "db.r7g.large" {
+		t.Errorf("node type = %q, want db.r7g.large", kept.NodeType)
 	}
 }

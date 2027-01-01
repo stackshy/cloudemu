@@ -7,9 +7,11 @@ import (
 
 	eventarc "cloud.google.com/go/eventarc/apiv1"
 	"cloud.google.com/go/eventarc/apiv1/eventarcpb"
+	"cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -19,7 +21,7 @@ import (
 // never exercised. CreateTrigger(...).Wait() must resolve (not 404, not a
 // missing-@type decode error) and return the created trigger.
 func TestGAPICCreateTriggerWait(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.DriversFrom(cloud))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -29,7 +31,10 @@ func TestGAPICCreateTriggerWait(t *testing.T) {
 	// The trigger below routes to Cloud Run service "svc": DriversFrom wires
 	// the CloudRun driver, so create the service the destination validation
 	// resolves against.
-	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{Name: "svc", Location: "us-central1"}); err != nil {
+	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "svc", Location: "us-central1",
+		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
+	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
 	}
 
@@ -69,5 +74,25 @@ func TestGAPICCreateTriggerWait(t *testing.T) {
 
 	if trig == nil || trig.GetName() == "" {
 		t.Fatalf("Wait returned no trigger: %+v", trig)
+	}
+
+	// GLRO-05 / GAR-02: the delete mints its own operation (it used to reuse
+	// and overwrite "op-<trigger>") and resolves to the deleted Trigger.
+	del, err := client.DeleteTrigger(ctx, &eventarcpb.DeleteTriggerRequest{Name: trig.GetName()})
+	if err != nil {
+		t.Fatalf("DeleteTrigger: %v", err)
+	}
+
+	if del.Name() == op.Name() {
+		t.Fatalf("create and delete share operation name %q", del.Name())
+	}
+
+	gone, err := del.Wait(ctx)
+	if err != nil || gone.GetName() != trig.GetName() {
+		t.Fatalf("delete Wait: trigger=%v err=%v, want the deleted trigger", gone, err)
+	}
+
+	if _, err := client.GetOperation(ctx, &longrunningpb.GetOperationRequest{Name: op.Name()}); err != nil {
+		t.Fatalf("create operation lost after delete: %v", err)
 	}
 }

@@ -17,7 +17,7 @@ import (
 )
 
 // diskVolumeID resolves an ARM disk name to the driver volume behind it.
-func diskVolumeID(t *testing.T, vm *virtualmachines.Mock, name string) string {
+func diskVolumeID(t *testing.T, vm *virtualmachines.API, name string) string {
 	t.Helper()
 
 	vols, err := vm.DescribeVolumes(context.Background(), nil)
@@ -37,7 +37,7 @@ func diskVolumeID(t *testing.T, vm *virtualmachines.Mock, name string) string {
 }
 
 // attachToNewVM starts a VM and attaches the named disk to it at device.
-func attachToNewVM(t *testing.T, vm *virtualmachines.Mock, disk, device string) string {
+func attachToNewVM(t *testing.T, vm *virtualmachines.API, disk, device string) string {
 	t.Helper()
 
 	ctx := context.Background()

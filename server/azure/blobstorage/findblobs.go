@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -12,11 +14,12 @@ import (
 // account level (container == "") and GET
 // /{container}?restype=container&comp=blobs&where=… scoped to one container. It
 // parses the tag-query in ?where, matches live blobs by their index tags, and
-// returns each match with its container, name, and tag set.
-func (h *Handler) findBlobsByTags(w http.ResponseWriter, r *http.Request, container string) {
+// returns each match with its container, name, and tag set. Only the blobs of
+// account ("" for the default account) are searched.
+func (h *Handler) findBlobsByTags(w http.ResponseWriter, r *http.Request, account, container string) {
 	page, ok := h.bucket.(storagedriver.AzureFindBlobsByTags)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "find blobs by tags is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "find blobs by tags is not supported"))
 		return
 	}
 
@@ -24,28 +27,33 @@ func (h *Handler) findBlobsByTags(w http.ResponseWriter, r *http.Request, contai
 
 	whereContainer, match, parseOK := parseTagQuery(where)
 	if !parseOK {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue",
-			"the ?where tag query is malformed or uses an unsupported operator")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue,
+			"the ?where tag query is malformed or uses an unsupported operator"))
 		return
 	}
 
 	// A container-scoped request wins; an account-scoped one may still be narrowed
 	// by an @container term in the query.
 	scope := container
-	if scope == "" {
-		scope = whereContainer
+	if scope == "" && whereContainer != "" {
+		scope = storagedriver.AzureContainerKey(account, whereContainer)
 	}
 
 	blobs, err := page.FindBlobsByTags(r.Context(), scope, match)
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, scope, err)
 		return
 	}
 
 	out := filterBlobsXML{ServiceEndpoint: serviceEndpoint(r), Where: where}
 	for _, b := range blobs {
+		owner, name := storagedriver.SplitAzureContainerKey(b.Container)
+		if owner != account {
+			continue
+		}
+
 		out.Blobs.Blobs = append(out.Blobs.Blobs, filterBlobXML{
-			Name: b.Name, ContainerName: b.Container, Tags: tagSetXML(b.Tags),
+			Name: b.Name, ContainerName: name, Tags: tagSetXML(b.Tags),
 		})
 	}
 

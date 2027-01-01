@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // responseMetadata is the trailing <ResponseMetadata><RequestId/> every query
@@ -33,6 +33,10 @@ func isoTime(t time.Time) string {
 
 // createInput reads a CreateStack form into the service input.
 func createInput(form url.Values) cfn.CreateStackInput {
+	// The SDKs send a whole number; anything else leaves the stack without a
+	// timeout.
+	timeout, _ := strconv.Atoi(form.Get("TimeoutInMinutes"))
+
 	return cfn.CreateStackInput{
 		StackName:    form.Get("StackName"),
 		TemplateBody: form.Get("TemplateBody"),
@@ -42,7 +46,22 @@ func createInput(form url.Values) cfn.CreateStackInput {
 		Capabilities: awsquery.ListStrings(form, "Capabilities.member"),
 
 		NotificationARNs: awsquery.ListStrings(form, "NotificationARNs.member"),
+
+		OnFailure:                   form.Get("OnFailure"),
+		DisableRollback:             formBool(form, "DisableRollback"),
+		EnableTerminationProtection: formBool(form, "EnableTerminationProtection"),
+		RetainExceptOnCreate:        formBool(form, "RetainExceptOnCreate"),
+
+		StackPolicyBody:    form.Get("StackPolicyBody"),
+		StackPolicyURL:     form.Get("StackPolicyURL"),
+		ClientRequestToken: form.Get("ClientRequestToken"),
+		TimeoutInMinutes:   timeout,
 	}
+}
+
+// formBool reads a boolean form field. Absent is false.
+func formBool(form url.Values, key string) bool {
+	return strings.EqualFold(form.Get(key), "true")
 }
 
 func updateInput(form url.Values) cfn.UpdateStackInput {
@@ -54,8 +73,16 @@ func updateInput(form url.Values) cfn.UpdateStackInput {
 		Tags:         parseTags(form),
 		Capabilities: awsquery.ListStrings(form, "Capabilities.member"),
 
-		UsePreviousTemplate: strings.EqualFold(form.Get("UsePreviousTemplate"), "true"),
-		NotificationARNs:    updateNotificationARNs(form),
+		UsePreviousTemplate:  formBool(form, "UsePreviousTemplate"),
+		DisableRollback:      formBool(form, "DisableRollback"),
+		RetainExceptOnCreate: formBool(form, "RetainExceptOnCreate"),
+		NotificationARNs:     updateNotificationARNs(form),
+
+		StackPolicyBody:             form.Get("StackPolicyBody"),
+		StackPolicyURL:              form.Get("StackPolicyURL"),
+		StackPolicyDuringUpdateBody: form.Get("StackPolicyDuringUpdateBody"),
+		StackPolicyDuringUpdateURL:  form.Get("StackPolicyDuringUpdateURL"),
+		ClientRequestToken:          form.Get("ClientRequestToken"),
 	}
 }
 
@@ -181,6 +208,12 @@ type stackXML struct {
 	Tags              []tagXML       `xml:"Tags>member,omitempty"`
 	Capabilities      []string       `xml:"Capabilities>member,omitempty"`
 	NotificationARNs  []string       `xml:"NotificationARNs>member,omitempty"`
+	ChangeSetID       string         `xml:"ChangeSetId,omitempty"`
+
+	EnableTerminationProtection bool   `xml:"EnableTerminationProtection"`
+	RetainExceptOnCreate        bool   `xml:"RetainExceptOnCreate"`
+	DeletionMode                string `xml:"DeletionMode,omitempty"`
+	TimeoutInMinutes            int    `xml:"TimeoutInMinutes,omitempty"`
 }
 
 type describeStacksResponse struct {
@@ -202,6 +235,7 @@ type eventXML struct {
 	Timestamp            string `xml:"Timestamp"`
 	ResourceStatus       string `xml:"ResourceStatus"`
 	ResourceStatusReason string `xml:"ResourceStatusReason,omitempty"`
+	ClientRequestToken   string `xml:"ClientRequestToken,omitempty"`
 }
 
 type describeStackEventsResponse struct {
@@ -300,14 +334,40 @@ type validateTemplateResponse struct {
 	Meta responseMetadata `xml:"ResponseMetadata"`
 }
 
+type parameterDeclarationXML struct {
+	ParameterKey  string  `xml:"ParameterKey"`
+	DefaultValue  *string `xml:"DefaultValue,omitempty"`
+	ParameterType string  `xml:"ParameterType"`
+	NoEcho        bool    `xml:"NoEcho"`
+	Description   string  `xml:"Description,omitempty"`
+}
+
+type getTemplateSummaryResponse struct {
+	XMLName xml.Name `xml:"GetTemplateSummaryResponse"`
+	Xmlns   string   `xml:"xmlns,attr"`
+	Result  struct {
+		Parameters         []parameterDeclarationXML `xml:"Parameters>member"`
+		Description        string                    `xml:"Description,omitempty"`
+		Capabilities       []string                  `xml:"Capabilities>member,omitempty"`
+		CapabilitiesReason string                    `xml:"CapabilitiesReason,omitempty"`
+		ResourceTypes      []string                  `xml:"ResourceTypes>member"`
+		Version            string                    `xml:"Version,omitempty"`
+		DeclaredTransforms []string                  `xml:"DeclaredTransforms>member"`
+	} `xml:"GetTemplateSummaryResult"`
+	Meta responseMetadata `xml:"ResponseMetadata"`
+}
+
 // --- mapping helpers ---
 
 func toStackXML(s *cfn.Stack) stackXML {
 	x := stackXML{
 		StackID: s.ID, StackName: s.Name, Description: s.Description,
 		CreationTime: isoTime(s.CreationTime), LastUpdatedTime: isoTime(s.LastUpdated),
-		StackStatus: s.Status, StackStatusReason: s.StatusReason,
-		Capabilities: s.Capabilities, NotificationARNs: s.NotificationARNs,
+		StackStatus: s.Status, StackStatusReason: s.StatusReason, DisableRollback: s.DisableRollback,
+		Capabilities: s.Capabilities, NotificationARNs: s.NotificationARNs, ChangeSetID: s.ChangeSetID,
+		DeletionTime: isoTime(s.DeletionTime), EnableTerminationProtection: s.EnableTerminationProtection,
+		RetainExceptOnCreate: s.RetainExceptOnCreate, DeletionMode: s.DeletionMode,
+		TimeoutInMinutes: s.TimeoutInMinutes,
 	}
 
 	for _, p := range s.Parameters {

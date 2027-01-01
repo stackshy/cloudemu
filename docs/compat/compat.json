@@ -318,7 +318,33 @@
   },
   {
     "service": "cloudformation",
+    "operation": "CancelUpdateStack",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
     "operation": "ContinueUpdateRollback",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "CreateChangeSet",
     "providers": {
       "aws": {
         "native": "CloudFormation",
@@ -344,7 +370,46 @@
   },
   {
     "service": "cloudformation",
+    "operation": "DeleteChangeSet",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
     "operation": "DeleteStack",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "DescribeAccountLimits",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "DescribeChangeSet",
     "providers": {
       "aws": {
         "native": "CloudFormation",
@@ -396,7 +461,98 @@
   },
   {
     "service": "cloudformation",
+    "operation": "EstimateTemplateCost",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "ExecuteChangeSet",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "GetStackPolicy",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
     "operation": "GetTemplate",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "GetTemplateSummary",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "ListChangeSets",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "ListExports",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "ListImports",
     "providers": {
       "aws": {
         "native": "CloudFormation",
@@ -435,7 +591,46 @@
   },
   {
     "service": "cloudformation",
+    "operation": "RollbackStack",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "SetStackPolicy",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
     "operation": "UpdateStack",
+    "providers": {
+      "aws": {
+        "native": "CloudFormation",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "cloudformation",
+    "operation": "UpdateTerminationProtection",
     "providers": {
       "aws": {
         "native": "CloudFormation",
@@ -5942,6 +6137,200 @@
       }
     },
     "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreateOrUpdatePrivateZone",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreateOrUpdateRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreateOrUpdateVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreatePrivateZoneIfAbsent",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreateRecordSetIfAbsent",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "DeletePrivateZone",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "DeleteRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "DeleteVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "GetPrivateZone",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "GetRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "GetVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListPrivateZones",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListRecordSets",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListRecordSetsByType",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListVirtualNetworkLinks",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "UpdateRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "UpdateVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
   },
   {
     "service": "secrets",

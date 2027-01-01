@@ -6,24 +6,23 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Reserved tag keys the dns driver's ZoneInfo does not model, so they
-// round-trip through the zone's tags: the DNS suffix (dnsName), the
-// human-readable description, and the RFC3339 creation time.
+// round-trip through the zone's tags: the DNS suffix (dnsName) and the
+// human-readable description.
 const (
-	dnsNameTag      = "cloudemu:gcpDnsName"
-	descriptionTag  = "cloudemu:gcpDescription"
-	creationTimeTag = "cloudemu:gcpCreationTime"
+	dnsNameTag     = dnsdriver.GCPDNSNameTag
+	descriptionTag = "cloudemu:gcpDescription"
 )
 
-// reservedTagCount is the number of reserved tags above, used to size the tag
-// map created at zone creation.
-const reservedTagCount = 3
+// reservedTagCount is the number of reserved tags a zone create writes, used to
+// size its tag map.
+const reservedTagCount = 2
 
 // Kind values Cloud DNS stamps on its resources; the SDK tolerates them being
 // absent but real responses carry them, so we mirror the wire faithfully.
@@ -39,6 +38,11 @@ const (
 	kindDNSKeySpec             = "dns#dnsKeySpec"
 	kindPrivateVisibility      = "dns#managedZonePrivateVisibilityConfig"
 	kindVisibilityNetwork      = "dns#managedZonePrivateVisibilityConfigNetwork"
+	kindForwardingConfig       = "dns#managedZoneForwardingConfig"
+	kindForwardingTarget       = "dns#managedZoneForwardingConfigNameServerTarget"
+	kindPeeringConfig          = "dns#managedZonePeeringConfig"
+	kindPeeringTarget          = "dns#managedZonePeeringConfigTargetNetwork"
+	kindCloudLoggingConfig     = "dns#managedZoneCloudLoggingConfig"
 )
 
 // changeStatusDone is the terminal state Cloud DNS reports once a change has
@@ -57,7 +61,7 @@ type managedZoneJSON struct {
 	Name         string            `json:"name"`
 	DNSName      string            `json:"dnsName,omitempty"`
 	Description  string            `json:"description,omitempty"`
-	ID           string            `json:"id,omitempty"`
+	ID           zoneID            `json:"id,omitempty"`
 	Visibility   string            `json:"visibility,omitempty"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	CreationTime string            `json:"creationTime,omitempty"`
@@ -66,6 +70,127 @@ type managedZoneJSON struct {
 	// settings the dns driver models as ZoneInfo.DNSSECConfig/VisibilityNetworks.
 	DnssecConfig            *dnssecConfigJSON            `json:"dnssecConfig,omitempty"`
 	PrivateVisibilityConfig *privateVisibilityConfigJSON `json:"privateVisibilityConfig,omitempty"`
+	ForwardingConfig        *forwardingConfigJSON        `json:"forwardingConfig,omitempty"`
+	PeeringConfig           *peeringConfigJSON           `json:"peeringConfig,omitempty"`
+	CloudLoggingConfig      *cloudLoggingConfigJSON      `json:"cloudLoggingConfig,omitempty"`
+}
+
+// forwardingConfigJSON is the Cloud DNS ManagedZoneForwardingConfig resource.
+type forwardingConfigJSON struct {
+	Kind              string                 `json:"kind,omitempty"`
+	TargetNameServers []forwardingTargetJSON `json:"targetNameServers,omitempty"`
+}
+
+// forwardingTargetJSON is one forwardingConfig.targetNameServers entry.
+type forwardingTargetJSON struct {
+	Kind           string `json:"kind,omitempty"`
+	IPv4Address    string `json:"ipv4Address,omitempty"`
+	ForwardingPath string `json:"forwardingPath,omitempty"`
+}
+
+// peeringConfigJSON is the Cloud DNS ManagedZonePeeringConfig resource.
+type peeringConfigJSON struct {
+	Kind          string             `json:"kind,omitempty"`
+	TargetNetwork *peeringTargetJSON `json:"targetNetwork,omitempty"`
+}
+
+// peeringTargetJSON is peeringConfig.targetNetwork. deactivateTime is output
+// only and set by Cloud DNS when the target network is deleted, so the
+// emulator never sets it.
+type peeringTargetJSON struct {
+	Kind           string `json:"kind,omitempty"`
+	NetworkURL     string `json:"networkUrl,omitempty"`
+	DeactivateTime string `json:"deactivateTime,omitempty"`
+}
+
+// cloudLoggingConfigJSON is the Cloud DNS ManagedZoneCloudLoggingConfig.
+type cloudLoggingConfigJSON struct {
+	Kind          string `json:"kind,omitempty"`
+	EnableLogging bool   `json:"enableLogging,omitempty"`
+}
+
+func forwardingToJSON(c *dnsdriver.ForwardingConfig) *forwardingConfigJSON {
+	if c == nil {
+		return nil
+	}
+
+	out := &forwardingConfigJSON{Kind: kindForwardingConfig}
+	for _, t := range c.TargetNameServers {
+		out.TargetNameServers = append(out.TargetNameServers, forwardingTargetJSON{
+			Kind: kindForwardingTarget, IPv4Address: t.IPv4Address, ForwardingPath: t.ForwardingPath,
+		})
+	}
+
+	return out
+}
+
+func forwardingFromJSON(j *forwardingConfigJSON) *dnsdriver.ForwardingConfig {
+	if j == nil {
+		return nil
+	}
+
+	out := &dnsdriver.ForwardingConfig{}
+	for _, t := range j.TargetNameServers {
+		out.TargetNameServers = append(out.TargetNameServers, dnsdriver.ForwardingTarget{
+			IPv4Address: t.IPv4Address, ForwardingPath: t.ForwardingPath,
+		})
+	}
+
+	return out
+}
+
+func peeringToJSON(c *dnsdriver.PeeringConfig) *peeringConfigJSON {
+	if c == nil {
+		return nil
+	}
+
+	return &peeringConfigJSON{
+		Kind:          kindPeeringConfig,
+		TargetNetwork: &peeringTargetJSON{Kind: kindPeeringTarget, NetworkURL: c.TargetNetworkURL},
+	}
+}
+
+func peeringFromJSON(j *peeringConfigJSON) *dnsdriver.PeeringConfig {
+	if j == nil {
+		return nil
+	}
+
+	out := &dnsdriver.PeeringConfig{}
+	if j.TargetNetwork != nil {
+		out.TargetNetworkURL = j.TargetNetwork.NetworkURL
+	}
+
+	return out
+}
+
+// loggingToJSON always renders cloudLoggingConfig, as Cloud DNS does for every
+// zone (enableLogging is omitted while false).
+func loggingToJSON(c *dnsdriver.CloudLoggingConfig) *cloudLoggingConfigJSON {
+	out := &cloudLoggingConfigJSON{Kind: kindCloudLoggingConfig}
+	if c != nil {
+		out.EnableLogging = c.EnableLogging
+	}
+
+	return out
+}
+
+func loggingFromJSON(j *cloudLoggingConfigJSON) *dnsdriver.CloudLoggingConfig {
+	if j == nil {
+		return nil
+	}
+
+	return &dnsdriver.CloudLoggingConfig{EnableLogging: j.EnableLogging}
+}
+
+// zoneID is the wire form of ManagedZone.id: emitted as a numeric string, but a
+// request body may carry it as a JSON number or a string. Terraform's update
+// sends back the number it read, so decoding must accept both.
+type zoneID string
+
+func (z *zoneID) UnmarshalJSON(b []byte) error {
+	*z = zoneID(strings.Trim(string(b), `"`))
+
+	return nil
 }
 
 // dnssecConfigJSON is the Cloud DNS ManagedZoneDnsSecConfig resource.
@@ -151,8 +276,10 @@ func visibilityToJSON(nets []dnsdriver.VisibilityNetwork) *privateVisibilityConf
 
 // visibilityFromJSON converts a wire privateVisibilityConfig to the driver's
 // visibility-network slice.
+// A present config with no networks yields an empty, non-nil slice so an update
+// clears the zone's networks.
 func visibilityFromJSON(j *privateVisibilityConfigJSON) []dnsdriver.VisibilityNetwork {
-	if j == nil || len(j.Networks) == 0 {
+	if j == nil {
 		return nil
 	}
 
@@ -177,6 +304,8 @@ type resourceRecordSetJSON struct {
 	Type    string   `json:"type"`
 	TTL     int64    `json:"ttl"`
 	Rrdatas []string `json:"rrdatas,omitempty"`
+
+	RoutingPolicy *dnsdriver.RoutingPolicy `json:"routingPolicy,omitempty"`
 }
 
 type resourceRecordSetsListResponse struct {
@@ -202,6 +331,9 @@ type operationJSON struct {
 	Status    string `json:"status,omitempty"`
 	Type      string `json:"type,omitempty"`
 	User      string `json:"user,omitempty"`
+
+	// ZoneContext carries the zone before and after the operation.
+	ZoneContext *zoneContextJSON `json:"zoneContext,omitempty"`
 }
 
 // changeJSON is the Cloud DNS Change resource: a batch of record additions and
@@ -215,18 +347,24 @@ type changeJSON struct {
 	StartTime string                  `json:"startTime,omitempty"`
 }
 
+// visibilityPrivate is the ManagedZone visibility of a private zone.
+const (
+	visibilityPrivate = "private"
+	visibilityPublic  = "public"
+)
+
 // visibilityFor maps the driver's private flag to Cloud DNS visibility.
 func visibilityFor(private bool) string {
 	if private {
-		return "private"
+		return visibilityPrivate
 	}
 
-	return "public"
+	return visibilityPublic
 }
 
 // privateFor is the inverse of visibilityFor.
 func privateFor(visibility string) bool {
-	return visibility == "private"
+	return visibility == visibilityPrivate
 }
 
 // numericID folds the driver's zone-<uuid> id into a stable numeric string,
@@ -251,6 +389,11 @@ func numericID(id string) string {
 	return strconv.FormatUint(n, 10)
 }
 
+// zoneCreationTime is the provider's creation time of the zone.
+func zoneCreationTime(info *dnsdriver.ZoneInfo) string {
+	return info.CreatedAt.UTC().Format(time.RFC3339)
+}
+
 func toManagedZoneJSON(info *dnsdriver.ZoneInfo) managedZoneJSON {
 	// dnsName is the DNS suffix (e.g. "example.com."), which the driver doesn't
 	// model, so it's stashed in a reserved tag at create. Fall back to the zone
@@ -263,16 +406,19 @@ func toManagedZoneJSON(info *dnsdriver.ZoneInfo) managedZoneJSON {
 	return managedZoneJSON{
 		Kind:         kindManagedZone,
 		Name:         info.Name,
-		ID:           numericID(info.ID),
+		ID:           zoneID(numericID(info.ID)),
 		Visibility:   visibilityFor(info.Private),
 		Labels:       stripReservedTags(info.Tags),
 		DNSName:      dnsName,
 		Description:  info.Tags[descriptionTag],
-		CreationTime: info.Tags[creationTimeTag],
+		CreationTime: zoneCreationTime(info),
 		NameServers:  nameServersFor(info.ID),
 
 		DnssecConfig:            dnssecToJSON(info.DNSSECConfig),
 		PrivateVisibilityConfig: visibilityToJSON(info.VisibilityNetworks),
+		ForwardingConfig:        forwardingToJSON(info.ForwardingConfig),
+		PeeringConfig:           peeringToJSON(info.PeeringConfig),
+		CloudLoggingConfig:      loggingToJSON(info.CloudLoggingConfig),
 	}
 }
 
@@ -327,6 +473,12 @@ func stripReservedTags(in map[string]string) map[string]string {
 // apexTTL is the TTL Cloud DNS gives the auto-created apex SOA and NS records.
 const apexTTL = 21600
 
+// Apex record types.
+const (
+	typeNS  = "NS"
+	typeSOA = "SOA"
+)
+
 // apexRecordConfigs returns the SOA and NS record sets Cloud DNS auto-creates at
 // a new zone's apex (dnsName). The NS record advertises the zone's delegation
 // name servers; the SOA names the first of them as primary.
@@ -335,37 +487,38 @@ func apexRecordConfigs(zoneID, dnsName string) []dnsdriver.RecordConfig {
 	soa := ns[0] + " cloud-dns-hostmaster.google.com. 1 21600 3600 259200 300"
 
 	return []dnsdriver.RecordConfig{
-		{ZoneID: zoneID, Name: dnsName, Type: "NS", TTL: apexTTL, Values: ns},
-		{ZoneID: zoneID, Name: dnsName, Type: "SOA", TTL: apexTTL, Values: []string{soa}},
+		{ZoneID: zoneID, Name: dnsName, Type: typeNS, TTL: apexTTL, Values: ns},
+		{ZoneID: zoneID, Name: dnsName, Type: typeSOA, TTL: apexTTL, Values: []string{soa}},
 	}
 }
 
 func toRecordSetJSON(rec *dnsdriver.RecordInfo) resourceRecordSetJSON {
 	return resourceRecordSetJSON{
-		Kind:    kindResourceRecordSet,
-		Name:    rec.Name,
-		Type:    rec.Type,
-		TTL:     int64(rec.TTL),
-		Rrdatas: rec.Values,
+		Kind:          kindResourceRecordSet,
+		Name:          rec.Name,
+		Type:          rec.Type,
+		TTL:           int64(rec.TTL),
+		Rrdatas:       rec.Values,
+		RoutingPolicy: rec.RoutingPolicy,
 	}
 }
 
-// resolveZoneID maps the SDK-facing {managedZone} URL segment to the driver's
-// internal zone id by scanning the zone list. Cloud DNS accepts either the zone
-// name or its numeric id there, so both are matched (the numeric id is the
-// FNV-folded value this handler hands back as ManagedZone.Id). Returns NotFound
-// if no zone matches.
+// resolveZoneID maps the {managedZone} URL segment, a zone name or its numeric
+// id, to the driver's zone id.
 func (h *Handler) resolveZoneID(ctx context.Context, project, nameOrID string) (string, error) {
-	zones, err := h.dns.ListZones(ctx, scope.Scope{Project: project})
+	x, err := h.zones()
 	if err != nil {
 		return "", err
 	}
 
-	for i := range zones {
-		if zones[i].Name == nameOrID || numericID(zones[i].ID) == nameOrID {
-			return zones[i].ID, nil
-		}
+	return x.FindZoneID(ctx, project, nameOrID)
+}
+
+func (h *Handler) zones() (dnsdriver.GCPZones, error) {
+	x, ok := h.dns.(dnsdriver.GCPZones)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "the DNS driver does not support managed zones")
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "managed zone %q not found", nameOrID)
+	return x, nil
 }

@@ -25,6 +25,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -39,14 +40,18 @@ func TestGCSBucketIAMPolicyRoundTrips(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// A fresh bucket reads back an empty-but-valid policy, not an error.
+	// A fresh bucket reads back the GCS default policy, not an error.
 	policy, err := bkt.IAM().Policy(ctx)
 	if err != nil {
 		t.Fatalf("Policy (fresh bucket): %v", err)
 	}
 
-	if roles := policy.Roles(); len(roles) != 0 {
-		t.Fatalf("fresh bucket policy should have no bindings, got %v", roles)
+	if roles := policy.Roles(); len(roles) != 4 {
+		t.Fatalf("fresh bucket policy should carry the 4 legacy default bindings, got %v", roles)
+	}
+
+	if members := policy.Members("roles/storage.legacyBucketOwner"); len(members) != 2 {
+		t.Fatalf("legacyBucketOwner members = %v, want projectEditor + projectOwner", members)
 	}
 
 	initialEtag := policyEtag(t, policy)
@@ -191,7 +196,7 @@ const concurrentSetIAMWriters = 10
 func TestGCSBucketIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 	ctx := context.Background()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(e2eProject))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

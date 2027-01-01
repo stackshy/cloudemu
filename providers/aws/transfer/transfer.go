@@ -31,6 +31,10 @@ type Mock struct {
 	servers *memstore.Store[driver.Server]
 	// users is keyed by "<serverId>/<userName>".
 	users *memstore.Store[driver.User]
+	// accesses is keyed by "<serverId>/<externalId>".
+	accesses *memstore.Store[driver.Access]
+	// workflows is keyed by WorkflowID ("w-<17 chars>").
+	workflows *memstore.Store[driver.Workflow]
 
 	// mu serializes compound read-modify-write mutations that span more than one
 	// store operation (server UserCount bookkeeping on user create/delete, and
@@ -47,10 +51,12 @@ type Mock struct {
 // New creates a new Transfer Family mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		servers: memstore.New[driver.Server](),
-		users:   memstore.New[driver.User](),
-		tags:    map[string]map[string]string{},
-		opts:    opts,
+		servers:   memstore.New[driver.Server](),
+		users:     memstore.New[driver.User](),
+		accesses:  memstore.New[driver.Access](),
+		workflows: memstore.New[driver.Workflow](),
+		tags:      map[string]map[string]string{},
+		opts:      opts,
 	}
 }
 
@@ -66,4 +72,9 @@ func (m *Mock) serverARN(serverID string) string {
 // userARN builds the ARN for a user hosted on a server.
 func (m *Mock) userARN(serverID, userName string) string {
 	return idgen.AWSARN("transfer", m.opts.Region, m.opts.AccountID, "user/"+serverID+"/"+userName)
+}
+
+// workflowARN builds the ARN for a workflow.
+func (m *Mock) workflowARN(workflowID string) string {
+	return idgen.AWSARN("transfer", m.opts.Region, m.opts.AccountID, "workflow/"+workflowID)
 }

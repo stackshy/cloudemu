@@ -3,280 +3,23 @@ package iam
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 1 << 20
-
-// --- Role Definitions ---
-
-// serveRoleDefinitions dispatches PUT/GET/DELETE by verb. id is "" for a
-// collection (list) request.
-func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, scope, id string) {
-	switch r.Method {
-	case http.MethodPut:
-		if id == "" {
-			writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-				"PUT requires a role definition id")
-			return
-		}
-
-		h.createOrUpdateRoleDefinition(w, r, scope, id)
-	case http.MethodGet:
-		if id == "" {
-			h.listRoleDefinitions(w, r, scope)
-			return
-		}
-
-		h.getRoleDefinition(w, r, scope, id)
-	case http.MethodDelete:
-		if id == "" {
-			writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-				"DELETE requires a role definition id")
-			return
-		}
-
-		h.deleteRoleDefinition(w, r, id)
-	default:
-		writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"unsupported verb on roleDefinitions: "+r.Method)
-	}
-}
-
-func (h *Handler) createOrUpdateRoleDefinition(
-	w http.ResponseWriter, r *http.Request, scope, id string,
-) {
-	var in createOrUpdateRoleDefinitionInput
-	if !decodeJSONBody(w, r, &in) {
-		return
-	}
-
-	// Built-in role GUIDs are reserved and immutable: a PUT that reuses one as
-	// the {id} must not silently create a colliding custom role. Real Azure
-	// rejects the write with 409 RoleDefinitionUpdateConflict, mirroring the
-	// guard roleDefinitionExists relies on for assignments.
-	if _, ok := h.builtins[id]; ok {
-		writeARMError(w, http.StatusConflict, "RoleDefinitionUpdateConflict",
-			"the role definition "+id+" is a built-in role and cannot be modified")
-		return
-	}
-
-	props := in.Properties
-	if props.Type == "" {
-		props.Type = "CustomRole"
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339)
-	props.UpdatedOn = now
-
-	// Preserve the original createdOn across updates: a PUT to an existing role
-	// definition is an update, and real Azure keeps the first-create timestamp
-	// in properties.createdOn while advancing updatedOn. Fresh creates fall back
-	// to "now".
-	props.CreatedOn = h.priorCreatedOn(r.Context(), id, now)
-
-	if len(props.AssignableScopes) == 0 {
-		props.AssignableScopes = []string{scope}
-	}
-
-	propsJSON, err := json.Marshal(props)
-	if err != nil {
-		writeARMError(w, http.StatusInternalServerError, "InternalError",
-			"could not encode role definition properties: "+err.Error())
-		return
-	}
-
-	// Upsert: try create first, fall back to delete+create on AlreadyExists
-	// so subsequent PUTs to the same id behave as updates per ARM semantics.
-	//
-	// Caveat: the delete+create dance is not atomic; a concurrent reader
-	// between the two driver calls observes NotFound. The driver lacks an
-	// Update entry point, so this is the simplest workaround. Real ARM does
-	// an atomic upsert.
-	//
-	// Status code: armauthorization roleDefinitions.CreateOrUpdate models
-	// only 201 Created as success (per the Azure REST API spec for this
-	// specific endpoint, unlike e.g. managedClusters which returns 200 on
-	// update). So we always return 201 regardless of create-vs-update.
-	if _, err := h.iam.CreateRole(r.Context(), iamdriver.RoleConfig{
-		Name:                id,
-		AssumeRolePolicyDoc: string(propsJSON),
-		Path:                scope,
-	}); err != nil {
-		if !cerrors.IsAlreadyExists(err) {
-			writeCErr(w, err)
-			return
-		}
-
-		if delErr := h.iam.DeleteRole(r.Context(), id); delErr != nil {
-			writeCErr(w, delErr)
-			return
-		}
-
-		if _, err := h.iam.CreateRole(r.Context(), iamdriver.RoleConfig{
-			Name:                id,
-			AssumeRolePolicyDoc: string(propsJSON),
-			Path:                scope,
-		}); err != nil {
-			writeCErr(w, err)
-			return
-		}
-	}
-
-	writeARMJSON(w, http.StatusCreated,
-		buildRoleDefinitionEnvelope(scope, id, &props))
-}
-
-// priorCreatedOn returns the createdOn timestamp of an already-stored role
-// definition with the given id, or fallback when there is no prior definition
-// (or it carried no timestamp). This keeps the first-create timestamp stable
-// across subsequent update PUTs.
-func (h *Handler) priorCreatedOn(ctx context.Context, id, fallback string) string {
-	existing, err := h.iam.GetRole(ctx, id)
-	if err != nil {
-		return fallback
-	}
-
-	prior, perr := decodeRoleProperties(existing.AssumeRolePolicyDoc)
-	if perr != nil || prior.CreatedOn == "" {
-		return fallback
-	}
-
-	return prior.CreatedOn
-}
-
-func (h *Handler) getRoleDefinition(w http.ResponseWriter, r *http.Request, scope, id string) {
-	// Built-in roles resolve by their fixed GUID at any scope, and are echoed
-	// back rooted at the caller's requested scope (real Azure returns the id at
-	// the scope you queried).
-	if props, ok := h.builtins[id]; ok {
-		writeARMJSON(w, http.StatusOK, buildRoleDefinitionEnvelope(scope, id, &props))
-		return
-	}
-
-	role, err := h.iam.GetRole(r.Context(), id)
-	if err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	scope = role.Path
-
-	props, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
-	if perr != nil {
-		writeARMError(w, http.StatusInternalServerError, "InternalError",
-			"could not decode stored role definition: "+perr.Error())
-		return
-	}
-
-	writeARMJSON(w, http.StatusOK, buildRoleDefinitionEnvelope(scope, id, &props))
-}
-
-func (h *Handler) listRoleDefinitions(w http.ResponseWriter, r *http.Request, scope string) {
-	roles, err := h.iam.ListRoles(r.Context())
-	if err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	out := roleDefinitionList{Value: make([]roleDefinitionEnvelope, 0, len(roles)+len(h.builtins))}
-
-	// Built-in roles are assignable at every scope, so they appear in a list at
-	// any scope, rooted at the caller's requested scope, matching real Azure.
-	for id := range h.builtins {
-		props := h.builtins[id]
-		out.Value = append(out.Value,
-			buildRoleDefinitionEnvelope(scope, id, &props))
-	}
-
-	for i := range roles {
-		role := &roles[i]
-		if !scopeMatches(scope, role.Path) {
-			continue
-		}
-
-		props, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
-		if perr != nil {
-			continue
-		}
-
-		out.Value = append(out.Value,
-			buildRoleDefinitionEnvelope(role.Path, role.Name, &props))
-	}
-
-	writeARMJSON(w, http.StatusOK, out)
-}
-
-// deleteRoleDefinition deletes the role and echoes back the prior resource,
-// matching real Azure semantics (the SDK's RoleDefinitionsClientDeleteResponse
-// carries a RoleDefinition body).
-func (h *Handler) deleteRoleDefinition(w http.ResponseWriter, r *http.Request, id string) {
-	// Built-in roles are platform-managed and cannot be deleted: real Azure
-	// rejects the DELETE with a built-in-protection conflict rather than the
-	// 404 the driver would surface for an unknown custom-role GUID.
-	if _, ok := h.builtins[id]; ok {
-		writeARMError(w, http.StatusConflict, "RoleDefinitionUpdateConflict",
-			"the role definition "+id+" is a built-in role and cannot be deleted")
-		return
-	}
-
-	role, err := h.iam.GetRole(r.Context(), id)
-	if err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	// Referential integrity: real Azure rejects deleting a role definition
-	// that active role assignments still reference (RoleDefinitionHasAssignments),
-	// rather than leaving those assignments dangling.
-	inUse, err := h.iam.RoleAssignmentsForRoleDefinition(r.Context(), id)
-	if err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	if len(inUse) > 0 {
-		msg := fmt.Sprintf("the role definition %s cannot be deleted because %d role assignment(s) still reference it",
-			id, len(inUse))
-		writeARMError(w, http.StatusConflict, "RoleDefinitionHasAssignments", msg)
-
-		return
-	}
-
-	priorScope := role.Path
-
-	priorProps, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
-	if perr != nil {
-		writeARMError(w, http.StatusInternalServerError, "InternalError",
-			"could not decode stored role definition: "+perr.Error())
-		return
-	}
-
-	if err := h.iam.DeleteRole(r.Context(), id); err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	writeARMJSON(w, http.StatusOK,
-		buildRoleDefinitionEnvelope(priorScope, id, &priorProps))
-}
-
-// --- Role Assignments ---
 
 func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, scope, id string) {
 	switch r.Method {
 	case http.MethodPut:
 		if id == "" {
-			writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-				"PUT requires a role assignment id")
+			writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "PUT requires a role assignment id"))
 			return
 		}
 
@@ -290,15 +33,13 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, s
 		h.getRoleAssignment(w, r, scope, id)
 	case http.MethodDelete:
 		if id == "" {
-			writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-				"DELETE requires a role assignment id")
+			writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "DELETE requires a role assignment id"))
 			return
 		}
 
 		h.deleteRoleAssignment(w, r, scope, id)
 	default:
-		writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"unsupported verb on roleAssignments: "+r.Method)
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported verb on roleAssignments: "+r.Method))
 	}
 }
 
@@ -312,80 +53,73 @@ func (h *Handler) createRoleAssignment(
 
 	props := in.Properties
 
-	if props.RoleDefinitionID == "" {
-		writeARMError(w, http.StatusBadRequest, "MissingProperty",
-			"properties.roleDefinitionId is required")
-		return
+	// properties.scope is read-only: the URL decides where the assignment lives.
+	props.Scope = scope
+
+	cfg := &iamdriver.RoleAssignmentConfig{
+		ID:                                 id,
+		RoleDefinitionID:                   props.RoleDefinitionID,
+		PrincipalID:                        props.PrincipalID,
+		PrincipalType:                      props.PrincipalType,
+		Scope:                              props.Scope,
+		Description:                        props.Description,
+		Condition:                          props.Condition,
+		ConditionVersion:                   props.ConditionVersion,
+		DelegatedManagedIdentityResourceID: props.DelegatedManagedIdentityResourceID,
 	}
 
-	if props.PrincipalID == "" {
-		writeARMError(w, http.StatusBadRequest, "MissingProperty",
-			"properties.principalId is required")
-		return
-	}
-
-	if props.Scope == "" {
-		props.Scope = scope
-	}
-
-	// Referential integrity: the roleDefinitionId must resolve to an existing
-	// role definition (a seeded built-in or a custom one). Real Azure rejects a
-	// dangling reference with 400 RoleDefinitionDoesNotExist.
-	if !h.roleDefinitionExists(r.Context(), props.RoleDefinitionID) {
-		writeARMError(w, http.StatusBadRequest, "RoleDefinitionDoesNotExist",
-			"the role definition referenced by roleDefinitionId does not exist: "+props.RoleDefinitionID)
-		return
-	}
-
-	// Re-creating the same assignment GUID, or creating a different GUID for an
-	// already-assigned (principal, role, scope) triple, both conflict in real
-	// Azure with 409 RoleAssignmentExists. CreateRoleAssignment enforces both
-	// invariants atomically under the store's lock.
-	info, err := h.iam.CreateRoleAssignment(r.Context(), azureiam.RoleAssignmentConfig{
-		ID:               id,
-		RoleDefinitionID: props.RoleDefinitionID,
-		PrincipalID:      props.PrincipalID,
-		PrincipalType:    props.PrincipalType,
-		Scope:            props.Scope,
-		Description:      props.Description,
-	})
-	if err != nil {
-		if cerrors.IsAlreadyExists(err) {
-			writeARMError(w, http.StatusConflict, "RoleAssignmentExists", cerrors.Message(err))
-			return
-		}
-
+	if err := h.iam.CheckRoleAssignment(cfg); err != nil {
 		writeCErr(w, err)
-
 		return
 	}
 
-	writeARMJSON(w, http.StatusCreated, buildRoleAssignmentEnvelope(scope, info))
+	if identity, group, missing := h.scopeResourceMissing(r, scope); missing {
+		writeCErr(w, cerrors.New(cerrors.NotFound, scopeNotFoundMessage(identity, group)))
+		return
+	}
+
+	info, created, err := h.iam.PutRoleAssignment(r.Context(), cfg)
+	if err != nil {
+		writeRoleAssignmentPutErr(w, err)
+		return
+	}
+
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+
+	writeARMJSON(w, status, buildRoleAssignmentEnvelope(info))
+}
+
+// roleAssignmentAt returns the role assignment id when at is its own scope.
+func (h *Handler) roleAssignmentAt(ctx context.Context, at, id string) (*iamdriver.RoleAssignmentInfo, error) {
+	info, err := h.iam.GetRoleAssignment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return info, h.iam.CheckRoleAssignmentScope(info, at)
 }
 
 func (h *Handler) getRoleAssignment(w http.ResponseWriter, r *http.Request, scope, id string) {
-	info, err := h.iam.GetRoleAssignment(r.Context(), id)
+	info, err := h.roleAssignmentAt(r.Context(), scope, id)
 	if err != nil {
-		writeARMError(w, http.StatusNotFound, "RoleAssignmentNotFound",
-			"role assignment "+id+" not found")
+		writeCErr(w, err)
 		return
 	}
-	// Rewrite the ID with the requested scope so the SDK round-trips the
-	// caller's path back unchanged.
-	writeARMJSON(w, http.StatusOK, buildRoleAssignmentEnvelope(scope, info))
+
+	writeARMJSON(w, http.StatusOK, buildRoleAssignmentEnvelope(info))
 }
 
-// listRoleAssignments answers GET at collection scope, honoring the real
-// Azure $filter subset cloudemu supports:
+// listRoleAssignments answers GET at collection scope with the documented
+// $filter modes (rest/api/authorization/role-assignments/list-for-scope):
 //
-//   - no filter (or $filter=atScope()): assignments at the queried scope and
-//     its ancestors (permissions inherit downward, so this is the default
-//     real Azure ListForScope narrowing).
-//   - $filter=principalId eq '{guid}': every assignment for that principal,
-//     at, above, or below the queried scope: real Azure widens the match to
-//     the whole scope subtree for a principal-scoped query, so scope
-//     narrowing is skipped unless combined with atScope().
-//   - $filter=atScope() and principalId eq '{guid}': both applied together.
+//   - no filter: assignments at, above or below the scope;
+//   - atScope(): assignments at or above the scope;
+//   - principalId eq '{id}' or assignedTo('{id}'): that principal's
+//     assignments at, above or below the scope (cloudemu has no groups, so
+//     assignedTo matches the principal itself).
 func (h *Handler) listRoleAssignments(w http.ResponseWriter, r *http.Request, scope string) {
 	filter := parseRoleAssignmentFilter(r.URL.Query().Get("$filter"))
 
@@ -400,56 +134,56 @@ func (h *Handler) listRoleAssignments(w http.ResponseWriter, r *http.Request, sc
 	for i := range items {
 		info := &items[i]
 
-		if filter.principalID != "" && info.PrincipalID != filter.principalID {
-			continue
+		if filter.matches(scope, info) {
+			out.Value = append(out.Value, buildRoleAssignmentEnvelope(info))
 		}
-
-		if narrowByScope := filter.principalID == "" || filter.atScope; narrowByScope &&
-			!scopeAssignmentMatches(scope, info.Scope) {
-			continue
-		}
-
-		out.Value = append(out.Value, buildRoleAssignmentEnvelope(info.Scope, info))
 	}
 
 	writeARMJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) deleteRoleAssignment(w http.ResponseWriter, r *http.Request, scope, id string) {
-	info, err := h.iam.DeleteRoleAssignment(r.Context(), id)
-	if err != nil {
-		writeARMError(w, http.StatusNotFound, "RoleAssignmentNotFound",
-			"role assignment "+id+" not found")
+	// Real Azure answers 204 for an assignment that is not there.
+	if _, err := h.roleAssignmentAt(r.Context(), scope, id); err != nil {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
-	writeARMJSON(w, http.StatusOK, buildRoleAssignmentEnvelope(scope, info))
+	info, err := h.iam.DeleteRoleAssignment(r.Context(), id)
+	if err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	writeARMJSON(w, http.StatusOK, buildRoleAssignmentEnvelope(info))
 }
 
 // buildRoleAssignmentEnvelope returns the ARM JSON envelope for a single role
-// assignment, rooted at the given scope (the caller's request scope for
-// create/get/delete, or the assignment's own stored scope when listing).
-func buildRoleAssignmentEnvelope(scope string, info *azureiam.RoleAssignmentInfo) roleAssignmentEnvelope {
+// assignment, rooted at the scope it was created at.
+func buildRoleAssignmentEnvelope(info *iamdriver.RoleAssignmentInfo) roleAssignmentEnvelope {
+	scope := normalizeScope(info.Scope)
+
 	return roleAssignmentEnvelope{
-		ID:   scope + providerSegmentCanonical + roleAssignmentsCanonical + "/" + info.ID,
+		ID:   strings.TrimSuffix(scope, "/") + providerSegmentCanonical + roleAssignmentsCanonical + "/" + info.ID,
 		Name: info.ID,
 		Type: typeRoleAssignment,
 		Properties: roleAssignmentProperties{
-			RoleDefinitionID: info.RoleDefinitionID,
-			PrincipalID:      info.PrincipalID,
-			PrincipalType:    info.PrincipalType,
-			Scope:            info.Scope,
-			Description:      info.Description,
-			CreatedOn:        info.CreatedOn,
-			UpdatedOn:        info.UpdatedOn,
+			RoleDefinitionID:                   info.RoleDefinitionID,
+			PrincipalID:                        info.PrincipalID,
+			PrincipalType:                      info.PrincipalType,
+			Scope:                              scope,
+			Description:                        info.Description,
+			Condition:                          info.Condition,
+			ConditionVersion:                   info.ConditionVersion,
+			DelegatedManagedIdentityResourceID: info.DelegatedManagedIdentityResourceID,
+			CreatedOn:                          info.CreatedOn,
+			UpdatedOn:                          info.UpdatedOn,
 		},
 	}
 }
 
-// roleAssignmentFilter is the parsed subset of a roleAssignments $filter
-// query cloudemu recognizes: atScope() and/or principalId eq '{guid}'. Real
-// Azure's $filter grammar is broader (assignedTo(), roleDefinitionId eq, and
-// OData combinators); this covers the two forms real IaC/SDK callers use most.
+// roleAssignmentFilter is the parsed roleAssignments $filter: atScope() and/or
+// principalId eq '{id}' / assignedTo('{id}').
 type roleAssignmentFilter struct {
 	atScope     bool
 	principalID string
@@ -458,121 +192,74 @@ type roleAssignmentFilter struct {
 func parseRoleAssignmentFilter(raw string) roleAssignmentFilter {
 	var filter roleAssignmentFilter
 
-	for _, clause := range strings.Split(raw, " and ") {
+	for _, clause := range splitODataAnd(raw) {
 		clause = strings.TrimSpace(clause)
+		lower := strings.ToLower(clause)
 
 		switch {
-		case strings.EqualFold(clause, "atScope()"):
+		case lower == "atscope()":
 			filter.atScope = true
-		case strings.HasPrefix(strings.ToLower(clause), "principalid eq "):
+		case strings.HasPrefix(lower, "principalid eq "):
 			filter.principalID = trimODataString(clause[len("principalId eq "):])
+		case strings.HasPrefix(lower, "assignedto(") && strings.HasSuffix(lower, ")"):
+			filter.principalID = trimODataString(clause[len("assignedTo(") : len(clause)-1])
 		}
 	}
 
 	return filter
 }
 
-// trimODataString strips the single or double quotes an OData string literal
-// ('...' or "...") is wrapped in.
-func trimODataString(s string) string {
-	return strings.Trim(strings.TrimSpace(s), `'"`)
-}
-
-// scopeAssignmentMatches reports whether a stored assignment's scope is
-// visible from a query scope. Real Azure RoleAssignments.ListForScope returns
-// assignments AT the queried scope and at all ANCESTOR scopes (permissions
-// inherit downward), never at descendant scopes. An empty or root ("/")
-// query returns everything.
-func scopeAssignmentMatches(query, stored string) bool {
-	return query == "" || query == "/" ||
-		stored == query || strings.HasPrefix(query, stored+"/")
-}
-
-// --- helpers ---
-
-// buildRoleDefinitionEnvelope returns the ARM JSON envelope for a single
-// role definition. props is passed by pointer because the struct is wider
-// than the gocritic hugeParam threshold; the function dereferences once.
-func buildRoleDefinitionEnvelope(
-	scope, id string, props *roleDefinitionProperties,
-) roleDefinitionEnvelope {
-	return roleDefinitionEnvelope{
-		ID:         scope + providerSegmentCanonical + roleDefinitionsCanonical + "/" + id,
-		Name:       id,
-		Type:       typeRoleDefinition,
-		Properties: *props,
-	}
-}
-
-// roleDefinitionExists reports whether roleDefinitionID references a role
-// definition known to this handler: either a seeded built-in or a
-// driver-backed custom role. The id may be relative
-// ("/providers/Microsoft.Authorization/roleDefinitions/{guid}") or fully
-// scope-qualified; only the trailing GUID segment identifies the definition.
-func (h *Handler) roleDefinitionExists(ctx context.Context, roleDefinitionID string) bool {
-	guid := roleDefinitionGUID(roleDefinitionID)
-	if guid == "" {
+func (f roleAssignmentFilter) matches(at string, info *iamdriver.RoleAssignmentInfo) bool {
+	if f.principalID != "" && !strings.EqualFold(info.PrincipalID, f.principalID) {
 		return false
 	}
 
-	if _, ok := h.builtins[guid]; ok {
-		return true
+	stored := normalizeScope(info.Scope)
+
+	if f.atScope {
+		return scope.IDAtOrBelow(at, stored)
 	}
 
-	if _, err := h.iam.GetRole(ctx, guid); err == nil {
-		return true
-	}
-
-	return false
+	return scope.IDAtOrBelow(at, stored) || scope.IDAtOrBelow(stored, at)
 }
 
-// roleDefinitionGUID returns the trailing GUID segment of a roleDefinitionId,
-// i.e. everything after the final "/". A bare id with no slash is returned
-// unchanged.
-func roleDefinitionGUID(roleDefinitionID string) string {
-	trimmed := strings.TrimRight(roleDefinitionID, "/")
-	if idx := strings.LastIndex(trimmed, "/"); idx >= 0 {
-		return trimmed[idx+1:]
+// splitODataAnd splits a $filter on its "and" combinators, ignoring any
+// " and " inside a single-quoted string literal (a role name such as
+// 'Reader and Data Access'). An escaped quote (two single quotes) inside a
+// literal toggles the quote state twice, so escapes need no special case.
+func splitODataAnd(raw string) []string {
+	const sep = " and "
+
+	var (
+		clauses []string
+		start   int
+		quoted  bool
+	)
+
+	for i := 0; i < len(raw); i++ {
+		switch {
+		case raw[i] == '\'':
+			quoted = !quoted
+		case !quoted && i+len(sep) <= len(raw) && strings.EqualFold(raw[i:i+len(sep)], sep):
+			clauses = append(clauses, raw[start:i])
+			start = i + len(sep)
+			i += len(sep) - 1
+		}
 	}
 
-	return trimmed
+	return append(clauses, raw[start:])
 }
 
-// decodeRoleProperties extracts the properties JSON we stashed in
-// AssumeRolePolicyDoc during create. Empty doc returns a zero-value
-// properties struct so listing pre-existing driver roles (created via the
-// portable API rather than this handler) doesn't surface as an error.
-func decodeRoleProperties(doc string) (roleDefinitionProperties, error) {
-	if doc == "" {
-		return roleDefinitionProperties{}, nil
+// trimODataString strips the single or double quotes an OData string literal
+// ('...' or "...") is wrapped in and unescapes each pair of single quotes
+// inside a single-quoted literal to one.
+func trimODataString(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
+		return strings.ReplaceAll(s[1:len(s)-1], "''", "'")
 	}
 
-	var props roleDefinitionProperties
-	if err := json.Unmarshal([]byte(doc), &props); err != nil {
-		return roleDefinitionProperties{}, err
-	}
-
-	return props, nil
-}
-
-// scopeMatches returns true when a stored role's scope is acceptable for a
-// query scope. Empty query returns everything (azure SDK calls this with no
-// scope for "list all in subscription"). Real Azure's RoleDefinitions List
-// returns definitions "applicable at scope and above" (MS Learn:
-// rest/api/authorization/role-definitions/list): the query scope itself or
-// one of its ancestors (management group / subscription / resource group),
-// never a definition scoped only to a descendant resource; that requires
-// the separate atScopeAndBelow $filter, which we don't model.
-func scopeMatches(query, stored string) bool {
-	if query == "" || query == "/" {
-		return true
-	}
-
-	if stored == "" || query == stored {
-		return true
-	}
-
-	return strings.HasPrefix(query, stored+"/")
+	return strings.Trim(s, `'"`)
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -581,35 +268,19 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeARMError(w, http.StatusBadRequest, "InvalidBody",
-			"could not read request body: "+err.Error())
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBody", "could not read request body: "+err.Error()))
 		return false
 	}
 
 	if len(raw) == 0 {
-		writeARMError(w, http.StatusBadRequest, "InvalidBody", "empty request body")
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBody", "empty request body"))
 		return false
 	}
 
 	if err := json.Unmarshal(raw, v); err != nil {
-		writeARMError(w, http.StatusBadRequest, "InvalidBody",
-			"could not parse JSON body: "+err.Error())
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBody", "could not parse JSON body: "+err.Error()))
 		return false
 	}
 
 	return true
-}
-
-// writeCErr maps canonical cloudemu errors to ARM JSON error responses.
-func writeCErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeARMError(w, http.StatusNotFound, "ResourceNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeARMError(w, http.StatusConflict, "ResourceAlreadyExists", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeARMError(w, http.StatusBadRequest, "InvalidArgument", cerrors.Message(err))
-	default:
-		writeARMError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }

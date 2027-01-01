@@ -12,10 +12,9 @@ func resourceGatewayNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "resource gateway %q not found", id)
 }
 
-func cloneResourceGateway(g *driver.ResourceGateway) driver.ResourceGateway {
-	out := *g
-	out.SecurityGroupIDs = append([]string(nil), g.SecurityGroupIDs...)
-	out.SubnetIDs = append([]string(nil), g.SubnetIDs...)
+func (m *Mock) cloneResourceGateway(g *driver.ResourceGateway) driver.ResourceGateway {
+	out := *g.Clone()
+	out.Status = m.observe(g.ID, g.Status)
 
 	return out
 }
@@ -26,7 +25,11 @@ func (m *Mock) CreateResourceGateway(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	id := idgen.GenerateLongID("rg-")
+	id, err := idgen.GenerateLongID("rg-")
+	if err != nil {
+		return nil, err
+	}
+
 	g := &driver.ResourceGateway{
 		ID:                          id,
 		ARN:                         m.arn("resourcegateway/" + id),
@@ -43,8 +46,9 @@ func (m *Mock) CreateResourceGateway(
 	}
 	m.resourceGws.Set(id, g)
 	m.writeTags(g.ARN, in.Tags)
+	m.beginSettle(id)
 
-	out := cloneResourceGateway(g)
+	out := m.cloneResourceGateway(g)
 
 	return &out, nil
 }
@@ -60,7 +64,7 @@ func (m *Mock) GetResourceGateway(_ context.Context, identifier string) (*driver
 		return nil, resourceGatewayNotFound(id)
 	}
 
-	out := cloneResourceGateway(g)
+	out := m.cloneResourceGateway(g)
 
 	return &out, nil
 }
@@ -73,18 +77,22 @@ func (m *Mock) UpdateResourceGateway(
 
 	id := idFromIdentifier(identifier)
 
-	g, ok := m.resourceGws.Get(id)
-	if !ok {
+	var g *driver.ResourceGateway
+
+	if found, _ := m.resourceGws.Mutate(id, func(p **driver.ResourceGateway) error {
+		g = *p
+		if securityGroupIDs != nil {
+			g.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
+		}
+
+		g.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, resourceGatewayNotFound(id)
 	}
 
-	if securityGroupIDs != nil {
-		g.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
-	}
-
-	g.LastUpdatedAt = m.now()
-
-	out := cloneResourceGateway(g)
+	out := m.cloneResourceGateway(g)
 
 	return &out, nil
 }
@@ -99,6 +107,12 @@ func (m *Mock) DeleteResourceGateway(_ context.Context, identifier string) error
 		return resourceGatewayNotFound(id)
 	}
 
+	// A gateway a resource configuration still references cannot be deleted.
+	if m.resourceGatewayInUse(id) {
+		return inUsef("resource gateway %q is in use by a resource configuration", id)
+	}
+
+	m.statusSettle.Clear(id)
 	m.resourceGws.Delete(id)
 
 	return nil
@@ -108,7 +122,7 @@ func (m *Mock) ListResourceGateways(_ context.Context) ([]driver.ResourceGateway
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.resourceGws.All(), cloneResourceGateway), nil
+	return sortedValues(m.resourceGws.All(), m.cloneResourceGateway), nil
 }
 
 // ---- Resource Endpoint Associations (not modeled; empty/no-op) ----

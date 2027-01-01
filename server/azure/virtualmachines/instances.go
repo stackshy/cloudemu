@@ -13,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // armNameTag is the tag key we use to round-trip the ARM resource name
@@ -27,7 +26,10 @@ const armNameTag = "cloudemu:azureName"
 const (
 	diskARMNameTag      = "cloudemu:azureDiskName"
 	diskRGTag           = "cloudemu:azureRG"
+	subTag              = "cloudemu:azureSub" // the subscription a resource was created in
 	diskCreateOptionTag = "cloudemu:createOption"
+	availabilitySetTag  = "cloudemu:availabilitySet"         // the availability set a VM was placed in
+	ppgTag              = "cloudemu:proximityPlacementGroup" // the proximity placement group a VM was placed in
 )
 
 // osDiskDevice is the driver Device marker a materialized OS disk is attached
@@ -43,6 +45,9 @@ const createOptionAttach = "Attach"
 // deleteOptionDelete is the ARM deleteOption that cascades a disk's deletion
 // with its VM (the alternative, "Detach", is the default and leaves the disk).
 const deleteOptionDelete = "Delete"
+
+// deleteOptionDetach is the ARM default deleteOption: the disk outlives the VM.
+const deleteOptionDetach = "Detach"
 
 // URL schemes for building absolute self-referential URLs (async operation
 // status, boot-diagnostics serial log) against the incoming request.
@@ -70,11 +75,8 @@ const (
 	stateTerminated = "terminated"
 )
 
-// ARM PowerState codes (the suffix after "PowerState/") a VM may report.
-const (
-	powerCodeStopped     = "stopped"
-	powerCodeDeallocated = "deallocated"
-)
+// powerCodeDeallocated is the ARM PowerState code of a VM without compute.
+const powerCodeDeallocated = "deallocated"
 
 // createOrUpdate handles PUT virtualMachines/{name}. Maps the ARM JSON body
 // onto an InstanceConfig, calls RunInstances(count=1), and replies with an
@@ -83,7 +85,7 @@ const (
 //nolint:gocritic // rp is a request-scoped value; pointer chain isn't worth the noise
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -93,48 +95,65 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	// A networkProfile must reference NICs that already exist. Real Azure
-	// rejects a VM whose networkProfile points at a missing NIC rather than
-	// silently succeeding.
-	nicRefs, err := h.validateNICs(r.Context(), req.Properties.NetworkProfile)
-	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "NetworkInterfaceNotFound", cerrors.Message(err))
+	if ae := validateVMBody(&req.Properties); ae != nil {
+		azurearm.WriteCErr(w, ae)
 		return
 	}
 
 	cfg := computedriver.InstanceConfig{
-		ImageID:           imageRefToID(req.Properties.StorageProfile),
-		InstanceType:      hardwareSize(req.Properties.HardwareProfile),
-		SubnetID:          firstNicID(req.Properties.NetworkProfile),
-		KeyName:           computerName(req.Properties.OSProfile),
-		UserData:          decodeCustomData(customData(req.Properties.OSProfile)),
-		Tags:              mergeTags(req.Tags, rp.ResourceName),
-		Priority:          req.Properties.Priority,
-		LicenseType:       req.Properties.LicenseType,
-		OSType:            osTypeFromStorage(req.Properties.StorageProfile),
-		Zones:             req.Zones,
-		Region:            req.Location,
-		ResourceGroup:     rp.ResourceGroup,
-		Identity:          toDriverIdentity(req.Identity),
-		Plan:              toDriverPlan(req.Plan),
-		NetworkInterfaces: nicRefs,
+		ImageID:       imageRefToID(req.Properties.StorageProfile),
+		InstanceType:  hardwareSize(req.Properties.HardwareProfile),
+		KeyName:       computerName(req.Properties.OSProfile),
+		ComputerName:  computerName(req.Properties.OSProfile),
+		AdminUsername: adminUsername(req.Properties.OSProfile),
+		UserData:      decodeCustomData(customData(req.Properties.OSProfile)),
+		Tags:          mergeTags(req.Tags, rp.ResourceName, rp.Subscription),
+		Priority:      req.Properties.Priority,
+		LicenseType:   req.Properties.LicenseType,
+		OSType:        osTypeFromStorage(req.Properties.StorageProfile),
+		Zones:         req.Zones,
+		Region:        req.Location,
+		ResourceGroup: rp.ResourceGroup,
+		Identity:      toDriverIdentity(req.Identity),
+		Plan:          toDriverPlan(req.Plan),
+
+		NetworkInterfaceIDs: h.nicIDs(req.Properties.NetworkProfile),
+	}
+
+	if as := req.Properties.AvailabilitySet; as != nil && as.ID != "" {
+		cfg.Tags[availabilitySetTag] = as.ID
+	}
+
+	if ppg := req.Properties.ProximityPlacementGroup; ppg != nil && ppg.ID != "" {
+		cfg.Tags[ppgTag] = ppg.ID
 	}
 
 	// ARM CreateOrUpdate is idempotent: a repeated PUT to the same {rg,name}
 	// updates the VM in place rather than provisioning a duplicate.
 	if existing, findErr := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
 		h.updateExisting(w, r, rp, req, existing, cfg)
+
 		return
 	}
 
+	h.createNew(w, r, rp, req, cfg)
+}
+
+// createNew provisions a VM that does not exist yet: the instance, its OS disk
+// and its data disks, replying 201 with provisioningState Creating.
+//
+//nolint:gocritic // rp/req/cfg are request-scoped values passed once per request
+func (h *Handler) createNew(
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, req vmRequest, cfg computedriver.InstanceConfig,
+) {
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeVMPutErr(w, rp.Subscription, err)
 		return
 	}
 
 	if len(instances) == 0 {
-		azurearm.WriteError(w, http.StatusInternalServerError, "InternalError", "driver returned zero instances")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, "driver returned zero instances"))
 		return
 	}
 
@@ -158,46 +177,6 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
 }
 
-// validateNICs verifies that every NIC referenced by a networkProfile exists,
-// and resolves each reference down to the (resourceGroup, name) pair the
-// driver layer needs to attach the NIC to the VM being created (setting its
-// properties.virtualMachine back-reference). It returns (nil, nil) when no
-// networking driver is wired or the driver does not implement the Azure
-// network-interface surface, so handlers configured without networking keep
-// their previous permissive behavior.
-func (h *Handler) validateNICs(ctx context.Context, np *networkProfile) ([]computedriver.AzureNICRef, error) {
-	if np == nil || len(np.NetworkInterfaces) == 0 || h.net == nil {
-		return nil, nil
-	}
-
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return nil, nil
-	}
-
-	refs := make([]computedriver.AzureNICRef, 0, len(np.NetworkInterfaces))
-
-	for _, nic := range np.NetworkInterfaces {
-		if nic.ID == "" {
-			continue
-		}
-
-		pp, ok := azurearm.ParsePath(nic.ID)
-		if !ok || pp.ResourceName == "" {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed networkInterface id %q", nic.ID)
-		}
-
-		if _, err := svc.GetNetworkInterface(ctx, pp.ResourceGroup, pp.ResourceName); err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"networkProfile references network interface %q which does not exist", pp.ResourceName)
-		}
-
-		refs = append(refs, computedriver.AzureNICRef{ResourceGroup: pp.ResourceGroup, Name: pp.ResourceName})
-	}
-
-	return refs, nil
-}
-
 // updateExisting applies an idempotent CreateOrUpdate to an already-provisioned
 // VM. When the driver supports in-place update (AzureVMController) the existing
 // instance's mutable config is overwritten and its ID preserved; otherwise the
@@ -210,7 +189,7 @@ func (h *Handler) updateExisting(
 ) {
 	if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
 		if err := ctrl.UpdateInstance(r.Context(), existing.ID, cfg); err != nil {
-			azurearm.WriteCErr(w, err)
+			writeVMPutErr(w, rp.Subscription, err)
 			return
 		}
 
@@ -268,11 +247,26 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 
 	// Apply the modeled mutable fields the PATCH supplied (vmSize/tags/identity),
 	// merging into the existing VM rather than replacing its whole config.
+	// osProfile.computerName and osProfile.adminUsername are fixed at create:
+	// PatchInstance refuses a PATCH that changes either one. An explicit empty
+	// string is a change. An omitted field is left alone.
 	if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
 		patch := computedriver.AzureVMPatch{
 			VMSize:   hardwareSize(req.Properties.HardwareProfile),
 			Tags:     req.Tags,
 			Identity: toDriverIdentity(req.Identity),
+		}
+
+		if profile := req.Properties.OSProfile; profile != nil {
+			if profile.computerNameSet {
+				name := profile.ComputerName
+				patch.ComputerName = &name
+			}
+
+			if profile.adminUsernameSet {
+				user := profile.AdminUsername
+				patch.AdminUsername = &user
+			}
 		}
 
 		if err = ctrl.PatchInstance(r.Context(), inst.ID, patch); err != nil {
@@ -350,7 +344,7 @@ func (h *Handler) applyDataDisks(
 	for i := range disks {
 		seen[disks[i].Lun] = true
 
-		if err := h.applyDataDisk(ctx, rp, instanceID, &disks[i], vols, attached); err != nil {
+		if err := h.applyDataDisk(ctx, rp, instanceID, &disks[i], attached); err != nil {
 			return err
 		}
 	}
@@ -370,7 +364,7 @@ func (h *Handler) applyDataDisks(
 //nolint:gocritic // rp is a request-scoped value threaded through the disk apply chain.
 func (h *Handler) applyDataDisk(
 	ctx context.Context, rp azurearm.ResourcePath, instanceID string,
-	d *dataDisk, vols []computedriver.VolumeInfo, attached map[int]string,
+	d *dataDisk, attached map[int]string,
 ) error {
 	if d.ToBeDetached {
 		volID, ok := attached[d.Lun]
@@ -391,7 +385,7 @@ func (h *Handler) applyDataDisk(
 		return h.attachImplicitDataDisk(ctx, rp, instanceID, d, attached)
 	}
 
-	return h.attachExistingDataDisk(ctx, instanceID, d, vols, attached)
+	return h.attachExistingDataDisk(ctx, instanceID, d, attached)
 }
 
 // isImplicitCreateOption reports whether a dataDisk/osDisk createOption
@@ -429,7 +423,8 @@ func (h *Handler) attachImplicitDataDisk(
 	vol, err := h.compute.CreateVolume(ctx, computedriver.VolumeConfig{
 		Size:       d.DiskSizeGB,
 		VolumeType: managedDiskStorageType(d.ManagedDisk),
-		Tags:       diskMaterializeTags(name, rp.ResourceGroup, d.CreateOption),
+		Location:   h.instanceLocation(ctx, instanceID),
+		Tags:       diskMaterializeTags(name, rp.ResourceGroup, rp.Subscription, d.CreateOption),
 	})
 	if err != nil {
 		return err
@@ -455,9 +450,9 @@ func (h *Handler) attachImplicitDataDisk(
 // resolves to "" (an empty/unknown createOption). The attachment's deleteOption
 // is recorded on the disk either way, so a re-declared attachment stays in sync.
 func (h *Handler) attachExistingDataDisk(
-	ctx context.Context, instanceID string, d *dataDisk, vols []computedriver.VolumeInfo, attached map[int]string,
+	ctx context.Context, instanceID string, d *dataDisk, attached map[int]string,
 ) error {
-	volID, err := resolveAttachDiskID(d, vols)
+	volID, err := h.resolveAttachDiskID(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -511,11 +506,15 @@ func managedDiskStorageType(m *managedDiskParameters) string {
 // diskMaterializeTags builds the cloudemu-internal tag set that lets the disks
 // wire handler render a materialized OS/data disk as a Microsoft.Compute/disks
 // resource: its ARM name, resource group, and createOption.
-func diskMaterializeTags(name, resourceGroup, createOption string) map[string]string {
+func diskMaterializeTags(name, resourceGroup, subscription, createOption string) map[string]string {
 	tags := map[string]string{diskARMNameTag: name}
 
 	if resourceGroup != "" {
 		tags[diskRGTag] = resourceGroup
+	}
+
+	if subscription != "" {
+		tags[subTag] = subscription
 	}
 
 	if createOption != "" {
@@ -551,7 +550,7 @@ func (h *Handler) materializeOSDisk(
 		return h.applyDiskDeleteOption(ctx, volID, od.DeleteOption)
 	}
 
-	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, vols)
+	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, h.instanceLocation(ctx, instanceID))
 	if err != nil || volID == "" {
 		return err
 	}
@@ -570,14 +569,14 @@ func (h *Handler) materializeOSDisk(
 //
 //nolint:gocritic // rp is a request-scoped value.
 func (h *Handler) resolveOrCreateOSDisk(
-	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, vols []computedriver.VolumeInfo,
+	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, location string,
 ) (string, error) {
 	if strings.EqualFold(od.CreateOption, createOptionAttach) {
 		if od.ManagedDisk == nil || od.ManagedDisk.ID == "" {
 			return "", cerrors.New(cerrors.InvalidArgument, "osDisk createOption Attach requires managedDisk.id")
 		}
 
-		return resolveManagedDiskVolID(od.ManagedDisk.ID, vols)
+		return h.diskVolID(ctx, od.ManagedDisk.ID)
 	}
 
 	name := od.Name
@@ -593,13 +592,26 @@ func (h *Handler) resolveOrCreateOSDisk(
 	vol, err := h.compute.CreateVolume(ctx, computedriver.VolumeConfig{
 		Size:       od.DiskSizeGB,
 		VolumeType: managedDiskStorageType(od.ManagedDisk),
-		Tags:       diskMaterializeTags(name, rp.ResourceGroup, createOption),
+		Location:   location,
+		Tags:       diskMaterializeTags(name, rp.ResourceGroup, rp.Subscription, createOption),
 	})
 	if err != nil {
 		return "", err
 	}
 
 	return vol.ID, nil
+}
+
+// instanceLocation is the region of instanceID, which the disks a VM
+// materializes share (Azure creates a VM's managed disks in the VM's region).
+// Empty when the instance cannot be read, leaving the disk default.
+func (h *Handler) instanceLocation(ctx context.Context, instanceID string) string {
+	insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil)
+	if err != nil || len(insts) == 0 {
+		return ""
+	}
+
+	return insts[0].Region
 }
 
 // osDiskOf returns the id of the OS disk currently attached to instanceID (the
@@ -667,7 +679,7 @@ func parseLUN(device string) (int, bool) {
 // implicit createOptions (Empty/FromImage/Copy/Restore) are materialized
 // elsewhere (attachImplicitDataDisk), so this resolves them to "" and they are
 // skipped here rather than erroring.
-func resolveAttachDiskID(d *dataDisk, vols []computedriver.VolumeInfo) (string, error) {
+func (h *Handler) resolveAttachDiskID(ctx context.Context, d *dataDisk) (string, error) {
 	if !strings.EqualFold(d.CreateOption, createOptionAttach) {
 		return "", nil
 	}
@@ -677,31 +689,22 @@ func resolveAttachDiskID(d *dataDisk, vols []computedriver.VolumeInfo) (string, 
 			"dataDisk lun %d: createOption Attach requires managedDisk.id", d.Lun)
 	}
 
-	return resolveManagedDiskVolID(d.ManagedDisk.ID, vols)
+	return h.diskVolID(ctx, d.ManagedDisk.ID)
 }
 
-// resolveManagedDiskVolID finds the driver volume backing an ARM managed-disk id
-// (matched by its azureDiskName / azureRG tags). Returns NotFound when no volume
-// carries that name, InvalidArgument when the id is malformed.
-func resolveManagedDiskVolID(managedDiskID string, vols []computedriver.VolumeInfo) (string, error) {
-	pp, ok := azurearm.ParsePath(managedDiskID)
-	if !ok || pp.ResourceName == "" {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed managed disk id %q", managedDiskID)
+// diskVolID returns the driver volume behind an ARM managed disk id.
+func (h *Handler) diskVolID(ctx context.Context, managedDiskID string) (string, error) {
+	disks, ok := h.compute.(computedriver.AzureNamedStorage)
+	if !ok {
+		return "", cerrors.New(cerrors.Unimplemented, "managed disks are not supported by this compute driver")
 	}
 
-	for i := range vols {
-		if tagOr(vols[i].Tags, diskARMNameTag, "") != pp.ResourceName {
-			continue
-		}
-
-		if pp.ResourceGroup != "" && tagOr(vols[i].Tags, diskRGTag, "") != pp.ResourceGroup {
-			continue
-		}
-
-		return vols[i].ID, nil
+	vol, err := disks.DiskByID(ctx, managedDiskID)
+	if err != nil {
+		return "", err
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "managed disk %q not found", pp.ResourceName)
+	return vol.ID, nil
 }
 
 // attachedDataDisks builds the storageProfile.dataDisks response entries for
@@ -825,132 +828,23 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	// TerminateInstances cascades the VM's attached managed disks per each
-	// attachment's deleteOption (recorded as VolumeInfo.DeleteOnTermination):
-	// a "Delete" disk is deleted with the VM, a "Detach" disk is released
-	// (returned to Unattached) rather than left dangling, matching real Azure.
-	if err := h.compute.TerminateInstances(r.Context(), []string{inst.ID}); err != nil {
+	// The delete cascades the VM's attached managed disks per each attachment's
+	// deleteOption (recorded as VolumeInfo.DeleteOnTermination): a "Delete" disk
+	// is deleted with the VM, a "Detach" disk is released (returned to
+	// Unattached) rather than left dangling, matching real Azure. Azure has no
+	// terminated state, so a driver that can remove the VM outright does so;
+	// otherwise the VM is terminated, which findByName already treats as gone.
+	terminate := h.compute.TerminateInstances
+	if del, ok := h.compute.(computedriver.AzureVMDeleter); ok {
+		terminate = del.DeleteInstances
+	}
+
+	if err := terminate(r.Context(), []string{inst.ID}); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "delete-"+rp.ResourceName)
-}
-
-// PurgeResourceGroup terminates every virtual machine, and deletes every
-// virtual machine scale set (via purgeScaleSets), created under the given
-// resource group, backing the resource-group cascade delete. Instances record
-// their group (Instance.ResourceGroup) on the ARM create path, so membership is
-// an exact match. Resource-group comparison is case-insensitive, matching ARM.
-// The subscription is unused (the emulator is single-estate).
-//
-// Real Azure's resource-group delete removes every resource the group contains,
-// including managed disks, regardless of a VM's attachment-scoped deleteOption
-// (which governs VM deletion, not RG deletion). So purgeInstances terminates the
-// VMs first (detaching their disks), then purgeDisks deletes every managed disk
-// recorded under this group: attached-then-detached, "Detach"-option, and
-// standalone disks alike. A disk that lives in a DIFFERENT resource group but was
-// attached to a VM here keeps its own group's tag, so purgeDisks leaves it
-// behind: it survives, detached (Unattached), exactly as real Azure leaves a
-// cross-group disk when its VM's group is deleted.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	var firstErr error
-
-	if err := h.purgeInstances(ctx, resourceGroup); err != nil {
-		firstErr = err
-	}
-
-	if serr := h.purgeScaleSets(ctx, resourceGroup); serr != nil && firstErr == nil {
-		firstErr = serr
-	}
-
-	if derr := h.purgeDisks(ctx, resourceGroup); derr != nil && firstErr == nil {
-		firstErr = derr
-	}
-
-	return firstErr
-}
-
-// purgeDisks deletes every managed disk recorded under the given resource group,
-// the disk half of the RG cascade. It runs after purgeInstances, so any disk
-// still attached has been released (Unattached) and DeleteVolume accepts it; a
-// "Delete"-option disk already removed by TerminateInstances no longer appears in
-// the volume list, so it is not double-deleted. Membership is the disk's recorded
-// group tag (diskRGTag), matching the disks handler, so a cross-group disk is left
-// untouched. Resource-group comparison is case-insensitive, matching ARM.
-func (h *Handler) purgeDisks(ctx context.Context, resourceGroup string) error {
-	vols, err := h.compute.DescribeVolumes(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range vols {
-		if !strings.EqualFold(tagOr(vols[i].Tags, diskRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if derr := h.compute.DeleteVolume(ctx, vols[i].ID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
-// purgeInstances terminates every virtual machine under the given resource
-// group: the VM half of the cascade. TerminateInstances cascades each VM's
-// attached disks per their deleteOption.
-func (h *Handler) purgeInstances(ctx context.Context, resourceGroup string) error {
-	instances, err := h.compute.DescribeInstances(ctx, nil, nil)
-	if err != nil {
-		return err
-	}
-
-	ids := make([]string, 0, len(instances))
-
-	for i := range instances {
-		if strings.EqualFold(instances[i].ResourceGroup, resourceGroup) {
-			ids = append(ids, instances[i].ID)
-		}
-	}
-
-	if len(ids) == 0 {
-		return nil
-	}
-
-	return h.compute.TerminateInstances(ctx, ids)
-}
-
-// purgeScaleSets deletes every virtual machine scale set under the given
-// resource group, so an RG cascade tears down its scale sets too (matching the
-// VM teardown above). A driver that does not implement the scale-set store is a
-// no-op. Resource-group comparison is case-insensitive, matching ARM.
-func (h *Handler) purgeScaleSets(ctx context.Context, resourceGroup string) error {
-	store, ok := h.compute.(scaleSetStore)
-	if !ok {
-		return nil
-	}
-
-	sets, err := store.ListScaleSets(ctx)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range sets {
-		if !strings.EqualFold(sets[i].ResourceGroup, resourceGroup) {
-			continue
-		}
-
-		if derr := store.DeleteScaleSet(ctx, sets[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
+	writeAcceptedAsync(w, r)
 }
 
 // start handles POST virtualMachines/{name}/start.
@@ -1006,7 +900,7 @@ func (h *Handler) powerAction(
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // restart handles POST virtualMachines/{name}/restart.
@@ -1064,7 +958,7 @@ func (h *Handler) powerCycleToRunning(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // generalize handles POST virtualMachines/{name}/generalize. It marks the VM
@@ -1082,16 +976,6 @@ func (h *Handler) generalize(w http.ResponseWriter, r *http.Request, rp azurearm
 	inst, err := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	// Real Azure requires the VM to be stopped or deallocated before it can be
-	// generalized; generalizing a running (or otherwise not-stopped) VM is
-	// rejected with OperationNotAllowed / 409 Conflict.
-	if power := powerCode(inst); power != powerCodeStopped && power != powerCodeDeallocated {
-		azurearm.WriteError(w, http.StatusConflict, "OperationNotAllowed",
-			"the virtual machine must be stopped or deallocated before it can be generalized")
-
 		return
 	}
 
@@ -1122,11 +1006,11 @@ func (h *Handler) capture(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
-	if !inst.Generalized {
-		azurearm.WriteError(w, http.StatusConflict, "OperationNotAllowed",
-			"the virtual machine must be generalized before it can be captured")
-
-		return
+	if actions, ok := h.compute.(computedriver.AzureVMActions); ok {
+		if err = actions.CheckCapture(r.Context(), inst.ID); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, captureResult(inst, rp, req))
@@ -1201,7 +1085,7 @@ func (h *Handler) serialConsoleLog(w http.ResponseWriter, r *http.Request, rp az
 
 	reader, ok := h.compute.(computedriver.ConsoleReader)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "boot diagnostics not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "boot diagnostics not supported"))
 		return
 	}
 
@@ -1246,23 +1130,7 @@ func (h *Handler) lifecycleAction(
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
-}
-
-// writeAcceptedAsync replies 202 Accepted with the Azure-AsyncOperation and
-// Location headers pointing to our operationStatuses endpoint. The Azure SDK
-// poller will GET that URL and observe Succeeded immediately.
-func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, subscription, opID string) {
-	statusURL := requestScheme(r) + "://" + r.Host +
-		"/subscriptions/" + subscription +
-		"/providers/" + providerName +
-		"/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-	w.WriteHeader(http.StatusAccepted)
+	writeAcceptedAsync(w, r)
 }
 
 // findByName looks up a VM by its ARM resource name within a resource group.
@@ -1276,30 +1144,12 @@ func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, subscription, op
 // against a deleted VM's name gets a 404 ResourceNotFound, and a re-PUT of the
 // same name provisions a brand-new VM rather than resurrecting the old one.
 func findByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.Instance, error) {
-	instances, err := c.DescribeInstances(ctx, nil, nil)
-	if err != nil {
-		return nil, err
+	vms, ok := c.(computedriver.AzureNamedVMs)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "lookups by name are not supported by this compute driver")
 	}
 
-	for i := range instances {
-		if instances[i].State == stateTerminated {
-			continue
-		}
-
-		// ARM resource names and resource-group names are case-insensitive, so a
-		// GET/LIST with differently-cased segments must still resolve the VM.
-		if !strings.EqualFold(tagOr(instances[i].Tags, armNameTag, ""), name) {
-			continue
-		}
-
-		if resourceGroup != "" && !strings.EqualFold(instances[i].ResourceGroup, resourceGroup) {
-			continue
-		}
-
-		return &instances[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualMachine %s not found", name)
+	return vms.FindVM(ctx, resourceGroup, name)
 }
 
 // Helpers that map ARM JSON shapes to/from the driver model.
@@ -1326,20 +1176,20 @@ func hardwareSize(p *hardwareProfile) string {
 	return p.VMSize
 }
 
-func firstNicID(n *networkProfile) string {
-	if n == nil || len(n.NetworkInterfaces) == 0 {
-		return ""
-	}
-
-	return n.NetworkInterfaces[0].ID
-}
-
 func computerName(o *osProfile) string {
 	if o == nil {
 		return ""
 	}
 
 	return o.ComputerName
+}
+
+func adminUsername(o *osProfile) string {
+	if o == nil {
+		return ""
+	}
+
+	return o.AdminUsername
 }
 
 func customData(o *osProfile) string {
@@ -1450,7 +1300,7 @@ func osTypeFromStorage(s *storageProfile) string {
 	return s.OSDisk.OSType
 }
 
-func mergeTags(in map[string]string, armName string) map[string]string {
+func mergeTags(in map[string]string, armName, subscription string) map[string]string {
 	out := make(map[string]string, len(in)+1)
 
 	for k, v := range in {
@@ -1458,6 +1308,10 @@ func mergeTags(in map[string]string, armName string) map[string]string {
 	}
 
 	out[armNameTag] = armName
+
+	if subscription != "" {
+		out[subTag] = subscription
+	}
 
 	return out
 }
@@ -1498,7 +1352,52 @@ func (h *Handler) buildVMResponse(
 		resp.Properties.StorageProfile.DataDisks = disks
 	}
 
+	h.fillOSDiskRef(ctx, rp, inst.ID, &resp)
+
 	return resp
+}
+
+// fillOSDiskRef reports the attached OS disk under storageProfile.osDisk (name
+// and managedDisk id/type), as real ARM does. Terraform reads managedDisk.id to
+// delete the OS disk with the VM; without it the disk is left behind.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) fillOSDiskRef(ctx context.Context, rp azurearm.ResourcePath, instanceID string, resp *vmResponse) {
+	vols, err := h.compute.DescribeVolumes(ctx, nil)
+	if err != nil {
+		return
+	}
+
+	for i := range vols {
+		v := &vols[i]
+		if v.AttachedTo != instanceID || v.Device != osDiskDevice {
+			continue
+		}
+
+		if resp.Properties.StorageProfile == nil {
+			resp.Properties.StorageProfile = &storageProfile{}
+		}
+
+		sp := resp.Properties.StorageProfile
+		if sp.OSDisk == nil {
+			sp.OSDisk = &osDisk{}
+		}
+
+		name := tagOr(v.Tags, diskARMNameTag, v.ID)
+		sp.OSDisk.Name = name
+
+		sp.OSDisk.DeleteOption = deleteOptionDetach
+		if v.DeleteOnTermination {
+			sp.OSDisk.DeleteOption = deleteOptionDelete
+		}
+
+		sp.OSDisk.ManagedDisk = &managedDiskParameters{
+			ID:                 azurearm.BuildResourceID(rp.Subscription, tagOr(v.Tags, diskRGTag, rp.ResourceGroup), providerName, "disks", name),
+			StorageAccountType: v.VolumeType,
+		}
+
+		return
+	}
 }
 
 // toVMResponse maps a driver Instance back onto the ARM JSON shape.
@@ -1531,11 +1430,16 @@ func toVMResponse(inst *computedriver.Instance, rp azurearm.ResourcePath, req vm
 			InstanceView: &instanceView{
 				Statuses: []instanceViewStatus{
 					provisioningStatus(provisioningState),
-					{Code: "PowerState/" + powerCode(inst), Level: "Info", DisplayStatus: powerDisplay(inst)},
+					{Code: "PowerState/" + powerCode(inst), Level: statusLevelInfo, DisplayStatus: powerDisplay(inst)},
 				},
 			},
 		},
 	}
+}
+
+// succeededStatus is the instanceView ProvisioningState/succeeded status line.
+func succeededStatus() instanceViewStatus {
+	return instanceViewStatus{Code: "ProvisioningState/succeeded", Level: statusLevelInfo, DisplayStatus: displayProvisioningSucceeded}
 }
 
 // provisioningStatus renders the instanceView ProvisioningState status line for
@@ -1543,7 +1447,7 @@ func toVMResponse(inst *computedriver.Instance, rp azurearm.ResourcePath, req vm
 func provisioningStatus(state string) instanceViewStatus {
 	return instanceViewStatus{
 		Code:          "ProvisioningState/" + strings.ToLower(state),
-		Level:         "Info",
+		Level:         statusLevelInfo,
 		DisplayStatus: "Provisioning " + strings.ToLower(state),
 	}
 }
@@ -1584,7 +1488,7 @@ func stripInternalTags(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 
 	for k, v := range in {
-		if k == armNameTag {
+		if k == armNameTag || k == subTag || k == availabilitySetTag || k == ppgTag {
 			continue
 		}
 
@@ -1639,8 +1543,8 @@ func toInstanceView(inst *computedriver.Instance) instanceViewResponse {
 		Disks:            []diskInstanceView{{Name: "osdisk"}},
 		HyperVGeneration: "V1",
 		Statuses: []instanceViewStatus{
-			{Code: "ProvisioningState/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded"},
-			{Code: "PowerState/" + powerCode(inst), Level: "Info", DisplayStatus: powerDisplay(inst)},
+			succeededStatus(),
+			{Code: "PowerState/" + powerCode(inst), Level: statusLevelInfo, DisplayStatus: powerDisplay(inst)},
 		},
 	}
 }

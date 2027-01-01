@@ -7,18 +7,18 @@ import (
 	"context"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	rgta "github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi"
 	rgtatypes "github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -351,6 +351,33 @@ func TestSDKResourceGroupsTaggingTypeFilterAndPaging(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("more than 20 ARNs is rejected", func(t *testing.T) {
+		arns := make([]string, 21)
+		for i := range arns {
+			arns[i] = "arn:aws:s3:::cap-bucket-" + strconv.Itoa(i)
+		}
+
+		_, err := client.TagResources(ctx, &rgta.TagResourcesInput{
+			ResourceARNList: arns,
+			Tags:            map[string]string{"k": "v"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "ValidationException")
+
+		_, err = client.UntagResources(ctx, &rgta.UntagResourcesInput{
+			ResourceARNList: arns,
+			TagKeys:         []string{"k"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "ValidationException")
+
+		_, err = client.TagResources(ctx, &rgta.TagResourcesInput{
+			ResourceARNList: arns[:20],
+			Tags:            map[string]string{"k": "v"},
+		})
+		require.NoError(t, err, "20 is the cap, not past it")
+	})
+
 	t.Run("ResourcesPerPage + PaginationToken (F4)", func(t *testing.T) {
 		total := len(mustGetAll(ctx, t, client))
 		require.GreaterOrEqual(t, total, 5, "need several resources to page")
@@ -408,13 +435,7 @@ func arnSet(list []rgtatypes.ResourceTagMapping) []string {
 func newRGTAClient(t *testing.T, baseURL string) *rgta.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("k", "s", "")),
-	)
-	if err != nil {
-		t.Fatalf("awsconfig: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "k", "s", "")
 
 	return rgta.NewFromConfig(cfg, func(o *rgta.Options) {
 		o.BaseEndpoint = aws.String(baseURL)
@@ -427,4 +448,52 @@ func tagsToMap(tags []rgtatypes.Tag) map[string]string {
 		out[aws.ToString(t.Key)] = aws.ToString(t.Value)
 	}
 	return out
+}
+
+// TestSDKTagResourcesRefusedTags: a tag that EC2 refuses fails the resource with
+// the message about the tag, not one about the ARN.
+func TestSDKTagResourcesRefusedTags(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewAWS()
+
+	vpc, err := cloud.VPC.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	require.NoError(t, err)
+
+	insts, err := cloud.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-1", InstanceType: "t3.micro"}, 1)
+	require.NoError(t, err)
+
+	full := map[string]string{}
+	for i := range 50 {
+		full["k"+strconv.Itoa(i)] = "v"
+	}
+
+	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	client := newRGTAClient(t, ts.URL)
+
+	for _, arn := range []string{
+		"arn:aws:ec2:us-east-1:123456789012:instance/" + insts[0].ID,
+		"arn:aws:ec2:us-east-1:123456789012:vpc/" + vpc.ID,
+	} {
+		out, err := client.TagResources(ctx, &rgta.TagResourcesInput{ResourceARNList: []string{arn}, Tags: full})
+		require.NoError(t, err)
+		require.Empty(t, out.FailedResourcesMap)
+
+		for _, tc := range []struct{ key, value, want string }{
+			{"aws:x", "v", "The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:"},
+			{strings.Repeat("k", 129), "v", "Tag key exceeds the maximum length of 128 characters"},
+			{"k", strings.Repeat("v", 257), "Tag value exceeds the maximum length of 256 characters"},
+			{"one-more", "v", "The maximum number of tags per resource is 50"},
+		} {
+			out, err := client.TagResources(ctx, &rgta.TagResourcesInput{
+				ResourceARNList: []string{arn}, Tags: map[string]string{tc.key: tc.value},
+			})
+			require.NoError(t, err)
+
+			failed := out.FailedResourcesMap[arn]
+			assert.Equal(t, rgtatypes.ErrorCodeInvalidParameterException, failed.ErrorCode, tc.want)
+			assert.Equal(t, tc.want, aws.ToString(failed.ErrorMessage))
+		}
+	}
 }

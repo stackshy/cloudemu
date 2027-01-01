@@ -15,6 +15,11 @@ var managedStateNames = []string{"", "PROVISIONING", "FAILED", "ACTIVE"}
 //nolint:gochecknoglobals // immutable ordinal enum table
 var dnsAuthTypeNames = []string{"", "FIXED_RECORD", "PER_PROJECT_RECORD"}
 
+// matcherNames maps the CertificateMapEntry.Matcher proto integer value to its name.
+//
+//nolint:gochecknoglobals // immutable ordinal enum table
+var matcherNames = []string{"", "PRIMARY"}
+
 // scalarEnumFields names the JSON fields whose scalar value is an enum, so a
 // numeric value is rewritten to its canonical name. Within Certificate Manager's
 // in-scope surface, a numeric `state` is a managed certificate's provisioning
@@ -22,8 +27,9 @@ var dnsAuthTypeNames = []string{"", "FIXED_RECORD", "PER_PROJECT_RECORD"}
 //
 //nolint:gochecknoglobals // immutable lookup set
 var scalarEnumFields = map[string][]string{
-	"state": managedStateNames,
-	"type":  dnsAuthTypeNames,
+	"state":   managedStateNames,
+	fieldType: dnsAuthTypeNames,
+	"matcher": matcherNames,
 }
 
 // normalizeEnumNumbers rewrites integer enum values to their canonical names
@@ -91,3 +97,9 @@ func byIndex(names []string, n int) (string, bool) {
 
 	return names[n], true
 }
+
+// fieldType is the JSON key of a DNS authorization type.
+const (
+	fieldType = "type"
+	fieldName = "name"
+)

@@ -14,9 +14,6 @@ const (
 	// mutations synchronously, so every response is already Succeeded, which
 	// terminates the SDK's poller on the first response.
 	provisioningStateSucceeded = "Succeeded"
-	defaultVaultLocation       = "eastus"
-	defaultSKUFamily           = "A"
-	defaultSKUName             = "standard"
 )
 
 // vaultSKUJSON mirrors the armkeyvault SKU: Family is always "A", Name is the
@@ -36,9 +33,10 @@ type vaultPermissionsJSON struct {
 
 // vaultAccessPolicyJSON mirrors armkeyvault AccessPolicyEntry.
 type vaultAccessPolicyJSON struct {
-	TenantID    string               `json:"tenantId,omitempty"`
-	ObjectID    string               `json:"objectId,omitempty"`
-	Permissions vaultPermissionsJSON `json:"permissions"`
+	TenantID      string               `json:"tenantId,omitempty"`
+	ObjectID      string               `json:"objectId,omitempty"`
+	ApplicationID string               `json:"applicationId,omitempty"`
+	Permissions   vaultPermissionsJSON `json:"permissions"`
 }
 
 // vaultPropertiesJSON mirrors the subset of armkeyvault VaultProperties the
@@ -57,6 +55,7 @@ type vaultPropertiesJSON struct {
 	EnablePurgeProtection        *bool                   `json:"enablePurgeProtection,omitempty"`
 	PublicNetworkAccess          string                  `json:"publicNetworkAccess,omitempty"`
 	VaultURI                     string                  `json:"vaultUri,omitempty"`
+	CreateMode                   string                  `json:"createMode,omitempty"`
 	ProvisioningState            string                  `json:"provisioningState,omitempty"`
 }
 
@@ -105,24 +104,15 @@ func vaultPropertiesFromJSON(p *vaultPropertiesJSON) secretsdriver.KVVaultProper
 		EnablePurgeProtection:        p.EnablePurgeProtection,
 		PublicNetworkAccess:          p.PublicNetworkAccess,
 		VaultURI:                     p.VaultURI,
+		CreateMode:                   p.CreateMode,
 	}
 
 	if p.SKU != nil {
 		out.SKU = secretsdriver.KVVaultSKU{Family: p.SKU.Family, Name: p.SKU.Name}
 	}
 
-	for i := range p.AccessPolicies {
-		ap := &p.AccessPolicies[i]
-		out.AccessPolicies = append(out.AccessPolicies, secretsdriver.KVAccessPolicy{
-			TenantID: ap.TenantID,
-			ObjectID: ap.ObjectID,
-			Permissions: secretsdriver.KVAccessPermissions{
-				Keys:         ap.Permissions.Keys,
-				Secrets:      ap.Permissions.Secrets,
-				Certificates: ap.Permissions.Certificates,
-				Storage:      ap.Permissions.Storage,
-			},
-		})
+	if len(p.AccessPolicies) > 0 {
+		out.AccessPolicies = accessPoliciesFromJSON(p.AccessPolicies)
 	}
 
 	return out
@@ -169,8 +159,9 @@ func accessPoliciesFromJSON(in []vaultAccessPolicyJSON) []secretsdriver.KVAccess
 	for i := range in {
 		ap := &in[i]
 		out = append(out, secretsdriver.KVAccessPolicy{
-			TenantID: ap.TenantID,
-			ObjectID: ap.ObjectID,
+			TenantID:      ap.TenantID,
+			ObjectID:      ap.ObjectID,
+			ApplicationID: ap.ApplicationID,
 			Permissions: secretsdriver.KVAccessPermissions{
 				Keys:         ap.Permissions.Keys,
 				Secrets:      ap.Permissions.Secrets,
@@ -224,36 +215,21 @@ func toVaultJSON(rp *azurearm.ResourcePath, info *secretsdriver.KVVaultInfo) vau
 		rg = rp.ResourceGroup
 	}
 
-	location := info.Location
-	if location == "" {
-		location = defaultVaultLocation
-	}
-
 	return vaultJSON{
 		ID:         azurearm.BuildResourceID(sub, rg, vaultProviderName, vaultResourceType, info.Name),
 		Name:       info.Name,
 		Type:       vaultARMType,
-		Location:   location,
+		Location:   info.Location,
 		Tags:       info.Tags,
 		Properties: toVaultPropertiesJSON(&info.Properties),
 	}
 }
 
-// toVaultPropertiesJSON renders the stored properties, defaulting the SKU when
-// the record carries none (e.g. a minimal create body).
+// toVaultPropertiesJSON renders the stored properties.
 func toVaultPropertiesJSON(p *secretsdriver.KVVaultProperties) *vaultPropertiesJSON {
-	sku := &vaultSKUJSON{Family: p.SKU.Family, Name: p.SKU.Name}
-	if sku.Family == "" {
-		sku.Family = defaultSKUFamily
-	}
-
-	if sku.Name == "" {
-		sku.Name = defaultSKUName
-	}
-
 	out := &vaultPropertiesJSON{
 		TenantID:                     p.TenantID,
-		SKU:                          sku,
+		SKU:                          &vaultSKUJSON{Family: p.SKU.Family, Name: p.SKU.Name},
 		EnableRbacAuthorization:      p.EnableRbacAuthorization,
 		EnabledForDeployment:         p.EnabledForDeployment,
 		EnabledForDiskEncryption:     p.EnabledForDiskEncryption,
@@ -266,11 +242,21 @@ func toVaultPropertiesJSON(p *secretsdriver.KVVaultProperties) *vaultPropertiesJ
 		ProvisioningState:            provisioningStateSucceeded,
 	}
 
-	for i := range p.AccessPolicies {
-		ap := &p.AccessPolicies[i]
-		out.AccessPolicies = append(out.AccessPolicies, vaultAccessPolicyJSON{
-			TenantID: ap.TenantID,
-			ObjectID: ap.ObjectID,
+	out.AccessPolicies = accessPoliciesToJSON(p.AccessPolicies)
+
+	return out
+}
+
+// accessPoliciesToJSON converts the driver access-policy list to the wire shape.
+func accessPoliciesToJSON(in []secretsdriver.KVAccessPolicy) []vaultAccessPolicyJSON {
+	out := make([]vaultAccessPolicyJSON, 0, len(in))
+
+	for i := range in {
+		ap := &in[i]
+		out = append(out, vaultAccessPolicyJSON{
+			TenantID:      ap.TenantID,
+			ObjectID:      ap.ObjectID,
+			ApplicationID: ap.ApplicationID,
 			Permissions: vaultPermissionsJSON{
 				Keys:         ap.Permissions.Keys,
 				Secrets:      ap.Permissions.Secrets,

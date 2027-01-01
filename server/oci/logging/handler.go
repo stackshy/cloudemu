@@ -1,0 +1,238 @@
+// Package logging implements OCI's Logging REST API against a CloudEmu
+// logging driver. Real github.com/oracle/oci-go-sdk logging, loggingingestion
+// and loggingsearch clients hit this handler the same way they hit
+// logging.<region>.oci.oraclecloud.com and its ingestion and search siblings.
+//
+// OCI splits the service across three API surfaces, each with its own version
+// prefix. CloudEmu collapses them onto one server, so its routes claim each
+// prefix's collections exactly and nothing else:
+//
+//	logging — the control plane, /20200531
+//	  POST/GET             /20200531/logGroups                        — create, list
+//	  GET/PUT/DELETE       /20200531/logGroups/{logGroupId}           — get, update, delete
+//	  POST                 /20200531/logGroups/{logGroupId}/actions/changeCompartment
+//	  POST/GET             /20200531/logGroups/{logGroupId}/logs      — create, list
+//	  GET/PUT/DELETE       /20200531/logGroups/{logGroupId}/logs/{logId}
+//	  POST                 /20200531/logGroups/{logGroupId}/logs/{logId}/actions/changeLogGroup
+//
+//	loggingingestion — the data plane, /20200831
+//	  POST                 /20200831/logs/{logId}/actions/push        — PutLogs
+//
+//	loggingsearch — the query plane, /20190909
+//	  POST                 /20190909/search                           — SearchLogs
+//
+// A log lives at a top-level /logs collection only under the ingestion prefix;
+// the control plane nests it under its log group. That is what keeps the two
+// apart, and the route claims /logs for /20200831 alone.
+//
+// Not emulated: /20200531/unifiedAgentConfigurations and
+// /20200531/logSavedSearches, which the logging driver has no shape for — the
+// handler claims them so a caller gets a 501 naming the gap rather than a bare
+// 404. Log groups and logs report ACTIVE from the moment they are created:
+// every CloudEmu mutation is synchronous, so the CREATING state an SDK waiter
+// may poll for is never observable.
+package logging
+
+import (
+	"net/http"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+)
+
+// The three API version prefixes OCI Logging is published under.
+const (
+	versionControl   = "20200531"
+	versionIngestion = "20200831"
+	versionSearch    = "20190909"
+)
+
+// Collections this handler claims.
+const (
+	segLogGroups      = "logGroups"
+	segLogs           = "logs"
+	segSearch         = "search"
+	segUnifiedAgent   = "unifiedAgentConfigurations"
+	segSavedSearches  = "logSavedSearches"
+	subActions        = "actions"
+	actionChangeComp  = "changeCompartment"
+	actionChangeLogGp = "changeLogGroup"
+	actionPush        = "push"
+	specVersionOCI    = "1.0"
+)
+
+// maxPathSegments is /{version}/{collection}/{id}/{sub}/{subId}/actions/{action},
+// the shape of an action on a log nested under its group.
+const maxPathSegments = 7
+
+// Handler serves OCI Logging against a logging driver.
+type Handler struct {
+	extras logdriver.OCILogging
+}
+
+// New returns a Logging handler. work records the asynchronous log group and
+// log mutations; a nil store leaves those paths unserved.
+func New(l logdriver.Logging) *Handler {
+	extras, _ := l.(logdriver.OCILogging)
+
+	return &Handler{extras: extras}
+}
+
+// route is a parsed Logging path.
+type route struct {
+	Version    string
+	Collection string
+	ID         string
+	Sub        string
+	SubID      string
+	// SubActions and SubAction address an action on a nested resource, as in
+	// /logGroups/{id}/logs/{logId}/actions/changeLogGroup.
+	SubActions string
+	SubAction  string
+}
+
+// Routes declares the three Logging surfaces: the control plane collections,
+// the ingestion plane's logs and the search endpoint.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 5) //nolint:mnd // three control collections, ingestion and search
+
+	for _, c := range []string{segLogGroups, segUnifiedAgent, segSavedSearches} {
+		routes = append(routes, server.Route{
+			Service: "logging",
+			Match:   server.Match{Template: "/" + versionControl + "/" + c + nestedSegments},
+		})
+	}
+
+	return server.WithCodec(ocirest.OCI, append(routes,
+		server.Route{Service: "loggingingestion", Match: server.Match{Template: "/" + versionIngestion + "/" + segLogs + nestedSegments}},
+		server.Route{Service: "loggingsearch", Match: server.Match{Template: "/" + versionSearch + "/" + segSearch}},
+	))
+}
+
+// nestedSegments are the segments a Logging path may carry after its
+// collection, up to maxPathSegments in all.
+const nestedSegments = "/{id?}/{sub?}/{subID?}/{subActions?}/{subAction?}"
+
+// ServeHTTP routes on the API surface the path names, then on path shape and
+// method.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rt, ok := parsePath(r.URL.Path)
+	if !ok {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed logging path"))
+		return
+	}
+
+	if h.extras == nil {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"the wired logging driver does not implement OCI log groups, ingestion and search"))
+
+		return
+	}
+
+	switch rt.Version {
+	case versionControl:
+		h.serveControlPlane(w, r, &rt)
+	case versionIngestion:
+		h.servePush(w, r, &rt)
+	case versionSearch:
+		h.serveSearch(w, r)
+	default:
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown logging API version "+rt.Version))
+	}
+}
+
+// serveControlPlane dispatches the log group and log collections.
+func (h *Handler) serveControlPlane(w http.ResponseWriter, r *http.Request, rt *route) {
+	switch rt.Collection {
+	case segLogGroups:
+		h.serveLogGroups(w, r, rt)
+	case segUnifiedAgent, segSavedSearches:
+		unemulated(w, r, rt.Collection)
+	default:
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Collection))
+	}
+}
+
+// serveLogGroups routes the log group collection, the actions on one group,
+// and the logs nested under it.
+func (h *Handler) serveLogGroups(w http.ResponseWriter, r *http.Request, rt *route) {
+	switch {
+	case rt.ID != "" && rt.Sub == segLogs:
+		h.serveLogs(w, r, rt)
+	case rt.ID != "" && rt.Sub == subActions:
+		h.serveGroupAction(w, r, rt)
+	case rt.Sub != "":
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
+	default:
+		h.serveGroupCRUD(w, r, rt)
+	}
+}
+
+// unemulated reports a collection the handler claims but cannot serve. The
+// logging driver models no unified monitoring agent and no saved search, so
+// both would be shapes with nothing behind them.
+func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+		collection+" is not emulated; CloudEmu models log groups, logs, ingestion and search"))
+}
+
+// accepted answers 202 with the work request a waiter polls, which is what real
+// OCI returns from every log group and log mutation.
+func accepted(w http.ResponseWriter, r *http.Request) {
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
+}
+
+// parsePath splits /{version}/{collection}[/{id}[/{sub}[/{subId}[/actions/{action}]]]].
+func parsePath(urlPath string) (route, bool) {
+	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	if len(parts) < 2 || len(parts) > maxPathSegments {
+		return route{}, false
+	}
+
+	for _, part := range parts {
+		if part == "" {
+			return route{}, false
+		}
+	}
+
+	rt := route{Version: parts[0], Collection: parts[1]}
+
+	if len(parts) > 2 { //nolint:mnd // the id follows the collection
+		rt.ID = parts[2]
+	}
+
+	if len(parts) > 3 { //nolint:mnd // then the sub-collection
+		rt.Sub = parts[3]
+	}
+
+	if len(parts) > 4 { //nolint:mnd // then the resource or action on it
+		rt.SubID = parts[4]
+	}
+
+	if len(parts) > 5 { //nolint:mnd // then an action on the nested resource
+		rt.SubActions = parts[5]
+	}
+
+	if len(parts) > 6 { //nolint:mnd // and the action's name
+		rt.SubAction = parts[6]
+	}
+
+	return rt, true
+}
+
+// foreignPage ends the refusal of a page cursor no listing issued.
+const foreignPage = "is not a cursor this API returned in opc-next-page"
+
+// paginate applies OCI's limit and page cursor to a listing.
+func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
+	return ocirest.Paginate(w, r, items, foreignPage)
+}
+
+// methodNotAllowed is the response for a verb a collection does not serve.
+func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
+}

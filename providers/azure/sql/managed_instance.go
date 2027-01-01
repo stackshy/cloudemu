@@ -2,10 +2,10 @@ package sql
 
 import (
 	"context"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -37,7 +37,7 @@ func (m *Mock) mdbARN(instance, name string) string {
 //
 //nolint:gocritic // cfg matches the ManagedInstances capability interface signature.
 func (m *Mock) CreateManagedInstance(
-	_ context.Context, cfg rdsdriver.ManagedInstanceConfig,
+	ctx context.Context, cfg rdsdriver.ManagedInstanceConfig,
 ) (*rdsdriver.ManagedInstance, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "managed instance name is required")
@@ -71,11 +71,12 @@ func (m *Mock) CreateManagedInstance(
 		FQDN:               cfg.Name + ".managed.database.windows.net",
 		ARN:                m.miARN(cfg.Name),
 		Tags:               copyTags(cfg.Tags),
+		Scope:              cfg.Scope,
 	}
 
 	m.managedInstances.Set(cfg.Name, mi)
 
-	m.emitManagedInstanceMetrics(cfg.Name)
+	m.emitManagedInstanceMetrics(ctx, cfg.Name)
 
 	out := mi
 	out.Tags = copyTags(mi.Tags)
@@ -86,7 +87,7 @@ func (m *Mock) CreateManagedInstance(
 // emitManagedInstanceMetrics pushes a representative datapoint set on the
 // Microsoft.Sql/managedInstances namespace, matching the instance-scoped
 // metrics real Azure Monitor surfaces (siblings emit on create too).
-func (m *Mock) emitManagedInstanceMetrics(name string) {
+func (m *Mock) emitManagedInstanceMetrics(ctx context.Context, name string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -96,11 +97,13 @@ func (m *Mock) emitManagedInstanceMetrics(name string) {
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"resourceId": m.miARN(name)}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: ns, MetricName: "avg_cpu_percent", Value: 25, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "storage_space_used_mb", Value: 1024, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "virtual_core_count", Value: 4, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // UpdateManagedInstance applies the non-zero fields of cfg to an existing
@@ -128,6 +131,10 @@ func (m *Mock) UpdateManagedInstance(
 	mi.VCores = orDefaultInt(cfg.VCores, mi.VCores)
 	mi.StorageGB = orDefaultInt(cfg.StorageGB, mi.StorageGB)
 	mi.StorageAccountType = orDefault(cfg.StorageAccountType, mi.StorageAccountType)
+
+	if mi.Scope.IsZero() {
+		mi.Scope = cfg.Scope
+	}
 
 	if cfg.Tags != nil {
 		mi.Tags = copyTags(cfg.Tags)
@@ -178,7 +185,10 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 
 // DeleteManagedInstance removes a managed instance and cascades to its managed
 // databases.
-func (m *Mock) DeleteManagedInstance(_ context.Context, name string) error {
+func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) (err error) {
+	at := m.managedInstanceScope(name)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -186,14 +196,21 @@ func (m *Mock) DeleteManagedInstance(_ context.Context, name string) error {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
 
-	prefix := name + "/"
-	for key := range m.managedDatabases.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.managedDatabases.Delete(key)
-		}
-	}
+	deleteByPrefix(m.managedDatabases, name+"/")
 
 	return nil
+}
+
+// purgeManagedInstancesLocked deletes every managed instance, with its
+// databases, recorded under subscription/resourceGroup. The caller holds the
+// write lock.
+func (m *Mock) purgeManagedInstancesLocked(subscription, resourceGroup string) {
+	for _, name := range m.managedInstances.Keys() {
+		if mi, ok := m.managedInstances.Get(name); ok && mi.Scope.InResourceGroup(subscription, resourceGroup) {
+			m.managedInstances.Delete(name)
+			deleteByPrefix(m.managedDatabases, name+"/")
+		}
+	}
 }
 
 // StartManagedInstance moves a stopped managed instance back to ready.
@@ -209,7 +226,7 @@ func (m *Mock) StopManagedInstance(ctx context.Context, name string) error {
 // FailoverManagedInstance fails a managed instance over to its standby. It must
 // be ready (real ECS/SQL rejects a failover on a stopped instance); it stays
 // ready afterwards and re-emits metrics.
-func (m *Mock) FailoverManagedInstance(_ context.Context, name string) error {
+func (m *Mock) FailoverManagedInstance(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -223,7 +240,7 @@ func (m *Mock) FailoverManagedInstance(_ context.Context, name string) error {
 			"managed instance %q is in state %q; failover requires %q", name, mi.State, miStateReady)
 	}
 
-	m.emitManagedInstanceMetrics(name)
+	m.emitManagedInstanceMetrics(ctx, name)
 
 	return nil
 }
@@ -326,7 +343,10 @@ func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdr
 }
 
 // DeleteManagedDatabase removes a managed database.
-func (m *Mock) DeleteManagedDatabase(_ context.Context, instance, name string) error {
+func (m *Mock) DeleteManagedDatabase(ctx context.Context, instance, name string) (err error) {
+	at := m.managedInstanceScope(instance)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances/databases", instance, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

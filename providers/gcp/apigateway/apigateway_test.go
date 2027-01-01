@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/apigateway"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
 )
 
@@ -20,7 +21,9 @@ const (
 	gwID     = "my-gw"
 )
 
-func newMock() *apigateway.Mock { return apigateway.New(config.NewOptions()) }
+func newMock() *apigateway.Mock {
+	return apigateway.New(config.NewOptions(), operations.New(config.RealClock{}, operations.Limits{}))
+}
 
 func ctx() context.Context { return context.Background() }
 
@@ -204,5 +207,14 @@ func TestClonedReadsAreIsolated(t *testing.T) {
 	got2, _ := m.GetAPI(ctx(), project, global, apiID)
 	if string(got2.Fields["displayName"]) == `"mutated"` {
 		t.Fatal("stored resource aliased a caller copy")
+	}
+}
+
+func TestGetOperationUnknownIsNotFound(t *testing.T) {
+	m := newMock()
+
+	got, err := m.GetOperation(ctx(), "projects/"+project+"/locations/"+global+"/operations/nope")
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("GetOperation unknown: want NotFound, got op=%+v err=%v", got, err)
 	}
 }

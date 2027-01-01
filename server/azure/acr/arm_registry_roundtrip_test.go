@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerregistry/armcontainerregistry"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -76,7 +77,7 @@ func armFactoryFor(t *testing.T, ts *httptest.Server) *armcontainerregistry.Clie
 		},
 	}
 
-	cf, err := armcontainerregistry.NewClientFactory("sub-1", fakeCred{}, opts)
+	cf, err := armcontainerregistry.NewClientFactory("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

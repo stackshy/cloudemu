@@ -2,19 +2,49 @@ package redshift_test
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 	awsrds "github.com/aws/aws-sdk-go-v2/service/rds"
 	awsredshift "github.com/aws/aws-sdk-go-v2/service/redshift"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
+
+// testSubnets creates n subnets in one new VPC on the server client talks to.
+func testSubnets(t *testing.T, client *awsredshift.Client, n int) []string {
+	t.Helper()
+
+	ctx := context.Background()
+	o := client.Options()
+	ec2c := awsec2.New(awsec2.Options{Region: o.Region, Credentials: o.Credentials, BaseEndpoint: o.BaseEndpoint})
+
+	vpc, err := ec2c.CreateVpc(ctx, &awsec2.CreateVpcInput{CidrBlock: aws.String("10.0.0.0/16")})
+	if err != nil {
+		t.Fatalf("CreateVpc: %v", err)
+	}
+
+	ids := make([]string, 0, n)
+
+	for i := range n {
+		sub, err := ec2c.CreateSubnet(ctx, &awsec2.CreateSubnetInput{
+			VpcId: vpc.Vpc.VpcId, CidrBlock: aws.String(fmt.Sprintf("10.0.%d.0/24", i)),
+			AvailabilityZone: aws.String("us-east-1a"),
+		})
+		if err != nil {
+			t.Fatalf("CreateSubnet: %v", err)
+		}
+
+		ids = append(ids, aws.ToString(sub.Subnet.SubnetId))
+	}
+
+	return ids
+}
 
 func newSDKClient(t *testing.T) *awsredshift.Client {
 	t.Helper()
@@ -26,21 +56,14 @@ func newSDKClient(t *testing.T) *awsredshift.Client {
 		// request for Redshift must claim the body before EC2 sees it, and
 		// the RDS handler must not shadow Redshift either.
 		EC2: cloud.EC2,
+		VPC: cloud.VPC,
 		RDS: cloud.RDS,
 	})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsredshift.NewFromConfig(cfg, func(o *awsredshift.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -110,7 +133,7 @@ func TestSDKRedshiftParameterAndSubnetGroups(t *testing.T) {
 	sg, err := client.CreateClusterSubnetGroup(ctx, &awsredshift.CreateClusterSubnetGroupInput{
 		ClusterSubnetGroupName: aws.String("sg1"),
 		Description:            aws.String("my sg"),
-		SubnetIds:              []string{"subnet-1", "subnet-2"},
+		SubnetIds:              testSubnets(t, client, 2),
 	})
 	if err != nil {
 		t.Fatalf("CreateClusterSubnetGroup: %v", err)
@@ -173,7 +196,7 @@ func TestSDKRedshiftClusterLifecycle(t *testing.T) {
 	_, err := client.CreateCluster(ctx, &awsredshift.CreateClusterInput{
 		ClusterIdentifier:  aws.String("life"),
 		MasterUsername:     aws.String("admin"),
-		MasterUserPassword: aws.String("password1"),
+		MasterUserPassword: aws.String("Passw0rd1"),
 		NodeType:           aws.String("dc2.large"),
 	})
 	if err != nil {
@@ -287,15 +310,7 @@ func TestSDKRedshiftRoutingDoesNotShadowOthers(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	// EC2 SDK against the combined server.
 	ec2Client := awsec2.NewFromConfig(cfg, func(o *awsec2.Options) {

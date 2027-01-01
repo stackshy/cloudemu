@@ -34,8 +34,12 @@ const (
 
 	DefaultExperimentInitiateSettle = 1 * time.Second // FIS experiment initiating->running
 
+	DefaultCommandDeliverySettle = 1 * time.Second // SSM Run Command invocation Pending->InProgress
+	DefaultCommandRunSettle      = 5 * time.Second // SSM Run Command invocation InProgress->Success
+
 	DefaultCacheSettle       = 2 * time.Second // ElastiCache/Redis/Memorystore creating->available
 	DefaultCacheModifySettle = 1 * time.Second // cache modifying->available
+	DefaultAssociationSettle = 2 * time.Second // AppSync domain API association PROCESSING->SUCCESS
 	DefaultClusterSettle     = 3 * time.Second // Redshift/MemoryDB/Bigtable creating->available
 	DefaultWarehouseResize   = 2 * time.Second // Redshift resizing->available
 	DefaultCloudSQLSettle    = 3 * time.Second // Cloud SQL PENDING_CREATE->RUNNABLE
@@ -48,8 +52,80 @@ const (
 	DefaultECSTaskStartSettle = 2 * time.Second // ECS task PROVISIONING/PENDING->RUNNING
 	DefaultECSTaskStopSettle  = 1 * time.Second // ECS task STOPPING/DEPROVISIONING->STOPPED
 
+	DefaultECSDeploymentSettle = 3 * time.Second // ECS service deployment IN_PROGRESS->SUCCESSFUL
+
 	DefaultTargetHealthSettle = 2 * time.Second // ELBv2 target initial->healthy
 	DefaultTargetDrainSettle  = 2 * time.Second // ELBv2 target draining->removed
+
+	DefaultStackSettle = 5 * time.Second // CloudFormation stack *_IN_PROGRESS->*_COMPLETE
+
+	DefaultEndpointSettle       = 2 * time.Second // SageMaker endpoint Creating->InService
+	DefaultEndpointUpdateSettle = 1 * time.Second // SageMaker endpoint Updating->InService
+	DefaultEndpointDeleteSettle = 1 * time.Second // SageMaker endpoint Deleting->gone
+	DefaultNotebookUpdateSettle = 2 * time.Second // SageMaker notebook instance Updating->Stopped
+	DefaultJobStageSettle       = 1 * time.Second // SageMaker job: time spent in each stage (Starting, Training, ...)
+	DefaultJobStopSettle        = 1 * time.Second // SageMaker job Stopping->Stopped
+	DefaultProjectSettle        = 3 * time.Second // SageMaker project CreateInProgress->CreateCompleted
+	DefaultScheduleSettle       = 3 * time.Second // SageMaker monitoring schedule Pending->Scheduled
+	DefaultWorkforceSettle      = 3 * time.Second // SageMaker workforce Initializing/Updating->Active
+
+	DefaultLatticeSettle = 2 * time.Second // VPC Lattice resource CREATE_IN_PROGRESS->ACTIVE
+
+	DefaultEventBridgeEndpointSettle = 2 * time.Second // EventBridge global endpoint CREATING/UPDATING->ACTIVE
+
+	DefaultBedrockFlowExecutionSettle = 2 * time.Second // Bedrock flow execution Running->Succeeded
+
+	DefaultBedrockIngestionSettle = 2 * time.Second // Bedrock KB ingestion job IN_PROGRESS->COMPLETE
+
+	DefaultFlowOperationSettle = 2 * time.Second // Network Firewall flow operation IN_PROGRESS->COMPLETED
+
+	// DefaultFlowRunSettle is how long an AppFlow run stays InProgress. It is long
+	// enough for a real CLI or SDK client to call CancelFlowExecutions on it.
+	DefaultFlowRunSettle    = 5 * time.Second
+	DefaultFlowCancelSettle = 1 * time.Second // AppFlow run CancelStarted->Canceled
+
+	DefaultExportTaskPendingSettle = 1 * time.Second // CloudWatch Logs export task PENDING->RUNNING
+	DefaultExportTaskRunSettle     = 2 * time.Second // CloudWatch Logs export task RUNNING->COMPLETED
+
+	// S3 RestoreObject ongoing-request="true"->"false", by retrieval tier.
+	DefaultRestoreExpeditedSettle = 1 * time.Second
+	DefaultRestoreStandardSettle  = 3 * time.Second
+	DefaultRestoreBulkSettle      = 5 * time.Second
+
+	// DefaultBatchJobPhase is how long an AWS Batch job dwells in SUBMITTED,
+	// RUNNABLE and STARTING before moving on; RUNNING lasts
+	// DefaultBatchJobRunDwell.
+	DefaultBatchJobPhase = 1 * time.Second
+
+	// DefaultBatchJobRunDwell is how long an AWS Batch job stays RUNNING. It is
+	// longer than the other phases so a real CLI or SDK client can observe a
+	// running job and call TerminateJob on it before it finishes.
+	DefaultBatchJobRunDwell = 5 * time.Second
+
+	// DefaultEMRPhase is how long an EMR cluster dwells in STARTING,
+	// BOOTSTRAPPING and TERMINATING, a canceled running step in CANCEL_PENDING
+	// and a notebook execution in each of its phases.
+	DefaultEMRPhase = 1 * time.Second
+
+	// DefaultEMRStepRun is how long an EMR step stays RUNNING. Like
+	// DefaultBatchJobRunDwell it leaves a client time to cancel it.
+	DefaultEMRStepRun = 5 * time.Second
+
+	DefaultImageScanSettle        = 2 * time.Second // ECR image scan IN_PROGRESS->COMPLETE
+	DefaultLifecyclePreviewSettle = 1 * time.Second // ECR lifecycle policy preview IN_PROGRESS->COMPLETE
+
+	DefaultLambdaCreateSettle = 1 * time.Second // Lambda function State Pending->Active
+	DefaultLambdaUpdateSettle = 1 * time.Second // Lambda LastUpdateStatus InProgress->Successful
+
+	DefaultKeyStateSettle = 1 * time.Second // OCI Vault key ENABLING->ENABLED, DISABLING->DISABLED
+
+	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
+	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
+
+	DefaultGrafanaWorkspaceSettle = 2 * time.Second // Managed Grafana workspace CREATING/UPDATING/DELETING->settled
+	DefaultQuotaReviewSettle      = 3 * time.Second // Service Quotas increase request PENDING->APPROVED
+
+	DefaultResourceIndexSettle = 2 * time.Second // Resource Explorer index CREATING/UPDATING->ACTIVE
 )
 
 // Window is a read-time overlay describing a resource still settling into its
@@ -151,6 +227,16 @@ func (s *Set) Settled(id string, now time.Time) bool {
 	}
 
 	return true
+}
+
+// Window returns id's window, or the inactive zero Window when id has none. It
+// lets a dependent resource share the exact deadline of the window it is tied to
+// (for example a Lambda version cut during an update settles with that update).
+func (s *Set) Window(id string) Window {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.m[id]
 }
 
 // Clear drops id's window (on delete, or when a terminal state is reached and

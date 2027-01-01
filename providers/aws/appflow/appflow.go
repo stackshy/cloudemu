@@ -4,21 +4,25 @@
 // flowArn, an Active status, and create/update timestamps; its rich
 // configuration blocks (sourceFlowConfig, destinationFlowConfigList, tasks,
 // triggerConfig, metadataCatalogConfig) are carried verbatim so a round-tripped
-// flow reflects everything the caller sent. Actually running a flow and
-// transferring data are out of scope: StartFlow/StopFlow only move a flow's
-// status.
+// flow reflects everything the caller sent. Transferring data is out of scope:
+// StartFlow/StopFlow move a flow's status, and a run of an on-demand flow is
+// recorded, reported to EventBridge and CloudWatch, and always processes zero
+// records. Custom connectors are described by their Lambda function.
 package appflow
 
 import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Compile-time check that Mock implements driver.AppFlow.
@@ -26,6 +30,38 @@ var _ driver.AppFlow = (*Mock)(nil)
 
 // defaultMaxResults caps a page when the caller requests none.
 const defaultMaxResults = 100
+
+// connectorProfileNames returns every connector profile a flow's source and
+// destination configs reference, read from the verbatim config blocks.
+func connectorProfileNames(extra map[string]json.RawMessage) []string {
+	var names []string
+
+	if raw, ok := extra["sourceFlowConfig"]; ok {
+		var sfc struct {
+			ConnectorProfileName string `json:"connectorProfileName"`
+		}
+
+		if json.Unmarshal(raw, &sfc) == nil && sfc.ConnectorProfileName != "" {
+			names = append(names, sfc.ConnectorProfileName)
+		}
+	}
+
+	if raw, ok := extra["destinationFlowConfigList"]; ok {
+		var dfc []struct {
+			ConnectorProfileName string `json:"connectorProfileName"`
+		}
+
+		if json.Unmarshal(raw, &dfc) == nil {
+			for _, d := range dfc {
+				if d.ConnectorProfileName != "" {
+					names = append(names, d.ConnectorProfileName)
+				}
+			}
+		}
+	}
+
+	return names
+}
 
 // Resource kinds parsed from an AppFlow ARN's resource segment.
 const (
@@ -37,15 +73,34 @@ const (
 type Mock struct {
 	flows    *memstore.Store[driver.Flow]
 	profiles *memstore.Store[driver.ConnectorProfile]
-	opts     *config.Options
+	// connectors holds the registered custom connectors, keyed by label.
+	connectors *memstore.Store[connectorRecord]
+	// executions holds each flow's run history, oldest first, keyed by flow name.
+	executions *memstore.Store[[]executionRecord]
+	// runMu makes the steps that touch both a flow and its runs atomic. It is
+	// never held while events or metrics are published.
+	runMu sync.Mutex
+	opts  *config.Options
+
+	lambda     LambdaInvoker
+	monitoring mondriver.Monitoring
+	events     awsevents.Emitter
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new AppFlow mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		flows:    memstore.New[driver.Flow](),
-		profiles: memstore.New[driver.ConnectorProfile](),
-		opts:     opts,
+		writes:     writes,
+		flows:      memstore.New[driver.Flow](counted),
+		profiles:   memstore.New[driver.ConnectorProfile](counted),
+		connectors: memstore.New[connectorRecord](counted),
+		executions: memstore.New[[]executionRecord](counted),
+		opts:       opts,
 	}
 }
 

@@ -2,22 +2,42 @@
 package cache
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	stderrors "errors"
 	"fmt"
 	"maps"
 	"path"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// What a cache gets when its request names none.
+const (
+	defaultLocation     = "eastus"
+	defaultRedisVersion = "6.0"
+)
+
+// The metrics of a data-plane command.
+const (
+	metricCommandsProcessed = "TotalCommandsProcessed"
+	metricGetCommands       = "GetCommands"
+	metricCacheMisses       = "CacheMisses"
 )
 
 const defaultRedisSSLPort = 6380
@@ -54,13 +74,21 @@ type cacheItem struct {
 type cacheData struct {
 	info  driver.CacheInfo
 	items *memstore.Store[cacheItem]
+	// patch and fw are the cache's patch schedule and firewall rules. They are
+	// never mutated in place: a writer clones them inside caches.Update.
+	patch []driver.PatchScheduleEntry
+	fw    map[string]driver.FirewallRule
 }
 
 // Mock is an in-memory mock implementation of Azure Cache for Redis.
 type Mock struct {
+	containers.Reporter
+
 	caches     *memstore.Store[*cacheData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -68,7 +96,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(cacheName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, cacheName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -87,13 +115,17 @@ func (m *Mock) emitMetric(cacheName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // New creates a new Azure Cache mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		caches: memstore.New[*cacheData](),
+		writes: writes,
+		caches: memstore.New[*cacheData](counted),
 		opts:   opts,
 	}
 }
@@ -102,6 +134,10 @@ func New(opts *config.Options) *Mock {
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
+	}
+
+	if err := checkClustering(&cfg); err != nil {
+		return nil, err
 	}
 
 	if m.caches.Has(cfg.Name) {
@@ -113,10 +149,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		engine = "redis"
 	}
 
-	nodeType := cfg.NodeType
-	if nodeType == "" {
-		nodeType = "Standard_C1"
-	}
+	nodeType := cmp.Or(requestedNodeType(&cfg), "Standard_C1")
 
 	endpoint := fmt.Sprintf("%s.redis.cache.windows.net:%d", cfg.Name, defaultRedisSSLPort)
 
@@ -142,7 +175,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	info := driver.CacheInfo{
 		Name:                cfg.Name,
 		Scope:               cfg.Scope,
-		Location:            cfg.Location,
+		Location:            cmp.Or(cfg.Location, defaultLocation),
 		NodeType:            nodeType,
 		Engine:              engine,
 		Status:              "Running",
@@ -157,7 +190,9 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		EnableNonSSLPort:    enableNonSSLPort,
 		MinimumTLSVersion:   cfg.MinimumTLSVersion,
 		PublicNetworkAccess: publicNetworkAccess,
-		RedisVersion:        cfg.RedisVersion,
+		RedisVersion:        cmp.Or(cfg.RedisVersion, defaultRedisVersion),
+		Zones:               slices.Clone(cfg.Zones),
+		Identity:            azureidentity.Resolve(cfg.Identity, cacheResourceID(&cfg.Scope, cfg.Name)),
 		PrimaryKey:          generateAccessKey(),
 		SecondaryKey:        generateAccessKey(),
 	}
@@ -170,7 +205,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	cd := &cacheData{
 		info:  info,
-		items: memstore.New[cacheItem](),
+		items: memstore.New[cacheItem](memstore.WithCounter(m.writes)),
 	}
 
 	m.caches.Set(cfg.Name, cd)
@@ -180,8 +215,35 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	return &result, nil
 }
 
+// requestedNodeType is the node type cfg names, itself or through its SKU:
+// "Standard_C1". A SKU without a family is of family C.
+func requestedNodeType(cfg *driver.CacheConfig) string {
+	if cfg.NodeType != "" || cfg.SKUName == "" {
+		return cfg.NodeType
+	}
+
+	return cfg.SKUName + "_" + cmp.Or(cfg.SKUFamily, "C") + strconv.Itoa(cfg.SKUCapacity)
+}
+
+// checkClustering refuses shards and replicas outside the Premium tier, the
+// only one that has them.
+func checkClustering(cfg *driver.CacheConfig) error {
+	if cfg.ShardCount <= 0 && cfg.ReplicasPerPrimary <= 0 {
+		return nil
+	}
+
+	if strings.HasPrefix(requestedNodeType(cfg), "Premium_") {
+		return nil
+	}
+
+	return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "shardCount/replicasPerPrimary require a Premium SKU")
+}
+
 // DeleteCache deletes an Azure Cache for Redis instance by name.
-func (m *Mock) DeleteCache(ctx context.Context, name string) error {
+func (m *Mock) DeleteCache(ctx context.Context, name string) (err error) {
+	at := m.scopeOf(name)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis", name)
+
 	cd, ok := m.caches.Get(name)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", name)
@@ -197,6 +259,23 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	return nil
 }
 
+// Purge deletes every cache recorded under the resource group,
+// tearing down any engine backing it. It backs the ARM resource-group delete
+// cascade. An unscoped cache is never selected.
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	var errs []error
+
+	for _, name := range m.caches.Keys() {
+		if cd, ok := m.caches.Get(name); ok && cd.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
+			if err := m.DeleteCache(ctx, name); err != nil && !errors.IsNotFound(err) {
+				errs = append(errs, err)
+			}
+		}
+	}
+
+	return stderrors.Join(errs...)
+}
+
 // GetCache retrieves information about an Azure Cache for Redis instance.
 func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, error) {
 	cd, ok := m.caches.Get(name)
@@ -204,9 +283,19 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
-	result := cd.info
+	result := withDefaults(cd.info)
 
 	return &result, nil
+}
+
+// withDefaults fills what a cache of an older saved state lacks.
+//
+//nolint:gocritic // hugeParam: a copy of the stored record is what the caller gets
+func withDefaults(info driver.CacheInfo) driver.CacheInfo {
+	info.Location = cmp.Or(info.Location, defaultLocation)
+	info.RedisVersion = cmp.Or(info.RedisVersion, defaultRedisVersion)
+
+	return info
 }
 
 // ListCaches lists all Azure Cache for Redis instances.
@@ -218,7 +307,9 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 		if !cd.info.Scope.Matches(filter) {
 			continue
 		}
-		caches = append(caches, cd.info)
+
+		info := withDefaults(cd.info)
+		caches = append(caches, info)
 	}
 
 	return caches, nil
@@ -228,20 +319,46 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
 func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(cfg.Name)
+	var result driver.CacheInfo
+
+	// Mutate a copy inside the store lock, never the shared stored pointer:
+	// GetCache snapshots cd.info without a lock, and a Get-then-Set would lose
+	// a concurrent child write. The items store pointer is preserved (data
+	// plane survives the update).
+	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
+		updated := *cd
+		applyCacheConfig(&updated.info, &cfg)
+		result = withDefaults(updated.info)
+
+		return &updated
+	})
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
 	}
 
-	// Mutate a copy, never the shared stored pointer: GetCache snapshots
-	// cd.info without a lock, so in-place writes here would be a torn read
-	// under concurrency. The items store pointer is preserved (data plane
-	// survives the update).
-	updated := *cd
+	return &result, nil
+}
 
-	if cfg.NodeType != "" {
-		updated.info.NodeType = cfg.NodeType
-	}
+// Access key names accepted by RegenerateCacheKey.
+const (
+	keyPrimary   = "Primary"
+	keySecondary = "Secondary"
+)
+
+// cacheResourceID is the ARM id of the cache name in scope s.
+func cacheResourceID(s *scope.Scope, name string) string {
+	return idgen.AzureID(s.Subscription, s.ResourceGroup, "Microsoft.Cache", "redis", name)
+}
+
+// applyCacheConfig applies the supplied mutable fields of cfg to info.
+func applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	applyCacheSizing(info, cfg)
+	applyCacheSettings(info, cfg)
+}
+
+// applyCacheSizing applies the node type, SKU and clustering fields.
+func applyCacheSizing(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	info.NodeType = cmp.Or(requestedNodeType(cfg), info.NodeType)
 
 	// The ARM SKU is atomic: a request carries name+family+capacity together. A
 	// wire update records the family whenever it supplies a SKU, so treat family
@@ -250,53 +367,58 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	// silently dropped. A family-less update (no SKU supplied) leaves both fields
 	// unchanged.
 	if cfg.SKUFamily != "" {
-		updated.info.SKUFamily = cfg.SKUFamily
-		updated.info.SKUCapacity = cfg.SKUCapacity
+		info.SKUFamily = cfg.SKUFamily
+		info.SKUCapacity = cfg.SKUCapacity
 	}
 
 	if cfg.ShardCount > 0 {
-		updated.info.ShardCount = cfg.ShardCount
+		info.ShardCount = cfg.ShardCount
 	}
 
 	if cfg.ReplicasPerPrimary > 0 {
-		updated.info.ReplicasPerPrimary = cfg.ReplicasPerPrimary
+		info.ReplicasPerPrimary = cfg.ReplicasPerPrimary
 	}
+}
 
+// applyCacheSettings applies the Redis settings, tags and scope.
+func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	// Nil/empty means "not supplied" on a partial update: a tags-only or
 	// scale-only PATCH must not wipe redisConfiguration/enableNonSslPort/etc.
 	if cfg.RedisConfiguration != nil {
-		updated.info.RedisConfiguration = cloneStringMap(cfg.RedisConfiguration)
+		info.RedisConfiguration = cloneStringMap(cfg.RedisConfiguration)
 	}
 
 	if cfg.EnableNonSSLPort != nil {
-		updated.info.EnableNonSSLPort = cfg.EnableNonSSLPort
+		info.EnableNonSSLPort = cfg.EnableNonSSLPort
 	}
 
 	if cfg.MinimumTLSVersion != "" {
-		updated.info.MinimumTLSVersion = cfg.MinimumTLSVersion
+		info.MinimumTLSVersion = cfg.MinimumTLSVersion
+	}
+
+	if cfg.Zones != nil {
+		info.Zones = slices.Clone(cfg.Zones)
+	}
+
+	if cfg.Identity != nil {
+		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
 	}
 
 	if cfg.PublicNetworkAccess != "" {
-		updated.info.PublicNetworkAccess = cfg.PublicNetworkAccess
+		info.PublicNetworkAccess = cfg.PublicNetworkAccess
 	}
 
 	if cfg.RedisVersion != "" {
-		updated.info.RedisVersion = cfg.RedisVersion
+		info.RedisVersion = cfg.RedisVersion
 	}
 
 	if cfg.Tags != nil {
-		updated.info.Tags = maps.Clone(cfg.Tags)
+		info.Tags = maps.Clone(cfg.Tags)
 	}
 
 	if !cfg.Scope.IsZero() {
-		updated.info.Scope = cfg.Scope
+		info.Scope = cfg.Scope
 	}
-
-	m.caches.Set(cfg.Name, &updated)
-
-	result := updated.info
-
-	return &result, nil
 }
 
 // ListCacheKeys returns the cache's current primary and secondary access keys.
@@ -309,31 +431,42 @@ func (m *Mock) ListCacheKeys(_ context.Context, name string) (primary, secondary
 	return cd.info.PrimaryKey, cd.info.SecondaryKey, nil
 }
 
+func checkKeyType(keyType string) error {
+	if keyType == keyPrimary || keyType == keySecondary {
+		return nil
+	}
+
+	return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "keyType must be Primary or Secondary")
+}
+
 // RegenerateCacheKey rotates the requested key ("Primary" or "Secondary") and
 // returns both current keys.
 func (m *Mock) RegenerateCacheKey(_ context.Context, name, keyType string) (primary, secondary string, err error) {
-	cd, ok := m.caches.Get(name)
+	if err := checkKeyType(keyType); err != nil {
+		return "", "", err
+	}
+
+	// Mutate a copy and swap it in under the store lock, never the shared
+	// stored pointer: GetCache snapshots cd.info without a lock, and a
+	// Get-then-Set would drop a concurrent child write.
+	ok := m.caches.Update(name, func(cd *cacheData) *cacheData {
+		updated := *cd
+
+		if keyType == keySecondary {
+			updated.info.SecondaryKey = generateAccessKey()
+		} else {
+			updated.info.PrimaryKey = generateAccessKey()
+		}
+
+		primary, secondary = updated.info.PrimaryKey, updated.info.SecondaryKey
+
+		return &updated
+	})
 	if !ok {
 		return "", "", errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
-	// Mutate a copy and swap it in, never the shared stored pointer: GetCache
-	// snapshots cd.info without a lock, so an in-place write would be a torn
-	// read under concurrency.
-	updated := *cd
-
-	switch keyType {
-	case "Secondary":
-		updated.info.SecondaryKey = generateAccessKey()
-	case "Primary":
-		updated.info.PrimaryKey = generateAccessKey()
-	default:
-		return "", "", errors.Newf(errors.InvalidArgument, "keyType %q must be Primary or Secondary", keyType)
-	}
-
-	m.caches.Set(name, &updated)
-
-	return updated.info.PrimaryKey, updated.info.SecondaryKey, nil
+	return primary, secondary, nil
 }
 
 // cloneStringMap returns a copy of m, or nil when m is nil, so stored cache
@@ -360,7 +493,7 @@ func generateAccessKey() string {
 }
 
 // Set stores a value in the cache with an optional TTL.
-func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
+func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -378,13 +511,13 @@ func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl t
 
 	cd.items.Set(key, item)
 
-	m.emitMetric(cacheName, map[string]float64{"SetCommands": 1, "TotalCommandsProcessed": 1})
+	m.emitMetric(ctx, cacheName, map[string]float64{"SetCommands": 1, metricCommandsProcessed: 1})
 
 	return nil
 }
 
 // Get retrieves a value from the cache.
-func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, error) {
+func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -392,8 +525,8 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitMetric(cacheName, map[string]float64{
-			"CacheMisses": 1, "GetCommands": 1, "TotalCommandsProcessed": 1,
+		m.emitMetric(ctx, cacheName, map[string]float64{
+			metricCacheMisses: 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 		})
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
@@ -403,8 +536,8 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
 
-		m.emitMetric(cacheName, map[string]float64{
-			"CacheMisses": 1, "GetCommands": 1, "TotalCommandsProcessed": 1,
+		m.emitMetric(ctx, cacheName, map[string]float64{
+			metricCacheMisses: 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 		})
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
@@ -423,15 +556,15 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 		result.ExpiresAt = item.ExpiresAt
 	}
 
-	m.emitMetric(cacheName, map[string]float64{
-		"CacheHits": 1, "GetCommands": 1, "TotalCommandsProcessed": 1,
+	m.emitMetric(ctx, cacheName, map[string]float64{
+		"CacheHits": 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 	})
 
 	return result, nil
 }
 
 // Delete removes a value from the cache.
-func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
+func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -441,7 +574,7 @@ func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric(cacheName, map[string]float64{"TotalCommandsProcessed": 1})
+	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
 
 	return nil
 }
@@ -557,7 +690,7 @@ func (m *Mock) Incr(ctx context.Context, cacheName, key string) (int64, error) {
 }
 
 // IncrBy atomically increments the integer value of a key by delta.
-func (m *Mock) IncrBy(_ context.Context, cacheName, key string, delta int64) (int64, error) {
+func (m *Mock) IncrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -568,7 +701,7 @@ func (m *Mock) IncrBy(_ context.Context, cacheName, key string, delta int64) (in
 		return 0, err
 	}
 
-	m.emitMetric(cacheName, map[string]float64{"TotalCommandsProcessed": 1})
+	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
 
 	return newVal, nil
 }
@@ -579,7 +712,7 @@ func (m *Mock) Decr(ctx context.Context, cacheName, key string) (int64, error) {
 }
 
 // DecrBy atomically decrements the integer value of a key by delta.
-func (m *Mock) DecrBy(_ context.Context, cacheName, key string, delta int64) (int64, error) {
+func (m *Mock) DecrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -590,7 +723,7 @@ func (m *Mock) DecrBy(_ context.Context, cacheName, key string, delta int64) (in
 		return 0, err
 	}
 
-	m.emitMetric(cacheName, map[string]float64{"TotalCommandsProcessed": 1})
+	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
 
 	return newVal, nil
 }

@@ -3,6 +3,7 @@ package keyvault
 import (
 	"context"
 	"math/big"
+	"sort"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -66,15 +67,32 @@ func liveKey(store *memstore.Store[*keyData], name string) *keyData {
 		return nil
 	}
 
-	kd.mu.RLock()
-	deleted := !kd.deletedAt.IsZero()
-	kd.mu.RUnlock()
-
-	if deleted {
+	if !kd.deletedAt.IsZero() {
 		return nil
 	}
 
 	return kd
+}
+
+func keyNotFound(name string) error {
+	return errors.Newf(errors.NotFound, "key %q not found", name)
+}
+
+// editLiveKey changes a stored key. One that is missing or soft-deleted is not
+// found, and an error from fn leaves it as it was.
+func editLiveKey(store *memstore.Store[*keyData], name string, fn func(*keyData) error) error {
+	found, err := store.Mutate(name, func(p **keyData) error {
+		if !(*p).deletedAt.IsZero() {
+			return keyNotFound(name)
+		}
+
+		return fn(*p)
+	})
+	if !found {
+		return keyNotFound(name)
+	}
+
+	return err
 }
 
 func findKeyVersion(kd *keyData, version string) *keyVersion {
@@ -99,9 +117,6 @@ func (m *Mock) GetKey(_ context.Context, vault, name, version string) (*driver.K
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	v := findKeyVersion(kd, version)
 	if v == nil {
 		return nil, errors.Newf(errors.NotFound, "version %q not found for key %q", version, name)
@@ -119,14 +134,14 @@ func (m *Mock) ListKeys(_ context.Context, vault string) ([]driver.KVKey, error)
 	out := make([]driver.KVKey, 0, len(all))
 
 	for _, kd := range all {
-		kd.mu.RLock()
 		if kd.deletedAt.IsZero() {
 			if v := findKeyVersion(kd, ""); v != nil {
 				out = append(out, toKVKey(kd.name, v))
 			}
 		}
-		kd.mu.RUnlock()
 	}
+
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 
 	return out, nil
 }
@@ -138,9 +153,6 @@ func (m *Mock) ListKeyVersions(_ context.Context, vault, name string) ([]driver.
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	out := make([]driver.KVKey, len(kd.versions))
 	for i := range kd.versions {
 		out[i] = toKVKey(name, &kd.versions[i])
@@ -151,23 +163,22 @@ func (m *Mock) ListKeyVersions(_ context.Context, vault, name string) ([]driver.
 
 // UpdateKey patches a version's attributes, tags and key operations.
 func (m *Mock) UpdateKey(_ context.Context, vault, name, version string, patch driver.KVKeyPatch) (*driver.KVKey, error) {
-	kd := liveKey(m.vault(vault).keys, name)
-	if kd == nil {
-		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
+	var kv driver.KVKey
+
+	if err := editLiveKey(m.vault(vault).keys, name, func(kd *keyData) error {
+		v := findKeyVersion(kd, version)
+		if v == nil {
+			return errors.Newf(errors.NotFound, "version %q not found for key %q", version, name)
+		}
+
+		applyKeyPatch(v, patch)
+		v.updated = m.opts.Clock.Now().UTC()
+		kv = toKVKey(name, v)
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
-
-	v := findKeyVersion(kd, version)
-	if v == nil {
-		return nil, errors.Newf(errors.NotFound, "version %q not found for key %q", version, name)
-	}
-
-	applyKeyPatch(v, patch)
-	v.updated = m.opts.Clock.Now().UTC()
-
-	kv := toKVKey(name, v)
 
 	return &kv, nil
 }
@@ -195,22 +206,21 @@ func applyKeyPatch(v *keyVersion, patch driver.KVKeyPatch) {
 }
 
 // DeleteKey soft-deletes a key and returns its deleted view.
-//
-//nolint:dupl // parallel certificate/key soft-delete; the shared shape is intentional
 func (m *Mock) DeleteKey(_ context.Context, vault, name string) (*driver.KVDeletedKey, error) {
-	kd := liveKey(m.vault(vault).keys, name)
-	if kd == nil {
-		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
+	var view *driver.KVDeletedKey
+
+	if err := editLiveKey(m.vault(vault).keys, name, func(kd *keyData) error {
+		now := m.opts.Clock.Now().UTC()
+		kd.deletedAt = now
+		kd.scheduledPurge = now.AddDate(0, 0, purgeWindowDays)
+		view = deletedKeyView(kd)
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	kd.deletedAt = now
-	kd.scheduledPurge = now.AddDate(0, 0, purgeWindowDays)
-
-	return deletedKeyView(kd), nil
+	return view, nil
 }
 
 func deletedKeyView(kd *keyData) *driver.KVDeletedKey {
@@ -238,9 +248,6 @@ func (m *Mock) GetDeletedKey(_ context.Context, vault, name string) (*driver.KVD
 		return nil, errors.Newf(errors.NotFound, "deleted key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if kd.deletedAt.IsZero() {
 		return nil, errors.Newf(errors.NotFound, "deleted key %q not found", name)
 	}
@@ -255,38 +262,41 @@ func (m *Mock) ListDeletedKeys(_ context.Context, vault string) ([]driver.KVDele
 	out := make([]driver.KVDeletedKey, 0, len(all))
 
 	for _, kd := range all {
-		kd.mu.RLock()
 		if !kd.deletedAt.IsZero() {
 			out = append(out, *deletedKeyView(kd))
 		}
-		kd.mu.RUnlock()
 	}
+
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 
 	return out, nil
 }
 
 // RecoverDeletedKey clears the soft-delete state of a key.
 func (m *Mock) RecoverDeletedKey(_ context.Context, vault, name string) (*driver.KVKey, error) {
-	kd, ok := m.vault(vault).keys.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "deleted key %q not found", name)
-	}
-
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
-
-	if kd.deletedAt.IsZero() {
-		return nil, errors.Newf(errors.NotFound, "deleted key %q not found", name)
-	}
-
-	kd.deletedAt = time.Time{}
-	kd.scheduledPurge = time.Time{}
-
-	v := findKeyVersion(kd, "")
-
 	var kv driver.KVKey
-	if v != nil {
-		kv = toKVKey(name, v)
+
+	found, err := m.vault(vault).keys.Mutate(name, func(p **keyData) error {
+		kd := *p
+		if kd.deletedAt.IsZero() {
+			return errors.Newf(errors.NotFound, "deleted key %q not found", name)
+		}
+
+		kd.deletedAt = time.Time{}
+		kd.scheduledPurge = time.Time{}
+
+		if v := findKeyVersion(kd, ""); v != nil {
+			kv = toKVKey(name, v)
+		}
+
+		return nil
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "deleted key %q not found", name)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	return &kv, nil
@@ -301,11 +311,7 @@ func (m *Mock) PurgeDeletedKey(_ context.Context, vault, name string) error {
 		return errors.Newf(errors.NotFound, "deleted key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	deleted := !kd.deletedAt.IsZero()
-	kd.mu.RUnlock()
-
-	if !deleted {
+	if kd.deletedAt.IsZero() {
 		return errors.Newf(errors.NotFound, "deleted key %q not found", name)
 	}
 
@@ -323,16 +329,11 @@ func (m *Mock) GetKeyRotationPolicy(_ context.Context, vault, name string) (*dri
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if kd.rotationPolicy == nil {
 		return &driver.KVRotationPolicy{}, nil
 	}
 
-	policy := *kd.rotationPolicy
-
-	return &policy, nil
+	return kd.Clone().rotationPolicy, nil
 }
 
 // UpdateKeyRotationPolicy replaces name's rotation policy, preserving its
@@ -341,26 +342,26 @@ func (m *Mock) GetKeyRotationPolicy(_ context.Context, vault, name string) (*dri
 func (m *Mock) UpdateKeyRotationPolicy(
 	_ context.Context, vault, name string, policy driver.KVRotationPolicy,
 ) (*driver.KVRotationPolicy, error) {
-	kd := liveKey(m.vault(vault).keys, name)
-	if kd == nil {
-		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
+	var stored *driver.KVRotationPolicy
+
+	if err := editLiveKey(m.vault(vault).keys, name, func(kd *keyData) error {
+		now := m.opts.Clock.Now().UTC().Unix()
+
+		created := now
+		if kd.rotationPolicy != nil {
+			created = kd.rotationPolicy.Created
+		}
+
+		next := policy
+		next.Created = created
+		next.Updated = now
+		kd.rotationPolicy = &next
+		stored = kd.Clone().rotationPolicy
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC().Unix()
-
-	created := now
-	if kd.rotationPolicy != nil {
-		created = kd.rotationPolicy.Created
-	}
-
-	policy.Created = created
-	policy.Updated = now
-	kd.rotationPolicy = &policy
-
-	stored := *kd.rotationPolicy
-
-	return &stored, nil
+	return stored, nil
 }

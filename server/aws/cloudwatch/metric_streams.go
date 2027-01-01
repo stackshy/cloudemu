@@ -3,12 +3,9 @@ package cloudwatch
 // This file implements the CloudWatch metric-stream operations (PutMetricStream,
 // GetMetricStream, ListMetricStreams, DeleteMetricStream, StartMetricStreams,
 // StopMetricStreams) over the rpc-v2-cbor protocol, backing the
-// aws_cloudwatch_metric_stream Terraform resource. The store is an AWS-local
-// optional capability so the shared Monitoring interface (and the Azure/GCP
-// providers) stay unchanged.
+// aws_cloudwatch_metric_stream Terraform resource.
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -18,26 +15,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
-
-// metricStreamStore is the AWS-local capability behind the metric-stream
-// operations.
-type metricStreamStore interface {
-	PutMetricStream(ctx context.Context, cfg mondriver.MetricStreamConfig) (string, error)
-	GetMetricStream(ctx context.Context, name string) (*mondriver.MetricStreamInfo, error)
-	ListMetricStreams(ctx context.Context) ([]mondriver.MetricStreamEntry, error)
-	DeleteMetricStream(ctx context.Context, name string) error
-	StartMetricStreams(ctx context.Context, names []string) error
-	StopMetricStreams(ctx context.Context, names []string) error
-}
-
-// metricStreamTagger is the AWS-local capability behind the metric-stream tag
-// operations, routed to from TagResource/UntagResource/ListTagsForResource by
-// ARN shape (see metricStreamNameFromARN).
-type metricStreamTagger interface {
-	AddMetricStreamTags(ctx context.Context, name string, tags map[string]string) error
-	RemoveMetricStreamTags(ctx context.Context, name string, keys []string) error
-	MetricStreamTags(ctx context.Context, name string) (map[string]string, error)
-}
 
 // metricStreamFilterCBR mirrors the wire shape of a MetricStreamFilter.
 type metricStreamFilterCBR struct {
@@ -72,15 +49,15 @@ type putMetricStreamOutput struct {
 }
 
 func (h *Handler) putMetricStream(w http.ResponseWriter, r *http.Request, body []byte) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in putMetricStreamInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -123,15 +100,15 @@ type getMetricStreamOutput struct {
 }
 
 func (h *Handler) getMetricStream(w http.ResponseWriter, r *http.Request, body []byte) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in getMetricStreamInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -182,15 +159,15 @@ type listMetricStreamsOutput struct {
 const listMetricStreamsPageSize = 500
 
 func (h *Handler) listMetricStreams(w http.ResponseWriter, r *http.Request, body []byte) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in listMetricStreamsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -241,22 +218,22 @@ type deleteMetricStreamInput struct {
 }
 
 // deleteMetricStream is structurally identical to deleteDashboards (unmarshal
-// a single-field input, call the matching AWS-local store method, write an
+// a single-field input, call the matching store method, write an
 // empty success response). The two resources' delete semantics really do
 // share this shape, so the duplication is inherent rather than a missed
 // abstraction.
 //
 //nolint:dupl // structurally identical to deleteDashboards; see comment above.
 func (h *Handler) deleteMetricStream(w http.ResponseWriter, r *http.Request, body []byte) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in deleteMetricStreamInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -281,15 +258,15 @@ func (h *Handler) stopMetricStreams(w http.ResponseWriter, r *http.Request, body
 }
 
 func (h *Handler) setMetricStreamsRunning(w http.ResponseWriter, r *http.Request, body []byte, running bool) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in metricStreamNamesInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -306,25 +283,6 @@ func (h *Handler) setMetricStreamsRunning(w http.ResponseWriter, r *http.Request
 	}
 
 	writeCBORResponse(w, struct{}{})
-}
-
-// writeMetricStreamDriverErr maps a metric-stream driver error to the real
-// CloudWatch error shape names these operations document: ResourceNotFoundException
-// (GetMetricStream) and InvalidParameterValueException (PutMetricStream). These
-// carry the "Exception" suffix that the shared writeDriverErr's shorter
-// names (used by the older alarm operations) drop. The exact name matters: an
-// SDK/Terraform delete-waiter matches on the deserialized error code, and a
-// mismatched name looks like an unexpected failure rather than a signal that
-// the resource is gone.
-func writeMetricStreamDriverErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeCBORError(w, http.StatusNotFound, "ResourceNotFoundException", err.Error())
-	case cerrors.IsInvalidArgument(err):
-		writeCBORError(w, http.StatusBadRequest, "InvalidParameterValueException", err.Error())
-	default:
-		writeDriverErr(w, err)
-	}
 }
 
 // metricStreamNameFromARN extracts a metric stream's name from an ARN of the

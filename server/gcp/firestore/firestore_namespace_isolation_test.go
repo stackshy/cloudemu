@@ -151,6 +151,8 @@ func TestCrossDatabaseDocumentIsolation(t *testing.T) {
 
 	const project = "shared-project"
 
+	restCreateDatabase(t, ts, project, "named1")
+
 	// Write cities/SF with distinct payloads under two databases.
 	restCreate(t, ts, project, "(default)", "cities", "SF", map[string]any{"db": "default"})
 	restCreate(t, ts, project, "named1", "cities", "SF", map[string]any{"db": "named1"})
@@ -170,6 +172,13 @@ func TestCrossDatabaseDocumentIsolation(t *testing.T) {
 	if status := restGetStatus(t, ts, project, "(default)", "secrets", "only-named"); status != http.StatusNotFound {
 		t.Errorf("(default) db read of a named1-only document returned %d, want 404 (cross-database leak)", status)
 	}
+}
+
+// restCreateDatabase creates a named database, which the data plane requires.
+func restCreateDatabase(t *testing.T, ts *httptest.Server, project, database string) {
+	t.Helper()
+
+	postJSON(t, ts, ts.URL+"/v1/projects/"+project+"/databases?databaseId="+database, map[string]any{}, &map[string]any{})
 }
 
 // restBaseURL builds the documents-root URL for a project/database.

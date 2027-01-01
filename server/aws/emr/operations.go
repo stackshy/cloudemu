@@ -6,118 +6,22 @@ import (
 	"time"
 )
 
-// runJobFlow handles RunJobFlow: create a cluster (JobFlow) and return its id + ARN.
-func (h *Handler) runJobFlow(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *runJobFlowInput) (any, error) {
-		c, err := h.store.runJobFlow(in)
-		if err != nil {
-			return nil, err
-		}
-
-		return runJobFlowOutput{JobFlowID: c.id, ClusterArn: c.arn}, nil
-	})
-}
-
-// describeCluster handles DescribeCluster.
-func (h *Handler) describeCluster(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *describeClusterInput) (any, error) {
-		c, err := h.store.describeCluster(deref(in.ClusterID))
-		if err != nil {
-			return nil, err
-		}
-
-		return describeClusterOutput{Cluster: c}, nil
-	})
-}
-
-// listClusters handles ListClusters with ClusterStates/CreatedAfter/CreatedBefore filters.
-func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listClustersInput) (any, error) {
-		f := clusterFilter{
-			states:        stateSet(in.ClusterStates),
-			createdAfter:  epochToTime(in.CreatedAfter),
-			createdBefore: epochToTime(in.CreatedBefore),
-		}
-
-		return listClustersOutput{Clusters: h.store.listClusters(f)}, nil
-	})
-}
-
-// terminateJobFlows handles TerminateJobFlows.
-func (h *Handler) terminateJobFlows(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *terminateJobFlowsInput) (any, error) {
-		h.store.terminate(in.JobFlowIDs)
-
-		return struct{}{}, nil
-	})
-}
-
-// addJobFlowSteps handles AddJobFlowSteps.
-func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addJobFlowStepsInput) (any, error) {
-		ids, err := h.store.addSteps(deref(in.JobFlowID), in.Steps)
-		if err != nil {
-			return nil, err
-		}
-
-		return addJobFlowStepsOutput{StepIDs: ids}, nil
-	})
-}
-
-// listSteps handles ListSteps with StepStates/StepIds filters.
-func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listStepsInput) (any, error) {
-		f := stepFilter{states: stateSet(in.StepStates), ids: stateSet(in.StepIDs)}
-
-		steps, err := h.store.listSteps(deref(in.ClusterID), f)
-		if err != nil {
-			return nil, err
-		}
-
-		return listStepsOutput{Steps: steps}, nil
-	})
-}
-
-// describeStep handles DescribeStep.
-func (h *Handler) describeStep(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *describeStepInput) (any, error) {
-		st, err := h.store.describeStep(deref(in.ClusterID), deref(in.StepID))
-		if err != nil {
-			return nil, err
-		}
-
-		return describeStepOutput{Step: st}, nil
-	})
-}
-
-// cancelSteps handles CancelSteps.
-func (h *Handler) cancelSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *cancelStepsInput) (any, error) {
-		info, err := h.store.cancelSteps(deref(in.ClusterID), in.StepIDs)
-		if err != nil {
-			return nil, err
-		}
-
-		return cancelStepsOutput{CancelStepsInfoList: info}, nil
-	})
-}
-
 // addInstanceGroups handles AddInstanceGroups.
 func (h *Handler) addInstanceGroups(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addInstanceGroupsInput) (any, error) {
-		c, ids, err := h.store.addInstanceGroups(deref(in.JobFlowID), in.InstanceGroups)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *addInstanceGroupsInput) (any, error) {
+		c, ids, err := h.store.AddInstanceGroups(ctx, deref(in.JobFlowID), in.InstanceGroups)
 		if err != nil {
 			return nil, err
 		}
 
-		return addInstanceGroupsOutput{ClusterArn: c.arn, JobFlowID: c.id, InstanceGroupIDs: ids}, nil
+		return addInstanceGroupsOutput{ClusterArn: c.ARN, JobFlowID: c.ID, InstanceGroupIDs: ids}, nil
 	})
 }
 
 // modifyInstanceGroups handles ModifyInstanceGroups.
 func (h *Handler) modifyInstanceGroups(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *modifyInstanceGroupsInput) (any, error) {
-		if err := h.store.modifyInstanceGroups(in.InstanceGroups); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *modifyInstanceGroupsInput) (any, error) {
+		if err := h.store.ModifyInstanceGroups(ctx, in.InstanceGroups); err != nil {
 			return nil, err
 		}
 
@@ -127,43 +31,45 @@ func (h *Handler) modifyInstanceGroups(w http.ResponseWriter, r *http.Request) {
 
 // listInstanceGroups handles ListInstanceGroups.
 func (h *Handler) listInstanceGroups(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listInstanceGroupsInput) (any, error) {
-		groups, err := h.store.listInstanceGroups(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstanceGroupsInput) (any, error) {
+		items, marker, err := h.instanceGroupsPage(ctx, deref(in.ClusterID), deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}
 
-		return listInstanceGroupsOutput{InstanceGroups: groups}, nil
+		return listInstanceGroupsOutput{InstanceGroups: groupViews(items), Marker: marker}, nil
 	})
 }
 
 // listInstances handles ListInstances with group id/type and state filters.
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listInstancesInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstancesInput) (any, error) {
 		f := instanceFilter{
-			groupID:    deref(in.InstanceGroupID),
-			groupTypes: stateSet(in.InstanceGroupTypes),
-			states:     stateSet(in.InstanceStates),
+			GroupID:    deref(in.InstanceGroupID),
+			GroupTypes: stateSet(in.InstanceGroupTypes),
+			States:     stateSet(in.InstanceStates),
+			FleetID:    deref(in.InstanceFleetID),
+			FleetType:  in.InstanceFleetType,
 		}
 
-		insts, err := h.store.listInstances(deref(in.ClusterID), f)
+		items, marker, err := h.instancesPage(ctx, deref(in.ClusterID), f, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}
 
-		return listInstancesOutput{Instances: insts}, nil
+		return listInstancesOutput{Instances: instanceViews(items), Marker: marker}, nil
 	})
 }
 
 // listBootstrapActions handles ListBootstrapActions.
 func (h *Handler) listBootstrapActions(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listBootstrapActionsInput) (any, error) {
-		actions, err := h.store.listBootstrapActions(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listBootstrapActionsInput) (any, error) {
+		actions, err := h.store.ListBootstrapActions(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
 
-		return listBootstrapActionsOutput{BootstrapActions: actions}, nil
+		return listBootstrapActionsOutput{BootstrapActions: bootstrapViews(actions)}, nil
 	})
 }
 

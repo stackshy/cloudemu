@@ -23,14 +23,18 @@
 //	POST   /untagResource                                UntagResource
 //	POST   /listTagsForResource                          ListTagsForResource
 //
-// The Matches predicate is rooted at these prefixes so it does not shadow the
+// The route predicate is rooted at these prefixes so it does not shadow the
 // catch-all S3 handler that may be registered alongside.
 package bedrock
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 )
 
@@ -97,7 +101,7 @@ func New(drv bedrockdriver.Bedrock) *Handler {
 // collectionPrefixes are the URL prefixes that own both a collection path and
 // a "/{id}" resource path.
 //
-//nolint:gochecknoglobals // immutable routing table shared by Matches and ServeHTTP
+//nolint:gochecknoglobals // immutable routing table shared by the route and ServeHTTP
 var collectionPrefixes = []string{prefixFoundation, prefixJobs, prefixCustom, prefixGuardrails, prefixProvisioned}
 
 // underPrefix reports whether p equals pre or is a child path of pre.
@@ -184,8 +188,29 @@ func isAsyncOrJobPath(p string) bool {
 	return strings.HasPrefix(p, prefixEvalJobStop)
 }
 
-// Matches claims the Bedrock control-plane and runtime URL prefixes.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "bedrock"
+
+// Routes declares the Bedrock control plane and runtime, one route per path
+// prefix.
+func (*Handler) Routes() []server.Route {
+	prefixes := slices.Concat(collectionPrefixes, registryPrefixes, asyncJobPrefixes, marketplaceAgreementPrefixes,
+		[]string{prefixRuntime, prefixApplyGuardrail, pathProvisionedList, pathLogging, pathTagResource, pathUntagResource, pathListTags,
+			prefixEvalJobStop, pathCreateFMAgreement, pathDeleteFMAgreement})
+	slices.Sort(prefixes)
+
+	prefixes = slices.Compact(prefixes)
+	routes := make([]server.Route, 0, len(prefixes))
+
+	for _, p := range prefixes {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return claims(r.URL.Path)
 }
 
@@ -234,7 +259,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, p string) {
 	case pathListTags:
 		h.listTagsForResource(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+p)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+p))
 	}
 }
 
@@ -247,14 +272,14 @@ func (h *Handler) serveApplyGuardrail(w http.ResponseWriter, r *http.Request, re
 	// "/version/" separator and the "/apply" suffix rather than a fixed split.
 	body, ok := strings.CutSuffix(rest, "/apply")
 	if !ok {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported guardrail path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported guardrail path"))
 
 		return
 	}
 
 	idx := strings.LastIndex(body, "/version/")
 	if idx < 0 {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported guardrail path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported guardrail path"))
 
 		return
 	}
@@ -287,7 +312,7 @@ func (h *Handler) serveManagement(w http.ResponseWriter, r *http.Request, p stri
 	case strings.HasPrefix(p, prefixApplyGuardrail):
 		h.serveApplyGuardrail(w, r, strings.TrimPrefix(p, prefixApplyGuardrail))
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+p)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+p))
 	}
 }
 
@@ -441,7 +466,7 @@ func (h *Handler) serveCustomModels(w http.ResponseWriter, r *http.Request, id s
 func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request, rest string) {
 	idx := strings.LastIndex(rest, "/")
 	if idx < 0 {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported runtime path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported runtime path"))
 
 		return
 	}
@@ -466,6 +491,10 @@ func (h *Handler) serveRuntime(w http.ResponseWriter, r *http.Request, rest stri
 	case actionCountTokens:
 		h.countTokens(w, r, modelID)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unknown runtime action: "+action)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown runtime action: "+action))
 	}
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

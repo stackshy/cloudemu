@@ -13,7 +13,7 @@
 // EKS uses REST/JSON (not the AWS query protocol). URL paths follow the
 // shape the SDK emits, e.g. POST /clusters, POST
 // /clusters/{name}/node-groups, POST /clusters/{name}/addons/{addon}/update.
-// The handler's Matches predicate is rooted at /clusters, /tags/ and a few
+// The handler's route is rooted at /clusters, /tags/ and a few
 // exact top-level GET paths so it does not shadow the catch-all S3 handler
 // that may be registered alongside.
 package eks
@@ -24,8 +24,11 @@ import (
 	"net/url"
 	"strings"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 const (
@@ -84,11 +87,24 @@ func New(eks eksdriver.EKS) *Handler {
 // key alone, so sessions STS minted are not recognized.
 func (h *Handler) SetIdentities(r *awsidentity.Resolver) { h.identities = r }
 
-// Matches claims requests rooted at /clusters or /tags/, plus the exact
-// GET paths for ListAccessPolicies, DescribeAddonVersions and
-// DescribeAddonConfiguration. It rejects anything else so the catch-all S3
-// handler can serve unrelated REST URLs without interference.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "eks"
+
+// Routes declares the EKS REST API. EKS answers every /tags/ path no service
+// before it claimed, so its tag route is a predicate the router tries in
+// declared order, after theirs.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{Template: pathPrefix + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAccessPolicies, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAddonVersions, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAddonSchemas, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	switch p {
@@ -122,7 +138,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	parts, ok := splitPath(r.URL.EscapedPath())
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidParameterException", "malformed path: "+r.URL.Path)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed path: "+r.URL.Path))
 		return
 	}
 
@@ -154,14 +170,14 @@ func (h *Handler) serveClusterPath(w http.ResponseWriter, r *http.Request, parts
 
 	case pathSegsPolicyAssociation:
 		if parts[1] != segAccessEntries || parts[3] != segAccessPolicies {
-			writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+r.URL.Path)
+			writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+r.URL.Path))
 			return
 		}
 
 		h.disassociateAccessPolicy(w, r, parts[0], parts[2], parts[4])
 
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+r.URL.Path)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+r.URL.Path))
 	}
 }
 
@@ -223,8 +239,7 @@ func (h *Handler) serveClusterSubresource(w http.ResponseWriter, r *http.Request
 		h.serveAccessEntriesCollection(w, r, name)
 
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException",
-			"unknown cluster sub-resource: "+action)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown cluster sub-resource: "+action))
 	}
 }
 
@@ -281,8 +296,7 @@ func (h *Handler) serveChildResource(w http.ResponseWriter, r *http.Request, clu
 
 		h.describeUpdate(w, r, clusterName, child)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException",
-			"unknown child resource: "+kind)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown child resource: "+kind))
 	}
 }
 
@@ -340,8 +354,7 @@ func (h *Handler) serveChildAction(w http.ResponseWriter, r *http.Request, clust
 	case kind == segAddons && action == segUpdate:
 		h.updateAddon(w, r, clusterName, child)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException",
-			"unknown child action: "+kind+"/"+action)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown child action: "+kind+"/"+action))
 	}
 }
 
@@ -371,14 +384,14 @@ func splitPath(escaped string) (parts []string, ok bool) {
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidParameterException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -393,3 +406,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

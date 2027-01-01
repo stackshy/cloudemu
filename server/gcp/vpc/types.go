@@ -1,6 +1,10 @@
 package vpc
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+)
 
 // GCP Compute Engine networking REST shapes.
 
@@ -38,6 +42,8 @@ type networkResponse struct {
 	Mtu                                   int32                 `json:"mtu,omitempty"`
 	NetworkFirewallPolicyEnforcementOrder string                `json:"networkFirewallPolicyEnforcementOrder,omitempty"`
 	CreationTimestamp                     string                `json:"creationTimestamp,omitempty"`
+	Subnetworks                           []string              `json:"subnetworks,omitempty"`
+	Peerings                              []networkPeering      `json:"peerings,omitempty"`
 }
 
 type networkListResponse struct {
@@ -50,10 +56,7 @@ type networkListResponse struct {
 
 // secondaryRange is one alias IP range on a subnetwork (secondaryIpRanges[]),
 // the shape GKE VPC-native pods/services and Terraform secondary_ip_range use.
-type secondaryRange struct {
-	RangeName   string `json:"rangeName,omitempty"`
-	IPCIDRRange string `json:"ipCidrRange,omitempty"`
-}
+type secondaryRange = netdriver.GCPSecondaryRange
 
 type subnetworkRequest struct {
 	Name                  string           `json:"name"`
@@ -65,6 +68,7 @@ type subnetworkRequest struct {
 	StackType             string           `json:"stackType,omitempty"`
 	PrivateIPGoogleAccess *bool            `json:"privateIpGoogleAccess,omitempty"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
+	Role                  string           `json:"role,omitempty"`
 	// Fingerprint is the concurrency token a caller echoes back on patch; GCP
 	// rejects a patch whose fingerprint no longer matches the live resource.
 	Fingerprint string `json:"fingerprint,omitempty"`
@@ -84,8 +88,15 @@ type subnetworkResponse struct {
 	StackType             string           `json:"stackType,omitempty"`
 	PrivateIPGoogleAccess bool             `json:"privateIpGoogleAccess"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
+	Role                  string           `json:"role,omitempty"`
 	Fingerprint           string           `json:"fingerprint,omitempty"`
 	CreationTimestamp     string           `json:"creationTimestamp,omitempty"`
+}
+
+// setPrivateIPGoogleAccessRequest is the subnetworks.setPrivateIpGoogleAccess
+// body (SubnetworksSetPrivateIpGoogleAccessRequest).
+type setPrivateIPGoogleAccessRequest struct {
+	PrivateIPGoogleAccess bool `json:"privateIpGoogleAccess"`
 }
 
 // expandIPCIDRRequest is the subnetworks.expandIpCidrRange body
@@ -122,6 +133,16 @@ type addressesScopedList struct {
 	Warning   *scopedWarning    `json:"warning,omitempty"`
 }
 
+// rawListResponse is the list envelope for collections whose bodies are
+// stored verbatim (addresses, routes, routers).
+type rawListResponse struct {
+	Kind          string            `json:"kind"`
+	ID            string            `json:"id,omitempty"`
+	Items         []json.RawMessage `json:"items"`
+	NextPageToken string            `json:"nextPageToken,omitempty"`
+	SelfLink      string            `json:"selfLink,omitempty"`
+}
+
 type addressAggregatedListResponse struct {
 	Kind          string                         `json:"kind"`
 	ID            string                         `json:"id"`
@@ -141,7 +162,7 @@ type subnetworkListResponse struct {
 type firewallRequest struct {
 	Name                  string             `json:"name"`
 	Network               string             `json:"network,omitempty"`
-	Description           string             `json:"description,omitempty"`
+	Description           *string            `json:"description,omitempty"`
 	Priority              *int               `json:"priority,omitempty"`
 	Direction             string             `json:"direction,omitempty"`
 	Allowed               []firewallRule     `json:"allowed,omitempty"`

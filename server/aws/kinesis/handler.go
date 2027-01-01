@@ -9,12 +9,13 @@ package kinesis
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
@@ -74,10 +75,12 @@ func New(d kinesisdriver.Kinesis) *Handler {
 	return h
 }
 
-// Matches returns true for Kinesis-shaped requests (X-Amz-Target of
-// "Kinesis_20131202.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "kinesis"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Kinesis operations based on X-Amz-Target.
@@ -90,8 +93,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported Kinesis operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported Kinesis operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // resolveStreamIdentity returns the canonical StreamName and StreamARN for a
@@ -129,26 +131,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest Kinesis JSON error type, honoring
-// a tagged driver.APIError exception when present.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *kinesisdriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidArgumentException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

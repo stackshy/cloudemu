@@ -1,0 +1,61 @@
+package vault
+
+import (
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
+)
+
+// newEtag mints the etag a resource carries until its next mutation.
+func newEtag() string { return idgen.GenerateID("etag-") }
+
+// checkEtag enforces an if-match precondition against a stored etag. An empty
+// want is unconditional, and * matches any etag, as in HTTP.
+func checkEtag(current, want string) error {
+	if want == "" || want == "*" || want == current {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCINoEtagMatch,
+		"if-match %s does not match the current etag", want)
+}
+
+// vaultMatchLocked is vaultLocked under an if-match precondition.
+func (m *Mock) vaultMatchLocked(id, ifMatch string) (*vaultData, error) {
+	v, err := m.vaultLocked(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return v, checkEtag(v.Etag, ifMatch)
+}
+
+// keyMatchLocked is keyLocked under an if-match precondition.
+func (m *Mock) keyMatchLocked(id, ifMatch string) (*keyData, error) {
+	k, err := m.keyLocked(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return k, checkEtag(k.Etag, ifMatch)
+}
+
+// secretMatchLocked is secretLocked under an if-match precondition.
+func (m *Mock) secretMatchLocked(id, ifMatch string) (*secretData, error) {
+	s, err := m.secretLocked(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return s, checkEtag(s.Etag, ifMatch)
+}
+
+// versionMatching is versionByNumber under an if-match precondition.
+func versionMatching(s *secretData, number int64, ifMatch string) (*versionData, error) {
+	v, err := versionByNumber(s, number)
+	if err != nil {
+		return nil, err
+	}
+
+	return v, checkEtag(v.Etag, ifMatch)
+}

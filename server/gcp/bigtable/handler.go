@@ -14,6 +14,9 @@ import (
 
 	bt "google.golang.org/api/bigtableadmin/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
@@ -30,9 +33,12 @@ func New(db btdriver.Admin) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims /v2 Bigtable Admin paths (instances and their sub-resources,
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "bigtableadmin"
+
+// claims accepts /v2 Bigtable Admin paths (instances and their sub-resources,
 // plus the operations collection).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 	if !strings.HasPrefix(p, basePrefix) {
 		return false
@@ -48,6 +54,15 @@ func (*Handler) Matches(r *http.Request) bool {
 	return strings.Contains(p, "/instances/") ||
 		strings.HasSuffix(base, "/instances") ||
 		strings.HasPrefix(p, basePrefix+"operations/")
+}
+
+// Routes declares the instances and, shared, the operations.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
+		basePrefix+"projects/{project}/instances/**",
+	),
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // route is a parsed Bigtable Admin request path.
@@ -106,7 +121,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "backups":
 		h.serveBackups(w, r, &rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported Bigtable path: "+r.URL.Path)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported Bigtable path: "+r.URL.Path))
 	}
 }
 
@@ -122,7 +137,40 @@ func (h *Handler) getOperation(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, &bt.Operation{Name: op.Name, Done: op.Done})
+	gcprest.WriteJSON(w, http.StatusOK, doneOp(op, h.operationResponse(r, op)))
+}
+
+// operationResponse re-fetches the resource an operation acted on so a poll can
+// replay it. The resource kind is the last word of the operation type (e.g.
+// "create-instance"). A resource since removed yields nil.
+func (h *Handler) operationResponse(r *http.Request, op *btdriver.Operation) any {
+	ctx, n := r.Context(), op.TargetName
+
+	fetch := map[string]func() any{
+		"instance":   func() any { return wire(toWireInstance)(h.db.GetInstance(ctx, n)) },
+		"cluster":    func() any { return wire(toWireCluster)(h.db.GetCluster(ctx, n)) },
+		"table":      func() any { return wire(toWireTable)(h.db.GetTable(ctx, n)) },
+		"appprofile": func() any { return wire(toWireAppProfile)(h.db.GetAppProfile(ctx, n)) },
+		"backup":     func() any { return wire(toWireBackup)(h.db.GetBackup(ctx, n)) },
+	}
+
+	if get, ok := fetch[op.Type[strings.LastIndex(op.Type, "-")+1:]]; ok {
+		return get()
+	}
+
+	return nil
+}
+
+// wire adapts a driver getter's (value, error) result to a wire converter; a
+// failed get (the resource since removed) yields nil.
+func wire[T, W any](conv func(*T) W) func(*T, error) any {
+	return func(v *T, err error) any {
+		if err != nil {
+			return nil
+		}
+
+		return conv(v)
+	}
 }
 
 // serveIamVerb handles the :getIamPolicy / :setIamPolicy / :testIamPermissions
@@ -177,5 +225,5 @@ func (h *Handler) serveIamVerb(w http.ResponseWriter, r *http.Request, resource,
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

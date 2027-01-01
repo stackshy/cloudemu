@@ -1,9 +1,11 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -26,9 +28,9 @@ type lbSnapshot struct {
 	Attrs        map[string]driver.LBAttributes             `json:"attrs,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the LB mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap lbSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -37,7 +39,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotMaps(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *lbSnapshot) error {
@@ -92,9 +94,9 @@ func (m *Mock) snapshotMaps(snap *lbSnapshot) {
 
 // Restore rebuilds the mock's state under the original identities: every ARN and
 // target id round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap lbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gcp loadbalancer: parse snapshot: %w", err)
 	}
 
@@ -103,8 +105,36 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	m.restoreMaps(&snap)
+	m.settleRules()
 
 	return nil
+}
+
+// settleRules makes every restored rule active: no call is left that would
+// finish a create or delete the snapshot caught in the middle. A rule and a
+// listener of an old snapshot get the defaults a new one is stored with.
+func (m *Mock) settleRules() {
+	for _, arn := range m.lbs.Keys() {
+		m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
+			lb.State = lbStateActive
+			lb.Tags = maps.Clone(lb.Tags)
+
+			if lb.Tags == nil {
+				lb.Tags = map[string]string{}
+			}
+
+			fillRuleDefaults(lb.Tags)
+
+			return lb
+		})
+	}
+
+	for _, arn := range m.listeners.Keys() {
+		m.listeners.Update(arn, func(li driver.ListenerInfo) driver.ListenerInfo {
+			li.Protocol = cmp.Or(li.Protocol, protoTCP)
+			return li
+		})
+	}
 }
 
 func (m *Mock) restoreStores(snap *lbSnapshot) error {

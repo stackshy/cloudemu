@@ -1,23 +1,14 @@
 package virtualmachines
 
 import (
+	"cmp"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
-)
-
-// Managed disk SKUs (armcompute DiskStorageAccountTypes).
-const (
-	skuStandardLRS    = "Standard_LRS"
-	skuStandardSSDLRS = "StandardSSD_LRS"
-	skuStandardSSDZRS = "StandardSSD_ZRS"
-	skuPremiumLRS     = "Premium_LRS"
-	skuPremiumZRS     = "Premium_ZRS"
-	skuPremiumV2LRS   = "PremiumV2_LRS"
-	skuUltraSSDLRS    = "UltraSSD_LRS"
 )
 
 const (
@@ -37,25 +28,7 @@ const (
 
 	// sasTimeLayout is the se= (signed expiry) format GrantDiskAccess writes.
 	sasTimeLayout = "2006-01-02T15:04:05Z"
-
-	// ARM error codes for a disk update Azure refuses because of the disk's
-	// state rather than the request.
-	codeOperationNotAllowed     = "OperationNotAllowed"
-	codeResizeWhileActiveSAS    = "ChangeDiskSizeWhileActiveSasNotAllowed"
-	codeInvalidResizeLargeDisks = "InvalidResizeForLargeDisks"
 )
-
-// knownDiskSKUs are the storage account types a disk can be converted to, by
-// lower-cased name, mapped to their canonical spelling.
-var knownDiskSKUs = map[string]string{ //nolint:gochecknoglobals // lookup table
-	strings.ToLower(skuStandardLRS):    skuStandardLRS,
-	strings.ToLower(skuStandardSSDLRS): skuStandardSSDLRS,
-	strings.ToLower(skuStandardSSDZRS): skuStandardSSDZRS,
-	strings.ToLower(skuPremiumLRS):     skuPremiumLRS,
-	strings.ToLower(skuPremiumZRS):     skuPremiumZRS,
-	strings.ToLower(skuPremiumV2LRS):   skuPremiumV2LRS,
-	strings.ToLower(skuUltraSSDLRS):    skuUltraSSDLRS,
-}
 
 // premiumTiers are the Premium SSD performance tiers in ascending order, each
 // with the largest disk size (GiB) it is the baseline for. From the
@@ -75,41 +48,36 @@ var premiumTiers = []struct { //nolint:gochecknoglobals // lookup table
 const p50Index = 10
 
 // patchVolume merges patch over the stored volume id and validates the result
-// against Azure's managed-disk update rules, all inside one store-lock span
-// with copy-on-write (like AttachVolume), so a concurrent attach, detach or
-// update is never overwritten with a stale copy. location, when non-empty,
-// replaces the stored region (the PUT path).
-func (m *Mock) patchVolume(id string, patch *driver.AzureDiskPatch, location string) (*driver.VolumeInfo, error) {
-	var (
-		out      driver.VolumeInfo
-		patchErr error
-	)
+// against Azure's managed-disk update rules in one step, so a concurrent attach,
+// detach or update is never overwritten with a stale copy. set, when not nil,
+// then sets what only a PUT replaces.
+func (m *Mock) patchVolume(id string, patch *driver.AzureDiskPatch, set func(*driver.VolumeInfo)) (*driver.VolumeInfo, error) {
+	var out *driver.VolumeInfo
 
-	ok := m.volumes.Update(id, func(cur *driver.VolumeInfo) *driver.VolumeInfo {
-		next, err := m.mergeVolumePatch(cur, patch)
+	found, err := m.volumes.Mutate(id, func(p **driver.VolumeInfo) error {
+		next, err := m.mergeVolumePatch(*p, patch)
 		if err != nil {
-			patchErr = err
-			return cur
+			return err
 		}
 
-		if location != "" {
-			next.Location = location
+		if set != nil {
+			set(next)
 		}
 
-		out = *next
-		out.Tags = copyTags(next.Tags)
+		*p = next
+		out = next.Clone()
 
-		return next
+		return nil
 	})
-	if !ok {
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
 	}
 
-	if patchErr != nil {
-		return nil, patchErr
+	if err != nil {
+		return nil, err
 	}
 
-	return &out, nil
+	return out, nil
 }
 
 // volumeChange records which disk properties a patch actually changes.
@@ -124,7 +92,7 @@ func (c volumeChange) any() bool { return c.size || c.sku || c.tier || c.perf }
 // errors (400) are checked before state conflicts (409).
 func (m *Mock) mergeVolumePatch(cur *driver.VolumeInfo, patch *driver.AzureDiskPatch) (*driver.VolumeInfo, error) {
 	next := *cur
-	next.Tags = patchVolumeTags(cur.Tags, patch.Tags, patch.KeepTags)
+	next.Tags = patchVolumeTags(cur.Tags, patch.Tags)
 
 	var chg volumeChange
 
@@ -165,13 +133,12 @@ func (m *Mock) mergeVolumePatch(cur *driver.VolumeInfo, patch *driver.AzureDiskP
 // (InvalidParameter / InvalidResizeWithName) and rejects a size above the
 // SKU's maximum.
 func applySizePatch(next, cur *driver.VolumeInfo, size *int, chg *volumeChange) error {
-	if size == nil || *size == cur.Size {
+	if size == nil || *size == 0 || *size == cur.Size {
 		return nil
 	}
 
-	if *size < cur.Size {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Disk size can only be increased. Current size is %d GB, requested size is %d GB.", cur.Size, *size)
+	if err := validateDiskResize(cur.Size, *size); err != nil {
+		return err
 	}
 
 	next.Size = *size
@@ -188,9 +155,9 @@ func applySKUPatch(next, cur *driver.VolumeInfo, sku *string, chg *volumeChange)
 		return nil
 	}
 
-	target, ok := knownDiskSKUs[strings.ToLower(*sku)]
-	if !ok {
-		return cerrors.Newf(cerrors.InvalidArgument, "The value '%s' of parameter 'sku.name' is not valid.", *sku)
+	target, err := canonicalDiskSKU(*sku)
+	if err != nil {
+		return err
 	}
 
 	if err := checkSKUConversion(cur, target); err != nil {
@@ -217,7 +184,7 @@ func checkSKUConversion(cur *driver.VolumeInfo, target string) error {
 	case strings.EqualFold(cur.VolumeType, skuUltraSSDLRS) || target == skuUltraSSDLRS:
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"Changing the SKU of disk %q from %s to %s is not supported. Create a new disk from a snapshot instead.",
-			cur.ID, cur.VolumeType, target)
+			diskName(cur), cur.VolumeType, target)
 	case strings.EqualFold(cur.VolumeType, skuPremiumV2LRS):
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"A %s disk cannot be converted to another disk type. Migrate it using a snapshot instead.", skuPremiumV2LRS)
@@ -345,30 +312,32 @@ func validTierFor(tier string, idx, size int) error {
 // attachment rules are in checkAttachedChange.
 func (m *Mock) checkVolumeState(cur, next *driver.VolumeInfo, chg volumeChange) error {
 	if m.activeDiskSAS(cur.ID) {
-		code := codeOperationNotAllowed
+		code := driver.AzureReasonOperationNotAllowed
 		if chg.size {
-			code = codeResizeWhileActiveSAS
+			code = driver.AzureReasonResizeWhileActiveSAS
 		}
 
 		return diskConflict(code, "Cannot change disk %q while it has an active SAS URI. Revoke access to the disk "+
-			"(endGetAccess) and retry the operation.", cur.ID)
+			"(endGetAccess) and retry the operation.", diskName(cur))
 	}
 
 	if cur.State != stateInUse || cur.AttachedTo == "" {
 		return nil
 	}
 
-	return checkAttachedChange(cur, next, chg, m.vmAllocated(cur.AttachedTo))
+	vm, allocated := m.attachedVM(cur.AttachedTo)
+
+	return checkAttachedChange(cur, next, chg, vm, allocated)
 }
 
 // checkAttachedChange applies the rules for an attached disk: an OS disk is
 // only resized, and any disk only converted to another SKU, while its VM is
 // deallocated (data disks can be expanded online), and a Standard HDD/SSD or
 // Premium SSD of 4 TiB or less cannot grow past 4 TiB while attached.
-func checkAttachedChange(cur, next *driver.VolumeInfo, chg volumeChange, allocated bool) error {
+func checkAttachedChange(cur, next *driver.VolumeInfo, chg volumeChange, vm string, allocated bool) error {
 	if chg.sku && allocated {
-		return diskConflict(codeOperationNotAllowed, "Cannot change the SKU of disk %q while it is attached to running "+
-			"VM %q. Changing the disk type requires the virtual machine to be deallocated.", cur.ID, cur.AttachedTo)
+		return diskConflict(driver.AzureReasonOperationNotAllowed, "Cannot change the SKU of disk %q while it is attached to running "+
+			"VM %q. Changing the disk type requires the virtual machine to be deallocated.", diskName(cur), vm)
 	}
 
 	if !chg.size {
@@ -376,14 +345,14 @@ func checkAttachedChange(cur, next *driver.VolumeInfo, chg volumeChange, allocat
 	}
 
 	if cur.Device == osDiskDevice && allocated {
-		return diskConflict(codeOperationNotAllowed, "Cannot resize disk %q while it is attached to running VM %q. "+
+		return diskConflict(driver.AzureReasonOperationNotAllowed, "Cannot resize disk %q while it is attached to running VM %q. "+
 			"Resizing a disk of an Azure Virtual Machine requires the virtual machine to be deallocated. "+
-			"Please stop your VM and retry the operation.", cur.ID, cur.AttachedTo)
+			"Please stop your VM and retry the operation.", diskName(cur), vm)
 	}
 
 	if !provisionedPerfSKU(cur.VolumeType) && cur.Size <= largeDiskBoundaryGiB && next.Size > largeDiskBoundaryGiB {
-		return diskConflict(codeInvalidResizeLargeDisks, "Disk %q of %d GiB cannot be expanded beyond %d GiB while "+
-			"it is attached. Detach the disk and retry the operation.", cur.ID, cur.Size, largeDiskBoundaryGiB)
+		return diskConflict(driver.AzureReasonInvalidResizeForLargeDisks, "Disk %q of %d GiB cannot be expanded beyond %d GiB while "+
+			"it is attached. Detach the disk and retry the operation.", diskName(cur), cur.Size, largeDiskBoundaryGiB)
 	}
 
 	return nil
@@ -406,19 +375,22 @@ func checkMaxSize(vol *driver.VolumeInfo) error {
 
 // diskConflict builds the 409 an ARM disk update is refused with.
 func diskConflict(code, format string, args ...any) error {
-	return &driver.AzureDiskError{Code: code, Err: cerrors.Newf(cerrors.FailedPrecondition, format, args...)}
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, code, format, args...)
 }
 
-// vmAllocated reports whether the VM holds compute (any power state but
-// deallocated). A VM stopped from inside the guest is still allocated, and
-// Azure still refuses the change. An unknown VM counts as not allocated.
-func (m *Mock) vmAllocated(instanceID string) bool {
+// diskName is the ARM name of a disk, or its id when it has none.
+func diskName(v *driver.VolumeInfo) string { return cmp.Or(v.Tags[diskNameTag], v.ID) }
+
+// attachedVM returns the ARM name of a VM and whether it holds compute (any power
+// state but deallocated). A VM stopped from inside the guest is still allocated,
+// and Azure still refuses the change. An unknown VM counts as not allocated.
+func (m *Mock) attachedVM(instanceID string) (name string, allocated bool) {
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {
-		return false
+		return instanceID, false
 	}
 
-	return inst.PowerState != powerStateDeallocated
+	return cmp.Or(inst.Tags[armNameTag], instanceID), inst.PowerState != powerStateDeallocated
 }
 
 // activeDiskSAS reports whether a SAS granted by GrantDiskAccess is still
@@ -442,19 +414,20 @@ func (m *Mock) activeDiskSAS(volumeID string) bool {
 	return m.opts.Clock.Now().Before(expiry)
 }
 
-// patchVolumeTags returns the tag set to store: a copy of existing when the
-// patch omits tags, otherwise the patch tags plus the existing keys in keep.
-func patchVolumeTags(existing, patch map[string]string, keep []string) map[string]string {
+// patchVolumeTags returns the tags to store: existing when the patch omits tags,
+// otherwise the tags of the patch. The tags that record where the disk belongs
+// always stay as they are.
+func patchVolumeTags(existing, patch map[string]string) map[string]string {
 	if patch == nil {
 		return copyTags(existing)
 	}
 
-	out := make(map[string]string, len(patch)+len(keep))
-	for k, v := range patch {
-		out[k] = v
-	}
+	out := make(map[string]string, len(patch)+len(existing))
+	maps.Copy(out, patch)
 
-	for _, k := range keep {
+	for _, k := range []string{diskNameTag, rgTag, subTag, createOptionTag, sourceIDTag} {
+		delete(out, k)
+
 		if v, ok := existing[k]; ok {
 			out[k] = v
 		}

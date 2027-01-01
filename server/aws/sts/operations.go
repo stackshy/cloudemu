@@ -3,21 +3,14 @@ package sts
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// defaultSessionName is the RoleSessionName baked into assumed-role responses
-// when the request omits one.
-const defaultSessionName = "cloudemu-session"
-
-// sessionDuration is the lifetime baked into synthetic temporary credentials.
-// Real STS defaults to 1h for AssumeRole and 12h for GetSessionToken; a fixed
-// value in the future is all any SDK requires.
-const sessionDuration = time.Hour
 
 // getCallerIdentity reports the configured account and the caller identity
 // resolved from the request's presented credentials (see
@@ -46,35 +39,28 @@ func (h *Handler) resolveCallerIdentity(r *http.Request) awsidentity.Identity {
 }
 
 // assumeRole returns synthetic temporary credentials and an AssumedRoleUser
-// derived from the requested RoleArn and RoleSessionName. When an IAM trust
-// evaluator is wired, the target role must exist and its trust policy must allow
-// the caller to sts:AssumeRole; otherwise AWS returns AccessDenied (403).
+// derived from the requested RoleArn and RoleSessionName. When IAM is wired,
+// RoleArn must be the ARN of an existing role and its trust policy must allow
+// the caller (see trustAllows); otherwise AWS returns AccessDenied (403).
 func (h *Handler) assumeRole(w http.ResponseWriter, r *http.Request) {
 	roleArn := r.Form.Get("RoleArn")
-	sessionName := r.Form.Get("RoleSessionName")
-
-	if sessionName == "" {
-		sessionName = defaultSessionName
-	}
-
 	// The assumed-role ARN AWS returns is
 	//   arn:aws:sts::{account}:assumed-role/{role-name}/{session-name}
 	// where role-name is the last path segment of the requested RoleArn.
-	roleName := roleNameFromArn(roleArn)
+	roleName, sessionName := h.sessions.AssumedRole(r.Context(), roleArn, r.Form.Get("RoleSessionName"))
 
-	if !h.trustAllows(r, roleName) {
+	if !h.trustAllows(r, roleArn, roleName) {
 		// Real STS returns AccessDenied (403) both when the trust policy denies
 		// the caller and when the role does not exist (it does not disclose which).
-		awsquery.WriteXMLError(w, http.StatusForbidden, "AccessDenied",
-			"User is not authorized to perform sts:AssumeRole on "+roleArn)
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, assumeDeniedMessage(r, roleArn)))
 
 		return
 	}
 
 	assumedArn := "arn:aws:sts::" + h.accountID + ":assumed-role/" + roleName + "/" + sessionName
-	assumedRoleID := assumedRoleIDPrefix + ":" + sessionName
+	assumedRoleID := h.assumedRoleID(r, roleArn, roleName, sessionName)
 
-	creds, ok := h.mintCredentials(w, durationFromForm(r), awsidentity.Identity{ARN: assumedArn, UserID: assumedRoleID})
+	creds, ok := h.mintCredentials(w, r, roleOwner(assumedArn, assumedRoleID, roleName))
 	if !ok {
 		return
 	}
@@ -93,19 +79,45 @@ func (h *Handler) assumeRole(w http.ResponseWriter, r *http.Request) {
 }
 
 // assumedRoleIDPrefix is the synthetic AssumedRoleId prefix (real STS uses the
-// "AROA" prefix followed by a unique id) reported by every AssumeRole-family
-// operation, and used to derive the identity a minted session is recorded
-// under for GetCallerIdentity.
+// role's unique "AROA..." id) reported by an AssumeRole-family operation when
+// the role is not known to the IAM driver, and used to derive the identity a
+// minted session is recorded under for GetCallerIdentity.
 const assumedRoleIDPrefix = "AROACLOUDEMU0000000000"
 
-// trustAllows reports whether the caller may assume roleName. With no trust
-// evaluator wired it stays permissive (standalone init-creds behavior). With one
-// wired, a missing role or a trust policy that does not allow the caller both
-// deny. The caller principal is the account-root identity because cloudemu does not
-// verify SigV4, so it evaluates trust against a consistent same-account root.
-func (h *Handler) trustAllows(r *http.Request, roleName string) bool {
+// assumedRoleID is the AssumedRoleId of a session of the role roleArn names:
+// "<role id>:<session name>", where the role id is the role's unique id as
+// IAM reports it (RoleId), as real STS returns it. When no IAM driver is wired
+// or the role is unknown it falls back to assumedRoleIDPrefix.
+func (h *Handler) assumedRoleID(r *http.Request, roleArn, roleName, sessionName string) string {
+	prefix := assumedRoleIDPrefix
+
+	if role, ok := h.requestedRole(r, roleArn, roleName); ok && role.ID != "" {
+		prefix = role.ID
+	}
+
+	return prefix + ":" + sessionName
+}
+
+// trustAllows reports whether the caller may assume the role RoleArn names.
+//
+// Under EnforceAuth the gate has authenticated the caller and recorded its
+// identity decisions, and callerTrusted decides with the real caller.
+//
+// Otherwise the caller is unknown. With no trust evaluator wired AssumeRole
+// stays permissive (standalone init-creds behavior). With one wired, RoleArn
+// must be an existing role's ARN, and the trust policy is evaluated for the
+// account root, as it always has been.
+func (h *Handler) trustAllows(r *http.Request, roleArn, roleName string) bool {
+	if ev, enforced := awsauthz.EvaluationFrom(r.Context()); enforced {
+		return h.callerTrusted(r, &ev, roleArn, roleName)
+	}
+
 	if h.trust == nil {
 		return true
+	}
+
+	if _, ok := h.requestedRole(r, roleArn, roleName); !ok {
+		return false
 	}
 
 	callerPrincipal := "arn:aws:iam::" + h.accountID + ":root"
@@ -118,22 +130,17 @@ func (h *Handler) trustAllows(r *http.Request, roleName string) bool {
 // token (the flow EKS IRSA uses). cloudemu does not validate the token; it
 // echoes a synthetic subject/provider derived from the request.
 func (h *Handler) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Request) {
-	sessionName := r.Form.Get("RoleSessionName")
-	if sessionName == "" {
-		sessionName = defaultSessionName
+	if refusedUnderEnforceAuth(w, r, actionAssumeRoleWithWebIdentity,
+		"web identity tokens are validated against a registered OIDC provider") {
+		return
 	}
 
-	roleName := roleNameFromArn(r.Form.Get("RoleArn"))
+	roleName, sessionName := h.sessions.AssumedRole(r.Context(), r.Form.Get("RoleArn"), r.Form.Get("RoleSessionName"))
 	assumedArn := "arn:aws:sts::" + h.accountID + ":assumed-role/" + roleName + "/" + sessionName
 
-	provider := r.Form.Get("ProviderId")
-	if provider == "" {
-		provider = "cloudemu.local"
-	}
+	assumedRoleID := h.assumedRoleID(r, r.Form.Get("RoleArn"), roleName, sessionName)
 
-	assumedRoleID := assumedRoleIDPrefix + ":" + sessionName
-
-	creds, ok := h.mintCredentials(w, durationFromForm(r), awsidentity.Identity{ARN: assumedArn, UserID: assumedRoleID})
+	creds, ok := h.mintCredentials(w, r, roleOwner(assumedArn, assumedRoleID, roleName))
 	if !ok {
 		return
 	}
@@ -147,7 +154,7 @@ func (h *Handler) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reque
 				Arn:           assumedArn,
 			},
 			SubjectFromWebIdentityToken: "cloudemu-web-identity-subject",
-			Provider:                    provider,
+			Provider:                    h.sessions.WebIdentityProvider(r.Context(), r.Form.Get("ProviderId")),
 			Audience:                    "sts.amazonaws.com",
 		},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
@@ -157,12 +164,16 @@ func (h *Handler) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reque
 // assumeRoleWithSAML mirrors AssumeRole but is fed by a SAML assertion.
 // cloudemu does not validate the assertion; it echoes a synthetic subject.
 func (h *Handler) assumeRoleWithSAML(w http.ResponseWriter, r *http.Request) {
-	roleName := roleNameFromArn(r.Form.Get("RoleArn"))
-	sessionName := "cloudemu-saml-session"
-	assumedArn := "arn:aws:sts::" + h.accountID + ":assumed-role/" + roleName + "/" + sessionName
-	assumedRoleID := assumedRoleIDPrefix + ":" + sessionName
+	if refusedUnderEnforceAuth(w, r, actionAssumeRoleWithSAML,
+		"SAML assertions are validated against a registered SAML provider") {
+		return
+	}
 
-	creds, ok := h.mintCredentials(w, durationFromForm(r), awsidentity.Identity{ARN: assumedArn, UserID: assumedRoleID})
+	roleName, sessionName := h.sessions.AssumedRole(r.Context(), r.Form.Get("RoleArn"), "cloudemu-saml-session")
+	assumedArn := "arn:aws:sts::" + h.accountID + ":assumed-role/" + roleName + "/" + sessionName
+	assumedRoleID := h.assumedRoleID(r, r.Form.Get("RoleArn"), roleName, sessionName)
+
+	creds, ok := h.mintCredentials(w, r, roleOwner(assumedArn, assumedRoleID, roleName))
 	if !ok {
 		return
 	}
@@ -188,15 +199,11 @@ func (h *Handler) assumeRoleWithSAML(w http.ResponseWriter, r *http.Request) {
 // getFederationToken returns synthetic temporary credentials for a federated
 // user named by the request's Name parameter.
 func (h *Handler) getFederationToken(w http.ResponseWriter, r *http.Request) {
-	name := r.Form.Get("Name")
-	if name == "" {
-		name = "cloudemu-federated"
-	}
-
+	name := h.sessions.FederatedUser(r.Context(), r.Form.Get("Name"))
 	fedArn := "arn:aws:sts::" + h.accountID + ":federated-user/" + name
 	fedUserID := h.accountID + ":" + name
 
-	creds, ok := h.mintCredentials(w, durationFromForm(r), awsidentity.Identity{ARN: fedArn, UserID: fedUserID})
+	creds, ok := h.mintCredentials(w, r, h.callerOwner(r, fedArn, fedUserID, iamdriver.SessionFederation))
 	if !ok {
 		return
 	}
@@ -237,16 +244,21 @@ func (h *Handler) decodeAuthorizationMessage(w http.ResponseWriter, _ *http.Requ
 	})
 }
 
-// durationFromForm reads the optional DurationSeconds parameter, falling back to
-// the default session lifetime when it is absent or invalid.
+// durationFromForm reads the optional DurationSeconds parameter. Without one it
+// is 0, the driver's default. An explicit 0, or no number, becomes the shortest
+// duration there is, so the driver refuses it like any other too small value.
 func durationFromForm(r *http.Request) time.Duration {
-	if v := r.Form.Get("DurationSeconds"); v != "" {
-		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
-			return time.Duration(secs) * time.Second
-		}
+	v := r.Form.Get("DurationSeconds")
+	if v == "" {
+		return 0
 	}
 
-	return sessionDuration
+	secs, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || secs == 0 {
+		return time.Nanosecond
+	}
+
+	return time.Duration(secs) * time.Second
 }
 
 // getSessionToken returns temporary credentials for the caller's own
@@ -254,7 +266,9 @@ func durationFromForm(r *http.Request) time.Duration {
 // or a federated user, so the minted credentials are recorded under the
 // identity resolveCallerIdentity resolves for the request that asked for them.
 func (h *Handler) getSessionToken(w http.ResponseWriter, r *http.Request) {
-	creds, ok := h.mintCredentials(w, durationFromForm(r), h.resolveCallerIdentity(r))
+	caller := h.resolveCallerIdentity(r)
+
+	creds, ok := h.mintCredentials(w, r, h.callerOwner(r, caller.ARN, caller.UserID, iamdriver.SessionUser))
 	if !ok {
 		return
 	}
@@ -264,87 +278,4 @@ func (h *Handler) getSessionToken(w http.ResponseWriter, r *http.Request) {
 		Result:   getSessionTokenResult{Credentials: creds},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
-}
-
-// synthCredentials builds a set of temporary credentials with an expiration in
-// the future. When a session store is wired (EnforceAuth on) it mints unique,
-// verifiable credentials and records their secret so the auth gate can verify a
-// signature made with them; otherwise it returns the fixed synthetic values it
-// always has (default, auth-off behavior is byte-for-byte unchanged). Either
-// way, the returned access key id is recorded under identity so a later
-// GetCallerIdentity call made with these credentials reflects it.
-func (h *Handler) synthCredentials(dur time.Duration, identity awsidentity.Identity) (credentials, error) {
-	if dur <= 0 {
-		dur = sessionDuration
-	}
-
-	if h.sessions != nil {
-		sess, err := h.sessions.Mint(dur)
-		if err != nil {
-			return credentials{}, err
-		}
-
-		h.identities.Remember(sess.AccessKeyID, identity)
-
-		return credentials{
-			AccessKeyID:     sess.AccessKeyID,
-			SecretAccessKey: sess.SecretAccessKey,
-			SessionToken:    sess.SessionToken,
-			Expiration:      sess.Expiration.Format(time.RFC3339),
-		}, nil
-	}
-
-	const fixedAccessKeyID = "ASIACLOUDEMU000000000"
-
-	h.identities.Remember(fixedAccessKeyID, identity)
-
-	return credentials{
-		AccessKeyID:     fixedAccessKeyID,
-		SecretAccessKey: "cloudemuSecretAccessKey0000000000000000",
-		SessionToken:    "cloudemu-session-token",
-		Expiration:      time.Now().UTC().Add(dur).Format(time.RFC3339),
-	}, nil
-}
-
-// mintCredentials builds temporary credentials representing identity for a
-// handler, writing an InternalFailure error response and reporting ok=false
-// when credential generation fails closed (a crypto/rand read error).
-func (h *Handler) mintCredentials(w http.ResponseWriter, dur time.Duration, identity awsidentity.Identity) (credentials, bool) {
-	creds, err := h.synthCredentials(dur, identity)
-	if err != nil {
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure",
-			"could not generate temporary credentials")
-
-		return credentials{}, false
-	}
-
-	return creds, true
-}
-
-// roleNameFromArn extracts the role name (last path segment) from a role ARN
-// such as "arn:aws:iam::123456789012:role/path/MyRole". Falls back to a stable
-// placeholder when the ARN is missing or malformed.
-func roleNameFromArn(arn string) string {
-	if arn == "" {
-		return "cloudemu-role"
-	}
-
-	// Role ARNs are "...:role/<name>" (name may itself contain a path with
-	// slashes); take the segment after ":role/", then its last path element.
-	name := arn
-	if _, after, ok := strings.Cut(arn, ":role/"); ok {
-		name = after
-	}
-
-	// Trim any trailing slash(es) so a stray "MyRole/" doesn't yield an empty
-	// last segment.
-	name = strings.TrimRight(name, "/")
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		name = name[i+1:]
-	}
-	if name == "" {
-		return "cloudemu-role"
-	}
-
-	return name
 }

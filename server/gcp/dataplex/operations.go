@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
@@ -23,7 +24,7 @@ const (
 func (h *Handler) levels() map[levelKind]*level {
 	return map[levelKind]*level{
 		levelLake: {
-			seg: lakesSeg, idParam: "lakeId", typeURL: lakeTypeURL,
+			seg: lakesSeg, idParam: "lakeId", typeURL: lakeTypeURL, enums: lakeEnums,
 			injectComputed: injectLakeComputed,
 			create:         h.db.CreateLake,
 			get: func(ctx context.Context, rt *route) (*dpdriver.Resource, error) {
@@ -38,8 +39,7 @@ func (h *Handler) levels() map[levelKind]*level {
 			},
 		},
 		levelZone: {
-			seg: zonesSeg, idParam: "zoneId", typeURL: zoneTypeURL,
-			validate:       validateZone,
+			seg: zonesSeg, idParam: "zoneId", typeURL: zoneTypeURL, enums: zoneEnums,
 			injectComputed: injectZoneComputed,
 			create:         h.db.CreateZone,
 			get: func(ctx context.Context, rt *route) (*dpdriver.Resource, error) {
@@ -54,8 +54,7 @@ func (h *Handler) levels() map[levelKind]*level {
 			},
 		},
 		levelAsset: {
-			seg: assetsSeg, idParam: "assetId", typeURL: assetTypeURL,
-			validate:       validateAsset,
+			seg: assetsSeg, idParam: "assetId", typeURL: assetTypeURL, enums: assetEnums,
 			injectComputed: injectAssetComputed,
 			create:         h.db.CreateAsset,
 			get: func(ctx context.Context, rt *route) (*dpdriver.Resource, error) {
@@ -81,11 +80,10 @@ func (rt *route) config(id string, fields map[string]json.RawMessage) *dpdriver.
 }
 
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
-// param, falling back to the trailing segment of the body name. A level's
-// validate hook rejects a malformed body (a zone type/location_type enum, an
-// asset resource_spec.type enum). The operation completes inline.
+// param, falling back to the trailing segment of the body name. The
+// operation completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *route, lvl *level) {
-	fields, bodyName, ok := decodeBody(w, r)
+	fields, bodyName, ok := decodeBody(w, r, lvl.enums)
 	if !ok {
 		return
 	}
@@ -95,25 +93,13 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", lvl.idParam+" is required")
-		return
-	}
-
-	if lvl.validate != nil {
-		if err := lvl.validate(fields); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", err.Error())
-			return
-		}
-	}
-
 	res, op, err := lvl.create(r.Context(), rt.config(id, fields))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.writeResourceOperation(w, rt, lvl, op, res)
+	writeResourceOperation(w, rt, lvl, op, res)
 }
 
 // getResource handles GET .../{collection}/{id}.
@@ -136,11 +122,11 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b dpdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v dpdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -149,7 +135,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 	for i := range page.Items {
 		raw, mErr := renderResource(rt, lvl, &page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -163,19 +149,11 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 }
 
 // patchResource handles PATCH .../{collection}/{id}?updateMask=. Only the masked
-// top-level fields mutate. A level's validate hook still guards enum fields the
-// mask touches. The operation completes inline.
+// top-level fields mutate. The operation completes inline.
 func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *route, lvl *level) {
-	fields, _, ok := decodeBody(w, r)
+	fields, _, ok := decodeBody(w, r, lvl.enums)
 	if !ok {
 		return
-	}
-
-	if lvl.validate != nil {
-		if err := lvl.validate(fields); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", err.Error())
-			return
-		}
 	}
 
 	res, op, err := lvl.patch(r.Context(), rt.config(rt.name, fields), parseMask(r.URL.Query().Get("updateMask")))
@@ -184,11 +162,11 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOperation(w, rt, lvl, op, res)
+	writeResourceOperation(w, rt, lvl, op, res)
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route, lvl *level) {
 	op, err := lvl.del(r.Context(), rt)
 	if err != nil {
@@ -196,27 +174,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the request
-// path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

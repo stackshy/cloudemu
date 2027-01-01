@@ -16,6 +16,10 @@ type Repository struct {
 	UpdatedAt  string
 	Tags       map[string]string
 	ImageCount int
+	// Format and Mode are the format and mode of a GCP Artifact Registry
+	// repository, with their defaults; empty on other clouds.
+	Format string
+	Mode   string
 	// Arn is the provider-native resource identifier (AWS ECR ARN). Optional
 	// for providers that do not model ARNs.
 	Arn string
@@ -93,6 +97,11 @@ type ImageManifest struct {
 	// Manifest is the raw manifest document as submitted (AWS ECR PutImage
 	// imageManifest). Preserved so it can be returned by BatchGetImage.
 	Manifest string
+	// RegistryPush is true for a manifest pushed over the registry v2 protocol of
+	// AWS ECR. PutImage then reads the layers and the size from Manifest, takes
+	// MediaType as the Content-Type the client sent, and refuses a manifest that
+	// is malformed or names content the repository doesn't hold.
+	RegistryPush bool
 }
 
 // LayerInfo describes a layer in an image.
@@ -192,9 +201,17 @@ type PullThroughCacheRule struct {
 	UpstreamRegistryURL string
 	UpstreamRegistry    string
 	CredentialARN       string
-	RegistryID          string
-	CreatedAt           string
-	UpdatedAt           string
+	// CustomRoleARN is the optional IAM role ARN Amazon ECR assumes to reach the
+	// upstream registry (AWS customRoleArn). Empty when the rule uses the
+	// service-linked role.
+	CustomRoleARN string
+	// UpstreamRepositoryPrefix is the optional upstream namespace the rule
+	// matches (AWS upstreamRepositoryPrefix). Empty means the caller omitted it;
+	// Amazon ECR then matches as ROOT without echoing ROOT for non-ECR upstreams.
+	UpstreamRepositoryPrefix string
+	RegistryID               string
+	CreatedAt                string
+	UpdatedAt                string
 }
 
 // RegistryScanningConfiguration is an AWS ECR registry-level scanning
@@ -220,6 +237,8 @@ type ScanningRepositoryFilter struct {
 }
 
 // ContainerRegistry is the interface that container registry providers must implement.
+//
+//cloudemu:primary
 type ContainerRegistry interface {
 	// Repository management
 	CreateRepository(ctx context.Context, config RepositoryConfig) (*Repository, error)

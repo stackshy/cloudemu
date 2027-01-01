@@ -23,6 +23,8 @@ package sql
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -39,10 +41,17 @@ const (
 	subFailoverGroups = "failoverGroups"
 	subAdministrators = "administrators"
 
-	// subTDE is the transparentDataEncryption sub-resource of a database; the
-	// trailing "/current" name segment is dropped by the 4-segment ParsePath, so
-	// it surfaces as rp.SubResourceAction under a database path.
+	// subTDE is the transparentDataEncryption sub-resource of a database. It
+	// surfaces as rp.SubResourceAction under a database path, and its
+	// "current" name as rp.Rest.
 	subTDE = "transparentDataEncryption"
+
+	// serverChildMaxDepth is servers/{s}/{child}/{name}; failover groups add a
+	// POST verb segment, and database children add {child}/{name} below the
+	// database.
+	serverChildMaxDepth   = 3
+	failoverActionDepth   = 4
+	databaseChildMaxDepth = 5
 
 	subMIStart    = "start"
 	subMIStop     = "stop"
@@ -50,10 +59,6 @@ const (
 
 	actionFailover      = "failover"
 	actionForceFailover = "forceFailoverAllowDataLoss"
-
-	// defaultServerVersion is the logical-server version Azure SQL synthesizes
-	// when a server create omits properties.version.
-	defaultServerVersion = "12.0"
 )
 
 // Handler serves Microsoft.Sql ARM requests against a relationaldb driver.
@@ -66,8 +71,8 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches returns true for ARM Microsoft.Sql server and managed-instance paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM Microsoft.Sql server and managed-instance paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -80,11 +85,16 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.ResourceType == resourceServers || rp.ResourceType == resourceManagedInstances
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceServers, resourceManagedInstances)
+}
+
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -111,6 +121,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // serveServerChild dispatches a .../servers/{srv}/{type}[/{name}] path to the
 // matching child-resource handler.
 func (h *Handler) serveServerChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	maxDepth := serverChildMaxDepth
+	if rp.SubResource == subFailoverGroups {
+		maxDepth = failoverActionDepth
+	}
+
+	if rp.SubResource != subResourceDatabases && azurearm.TooDeep(w, r, rp, maxDepth) {
+		return
+	}
+
 	switch rp.SubResource {
 	case subResourceDatabases:
 		h.serveDatabaseRoute(w, r, rp)
@@ -124,8 +143,18 @@ func (h *Handler) serveServerChild(w http.ResponseWriter, r *http.Request, rp *a
 		h.serveFailoverGroup(w, r, rp)
 	case subAdministrators:
 		h.serveAADAdmin(w, r, rp)
+	case subConnectionPolicies:
+		h.serveConnectionPolicy(w, r, rp)
+	case subRestorableDropped:
+		// cloudemu keeps no dropped databases, so the list is empty.
+		azurearm.ServeDeferredChild(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported sub-resource: "+rp.SubResource)
+		if props, ok := serverSingletonProps(rp.SubResource); ok {
+			h.serveServerSingleton(w, r, rp, props)
+			return
+		}
+
+		azurearm.WriteUnknownType(w, r, rp)
 	}
 }
 
@@ -173,10 +202,10 @@ func (h *Handler) serveDatabaseRoute(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	// .../databases/{d}/transparentDataEncryption[/current]: a database
-	// sub-resource, not a database verb.
-	if rp.SubResourceAction == subTDE {
-		h.serveTDE(w, r, rp)
+	// .../databases/{d}/{child}[/{name}]: a database sub-resource, not a
+	// database verb.
+	if rp.SubResourceAction != "" || rp.Rest != "" {
+		h.serveDatabaseChild(w, r, rp)
 		return
 	}
 
@@ -193,5 +222,5 @@ func (h *Handler) serveDatabaseRoute(w http.ResponseWriter, r *http.Request, rp 
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -7,14 +7,45 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
-// parameterTagger is the AWS-specific parameter-tagging surface. It's not part
-// of the portable ParameterStore driver, so the handler type-asserts for it.
-type parameterTagger interface {
-	TagParameter(ctx context.Context, name string, tags map[string]string) error
-	UntagParameter(ctx context.Context, name string, keys []string) error
-	ListParameterTags(ctx context.Context, name string) (map[string]string, error)
+// resourceTagger tags one SSM resource type.
+type resourceTagger struct {
+	tag   func(ctx context.Context, id string, tags map[string]string) error
+	untag func(ctx context.Context, id string, keys []string) error
+	list  func(ctx context.Context, id string) (map[string]string, error)
+}
+
+// tagOps is the tagging family, routed by ResourceType.
+func tagOps() map[string]handlerFunc {
+	return map[string]handlerFunc{
+		"AddTagsToResource":      (*Handler).addTagsToResource,
+		"RemoveTagsFromResource": (*Handler).removeTagsFromResource,
+		"ListTagsForResource":    (*Handler).listTagsForResource,
+	}
+}
+
+// taggerFor returns the tag operations of a resource type. The provider answers
+// for a type it holds no resources of.
+func (h *Handler) taggerFor(w http.ResponseWriter, r *http.Request, resourceType string) (resourceTagger, bool) {
+	params, ok := h.store.(ssmdriver.ParameterTags)
+	docs, okDocs := h.store.(ssmdriver.Documents)
+
+	if !ok || !okDocs {
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", "this driver does not support tags"))
+		return resourceTagger{}, false
+	}
+
+	switch resourceType {
+	case "Parameter":
+		return resourceTagger{params.TagParameter, params.UntagParameter, params.ListParameterTags}, true
+	case "Document":
+		return resourceTagger{docs.TagDocument, docs.UntagDocument, docs.ListDocumentTags}, true
+	default:
+		writeErr(w, params.CheckTagResourceType(r.Context(), resourceType))
+		return resourceTagger{}, false
+	}
 }
 
 type ssmTag struct {
@@ -30,7 +61,7 @@ type ssmTag struct {
 // a parameter.
 func writeTagErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidResourceId", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, "InvalidResourceId"))
 		return
 	}
 
@@ -38,12 +69,6 @@ func writeTagErr(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) addTagsToResource(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.store.(parameterTagger)
-	if !ok {
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
-		return
-	}
-
 	var req struct {
 		ResourceType string   `json:"ResourceType"`
 		ResourceID   string   `json:"ResourceId"`
@@ -54,12 +79,17 @@ func (h *Handler) addTagsToResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tagger, ok := h.taggerFor(w, r, req.ResourceType)
+	if !ok {
+		return
+	}
+
 	tags := make(map[string]string, len(req.Tags))
 	for _, t := range req.Tags {
 		tags[t.Key] = t.Value
 	}
 
-	if err := tagger.TagParameter(r.Context(), req.ResourceID, tags); err != nil {
+	if err := tagger.tag(r.Context(), req.ResourceID, tags); err != nil {
 		writeTagErr(w, err)
 		return
 	}
@@ -68,12 +98,6 @@ func (h *Handler) addTagsToResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) removeTagsFromResource(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.store.(parameterTagger)
-	if !ok {
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
-		return
-	}
-
 	var req struct {
 		ResourceType string   `json:"ResourceType"`
 		ResourceID   string   `json:"ResourceId"`
@@ -84,7 +108,12 @@ func (h *Handler) removeTagsFromResource(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := tagger.UntagParameter(r.Context(), req.ResourceID, req.TagKeys); err != nil {
+	tagger, ok := h.taggerFor(w, r, req.ResourceType)
+	if !ok {
+		return
+	}
+
+	if err := tagger.untag(r.Context(), req.ResourceID, req.TagKeys); err != nil {
 		writeTagErr(w, err)
 		return
 	}
@@ -93,12 +122,6 @@ func (h *Handler) removeTagsFromResource(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.store.(parameterTagger)
-	if !ok {
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
-		return
-	}
-
 	var req struct {
 		ResourceType string `json:"ResourceType"`
 		ResourceID   string `json:"ResourceId"`
@@ -108,21 +131,29 @@ func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tags, err := tagger.ListParameterTags(r.Context(), req.ResourceID)
+	tagger, ok := h.taggerFor(w, r, req.ResourceType)
+	if !ok {
+		return
+	}
+
+	tags, err := tagger.list(r.Context(), req.ResourceID)
 	if err != nil {
 		writeTagErr(w, err)
 		return
 	}
 
+	wire.WriteJSON(w, map[string]any{"TagList": tagList(tags)})
+}
+
+// tagList renders tags sorted by key. Go map order is random, and real SSM
+// returns a stable order.
+func tagList(tags map[string]string) []ssmTag {
 	out := make([]ssmTag, 0, len(tags))
 	for k, v := range tags {
 		out = append(out, ssmTag{Key: k, Value: v})
 	}
 
-	// Go map iteration order is randomized, so without sorting this list's
-	// order would vary from call to call for the same parameter. Real
-	// ListTagsForResource returns a stable order.
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 
-	wire.WriteJSON(w, map[string]any{"TagList": out})
+	return out
 }

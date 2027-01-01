@@ -8,12 +8,13 @@
 package digitaltwins
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/digitaltwins"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
 )
 
 const (
@@ -22,31 +23,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal Digital Twins backend the handler needs.
-// *digitaltwins.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in digitaltwins.Input) (digitaltwins.Instance, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (digitaltwins.Instance, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]digitaltwins.Instance, error)
-	ListBySubscription(ctx context.Context, sub string) ([]digitaltwins.Instance, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.DigitalTwins/digitalTwinsInstances ARM requests.
 type Handler struct {
-	store Store
+	store driver.DigitalTwins
 }
 
 // New returns a Digital Twins handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.DigitalTwins) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a digitalTwinsInstances ARM URL. The
+// claims reports whether r targets a digitalTwinsInstances ARM URL. The
 // provider and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -56,10 +46,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -67,6 +62,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// path carried one, otherwise by subscription.
 	if rp.ResourceName == "" {
 		h.list(w, r, &rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -80,20 +79,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every Digital Twins instance under sub/rg so a
-// resource-group delete cascades into its instances
-// (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -102,7 +94,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := digitaltwins.Input{
+	in := driver.Input{
 		Location:            req.Location,
 		Tags:                req.Tags,
 		Identity:            toDriverIdentity(req.Identity),
@@ -152,8 +144,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *digitaltwins.Instance, req *instanceRequest) digitaltwins.Input {
-	in := digitaltwins.Input{
+func mergePatch(existing *driver.Instance, req *instanceRequest) driver.Input {
+	in := driver.Input{
 		Location:            existing.Location,
 		Tags:                existing.Tags,
 		Identity:            identityInputFrom(existing.Identity),
@@ -204,12 +196,12 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []digitaltwins.Instance
+		items []driver.Instance
 		err   error
 	)
 
@@ -245,17 +237,17 @@ func publicNetworkAccessOf(p *propertiesRequest) string {
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity, so a PATCH that omits identity preserves it. Only the type and the
 // user-assigned id keys are carried; the mock re-mints the ids deterministically.
-func identityInputFrom(in *digitaltwins.Identity) *digitaltwins.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &digitaltwins.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]digitaltwins.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = digitaltwins.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

@@ -3,19 +3,14 @@
 // Real
 // github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights
 // clients configured with a custom endpoint hit this handler the same way they
-// hit management.azure.com, driving the shared logging driver.
+// hit management.azure.com, driving the logging driver.
 //
-// The workspace lifecycle (CreateOrUpdate / Get / List / Delete) maps onto the
-// logging driver's log-group lifecycle: a workspace is a log group. The
-// retention-in-days and tags carry across the driver; the Azure-only ARM fields
-// (provisioningState, customerId, sku, location) live in the wire handler's
-// per-workspace metadata. Workspace child resources (savedSearches, tables,
-// dataExports) and the sharedKeys action are served from the handler's own
-// in-memory stores: they have no portable equivalent.
+// A workspace is a log group plus the ARM attributes and child resources
+// (savedSearches, tables, dataExports) a log group has no field for. The Azure
+// capability of the logging driver, logdriver.AzureLogging, holds both.
 //
 // Microsoft.OperationalInsights is a distinct ARM provider name from every
-// other Azure handler (compute, network, DNS, sql, …), so registration order is
-// unconstrained. It must register before the permissive BlobStorage fallback.
+// other Azure handler (compute, network, DNS, sql, …).
 //
 // Coverage:
 //
@@ -29,12 +24,15 @@
 //	PUT/GET/DELETE .../workspaces/{w}/tables/{name}          : TablesClient
 //	PUT/GET/DELETE .../workspaces/{w}/dataExports/{name}     : DataExportsClient
 //	POST   .../workspaces/{w}/sharedKeys                     : SharedKeysClient.GetSharedKeys
+//	GET    .../[resourceGroups/{rg}/]…/deletedWorkspaces     : DeletedWorkspacesClient.List[ByResourceGroup]
 package loganalytics
 
 import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -44,24 +42,30 @@ const (
 	// typeWorkspaces is the ARM resource type. The subscription-scoped list path
 	// may serialize it lowercase, so matching is case-insensitive.
 	typeWorkspaces = "workspaces"
+	// typeDeletedWorkspaces lists soft-deleted workspaces.
+	typeDeletedWorkspaces = "deletedWorkspaces"
 
 	subSavedSearches = "savedSearches"
 	subTables        = "tables"
 	subDataExports   = "dataExports"
 	subSharedKeys    = "sharedKeys"
+
+	// childMaxDepth is the deepest child route: workspaces/{w}/{child}/{name}.
+	childMaxDepth = 3
 )
 
-// Handler serves Microsoft.OperationalInsights/workspaces ARM requests against
-// a logging driver.
+// Handler serves Microsoft.OperationalInsights/workspaces ARM requests.
 type Handler struct {
-	logs     logdriver.Logging
-	meta     *metaStore
-	children *childStore
+	logs logdriver.AzureLogging // nil when the driver has no Azure workspaces
 }
 
-// New returns an Azure Log Analytics handler backed by l.
+// New returns an Azure Log Analytics handler backed by l. A driver without the
+// logdriver.AzureLogging capability has no workspaces to serve, so every
+// request is answered 501.
 func New(l logdriver.Logging) *Handler {
-	return &Handler{logs: l, meta: newMetaStore(), children: newChildStore()}
+	logs, _ := l.(logdriver.AzureLogging)
+
+	return &Handler{logs: logs}
 }
 
 // isWorkspacesType reports whether the ARM resource type is workspaces,
@@ -70,23 +74,38 @@ func isWorkspacesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeWorkspaces)
 }
 
-// Matches claims ARM URLs targeting Microsoft.OperationalInsights/workspaces.
-// Its provider name is disjoint from every other Azure handler, so registration
-// order is unconstrained. Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.OperationalInsights/workspaces.
+// Its provider name is disjoint from every other Azure handler.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	return rp.Provider == providerName && isWorkspacesType(rp.ResourceType)
+	return rp.Provider == providerName &&
+		(isWorkspacesType(rp.ResourceType) || strings.EqualFold(rp.ResourceType, typeDeletedWorkspaces))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeWorkspaces, typeDeletedWorkspaces)
 }
 
 // ServeHTTP routes on the parsed path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if h.logs == nil {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the logging driver has no Azure workspaces"))
+		return
+	}
+
+	if strings.EqualFold(rp.ResourceType, typeDeletedWorkspaces) {
+		serveDeletedWorkspaces(w, r, &rp)
 		return
 	}
 
@@ -131,16 +150,20 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request, rp *azu
 // action verb. An unknown sub-resource is a 404 rather than the old bug where
 // every child was misrouted to createOrUpdateWorkspace and echoed the workspace.
 func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, childMaxDepth) {
+		return
+	}
+
 	switch rp.SubResource {
 	case subSharedKeys:
 		h.getSharedKeys(w, r, rp)
 	case subSavedSearches, subTables, subDataExports:
 		h.serveChild(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown workspace sub-resource: "+rp.SubResource)
+		azurearm.WriteUnknownType(w, r, rp)
 	}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -5,7 +5,7 @@
 // against an in-memory driver.
 //
 // OpenSearch uses path + HTTP-method routing under the fixed API-version prefix
-// /2021-01-01/. Matches claims only that prefix, so it never shadows the S3
+// /2021-01-01/. The route claims only that prefix, so it never shadows the S3
 // catch-all (no real bucket path begins with /2021-01-01/); ServeHTTP
 // dispatches on the path shape below the prefix.
 package opensearch
@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -49,10 +51,19 @@ func New(d driver.OpenSearch) *Handler {
 	return &Handler{os: d}
 }
 
-// Matches claims requests under the OpenSearch API-version prefix whose first
-// segment is a known OpenSearch collection root. The version prefix makes this
-// unambiguous with the S3 catch-all.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "es"
+
+// Routes declares the OpenSearch REST API, every path under its version
+// prefix.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -155,3 +166,7 @@ func atoiDefault(s string, def int32) int32 {
 
 	return int32(n) //nolint:gosec // bounded by request query length; overflow not reachable in practice.
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

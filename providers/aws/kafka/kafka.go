@@ -10,9 +10,11 @@
 // secrets, policy, operations) live on clusterData under its lock so a mutation
 // is atomic with its reads.
 //
-// Clusters are provisioned immediately Active (deterministic, no wall-clock
-// wait), with a server-minted ARN. Cluster names are unique per account
-// (ConflictException on a duplicate). All reads deep-copy maps, slices, and
+// Clusters report ACTIVE immediately by default (deterministic, no wall-clock
+// wait), with a server-minted ARN. Under config.Options.AsyncSettle a new
+// cluster reports CREATING and a deleted one DELETING for a settle window (see
+// lifecycle.go), and a new VPC connection reports CREATING. Cluster names are
+// unique per account (ConflictException on a duplicate). All reads deep-copy maps, slices, and
 // json.RawMessage so a caller can never mutate stored state through a result.
 package kafka
 
@@ -26,6 +28,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Compile-time check that Mock implements driver.Kafka.
@@ -39,12 +42,13 @@ const (
 	defaultKafkaVer   = "3.6.0"
 )
 
-// clusterData is the full server-side state of a cluster plus its own lock.
+// clusterData is the full server-side state of a cluster.
 // operations holds this cluster's operation records, oldest first, appended by
 // every mutating op; the same records are indexed globally by opARN for the
 // Describe*Operation ops. topics, scramSecrets and policy hold the per-cluster
 // child resources (topic management, SCRAM-secret associations, and the single
-// resource policy); all live under mu so a mutation is atomic with its reads.
+// resource policy). A stored value is never edited in place: writers go
+// through editCluster, which edits a clone under the store's lock.
 type clusterData struct {
 	cluster       driver.Cluster
 	operations    []driver.ClusterOperation
@@ -52,28 +56,75 @@ type clusterData struct {
 	scramSecrets  []string
 	policy        string
 	policyVersion string
-	mu            sync.RWMutex
+
+	// readyAt closes the CREATING window of a new cluster and deleteAt the
+	// DELETING window of a deleted one (both zero unless AsyncSettle is on).
+	// metricsSampleAt is when Tick last published its AWS/Kafka metrics.
+	readyAt         time.Time
+	deleteAt        time.Time
+	metricsSampleAt time.Time
 }
 
-// vpcConnData is a stored VPC connection plus its lock. State transitions (e.g.
-// a client-vpc-connection reject) mutate under mu.
+// vpcConnData is a stored VPC connection. State transitions (e.g. a
+// client-vpc-connection reject) go through editVpcConn.
 type vpcConnData struct {
 	vpc driver.VpcConnection
-	mu  sync.RWMutex
+	// readyAt closes the CREATING window of a new connection (zero unless
+	// AsyncSettle is on).
+	readyAt time.Time
 }
 
-// replicatorData is a stored replicator plus its lock. UpdateReplicationInfo
-// mutates the replication-info raw blocks and bumps the version under mu.
+// replicatorData is a stored replicator. UpdateReplicationInfo edits the
+// replication-info raw blocks and bumps the version through editReplicator.
 type replicatorData struct {
 	replicator driver.Replicator
 	version    string
-	mu         sync.RWMutex
 }
 
-// configData is the full server-side state of a configuration plus its lock.
+// configData is the full server-side state of a configuration.
 type configData struct {
 	config driver.Configuration
-	mu     sync.RWMutex
+}
+
+// editCluster runs fn on a clone of the stored cluster under the store's lock
+// and stores the clone when fn succeeds.
+func (m *Mock) editCluster(cd *clusterData, fn func(*clusterData) error) error {
+	found, err := m.clusters.Mutate(cd.cluster.ClusterARN, func(p **clusterData) error { return fn(*p) })
+	if !found {
+		return notFound("cluster not found: %s", cd.cluster.ClusterARN)
+	}
+
+	return err
+}
+
+// editVpcConn is editCluster for a VPC connection.
+func (m *Mock) editVpcConn(vd *vpcConnData, fn func(*vpcConnData) error) error {
+	found, err := m.vpcConns.Mutate(vd.vpc.VpcConnectionARN, func(p **vpcConnData) error { return fn(*p) })
+	if !found {
+		return notFound("vpc connection not found: %s", vd.vpc.VpcConnectionARN)
+	}
+
+	return err
+}
+
+// editReplicator is editCluster for a replicator.
+func (m *Mock) editReplicator(rd *replicatorData, fn func(*replicatorData) error) error {
+	found, err := m.replicators.Mutate(rd.replicator.ReplicatorARN, func(p **replicatorData) error { return fn(*p) })
+	if !found {
+		return notFound("replicator not found: %s", rd.replicator.ReplicatorARN)
+	}
+
+	return err
+}
+
+// editConfig is editCluster for a configuration.
+func (m *Mock) editConfig(cd *configData, fn func(*configData) error) error {
+	found, err := m.configs.Mutate(cd.config.ARN, func(p **configData) error { return fn(*p) })
+	if !found {
+		return badRequest("Configuration ARN does not exist: %s", cd.config.ARN)
+	}
+
+	return err
 }
 
 // Mock is an in-memory implementation of Amazon MSK.
@@ -87,10 +138,9 @@ type Mock struct {
 	// configs is keyed by configuration ARN.
 	configs *memstore.Store[*configData]
 	// operations indexes every cluster operation by its operation ARN so a
-	// DescribeClusterOperation resolves without scanning every cluster. It points
-	// at the owning clusterData; the record itself lives in that cluster's
-	// operations slice.
-	operations *memstore.Store[*clusterData]
+	// DescribeClusterOperation resolves without scanning every cluster. The
+	// records are never changed once written, and outlive their cluster.
+	operations *memstore.Store[driver.ClusterOperation]
 
 	// vpcConns is keyed by VPC-connection ARN (account-level). replicators is
 	// keyed by replicator ARN (account-level); its name-uniqueness invariant is
@@ -103,6 +153,15 @@ type Mock struct {
 	// serializes replicator creation so the name-scan and ARN insert are atomic.
 	createMu sync.Mutex
 
+	// reapMu serializes the lazy removal of a cluster whose DELETING window has
+	// elapsed, so two readers never both free its name. Lock order:
+	// createMu -> reapMu.
+	reapMu sync.Mutex
+
+	// monitoring receives the AWS/Kafka metrics Tick publishes; nil (the
+	// default) disables publishing.
+	monitoring mondriver.Monitoring
+
 	opts *config.Options
 }
 
@@ -112,7 +171,7 @@ func New(opts *config.Options) *Mock {
 		clusters:     memstore.New[*clusterData](),
 		clusterNames: memstore.New[string](),
 		configs:      memstore.New[*configData](),
-		operations:   memstore.New[*clusterData](),
+		operations:   memstore.New[driver.ClusterOperation](),
 		vpcConns:     memstore.New[*vpcConnData](),
 		replicators:  memstore.New[*replicatorData](),
 		opts:         opts,

@@ -6,9 +6,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // initialStateReason is the reason AWS gives a newly created alarm.
@@ -23,12 +22,17 @@ const initialStateReason = "Unchecked: Initial alarm creation"
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
+	if err := validateAlarm(&cfg); err != nil {
+		return err
+	}
+
 	if cfg.Name == "" {
 		return errors.Newf(errors.InvalidArgument, "alarm name is required")
 	}
 
 	now := m.opts.Clock.Now()
 	alarm := m.newAlarmData(&cfg, now)
+	src := m.readAlarmSources(ctx, alarm)
 
 	m.alarmMu.Lock()
 
@@ -41,28 +45,33 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 		alarm.StateTransitionedTimestamp = existing.StateTransitionedTimestamp
 		alarm.LastEvaluatedAt = existing.LastEvaluatedAt
 		alarm.Tags = existing.Tags
+
+		m.metrics.Unwatch(cfg.Name, alarmMetrics(existing))
 	}
-
-	m.alarms.Set(cfg.Name, alarm)
-
-	// A band alarm's model is created with the alarm, including when an
-	// existing alarm is changed into one.
-	m.ensureAlarmDetectorLocked(alarm)
 
 	var (
 		notices []*alarmNotice
 		config  *alarmStateEvent
+		created *alarmNotice
 	)
 
 	if update {
 		config = configEventLocked(operationUpdate, alarm, existing)
 	} else {
 		config = configEventLocked(operationCreate, alarm, nil)
+		created = m.evaluateLocked(alarm, &src, now)
+	}
 
-		if n := m.evaluateLocked(alarm, now); n != nil {
-			notices = append(notices, n)
-			notices = append(notices, m.settleLocked([]string{alarm.Name}, now)...)
-		}
+	m.alarms.Set(cfg.Name, alarm)
+	m.metrics.Watch(cfg.Name, alarmMetrics(alarm))
+
+	// A band alarm's model is created with the alarm, including when an
+	// existing alarm is changed into one.
+	m.ensureAlarmDetectorLocked(alarm)
+
+	if created != nil {
+		notices = append(notices, created)
+		notices = append(notices, m.settleLocked([]string{alarm.Name}, now)...)
 	}
 
 	m.alarmMu.Unlock()
@@ -109,6 +118,9 @@ func (m *Mock) newAlarmData(cfg *driver.AlarmConfig, now time.Time) *alarmData {
 		ConfigUpdatedAt:            now,
 		Metrics:                    metricmath.Clone(cfg.Metrics),
 		ThresholdMetricID:          cfg.ThresholdMetricID,
+
+		EvaluateLowSampleCountPercentile: cfg.EvaluateLowSampleCountPercentile,
+		EvaluationWindow:                 cloneWindow(cfg.EvaluationWindow),
 	}
 }
 
@@ -199,8 +211,8 @@ func (m *Mock) SetAlarmState(ctx context.Context, name, state, reason string) er
 // A composite keeps the forced state until a child changes or its
 // configuration is put again, as API_SetAlarmState describes.
 func (m *Mock) SetAlarmStateWithData(ctx context.Context, name, state, reason, reasonData string) error {
-	if !alarmeval.ValidState(state) {
-		return errors.Newf(errors.InvalidArgument, "invalid alarm state %q: must be OK, ALARM or INSUFFICIENT_DATA", state)
+	if err := validateAlarmState(state, reason, reasonData); err != nil {
+		return err
 	}
 
 	now := m.opts.Clock.Now()
@@ -209,7 +221,8 @@ func (m *Mock) SetAlarmStateWithData(ctx context.Context, name, state, reason, r
 
 	var notice *alarmNotice
 
-	if a, ok := m.alarms.Get(name); ok {
+	if stored, ok := m.alarms.Get(name); ok {
+		a := stored.Clone()
 		a.LastEvaluatedAt = now
 		notice = m.transitionLocked(a, state, reason, reasonData, now)
 		// A call that keeps the state still replaces the reason. It does not
@@ -217,8 +230,11 @@ func (m *Mock) SetAlarmStateWithData(ctx context.Context, name, state, reason, r
 		// update to StateValue or EvaluationState, and neither changes here.
 		a.StateReason = reason
 		a.StateReasonData = reasonData
-	} else if c, ok := m.compositeAlarms.Get(name); ok {
+		m.alarms.Set(name, a)
+	} else if storedComposite, ok := m.compositeAlarms.Get(name); ok {
+		c := storedComposite.Clone()
 		notice = m.setCompositeStateLocked(c, state, reason, reasonData, now)
+		m.compositeAlarms.Set(name, c)
 	} else {
 		m.alarmMu.Unlock()
 

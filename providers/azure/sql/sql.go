@@ -1,6 +1,6 @@
 // Package sql provides an in-memory mock of Microsoft.Sql (Azure SQL
 // Database). It implements relationaldb/driver.RelationalDB so the same
-// backend serves both the portable API (relationaldb.DB) and the SDK-compat
+// backend serves both the typed Go API and the SDK-compat
 // HTTP layer.
 //
 // Mapping into the relationaldb shape:
@@ -29,11 +29,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -49,6 +52,7 @@ const (
 	// Azure SQL logical-server defaults synthesized when a create omits them, so
 	// a read round-trips like real Azure SQL. minimalTlsVersion defaults to "1.2",
 	// public endpoint access is Enabled, and outbound access is unrestricted.
+	defaultServerVersion           = "12.0"
 	defaultMinimalTLSVersion       = "1.2"
 	defaultPublicNetworkAccess     = "Enabled"
 	defaultRestrictOutboundNetwork = "Disabled"
@@ -61,6 +65,8 @@ var (
 
 // Mock is the in-memory Azure SQL implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	// clusters key = server name
@@ -86,6 +92,10 @@ type Mock struct {
 	databases *memstore.Store[rdsdriver.Database]
 	// transparent-data-encryption records, key = "server/database"
 	tde *memstore.Store[rdsdriver.TransparentDataEncryption]
+	// retention policies, key = "server/database"; connPolicies key = server
+	str          *memstore.Store[rdsdriver.ShortTermRetentionPolicy]
+	ltr          *memstore.Store[rdsdriver.LongTermRetentionPolicy]
+	connPolicies *memstore.Store[string]
 
 	// instSettle overlays a transient Creating / Updating window over a database
 	// instance's stored available state on the portable relationaldb path
@@ -99,23 +109,32 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure SQL mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		clusters:         memstore.New[rdsdriver.Cluster](),
-		instances:        memstore.New[rdsdriver.Instance](),
-		snapshots:        memstore.New[rdsdriver.Snapshot](),
-		firewallRules:    memstore.New[rdsdriver.FirewallRule](),
-		vnetRules:        memstore.New[rdsdriver.VNetRule](),
-		elasticPools:     memstore.New[rdsdriver.ElasticPool](),
-		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](),
-		aadAdmins:        memstore.New[rdsdriver.AADAdmin](),
-		databases:        memstore.New[rdsdriver.Database](),
-		tde:              memstore.New[rdsdriver.TransparentDataEncryption](),
-		managedInstances: memstore.New[rdsdriver.ManagedInstance](),
-		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](),
+		writes:           writes,
+		clusters:         memstore.New[rdsdriver.Cluster](counted),
+		instances:        memstore.New[rdsdriver.Instance](counted),
+		snapshots:        memstore.New[rdsdriver.Snapshot](counted),
+		firewallRules:    memstore.New[rdsdriver.FirewallRule](counted),
+		vnetRules:        memstore.New[rdsdriver.VNetRule](counted),
+		elasticPools:     memstore.New[rdsdriver.ElasticPool](counted),
+		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](counted),
+		aadAdmins:        memstore.New[rdsdriver.AADAdmin](counted),
+		databases:        memstore.New[rdsdriver.Database](counted),
+		tde:              memstore.New[rdsdriver.TransparentDataEncryption](counted),
+		str:              memstore.New[rdsdriver.ShortTermRetentionPolicy](counted),
+		ltr:              memstore.New[rdsdriver.LongTermRetentionPolicy](counted),
+		connPolicies:     memstore.New[string](counted),
+		managedInstances: memstore.New[rdsdriver.ManagedInstance](counted),
+		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](counted),
 		instSettle:       settle.NewSet(),
 		dbSettle:         settle.NewSet(),
 		opts:             opts,
@@ -135,7 +154,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 }
 
 // emitDatabaseMetrics emits Microsoft.Sql/servers/databases-shaped metrics.
-func (m *Mock) emitDatabaseMetrics(server, database string, cpuFrac, dtu float64) {
+func (m *Mock) emitDatabaseMetrics(ctx context.Context, server, database string, cpuFrac, dtu float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -144,7 +163,7 @@ func (m *Mock) emitDatabaseMetrics(server, database string, cpuFrac, dtu float64
 	resourceID := serverDatabaseResourceID(m.opts.Region, server, database)
 	dims := map[string]string{"resourceId": resourceID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "Microsoft.Sql/servers/databases", MetricName: "cpu_percent",
 			Value: cpuFrac * 100, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.Sql/servers/databases", MetricName: "dtu_consumption_percent",
@@ -155,7 +174,9 @@ func (m *Mock) emitDatabaseMetrics(server, database string, cpuFrac, dtu float64
 			Value: 5, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.Sql/servers/databases", MetricName: "connection_failed",
 			Value: 0, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // serverDatabaseResourceID constructs the canonical Azure resource ID for a
@@ -218,7 +239,7 @@ func cloneSnapshot(s rdsdriver.Snapshot) rdsdriver.Snapshot {
 // CreateInstance creates a new database under an existing logical server.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "database name is required")
 	}
@@ -290,7 +311,7 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 	m.instSettle.Begin(instanceKey(cfg.ClusterID, cfg.ID), rdsdriver.StateCreating,
 		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitDatabaseMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, dtuRunning)
+	m.emitDatabaseMetrics(ctx, cfg.ClusterID, cfg.ID, cpuMetricRunning, dtuRunning)
 
 	out := cloneInstance(inst)
 	out.State = m.settleInstState(cfg.ClusterID, cfg.ID, out.State)
@@ -414,7 +435,11 @@ func (m *Mock) ModifyInstance(
 }
 
 // DeleteInstance removes a database.
-func (m *Mock) DeleteInstance(_ context.Context, id string) error {
+func (m *Mock) DeleteInstance(ctx context.Context, id string) (err error) {
+	server, name := m.serverOf(id)
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/databases", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -437,17 +462,17 @@ func (m *Mock) DeleteInstance(_ context.Context, id string) error {
 
 // StartInstance flips a database to available state. Azure SQL doesn't have a
 // native start endpoint, so this is observable only via the portable API.
-func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, dtuRunning, "start")
+func (m *Mock) StartInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, dtuRunning, "start")
 }
 
 // StopInstance flips a database to stopped state.
-func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+func (m *Mock) StopInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
 }
 
 // RebootInstance is a no-op state-wise; emits a fresh metric tick.
-func (m *Mock) RebootInstance(_ context.Context, id string) error {
+func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -461,12 +486,12 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 			"database %q is in state %q; reboot requires %q", id, inst.State, rdsdriver.StateAvailable)
 	}
 
-	m.emitDatabaseMetrics(inst.ClusterID, inst.ID, cpuMetricRunning, dtuRunning)
+	m.emitDatabaseMetrics(ctx, inst.ClusterID, inst.ID, cpuMetricRunning, dtuRunning)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, dtu float64, verb string) error {
+func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, dtu float64, verb string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -491,7 +516,7 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, dtu float64, verb st
 	// new terminal state is observed immediately.
 	m.instSettle.Clear(instanceKey(inst.ClusterID, inst.ID))
 
-	m.emitDatabaseMetrics(inst.ClusterID, inst.ID, cpu, dtu)
+	m.emitDatabaseMetrics(ctx, inst.ClusterID, inst.ID, cpu, dtu)
 
 	return nil
 }
@@ -515,7 +540,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		ID:                            cfg.ID,
 		ARN:                           idgen.AzureID(m.opts.Region, m.opts.Region, armProvider, "servers", cfg.ID),
 		Engine:                        "SQLServer",
-		EngineVersion:                 cfg.EngineVersion,
+		EngineVersion:                 orDefault(cfg.EngineVersion, defaultServerVersion),
 		MasterUsername:                cfg.MasterUsername,
 		Endpoint:                      cfg.ID + ".database.windows.net",
 		Port:                          defaultPort,
@@ -610,7 +635,10 @@ func (m *Mock) ModifyCluster(
 
 // DeleteCluster removes a server. Real Azure cascade-deletes child databases;
 // the mock matches that behavior so tests don't have to manually clean up.
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, id string) (err error) {
+	at := m.serverScope(id)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers", id)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -619,14 +647,41 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 
+	m.deleteClusterLocked(id, &cluster)
+
+	return nil
+}
+
+// Purge deletes every logical server recorded under the resource
+// group, cascading to its databases, firewall and vnet rules, elastic pools,
+// failover groups, AAD admin, TDE and retention policies and connection
+// policy, and every managed instance with its databases. It backs the ARM
+// resource-group delete cascade. An unscoped server or instance is never
+// selected.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.purgeManagedInstancesLocked(in.Subscription, in.ResourceGroup)
+
+	for _, id := range m.clusters.Keys() {
+		if cluster, ok := m.clusters.Get(id); ok && cluster.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
+			m.deleteClusterLocked(id, &cluster)
+		}
+	}
+
+	return nil
+}
+
+// deleteClusterLocked removes a server and everything under it. The caller
+// holds the write lock.
+func (m *Mock) deleteClusterLocked(id string, cluster *rdsdriver.Cluster) {
 	for _, member := range cluster.Members {
 		m.instances.Delete(instanceKey(id, member))
 	}
 
 	m.clusters.Delete(id)
 	m.deleteChildren(id)
-
-	return nil
 }
 
 // deleteByPrefix removes every entry of store whose key starts with prefix.
@@ -651,12 +706,15 @@ func (m *Mock) deleteChildren(server string) {
 
 	deleteByPrefix(m.databases, prefix)
 	deleteByPrefix(m.tde, prefix)
+	deleteByPrefix(m.str, prefix)
+	deleteByPrefix(m.ltr, prefix)
 	deleteByPrefix(m.firewallRules, prefix)
 	deleteByPrefix(m.vnetRules, prefix)
 	deleteByPrefix(m.elasticPools, prefix)
 	deleteByPrefix(m.failoverGroups, prefix)
 
 	m.aadAdmins.Delete(server)
+	m.connPolicies.Delete(server)
 }
 
 // StartCluster / StopCluster are no-ops on Azure SQL servers. They aren't
@@ -747,8 +805,10 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 }
 
 // RestoreInstanceFromSnapshot creates a new database from a backup.
+//
+//nolint:gocritic // input matches the driver method.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "new database id is required")
@@ -818,7 +878,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	m.instSettle.Begin(instanceKey(server, dbName), rdsdriver.StateCreating,
 		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitDatabaseMetrics(server, dbName, cpuMetricRunning, dtuRunning)
+	m.emitDatabaseMetrics(ctx, server, dbName, cpuMetricRunning, dtuRunning)
 
 	out := cloneInstance(inst)
 	out.State = m.settleInstState(server, dbName, out.State)

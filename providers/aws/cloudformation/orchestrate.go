@@ -2,9 +2,9 @@ package cloudformation
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -21,9 +21,24 @@ const stackResourceType = "AWS::CloudFormation::Stack"
 // ROLLBACK_COMPLETE, reported through the stack status and events, not as an
 // API error, mirroring CloudFormation's asynchronous create. A template that
 // needs an unacknowledged capability is refused before anything is created.
+//
+// Under AsyncSettle the stack stays CREATE_IN_PROGRESS for the settle window
+// and its events arrive one after another. A retry with the
+// ClientRequestToken of the create returns the stack it made.
 func (m *Mock) CreateStack(ctx context.Context, in *cfn.CreateStackInput) (*cfn.Stack, error) {
+	m.settle(ctx)
+
 	if in.StackName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "stack name is required")
+	}
+
+	if prior, err := m.retriedCreate(in); prior != nil || err != nil {
+		return prior, err
+	}
+
+	onFailure, err := createFailureMode(in)
+	if err != nil {
+		return nil, err
 	}
 
 	body, err := m.templateBody(ctx, in.TemplateBody, in.TemplateURL)
@@ -53,37 +68,146 @@ func (m *Mock) CreateStack(ctx context.Context, in *cfn.CreateStackInput) (*cfn.
 		return nil, cerr
 	}
 
+	if lerr := m.checkStackLimit(); lerr != nil {
+		return nil, lerr
+	}
+
+	policy, err := m.policyBody(ctx, in.StackPolicyBody, in.StackPolicyURL, msgBothPolicies)
+	if err != nil {
+		return nil, err
+	}
+
 	now := m.clock.Now()
-	sd := &stackData{
-		resolved:  map[string]cfn.ResolvedResource{},
-		deleteIDs: map[string]string{},
-		props:     map[string]map[string]any{},
+	created := &stackData{
+		resolved:    map[string]cfn.ResolvedResource{},
+		deleteIDs:   map[string]string{},
+		props:       map[string]map[string]any{},
+		stackPolicy: policy,
 		stack: cfn.Stack{
 			ID: stackID, Name: in.StackName, Status: cfn.StatusCreateInProgress,
 			Description: t.Description, Parameters: params, Tags: in.Tags,
 			Capabilities: in.Capabilities, TemplateBody: body,
 			CreationTime: now, LastUpdated: now, NotificationARNs: in.NotificationARNs,
+			DisableRollback:             onFailure == cfn.OnStackFailureDoNothing,
+			EnableTerminationProtection: in.EnableTerminationProtection,
+			RetainExceptOnCreate:        in.RetainExceptOnCreate,
+			TimeoutInMinutes:            in.TimeoutInMinutes,
 		},
 	}
 
-	if !m.claimStackSlot(in.StackName, sd) {
+	created.recordToken(in.ClientRequestToken, actionCreateStack)
+	m.startCursor(created)
+
+	sd := m.ref(created)
+
+	// Held until the create is done or pending, before the stack is visible.
+	unlock := sd.lockOp(ctx)
+	defer unlock()
+
+	if !m.claimStackSlot(in.StackName, created) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Stack [%s] already exists", in.StackName)
 	}
 
 	m.emitStackEvent(sd, cfn.StatusCreateInProgress, "User Initiated")
 
-	if failures, _ := m.converge(ctx, sd, effective, resolver, convergeOpts{stopOnFailure: true}); len(failures) > 0 {
-		reason := failureSummary(failures) + " Rollback requested by user."
-		m.emitStackEvent(sd, cfn.StatusRollbackInProgress, reason)
-		m.teardown(ctx, sd)
-		m.emitTerminalEvent(sd, cfn.StatusRollbackComplete, reason)
-	} else {
-		m.emitStackEvent(sd, cfn.StatusCreateComplete, "")
+	m.provision(ctx, sd, effective, resolver, &pendingOp{OnFailure: onFailure})
+
+	out := sd.read().snapshotStack()
+
+	return &out, nil
+}
+
+// retriedCreate returns the stack a CreateStack with the same
+// ClientRequestToken already made, or the TokenAlreadyExistsException for a
+// token another operation of that stack used.
+func (m *Mock) retriedCreate(in *cfn.CreateStackInput) (*cfn.Stack, error) {
+	if in.ClientRequestToken == "" {
+		return nil, nil
+	}
+
+	sd, _, ok := m.findStack(in.StackName)
+	if !ok || sd.stack.Status == cfn.StatusDeleteComplete {
+		return nil, nil
+	}
+
+	retry, err := sd.checkToken(in.ClientRequestToken, actionCreateStack)
+	if err != nil || !retry {
+		return nil, err
 	}
 
 	out := sd.snapshotStack()
 
 	return &out, nil
+}
+
+// provision creates the resources of a new stack, then ends the create in
+// op's last phase.
+func (m *Mock) provision(ctx context.Context, sd *stackRef, t *cfn.Template, res *cfn.Resolver, op *pendingOp) {
+	var failures []applyFailure
+
+	if _, f := m.bindImports(sd, t, res, nil); f != nil {
+		failures = []applyFailure{*f}
+	} else {
+		failures, _ = m.converge(ctx, sd, t, res, convergeOpts{stopOnFailure: true})
+	}
+
+	op.Kind = opCreate
+	if len(failures) > 0 {
+		op.Failure = failureSummary(failures)
+	}
+
+	m.finish(ctx, sd, op)
+}
+
+// completeCreate ends a create. On a failure OnFailure decides what happens
+// next: ROLLBACK deletes what was created and leaves ROLLBACK_COMPLETE,
+// DO_NOTHING keeps it and leaves CREATE_FAILED, and DELETE deletes the stack.
+func (m *Mock) completeCreate(ctx context.Context, sd *stackRef, op *pendingOp) {
+	sd.finishChangeSet(op.ChangeSetID, op.Failure == "")
+
+	if op.Failure == "" {
+		m.emitStackEvent(sd, cfn.StatusCreateComplete, "")
+		return
+	}
+
+	reason := op.Failure
+
+	switch op.OnFailure {
+	case cfn.OnStackFailureDoNothing:
+		m.emitStackEvent(sd, cfn.StatusCreateFailed, reason)
+	case cfn.OnStackFailureDelete:
+		m.emitStackEvent(sd, cfn.StatusDeleteInProgress, reason+" Delete requested by user.")
+		m.finishDelete(ctx, sd, teardownOpts{rollbackOfCreate: true})
+	default:
+		reason += " Rollback requested by user."
+		m.emitStackEvent(sd, cfn.StatusRollbackInProgress, reason)
+
+		if tf := m.teardown(ctx, sd, teardownOpts{rollbackOfCreate: true}); len(tf) > 0 {
+			m.emitStackEvent(sd, cfn.StatusRollbackFailed, failureSummary(tf))
+			return
+		}
+
+		m.emitTerminalEvent(sd, cfn.StatusRollbackComplete, reason)
+	}
+}
+
+// createFailureMode resolves CreateStack's OnFailure and DisableRollback to
+// the one failure mode they name.
+func createFailureMode(in *cfn.CreateStackInput) (string, error) {
+	modes := []string{cfn.OnStackFailureDoNothing, cfn.OnStackFailureRollback, cfn.OnStackFailureDelete}
+
+	switch {
+	case in.OnFailure != "" && in.DisableRollback:
+		return "", cerrors.New(cerrors.InvalidArgument, msgFailureAndRollback)
+	case in.OnFailure != "" && !slices.Contains(modes, in.OnFailure):
+		return "", cerrors.Newf(cerrors.InvalidArgument, msgFieldEnum, in.OnFailure, "onFailure", strings.Join(modes, ", "))
+	case in.OnFailure != "":
+		return in.OnFailure, nil
+	case in.DisableRollback:
+		return cfn.OnStackFailureDoNothing, nil
+	default:
+		return cfn.OnStackFailureRollback, nil
+	}
 }
 
 // claimStackSlot atomically inserts sd for name, or replaces a prior
@@ -99,7 +223,7 @@ func (m *Mock) claimStackSlot(name string, sd *stackData) bool {
 	claimed := false
 
 	m.stacks.Update(name, func(existing *stackData) *stackData {
-		if existing.status() == cfn.StatusDeleteComplete {
+		if existing.stack.Status == cfn.StatusDeleteComplete {
 			claimed = true
 			return sd
 		}
@@ -285,79 +409,72 @@ func (m *Mock) newResolver(name, id string, paramValues map[string]string, notif
 		StackName:        name,
 		StackID:          id,
 		NotificationARNs: notificationARNs,
+		Exports:          m.exportValues(id),
 	}
 }
 
-// --- locked stackData mutations ---
-
-func (m *Mock) emitStackEvent(sd *stackData, status, reason string) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stack.Status = status
-	sd.stack.StatusReason = reason
-	sd.stack.Events = append(sd.stack.Events, m.event(sd, sd.stack.Name, sd.stack.ID, stackResourceType, status, reason))
+func (m *Mock) emitStackEvent(sd *stackRef, status, reason string) {
+	sd.edit(func(cur *stackData) {
+		cur.stack.Status = status
+		cur.stack.StatusReason = reason
+		cur.stack.Events = append(cur.stack.Events, m.event(cur, cur.stack.Name, cur.stack.ID, stackResourceType, status, reason))
+	})
 }
 
 // emitTerminalEvent records a terminal status whose event row has no reason,
 // while the stack keeps stackReason, the cause a reader of DescribeStacks sees.
-func (m *Mock) emitTerminalEvent(sd *stackData, status, stackReason string) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stack.Status = status
-	sd.stack.StatusReason = stackReason
-	sd.stack.Events = append(sd.stack.Events, m.event(sd, sd.stack.Name, sd.stack.ID, stackResourceType, status, ""))
+func (m *Mock) emitTerminalEvent(sd *stackRef, status, stackReason string) {
+	sd.edit(func(cur *stackData) {
+		cur.stack.Status = status
+		cur.stack.StatusReason = stackReason
+		cur.stack.Events = append(cur.stack.Events, m.event(cur, cur.stack.Name, cur.stack.ID, stackResourceType, status, ""))
+	})
 }
 
-func (m *Mock) emitResourceEvent(sd *stackData, logicalID, physicalID, rtype, status, reason string) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stack.Events = append(sd.stack.Events, m.event(sd, logicalID, physicalID, rtype, status, reason))
+func (m *Mock) emitResourceEvent(sd *stackRef, logicalID, physicalID, rtype, status, reason string) {
+	sd.edit(func(cur *stackData) {
+		cur.stack.Events = append(cur.stack.Events, m.event(cur, logicalID, physicalID, rtype, status, reason))
+	})
 }
 
-// event builds a StackEvent stamped with a fresh id and the current clock time.
+// event builds a StackEvent stamped with a fresh id, the time eventTime
+// gives and the running operation's ClientRequestToken. It runs inside an
+// edit. Equal timestamps, as under a FakeClock, stay ordered by append
+// position, which DescribeStackEvents preserves.
 func (m *Mock) event(sd *stackData, logicalID, physicalID, rtype, status, reason string) cfn.StackEvent {
 	return cfn.StackEvent{
 		EventID: idgen.UUID(), StackID: sd.stack.ID, StackName: sd.stack.Name,
 		LogicalID: logicalID, PhysicalID: physicalID, ResourceType: rtype,
-		Status: status, StatusReason: reason, Timestamp: m.tick(),
+		Status: status, StatusReason: reason, Timestamp: m.eventTime(sd),
+		ClientRequestToken: sd.opToken,
 	}
 }
 
-// tick returns the clock time; a monotonic real clock keeps events ordered even
-// under a FakeClock that returns a fixed instant (equal timestamps are still
-// ordered by append position, which DescribeStackEvents preserves).
-func (m *Mock) tick() time.Time {
-	return m.clock.Now()
-}
+func (m *Mock) applyStackMeta(sd *stackRef, in *cfn.UpdateStackInput, p *updatePlan) {
+	sd.edit(func(cur *stackData) {
+		cur.stack.TemplateBody = p.body
+		cur.stack.Parameters = p.params
+		cur.stack.Description = p.description
+		cur.stack.NotificationARNs = p.notificationARNs
+		cur.stack.LastUpdated = m.clock.Now()
 
-func (m *Mock) applyStackMeta(sd *stackData, in *cfn.UpdateStackInput, p *updatePlan) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+		if in.Tags != nil {
+			cur.stack.Tags = in.Tags
+		}
 
-	sd.stack.TemplateBody = p.body
-	sd.stack.Parameters = p.params
-	sd.stack.Description = p.description
-	sd.stack.NotificationARNs = p.notificationARNs
-	sd.stack.LastUpdated = m.clock.Now()
+		if in.Capabilities != nil {
+			cur.stack.Capabilities = in.Capabilities
+		}
 
-	if in.Tags != nil {
-		sd.stack.Tags = in.Tags
-	}
-
-	if in.Capabilities != nil {
-		sd.stack.Capabilities = in.Capabilities
-	}
+		if p.newPolicy != "" {
+			cur.stackPolicy = p.newPolicy
+		}
+	})
 }
 
 // priorState snapshots the metadata an update is about to overwrite, so a
 // failed update can revert to it.
 func (sd *stackData) priorState() priorState {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	return priorState{
 		templateBody:     sd.stack.TemplateBody,
 		params:           append([]cfn.Parameter(nil), sd.stack.Parameters...),
@@ -367,26 +484,17 @@ func (sd *stackData) priorState() priorState {
 	}
 }
 
-// identity returns the stack's name and id.
-func (sd *stackData) identity() (name, id string) {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
-	return sd.stack.Name, sd.stack.ID
-}
-
 // revertStackMeta restores the metadata and outputs captured before an update
 // that later failed.
-func (m *Mock) revertStackMeta(sd *stackData, prior *priorState) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stack.TemplateBody = prior.templateBody
-	sd.stack.Parameters = prior.params
-	sd.stack.Description = prior.description
-	sd.stack.Outputs = prior.outputs
-	sd.stack.NotificationARNs = prior.notificationARNs
-	sd.stack.LastUpdated = m.clock.Now()
+func (m *Mock) revertStackMeta(sd *stackRef, prior *priorState) {
+	sd.edit(func(cur *stackData) {
+		cur.stack.TemplateBody = prior.templateBody
+		cur.stack.Parameters = prior.params
+		cur.stack.Description = prior.description
+		cur.stack.Outputs = prior.outputs
+		cur.stack.NotificationARNs = prior.notificationARNs
+		cur.stack.LastUpdated = m.clock.Now()
+	})
 }
 
 // paramValuesFrom projects stored stack parameters into the name→value map
@@ -400,50 +508,46 @@ func paramValuesFrom(params []cfn.Parameter) map[string]string {
 	return out
 }
 
-func (*Mock) upsertResource(sd *stackData, res *cfn.StackResource) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	for i := range sd.stack.Resources {
-		if sd.stack.Resources[i].LogicalID == res.LogicalID {
-			sd.stack.Resources[i] = *res
-			return
+func (*Mock) upsertResource(sd *stackRef, res *cfn.StackResource) {
+	sd.edit(func(cur *stackData) {
+		for i := range cur.stack.Resources {
+			if cur.stack.Resources[i].LogicalID == res.LogicalID {
+				cur.stack.Resources[i] = *res
+				return
+			}
 		}
-	}
 
-	sd.stack.Resources = append(sd.stack.Resources, *res)
+		cur.stack.Resources = append(cur.stack.Resources, *res)
+	})
 }
 
-func (*Mock) removeResource(sd *stackData, logicalID string) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+func (*Mock) removeResource(sd *stackRef, logicalID string) {
+	sd.edit(func(cur *stackData) {
+		out := cur.stack.Resources[:0]
 
-	out := sd.stack.Resources[:0]
-
-	for _, r := range sd.stack.Resources {
-		if r.LogicalID != logicalID {
-			out = append(out, r)
+		for _, r := range cur.stack.Resources {
+			if r.LogicalID != logicalID {
+				out = append(out, r)
+			}
 		}
-	}
 
-	sd.stack.Resources = out
+		cur.stack.Resources = out
+	})
 }
 
 // forgetAll drops the resolved/order bookkeeping after a full teardown.
-func (*Mock) forgetAll(sd *stackData) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.provisionOrder = nil
-	sd.resolved = map[string]cfn.ResolvedResource{}
-	sd.deleteIDs = map[string]string{}
-	sd.props = map[string]map[string]any{}
+func (*Mock) forgetAll(sd *stackRef) {
+	sd.edit(func(cur *stackData) {
+		cur.provisionOrder = nil
+		cur.resolved = map[string]cfn.ResolvedResource{}
+		cur.deleteIDs = map[string]string{}
+		cur.props = map[string]map[string]any{}
+		cur.policies = nil
+		cur.imports = nil
+	})
 }
 
 func (*Mock) resourceTypes(sd *stackData) map[string]string {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := make(map[string]string, len(sd.stack.Resources))
 	for _, r := range sd.stack.Resources {
 		out[r.LogicalID] = r.Type

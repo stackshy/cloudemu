@@ -47,9 +47,6 @@ func (m *Mock) opKey(vault, name, version, op string) (*keyVersion, error) {
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	v := findKeyVersion(kd, version)
 	if v == nil {
 		return nil, errors.Newf(errors.NotFound, "version %q not found for key %q", version, name)
@@ -295,6 +292,10 @@ func sign(v *keyVersion, alg string, digest []byte) ([]byte, error) {
 	h, kind, ok := sigHash(alg)
 	if !ok {
 		return nil, errors.Newf(errors.InvalidArgument, "unsupported signature algorithm %q", alg)
+	}
+
+	if len(digest) != h.Size() {
+		return nil, errors.Newf(errors.InvalidArgument, "digest length %d does not match %s hash size %d", len(digest), alg, h.Size())
 	}
 
 	switch kind {

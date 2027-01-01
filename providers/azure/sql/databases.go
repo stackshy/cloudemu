@@ -14,6 +14,7 @@ import (
 const (
 	dbStatusCreating = "Creating"
 	dbStatusScaling  = "Scaling"
+	dbStatusOnline   = "Online"
 
 	// createModeCopy / createModePITR are the Azure SQL createMode values that
 	// provision a new database from an existing source database. Point-in-time
@@ -40,13 +41,10 @@ func isSourceCopyMode(mode string) bool {
 // dbKey is the storage key for a logical database: "server/name".
 func dbKey(server, name string) string { return server + "/" + name }
 
-// DatabaseTransientStatus returns the ARM database status to report while a
-// create/update settle window is active ("Creating" / "Scaling"), or "" once
-// the database has settled (the wire layer then reports the terminal "Online").
-// Always "" unless config.Options.AsyncSettle is set. It is the read-through the
-// wire handler consults so a real armsql client observes the intermediate state.
-func (m *Mock) DatabaseTransientStatus(server, name string) string {
-	return m.dbSettle.State(dbKey(server, name), m.opts.Clock.Now(), "")
+// databaseStatus returns the ARM status of a database: Creating or Scaling
+// while a create or update settles (config.Options.AsyncSettle), then Online.
+func (m *Mock) databaseStatus(server, name string) string {
+	return m.dbSettle.State(dbKey(server, name), m.opts.Clock.Now(), dbStatusOnline)
 }
 
 // CreateDatabase creates a logical database on a SQL server, implementing the
@@ -124,6 +122,7 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 	})
 
 	out := db
+	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
 }
@@ -272,6 +271,7 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 
 	out := updated
 	out.Tags = copyTags(updated.Tags)
+	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
 }
@@ -288,6 +288,7 @@ func (m *Mock) GetDatabase(_ context.Context, server, name string) (*rdsdriver.D
 
 	out := db
 	out.Tags = copyTags(db.Tags)
+	out.Status = m.databaseStatus(server, name)
 
 	return &out, nil
 }
@@ -304,6 +305,7 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 		if vals[i].Server == server {
 			db := vals[i]
 			db.Tags = copyTags(db.Tags)
+			db.Status = m.databaseStatus(server, db.Name)
 			out = append(out, db)
 		}
 	}
@@ -312,7 +314,10 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 }
 
 // DeleteDatabase removes a logical database, or returns NotFound.
-func (m *Mock) DeleteDatabase(_ context.Context, server, name string) error {
+func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/databases", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -321,6 +326,8 @@ func (m *Mock) DeleteDatabase(_ context.Context, server, name string) error {
 	}
 
 	m.tde.Delete(dbKey(server, name))
+	m.str.Delete(dbKey(server, name))
+	m.ltr.Delete(dbKey(server, name))
 	m.dbSettle.Clear(dbKey(server, name))
 
 	return nil

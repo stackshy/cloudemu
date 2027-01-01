@@ -12,32 +12,29 @@ import (
 // runCost fetches and prints the estimated monthly cost of the current
 // inventory. Flags: --json (raw), --home <dir>.
 func runCost(args []string) error {
-	home, rest := splitHomeFlag(args)
+	fs, home := newVerbFlags(cmdCost, "Estimate the monthly cost of the current resources.")
+	jsonOut := fs.Bool("json", false, "print the answer of the server as JSON")
 
-	jsonOut := false
-
-	for _, a := range rest {
-		if a == flagJSON {
-			jsonOut = true
-		}
+	if err := parseVerbFlags(fs, args); err != nil {
+		return ignoreHelp(err)
 	}
 
-	dir, err := runDir(home)
+	dir, err := runDir(*home)
 	if err != nil {
 		return err
 	}
 
-	base, err := adminBaseURL(dir)
+	api, err := newAdminAPI(dir)
 	if err != nil {
 		return err
 	}
 
-	body, err := netGET(base, "cost", url.Values{})
+	body, err := netGET(api, "cost", url.Values{})
 	if err != nil {
 		return err
 	}
 
-	if jsonOut {
+	if *jsonOut {
 		fmt.Println(string(body))
 
 		return nil
@@ -60,7 +57,7 @@ func printCost(body []byte) error {
 	}
 
 	if len(resp.ByService) == 0 {
-		fmt.Println("no always-on resources to estimate (usage-based services are not priced)")
+		fmt.Println("nothing to estimate: no always-on resources and no stored objects (requests and other usage are not priced)")
 
 		return nil
 	}
@@ -78,8 +75,8 @@ func printCost(body []byte) error {
 		fmt.Printf("%-24s %11s%.2f\n", k, "$", resp.ByService[k])
 	}
 
-	fmt.Printf("%-24s %11s%.2f\n", "TOTAL (always-on)", "$", resp.EstimatedMonthlyUSD)
-	fmt.Println("note: rough estimate of always-on resources; usage-based services (storage ops, DB throughput) are excluded")
+	fmt.Printf("%-24s %11s%.2f\n", "TOTAL", "$", resp.EstimatedMonthlyUSD)
+	fmt.Println("note: rough estimate of always-on resources and stored objects; requests, DB throughput and data transfer are excluded")
 
 	return nil
 }

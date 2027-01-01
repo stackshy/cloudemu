@@ -7,23 +7,7 @@ import (
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
-func (h *Handler) serveInvalidationCollection(w http.ResponseWriter, r *http.Request, distID string) {
-	switch r.Method {
-	case http.MethodPost:
-		h.createInvalidation(w, r, distID)
-	case http.MethodGet:
-		h.listInvalidations(w, r, distID)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-	}
-}
-
-func (h *Handler) serveInvalidationItem(w http.ResponseWriter, r *http.Request, distID, invID string) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
+func (h *Handler) getInvalidation(w http.ResponseWriter, r *http.Request, distID, invID string) {
 	inv, err := h.cf.GetInvalidation(r.Context(), distID, invID)
 	if err != nil {
 		writeErr(w, err)
@@ -36,6 +20,11 @@ func (h *Handler) serveInvalidationItem(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) createInvalidation(w http.ResponseWriter, r *http.Request, distID string) {
 	var req invalidationRequest
 	if !decodeXML(w, r, &req) {
+		return
+	}
+
+	if req.Paths.Quantity != len(req.Paths.Items) {
+		writeErr(w, cfdriver.ErrInconsistentQuantities)
 		return
 	}
 
@@ -59,19 +48,32 @@ func (h *Handler) listInvalidations(w http.ResponseWriter, r *http.Request, dist
 		return
 	}
 
-	resp := invalidationListResponse{
-		Xmlns:       xmlns,
-		MaxItems:    listMaxItems,
-		IsTruncated: false,
-		Quantity:    len(invs),
-		Items:       make([]invalidationSummaryXML, 0, len(invs)),
+	maxItems, marker, ok := pageParams(w, r)
+	if !ok {
+		return
 	}
 
-	for i := range invs {
+	page, next, err := pageByKey(invs, marker, maxItems, func(v *cfdriver.Invalidation) string { return v.ID })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	resp := invalidationListResponse{
+		Xmlns:       xmlns,
+		Marker:      marker,
+		NextMarker:  next,
+		MaxItems:    maxItems,
+		IsTruncated: next != "",
+		Quantity:    len(page),
+		Items:       make([]invalidationSummaryXML, 0, len(page)),
+	}
+
+	for i := range page {
 		resp.Items = append(resp.Items, invalidationSummaryXML{
-			ID:         invs[i].ID,
-			CreateTime: isoTime(invs[i].CreateTime),
-			Status:     invs[i].Status,
+			ID:         page[i].ID,
+			CreateTime: isoTime(page[i].CreateTime),
+			Status:     page[i].Status,
 		})
 	}
 

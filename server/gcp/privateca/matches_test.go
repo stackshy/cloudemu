@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	privatecaprovider "github.com/stackshy/cloudemu/v2/providers/gcp/privateca"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func newHandler() *Handler {
-	mock := privatecaprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := privatecaprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	return New(mock)
 }
@@ -38,6 +39,9 @@ func TestMatchesNarrowing(t *testing.T) {
 		{"certificate verb", "/v1/projects/p/locations/us-central1/caPools/pool/certificates/c:revoke", true},
 		{"templates collection", "/v1/projects/p/locations/us-central1/certificateTemplates", true},
 		{"template item", "/v1/projects/p/locations/us-central1/certificateTemplates/t", true},
+		{"caPool IAM verb", "/v1/projects/p/locations/us-central1/caPools/pool:getIamPolicy", true},
+		{"template IAM verb", "/v1/projects/p/locations/us-central1/certificateTemplates/t:setIamPolicy", true},
+		{"caPool unknown verb", "/v1/projects/p/locations/us-central1/caPools/pool:frobnicate", false},
 		{"location-level certificates (certificatemanager)", "/v1/projects/p/locations/global/certificates", false},
 		{"certificateMaps space (certificatemanager)", "/v1/projects/p/locations/global/certificateMaps", false},
 		{"environments space (composer)", "/v1/projects/p/locations/us-central1/environments/e", false},
@@ -48,29 +52,17 @@ func TestMatchesNarrowing(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(http.MethodGet, tc.path)); got != tc.want {
-				t.Fatalf("Matches(%s) = %v, want %v", tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(http.MethodGet, tc.path)); got != tc.want {
+				t.Fatalf("claims(%s) = %v, want %v", tc.path, got, tc.want)
 			}
 		})
 	}
 }
 
-// TestMatchesOperationsYieldToPoller verifies the handler claims operation polls
-// only when it has no shared LRO registry: a standalone package server answers its
-// own polls, while in an assembled server the shared poller wins (so it never
-// regresses another service's operations into a 404).
+// TestMatchesOperationsYieldToPoller: server/gcp/lro answers every operation
+// poll, also with 404 for a name nobody made, so this handler claims none.
 func TestMatchesOperationsYieldToPoller(t *testing.T) {
-	standalone := newHandler()
-
-	opPath := "/v1/projects/p/locations/us-central1/operations/op-1"
-	if !standalone.Matches(request(http.MethodGet, opPath)) {
-		t.Fatalf("standalone handler should claim its own operation polls")
-	}
-
-	shared := newHandler()
-	shared.SetOperationRegistry(lro.NewRegistry())
-
-	if shared.Matches(request(http.MethodGet, opPath)) {
-		t.Fatalf("handler with shared registry must yield operation polls to the poller")
+	if servetest.Claims(newHandler(), request(http.MethodGet, "/v1/projects/p/locations/us-central1/operations/op-1")) {
+		t.Fatal("handler claims an operation poll")
 	}
 }

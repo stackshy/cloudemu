@@ -2,6 +2,7 @@ package vpc
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -95,7 +96,12 @@ func (m *Mock) DeleteRouteTable(_ context.Context, id string) error {
 		}
 	}
 
+	m.mu.Lock()
 	m.routeTables.Delete(id)
+	// A Gateway endpoint that used the table loses it, the same as a
+	// ModifyVpcEndpoint RemoveRouteTableId.
+	m.dropRouteTableFromEndpoints(id)
+	m.mu.Unlock()
 
 	return nil
 }
@@ -151,7 +157,7 @@ func (m *Mock) CreateRoute(
 	}
 
 	for _, r := range rt.Routes {
-		if r.DestinationCIDR == destinationCIDR {
+		if r.DestinationCIDR != "" && r.DestinationCIDR == destinationCIDR {
 			return errors.Newf(errors.AlreadyExists,
 				"route for %q already exists in route table %q", destinationCIDR, routeTableID)
 		}
@@ -161,7 +167,7 @@ func (m *Mock) CreateRoute(
 		return err
 	}
 
-	rt.Routes = append(rt.Routes, driver.Route{
+	m.appendRoute(routeTableID, &driver.Route{
 		DestinationCIDR: destinationCIDR,
 		TargetID:        targetID,
 		TargetType:      targetType,
@@ -169,6 +175,15 @@ func (m *Mock) CreateRoute(
 	})
 
 	return nil
+}
+
+// appendRoute adds r to the stored route table, if it exists.
+func (m *Mock) appendRoute(routeTableID string, r *driver.Route) {
+	_, _ = m.routeTables.Mutate(routeTableID, func(p **routeTableData) error {
+		(*p).Routes = append((*p).Routes, *r)
+
+		return nil
+	})
 }
 
 // validateRouteTarget rejects a route pointing at a gateway / NAT / peering that
@@ -203,20 +218,60 @@ func (m *Mock) DeleteRoute(_ context.Context, routeTableID, destinationCIDR stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rt, ok := m.routeTables.Get(routeTableID)
-	if !ok {
+	found, err := m.routeTables.Mutate(routeTableID, func(p **routeTableData) error {
+		rt := *p
+		for i, r := range rt.Routes {
+			// Prefix-list routes carry no CIDR, so an empty destination never
+			// matches one of them.
+			if r.DestinationCIDR != "" && r.DestinationCIDR == destinationCIDR {
+				rt.Routes = append(rt.Routes[:i], rt.Routes[i+1:]...)
+				return nil
+			}
+		}
+
+		return errors.Newf(errors.NotFound, "route %q not found in route table %q",
+			destinationCIDR, routeTableID)
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "route table %q not found", routeTableID)
 	}
 
-	for i, r := range rt.Routes {
-		if r.DestinationCIDR == destinationCIDR {
-			rt.Routes = append(rt.Routes[:i], rt.Routes[i+1:]...)
-			return nil
+	return err
+}
+
+// ReplaceRoute points the route for destinationCIDR at another target. It
+// changes nothing when the table, the route or the target does not exist, which
+// is also the order they are checked in.
+func (m *Mock) ReplaceRoute(_ context.Context, routeTableID, destinationCIDR, targetID, targetType string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	found, err := m.routeTables.Mutate(routeTableID, func(p **routeTableData) error {
+		rt := *p
+
+		at := slices.IndexFunc(rt.Routes, func(r driver.Route) bool {
+			return r.DestinationCIDR != "" && r.DestinationCIDR == destinationCIDR
+		})
+		if at < 0 {
+			return errors.Newf(errors.NotFound, "route %q not found in route table %q", destinationCIDR, routeTableID)
 		}
+
+		if err := m.validateRouteTarget(targetID); err != nil {
+			return err
+		}
+
+		rt.Routes = append(slices.Delete(rt.Routes, at, at+1), driver.Route{
+			DestinationCIDR: destinationCIDR, TargetID: targetID, TargetType: targetType, State: routeStateActive,
+		})
+
+		return nil
+	})
+	if !found {
+		return errors.NewReason(errors.NotFound, "InvalidRouteTableID.NotFound",
+			"The route table ID '"+routeTableID+"' does not exist")
 	}
 
-	return errors.Newf(errors.NotFound, "route %q not found in route table %q",
-		destinationCIDR, routeTableID)
+	return err
 }
 
 func toRouteTableInfo(rt *routeTableData) driver.RouteTable {

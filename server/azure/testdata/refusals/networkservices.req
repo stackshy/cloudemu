@@ -1,0 +1,71 @@
+# setup create a gateway
+PUT rg:Microsoft.Network/applicationGateways/gw?api-version=2023-09-01
+{"location":"eastus","properties":{"sku":{"name":"Standard_v2","tier":"Standard_v2"},"frontendPorts":[{"name":"http","properties":{"port":80}}]}}
+
+# get a gateway child
+GET rg:Microsoft.Network/applicationGateways/gw/frontendPorts/HTTP?api-version=2023-09-01
+
+# get a missing gateway child
+GET rg:Microsoft.Network/applicationGateways/gw/frontendPorts/ghost?api-version=2023-09-01
+
+# get a child of a missing gateway
+GET rg:Microsoft.Network/applicationGateways/ghost/frontendPorts/http?api-version=2023-09-01
+
+# get an unknown gateway collection
+GET rg:Microsoft.Network/applicationGateways/gw/widgets/http?api-version=2023-09-01
+
+# create a gateway without a location
+PUT rg:Microsoft.Network/applicationGateways/bare?api-version=2023-09-01
+{"properties":{}}
+
+# create a bastion in a subnet of another name
+PUT rg:Microsoft.Network/bastionHosts/b?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/default"}}}]}}
+
+# create a bastion in a subnet of another case
+PUT rg:Microsoft.Network/bastionHosts/b?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/azurebastionsubnet"}}}]}}
+
+# create a bastion without a sku or location
+PUT rg:Microsoft.Network/bastionHosts/b?api-version=2023-09-01
+{"properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a bastion without ipConfigurations
+PUT rg:Microsoft.Network/bastionHosts/b-noip?api-version=2023-09-01
+{"location":"eastus","properties":{}}
+
+# create a bastion with an unknown sku
+PUT rg:Microsoft.Network/bastionHosts/b-sku?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Ultra"},"properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a bastion with scaleUnits out of range
+PUT rg:Microsoft.Network/bastionHosts/b-scale?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Standard"},"properties":{"scaleUnits":99,"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a Basic bastion with scaleUnits 5
+PUT rg:Microsoft.Network/bastionHosts/b-basic-scale?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Basic"},"properties":{"scaleUnits":5,"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a Basic bastion with enableTunneling
+PUT rg:Microsoft.Network/bastionHosts/b-basic-tun?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Basic"},"properties":{"enableTunneling":true,"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# setup create a firewall policy
+PUT rg:Microsoft.Network/firewallPolicies/pol?api-version=2023-09-01
+{"location":"eastus","properties":{}}
+
+# setup create a firewall with the policy
+PUT rg:Microsoft.Network/azureFirewalls/fw?api-version=2023-09-01
+{"location":"eastus","properties":{"firewallPolicy":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/firewallPolicies/pol"}}}
+
+# delete a policy a firewall uses
+DELETE rg:Microsoft.Network/firewallPolicies/pol?api-version=2023-09-01
+
+# delete a missing policy
+DELETE rg:Microsoft.Network/firewallPolicies/ghost?api-version=2023-09-01
+
+# setup delete the firewall
+DELETE rg:Microsoft.Network/azureFirewalls/fw?api-version=2023-09-01
+
+# delete the free policy
+DELETE rg:Microsoft.Network/firewallPolicies/pol?api-version=2023-09-01

@@ -1,5 +1,11 @@
 package gcs
 
+import (
+	"encoding/json"
+
+	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
+)
+
 // GCS REST JSON shapes (https://cloud.google.com/storage/docs/json_api).
 // Names map directly to the wire format the SDK expects.
 
@@ -22,6 +28,33 @@ type bucketResource struct {
 	Etag             string            `json:"etag,omitempty"`
 	TimeCreated      string            `json:"timeCreated,omitempty"`
 	Updated          string            `json:"updated,omitempty"`
+	// Acl / DefaultObjectAcl carry the legacy ACLs on insert/patch bodies and, for
+	// projection=full reads, on responses.
+	ACL              []aclResource `json:"acl,omitempty"`
+	DefaultObjectACL []aclResource `json:"defaultObjectAcl,omitempty"`
+
+	SoftDeletePolicy      *softDeletePolicy `json:"softDeletePolicy,omitempty"`
+	ObjectRetention       *objectRetention  `json:"objectRetention,omitempty"`
+	DefaultEventBasedHold *bool             `json:"defaultEventBasedHold,omitempty"`
+	// The settings below are stored and returned verbatim.
+	Website    json.RawMessage `json:"website,omitempty"`
+	Logging    json.RawMessage `json:"logging,omitempty"`
+	Billing    json.RawMessage `json:"billing,omitempty"`
+	Encryption json.RawMessage `json:"encryption,omitempty"`
+	Autoclass  json.RawMessage `json:"autoclass,omitempty"`
+	Rpo        json.RawMessage `json:"rpo,omitempty"`
+}
+
+// softDeletePolicy is the bucket softDeletePolicy; the duration is a
+// string-encoded int64 of seconds.
+type softDeletePolicy struct {
+	RetentionDurationSeconds string `json:"retentionDurationSeconds"`
+	EffectiveTime            string `json:"effectiveTime,omitempty"`
+}
+
+// objectRetention reports whether objects may carry retention configurations.
+type objectRetention struct {
+	Mode string `json:"mode"`
 }
 
 // corsRule is one entry of the bucket cors[] array
@@ -93,50 +126,26 @@ type uniformBucketLevelAccess struct {
 }
 
 type bucketsListResponse struct {
-	Kind  string           `json:"kind"`
-	Items []bucketResource `json:"items"`
+	Kind          string           `json:"kind"`
+	Items         []bucketResource `json:"items,omitempty"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
 }
 
-// anywhereCachesListResponse is the Buckets anywhereCaches: list response. Its
-// items are always empty because cloudemu does not model Anywhere Cache
-// instances; the empty list is what a bucket with no caches returns.
-type anywhereCachesListResponse struct {
-	Kind          string `json:"kind"`
-	Items         []any  `json:"items,omitempty"`
-	NextPageToken string `json:"nextPageToken,omitempty"`
+// emptyListResponse is the list response of an unmodeled sub-collection.
+type emptyListResponse struct {
+	Kind string `json:"kind"`
 }
 
+// objectResource is the storage#object resource with its ACL.
 type objectResource struct {
-	Kind                    string            `json:"kind"`
-	ID                      string            `json:"id"`
-	Name                    string            `json:"name"`
-	Bucket                  string            `json:"bucket"`
-	Generation              string            `json:"generation"`
-	Metageneration          string            `json:"metageneration"`
-	ContentType             string            `json:"contentType,omitempty"`
-	Size                    string            `json:"size"`
-	MD5Hash                 string            `json:"md5Hash,omitempty"`
-	CRC32C                  string            `json:"crc32c,omitempty"`
-	ETag                    string            `json:"etag,omitempty"`
-	StorageClass            string            `json:"storageClass,omitempty"`
-	CacheControl            string            `json:"cacheControl,omitempty"`
-	ContentEncoding         string            `json:"contentEncoding,omitempty"`
-	ContentDisposition      string            `json:"contentDisposition,omitempty"`
-	ContentLanguage         string            `json:"contentLanguage,omitempty"`
-	TimeCreated             string            `json:"timeCreated,omitempty"`
-	Updated                 string            `json:"updated,omitempty"`
-	TimeDeleted             string            `json:"timeDeleted,omitempty"`
-	Metadata                map[string]string `json:"metadata,omitempty"`
-	TemporaryHold           bool              `json:"temporaryHold,omitempty"`
-	EventBasedHold          bool              `json:"eventBasedHold,omitempty"`
-	RetentionExpirationTime string            `json:"retentionExpirationTime,omitempty"`
-	SelfLink                string            `json:"selfLink,omitempty"`
-	MediaLink               string            `json:"mediaLink,omitempty"`
+	gcsobject.Resource
+
+	ACL []aclResource `json:"acl,omitempty"`
 }
 
 type objectsListResponse struct {
 	Kind          string           `json:"kind"`
-	Items         []objectResource `json:"items"`
+	Items         []objectResource `json:"items,omitempty"`
 	Prefixes      []string         `json:"prefixes,omitempty"`
 	NextPageToken string           `json:"nextPageToken,omitempty"`
 }
@@ -153,19 +162,29 @@ type objectPatchBody struct {
 	Metadata           map[string]*string `json:"metadata"`
 	TemporaryHold      *bool              `json:"temporaryHold"`
 	EventBasedHold     *bool              `json:"eventBasedHold"`
+	ACL                []aclResource      `json:"acl"`
+	// Retention is raw so an explicit null (remove) differs from absent.
+	Retention json.RawMessage `json:"retention"`
 }
 
 // composeRequest is the Objects: compose request body.
 type composeRequest struct {
 	SourceObjects []composeSource `json:"sourceObjects"`
 	Destination   *objectResource `json:"destination,omitempty"`
+	// DeleteSourceObjects removes the sources after a successful compose.
+	DeleteSourceObjects bool `json:"deleteSourceObjects,omitempty"`
 }
 
 type composeSource struct {
 	Name string `json:"name"`
 	// Generation is JSON-encoded as a string by the GCS API / Go storage SDK
 	// (like objectResource.Generation), so it needs the ,string option.
-	Generation int64 `json:"generation,omitempty,string"`
+	Generation          int64                `json:"generation,omitempty,string"`
+	ObjectPreconditions *objectPreconditions `json:"objectPreconditions,omitempty"`
+}
+
+type objectPreconditions struct {
+	IfGenerationMatch int64 `json:"ifGenerationMatch,string"`
 }
 
 // iamPolicyResource is the storage#policy document (Buckets: get/setIamPolicy).
@@ -186,21 +205,4 @@ type iamPolicyBind struct {
 type testPermissionsResponse struct {
 	Kind        string   `json:"kind"`
 	Permissions []string `json:"permissions"`
-}
-
-type errorEnvelope struct {
-	Error errorBody `json:"error"`
-}
-
-type errorBody struct {
-	Code    int           `json:"code"`
-	Message string        `json:"message"`
-	Errors  []errorDetail `json:"errors,omitempty"`
-	Status  string        `json:"status,omitempty"`
-}
-
-type errorDetail struct {
-	Domain  string `json:"domain"`
-	Reason  string `json:"reason"`
-	Message string `json:"message"`
 }

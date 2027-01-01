@@ -8,12 +8,13 @@
 package managedgrafana
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedgrafana"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managedgrafana/driver"
 )
 
 const (
@@ -22,33 +23,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal grafana backend the handler needs.
-// *managedgrafana.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *managedgrafana.Input,
-	) (managedgrafana.Grafana, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (managedgrafana.Grafana, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedgrafana.Grafana, error)
-	ListBySubscription(ctx context.Context, sub string) ([]managedgrafana.Grafana, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.Dashboard/grafana ARM requests.
 type Handler struct {
-	store Store
+	store driver.ManagedGrafana
 }
 
 // New returns a grafana handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ManagedGrafana) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a grafana ARM URL. The provider and type are
+// claims reports whether r targets a grafana ARM URL. The provider and type are
 // matched case-insensitively because SDK URL templates and hand-written tooling
 // differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -58,10 +46,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -69,6 +62,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// path carried one, otherwise by subscription.
 	if rp.ResourceName == "" {
 		h.list(w, r, &rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -82,19 +79,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every grafana resource under sub/rg so a
-// resource-group delete cascades into its grafana resources.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -175,12 +166,12 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []managedgrafana.Grafana
+		items []driver.Grafana
 		err   error
 	)
 
@@ -206,8 +197,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 // inputFromRequest builds a create/update Input from a PUT body. Pointer fields
 // are carried through verbatim so an absent field falls back to the stored (or
 // default) value in the driver.
-func inputFromRequest(req *grafanaRequest) managedgrafana.Input {
-	in := managedgrafana.Input{
+func inputFromRequest(req *grafanaRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Sku:      toDriverSku(req.Sku),
 		Identity: toDriverIdentity(req.Identity),
@@ -234,6 +225,6 @@ func inputFromRequest(req *grafanaRequest) managedgrafana.Input {
 // carry a non-nil pointer, so the driver preserves everything the PATCH did not
 // mention. It reuses inputFromRequest: a PATCH body is structurally the same as
 // a PUT body, and every field is optional.
-func mergePatch(req *grafanaRequest) managedgrafana.Input {
+func mergePatch(req *grafanaRequest) driver.Input {
 	return inputFromRequest(req)
 }

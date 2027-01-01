@@ -29,17 +29,32 @@
 // ENCRYPT_DECRYPT keys), matching real Cloud KMS. Version destruction is a
 // state transition to DESTROY_SCHEDULED. The version, key and ring persist.
 //
-// The data plane (Encrypt/Decrypt/Sign/Verify/MAC/GenerateRandomBytes), import
-// jobs, EKM/external keys and Autokey are out of scope for this control-plane
-// build; new versions go straight to ENABLED (no async PENDING_GENERATION).
+// Data plane:
+//
+//	POST   .../cryptoKeys/{k}:encrypt and .../cryptoKeyVersions/{v}:encrypt             : AES-GCM encrypt
+//	POST   .../cryptoKeys/{k}:decrypt                                                   : AES-GCM decrypt
+//	POST   .../cryptoKeyVersions/{v}:asymmetricSign and :asymmetricDecrypt              : RSA, ECDSA, Ed25519
+//	GET    .../cryptoKeyVersions/{v}/publicKey                                          : PKIX PEM public key
+//	POST   .../cryptoKeyVersions/{v}:macSign and :macVerify                             : HMAC
+//	POST   /v1/projects/{p}/locations/{l}:generateRandomBytes                           : Random bytes
+//
+// Each version gets real key material from the Go stdlib on first data-plane
+// use and keeps it, so ciphertexts and signatures stay valid after rotation.
+// The symmetric ciphertext carries its version id, so decrypt always picks the
+// version that sealed it. Import jobs, EKM/external keys and Autokey are out of
+// scope; new versions go straight to ENABLED (no async PENDING_GENERATION).
 package kms
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 const (
@@ -70,6 +85,7 @@ const (
 	kindCryptoKey
 	kindVersionColl
 	kindVersion
+	kindLocation // locations/{l}:generateRandomBytes
 )
 
 type route struct {
@@ -79,15 +95,25 @@ type route struct {
 	kind                        routeKind
 }
 
-// Handler serves cloudkms.googleapis.com v1 control-plane requests.
+// Handler serves cloudkms.googleapis.com v1 requests against the Cloud KMS
+// driver. Key ring and crypto key IAM policies live in the
+// shared GCP resource-policy store.
 type Handler struct {
-	store *store
+	kms kmsdriver.CloudKMS
+	iam gcpiam.Store
 }
 
-// New returns a Cloud KMS handler. clock stamps createTime/destroyTime; pass a
-// config.FakeClock for deterministic tests, or nil for the real clock.
-func New(clock config.Clock) *Handler {
-	return &Handler{store: newStore(clock)}
+// New returns a Cloud KMS handler over kms, keeping IAM policies in iam.
+func New(kms kmsdriver.CloudKMS, iam gcpiam.Store) *Handler {
+	return &Handler{kms: kms, iam: iam}
+}
+
+// ref converts the parsed path to the driver's resource reference.
+func (rt *route) ref() *kmsdriver.GCPKeyRef {
+	return &kmsdriver.GCPKeyRef{
+		Project: rt.project, Location: rt.location,
+		KeyRing: rt.keyRing, CryptoKey: rt.cryptoKey, Version: rt.version,
+	}
 }
 
 // Path-tail depths after the [projects, {p}, locations, {l}, keyRings] head:
@@ -98,6 +124,7 @@ const (
 	depthCryptoKey     = 3 // keyRings/{r}/cryptoKeys/{k}
 	depthVersionColl   = 4 // .../cryptoKeys/{k}/cryptoKeyVersions
 	depthVersion       = 5 // .../cryptoKeyVersions/{v}
+	depthPublicKey     = 6 // .../cryptoKeyVersions/{v}/publicKey
 )
 
 // parseRoute decomposes a Cloud KMS v1 path. The trailing segment may carry a
@@ -114,6 +141,15 @@ func parseRoute(urlPath string) (*route, bool) {
 	}
 
 	parts := strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/")
+	if len(parts) == minHeadParts-1 && parts[0] == projectsSeg && parts[2] == locationsSeg {
+		loc, verb, _ := strings.Cut(parts[3], ":")
+		if verb != verbGenerateRandomBytes {
+			return nil, false
+		}
+
+		return &route{project: parts[1], location: loc, verb: verb, kind: kindLocation}, true
+	}
+
 	if len(parts) < minHeadParts || parts[0] != projectsSeg ||
 		parts[2] != locationsSeg || parts[keyRingsHeadIndex] != keyRingsSeg {
 		return nil, false
@@ -166,6 +202,13 @@ func fillRoute(rt *route, rest []string) bool {
 		rt.keyRing, rt.cryptoKey = rest[0], rest[2]
 		rt.version, rt.verb, _ = strings.Cut(rest[4], ":")
 		rt.kind = kindVersion
+	case depthPublicKey:
+		if rest[1] != cryptoKeysSeg || rest[3] != versionsSeg || rest[5] != verbPublicKey {
+			return false
+		}
+
+		rt.keyRing, rt.cryptoKey, rt.version = rest[0], rest[2], rest[4]
+		rt.verb, rt.kind = verbPublicKey, kindVersion
 	default:
 		return false
 	}
@@ -173,22 +216,37 @@ func fillRoute(rt *route, rest []string) bool {
 	return true
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/keyRings[...] paths. Its
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudkms"
+
+// claims accepts /v1/projects/{p}/locations/{l}/keyRings[...] paths. Its
 // keyRings resource-type guard is disjoint from every other /v1/projects/
 // handler (memorystore's instances, GKE's clusters, cloudfunctions' functions,
 // eventarc's triggers, scheduler's jobs, vertexai, artifactregistry's
-// repositories), so registration order among them is unconstrained, but it
-// must precede Firestore's permissive /v1/projects/ prefix.
-func (*Handler) Matches(r *http.Request) bool {
+// repositories), but it must precede Firestore's permissive /v1/projects/
+// prefix.
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
+}
+
+// Routes declares the key rings, also under the doubled version the Terraform
+// provider sends, and the verbs on a location.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
+		pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
+		"/v1"+pathPrefix+"{project}/locations/{location}/"+keyRingsSeg+"/**",
+		"/v1"+pathPrefix+"{project}/locations/{location}",
+	),
+		sharedpath.Locations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP routes on the parsed endpoint kind.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud KMS path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud KMS path"))
 		return
 	}
 
@@ -205,6 +263,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveVersionCollection(w, r, rt)
 	case kindVersion:
 		h.serveVersion(w, r, rt)
+	case kindLocation:
+		postOnly(w, r, func() { h.generateRandomBytes(w, r) })
 	}
 }
 
@@ -213,7 +273,7 @@ func (h *Handler) serveKeyRingCollection(w http.ResponseWriter, r *http.Request,
 	case http.MethodPost:
 		h.createKeyRing(w, r, rt)
 	case http.MethodGet:
-		h.listKeyRings(w, rt)
+		h.listKeyRings(w, r, rt)
 	default:
 		writeUnsupported(w)
 	}
@@ -226,7 +286,7 @@ func (h *Handler) serveKeyRing(w http.ResponseWriter, r *http.Request, rt *route
 	}
 
 	if r.Method == http.MethodGet {
-		h.getKeyRing(w, rt)
+		h.getKeyRing(w, r, rt)
 		return
 	}
 
@@ -238,7 +298,7 @@ func (h *Handler) serveCryptoKeyCollection(w http.ResponseWriter, r *http.Reques
 	case http.MethodPost:
 		h.createCryptoKey(w, r, rt)
 	case http.MethodGet:
-		h.listCryptoKeys(w, rt)
+		h.listCryptoKeys(w, r, rt)
 	default:
 		writeUnsupported(w)
 	}
@@ -250,6 +310,10 @@ func (h *Handler) serveCryptoKey(w http.ResponseWriter, r *http.Request, rt *rou
 		h.serveCryptoKeyNoVerb(w, r, rt)
 	case verbUpdatePrimary:
 		postOnly(w, r, func() { h.updatePrimaryVersion(w, r, rt) })
+	case verbEncrypt:
+		postOnly(w, r, func() { h.encrypt(w, r, rt) })
+	case verbDecrypt:
+		postOnly(w, r, func() { h.decrypt(w, r, rt) })
 	default:
 		h.serveIamVerb(w, r, rt)
 	}
@@ -258,7 +322,7 @@ func (h *Handler) serveCryptoKey(w http.ResponseWriter, r *http.Request, rt *rou
 func (h *Handler) serveCryptoKeyNoVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getCryptoKey(w, rt)
+		h.getCryptoKey(w, r, rt)
 	case http.MethodPatch:
 		h.patchCryptoKey(w, r, rt)
 	default:
@@ -271,7 +335,7 @@ func (h *Handler) serveVersionCollection(w http.ResponseWriter, r *http.Request,
 	case http.MethodPost:
 		h.createVersion(w, r, rt)
 	case http.MethodGet:
-		h.listVersions(w, rt)
+		h.listVersions(w, r, rt)
 	default:
 		writeUnsupported(w)
 	}
@@ -282,9 +346,28 @@ func (h *Handler) serveVersion(w http.ResponseWriter, r *http.Request, rt *route
 	case "":
 		h.serveVersionNoVerb(w, r, rt)
 	case verbDestroy:
-		postOnly(w, r, func() { h.destroyVersion(w, rt) })
+		postOnly(w, r, func() { h.destroyVersion(w, r, rt) })
 	case verbRestore:
-		postOnly(w, r, func() { h.restoreVersion(w, rt) })
+		postOnly(w, r, func() { h.restoreVersion(w, r, rt) })
+	default:
+		h.serveVersionDataPlane(w, r, rt)
+	}
+}
+
+// serveVersionDataPlane dispatches the cryptographic custom methods that
+// address a specific CryptoKeyVersion.
+func (h *Handler) serveVersionDataPlane(w http.ResponseWriter, r *http.Request, rt *route) {
+	switch rt.verb {
+	case verbEncrypt:
+		postOnly(w, r, func() { h.encrypt(w, r, rt) })
+	case verbAsymmetricSign:
+		postOnly(w, r, func() { h.asymmetricSign(w, r, rt) })
+	case verbAsymmetricDecrypt:
+		postOnly(w, r, func() { h.asymmetricDecrypt(w, r, rt) })
+	case verbMacSign, verbMacVerify:
+		postOnly(w, r, func() { h.macOp(w, r, rt) })
+	case verbPublicKey:
+		getOnly(w, r, func() { h.getPublicKey(w, r, rt) })
 	default:
 		writeUnsupported(w)
 	}
@@ -293,7 +376,7 @@ func (h *Handler) serveVersion(w http.ResponseWriter, r *http.Request, rt *route
 func (h *Handler) serveVersionNoVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch r.Method {
 	case http.MethodGet:
-		h.getVersion(w, rt)
+		h.getVersion(w, r, rt)
 	case http.MethodPatch:
 		h.patchVersion(w, r, rt)
 	default:
@@ -301,23 +384,33 @@ func (h *Handler) serveVersionNoVerb(w http.ResponseWriter, r *http.Request, rt 
 	}
 }
 
-// serveIamVerb dispatches the IAM policy custom methods shared by keyRings and
-// cryptoKeys.
+// serveIamVerb serves the IAM policy custom methods shared by keyRings and
+// cryptoKeys once the addressed resource is known to exist.
 func (h *Handler) serveIamVerb(w http.ResponseWriter, r *http.Request, rt *route) {
-	switch rt.verb {
-	case verbGetIam:
-		getOnly(w, r, func() { h.getIamPolicy(w, rt) })
-	case verbSetIam:
-		postOnly(w, r, func() { h.setIamPolicy(w, r, rt) })
-	case verbTestIam:
-		postOnly(w, r, func() { h.testIamPermissions(w, r) })
-	default:
+	if rt.verb != verbGetIam && rt.verb != verbSetIam && rt.verb != verbTestIam {
 		writeUnsupported(w)
+		return
 	}
+
+	ref := rt.ref()
+	name := ref.RingName()
+	_, err := h.kms.GetKeyRing(r.Context(), ref)
+
+	if rt.kind == kindCryptoKey {
+		name = ref.KeyName()
+		_, err = h.kms.GetCryptoKey(r.Context(), ref)
+	}
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcpiam.Serve(w, r, rt.verb, name, h.iam)
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Cloud KMS operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Cloud KMS operation"))
 }
 
 func getOnly(w http.ResponseWriter, r *http.Request, fn func()) {

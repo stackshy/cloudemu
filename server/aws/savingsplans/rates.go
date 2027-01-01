@@ -1,70 +1,102 @@
 package savingsplans
 
-// rateUnitHours is the SavingsPlanRateUnit for a per-hour compute rate.
-const rateUnitHours = "Hrs"
+import (
+	"net/http"
 
-// sampleRate is the representative discounted Savings Plan rate the seeded
-// catalog quotes for an m5.large-class hour.
-const sampleRate = "0.0464"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
+)
 
-// offeringRateToWire renders a representative SavingsPlanOfferingRate for an
-// offering. The rate quotes the offering's discounted hourly price alongside the
-// parent offering's terms.
-func offeringRateToWire(o *offering) map[string]any {
-	out := map[string]any{
-		"operation":   o.operation,
-		"productType": firstProduct(o.productTypes),
-		"rate":        sampleRate,
-		"serviceCode": o.serviceCode,
-		"unit":        rateUnitHours,
-		"usageType":   o.usageType,
-		"savingsPlanOffering": map[string]any{
-			"offeringId":      o.id,
-			"paymentOption":   o.paymentOption,
-			"planType":        o.planType,
-			"planDescription": o.description,
-			"durationSeconds": o.durationSecs,
-			"currency":        currencyUSD,
-		},
+// keyRate / keyUnit are rate members shared by the offering and plan rates.
+const (
+	keyRate = "rate"
+	keyUnit = "unit"
+)
+
+func (h *Handler) describeOfferingRates(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SavingsPlanOfferingIDs []string `json:"savingsPlanOfferingIds"`
 	}
 
-	// instanceFamily only applies to EC2Instance-type offerings; Compute and
-	// SageMaker offerings carry no instance family, so the property is omitted
-	// rather than emitted with an empty value.
-	if o.ec2Family != "" {
-		out["properties"] = []map[string]any{
-			{"name": "instanceFamily", "value": o.ec2Family},
-		}
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	rates, err := h.sp.DescribeSavingsPlansOfferingRates(r.Context(), req.SavingsPlanOfferingIDs)
+	if err != nil {
+		writeErr(w, err)
+
+		return
+	}
+
+	out := make([]map[string]any, 0, len(rates))
+	for i := range rates {
+		out = append(out, offeringRateToWire(&rates[i]))
+	}
+
+	wire.WriteJSON(w, map[string]any{keySearchResults: out})
+}
+
+func (h *Handler) describePlanRates(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SavingsPlanID string `json:"savingsPlanId"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	rates, err := h.sp.DescribeSavingsPlanRates(r.Context(), req.SavingsPlanID)
+	if err != nil {
+		writeErr(w, err)
+
+		return
+	}
+
+	out := make([]map[string]any, 0, len(rates))
+
+	for i := range rates {
+		rate := rateToWire(&rates[i])
+		rate[keyCurrency] = rates[i].Currency
+		out = append(out, rate)
+	}
+
+	wire.WriteJSON(w, map[string]any{keySavingsPlanID: req.SavingsPlanID, keySearchResults: out})
+}
+
+// rateToWire renders the members SavingsPlanRate and SavingsPlanOfferingRate
+// share. A rate with no properties omits them.
+func rateToWire(r *driver.Rate) map[string]any {
+	out := map[string]any{
+		keyOperation:   r.Operation,
+		keyProductType: r.ProductType,
+		keyRate:        r.Rate,
+		keyServiceCode: r.ServiceCode,
+		keyUnit:        r.Unit,
+		keyUsageType:   r.UsageType,
+	}
+
+	if len(r.Properties) > 0 {
+		out["properties"] = propertiesToWire(r.Properties)
 	}
 
 	return out
 }
 
-// planRatesFor renders a representative SavingsPlanRate set for a purchased plan.
-func planRatesFor(p *savingsPlan) []map[string]any {
-	return []map[string]any{
-		{
-			"currency":    p.Currency,
-			"operation":   "RunInstances",
-			"productType": firstProduct(p.ProductTypes),
-			"rate":        sampleRate,
-			"serviceCode": "AmazonEC2",
-			"unit":        rateUnitHours,
-			"usageType":   "BoxUsage:m5.large",
-			"properties": []map[string]any{
-				{"name": "instanceType", "value": "m5.large"},
-				{"name": "region", "value": p.Region},
-			},
-		},
-	}
-}
+// offeringRateToWire renders a SavingsPlanOfferingRate: the rate with the
+// terms of the offering it belongs to.
+func offeringRateToWire(r *driver.OfferingRate) map[string]any {
+	o := &r.Offering
+	out := rateToWire(&r.Rate)
 
-// firstProduct returns the first product type, or "EC2" as a stable default when
-// the offering lists none.
-func firstProduct(products []string) string {
-	if len(products) == 0 {
-		return "EC2"
+	out["savingsPlanOffering"] = map[string]any{
+		keyOfferingID:      o.ID,
+		keyPaymentOption:   o.PaymentOption,
+		keyPlanType:        o.PlanType,
+		"planDescription":  o.Description,
+		keyDurationSeconds: o.DurationSecs,
+		keyCurrency:        r.Rate.Currency,
 	}
 
-	return products[0]
+	return out
 }

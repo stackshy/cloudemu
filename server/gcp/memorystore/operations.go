@@ -1,12 +1,15 @@
 package memorystore
 
 import (
-	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -18,67 +21,48 @@ import (
 func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt route) {
 	instanceID := r.URL.Query().Get("instanceId")
 	if instanceID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instanceId query parameter is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instanceId query parameter is required"))
 		return
 	}
 
 	var body instanceJSON
-	if !gcprest.DecodeJSON(w, r, &body) {
+	if !gcpenum.DecodeJSON(w, r, &body, instanceEnums) {
 		return
 	}
 
-	tags := instanceTags(&body, nil, nil)
+	tags := instanceTags(&body, nil, nil, false)
 	tags[locationTag] = rt.location
 
 	info, err := h.cache.CreateCache(r.Context(), cachedriver.CacheConfig{
-		Name:     instanceID,
-		Engine:   "redis",
-		NodeType: body.Tier,
-		Tags:     tags,
-		Scope:    scope.Scope{Project: rt.project},
+		Name:          instanceID,
+		Engine:        engineRedis,
+		NodeType:      body.Tier,
+		EngineVersion: body.RedisVersion,
+		AuthEnabled:   &body.AuthEnabled,
+		Redis:         createSpec(&body),
+		Tags:          tags,
+		Scope:         scope.Scope{Project: rt.project},
+
+		MaintenancePolicy: fromPolicyJSON(body.MaintenancePolicy),
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeError(w, err)
 		return
 	}
 
-	inst := toInstanceJSON(rt.project, rt.location, instanceID, info)
-
-	raw, mErr := json.Marshal(inst)
-	if mErr != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
-		return
-	}
-
-	op := h.doneOperation(rt.project, rt.location, "create-"+instanceID, raw)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, instanceID, info))
 }
 
 // getInstance handles GET .../instances/{i}: Get. The instance id is unique
 // per (project, location), so an id that exists in a different location or
 // project is reported as not found here rather than surfacing the wrong resource.
 func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if !instanceInScope(info, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
+	info, ok := h.lookup(w, r, &rt)
+	if !ok {
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toInstanceJSON(rt.project, rt.location, rt.name, info))
-}
-
-// writeInstanceNotFound reports a location/project-scoped miss with the full
-// resource name, matching real Memorystore's NOT_FOUND for an id that isn't in
-// the addressed location.
-func writeInstanceNotFound(w http.ResponseWriter, rt route) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"instance "+instanceResourceName(rt.project, rt.location, rt.name)+" not found")
 }
 
 // listInstances handles GET .../instances: List, scoped to the request's
@@ -113,11 +97,11 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 		}
 	}
 
-	page, perr := pagination.PaginateSorted(out,
-		func(a, b instanceJSON) bool { return a.Name < b.Name },
+	page, perr := pagination.KeyedPage(out,
+		func(v instanceJSON) []string { return []string{v.Name} }, pagination.Ascending,
 		q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
 	if perr != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -186,7 +170,7 @@ func instanceFieldValue(inst *instanceJSON, field string) (value string, known b
 	switch field {
 	case "name":
 		return inst.Name, true
-	case "displayName":
+	case fieldDisplayName:
 		return inst.DisplayName, true
 	case "tier":
 		return inst.Tier, true
@@ -209,71 +193,66 @@ func instanceFieldValue(inst *instanceJSON, field string) (value string, known b
 // memorySizeGb, displayName, labels, redisConfigs, and replicaCount here, scoped
 // by the updateMask: a field outside the mask is left untouched.
 func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	existing, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if !instanceInScope(existing, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
+	existing, ok := h.lookup(w, r, &rt)
+	if !ok {
 		return
 	}
 
 	var body instanceJSON
-	if !gcprest.DecodeJSON(w, r, &body) {
+	if !gcpenum.DecodeJSON(w, r, &body, instanceEnums) {
 		return
 	}
 
 	mask := parseFieldMask(r.URL.Query().Get("updateMask"))
 
-	nodeType := existing.NodeType
-	if mask.has("tier") && body.Tier != "" {
+	ops, ok := h.cache.(cachedriver.RedisInstanceOps)
+	if !ok {
+		writeUnsupported(w)
+		return
+	}
+
+	if err := ops.CheckInstanceMask(r.Context(), slices.Sorted(maps.Keys(mask))); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	// Without a mask the body may carry the whole instance; only a tier that
+	// differs counts as a change.
+	nodeType := ""
+	if mask == nil && body.Tier != "" {
 		nodeType = body.Tier
 	}
 
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
-		Name:     rt.name,
-		Engine:   "redis",
-		NodeType: nodeType,
-		Tags:     instanceTags(&body, existing.Tags, mask),
+		Name:        rt.fullName(),
+		Engine:      engineRedis,
+		NodeType:    nodeType,
+		AuthEnabled: patchedAuth(&body, mask),
+		Redis:       patchedSpec(&body, existing, mask),
+		Tags:        instanceTags(&body, existing.Tags, mask, true),
+
+		MaintenancePolicy: patchedPolicy(&body, mask),
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeError(w, err)
 		return
 	}
 
-	inst := toInstanceJSON(rt.project, rt.location, shortInstanceID(updated.Name), updated)
-
-	raw, mErr := json.Marshal(inst)
-	if mErr != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt.project, rt.location, "update-"+rt.name, raw))
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, rt.name, updated))
 }
 
 // deleteInstance handles DELETE .../instances/{i}: Delete. The operation
-// completes inline, so a done=true Operation with an empty response is returned.
+// completes inline, so a done=true Operation with a google.protobuf.Empty
+// response is returned.
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	existing, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
+	if _, ok := h.lookup(w, r, &rt); !ok {
+		return
+	}
+
+	if err := h.cache.DeleteCache(r.Context(), rt.fullName()); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if !instanceInScope(existing, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
-		return
-	}
-
-	if err := h.cache.DeleteCache(r.Context(), rt.name); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	op := h.doneOperation(rt.project, rt.location, "delete-"+rt.name, json.RawMessage("{}"))
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteRecorded(w, r, gcprest.EmptyAny(), operationMetadata)
 }

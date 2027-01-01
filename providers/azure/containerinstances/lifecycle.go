@@ -1,11 +1,13 @@
 package containerinstances
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -16,8 +18,8 @@ import (
 const (
 	// aciDNSSuffix is the DNS zone ACI assigns public container-group FQDNs under.
 	aciDNSSuffix = "azurecontainer.io"
-	// defaultIPLocation is used when a Public group is created without a location.
-	defaultIPLocation = "eastus"
+	// defaultLocation is the region of a group created without one.
+	defaultLocation = "eastus"
 
 	octetMask     = 0xFF
 	octetCount    = 4
@@ -45,12 +47,7 @@ func assignIPAddress(in *driver.IPAddress, location string) *driver.IPAddress {
 	}
 
 	if out.DNSNameLabel != "" && out.FQDN == "" {
-		loc := location
-		if loc == "" {
-			loc = defaultIPLocation
-		}
-
-		out.FQDN = out.DNSNameLabel + "." + loc + "." + aciDNSSuffix
+		out.FQDN = out.DNSNameLabel + "." + location + "." + aciDNSSuffix
 	}
 
 	return &out
@@ -78,24 +75,25 @@ func synthPublicIP(seed string) string {
 
 // StartContainerGroup restarts the group's workload and returns it to Running.
 func (m *Mock) StartContainerGroup(ctx context.Context, subscription, resourceGroup, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	key := groupKey(subscription, resourceGroup, name)
 
-	if !m.groups.Has(key) {
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
+
+	data, ok := m.groups.Get(key)
+	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container group %q not found", name)
 	}
 
-	return m.runGroup(ctx, key)
+	return m.runGroup(ctx, key, data)
 }
 
 // StopContainerGroup tears down the workload and marks the group Stopped.
 func (m *Mock) StopContainerGroup(ctx context.Context, subscription, resourceGroup, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	key := groupKey(subscription, resourceGroup, name)
+
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
 
 	data, ok := m.groups.Get(key)
 	if !ok {
@@ -104,27 +102,27 @@ func (m *Mock) StopContainerGroup(ctx context.Context, subscription, resourceGro
 
 	m.stopWorkload(ctx, data)
 
-	m.groups.Update(key, func(d *groupData) *groupData {
-		d.engineBacked = false
-		d.handle = ""
-		d.group.State = groupStateStopped
+	next := *data
+	next.engineBacked = false
+	next.handle = ""
+	next.group.State = groupStateStopped
+	next.group.Containers = slices.Clone(data.group.Containers)
 
-		for i := range d.group.Containers {
-			d.group.Containers[i].Current = driver.ContainerState{State: containerStateTerminated}
-		}
+	for i := range next.group.Containers {
+		next.group.Containers[i].Current = driver.ContainerState{State: containerStateTerminated}
+	}
 
-		return d
-	})
+	m.commitRun(key, &next)
 
 	return nil
 }
 
 // RestartContainerGroup tears the workload down and runs it again.
 func (m *Mock) RestartContainerGroup(ctx context.Context, subscription, resourceGroup, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	key := groupKey(subscription, resourceGroup, name)
+
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
 
 	data, ok := m.groups.Get(key)
 	if !ok {
@@ -133,34 +131,43 @@ func (m *Mock) RestartContainerGroup(ctx context.Context, subscription, resource
 
 	m.stopWorkload(ctx, data)
 
-	return m.runGroup(ctx, key)
+	return m.runGroup(ctx, key, data)
 }
 
 // runGroup resets the group at key to a fresh Running state and re-runs it on
 // the engine (a no-op when none is configured), reflecting the observed state
-// back.
-func (m *Mock) runGroup(ctx context.Context, key string) error {
-	var runErr error
+// back. The caller holds the group's engine key and not mu: a run can take as
+// long as its containers do.
+func (m *Mock) runGroup(ctx context.Context, key string, data *groupData) error {
+	cfg := driver.ContainerGroupConfig{
+		Name:          data.group.Name,
+		RestartPolicy: data.group.RestartPolicy,
+		Containers:    configsFromInstances(data.group.Containers),
+		Scope:         data.group.Scope,
+	}
 
-	m.groups.Update(key, func(data *groupData) *groupData {
-		cfg := driver.ContainerGroupConfig{
-			Name:          data.group.Name,
-			RestartPolicy: data.group.RestartPolicy,
-			Containers:    configsFromInstances(data.group.Containers),
-			Scope:         data.group.Scope,
-		}
+	next := groupData{group: data.group}
+	next.group.State = groupStateRunning
+	next.group.Containers = synthContainers(cfg.Containers)
 
-		data.group.State = groupStateRunning
-		data.group.Containers = synthContainers(cfg.Containers)
-		data.engineBacked = false
-		data.handle = ""
+	err := m.backWithEngine(ctx, &cfg, &next)
 
-		runErr = m.backWithEngine(ctx, &cfg, data)
+	m.commitRun(key, &next)
 
-		return data
-	})
+	return err
+}
 
-	return runErr
+// commitRun stores a group whose workload was started or stopped, keeping the
+// tags an update may have set meanwhile.
+func (m *Mock) commitRun(key string, next *groupData) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cur, ok := m.groups.Get(key); ok {
+		next.group.Tags = cur.group.Tags
+	}
+
+	m.groups.Set(key, next)
 }
 
 // ExecContainer opens an exec session on one container. When the group is
@@ -184,10 +191,7 @@ func (m *Mock) ExecContainer(
 		}
 	}
 
-	loc := data.group.Location
-	if loc == "" {
-		loc = defaultIPLocation
-	}
+	loc := cmp.Or(data.group.Location, defaultLocation)
 
 	return &driver.ExecSession{
 		WebSocketURI: "wss://" + loc + "." + aciDNSSuffix + "/exec/" + group + "/" + container,
@@ -220,6 +224,7 @@ func configsFromInstances(in []driver.ContainerInstance) []driver.ContainerConfi
 			CPU:        c.CPU,
 			MemoryInGB: c.MemoryInGB,
 			Env:        append([]driver.EnvVar(nil), c.Env...),
+			Ports:      append([]driver.Port(nil), c.Ports...),
 		})
 	}
 

@@ -1,15 +1,32 @@
 package servicebus
 
 import (
-	"encoding/json"
-	"io"
-	"maps"
 	"net/http"
 	"strconv"
-	"strings"
-	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
+
+// provisioningSucceeded is the terminal state of a namespace and its
+// operations, which finish before the reply is sent.
+const provisioningSucceeded = "Succeeded"
+
+// statusActive is the status of a namespace and the state of a message that can
+// be received.
+const statusActive = "Active"
+
+const (
+	// listPageSize is how many entities a list returns before emitting a nextLink.
+	listPageSize = 100
+	// skipParam is the query parameter a paged list request carries to resume at
+	// an offset, mirroring the $skip nextLink real Azure returns.
+	skipParam = "$skip"
+	// topParam caps the number of entities a list page returns.
+	topParam = "$top"
+	// maxTop is the largest $top a list accepts.
+	maxTop = 1000
 )
 
 func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, sp sbPath) {
@@ -19,231 +36,112 @@ func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, sp sbPa
 	case http.MethodPatch:
 		h.updateNamespace(w, r, sp)
 	case http.MethodGet:
-		h.getNamespace(w, sp)
+		ns, err := h.sb.GetNamespace(r.Context(), sp.ref())
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, toNamespaceResource(ns))
 	case http.MethodDelete:
-		h.deleteNamespace(w, sp)
+		existed, err := h.sb.DeleteNamespace(r.Context(), sp.ref())
+		writeDeleted(w, existed, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-
-	var req createNamespaceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+	var req namespaceRequest
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = "eastus"
+	ns, created, err := h.sb.PutNamespace(r.Context(), sp.ref(), toNamespaceInput(&req))
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
-
-	now := time.Now().UTC()
-
-	h.mu.Lock()
-
-	ns, existed := h.namespaces.Get(nsKey(sp.namespace))
-	if !existed {
-		ns = &namespaceState{
-			Name:          sp.namespace,
-			Subscription:  sp.sub,
-			ResourceGroup: sp.rg,
-			CreatedAt:     now,
-			Queues:        map[string]*queueRecord{},
-			Topics:        map[string]*topicRecord{},
-			AuthRules:     map[string]*authRuleRecord{},
-		}
-		ns.AuthRules[defaultRootRuleName] = newRootAuthRule()
-	}
-
-	ns.Location = location
-	ns.Tags = maps.Clone(req.Tags)
-	ns.SKU = normalizeSKU(req.SKU)
-	ns.UpdatedAt = now
-	h.namespaces.Set(nsKey(sp.namespace), ns)
-
-	resource := toNamespaceResource(ns)
-	h.mu.Unlock()
 
 	// ARM PUT of a new resource returns 201 Created; an in-place update of an
 	// existing one returns 200.
-	status := http.StatusCreated
-	if existed {
-		status = http.StatusOK
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
 	}
 
-	azurearm.WriteJSON(w, status, resource)
+	azurearm.AcceptAsync(w, r)
+	azurearm.WriteJSON(w, status, toNamespaceResource(ns))
+}
+
+func toNamespaceInput(req *namespaceRequest) *mqdriver.AzureNamespaceInput {
+	in := &mqdriver.AzureNamespaceInput{
+		Location: req.Location, Tags: req.Tags, SKU: (*mqdriver.AzureNamespaceSKU)(req.SKU),
+	}
+
+	if req.Properties != nil {
+		in.Settings = mqdriver.AzureNamespaceSettings(*req.Properties)
+	}
+
+	return in
 }
 
 func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-
-	var req updateNamespaceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+	var req namespaceRequest
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	h.mu.Lock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.Unlock()
-		writeNSNotFound(w, sp.namespace)
-
+	ns, err := h.sb.UpdateNamespace(r.Context(), sp.ref(), toNamespaceInput(&req))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	if req.Location != "" {
-		ns.Location = req.Location
-	}
-
-	if req.Tags != nil {
-		ns.Tags = maps.Clone(req.Tags)
-	}
-
-	if req.SKU != nil {
-		ns.SKU = normalizeSKU(req.SKU)
-	}
-
-	ns.UpdatedAt = time.Now().UTC()
-	resource := toNamespaceResource(ns)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
-}
-
-func (h *Handler) getNamespace(w http.ResponseWriter, sp sbPath) {
-	h.mu.RLock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.RUnlock()
-		writeNSNotFound(w, sp.namespace)
-
-		return
-	}
-
-	resource := toNamespaceResource(ns)
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
-}
-
-func (h *Handler) deleteNamespace(w http.ResponseWriter, sp sbPath) {
-	h.mu.Lock()
-
-	ns, ok := h.getNS(sp)
-	if !ok {
-		h.mu.Unlock()
-		// A delete of a non-existent namespace returns 204 No Content in ARM.
-		w.WriteHeader(http.StatusNoContent)
-
-		return
-	}
-
-	// Cascade: drop the message store (and paired dead-letter store) for every
-	// child queue and subscription.
-	urls := make([]string, 0, len(ns.Queues))
-	for _, q := range ns.Queues {
-		urls = append(urls, q.DriverURL, q.DLQURL)
-	}
-
-	for _, t := range ns.Topics {
-		for _, s := range t.Subs {
-			urls = append(urls, s.DriverURL, s.DLQURL)
-		}
-	}
-
-	h.namespaces.Delete(nsKey(sp.namespace))
-	h.mu.Unlock()
-
-	for _, u := range urls {
-		h.deleteBackingQueue(u)
-	}
-
-	w.WriteHeader(http.StatusOK)
+	azurearm.WriteJSON(w, http.StatusOK, toNamespaceResource(ns))
 }
 
 func (h *Handler) listNamespaces(w http.ResponseWriter, r *http.Request, sp sbPath) {
-	h.mu.RLock()
-
-	resources := make([]any, 0)
-
-	for _, ns := range h.namespaces.SortedValues() {
-		if !strings.EqualFold(ns.Subscription, sp.sub) {
-			continue
-		}
-
-		if sp.rg != "" && !strings.EqualFold(ns.ResourceGroup, sp.rg) {
-			continue
-		}
-
-		resources = append(resources, toNamespaceResource(ns))
+	namespaces, err := h.sb.ListNamespaces(r.Context(), sp.sub, sp.rg)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	h.mu.RUnlock()
+	resources := make([]any, 0, len(namespaces))
+	for i := range namespaces {
+		resources = append(resources, toNamespaceResource(&namespaces[i]))
+	}
 
 	azurearm.WriteJSON(w, http.StatusOK, paginate(r, resources))
 }
 
 func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
-
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	var req checkNameRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	h.mu.RLock()
-	_, taken := h.namespaces.Get(nsKey(req.Name))
-	h.mu.RUnlock()
-
-	result := checkNameResult{NameAvailable: true, Reason: "None"}
-	if taken {
-		result.NameAvailable = false
-		result.Reason = "NameInUse"
-		result.Message = "The specified name is already in use."
+	got, err := h.sb.CheckNamespaceName(r.Context(), req.Name)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, result)
+	azurearm.WriteJSON(w, http.StatusOK, checkNameResult{
+		NameAvailable: got.Available, Reason: got.Reason, Message: got.Message,
+	})
 }
 
-func newRootAuthRule() *authRuleRecord {
-	return &authRuleRecord{
-		Name:         defaultRootRuleName,
-		Rights:       []string{"Listen", "Send", "Manage"},
-		PrimaryKey:   generateKey(),
-		SecondaryKey: generateKey(),
-	}
-}
-
-func normalizeSKU(in *sbSKU) sbSKU {
-	if in == nil || in.Name == "" {
-		return sbSKU{Name: "Standard", Tier: "Standard"}
-	}
-
-	out := *in
-	if out.Tier == "" {
-		out.Tier = out.Name
-	}
-
-	return out
-}
-
-func toNamespaceResource(ns *namespaceState) namespaceResource {
+func toNamespaceResource(ns *mqdriver.AzureNamespace) namespaceResource {
 	created := ns.CreatedAt
 	updated := ns.UpdatedAt
-	sku := ns.SKU
+	sku := sbSKU(ns.SKU)
 
 	return namespaceResource{
 		ID: azurearm.BuildResourceID(ns.Subscription, ns.ResourceGroup,
@@ -259,33 +157,45 @@ func toNamespaceResource(ns *namespaceState) namespaceResource {
 			LastModifiedAt: &updated,
 		},
 		Properties: namespaceProperties{
-			ProvisioningState:  "Succeeded",
-			Status:             "Active",
+			ProvisioningState:  provisioningSucceeded,
+			Status:             statusActive,
 			ServiceBusEndpoint: "https://" + ns.Name + sbHost + ":443/",
 			MetricID:           ns.Subscription + ":" + ns.Name,
 			CreatedAt:          &created,
 			UpdatedAt:          &updated,
+			MinimumTLSVersion:  ns.Settings.MinimumTLSVersion,
+
+			PublicNetworkAccess:        ns.Settings.PublicNetworkAccess,
+			DisableLocalAuth:           derefOr(ns.Settings.DisableLocalAuth, false),
+			ZoneRedundant:              derefOr(ns.Settings.ZoneRedundant, false),
+			PremiumMessagingPartitions: derefOr(ns.Settings.PremiumMessagingPartitions, 0),
 		},
 	}
 }
 
-func writeNSNotFound(w http.ResponseWriter, name string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"namespace not found: "+name)
+// derefOr returns *p, or def when p is nil (premiumMessagingPartitions outside
+// the Premium tier).
+func derefOr[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+
+	return *p
 }
 
-// paginate returns the listPageSize-sized window of resources that starts at the
-// request's $skip offset. When more items remain it emits a nextLink (an
-// absolute URL that repeats the request with $skip advanced) that armservicebus
-// pagers follow until the collection is exhausted. A collection that fits a
-// single page (skip 0, len <= listPageSize) returns no nextLink.
+// paginate returns the page of resources that starts at the request's $skip
+// offset and holds at most $top entries (listPageSize when $top is absent).
+// When more items remain it emits a nextLink (an absolute URL that repeats the
+// request with $skip advanced and $top kept) that armservicebus pagers follow
+// until the collection is exhausted.
+// https://learn.microsoft.com/rest/api/servicebus/controlplane-stable/queues/list-by-namespace
 func paginate(r *http.Request, resources []any) listResponse {
-	skip := paginationSkip(r)
+	skip := queryInt(r, skipParam, 0)
 	if skip >= len(resources) {
 		return listResponse{Value: []any{}}
 	}
 
-	end := skip + listPageSize
+	end := skip + min(queryInt(r, topParam, listPageSize), maxTop)
 	if end >= len(resources) {
 		return listResponse{Value: resources[skip:]}
 	}
@@ -293,12 +203,12 @@ func paginate(r *http.Request, resources []any) listResponse {
 	return listResponse{Value: resources[skip:end], NextLink: nextPageLink(r, end)}
 }
 
-// paginationSkip reads the $skip offset a follow-up page request carries. A
-// missing or malformed value pages from the start.
-func paginationSkip(r *http.Request) int {
-	n, err := strconv.Atoi(r.URL.Query().Get(skipParam))
-	if err != nil || n < 0 {
-		return 0
+// queryInt reads a non-negative integer query parameter ($skip) or a positive
+// one ($top), falling back to def when it is missing or malformed.
+func queryInt(r *http.Request, name string, def int) int {
+	n, err := strconv.Atoi(r.URL.Query().Get(name))
+	if err != nil || n < 0 || (n == 0 && name == topParam) {
+		return def
 	}
 
 	return n
@@ -312,10 +222,7 @@ func nextPageLink(r *http.Request, skip int) string {
 	next := *r.URL
 	next.Host = r.Host
 
-	next.Scheme = "http"
-	if r.TLS != nil {
-		next.Scheme = "https"
-	}
+	next.Scheme = requestScheme(r)
 
 	q := next.Query()
 	q.Set(skipParam, strconv.Itoa(skip))

@@ -29,18 +29,23 @@ type vpcSnapshot struct {
 	EIPs           json.RawMessage `json:"eips,omitempty"`
 	RTAssocs       json.RawMessage `json:"rtAssocs,omitempty"`
 	Endpoints      json.RawMessage `json:"endpoints,omitempty"`
+	Addresses      json.RawMessage `json:"addresses,omitempty"`
+	AddressIPSeq   uint32          `json:"addressIpSeq,omitempty"`
+	NetResources   json.RawMessage `json:"netResources,omitempty"`
+	Defaulted      map[string]bool `json:"defaulted,omitempty"`
+	Firewalls      json.RawMessage `json:"firewalls,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // VPC holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap vpcSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
@@ -60,7 +65,13 @@ func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
 		{&snap.EIPs, m.eips.Snapshot},
 		{&snap.RTAssocs, m.rtAssocs.Snapshot},
 		{&snap.Endpoints, m.endpoints.Snapshot},
+		{&snap.Addresses, m.addresses.Snapshot},
+		{&snap.NetResources, m.netResources.Snapshot},
+		{&snap.Firewalls, m.firewalls.Snapshot},
 	}
+
+	snap.AddressIPSeq = m.addressIPSeq.Load()
+	snap.Defaulted = m.defaulted.All()
 
 	for _, d := range dumps {
 		b, err := d.fn()
@@ -78,13 +89,17 @@ func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
 // resource id (and the id-string cross-references a GCE instance holds, subnet
 // self-links, network refs) is preserved, so a restored instance's networking
 // refs still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vpcSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gcp vpc: parse snapshot: %w", err)
 	}
 
-	return m.restoreStores(&snap)
+	if err := m.restoreStores(&snap); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func (m *Mock) restoreStores(snap *vpcSnapshot) error {
@@ -104,6 +119,18 @@ func (m *Mock) restoreStores(snap *vpcSnapshot) error {
 		{snap.EIPs, m.eips.LoadSnapshot},
 		{snap.RTAssocs, m.rtAssocs.LoadSnapshot},
 		{snap.Endpoints, m.endpoints.LoadSnapshot},
+		{snap.Addresses, m.addresses.LoadSnapshot},
+		{snap.NetResources, m.netResources.LoadSnapshot},
+		{snap.Firewalls, m.firewalls.LoadSnapshot},
+	}
+
+	m.addressIPSeq.Store(snap.AddressIPSeq)
+
+	// The snapshot holds the default network of these projects, or that it was
+	// deleted.
+	for project := range snap.Defaulted {
+		m.dropDefaultNetwork(project)
+		m.defaulted.Set(project, true)
 	}
 
 	for _, l := range loads {

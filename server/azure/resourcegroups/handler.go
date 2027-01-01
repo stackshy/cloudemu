@@ -8,30 +8,28 @@
 // The handler models the real lifecycle a client depends on: a create returns
 // 201 (an update 200) and requires a location; lookups and updates are case-
 // insensitive on the group name; PATCH merges tags; delete is an async
-// long-running operation (202 + Location) the SDK polls; and exportTemplate
-// returns an ARM template skeleton.
+// long-running operation (202 + Location) the SDK polls; exportTemplate
+// returns an ARM template skeleton; and moveResources / validateMoveResources
+// re-scope resources into another group (see move.go).
 package resourcegroups
 
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"regexp"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-// templateAPIVersion is the apiVersion stamped onto every resource entry in an
-// exported template. Real ARM resolves this per resource type from the
-// provider's registered API versions; the emulator has no such registry, so,
-// mirroring the same fixed-apiVersion approach the VM capture template already
-// uses (server/azure/virtualmachines/instances.go's captureResult), every
-// entry gets one reasonable, recent Resource Manager API version rather than a
-// second per-type table to maintain.
-const templateAPIVersion = "2021-04-01"
 
 const resourceGroupType = "Microsoft.Resources/resourceGroups"
 
@@ -39,29 +37,19 @@ const resourceGroupType = "Microsoft.Resources/resourceGroups"
 const (
 	partsCollection = 3 // /subscriptions/{sub}/resourcegroups
 	partsGroup      = 4 // /subscriptions/{sub}/resourcegroups/{name}
-	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	partsOperation  = 4 // /subscriptions/{sub}/operationresults/{id}
+	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/{exportTemplate|moveResources|validateMoveResources}
 )
 
-// ResourceGroupPurger deletes every resource one service handler owns in a given
-// resource group. It backs the resource-group cascade delete: an RG is a pure
-// container, so deleting it must delete the resources created under it rather
-// than leaving them as globally addressable orphans. Each per-service ARM
-// handler that stores its resources resource-group-scoped (compute, networking,
-// load balancing, storage today) implements it; a handler that does not is
-// simply not passed to New, so its resource type is not cascaded (a documented,
-// extensible gap).
-type ResourceGroupPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
+// Backend is what the handler needs of the resource group provider: the group
+// operations, and the lookups the server makes on other requests.
+type Backend interface {
+	driver.ResourceGroups
+	driver.Membership
 }
 
 // Handler serves the resource-group collection and its members.
 type Handler struct {
-	mu sync.RWMutex
-	// groups is keyed subscription -> lowercased-name -> group body. Names are
-	// stored lowercased because ARM resolves a resource group case-insensitively
-	// (create "myRG", get "MYRG"); the body keeps the original-cased name.
-	groups map[string]map[string]map[string]any
+	store Backend
 	// engine backs exportTemplate: the emulator tracks group membership by the
 	// resource group segment already embedded in each resource's own id, so
 	// enumerating "what's in this group" means walking the same cross-service
@@ -69,28 +57,45 @@ type Handler struct {
 	// from. Nil disables exportTemplate's resource enumeration (it still
 	// returns a valid, empty template): callers that don't wire discovery.
 	engine *resourcediscovery.Engine
-	// purgers cascade a resource-group delete into the resources it contains.
-	purgers []ResourceGroupPurger
+	// latestVersion names the newest api-version of a resource type for
+	// exportTemplate. Nil leaves apiVersion empty.
+	latestVersion func(resourceType string) string
+}
+
+// SetAPIVersions installs the lookup of a resource type's newest api-version.
+func (h *Handler) SetAPIVersions(latest func(resourceType string) string) {
+	h.latestVersion = latest
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
 // engine exportTemplate enumerates a group's resources from; nil is accepted
-// (exportTemplate then reports an empty resources[]). purgers cascade a group
-// delete into the resources created under it; pass the per-service handlers
-// that own resource-group-scoped resources.
-func New(engine *resourcediscovery.Engine, purgers ...ResourceGroupPurger) *Handler {
-	return &Handler{groups: map[string]map[string]map[string]any{}, engine: engine, purgers: purgers}
+// (exportTemplate then reports an empty resources[]).
+func New(engine *resourcediscovery.Engine) *Handler {
+	return NewWithStore(nil, engine)
+}
+
+// NewWithStore is New backed by store, so groups live wherever store keeps
+// them (the provider's snapshottable mock in a served emulator). A nil store
+// gets a private in-memory one made with opts, whose group delete reaches no
+// service.
+func NewWithStore(store Backend, engine *resourcediscovery.Engine, opts ...config.Option) *Handler {
+	if store == nil {
+		store = azrg.NewDefault(opts...)
+	}
+
+	return &Handler{store: store, engine: engine}
 }
 
 // routeKind classifies a resource-group request path.
 type routeKind int
 
 const (
-	kindNone       routeKind = iota
-	kindCollection           // /subscriptions/{sub}/resourcegroups
-	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
-	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation            // /subscriptions/{sub}/operationresults/{id}
+	kindNone         routeKind = iota
+	kindCollection             // /subscriptions/{sub}/resourcegroups
+	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
+	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
+	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
@@ -103,11 +108,6 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 
 	sub = parts[1]
 
-	// Async operation-result poll for a resource-group delete.
-	if len(parts) == partsOperation && strings.EqualFold(parts[2], "operationresults") {
-		return kindOperation, sub, parts[3]
-	}
-
 	if !strings.EqualFold(parts[2], "resourcegroups") {
 		return kindNone, "", ""
 	}
@@ -118,21 +118,42 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	case partsGroup:
 		return kindGroup, sub, parts[3]
 	case partsExport:
-		if strings.EqualFold(parts[4], "exportTemplate") {
-			return kindExport, sub, parts[3]
-		}
+		return actionKind(parts[4]), sub, parts[3]
 	}
 
 	return kindNone, "", ""
 }
 
-// Matches claims resource-group requests and the delete operation-result poll.
+// actionKind classifies the POST action segment after a resource group.
+func actionKind(action string) routeKind {
+	switch {
+	case strings.EqualFold(action, "exportTemplate"):
+		return kindExport
+	case strings.EqualFold(action, "moveResources"):
+		return kindMove
+	case strings.EqualFold(action, "validateMoveResources"):
+		return kindValidateMove
+	}
+
+	return kindNone
+}
+
+// claims accepts resource-group requests.
 // A path that continues into /providers/... is a resource inside the group (and
 // a .../resources path is the generic resources list); both belong elsewhere.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	kind, _, _ := parse(r.URL.Path)
 
 	return kind != kindNone
+}
+
+// Routes declares the resource group paths. Their keywords compare
+// case-insensitively, so the route is a shape the router tries in declared
+// order.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.ARM, []server.Route{{
+		Service: "Microsoft.Resources", Owns: h.claims, APIVersion: server.APIVersionDated,
+	}})
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -145,21 +166,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveGroup(w, r, sub, name)
 	case kindExport:
 		h.serveExport(w, r, sub, name)
-	case kindOperation:
-		// The delete already ran synchronously; the poll is always terminal.
-		w.WriteHeader(http.StatusOK)
+	case kindMove:
+		h.serveMove(w, r, sub, name, true)
+	case kindValidateMove:
+		h.serveMove(w, r, sub, name, false)
 	case kindNone:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown resource-group path"))
 	}
 }
 
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, sub string) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
-	h.list(w, sub)
+	h.list(w, r, sub)
 }
 
 func (h *Handler) serveGroup(w http.ResponseWriter, r *http.Request, sub, name string) {
@@ -169,13 +191,13 @@ func (h *Handler) serveGroup(w http.ResponseWriter, r *http.Request, sub, name s
 	case http.MethodPatch:
 		h.patch(w, r, sub, name)
 	case http.MethodGet:
-		h.get(w, sub, name)
+		h.get(w, r, sub, name)
 	case http.MethodHead:
-		h.checkExistence(w, sub, name)
+		h.checkExistence(w, r, sub, name)
 	case http.MethodDelete:
 		h.remove(w, r, sub, name)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -185,21 +207,11 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 		return
 	}
 
-	// A resource group requires a location that cannot be changed later; real
-	// ARM rejects a create/update with no location.
-	loc, _ := body["location"].(string)
-	if strings.TrimSpace(loc) == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "LocationRequired",
-			"The location property is required for this definition.")
-
-		return
-	}
-
 	group := map[string]any{
 		"id":         azureGroupID(sub, name),
 		"name":       name,
 		"type":       resourceGroupType,
-		"location":   loc,
+		"location":   body["location"],
 		"properties": map[string]any{"provisioningState": "Succeeded"},
 	}
 
@@ -211,8 +223,20 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 		group["managedBy"] = mb
 	}
 
+	existed, err := h.store.CreateOrUpdateResourceGroup(r.Context(), sub, name, group)
+	if err != nil {
+		WriteErr(w, err)
+		return
+	}
+
+	// The provider stores the location in its canonical spelling and keeps the
+	// one the group was created with.
+	if stored, ok := h.store.Get(sub, name); ok {
+		group["location"] = stored["location"]
+	}
+
 	status := http.StatusCreated
-	if h.store(sub, name, group) {
+	if existed {
 		status = http.StatusOK
 	}
 
@@ -225,39 +249,31 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, sub, name string
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	group, ok := h.groups[sub][strings.ToLower(name)]
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
-
-		return
-	}
-
 	// PATCH replaces the tags and managedBy fields when supplied and leaves the
 	// rest (location, provisioningState) untouched.
+	changes := map[string]any{}
+
 	if tags, present := body["tags"]; present {
-		group["tags"] = tags
+		changes["tags"] = tags
 	}
 
 	if mb, present := body["managedBy"].(string); present {
-		group["managedBy"] = mb
+		changes["managedBy"] = mb
+	}
+
+	group, err := h.store.UpdateResourceGroup(r.Context(), sub, name, changes)
+	if err != nil {
+		WriteErr(w, err)
+		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, group)
 }
 
-func (h *Handler) get(w http.ResponseWriter, sub, name string) {
-	h.mu.RLock()
-	group, ok := h.groups[sub][strings.ToLower(name)]
-	h.mu.RUnlock()
-
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
-
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, sub, name string) {
+	group, err := h.store.GetResourceGroup(r.Context(), sub, name)
+	if err != nil {
+		WriteErr(w, err)
 		return
 	}
 
@@ -269,68 +285,37 @@ func (h *Handler) get(w http.ResponseWriter, sub, name string) {
 // when the group exists and 404 with no body otherwise: the SDK's response
 // handler only accepts those two codes and errors on any other status,
 // including a 200 carrying a JSON body.
-func (h *Handler) checkExistence(w http.ResponseWriter, sub, name string) {
-	h.mu.RLock()
-	_, ok := h.groups[sub][strings.ToLower(name)]
-	h.mu.RUnlock()
+func (h *Handler) checkExistence(w http.ResponseWriter, r *http.Request, sub, name string) {
+	exists, err := h.store.CheckResourceGroupExistence(r.Context(), sub, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
-	if !ok {
-		w.WriteHeader(http.StatusNotFound)
+	if !exists {
+		w.WriteHeader(azurearm.Errors().Codes[cerrors.NotFound].Status)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) list(w http.ResponseWriter, sub string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	value := make([]map[string]any, 0, len(h.groups[sub]))
-	for _, group := range h.groups[sub] {
-		value = append(value, group)
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
-}
-
-func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name string) {
-	h.mu.Lock()
-	_, existed := h.groups[sub][strings.ToLower(name)]
-	delete(h.groups[sub], strings.ToLower(name))
-	h.mu.Unlock()
-
-	// Deleting a group that is already gone is the caller's desired end state,
-	// and a teardown retry must not fail on its second pass. There is nothing to
-	// poll, so answer synchronously.
-	if !existed {
-		w.WriteHeader(http.StatusNoContent)
+func (h *Handler) list(w http.ResponseWriter, r *http.Request, sub string) {
+	all, err := h.store.ListResourceGroups(r.Context(), sub)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// Cascade: a resource group is a container, so deleting it deletes every
-	// resource created under it. Each purger tears down its own service's
-	// resources in this group; a purge failure is best-effort (the group is
-	// already gone and the ARM delete contract is a fire-and-forget 202), so it
-	// does not fail the response.
-	h.cascade(r.Context(), sub, name)
+	groups := filterByTag(all, r.URL.Query().Get("$filter"))
+	page, next := azurearm.Paginate(r, groups, azurearm.DefaultPageSize)
 
-	// Real ARM deletes a resource group asynchronously: 202 with a Location the
-	// SDK polls until it returns a terminal status. The delete already ran in
-	// memory, so the poll endpoint reports success immediately.
-	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+strings.ToLower(name)))
-	w.Header().Set("Retry-After", "0")
-	w.WriteHeader(http.StatusAccepted)
-}
-
-// cascade fans a resource-group delete out to every registered purger so the
-// resources created under the group are torn down with it. Best-effort: a
-// purger error is swallowed (there is no channel to report it on an async
-// fire-and-forget delete, and a partial teardown must not block the rest).
-func (h *Handler) cascade(ctx context.Context, sub, name string) {
-	for _, p := range h.purgers {
-		_ = p.PurgeResourceGroup(ctx, sub, name)
+	resp := map[string]any{"value": page}
+	if next != "" {
+		resp["nextLink"] = next
 	}
+
+	azurearm.WriteJSON(w, http.StatusOK, resp)
 }
 
 // exportTemplateRequest is the exportTemplate POST body: see
@@ -346,18 +331,12 @@ type exportTemplateRequest struct {
 
 func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request, sub, name string) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "POST required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "POST required"))
 		return
 	}
 
-	h.mu.RLock()
-	_, ok := h.groups[sub][strings.ToLower(name)]
-	h.mu.RUnlock()
-
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
-			"Resource group '"+name+"' could not be found.")
-
+	if _, err := h.store.GetResourceGroup(r.Context(), sub, name); err != nil {
+		WriteErr(w, err)
 		return
 	}
 
@@ -419,7 +398,7 @@ func (h *Handler) exportResources(ctx context.Context, group string, filter []st
 
 	for i := range all {
 		res := &all[i]
-		if !strings.EqualFold(resourcegraph.ResourceGroupOf(res.ARN), group) {
+		if !strings.EqualFold(resourcediscovery.AzureResourceGroupOf(res.ARN), group) {
 			continue
 		}
 
@@ -427,7 +406,7 @@ func (h *Handler) exportResources(ctx context.Context, group string, filter []st
 			continue
 		}
 
-		out = append(out, exportResourceEntry(res))
+		out = append(out, h.exportResourceEntry(res))
 	}
 
 	return out, nil
@@ -468,10 +447,15 @@ func containsFold(list []string, want string) bool {
 // not part of a template resource: a template is meant to be redeployable
 // under any subscription/resource group). properties defaults to an empty
 // object rather than being omitted, matching the shape of a real response.
-func exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
+func (h *Handler) exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
+	typ, version := resourcediscovery.AzureType(r.Service, r.Type), ""
+	if h.latestVersion != nil {
+		version = h.latestVersion(typ)
+	}
+
 	entry := map[string]any{
-		"type":       resourcegraph.AzureType(r.Service, r.Type),
-		"apiVersion": templateAPIVersion,
+		"type":       typ,
+		"apiVersion": version,
 		"name":       r.ID,
 		"properties": map[string]any{},
 	}
@@ -486,57 +470,88 @@ func exportResourceEntry(r *resourcediscovery.Resource) map[string]any {
 
 	// Drop the internal "cloudemu:" ARM-bookkeeping tags so the exported template
 	// carries only real user tags, matching what Resource Graph renders.
-	if tags := resourcegraph.StripInternalTags(r.Tags); len(tags) > 0 {
+	if tags := resourcediscovery.StripInternalTags(r.Tags); len(tags) > 0 {
 		entry["tags"] = tags
 	}
 
 	return entry
 }
 
-// store writes the group under a case-insensitive key and reports whether a
-// group of that name already existed (an update rather than a create).
-func (h *Handler) store(sub, name string, group map[string]any) (existed bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+var tagFilterRe = regexp.MustCompile(`^\s*tagName\s+eq\s+'([^']*)'(?:\s+and\s+tagValue\s+eq\s+'([^']*)')?\s*$`)
 
-	if h.groups[sub] == nil {
-		h.groups[sub] = map[string]map[string]any{}
+// filterByTag applies the list $filter "tagName eq 'k' [and tagValue eq 'v']".
+// An empty or unrecognized filter returns groups unchanged.
+func filterByTag(groups []map[string]any, filter string) []map[string]any {
+	m := tagFilterRe.FindStringSubmatch(filter)
+	if m == nil {
+		return groups
 	}
 
-	_, existed = h.groups[sub][strings.ToLower(name)]
-	h.groups[sub][strings.ToLower(name)] = group
+	hasValue := strings.Contains(filter, "tagValue")
+	out := make([]map[string]any, 0, len(groups))
 
-	return existed
+	for _, g := range groups {
+		if v, ok := tagValue(g["tags"], m[1]); ok && (!hasValue || v == m[2]) {
+			out = append(out, g)
+		}
+	}
+
+	return out
+}
+
+func tagValue(tags any, key string) (string, bool) {
+	switch t := tags.(type) {
+	case map[string]any:
+		v, ok := t[key]
+		s, _ := v.(string)
+
+		return s, ok
+	case map[string]string:
+		v, ok := t[key]
+
+		return v, ok
+	}
+
+	return "", false
 }
 
 // Exists reports whether a resource group of the given name exists in the
-// subscription. ARM resolves resource-group names case-insensitively, so the
-// lookup lowercases the name to match how store keys them.
+// subscription, case-insensitively as ARM resolves it.
 func (h *Handler) Exists(sub, name string) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	return h.store.Exists(sub, name)
+}
 
-	groups, ok := h.groups[sub]
-	if !ok {
-		return false
+// State returns the state of the group and whether it exists.
+func (h *Handler) State(ctx context.Context, sub, name string) (scope.State, bool) {
+	return h.store.State(ctx, scope.Scope{Subscription: sub, ResourceGroup: name})
+}
+
+// Tags returns the tag set of every group in subscription sub that has tags.
+func (h *Handler) Tags(sub string) []map[string]string {
+	var out []map[string]string
+
+	for _, g := range h.store.List(sub) {
+		tags := map[string]string{}
+
+		switch raw := g["tags"].(type) {
+		case map[string]string:
+			maps.Copy(tags, raw)
+		case map[string]any:
+			for k, v := range raw {
+				if s, ok := v.(string); ok {
+					tags[k] = s
+				}
+			}
+		}
+
+		if len(tags) > 0 {
+			out = append(out, tags)
+		}
 	}
 
-	_, ok = groups[strings.ToLower(name)]
-
-	return ok
+	return out
 }
 
 func azureGroupID(sub, name string) string {
 	return "/subscriptions/" + sub + "/resourceGroups/" + name
-}
-
-// absoluteURL builds an absolute URL for path from the incoming request, so a
-// Location header the SDK poller follows resolves correctly.
-func absoluteURL(r *http.Request, path string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host + path
 }

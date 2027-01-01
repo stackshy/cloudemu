@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"fmt"
 	"hash/fnv"
+	"strconv"
+	"strings"
 	"sync/atomic"
 )
 
@@ -102,9 +104,36 @@ func next() uint64 {
 	return atomic.AddUint64(&counter, 1)
 }
 
+// Counter returns the current value of the shared id counter, the suffix of
+// the most recently minted GenerateID or OCID. A snapshot records it so a
+// restore can move the counter past every id it brings back.
+func Counter() uint64 {
+	return atomic.LoadUint64(&counter)
+}
+
+// AdvanceTo moves the shared id counter up to n when it is lower, so the next
+// GenerateID or OCID is above n. It never moves the counter back: restoring a
+// snapshot taken earlier into a process that has already minted more ids keeps
+// the higher value. Safe for concurrent use with GenerateID.
+func AdvanceTo(n uint64) {
+	for {
+		cur := atomic.LoadUint64(&counter)
+		if cur >= n || atomic.CompareAndSwapUint64(&counter, cur, n) {
+			return
+		}
+	}
+}
+
 // GenerateID generates an ID with the given prefix (e.g., "i-", "vpc-", "sg-").
 func GenerateID(prefix string) string {
 	return fmt.Sprintf("%s%08x", prefix, next())
+}
+
+// NumericID returns the next value of the shared id counter as a decimal
+// string, for APIs whose ids are numbers. Restore moves the counter past every
+// id it brings back, so an id is never handed out twice.
+func NumericID() string {
+	return strconv.FormatUint(next(), 10)
 }
 
 // Character sets for AWS-shaped random identifiers.
@@ -115,40 +144,138 @@ const (
 	hexLower      = "0123456789abcdef"
 )
 
-// randString returns n characters drawn from alphabet via crypto/rand. A random
-// source failure degrades to a correctly-shaped constant string rather than
-// panicking, so callers always get a valid-length id.
-func randString(n int, alphabet string) string {
+// randString returns n characters drawn from alphabet via crypto/rand. A
+// random source failure is returned rather than papered over with a constant,
+// so no caller can end up with a predictable id.
+func randString(n int, alphabet string) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		for i := range b {
-			b[i] = alphabet[0]
-		}
-
-		return string(b)
+		return "", fmt.Errorf("generate id: %w", err)
 	}
 
 	for i := range b {
 		b[i] = alphabet[int(b[i])%len(alphabet)]
 	}
 
-	return string(b)
+	return string(b), nil
+}
+
+// prefixed returns prefix followed by n random characters from alphabet.
+func prefixed(prefix string, n int, alphabet string) (string, error) {
+	r, err := randString(n, alphabet)
+	if err != nil {
+		return "", err
+	}
+
+	return prefix + r, nil
 }
 
 // accessKeyRandLen is the number of characters after the AKIA/ASIA prefix in an
 // AWS access key id (prefix + 16 = 20 chars total).
 const accessKeyRandLen = 16
 
+// route53ChangeIDLen is the number of characters after the "C" of a Route 53
+// change id.
+const route53ChangeIDLen = 14
+
+// Route53ChangeID returns a Route 53 change id: "C" plus 14 random uppercase
+// alphanumerics. crypto/rand.Text never fails.
+func Route53ChangeID() string { return "C" + rand.Text()[:route53ChangeIDLen] }
+
+// functionExecutionIDLen is the length of a Cloud Functions execution id.
+const functionExecutionIDLen = 12
+
+// FunctionExecutionID returns a Cloud Functions execution id: 12 random
+// lowercase base32 characters. crypto/rand.Text never fails.
+func FunctionExecutionID() string { return strings.ToLower(rand.Text()[:functionExecutionIDLen]) }
+
 // AccessKeyID returns an AWS-shaped IAM access key id: the "AKIA" prefix plus 16
 // uppercase base32 characters (20 chars total). The AWS SDKs and CLI validate the
 // shape client-side (minimum length 16) before sending UpdateAccessKey /
 // DeleteAccessKey, so a shorter id makes key rotation/deletion impossible through
 // the real tooling.
-func AccessKeyID() string { return "AKIA" + randString(accessKeyRandLen, base32Upper) }
+func AccessKeyID() (string, error) { return prefixed("AKIA", accessKeyRandLen, base32Upper) }
 
 // TempAccessKeyID is the STS temporary-credential variant of AccessKeyID (ASIA
 // prefix), used for assumed-role / session credentials.
-func TempAccessKeyID() string { return "ASIA" + randString(accessKeyRandLen, base32Upper) }
+func TempAccessKeyID() (string, error) { return prefixed("ASIA", accessKeyRandLen, base32Upper) }
+
+// iamUniqueIDRandLen is the number of characters after the 4-letter prefix of
+// an IAM unique id (AIDA..., AROA...), 21 characters in all.
+const iamUniqueIDRandLen = 17
+
+// IAMUniqueID returns an IAM unique id: prefix (AIDA for a user, AROA for a
+// role, AGPA for a group, AIPA for an instance profile) followed by 17 random
+// uppercase base32 characters, like AIDAJQABLZS4A3QDU576Q. The id must never
+// repeat, even across a restart, because a policy that names a user or role
+// is bound to its unique id: a later entity with the same name must not
+// inherit what the policy granted the old one.
+func IAMUniqueID(prefix string) (string, error) {
+	return prefixed(prefix, iamUniqueIDRandLen, base32Upper)
+}
+
+// Signing secrets. These authenticate callers, so unlike the ids above they
+// never fall back to a predictable value: a crypto/rand failure is returned.
+const (
+	base64Alphabet  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	ociTokenSymbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:;<>()#_.-+/"
+
+	secretAccessKeyLen = 40
+	sessionTokenLen    = 356
+	ociAuthTokenLen    = 20
+
+	byteRange = 256
+)
+
+// secureString returns n characters drawn uniformly from alphabet via
+// crypto/rand. Rejection sampling keeps alphabets whose size does not divide
+// 256 free of modulo bias.
+func secureString(n int, alphabet string) (string, error) {
+	// Bytes at or above limit would favor the first 256%len characters.
+	limit := byteRange - byteRange%len(alphabet)
+
+	out := make([]byte, 0, n)
+	buf := make([]byte, n)
+
+	for len(out) < n {
+		if _, err := rand.Read(buf); err != nil {
+			return "", fmt.Errorf("generate secret: %w", err)
+		}
+
+		for _, b := range buf {
+			if int(b) >= limit {
+				continue
+			}
+
+			out = append(out, alphabet[int(b)%len(alphabet)])
+			if len(out) == n {
+				break
+			}
+		}
+	}
+
+	return string(out), nil
+}
+
+// SecretAccessKey returns a 40-character secret drawn from the base64
+// alphabet, the shape of an AWS secret access key.
+func SecretAccessKey() (string, error) { return secureString(secretAccessKeyLen, base64Alphabet) }
+
+// SessionToken returns a long random token from the base64 alphabet, standing
+// in for the opaque session token STS issues with temporary credentials.
+func SessionToken() (string, error) { return secureString(sessionTokenLen, base64Alphabet) }
+
+// deletedCompartmentSuffixLen is the length of the suffix in
+// https://docs.oracle.com/iaas/Content/Identity/compartments/To_delete_a_compartment.htm
+const deletedCompartmentSuffixLen = 8
+
+// DeletedCompartmentSuffix is what OCI appends to the name of a deleted
+// compartment, after a period.
+func DeletedCompartmentSuffix() string { return rand.Text()[:deletedCompartmentSuffixLen] }
+
+// OCIAuthToken returns a 20-character OCI auth token, which mixes letters,
+// digits and punctuation.
+func OCIAuthToken() (string, error) { return secureString(ociAuthTokenLen, ociTokenSymbols) }
 
 // longIDRandLen is the hex-suffix length AWS's newer resource ids use.
 const longIDRandLen = 17
@@ -157,7 +284,7 @@ const longIDRandLen = 17
 // the length AWS's newer resource ids use (e.g. VPC Lattice svc-/sn-/tg-/rule-).
 // The SDKs validate these client-side, so the legacy 8-char GenerateID is too
 // short and is rejected before the request is sent.
-func GenerateLongID(prefix string) string { return prefix + randString(longIDRandLen, hexLower) }
+func GenerateLongID(prefix string) (string, error) { return prefixed(prefix, longIDRandLen, hexLower) }
 
 // appSyncAPIIDLen is the length of an AppSync GraphQL API id.
 const appSyncAPIIDLen = 26
@@ -165,14 +292,32 @@ const appSyncAPIIDLen = 26
 // AppSyncAPIID returns a 26-character lowercase-alphanumeric id matching the shape
 // AppSync mints for a GraphQL API. The SDKs embed it in ARNs the CLI validates, so
 // the legacy 8-char id breaks TagResource/ListTagsForResource client-side.
-func AppSyncAPIID() string { return randString(appSyncAPIIDLen, lowerAlphaNum) }
+func AppSyncAPIID() (string, error) { return randString(appSyncAPIIDLen, lowerAlphaNum) }
+
+// dkimTokenLen is the length of an SES Easy DKIM selector token.
+const dkimTokenLen = 32
+
+// DKIMToken returns a 32-character lowercase-alphanumeric SES Easy DKIM token,
+// the shape real SES uses for the CNAME records of a domain identity.
+func DKIMToken() (string, error) { return randString(dkimTokenLen, lowerAlphaNum) }
+
+// appSyncDomainLabelLen is the hex length of an AppSync custom-domain CloudFront label.
+const appSyncDomainLabelLen = 13
+
+// AppSyncDomainLabel returns the hex body of an AppSync custom-domain
+// CloudFront name (d<label>.cloudfront.net).
+func AppSyncDomainLabel() (string, error) {
+	return randString(appSyncDomainLabelLen, "0123456789abcdef")
+}
 
 // bedrockProfileIDLen is the length of a Bedrock application inference profile id.
 const bedrockProfileIDLen = 12
 
 // BedrockInferenceProfileID returns a 12-character lowercase-alphanumeric id,
 // the shape Bedrock mints for an application inference profile.
-func BedrockInferenceProfileID() string { return randString(bedrockProfileIDLen, lowerAlphaNum) }
+func BedrockInferenceProfileID() (string, error) {
+	return randString(bedrockProfileIDLen, lowerAlphaNum)
+}
 
 // bedrockAgentIDLen is the length of every Bedrock Agents resource id.
 const bedrockAgentIDLen = 10
@@ -181,7 +326,7 @@ const bedrockAgentIDLen = 10
 // shape Bedrock Agents mints for agents, aliases, knowledge bases, data sources,
 // ingestion jobs, flows and prompts. Their ARNs embed it and the tagging API's
 // ARN pattern requires exactly this shape.
-func BedrockAgentResourceID() string { return randString(bedrockAgentIDLen, upperAlphaNum) }
+func BedrockAgentResourceID() (string, error) { return randString(bedrockAgentIDLen, upperAlphaNum) }
 
 // ARN generates an AWS ARN.
 func ARN(partition, service, region, accountID, resource string) string {
@@ -208,3 +353,29 @@ func GCPID(project, resourceType, name string) string {
 func Reset() {
 	atomic.StoreUint64(&counter, 0)
 }
+
+// Opaque bearer tokens. A confirmation token or grant token authorizes a later
+// call, so these are drawn from crypto/rand and never from the id counter.
+const (
+	base64URLAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+	// snsConfirmationTokenLen follows the 256-character hex tokens seen in real
+	// SubscriptionConfirmation messages. AWS does not document a length, so this
+	// is sample-based.
+	snsConfirmationTokenLen = 256
+	kmsGrantIDLen           = 64
+	kmsGrantTokenLen        = 64
+)
+
+// SNSConfirmationToken returns the token a pending SNS subscription is
+// confirmed with: 256 lowercase hex characters (sample-based shape).
+func SNSConfirmationToken() (string, error) {
+	return secureString(snsConfirmationTokenLen, hexLower)
+}
+
+// KMSGrantID returns a KMS grant id: 64 lowercase hex characters, as real KMS issues.
+func KMSGrantID() (string, error) { return secureString(kmsGrantIDLen, hexLower) }
+
+// KMSGrantToken returns an opaque KMS grant token: 64 base64url characters
+// without padding, inside the API's [a-zA-Z0-9:/_=+.-] token pattern.
+func KMSGrantToken() (string, error) { return secureString(kmsGrantTokenLen, base64URLAlphabet) }

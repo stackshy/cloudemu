@@ -7,12 +7,8 @@
 package aws
 
 import (
-	"net/http"
-
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/quota"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/aws/acm"
 	aosssrv "github.com/stackshy/cloudemu/v2/server/aws/aoss"
@@ -75,6 +71,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/aws/route53"
 	route53resolversrv "github.com/stackshy/cloudemu/v2/server/aws/route53resolver"
 	"github.com/stackshy/cloudemu/v2/server/aws/s3"
+	"github.com/stackshy/cloudemu/v2/server/aws/s3control"
 	sagemakersrv "github.com/stackshy/cloudemu/v2/server/aws/sagemaker"
 	savingsplanssrv "github.com/stackshy/cloudemu/v2/server/aws/savingsplans"
 	secretsmanagersrv "github.com/stackshy/cloudemu/v2/server/aws/secretsmanager"
@@ -89,6 +86,9 @@ import (
 	transfersrv "github.com/stackshy/cloudemu/v2/server/aws/transfer"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
 	wafv2srv "github.com/stackshy/cloudemu/v2/server/aws/wafv2"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/acm/driver"
 	aossdriver "github.com/stackshy/cloudemu/v2/services/aoss/driver"
@@ -105,7 +105,7 @@ import (
 	bedrockagentdriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 	bedrockagentruntimedriver "github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
-	cfnsvc "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 	cloudfrontdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 	codeartifactdriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
@@ -118,6 +118,8 @@ import (
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	efsdriver "github.com/stackshy/cloudemu/v2/services/efs/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
+	emrdriver "github.com/stackshy/cloudemu/v2/services/emr/driver"
 	schedulerdriver "github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	fisdriver "github.com/stackshy/cloudemu/v2/services/fis/driver"
@@ -133,7 +135,7 @@ import (
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 	kinesisvideodriver "github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	locationdriver "github.com/stackshy/cloudemu/v2/services/location/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -149,10 +151,13 @@ import (
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	rxdriver "github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 	route53resolverdriver "github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
+	savingsplansdriver "github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	servicequotasdriver "github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 	sesv2driver "github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 	sfndriver "github.com/stackshy/cloudemu/v2/services/sfn/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -297,9 +302,9 @@ type Drivers struct {
 	Location locationdriver.Location
 	// CloudFormation serves the CloudFormation query protocol (CreateStack,
 	// DescribeStacks, …) against the stack orchestrator.
-	CloudFormation cfnsvc.API
+	CloudFormation cfndriver.API
 	// CloudFront serves the CloudFront REST/XML protocol (2020-05-31) against the
-	// cloudfront driver. It must register before the S3 catch-all.
+	// cloudfront driver.
 	CloudFront cloudfrontdriver.CloudFront
 	// CloudTrail serves the CloudTrail JSON 1.1 protocol (X-Amz-Target prefix
 	// "CloudTrail_20131101.") against the cloudtrail driver.
@@ -337,20 +342,17 @@ type Drivers struct {
 	// Config serves the AWS Config JSON 1.1 protocol (X-Amz-Target prefix
 	// "StarlingDoveService.") against the configservice driver.
 	Config configservicedriver.Config
-	// APIGateway serves the Amazon API Gateway REST API v1 protocol: the
-	// restJson1 control plane under /restapis (RestApi/Resource/Method/
+	// APIGateway serves the Amazon API Gateway REST API v1 protocol: the restJson1
+	// control plane under /restapis (RestApi/Resource/Method/
 	// Integration/Deployment/Stage) plus the execute-api data plane, which routes
 	// a request to a deployed API by method+path to its Lambda proxy integration.
-	// It must register before the S3 catch-all.
 	APIGateway apigatewaydriver.APIGateway
 	// APIGatewayV2 serves the Amazon API Gateway v2 (HTTP/WebSocket APIs)
 	// REST/JSON control plane rooted at /v2/apis (Api/Route/Integration/Stage).
-	// Disjoint from API Gateway REST v1 (/restapis); must register before the S3
-	// catch-all.
+	// Disjoint from API Gateway REST v1 (/restapis).
 	APIGatewayV2 apigatewayv2driver.APIGatewayV2
 	// GuardDuty serves the Amazon GuardDuty REST-JSON API (path + method routing,
-	// no version prefix) against the guardduty driver. It must register before
-	// the S3 catch-all (see the GuardDuty handler's Matches doc).
+	// no version prefix) against the guardduty driver.
 	GuardDuty guarddutydriver.GuardDuty
 	// SSM serves the Systems Manager Parameter Store JSON 1.1 protocol against
 	// the parameterstore driver.
@@ -384,41 +386,44 @@ type Drivers struct {
 	// "AWSStepFunctions.") against the sfn driver.
 	SFN sfndriver.SFN
 	// STS serves the AWS STS query protocol (GetCallerIdentity, AssumeRole,
-	// GetSessionToken). It has no backing driver; identity is derived from
-	// AccountID and Region, so it is gated on this bool. Enable it so SDK code
-	// paths that call sts:GetCallerIdentity or sts:AssumeRole on init succeed.
-	STS bool
+	// GetSessionToken). The driver holds the temporary credentials STS issues.
+	// Every region of a provider shares one, so credentials issued in one region
+	// work in all of them. It issues credentials the EnforceAuth gate can verify
+	// only when it was built with config.WithEnforceAuth.
+	STS iamdriver.Sessions
 	// EMR serves the Amazon EMR JSON 1.1 protocol (X-Amz-Target prefix
-	// "ElasticMapReduce.") for the cluster/step lifecycle. Cluster state lives
-	// only in the wire server, so the handler owns its own in-memory store (no
-	// backing driver) and it is gated on this bool. AccountID/Region shape the
-	// cluster ARNs; Clock drives the lifecycle timeline.
-	EMR bool
-	// SavingsPlans serves the AWS Savings Plans REST-JSON API (path-based
-	// operation dispatch, api 2019-06-28) for the plan purchase/describe
-	// lifecycle. Plan state lives only in the wire server, so the handler owns
-	// its own in-memory store (no backing driver) and it is gated on this
-	// bool. AccountID shapes the (global) plan ARNs; Region tags plans; Clock
-	// drives the queued/active timeline. The handler's store also implements
-	// services/cost.Commitments, feeding purchased commitments to the billing
-	// amortization engine.
-	SavingsPlans bool
+	// "ElasticMapReduce.") against the emr driver.
+	EMR emrdriver.EMR
+	// SavingsPlans holds the account's Savings Plans, served by the Savings
+	// Plans REST-JSON API (path-based operation dispatch, api 2019-06-28) and
+	// read by Cost Explorer's Savings Plans coverage and utilization. Leave nil
+	// to omit the handler.
+	SavingsPlans savingsplansdriver.SavingsPlans
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server. It is
 	// shared with azureserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI *kubernetes.APIServer
+	K8sAPI kubeserver.API
+	// K8sServer is the Kubernetes server mounted at /k8s/, with its own gates
+	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
+	// get one over K8sAPI that follows EnforceAuth and takes `aws eks get-token` tokens.
+	K8sServer *server.Server
+	// OCM is the Red Hat OpenShift Cluster Manager (ROSA) server, with its own
+	// gates (openshift.NewServer). It is mounted at its paths
+	// (/api/clusters_mgmt/, /auth/realms/), which no AWS SDK uses. Leave nil to
+	// disable ROSA/OCM support.
+	OCM *server.Server
 	// ResourceDiscovery is the cross-service inventory engine. Required to
-	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
-	// Leave nil to omit both handlers. AccountID and Region are needed for
-	// Resource Explorer to construct view/index ARNs.
+	// serve Resource Groups Tagging API requests. Leave nil to omit the handler.
 	ResourceDiscovery *resourcediscovery.Engine
+	// ResourceExplorer holds the region's Resource Explorer views and indexes and
+	// runs its searches. Leave nil to omit the handler.
+	ResourceExplorer rxdriver.ResourceExplorer
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
-	// prefix "ServiceQuotasV20190624.") against a provider-agnostic quota registry
-	// (features/quota). It reports quota values and increase-request history only;
-	// it does not enforce quotas against live resource usage. Leave nil to omit the
-	// handler.
-	ServiceQuotas *quota.Registry
+	// prefix "ServiceQuotasV20190624."). It reports quota values and increase
+	// requests; it does not enforce quotas against live resource usage. Leave nil
+	// to omit the handler.
+	ServiceQuotas servicequotasdriver.ServiceQuotas
 	// CostExplorer is the inventory the Cost Explorer JSON 1.1 handler prices
 	// (X-Amz-Target prefix "AWSInsightsIndexService."). A *resourcediscovery.Engine
 	// satisfies it; leave nil to omit the handler. The handler has no cost model
@@ -437,41 +442,50 @@ type Drivers struct {
 	// verified: ASIA against the secret STS minted for that session (rejected
 	// if forged or expired).
 	//
-	// It also enforces IAM authorization for JSON-RPC services (the operation is
-	// bound to the X-Amz-Target header the dispatcher routes on); query and REST
-	// services are authenticated only, because their executed operation cannot be
-	// soundly bound to an IAM service before dispatch. Authorization applies only
-	// to principals that have IAM policies defined; a policy-less user/role and
-	// the account-admin/root and ASIA identities are left unrestricted.
+	// Every authenticated request is then authorized against the caller's IAM
+	// policies, bound to the handler that dispatch will run. Query services
+	// (IAM, STS, EC2 and Auto Scaling, RDS, Redshift, ElastiCache, ELBv2, SNS,
+	// CloudFormation, CloudWatch) and SageMaker are checked per operation.
+	// JSON-RPC services are checked per operation through X-Amz-Target. S3 is
+	// checked per operation on the bucket and object ARNs. Lambda is checked per
+	// operation on function, version, alias, layer and event source mapping
+	// ARNs; Invoke and function URL calls also honor the function's
+	// resource-based policy, and a function URL with AuthType NONE is public
+	// only when that policy grants public access. Route 53 is checked per
+	// operation on hosted zone, health check and change ARNs, with the record
+	// set and VPC condition keys; CloudFront per operation on distribution
+	// ARNs. Invoking an API Gateway REST method with AWS_IAM authorization needs
+	// execute-api:Invoke on the method ARN. The other REST services are checked at service level for now: only a grant covering
+	// every action of the service (such as s3:* or AdministratorAccess) lets a
+	// request through, so a fine-grained or resource-scoped REST policy fails
+	// closed until that service gets per-operation checks. The account root and
+	// IAM users with no policies are unrestricted (bootstrap); role sessions are
+	// always evaluated on the role's policies. Operations AWS serves without
+	// credentials, and the Kubernetes data plane, are not IAM-authorized.
+	//
+	// AssumeRole is decided by the role's trust policy for the real caller,
+	// together with the caller's identity policies, and STS temporary
+	// credentials are limited to the STS and IAM calls AWS allows each kind.
+	// Signed AssumeRoleWithWebIdentity and AssumeRoleWithSAML are refused,
+	// since their token or assertion is not validated.
 	EnforceAuth bool
-	// Clock drives SigV4 timestamp-expiry evaluation and STS temporary-credential
-	// expiry when EnforceAuth is on. Nil uses the real clock; tests inject a
-	// FakeClock for determinism. Ignored when EnforceAuth is off.
+	// Clock is the provider's clock. Under EnforceAuth it drives the SigV4
+	// timestamp check, STS temporary-credential expiry and the authorizer's
+	// aws:CurrentTime; Cost Explorer's Savings Plans read it too. Nil
+	// uses the default clock of config.NewOptions.
 	Clock config.Clock
-	// STSSessions is a shared STS temporary-credential session store. In a
-	// multi-region deployment the region mux constructs ONE store and injects it
-	// into every region's Drivers, so an ASIA credential minted via AssumeRole in
-	// one region verifies in another; real STS tokens are global. Leave nil (the
-	// default, e.g. NewFromProvider) and New creates a per-server store when
-	// EnforceAuth is on, as before.
-	STSSessions *stssrv.SessionStore
-	// Identities resolves the caller of a request and remembers the sessions
-	// STS mints. The region mux shares one across regions, like STSSessions,
-	// so credentials minted in one region resolve in all of them. Leave nil
-	// and New creates one for this server.
-	Identities *awsidentity.Resolver
-	// ResourceExplorerLister overrides the inventory the Resource Explorer 2
-	// handler queries. The region mux sets it to a cross-region aggregator so
-	// Search fans out over every live region (the aggregator-index behavior);
-	// leave nil to use the per-region ResourceDiscovery engine (the default).
-	ResourceExplorerLister resourceexplorer2.ResourceLister
+	// Authorizer is the IAM backend the EnforceAuth gate resolves access keys
+	// and evaluates policies with, and identity lookups read. Nil uses IAM,
+	// whose lookups for the gate the interceptors do not see.
+	Authorizer iamdriver.IAM
+	// ECRServeBlobsDirectly makes the ECR registry answer a blob GET with the
+	// bytes (200). The default, like real ECR, is a 307 to a presigned S3 URL.
+	ECRServeBlobsDirectly bool
 }
 
 // DriversFrom builds a Drivers bundle wiring every service handler to the
 // matching mock on p, so a standalone binary can serve a fully-constructed
-// provider without hand-mapping each field. STS is enabled (identity is
-// derived from AccountID/Region and is safe in standalone). K8sAPI is left
-// nil for the caller to inject when a shared cluster is desired.
+// provider without hand-mapping each field. K8sAPI is left nil for the caller to inject when a shared cluster is desired.
 func DriversFrom(p *awsprovider.Provider) Drivers {
 	return Drivers{
 		S3:                  p.S3,
@@ -543,13 +557,14 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		NetworkFirewall:     p.NetworkFirewall,
 		SNS:                 p.SNS,
 		SFN:                 p.SFN,
-		STS:                 true,
-		EMR:                 true,
-		SavingsPlans:        true,
+		STS:                 p.STS,
+		EMR:                 p.EMR,
+		SavingsPlans:        p.SavingsPlans,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
+		ResourceExplorer:    p.ResourceExplorer,
 		CostExplorer:        p.ResourceDiscovery,
-		ServiceQuotas:       quota.NewAWSDefaults(p.Clock),
+		ServiceQuotas:       p.ServiceQuotas,
 		AccountID:           p.AccountID,
 		Region:              p.Region,
 		EnforceAuth:         p.EnforceAuth,
@@ -558,544 +573,433 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 }
 
 // NewFromProvider returns a server serving every service on p, using the
-// wiring built by DriversFrom.
+// wiring built by DriversFrom. p is the default region; a request for another
+// one gets a provider of its own, with the options and the global services of
+// p (see NewRegionSet). Closing p stops the background work of all of them.
 func NewFromProvider(p *awsprovider.Provider) *server.Server {
-	return New(DriversFrom(p))
+	regions := NewRegionSet(p, DriversFrom)
+	p.CloseWith(regions)
+
+	return regions.Server()
 }
 
 // New returns a server that speaks the AWS SDK wire protocols for every
-// non-nil driver in d. Handlers are registered most-specific-first so the
-// dispatch is unambiguous:
+// non-nil driver in d. Each handler declares its routes and the router picks
+// the most specific one:
 //
-//   - CloudWatch matches on Smithy-Protocol: rpc-v2-cbor header.
+//   - Keyspaces rpc-v2-cbor has its own /service/KeyspacesService/ path;
+//     CloudWatch takes any other Smithy-Protocol: rpc-v2-cbor request.
 //   - DynamoDB matches on X-Amz-Target header (JSON-RPC).
-//   - RDS matches form-encoded POSTs whose Action is one of the known RDS
-//     operations. It must register before EC2 because both speak the AWS
-//     query protocol on the same content type.
-//   - EC2 matches on Action= (form-encoded POST or query string). The EC2
-//     handler also serves VPC and Auto Scaling ops since real AWS uses the
-//     same query-protocol endpoint for all of them.
-//   - Lambda matches on the /2015-03-31/functions path prefix and must
-//     register before S3 so its REST URLs aren't swallowed by the catch-all.
-//   - K8sAPI matches /k8s/{uid}/..., disjoint from every other AWS path;
-//     registered before S3's REST fallback.
-//   - S3 is the REST fallback.
+//   - AWS query-protocol requests (an Action parameter) go to the service
+//     named by their SigV4 credential scope, endpoint host, SQS queue URL
+//     path or Version (see server.QueryRoutes). Only a query request that
+//     names no service goes by its action.
+//     The EC2 handler also serves VPC and Auto Scaling ops since real AWS uses
+//     the same query-protocol endpoint for all of them.
+//   - S3 is the catch-all: a path-style URL can start with any bucket name.
 //
-// keeps the caller API ergonomic (awsserver.New(Drivers{...})).
+// Taking d by value keeps the call simple: awsserver.New(Drivers{...}). The
+// drivers serve every region; NewFromProvider and NewRegionSet serve each
+// region from its own provider.
 //
-//nolint:gocritic,gocyclo,funlen,gocognit // by-value Drivers for ergonomics; one if-per-driver dispatch grows with the bundle.
+//nolint:gocritic // by-value Drivers for ergonomics.
 func New(d Drivers) *server.Server {
-	srv := server.New()
+	d.assemble()
 
-	if d.CloudWatch != nil {
-		// The VPC driver optionally supplies derived AWS/IPAM metrics; surface
-		// them through CloudWatch when it implements the capability.
-		ipamMetrics, _ := d.VPC.(netdriver.IPAMMetrics)
-		cw := cloudwatch.New(d.CloudWatch)
-		cw.SetIPAMMetrics(ipamMetrics)
-		srv.Register(cw)
+	return newServer(d, handlers(d))
+}
+
+// newServer builds the AWS server over hs, in that order, for one region.
+//
+//nolint:gocritic // by-value Drivers for ergonomics.
+func newServer(d Drivers, hs []server.Handler) *server.Server {
+	return newRegionSet(&d, newEntry(nil, &d), hs).server
+}
+
+// authorizer is the IAM backend identity lookups and the gates read.
+func (d *Drivers) authorizer() iamdriver.IAM {
+	if d.Authorizer != nil {
+		return d.Authorizer
 	}
 
+	return d.IAM
+}
+
+// mounts returns the servers with their own gates that share the AWS port: the
+// Kubernetes data plane and the OpenShift Cluster Manager.
+func mounts(d *Drivers) []server.Handler {
+	hs := kubernetesMount(d)
+	if d.OCM != nil {
+		hs = append(hs, openshift.Mounted(d.OCM))
+	}
+
+	return hs
+}
+
+// kubernetesMount returns the Kubernetes data plane under /k8s/, or nothing when
+// it is off. It has its own gates: IAM does not govern a cluster's API.
+func kubernetesMount(d *Drivers) []server.Handler {
+	access := kubeserver.Access{EnforceAuth: d.EnforceAuth, Verifiers: &kubeserver.Verifiers{}}
+
+	if d.EnforceAuth {
+		access.Verifiers.Register(k8sdriver.DistributionEKS, EKSTokenVerifier(d.authorizer(), d.STS, d.AccountID, d.Clock))
+	}
+
+	return kubeserver.Mounted(d.K8sServer, d.K8sAPI, access)
+}
+
+// handlers returns the AWS handlers for every non-nil driver in d, in
+// dispatch order.
+//
+//nolint:gocritic,gocyclo,funlen,gocognit // by-value Drivers for ergonomics; one if-per-driver dispatch grows with the bundle.
+func handlers(d Drivers) []server.Handler {
+	// STS, EKS (the cluster creator), SQS (the message SenderId) and Service
+	// Quotas (the Requester) see the caller the same way.
+	identities := awsidentity.New(d.AccountID, d.authorizer(), d.STS)
+
+	var hs []server.Handler
+
+	// HTTP API invocations come before the REST data plane: the v2 handler claims
+	// an execute-api Host only when its API id belongs to API Gateway v2, so REST
+	// API invocations and unknown ids still reach the v1 handler below.
+	if d.APIGatewayV2 != nil {
+		hs = append(hs, apigatewayv2srv.NewDataPlane(d.APIGatewayV2))
+	}
+
+	if d.APIGateway != nil {
+		hs = append(hs, &apigatewaysrv.DataPlane{Handler: apigatewaysrv.NewDataPlane(d.APIGateway)})
+	}
+
+	// The ECR registry v2 data plane (docker push/pull) routes on /v2/<name>/
+	// {manifests,blobs,tags/list} paths with a valid repository name and no
+	// X-Amz-Target.
+	if d.ECR != nil {
+		if dp, ok := ecr.NewDataPlane(d.ECR, ecr.WithBlobRedirect(!d.ECRServeBlobsDirectly)); ok {
+			hs = append(hs, dp)
+		}
+	}
+
+	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and /tags
+	// roots with the bedrock-agent control plane (and /tags with EKS) but matches
+	// only its own path shapes and methods.
+	if d.BedrockAgentRuntime != nil {
+		hs = append(hs, bedrockagentruntime.New(d.BedrockAgentRuntime))
+	}
+
+	if d.Keyspaces != nil {
+		hs = append(hs, keyspacessrv.NewCBOR(d.Keyspaces))
+	}
+
+	if d.CloudWatch != nil {
+		hs = append(hs, cloudwatch.New(d.CloudWatch))
+	}
+
+	// DynamoDB, DynamoDB Streams and SQS route on X-Amz-Target but name their
+	// own IAM checks with resource ARNs (Resolvers).
 	if d.DynamoDB != nil {
-		srv.Register(dynamodb.New(d.DynamoDB))
-		// DynamoDB Streams shares the DynamoDB host but uses the disjoint
-		// X-Amz-Target prefix DynamoDBStreams_20120810.* (vs DynamoDB_20120810.*
-		// and AmazonSQS.*), so its Matches predicate never collides.
-		srv.Register(dynamodb.NewStreams(d.DynamoDB))
+		hs = append(hs, dynamodb.New(d.DynamoDB))
+		hs = append(hs, dynamodb.NewStreams(d.DynamoDB))
 	}
 
 	// SQS shares the X-Amz-Target header with DynamoDB but uses a different
-	// prefix (AmazonSQS.* vs DynamoDB_20120810.*); their Matches predicates
+	// prefix (AmazonSQS.* vs DynamoDB_20120810.*); their routes
 	// are mutually exclusive.
 	if d.SQS != nil {
-		srv.Register(sqs.New(d.SQS))
+		sqsHandler := sqs.New(d.SQS)
+		sqsHandler.SetIdentities(identities)
+		hs = append(hs, sqsHandler)
 	}
 
-	// Resource Groups Tagging API: X-Amz-Target prefix
-	// ResourceGroupsTaggingAPI_20170126.*, disjoint from DynamoDB/SQS.
 	if d.ResourceDiscovery != nil {
-		srv.Register(resourcegroupstaggingapi.New(d.ResourceDiscovery))
+		hs = append(hs, resourcegroupstaggingapi.New(d.ResourceDiscovery))
 	}
 
-	// RDS must be registered before EC2: both speak AWS query-protocol on
-	// POST + form-encoded bodies, and Server matches in registration order.
-	// RDS's Matches is action-specific, so a request bound for EC2 will fall
-	// through to the EC2 handler unchanged.
 	if d.RDS != nil {
-		srv.Register(rds.New(d.RDS))
+		hs = append(hs, rds.New(d.RDS))
 	}
 
-	// IAM also speaks AWS query-protocol; its action set is disjoint from
-	// RDS, Redshift, and EC2. Registered before EC2 for the same reason.
+	if d.ElastiCache != nil {
+		hs = append(hs, elasticache.New(d.ElastiCache))
+	}
+
 	if d.IAM != nil {
-		srv.Register(iam.New(d.IAM, d.AccountID))
+		hs = append(hs, iam.New(d.IAM, d.AccountID))
 	}
 
 	if d.ECR != nil {
-		srv.Register(ecr.New(d.ECR))
+		hs = append(hs, ecr.New(d.ECR))
 	}
 
-	// Secrets Manager matches the X-Amz-Target prefix "secretsmanager.",
-	// disjoint from DynamoDB, SQS, ECR, SageMaker, and the tagging API.
 	if d.SecretsManager != nil {
-		srv.Register(secretsmanagersrv.New(d.SecretsManager))
+		hs = append(hs, secretsmanagersrv.New(d.SecretsManager))
 	}
 
-	// KMS matches the X-Amz-Target prefix "TrentService.", disjoint from
-	// DynamoDB, SQS, ECR, SageMaker, Secrets Manager, and the tagging API.
 	if d.KMS != nil {
-		srv.Register(kmssrv.New(d.KMS))
+		hs = append(hs, kmssrv.New(d.KMS))
 	}
 
-	// ACM matches the X-Amz-Target prefix "CertificateManager.", disjoint
-	// from the other JSON 1.1 services.
 	if d.ACM != nil {
-		srv.Register(acmsrv.New(d.ACM))
+		hs = append(hs, acmsrv.New(d.ACM))
 	}
 
-	// Step Functions matches the X-Amz-Target prefix "AWSStepFunctions.",
-	// disjoint from every other JSON-RPC service, so registration order is free.
 	if d.SFN != nil {
-		srv.Register(sfnsrv.New(d.SFN))
+		hs = append(hs, sfnsrv.New(d.SFN))
 	}
 
-	// Kinesis matches the X-Amz-Target prefix "Kinesis_20131202.", disjoint
-	// from the other JSON 1.1 services, so registration order is unconstrained.
 	if d.Kinesis != nil {
-		srv.Register(kinesissrv.New(d.Kinesis))
+		hs = append(hs, kinesissrv.New(d.Kinesis))
 	}
 
-	// CloudTrail matches the X-Amz-Target prefix "CloudTrail_20131101.",
-	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.CloudTrail != nil {
-		srv.Register(cloudtrailsrv.New(d.CloudTrail))
+		hs = append(hs, cloudtrailsrv.New(d.CloudTrail))
 	}
 
-	// Glue matches the X-Amz-Target prefix "AWSGlue.", disjoint from the other
-	// JSON 1.1 services, so registration order is unconstrained.
 	if d.Glue != nil {
-		srv.Register(gluesrv.New(d.Glue))
+		hs = append(hs, gluesrv.New(d.Glue))
 	}
 
-	// AOSS (OpenSearch Serverless) matches the X-Amz-Target prefix
-	// "OpenSearchServerless.", disjoint from the other JSON-RPC services, so
-	// registration order is unconstrained.
 	if d.AOSS != nil {
-		srv.Register(aosssrv.New(d.AOSS))
+		hs = append(hs, aosssrv.New(d.AOSS))
 	}
 
-	// Kendra matches the X-Amz-Target prefix "AWSKendraFrontendService.",
-	// disjoint from the other JSON 1.1 services, so registration order is
-	// unconstrained.
 	if d.Kendra != nil {
-		srv.Register(kendrasrv.New(d.Kendra))
+		hs = append(hs, kendrasrv.New(d.Kendra))
 	}
 
-	// Athena matches the X-Amz-Target prefix "AmazonAthena.", disjoint from the
-	// other JSON 1.1 services, so registration order is unconstrained.
 	if d.Athena != nil {
-		srv.Register(athenasrv.New(d.Athena))
+		hs = append(hs, athenasrv.New(d.Athena))
 	}
 
-	// TimestreamWrite matches the X-Amz-Target prefix "Timestream_20181101.",
-	// disjoint from the other JSON-RPC services, so registration order is
-	// unconstrained.
 	if d.TimestreamWrite != nil {
-		srv.Register(timestreamwritesrv.New(d.TimestreamWrite))
+		hs = append(hs, timestreamwritesrv.New(d.TimestreamWrite))
 	}
 
-	// HealthLake matches the X-Amz-Target prefix "HealthLake.", disjoint from
-	// the other JSON-RPC services, so registration order is unconstrained.
 	if d.HealthLake != nil {
-		srv.Register(healthlakesrv.New(d.HealthLake))
+		hs = append(hs, healthlakesrv.New(d.HealthLake))
 	}
 
-	// GlobalAccelerator matches the X-Amz-Target prefix
-	// "GlobalAccelerator_V20180706.", disjoint from the other JSON-RPC targets.
 	if d.GlobalAccelerator != nil {
-		srv.Register(globalacceleratorsrv.New(d.GlobalAccelerator))
+		hs = append(hs, globalacceleratorsrv.New(d.GlobalAccelerator))
 	}
 
-	// AppRunner matches the X-Amz-Target prefix "AppRunner.", disjoint from the
-	// other JSON-RPC services, so registration order is unconstrained.
 	if d.AppRunner != nil {
-		srv.Register(apprunnersrv.New(d.AppRunner))
+		hs = append(hs, apprunnersrv.New(d.AppRunner))
 	}
 
-	// Transfer matches the X-Amz-Target prefix "TransferService.", disjoint from
-	// the other JSON 1.1 services, so registration order is unconstrained.
 	if d.Transfer != nil {
-		srv.Register(transfersrv.New(d.Transfer))
+		hs = append(hs, transfersrv.New(d.Transfer))
 	}
 
-	// Cognito matches the X-Amz-Target prefix
-	// "AWSCognitoIdentityProviderService.", disjoint from the other JSON 1.1
-	// services, so registration order is unconstrained.
 	if d.Cognito != nil {
-		srv.Register(cognitosrv.New(d.Cognito))
+		hs = append(hs, cognitosrv.New(d.Cognito))
+
+		if keys, ok := d.Cognito.(cognitodriver.KeySetProvider); ok {
+			hs = append(hs, cognitosrv.NewWellKnown(keys))
+		}
 	}
 
-	// AWS Config matches the X-Amz-Target prefix "StarlingDoveService.",
-	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.Config != nil {
-		srv.Register(configservicesrv.New(d.Config, d.AccountID, d.Region))
+		hs = append(hs, configservicesrv.New(d.Config, d.AccountID, d.Region))
 	}
 
-	// WAFv2 matches the X-Amz-Target prefix "AWSWAF_20190729.", disjoint from
-	// the other JSON 1.1 services, so registration order is unconstrained.
 	if d.WAFv2 != nil {
-		srv.Register(wafv2srv.New(d.WAFv2))
+		hs = append(hs, wafv2srv.New(d.WAFv2))
 	}
 
-	// Cost Explorer matches the X-Amz-Target prefix "AWSInsightsIndexService.",
-	// disjoint from the other JSON 1.1 services, so registration order is free.
+	// Cost Explorer's Savings Plans coverage/utilization operations read the
+	// account's plans.
 	if d.CostExplorer != nil {
-		srv.Register(costexplorersrv.New(d.CostExplorer))
+		ceOpts := []costexplorersrv.Option{costexplorersrv.WithAccountID(d.AccountID)}
+		if d.SavingsPlans != nil {
+			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID))
+		}
+
+		hs = append(hs, costexplorersrv.New(d.CostExplorer, ceOpts...))
 	}
 
-	// Service Quotas matches the X-Amz-Target prefix "ServiceQuotasV20190624.",
-	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.ServiceQuotas != nil {
-		srv.Register(servicequotassrv.New(d.ServiceQuotas, d.AccountID, d.Region))
+		quotas := servicequotassrv.New(d.ServiceQuotas)
+		quotas.SetIdentities(identities)
+
+		hs = append(hs, quotas)
 	}
 
-	// EMR matches the X-Amz-Target prefix "ElasticMapReduce.", disjoint from the
-	// other JSON 1.1 services, so registration order is free. It carries its own
-	// in-memory cluster/step store (no backing driver).
-	if d.EMR {
-		srv.Register(emrsrv.New(d.AccountID, d.Region, d.Clock))
+	if d.EMR != nil {
+		hs = append(hs, emrsrv.New(d.EMR))
 	}
 
 	// Kinesis Video Streams is a REST-JSON service dispatched on POST to
 	// per-operation action paths (e.g. POST /createStream, /describeStream,
-	// /createSignalingChannel). Its stream and channel paths are unique, but its
-	// resource-level tagging paths (/TagResource, /UntagResource,
-	// /ListTagsForResource) are also claimed by Savings Plans, so its Matches
-	// scopes those three to a Kinesis Video (:kinesisvideo:) ARN in the request
-	// body; it must therefore register before Savings Plans (a non-Kinesis-Video
-	// ARN falls through to it) and before S3's permissive REST fallback.
+	// /createSignalingChannel).
 	if d.KinesisVideo != nil {
-		srv.Register(kinesisvideosrv.New(d.KinesisVideo))
+		hs = append(hs, kinesisvideosrv.New(d.KinesisVideo))
 	}
 
 	// Location is a REST-JSON service dispatched on verb + versioned path (e.g.
 	// POST /maps/v0/maps, GET /maps/v0/maps/{MapName}, POST
-	// /geofencing/v0/collections). Its versioned roots (/maps/v0/, /places/v0/,
-	// /routes/v0/, /geofencing/v0/, /tracking/v0/) are unique to Location, but its
-	// resource-level tagging path (/tags/{ResourceArn}) is shared, so its Matches
-	// scopes that path to a Location (:geo:) ARN; it must register before S3's
-	// permissive REST fallback.
+	// /geofencing/v0/collections).
 	if d.Location != nil {
-		srv.Register(locationsrv.New(d.Location))
+		hs = append(hs, locationsrv.New(d.Location))
 	}
 
 	// Savings Plans is a REST-JSON service dispatched on POST /{OperationName}
-	// (e.g. /DescribeSavingsPlans). Its exact-path set is disjoint from every
-	// bucket path, but it must register before S3's permissive REST fallback so
-	// its operation paths aren't swallowed. The handler carries its own in-memory
-	// plan store (no backing driver); its store also feeds purchased commitments
-	// to the billing engine via cost.Commitments.
-	if d.SavingsPlans {
-		srv.Register(savingsplanssrv.New(d.AccountID, d.Region, d.Clock))
+	// (e.g. /DescribeSavingsPlans).
+	if d.SavingsPlans != nil {
+		hs = append(hs, savingsplanssrv.New(d.SavingsPlans))
 	}
 
-	// ECS matches the X-Amz-Target prefix "AmazonEC2ContainerServiceV20141113.",
-	// which is disjoint from DynamoDB, SQS, ECR, SageMaker, Secrets Manager, SSM,
-	// EventBridge, and the tagging API, so registration order is unconstrained.
 	if d.ECS != nil {
-		srv.Register(ecssrv.New(d.ECS))
+		hs = append(hs, ecssrv.New(d.ECS))
 	}
 
-	// VPC Lattice is a REST/JSON service rooted at path prefixes like
-	// /servicenetworks, /services, /targetgroups; its Matches predicate gates on
-	// method+shape and must run before the S3 catch-all.
 	if d.VPCLattice != nil {
-		srv.Register(vpclatticesrv.New(d.VPCLattice))
+		hs = append(hs, vpclatticesrv.New(d.VPCLattice))
 	}
 
-	// EFS uses REST-JSON path routing under the /2015-02-01/ version prefix; its
-	// Matches predicate gates on that prefix, so it must run before the S3
-	// catch-all (no real bucket path begins with /2015-02-01/).
 	if d.EFS != nil {
-		srv.Register(efssrv.New(d.EFS))
+		hs = append(hs, efssrv.New(d.EFS))
 	}
 
-	// Batch uses REST-JSON verb + operation-path routing under the /v1/ prefix;
-	// its Matches predicate gates on that prefix plus a known Batch operation
-	// segment, so it must run before the S3 catch-all. The /v1/tags/{arn} path is
-	// shared with MSK, so Batch's Matches claims it only for batch ARNs (see
-	// batch.Handler.Matches) and a kafka ARN falls through to the Kafka handler.
 	if d.Batch != nil {
-		srv.Register(batchsrv.New(d.Batch))
+		hs = append(hs, batchsrv.New(d.Batch))
 	}
 
-	// SES v2 uses REST-JSON path routing under the /v2/email/ version prefix; its
-	// Matches predicate gates on that prefix, so it must run before the S3
-	// catch-all (no real bucket path begins with /v2/email/).
 	if d.SESV2 != nil {
-		srv.Register(sesv2srv.New(d.SESV2))
+		hs = append(hs, sesv2srv.New(d.SESV2))
 	}
 
-	// OpenSearch uses REST-JSON path routing under the /2021-01-01/ version
-	// prefix; its Matches predicate gates on that prefix, so it must run before
-	// the S3 catch-all (no real bucket path begins with /2021-01-01/).
 	if d.OpenSearch != nil {
-		srv.Register(opensearchsrv.New(d.OpenSearch))
+		hs = append(hs, opensearchsrv.New(d.OpenSearch))
 	}
 
-	// AppSync uses REST-JSON verb+path routing under the /v1/ prefix. Its
-	// Matches claims /v1/apis paths and /v1/tags paths carrying an AppSync ARN,
-	// so it must run before the S3 catch-all and before the MSK handler (which
-	// also uses /v1/ and claims /v1/tags for any ARN) so AppSync tag ops are not
-	// shadowed. It is disjoint from Batch (distinct operation-name roots).
+	// AppSync uses REST-JSON verb+path routing under the /v1/ prefix.
 	if d.AppSync != nil {
-		srv.Register(appsyncsrv.New(d.AppSync))
+		hs = append(hs, appsyncsrv.New(d.AppSync))
 	}
 
 	// AppFlow uses REST-JSON verb + fixed per-operation root paths (e.g.
-	// POST /create-flow) and /tags paths carrying an AppFlow ARN, so its Matches
-	// claims only those exact paths and must run before the S3 catch-all.
 	if d.AppFlow != nil {
-		srv.Register(appflowsrv.New(d.AppFlow))
+		hs = append(hs, appflowsrv.New(d.AppFlow))
 	}
 
-	// MWAA uses REST-JSON verb + path routing at the root (e.g.
-	// PUT /environments/{Name}, GET /environments, POST /tags/{arn}). Its
-	// Matches claims the /environments tree, the /clitoken and /webtoken token
-	// paths, and /tags paths carrying an MWAA (:airflow:) ARN, so it must run
-	// before the S3 catch-all and is disjoint from the other /tags claimants
-	// (AppFlow, AppSync, Batch, Kafka), which scope their claims to their own
-	// ARN markers.
+	// MWAA uses REST-JSON verb + path routing at the root (e.g. PUT
+	// /environments/{Name}, GET /environments, POST /tags/{arn}).
 	if d.MWAA != nil {
-		srv.Register(mwaasrv.New(d.MWAA))
+		hs = append(hs, mwaasrv.New(d.MWAA))
 	}
 
 	// MQ (Amazon MQ) uses REST-JSON verb + path routing under the /v1/ prefix
-	// (e.g. POST /v1/brokers, GET /v1/brokers/{brokerId}, POST /v1/configurations).
-	// Its Matches claims the /v1/brokers and /v1/configurations trees and /v1/tags
-	// paths carrying an MQ (:mq:) ARN, so it must run before the S3 catch-all and
-	// is disjoint from the other /v1/tags claimants (Batch, AppSync, Kafka), which
-	// scope their claims to their own ARN markers. The /v1/brokers and
-	// /v1/configurations roots are distinct from Batch's operation-name roots,
-	// AppSync's /v1/apis and Kafka's /v1/clusters, so it shadows none of them.
+	// (e.g. POST /v1/brokers, GET /v1/brokers/{brokerId}, POST
+	// /v1/configurations).
 	if d.MQ != nil {
-		srv.Register(mqsrv.New(d.MQ))
+		hs = append(hs, mqsrv.New(d.MQ))
 	}
 
 	// CodeArtifact uses REST-JSON verb + path routing under the /v1/ prefix with
-	// the resource identity in the QUERY STRING (e.g. POST /v1/domain?domain=,
-	// GET /v1/repository?domain=&repository=, POST /v1/repositories). Its Matches
-	// claims the /v1/domain(s) and /v1/repository(ies) trees, distinct from the
-	// other /v1/ claimants (MQ's /v1/brokers, AppSync's /v1/apis, Kafka's
-	// /v1/clusters), and the shared /v1/tag, /v1/tags and /v1/untag roots only
-	// when their ?resourceArn= names a CodeArtifact (:codeartifact:) ARN, so it
-	// must run before the S3 catch-all and shadows none of them. CodeArtifact's
+	// the resource identity in the QUERY STRING (e.g. POST /v1/domain?domain=, GET
+	// /v1/repository?domain=&repository=, POST /v1/repositories). CodeArtifact's
 	// /v1/tags carries no path segment (it takes ?resourceArn=), unlike the
 	// /v1/tags/{arn} path style of MQ, Batch, AppSync and Kafka.
 	if d.CodeArtifact != nil {
-		srv.Register(codeartifactsrv.New(d.CodeArtifact))
+		hs = append(hs, codeartifactsrv.New(d.CodeArtifact))
 	}
 
-	// Backup (AWS Backup) uses REST-JSON verb + path routing at the root (e.g.
-	// PUT /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}). Its
-	// Matches claims the /backup-vaults and /backup/plans trees (distinctive to
-	// AWS Backup) and the shared /tags and /untag paths only when the ARN names a
-	// Backup (:backup:) resource, so it must run before the S3 catch-all and is
-	// disjoint from the other /tags claimants (FIS, Grafana, Scheduler, APS, ...),
-	// which scope their claims to their own ARN markers.
+	// Backup (AWS Backup) uses REST-JSON verb + path routing at the root (e.g. PUT
+	// /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}). Its
+	// generic roots (/backup-jobs, /resources, /audit, ...) could be S3 buckets,
+	// so it claims those only when the request is signed for Backup.
 	if d.Backup != nil {
-		srv.Register(backupsrv.New(d.Backup))
+		hs = append(hs, backupsrv.New(d.Backup))
 	}
 
 	// FIS (Fault Injection Simulator) uses REST-JSON verb + path routing at the
-	// root (e.g. POST /experimentTemplates, GET /experimentTemplates/{id},
-	// POST /experiments, DELETE /experiments/{id}, POST /tags/{arn}). Its Matches
-	// claims the /experimentTemplates and /experiments trees, distinct from the
-	// other root claimants (Grafana's /workspaces), and the shared /tags paths
-	// only when the ARN names a FIS (:fis:) resource, so it must run before the S3
-	// catch-all and is disjoint from the other /tags claimants, which scope their
-	// claims to their own ARN markers.
+	// root (e.g. POST /experimentTemplates, GET /experimentTemplates/{id}, POST
+	// /experiments, DELETE /experiments/{id}, POST /tags/{arn}).
 	if d.FIS != nil {
-		srv.Register(fissrv.New(d.FIS))
+		hs = append(hs, fissrv.New(d.FIS))
 	}
 
 	// Grafana (Amazon Managed Grafana) uses REST-JSON verb + path routing at the
-	// root (e.g. POST /workspaces, GET /workspaces/{id},
-	// PUT /workspaces/{id}/configuration, POST /tags/{arn}). Its Matches claims
-	// the /workspaces tree and /tags paths carrying a Grafana (:grafana:) ARN, so
-	// it must run before the S3 catch-all and is disjoint from the other /tags
-	// claimants (AppFlow, AppSync, Batch, Kafka, MWAA), which scope their claims
-	// to their own ARN markers.
+	// root (e.g. POST /workspaces, GET /workspaces/{id}, PUT
+	// /workspaces/{id}/configuration, POST /tags/{arn}).
 	if d.Grafana != nil {
-		srv.Register(grafanasrv.New(d.Grafana))
+		hs = append(hs, grafanasrv.New(d.Grafana))
 	}
 
 	// Scheduler (Amazon EventBridge Scheduler) uses REST-JSON verb + path routing
 	// at the root (e.g. POST /schedules/{Name}, GET /schedules/{Name}?groupName=,
-	// GET /schedule-groups, POST /tags/{arn}). Its Matches claims the /schedules
-	// and /schedule-groups trees (unique among the registered handlers) and /tags
-	// paths carrying a Scheduler (:scheduler:) ARN, so it must run before the S3
-	// catch-all and is disjoint from the other /tags claimants (AppFlow, MWAA,
-	// AppSync, Batch, Kafka, Grafana, APS), which scope their claims to their own
-	// ARN markers.
+	// GET /schedule-groups, POST /tags/{arn}).
 	if d.Scheduler != nil {
-		srv.Register(schedulersrv.New(d.Scheduler))
+		hs = append(hs, schedulersrv.New(d.Scheduler))
 	}
 
 	// APS (Amazon Managed Service for Prometheus) uses REST-JSON verb + path
 	// routing at the root (e.g. POST /workspaces, GET /workspaces/{id}, PUT
-	// /workspaces/{id}/rulegroupsnamespaces/{name}). Its Matches claims the
-	// /workspaces tree and /tags paths carrying an APS (:aps:) ARN, so it must
-	// run before the S3 catch-all and is disjoint from the other /tags claimants
-	// (AppFlow, MWAA, AppSync, Batch, Kafka), which scope their claims to their
-	// own ARN markers.
+	// /workspaces/{id}/rulegroupsnamespaces/{name}).
 	if d.APS != nil {
-		srv.Register(apssrv.New(d.APS))
+		hs = append(hs, apssrv.New(d.APS))
 	}
 
-	// MSK (Kafka) uses REST-JSON path routing under the /v1/, /api/v2/, and
-	// /replication/v1/ version prefixes; its Matches predicate gates on those
-	// prefixes plus a known MSK collection root, so it must run before the S3
-	// catch-all. A bucket literally named "v1"/"api"/"replication" whose first
-	// key segment collided with an MSK root would be shadowed (documented
-	// limitation); such bucket names are not used by real workloads.
 	if d.Kafka != nil {
-		srv.Register(kafkasrv.New(d.Kafka))
+		hs = append(hs, kafkasrv.New(d.Kafka))
 	}
 
-	// Route53Resolver matches the X-Amz-Target prefix "Route53Resolver.",
-	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.Route53Resolver != nil {
-		srv.Register(route53resolversrv.New(d.Route53Resolver))
+		hs = append(hs, route53resolversrv.New(d.Route53Resolver))
 	}
 
-	// SSM Parameter Store matches the X-Amz-Target prefix "AmazonSSM.",
-	// disjoint from DynamoDB, SQS, ECR, SageMaker, Secrets Manager, EventBridge,
-	// CloudWatch Logs, and the tagging API.
 	if d.SSM != nil {
-		srv.Register(ssmsrv.New(d.SSM))
+		hs = append(hs, ssmsrv.New(d.SSM))
 	}
 
-	// EventBridge matches the X-Amz-Target prefix "AWSEvents.", disjoint from
-	// DynamoDB, SQS, ECR, SageMaker, Secrets Manager, and the tagging API.
 	if d.EventBridge != nil {
-		srv.Register(eventbridge.New(d.EventBridge, d.AccountID, d.Region))
+		hs = append(hs, eventbridge.New(d.EventBridge, d.AccountID, d.Region))
 	}
 
-	// CloudWatch Logs matches the X-Amz-Target prefix "Logs_20140328.",
-	// disjoint from DynamoDB, SQS, Secrets Manager, ECR, SageMaker, and the
-	// tagging API, so registration order relative to them is unconstrained.
 	if d.CloudWatchLogs != nil {
-		srv.Register(cloudwatchlogssrv.New(d.CloudWatchLogs))
+		hs = append(hs, cloudwatchlogssrv.New(d.CloudWatchLogs))
 	}
 
-	// Redshift sits with the other query-protocol handlers before the EC2
-	// catch-all. Its action set (CreateCluster, DescribeClusters, …) is
-	// disjoint from RDS's (CreateDBInstance, …), from IAM's (CreateUser, …),
-	// and from EC2's (RunInstances, …), so no shadowing occurs.
 	if d.Redshift != nil {
-		srv.Register(redshift.New(d.Redshift))
+		hs = append(hs, redshift.New(d.Redshift))
 	}
 
-	// ELBv2 also speaks AWS query-protocol; its action set (CreateLoadBalancer,
-	// CreateTargetGroup, CreateListener, RegisterTargets, …) is disjoint from
-	// RDS, IAM, Redshift, and EC2. It must register before the EC2 catch-all so
-	// the EC2 handler doesn't claim ELBv2 form bodies first.
 	if d.ELB != nil {
-		srv.Register(elbv2.New(d.ELB))
+		hs = append(hs, elbv2.New(d.ELB))
 	}
 
-	// ElastiCache is another AWS query-protocol handler; register before the
-	// EC2 catch-all. Its action set (CreateCacheCluster, DescribeCacheClusters,
-	// DeleteCacheCluster) is disjoint from RDS, Redshift, IAM, and EC2, so no
-	// shadowing occurs.
-	if d.ElastiCache != nil {
-		srv.Register(elasticache.New(d.ElastiCache))
-	}
-
-	// MemoryDB speaks AWS JSON 1.1 and matches on the "AmazonMemoryDB." target
-	// prefix, so its dispatch is disjoint from every query-protocol handler and
-	// registration order relative to the EC2 catch-all does not matter.
 	if d.MemoryDB != nil {
-		srv.Register(memorydbsrv.New(d.MemoryDB))
+		hs = append(hs, memorydbsrv.New(d.MemoryDB))
 	}
 
-	// Network Firewall speaks AWS JSON 1.0 and matches on the
-	// "NetworkFirewall_20201112." target prefix, so its dispatch is disjoint
-	// from every other handler.
 	if d.NetworkFirewall != nil {
-		srv.Register(networkfirewallsrv.New(d.NetworkFirewall))
+		hs = append(hs, networkfirewallsrv.New(d.NetworkFirewall))
 	}
 
-	// Keyspaces speaks AWS JSON 1.0 and matches on the "KeyspacesService." target
-	// prefix, so its dispatch is disjoint from every other handler.
 	if d.Keyspaces != nil {
-		srv.Register(keyspacessrv.New(d.Keyspaces))
+		hs = append(hs, keyspacessrv.New(d.Keyspaces))
 	}
 
-	// SNS also speaks the AWS query protocol; its action set (CreateTopic,
-	// Subscribe, Publish, …) is disjoint from RDS, Redshift, IAM, and EC2, so
-	// no shadowing occurs. Registered before the EC2 catch-all.
 	if d.SNS != nil {
-		srv.Register(sns.New(d.SNS))
+		hs = append(hs, sns.New(d.SNS))
 	}
 
-	// CloudFormation also speaks the AWS query protocol; its action set
-	// (CreateStack, DescribeStacks, …) is disjoint from RDS, Redshift, IAM, SNS,
-	// and EC2, so no shadowing occurs. Registered before the EC2 catch-all.
 	if d.CloudFormation != nil {
-		srv.Register(cloudformationsrv.New(d.CloudFormation))
+		hs = append(hs, cloudformationsrv.New(d.CloudFormation))
 	}
 
-	// STS also speaks the AWS query protocol; its action set (GetCallerIdentity,
-	// AssumeRole, GetSessionToken) is disjoint from RDS, Redshift, IAM, ELBv2,
-	// ElastiCache, SNS, and EC2, so no shadowing occurs. It has no driver, so
-	// it's gated on the STS bool. Registered before the EC2 catch-all.
-	// When EnforceAuth is on, STS records the temporary credentials it mints in a
-	// session store so the auth gate can verify signatures made with them (and
-	// reject expired sessions). Off, the store stays nil and STS returns its
-	// fixed synthetic credentials unchanged.
-	authClock := d.Clock
-	if authClock == nil {
-		authClock = config.RealClock{}
-	}
-
-	// Prefer the injected shared session store (multi-region: one store across all
-	// regions so ASIA credentials are global). Fall back to a per-server store
-	// when auth is on and none was injected: the single-server library path.
-	stsSessions := d.STSSessions
-	if stsSessions == nil && d.EnforceAuth {
-		stsSessions = stssrv.NewSessionStore(authClock)
-	}
-
-	// STS records the sessions it mints here, and EKS reads the cluster
-	// creator from it, so both see the caller the same way.
-	identities := d.Identities
-	if identities == nil {
-		identities = awsidentity.New(d.AccountID, d.IAM)
-	}
-
-	if d.STS {
+	if d.STS != nil {
 		// Pass the IAM driver so AssumeRole can enforce the target role's trust
 		// policy and existence. d.IAM may be nil (standalone STS-only), in which
 		// case AssumeRole stays permissive.
-		stsHandler := stssrv.New(d.AccountID, d.Region, d.IAM)
+		stsHandler := stssrv.New(d.AccountID, d.Region, d.IAM, d.STS)
 		stsHandler.SetIdentities(identities)
 
-		if stsSessions != nil {
-			stsHandler.SetSessions(stsSessions)
-		}
-
-		srv.Register(stsHandler)
+		hs = append(hs, stsHandler)
 	}
 
 	if d.EC2 != nil || d.VPC != nil {
-		// Clock/Region drive the EC2 handler's wire-only Reserved Instance surface
-		// (deterministic queued/active/retired timeline; region-tagged commitments
-		// and offering catalog). Its purchased reservations also implement
-		// cost.Commitments: union them with the Savings Plans source via
-		// cost.Combine for the CE reservation coverage/utilization consumer.
-		srv.Register(ec2.New(d.EC2, d.VPC, d.AccountID, ec2.WithClock(d.Clock), ec2.WithRegion(d.Region)))
+		hs = append(hs, ec2.New(d.EC2, d.VPC, d.AccountID))
 	}
 
 	if d.Lambda != nil {
@@ -1107,164 +1011,90 @@ func New(d Drivers) *server.Server {
 			lambdaOpts = append(lambdaOpts, lambda.WithObjectStore(d.S3))
 		}
 
-		srv.Register(lambda.New(d.Lambda, lambdaOpts...))
+		lambdaOpts = append(lambdaOpts, lambda.WithEnforceAuth(d.EnforceAuth), lambda.WithScope(d.AccountID, d.Region))
+
+		hs = append(hs, lambda.New(d.Lambda, lambdaOpts...))
 	}
 
-	// EKS is a REST/JSON service rooted at /clusters. It must register
-	// GuardDuty uses REST-JSON path + method routing with NO version prefix, so
-	// its Matches predicate gates on the first path segment being a known
-	// GuardDuty root (detector, admin, invitation, tags, malware-scan,
-	// malware-scans, malware-protection-plan, object-malware-scan, organization).
-	// It MUST register before S3's permissive REST catch-all. It also registers
-	// before EKS because both use the shared /tags/{ResourceArn} REST path and
-	// EKS's Matches claims every /tags request; the GuardDuty handler only claims
-	// that path for GuardDuty ARNs, so EKS (and other services') tag requests
-	// fall through to their own handlers.
+	// EKS is a REST/JSON service rooted at /clusters.
 	if d.GuardDuty != nil {
-		srv.Register(guarddutysrv.New(d.GuardDuty))
+		hs = append(hs, guarddutysrv.New(d.GuardDuty))
 	}
 
 	// API Gateway REST v1: the restJson1 control plane roots at /restapis and the
 	// data plane matches either a "{apiId}.execute-api.<...>" Host or a
-	// /restapis/{id}/{stage}/_user_request_/... path. Both are disjoint from the
-	// Lambda control plane (/2015-03-31/functions) and must register before S3's
-	// permissive REST fallback, which would otherwise claim /restapis.
+	// /restapis/{id}/{stage}/_user_request_/... path.
 	if d.APIGateway != nil {
-		srv.Register(apigatewaysrv.New(d.APIGateway))
+		hs = append(hs, apigatewaysrv.New(d.APIGateway))
 	}
 
 	// API Gateway v2 (HTTP/WebSocket APIs): the restJson1 control plane roots at
-	// /v2/apis (Api/Route/Integration/Stage). Its /v2/apis prefix is disjoint
-	// from API Gateway REST v1's /restapis, so it never shadows v1; it must
-	// register before S3's permissive REST fallback, which would otherwise claim
-	// /v2/apis as a bucket path.
+	// /v2/apis (Api/Route/Integration/Stage).
 	if d.APIGatewayV2 != nil {
-		srv.Register(apigatewayv2srv.New(d.APIGatewayV2))
-	}
-
-	// bedrock-agent-runtime (InvokeAgent / Retrieve / RetrieveAndGenerate) shares
-	// the /agents and /knowledgebases roots with the bedrock-agent control plane,
-	// but matches only the runtime suffixes (/text, /retrieve) and
-	// /retrieveAndGenerate. It MUST register before the control-plane handler so
-	// its more specific Matches wins for those paths, and both before S3.
-	if d.BedrockAgentRuntime != nil {
-		srv.Register(bedrockagentruntime.New(d.BedrockAgentRuntime))
+		hs = append(hs, apigatewayv2srv.New(d.APIGatewayV2))
 	}
 
 	// bedrock-agent control plane: agents, knowledge bases, data sources, flows,
 	// prompts. REST/JSON rooted at /agents, /knowledgebases, /flows, /prompts,
-	// plus the shared /tags/{resourceArn} path for bedrock-agent ARNs only. It
-	// registers before EKS, whose Matches claims every /tags request, and
-	// before S3's permissive REST fallback.
+	// plus the shared /tags/{resourceArn} path for bedrock-agent ARNs only.
 	if d.BedrockAgent != nil {
-		srv.Register(bedrockagent.New(d.BedrockAgent))
+		hs = append(hs, bedrockagent.New(d.BedrockAgent))
 	}
 
-	// before S3 because S3 is the permissive REST fallback that would
-	// otherwise claim the same path. EKS's Matches predicate is rooted
-	// at /clusters specifically so it doesn't shadow other REST URLs.
+	// Resource Explorer 2 uses REST-JSON with fixed top-level paths (/CreateView,
+	// /Search, etc.) plus the shared /tags/{ResourceArn} path for its own ARNs.
+	if d.ResourceExplorer != nil {
+		hs = append(hs, resourceexplorer2.New(d.ResourceExplorer))
+	}
+
 	if d.EKS != nil {
 		eksHandler := eks.New(d.EKS)
 		eksHandler.SetIdentities(identities)
-		srv.Register(eksHandler)
+		hs = append(hs, eksHandler)
 	}
 
 	// Bedrock is a REST/JSON service rooted at /foundation-models,
 	// /model-customization-jobs, /custom-models, and /model/{id}/{invoke,
-	// converse}. It must register before S3 because S3 is the permissive
-	// REST fallback that would otherwise claim those paths.
+	// converse}.
 	if d.Bedrock != nil {
-		srv.Register(bedrock.New(d.Bedrock))
+		hs = append(hs, bedrock.New(d.Bedrock))
 	}
 
-	// SageMaker control plane matches the X-Amz-Target prefix "SageMaker."
-	// (disjoint from DynamoDB/SQS/Resource-Groups-Tagging), and the runtime
-	// matches /endpoints/{name}/invocations. The runtime path must register
-	// before S3's permissive REST fallback.
 	if d.SageMaker != nil {
-		srv.Register(sagemakersrv.New(d.SageMaker))
+		hs = append(hs, sagemakersrv.New(d.SageMaker))
 	}
 
-	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from
-	// every other AWS path. Registered before S3's REST fallback.
-	if d.K8sAPI != nil {
-		srv.Register(d.K8sAPI)
-	}
-
-	// Resource Explorer 2 uses REST-JSON with fixed top-level paths
-	// (/CreateView, /Search, etc.). Must register before S3's catch-all.
-	if d.ResourceDiscovery != nil {
-		// Prefer the cross-region aggregator when the mux injected one (so Search
-		// spans every live region); otherwise query the per-region engine.
-		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
-		if d.ResourceExplorerLister != nil {
-			rxLister = d.ResourceExplorerLister
-		}
-
-		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
-	}
-
-	// Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone, its own
-	// path space, disjoint from every other AWS handler. It must register
-	// before S3 because S3 is the permissive REST fallback that would otherwise
-	// claim those paths.
 	if d.Route53 != nil {
-		srv.Register(route53.New(d.Route53))
+		hs = append(hs, route53.New(d.Route53))
 	}
 
-	// CloudFront is a REST/XML service rooted at /2020-05-31/distribution and
-	// /2020-05-31/tagging, its own path space, disjoint from every other AWS
-	// handler. It must register before S3 because S3 is the permissive REST
-	// fallback that would otherwise claim those paths.
 	if d.CloudFront != nil {
-		srv.Register(cloudfrontsrv.New(d.CloudFront))
+		hs = append(hs, cloudfrontsrv.New(d.CloudFront))
 	}
 
 	if d.S3 != nil {
-		srv.Register(s3.New(d.S3))
+		// S3 Control tagging shares the bucket driver.
+		hs = append(hs, s3control.New(d.S3))
+		hs = append(hs, s3.New(d.S3))
 	}
 
-	// When the CloudTrail backend can record events, observe every served
-	// request and log a management event so LookupEvents reflects real API
-	// activity. This is the one cross-service hook CloudTrail needs.
-	if rec, ok := d.CloudTrail.(cloudtraildriver.EventRecorder); ok {
-		srv.SetObserver(func(r *http.Request) { recordManagementEvent(rec, r) })
-	}
-
-	// Region awareness always runs; SigV4 authentication is opt-in. Both are
-	// pre-dispatch concerns, so they are composed into one hook: the region
-	// stamper first rewrites the request context with the caller's region (from
-	// the SigV4 credential scope), then the auth gate, when enabled, runs on
-	// that rewritten request. The region stamper does not depend on auth being
-	// on, and adds no request-path change beyond a context value.
-	var authGate func(http.ResponseWriter, *http.Request) (*http.Request, bool)
-	if d.EnforceAuth {
-		authGate = newAuthGate(d.IAM, d.AccountID, stsSessions, authClock)
-	}
-
-	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
-
-	return srv
+	return hs
 }
 
-// composePreDispatch chains pre-dispatch hooks left to right: each may rewrite
-// the request (the next hook sees the rewrite) and any may stop dispatch. Nil
-// hooks are skipped, so an absent auth gate adds nothing.
-func composePreDispatch(
-	hooks ...func(http.ResponseWriter, *http.Request) (*http.Request, bool),
-) func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
-	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		for _, hook := range hooks {
-			if hook == nil {
-				continue
-			}
-
-			var proceed bool
-			if r, proceed = hook(w, r); !proceed {
-				return r, false
-			}
-		}
-
-		return r, true
+// serverScope is the account, region and partition the gate authorizes in.
+// It comes from the server's own configuration, never from the request.
+func serverScope(d *Drivers) awsauthz.Scope {
+	region := d.Region
+	if region == "" {
+		region = defaultScopeRegion
 	}
+
+	return awsauthz.Scope{AccountID: d.AccountID, Region: region, Partition: "aws"}
 }
+
+// defaultScopeRegion is the region assumed when Drivers names none, matching
+// the STS handler's default.
+const defaultScopeRegion = "us-east-1"
+
+// cloudName names the cloud in the gates and in callers.
+const cloudName = "aws"

@@ -12,6 +12,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -22,8 +23,8 @@ const altZone = "europe-west1-b"
 func newInstancesEnv(t *testing.T) (*gcpcompute.InstancesClient, *httptest.Server, context.Context) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -350,13 +351,17 @@ func TestSDKGCEInstanceDuplicateInsertConflict(t *testing.T) {
 // TestSDKGCEInstanceNetworkSelfLinks covers finding #8: networkInterfaces echo
 // fully-qualified network + subnetwork self-links.
 func TestSDKGCEInstanceNetworkSelfLinks(t *testing.T) {
-	client, _, _ := newInstancesEnv(t)
+	ts := newGCPServerWithNet(t)
+	client := newSDKInstancesClient(t, ts)
+
+	// The instance leases its IP in the subnetwork, which must exist.
+	createSubnet(t, ts, "my-net", "my-subnet", "10.9.0.0/24")
 
 	mustInsert(t, client, testZone, &computepb.Instance{
 		Name:        ptrStr("net-vm"),
 		MachineType: ptrStr("zones/" + testZone + "/machineTypes/n1-standard-1"),
 		NetworkInterfaces: []*computepb.NetworkInterface{{
-			Network:    ptrStr("global/networks/default"),
+			Network:    ptrStr("global/networks/my-net"),
 			Subnetwork: ptrStr("regions/us-central1/subnetworks/my-subnet"),
 		}},
 	})
@@ -366,8 +371,8 @@ func TestSDKGCEInstanceNetworkSelfLinks(t *testing.T) {
 		t.Fatal("no networkInterfaces")
 	}
 
-	if !strings.HasSuffix(nics[0].GetNetwork(), "/global/networks/default") {
-		t.Errorf("network=%q want fully-qualified .../global/networks/default", nics[0].GetNetwork())
+	if !strings.HasSuffix(nics[0].GetNetwork(), "/global/networks/my-net") {
+		t.Errorf("network=%q want fully-qualified .../global/networks/my-net", nics[0].GetNetwork())
 	}
 
 	if !strings.HasSuffix(nics[0].GetSubnetwork(), "/regions/us-central1/subnetworks/my-subnet") {
@@ -418,8 +423,9 @@ func TestSDKGCEInstanceDefaults(t *testing.T) {
 		t.Error("scheduling nil")
 	}
 
-	if len(got.GetServiceAccounts()) == 0 {
-		t.Error("serviceAccounts empty")
+	// The compute API attaches no default service account.
+	if len(got.GetServiceAccounts()) != 0 {
+		t.Errorf("serviceAccounts=%v want none", got.GetServiceAccounts())
 	}
 
 	if got.GetShieldedInstanceConfig() == nil {
@@ -502,8 +508,8 @@ func TestGCEInstanceListFilterAndPagination(t *testing.T) {
 }
 
 // TestGCEInstanceListFilterLabelsAndUnknownField covers BUG3: a "labels.<k>=<v>"
-// filter returns only the matching instances, and a filter naming a field the
-// emulator does not model matches everything (never silently excludes all).
+// filter returns only the matching instances, and a field the instance does
+// not carry is unset: = matches none of them and != matches all of them.
 func TestGCEInstanceListFilterLabelsAndUnknownField(t *testing.T) {
 	client, _, ctx := newInstancesEnv(t)
 
@@ -523,12 +529,18 @@ func TestGCEInstanceListFilterLabelsAndUnknownField(t *testing.T) {
 		t.Errorf("labels.env=prod returned %v, want [prod-vm]", prod)
 	}
 
-	// An unrecognized field must match everything, not exclude all.
-	all := listNames(t, client.List(ctx, &computepb.ListInstancesRequest{
+	none := listNames(t, client.List(ctx, &computepb.ListInstancesRequest{
 		Project: testProject, Zone: testZone, Filter: ptrStr("someUnknownField=whatever"),
 	}))
+	if len(none) != 0 {
+		t.Errorf("unset-field = filter returned %v, want none", none)
+	}
+
+	all := listNames(t, client.List(ctx, &computepb.ListInstancesRequest{
+		Project: testProject, Zone: testZone, Filter: ptrStr("someUnknownField != whatever"),
+	}))
 	if len(all) != 2 {
-		t.Errorf("unknown-field filter returned %v, want both instances", all)
+		t.Errorf("unset-field != filter returned %v, want both instances", all)
 	}
 }
 

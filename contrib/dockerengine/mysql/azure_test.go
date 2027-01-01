@@ -11,12 +11,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mysql/armmysqlflexibleservers"
 	_ "github.com/go-sql-driver/mysql"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/mysql"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/mysql"
 )
 
 // TestAzureMySQLFlexE2E runs the real-user flow against Azure Database for MySQL
@@ -25,9 +25,7 @@ import (
 // administrator credentials on the fixed port 3306, run SQL, then delete, all
 // against CloudEmu backed by a real MySQL container (no cloud account).
 func TestAzureMySQLFlexE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	// Default engine port (3306): the port Azure MySQL clients always use, so the
 	// FQDN alone is enough to connect.
@@ -51,6 +49,8 @@ func TestAzureMySQLFlexE2E(t *testing.T) {
 		user   = "myadmin"
 		pass   = "Sup3rs3cret1"
 	)
+
+	dtest.CreateResourceGroup(t, ts, "sub-1", rg)
 
 	// 1. Create the server, like `az mysql flexible-server create`.
 	createPoller, err := client.BeginCreate(ctx, rg, server, armmysqlflexibleservers.Server{

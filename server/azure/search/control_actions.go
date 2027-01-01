@@ -17,6 +17,7 @@ var actionMethods = map[string]string{
 	subListQuery:   http.MethodPost,
 	subCreateQuery: http.MethodPost,
 	subDeleteQuery: http.MethodDelete,
+	subUpgrade:     http.MethodPost,
 }
 
 // serveServiceAction handles the key verbs under a service.
@@ -59,8 +60,17 @@ func (h *ControlHandler) serveServiceAction(w http.ResponseWriter, r *http.Reque
 		}
 
 		azurearm.WriteJSON(w, http.StatusOK, map[string]any{})
+	case subUpgrade:
+		if rp.SubResourceName != "" {
+			azurearm.WriteUnknownType(w, r, rp)
+
+			return
+		}
+
+		s, err := h.svc.UpgradeService(r.Context(), rg, name)
+		writeRes(w, serviceJSON, s, err)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown action: "+rp.SubResource)
+		azurearm.WriteUnknownType(w, r, rp)
 	}
 }
 
@@ -97,7 +107,7 @@ func sharedLinkJSON(l *srchdriver.SharedPrivateLink) map[string]any {
 	return map[string]any{
 		"id": l.ID, "name": l.Name, "type": searchProvider + "/searchServices/sharedPrivateLinkResources",
 		"properties": map[string]any{
-			"groupId": l.GroupID, "privateLinkResourceId": l.PrivateLinkID,
+			fieldGroupID: l.GroupID, "privateLinkResourceId": l.PrivateLinkID,
 			"status": l.Status, "provisioningState": l.ProvisioningState,
 		},
 	}
@@ -157,11 +167,13 @@ func (h *ControlHandler) serveSharedLink(w http.ResponseWriter, r *http.Request,
 			return
 		}
 
-		azurearm.WriteJSON(w, http.StatusOK, map[string]any{})
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeMethodNotAllowed(w)
 	}
 }
+
+const fieldDescription = "description"
 
 func pecJSON(c *srchdriver.PrivateEndpointConnection) map[string]any {
 	return map[string]any{
@@ -169,7 +181,7 @@ func pecJSON(c *srchdriver.PrivateEndpointConnection) map[string]any {
 		"properties": map[string]any{
 			"provisioningState": c.ProvisioningState,
 			"privateLinkServiceConnectionState": map[string]any{
-				"status": c.Status, "description": c.Description,
+				"status": c.Status, fieldDescription: c.Description,
 			},
 		},
 	}
@@ -209,7 +221,8 @@ func (h *ControlHandler) servePEC(w http.ResponseWriter, r *http.Request, rp *az
 		var body struct {
 			Properties struct {
 				State struct {
-					Status string `json:"status"`
+					Status      string `json:"status"`
+					Description string `json:"description"`
 				} `json:"privateLinkServiceConnectionState"`
 			} `json:"properties"`
 		}
@@ -218,7 +231,10 @@ func (h *ControlHandler) servePEC(w http.ResponseWriter, r *http.Request, rp *az
 			return
 		}
 
-		c, err := h.svc.PutPrivateEndpointConnection(r.Context(), rg, name, conn, body.Properties.State.Status)
+		c, err := h.svc.UpsertPrivateEndpointConnection(r.Context(), rg, name, conn, srchdriver.PrivateEndpointConnectionConfig{
+			Status:      body.Properties.State.Status,
+			Description: body.Properties.State.Description,
+		})
 		writeRes(w, pecJSON, c, err)
 	case http.MethodGet:
 		c, err := h.svc.GetPrivateEndpointConnection(r.Context(), rg, name, conn)

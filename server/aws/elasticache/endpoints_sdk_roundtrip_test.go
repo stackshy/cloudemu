@@ -140,3 +140,42 @@ func TestSDKMemcachedEndpoints(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKShowCacheNodeInfo verifies the DescribeCacheClusters response flag.
+func TestSDKShowCacheNodeInfo(t *testing.T) {
+	for _, engine := range []string{"redis", "memcached"} {
+		t.Run(engine, func(t *testing.T) {
+			client := newSDKClient(t)
+			ctx := context.Background()
+			_, err := client.CreateCacheCluster(ctx, &awselasticache.CreateCacheClusterInput{
+				CacheClusterId: aws.String("flag"), Engine: aws.String(engine),
+				CacheNodeType: aws.String("cache.t3.micro"), NumCacheNodes: aws.Int32(1),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []*string{aws.String("flag"), nil} {
+				for _, flag := range []*bool{nil, aws.Bool(false), aws.Bool(true)} {
+					got, err := client.DescribeCacheClusters(ctx, &awselasticache.DescribeCacheClustersInput{CacheClusterId: id, ShowCacheNodeInfo: flag})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if len(got.CacheClusters) != 1 {
+						t.Fatalf("clusters = %d", len(got.CacheClusters))
+					}
+					c := got.CacheClusters[0]
+					if !aws.ToBool(flag) {
+						if c.CacheNodes != nil {
+							t.Errorf("flag %v: CacheNodes must be nil", flag)
+						}
+					} else if len(c.CacheNodes) != 1 || c.CacheNodes[0].Endpoint == nil || aws.ToString(c.CacheNodes[0].Endpoint.Address) == "" || aws.ToInt32(c.CacheNodes[0].Endpoint.Port) == 0 {
+						t.Errorf("missing node endpoint: %+v", c.CacheNodes)
+					}
+					if engine == "memcached" && c.ConfigurationEndpoint == nil {
+						t.Error("missing configuration endpoint")
+					}
+				}
+			}
+		})
+	}
+}

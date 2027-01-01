@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
@@ -142,12 +144,12 @@ func TestUpdateDataCatalogKeepsAndReplaces(t *testing.T) {
 	}
 
 	err = m.UpdateDataCatalog(ctx, driver.UpdateDataCatalogInput{
-		Name: "lam", Type: "LAMBDA", Parameters: map[string]string{"metadata-function": "m", "record-function": "r"},
+		Name: "lam", Type: "LAMBDA", Parameters: map[string]string{"metadata-function": testLambdaARN, "record-function": testLambdaARN},
 	})
 	requireNoError(t, err, "update parameters")
 
 	dc, _ = m.GetDataCatalog(ctx, "lam")
-	if dc.Description != "two" || dc.Parameters["function"] != "" || dc.Parameters["record-function"] != "r" {
+	if dc.Description != "two" || dc.Parameters["function"] != "" || dc.Parameters["record-function"] != testLambdaARN {
 		t.Fatalf("after parameter update = %+v", dc)
 	}
 
@@ -320,7 +322,7 @@ func TestDataCatalogSnapshotRoundTrip(t *testing.T) {
 	})
 	requireNoError(t, err, "create")
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "snapshot")
 
 	fresh := newMock(t)

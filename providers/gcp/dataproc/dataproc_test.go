@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataproc/driver"
 )
 
@@ -15,7 +16,7 @@ func newMock(t *testing.T) *Mock {
 
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithClock(fc), config.WithProjectID("proj")))
+	return New(config.NewOptions(config.WithClock(fc), config.WithProjectID("proj")), operations.New(fc, operations.Limits{}))
 }
 
 func createCfg() *dpdriver.CreateClusterConfig {
@@ -295,16 +296,12 @@ func TestGetOperationRecorded(t *testing.T) {
 	}
 }
 
-func TestGetOperationUnknownIsDone(t *testing.T) {
+func TestGetOperationUnknownIsNotFound(t *testing.T) {
 	m := newMock(t)
 
 	got, err := m.GetOperation(context.Background(), "projects/proj/regions/us-central1/operations/none")
-	if err != nil {
-		t.Fatalf("GetOperation: %v", err)
-	}
-
-	if !got.Done {
-		t.Fatalf("unknown op should report done")
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("GetOperation unknown: want NotFound, got op=%+v err=%v", got, err)
 	}
 }
 

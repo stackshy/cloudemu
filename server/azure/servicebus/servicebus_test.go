@@ -237,21 +237,42 @@ func TestDataPlaneSendReceive(t *testing.T) {
 }
 
 // TestDataPlaneUnknownFlatEntityDeclined confirms the Service Bus handler does
-// NOT claim a flat "/{entity}/messages" request for an entity it holds no queue
+// NOT claim a bare "/{entity}/messages" request for an entity it holds no queue
 // or topic for. That shape is shared with Azure Queue Storage's azqueue SDK, so
-// Service Bus must decline unknown entities and let the Queue Storage handler
-// serve them. With only Service Bus registered here, a declined request reaches
-// no handler and returns 501; in the full server it falls through to Queue
-// Storage. (A genuinely-addressed Service Bus miss still 404s; see
-// TestDataPlaneSubscriptionNotFound for the subscription path.)
+// Service Bus must decline it and let the Queue Storage handler serve it. With
+// only Service Bus registered here, a declined request reaches no handler and
+// returns 501.
 func TestDataPlaneUnknownFlatEntityDeclined(t *testing.T) {
 	srv, _ := newTestServer(t)
 	seedNamespace(t, srv)
 
-	resp := doRequest(t, srv, http.MethodPost, "/"+nsName+"/no-such/messages", "x")
+	resp := doRequest(t, srv, http.MethodPost, "/no-such/messages", "x")
 	if resp.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("send to unknown flat entity = %d, want 501 (Service Bus must decline so Queue Storage can serve it)",
+		t.Fatalf("send to unknown bare entity = %d, want 501 (Service Bus must decline so Queue Storage can serve it)",
 			resp.StatusCode)
+	}
+}
+
+// TestDataPlaneUnknownEntityInNamespace404 covers a send to an entity missing
+// from a namespace this handler holds: Service Bus answers 404 with its XML
+// error body instead of letting the request fall through to blob storage.
+func TestDataPlaneUnknownEntityInNamespace404(t *testing.T) {
+	srv, _ := newTestServer(t)
+	seedNamespace(t, srv)
+
+	resp := doRequest(t, srv, http.MethodPost, "/"+nsName+"/no-such/messages", "x")
+	body := readBody(t, resp)
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("send to unknown entity = %d %s, want 404", resp.StatusCode, body)
+	}
+
+	if !strings.Contains(body, "<Code>404</Code>") || !strings.Contains(body, "sb://"+nsName+".servicebus.windows.net/no-such") {
+		t.Fatalf("404 body = %s, want Service Bus XML error naming the entity", body)
+	}
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/xml") {
+		t.Fatalf("Content-Type = %q, want application/xml", ct)
 	}
 }
 
@@ -268,7 +289,12 @@ func doRequest(t *testing.T, srv *httptest.Server, method, path, body string, he
 		rdr = strings.NewReader(body)
 	}
 
-	req, _ := http.NewRequestWithContext(context.Background(), method, srv.URL+path, rdr)
+	target := path
+	if !strings.HasPrefix(path, "http://") && !strings.HasPrefix(path, "https://") {
+		target = srv.URL + path
+	}
+
+	req, _ := http.NewRequestWithContext(context.Background(), method, target, rdr)
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -276,6 +302,10 @@ func doRequest(t *testing.T, srv *httptest.Server, method, path, body string, he
 	for _, hs := range headers {
 		for k, v := range hs {
 			req.Header.Set(k, v)
+
+			if k == "Host" {
+				req.Host = v
+			}
 		}
 	}
 

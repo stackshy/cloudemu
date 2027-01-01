@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -36,10 +37,39 @@ type VisibilityNetwork struct {
 	NetworkURL string
 }
 
+// ForwardingTarget is one forwarding target of a GCP Cloud DNS private zone
+// (forwardingConfig.targetNameServers[]). Other providers leave it unused.
+type ForwardingTarget struct {
+	IPv4Address    string
+	ForwardingPath string // "" | "default" | "private"
+}
+
+// ForwardingConfig is the GCP Cloud DNS private-zone forwarding configuration.
+// Other providers leave it nil.
+type ForwardingConfig struct {
+	TargetNameServers []ForwardingTarget
+}
+
+// PeeringConfig is the GCP Cloud DNS private-zone peering configuration: the
+// network whose DNS records the zone resolves against. Other providers leave it
+// nil.
+type PeeringConfig struct {
+	TargetNetworkURL string
+}
+
+// CloudLoggingConfig is the GCP Cloud DNS zone query-logging configuration.
+// Other providers leave it nil.
+type CloudLoggingConfig struct {
+	EnableLogging bool
+}
+
 // ZoneConfig describes a DNS zone to create.
 type ZoneConfig struct {
 	Name    string
 	Private bool
+	// DNSName is the GCP Cloud DNS suffix of the zone ("example.com."), whose
+	// Name is only a label. Other providers leave it empty.
+	DNSName string
 	Tags    map[string]string
 	// CallerReference is the AWS Route 53 caller-supplied idempotency token,
 	// persisted and returned verbatim on Get/List. Other providers leave it
@@ -58,9 +88,17 @@ type ZoneConfig struct {
 	// DNSSECConfig is the GCP Cloud DNS DNSSEC configuration to apply. Other
 	// providers leave it nil.
 	DNSSECConfig *DNSSECConfig
+	// ReplaceDNSSEC makes UpdateZone replace the stored DNSSECConfig: a field
+	// left out gets the Cloud DNS default. Without it the field is kept.
+	ReplaceDNSSEC bool
 	// VisibilityNetworks are the VPC networks a GCP Cloud DNS private zone is
 	// visible to. Other providers leave it nil.
 	VisibilityNetworks []VisibilityNetwork
+	// ForwardingConfig, PeeringConfig and CloudLoggingConfig are the GCP Cloud
+	// DNS private-zone settings. Other providers leave them nil.
+	ForwardingConfig   *ForwardingConfig
+	PeeringConfig      *PeeringConfig
+	CloudLoggingConfig *CloudLoggingConfig
 }
 
 // ZoneInfo describes a DNS zone.
@@ -70,6 +108,9 @@ type ZoneInfo struct {
 	Private     bool
 	RecordCount int
 	Tags        map[string]string
+	// DNSName is the GCP Cloud DNS suffix of the zone. Other providers leave it
+	// empty and use Name.
+	DNSName string
 	// CallerReference is the AWS Route 53 caller-supplied idempotency token as
 	// stored on create. Other providers leave it empty.
 	CallerReference string
@@ -88,6 +129,14 @@ type ZoneInfo struct {
 	// VisibilityNetworks are the VPC networks a GCP Cloud DNS private zone is
 	// visible to. Other providers leave it nil.
 	VisibilityNetworks []VisibilityNetwork
+	// ForwardingConfig, PeeringConfig and CloudLoggingConfig are the GCP Cloud
+	// DNS private-zone settings. Other providers leave them nil.
+	ForwardingConfig   *ForwardingConfig
+	PeeringConfig      *PeeringConfig
+	CloudLoggingConfig *CloudLoggingConfig
+	// CreatedAt is the GCP Cloud DNS creationTime, stamped by the provider.
+	// Other providers leave it zero.
+	CreatedAt time.Time
 }
 
 // AliasTarget describes an AWS Route 53 alias target (an A/AAAA record that
@@ -143,6 +192,9 @@ type RecordConfig struct {
 	// SOA reads back the edited values. Nil for non-SOA records and for the
 	// auto-created apex SOA (which reads back platform defaults).
 	SOA *SOARecord
+	// RoutingPolicy is the GCP Cloud DNS routing policy of a record set that
+	// has no static Values. Other providers ignore it.
+	RoutingPolicy *RoutingPolicy
 }
 
 // RecordInfo describes a DNS record.
@@ -164,6 +216,8 @@ type RecordInfo struct {
 	// SOA carries the editable Azure SOA timing fields as stored. Nil for
 	// non-SOA records and for the auto-created apex SOA.
 	SOA *SOARecord
+	// RoutingPolicy is the GCP Cloud DNS routing policy, nil otherwise.
+	RoutingPolicy *RoutingPolicy
 	// ETag is the Azure DNS record set's current entity tag, minted fresh on
 	// every create/update so an If-Match/If-None-Match precondition on a later
 	// write has something to compare against. Other providers leave it empty.
@@ -199,6 +253,16 @@ type HealthCheckConfig struct {
 	// InsufficientDataHealthStatus is the status a CLOUDWATCH_METRIC check
 	// reports while its alarm has too little data.
 	InsufficientDataHealthStatus string
+	// CallerReference is the caller's own name for the create request.
+	CallerReference string
+	// MeasureLatency asks for latency graphs of an endpoint check.
+	MeasureLatency *bool
+	// EnableSNI sends the host name in the TLS handshake of an HTTPS check.
+	EnableSNI *bool
+	// Disabled stops the check's requests and counts it as healthy.
+	Disabled *bool
+	// Regions are the regions an endpoint check probes from.
+	Regions []string
 }
 
 // HealthCheckAlarm identifies a CloudWatch alarm by region and name.
@@ -226,9 +290,23 @@ type HealthCheckInfo struct {
 	ChildHealthChecks            []string
 	AlarmIdentifier              *HealthCheckAlarm
 	InsufficientDataHealthStatus string
+	CallerReference              string
+	MeasureLatency               bool
+	EnableSNI                    bool
+	Disabled                     bool
+	Regions                      []string
+}
+
+// ChangeInfo is a Route 53 change: its id, status and submit time.
+type ChangeInfo struct {
+	ID          string
+	Status      string
+	SubmittedAt time.Time
 }
 
 // DNS is the interface that DNS provider implementations must satisfy.
+//
+//cloudemu:primary
 type DNS interface {
 	CreateZone(ctx context.Context, config ZoneConfig) (*ZoneInfo, error)
 	DeleteZone(ctx context.Context, id string) error

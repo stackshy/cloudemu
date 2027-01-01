@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -30,13 +29,7 @@ func newECRClientWithClock(t *testing.T, clock config.Clock) *awsecr.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsecr.NewFromConfig(cfg, func(o *awsecr.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -83,8 +76,8 @@ func TestSDKECRLifecyclePolicyPreviewCountRule(t *testing.T) {
 		t.Fatalf("StartLifecyclePolicyPreview: %v", err)
 	}
 
-	if start.Status != ecrtypes.LifecyclePolicyPreviewStatusComplete {
-		t.Fatalf("Start status = %v, want COMPLETE", start.Status)
+	if start.Status != ecrtypes.LifecyclePolicyPreviewStatusInProgress {
+		t.Fatalf("Start status = %v, want IN_PROGRESS", start.Status)
 	}
 
 	got, err := client.GetLifecyclePolicyPreview(ctx, &awsecr.GetLifecyclePolicyPreviewInput{

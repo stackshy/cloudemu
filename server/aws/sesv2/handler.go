@@ -5,7 +5,7 @@
 // against an in-memory driver.
 //
 // SES v2 uses path + HTTP-method routing under a fixed API-version prefix
-// (/v2/email/...). Matches claims only that prefix, so it never shadows the S3
+// (/v2/email/...). The route claims only that prefix, so it never shadows the S3
 // catch-all; ServeHTTP dispatches on the path shape below the prefix.
 package sesv2
 
@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
@@ -75,10 +77,18 @@ func New(d driver.SESV2) *Handler {
 	return &Handler{ses: d}
 }
 
-// Matches claims requests under the SES v2 API-version prefix whose first
-// segment is a known SES collection root. The version prefix makes this
-// unambiguous with the S3 catch-all (no real bucket path begins with /v2/email/).
-func (h *Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "ses"
+
+// Routes declares the SES v2 REST API, every path under /v2/email/.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: h.claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -177,3 +187,7 @@ func splitPath(p string) []string {
 
 	return out
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

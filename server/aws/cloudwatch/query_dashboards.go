@@ -11,16 +11,19 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 func (h *Handler) queryPutDashboard(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "dashboards not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
-	if err := store.PutDashboard(r.Context(), r.Form.Get("DashboardName"), r.Form.Get("DashboardBody")); err != nil {
+	if err := putDashboardCore(r.Context(), store, r.Form.Get("DashboardName"), r.Form.Get("DashboardBody")); err != nil {
 		writeQueryDriverErr(w, err)
 		return
 	}
@@ -29,9 +32,9 @@ func (h *Handler) queryPutDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryGetDashboard(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "dashboards not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
@@ -49,9 +52,9 @@ func (h *Handler) queryGetDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryListDashboards(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "dashboards not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
@@ -89,9 +92,9 @@ func (h *Handler) queryListDashboards(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryDeleteDashboards(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "dashboards not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 

@@ -3,17 +3,19 @@ package s3_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -26,15 +28,7 @@ func newSDKClient(t *testing.T) *awss3.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awss3.NewFromConfig(cfg, func(o *awss3.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -517,6 +511,37 @@ func TestSDKDeleteObjects(t *testing.T) {
 	}
 }
 
+// A version-id of "null" deletes the object through the server too. The handler
+// reports success for a missing version, so HeadObject proves the delete.
+func TestSDKDeleteObjectsNullVersion(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+	mustCreateBucket(t, client, "nullver")
+
+	if _, err := client.PutObject(ctx, &awss3.PutObjectInput{
+		Bucket: aws.String("nullver"), Key: aws.String("k"), Body: bytes.NewReader([]byte("x")),
+	}); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+	out, err := client.DeleteObjects(ctx, &awss3.DeleteObjectsInput{
+		Bucket: aws.String("nullver"),
+		Delete: &types.Delete{Objects: []types.ObjectIdentifier{
+			{Key: aws.String("k"), VersionId: aws.String("null")},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("DeleteObjects: %v", err)
+	}
+	if len(out.Errors) != 0 {
+		t.Fatalf("Errors = %+v, want none", out.Errors)
+	}
+	if _, err := client.HeadObject(ctx, &awss3.HeadObjectInput{
+		Bucket: aws.String("nullver"), Key: aws.String("k"),
+	}); err == nil {
+		t.Fatal("object is still there")
+	}
+}
+
 // TestSDKObjectAclNoDataLoss covers the data-loss bug: PutObjectAcl must NOT
 // overwrite the object, and GetObjectAcl must return an ACL doc (not the bytes).
 func TestSDKObjectAclNoDataLoss(t *testing.T) {
@@ -552,5 +577,36 @@ func TestSDKObjectAclNoDataLoss(t *testing.T) {
 	}
 	if acl.Owner == nil || len(acl.Grants) == 0 {
 		t.Fatalf("GetObjectAcl returned no owner/grants: %+v", acl)
+	}
+}
+
+// requireAPIError asserts err is an S3 error with the given HTTP status and code.
+func requireAPIError(t *testing.T, err error, status int, code string) {
+	t.Helper()
+
+	var re *awshttp.ResponseError
+	if !errors.As(err, &re) {
+		t.Fatalf("err = %v (%T), want an HTTP response error", err, err)
+	}
+
+	if re.HTTPStatusCode() != status {
+		t.Fatalf("status = %d, want %d (err %v)", re.HTTPStatusCode(), status, err)
+	}
+
+	var ae smithy.APIError
+	if !errors.As(err, &ae) || ae.ErrorCode() != code {
+		t.Fatalf("error code = %v, want %s", err, code)
+	}
+}
+
+// requireNoObject asserts bucket/key does not exist.
+func requireNoObject(t *testing.T, client *awss3.Client, bucket, key string) {
+	t.Helper()
+
+	_, err := client.HeadObject(context.Background(), &awss3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+
+	var re *awshttp.ResponseError
+	if !errors.As(err, &re) || re.HTTPStatusCode() != 404 {
+		t.Fatalf("HeadObject(%s/%s) = %v, want 404", bucket, key, err)
 	}
 }

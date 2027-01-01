@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -38,7 +39,10 @@ func (m *Mock) CreateInvalidation(
 	m.invalidations[distributionID][inv.ID] = inv
 	m.invMu.Unlock()
 
-	return cloneInvalidation(&inv), nil
+	m.invSettle.Begin(invKey(distributionID, inv.ID), driver.InvalidationInProgress, inv.CreateTime,
+		m.settleFor(settle.DefaultInvalidationSettle))
+
+	return m.observeInvalidation(distributionID, &inv), nil
 }
 
 // GetInvalidation returns a distribution's invalidation by id.
@@ -55,7 +59,7 @@ func (m *Mock) GetInvalidation(_ context.Context, distributionID, invalidationID
 		return nil, driver.ErrNoSuchInvalidation
 	}
 
-	return cloneInvalidation(&inv), nil
+	return m.observeInvalidation(distributionID, &inv), nil
 }
 
 // ListInvalidations returns a distribution's invalidations, newest first.
@@ -72,7 +76,7 @@ func (m *Mock) ListInvalidations(_ context.Context, distributionID string) ([]dr
 
 	for k := range byID {
 		inv := byID[k]
-		out = append(out, *cloneInvalidation(&inv))
+		out = append(out, *m.observeInvalidation(distributionID, &inv))
 	}
 
 	// Deterministic order: most recent first, ties broken by id.
@@ -85,6 +89,18 @@ func (m *Mock) ListInvalidations(_ context.Context, distributionID string) ([]dr
 	})
 
 	return out, nil
+}
+
+func invKey(distributionID, invalidationID string) string {
+	return distributionID + "/" + invalidationID
+}
+
+// observeInvalidation returns a copy of inv with the status a read sees right now.
+func (m *Mock) observeInvalidation(distributionID string, inv *driver.Invalidation) *driver.Invalidation {
+	cp := cloneInvalidation(inv)
+	cp.Status = m.invSettle.State(invKey(distributionID, inv.ID), m.now(), driver.InvalidationCompleted)
+
+	return cp
 }
 
 func cloneInvalidation(inv *driver.Invalidation) *driver.Invalidation {

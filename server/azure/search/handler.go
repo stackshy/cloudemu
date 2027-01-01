@@ -11,22 +11,40 @@ package search
 
 import (
 	"net/http"
+	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
 
 const searchProvider = "Microsoft.Search"
 
-// Account sub-resource collections under a search service.
+// Account sub-resource collections and subscription-scoped routes.
 const (
-	subAdminKeys   = "listAdminKeys"
-	subRegenerate  = "regenerateAdminKey"
-	subListQuery   = "listQueryKeys"
-	subCreateQuery = "createQueryKey"
-	subDeleteQuery = "deleteQueryKey"
-	collSharedLink = "sharedPrivateLinkResources"
-	collPEC        = "privateEndpointConnections"
+	typeSearchServices = "searchServices"
+	typeCheckName      = "checkNameAvailability"
+	typeLocations      = "locations"
+	subUsages          = "usages"
+	subUpgrade         = "upgrade"
+	subAdminKeys       = "listAdminKeys"
+	subRegenerate      = "regenerateAdminKey"
+	subListQuery       = "listQueryKeys"
+	subCreateQuery     = "createQueryKey"
+	subDeleteQuery     = "deleteQueryKey"
+	collSharedLink     = "sharedPrivateLinkResources"
+	collPEC            = "privateEndpointConnections"
+	collPLR            = "privateLinkResources"
+	collNSP            = "networkSecurityPerimeterConfigurations"
+	actionReconcile    = "reconcile"
+
+	// childMaxDepth is the deepest standard child route: searchServices/{s}/{child}/{name}.
+	childMaxDepth = 3
+	// nspActionDepth allows searchServices/{s}/networkSecurityPerimeterConfigurations/{cfg}/reconcile.
+	nspActionDepth = 4
 )
 
 // ControlHandler serves Microsoft.Search/searchServices ARM requests.
@@ -39,22 +57,60 @@ func NewControl(svc srchdriver.SearchControl) *ControlHandler {
 	return &ControlHandler{svc: svc}
 }
 
-// Matches claims Microsoft.Search/searchServices ARM paths.
-func (*ControlHandler) Matches(r *http.Request) bool {
+// claims accepts Microsoft.Search/searchServices ARM paths plus the
+// subscription-scoped checkNameAvailability and locations/{loc}/usages paths.
+// Other locations/{loc}/* paths (such as operationStatuses/operationResults)
+// are left unclaimed so server/azure/operations handles them.
+func (*ControlHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
-	if !ok {
+	if !ok || rp.Provider != searchProvider {
 		return false
 	}
 
-	return rp.Provider == searchProvider && rp.ResourceType == "searchServices"
+	switch {
+	case rp.ResourceType == typeSearchServices:
+		return true
+	case rp.ResourceGroup == "" && strings.EqualFold(rp.ResourceType, typeCheckName):
+		return true
+	case rp.ResourceGroup == "" && strings.EqualFold(rp.ResourceType, typeLocations) && strings.EqualFold(rp.SubResource, subUsages):
+		return true
+	default:
+		return false
+	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *ControlHandler) Routes() []server.Route {
+	return server.ARMRoutes(searchProvider, h.claims, typeSearchServices, typeCheckName, typeLocations+"/"+subUsages)
 }
 
 // ServeHTTP routes by path shape and method.
 func (h *ControlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 
+		return
+	}
+
+	if strings.EqualFold(rp.ResourceType, typeCheckName) {
+		h.serveCheckNameAvailability(w, r, &rp)
+
+		return
+	}
+
+	if strings.EqualFold(rp.ResourceType, typeLocations) {
+		h.serveLocationUsages(w, r, &rp)
+
+		return
+	}
+
+	maxDepth := childMaxDepth
+	if rp.SubResource == collNSP {
+		maxDepth = nspActionDepth
+	}
+
+	if rp.SubResource != "" && azurearm.TooDeep(w, r, &rp, maxDepth) {
 		return
 	}
 
@@ -73,27 +129,48 @@ func (h *ControlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveSharedLink(w, r, &rp)
 	case rp.SubResource == collPEC:
 		h.servePEC(w, r, &rp)
+	case rp.SubResource == collPLR:
+		h.servePrivateLinkResources(w, r, &rp)
+	case rp.SubResource == collNSP:
+		h.serveNSPConfigs(w, r, &rp)
 	default:
 		h.serveServiceAction(w, r, &rp)
 	}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func serviceJSON(s *srchdriver.Service) map[string]any {
-	return map[string]any{
-		"id": s.ID, "name": s.Name, "type": searchProvider + "/searchServices",
-		"location": s.Location, "tags": s.Tags,
-		"sku": map[string]any{"name": s.SKUName},
-		"properties": map[string]any{
-			"replicaCount": s.ReplicaCount, "partitionCount": s.PartitionCount,
-			"hostingMode": s.HostingMode, "status": s.Status,
-			"provisioningState": s.ProvisioningState,
-			"endpoint":          s.Endpoint,
-		},
+	props := map[string]any{
+		"replicaCount": s.ReplicaCount, "partitionCount": s.PartitionCount,
+		"hostingMode": s.HostingMode, fieldStatus: s.Status,
+		fieldProvisioningState: s.ProvisioningState,
+		"disableLocalAuth":     s.DisableLocalAuth,
+		"endpoint":             s.Endpoint,
 	}
+
+	if s.UpgradeAvailable != "" {
+		props["upgradeAvailable"] = s.UpgradeAvailable
+	}
+
+	if s.ServiceUpgradedAt != "" {
+		props["serviceUpgradedAt"] = s.ServiceUpgradedAt
+	}
+
+	out := map[string]any{
+		fieldID: s.ID, fieldName: s.Name, fieldType: searchProvider + "/searchServices",
+		fieldLocation: s.Location, "tags": s.Tags,
+		"sku":           map[string]any{fieldName: s.SKUName},
+		fieldProperties: props,
+	}
+
+	if s.Identity != nil {
+		out["identity"] = s.Identity
+	}
+
+	return out
 }
 
 func (h *ControlHandler) serveService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -117,11 +194,13 @@ func (h *ControlHandler) createService(w http.ResponseWriter, r *http.Request, r
 		SKU      *struct {
 			Name string `json:"name"`
 		} `json:"sku"`
-		Tags       map[string]string `json:"tags"`
+		Tags       map[string]string       `json:"tags"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
-			ReplicaCount   int    `json:"replicaCount"`
-			PartitionCount int    `json:"partitionCount"`
-			HostingMode    string `json:"hostingMode"`
+			ReplicaCount     int    `json:"replicaCount"`
+			PartitionCount   int    `json:"partitionCount"`
+			HostingMode      string `json:"hostingMode"`
+			DisableLocalAuth *bool  `json:"disableLocalAuth"`
 		} `json:"properties"`
 	}
 
@@ -129,7 +208,13 @@ func (h *ControlHandler) createService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	cfg := srchdriver.ServiceConfig{Name: rp.ResourceName, ResourceGroup: rp.ResourceGroup, Location: body.Location, Tags: body.Tags}
+	cfg := srchdriver.ServiceConfig{
+		Name:          rp.ResourceName,
+		ResourceGroup: rp.ResourceGroup,
+		Location:      body.Location,
+		Identity:      body.Identity,
+		Tags:          body.Tags,
+	}
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
 	}
@@ -138,6 +223,7 @@ func (h *ControlHandler) createService(w http.ResponseWriter, r *http.Request, r
 		cfg.ReplicaCount = body.Properties.ReplicaCount
 		cfg.PartitionCount = body.Properties.PartitionCount
 		cfg.HostingMode = body.Properties.HostingMode
+		cfg.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
 	s, err := h.svc.CreateService(r.Context(), cfg)
@@ -151,10 +237,12 @@ func (h *ControlHandler) getService(w http.ResponseWriter, r *http.Request, rp *
 
 func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body struct {
-		Tags       map[string]string `json:"tags"`
+		Tags       map[string]string       `json:"tags"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
-			ReplicaCount   int `json:"replicaCount"`
-			PartitionCount int `json:"partitionCount"`
+			ReplicaCount     int   `json:"replicaCount"`
+			PartitionCount   int   `json:"partitionCount"`
+			DisableLocalAuth *bool `json:"disableLocalAuth"`
 		} `json:"properties"`
 	}
 
@@ -162,18 +250,28 @@ func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	var replicas, partitions int
+	upd := srchdriver.ServiceUpdate{
+		Identity: body.Identity,
+		Tags:     body.Tags,
+	}
 	if body.Properties != nil {
-		replicas = body.Properties.ReplicaCount
-		partitions = body.Properties.PartitionCount
+		upd.ReplicaCount = body.Properties.ReplicaCount
+		upd.PartitionCount = body.Properties.PartitionCount
+		upd.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
-	s, err := h.svc.UpdateService(r.Context(), rp.ResourceGroup, rp.ResourceName, replicas, partitions, body.Tags)
+	s, err := h.svc.PatchService(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	writeRes(w, serviceJSON, s, err)
 }
 
 func (h *ControlHandler) deleteService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if err := h.svc.DeleteService(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 
 		return
@@ -208,10 +306,22 @@ func (h *ControlHandler) listServices(w http.ResponseWriter, r *http.Request, rp
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": out})
 }
 
+// writeErr answers a driver error. A changed location is 409
+// InvalidResourceLocation in ARM.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 // writeRes writes a created/fetched resource or maps the error.
 func writeRes[T any](w http.ResponseWriter, toJSON func(*T) map[string]any, res *T, err error) {
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 
 		return
 	}

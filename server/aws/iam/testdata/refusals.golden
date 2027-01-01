@@ -1,0 +1,72 @@
+== text as a role
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The trust policy is not a valid JSON document</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== text as a trust policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The trust policy is not a valid JSON document</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== text as a policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>Syntax errors in policy</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== text as a policy version
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>Syntax errors in policy</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== text as a role policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The policy failed legacy parsing</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== text as a user policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The policy failed legacy parsing</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== text as a group policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The policy failed legacy parsing</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a role
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The trust policy is not a valid JSON document</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a trust policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The trust policy is not a valid JSON document</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>Syntax errors in policy</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a policy version
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>Syntax errors in policy</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a role policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The policy failed legacy parsing</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a user policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The policy failed legacy parsing</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== no statement in a group policy
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>MalformedPolicyDocument</Code><Message>The policy failed legacy parsing</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== authorization details filter
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>Value &#39;Robot&#39; at &#39;filter&#39; failed to satisfy constraint: Member must satisfy enum value set: [User, Role, Group, LocalManagedPolicy, AWSManagedPolicy]</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== simulate principal without actions
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>ActionNames is required</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== simulate custom without actions
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>ActionNames and PolicyInputList are required</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== simulate custom without policies
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><Error><Type>Sender</Type><Code>InvalidInput</Code><Message>ActionNames and PolicyInputList are required</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>

@@ -10,10 +10,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // logAnalyticsSnapshot is the full serialized state of the Log Analytics mock:
-// every workspace (log group) keyed by name, each carrying its info, its log
+// every workspace (log group) keyed by subscription, resource group and name, each carrying its info, its log
 // streams (with their events), and its metric/subscription filters. logGroup and
 // logStream are unexported, so they are promoted to exported forms; the filter
 // stores hold exported driver values and round-trip through the generic memstore
@@ -21,6 +21,10 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // intentionally not serialized.
 type logAnalyticsSnapshot struct {
 	Groups map[string]*logGroupSnapshot `json:"groups,omitempty"`
+	// WorkspaceMeta and Children are the ARM-only workspace attributes and the
+	// savedSearches/tables/dataExports children.
+	WorkspaceMeta json.RawMessage `json:"workspaceMeta,omitempty"`
+	Children      json.RawMessage `json:"children,omitempty"`
 }
 
 // logGroupSnapshot is the exported form of logGroup.
@@ -37,9 +41,12 @@ type logStreamSnapshot struct {
 	Events []driver.LogEvent    `json:"events,omitempty"`
 }
 
-// Snapshot captures every workspace's full state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every workspace's full state as JSON. IncludeBodies is unused:
 // the log events are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := logAnalyticsSnapshot{Groups: make(map[string]*logGroupSnapshot, m.groups.Len())}
 
 	for name, g := range m.groups.All() {
@@ -51,7 +58,17 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Groups[name] = gs
 	}
 
-	return json.Marshal(snap)
+	var err error
+
+	if snap.WorkspaceMeta, err = m.arm.meta.Snapshot(); err != nil {
+		return nil, fmt.Errorf("loganalytics: snapshot workspace metadata: %w", err)
+	}
+
+	if snap.Children, err = m.arm.children.Snapshot(); err != nil {
+		return nil, fmt.Errorf("loganalytics: snapshot workspace children: %w", err)
+	}
+
+	return snapshot.Encoded(snap)
 }
 
 func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
@@ -61,9 +78,7 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 	}
 
 	for name, s := range g.streams.All() {
-		s.mu.RLock()
 		gs.Streams[name] = &logStreamSnapshot{Info: s.info, Events: append([]driver.LogEvent(nil), s.events...)}
-		s.mu.RUnlock()
 	}
 
 	mf, err := g.metricFilters.Snapshot()
@@ -82,32 +97,48 @@ func snapshotGroup(g *logGroup) (*logGroupSnapshot, error) {
 	return gs, nil
 }
 
-// Restore rebuilds every workspace under its original name with its streams,
+// Restore rebuilds every workspace under its scoped key with its streams,
 // events, and filters intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap logAnalyticsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("loganalytics: parse snapshot: %w", err)
 	}
 
-	for name, gs := range snap.Groups {
-		g, err := restoreGroup(gs)
+	for key, gs := range snap.Groups {
+		g, err := restoreGroup(gs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
 
-		m.groups.Set(name, g)
+		m.groups.Set(key, g)
+	}
+
+	return m.restoreARM(&snap)
+}
+
+func (m *Mock) restoreARM(snap *logAnalyticsSnapshot) error {
+	if len(snap.WorkspaceMeta) > 0 {
+		if err := m.arm.meta.LoadSnapshot(snap.WorkspaceMeta); err != nil {
+			return fmt.Errorf("loganalytics: restore workspace metadata: %w", err)
+		}
+	}
+
+	if len(snap.Children) > 0 {
+		if err := m.arm.children.LoadSnapshot(snap.Children); err != nil {
+			return fmt.Errorf("loganalytics: restore workspace children: %w", err)
+		}
 	}
 
 	return nil
 }
 
-func restoreGroup(gs *logGroupSnapshot) (*logGroup, error) {
+func restoreGroup(gs *logGroupSnapshot, counted memstore.Option) (*logGroup, error) {
 	g := &logGroup{
 		info:          gs.Info,
-		streams:       memstore.New[*logStream](),
-		metricFilters: memstore.New[*driver.MetricFilterInfo](),
-		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
+		streams:       memstore.New[*logStream](counted),
+		metricFilters: memstore.New[*driver.MetricFilterInfo](counted),
+		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](counted),
 	}
 
 	for name, ss := range gs.Streams {

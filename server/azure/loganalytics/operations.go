@@ -1,6 +1,7 @@
 package loganalytics
 
 import (
+	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,56 +10,46 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// createOrUpdateWorkspace maps Workspaces.CreateOrUpdate onto the logging
-// driver: create when absent, otherwise apply the request's mutable fields
-// (retention, tags) via UpdateLogGroup, per ARM PUT semantics, so the caller's
-// changes are never silently discarded. The Azure-only fields (location, sku)
-// and the assigned customerId GUID are tracked in the wire handler's metadata.
+// createOrUpdateWorkspace serves Workspaces.CreateOrUpdate: 201 for a new
+// workspace, 200 for an update.
 func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var req workspaceRequest
 	if !azurearm.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	cfg := logdriver.LogGroupConfig{
-		Name:          rp.ResourceName,
-		RetentionDays: req.retentionDays(),
-		Tags:          req.Tags,
-		Scope:         scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
-	}
-
-	if _, err := h.logs.GetLogGroup(r.Context(), rp.ResourceName); err == nil {
-		info, uerr := h.logs.UpdateLogGroup(r.Context(), cfg)
-		if uerr != nil {
-			azurearm.WriteCErr(w, uerr)
-			return
-		}
-
-		meta := h.meta.upsert(rp.ResourceName, info.ResourceID, req.Location, req.skuName())
-		azurearm.WriteJSON(w, http.StatusOK, toWorkspaceJSON(info, meta))
-
-		return
-	}
-
-	info, err := h.logs.CreateLogGroup(r.Context(), cfg)
+	ws, created, err := h.logs.CreateOrUpdateWorkspace(r.Context(), &logdriver.WorkspaceConfig{
+		LogGroupConfig: logdriver.LogGroupConfig{
+			Name:          rp.ResourceName,
+			RetentionDays: req.retentionDays(),
+			Tags:          req.Tags,
+			Scope:         scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
+		},
+		Location: req.Location,
+		SKU:      req.skuName(),
+		Settings: req.settings(),
+	})
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	meta := h.meta.upsert(rp.ResourceName, info.ResourceID, req.Location, req.skuName())
-	azurearm.WriteJSON(w, http.StatusCreated, toWorkspaceJSON(info, meta))
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+
+	azurearm.WriteJSON(w, status, toWorkspaceJSON(ws))
 }
 
 func (h *Handler) getWorkspace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	info, err := h.logs.GetLogGroup(r.Context(), rp.ResourceName)
+	ws, err := h.workspace(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	meta := h.meta.get(rp.ResourceName, info.ResourceID)
-	azurearm.WriteJSON(w, http.StatusOK, toWorkspaceJSON(info, meta))
+	azurearm.WriteJSON(w, http.StatusOK, toWorkspaceJSON(ws))
 }
 
 // deleteWorkspace removes the workspace. Workspaces.Delete is an LRO in the SDK;
@@ -66,7 +57,7 @@ func (h *Handler) getWorkspace(w http.ResponseWriter, r *http.Request, rp *azure
 // missing workspace makes the ARM DELETE idempotent: 204 No Content ("Resource
 // does not exist"), not a 404 error body.
 func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.logs.DeleteLogGroup(r.Context(), rp.ResourceName); err != nil {
+	if err := h.logs.DeleteWorkspace(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		if cerrors.IsNotFound(err) {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -77,26 +68,26 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	h.meta.delete(rp.ResourceName)
-	h.children.deleteWorkspace(rp.ResourceName)
-
 	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	infos, err := h.logs.ListLogGroups(r.Context(),
+	items, err := h.logs.ListWorkspaces(r.Context(),
 		scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup})
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	out := make([]workspaceJSON, 0, len(infos))
-
-	for i := range infos {
-		meta := h.meta.get(infos[i].Name, infos[i].ResourceID)
-		out = append(out, toWorkspaceJSON(&infos[i], meta))
+	out := make([]workspaceJSON, 0, len(items))
+	for i := range items {
+		out = append(out, toWorkspaceJSON(&items[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, workspaceListResult{Value: out})
+}
+
+// workspace returns the workspace the request path names.
+func (h *Handler) workspace(ctx context.Context, rp *azurearm.ResourcePath) (*logdriver.Workspace, error) {
+	return h.logs.GetWorkspace(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 }

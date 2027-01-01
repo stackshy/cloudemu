@@ -10,7 +10,10 @@
 // Inventory packages.
 package resourcediscovery
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Resource is the normalized cross-cloud resource shape. Every walker emits
 // resources in this form so callers can filter, search, and tag-query
@@ -51,6 +54,9 @@ type Resource struct {
 	// renderer (Azure Resource Graph) echoes. Empty for resources with no run
 	// state, which cost treats as billable (unchanged).
 	State string
+	// StoredBytes is what a bucket stores per storage class. Like State it is a
+	// cost input kept out of Properties, which Azure Resource Graph echoes.
+	StoredBytes map[string]int64
 	// Zones are the availability zones the resource occupies.
 	Zones []string
 	// Properties is an open bag of resource-specific attributes (e.g. disk
@@ -134,4 +140,28 @@ func tagsMatch(required, actual map[string]string) bool {
 	}
 
 	return true
+}
+
+// internalTagPrefix starts the names of the tags in which the providers keep
+// their own bookkeeping, such as the resource group of an Azure network.
+const internalTagPrefix = "cloudemu:"
+
+// StripInternalTags returns the tags a user set, without the bookkeeping tags
+// of the providers. It returns nil when nothing remains.
+func StripInternalTags(tags map[string]string) map[string]string {
+	var out map[string]string
+
+	for k, v := range tags {
+		if strings.HasPrefix(k, internalTagPrefix) {
+			continue
+		}
+
+		if out == nil {
+			out = make(map[string]string, len(tags))
+		}
+
+		out[k] = v
+	}
+
+	return out
 }

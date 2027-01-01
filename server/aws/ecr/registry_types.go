@@ -47,6 +47,8 @@ type pullThroughRuleJSON struct {
 	UpstreamRegistryURL string  `json:"upstreamRegistryUrl,omitempty"`
 	UpstreamRegistry    string  `json:"upstreamRegistry,omitempty"`
 	CredentialARN       string  `json:"credentialArn,omitempty"`
+	CustomRoleARN       string  `json:"customRoleArn,omitempty"`
+	UpstreamRepoPrefix  string  `json:"upstreamRepositoryPrefix,omitempty"`
 	RegistryID          string  `json:"registryId,omitempty"`
 	CreatedAt           float64 `json:"createdAt,omitempty"`
 	UpdatedAt           float64 `json:"updatedAt,omitempty"`
@@ -151,6 +153,8 @@ func pullThroughToJSON(in *crdriver.PullThroughCacheRule) pullThroughRuleJSON {
 		UpstreamRegistryURL: in.UpstreamRegistryURL,
 		UpstreamRegistry:    in.UpstreamRegistry,
 		CredentialARN:       in.CredentialARN,
+		CustomRoleARN:       in.CustomRoleARN,
+		UpstreamRepoPrefix:  in.UpstreamRepositoryPrefix,
 		RegistryID:          in.RegistryID,
 		CreatedAt:           epochSeconds(in.CreatedAt),
 		UpdatedAt:           epochSeconds(in.UpdatedAt),

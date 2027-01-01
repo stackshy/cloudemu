@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
 )
@@ -41,7 +42,7 @@ type operationJSON struct {
 func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, "", false
 	}
 
@@ -49,7 +50,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(normalizeEnumNumbers(raw), &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -86,7 +87,7 @@ func (c *collection) toResourceJSON(r *cmdriver.Resource) (json.RawMessage, erro
 		c.stripOutput(m)
 	}
 
-	if err := putJSON(m, "name", resourceName(c.seg, r.Project, r.Location, r.ID)); err != nil {
+	if err := putJSON(m, "name", c.nameFor(r)); err != nil {
 		return nil, err
 	}
 

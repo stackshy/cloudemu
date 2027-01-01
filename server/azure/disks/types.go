@@ -75,9 +75,11 @@ type diskResponseProps struct {
 	CreationData      *creationData `json:"creationData,omitempty"`
 	DiskIOPSReadWrite int           `json:"diskIOPSReadWrite,omitempty"`
 	DiskMBpsReadWrite int           `json:"diskMBpsReadWrite,omitempty"`
-	Tier              string        `json:"tier,omitempty"`
-	TimeCreated       string        `json:"timeCreated,omitempty"`
-	UniqueID          string        `json:"uniqueId,omitempty"`
+	// Tier is null on a disk without one: left out, the tier a PUT repeats from
+	// before a change of the sku would be echoed back as if it were stored.
+	Tier        *string `json:"tier"`
+	TimeCreated string  `json:"timeCreated,omitempty"`
+	UniqueID    string  `json:"uniqueId,omitempty"`
 }
 
 type diskListResponse struct {

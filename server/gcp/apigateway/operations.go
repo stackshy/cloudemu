@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
@@ -114,11 +115,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", col.idParam+" is required")
-		return
-	}
-
 	rt.name = id
 	if col.seed != nil {
 		col.seed(fields, rt)
@@ -132,7 +128,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	h.writeResourceOperation(w, col, rt.version, op, res)
+	writeResourceOperation(w, col, rt.version, op, res)
 }
 
 // getResource handles GET .../{collection}/{id}.
@@ -155,11 +151,11 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b agdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v agdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -168,7 +164,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 	for i := range page.Items {
 		raw, mErr := col.toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -199,7 +195,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOperation(w, col, rt.version, op, res)
+	writeResourceOperation(w, col, rt.version, op, res)
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
@@ -211,14 +207,13 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
-// serveOperation resolves a (done) long-running operation poll. The google-beta
-// provider polls at its /v1beta/ base path, a space the shared LRO poller does
-// not own. This handler therefore always answers it; a standalone /v1/ package
-// server (no shared registry) is answered here too. The operation resource name
-// is the request path without the version prefix.
+// serveOperation resolves a (done) long-running operation poll of the
+// google-beta provider, whose /v1beta/ base path the shared poller does not
+// own. The operation resource name is the request path without the version
+// prefix.
 func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *route) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w)
@@ -233,14 +228,23 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	var resp json.RawMessage
+
+	if op.Resource != nil {
+		if resp, err = h.operationResponse(rt.version, op.TargetName, op.Resource); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: resp})
 }
 
 // writeResource renders a driver resource as apigateway wire JSON.
 func writeResource(w http.ResponseWriter, col *collection, res *agdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -251,27 +255,16 @@ func writeResource(w http.ResponseWriter, col *collection, res *agdriver.Resourc
 
 // writeResourceOperation writes a completed operation carrying the resource as
 // its Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(
+func writeResourceOperation(
 	w http.ResponseWriter, col *collection, version string, op *agdriver.Operation, res *agdriver.Resource,
 ) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, col.responseAny(version, raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a /v1/ client polling
-// the returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: col.responseAny(version, raw)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

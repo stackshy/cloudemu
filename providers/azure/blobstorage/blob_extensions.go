@@ -5,16 +5,19 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
+)
+
+// Blob service error codes shared by several operations.
+const (
+	msgInvalidBlobType = "The blob type is invalid for this operation."
 )
 
 const (
@@ -47,23 +50,34 @@ var _ driver.AzureBlobExtensions = (*Mock)(nil)
 
 // StageBlock buffers an uncommitted block for a blob under blockID.
 func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, data []byte) error {
+	if blockID == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue", "missing blockid")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	stg, ok := ctr.staging.Get(blob)
-	if !ok {
-		stg = &blockStaging{blocks: make(map[string][]byte)}
-		ctr.staging.Set(blob, stg)
-	}
-
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
-	stg.mu.Lock()
-	stg.blocks[blockID] = dataCopy
-	stg.mu.Unlock()
+	now := m.opts.Clock.Now()
+
+	// The block goes in while Update holds the staging record. A commit that
+	// deletes the record in between starts a new one, so no block is lost.
+	for !ctr.staging.Update(blob, func(stg *blockStaging) *blockStaging {
+		if stg.expired(now) {
+			stg.blocks = memstore.New[[]byte]()
+		}
+
+		stg.blocks.Set(blockID, dataCopy)
+		stg.stagedAt = now
+
+		return stg
+	}) {
+		ctr.staging.SetIfAbsent(blob, &blockStaging{blocks: memstore.New[[]byte](), stagedAt: now})
+	}
 
 	return nil
 }
@@ -76,6 +90,10 @@ func (m *Mock) CommitBlockList(
 	ctx context.Context, container, blob string, blocks []driver.BlockListEntry,
 	contentType string, props *driver.BlobProperties, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
+	if len(blocks) == 0 {
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBlockList", "InvalidArgument: block list is empty")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -88,7 +106,7 @@ func (m *Mock) CommitBlockList(
 
 	existing, _ := ctr.objects.Get(blob)
 
-	data, blockInfos, committedData, err := assembleBlocks(ctr, blob, blocks, existing)
+	data, blockInfos, committedData, err := assembleBlocks(stagedBlocks(ctr, blob, m.opts.Clock.Now()), blob, blocks, existing)
 	if err != nil {
 		return nil, err
 	}
@@ -113,22 +131,15 @@ func (m *Mock) CommitBlockList(
 
 	obj.ETag = fmt.Sprintf("%x", sha256.Sum256(data))
 
-	if m.opts.StorageEngine != nil {
-		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: container, Key: blob, Data: data, ContentType: contentType, Metadata: obj.Metadata,
-		}); err != nil {
-			return nil, err
-		}
-	} else {
-		obj.Data = data
+	obj.Data, err = m.newBody(ctx, container, blob, data, contentType, obj.Metadata)
+	if err != nil {
+		return nil, err
 	}
 
-	m.carryOverLease(ctr, blob, obj)
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.storeBlob(ctx, ctr, obj)
 	ctr.staging.Delete(blob)
 
-	m.emitMetric(container, map[string]float64{"Transactions": 1, "Ingress": float64(len(data))})
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
 	m.emitBlobCreatedAPI(ctx, obj, container, blobEventAPIPutBlockList)
 	m.dispatchFunctionTrigger(ctx, obj, container)
 
@@ -142,10 +153,8 @@ func (m *Mock) CommitBlockList(
 // id/size list for Get Block List, and the retained per-block bytes so a later
 // commit can re-reference these now-committed blocks.
 func assembleBlocks(
-	ctr *containerMeta, blob string, entries []driver.BlockListEntry, existing *blobObject,
+	staged map[string][]byte, blob string, entries []driver.BlockListEntry, existing *blobObject,
 ) (data []byte, blocks []driver.BlockInfo, committedData map[string][]byte, err error) {
-	staged := snapshotStagedBlocks(ctr, blob)
-
 	var committed map[string][]byte
 	if existing != nil {
 		committed = existing.committedBlockData
@@ -157,8 +166,8 @@ func assembleBlocks(
 	for _, e := range entries {
 		block, ok := resolveBlock(e, staged, committed)
 		if !ok {
-			return nil, nil, nil, cerrors.Newf(cerrors.InvalidArgument,
-				"block %q (%s) not found for blob %q", e.ID, e.List, blob)
+			return nil, nil, nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.BlobReasonInvalidBlockList,
+				"The specified block list is invalid: block %q (%s) not found for blob %q.", e.ID, e.List, blob)
 		}
 
 		data = append(data, block...)
@@ -192,45 +201,36 @@ func resolveBlock(e driver.BlockListEntry, staged, committed map[string][]byte) 
 	}
 }
 
-// snapshotStagedBlocks copies a blob's staged blocks under the staging lock so
-// block resolution runs without holding it.
-func snapshotStagedBlocks(ctr *containerMeta, blob string) map[string][]byte {
+// stagedBlocks returns a blob's staged blocks by id, nil when it has none or
+// they expired. The bytes of a staged block never change, so block resolution
+// reads them without a copy.
+func stagedBlocks(ctr *containerMeta, blob string, now time.Time) map[string][]byte {
 	stg, ok := ctr.staging.Get(blob)
-	if !ok {
+	if !ok || stg.expired(now) {
 		return nil
 	}
 
-	stg.mu.Lock()
-	defer stg.mu.Unlock()
-
-	staged := make(map[string][]byte, len(stg.blocks))
-
-	for id, block := range stg.blocks {
-		cp := make([]byte, len(block))
-		copy(cp, block)
-		staged[id] = cp
-	}
-
-	return staged
+	return stg.blocks.All()
 }
 
 // SetBlobMetadata replaces only a blob's metadata, preserving its content.
 func (m *Mock) SetBlobMetadata(_ context.Context, container, blob string, metadata map[string]string) (*driver.ObjectInfo, error) {
-	ctr, obj, err := m.getContainerBlob(container, blob)
+	var info driver.ObjectInfo
+
+	err := m.mutateBlob(container, blob, func(ctr *containerMeta, obj *blobObject) error {
+		obj.Metadata = maps.Clone(metadata)
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		m.recordVersion(ctr, obj)
+
+		info = objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	obj.Metadata = maps.Clone(metadata)
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	m.recordVersion(ctr, obj)
-
-	info := objectInfo(obj)
 
 	return &info, nil
 }
@@ -240,23 +240,24 @@ func (m *Mock) SetBlobMetadata(_ context.Context, container, blob string, metada
 // NOT mint a new version (only Put Blob / Put Block List / Copy Blob / Set Blob
 // Metadata do).
 func (m *Mock) SetBlobProperties(_ context.Context, container, blob string, props *driver.BlobProperties) (*driver.ObjectInfo, error) {
-	obj, err := m.getBlobObject(container, blob)
+	var info driver.ObjectInfo
+
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		obj.ContentType = props.ContentType
+		obj.ContentEncoding = props.ContentEncoding
+		obj.ContentLanguage = props.ContentLanguage
+		obj.ContentDisposition = props.ContentDisposition
+		obj.CacheControl = props.CacheControl
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		info = objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	obj.ContentType = props.ContentType
-	obj.ContentEncoding = props.ContentEncoding
-	obj.ContentLanguage = props.ContentLanguage
-	obj.ContentDisposition = props.ContentDisposition
-	obj.CacheControl = props.CacheControl
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	info := objectInfo(obj)
 
 	return &info, nil
 }
@@ -267,25 +268,28 @@ func (m *Mock) SetBlobProperties(_ context.Context, container, blob string, prop
 // rather than 200, matching real Azure's status-code table.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
 func (m *Mock) SetBlobTier(_ context.Context, container, blob, tier string) (int, error) {
-	if !validAccessTier(tier) {
-		return 0, cerrors.Newf(cerrors.InvalidArgument,
-			"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier)
+	if tier == "" {
+		return 0, cerrors.NewReason(cerrors.InvalidArgument, "MissingRequiredHeader", "x-ms-access-tier is required")
 	}
 
-	obj, err := m.getBlobObject(container, blob)
+	if !validAccessTier(tier) {
+		return 0, invalidTierError(tier)
+	}
+
+	status := driver.BlobTierChanged
+
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		if obj.AccessTier == accessTierArchive && tier != accessTierArchive {
+			status = driver.BlobTierRehydrating
+		}
+
+		obj.AccessTier = tier
+
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	status := http.StatusOK
-	if obj.AccessTier == accessTierArchive && tier != accessTierArchive {
-		status = http.StatusAccepted
-	}
-
-	obj.AccessTier = tier
 
 	return status, nil
 }
@@ -303,6 +307,13 @@ func validAccessTier(tier string) bool {
 	}
 }
 
+// invalidTierError is the 400 InvalidHeaderValue real Azure returns for an
+// x-ms-access-tier value it does not know.
+func invalidTierError(tier string) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+		"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier)
+}
+
 // CreateBlobSnapshot captures an immutable snapshot of a blob. Snapshots are
 // stored on the container so they outlive a base-blob overwrite.
 func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (string, *driver.ObjectInfo, error) {
@@ -311,29 +322,36 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 		return "", nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
+	now := m.opts.Clock.Now().UTC()
+
+	// Under recordMu an overwrite cannot drop the bytes the snapshot is about to use.
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
+
 	obj, ok := ctr.objects.Get(blob)
 	if !ok {
 		return "", nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
 	}
 
-	ctr.mu.Lock()
-	ctr.snapshotSeq++
-	seq := ctr.snapshotSeq
-	ctr.mu.Unlock()
+	var seq int
 
-	now := m.opts.Clock.Now().UTC()
+	if err := m.mutateContainer(container, func(c *containerMeta) {
+		c.snapshotSeq++
+		seq = c.snapshotSeq
+	}); err != nil {
+		return "", nil, err
+	}
+
 	snapshotID := now.Format(snapshotFormat) + fmt.Sprintf("%07dZ", seq)
 
-	obj.mu.Lock()
 	snap := &blobObject{
-		Key: obj.Key, Data: append([]byte(nil), obj.Data...), Size: obj.Size,
+		Key: obj.Key, Data: obj.Data, Size: obj.Size,
 		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
-		Metadata: maps.Clone(obj.Metadata), BlobType: obj.BlobType, AccessTier: obj.AccessTier,
+		Metadata: maps.Clone(obj.Metadata), BlobType: blobTypeOf(obj), AccessTier: obj.AccessTier,
 		ContentEncoding: obj.ContentEncoding, ContentLanguage: obj.ContentLanguage,
 		ContentDisposition: obj.ContentDisposition, CacheControl: obj.CacheControl,
 	}
 	info := objectInfo(obj)
-	obj.mu.Unlock()
 
 	ctr.snapshots.Set(snapshotKey(blob, snapshotID), snap)
 
@@ -341,7 +359,7 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 }
 
 // GetBlobSnapshot reads a previously captured snapshot.
-func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot string) (*driver.Object, error) {
+func (m *Mock) GetBlobSnapshot(ctx context.Context, container, blob, snapshot string) (*driver.Object, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -352,7 +370,12 @@ func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot stri
 		return nil, cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
 	}
 
-	return &driver.Object{Info: objectInfo(snap), Data: append([]byte(nil), snap.Data...)}, nil
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, snap.Data)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: objectInfo(snap), Data: data}, nil
 }
 
 // snapshotKey namespaces a snapshot by its blob so distinct blobs don't collide.
@@ -362,7 +385,7 @@ func snapshotKey(blob, snapshot string) string {
 
 // CreateAppendBlob creates an empty append blob.
 func (m *Mock) CreateAppendBlob(
-	_ context.Context, container, blob, contentType string, metadata map[string]string,
+	ctx context.Context, container, blob, contentType string, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
@@ -380,14 +403,16 @@ func (m *Mock) CreateAppendBlob(
 	}
 
 	obj := &blobObject{
-		Key: blob, Data: []byte{}, Size: 0, ContentType: contentType,
+		Key: blob, ContentType: contentType,
 		LastModified: m.opts.Clock.Now().UTC().Format(blobTimeFormat),
 		Metadata:     maps.Clone(metadata), BlobType: blobTypeAppend,
 	}
 	obj.ETag = computeBlobETag(obj)
 
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.editBlob(ctx, ctr, blob, func() {
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(blob, obj)
+	})
 
 	info := objectInfo(obj)
 
@@ -396,51 +421,74 @@ func (m *Mock) CreateAppendBlob(
 
 // AppendBlock appends a block to the end of an append blob.
 func (m *Mock) AppendBlock(
-	_ context.Context, container, blob string, data []byte,
+	ctx context.Context, container, blob string, data []byte,
 ) (offset int64, committedBlocks int, info *driver.ObjectInfo, err error) {
-	ctr, obj, err := m.getContainerBlob(container, blob)
+	return m.AppendBlockWithConditions(ctx, container, blob, data, driver.AppendBlockConditions{})
+}
+
+// AppendBlockWithConditions appends a block after checking the Append Block
+// size and position preconditions in the same edit as the append. See
+// https://learn.microsoft.com/en-us/rest/api/storageservices/append-block.
+func (m *Mock) AppendBlockWithConditions(
+	ctx context.Context, container, blob string, data []byte, cond driver.AppendBlockConditions,
+) (offset int64, committedBlocks int, info *driver.ObjectInfo, err error) {
+	var out driver.ObjectInfo
+
+	err = m.mutateBlob(container, blob, func(ctr *containerMeta, obj *blobObject) error {
+		if obj.BlobType != blobTypeAppend {
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType, msgInvalidBlobType)
+		}
+
+		// Immutable storage (WORM): appending to a protected append blob is blocked.
+		if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
+			return berr
+		}
+
+		if cerr := checkAppendConditions(obj.Size, int64(len(data)), cond); cerr != nil {
+			return cerr
+		}
+
+		offset = obj.Size
+		obj.Data = obj.Data.Append(data)
+		obj.Size = obj.Data.Len()
+		obj.appendBlocks++
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		m.recordVersion(ctr, obj)
+
+		committedBlocks, out = obj.appendBlocks, objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return 0, 0, nil, err
 	}
 
-	if obj.BlobType != blobTypeAppend {
-		return 0, 0, nil, cerrors.Newf(cerrors.FailedPrecondition, "blob %q is not an append blob", blob)
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
+
+	return offset, committedBlocks, &out, nil
+}
+
+// checkAppendConditions applies x-ms-blob-condition-maxsize and
+// x-ms-blob-condition-appendpos to an append of n bytes onto a blob of size.
+func checkAppendConditions(size, n int64, cond driver.AppendBlockConditions) error {
+	if cond.MaxSize != nil && size+n > *cond.MaxSize {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonMaxBlobSizeConditionNotMet,
+			"The max blob size condition specified was not met.")
 	}
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	// Immutable storage (WORM): appending to a protected append blob is blocked.
-	if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
-		return 0, 0, nil, berr
+	if cond.AppendPosition != nil && size != *cond.AppendPosition {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonAppendPositionConditionNotMet,
+			"The append position condition specified was not met.")
 	}
 
-	offset = obj.Size
-	obj.Data = append(obj.Data, data...)
-	obj.Size = int64(len(obj.Data))
-	obj.appendBlocks++
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	m.recordVersion(ctr, obj)
-
-	m.emitMetric(container, map[string]float64{"Transactions": 1, "Ingress": float64(len(data))})
-
-	out := objectInfo(obj)
-
-	return offset, obj.appendBlocks, &out, nil
+	return nil
 }
 
 // SetContainerMetadata replaces a container's metadata.
 func (m *Mock) SetContainerMetadata(_ context.Context, container string, metadata map[string]string) error {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
-	}
-
-	ctr.metadata = maps.Clone(metadata)
-
-	return nil
+	return m.mutateContainer(container, func(c *containerMeta) { c.metadata = maps.Clone(metadata) })
 }
 
 // ContainerMetadata returns a container's metadata.
@@ -471,10 +519,19 @@ func (m *Mock) getBlobObject(container, blob string) (*blobObject, error) {
 
 // computeBlobETag derives an ETag from a blob's content and mutable system
 // state, so a metadata/property/append update yields a changed ETag (as real
-// Azure does) while a pure content write stays sha256(content)-derived.
+// Azure does). The content goes in as its chunk digests, which are kept, so a
+// page write to a large blob hashes the pages' chunk and not the whole blob.
 func computeBlobETag(obj *blobObject) string {
 	h := sha256.New()
-	h.Write(obj.Data)
+
+	if ref, ok := obj.Data.Stored(); ok {
+		h.Write([]byte(ref.Version))
+	}
+
+	for _, c := range obj.Data.Chunks() {
+		h.Write([]byte(c.Digest()))
+	}
+
 	fmt.Fprintf(h, "\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s",
 		obj.BlobType, obj.ContentType, obj.ContentEncoding,
 		obj.ContentLanguage, obj.ContentDisposition, obj.CacheControl)
@@ -502,9 +559,9 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 	}
 
 	obj, objOk := ctr.objects.Get(blob)
-	stg, stgOk := ctr.staging.Get(blob)
+	staged := stagedBlocks(ctr, blob, m.opts.Clock.Now())
 
-	if !objOk && !stgOk {
+	if !objOk && staged == nil {
 		return nil, nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
 	}
 
@@ -512,367 +569,20 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 		committed = append(committed, obj.CommittedBlocks...)
 	}
 
-	if stgOk {
-		stg.mu.Lock()
-		for id, data := range stg.blocks {
-			uncommitted = append(uncommitted, driver.BlockInfo{Name: id, Size: int64(len(data))})
-		}
-		stg.mu.Unlock()
-
-		// Real Azure returns the uncommitted list in alphabetical order.
-		sort.Slice(uncommitted, func(i, j int) bool { return uncommitted[i].Name < uncommitted[j].Name })
+	for id, data := range staged {
+		uncommitted = append(uncommitted, driver.BlockInfo{Name: id, Size: int64(len(data))})
 	}
+
+	// Real Azure returns the uncommitted list in alphabetical order.
+	sort.Slice(uncommitted, func(i, j int) bool { return uncommitted[i].Name < uncommitted[j].Name })
 
 	return committed, uncommitted, nil
-}
-
-// effectiveLeaseState computes a blob's current lease state, lazily applying
-// the leased->expired and breaking->broken transitions that real Azure ties
-// to elapsed time rather than to an explicit call. Pure: callers persist any
-// resulting transition themselves when they need to (lease-management calls
-// do; read-only checks don't need to).
-func effectiveLeaseState(obj *blobObject, now time.Time) string {
-	switch obj.leaseState {
-	case leaseStateLeased:
-		if !obj.leaseExpiresAt.IsZero() && !now.Before(obj.leaseExpiresAt) {
-			return leaseStateExpired
-		}
-
-		return leaseStateLeased
-	case leaseStateBreaking:
-		if !obj.leaseBreakAt.IsZero() && !now.Before(obj.leaseBreakAt) {
-			return leaseStateBroken
-		}
-
-		return leaseStateBreaking
-	case leaseStateBroken:
-		return leaseStateBroken
-	default:
-		return leaseStateAvailable
-	}
-}
-
-// carryOverLease copies an existing blob's lease bookkeeping onto the
-// replacement object built by an overwrite (Put Blob / Commit Block List /
-// Copy Blob), so an authorized write does not silently clear an active lease.
-// Real Azure keeps a fixed or infinite lease active across writes made with
-// the correct lease id; without this the lease evaporates after the first
-// write and any no-lease writer can then overwrite the blob.
-func (m *Mock) carryOverLease(ctr *containerMeta, key string, next *blobObject) {
-	prev, ok := ctr.objects.Get(key)
-	if !ok {
-		return
-	}
-
-	prev.mu.Lock()
-	defer prev.mu.Unlock()
-
-	next.leaseState = prev.leaseState
-	next.leaseID = prev.leaseID
-	next.leaseDurationSec = prev.leaseDurationSec
-	next.leaseExpiresAt = prev.leaseExpiresAt
-	next.leaseBreakAt = prev.leaseBreakAt
-	next.leaseModTimeAtAcquire = prev.leaseModTimeAtAcquire
-
-	// A write authorized under an active lease advances the blob's
-	// last-modified; record it as the lease's reference time so a later renew
-	// of that same lease (after it expires) still treats the blob as
-	// unmodified by anyone else.
-	if s := effectiveLeaseState(prev, m.opts.Clock.Now().UTC()); s == leaseStateLeased || s == leaseStateBreaking {
-		next.leaseModTimeAtAcquire = next.LastModified
-	}
-}
-
-// resetLease clears a blob's lease state entirely (Available, no lease id).
-func resetLease(obj *blobObject) {
-	obj.leaseState = leaseStateAvailable
-	obj.leaseID = ""
-	obj.leaseDurationSec = 0
-	obj.leaseExpiresAt = time.Time{}
-	obj.leaseBreakAt = time.Time{}
-	obj.leaseModTimeAtAcquire = ""
-}
-
-// grantLease puts a blob into the Leased state under leaseID for
-// durationSeconds, starting from now.
-func grantLease(obj *blobObject, now time.Time, leaseID string, durationSeconds int32) {
-	obj.leaseState = leaseStateLeased
-	obj.leaseID = leaseID
-	obj.leaseDurationSec = durationSeconds
-
-	if durationSeconds == leaseDurationInfinite {
-		obj.leaseExpiresAt = time.Time{}
-	} else {
-		obj.leaseExpiresAt = now.Add(time.Duration(durationSeconds) * time.Second)
-	}
-
-	obj.leaseBreakAt = time.Time{}
-	obj.leaseModTimeAtAcquire = obj.LastModified
-}
-
-// leaseManagementError builds the 409 Conflict cloudemu returns for a
-// lease-management call (acquire/renew/change/release/break) that cannot
-// proceed given the blob's current lease state.
-func leaseManagementError(code, msg string) error {
-	return &driver.BlobOpError{Status: http.StatusConflict, Code: code, Message: msg}
-}
-
-// AcquireLease acquires a lease on a blob. See
-// https://learn.microsoft.com/en-us/rest/api/storageservices/lease-blob for
-// the full acquire-outcome table this follows.
-func (m *Mock) AcquireLease(
-	_ context.Context, container, blob string, durationSeconds int32, proposedLeaseID string,
-) (*driver.BlobLeaseResult, error) {
-	if durationSeconds != leaseDurationInfinite &&
-		(durationSeconds < leaseDurationMinSec || durationSeconds > leaseDurationMaxSec) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"x-ms-lease-duration must be -1 or between %d and %d seconds", leaseDurationMinSec, leaseDurationMaxSec)
-	}
-
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	switch state {
-	case leaseStateBreaking:
-		return nil, leaseManagementError("LeaseAlreadyPresent", "there is already a lease present")
-	case leaseStateLeased:
-		if proposedLeaseID == "" || proposedLeaseID != obj.leaseID {
-			return nil, leaseManagementError("LeaseAlreadyPresent", "there is already a lease present")
-		}
-	}
-
-	leaseID := proposedLeaseID
-	if leaseID == "" {
-		leaseID = idgen.SyntheticGUID(idgen.GenerateID("lease-"))
-	}
-
-	grantLease(obj, now, leaseID, durationSeconds)
-
-	return &driver.BlobLeaseResult{LeaseID: leaseID, ETag: obj.ETag, LastModified: obj.LastModified}, nil
-}
-
-// RenewLease renews the blob's current lease, resetting its duration clock.
-func (m *Mock) RenewLease(_ context.Context, container, blob, leaseID string) (*driver.BlobLeaseResult, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	if state == leaseStateAvailable || state == leaseStateBroken || state == leaseStateBreaking {
-		return nil, leaseManagementError("LeaseNotPresentWithLeaseOperation", "there is currently no lease on the blob")
-	}
-
-	if leaseID == "" || leaseID != obj.leaseID {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the lease id specified did not match the lease id for the blob")
-	}
-
-	// A lease that has merely expired (not released) can still be renewed with
-	// its old id, but only if the blob hasn't changed since: otherwise someone
-	// else has taken and released the blob in between.
-	if state == leaseStateExpired && obj.leaseModTimeAtAcquire != obj.LastModified {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the blob has been modified since the lease was last active")
-	}
-
-	grantLease(obj, now, obj.leaseID, obj.leaseDurationSec)
-
-	return &driver.BlobLeaseResult{LeaseID: obj.leaseID, ETag: obj.ETag, LastModified: obj.LastModified}, nil
-}
-
-// ChangeLease changes the blob's lease id from leaseID to proposedLeaseID.
-func (m *Mock) ChangeLease(
-	_ context.Context, container, blob, leaseID, proposedLeaseID string,
-) (*driver.BlobLeaseResult, error) {
-	if proposedLeaseID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "x-ms-proposed-lease-id is required for change")
-	}
-
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	if state != leaseStateLeased || leaseID == "" || leaseID != obj.leaseID {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the lease id specified did not match the lease id for the blob")
-	}
-
-	obj.leaseID = proposedLeaseID
-
-	return &driver.BlobLeaseResult{LeaseID: proposedLeaseID, ETag: obj.ETag, LastModified: obj.LastModified}, nil
-}
-
-// ReleaseLease releases the blob's current lease, making it immediately
-// available for a new Acquire.
-func (m *Mock) ReleaseLease(_ context.Context, container, blob, leaseID string) (*driver.BlobLeaseResult, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	if state == leaseStateAvailable || leaseID == "" || leaseID != obj.leaseID {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the lease id specified did not match the lease id for the blob")
-	}
-
-	etag, lastModified := obj.ETag, obj.LastModified
-	resetLease(obj)
-
-	return &driver.BlobLeaseResult{ETag: etag, LastModified: lastModified}, nil
-}
-
-// BreakLease breaks the blob's current lease. When breakPeriod is nil, a
-// fixed-duration lease breaks after its remaining time and an infinite lease
-// breaks immediately; when set, it caps (but for an already-breaking lease,
-// can only shorten) the wait.
-func (m *Mock) BreakLease(_ context.Context, container, blob string, breakPeriod *int32) (int32, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return 0, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	switch state {
-	case leaseStateAvailable:
-		return 0, leaseManagementError("LeaseNotPresentWithLeaseOperation", "there is currently no lease on the blob")
-	case leaseStateBroken:
-		return 0, nil // idempotent: breaking an already-broken lease succeeds as a no-op.
-	case leaseStateExpired:
-		obj.leaseState = leaseStateBroken
-		obj.leaseBreakAt = time.Time{}
-
-		return 0, nil
-	}
-
-	breakAfter := computeBreakAfter(obj, now, breakPeriod)
-	if state == leaseStateBreaking {
-		if remaining := obj.leaseBreakAt.Sub(now); remaining > 0 && breakAfter > remaining {
-			breakAfter = remaining
-		}
-	}
-
-	if breakAfter <= 0 {
-		obj.leaseState = leaseStateBroken
-		obj.leaseBreakAt = time.Time{}
-
-		return 0, nil
-	}
-
-	obj.leaseState = leaseStateBreaking
-	obj.leaseBreakAt = now.Add(breakAfter)
-
-	return int32(breakAfter.Seconds()), nil
-}
-
-// computeBreakAfter resolves how long from now a Leased/Breaking lease should
-// take to break, applying the break-period cap described in the Lease Blob
-// remarks: a break period only shortens a fixed-duration lease's remaining
-// time, never lengthens it, and an infinite lease with no period breaks
-// immediately.
-func computeBreakAfter(obj *blobObject, now time.Time, breakPeriod *int32) time.Duration {
-	var remaining time.Duration
-	if obj.leaseDurationSec != leaseDurationInfinite && !obj.leaseExpiresAt.IsZero() {
-		if remaining = obj.leaseExpiresAt.Sub(now); remaining < 0 {
-			remaining = 0
-		}
-	}
-
-	if breakPeriod == nil {
-		return remaining // infinite lease: 0 (immediate); fixed lease: its remaining time.
-	}
-
-	candidate := time.Duration(*breakPeriod) * time.Second
-
-	if obj.leaseDurationSec != leaseDurationInfinite && candidate > remaining {
-		return remaining
-	}
-
-	return candidate
-}
-
-// writeLeaseError builds the write-gating error a blob operation that
-// requires a lease id returns. Real Azure always answers 412 here (see the
-// Delete Blob / Put Blob docs), unlike the 409s lease-management calls use.
-// https://learn.microsoft.com/en-us/rest/api/storageservices/delete-blob
-func writeLeaseError(code, msg string) error {
-	return &driver.BlobOpError{Status: http.StatusPreconditionFailed, Code: code, Message: msg}
-}
-
-// CheckBlobLease validates a write/delete request's x-ms-lease-id header
-// against any active lease on the blob.
-func (m *Mock) CheckBlobLease(_ context.Context, container, blob, headerLeaseID string) error {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return nil // let the caller's own existence check surface NotFound.
-	}
-
-	obj, ok := ctr.objects.Get(blob)
-	if !ok {
-		return nil
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	state := effectiveLeaseState(obj, m.opts.Clock.Now().UTC())
-
-	switch state {
-	case leaseStateLeased, leaseStateBreaking:
-		if headerLeaseID == "" {
-			return writeLeaseError("LeaseIdMissing", "there is currently a lease on the blob and no lease id was specified")
-		}
-
-		if headerLeaseID != obj.leaseID {
-			return writeLeaseError("LeaseIdMismatchWithBlobOperation",
-				"the lease id specified did not match the lease id for the blob")
-		}
-
-		return nil
-	default: // Available, Broken, Expired: any lease id supplied here is stale/invalid.
-		if headerLeaseID != "" {
-			return writeLeaseError("LeaseNotPresentWithBlobOperation", "there is currently no lease on the blob")
-		}
-
-		return nil
-	}
 }
 
 // DeleteBlobSnapshots applies the Azure delete-snapshots directive ahead of a
 // Delete Blob. See
 // https://learn.microsoft.com/en-us/rest/api/storageservices/delete-blob.
-func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode string) (bool, error) {
+func (m *Mock) DeleteBlobSnapshots(ctx context.Context, container, blob, mode string) (bool, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return false, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -891,23 +601,17 @@ func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode stri
 	switch mode {
 	case "":
 		if len(snapKeys) > 0 {
-			return false, &driver.BlobOpError{
-				Status: http.StatusConflict, Code: "SnapshotsPresent",
-				Message: "the specified blob has snapshots and no x-ms-delete-snapshots header was specified",
-			}
+			return false, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonSnapshotsPresent,
+				"the specified blob has snapshots and no x-ms-delete-snapshots header was specified")
 		}
 
 		return true, nil
 	case "only":
-		for _, k := range snapKeys {
-			ctr.snapshots.Delete(k)
-		}
+		m.dropSnapshots(ctx, ctr, blob, snapKeys)
 
 		return false, nil
 	case "include":
-		for _, k := range snapKeys {
-			ctr.snapshots.Delete(k)
-		}
+		m.dropSnapshots(ctx, ctr, blob, snapKeys)
 
 		return true, nil
 	default:
@@ -915,24 +619,57 @@ func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode stri
 	}
 }
 
-// SetContainerAccessPolicy sets a container's public access level and stored
-// access policies.
-func (m *Mock) SetContainerAccessPolicy(
-	_ context.Context, container, publicAccess string, policies []driver.SignedIdentifier,
-) error {
+// DeleteBlobSnapshot removes one snapshot of a blob.
+func (m *Mock) DeleteBlobSnapshot(ctx context.Context, container, blob, snapshot, mode string) error {
+	if mode != "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidOperation,
+			"x-ms-delete-snapshots is not allowed on a request for a blob snapshot")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
+	key := snapshotKey(blob, snapshot)
+	found := false
 
-	ctr.publicAccess = publicAccess
+	m.editBlob(ctx, ctr, blob, func() {
+		if found = ctr.snapshots.Has(key); found {
+			ctr.snapshots.Delete(key)
+		}
+	})
 
-	ctr.accessPolicies = append([]driver.SignedIdentifier(nil), policies...)
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
+	}
 
 	return nil
+}
+
+func (m *Mock) dropSnapshots(ctx context.Context, ctr *containerMeta, blob string, keys []string) {
+	m.editBlob(ctx, ctr, blob, func() {
+		for _, k := range keys {
+			ctr.snapshots.Delete(k)
+		}
+	})
+}
+
+// maxAccessPolicies is Azure's limit on the stored access policies of a container.
+const maxAccessPolicies = 5
+
+// SetContainerAccessPolicy sets a container's public access level and stored
+// access policies.
+func (m *Mock) SetContainerAccessPolicy(
+	_ context.Context, container, publicAccess string, policies []driver.SignedIdentifier,
+) error {
+	if len(policies) > maxAccessPolicies {
+		return cerrors.New(cerrors.InvalidArgument, "a container has at most five stored access policies")
+	}
+
+	return m.mutateContainer(container, func(c *containerMeta) {
+		c.publicAccess, c.accessPolicies = publicAccess, append([]driver.SignedIdentifier(nil), policies...)
+	})
 }
 
 // ContainerAccessPolicy returns a container's public access level and stored
@@ -943,8 +680,68 @@ func (m *Mock) ContainerAccessPolicy(_ context.Context, container string) (strin
 		return "", nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
-
 	return ctr.publicAccess, append([]driver.SignedIdentifier(nil), ctr.accessPolicies...), nil
+}
+
+// CheckWriteConditions judges the conditional headers of a write. The ETag
+// conditions come before those on time.
+//
+//cloudemu:nointercept a check before every conditional write; no Azure operation
+func (*Mock) CheckWriteConditions(cond *driver.AzureBlobConditions, blob *driver.ObjectInfo, isCreate bool) error {
+	if blob == nil {
+		if cond.IfMatch != "" {
+			return errConditionNotMet()
+		}
+
+		return nil
+	}
+
+	switch {
+	case cond.IfNoneMatch == "*" && isCreate:
+		return cerrors.NewReason(cerrors.AlreadyExists, "BlobAlreadyExists", "the specified blob already exists")
+	case cond.IfNoneMatch == "*",
+		cond.IfMatch != "" && !sameETag(cond.IfMatch, blob.ETag),
+		cond.IfNoneMatch != "" && sameETag(cond.IfNoneMatch, blob.ETag),
+		cond.IfUnmodifiedSince != nil && modifiedSince(blob, cond.IfUnmodifiedSince),
+		cond.IfModifiedSince != nil && !modifiedSince(blob, cond.IfModifiedSince):
+		return errConditionNotMet()
+	}
+
+	return nil
+}
+
+// CheckReadConditions judges the conditional headers of a read. If-Match comes
+// before If-Unmodified-Since, and If-None-Match before If-Modified-Since.
+//
+//cloudemu:nointercept a check before every conditional read; no Azure operation
+func (*Mock) CheckReadConditions(cond *driver.AzureBlobConditions, blob *driver.ObjectInfo) (notModified bool, err error) {
+	matches := func(header string) bool { return strings.TrimSpace(header) == "*" || sameETag(header, blob.ETag) }
+
+	switch {
+	case cond.IfMatch != "" && !matches(cond.IfMatch),
+		cond.IfMatch == "" && cond.IfUnmodifiedSince != nil && modifiedSince(blob, cond.IfUnmodifiedSince):
+		return false, errConditionNotMet()
+	case cond.IfNoneMatch != "":
+		return matches(cond.IfNoneMatch), nil
+	default:
+		return cond.IfModifiedSince != nil && !modifiedSince(blob, cond.IfModifiedSince), nil
+	}
+}
+
+// errConditionNotMet is a request whose condition the blob does not meet.
+func errConditionNotMet() error {
+	return cerrors.New(cerrors.Aborted, "the condition specified using HTTP conditional header(s) is not met")
+}
+
+// sameETag compares the ETag of a header, which may be quoted, with a stored one.
+func sameETag(header, stored string) bool {
+	return strings.Trim(header, `"`) == strings.Trim(stored, `"`)
+}
+
+// modifiedSince reports whether the blob changed after since. It is false when
+// either time is unknown.
+func modifiedSince(blob *driver.ObjectInfo, since *time.Time) bool {
+	modified, err := time.Parse(time.RFC3339, blob.LastModified)
+
+	return err == nil && !since.IsZero() && modified.After(*since)
 }

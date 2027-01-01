@@ -54,6 +54,7 @@ func Invoke(ctx context.Context, engine config.FunctionEngine, name string, even
 	out := &driver.InvokeOutput{StatusCode: okStatusCode, Payload: res.Payload, Logs: res.Logs}
 	if res.FunctionError != "" {
 		out.Error = res.FunctionError
+		out.ErrorType = res.ErrorType
 	}
 
 	return out, nil

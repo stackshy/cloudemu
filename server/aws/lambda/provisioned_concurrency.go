@@ -1,12 +1,13 @@
 package lambda
 
 import (
-	"context"
 	"net/http"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -25,23 +26,6 @@ const (
 	provisionedConcurrencyListParam    = "List"
 	provisionedConcurrencyListParamAll = "ALL"
 )
-
-// provisionedConcurrencyManager is the AWS-specific provisioned-concurrency
-// surface. It has no Azure/GCP equivalent, so the handler type-asserts for it
-// rather than adding it to the portable Serverless driver, mirroring
-// eventInvokeConfigManager.
-type provisionedConcurrencyManager interface {
-	PutFunctionProvisionedConcurrencyConfig(
-		ctx context.Context, cfg sdrv.ProvisionedConcurrencyConfig,
-	) (*sdrv.ProvisionedConcurrencyConfig, error)
-	GetFunctionProvisionedConcurrencyConfig(
-		ctx context.Context, functionName, qualifier string,
-	) (*sdrv.ProvisionedConcurrencyConfig, error)
-	DeleteFunctionProvisionedConcurrencyConfig(ctx context.Context, functionName, qualifier string) error
-	ListFunctionProvisionedConcurrencyConfigs(
-		ctx context.Context, functionName string,
-	) ([]sdrv.ProvisionedConcurrencyConfig, error)
-}
 
 // provisionedConcurrencyResponse is the AWS Put/GetProvisionedConcurrencyConfig
 // response shape (no FunctionArn; that only appears on the List item shape).
@@ -114,35 +98,35 @@ func provisionedConcurrencyFunctionName(path string) (string, bool) {
 // sub-resource: PUT=Put, DELETE=Delete, GET=Get (or List when the List=ALL
 // query parameter is present, matching real Lambda's routing on this shared
 // path).
-func (h *Handler) serveProvisionedConcurrency(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.fn.(provisionedConcurrencyManager)
+func (h *Handler) serveProvisionedConcurrency(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
+	mgr, ok := h.fn.(sdrv.LambdaProvisionedConcurrency)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "provisioned concurrency not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "provisioned concurrency not supported"))
 		return
 	}
 
-	name, ok := provisionedConcurrencyFunctionName(r.URL.Path)
-	if !ok {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+	name := a.name
+	if name == "" {
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 		return
 	}
 
-	if r.Method == http.MethodGet && r.URL.Query().Get(provisionedConcurrencyListParam) == provisionedConcurrencyListParamAll {
+	if op == opListProvisionedConcurrency {
 		listProvisionedConcurrencyConfigs(w, r, mgr, name)
 		return
 	}
 
-	qualifier := r.URL.Query().Get("Qualifier")
+	qualifier := a.qualifier
 
-	switch r.Method {
-	case http.MethodPut:
+	switch op {
+	case opPutProvisionedConcurrency:
 		putProvisionedConcurrency(w, r, mgr, name, qualifier)
-	case http.MethodGet:
+	case opGetProvisionedConcurrency:
 		h.getProvisionedConcurrency(w, r, mgr, name, qualifier)
-	case http.MethodDelete:
+	case opDeleteProvisionedConcurrency:
 		h.deleteProvisionedConcurrency(w, r, mgr, name, qualifier)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -150,7 +134,7 @@ func (h *Handler) serveProvisionedConcurrency(w http.ResponseWriter, r *http.Req
 // config, so the function's existence (or a $LATEST/reserved-concurrency
 // violation) surfaces as the provider's own error.
 func putProvisionedConcurrency(
-	w http.ResponseWriter, r *http.Request, mgr provisionedConcurrencyManager, name, qualifier string,
+	w http.ResponseWriter, r *http.Request, mgr sdrv.LambdaProvisionedConcurrency, name, qualifier string,
 ) {
 	var req struct {
 		ProvisionedConcurrentExecutions int `json:"ProvisionedConcurrentExecutions"`
@@ -178,7 +162,7 @@ func putProvisionedConcurrency(
 // (ProvisionedConcurrencyConfigNotFoundException) rather than "function
 // missing" (ResourceNotFoundException). Real Lambda distinguishes the two.
 func (h *Handler) getProvisionedConcurrency(
-	w http.ResponseWriter, r *http.Request, mgr provisionedConcurrencyManager, name, qualifier string,
+	w http.ResponseWriter, r *http.Request, mgr sdrv.LambdaProvisionedConcurrency, name, qualifier string,
 ) {
 	if _, err := h.fn.GetFunction(r.Context(), name); err != nil {
 		writeErr(w, err)
@@ -198,7 +182,7 @@ func (h *Handler) getProvisionedConcurrency(
 // getProvisionedConcurrency so a Delete's NotFound is reported as the specific
 // ProvisionedConcurrencyConfigNotFoundException.
 func (h *Handler) deleteProvisionedConcurrency(
-	w http.ResponseWriter, r *http.Request, mgr provisionedConcurrencyManager, name, qualifier string,
+	w http.ResponseWriter, r *http.Request, mgr sdrv.LambdaProvisionedConcurrency, name, qualifier string,
 ) {
 	if _, err := h.fn.GetFunction(r.Context(), name); err != nil {
 		writeErr(w, err)
@@ -219,14 +203,14 @@ func (h *Handler) deleteProvisionedConcurrency(
 // qualifier, distinct from the generic ResourceNotFoundException a missing
 // function reports.
 func writeProvisionedConcurrencyNotFound(w http.ResponseWriter, err error) {
-	writeError(w, http.StatusNotFound, "ProvisionedConcurrencyConfigNotFoundException", cerrors.Message(err))
+	writeErr(w, wire.WithReason(err, "ProvisionedConcurrencyConfigNotFoundException"))
 }
 
 // listProvisionedConcurrencyConfigs renders ListProvisionedConcurrencyConfigs,
 // sorting by qualifier so Marker offsets stay stable across paginated calls
 // (the driver returns configs in map-iteration order, which is unstable).
 func listProvisionedConcurrencyConfigs(
-	w http.ResponseWriter, r *http.Request, mgr provisionedConcurrencyManager, name string,
+	w http.ResponseWriter, r *http.Request, mgr sdrv.LambdaProvisionedConcurrency, name string,
 ) {
 	configs, err := mgr.ListFunctionProvisionedConcurrencyConfigs(r.Context(), name)
 	if err != nil {

@@ -20,9 +20,9 @@
 //	GET    .../managedClusters/{name}/maintenanceConfigurations/{cfg}                                              : Get maintenance cfg
 //	DELETE .../managedClusters/{name}/maintenanceConfigurations/{cfg}                                              : Delete maintenance cfg
 //	GET    .../managedClusters/{name}/maintenanceConfigurations                                                    : List maintenance cfgs
-//	POST   .../managedClusters/{name}/listClusterAdminCredential                                                   : Stub kubeconfig
-//	POST   .../managedClusters/{name}/listClusterUserCredential                                                    : Stub kubeconfig
-//	POST   .../managedClusters/{name}/listClusterMonitoringUserCredential                                          : Stub kubeconfig
+//	POST   .../managedClusters/{name}/listClusterAdminCredential                                                   : Kubeconfig
+//	POST   .../managedClusters/{name}/listClusterUserCredential                                                    : Kubeconfig
+//	POST   .../managedClusters/{name}/listClusterMonitoringUserCredential                                          : Kubeconfig
 //	POST   .../managedClusters/{name}/rotateClusterCertificates                                                    : Cert rotation no-op
 //	POST   .../managedClusters/{name}/start                                                                        : Start cluster
 //	POST   .../managedClusters/{name}/stop                                                                         : Stop cluster
@@ -37,60 +37,32 @@
 package aks
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 const providerName = "Microsoft.ContainerService"
 
-// Backend is the minimal AKS surface the handler needs. *aks.Mock satisfies
-// it; tests can swap a fake by satisfying the same methods.
-type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input aks.ClusterInput) (*aks.ManagedCluster, error)
-	GetCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*aks.ManagedCluster, error)
-	DeleteCluster(ctx context.Context, rg, name string) error
-	ListClustersByResourceGroup(ctx context.Context, rg string) ([]aks.ManagedCluster, error)
-	ListClusters(ctx context.Context) ([]aks.ManagedCluster, error)
-	RotateClusterCertificates(ctx context.Context, rg, name string) error
-
-	StartCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-	StopCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-
-	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in aks.AgentPoolInput) (*aks.AgentPool, error)
-	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*aks.AgentPool, error)
-	DeleteAgentPool(ctx context.Context, rg, cluster, pool string) error
-	ListAgentPools(ctx context.Context, rg, cluster string) ([]aks.AgentPool, error)
-
-	CreateOrUpdateMaintenanceConfig(
-		ctx context.Context, rg, cluster, name string, props map[string]any,
-	) (*aks.MaintenanceConfig, error)
-	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*aks.MaintenanceConfig, error)
-	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
-	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]aks.MaintenanceConfig, error)
-
-	Kubeconfig(rg, name string) []byte
-}
-
 // Handler serves Microsoft.ContainerService ARM requests against an AKS Backend.
 type Handler struct {
-	be Backend
+	be driver.AKS
 }
 
 // New returns an AKS handler backed by be.
-func New(be Backend) *Handler {
+func New(be driver.AKS) *Handler {
 	return &Handler{be: be}
 }
 
-// Matches returns true for ARM Microsoft.ContainerService managedClusters
-// paths, plus the locations/operationStatuses paths start/stop cluster poll.
+// claims returns true for ARM Microsoft.ContainerService managedClusters
+// paths.
 // AKS uses a mix of "managedClusters" and "managedclusters" in URL templates
 // across SDK operations, so the match is case-insensitive on the resource type.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -100,25 +72,19 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	if strings.EqualFold(rp.ResourceType, resourceTypeLocations) &&
-		strings.EqualFold(rp.SubResource, subOperationStatuses) {
-		return true
-	}
-
 	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters)
 }
 
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	// LRO status poll for start/stop: .../locations/{loc}/operationStatuses/{id}.
-	if strings.EqualFold(rp.ResourceType, resourceTypeLocations) {
-		h.operationStatus(w, r)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -153,8 +119,7 @@ func (h *Handler) serveClusterSubResource(w http.ResponseWriter, r *http.Request
 	case rp.SubResource == "":
 		h.serveCluster(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"AKS sub-resource not implemented: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "AKS sub-resource not implemented: "+rp.SubResource))
 	}
 }
 
@@ -184,6 +149,10 @@ func (h *Handler) serveClusterCollection(w http.ResponseWriter, r *http.Request,
 
 //nolint:dupl // sub-resource route shapes are intentionally typed; sharing via generics adds noise.
 func (h *Handler) serveAgentPoolRoute(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, childMaxDepth) {
+		return
+	}
+
 	if rp.SubResourceName == "" {
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)
@@ -209,6 +178,10 @@ func (h *Handler) serveAgentPoolRoute(w http.ResponseWriter, r *http.Request, rp
 
 //nolint:dupl // sub-resource route shapes are intentionally typed; sharing via generics adds noise.
 func (h *Handler) serveMaintenanceRoute(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, childMaxDepth) {
+		return
+	}
+
 	if rp.SubResourceName == "" {
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)
@@ -251,5 +224,5 @@ func (h *Handler) serveRotateCertificates(w http.ResponseWriter, r *http.Request
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

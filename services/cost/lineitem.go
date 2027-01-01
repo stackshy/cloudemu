@@ -145,7 +145,7 @@ func bucketLines(priced []Line, commitments []Commitment, start, end time.Time) 
 		}
 		cost := priced[i].MonthlyUSD / hoursPerMonth * hours
 
-		lines = append(lines, splitLine(&base, cost, active, remaining)...)
+		lines = append(lines, splitLine(&base, &priced[i], cost, active, remaining)...)
 	}
 
 	return lines
@@ -162,13 +162,13 @@ func bucketLines(priced []Line, commitments []Commitment, start, end time.Time) 
 // emits no on-demand line; a cost no commitment reaches emits a single on-demand
 // line. coverageEpsilon absorbs float rounding so a commitment sized to exactly
 // a line's cost is not missed.
-func splitLine(base *LineItem, cost float64, active []Commitment, remaining []float64) []LineItem {
+func splitLine(base *LineItem, line *Line, cost float64, active []Commitment, remaining []float64) []LineItem {
 	uncovered := cost
 
 	var out []LineItem
 
 	for j := range active {
-		if uncovered <= coverageEpsilon || remaining[j] <= coverageEpsilon {
+		if uncovered <= coverageEpsilon || remaining[j] <= coverageEpsilon || !active[j].appliesTo(line) {
 			continue
 		}
 
@@ -203,8 +203,10 @@ func costSegment(base *LineItem, cost float64, model, commitmentID string) LineI
 	return seg
 }
 
-// activeCommitments returns the commitments in force at instant t, sorted by id
-// for deterministic attribution.
+// activeCommitments returns the commitments in force at instant t. Scoped
+// (instance-family) commitments come first, then the rest, each by id: AWS
+// applies Savings Plans to usage in order of highest discount, EC2 Instance plans
+// before Compute plans (https://docs.aws.amazon.com/savingsplans/latest/userguide/sp-applying.html).
 func activeCommitments(commitments []Commitment, t time.Time) []Commitment {
 	var active []Commitment
 
@@ -214,7 +216,14 @@ func activeCommitments(commitments []Commitment, t time.Time) []Commitment {
 		}
 	}
 
-	sort.Slice(active, func(i, j int) bool { return active[i].ID < active[j].ID })
+	sort.Slice(active, func(i, j int) bool {
+		si, sj := active[i].InstanceFamily != "", active[j].InstanceFamily != ""
+		if si != sj {
+			return si
+		}
+
+		return active[i].ID < active[j].ID
+	})
 
 	return active
 }

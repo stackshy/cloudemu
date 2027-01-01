@@ -1,0 +1,542 @@
+package notifications
+
+import (
+	"context"
+	"maps"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
+	"github.com/stackshy/cloudemu/v2/services/notification/driver"
+)
+
+// Protocols ONS delivers over.
+const (
+	ProtocolEmail = "EMAIL"
+	ProtocolSMS   = "SMS"
+	ProtocolHTTPS = "CUSTOM_HTTPS"
+	// ProtocolLegacyHTTPS is ONS's deprecated HTTPS, still accepted for
+	// PagerDuty endpoints and stored as sent.
+	ProtocolLegacyHTTPS = "HTTPS"
+	ProtocolSlack       = "SLACK"
+	ProtocolPagerDuty   = "PAGERDUTY"
+	ProtocolFunctions   = "ORACLE_FUNCTIONS"
+)
+
+// protocolAliases maps the names portable callers use onto the ONS protocol
+// they name. "http" and "https" are both CUSTOM_HTTPS, the webhook protocol
+// ONS has. The OCI path takes ONS's own names verbatim instead.
+var protocolAliases = map[string]string{ //nolint:gochecknoglobals // lookup table
+	"EMAIL":            ProtocolEmail,
+	"SMS":              ProtocolSMS,
+	"HTTP":             ProtocolHTTPS,
+	"HTTPS":            ProtocolHTTPS,
+	"CUSTOM_HTTPS":     ProtocolHTTPS,
+	"SLACK":            ProtocolSlack,
+	"PAGERDUTY":        ProtocolPagerDuty,
+	"ORACLE_FUNCTIONS": ProtocolFunctions,
+}
+
+// Subscribe creates a subscription in the default compartment. It is the
+// portable entry point onto CreateSubscription.
+func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
+	protocol, err := normalizeProtocol(cfg.Protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	sub, err := m.createSubscription(&driver.OCISubscriptionSpec{
+		TopicID:  cfg.TopicID,
+		Protocol: protocol,
+		Endpoint: cfg.Endpoint,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return subscriptionInfo(sub), nil
+}
+
+// CreateSubscription creates an ONS subscription. It starts PENDING: ONS
+// delivers nothing to it until the endpoint owner confirms with the token.
+//
+//nolint:gocritic // hugeParam: spec is the subscription's full definition.
+func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.Required("topicId", spec.TopicID); err != nil {
+		return nil, err
+	}
+
+	return m.createSubscription(&spec)
+}
+
+func (m *Mock) createSubscription(spec *driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
+	protocol, err := onsProtocol(spec.Protocol)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := validateEndpoint(protocol, spec.Endpoint); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	td, ok := m.topics.Get(spec.TopicID)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "topic %q not found", spec.TopicID)
+	}
+
+	compartment := spec.CompartmentID
+	if compartment == "" {
+		compartment = td.Scope.Compartment
+	}
+
+	for _, existing := range m.subs.SortedValues() {
+		if existing.TopicID == td.ID && existing.Protocol == protocol && existing.Endpoint == spec.Endpoint {
+			return nil, cerrors.Newf(cerrors.AlreadyExists,
+				"subscription to %s endpoint %q on topic %s already exists", protocol, spec.Endpoint, td.ID)
+		}
+	}
+
+	sub := &driver.OCISubscription{
+		ID:             idgen.OCID(typeSubscription, m.opts.Realm, m.opts.OCIRegion()),
+		TopicID:        td.ID,
+		CompartmentID:  compartment,
+		Protocol:       protocol,
+		Endpoint:       spec.Endpoint,
+		Metadata:       spec.Metadata,
+		LifecycleState: driver.OCIStatePending,
+		CreatedTime:    m.opts.Clock.Now().UTC().UnixMilli(),
+		Etag:           idgen.GenerateID("etag-"),
+		FreeformTags:   maps.Clone(spec.FreeformTags),
+		DefinedTags:    ocitags.CloneDefined(spec.DefinedTags),
+	}
+
+	// ONS does not ask a function subscription to confirm, so it starts ACTIVE
+	// with no token; every other protocol waits on one.
+	if protocol == ProtocolFunctions {
+		sub.LifecycleState = driver.OCIStateActive
+	} else {
+		sub.ConfirmationToken = idgen.GenerateID("token-")
+	}
+
+	m.subs.Set(sub.ID, sub)
+
+	return sub.Clone(), nil
+}
+
+// GetSubscription returns a subscription by OCID.
+func (m *Mock) GetSubscription(_ context.Context, id string) (*driver.OCISubscription, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	sub, ok := m.subs.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
+	}
+
+	return sub.Clone(), nil
+}
+
+// ListSubscriptions lists the subscriptions on a topic, in the portable shape.
+func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.SubscriptionInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if !m.topics.Has(topicID) {
+		return nil, cerrors.Newf(cerrors.NotFound, "topic %q not found", topicID)
+	}
+
+	all := m.subs.SortedValues()
+	out := make([]driver.SubscriptionInfo, 0, len(all))
+
+	for _, sub := range all {
+		if sub.TopicID != topicID {
+			continue
+		}
+
+		out = append(out, *subscriptionInfo(sub))
+	}
+
+	return out, nil
+}
+
+// ListOCISubscriptions lists the subscriptions in a compartment, narrowed to
+// one topic when topicID is given. ONS lists subscriptions by compartment
+// rather than by topic, which the portable ListSubscriptions cannot express.
+func (m *Mock) ListOCISubscriptions(_ context.Context, compartmentID, topicID string) ([]driver.OCISubscription, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	all := m.subs.SortedValues()
+	out := make([]driver.OCISubscription, 0, len(all))
+
+	for _, sub := range all {
+		if compartmentID != "" && sub.CompartmentID != compartmentID {
+			continue
+		}
+
+		if topicID != "" && sub.TopicID != topicID {
+			continue
+		}
+
+		out = append(out, *sub.Clone())
+	}
+
+	return out, nil
+}
+
+// UpdateSubscription replaces a subscription's delivery policy and tags.
+func (m *Mock) UpdateSubscription(_ context.Context, id string, patch driver.OCISubscriptionPatch) (*driver.OCISubscription, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if err := checkEtag(sub.Etag, patch.IfMatch); err != nil {
+			return err
+		}
+
+		if err := validateDeliveryPolicy(patch.DeliveryPolicy); err != nil {
+			return err
+		}
+
+		if patch.DeliveryPolicy != nil {
+			sub.DeliveryPolicy = patch.DeliveryPolicy.Clone()
+		}
+
+		if patch.FreeformTags != nil {
+			sub.FreeformTags = maps.Clone(patch.FreeformTags)
+		}
+
+		if patch.DefinedTags != nil {
+			sub.DefinedTags = ocitags.CloneDefined(patch.DefinedTags)
+		}
+
+		return nil
+	})
+}
+
+// changeSubscription edits the subscription stored under id, gives it a new
+// etag and returns it. A failed fn changes nothing.
+func (m *Mock) changeSubscription(id string, fn func(*driver.OCISubscription) error) (*driver.OCISubscription, error) {
+	var out *driver.OCISubscription
+
+	found, err := m.subs.Mutate(id, func(p **driver.OCISubscription) error {
+		if err := fn(*p); err != nil {
+			return err
+		}
+
+		(*p).Etag = idgen.GenerateID("etag-")
+		out = (*p).Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
+	}
+
+	return out, err
+}
+
+// Unsubscribe deletes a subscription by OCID.
+func (m *Mock) Unsubscribe(_ context.Context, subscriptionID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.deleteSubscription(subscriptionID, "")
+}
+
+// DeleteSubscription is Unsubscribe under an if-match precondition. An empty
+// ifMatch is unconditional.
+func (m *Mock) DeleteSubscription(_ context.Context, id, ifMatch string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.deleteSubscription(id, ifMatch)
+}
+
+// deleteSubscription removes a subscription and its delivery history. The
+// caller holds mu.
+func (m *Mock) deleteSubscription(id, ifMatch string) error {
+	sub, ok := m.subs.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
+	}
+
+	if err := checkEtag(sub.Etag, ifMatch); err != nil {
+		return err
+	}
+
+	m.subs.Delete(id)
+	m.deliveries.Delete(id)
+
+	return nil
+}
+
+// ConfirmSubscription moves a subscription from PENDING to ACTIVE. Until it
+// runs, a publish to the topic delivers nothing to this subscription.
+func (m *Mock) ConfirmSubscription(_ context.Context, id, token, protocol string) (*driver.OCIConfirmationResult, error) {
+	if err := requireTokenAndProtocol(token, protocol); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	sub, err := m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if err := checkToken(sub, token, protocol); err != nil {
+			return err
+		}
+
+		sub.LifecycleState = driver.OCIStateActive
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	name := ""
+	if td, found := m.topics.Get(sub.TopicID); found {
+		name = td.Name
+	}
+
+	return &driver.OCIConfirmationResult{
+		TopicName:      name,
+		TopicID:        sub.TopicID,
+		Endpoint:       sub.Endpoint,
+		SubscriptionID: sub.ID,
+		Token:          sub.ConfirmationToken,
+		Message:        "subscription confirmed",
+	}, nil
+}
+
+// UnsubscribeByToken deletes a subscription through the unsubscribe link ONS
+// puts in every delivery, which authenticates with the confirmation token
+// rather than with the caller's credentials.
+func (m *Mock) UnsubscribeByToken(_ context.Context, id, token, protocol string) error {
+	if err := requireTokenAndProtocol(token, protocol); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	sub, ok := m.subs.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
+	}
+
+	if err := checkToken(sub, token, protocol); err != nil {
+		return err
+	}
+
+	m.subs.Delete(id)
+	m.deliveries.Delete(id)
+
+	return nil
+}
+
+// ResendSubscriptionConfirmation re-issues the confirmation token for a
+// subscription still waiting on one.
+func (m *Mock) ResendSubscriptionConfirmation(_ context.Context, id string) (*driver.OCISubscription, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if sub.LifecycleState != driver.OCIStatePending {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"subscription %q is %s, not %s", id, sub.LifecycleState, driver.OCIStatePending)
+		}
+
+		sub.ConfirmationToken = idgen.GenerateID("token-")
+
+		return nil
+	})
+}
+
+// ChangeSubscriptionCompartment moves a subscription to another compartment
+// under an if-match precondition. An empty ifMatch is unconditional.
+func (m *Mock) ChangeSubscriptionCompartment(_ context.Context, id, compartmentID, ifMatch string) error {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	_, err := m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if err := checkEtag(sub.Etag, ifMatch); err != nil {
+			return err
+		}
+
+		sub.CompartmentID = compartmentID
+
+		return nil
+	})
+
+	return err
+}
+
+// checkToken rejects a confirmation token, or a protocol, that does not belong
+// to the subscription. The caller holds mu.
+func checkToken(sub *driver.OCISubscription, token, protocol string) error {
+	if token != sub.ConfirmationToken {
+		return cerrors.Newf(cerrors.InvalidArgument, "token does not match subscription %q", sub.ID)
+	}
+
+	if protocol == sub.Protocol {
+		return nil
+	}
+
+	want, err := normalizeProtocol(protocol)
+	if err != nil {
+		return err
+	}
+
+	if want != sub.Protocol {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"protocol %s does not match subscription %q", want, sub.ID)
+	}
+
+	return nil
+}
+
+// requireTokenAndProtocol rejects a token endpoint call missing either
+// parameter; ONS marks both mandatory on confirm and unsubscribe.
+func requireTokenAndProtocol(token, protocol string) error {
+	switch {
+	case token == "":
+		return cerrors.New(cerrors.InvalidArgument, "token is required")
+	case protocol == "":
+		return cerrors.New(cerrors.InvalidArgument, "protocol is required")
+	}
+
+	return nil
+}
+
+// validateEndpoint applies the endpoint shape each protocol delivers to. ONS
+// rejects a malformed endpoint at create rather than failing the first
+// delivery, so the emulator does too, naming what is wrong.
+func validateEndpoint(protocol, endpoint string) error {
+	if endpoint == "" {
+		return cerrors.New(cerrors.InvalidArgument, "endpoint is required")
+	}
+
+	switch protocol {
+	case ProtocolEmail:
+		if !strings.Contains(endpoint, "@") {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"endpoint %q is not an email address; an %s endpoint must hold an @", endpoint, ProtocolEmail)
+		}
+	case ProtocolHTTPS, ProtocolLegacyHTTPS, ProtocolSlack, ProtocolPagerDuty:
+		return validateURLEndpoint(protocol, endpoint)
+	}
+
+	return nil
+}
+
+// maxEndpointURLLen is ONS's cap on an endpoint URL.
+const maxEndpointURLLen = 512
+
+// validateURLEndpoint checks a webhook endpoint: https, at most 512
+// characters, and for the HTTPS protocols no query string, which ONS refuses.
+func validateURLEndpoint(protocol, endpoint string) error {
+	switch {
+	case !strings.HasPrefix(strings.ToLower(endpoint), "https://"):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"endpoint %q is not https; a %s endpoint must be an https URL", endpoint, protocol)
+	case len(endpoint) > maxEndpointURLLen:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"endpoint is %d characters; ONS allows at most %d", len(endpoint), maxEndpointURLLen)
+	case (protocol == ProtocolHTTPS || protocol == ProtocolLegacyHTTPS) && strings.Contains(endpoint, "?"):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"endpoint %q has a query string; a %s endpoint takes none", endpoint, protocol)
+	}
+
+	return nil
+}
+
+// onsProtocols are the protocol names ONS accepts on the wire, stored as sent.
+var onsProtocols = map[string]bool{ //nolint:gochecknoglobals // lookup table
+	ProtocolEmail: true, ProtocolSMS: true, ProtocolHTTPS: true, ProtocolLegacyHTTPS: true,
+	ProtocolSlack: true, ProtocolPagerDuty: true, ProtocolFunctions: true,
+}
+
+// onsProtocol accepts one of ONS's own protocol names verbatim, so a
+// subscription reads back with the protocol it was created with.
+func onsProtocol(protocol string) (string, error) {
+	if protocol == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, "protocol is required")
+	}
+
+	if !onsProtocols[protocol] {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"protocol %q is not an OCI Notifications protocol; want one of EMAIL, SMS, CUSTOM_HTTPS, "+
+				"HTTPS, SLACK, PAGERDUTY, ORACLE_FUNCTIONS", protocol)
+	}
+
+	return protocol, nil
+}
+
+// backoffPolicyExponential is the only retry policy type ONS defines.
+const backoffPolicyExponential = "EXPONENTIAL"
+
+// validateDeliveryPolicy applies ONS's BackoffRetryPolicy rules: both fields
+// are mandatory, the type is EXPONENTIAL, and the duration is positive.
+func validateDeliveryPolicy(p *driver.OCIDeliveryPolicy) error {
+	if p == nil || p.BackoffRetryPolicy == nil {
+		return nil
+	}
+
+	switch b := p.BackoffRetryPolicy; {
+	case b.PolicyType != backoffPolicyExponential:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"backoffRetryPolicy.policyType %q is not %s", b.PolicyType, backoffPolicyExponential)
+	case b.MaxRetryDuration <= 0:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"backoffRetryPolicy.maxRetryDuration %d must be positive", b.MaxRetryDuration)
+	}
+
+	return nil
+}
+
+// normalizeProtocol maps a caller's protocol onto the ONS one, rejecting a
+// protocol ONS does not deliver over rather than storing it unused.
+func normalizeProtocol(protocol string) (string, error) {
+	if protocol == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, "protocol is required")
+	}
+
+	resolved, ok := protocolAliases[strings.ToUpper(protocol)]
+	if !ok {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"protocol %q is not supported by OCI Notifications; want one of EMAIL, SMS, CUSTOM_HTTPS, "+
+				"SLACK, PAGERDUTY, ORACLE_FUNCTIONS", protocol)
+	}
+
+	return resolved, nil
+}
+
+// subscriptionInfo projects an ONS subscription onto the portable shape.
+func subscriptionInfo(sub *driver.OCISubscription) *driver.SubscriptionInfo {
+	status := StatusPending
+	if sub.LifecycleState == driver.OCIStateActive {
+		status = StatusConfirmed
+	}
+
+	return &driver.SubscriptionInfo{
+		ID:       sub.ID,
+		TopicID:  sub.TopicID,
+		Protocol: sub.Protocol,
+		Endpoint: sub.Endpoint,
+		Status:   status,
+	}
+}

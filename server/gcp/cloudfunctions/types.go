@@ -75,22 +75,6 @@ type testIamPermissionsResponse struct {
 	Permissions []string `json:"permissions,omitempty"`
 }
 
-// operation is the google.longrunning.Operation envelope used by mutating
-// endpoints. Real GCP returns done=false initially and clients poll; our mock
-// returns done=true immediately so SDKs see completion on the first call.
-type operation struct {
-	Name     string         `json:"name"`
-	Metadata map[string]any `json:"metadata,omitempty"`
-	Done     bool           `json:"done"`
-	Response map[string]any `json:"response,omitempty"`
-	Error    *opError       `json:"error,omitempty"`
-}
-
-type opError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
 // callRequest is the body of POST functions/{name}:call.
 type callRequest struct {
 	Data string `json:"data"`

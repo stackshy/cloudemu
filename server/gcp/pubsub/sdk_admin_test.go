@@ -69,11 +69,11 @@ func TestSDKPubSubTopicSubscriptionsList(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
 
-	mustTopic(t, svc, "projects/demo/topics/lt")
-	mustSub(t, svc, "projects/demo/subscriptions/ls1", &pubsubv1.Subscription{Topic: "projects/demo/topics/lt"})
-	mustSub(t, svc, "projects/demo/subscriptions/ls2", &pubsubv1.Subscription{Topic: "projects/demo/topics/lt"})
+	mustTopic(t, svc, "projects/demo/topics/lt-id")
+	mustSub(t, svc, "projects/demo/subscriptions/ls1", &pubsubv1.Subscription{Topic: "projects/demo/topics/lt-id"})
+	mustSub(t, svc, "projects/demo/subscriptions/ls2", &pubsubv1.Subscription{Topic: "projects/demo/topics/lt-id"})
 
-	resp, err := svc.Projects.Topics.Subscriptions.List("projects/demo/topics/lt").Context(ctx).Do()
+	resp, err := svc.Projects.Topics.Subscriptions.List("projects/demo/topics/lt-id").Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Topics.Subscriptions.List: %v", err)
 	}
@@ -159,18 +159,18 @@ func TestSDKPubSubSnapshotsAndSeek(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
 
-	mustTopic(t, svc, "projects/demo/topics/sk")
-	mustSub(t, svc, "projects/demo/subscriptions/sk", &pubsubv1.Subscription{Topic: "projects/demo/topics/sk"})
+	mustTopic(t, svc, "projects/demo/topics/sk-id")
+	mustSub(t, svc, "projects/demo/subscriptions/sk-id", &pubsubv1.Subscription{Topic: "projects/demo/topics/sk-id"})
 
 	// Snapshot the empty backlog, then publish + consume a message.
 	snap, err := svc.Projects.Snapshots.Create("projects/demo/snapshots/snap1",
-		&pubsubv1.CreateSnapshotRequest{Subscription: "projects/demo/subscriptions/sk"}).Context(ctx).Do()
+		&pubsubv1.CreateSnapshotRequest{Subscription: "projects/demo/subscriptions/sk-id"}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Snapshots.Create: %v", err)
 	}
 
-	if !strings.HasSuffix(snap.Topic, "/topics/sk") {
-		t.Errorf("snapshot topic=%q want .../topics/sk", snap.Topic)
+	if !strings.HasSuffix(snap.Topic, "/topics/sk-id") {
+		t.Errorf("snapshot topic=%q want .../topics/sk-id", snap.Topic)
 	}
 
 	if _, err := svc.Projects.Snapshots.Get("projects/demo/snapshots/snap1").Context(ctx).Do(); err != nil {
@@ -186,38 +186,38 @@ func TestSDKPubSubSnapshotsAndSeek(t *testing.T) {
 		t.Fatalf("listed %d snapshots, want 1", len(list.Snapshots))
 	}
 
-	publish(t, svc, "projects/demo/topics/sk",
+	publish(t, svc, "projects/demo/topics/sk-id",
 		&pubsubv1.PubsubMessage{Data: base64.StdEncoding.EncodeToString([]byte("s"))})
 
-	first := pull(t, svc, "projects/demo/subscriptions/sk", 1)
+	first := pull(t, svc, "projects/demo/subscriptions/sk-id", 1)
 	if len(first.ReceivedMessages) != 1 {
 		t.Fatalf("pull got %d, want 1", len(first.ReceivedMessages))
 	}
 
 	// Ack it so it would not normally redeliver.
-	if _, err := svc.Projects.Subscriptions.Acknowledge("projects/demo/subscriptions/sk",
+	if _, err := svc.Projects.Subscriptions.Acknowledge("projects/demo/subscriptions/sk-id",
 		&pubsubv1.AcknowledgeRequest{AckIds: []string{first.ReceivedMessages[0].AckId}}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Acknowledge: %v", err)
 	}
 
 	// Seek to the snapshot (empty-backlog cursor): the acked message replays.
-	if _, err := svc.Projects.Subscriptions.Seek("projects/demo/subscriptions/sk",
+	if _, err := svc.Projects.Subscriptions.Seek("projects/demo/subscriptions/sk-id",
 		&pubsubv1.SeekRequest{Snapshot: "projects/demo/snapshots/snap1"}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Seek(snapshot): %v", err)
 	}
 
-	replay := pull(t, svc, "projects/demo/subscriptions/sk", 1)
+	replay := pull(t, svc, "projects/demo/subscriptions/sk-id", 1)
 	if len(replay.ReceivedMessages) != 1 {
 		t.Fatalf("after seek-to-snapshot, pull got %d, want 1 (replay)", len(replay.ReceivedMessages))
 	}
 
 	// Seek to a far-future time marks everything acknowledged: no replay.
-	if _, err := svc.Projects.Subscriptions.Seek("projects/demo/subscriptions/sk",
+	if _, err := svc.Projects.Subscriptions.Seek("projects/demo/subscriptions/sk-id",
 		&pubsubv1.SeekRequest{Time: "2999-01-01T00:00:00Z"}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Seek(time): %v", err)
 	}
 
-	none := pull(t, svc, "projects/demo/subscriptions/sk", 1)
+	none := pull(t, svc, "projects/demo/subscriptions/sk-id", 1)
 	if len(none.ReceivedMessages) != 0 {
 		t.Fatalf("after seek-to-future-time, pull got %d, want 0", len(none.ReceivedMessages))
 	}

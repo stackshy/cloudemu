@@ -1,22 +1,26 @@
 // Package containerapps provides an in-memory mock of Azure Container Apps
-// (Microsoft.App): managed environments and the container apps that run inside
-// them.
+// (Microsoft.App): managed environments and the container apps and jobs that run
+// inside them.
 //
 // A managed environment is the isolation boundary a set of container apps share
 // (a Log Analytics workspace, a default DNS domain, a static ingress IP). A
 // container app runs one revision's worth of containers behind an optional
-// ingress. Both are Azure-only ARM resources with no cross-cloud portable
-// driver, so their state lives here on a provider mock, exactly like Azure
-// user-assigned managed identities. The values a discoverer prices on, a
-// container's cpu/memory and the app's scale.minReplicas, are preserved
-// verbatim from create so they survive a create -> discover round trip.
+// ingress; a job runs containers to completion. All are Azure-only ARM
+// resources with no cross-cloud portable driver, so their state lives here on a
+// provider mock, exactly like Azure user-assigned managed identities. The values
+// a discoverer prices on, a container's cpu/memory and the app's
+// scale.minReplicas, are preserved verbatim from create so they survive a
+// create -> discover round trip.
 package containerapps
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,17 +28,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace both resource types share.
-	providerNamespace = "Microsoft.App"
-	// typeEnvironments / typeContainerApps are the two ARM resource-type segments.
-	typeEnvironments  = "managedEnvironments"
-	typeContainerApps = "containerApps"
-
 	// domainSuffix is the DNS suffix Azure gives every managed environment.
 	domainSuffix = ".azurecontainerapps.io"
 	// shortHashLen is how many hex chars of a resource's id hash seed the
@@ -56,171 +57,64 @@ const (
 	emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 )
 
-// AppLogsConfiguration mirrors the managed environment's log-export setting.
-type AppLogsConfiguration struct {
-	Destination string `json:"destination,omitempty"`
+// ListAppSecrets returns the container app's secrets with their values, backing
+// the containerApps/{name}/listSecrets action.
+func (m *Mock) ListAppSecrets(_ context.Context, sub, rg, name string) ([]driver.AppSecret, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	app, ok := m.apps.Get(key(sub, rg, driver.TypeContainerApps, name))
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "container app %q not found", name)
+	}
+
+	return slices.Clone(app.Secrets), nil
 }
 
-// Environment is a stored managed environment. Subscription/ResourceGroup/Name
-// preserve the caller's casing; DefaultDomain and StaticIP are minted once at
-// create and preserved across updates so a captured fqdn stays valid.
-type Environment struct {
-	Subscription  string                `json:"subscription"`
-	ResourceGroup string                `json:"resourceGroup"`
-	Name          string                `json:"name"`
-	Location      string                `json:"location"`
-	Tags          map[string]string     `json:"tags,omitempty"`
-	AppLogs       *AppLogsConfiguration `json:"appLogs,omitempty"`
-	DefaultDomain string                `json:"defaultDomain"`
-	StaticIP      string                `json:"staticIp"`
-}
-
-// ARMID returns the fully-qualified ARM id for the environment.
-func (e *Environment) ARMID() string {
-	return armID(e.Subscription, e.ResourceGroup, typeEnvironments, e.Name)
-}
-
-// EnvVar is a container environment variable.
-type EnvVar struct {
-	Name      string `json:"name"`
-	Value     string `json:"value,omitempty"`
-	SecretRef string `json:"secretRef,omitempty"`
-}
-
-// ContainerResources carries the vCPU/memory a discoverer prices a container on.
-type ContainerResources struct {
-	CPU    float64 `json:"cpu,omitempty"`
-	Memory string  `json:"memory,omitempty"`
-}
-
-// Container is one container in a container app's template.
-type Container struct {
-	Name      string              `json:"name,omitempty"`
-	Image     string              `json:"image,omitempty"`
-	Env       []EnvVar            `json:"env,omitempty"`
-	Resources *ContainerResources `json:"resources,omitempty"`
-}
-
-// Scale carries the replica bounds; MinReplicas is a primary cost input.
-type Scale struct {
-	MinReplicas *int32 `json:"minReplicas,omitempty"`
-	MaxReplicas *int32 `json:"maxReplicas,omitempty"`
-}
-
-// Template is the versioned application definition of a container app.
-type Template struct {
-	Containers     []Container `json:"containers,omitempty"`
-	Scale          *Scale      `json:"scale,omitempty"`
-	RevisionSuffix string      `json:"revisionSuffix,omitempty"`
-}
-
-// Ingress is the app's inbound configuration. Fqdn is synthesized on create.
-// Traffic splits inbound requests across the app's revisions.
-type Ingress struct {
-	External      bool            `json:"external,omitempty"`
-	TargetPort    int32           `json:"targetPort,omitempty"`
-	Transport     string          `json:"transport,omitempty"`
-	AllowInsecure bool            `json:"allowInsecure,omitempty"`
-	Traffic       []TrafficWeight `json:"traffic,omitempty"`
-}
-
-// UserAssignedIdentity is the principal/client pair Azure synthesizes for one
-// user-assigned managed identity attached to a container app.
-type UserAssignedIdentity struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// ContainerApp is a stored container app. Fqdn and LatestRevisionName are minted
-// once at create and preserved across updates. Revisions is the app's revision
-// history: a new entry is materialized every time the template changes.
-// IdentityType/PrincipalID/TenantID/UserAssignedIdentities carry the app's
-// managed-identity block, synthesized on write so a create -> read round trip
-// matches real Azure.
-type ContainerApp struct {
-	Subscription           string                          `json:"subscription"`
-	ResourceGroup          string                          `json:"resourceGroup"`
-	Name                   string                          `json:"name"`
-	Location               string                          `json:"location"`
-	Tags                   map[string]string               `json:"tags,omitempty"`
-	EnvironmentID          string                          `json:"environmentId,omitempty"`
-	ActiveRevMode          string                          `json:"activeRevisionsMode,omitempty"`
-	Ingress                *Ingress                        `json:"ingress,omitempty"`
-	SecretNames            []string                        `json:"secretNames,omitempty"`
-	Template               Template                        `json:"template"`
-	Fqdn                   string                          `json:"fqdn,omitempty"`
-	LatestRevisionName     string                          `json:"latestRevisionName"`
-	Revisions              []Revision                      `json:"revisions,omitempty"`
-	IdentityType           string                          `json:"identityType,omitempty"`
-	PrincipalID            string                          `json:"principalId,omitempty"`
-	TenantID               string                          `json:"tenantId,omitempty"`
-	UserAssignedIdentities map[string]UserAssignedIdentity `json:"userAssignedIdentities,omitempty"`
-}
-
-// ARMID returns the fully-qualified ARM id for the container app.
-func (a *ContainerApp) ARMID() string {
-	return armID(a.Subscription, a.ResourceGroup, typeContainerApps, a.Name)
-}
-
-// EnvironmentInput carries the mutable fields of an environment create/update.
-type EnvironmentInput struct {
-	Location string
-	Tags     map[string]string
-	AppLogs  *AppLogsConfiguration
-}
-
-// AppInput carries the mutable fields of a container-app create/update.
-// IdentityType is the requested managed-identity type ("SystemAssigned",
-// "UserAssigned", "SystemAssigned,UserAssigned", "None" or ""); UserAssignedIDs
-// are the ARM ids of the user-assigned identities to attach.
-type AppInput struct {
-	Location        string
-	Tags            map[string]string
-	EnvironmentID   string
-	ActiveRevMode   string
-	Ingress         *Ingress
-	SecretNames     []string
-	Template        Template
-	IdentityType    string
-	UserAssignedIDs []string
-}
+var _ driver.ContainerApps = (*Mock)(nil)
 
 // Mock is the in-memory backend for Container Apps.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.RWMutex
 	clock config.Clock
-	envs  *memstore.Store[Environment]
-	apps  *memstore.Store[ContainerApp]
+	envs  *memstore.Store[driver.Environment]
+	apps  *memstore.Store[driver.ContainerApp]
+	// dapr and storages hold the environments' daprComponents and storages
+	// children, keyed by the environment key plus "/" and the child name.
+	dapr     *memstore.Store[envChildRecord[driver.DaprComponent]]
+	storages *memstore.Store[envChildRecord[driver.EnvStorage]]
+	jobs     *memstore.Store[driver.Job]
+	// executions holds the jobs' executions, keyed by the job key plus "/" and
+	// the execution name.
+	executions *memstore.Store[executionRecord]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Container Apps mock. The clock stamps revision createdTime
-// values; it falls back to the real clock when opts (or its clock) is nil so the
-// mock stays usable standalone (e.g. New(nil) in tests).
+// values.
 func New(opts *config.Options) *Mock {
-	clock := config.Clock(config.RealClock{})
-	if opts != nil && opts.Clock != nil {
-		clock = opts.Clock
-	}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		clock: clock,
-		envs:  memstore.New[Environment](),
-		apps:  memstore.New[ContainerApp](),
+		writes:     writes,
+		clock:      opts.Clock,
+		envs:       memstore.New[driver.Environment](counted),
+		apps:       memstore.New[driver.ContainerApp](counted),
+		dapr:       memstore.New[envChildRecord[driver.DaprComponent]](counted),
+		storages:   memstore.New[envChildRecord[driver.EnvStorage]](counted),
+		jobs:       memstore.New[driver.Job](counted),
+		executions: memstore.New[executionRecord](counted),
 	}
-}
-
-func armID(sub, rg, resourceType, name string) string {
-	return "/subscriptions/" + sub +
-		"/resourceGroups/" + rg +
-		"/providers/" + providerNamespace +
-		"/" + resourceType +
-		"/" + name
 }
 
 // key is the case-insensitive store key shared by both resource types (their
 // ARM ids differ by resourceType, so a single key space is unambiguous).
 func key(sub, rg, resourceType, name string) string {
-	return strings.ToLower(armID(sub, rg, resourceType, name))
+	return strings.ToLower(driver.ARMID(sub, rg, resourceType, name))
 }
 
 // shortHash returns the first shortHashLen hex chars of the SHA-256 of s, a
@@ -234,27 +128,66 @@ func shortHash(s string) string {
 // CreateOrUpdateEnvironment creates or updates a managed environment. The minted
 // DefaultDomain and StaticIP are set only on first create and preserved on
 // update. Returns the stored environment and whether it was newly created.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateEnvironment(
-	_ context.Context, sub, rg, name string, in EnvironmentInput,
-) (Environment, bool, error) {
+	_ context.Context, sub, rg, name string, in driver.EnvironmentInput,
+) (driver.Environment, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k := key(sub, rg, typeEnvironments, name)
+	return m.putEnvironmentLocked(sub, rg, name, in)
+}
+
+// UpdateEnvironment changes an existing environment. change gets the current
+// one and returns the new input; it runs under the lock and must not call back
+// into the mock.
+func (m *Mock) UpdateEnvironment(
+	_ context.Context, sub, rg, name string, change func(driver.Environment) (driver.EnvironmentInput, error),
+) (driver.Environment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	env, ok := m.envs.Get(key(sub, rg, driver.TypeEnvironments, name))
+	if !ok {
+		return driver.Environment{}, cerrors.Newf(cerrors.NotFound, "managed environment %q not found", name)
+	}
+
+	in, err := change(env)
+	if err != nil {
+		return driver.Environment{}, err
+	}
+
+	env, _, err = m.putEnvironmentLocked(sub, rg, name, in)
+
+	return env, err
+}
+
+func (m *Mock) putEnvironmentLocked(sub, rg, name string, in driver.EnvironmentInput) (driver.Environment, bool, error) {
+	k := key(sub, rg, driver.TypeEnvironments, name)
 
 	env, existed := m.envs.Get(k)
 	created := !existed
 
 	if created {
-		env = Environment{Subscription: sub, ResourceGroup: rg, Name: name}
+		env = driver.Environment{Subscription: sub, ResourceGroup: rg, Name: name}
 		h := shortHash(env.ARMID())
 		env.DefaultDomain = strings.ToLower(name) + "-" + h + "." + defaultRegion(in.Location) + domainSuffix
 		env.StaticIP = staticIP(h)
+		env.Location = in.Location
+	} else {
+		location, err := keepLocation(rg, name, cmp.Or(env.Location, defaultRegion("")), in.Location)
+		if err != nil {
+			return driver.Environment{}, false, err
+		}
+
+		env.Location = location
 	}
 
-	env.Location = in.Location
 	env.Tags = maps.Clone(in.Tags)
 	env.AppLogs = cloneAppLogs(in.AppLogs)
+	env.PeerMTLS = in.PeerMTLS
+	env.PeerEncryption = in.PeerEncryption
 
 	m.envs.Set(k, env)
 
@@ -262,81 +195,128 @@ func (m *Mock) CreateOrUpdateEnvironment(
 }
 
 // GetEnvironment returns the environment or a NotFound error.
-func (m *Mock) GetEnvironment(_ context.Context, sub, rg, name string) (Environment, error) {
+func (m *Mock) GetEnvironment(_ context.Context, sub, rg, name string) (driver.Environment, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	env, ok := m.envs.Get(key(sub, rg, typeEnvironments, name))
+	env, ok := m.envs.Get(key(sub, rg, driver.TypeEnvironments, name))
 	if !ok {
-		return Environment{}, cerrors.Newf(cerrors.NotFound, "managed environment %q not found", name)
+		return driver.Environment{}, cerrors.Newf(cerrors.NotFound, "managed environment %q not found", name)
 	}
 
 	return env, nil
 }
 
-// DeleteEnvironment removes an environment, reporting whether it existed.
-func (m *Mock) DeleteEnvironment(_ context.Context, sub, rg, name string) (bool, error) {
+// DeleteEnvironment removes an environment, reporting whether it existed. An
+// environment that still hosts container apps or jobs is FailedPrecondition.
+func (m *Mock) DeleteEnvironment(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.App/managedEnvironments", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.envs.Delete(key(sub, rg, typeEnvironments, name)), nil
+	k := key(sub, rg, driver.TypeEnvironments, name)
+	if err := m.checkEnvironmentUnusedLocked(k); err != nil {
+		return false, err
+	}
+
+	m.deleteEnvChildrenLocked(k)
+
+	return m.envs.Delete(k), nil
 }
 
 // ListEnvironmentsByResourceGroup returns every environment in sub/rg.
-func (m *Mock) ListEnvironmentsByResourceGroup(_ context.Context, sub, rg string) ([]Environment, error) {
-	return m.filterEnvs(func(e *Environment) bool {
+func (m *Mock) ListEnvironmentsByResourceGroup(_ context.Context, sub, rg string) ([]driver.Environment, error) {
+	return m.filterEnvs(func(e *driver.Environment) bool {
 		return strings.EqualFold(e.Subscription, sub) && strings.EqualFold(e.ResourceGroup, rg)
 	}), nil
 }
 
 // ListEnvironmentsBySubscription returns every environment in sub.
-func (m *Mock) ListEnvironmentsBySubscription(_ context.Context, sub string) ([]Environment, error) {
-	return m.filterEnvs(func(e *Environment) bool {
+func (m *Mock) ListEnvironmentsBySubscription(_ context.Context, sub string) ([]driver.Environment, error) {
+	return m.filterEnvs(func(e *driver.Environment) bool {
 		return strings.EqualFold(e.Subscription, sub)
 	}), nil
 }
 
 // CreateOrUpdateApp creates or updates a container app. Fqdn and
 // LatestRevisionName are minted only on first create and preserved on update;
-// the fqdn is derived from the referenced environment's default domain when that
-// environment exists.
+// the fqdn is derived from the referenced environment's default domain. An
+// environment that does not exist is NotFound.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdateApp(
-	_ context.Context, sub, rg, name string, in *AppInput,
-) (ContainerApp, bool, error) {
+	_ context.Context, sub, rg, name string, in *driver.AppInput,
+) (driver.ContainerApp, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k := key(sub, rg, typeContainerApps, name)
+	return m.putAppLocked(sub, rg, name, in)
+}
 
-	app, existed := m.apps.Get(k)
-	created := !existed
+// UpdateApp changes an existing container app. change gets the current one,
+// secret values included, and returns the new input; it runs under the lock and
+// must not call back into the mock.
+func (m *Mock) UpdateApp(
+	_ context.Context, sub, rg, name string, change func(driver.ContainerApp) (*driver.AppInput, error),
+) (driver.ContainerApp, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	if created {
-		app = ContainerApp{Subscription: sub, ResourceGroup: rg, Name: name}
-	} else {
-		// Get returns a value copy but the revision slice shares its backing
-		// array; clone it so a validation failure below leaves the stored app
-		// untouched (we only Set on success).
-		app.Revisions = cloneRevisions(app.Revisions)
+	app, ok := m.apps.Get(key(sub, rg, driver.TypeContainerApps, name))
+	if !ok {
+		return driver.ContainerApp{}, cerrors.Newf(cerrors.NotFound, "container app %q not found", name)
 	}
 
-	app.Location = in.Location
+	in, err := change(app)
+	if err != nil {
+		return driver.ContainerApp{}, err
+	}
+
+	app, _, err = m.putAppLocked(sub, rg, name, in)
+
+	return app, err
+}
+
+func (m *Mock) putAppLocked(sub, rg, name string, in *driver.AppInput) (driver.ContainerApp, bool, error) {
+	k := key(sub, rg, driver.TypeContainerApps, name)
+
+	stored, existed := m.apps.Get(k)
+	created := !existed
+	app := stored.Clone()
+
+	location, err := keepLocation(rg, name, app.Location, in.Location)
+	if err != nil {
+		return driver.ContainerApp{}, false, err
+	}
+
+	if err := m.checkEnvironmentLocked(in.EnvironmentID, location); err != nil {
+		return driver.ContainerApp{}, false, err
+	}
+
+	if created {
+		app = driver.ContainerApp{Subscription: sub, ResourceGroup: rg, Name: name}
+	}
+
+	app.Location = location
 	app.Tags = maps.Clone(in.Tags)
 	app.EnvironmentID = in.EnvironmentID
 	app.ActiveRevMode = in.ActiveRevMode
 	app.Ingress = cloneIngress(in.Ingress)
-	app.SecretNames = append([]string(nil), in.SecretNames...)
+	app.Secrets = slices.Clone(in.Secrets)
 	app.Template = cloneTemplate(in.Template)
 	applyAppDefaults(&app)
-	applyAppIdentity(&app, in.IdentityType, in.UserAssignedIDs)
+	identity := newManagedIdentity("principal/containerApp/"+app.ARMID(), in.IdentityType, in.UserAssignedIDs)
+	app.IdentityType, app.PrincipalID, app.TenantID = identity.IdentityType, identity.PrincipalID, identity.TenantID
+	app.UserAssignedIdentities = identity.UserAssignedIdentities
 	app.Fqdn = m.appFqdnLocked(name, in.EnvironmentID, app.Ingress)
 
 	if err := m.materializeRevisionLocked(&app); err != nil {
-		return ContainerApp{}, false, err
+		return driver.ContainerApp{}, false, err
 	}
 
 	if err := validateTrafficLocked(&app); err != nil {
-		return ContainerApp{}, false, err
+		return driver.ContainerApp{}, false, err
 	}
 
 	m.apps.Set(k, app)
@@ -345,76 +325,170 @@ func (m *Mock) CreateOrUpdateApp(
 }
 
 // GetApp returns the container app or a NotFound error.
-func (m *Mock) GetApp(_ context.Context, sub, rg, name string) (ContainerApp, error) {
+func (m *Mock) GetApp(_ context.Context, sub, rg, name string) (driver.ContainerApp, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	app, ok := m.apps.Get(key(sub, rg, typeContainerApps, name))
+	app, ok := m.apps.Get(key(sub, rg, driver.TypeContainerApps, name))
 	if !ok {
-		return ContainerApp{}, cerrors.Newf(cerrors.NotFound, "container app %q not found", name)
+		return driver.ContainerApp{}, cerrors.Newf(cerrors.NotFound, "container app %q not found", name)
 	}
 
 	return app, nil
 }
 
 // DeleteApp removes a container app, reporting whether it existed.
-func (m *Mock) DeleteApp(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteApp(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.App/containerApps", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.apps.Delete(key(sub, rg, typeContainerApps, name)), nil
+	return m.apps.Delete(key(sub, rg, driver.TypeContainerApps, name)), nil
 }
 
 // ListAppsByResourceGroup returns every container app in sub/rg.
-func (m *Mock) ListAppsByResourceGroup(_ context.Context, sub, rg string) ([]ContainerApp, error) {
-	return m.filterApps(func(a *ContainerApp) bool {
+func (m *Mock) ListAppsByResourceGroup(_ context.Context, sub, rg string) ([]driver.ContainerApp, error) {
+	return m.filterApps(func(a *driver.ContainerApp) bool {
 		return strings.EqualFold(a.Subscription, sub) && strings.EqualFold(a.ResourceGroup, rg)
 	}), nil
 }
 
 // ListAppsBySubscription returns every container app in sub.
-func (m *Mock) ListAppsBySubscription(_ context.Context, sub string) ([]ContainerApp, error) {
-	return m.filterApps(func(a *ContainerApp) bool {
+func (m *Mock) ListAppsBySubscription(_ context.Context, sub string) ([]driver.ContainerApp, error) {
+	return m.filterApps(func(a *driver.ContainerApp) bool {
 		return strings.EqualFold(a.Subscription, sub)
 	}), nil
 }
 
 // DiscoverEnvironments returns every stored environment, for the inventory walk.
-func (m *Mock) DiscoverEnvironments(_ context.Context) ([]Environment, error) {
-	return m.filterEnvs(func(*Environment) bool { return true }), nil
+func (m *Mock) DiscoverEnvironments(_ context.Context) ([]driver.Environment, error) {
+	return m.filterEnvs(func(*driver.Environment) bool { return true }), nil
 }
 
 // DiscoverApps returns every stored container app, for the inventory walk.
-func (m *Mock) DiscoverApps(_ context.Context) ([]ContainerApp, error) {
-	return m.filterApps(func(*ContainerApp) bool { return true }), nil
+func (m *Mock) DiscoverApps(_ context.Context) ([]driver.ContainerApp, error) {
+	return m.filterApps(func(*driver.ContainerApp) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every environment and container app under sub/rg, so
-// a resource-group delete cascades into its Container Apps resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+// Purge deletes every container app, job and environment in the resource
+// group in.
+// An environment that still hosts apps or jobs of another group stays and is
+// reported.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	envs := m.envs.All()
-	for k := range envs {
-		if strings.EqualFold(envs[k].Subscription, sub) && strings.EqualFold(envs[k].ResourceGroup, rg) {
-			m.envs.Delete(k)
-		}
+	inGroup := func(sub, rg string) bool {
+		return strings.EqualFold(sub, in.Subscription) && strings.EqualFold(rg, in.ResourceGroup)
 	}
 
 	apps := m.apps.All()
 	for k := range apps {
-		if strings.EqualFold(apps[k].Subscription, sub) && strings.EqualFold(apps[k].ResourceGroup, rg) {
+		if inGroup(apps[k].Subscription, apps[k].ResourceGroup) {
 			m.apps.Delete(k)
 		}
 	}
 
-	return nil
+	jobs := m.jobs.All()
+	for k := range jobs {
+		if inGroup(jobs[k].Subscription, jobs[k].ResourceGroup) {
+			m.deleteJobLocked(k)
+		}
+	}
+
+	var errs []error
+
+	envs := m.envs.All()
+	for k := range envs {
+		if !inGroup(envs[k].Subscription, envs[k].ResourceGroup) {
+			continue
+		}
+
+		if err := m.checkEnvironmentUnusedLocked(k); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+
+		m.deleteEnvChildrenLocked(k)
+		m.envs.Delete(k)
+	}
+
+	return errors.Join(errs...)
+}
+
+// checkEnvironmentLocked rejects an environment id that names no environment. A
+// location other than the environment's gets the same answer, as in Azure.
+// Callers hold m.mu.
+func (m *Mock) checkEnvironmentLocked(environmentID, location string) error {
+	if environmentID == "" {
+		return nil
+	}
+
+	if sub, rg, name, ok := parseEnvironmentID(environmentID); ok {
+		env, found := m.envs.Get(key(sub, rg, driver.TypeEnvironments, name))
+		if found && (location == "" || env.Location == "" || defaultRegion(location) == defaultRegion(env.Location)) {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "Environment %s was not found.", environmentID)
+}
+
+// keepLocation returns the location a write of an existing resource leaves it
+// with: the current one, as a resource cannot move. current is empty for a new
+// resource. "East US" and "eastus" are the same location.
+func keepLocation(rg, name, current, requested string) (string, error) {
+	switch {
+	case current == "":
+		return requested, nil
+	case requested == "" || defaultRegion(requested) == defaultRegion(current):
+		return current, nil
+	}
+
+	return "", errors.Join(driver.ErrLocationMismatch, cerrors.Newf(cerrors.AlreadyExists,
+		"The resource '%s' already exists in location '%s' in resource group '%s'. "+
+			"A resource with the same name cannot be created in location '%s'. Please select a new resource name.",
+		name, current, rg, requested))
+}
+
+// checkEnvironmentUnusedLocked rejects deleting an environment that container
+// apps or jobs still run in. Callers hold m.mu.
+func (m *Mock) checkEnvironmentUnusedLocked(envKey string) error {
+	hosted := 0
+
+	uses := func(environmentID string) bool {
+		sub, rg, name, ok := parseEnvironmentID(environmentID)
+
+		return ok && key(sub, rg, driver.TypeEnvironments, name) == envKey
+	}
+
+	apps := m.apps.All()
+	for k := range apps {
+		if uses(apps[k].EnvironmentID) {
+			hosted++
+		}
+	}
+
+	jobs := m.jobs.All()
+	for k := range jobs {
+		if uses(jobs[k].EnvironmentID) {
+			hosted++
+		}
+	}
+
+	env, ok := m.envs.Get(envKey)
+	if !ok || hosted == 0 {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.FailedPrecondition,
+		"The specified environment %s cannot be deleted because it still contains %d ContainerApps", env.Name, hosted)
 }
 
 // appFqdnLocked derives an app's ingress fqdn from the referenced environment's
 // default domain. Returns "" when the app has no ingress. Callers hold m.mu.
-func (m *Mock) appFqdnLocked(name, environmentID string, ingress *Ingress) string {
+func (m *Mock) appFqdnLocked(name, environmentID string, ingress *driver.Ingress) string {
 	if ingress == nil {
 		return ""
 	}
@@ -436,7 +510,7 @@ func (m *Mock) envDomainLocked(environmentID string) string {
 		return ""
 	}
 
-	env, ok := m.envs.Get(key(sub, rg, typeEnvironments, name))
+	env, ok := m.envs.Get(key(sub, rg, driver.TypeEnvironments, name))
 	if !ok {
 		return ""
 	}
@@ -444,18 +518,18 @@ func (m *Mock) envDomainLocked(environmentID string) string {
 	return env.DefaultDomain
 }
 
-func (m *Mock) filterEnvs(pred func(*Environment) bool) []Environment {
+func (m *Mock) filterEnvs(pred func(*driver.Environment) bool) []driver.Environment {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return filterSorted(m.envs.SortedValues(), pred, func(e *Environment) string { return e.Name })
+	return filterSorted(m.envs.SortedValues(), pred, func(e *driver.Environment) string { return e.Name })
 }
 
-func (m *Mock) filterApps(pred func(*ContainerApp) bool) []ContainerApp {
+func (m *Mock) filterApps(pred func(*driver.ContainerApp) bool) []driver.ContainerApp {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return filterSorted(m.apps.SortedValues(), pred, func(a *ContainerApp) string { return a.Name })
+	return filterSorted(m.apps.SortedValues(), pred, func(a *driver.ContainerApp) string { return a.Name })
 }
 
 // filterSorted returns the elements of vals matching pred, sorted by the key
@@ -502,8 +576,8 @@ func envNameFromParts(parts []string) string {
 	const nameOffset = 2
 
 	for i := range parts {
-		if strings.EqualFold(parts[i], providerNamespace) &&
-			i+nameOffset < len(parts) && strings.EqualFold(parts[i+1], typeEnvironments) {
+		if strings.EqualFold(parts[i], driver.ProviderNamespace) &&
+			i+nameOffset < len(parts) && strings.EqualFold(parts[i+1], driver.TypeEnvironments) {
 			return parts[i+nameOffset]
 		}
 	}
@@ -548,7 +622,7 @@ func staticIP(h string) string {
 // revision is materialized so the defaults are part of the content-addressed
 // template and survive a create -> discover round trip. app.Ingress/app.Template
 // are already deep-cloned copies, so mutating them here is safe.
-func applyAppDefaults(app *ContainerApp) {
+func applyAppDefaults(app *driver.ContainerApp) {
 	if app.ActiveRevMode == "" {
 		app.ActiveRevMode = defaultActiveRevMode
 	}
@@ -562,7 +636,7 @@ func applyAppDefaults(app *ContainerApp) {
 	}
 
 	if app.Template.Scale == nil {
-		app.Template.Scale = &Scale{}
+		app.Template.Scale = &driver.Scale{}
 	}
 
 	if app.Template.Scale.MaxReplicas == nil {
@@ -571,41 +645,36 @@ func applyAppDefaults(app *ContainerApp) {
 	}
 }
 
-// applyAppIdentity records the app's managed-identity block, synthesizing the
-// read-only values real Azure fills in: a deterministic principal id and the
-// emulator tenant id for a system-assigned identity, and a principal/client pair
-// per attached user-assigned identity. An empty or "None" type clears the block
-// so a create-without-identity (or an update that removes it) reports no identity,
-// matching real Azure. Called under m.mu with a freshly rebuilt app, so it fully
-// replaces any previous identity rather than merging.
-func applyAppIdentity(app *ContainerApp, identityType string, userAssigned []string) {
-	app.IdentityType = identityType
-	app.PrincipalID = ""
-	app.TenantID = ""
-	app.UserAssignedIdentities = nil
-
+// newManagedIdentity builds the managed-identity block of a resource, with the
+// read-only values real Azure fills in: a principal id and the tenant id for a
+// system-assigned identity, and a principal/client pair per user-assigned one.
+// An empty or "None" type means no identity.
+func newManagedIdentity(principalSeed, identityType string, userAssigned []string) driver.ManagedIdentity {
 	if identityType == "" || strings.EqualFold(identityType, identityNone) {
-		app.IdentityType = ""
-		return
+		return driver.ManagedIdentity{}
 	}
 
+	out := driver.ManagedIdentity{IdentityType: identityType}
+
 	if strings.Contains(identityType, "SystemAssigned") {
-		app.PrincipalID = idgen.SyntheticGUID("principal/containerApp/" + app.ARMID())
-		app.TenantID = emulatorTenantID
+		out.PrincipalID = idgen.SyntheticGUID(principalSeed)
+		out.TenantID = emulatorTenantID
 	}
 
 	if strings.Contains(identityType, "UserAssigned") && len(userAssigned) > 0 {
-		app.UserAssignedIdentities = make(map[string]UserAssignedIdentity, len(userAssigned))
+		out.UserAssignedIdentities = make(map[string]driver.UserAssignedIdentity, len(userAssigned))
 		for _, id := range userAssigned {
-			app.UserAssignedIdentities[id] = UserAssignedIdentity{
+			out.UserAssignedIdentities[id] = driver.UserAssignedIdentity{
 				PrincipalID: idgen.SyntheticGUID("uai-principal/" + id),
 				ClientID:    idgen.SyntheticGUID("uai-client/" + id),
 			}
 		}
 	}
+
+	return out
 }
 
-func cloneAppLogs(in *AppLogsConfiguration) *AppLogsConfiguration {
+func cloneAppLogs(in *driver.AppLogsConfiguration) *driver.AppLogsConfiguration {
 	if in == nil {
 		return nil
 	}
@@ -615,19 +684,19 @@ func cloneAppLogs(in *AppLogsConfiguration) *AppLogsConfiguration {
 	return &out
 }
 
-func cloneIngress(in *Ingress) *Ingress {
+func cloneIngress(in *driver.Ingress) *driver.Ingress {
 	if in == nil {
 		return nil
 	}
 
 	out := *in
-	out.Traffic = append([]TrafficWeight(nil), in.Traffic...)
+	out.Traffic = append([]driver.TrafficWeight(nil), in.Traffic...)
 
 	return &out
 }
 
-func cloneTemplate(in Template) Template {
-	out := Template{RevisionSuffix: in.RevisionSuffix}
+func cloneTemplate(in driver.Template) driver.Template {
+	out := driver.Template{RevisionSuffix: in.RevisionSuffix}
 
 	if in.Scale != nil {
 		s := *in.Scale
@@ -635,8 +704,8 @@ func cloneTemplate(in Template) Template {
 	}
 
 	for _, c := range in.Containers {
-		cc := Container{Name: c.Name, Image: c.Image}
-		cc.Env = append([]EnvVar(nil), c.Env...)
+		cc := driver.Container{Name: c.Name, Image: c.Image}
+		cc.Env = append([]driver.EnvVar(nil), c.Env...)
 
 		if c.Resources != nil {
 			r := *c.Resources

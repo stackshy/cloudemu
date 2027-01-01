@@ -4,9 +4,7 @@ import (
 	"encoding/xml"
 	"net"
 	"net/http"
-	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -39,6 +37,14 @@ type healthCheckConfigXML struct {
 	ChildHealthChecks            *childHealthChecksXML `xml:"ChildHealthChecks,omitempty"`
 	AlarmIdentifier              *alarmIdentifierXML   `xml:"AlarmIdentifier,omitempty"`
 	InsufficientDataHealthStatus string                `xml:"InsufficientDataHealthStatus,omitempty"`
+	MeasureLatency               *bool                 `xml:"MeasureLatency,omitempty"`
+	EnableSNI                    *bool                 `xml:"EnableSNI,omitempty"`
+	Disabled                     *bool                 `xml:"Disabled,omitempty"`
+	Regions                      *healthRegionsXML     `xml:"Regions,omitempty"`
+}
+
+type healthRegionsXML struct {
+	Names []string `xml:"Region"`
 }
 
 type childHealthChecksXML struct {
@@ -101,6 +107,9 @@ type updateHealthCheckRequest struct {
 	ChildHealthChecks            *childHealthChecksXML `xml:"ChildHealthChecks"`
 	AlarmIdentifier              *alarmIdentifierXML   `xml:"AlarmIdentifier"`
 	InsufficientDataHealthStatus string                `xml:"InsufficientDataHealthStatus"`
+	EnableSNI                    *bool                 `xml:"EnableSNI"`
+	Disabled                     *bool                 `xml:"Disabled"`
+	Regions                      *healthRegionsXML     `xml:"Regions"`
 }
 
 type updateHealthCheckResponse struct {
@@ -114,60 +123,23 @@ type deleteHealthCheckResponse struct {
 	Xmlns   string   `xml:"xmlns,attr"`
 }
 
-// serveHealthCheck dispatches /2013-04-01/healthcheck[/{id}] requests.
-func (h *Handler) serveHealthCheck(w http.ResponseWriter, r *http.Request) {
-	id := strings.Trim(strings.TrimPrefix(r.URL.Path, healthCheckPrefix), "/")
-	if id == "" {
-		h.serveHealthCheckCollection(w, r)
-		return
-	}
-
-	h.serveHealthCheckResource(w, r, id)
-}
-
-// serveHealthCheckCollection dispatches /healthcheck collection requests.
-func (h *Handler) serveHealthCheckCollection(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodPost:
-		h.createHealthCheck(w, r)
-	case http.MethodGet:
-		h.listHealthChecks(w, r)
-	default:
-		writeMethodNotAllowed(w)
-	}
-}
-
-// serveHealthCheckResource dispatches /healthcheck/{id} resource requests.
-func (h *Handler) serveHealthCheckResource(w http.ResponseWriter, r *http.Request, id string) {
-	switch r.Method {
-	case http.MethodGet:
-		h.getHealthCheck(w, r, id)
-	case http.MethodPost:
-		h.updateHealthCheck(w, r, id)
-	case http.MethodDelete:
-		h.deleteHealthCheck(w, r, id)
-	default:
-		writeMethodNotAllowed(w)
-	}
-}
-
 func (h *Handler) createHealthCheck(w http.ResponseWriter, r *http.Request) {
 	var req createHealthCheckRequest
 	if !decodeXML(w, r, &req) {
 		return
 	}
 
-	info, err := h.dns.CreateHealthCheck(r.Context(), toHealthCheckConfig(&req.HealthCheckConfig))
+	cfg := toHealthCheckConfig(&req.HealthCheckConfig)
+	cfg.CallerReference = req.CallerReference
+
+	info, err := h.dns.CreateHealthCheck(r.Context(), cfg)
 	if err != nil {
 		writeHealthCheckErr(w, err)
 		return
 	}
 
-	hc := toHealthCheckXML(info)
-	hc.CallerReference = req.CallerReference
-
 	w.Header().Set("Location", healthCheckPrefix+"/"+info.ID)
-	wire.WriteXML(w, http.StatusCreated, createHealthCheckResponse{Xmlns: xmlns, HealthCheck: hc})
+	wire.WriteXML(w, http.StatusCreated, createHealthCheckResponse{Xmlns: xmlns, HealthCheck: toHealthCheckXML(info)})
 }
 
 func (h *Handler) getHealthCheck(w http.ResponseWriter, r *http.Request, id string) {
@@ -178,6 +150,21 @@ func (h *Handler) getHealthCheck(w http.ResponseWriter, r *http.Request, id stri
 	}
 
 	wire.WriteXML(w, http.StatusOK, getHealthCheckResponse{Xmlns: xmlns, HealthCheck: toHealthCheckXML(info)})
+}
+
+// getHealthCheckCount answers GetHealthCheckCount with the number of health
+// checks in the account.
+func (h *Handler) getHealthCheckCount(w http.ResponseWriter, r *http.Request) {
+	infos, err := h.dns.ListHealthChecks(r.Context())
+	if err != nil {
+		writeHealthCheckErr(w, err)
+		return
+	}
+
+	wire.WriteXML(w, http.StatusOK, getHealthCheckCountResponse{
+		Xmlns:            xmlns,
+		HealthCheckCount: int64(len(infos)),
+	})
 }
 
 // listHealthChecks answers ListHealthChecks. Health checks are returned in a
@@ -238,6 +225,9 @@ func (h *Handler) updateHealthCheck(w http.ResponseWriter, r *http.Request, id s
 		ChildHealthChecks:            req.ChildHealthChecks.ids(),
 		AlarmIdentifier:              req.AlarmIdentifier.toDriver(),
 		InsufficientDataHealthStatus: req.InsufficientDataHealthStatus,
+		EnableSNI:                    req.EnableSNI,
+		Disabled:                     req.Disabled,
+		Regions:                      req.Regions.names(),
 	}
 
 	info, err := h.dns.UpdateHealthCheck(r.Context(), id, cfg)
@@ -276,7 +266,21 @@ func toHealthCheckConfig(x *healthCheckConfigXML) dnsdriver.HealthCheckConfig {
 		ChildHealthChecks:            x.ChildHealthChecks.ids(),
 		AlarmIdentifier:              x.AlarmIdentifier.toDriver(),
 		InsufficientDataHealthStatus: x.InsufficientDataHealthStatus,
+		MeasureLatency:               x.MeasureLatency,
+		EnableSNI:                    x.EnableSNI,
+		Disabled:                     x.Disabled,
+		Regions:                      x.Regions.names(),
 	}
+}
+
+// names returns the probe regions, nil (unchanged on update) when the element
+// is missing.
+func (r *healthRegionsXML) names() []string {
+	if r == nil {
+		return nil
+	}
+
+	return append([]string{}, r.Names...)
 }
 
 // ids returns the child check IDs. A missing element gives nil, which means
@@ -300,8 +304,8 @@ func (a *alarmIdentifierXML) toDriver() *dnsdriver.HealthCheckAlarm {
 // setRoute53Fields writes the Route 53 only fields into a response config.
 // Each type returns only the fields that apply to it, as real Route 53 does.
 func setRoute53Fields(cfg *healthCheckConfigXML, info *dnsdriver.HealthCheckInfo) {
-	inverted := info.Inverted
-	cfg.Inverted = &inverted
+	inverted, disabled := info.Inverted, info.Disabled
+	cfg.Inverted, cfg.Disabled = &inverted, &disabled
 	cfg.SearchString = info.SearchString
 
 	switch info.Protocol {
@@ -315,6 +319,14 @@ func setRoute53Fields(cfg *healthCheckConfigXML, info *dnsdriver.HealthCheckInfo
 		}
 
 		cfg.InsufficientDataHealthStatus = info.InsufficientDataHealthStatus
+	case "RECOVERY_CONTROL":
+	default:
+		latency, sni := info.MeasureLatency, info.EnableSNI
+		cfg.MeasureLatency, cfg.EnableSNI = &latency, &sni
+
+		if len(info.Regions) > 0 {
+			cfg.Regions = &healthRegionsXML{Names: info.Regions}
+		}
 	}
 }
 
@@ -335,17 +347,8 @@ func toHealthCheckXML(info *dnsdriver.HealthCheckInfo) healthCheckXML {
 
 	setRoute53Fields(&cfg, info)
 
-	return healthCheckXML{ID: info.ID, HealthCheckConfig: cfg, HealthCheckVersion: healthCheckVersion}
-}
-
-func writeHealthCheckErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NoSuchHealthCheck", cleanMsg(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cleanMsg(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cleanMsg(err))
+	return healthCheckXML{
+		ID: info.ID, CallerReference: info.CallerReference, HealthCheckConfig: cfg, HealthCheckVersion: healthCheckVersion,
 	}
 }
 

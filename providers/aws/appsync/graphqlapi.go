@@ -27,7 +27,14 @@ func (m *Mock) CreateGraphqlAPI(_ context.Context, in *driver.CreateGraphqlAPIIn
 		return nil, badRequest("authenticationType %q is not valid", in.AuthenticationType)
 	}
 
-	apiID := newAPIID()
+	if err := validateAuthConfig(in.AuthenticationType, in.Extra); err != nil {
+		return nil, err
+	}
+
+	apiID, err := newAPIID()
+	if err != nil {
+		return nil, err
+	}
 
 	api := driver.GraphqlAPI{
 		APIID:              apiID,
@@ -44,9 +51,11 @@ func (m *Mock) CreateGraphqlAPI(_ context.Context, in *driver.CreateGraphqlAPIIn
 	}
 
 	m.apis.Set(apiID, &apiData{
-		api:      api,
-		dataSrcs: map[string]driver.DataSource{},
-		apiKeys:  map[string]driver.APIKey{},
+		api:       api,
+		dataSrcs:  map[string]driver.DataSource{},
+		apiKeys:   map[string]driver.APIKey{},
+		resolvers: map[string]driver.Resolver{},
+		functions: map[string]driver.Function{},
 	})
 
 	return m.snapshotAPI(apiID), nil
@@ -59,9 +68,6 @@ func (m *Mock) GetGraphqlAPI(_ context.Context, apiID string) (*driver.GraphqlAP
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := copyAPI(&ad.api)
 
@@ -84,20 +90,32 @@ func (m *Mock) UpdateGraphqlAPI(_ context.Context, in *driver.UpdateGraphqlAPIIn
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.GraphqlAPI
 
-	ad.api.Name = in.Name
-	ad.api.AuthenticationType = in.AuthenticationType
-	ad.api.Extra = copyExtra(in.Extra)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		// An omitted auth config block for the primary type keeps the stored one.
+		extra := carryBlock(in.Extra, ad.api.Extra, authConfigField[in.AuthenticationType])
 
-	if in.XrayEnabled != nil {
-		ad.api.XrayEnabled = *in.XrayEnabled
-	}
+		if err := validateAuthConfig(in.AuthenticationType, extra); err != nil {
+			return err
+		}
 
-	out := copyAPI(&ad.api)
+		ad.api.Name = in.Name
+		ad.api.AuthenticationType = in.AuthenticationType
+		ad.api.Extra = extra
 
-	return &out, nil
+		if in.XrayEnabled != nil {
+			ad.api.XrayEnabled = *in.XrayEnabled
+		}
+
+		out := copyAPI(&ad.api)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteGraphqlAPI removes an API and all of its nested data sources and keys.
@@ -111,14 +129,16 @@ func (m *Mock) DeleteGraphqlAPI(_ context.Context, apiID string) error {
 
 // ListGraphqlAPIs returns a deterministic, deep-copied page of the APIs.
 func (m *Mock) ListGraphqlAPIs(_ context.Context, page driver.Page) ([]driver.GraphqlAPI, string, error) {
+	if err := validatePage(page); err != nil {
+		return nil, "", err
+	}
+
 	ads := m.apis.SortedValues()
 
 	all := make([]driver.GraphqlAPI, 0, len(ads))
 
 	for _, ad := range ads {
-		ad.mu.RLock()
 		all = append(all, copyAPI(&ad.api))
-		ad.mu.RUnlock()
 	}
 
 	start, end, next := paginate(len(all), page)
@@ -132,9 +152,6 @@ func (m *Mock) snapshotAPI(apiID string) *driver.GraphqlAPI {
 	if !ok {
 		return nil
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := copyAPI(&ad.api)
 

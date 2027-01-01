@@ -24,11 +24,16 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
 const (
 	controlPrefix    = "/restapis"
+	certsPrefix      = "/clientcertificates"
+	accountPath      = "/account"
+	tagsPrefix       = "/tags/"
 	userRequestMark  = "_user_request_"
 	executeAPIMarker = ".execute-api."
 	contentTypeJSON  = "application/json"
@@ -40,6 +45,7 @@ const (
 	subResources   = "resources"
 	subDeployments = "deployments"
 	subStages      = "stages"
+	subDocs        = "documentation"
 )
 
 // Control-plane path segment counts (after the /restapis prefix is stripped).
@@ -47,13 +53,19 @@ const (
 	segsAPI         = 1 // {id}
 	segsAPISub      = 2 // {id}/{resources|deployments|stages}
 	segsAPISubItem  = 3 // {id}/{resources|stages}/{item}
+	segsDocItem     = 4 // {id}/documentation/{parts|versions}/{item}
 	segsMethod      = 5 // {id}/resources/{rid}/methods/{httpMethod}
 	segsIntegration = 6 // {id}/resources/{rid}/methods/{httpMethod}/integration
+	segsMethodResp  = 7 // {id}/resources/{rid}/methods/{httpMethod}/responses/{code}
+	segsIntegResp   = 8 // {id}/resources/{rid}/methods/{httpMethod}/integration/responses/{code}
 )
 
 // Handler serves API Gateway requests against a driver.
 type Handler struct {
 	ag driver.APIGateway
+	// dataPlaneOnly restricts the route to API invocations. The server registers
+	// one such handler ahead of the query-protocol handlers.
+	dataPlaneOnly bool
 }
 
 // New returns an API Gateway handler backed by d.
@@ -61,29 +73,129 @@ func New(d driver.APIGateway) *Handler {
 	return &Handler{ag: d}
 }
 
-// Matches claims control-plane requests under /restapis and data-plane requests
-// addressed to an execute-api host. It must register before S3's REST catch-all;
-// an S3 bucket literally named "restapis" would be shadowed (documented, and not
-// a real bucket name).
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, controlPrefix) || strings.Contains(r.Host, executeAPIMarker)
+// NewDataPlane returns a handler that claims only API invocations (an
+// execute-api Host, a /_user_request_/ path or a registered custom domain).
+// It keeps form-encoded invocations from being mistaken for query-protocol
+// requests; the full handler serves the control plane.
+func NewDataPlane(d driver.APIGateway) *Handler {
+	return &Handler{ag: d, dataPlaneOnly: true}
+}
+
+// Route groups shared with the HTTP API (v2) data plane, which registers
+// first: whether a request is an HTTP API's or a REST API's shows only in
+// stored state.
+const (
+	groupExecuteAPI   = "execute-api"
+	groupCustomDomain = "custom-domain"
+)
+
+// Routes declares the invocations for the data plane (NewDataPlane) and the
+// control plane paths for the full handler. An execute-api host is a REST
+// API's when the HTTP API data plane declines it, so this data plane is that
+// group's fallback; a host is a custom domain only when one is registered.
+func (h *Handler) Routes() []server.Route {
+	if h.dataPlaneOnly {
+		routes := []server.Route{
+			{
+				Service: invokeService, Group: groupExecuteAPI,
+				Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Owns: isHostDataPlane,
+			},
+			{Service: invokeService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: h.isCustomDomain},
+			{
+				Service: invokeService,
+				Match:   server.Match{Template: controlPrefix + "/{api}/{stage}/" + userRequestMark + "/**"},
+				Owns:    isPathDataPlane,
+			},
+		}
+
+		for i := range routes {
+			routes[i].Codec, routes[i].Public = invocationCodec{h}, h.isOpenInvocation
+		}
+
+		return routes
+	}
+
+	routes := []server.Route{}
+	for _, p := range []string{controlPrefix, certsPrefix, accountPath, apiKeysPrefix, usagePlansPrefix, domainNamesPrefix, vpcLinksPrefix} {
+		routes = append(routes, server.Route{Service: controlService, Match: server.Match{PathPrefix: p}, Owns: isControlRequest})
+	}
+
+	// /tags is shared with other services, so a tag call is a predicate the
+	// router tries in declared order.
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: controlService, Owns: isControlRequest}))
+}
+
+// SigV4 signing names of the control plane and of API invocation.
+const (
+	controlService = "apigateway"
+	invokeService  = "execute-api"
+)
+
+// isControlRequest reports whether r is addressed to a control-plane path.
+func isControlRequest(r *http.Request) bool {
+	return ownsControlPath(r.URL.Path)
+}
+
+// ownsControlPath reports whether p is a control-plane path of this service.
+func ownsControlPath(p string) bool {
+	return strings.HasPrefix(p, controlPrefix) || p == certsPrefix || strings.HasPrefix(p, certsPrefix+"/") ||
+		p == accountPath || ownsTagsPath(p) || ownsAccountPath(p)
 }
 
 // ServeHTTP dispatches to the data plane (execute-api host or a _user_request_
 // path) or the control plane.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.Contains(r.Host, executeAPIMarker) {
-		h.serveHostDataPlane(w, r)
-		return
+	switch {
+	case h.isInvocation(r):
+		h.serveInvocation(w, r, nil)
+	case r.URL.Path == accountPath:
+		h.serveAccount(w, r)
+	case r.URL.Path == certsPrefix || strings.HasPrefix(r.URL.Path, certsPrefix+"/"):
+		h.serveClientCertificates(w, r, strings.Trim(strings.TrimPrefix(r.URL.Path, certsPrefix), "/"))
+	case strings.HasPrefix(r.URL.Path, tagsPrefix):
+		h.serveTags(w, r, strings.TrimPrefix(r.URL.Path, tagsPrefix))
+	case ownsAccountPath(r.URL.Path):
+		h.serveAccountResource(w, r)
+	default:
+		h.serveControlPlane(w, r)
 	}
-
-	if strings.Contains(r.URL.Path, "/"+userRequestMark) {
-		h.servePathDataPlane(w, r)
-		return
-	}
-
-	h.serveControlPlane(w, r)
 }
+
+// isOpenInvocation reports whether r is an API invocation the caller need not sign:
+// every one except a call to an AWS_IAM method. Control-plane requests always
+// need SigV4.
+func (h *Handler) isOpenInvocation(r *http.Request) bool {
+	if !h.isInvocation(r) {
+		return false
+	}
+
+	authType, _, ok := h.invokeAuthorization(r)
+
+	return !ok || authType != authTypeIAM
+}
+
+// isHostDataPlane reports a request addressed to an execute-api host.
+func isHostDataPlane(r *http.Request) bool {
+	return strings.Contains(r.Host, executeAPIMarker)
+}
+
+// isPathDataPlane reports a /restapis/{apiId}/{stage}/_user_request_/ invoke.
+// Only that exact shape counts: an S3 key such as logs/_user_request_/a.txt must
+// still reach S3.
+func isPathDataPlane(r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.Path, controlPrefix)
+	if !ok {
+		return false
+	}
+
+	// {apiId}/{stage}/_user_request_[/...]
+	segs := strings.SplitN(strings.TrimPrefix(rest, "/"), "/", pathDataPlaneSegs)
+
+	return len(segs) >= pathDataPlaneSegs-1 && segs[0] != "" && segs[1] != "" && segs[2] == userRequestMark
+}
+
+// pathDataPlaneSegs is how many leading segments identify a path-style invoke.
+const pathDataPlaneSegs = 4
 
 // serveControlPlane routes the restJson1 management API under /restapis.
 func (h *Handler) serveControlPlane(w http.ResponseWriter, r *http.Request) {
@@ -103,13 +215,31 @@ func (h *Handler) serveControlPlane(w http.ResponseWriter, r *http.Request) {
 		h.serveAPISub(w, r, segs[0], segs[1])
 	case segsAPISubItem:
 		h.serveAPISubItem(w, r, segs)
+	case segsDocItem:
+		h.serveDocItem(w, r, segs)
 	case segsMethod:
-		h.serveMethod(w, r, segs)
+		h.serveMethodOrExport(w, r, segs)
 	case segsIntegration:
 		h.serveIntegration(w, r, segs)
+	case segsMethodResp:
+		h.serveMethodResponse(w, r, segs)
+	case segsIntegResp:
+		h.serveIntegrationResponse(w, r, segs)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 	}
+}
+
+// serveMethodOrExport routes the five-segment paths: a method of a resource, or
+// the export of a stage ({id}/stages/{stage}/exports/{type}).
+func (h *Handler) serveMethodOrExport(w http.ResponseWriter, r *http.Request, segs []string) {
+	if segs[1] == subStages {
+		h.serveExport(w, r, segs)
+
+		return
+	}
+
+	h.serveMethod(w, r, segs)
 }
 
 // serveCollection handles /restapis: GET=GetRestApis, POST=CreateRestApi.
@@ -129,6 +259,11 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request) {
 
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
+		if r.URL.Query().Get("mode") == "import" {
+			h.serveRestAPIImport(w, r, "")
+			return
+		}
+
 		h.createRestAPI(w, r)
 	default:
 		writeMethodNotAllowed(w)
@@ -173,6 +308,8 @@ func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	switch r.Method {
+	case http.MethodPut:
+		h.serveRestAPIImport(w, r, id)
 	case http.MethodGet:
 		api, err := h.ag.GetRestAPI(r.Context(), id)
 		if err != nil {
@@ -231,7 +368,9 @@ func (h *Handler) serveAPISub(w http.ResponseWriter, r *http.Request, id, sub st
 	case subStages:
 		h.serveStages(w, r, id)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		if !h.serveAPIChild(w, r, id, sub, "") {
+			writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
+		}
 	}
 }
 
@@ -272,8 +411,12 @@ func (h *Handler) serveAPISubItem(w http.ResponseWriter, r *http.Request, segs [
 		h.serveDeploymentItem(w, r, id, item)
 	case subStages:
 		h.serveStageItem(w, r, id, item)
+	case subDocs:
+		h.serveDocCollection(w, r, id, item)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		if !h.serveAPIChild(w, r, id, sub, item) {
+			writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
+		}
 	}
 }
 
@@ -289,9 +432,11 @@ func (h *Handler) getResources(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 
+	render := resourceRenderer(r)
+
 	out := listResourcesResponse{Item: make([]resourceResponse, 0, len(resources))}
 	for i := range resources {
-		out.Item = append(out.Item, toResourceResponse(&resources[i]))
+		out.Item = append(out.Item, render(&resources[i]))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -318,7 +463,7 @@ func (h *Handler) serveResourceItem(w http.ResponseWriter, r *http.Request, id, 
 			return
 		}
 
-		writeJSON(w, http.StatusOK, toResourceResponse(res))
+		writeJSON(w, http.StatusOK, resourceRenderer(r)(res))
 	case http.MethodPost:
 		var req createResourceRequest
 		if !decodeJSON(w, r, &req) {
@@ -359,6 +504,8 @@ func (h *Handler) serveMethod(w http.ResponseWriter, r *http.Request, segs []str
 	}
 
 	switch r.Method {
+	case http.MethodPost:
+		h.testInvokeMethod(w, r, segs)
 	case http.MethodPut:
 		var req putMethodRequest
 		if !decodeJSON(w, r, &req) {
@@ -367,6 +514,9 @@ func (h *Handler) serveMethod(w http.ResponseWriter, r *http.Request, segs []str
 
 		mth, err := h.ag.PutMethod(r.Context(), id, resourceID, httpMethod, driver.PutMethodInput{
 			AuthorizationType: req.AuthorizationType, APIKeyRequired: req.APIKeyRequired,
+			OperationName: req.OperationName, RequestParameters: req.RequestParameters,
+			RequestModels: req.RequestModels, AuthorizerID: req.AuthorizerID,
+			RequestValidatorID: req.RequestValidatorID, AuthorizationScopes: req.AuthorizationScopes,
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -398,8 +548,8 @@ func (h *Handler) serveMethod(w http.ResponseWriter, r *http.Request, segs []str
 // /restapis/{id}/resources/{rid}/methods/{httpMethod}/integration:
 // PUT=PutIntegration, GET=GetIntegration.
 func (h *Handler) serveIntegration(w http.ResponseWriter, r *http.Request, segs []string) {
-	if segs[5] != "integration" {
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+	if segs[5] != segIntegration {
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 		return
 	}
 
@@ -424,7 +574,10 @@ func (h *Handler) serveIntegration(w http.ResponseWriter, r *http.Request, segs 
 		ig, err := h.ag.PutIntegration(r.Context(), id, resourceID, httpMethod, driver.PutIntegrationInput{
 			Type: req.Type, IntegrationHTTPMethod: req.IntegrationHTTPMethod,
 			URI: req.URI, PassthroughBehavior: req.PassthroughBehavior,
-			TimeoutInMillis: req.TimeoutInMillis,
+			TimeoutInMillis: req.TimeoutInMillis, Credentials: req.Credentials,
+			RequestParameters: req.RequestParameters, RequestTemplates: req.RequestTemplates,
+			ContentHandling: req.ContentHandling, CacheNamespace: req.CacheNamespace,
+			CacheKeyParameters: req.CacheKeyParameters, ConnectionType: req.ConnectionType, ConnectionID: req.ConnectionID,
 		})
 		if err != nil {
 			writeErr(w, err)
@@ -469,17 +622,44 @@ func (h *Handler) getDeployments(w http.ResponseWriter, r *http.Request, id stri
 
 // serveDeploymentItem handles /restapis/{id}/deployments/{deploymentId}:
 // GET=GetDeployment, PATCH=UpdateDeployment, DELETE=DeleteDeployment.
-//
-//nolint:dupl // parallel item router for deployments vs stages; the shared serveItem shape is intentional
 func (h *Handler) serveDeploymentItem(w http.ResponseWriter, r *http.Request, id, deploymentID string) {
+	render := toDeploymentResponse
+	if r.Method == http.MethodGet && hasEmbed(r, "apisummary") {
+		render = toDeploymentSummaryResponse
+	}
+
 	serveItem(w, r,
 		func(ops []driver.PatchOperation) (*driver.Deployment, error) {
 			return h.ag.UpdateDeployment(r.Context(), id, deploymentID, ops)
 		},
 		func() (*driver.Deployment, error) { return h.ag.GetDeployment(r.Context(), id, deploymentID) },
 		func() error { return h.ag.DeleteDeployment(r.Context(), id, deploymentID) },
-		toDeploymentResponse,
+		render,
 	)
+}
+
+// resourceRenderer picks the resource rendering a GetResource(s) request asks
+// for: full methods under embed=methods, method names only otherwise.
+func resourceRenderer(r *http.Request) func(*driver.Resource) resourceResponse {
+	if hasEmbed(r, "methods") {
+		return toEmbeddedResourceResponse
+	}
+
+	return toResourceResponse
+}
+
+// hasEmbed reports whether the request's embed query parameter (repeated or
+// comma-separated) names want.
+func hasEmbed(r *http.Request, want string) bool {
+	for _, v := range r.URL.Query()["embed"] {
+		for _, e := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(e), want) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (h *Handler) createDeployment(w http.ResponseWriter, r *http.Request, id string) {
@@ -494,7 +674,8 @@ func (h *Handler) createDeployment(w http.ResponseWriter, r *http.Request, id st
 	}
 
 	dep, err := h.ag.CreateDeployment(r.Context(), id, driver.CreateDeploymentInput{
-		StageName: req.StageName, Description: req.Description,
+		StageName: req.StageName, StageDescription: req.StageDescription,
+		Description: req.Description, Variables: req.Variables,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -518,6 +699,8 @@ func (h *Handler) createStage(w http.ResponseWriter, r *http.Request, id string)
 	st, err := h.ag.CreateStage(r.Context(), id, driver.CreateStageInput{
 		StageName: req.StageName, DeploymentID: req.DeploymentID,
 		Description: req.Description, Variables: req.Variables,
+		DocumentationVersion: req.DocumentationVersion, Tags: req.Tags, TracingEnabled: req.TracingEnabled,
+		CacheClusterEnabled: req.CacheClusterEnabled, CacheClusterSize: req.CacheClusterSize,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -544,8 +727,6 @@ func (h *Handler) getStages(w http.ResponseWriter, r *http.Request, id string) {
 
 // serveStageItem handles /restapis/{id}/stages/{stageName}: GET=GetStage,
 // PATCH=UpdateStage, DELETE=DeleteStage.
-//
-//nolint:dupl // parallel item router for stages vs deployments; the shared serveItem shape is intentional
 func (h *Handler) serveStageItem(w http.ResponseWriter, r *http.Request, id, stageName string) {
 	serveItem(w, r,
 		func(ops []driver.PatchOperation) (*driver.Stage, error) {
@@ -594,7 +775,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequestException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -608,27 +789,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "BadRequestException", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg, "Message": msg})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ConflictException", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "BadRequestException", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "ApiGatewayException", msg)
-	}
-}
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return "apigateway" }

@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,17 +33,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		{ID: "t1", ARN: "arn:aws:sqs:us-east-1:123456789012:q"},
 	}))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	rules, err := dst.ListRules(ctx, "app-bus")
@@ -57,14 +60,93 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src, _ := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
 
-	assert.True(t, bytes.Equal(data, data2))
+	assert.True(t, bytes.Equal(data.State, data2.State))
+}
+
+// TestSnapshotConnectionsAndAPIDestinations proves connections (with their
+// credentials and secret ARN) and API destinations survive a snapshot and
+// restore.
+func TestSnapshotConnectionsAndAPIDestinations(t *testing.T) {
+	ctx := context.Background()
+
+	src, _ := newConnectionMock(t)
+
+	c, err := src.CreateConnection(ctx, basicConnection("c1"))
+	require.NoError(t, err)
+
+	_, err = src.CreateAPIDestination(ctx, destinationConfig("d1", c.ARN))
+	require.NoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst, _ := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+	assert.JSONEq(t, string(data.State), string(data2.State))
+
+	got, err := dst.DescribeConnection(ctx, "c1")
+	require.NoError(t, err)
+	assert.Equal(t, c.SecretARN, got.SecretARN)
+
+	stored, ok := dst.connections.Get("c1")
+	require.True(t, ok)
+	assert.Equal(t, "pass", stored.Info.AuthParameters.Basic.Password, "credentials survive a restore")
+
+	d, err := dst.DescribeAPIDestination(ctx, "d1")
+	require.NoError(t, err)
+	assert.Equal(t, "ACTIVE", d.State)
+}
+
+// TestSnapshotArchivesAndReplays proves archives (with their archived events)
+// and replays survive a snapshot and restore.
+func TestSnapshotArchivesAndReplays(t *testing.T) {
+	ctx := context.Background()
+
+	src, _ := newTestMock()
+	a := createTestArchive(t, src, "arch", "default", `{"source":["s"]}`)
+	putTestEvent(t, src, "", "s")
+
+	_, err := src.StartReplay(ctx, &driver.ReplayConfig{
+		Name: "rp", EventSourceARN: a.ARN,
+		EventStartTime: a.CreatedAt.Add(-time.Hour), EventEndTime: a.CreatedAt.Add(time.Hour),
+		Destination: driver.ReplayDestination{ARN: busARN("default")},
+	})
+	require.NoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst, _ := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+	assert.JSONEq(t, string(data.State), string(data2.State))
+
+	arch, err := dst.DescribeArchive(ctx, "arch")
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), arch.EventCount)
+
+	// The restored archive keeps capturing from its bus.
+	putTestEvent(t, dst, "", "s")
+
+	arch, err = dst.DescribeArchive(ctx, "arch")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), arch.EventCount)
+
+	rp, err := dst.DescribeReplay(ctx, "rp")
+	require.NoError(t, err)
+	assert.Equal(t, "COMPLETED", rp.State)
 }

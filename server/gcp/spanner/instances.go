@@ -1,12 +1,14 @@
 package spanner
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
 
 	sp "google.golang.org/api/spanner/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -31,6 +33,11 @@ func toWireInstance(in *spdriver.Instance) *sp.Instance {
 		Labels:          in.Labels,
 		CreateTime:      formatTime(in.CreateTime),
 		UpdateTime:      formatTime(in.UpdateTime),
+
+		Edition:                   in.Edition,
+		InstanceType:              in.InstanceType,
+		DefaultBackupScheduleType: in.DefaultBackupScheduleType,
+		AutoscalingConfig:         toWireAutoscaling(in.Autoscaling),
 	}
 }
 
@@ -51,11 +58,6 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
-	if body.InstanceId == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instanceId is required")
-		return
-	}
-
 	cfg := spdriver.CreateInstanceConfig{Name: instanceName(project, body.InstanceId)}
 
 	if body.Instance != nil {
@@ -64,44 +66,45 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, project
 		cfg.NodeCount = body.Instance.NodeCount
 		cfg.ProcessingUnits = body.Instance.ProcessingUnits
 		cfg.Labels = body.Instance.Labels
+		cfg.Edition = body.Instance.Edition
+		cfg.InstanceType = body.Instance.InstanceType
+		cfg.DefaultBackupScheduleType = body.Instance.DefaultBackupScheduleType
+		cfg.Autoscaling = fromWireAutoscaling(body.Instance.AutoscalingConfig)
 	}
 
-	inst, op, err := h.db.CreateInstance(r.Context(), cfg)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op.Name, toWireInstance(inst)))
+	_, op, err := h.db.CreateInstance(r.Context(), cfg)
+	writeOperation(w, op, err)
 }
 
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, project string) {
 	instances, err := h.db.ListInstances(r.Context(), project)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, &sp.ListInstancesResponse{Instances: mapWire(instances, toWireInstance)})
+	page, next, ok := paginate(w, r, mapWire(instances, toWireInstance), func(i *sp.Instance) string { return i.Name })
+	if !ok {
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, &sp.ListInstancesResponse{Instances: page, NextPageToken: next})
 }
 
 func (h *Handler) serveInstanceItem(w http.ResponseWriter, r *http.Request, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		h.getInstance(w, r, name)
-	case http.MethodPatch:
-		h.patchInstance(w, r, name)
-	case http.MethodDelete:
-		h.deleteInstance(w, r, name)
-	default:
-		writeMethodNotAllowed(w)
-	}
+	h.serveItem(w, r, name, itemOps{
+		lookup: func(ctx context.Context, resource string) error {
+			_, err := h.db.GetInstance(ctx, resource)
+			return err
+		},
+		get: h.getInstance, patch: h.patchInstance, remove: h.deleteInstance,
+	})
 }
 
 func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, name string) {
 	inst, err := h.db.GetInstance(r.Context(), name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -121,22 +124,23 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, name str
 		cfg.NodeCount = body.Instance.NodeCount
 		cfg.ProcessingUnits = body.Instance.ProcessingUnits
 		cfg.Labels = body.Instance.Labels
+		cfg.Edition = body.Instance.Edition
+		cfg.DefaultBackupScheduleType = body.Instance.DefaultBackupScheduleType
+		cfg.Autoscaling = fromWireAutoscaling(body.Instance.AutoscalingConfig)
 	}
 
-	inst, op, err := h.db.UpdateInstance(r.Context(), name, cfg)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op.Name, toWireInstance(inst)))
+	_, op, err := h.db.UpdateInstance(r.Context(), name, cfg)
+	writeOperation(w, op, err)
 }
 
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, name string) {
 	if err := h.db.DeleteInstance(r.Context(), name); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
+
+	// Drops the instance policy and every database policy below it.
+	gcpiam.DeletePolicies(r.Context(), h.iam, name)
 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }

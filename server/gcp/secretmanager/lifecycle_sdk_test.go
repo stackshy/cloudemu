@@ -14,7 +14,9 @@ import (
 	sm "google.golang.org/api/secretmanager/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stretchr/testify/require"
 )
 
 // newSMServiceRaw is like newSMService but also returns the server's base URL
@@ -24,7 +26,7 @@ import (
 func newSMServiceRaw(t *testing.T) (*sm.Service, string) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{SecretManager: cloud.SecretManager})
 
 	ts := httptest.NewServer(srv)
@@ -229,8 +231,8 @@ func assertNoCodePrefix(t *testing.T, msg string) {
 }
 
 // TestSDKVersionLifecycleEtagPrecondition proves the enable/disable/destroy
-// verbs honor an optional etag precondition: a stale etag is rejected 412
-// conditionNotMet and leaves the version's state unchanged, the current etag
+// verbs honor an optional etag precondition: a stale etag is rejected 400
+// FAILED_PRECONDITION and leaves the version's state unchanged, the current etag
 // succeeds and mints a fresh one, and an omitted etag always succeeds (audit:
 // version lifecycle etag optimistic concurrency).
 func TestSDKVersionLifecycleEtagPrecondition(t *testing.T) {
@@ -249,14 +251,14 @@ func TestSDKVersionLifecycleEtagPrecondition(t *testing.T) {
 		t.Fatal("version Etag empty, want an opaque tag")
 	}
 
-	// A stale etag is rejected 412 conditionNotMet and must not apply the
+	// A stale etag is rejected 400 FAILED_PRECONDITION and must not apply the
 	// transition.
 	_, err = svc.Projects.Secrets.Versions.Disable(v1.Name,
 		&sm.DisableSecretVersionRequest{Etag: "stale-etag"}).Context(ctx).Do()
 
 	var gerr *googleapi.Error
-	if !errors.As(err, &gerr) || gerr.Code != 412 {
-		t.Fatalf("Disable(stale etag): got %v, want 412 conditionNotMet", err)
+	if !errors.As(err, &gerr) || gerr.Code != 400 {
+		t.Fatalf("Disable(stale etag): got %v, want 400 FAILED_PRECONDITION", err)
 	}
 
 	meta, err := svc.Projects.Secrets.Versions.Get(v1.Name).Context(ctx).Do()
@@ -435,8 +437,8 @@ func TestSDKSecretPatchEtagPrecondition(t *testing.T) {
 	}).UpdateMask("labels").Context(ctx).Do()
 
 	var gerr *googleapi.Error
-	if !errors.As(err, &gerr) || gerr.Code != 412 {
-		t.Fatalf("Patch(stale etag): got %v, want 412 conditionNotMet", err)
+	if !errors.As(err, &gerr) || gerr.Code != 400 {
+		t.Fatalf("Patch(stale etag): got %v, want 400 FAILED_PRECONDITION", err)
 	}
 
 	unchanged, err := svc.Projects.Secrets.Get(name).Context(ctx).Do()
@@ -512,6 +514,86 @@ func TestSDKSecretIAM(t *testing.T) {
 
 	if len(tip.Permissions) != 1 || tip.Permissions[0] != "secretmanager.versions.access" {
 		t.Fatalf("granted = %v, want the requested permission", tip.Permissions)
+	}
+}
+
+func TestSDKSecretIAMCondition(t *testing.T) {
+	svc := newSMService(t)
+	name := mustCreateSecret(t, svc, "iam-condition")
+	secrets := svc.Projects.Secrets
+	initial, err := secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Do()
+	require.NoError(t, err)
+
+	condition := &sm.Expr{
+		Title: "temporary", Description: "expires in 2030", Location: "policy.cel",
+		Expression: "request.time < timestamp('2030-01-01T00:00:00Z')",
+	}
+	policy := &sm.Policy{Etag: initial.Etag, Bindings: []*sm.Binding{{
+		Role: "roles/viewer", Members: []string{"user:alice@example.com"}, Condition: condition,
+	}}}
+	req := &sm.SetIamPolicyRequest{Policy: policy}
+
+	for _, version := range []int64{0, 1} {
+		policy.Version = version
+		_, err = secrets.SetIamPolicy(name, req).Do()
+		requireSMError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT",
+			fmt.Sprintf("policy version %d cannot contain the conditional binding for role roles/viewer; use version 3", version))
+	}
+
+	policy.Version = 3
+	set, err := secrets.SetIamPolicy(name, req).Do()
+	require.NoError(t, err)
+	for _, call := range []*sm.ProjectsSecretsGetIamPolicyCall{
+		secrets.GetIamPolicy(name), secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(1),
+	} {
+		legacy, err := call.Do()
+		require.NoError(t, err)
+		require.Equal(t, int64(1), legacy.Version)
+		require.Equal(t, set.Etag, legacy.Etag)
+		require.Len(t, legacy.Bindings, 1)
+		require.Nil(t, legacy.Bindings[0].Condition)
+		require.Regexp(t, "^roles/viewer_withcond_[0-9a-f]+$", legacy.Bindings[0].Role)
+		require.Equal(t, set.Bindings[0].Members, legacy.Bindings[0].Members)
+	}
+	_, err = secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(2).Do()
+	requireSMError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid policy version 2")
+	got, err := secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Do()
+	require.NoError(t, err)
+
+	for _, result := range []*sm.Policy{set, got} {
+		require.Equal(t, int64(3), result.Version)
+		require.Len(t, result.Bindings, 1)
+		require.Equal(t, condition, result.Bindings[0].Condition)
+	}
+}
+
+// TestSDKSecretIAMStaleEtag: a setIamPolicy carrying an etag the policy has
+// moved past is 409 ABORTED, the read-modify-write guard (T4-13).
+func TestSDKSecretIAMStaleEtag(t *testing.T) {
+	svc := newSMService(t)
+	ctx := context.Background()
+	name := mustCreateSecret(t, svc, "iam-etag")
+
+	read, err := svc.Projects.Secrets.GetIamPolicy(name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("GetIamPolicy: %v", err)
+	}
+
+	bind := []*sm.Binding{{Role: "roles/secretmanager.secretAccessor", Members: []string{"user:a@example.com"}}}
+
+	if _, err = svc.Projects.Secrets.SetIamPolicy(name, &sm.SetIamPolicyRequest{
+		Policy: &sm.Policy{Bindings: bind, Etag: read.Etag},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("SetIamPolicy: %v", err)
+	}
+
+	_, err = svc.Projects.Secrets.SetIamPolicy(name, &sm.SetIamPolicyRequest{
+		Policy: &sm.Policy{Etag: read.Etag},
+	}).Context(ctx).Do()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusConflict || !strings.Contains(string(gerr.Body), "ABORTED") {
+		t.Fatalf("stale etag: want 409 ABORTED, got %v", err)
 	}
 }
 
@@ -602,5 +684,44 @@ func TestSDKVersionFields(t *testing.T) {
 
 	if sec.Etag == "" {
 		t.Fatal("secret Etag empty, want an opaque tag")
+	}
+}
+
+func TestSDKSecretIAMPolicyValidation(t *testing.T) {
+	svc := newSMService(t)
+	name := mustCreateSecret(t, svc, "invalid-policy")
+	for _, tc := range []struct {
+		version       int64
+		role, message string
+	}{
+		{2, "roles/viewer", "invalid policy version 2"},
+		{4, "roles/viewer", "invalid policy version 4"},
+		{1, "", `invalid role ""`},
+		{1, "viewer", `invalid role "viewer"`},
+	} {
+		_, err := svc.Projects.Secrets.SetIamPolicy(name, &sm.SetIamPolicyRequest{Policy: &sm.Policy{
+			Version: tc.version, Bindings: []*sm.Binding{{Role: tc.role, Members: []string{"user:a@example.com"}}},
+		}}).Do()
+		requireSMError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT", tc.message)
+	}
+	got, err := svc.Projects.Secrets.GetIamPolicy(name).Do()
+	require.NoError(t, err)
+	require.Empty(t, got.Bindings)
+}
+
+func TestSDKSecretNotFoundNamesTheResource(t *testing.T) {
+	svc := newSMService(t)
+	for _, name := range []string{"projects/p/secrets/x", "projects/p/locations/us-central1/secrets/x"} {
+		want := "Secret [" + name + "] not found."
+		_, err := svc.Projects.Secrets.Get(name).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
+		_, err = svc.Projects.Secrets.GetIamPolicy(name).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
+		_, err = svc.Projects.Secrets.SetIamPolicy(name, &sm.SetIamPolicyRequest{Policy: &sm.Policy{Version: 1}}).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
+		_, err = svc.Projects.Secrets.TestIamPermissions(name, &sm.TestIamPermissionsRequest{
+			Permissions: []string{"secretmanager.versions.access"},
+		}).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
 	}
 }

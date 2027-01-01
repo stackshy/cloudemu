@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,7 +19,7 @@ func TestSnapshotRestoreNotificationsVersionsAndCounters(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	const bucket = "b1"
+	const bucket = "bucket1"
 	require.NoError(t, src.CreateBucket(ctx, bucket))
 	require.NoError(t, src.SetBucketVersioning(ctx, bucket, true))
 
@@ -37,7 +39,7 @@ func TestSnapshotRestoreNotificationsVersionsAndCounters(t *testing.T) {
 	require.NoError(t, err)
 	maxGen := live.Generation
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -58,6 +60,12 @@ func TestSnapshotRestoreNotificationsVersionsAndCounters(t *testing.T) {
 	versioned, err := dst.ListObjectGenerations(ctx, bucket, driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, versioned.Objects, 2)
+
+	// The replaced generation keeps the time it became noncurrent.
+	before, err := src.ListObjectGenerations(ctx, bucket, driver.ListOptions{})
+	require.NoError(t, err)
+	require.NotEmpty(t, before.Objects[0].Deleted)
+	assert.Equal(t, before.Objects[0].Deleted, versioned.Objects[0].Deleted)
 
 	archived, err := dst.GetObjectGCS(ctx, bucket, "obj", ptrInt64(maxGen-1))
 	require.NoError(t, err)
@@ -93,7 +101,7 @@ func TestSnapshotRestoreEmptyBucketNilSafe(t *testing.T) {
 	require.NoError(t, src.CreateBucket(ctx, "plain"))
 	require.NoError(t, src.PutObject(ctx, "plain", "k", []byte("data"), "text/plain", nil))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const (
@@ -22,7 +24,7 @@ func listOperations(t *testing.T) []*armdatabricks.Operation {
 
 	opts, _ := newARMOptions(t)
 
-	client, err := armdatabricks.NewOperationsClient(fakeCred{}, opts)
+	client, err := armdatabricks.NewOperationsClient(sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new operations client: %v", err)
 	}

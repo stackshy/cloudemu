@@ -3,6 +3,8 @@ package ssm
 import (
 	"context"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 // eventPolicyAction is the EventBridge detail-type Parameter Store uses when
@@ -30,9 +32,15 @@ type policyNotice struct {
 // deleted and each action publishes a "Parameter Store Policy Action" event.
 // It reports whether anything changed. It has the Tickable signature of the
 // shared scheduler. Reads also evaluate policies, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
-	return m.evaluateAllPolicies(context.Background(), now)
+// It also writes the S3 output of Run Command invocations that finished.
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	changed := m.evaluateAllPolicies(ctx, now)
+
+	return m.flushOutputs(ctx, now) || changed
 }
+
+// TickPhase runs the parameter policies after the alarms.
+func (*Mock) TickPhase() int { return config.TickPhaseSettle }
 
 // evaluateAllPolicies runs the due policies of every parameter.
 func (m *Mock) evaluateAllPolicies(ctx context.Context, now time.Time) bool {
@@ -58,12 +66,20 @@ func (m *Mock) evaluateNamedPolicies(ctx context.Context, name string) {
 // evaluateParamPolicies runs pd's due policies, removes pd when it expired and
 // then publishes the actions. It must be called without any lock held.
 func (m *Mock) evaluateParamPolicies(ctx context.Context, pd *paramData, now time.Time) bool {
-	notices := pd.duePolicies(now, func() {
-		// Remove only this record. A parameter re-created under the same name
-		// after this one was read is left alone.
-		m.params.UpdateOrDelete(pd.name, func(cur *paramData) (*paramData, bool) {
-			return cur, cur != pd
-		})
+	if !pd.anyDue(now) {
+		return false
+	}
+
+	// The due policies run on a clone of the stored record; an expired
+	// parameter is removed in the same step.
+	var notices []policyNotice
+
+	m.params.UpdateOrDelete(pd.name, func(cur *paramData) (*paramData, bool) {
+		var expired bool
+
+		notices, expired = cur.duePolicies(now)
+
+		return cur, !expired
 	})
 
 	for i := range notices {
@@ -73,24 +89,38 @@ func (m *Mock) evaluateParamPolicies(ctx context.Context, pd *paramData, now tim
 	return len(notices) > 0
 }
 
-// duePolicies marks the policies of pd that are due at now as Finished and
-// returns their notices. When the Expiration time has passed it marks pd
-// deleted and calls remove, both under pd.mu. So only the first caller emits
-// the Expiration notice, and an overwrite waiting on pd.mu sees the deletion.
-func (pd *paramData) duePolicies(now time.Time, remove func()) []policyNotice {
-	pd.mu.Lock()
-	defer pd.mu.Unlock()
-
-	if pd.deleted {
-		return nil
-	}
-
+// anyDue reports whether a policy of pd is due at now. It only reads pd.
+func (pd *paramData) anyDue(now time.Time) bool {
 	v, ok := pd.versionByNumber(pd.latest)
 	if !ok || len(v.policies) == 0 {
-		return nil
+		return false
 	}
 
-	var notices []policyNotice
+	exp := expiration(v.policies)
+
+	for _, p := range v.policies {
+		if p.status != policyStatusPending {
+			continue
+		}
+
+		if _, due := p.notificationDue(exp, v, now); due {
+			return true
+		}
+	}
+
+	return exp != nil && exp.status == policyStatusPending && !now.Before(exp.at)
+}
+
+// duePolicies marks the policies of the clone pd that are due at now as
+// Finished and returns their notices, and whether the Expiration time has
+// passed, so the caller removes pd. The edit and the removal happen under the
+// store's lock, so only the first caller emits the Expiration notice, and an
+// overwrite after it finds the parameter gone.
+func (pd *paramData) duePolicies(now time.Time) (notices []policyNotice, expired bool) {
+	v, ok := pd.versionByNumber(pd.latest)
+	if !ok || len(v.policies) == 0 {
+		return nil, false
+	}
 
 	exp := expiration(v.policies)
 
@@ -107,14 +137,12 @@ func (pd *paramData) duePolicies(now time.Time, remove func()) []policyNotice {
 
 	if exp != nil && exp.status == policyStatusPending && !now.Before(exp.at) {
 		exp.status = policyStatusFinished
-		pd.deleted = true
-
-		remove()
+		expired = true
 
 		notices = append(notices, pd.notice(v, policyExpiration, "The parameter expired and was deleted."))
 	}
 
-	return notices
+	return notices, expired
 }
 
 // notificationDue reports whether a notification policy fires at now, with

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,13 +16,19 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+)
+
+// The CloudWatch dimensions of the table metrics.
+const (
+	dimTableName = "TableName"
+	dimOperation = "Operation"
 )
 
 // Scan/query filter operator constants.
@@ -47,16 +54,6 @@ const (
 	defaultStreamLimit = 100
 )
 
-// StreamShardID is the emulator's single, always-open DynamoDB Streams shard.
-// AWS's real ShardId shape enforces a minimum length of 28 characters
-// ("shardId-<20-digit-epoch-ms>-<8-hex-char-suffix>"); a shorter placeholder
-// (e.g. "shard-000") is rejected client-side by the AWS SDK/CLI's own request
-// validation before the request is ever sent, so GetShardIterator can never be
-// called against it. The value mirrors real DynamoDB's format and length.
-// Exported so server/aws/dynamodb can reference the same value instead of
-// keeping its own copy in sync by convention.
-const StreamShardID = "shardId-00000001700000000000-00000001"
-
 // Secondary-index projection types.
 const (
 	projectionAll      = "ALL"
@@ -66,9 +63,20 @@ const (
 
 var _ driver.Database = (*Mock)(nil)
 
+// item is one stored DynamoDB item. It is a named type so the items store
+// hands each writer a clone: attribute values are JSON-shaped trees.
+type item map[string]any
+
+// Clone returns a deep copy of it.
+func (it item) Clone() item {
+	c, _ := memstore.CloneTree(map[string]any(it)).(map[string]any)
+
+	return c
+}
+
 type tableData struct {
 	config        driver.TableConfig
-	items         *memstore.Store[map[string]any]
+	items         *memstore.Store[item] // with a view for the table and each index, for Query and Scan
 	ttlConfig     driver.TTLConfig
 	streamConfig  driver.StreamConfig
 	streamRecords []driver.StreamRecord
@@ -118,10 +126,6 @@ type Mock struct {
 	// accessors need no provider lock. Inactive unless config.AsyncSettle is set.
 	tableSettle *settle.Set
 	gsiSettle   *settle.Set
-	// pendingStream buffers stream records captured under m.mu so their delivery
-	// runs after the lock is released (a mapped Lambda may write back into
-	// DynamoDB); guarded by m.mu.
-	pendingStream []pendingStreamEvent
 	// txIdempotency records recently used TransactWriteItems ClientRequestTokens
 	// (token -> request fingerprint + time) so a replay short-circuits instead of
 	// re-applying; guarded by m.mu. Mirrors the SQS FIFO deduplicationIndex.
@@ -151,9 +155,13 @@ type StreamEventInvoker interface {
 	DeliverEventSourceBatch(ctx context.Context, eventSourceARN string, payload []byte) (delivered bool, err error)
 }
 
-// pendingStreamEvent is one captured change record awaiting out-of-lock delivery
-// to the stream's Lambda event-source-mappings.
-type pendingStreamEvent struct {
+// streamBatch collects the change records of one write call, in order, for
+// deliverStreams.
+type streamBatch []streamEvent
+
+// streamEvent is one captured change record for the stream's Lambda
+// event-source-mappings.
+type streamEvent struct {
 	streamARN string
 	region    string
 	viewType  string
@@ -190,12 +198,12 @@ const (
 	opTransactWriteItems = "TransactWriteItems"
 )
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "AWS/DynamoDB", MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -209,8 +217,8 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 func (m *Mock) emitRequestLatency(ctx context.Context, table, op string, start time.Time) {
 	publish := func(operation string) {
 		elapsed := float64(m.opts.Clock.Since(start)) / float64(time.Millisecond)
-		m.emitMetric("SuccessfulRequestLatency", elapsed, unitMilliseconds,
-			map[string]string{"TableName": table, "Operation": operation})
+		m.emitMetric(ctx, "SuccessfulRequestLatency", elapsed, unitMilliseconds,
+			map[string]string{dimTableName: table, dimOperation: operation})
 	}
 
 	if scope := driver.RequestScopeFrom(ctx); scope != nil {
@@ -225,12 +233,12 @@ func (m *Mock) emitRequestLatency(ctx context.Context, table, op string, start t
 // ConsumedReadCapacityUnits on {TableName}, SuccessfulRequestLatency, and, for
 // Query/Scan, ReturnedItemCount on {TableName, Operation}.
 func (m *Mock) emitReadMetrics(ctx context.Context, table, op string, consumed float64, returned int, start time.Time) {
-	m.emitMetric("ConsumedReadCapacityUnits", consumed, unitCount, map[string]string{"TableName": table})
+	m.emitMetric(ctx, "ConsumedReadCapacityUnits", consumed, unitCount, map[string]string{dimTableName: table})
 	m.emitRequestLatency(ctx, table, op, start)
 
 	if op == opQuery || op == opScan {
-		m.emitMetric("ReturnedItemCount", float64(returned), unitCount,
-			map[string]string{"TableName": table, "Operation": op})
+		m.emitMetric(ctx, "ReturnedItemCount", float64(returned), unitCount,
+			map[string]string{dimTableName: table, dimOperation: op})
 	}
 }
 
@@ -387,10 +395,6 @@ const elementOverhead = 1
 // or Map attribute, regardless of its contents.
 const documentContainerOverhead = 3
 
-// numberSetElementSize is a nominal per-number byte cost used when sizing a
-// number set, whose elements are parsed floats with no retained source text.
-const numberSetElementSize = 8
-
 // valueSize approximates the on-the-wire byte size DynamoDB attributes to a
 // value, enough to enforce the 400 KB item ceiling. Scalars count their raw
 // bytes; documents recurse via collectionSize and charge a small per-element
@@ -400,7 +404,7 @@ func valueSize(val any) int {
 	case string:
 		return len(v)
 	case expr.Number:
-		return len(string(v))
+		return numberSize(v)
 	case []byte:
 		return len(v)
 	case bool, nil:
@@ -437,7 +441,7 @@ func collectionSize(val any) int {
 
 		return total
 	case expr.NumberSet:
-		return len(v) * numberSetElementSize
+		return numberSetSize(v)
 	case expr.BinarySet:
 		total := 0
 		for _, b := range v {
@@ -475,6 +479,10 @@ func validateKeySchema(cfg driver.TableConfig, key map[string]any) error {
 	for name, val := range key {
 		if _, ok := want[name]; !ok {
 			return newKeySchemaMismatch()
+		}
+
+		if _, err := normalizeValue(val); err != nil {
+			return err
 		}
 
 		if err := validateKeyNotEmpty(name, val); err != nil {
@@ -527,7 +535,8 @@ func itemKey(cfg driver.TableConfig, item map[string]any) string {
 	return pk
 }
 
-func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -535,11 +544,11 @@ func (m *Mock) CreateTable(ctx context.Context, cfg driver.TableConfig) error {
 		return cerrors.Newf(cerrors.AlreadyExists, "table %s already exists", cfg.Name)
 	}
 
-	cfg.TableArn = idgen.AWSARN("dynamodb", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "table/"+cfg.Name)
+	cfg.TableArn = idgen.AWSARN("dynamodb", m.opts.Region, m.opts.AccountID, "table/"+cfg.Name)
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 
-	td := &tableData{items: memstore.New[map[string]any]()}
+	td := &tableData{items: itemindex.NewItems[item](itemindex.Views(&cfg))}
 
 	if cfg.StreamEnabled {
 		viewType := cfg.StreamViewType
@@ -644,9 +653,7 @@ func (m *Mock) DescribeTable(_ context.Context, name string) (*driver.TableConfi
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", name)
 	}
 
-	cfg := td.config
-
-	return &cfg, nil
+	return describedTable(&td.config), nil
 }
 
 func (m *Mock) ListTables(_ context.Context) ([]string, error) {
@@ -695,7 +702,7 @@ func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (m
 	}
 
 	if m.isItemExpired(td, item) {
-		td.items.Delete(k)
+		m.deleteExpired(td, k)
 		m.emitReadMetrics(ctx, table, opGetItem, 1, 0, start)
 
 		return nil, cerrors.New(cerrors.NotFound, "item not found")
@@ -722,77 +729,6 @@ func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any)
 	_, err := m.DeleteItemConditional(ctx, table, key, driver.Condition{})
 
 	return err
-}
-
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	start := m.opts.Clock.Now()
-
-	m.mu.RLock()
-	td, exists := m.tables[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
-	}
-
-	pkField, skField, err := resolveKeyFields(td, input.IndexName)
-	if err != nil {
-		return nil, err
-	}
-
-	// Compile the FilterExpression up front so a malformed expression is
-	// rejected before any paging, matching AWS validation.
-	node, err := compileFilter(input.FilterExpression, input.ExprNames, input.ExprValues)
-	if err != nil {
-		return nil, err
-	}
-
-	candidates := m.keyMatchedItems(td, pkField, skField, &input)
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	// Order by the queried keys (index keys for GSI queries); the
-	// continuation key carries base + index keys like the real service.
-	keyFields := []string{td.config.PartitionKey, td.config.SortKey}
-	if input.IndexName != "" {
-		keyFields = append(keyFields, pkField, skField)
-	}
-	// Page the key-matched items FIRST. AWS reads up to Limit items and only
-	// then applies the FilterExpression. The returned page is the evaluated
-	// window, and PageOrdered's LastEvaluatedKey already points at the last
-	// evaluated item, present whenever more key-matched items remain (even if
-	// every item on this page is later filtered out).
-	result, err := driver.PageOrdered(candidates, pkField, skField, keyFields,
-		limit, input.PageToken, input.ExclusiveStartKey, input.SortDescending,
-		func(it map[string]any) string { return itemKey(td.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	// ScannedCount is the number of items evaluated for this page, before the
-	// FilterExpression is applied; the filter then trims Items and Count.
-	result.ScannedCount = len(result.Items)
-	if err = applyFilter(node, input.Filters, result); err != nil {
-		return nil, err
-	}
-
-	// A GSI query only exposes the index's projected attributes; an LSI query
-	// with no projection defaults to ALL_PROJECTED_ATTRIBUTES. When a
-	// ProjectionExpression is supplied, an LSI can fetch non-projected base-table
-	// attributes, so the full base item is left intact for the wire layer.
-	if attrs, filtered := indexProjection(td.config, input.IndexName, input.ProjectionRequested); filtered {
-		for i, it := range result.Items {
-			result.Items[i] = projectToIndex(it, attrs)
-		}
-	}
-
-	m.emitReadMetrics(ctx, input.Table, opQuery, float64(len(result.Items)), len(result.Items), start)
-
-	return result, nil
 }
 
 func resolveKeyFields(td *tableData, indexName string) (pkField, skField string, err error) {
@@ -915,30 +851,6 @@ func projectToIndex(item map[string]any, attrs map[string]struct{}) map[string]a
 	return out
 }
 
-// keyMatchedItems returns the live (non-expired) items whose key attributes
-// satisfy the KeyConditionExpression, in arbitrary order. The FilterExpression
-// is deliberately NOT applied here: AWS reads up to Limit of these items and
-// only then filters, so filtering happens after paging (see applyFilter).
-func (m *Mock) keyMatchedItems(
-	td *tableData, pkField, skField string, input *driver.QueryInput,
-) []map[string]any {
-	var matched []map[string]any
-
-	for _, item := range td.items.All() {
-		if m.isItemExpired(td, item) {
-			continue
-		}
-
-		if !matchesKeyCondition(item, pkField, skField, input) {
-			continue
-		}
-
-		matched = append(matched, item)
-	}
-
-	return matched
-}
-
 // applyFilter applies the FilterExpression (or legacy Filters) to an
 // already-paged result in place: it trims Items to those that pass and updates
 // Count. ScannedCount and LastEvaluatedKey are left untouched. AWS filters
@@ -971,9 +883,12 @@ func applyFilter(node expr.Node, legacy []driver.ScanFilter, result *driver.Quer
 }
 
 func matchesKeyCondition(item map[string]any, pkField, skField string, input *driver.QueryInput) bool {
-	pkVal := fmt.Sprintf("%v", item[pkField])
-	if pkVal != fmt.Sprintf("%v", input.KeyCondition.PartitionVal) {
+	if !sameKeyValue(item[pkField], input.KeyCondition.PartitionVal) {
 		return false
+	}
+
+	if input.KeyCondition.SortOp == OpEqual && skField != "" {
+		return sameKeyValue(item[skField], input.KeyCondition.SortVal)
 	}
 
 	if input.KeyCondition.SortOp != "" && skField != "" {
@@ -986,6 +901,49 @@ func matchesKeyCondition(item map[string]any, pkField, skField string, input *dr
 	}
 
 	return true
+}
+
+// sameKeyValue compares two key values, matching numbers by value so an item
+// stored under another spelling of a number is still found.
+func sameKeyValue(a, b any) bool {
+	an, aok := a.(expr.Number)
+	bn, bok := b.(expr.Number)
+
+	if aok && bok {
+		return an.Canonical() == bn.Canonical()
+	}
+
+	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+}
+
+// prepareQuery validates and normalizes the values a query carries and compiles
+// its FilterExpression, so a malformed request is rejected before any paging.
+func prepareQuery(input *driver.QueryInput) (expr.Node, error) {
+	values, err := normalizeExprValues(input.ExprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	input.ExprValues = values
+	kc := &input.KeyCondition
+
+	for _, v := range []*any{&kc.PartitionVal, &kc.SortVal, &kc.SortValEnd} {
+		if *v, err = normalizeValue(*v); err != nil {
+			return nil, err
+		}
+	}
+
+	return compileFilter(input.FilterExpression, input.ExprNames, values)
+}
+
+// compileScanFilter is prepareQuery for a scan.
+func compileScanFilter(input *driver.ScanInput) (expr.Node, error) {
+	values, err := normalizeExprValues(input.ExprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	return compileFilter(input.FilterExpression, input.ExprNames, values)
 }
 
 // compileFilter parses a raw FilterExpression once per request. An empty
@@ -1007,37 +965,6 @@ func passesFilter(node expr.Node, legacy []driver.ScanFilter, item map[string]an
 	}
 
 	return matchesFilters(item, legacy), nil
-}
-
-// scanCandidates walks the table's items, skipping expired ones and (for an
-// index scan) those lacking the index partition key. For a parallel scan
-// (total != nil) only items whose stable primary-key hash falls in segment are
-// kept. The FilterExpression is applied after paging (AWS reads up to Limit
-// items, then filters), so it is not applied here.
-func (m *Mock) scanCandidates(
-	td *tableData, idxPK string, segment, total *int32,
-) []map[string]any {
-	var matched []map[string]any
-
-	for _, item := range td.items.All() {
-		if m.isItemExpired(td, item) {
-			continue
-		}
-
-		if idxPK != "" {
-			if _, ok := item[idxPK]; !ok {
-				continue
-			}
-		}
-
-		if !itemInSegment(itemKey(td.config, item), segment, total) {
-			continue
-		}
-
-		matched = append(matched, item)
-	}
-
-	return matched
 }
 
 // maxParallelScanSegments is the DynamoDB ceiling on a parallel scan's
@@ -1100,70 +1027,9 @@ func itemInSegment(key string, segment, total *int32) bool {
 	return int64(h.Sum32())%int64(*total) == int64(*segment)
 }
 
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	start := m.opts.Clock.Now()
-
-	m.mu.RLock()
-	td, exists := m.tables[input.Table]
-	m.mu.RUnlock()
-
-	if !exists {
-		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
-	}
-
-	node, err := compileFilter(input.FilterExpression, input.ExprNames, input.ExprValues)
-	if err != nil {
-		return nil, err
-	}
-
-	if err = validateScanSegments(input.Segment, input.TotalSegments); err != nil {
-		return nil, err
-	}
-
-	// A scan on a secondary index only visits items carrying that index's
-	// partition key (a sparse index), so resolve it up front. This also
-	// validates the index exists.
-	idxPK, err := resolveScanIndexPK(td, input.IndexName)
-	if err != nil {
-		return nil, err
-	}
-
-	candidates := m.scanCandidates(td, idxPK, input.Segment, input.TotalSegments)
-
-	limit := input.Limit
-	if limit <= 0 {
-		limit = 100
-	}
-
-	// Page FIRST, then filter. AWS reads up to Limit items and applies the
-	// FilterExpression to that evaluated window (see Query for the full note).
-	result, err := driver.PageOrdered(candidates,
-		td.config.PartitionKey, td.config.SortKey,
-		[]string{td.config.PartitionKey, td.config.SortKey},
-		limit, input.PageToken, input.ExclusiveStartKey, false,
-		func(it map[string]any) string { return itemKey(td.config, it) })
-	if err != nil {
-		return nil, err
-	}
-
-	result.ScannedCount = len(result.Items)
-	if err = applyFilter(node, input.Filters, result); err != nil {
-		return nil, err
-	}
-
-	if attrs, filtered := indexProjection(td.config, input.IndexName, input.ProjectionRequested); filtered {
-		for i, it := range result.Items {
-			result.Items[i] = projectToIndex(it, attrs)
-		}
-	}
-
-	m.emitReadMetrics(ctx, input.Table, opScan, float64(len(result.Items)), len(result.Items), start)
-
-	return result, nil
-}
-
 func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
+	var changes streamBatch
+
 	m.mu.Lock()
 
 	td, exists := m.tables[table]
@@ -1172,29 +1038,22 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	for _, item := range items {
-		if err := validateItemKeys(td.config, item); err != nil {
-			m.mu.Unlock()
-			return err
-		}
-
-		if err := validateItemSize(item); err != nil {
-			m.mu.Unlock()
-			return err
-		}
+	items, err := preparePuts(&td.config, items)
+	if err != nil {
+		m.mu.Unlock()
+		return err
 	}
 
 	for _, item := range items {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		item = maps.Clone(item)
 		td.items.Set(key, item)
 
-		m.recordStreamEvent(td, oldItem, item, hadOld)
+		m.recordStreamEvent(&changes, td, oldItem, item, hadOld)
 	}
 
 	m.mu.Unlock()
-	m.flushStreamDeliveries(ctx)
+	m.deliverStreams(ctx, changes)
 
 	return nil
 }
@@ -1386,6 +1245,10 @@ func (m *Mock) UpdateThroughput(_ context.Context, table, billingMode string, rc
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
+	if err := checkNewThroughput(&td.config, billingMode, driver.Throughput{Read: rcu, Write: wcu}); err != nil {
+		return err
+	}
+
 	if billingMode != "" {
 		td.config.BillingMode = billingMode
 	}
@@ -1506,7 +1369,7 @@ func filterStreamRecords(records []driver.StreamRecord, limit int, token string)
 	}
 
 	return &driver.StreamIterator{
-		ShardID:   StreamShardID,
+		ShardID:   driver.StreamShardID,
 		Records:   result,
 		NextToken: nextToken,
 	}
@@ -1516,62 +1379,80 @@ func filterStreamRecords(records []driver.StreamRecord, limit int, token string)
 func (m *Mock) TransactWriteItems(
 	ctx context.Context, table string, puts []map[string]any, deletes []map[string]any,
 ) error {
-	m.mu.Lock()
-	// flush is registered before the unlock defer so it runs after the lock is
-	// released (defers are LIFO), delivering stream records outside m.mu.
-	defer func() { m.flushStreamDeliveries(ctx) }()
-	defer m.mu.Unlock()
-
-	td, exists := m.tables[table]
-	if !exists {
-		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
+	changes, err := m.transactWriteItemsLocked(table, puts, deletes)
+	if err != nil {
+		return err
 	}
 
-	for _, item := range puts {
-		if err := validateItemKeys(td.config, item); err != nil {
-			return err
-		}
-
-		if err := validateItemSize(item); err != nil {
-			return err
-		}
-	}
-
-	for _, key := range deletes {
-		if err := validateKeySchema(td.config, key); err != nil {
-			return err
-		}
-	}
-
-	m.applyTransactPuts(td, puts)
-	m.applyTransactDeletes(td, deletes)
+	m.deliverStreams(ctx, changes)
 
 	return nil
 }
 
-func (m *Mock) applyTransactPuts(td *tableData, puts []map[string]any) {
+// transactWriteItemsLocked applies the writes under m.mu and returns their
+// change records, which the caller delivers after the unlock.
+func (m *Mock) transactWriteItemsLocked(
+	table string, puts []map[string]any, deletes []map[string]any,
+) (changes streamBatch, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	td, exists := m.tables[table]
+	if !exists {
+		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
+	}
+
+	puts, err = preparePuts(&td.config, puts)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, key := range deletes {
+		if err := validateKeySchema(td.config, key); err != nil {
+			return nil, err
+		}
+	}
+
+	m.applyTransactPuts(&changes, td, puts)
+	m.applyTransactDeletes(&changes, td, deletes)
+
+	return changes, nil
+}
+
+func (m *Mock) applyTransactPuts(changes *streamBatch, td *tableData, puts []map[string]any) {
 	for _, item := range puts {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		item = maps.Clone(item)
 		td.items.Set(key, item)
-		m.recordStreamEvent(td, oldItem, item, hadOld)
+		m.recordStreamEvent(changes, td, oldItem, item, hadOld)
 	}
 }
 
-func (m *Mock) applyTransactDeletes(td *tableData, deletes []map[string]any) {
+func (m *Mock) applyTransactDeletes(changes *streamBatch, td *tableData, deletes []map[string]any) {
 	for _, key := range deletes {
 		k := itemKey(td.config, key)
 		oldItem, hadOld := td.items.Get(k)
 		td.items.Delete(k)
 
 		if hadOld {
-			m.recordStreamRemove(td, oldItem)
+			m.recordStreamRemove(changes, td, oldItem)
 		}
 	}
 }
 
 // isItemExpired checks if an item has expired based on TTL config.
+// deleteExpired removes the item under k if it is still expired. It takes
+// the write lock so the delete and its index update do not interleave with a
+// write of the same item.
+func (m *Mock) deleteExpired(td *tableData, k string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if it, ok := td.items.Get(k); ok && m.isItemExpired(td, it) {
+		td.items.Delete(k)
+	}
+}
+
 func (m *Mock) isItemExpired(td *tableData, item map[string]any) bool {
 	if !td.ttlConfig.Enabled {
 		return false
@@ -1609,7 +1490,7 @@ func toUnixTimestamp(val any) int64 {
 }
 
 // recordStreamEvent records an INSERT or MODIFY stream event. Caller must hold m.mu.
-func (m *Mock) recordStreamEvent(td *tableData, oldItem, newItem map[string]any, hadOld bool) {
+func (m *Mock) recordStreamEvent(changes *streamBatch, td *tableData, oldItem, newItem map[string]any, hadOld bool) {
 	if !td.streamConfig.Enabled {
 		return
 	}
@@ -1621,29 +1502,28 @@ func (m *Mock) recordStreamEvent(td *tableData, oldItem, newItem map[string]any,
 
 	rec := m.buildStreamRecord(td, eventType, oldItem, newItem)
 	td.streamRecords = appendStreamRecord(td.streamRecords, &rec)
-	m.queueStreamDelivery(td, &rec)
+	m.collectChange(changes, td, &rec)
 }
 
 // recordStreamRemove records a REMOVE stream event. Caller must hold m.mu.
-func (m *Mock) recordStreamRemove(td *tableData, oldItem map[string]any) {
+func (m *Mock) recordStreamRemove(changes *streamBatch, td *tableData, oldItem map[string]any) {
 	if !td.streamConfig.Enabled {
 		return
 	}
 
 	rec := m.buildStreamRecord(td, "REMOVE", oldItem, nil)
 	td.streamRecords = appendStreamRecord(td.streamRecords, &rec)
-	m.queueStreamDelivery(td, &rec)
+	m.collectChange(changes, td, &rec)
 }
 
-// queueStreamDelivery buffers a change record for out-of-lock delivery to the
+// collectChange adds a change record to the batch deliverStreams hands to the
 // stream's Lambda event-source-mappings. A no-op when no invoker is wired.
-// Caller must hold m.mu.
-func (m *Mock) queueStreamDelivery(td *tableData, rec *driver.StreamRecord) {
+func (m *Mock) collectChange(changes *streamBatch, td *tableData, rec *driver.StreamRecord) {
 	if m.streamInvoker == nil || td.config.StreamArn == "" {
 		return
 	}
 
-	m.pendingStream = append(m.pendingStream, pendingStreamEvent{
+	*changes = append(*changes, streamEvent{
 		streamARN: td.config.StreamArn,
 		region:    arnRegion(td.config.TableArn, m.opts.Region),
 		viewType:  td.streamConfig.ViewType,
@@ -1651,48 +1531,35 @@ func (m *Mock) queueStreamDelivery(td *tableData, rec *driver.StreamRecord) {
 	})
 }
 
-// flushStreamDeliveries drains the buffered stream records and delivers them to
-// the stream's Lambda event-source-mappings, grouping consecutive records of the
-// same stream into a single event batch (as a real ESM invoke would). It runs
-// after m.mu is released so a mapped Lambda may safely call back into DynamoDB.
+// deliverStreams hands the change records of one write call to the Lambda
+// event-source-mappings of their streams, consecutive records of one stream in
+// one event batch (as a real ESM invoke would). It runs after the call released
+// m.mu, so a mapped Lambda may write back into DynamoDB.
 //
-// callerCtx is the write call's own context, used only to read the re-entrant
-// delivery depth (internal/recursionguard): a mapped Lambda commonly writes
-// back into its own source table (mark-processed, audit-append, status-bump),
-// re-entering here through the very same synchronous call chain
-// (Put/Update/DeleteItem -> flush -> DeliverEventSourceBatch -> Invoke ->
-// handler -> Put/Update/DeleteItem -> ...). Delivery itself always runs on a
-// fresh background context, decoupled from callerCtx's cancellation/deadline
-// (delivery must still complete once the write call has already returned),
-// carrying forward only the depth so the chain stays bounded.
-func (m *Mock) flushStreamDeliveries(callerCtx context.Context) {
-	if m.streamInvoker == nil {
+// The delivery outlives a caller that went away, and its Lambda's writes are
+// calls of their own, not part of the caller's batch request. ctx still carries
+// the re-entrant delivery depth (internal/recursionguard) that bounds a Lambda
+// writing into its own source table.
+func (m *Mock) deliverStreams(ctx context.Context, changes streamBatch) {
+	if m.streamInvoker == nil || len(changes) == 0 {
 		return
 	}
 
-	m.mu.Lock()
-	pending := m.pendingStream
-	m.pendingStream = nil
-	m.mu.Unlock()
+	lifecycle.Defer(ctx, func(ctx context.Context) {
+		ctx = driver.WithoutRequestScope(context.WithoutCancel(ctx))
 
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
+		for i := 0; i < len(changes); {
+			first := &changes[i]
 
-	for i := 0; i < len(pending); {
-		j := i + 1
-		for j < len(pending) && pending[j].streamARN == pending[i].streamARN {
-			j++
+			var batch []driver.StreamRecord
+			for ; i < len(changes) && changes[i].streamARN == first.streamARN; i++ {
+				batch = append(batch, changes[i].rec)
+			}
+
+			_, _ = m.streamInvoker.DeliverEventSourceBatch(ctx, first.streamARN,
+				buildLambdaStreamEvent(first.streamARN, first.region, first.viewType, batch))
 		}
-
-		batch := make([]driver.StreamRecord, 0, j-i)
-		for k := i; k < j; k++ {
-			batch = append(batch, pending[k].rec)
-		}
-
-		payload := buildLambdaStreamEvent(pending[i].streamARN, pending[i].region, pending[i].viewType, batch)
-		_, _ = m.streamInvoker.DeliverEventSourceBatch(ctx, pending[i].streamARN, payload)
-
-		i = j
-	}
+	})
 }
 
 func (m *Mock) buildStreamRecord(
@@ -1774,17 +1641,13 @@ func (m *Mock) CreateIndex(_ context.Context, table string, cfg driver.GSIConfig
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "index name must not be empty")
+	if err := checkNewIndex(cfg.Name, td.config.HasGSI(cfg.Name)); err != nil {
+		return nil, err
 	}
 
-	for _, gsi := range td.config.GSIs {
-		if gsi.Name == cfg.Name {
-			return nil, cerrors.Newf(cerrors.AlreadyExists, "index %s already exists", cfg.Name)
-		}
-	}
-
-	td.config.GSIs = append(td.config.GSIs, cfg)
+	// A new list: a described table shares the old one.
+	td.config.GSIs = append(slices.Clone(td.config.GSIs), cfg)
+	itemindex.Add(td.items, itemindex.Global(&td.config, &cfg))
 
 	now := m.opts.Clock.Now()
 	key := gsiSettleKey(table, cfg.Name)
@@ -1810,7 +1673,8 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 
 	for i, gsi := range td.config.GSIs {
 		if gsi.Name == indexName {
-			td.config.GSIs = append(td.config.GSIs[:i], td.config.GSIs[i+1:]...)
+			td.config.GSIs = slices.Delete(slices.Clone(td.config.GSIs), i, i+1)
+			td.items.DropView(indexName)
 
 			m.gsiSettle.Clear(gsiSettleKey(table, indexName))
 
@@ -1818,7 +1682,7 @@ func (m *Mock) DeleteIndex(_ context.Context, table, indexName string) error {
 		}
 	}
 
-	return cerrors.Newf(cerrors.NotFound, "index %s not found", indexName)
+	return errNoIndex(indexName)
 }
 
 // SyncAttributeDefinitions reconciles a table's attribute definitions after an

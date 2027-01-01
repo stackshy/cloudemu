@@ -9,9 +9,11 @@ import (
 )
 
 const (
-	fwStatusComplete = "COMPLETE"
-	fwStatusDeleting = "DELETING"
-	fwStatusUpdating = "UPDATING"
+	fwStatusComplete     = "COMPLETE"
+	fwStatusDeleting     = "DELETING"
+	fwStatusUpdating     = "UPDATING"
+	fwStatusImporting    = "IMPORTING"
+	fwStatusImportFailed = "COMPLETE_IMPORT_FAILED"
 
 	domainOpAdd     = "ADD"
 	domainOpRemove  = "REMOVE"
@@ -22,8 +24,6 @@ func fwDomainListNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "firewall domain list %q not found", id)
 }
 
-func cloneFWDomainList(d *driver.FirewallDomainList) driver.FirewallDomainList { return *d }
-
 func (m *Mock) CreateFirewallDomainList(
 	_ context.Context, creatorRequestID, name string, tags []driver.Tag,
 ) (*driver.FirewallDomainList, error) {
@@ -32,7 +32,7 @@ func (m *Mock) CreateFirewallDomainList(
 
 	if prior, ok := m.idempotentID("fwdomainlist", creatorRequestID); ok {
 		if d, found := m.fwDomLists.Get(prior); found {
-			out := cloneFWDomainList(d)
+			out := *d.Clone()
 
 			return &out, nil
 		}
@@ -57,7 +57,7 @@ func (m *Mock) CreateFirewallDomainList(
 		m.tags.Set(d.ARN, copyTags(tags))
 	}
 
-	out := cloneFWDomainList(d)
+	out := *d.Clone()
 
 	return &out, nil
 }
@@ -71,7 +71,7 @@ func (m *Mock) GetFirewallDomainList(_ context.Context, id string) (*driver.Fire
 		return nil, fwDomainListNotFound(id)
 	}
 
-	out := cloneFWDomainList(d)
+	out := m.viewFWDomainList(d)
 
 	return &out, nil
 }
@@ -87,26 +87,26 @@ func (m *Mock) DeleteFirewallDomainList(_ context.Context, id string) (*driver.F
 
 	for _, r := range m.fwRules.All() {
 		if r.FirewallDomainListID == id {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"firewall domain list %q is still referenced by firewall rules", id)
+			return nil, conflict("firewall domain list %q is still referenced by firewall rules", id)
 		}
 	}
 
 	m.fwDomLists.Delete(id)
 	m.fwDomains.Delete(id)
+	m.fwDomSettle.Clear(id)
 	m.tags.Delete(d.ARN)
 
-	out := cloneFWDomainList(d)
+	out := *d.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
 }
 
-func (m *Mock) ListFirewallDomainLists(_ context.Context) ([]driver.FirewallDomainList, error) {
+func (m *Mock) ListFirewallDomainLists(_ context.Context, o driver.ListOptions) ([]driver.FirewallDomainList, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwDomLists.All(), cloneFWDomainList), nil
+	return listStore(m.fwDomLists, m.viewFWDomainList, o, boundsDefault, nil)
 }
 
 func (m *Mock) UpdateFirewallDomains(
@@ -115,19 +115,24 @@ func (m *Mock) UpdateFirewallDomains(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	d, ok := m.fwDomLists.Get(id)
-	if !ok {
+	if !m.fwDomLists.Has(id) {
 		return nil, fwDomainListNotFound(id)
 	}
 
 	cur, _ := m.fwDomains.Get(id)
-	m.fwDomains.Set(id, applyDomainOp(cur, operation, domains))
+	updated := applyDomainOp(cur, operation, domains)
+	m.fwDomains.Set(id, updated)
 
-	updated, _ := m.fwDomains.Get(id)
-	d.DomainCount = i32(len(updated))
-	d.ModifiedAt = m.now()
+	var out driver.FirewallDomainList
 
-	out := cloneFWDomainList(d)
+	_, _ = m.fwDomLists.Mutate(id, func(p **driver.FirewallDomainList) error {
+		(*p).DomainCount = i32(len(updated))
+		(*p).ModifiedAt = m.now()
+		out = *(*p).Clone()
+
+		return nil
+	})
+
 	out.Status = fwStatusUpdating
 
 	return &out, nil
@@ -172,34 +177,15 @@ func applyDomainOp(cur []string, operation string, domains []string) []string {
 	}
 }
 
-func (m *Mock) ImportFirewallDomains(
-	_ context.Context, id, _, _ string,
-) (*driver.FirewallDomainList, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	d, ok := m.fwDomLists.Get(id)
-	if !ok {
-		return nil, fwDomainListNotFound(id)
-	}
-
-	d.ModifiedAt = m.now()
-
-	out := cloneFWDomainList(d)
-	out.Status = fwStatusUpdating
-
-	return &out, nil
-}
-
-func (m *Mock) ListFirewallDomains(_ context.Context, id string) ([]string, error) {
+func (m *Mock) ListFirewallDomains(_ context.Context, id string, o driver.ListOptions) (domains []string, next string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.fwDomLists.Has(id) {
-		return nil, fwDomainListNotFound(id)
+		return nil, "", fwDomainListNotFound(id)
 	}
 
 	cur, _ := m.fwDomains.Get(id)
 
-	return append([]string(nil), cur...), nil
+	return paginate(append([]string(nil), cur...), o, boundsDomains)
 }

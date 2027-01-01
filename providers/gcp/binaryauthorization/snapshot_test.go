@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/binaryauthorization"
 	"github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 )
@@ -34,7 +36,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("SetIamPolicy: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -69,5 +71,36 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if len(pol.Bindings) != 1 || pol.Bindings[0].Role != "roles/viewer" {
 		t.Fatalf("IAM policy not restored: %+v", pol)
+	}
+}
+
+// TestSnapshotRestoreAttestorUnsetFields: an attestor made without public keys
+// has none after a restore either.
+func TestSnapshotRestoreAttestorUnsetFields(t *testing.T) {
+	src, dst := binaryauthorization.New(config.NewOptions()), binaryauthorization.New(config.NewOptions())
+
+	a, err := src.CreateAttestor(t.Context(), project, "plain", driver.AttestorConfig{
+		UserOwnedGrafeasNote: &driver.UserOwnedGrafeasNote{NoteReference: "projects/demo/notes/n"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAttestor: %v", err)
+	}
+
+	data, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	if err := dst.Restore(t.Context(), data); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := dst.GetAttestor(t.Context(), a.Name)
+	if err != nil {
+		t.Fatalf("GetAttestor after restore: %v", err)
+	}
+
+	if keys := got.UserOwnedGrafeasNote.PublicKeys; keys != nil {
+		t.Errorf("PublicKeys after restore = %s, want nil", keys)
 	}
 }

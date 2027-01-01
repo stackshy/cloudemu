@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,17 +32,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err = src.Publish(ctx, driver.PublishInput{TopicID: "alerts", Message: "hello"})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	topic, err := dst.GetTopic(ctx, "alerts")
@@ -58,14 +60,46 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
 
-	assert.True(t, bytes.Equal(data, data2))
+	assert.True(t, bytes.Equal(data.State, data2.State))
+}
+
+// TestSnapshotKeepsPendingTokenAndDataProtectionPolicy proves the pending
+// http(s) confirmation token and the data protection policy survive a restore,
+// so a confirmation issued before a snapshot can still be completed after it.
+func TestSnapshotKeepsPendingTokenAndDataProtectionPolicy(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateTopic(ctx, driver.TopicConfig{Name: "web"})
+	require.NoError(t, err)
+
+	sub, err := src.Subscribe(ctx, driver.SubscriptionConfig{TopicID: "web", Protocol: "http", Endpoint: "http://127.0.0.1:1/x"})
+	require.NoError(t, err)
+	require.NotEmpty(t, sub.ConfirmationToken)
+
+	policy := `{"Name":"p","Version":"2021-06-01","Statement":[{}]}`
+	require.NoError(t, src.PutDataProtectionPolicy(ctx, "web", policy))
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	got, err := dst.GetDataProtectionPolicy(ctx, "web")
+	require.NoError(t, err)
+	assert.Equal(t, policy, got)
+
+	confirmed, err := dst.ConfirmSubscription(ctx, "web", sub.ConfirmationToken)
+	require.NoError(t, err)
+	assert.Equal(t, "confirmed", confirmed.Status)
 }

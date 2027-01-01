@@ -2,10 +2,12 @@ package alloydb
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	alloydb "google.golang.org/api/alloydb/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -48,6 +50,16 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *alloy
 		DatabaseVersion: body.DatabaseVersion,
 		Network:         body.Network,
 		Tags:            body.Labels,
+		Location:        p.location,
+	}
+
+	// networkConfig.network supersedes the deprecated top-level network.
+	if body.NetworkConfig != nil {
+		if body.NetworkConfig.Network != "" {
+			cfg.Network = body.NetworkConfig.Network
+		}
+
+		cfg.AllocatedIPRange = body.NetworkConfig.AllocatedIpRange
 	}
 
 	if body.InitialUser != nil {
@@ -61,6 +73,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *alloy
 
 	if body.AutomatedBackupPolicy != nil {
 		cfg.AutomatedBackupEnabled = body.AutomatedBackupPolicy.Enabled
+		cfg.AutomatedBackupPolicy = toBackupPolicy(body.AutomatedBackupPolicy)
 	}
 
 	c, err := adb.CreateAlloyDBCluster(r.Context(), cfg)
@@ -70,7 +83,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *alloy
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "create-cluster", h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, _ *alloyPath) {
@@ -90,7 +103,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, _ *alloyP
 
 	for i := range clusters {
 		info, _ := adb.AlloyDBClusterInfo(r.Context(), clusters[i].ID)
-		out.Clusters = append(out.Clusters, h.toWireCluster(&clusters[i], info))
+		out.Clusters = append(out.Clusters, toWireCluster(&clusters[i], info))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -140,13 +153,8 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, p *alloyPat
 		return
 	}
 
-	if len(clusters) == 0 {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "cluster "+p.clusterID+" not found")
-		return
-	}
-
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), p.clusterID)
-	writeJSON(w, http.StatusOK, h.toWireCluster(&clusters[0], info))
+	writeJSON(w, http.StatusOK, toWireCluster(&clusters[0], info))
 }
 
 func (h *Handler) patchCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -161,26 +169,47 @@ func (h *Handler) patchCluster(w http.ResponseWriter, r *http.Request, p *alloyP
 		return
 	}
 
-	c, err := h.db.ModifyCluster(r.Context(), p.clusterID, rdsdriver.ModifyInstanceInput{
-		EngineVersion: body.DatabaseVersion,
-		Tags:          body.Labels,
-	})
+	mask := r.URL.Query().Get("updateMask")
+	input := rdsdriver.ModifyInstanceInput{Tags: maskedMap(mask, "labels", body.Labels)}
+
+	if _, ok := gcprest.MaskedField(mask, "databaseVersion"); ok {
+		input.EngineVersion = body.DatabaseVersion
+	}
+
+	if fields, ok := gcprest.MaskedField(mask, "automatedBackupPolicy"); ok {
+		input.AutomatedBackup = &rdsdriver.AlloyDBAutomatedBackupUpdate{
+			Enabled: body.AutomatedBackupPolicy != nil && body.AutomatedBackupPolicy.Enabled,
+			Policy:  toBackupPolicy(body.AutomatedBackupPolicy),
+			Fields:  fields,
+		}
+	}
+
+	c, err := h.db.ModifyCluster(r.Context(), p.clusterID, input)
 	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "update-cluster", h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
-	if err := h.db.DeleteCluster(r.Context(), p.clusterID); err != nil {
+	force, _ := strconv.ParseBool(r.URL.Query().Get("force"))
+
+	var err error
+	if adb, ok := h.alloyCap(); ok {
+		err = adb.DeleteAlloyDBCluster(r.Context(), p.clusterID, force)
+	} else {
+		err = h.db.DeleteCluster(r.Context(), p.clusterID)
+	}
+
+	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "delete-cluster", nil))
+	writeDoneOp(w, r, nil, "")
 }
 
 func (h *Handler) promoteCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -197,7 +226,7 @@ func (h *Handler) promoteCluster(w http.ResponseWriter, r *http.Request, p *allo
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "promote-cluster", h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) createSecondaryCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -221,6 +250,7 @@ func (h *Handler) createSecondaryCluster(w http.ResponseWriter, r *http.Request,
 		ID:             r.URL.Query().Get("clusterId"),
 		PrimaryCluster: primary,
 		Tags:           body.Labels,
+		Location:       p.location,
 	})
 	if err != nil {
 		writeCErr(w, err)
@@ -228,7 +258,7 @@ func (h *Handler) createSecondaryCluster(w http.ResponseWriter, r *http.Request,
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "create-secondary", h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }
 
 func (h *Handler) restoreCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
@@ -258,5 +288,5 @@ func (h *Handler) restoreCluster(w http.ResponseWriter, r *http.Request, p *allo
 	}
 
 	info, _ := adb.AlloyDBClusterInfo(r.Context(), c.ID)
-	writeJSON(w, http.StatusOK, h.doneOperation(p, "restore-cluster", h.toWireCluster(c, info)))
+	writeDoneOp(w, r, toWireCluster(c, info), clusterTypeURL)
 }

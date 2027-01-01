@@ -35,16 +35,36 @@ func (m *Mock) resolveSN(identifier string) (snRef, error) {
 
 // ---- SN ↔ VPC ----
 
-func cloneSNVpc(a *driver.SNVpcAssociation) driver.SNVpcAssociation {
-	out := *a
-	out.SecurityGroupIDs = append([]string(nil), a.SecurityGroupIDs...)
+func (m *Mock) cloneSNVpc(a *driver.SNVpcAssociation) driver.SNVpcAssociation {
+	out := *a.Clone()
+	out.Status = m.observe(a.ID, a.Status)
 
 	return out
 }
 
+// checkAssociationVPC requires the VPC of a new association, after its service
+// network. It asks the networking service without holding m.mu.
+func (m *Mock) checkAssociationVPC(ctx context.Context, in *driver.CreateSNVpcAssociationInput) error {
+	m.mu.Lock()
+	_, err := m.resolveSN(in.ServiceNetworkID)
+	m.mu.Unlock()
+
+	if err != nil || m.networking == nil {
+		return err
+	}
+
+	_, err = m.networking.DescribeVPCs(ctx, []string{in.VpcID})
+
+	return err
+}
+
 func (m *Mock) CreateSNVpcAssociation(
-	_ context.Context, in *driver.CreateSNVpcAssociationInput,
+	ctx context.Context, in *driver.CreateSNVpcAssociationInput,
 ) (*driver.SNVpcAssociation, error) {
+	if err := m.checkAssociationVPC(ctx, in); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -53,7 +73,11 @@ func (m *Mock) CreateSNVpcAssociation(
 		return nil, err
 	}
 
-	id := idgen.GenerateLongID("snva-")
+	id, err := idgen.GenerateLongID("snva-")
+	if err != nil {
+		return nil, err
+	}
+
 	a := &driver.SNVpcAssociation{
 		ID:                 id,
 		ARN:                m.arn("servicenetworkvpcassociation/" + id),
@@ -70,8 +94,9 @@ func (m *Mock) CreateSNVpcAssociation(
 	}
 	m.snVpcAssocs.Set(id, a)
 	m.writeTags(a.ARN, in.Tags)
+	m.beginSettle(id)
 
-	out := cloneSNVpc(a)
+	out := m.cloneSNVpc(a)
 
 	return &out, nil
 }
@@ -85,7 +110,7 @@ func (m *Mock) GetSNVpcAssociation(_ context.Context, id string) (*driver.SNVpcA
 		return nil, assocNotFound(idFromIdentifier(id))
 	}
 
-	out := cloneSNVpc(a)
+	out := m.cloneSNVpc(a)
 
 	return &out, nil
 }
@@ -96,18 +121,22 @@ func (m *Mock) UpdateSNVpcAssociation(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	a, ok := m.snVpcAssocs.Get(idFromIdentifier(id))
-	if !ok {
+	var a *driver.SNVpcAssociation
+
+	if found, _ := m.snVpcAssocs.Mutate(idFromIdentifier(id), func(p **driver.SNVpcAssociation) error {
+		a = *p
+		if securityGroupIDs != nil {
+			a.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
+		}
+
+		a.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, assocNotFound(idFromIdentifier(id))
 	}
 
-	if securityGroupIDs != nil {
-		a.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
-	}
-
-	a.LastUpdatedAt = m.now()
-
-	out := cloneSNVpc(a)
+	out := m.cloneSNVpc(a)
 
 	return &out, nil
 }
@@ -121,6 +150,7 @@ func (m *Mock) DeleteSNVpcAssociation(_ context.Context, id string) error {
 		return assocNotFound(rid)
 	}
 
+	m.statusSettle.Clear(rid)
 	m.snVpcAssocs.Delete(rid)
 
 	return nil
@@ -130,7 +160,7 @@ func (m *Mock) ListSNVpcAssociations(_ context.Context) ([]driver.SNVpcAssociati
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.snVpcAssocs.All(), cloneSNVpc), nil
+	return sortedValues(m.snVpcAssocs.All(), m.cloneSNVpc), nil
 }
 
 func (*Mock) ListSNVpcEndpointAssociations(
@@ -143,7 +173,12 @@ func (*Mock) ListSNVpcEndpointAssociations(
 
 // ---- SN ↔ Service ----
 
-func cloneSNSvc(a *driver.SNServiceAssociation) driver.SNServiceAssociation { return *a }
+func (m *Mock) cloneSNSvc(a *driver.SNServiceAssociation) driver.SNServiceAssociation {
+	out := *a.Clone()
+	out.Status = m.observe(a.ID, a.Status)
+
+	return out
+}
 
 func (m *Mock) CreateSNServiceAssociation(
 	_ context.Context, serviceNetworkID, serviceID string, tags map[string]string,
@@ -161,7 +196,15 @@ func (m *Mock) CreateSNServiceAssociation(
 		return nil, serviceNotFound(idFromIdentifier(serviceID))
 	}
 
-	id := idgen.GenerateLongID("snsa-")
+	if m.serviceAssociationExists(sn.id, svc.ID) {
+		return nil, conflictf("service %q is already associated with service network %q", svc.ID, sn.id)
+	}
+
+	id, err := idgen.GenerateLongID("snsa-")
+	if err != nil {
+		return nil, err
+	}
+
 	a := &driver.SNServiceAssociation{
 		ID:                 id,
 		ARN:                m.arn("servicenetworkserviceassociation/" + id),
@@ -180,8 +223,9 @@ func (m *Mock) CreateSNServiceAssociation(
 	}
 	m.snSvcAssocs.Set(id, a)
 	m.writeTags(a.ARN, tags)
+	m.beginSettle(id)
 
-	out := cloneSNSvc(a)
+	out := m.cloneSNSvc(a)
 
 	return &out, nil
 }
@@ -195,7 +239,7 @@ func (m *Mock) GetSNServiceAssociation(_ context.Context, id string) (*driver.SN
 		return nil, assocNotFound(idFromIdentifier(id))
 	}
 
-	out := cloneSNSvc(a)
+	out := m.cloneSNSvc(a)
 
 	return &out, nil
 }
@@ -209,6 +253,7 @@ func (m *Mock) DeleteSNServiceAssociation(_ context.Context, id string) error {
 		return assocNotFound(rid)
 	}
 
+	m.statusSettle.Clear(rid)
 	m.snSvcAssocs.Delete(rid)
 
 	return nil
@@ -218,12 +263,17 @@ func (m *Mock) ListSNServiceAssociations(_ context.Context) ([]driver.SNServiceA
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.snSvcAssocs.All(), cloneSNSvc), nil
+	return sortedValues(m.snSvcAssocs.All(), m.cloneSNSvc), nil
 }
 
 // ---- SN ↔ Resource ----
 
-func cloneSNRes(a *driver.SNResourceAssociation) driver.SNResourceAssociation { return *a }
+func (m *Mock) cloneSNRes(a *driver.SNResourceAssociation) driver.SNResourceAssociation {
+	out := *a.Clone()
+	out.Status = m.observe(a.ID, a.Status)
+
+	return out
+}
 
 func (m *Mock) CreateSNResourceAssociation(
 	_ context.Context, serviceNetworkID, resourceConfigID string, privateDNS bool, tags map[string]string,
@@ -237,7 +287,12 @@ func (m *Mock) CreateSNResourceAssociation(
 	}
 
 	rcID := idFromIdentifier(resourceConfigID)
-	id := idgen.GenerateLongID("snra-")
+
+	id, err := idgen.GenerateLongID("snra-")
+	if err != nil {
+		return nil, err
+	}
+
 	a := &driver.SNResourceAssociation{
 		ID:                       id,
 		ARN:                      m.arn("servicenetworkresourceassociation/" + id),
@@ -254,8 +309,9 @@ func (m *Mock) CreateSNResourceAssociation(
 	}
 	m.snResAssocs.Set(id, a)
 	m.writeTags(a.ARN, tags)
+	m.beginSettle(id)
 
-	out := cloneSNRes(a)
+	out := m.cloneSNRes(a)
 
 	return &out, nil
 }
@@ -269,7 +325,7 @@ func (m *Mock) GetSNResourceAssociation(_ context.Context, id string) (*driver.S
 		return nil, assocNotFound(idFromIdentifier(id))
 	}
 
-	out := cloneSNRes(a)
+	out := m.cloneSNRes(a)
 
 	return &out, nil
 }
@@ -283,6 +339,7 @@ func (m *Mock) DeleteSNResourceAssociation(_ context.Context, id string) error {
 		return assocNotFound(rid)
 	}
 
+	m.statusSettle.Clear(rid)
 	m.snResAssocs.Delete(rid)
 
 	return nil
@@ -292,5 +349,5 @@ func (m *Mock) ListSNResourceAssociations(_ context.Context) ([]driver.SNResourc
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.snResAssocs.All(), cloneSNRes), nil
+	return sortedValues(m.snResAssocs.All(), m.cloneSNRes), nil
 }

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -18,12 +20,6 @@ const (
 	pathResourcesHistory = "/providers/Microsoft.ResourceGraph/resourcesHistory"
 	pathOperations       = "/providers/Microsoft.ResourceGraph/operations"
 )
-
-// internalTagPrefix is the marker the Azure wire handlers use for internal ARM
-// bookkeeping tags (resource name, resource group, disk name, …). These are an
-// implementation detail of how the cross-cloud driver models are mapped to ARM
-// and must never appear on a resource row a client reads.
-const internalTagPrefix = "cloudemu:"
 
 // Handler serves Azure Resource Graph ARM-JSON requests.
 type Handler struct {
@@ -46,17 +42,22 @@ func New(engine *resourcediscovery.Engine, subscriptionID string) *Handler {
 	return &Handler{engine: engine, subscriptionID: subscriptionID}
 }
 
-// Matches accepts ARM requests targeting Microsoft.ResourceGraph. Uses
+// claims accepts ARM requests targeting Microsoft.ResourceGraph. Uses
 // exact path equality, not prefix match, so /resources cannot shadow
 // /resourcesHistory (the longer path starts with the shorter one).
 // r.URL.Path strips the query string, so api-version is not in the way.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	switch r.URL.Path {
 	case pathResources, pathResourcesHistory, pathOperations:
 		return true
 	default:
 		return false
 	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.ResourceGraph", h.claims, "resources", "resourcesHistory", "operations")
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +69,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case pathResources:
 		h.queryResources(w, r)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown Resource Graph path: "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown Resource Graph path: "+r.URL.Path))
 	}
 }
 
@@ -84,7 +85,7 @@ type queryRequest struct {
 
 func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "POST required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "POST required"))
 		return
 	}
 
@@ -101,31 +102,42 @@ func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 	// stays consistent for every service.
 	subscription := h.effectiveSubscription(req.Subscriptions)
 
-	parsed := parseKQL(req.Query)
-
-	// Contradiction in chained where-clauses (e.g. two type filters AND-ed
-	// together): short-circuit before hitting the engine. See parsedKQL.
-	if parsed.ForceEmpty {
-		azurearm.WriteJSON(w, http.StatusOK, emptyResponse())
-		return
-	}
-
-	results, err := h.engine.List(r.Context(), parsed.Query)
+	query, err := parseKQL(req.Query)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
+			"Query is invalid. Please refer to the documentation "+
+				"for the Azure Resource Graph service and fix the error before retrying. "+err.Error()))
+
 		return
 	}
 
-	// The KQL `| limit N` caps the matching set; $top/$skip/$skipToken page over
-	// it. totalRecords is the size of that matching set (not the page), so a
-	// paged client can see how many rows exist beyond the current page.
-	matched := applyKQLLimit(results, parsed.Limit)
-	skip := effectiveSkip(req.Options.Skip, req.Options.SkipToken)
-	page := pageResults(matched, req.Options.Top, skip)
+	// The query runs over the rendered rows, so every filter sees exactly the
+	// columns a client reads. ResourceContainers (groups and subscriptions) is
+	// not modeled yet and reads as an empty table.
+	var rows []row
 
-	data := make([]map[string]any, 0, len(page))
-	for i := range page {
-		data = append(data, resourceToWire(&page[i], subscription))
+	if query.table == tableResources {
+		all, err := h.engine.ListAll(r.Context())
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		rows = make([]row, 0, len(all))
+		for i := range all {
+			rows = append(rows, resourceToWire(&all[i], subscription))
+		}
+	}
+
+	// $top/$skip/$skipToken page over the query result. totalRecords is the size
+	// of that result (not the page), so a paged client can see how many rows
+	// exist beyond the current page.
+	matched := query.run(rows)
+	skip := effectiveSkip(req.Options.Skip, req.Options.SkipToken)
+	data := pageResults(matched, req.Options.Top, skip)
+
+	if data == nil {
+		data = []row{}
 	}
 
 	resp := map[string]any{
@@ -136,7 +148,7 @@ func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 		"resultTruncated": "false",
 	}
 
-	if next := skip + len(page); next < len(matched) {
+	if next := skip + len(data); next < len(matched) {
 		resp["$skipToken"] = encodeSkipToken(next)
 	}
 
@@ -192,30 +204,9 @@ func (h *Handler) effectiveSubscription(reqSubs []string) string {
 	return h.subscriptionID
 }
 
-func emptyResponse() map[string]any {
-	return map[string]any{
-		"totalRecords":    0,
-		"count":           0,
-		"data":            []any{},
-		"facets":          []any{},
-		"resultTruncated": "false",
-	}
-}
-
-// applyKQLLimit caps the result set to the `| limit N` / `| take N` from the KQL
-// query. This is the query's own row cap, distinct from the $top paging control,
-// so it defines the total record count a client pages over.
-func applyKQLLimit(results []resourcediscovery.Resource, kqlLimit int) []resourcediscovery.Resource {
-	if kqlLimit > 0 && kqlLimit < len(results) {
-		return results[:kqlLimit]
-	}
-
-	return results
-}
-
 // pageResults returns the $top/$skip page of the matching set. skip past the end
 // yields an empty page; a top of 0 means no page cap.
-func pageResults(matched []resourcediscovery.Resource, top, skip int) []resourcediscovery.Resource {
+func pageResults(matched []row, top, skip int) []row {
 	if skip >= len(matched) {
 		return nil
 	}
@@ -285,10 +276,10 @@ func resourceToWire(r *resourcediscovery.Resource, subscription string) map[stri
 
 	out := map[string]any{
 		"id":             rewriteSubscription(r.ARN, subscription),
-		"name":           r.ID,
-		"type":           portableToAzureType(r.Service, r.Type),
-		"location":       r.Region,
-		"resourceGroup":  resourceGroupOrDefault(r.ARN),
+		colName:          r.ID,
+		colType:          resourcediscovery.AzureType(r.Service, r.Type),
+		colLocation:      r.Region,
+		"resourceGroup":  resourcediscovery.AzureResourceGroupOf(r.ARN),
 		"subscriptionId": subscription,
 		"tags":           tagsOrEmpty(r.Tags),
 	}
@@ -338,58 +329,16 @@ func skuMap(r *resourcediscovery.Resource) map[string]any {
 	return sku
 }
 
-// resourceGroupOrDefault pulls the resource group out of an Azure resource ID
-// (/subscriptions/<id>/resourceGroups/<rg>/...), case-insensitively. Falls back
-// to "default" for IDs that don't carry one.
-func resourceGroupOrDefault(id string) string {
-	const key = "/resourcegroups/"
-
-	i := strings.Index(strings.ToLower(id), key)
-	if i < 0 {
-		return "default"
-	}
-
-	rest := id[i+len(key):]
-	if j := strings.IndexByte(rest, '/'); j >= 0 {
-		return rest[:j]
-	}
-
-	return rest
-}
-
 // tagsOrEmpty renders a resource's tags for the ARG row, dropping the internal
 // "cloudemu:"-prefixed tags the Azure wire handlers stamp on resources (e.g. the
 // ARM name and resource-group markers) so they never leak to a client, while
 // preserving every real user tag. A nil/all-internal map renders as {}.
 func tagsOrEmpty(tags map[string]string) map[string]string {
-	if out := StripInternalTags(tags); out != nil {
+	if out := resourcediscovery.StripInternalTags(tags); out != nil {
 		return out
 	}
 
 	return map[string]string{}
-}
-
-// StripInternalTags returns tags with the internal "cloudemu:"-prefixed markers
-// removed, preserving every real user tag; it returns nil when nothing remains.
-// Exported so other Azure handlers that render resourcediscovery.Resource tags
-// (e.g. the resource-group exportTemplate) drop the same internal bookkeeping
-// tags Resource Graph does, rather than leaking them.
-func StripInternalTags(tags map[string]string) map[string]string {
-	var out map[string]string
-
-	for k, v := range tags {
-		if strings.HasPrefix(k, internalTagPrefix) {
-			continue
-		}
-
-		if out == nil {
-			out = make(map[string]string, len(tags))
-		}
-
-		out[k] = v
-	}
-
-	return out
 }
 
 // extractSubscription pulls /subscriptions/<id>/... out of an Azure resource
@@ -426,107 +375,9 @@ func rewriteSubscription(arn, sub string) string {
 	return prefix + sub
 }
 
-// portableToAzureTypeMap is the inverse of mapAzureType's mapping: the engine's
-// (service, type) pair back to the dotted Azure type string a real ARG response
-// carries. A map lookup rather than a switch keeps gocyclo under the gate as the
-// pairs grow.
-var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // static lookup table
-	"compute/Instance":                    "microsoft.compute/virtualmachines",
-	"compute/Volume":                      "microsoft.compute/disks",
-	"compute/Snapshot":                    "microsoft.compute/snapshots",
-	"compute/ScaleSet":                    "microsoft.compute/virtualmachinescalesets",
-	"compute/SqlVirtualMachine":           "microsoft.sqlvirtualmachine/sqlvirtualmachines",
-	"networking/VPC":                      "microsoft.network/virtualnetworks",
-	"networking/Subnet":                   "microsoft.network/subnets",
-	"networking/SecurityGroup":            "microsoft.network/networksecuritygroups",
-	"networking/NetworkInterface":         "microsoft.network/networkinterfaces",
-	"networking/ElasticIP":                "microsoft.network/publicipaddresses",
-	"storage/Bucket":                      "microsoft.storage/storageaccounts",
-	"database/Table":                      "microsoft.documentdb/databaseaccounts",
-	"serverless/Function":                 "microsoft.web/sites",
-	"appservice/AppServicePlan":           "microsoft.web/serverfarms",
-	"databricks/Workspace":                "microsoft.databricks/workspaces",
-	"kubernetes/Cluster":                  "microsoft.containerservice/managedclusters",
-	"kubernetes/NodeGroup":                "microsoft.containerservice/managedclusters/agentpools",
-	"relationaldb/SqlServer":              "microsoft.sql/servers",
-	"relationaldb/SqlManagedInstance":     "microsoft.sql/managedinstances",
-	"relationaldb/SqlDatabase":            "microsoft.sql/servers/databases",
-	"relationaldb/MySqlFlexibleServer":    "microsoft.dbformysql/flexibleservers",
-	"relationaldb/PostgresFlexibleServer": "microsoft.dbforpostgresql/flexibleservers",
-	"secrets/Secret":                      "microsoft.keyvault/vaults/secrets",
-	"secrets/Vault":                       "microsoft.keyvault/vaults",
-	"containerregistry/Repository":        "microsoft.containerregistry/registries",
-	"messagequeue/Queue":                  "microsoft.servicebus/namespaces/queues",
-	"notification/Topic":                  "microsoft.notificationhubs/namespaces/notificationhubs",
-	"dns/Zone":                            "microsoft.network/dnszones",
-	"logging/LogGroup":                    "microsoft.operationalinsights/workspaces",
-	"cache/CacheCluster":                  "microsoft.cache/redis",
-	"loadbalancer/LoadBalancer":           "microsoft.network/loadbalancers",
-	"monitoring/Alarm":                    "microsoft.insights/metricalerts",
-	"iam/UserAssignedIdentity":            "microsoft.managedidentity/userassignedidentities",
-	"iam/Role":                            "microsoft.authorization/roledefinitions",
-	"networking/NatGateway":               "microsoft.network/natgateways",
-	"networking/ApplicationSecurityGroup": "microsoft.network/applicationsecuritygroups",
-	"networking/PublicIPPrefix":           "microsoft.network/publicipprefixes",
-	"networking/RouteTable":               "microsoft.network/routetables",
-	"networking/PeeringConnection":        "microsoft.network/virtualnetworks/virtualnetworkpeerings",
-	"machinelearningservices/Workspace":   "microsoft.machinelearningservices/workspaces",
-	"machinelearningservices/Endpoint":    "microsoft.machinelearningservices/workspaces/onlineendpoints",
-	"cognitiveservices/Account":           "microsoft.cognitiveservices/accounts",
-	"containerapps/ManagedEnvironment":    "microsoft.app/managedenvironments",
-	"containerapps/ContainerApp":          "microsoft.app/containerapps",
-	"loadtesting/LoadTest":                "microsoft.loadtestservice/loadtests",
-	"signalr/SignalR":                     "microsoft.signalrservice/signalr",
-	"webpubsub/WebPubSub":                 "microsoft.signalrservice/webpubsub",
-	"communication/CommunicationService":  "microsoft.communication/communicationservices",
-	"digitaltwins/DigitalTwinsInstance":   "microsoft.digitaltwins/digitaltwinsinstances",
-	"managedgrafana/Grafana":              "microsoft.dashboard/grafana",
-	"devcenter/DevCenter":                 "microsoft.devcenter/devcenters",
-	"purview/Account":                     "microsoft.purview/accounts",
-	"chaosstudio/Experiment":              "microsoft.chaos/experiments",
-	"elasticsan/ElasticSan":               "microsoft.elasticsan/elasticsans",
-	"managedlustre/AmlFilesystem":         "microsoft.storagecache/amlfilesystems",
-	"appconfiguration/ConfigurationStore": "microsoft.appconfiguration/configurationstores",
-	"redisenterprise/RedisEnterprise":     "microsoft.cache/redisenterprise",
-	"healthcareapis/Workspace":            "microsoft.healthcareapis/workspaces",
-	"mongocluster/MongoCluster":           "microsoft.documentdb/mongoclusters",
-	"batch/BatchAccount":                  "microsoft.batch/batchaccounts",
-	"streamanalytics/StreamingJob":        "microsoft.streamanalytics/streamingjobs",
-	"recoveryservices/Vault":              "microsoft.recoveryservices/vaults",
-	"iothub/IotHub":                       "microsoft.devices/iothubs",
-}
-
-func portableToAzureType(service, typ string) string {
-	key := service + "/" + typ
-	if azureType, ok := portableToAzureTypeMap[key]; ok {
-		return azureType
-	}
-
-	return strings.ToLower(key)
-}
-
-// AzureType translates an engine Resource's (Service, Type) into the ARM type
-// string a real Azure client expects (e.g. "compute"/"Instance" ->
-// "microsoft.compute/virtualmachines"). Exported so other Azure handlers that
-// render resourcediscovery.Resource rows into Azure-shaped output, e.g. the
-// resource-groups exportTemplate, use the same naming Resource Graph does,
-// rather than a second, possibly-diverging mapping.
-func AzureType(service, typ string) string {
-	return portableToAzureType(service, typ)
-}
-
-// ResourceGroupOf reports the resource group embedded in an Azure resource ID,
-// or "default" for an ID that doesn't carry one. Exported for the same reason
-// as AzureType: other Azure handlers that need "which group does this
-// resource belong to" (e.g. exportTemplate) reuse the parsing Resource Graph
-// and the generic-resources listing already rely on.
-func ResourceGroupOf(id string) string {
-	return resourceGroupOrDefault(id)
-}
-
-// Compile-time check that Handler implements the Matches+ServeHTTP pair the
+// Compile-time check that Handler implements the Routes and ServeHTTP pair the
 // dispatch chain expects.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

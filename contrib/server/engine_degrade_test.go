@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -168,5 +170,109 @@ func TestStorageEngineOffByDefault(t *testing.T) {
 
 	if m := modeFor(t, modes, capStorage); m.status != modeOff {
 		t.Fatalf("storage status = %q, want %q", m.status, modeOff)
+	}
+}
+
+// uidProbe returns an effective-uid probe fixed to uid, so the root degrade path
+// runs the same on any host (a CI runner, a root container or a laptop).
+func uidProbe(uid int) func() int { return func() int { return uid } }
+
+// TestPostgresDegradesWhenRunningAsRoot covers #1819: initdb refuses to run as
+// root, so --db=postgres under uid 0 must not claim "real". The db falls back to
+// in-memory with the reason, and no database engine is wired.
+func TestPostgresDegradesWhenRunningAsRoot(t *testing.T) {
+	sel := engineSelection{db: dbPostgres, euid: uidProbe(0)}
+
+	opts, modes, err := sel.buildEngineOptions(withDocker)
+	if err != nil {
+		t.Fatalf("buildEngineOptions returned error instead of degrading: %v", err)
+	}
+
+	m := modeFor(t, modes, capDB)
+	if m.status != modeMemory || m.detail != reasonPostgresRoot {
+		t.Fatalf("db mode = %q (%q), want %q (%q)", m.status, m.detail, modeMemory, reasonPostgresRoot)
+	}
+
+	if o := config.NewOptions(opts...); o.DatabaseEngine != nil {
+		t.Fatalf("db degraded but DatabaseEngine is wired")
+	}
+}
+
+// TestPostgresRealWhenNotRoot proves a non-root process keeps the embedded
+// Postgres engine and the "real" MODE row.
+func TestPostgresRealWhenNotRoot(t *testing.T) {
+	sel := engineSelection{db: dbPostgres, euid: uidProbe(10001)}
+
+	opts, modes, err := sel.buildEngineOptions(withDocker)
+	if err != nil {
+		t.Fatalf("buildEngineOptions: %v", err)
+	}
+
+	if m := modeFor(t, modes, capDB); m.status != modeReal {
+		t.Fatalf("db status = %q, want %q", m.status, modeReal)
+	}
+
+	if o := config.NewOptions(opts...); o.DatabaseEngine == nil {
+		t.Fatalf("db=postgres as non-root wired no DatabaseEngine")
+	}
+}
+
+// TestEnginesListenOnTheServerHost: the embedded Redis listens where --host
+// says, so a published container port reaches it.
+func TestEnginesListenOnTheServerHost(t *testing.T) {
+	cfg, err := parseFlags([]string{"--host", "0.0.0.0", "--cache", "redis"}, noEnv, io.Discard)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+
+	opts, _, err := buildOptions(&cfg, noDocker)
+	if err != nil {
+		t.Fatalf("buildOptions: %v", err)
+	}
+
+	eng := config.NewOptions(opts...).CacheEngine
+	t.Cleanup(func() { _ = eng.(io.Closer).Close() })
+
+	res, err := eng.Provision(t.Context(), config.CacheProvisionRequest{CacheID: "c1", Engine: "redis"})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	if res.Host != "127.0.0.1" || res.Port < 6379 || res.Port > 6478 {
+		t.Errorf("endpoint = %s:%d, want 127.0.0.1 and a port from 6379", res.Host, res.Port)
+	}
+}
+
+// TestBothKeepsMySQLWhenRunningAsRoot proves --db=both under uid 0 keeps the
+// Docker MySQL half real and reports the Postgres half as in-memory, instead of
+// dropping MySQL too or claiming both are real.
+func TestBothKeepsMySQLWhenRunningAsRoot(t *testing.T) {
+	sel := engineSelection{db: dbBoth, euid: uidProbe(0)}
+
+	opts, modes, err := sel.buildEngineOptions(withDocker)
+	if err != nil {
+		t.Fatalf("buildEngineOptions: %v", err)
+	}
+
+	m := modeFor(t, modes, capDB)
+	if m.status != modeReal || m.detail != detailMySQLOnlyRoot {
+		t.Fatalf("db mode = %q (%q), want %q (%q)", m.status, m.detail, modeReal, detailMySQLOnlyRoot)
+	}
+
+	if o := config.NewOptions(opts...); o.DatabaseEngine == nil {
+		t.Fatalf("db=both as root wired no DatabaseEngine for the MySQL half")
+	}
+}
+
+// TestWarnDegradedNamesRootReason proves the stderr warning (shown even under
+// --quiet) carries the root reason, so a user sees why Postgres is not real.
+func TestWarnDegradedNamesRootReason(t *testing.T) {
+	var buf strings.Builder
+
+	warnDegraded(&buf, []engineMode{{capDB, modeMemory, reasonPostgresRoot}})
+
+	want := "warning: db engine fell back to in-memory (" + reasonPostgresRoot + ")\n"
+	if buf.String() != want {
+		t.Fatalf("warning = %q, want %q", buf.String(), want)
 	}
 }

@@ -10,12 +10,12 @@ import (
 // connection is PENDING_HANDSHAKE, matching real App Runner, where the customer
 // completes the handshake out of band.
 func (m *Mock) CreateConnection(_ context.Context, in *driver.CreateConnectionInput) (*driver.Connection, error) {
-	if in.ConnectionName == "" {
-		return nil, invalidRequest("ConnectionName is required")
+	if err := validateConfigName("ConnectionName", in.ConnectionName); err != nil {
+		return nil, err
 	}
 
-	if in.ProviderType == "" {
-		return nil, invalidRequest("ProviderType is required")
+	if in.ProviderType != "GITHUB" && in.ProviderType != "BITBUCKET" {
+		return nil, invalidRequest("ProviderType must be GITHUB or BITBUCKET")
 	}
 
 	id := newID()
@@ -32,7 +32,7 @@ func (m *Mock) CreateConnection(_ context.Context, in *driver.CreateConnectionIn
 
 	m.connections.Set(arn, conn)
 
-	out := copyConnection(&conn)
+	out := conn.Clone()
 
 	return &out, nil
 }
@@ -47,7 +47,7 @@ func (m *Mock) DeleteConnection(_ context.Context, arn string) (*driver.Connecti
 
 	m.connections.Delete(arn)
 
-	out := copyConnection(&conn)
+	out := conn.Clone()
 	out.Status = driver.ConnectionStatusDeleted
 
 	return &out, nil
@@ -57,6 +57,10 @@ func (m *Mock) DeleteConnection(_ context.Context, arn string) (*driver.Connecti
 func (m *Mock) ListConnections(
 	_ context.Context, name string, page driver.Page,
 ) ([]*driver.Connection, string, error) {
+	if err := validatePage(page); err != nil {
+		return nil, "", err
+	}
+
 	stored := m.connections.SortedValues()
 	matched := make([]driver.Connection, 0, len(stored))
 
@@ -70,7 +74,7 @@ func (m *Mock) ListConnections(
 	out := make([]*driver.Connection, 0, end-start)
 
 	for i := start; i < end; i++ {
-		c := copyConnection(&matched[i])
+		c := matched[i].Clone()
 		out = append(out, &c)
 	}
 

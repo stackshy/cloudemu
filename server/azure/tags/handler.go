@@ -4,21 +4,34 @@
 // / DeleteAtScope.
 //
 // The tag set is addressed by an opaque {scope} prefix: a subscription
-// (subscriptions/{sub}) or any resource id, followed by the fixed suffix
-// /providers/Microsoft.Resources/tags/default. The handler owns its own
-// in-memory store keyed by that scope; there is no driver, because tags-at-scope
-// is a universal ARM overlay rather than a per-service resource.
+// (subscriptions/{sub}), a resource group or any resource id, followed by the
+// fixed suffix /providers/Microsoft.Resources/tags/default. As in real ARM, the
+// tags at a resource-group or resource scope are that resource's own tags: the
+// handler reads them with a GET of the resource and writes them with a tags
+// PATCH, through the ARM router (SetRouter), so the resource's GET and the Tags
+// API always agree and locks apply. Subscription tag sets have no resource
+// behind them in the emulator and live in the persisted
+// providers/azure/tagsatscope store, which also owns the Merge/Replace/Delete
+// rules.
 //
 // Every operation is synchronous and answers HTTP 200, matching the armresources
 // TagsClient, which treats any non-200 as an error (DeleteAtScope included).
 package tags
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
-	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
 )
 
 const (
@@ -28,137 +41,127 @@ const (
 	// resourceName and resourceType populate the ARM response envelope.
 	resourceName = "default"
 	resourceType = "Microsoft.Resources/tags"
-
-	opMerge   = "Merge"
-	opReplace = "Replace"
-	opDelete  = "Delete"
 )
 
-// Handler serves Microsoft.Resources/tags/default requests. It is
-// self-contained: the tag sets live in its own store, one per scope.
+// Handler serves Microsoft.Resources/tags/default requests. Resource-group and
+// resource scopes go to the resource itself through router, in the order store
+// gives them; subscription scopes use store.
 type Handler struct {
-	mu      sync.RWMutex
-	byScope map[string]map[string]string
+	store  Backend
+	router http.Handler
 }
 
-// New returns a tags-at-scope handler with an empty store.
-func New() *Handler {
-	return &Handler{byScope: make(map[string]map[string]string)}
+// Backend is the tags-at-scope store: the handler's reads and writes. The
+// provider's *tagsatscope.API satisfies it.
+type Backend interface {
+	driver.TagsAtScope
+	Get(scope string) map[string]string
+	Delete(scope string)
 }
 
-// Matches reports whether r targets a tags-at-scope URL. The suffix is matched
+// New returns a tags-at-scope handler over store.
+func New(store Backend) *Handler {
+	return &Handler{store: store}
+}
+
+// SetRouter installs the ARM router the handler reads and writes resource and
+// resource-group tags through. Without one, every scope uses the store.
+func (h *Handler) SetRouter(router http.Handler) {
+	h.router = router
+}
+
+// claims reports whether r targets a tags-at-scope URL. The suffix is matched
 // case-insensitively (SDK URL templates and hand-written tooling differ in
-// casing) and is disjoint from every other Azure handler, so registration order
-// is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
+// casing) and is disjoint from every other Azure handler.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := scopeOf(r.URL.Path)
 
 	return ok
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.Resources", h.claims, "tags")
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scope, ok := scopeOf(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "not a tags-at-scope path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "not a tags-at-scope path"))
 		return
 	}
 
+	if err := driver.CheckScope(scope); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	change, ok := decodeChange(w, r)
+	if !ok {
+		return
+	}
+
+	if h.router != nil && isResourceScope(scope) {
+		h.serveResource(w, r, scope, change)
+		return
+	}
+
+	h.serveStored(w, r, scope, change)
+}
+
+// tagChange is what a PUT, PATCH or DELETE does to a tag set.
+type tagChange struct {
+	op   driver.Op
+	tags map[string]string
+}
+
+// decodeChange reads the change a request makes: nil for a GET, Replace with
+// the body's set for a PUT (CreateOrUpdateAtScope), the body's operation for a
+// PATCH (UpdateAtScope) and Replace with nothing for a DELETE (DeleteAtScope).
+// ok is false when the request was rejected (the error is already written).
+func decodeChange(w http.ResponseWriter, r *http.Request) (*tagChange, bool) {
 	switch r.Method {
-	case http.MethodPut:
-		h.put(w, r, scope)
 	case http.MethodGet:
-		h.get(w, scope)
+		return nil, true
+	case http.MethodPut:
+		var body tagsBody
+		if !azurearm.DecodeJSON(w, r, &body) {
+			return nil, false
+		}
+
+		return &tagChange{op: driver.OpReplace, tags: body.Properties.Tags}, true
 	case http.MethodPatch:
-		h.patch(w, r, scope)
+		var body tagsPatchBody
+		if !azurearm.DecodeJSON(w, r, &body) {
+			return nil, false
+		}
+
+		op, err := driver.ParseOp(body.Operation)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return nil, false
+		}
+
+		return &tagChange{op: op, tags: body.Properties.Tags}, true
 	case http.MethodDelete:
-		h.delete(w, scope)
+		return &tagChange{op: driver.OpReplace}, true
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
+		return nil, false
 	}
 }
 
-// put replaces the entire tag set at scope (CreateOrUpdateAtScope).
-func (h *Handler) put(w http.ResponseWriter, r *http.Request, scope string) {
-	var body tagsBody
-	if !azurearm.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	stored := cloneTags(body.Properties.Tags)
-
-	h.mu.Lock()
-	h.byScope[scope] = stored
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, response(scope, stored))
-}
-
-// get returns the current tag set at scope (GetAtScope). An unknown scope has an
-// empty set, matching real ARM (there is no "not found" for a scope's tags).
-func (h *Handler) get(w http.ResponseWriter, scope string) {
-	h.mu.RLock()
-	stored := cloneTags(h.byScope[scope])
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, response(scope, stored))
-}
-
-// patch applies Merge / Replace / Delete against the current set (UpdateAtScope).
-func (h *Handler) patch(w http.ResponseWriter, r *http.Request, scope string) {
-	var body tagsPatchBody
-	if !azurearm.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	op := body.Operation
-	if op == "" {
-		op = opMerge
-	}
-
-	if !strings.EqualFold(op, opMerge) && !strings.EqualFold(op, opReplace) && !strings.EqualFold(op, opDelete) {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "unsupported tags patch operation: "+body.Operation)
-		return
-	}
-
-	h.mu.Lock()
-	result := applyPatch(h.byScope[scope], op, body.Properties.Tags)
-	h.byScope[scope] = result
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, response(scope, cloneTags(result)))
-}
-
-// delete clears the tag set at scope (DeleteAtScope). Idempotent: an unknown
-// scope still answers 200.
-func (h *Handler) delete(w http.ResponseWriter, scope string) {
-	h.mu.Lock()
-	delete(h.byScope, scope)
-	h.mu.Unlock()
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// applyPatch computes the new tag set for op against current. current may be nil.
-func applyPatch(current map[string]string, op string, in map[string]string) map[string]string {
+// serveStored answers a subscription scope from the store. An unknown scope
+// has an empty set, as in real ARM, and a DELETE of one still answers 200.
+func (h *Handler) serveStored(w http.ResponseWriter, r *http.Request, scope string, change *tagChange) {
 	switch {
-	case strings.EqualFold(op, opReplace):
-		return cloneTags(in)
-	case strings.EqualFold(op, opDelete):
-		out := cloneTags(current)
-		// Delete removes each named tag regardless of the supplied value, exactly
-		// as ARM does: the value in the request body is ignored.
-		for k := range in {
-			delete(out, k)
-		}
-
-		return out
-	default: // Merge: add new keys, overwrite existing ones, keep the rest.
-		out := cloneTags(current)
-		for k, v := range in {
-			out[k] = v
-		}
-
-		return out
+	case change == nil:
+		azurearm.WriteJSON(w, http.StatusOK, response(scope, h.store.Get(scope)))
+	case r.Method == http.MethodDelete:
+		h.store.Delete(scope)
+		w.WriteHeader(http.StatusOK)
+	default:
+		azurearm.WriteJSON(w, http.StatusOK, response(scope, h.store.Apply(r.Context(), scope, change.op, change.tags)))
 	}
 }
 
@@ -174,17 +177,6 @@ func response(scope string, tags map[string]string) tagsBody {
 		Type:       resourceType,
 		Properties: tagsProps{Tags: tags},
 	}
-}
-
-// cloneTags returns an independent copy so stored sets never alias request or
-// response maps. A nil input yields an empty (non-nil) map.
-func cloneTags(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
 }
 
 // scopeOf extracts the {scope} prefix from a tags-at-scope path, or ok=false
@@ -216,4 +208,141 @@ func lastIndexFold(s, substr string) int {
 	}
 
 	return -1
+}
+
+// isResourceScope reports whether scope is a resource group or a resource in
+// one (subscriptions/{sub}/resourceGroups/{rg}[/...]).
+func isResourceScope(scope string) bool {
+	parts := strings.Split(scope, "/")
+
+	return len(parts) >= 4 && strings.EqualFold(parts[0], "subscriptions") && strings.EqualFold(parts[2], "resourcegroups")
+}
+
+// serveResource applies a tags request to the resource at scope: GET reads its
+// tags, PUT/PATCH/DELETE change them through the store's ApplyToResource. A
+// failure on the resource (404 for a missing one, 409 for a locked one) is
+// returned as the resource answered it.
+func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, scope string, change *tagChange) {
+	var (
+		res  = routedResource{router: h.router, req: r, scope: scope}
+		tags map[string]string
+		err  error
+	)
+
+	if change == nil {
+		tags, err = res.Tags(r.Context())
+	} else {
+		tags, err = h.store.ApplyToResource(r.Context(), scope, change.op, change.tags, res)
+	}
+
+	var failed *resourceError
+
+	switch {
+	case errors.As(err, &failed):
+		passThrough(w, failed.rec)
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	case r.Method == http.MethodDelete:
+		w.WriteHeader(http.StatusOK)
+	default:
+		azurearm.WriteJSON(w, http.StatusOK, response(scope, tags))
+	}
+}
+
+// resourceError is a request the resource at a scope refused.
+type resourceError struct {
+	rec *httptest.ResponseRecorder
+}
+
+func (e *resourceError) Error() string {
+	return "resource answered " + http.StatusText(e.rec.Code)
+}
+
+// routedResource is the resource at scope, reached through the ARM router on
+// behalf of req.
+type routedResource struct {
+	router http.Handler
+	req    *http.Request
+	scope  string
+}
+
+var _ driver.ResourceTags = routedResource{}
+
+// Tags reads the resource and returns its tags.
+func (t routedResource) Tags(ctx context.Context) (map[string]string, error) {
+	rec := t.call(ctx, http.MethodGet, nil)
+	if rec.Code != http.StatusOK {
+		return nil, &resourceError{rec: rec}
+	}
+
+	return tagsIn(rec.Body.Bytes()), nil
+}
+
+// SetTags replaces the resource's tags with a tags PATCH.
+func (t routedResource) SetTags(ctx context.Context, tags map[string]string) error {
+	body, err := json.Marshal(map[string]any{"tags": tags})
+	if err != nil {
+		return err
+	}
+
+	if rec := t.call(ctx, http.MethodPatch, body); rec.Code >= http.StatusMultipleChoices {
+		return &resourceError{rec: rec}
+	}
+
+	return nil
+}
+
+// call sends method to the resource, keeping the caller and its query
+// (api-version). The audit stage leaves it out: the tags call is the one
+// operation ARM logs.
+func (t routedResource) call(ctx context.Context, method string, body []byte) *httptest.ResponseRecorder {
+	req := t.req.Clone(server.WithInnerAudit(ctx, false))
+	req.Method = method
+	req.URL.Path = "/" + t.scope
+	req.URL.RawPath = ""
+	req.RequestURI = ""
+	req.Body = http.NoBody
+	req.ContentLength = int64(len(body))
+	req.Header.Set("Content-Type", "application/json")
+
+	if body != nil {
+		req.Body = io.NopCloser(bytes.NewReader(body))
+	}
+
+	rec := httptest.NewRecorder()
+	t.router.ServeHTTP(rec, req)
+
+	return rec
+}
+
+// tagsIn reads the top-level tags of an ARM resource body.
+func tagsIn(body []byte) map[string]string {
+	var res struct {
+		Tags map[string]string `json:"tags"`
+	}
+
+	_ = json.Unmarshal(body, &res)
+
+	return res.Tags
+}
+
+// passThrough answers with the resource's failure: its status and its ARM error
+// code and message, re-encoded as a fresh ARM error rather than relayed bytes.
+func passThrough(w http.ResponseWriter, rec *httptest.ResponseRecorder) {
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+
+	if env.Error.Code == "" {
+		env.Error.Code = http.StatusText(rec.Code)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	azurearm.WriteError(w, azurearm.Entry{Status: rec.Code, Code: env.Error.Code}, env.Error.Message)
 }

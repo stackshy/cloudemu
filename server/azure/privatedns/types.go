@@ -22,6 +22,9 @@ const (
 	subVirtualNetworkLinks = "virtualNetworkLinks"
 	subAll                 = "ALL"
 
+	// childMaxDepth is the deepest child route: privateDnsZones/{z}/{type}/{name}.
+	childMaxDepth = 3
+
 	// provisioningStateSucceeded is the terminal state the SDK poller and
 	// Terraform wait for.
 	provisioningStateSucceeded = "Succeeded"
@@ -30,6 +33,9 @@ const (
 
 	// defaultLocation is the location Private DNS resources always report.
 	defaultLocation = "global"
+
+	// headerIfNoneMatch set to "*" makes a PUT create-only.
+	headerIfNoneMatch = "If-None-Match"
 
 	// Fixed per-zone quota constants real Azure reports on every zone.
 	maxNumberOfRecordSets                          = 25000
@@ -107,7 +113,8 @@ type recordJSON struct {
 
 // zoneListResult is the ARM list envelope for privateDnsZones.
 type zoneListResult struct {
-	Value []zoneJSON `json:"value"`
+	Value    []zoneJSON `json:"value"`
+	NextLink string     `json:"nextLink,omitempty"`
 }
 
 // linkListResult is the ARM list envelope for virtualNetworkLinks.
@@ -117,7 +124,8 @@ type linkListResult struct {
 
 // recordListResult is the ARM list envelope for record sets.
 type recordListResult struct {
-	Value []recordJSON `json:"value"`
+	Value    []recordJSON `json:"value"`
+	NextLink string       `json:"nextLink,omitempty"`
 }
 
 // validRecordTypes is the set of record-set types this handler accepts as a

@@ -2,8 +2,10 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -11,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Compile-time check that Mock implements driver.LoadBalancer.
@@ -18,6 +21,14 @@ var _ driver.LoadBalancer = (*Mock)(nil)
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
 const defaultIdleTimeoutSec = 60
+
+// States of a forwarding rule. Its IP lease changes in another service, so the
+// stored rule itself claims the name while it is created or deleted.
+const (
+	lbStateProvisioning = "provisioning"
+	lbStateActive       = "active"
+	lbStateDeleting     = "deleting"
+)
 
 // Mock is an in-memory mock implementation of the GCP Cloud Load Balancing service.
 type Mock struct {
@@ -28,7 +39,7 @@ type Mock struct {
 	opts      *config.Options
 
 	// gcpResources holds opaque GCP-only Compute Load Balancing resources
-	// (healthChecks, targetPools, urlMaps) keyed by "collection\x00scope\x00name".
+	// (healthChecks, targetPools, urlMaps) keyed by "project\x00collection\x00scope\x00name".
 	gcpResources *memstore.Store[driver.GCPResource]
 
 	healthMu sync.RWMutex
@@ -36,6 +47,12 @@ type Mock struct {
 
 	attrsMu sync.RWMutex
 	attrs   map[string]driver.LBAttributes // lbARN -> attributes
+
+	subnetIPs netdriver.SubnetIPs
+	buckets   BucketLister
+	// frontendMu makes the check that no other rule has the same IP, protocol
+	// and port one step with making the rule active.
+	frontendMu sync.Mutex
 }
 
 // New creates a new Cloud Load Balancing mock with the given configuration options.
@@ -55,13 +72,14 @@ func New(opts *config.Options) *Mock {
 // CreateLoadBalancer creates a new forwarding rule (load balancer).
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateLoadBalancer(_ context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
+//cloudemu:operation compute
+func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "load balancer name is required")
 	}
 
 	id := idgen.GenerateID("lb-")
-	arn := idgen.GCPID(m.opts.ProjectID, "forwardingRules", cfg.Name)
+	arn := idgen.GCPID(m.project(ctx), "forwardingRules", cfg.Name)
 	dnsName := fmt.Sprintf("%s.%s.lb.gcp.example.com", cfg.Name, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))
@@ -72,30 +90,70 @@ func (m *Mock) CreateLoadBalancer(_ context.Context, cfg driver.LBConfig) (*driv
 		tags[k] = v
 	}
 
+	fillRuleDefaults(tags)
+
 	lb := driver.LBInfo{
 		ID:      id,
 		ARN:     arn,
 		Name:    cfg.Name,
 		Type:    cfg.Type,
 		Scheme:  cfg.Scheme,
-		State:   "active",
+		State:   lbStateProvisioning,
 		DNSName: dnsName,
 		Subnets: subnets,
 		Tags:    tags,
+
+		CreatedTime: m.opts.Clock.Now().UTC(),
 	}
 
-	m.lbs.Set(arn, lb)
+	if !m.lbs.SetIfAbsent(arn, lb) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "forwarding rule %s already exists", cfg.Name)
+	}
 
-	result := lb
+	ip, err := m.leaseRuleIP(ctx, tags)
+	if err != nil {
+		m.lbs.Delete(arn)
+		return nil, err
+	}
+
+	result, err := m.activateRule(arn, ip)
+	if err != nil {
+		m.releaseRuleIP(ctx, tags, ip)
+		m.lbs.Delete(arn)
+
+		return nil, err
+	}
 
 	return &result, nil
 }
 
 // DeleteLoadBalancer deletes a forwarding rule (load balancer) by resource name (ARN).
-func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
-	if !m.lbs.Delete(arn) {
-		return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", arn)
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
+	var lb driver.LBInfo
+
+	// A rule being created is not there yet, one being deleted is already gone.
+	found, err := m.lbs.Mutate(arn, func(p *driver.LBInfo) error {
+		if p.State != lbStateActive {
+			return lbNotFound(arn)
+		}
+
+		p.State = lbStateDeleting
+		lb = *p
+
+		return nil
+	})
+
+	switch {
+	case !found:
+		return lbNotFound(arn)
+	case err != nil:
+		return err
 	}
+
+	m.releaseRuleIP(ctx, lb.Tags, lb.Tags[driver.GCPRuleIPAddressTag])
+	m.lbs.Delete(arn)
 
 	// Delete all listeners (URL maps) associated with this load balancer.
 	all := m.listeners.All()
@@ -108,22 +166,31 @@ func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
 	return nil
 }
 
+func lbNotFound(arn string) error {
+	return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", arn)
+}
+
 // DescribeLoadBalancers returns load balancers matching the given resource names (ARNs).
 // If arns is empty, all load balancers are returned.
-func (m *Mock) DescribeLoadBalancers(_ context.Context, arns []string) ([]driver.LBInfo, error) {
-	return describeResources(m.lbs, arns), nil
+func (m *Mock) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driver.LBInfo, error) {
+	return describeScoped(ctx, m, m.lbs, arns), nil
 }
 
 // CreateTargetGroup creates a new backend service (target group).
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateTargetGroup(_ context.Context, cfg driver.TargetGroupConfig) (*driver.TargetGroupInfo, error) {
+//cloudemu:operation compute
+func (m *Mock) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfig) (*driver.TargetGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "backend service name is required")
 	}
 
+	if err := checkEnum("protocol", strings.ToUpper(cfg.Protocol), backendProtocols()); err != nil {
+		return nil, err
+	}
+
 	id := idgen.GenerateID("bs-")
-	arn := idgen.GCPID(m.opts.ProjectID, "backendServices", cfg.Name)
+	arn := idgen.GCPID(m.project(ctx), "backendServices", cfg.Name)
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -139,6 +206,8 @@ func (m *Mock) CreateTargetGroup(_ context.Context, cfg driver.TargetGroupConfig
 		VPCID:      cfg.VPCID,
 		HealthPath: cfg.HealthPath,
 		Tags:       tags,
+
+		CreatedTime: m.opts.Clock.Now().UTC(),
 	}
 
 	m.tgs.Set(arn, tg)
@@ -154,6 +223,8 @@ func (m *Mock) CreateTargetGroup(_ context.Context, cfg driver.TargetGroupConfig
 }
 
 // DeleteTargetGroup deletes a backend service (target group) by resource name (ARN).
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteTargetGroup(_ context.Context, arn string) error {
 	if !m.tgs.Delete(arn) {
 		return cerrors.Newf(cerrors.NotFound, "backend service %q not found", arn)
@@ -169,8 +240,8 @@ func (m *Mock) DeleteTargetGroup(_ context.Context, arn string) error {
 
 // DescribeTargetGroups returns backend services (target groups) matching the given resource names.
 // If arns is empty, all backend services are returned.
-func (m *Mock) DescribeTargetGroups(_ context.Context, arns []string) ([]driver.TargetGroupInfo, error) {
-	return describeResources(m.tgs, arns), nil
+func (m *Mock) DescribeTargetGroups(ctx context.Context, arns []string) ([]driver.TargetGroupInfo, error) {
+	return describeScoped(ctx, m, m.tgs, arns), nil
 }
 
 // describeResources is a generic helper for Describe* methods that list or filter by keys.
@@ -213,18 +284,20 @@ func filterToSlice[T any](store *memstore.Store[T], pred func(string, T) bool) [
 }
 
 // CreateListener creates a new URL map / listener on a load balancer.
-func (m *Mock) CreateListener(_ context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
 	if _, ok := m.lbs.Get(cfg.LBARN); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "load balancer %q not found", cfg.LBARN)
 	}
 
-	arn := idgen.GCPID(m.opts.ProjectID, "urlMaps",
+	arn := idgen.GCPID(m.project(ctx), "urlMaps",
 		fmt.Sprintf("%s-%d", cfg.LBARN, cfg.Port))
 
 	li := driver.ListenerInfo{
 		ARN:            arn,
 		LBARN:          cfg.LBARN,
-		Protocol:       cfg.Protocol,
+		Protocol:       cmp.Or(cfg.Protocol, protoTCP),
 		Port:           cfg.Port,
 		TargetGroupARN: cfg.TargetGroupARN,
 	}
@@ -257,12 +330,14 @@ func (m *Mock) DescribeListeners(_ context.Context, lbARN string) ([]driver.List
 }
 
 // CreateRule creates a new URL map path rule for a listener.
-func (m *Mock) CreateRule(_ context.Context, cfg driver.RuleConfig) (*driver.RuleInfo, error) {
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateRule(ctx context.Context, cfg driver.RuleConfig) (*driver.RuleInfo, error) {
 	if _, ok := m.listeners.Get(cfg.ListenerARN); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "listener %q not found", cfg.ListenerARN)
 	}
 
-	arn := idgen.GCPID(m.opts.ProjectID, "pathRules", idgen.GenerateID("rule-"))
+	arn := idgen.GCPID(m.project(ctx), "pathRules", idgen.GenerateID("rule-"))
 
 	conditions := make([]driver.RuleCondition, len(cfg.Conditions))
 	copy(conditions, cfg.Conditions)

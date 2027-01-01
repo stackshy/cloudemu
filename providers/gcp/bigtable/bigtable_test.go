@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -16,7 +17,7 @@ func newTestMock() *Mock {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-central1"), config.WithAccountID("p1"))
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func mustInstance(t *testing.T, m *Mock, id string) string {
@@ -674,5 +675,14 @@ func TestNestedGCRuleSurvivesCloneOnRead(t *testing.T) {
 	again, _ := m.GetTable(ctx, name)
 	if again.ColumnFamilies["cf"].GCRule.Union[1].Intersection[0].MaxNumVersions != 2 {
 		t.Fatal("nested GC rule aliases the store (deep clone broken)")
+	}
+}
+
+func TestGetOperationUnknownIsNotFound(t *testing.T) {
+	m := newTestMock()
+
+	got, err := m.GetOperation(context.Background(), "operations/bigtable-create-instance-999")
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("GetOperation unknown: want NotFound, got op=%+v err=%v", got, err)
 	}
 }

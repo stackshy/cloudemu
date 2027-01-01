@@ -1,24 +1,17 @@
 package eventbridge
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/eventmatch"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-// maxPutEventsEntries is the maximum number of entries EventBridge accepts in a
-// single PutEvents request.
-const maxPutEventsEntries = 10
-
-// putEventsEntryCountMessage is the ValidationException detail EventBridge
-// returns when a PutEvents request carries fewer than 1 or more than 10 entries.
-const putEventsEntryCountMessage = "1 validation error detected: Value at 'entries' failed to satisfy " +
-	"constraint: Member must have length less than or equal to 10 and greater than or equal to 1."
 
 // --- event buses ---
 
@@ -29,9 +22,10 @@ func (h *Handler) createEventBus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info, err := h.bus.CreateEventBus(r.Context(), ebdriver.EventBusConfig{
-		Name:        req.Name,
-		Tags:        tagsToMap(req.Tags),
-		Description: req.Description,
+		Name:            req.Name,
+		Tags:            tagsToMap(req.Tags),
+		Description:     req.Description,
+		EventSourceName: req.EventSourceName,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -50,7 +44,7 @@ func (h *Handler) describeEventBus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.bus.GetEventBus(r.Context(), busNameOrDefault(req.Name))
+	info, err := h.bus.GetEventBus(r.Context(), busName(req.Name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -118,31 +112,15 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Real EventBridge requires a rule to carry either an EventPattern or a
-	// ScheduleExpression; a rule with neither is rejected.
-	if req.EventPattern == "" && req.ScheduleExpression == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Parameter(s) EventPattern or ScheduleExpression must be specified.")
-		return
-	}
-
-	// A structurally invalid event pattern is rejected up front with
-	// InvalidEventPatternException, the exact exception real EventBridge returns.
-	if req.EventPattern != "" {
-		if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidEventPatternException", err.Error())
-			return
-		}
-	}
-
 	rule, err := h.bus.PutRule(r.Context(), &ebdriver.RuleConfig{
 		Name:               req.Name,
-		EventBus:           busNameOrDefault(req.EventBusName),
+		EventBus:           busName(req.EventBusName),
 		Description:        req.Description,
 		EventPattern:       req.EventPattern,
 		ScheduleExpression: req.ScheduleExpression,
 		RoleARN:            req.RoleArn,
 		State:              req.State,
+		Tags:               tagsToMap(req.Tags),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -158,7 +136,7 @@ func (h *Handler) describeRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rule, err := h.bus.GetRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name)
+	rule, err := h.bus.GetRule(r.Context(), busName(req.EventBusName), req.Name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -182,7 +160,7 @@ func (h *Handler) listRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, err := h.bus.ListRules(r.Context(), busNameOrDefault(req.EventBusName))
+	rules, err := h.bus.ListRules(r.Context(), busName(req.EventBusName))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -218,7 +196,7 @@ func (h *Handler) deleteRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.DeleteRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.DeleteRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -232,7 +210,7 @@ func (h *Handler) enableRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.EnableRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.EnableRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -246,7 +224,7 @@ func (h *Handler) disableRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.DisableRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.DisableRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -267,7 +245,7 @@ func (h *Handler) putTargets(w http.ResponseWriter, r *http.Request) {
 		targets = append(targets, fromTargetJSON(&req.Targets[i]))
 	}
 
-	err := h.bus.PutTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule, targets)
+	err := h.bus.PutTargets(r.Context(), busName(req.EventBusName), req.Rule, targets)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -282,7 +260,7 @@ func (h *Handler) removeTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.bus.RemoveTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule, req.Ids)
+	err := h.bus.RemoveTargets(r.Context(), busName(req.EventBusName), req.Rule, req.Ids)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -297,7 +275,7 @@ func (h *Handler) listTargetsByRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := h.bus.ListTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule)
+	targets, err := h.bus.ListTargets(r.Context(), busName(req.EventBusName), req.Rule)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -316,63 +294,73 @@ func (h *Handler) listTargetsByRule(w http.ResponseWriter, r *http.Request) {
 // --- events ---
 
 func (h *Handler) putEvents(w http.ResponseWriter, r *http.Request) {
+	publisher, ok := h.bus.(ebdriver.EventEntryPublisher)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "PutEvents not supported"))
+		return
+	}
+
 	var req putEventsRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	// EventBridge bounds a PutEvents request to between 1 and 10 entries; an
-	// out-of-range batch is rejected wholesale with a ValidationException.
-	if n := len(req.Entries); n < 1 || n > maxPutEventsEntries {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", putEventsEntryCountMessage)
-		return
-	}
-
-	// Each entry is aligned to a result slot; entries with a malformed Detail
-	// fail up front (ErrorCode=MalformedDetail) and never reach the bus, while
-	// well-formed entries are published and back-filled with their EventId.
-	results := make([]putEventsResultEntry, len(req.Entries))
-
-	events := make([]ebdriver.Event, 0, len(req.Entries))
-	slots := make([]int, 0, len(req.Entries))
-	failed := 0
-
-	for i := range req.Entries {
-		e := &req.Entries[i]
-		if !isValidDetail(e.Detail) {
-			results[i] = putEventsResultEntry{ErrorCode: "MalformedDetail", ErrorMessage: "Detail is malformed."}
-			failed++
-
-			continue
-		}
-
-		slots = append(slots, i)
-		events = append(events, ebdriver.Event{
-			Source:     e.Source,
-			DetailType: e.DetailType,
-			Detail:     e.Detail,
-			EventBus:   busNameOrDefault(e.EventBusName),
-			Resources:  e.Resources,
-			Time:       entryTime(e.Time),
-		})
-	}
-
-	res, err := h.bus.PutEvents(r.Context(), events)
+	results, err := h.publishEntries(r.Context(), publisher, &req)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	for i, id := range res.EventIDs {
-		if i < len(slots) {
-			results[slots[i]] = putEventsResultEntry{EventID: id}
+	writeEntryResults(w, results)
+}
+
+// writeEntryResults answers a PutEvents or PutPartnerEvents call with each
+// entry's outcome and the count of failed entries.
+func writeEntryResults(w http.ResponseWriter, results []ebdriver.PutEventsEntryResult) {
+	resp := putEventsResponse{Entries: make([]putEventsResultEntry, len(results))}
+	for i, res := range results {
+		resp.Entries[i] = putEventsResultEntry{EventID: res.EventID, ErrorCode: res.ErrorCode, ErrorMessage: res.ErrorMessage}
+		if res.ErrorCode != "" {
+			resp.FailedEntryCount++
 		}
 	}
 
-	wire.WriteJSON(w, putEventsResponse{
-		FailedEntryCount: failed + res.FailCount,
-		Entries:          results,
-	})
+	wire.WriteJSON(w, resp)
+}
+
+// publishEntries hands the request's entries to the provider. Through a global
+// endpoint the entries keep their EventBusName as sent, since the endpoint
+// decides where an entry without one goes.
+func (h *Handler) publishEntries(
+	ctx context.Context, publisher ebdriver.EventEntryPublisher, req *putEventsRequest,
+) ([]ebdriver.PutEventsEntryResult, error) {
+	viaEndpoint := req.EndpointID != ""
+	events := make([]ebdriver.Event, len(req.Entries))
+
+	for i := range req.Entries {
+		e := &req.Entries[i]
+
+		bus := e.EventBusName
+		if !viaEndpoint {
+			bus = busName(bus)
+		}
+
+		events[i] = ebdriver.Event{
+			Source: e.Source, DetailType: e.DetailType, Detail: e.Detail,
+			EventBus: bus, Resources: e.Resources, Time: entryTime(e.Time),
+		}
+	}
+
+	if !viaEndpoint {
+		return publisher.PutEventEntries(ctx, events)
+	}
+
+	ep, ok := h.bus.(ebdriver.EndpointEventPublisher)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "global endpoints not supported")
+	}
+
+	return ep.PutEndpointEventEntries(ctx, req.EndpointID, events)
 }
 
 // testEventPattern evaluates a sample event against an event pattern using the
@@ -388,14 +376,13 @@ func (*Handler) testEventPattern(w http.ResponseWriter, r *http.Request) {
 	// The pattern is validated with the same rule PutRule enforces, so a pattern
 	// that would be rejected at deploy time is rejected here too.
 	if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidEventPatternException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidEventPatternException", err.Error()))
 		return
 	}
 
 	var event map[string]any
 	if err := json.Unmarshal([]byte(req.Event), &event); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Event is not a valid JSON object.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Event is not a valid JSON object."))
 		return
 	}
 

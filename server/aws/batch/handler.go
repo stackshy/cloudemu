@@ -2,20 +2,25 @@
 // awsRestjson1) as a server.Handler. Point the real
 // aws-sdk-go-v2/service/batch client (or the `aws batch` CLI, or the
 // aws_batch_* Terraform resources) at a Server registered with this handler and
-// the compute-environment, job-queue, and job-definition operations work
-// end-to-end against an in-memory driver.
+// the compute-environment, job-queue, job-definition, scheduling-policy and job
+// operations work end-to-end against an in-memory driver.
 //
 // Batch routes by HTTP verb + a fixed operation path under the /v1/ prefix
 // (e.g. POST /v1/createcomputeenvironment); there is no X-Amz-Target header.
-// Matches claims only /v1/ paths whose first segment is a known Batch operation,
+// The route claims only /v1/ paths whose first segment is a known Batch operation,
 // so it never shadows the S3 catch-all and is disjoint from the MSK handler
 // (which also uses /v1/ but with different collection roots).
 package batch
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
@@ -35,6 +40,16 @@ const (
 	opRegisterJobDefinition       = "registerjobdefinition"
 	opDescribeJobDefinitions      = "describejobdefinitions"
 	opDeregisterJobDefinition     = "deregisterjobdefinition"
+	opCreateSchedulingPolicy      = "createschedulingpolicy"
+	opDescribeSchedulingPolicies  = "describeschedulingpolicies"
+	opListSchedulingPolicies      = "listschedulingpolicies"
+	opUpdateSchedulingPolicy      = "updateschedulingpolicy"
+	opDeleteSchedulingPolicy      = "deleteschedulingpolicy"
+	opSubmitJob                   = "submitjob"
+	opDescribeJobs                = "describejobs"
+	opListJobs                    = "listjobs"
+	opCancelJob                   = "canceljob"
+	opTerminateJob                = "terminatejob"
 	opTags                        = "tags"
 )
 
@@ -63,13 +78,42 @@ var knownOps = map[string]bool{
 	opRegisterJobDefinition:       true,
 	opDescribeJobDefinitions:      true,
 	opDeregisterJobDefinition:     true,
+	opCreateSchedulingPolicy:      true,
+	opDescribeSchedulingPolicies:  true,
+	opListSchedulingPolicies:      true,
+	opUpdateSchedulingPolicy:      true,
+	opDeleteSchedulingPolicy:      true,
+	opSubmitJob:                   true,
+	opDescribeJobs:                true,
+	opListJobs:                    true,
+	opCancelJob:                   true,
+	opTerminateJob:                true,
 	opTags:                        true,
 }
 
-// Matches claims requests under /v1/ whose first segment is a known Batch
-// operation. The operation-name segments are disjoint from every other /v1/
-// handler, so this never shadows them or the S3 catch-all.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "batch"
+
+// Routes declares the Batch REST API, one route per operation path. /v1/tags
+// is shared with other services, so a tag call is a predicate the router
+// tries in declared order.
+func (*Handler) Routes() []server.Route {
+	ops := slices.Sorted(maps.Keys(knownOps))
+	routes := make([]server.Route, 0, len(ops)+1)
+
+	for _, op := range ops {
+		if op == opTags {
+			continue
+		}
+
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{Template: apiPrefix + op}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: claimsRequest}))
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -79,9 +123,8 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	// The /v1/tags/{arn} path is shared with other restJson1 services (notably
-	// MSK, which registers after us). Claim it only for Batch ARNs so a kafka
-	// (or other) ARN falls through to its owning handler.
+	// Claim it only for Batch ARNs so a kafka (or other) ARN falls through to its
+	// owning handler.
 	if segs[0] == opTags {
 		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), ":batch:")
 	}
@@ -93,7 +136,7 @@ func (*Handler) Matches(r *http.Request) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	segs := splitPath(strings.TrimPrefix(r.URL.Path, apiPrefix))
 	if len(segs) == 0 {
-		writeError(w, http.StatusBadRequest, exceptionClient, "unsupported path: "+r.URL.Path)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+r.URL.Path))
 
 		return
 	}
@@ -105,7 +148,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusBadRequest, exceptionClient, "method not allowed: "+r.Method)
+		writeErr(w, cerrors.New(cerrors.NotFound, "method not allowed: "+r.Method))
 
 		return
 	}
@@ -118,11 +161,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, op string) {
 	if h.serveComputeEnvironmentOp(w, r, op) ||
 		h.serveJobQueueOp(w, r, op) ||
-		h.serveJobDefinitionOp(w, r, op) {
+		h.serveJobDefinitionOp(w, r, op) ||
+		h.serveSchedulingPolicyOp(w, r, op) ||
+		h.serveJobOp(w, r, op) {
 		return
 	}
 
-	writeError(w, http.StatusBadRequest, exceptionClient, "unsupported operation: "+op)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported operation: "+op))
 }
 
 // serveComputeEnvironmentOp handles the compute-environment operations, or
@@ -180,6 +225,48 @@ func (h *Handler) serveJobDefinitionOp(w http.ResponseWriter, r *http.Request, o
 	return true
 }
 
+// serveSchedulingPolicyOp handles the scheduling-policy operations, or returns
+// false if op is not one of them.
+func (h *Handler) serveSchedulingPolicyOp(w http.ResponseWriter, r *http.Request, op string) bool {
+	switch op {
+	case opCreateSchedulingPolicy:
+		h.createSchedulingPolicy(w, r)
+	case opDescribeSchedulingPolicies:
+		h.describeSchedulingPolicies(w, r)
+	case opListSchedulingPolicies:
+		h.listSchedulingPolicies(w, r)
+	case opUpdateSchedulingPolicy:
+		h.updateSchedulingPolicy(w, r)
+	case opDeleteSchedulingPolicy:
+		h.deleteSchedulingPolicy(w, r)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// serveJobOp handles the job operations, or returns false if op is not one of
+// them.
+func (h *Handler) serveJobOp(w http.ResponseWriter, r *http.Request, op string) bool {
+	switch op {
+	case opSubmitJob:
+		h.submitJob(w, r)
+	case opDescribeJobs:
+		h.describeJobs(w, r)
+	case opListJobs:
+		h.listJobs(w, r)
+	case opCancelJob:
+		h.cancelJob(w, r)
+	case opTerminateJob:
+		h.terminateJob(w, r)
+	default:
+		return false
+	}
+
+	return true
+}
+
 // splitPath splits a URL path into its non-empty segments.
 func splitPath(p string) []string {
 	p = strings.Trim(p, "/")
@@ -189,3 +276,7 @@ func splitPath(p string) []string {
 
 	return strings.Split(p, "/")
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return signingName }

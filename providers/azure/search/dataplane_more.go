@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -148,16 +149,73 @@ func (m *Mock) DeleteDataSource(_ context.Context, service, name string) error {
 
 // --- Skillsets ---
 
+func cloneAnyValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return cloneAnyMap(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, el := range t {
+			out[i] = cloneAnyValue(el)
+		}
+
+		return out
+	case []map[string]any:
+		return cloneSkills(t)
+	case []string:
+		return slices.Clone(t)
+	default:
+		return v
+	}
+}
+
+func cloneAnyMap(in map[string]any) map[string]any {
+	if in == nil {
+		return nil
+	}
+
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = cloneAnyValue(v)
+	}
+
+	return out
+}
+
+func cloneSkills(in []map[string]any) []map[string]any {
+	if in == nil {
+		return nil
+	}
+
+	out := make([]map[string]any, len(in))
+	for i, s := range in {
+		out[i] = cloneAnyMap(s)
+	}
+
+	return out
+}
+
+func cloneSkillset(sk *driver.Skillset) driver.Skillset {
+	out := *sk
+	out.Skills = cloneSkills(sk.Skills)
+
+	if out.Skills != nil {
+		out.SkillCount = len(out.Skills)
+	}
+
+	return out
+}
+
 func (m *Mock) CreateOrUpdateSkillset(_ context.Context, service string, sk driver.Skillset) (*driver.Skillset, error) {
 	if sk.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "skillset name is required")
 	}
 
-	stored := sk
+	stored := cloneSkillset(&sk)
 	stored.ETag = m.etag()
 	m.skillsets.Set(key(service, sk.Name), &stored)
 
-	out := stored
+	out := cloneSkillset(&stored)
 
 	return &out, nil
 }
@@ -168,7 +226,7 @@ func (m *Mock) GetSkillset(_ context.Context, service, name string) (*driver.Ski
 		return nil, errors.Newf(errors.NotFound, "skillset %q not found", name)
 	}
 
-	out := *sk
+	out := cloneSkillset(sk)
 
 	return &out, nil
 }
@@ -176,7 +234,7 @@ func (m *Mock) GetSkillset(_ context.Context, service, name string) (*driver.Ski
 func (m *Mock) ListSkillsets(_ context.Context, service string) ([]driver.Skillset, error) {
 	out := make([]driver.Skillset, 0)
 	for _, sk := range childKeysUnder[*driver.Skillset](m.skillsets, service) {
-		out = append(out, *sk)
+		out = append(out, cloneSkillset(sk))
 	}
 
 	return out, nil

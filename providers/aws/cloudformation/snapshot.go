@@ -26,33 +26,62 @@ type stackSnapshot struct {
 	DeleteIDs      map[string]string               `json:"deleteIds,omitempty"`
 	Props          map[string]map[string]any       `json:"props,omitempty"`
 	RollbackFailed []string                        `json:"rollbackFailed,omitempty"`
+	ChangeSets     []changeSetRecord               `json:"changeSets,omitempty"`
+	Retained       []retainedResource              `json:"retained,omitempty"`
+	Imports        []string                        `json:"imports,omitempty"`
+	Policies       map[string]resourcePolicy       `json:"policies,omitempty"`
+	StackPolicy    string                          `json:"stackPolicy,omitempty"`
+	Pending        *pendingOp                      `json:"pending,omitempty"`
+	Tokens         map[string]string               `json:"tokens,omitempty"`
+	OpToken        string                          `json:"opToken,omitempty"`
+	Stable         *storedPrior                    `json:"stable,omitempty"`
 }
 
 // Snapshot captures every stack's state under its own name so a restore
-// preserves stack ids, resource mappings, outputs, and events.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// preserves stack ids, resource mappings, outputs, and events. Each stack
+// is captured before or after a running operation, never halfway, and
+// Snapshot does not wait for it (see wholeStack).
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := mockSnapshot{Stacks: map[string]*stackSnapshot{}}
 
-	for name, sd := range m.stacks.All() {
-		sd.mu.RLock()
-		snap.Stacks[name] = &stackSnapshot{
-			Stack:          sd.stack,
-			ProvisionOrder: append([]string(nil), sd.provisionOrder...),
-			Resolved:       cloneResolved(sd.resolved),
-			DeleteIDs:      cloneStringMap(sd.deleteIDs),
-			Props:          cloneProps(sd.props),
-			RollbackFailed: append([]string(nil), sd.rollbackFailed...),
+	for _, name := range m.stacks.Keys() {
+		if sd, ok := m.wholeStack(name); ok {
+			snap.Stacks[name] = sd.toSnapshot()
 		}
-		sd.mu.RUnlock()
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
+}
+
+func (sd *stackData) toSnapshot() *stackSnapshot {
+	ss := &stackSnapshot{
+		Stack:          sd.stack,
+		ProvisionOrder: sd.provisionOrder,
+		Resolved:       sd.resolved,
+		DeleteIDs:      sd.deleteIDs,
+		Props:          sd.props,
+		RollbackFailed: sd.rollbackFailed,
+		Retained:       sd.retained,
+		Imports:        sd.imports,
+		Policies:       sd.policies,
+		StackPolicy:    sd.stackPolicy,
+		Pending:        sd.pending,
+		Tokens:         sd.tokens,
+		OpToken:        sd.opToken,
+		Stable:         sd.stable,
+	}
+
+	for _, rec := range sd.changeSets {
+		ss.ChangeSets = append(ss.ChangeSets, *rec)
+	}
+
+	return ss
 }
 
 // Restore rebuilds the mock's stacks under their original names and identities.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap mockSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudformation: parse snapshot: %w", err)
 	}
 
@@ -64,6 +93,18 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			deleteIDs:      ss.DeleteIDs,
 			props:          ss.Props,
 			rollbackFailed: ss.RollbackFailed,
+			retained:       ss.Retained,
+			imports:        ss.Imports,
+			policies:       ss.Policies,
+			stackPolicy:    ss.StackPolicy,
+			pending:        ss.Pending,
+			tokens:         ss.Tokens,
+			opToken:        ss.OpToken,
+			stable:         ss.Stable,
+		}
+
+		for i := range ss.ChangeSets {
+			sd.changeSets = append(sd.changeSets, &ss.ChangeSets[i])
 		}
 
 		if sd.resolved == nil {
@@ -82,33 +123,4 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	return nil
-}
-
-func cloneResolved(in map[string]cfn.ResolvedResource) map[string]cfn.ResolvedResource {
-	out := make(map[string]cfn.ResolvedResource, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
-}
-
-func cloneStringMap(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
-}
-
-// cloneProps copies the outer map. The property trees are never mutated in
-// place, so sharing them is safe.
-func cloneProps(in map[string]map[string]any) map[string]map[string]any {
-	out := make(map[string]map[string]any, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
 }

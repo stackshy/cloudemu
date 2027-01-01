@@ -23,15 +23,15 @@ func TestQueueTimestampsUseGMTSuffix(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	// Create queue.
-	put(t, ts, http.MethodPut, "/q1", "")
+	put(t, ts, http.MethodPut, "/que1", "")
 
 	// Enqueue: the response XML carries InsertionTime/ExpirationTime/TimeNextVisible.
-	enqBody := put(t, ts, http.MethodPost, "/q1/messages",
+	enqBody := put(t, ts, http.MethodPost, "/que1/messages",
 		"<QueueMessage><MessageText>aGVsbG8=</MessageText></QueueMessage>")
 	assertNoUTCSuffix(t, "enqueue", enqBody)
 
 	// Dequeue: the response XML carries the same timestamp elements.
-	deqBody := get(t, ts, "/q1/messages")
+	deqBody := get(t, ts, "/que1/messages")
 	assertNoUTCSuffix(t, "dequeue", deqBody)
 }
 

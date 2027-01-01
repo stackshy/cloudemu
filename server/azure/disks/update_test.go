@@ -18,6 +18,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -34,7 +35,7 @@ func newUpdateTestServer(t *testing.T) (*httptest.Server, *armcompute.DisksClien
 
 // newUpdateTestEnv is newUpdateTestServer plus the Azure VM mock behind it, so
 // a test can attach disks to VMs and change power state directly.
-func newUpdateTestEnv(t *testing.T) (*httptest.Server, *armcompute.DisksClient, *virtualmachines.Mock) {
+func newUpdateTestEnv(t *testing.T) (*httptest.Server, *armcompute.DisksClient, *virtualmachines.API) {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
@@ -344,7 +345,7 @@ func queryDiskRow(t *testing.T, ts *httptest.Server) map[string]any {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armresourcegraph.NewClientFactory(fakeCred{}, opts)
+	cf, err := armresourcegraph.NewClientFactory(sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,4 +365,23 @@ func queryDiskRow(t *testing.T, ts *httptest.Server) map[string]any {
 	row, _ := data[0].(map[string]any)
 
 	return row
+}
+
+// TestDiskTierGoneAfterSKUChange: the Azure CLI changes the sku with a PUT of the
+// whole disk, old tier included. The disk then has no tier, and can still grow.
+func TestDiskTierGoneAfterSKUChange(t *testing.T) {
+	ts := newDisksServer(t)
+	body := func(sku, tier, gb string) string {
+		return `{"location":"eastus","sku":{"name":"` + sku + `"},"properties":{"diskSizeGB":` + gb +
+			`,"tier":"` + tier + `","creationData":{"createOption":"Empty"}}}`
+	}
+
+	putDisk(t, ts, "rg-1", "d", body("Premium_LRS", "P10", "128"))
+	putDisk(t, ts, "rg-1", "d", body("StandardSSD_LRS", "P10", "128"))
+
+	if tier := diskProps(t, getDisk(t, ts, "rg-1", "d"))["tier"]; tier != nil {
+		t.Errorf("tier = %v, want none on a Standard disk", tier)
+	}
+
+	putDisk(t, ts, "rg-1", "d", body("StandardSSD_LRS", "", "256"))
 }

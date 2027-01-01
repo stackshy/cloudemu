@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/acm/driver"
 )
 
@@ -103,9 +105,6 @@ func (m *Mock) ExportCertificate(
 		return "", "", "", err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	// Real ACM refuses to export the private key of a public AMAZON_ISSUED
 	// certificate. Only imported and private-CA certs are exportable. The key
 	// exists server-side (we need it to serve GetCertificate), so the gate is on
@@ -131,6 +130,9 @@ func (m *Mock) RenewCertificate(_ context.Context, arn string) error {
 		}
 
 		now := m.now()
+		if !cd.settle.Settled(now) {
+			return requestInProgress(arn)
+		}
 
 		mat, err := generateCertificate(cd.cert.KeyAlgorithm, cd.cert.DomainName, cd.cert.SubjectAlternativeNames, now)
 		if err != nil {
@@ -152,18 +154,62 @@ func (m *Mock) RenewCertificate(_ context.Context, arn string) error {
 	})
 }
 
-// ResendValidationEmail is a no-op success in the emulator (certs auto-validate)
-// but validates the certificate exists and is pending.
+// ResendValidationEmail sends no email in the emulator, but checks that the
+// certificate exists and is pending validation.
 func (m *Mock) ResendValidationEmail(_ context.Context, arn string) error {
+	return m.resendValidationEmail(arn, func(*driver.Certificate) error { return nil })
+}
+
+// ResendValidationEmailFor is ResendValidationEmail for one domain of the
+// certificate. validationDomain must be that domain or one of its superdomains.
+func (m *Mock) ResendValidationEmailFor(_ context.Context, arn, domain, validationDomain string) error {
+	if validateDomainName(domain) != nil || validateDomainName(validationDomain) != nil {
+		return errors.Newf(errors.InvalidArgument,
+			"Domain %q and ValidationDomain %q must be fully qualified domain names", domain, validationDomain)
+	}
+
+	return m.resendValidationEmail(arn, func(c *driver.Certificate) error {
+		if !coversDomain(c, domain) {
+			return invalidDomainValidationOptions("domain %q is not in certificate %q", domain, arn)
+		}
+
+		if !isSameOrSuperdomain(validationDomain, domain) {
+			return invalidDomainValidationOptions(
+				"validation domain %q is not %q or a superdomain of it", validationDomain, domain)
+		}
+
+		return nil
+	})
+}
+
+func (m *Mock) resendValidationEmail(arn string, checkDomains func(*driver.Certificate) error) error {
 	cd, err := m.getCert(arn)
 	if err != nil {
 		return err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
+	if status := cd.settle.Observe(m.now(), cd.cert.Status); status != driver.StatusPendingValidation {
+		return invalidState("certificate %q is in state %s and is not pending validation", arn, status)
+	}
 
-	return nil
+	return checkDomains(&cd.cert)
+}
+
+// coversDomain reports whether domain is one of the names of the certificate.
+func coversDomain(c *driver.Certificate, domain string) bool {
+	for _, san := range c.SubjectAlternativeNames {
+		if strings.EqualFold(san, domain) {
+			return true
+		}
+	}
+
+	return strings.EqualFold(c.DomainName, domain)
+}
+
+func isSameOrSuperdomain(super, domain string) bool {
+	super, domain = strings.ToLower(super), strings.ToLower(domain)
+
+	return super == domain || strings.HasSuffix(domain, "."+super)
 }
 
 // UpdateCertificateOptions changes the certificate-transparency logging pref.

@@ -7,20 +7,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-// serveTagging handles /2020-05-31/tagging: ListTagsForResource (GET) and the
-// Tag/Untag operations (POST, distinguished by the Operation query parameter).
-func (h *Handler) serveTagging(w http.ResponseWriter, r *http.Request) {
-	arn := r.URL.Query().Get("Resource")
-
-	switch {
-	case r.Method == http.MethodGet:
-		h.listTagsForResource(w, r, arn)
-	case r.Method == http.MethodPost && r.URL.Query().Get("Operation") == "Tag":
-		h.tagResource(w, r, arn)
-	case r.Method == http.MethodPost && r.URL.Query().Get("Operation") == "Untag":
-		h.untagResource(w, r, arn)
+// serveTagging runs a tagging operation on the resource its ARN names.
+func (h *Handler) serveTagging(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
+	switch op {
+	case opTagResource:
+		h.tagResource(w, r, a.resource)
+	case opUntagResource:
+		h.untagResource(w, r, a.resource)
 	default:
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "unsupported tagging operation")
+		h.listTagsForResource(w, r, a.resource)
 	}
 }
 

@@ -1,9 +1,9 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -55,14 +55,17 @@ func (h *Handler) asgCap() (netdriver.AzureApplicationSecurityGroups, bool) {
 func (h *Handler) routeASG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	svc, ok := h.asgCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"application security groups are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "application security groups are not supported by this networking driver"))
 
 		return
 	}
 
 	if rp.ResourceName == "" {
 		h.listASGs(w, r, rp, svc)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -76,7 +79,7 @@ func (h *Handler) routeASG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 	case http.MethodDelete:
 		h.deleteASG(w, r, rp, svc)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -85,7 +88,7 @@ func (*Handler) createASG(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 	svc netdriver.AzureApplicationSecurityGroups,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -95,15 +98,10 @@ func (*Handler) createASG(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	stored := svc.PutAzureApplicationSecurityGroup(r.Context(), netdriver.AzureApplicationSecurityGroup{
 		Name:          rp.ResourceName,
 		ResourceGroup: rp.ResourceGroup,
-		Location:      loc,
+		Location:      req.Location,
 		Tags:          req.Tags,
 	})
 
@@ -113,49 +111,29 @@ func (*Handler) createASG(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 // patchASG applies an ARM UpdateTags PATCH (ApplicationSecurityGroupsClient.
 // UpdateTags, a synchronous 200): the body's tags REPLACE the stored set
 // wholesale (tags:{} wipes them), the ASG's other fields are left intact, and
-// the full resource is returned. The get-modify-put is guarded by patchMu so a
-// concurrent PATCH cannot drop the write. A PATCH on a missing ASG is a 404.
+// the full resource is returned. The provider replaces the tags in one step.
+// A PATCH on a missing ASG is a 404.
 //
-//nolint:gocritic,dupl // rp is request-scoped; mirrors patchLNGateway's tag-replace over a distinct resource type
+//nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchASG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureApplicationSecurityGroups,
 ) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindApplicationSecurityGroups,
+		func() (netdriver.AzureApplicationSecurityGroup, error) {
+			return svc.FindAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		})
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, asgResponseFrom(stored, rp))
 	}
-
-	h.patchMu.Lock()
-
-	existing, ok := svc.GetAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		h.patchMu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"application security group "+rp.ResourceName+" not found")
-
-		return
-	}
-
-	if req.Tags != nil {
-		existing.Tags = replacementTags(req.Tags)
-	}
-
-	stored := svc.PutAzureApplicationSecurityGroup(r.Context(), existing)
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, asgResponseFrom(stored, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (*Handler) getASG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureApplicationSecurityGroups,
 ) {
-	asg, ok := svc.GetAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"application security group "+rp.ResourceName+" not found")
-
+	asg, err := svc.FindAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -195,34 +173,15 @@ func (*Handler) listASGs(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func asgResponseFrom(asg netdriver.AzureApplicationSecurityGroup, rp azurearm.ResourcePath) asgResponse {
-	loc := asg.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeASG, rp.ResourceName)
 
 	return asgResponse{
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typeASG,
-		Location:   loc,
+		Location:   asg.Location,
 		Tags:       asg.Tags,
 		Etag:       etagOf(id),
 		Properties: asgResponseProps{ProvisioningState: provisioningSucceeded},
-	}
-}
-
-// purgeASGs deletes every application security group in the resource group,
-// part of the PurgeResourceGroup cascade so ASGs don't orphan on RG delete. It
-// cannot fail (an in-memory delete is total), so it returns nothing.
-func (h *Handler) purgeASGs(ctx context.Context, resourceGroup string) {
-	svc, ok := h.asgCap()
-	if !ok {
-		return
-	}
-
-	for _, asg := range svc.ListAzureApplicationSecurityGroups(ctx, resourceGroup) {
-		svc.DeleteAzureApplicationSecurityGroup(ctx, asg.ResourceGroup, asg.Name)
 	}
 }

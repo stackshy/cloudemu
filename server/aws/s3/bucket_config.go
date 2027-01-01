@@ -2,15 +2,26 @@ package s3
 
 import (
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // subLocation is the ?location sub-resource key (GetBucketLocation).
 const subLocation = "location"
+
+// Sub-resource keys answered with a default document when not configured.
+const (
+	subRequestPayment = "requestPayment"
+	subAccelerate     = "accelerate"
+	subLogging        = "logging"
+	subPolicyStatus   = "policyStatus"
+)
 
 // subLifecycle is the ?lifecycle sub-resource key (Put/GetBucketLifecycleConfiguration).
 const subLifecycle = "lifecycle"
@@ -47,65 +58,82 @@ const transitionDefaultMinimumObjectSizeDefault = "all_storage_classes_128K"
 //
 //nolint:gochecknoglobals // static lookup table
 var notConfiguredErr = map[string]string{
-	"policy":            "NoSuchBucketPolicy",
-	"cors":              "NoSuchCORSConfiguration",
-	"website":           "NoSuchWebsiteConfiguration",
-	subLifecycle:        "NoSuchLifecycleConfiguration",
-	"replication":       "ReplicationConfigurationNotFoundError",
-	"object-lock":       "ObjectLockConfigurationNotFoundError",
-	"publicAccessBlock": "NoSuchPublicAccessBlockConfiguration",
-	"ownershipControls": "OwnershipControlsNotFoundError",
+	subPolicy:            codeNoSuchBucketPolicy,
+	subCORS:              codeNoSuchCORSConfiguration,
+	subWebsite:           codeNoSuchWebsiteConfiguration,
+	subLifecycle:         codeNoSuchLifecycleConfiguration,
+	subReplication:       codeReplicationConfigurationNotFound,
+	subObjectLock:        codeObjectLockConfigurationNotFound,
+	subPublicAccessBlock: codeNoSuchPublicAccessBlock,
+	subOwnershipControls: codeOwnershipControlsNotFound,
 }
 
 // subEncryption is the ?encryption sub-resource key (Get/PutBucketEncryption).
 const subEncryption = "encryption"
 
-// configSubresources are the read-only bucket configuration sub-resource query
-// keys the handler answers (order is irrelevant; at most one is present).
+// configSubresource is a bucket configuration sub-resource query key and the
+// IAM actions that read, write and delete it. An empty del means the delete
+// operation is authorized by the put action, as S3 does for DeleteBucketCors,
+// DeleteBucketLifecycle, DeletePublicAccessBlock and others.
 //
-//nolint:gochecknoglobals // static set
-var configSubresources = []string{
-	"policy", "cors", "website", subLifecycle, "replication", "encryption",
-	"object-lock", "publicAccessBlock", "ownershipControls",
-	"requestPayment", "accelerate", "logging", subLocation, "policyStatus",
+// location and policyStatus have no write operation in S3. The handler still
+// accepts a write to them, so it is authorized as an action that only s3:*
+// (or a matching wildcard) grants.
+type configSubresource struct {
+	key, get, put, del string
 }
 
-// configSubresourceKey returns the read-only config sub-resource query key
-// present on the request, or "" if none.
+// configSubresources are the bucket configuration sub-resources the handler
+// answers. When a request names more than one, the first in this order wins.
+//
+//nolint:gochecknoglobals // static lookup table
+var configSubresources = []configSubresource{
+	{"policy", "GetBucketPolicy", "PutBucketPolicy", "DeleteBucketPolicy"},
+	{"cors", "GetBucketCORS", "PutBucketCORS", ""},
+	{"website", "GetBucketWebsite", "PutBucketWebsite", "DeleteBucketWebsite"},
+	{subLifecycle, "GetLifecycleConfiguration", "PutLifecycleConfiguration", ""},
+	{"replication", "GetReplicationConfiguration", "PutReplicationConfiguration", ""},
+	{subEncryption, "GetEncryptionConfiguration", "PutEncryptionConfiguration", ""},
+	{"object-lock", "GetBucketObjectLockConfiguration", "PutBucketObjectLockConfiguration", ""},
+	{"publicAccessBlock", "GetBucketPublicAccessBlock", "PutBucketPublicAccessBlock", ""},
+	{"ownershipControls", "GetBucketOwnershipControls", "PutBucketOwnershipControls", ""},
+	{subRequestPayment, "GetBucketRequestPayment", "PutBucketRequestPayment", ""},
+	{subAccelerate, "GetAccelerateConfiguration", "PutAccelerateConfiguration", ""},
+	{subLogging, "GetBucketLogging", "PutBucketLogging", ""},
+	{subLocation, "GetBucketLocation", "PutBucketLocation", ""},
+	{subPolicyStatus, "GetBucketPolicyStatus", "PutBucketPolicyStatus", ""},
+}
+
+// configSubresourceKey returns the config sub-resource query key present on
+// the request, or "" if none.
 func configSubresourceKey(q url.Values) string {
-	for _, k := range configSubresources {
-		if q.Has(k) {
-			return k
-		}
+	if c, ok := findConfigSubresource(func(c *configSubresource) bool { return q.Has(c.key) }); ok {
+		return c.key
 	}
 
 	return ""
 }
 
-// bucketConfigOp answers a bucket configuration sub-resource. When the driver
-// implements RawBucketConfig (real S3 semantics), PUT persists the document,
-// GET echoes it back, and DELETE removes it. That way aws_s3_bucket_policy,
-// _cors_configuration, _server_side_encryption_configuration, _lifecycle_* and
-// _website read back what was written instead of a perpetual "not configured"
-// diff. GET on an unconfigured sub-resource still returns the AWS-correct
-// "not configured"/default response.
-//
-// Without the RawBucketConfig capability a write is accepted as a no-op (so it
-// does not fall through to create/delete the bucket) and reads return defaults.
-func (h *Handler) bucketConfigOp(w http.ResponseWriter, r *http.Request, bucket, sub string) {
-	switch r.Method {
-	case http.MethodPut:
-		h.putBucketConfig(w, r, bucket, sub)
-	case http.MethodDelete:
-		h.deleteBucketConfig(w, r, bucket, sub)
-	default:
-		h.getBucketConfig(w, r, bucket, sub)
+// findConfigSubresource returns the first configuration sub-resource match
+// accepts.
+func findConfigSubresource(match func(*configSubresource) bool) (configSubresource, bool) {
+	for i := range configSubresources {
+		if match(&configSubresources[i]) {
+			return configSubresources[i], true
+		}
 	}
+
+	return configSubresource{}, false
 }
 
 // putBucketConfig persists a configuration document when the driver supports it,
 // otherwise accepts the write as a no-op.
 func (h *Handler) putBucketConfig(w http.ResponseWriter, r *http.Request, bucket, sub string) {
+	if sub == subObjectLock && h.objectLock != nil {
+		h.putObjectLockConfiguration(w, r, bucket)
+		return
+	}
+
 	if h.rawConfig == nil {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -113,7 +141,7 @@ func (h *Handler) putBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
@@ -159,44 +187,75 @@ func (h *Handler) deleteBucketConfig(w http.ResponseWriter, r *http.Request, buc
 // getBucketConfig echoes a stored document, or returns the AWS "not
 // configured"/default response when the sub-resource was never set.
 func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket, sub string) {
+	if sub == subObjectLock && h.objectLock != nil {
+		h.getObjectLockConfiguration(w, r, bucket)
+		return
+	}
+
 	// GetBucketLocation reports the region the bucket was created in
 	// (CreateBucketConfiguration.LocationConstraint); us-east-1 is the empty
 	// constraint. It is derived from bucket state, never a stored document.
 	if sub == subLocation {
-		if !h.bucketExists(r.Context(), bucket) {
-			writeError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist")
-			return
+		if info, ok := h.requireBucket(w, r, bucket); ok {
+			writeLocation(w, info.Region)
 		}
-
-		region := h.bucketRegion(r.Context(), bucket)
-		if region == usEast1 {
-			region = ""
-		}
-
-		wire.WriteXML(w, http.StatusOK, locationXML{Xmlns: xmlns, Location: region})
 
 		return
 	}
 
-	if h.rawConfig != nil {
-		if body, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, sub); err == nil {
-			if sub == subLifecycle {
-				w.Header().Set(transitionDefaultMinimumObjectSizeHeader, h.lifecycleTransitionMinSize(r, bucket))
-			}
-
-			writeRawBucketConfig(w, sub, body)
-
-			return
+	if h.rawConfig == nil {
+		if _, ok := h.requireBucket(w, r, bucket); ok {
+			writeConfigDefault(w, sub)
 		}
+
+		return
 	}
 
-	writeConfigDefault(w, sub)
+	body, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, sub)
+
+	switch {
+	case errors.Is(err, driver.ErrNoBucketConfig):
+		writeConfigDefault(w, sub)
+	case err != nil:
+		writeErr(w, err)
+	default:
+		if sub == subLifecycle {
+			w.Header().Set(transitionDefaultMinimumObjectSizeHeader, h.lifecycleTransitionMinSize(r, bucket))
+		}
+
+		writeRawBucketConfig(w, sub, body)
+	}
+}
+
+// requireBucket looks up the bucket. It writes the error when it returns false.
+func (h *Handler) requireBucket(w http.ResponseWriter, r *http.Request, bucket string) (*driver.BucketInfo, bool) {
+	info, err := h.bucketInfo(r.Context(), bucket)
+	if err != nil {
+		writeErr(w, err)
+		return nil, false
+	}
+
+	return info, true
+}
+
+// getBucketACL answers GetBucketAcl with the canned ACL.
+func (h *Handler) getBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
+	if _, ok := h.requireBucket(w, r, bucket); ok {
+		writeCannedACL(w)
+	}
+}
+
+// putBucketACL accepts PutBucketAcl as a no-op.
+func (h *Handler) putBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
+	if _, ok := h.requireBucket(w, r, bucket); ok {
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 // lifecycleTransitionMinSize returns the TransitionDefaultMinimumObjectSize
 // value stored alongside the bucket's lifecycle document, falling back to the
-// real-S3 default for a general purpose bucket when none was ever recorded
-// (e.g. a document written before this side-channel existed).
+// real-S3 default for a general purpose bucket when none was recorded (a
+// document stored through the driver's PutBucketConfig, which has no header).
 func (h *Handler) lifecycleTransitionMinSize(r *http.Request, bucket string) string {
 	stored, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, transitionDefaultMinimumObjectSizeKey)
 	if err != nil {
@@ -234,21 +293,21 @@ func writeConfigDefault(w http.ResponseWriter, sub string) {
 	}
 
 	if code, ok := notConfiguredErr[sub]; ok {
-		writeError(w, http.StatusNotFound, code, "The "+sub+" configuration does not exist")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, code, "The "+sub+" configuration does not exist"))
 		return
 	}
 
 	switch sub {
-	case "requestPayment":
+	case subRequestPayment:
 		wire.WriteXML(w, http.StatusOK, requestPaymentXML{Xmlns: xmlns, Payer: "BucketOwner"})
-	case "accelerate":
+	case subAccelerate:
 		wire.WriteXML(w, http.StatusOK, accelerateXML{Xmlns: xmlns})
-	case "logging":
+	case subLogging:
 		wire.WriteXML(w, http.StatusOK, loggingXML{Xmlns: xmlns})
 	case subLocation:
 		// An empty LocationConstraint denotes us-east-1.
 		wire.WriteXML(w, http.StatusOK, locationXML{Xmlns: xmlns})
-	case "policyStatus":
+	case subPolicyStatus:
 		wire.WriteXML(w, http.StatusOK, policyStatusXML{Xmlns: xmlns, IsPublic: false})
 	default:
 		w.WriteHeader(http.StatusOK)

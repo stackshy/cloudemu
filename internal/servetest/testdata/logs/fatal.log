@@ -1,0 +1,4 @@
+fatal error: concurrent map writes
+
+goroutine 7 [running]:
+internal/runtime/maps.fatal({0x1, 0x2})

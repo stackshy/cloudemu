@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -143,7 +145,7 @@ func TestOpSurfaceSnapshotRoundTrip(t *testing.T) {
 	_, err := m.CreateGlobalTable(ctx, "orders", []string{"us-east-1", "us-west-2"})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	restored := newTestMock()

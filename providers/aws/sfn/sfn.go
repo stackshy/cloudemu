@@ -6,8 +6,10 @@
 // and records the per-state event list GetExecutionHistory returns. Execution is
 // synchronous; the settle overlay keeps RUNNING observable under AsyncSettle.
 // ctx is threaded end-to-end so the Task->Lambda seam carries recursionguard
-// depth. Pass, Choice, Wait, Succeed, Fail, Task (Lambda, with Retry/Catch),
-// Parallel and Map are all supported.
+// depth. Pass, Choice, Wait, Succeed, Fail, Task (Lambda, SQS/SNS/DynamoDB/Step
+// Functions integrations, callbacks and activities, with Retry/Catch), Parallel
+// and Map are all supported. An execution that can park on a callback, activity
+// or .sync wait runs on a goroutine and streams its history live.
 package sfn
 
 import (
@@ -62,8 +64,23 @@ type Mock struct {
 	aliases    *memstore.Store[*aliasData]
 	mapRuns    *memstore.Store[*mapRunData]
 
-	tasksMu sync.RWMutex
-	tasks   map[string]string // taskToken -> executionArn (activity task bookkeeping)
+	// tasksMu guards the callback/activity bookkeeping: the open tasks
+	// (runs.tasks), closed tokens (token -> execution, so a late answer is
+	// TaskTimedOut) and the broadcast channel that wakes pollers.
+	tasksMu      sync.RWMutex
+	closedTokens map[string]closedToken
+	wake         chan struct{}
+	activityPoll time.Duration
+
+	// runs holds the background interpreter goroutines; Close and Restore
+	// cancel and drain them.
+	runs *runSet
+
+	// queues, topics and items are the Task->SQS/SNS/DynamoDB seams; nil until
+	// the provider factory wires them.
+	queues QueueSender
+	topics TopicPublisher
+	items  ItemStore
 
 	// lambdaSync is the Task->Lambda seam; nil until SetLambdaSyncInvoker wires
 	// the Lambda backend (library-only construction leaves Task echoing input).
@@ -87,13 +104,12 @@ func (m *Mock) SetLambdaSyncInvoker(i LambdaSyncInvoker) {
 	m.lambdaSync = i
 }
 
-// smData is a state machine plus its own lock.
+// smData is a stored state machine.
 type smData struct {
 	sm driver.StateMachine
-	mu sync.RWMutex
 }
 
-// execData is an execution plus its own lock.
+// execData is a stored execution plus its run bookkeeping.
 type execData struct {
 	exec driver.Execution
 	// settle overlays a RUNNING window over the stored (terminal) status on the
@@ -102,39 +118,44 @@ type execData struct {
 	settle settle.Window
 	// closeEmitted records that the execution's close (terminal) side effects
 	// were published once, at the first observation of the settled
-	// run (or at start for a run that is already closed). Guarded by mu.
+	// run (or at start for a run that is already closed).
 	closeEmitted bool
-	mu           sync.RWMutex
+	// running marks an execution whose interpreter goroutine is still parked on
+	// a callback/activity/.sync wait.
+	running bool
+	// gen is the run that owns the record (runHandle.gen, 0 for none). A
+	// redrive starts a new run, and an older run finishing late is ignored.
+	gen uint64
 }
 
-// actData is an activity plus its own lock.
+// actData is a stored activity.
 type actData struct {
 	act driver.Activity
-	mu  sync.RWMutex
 }
 
-// aliasData is a state machine alias plus its own lock.
+// aliasData is a stored state machine alias.
 type aliasData struct {
 	alias driver.Alias
-	mu    sync.RWMutex
 }
 
-// mapRunData is a Map Run plus its own lock.
+// mapRunData is a stored Map Run.
 type mapRunData struct {
 	run driver.MapRun
-	mu  sync.RWMutex
 }
 
 // New creates a new Step Functions mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		machines:   memstore.New[*smData](),
-		executions: memstore.New[*execData](),
-		activities: memstore.New[*actData](),
-		aliases:    memstore.New[*aliasData](),
-		mapRuns:    memstore.New[*mapRunData](),
-		tasks:      make(map[string]string),
-		opts:       opts,
+		machines:     memstore.New[*smData](),
+		executions:   memstore.New[*execData](),
+		activities:   memstore.New[*actData](),
+		aliases:      memstore.New[*aliasData](),
+		mapRuns:      memstore.New[*mapRunData](),
+		closedTokens: make(map[string]closedToken),
+		wake:         make(chan struct{}),
+		runs:         newRunSet(),
+		activityPoll: defaultActivityPoll,
+		opts:         opts,
 	}
 }
 

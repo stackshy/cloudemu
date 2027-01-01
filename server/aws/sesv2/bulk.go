@@ -49,7 +49,7 @@ func (h *Handler) serveBulkOutbound(w http.ResponseWriter, r *http.Request, rest
 
 	out := make([]bulkEmailResultJSON, 0, len(results))
 	for i := range results {
-		out = append(out, bulkEmailResultJSON{Status: results[i].Status, MessageID: results[i].MessageID})
+		out = append(out, bulkEmailResultJSON{Status: results[i].Status, MessageID: results[i].MessageID, Error: results[i].Error})
 	}
 
 	writeJSON(w, sendBulkEmailResponse{BulkEmailEntryResults: out})

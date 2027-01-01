@@ -1,9 +1,9 @@
 package elasticache
 
 import (
-	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -28,6 +28,26 @@ func optionalBool(form url.Values, key string) *bool {
 	}
 
 	return &b
+}
+
+// optionalString reads a form value, returning nil when the caller omitted it
+// so a modify leaves the stored value unchanged.
+func optionalString(form url.Values, key string) *string {
+	if !form.Has(key) {
+		return nil
+	}
+
+	v := form.Get(key)
+
+	return &v
+}
+
+func intOrZero(n *int) int {
+	if n == nil {
+		return 0
+	}
+
+	return *n
 }
 
 // parseTags parses ElastiCache-style Tags.Tag.N.{Key,Value} entries.
@@ -64,11 +84,18 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	retention, err := parseOptionalInt(form, "SnapshotRetentionLimit")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := cachedriver.CacheConfig{
 		Name:                    form.Get("CacheClusterId"),
 		NodeType:                form.Get("CacheNodeType"),
 		Engine:                  form.Get("Engine"),
 		EngineVersion:           form.Get("EngineVersion"),
+		AuthToken:               form.Get("AuthToken"),
 		NumCacheNodes:           nodes,
 		Port:                    port,
 		SubnetGroupName:         form.Get("CacheSubnetGroupName"),
@@ -77,6 +104,11 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		SnapshotName:            form.Get("SnapshotName"),
 		SnapshotArns:            awsquery.ListStrings(form, "SnapshotArns.SnapshotArn"),
 		AutoMinorVersionUpgrade: optionalBool(form, "AutoMinorVersionUpgrade"),
+
+		SecurityGroupIDs:           awsquery.ListStrings(form, "SecurityGroupIds.SecurityGroupId"),
+		SnapshotRetentionLimit:     intOrZero(retention),
+		SnapshotWindow:             form.Get("SnapshotWindow"),
+		PreferredMaintenanceWindow: form.Get("PreferredMaintenanceWindow"),
 	}
 
 	info, err := h.cache.CreateCache(r.Context(), cfg)
@@ -92,14 +124,8 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// cacheModifier is the AWS-specific ModifyCacheCluster surface. It's not part
-// of the portable Cache driver, so the handler type-asserts for it.
-type cacheModifier interface {
-	ModifyCache(ctx context.Context, cfg cachedriver.ModifyCacheConfig) (*cachedriver.CacheInfo, error)
-}
-
 func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
-	mod, ok := h.cache.(cacheModifier)
+	mod, ok := h.cache.(cachedriver.CacheModifier)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyCacheCluster not supported"))
 		return
@@ -111,12 +137,24 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	retention, err := parseOptionalInt(r.Form, "SnapshotRetentionLimit")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	info, err := mod.ModifyCache(r.Context(), cachedriver.ModifyCacheConfig{
 		Name:                    r.Form.Get("CacheClusterId"),
 		NodeType:                r.Form.Get("CacheNodeType"),
 		EngineVersion:           r.Form.Get("EngineVersion"),
 		NumCacheNodes:           nodes,
 		AutoMinorVersionUpgrade: optionalBool(r.Form, "AutoMinorVersionUpgrade"),
+		CacheNodeIDsToRemove:    awsquery.ListStrings(r.Form, "CacheNodeIdsToRemove.CacheNodeId"),
+
+		SecurityGroupIDs:           awsquery.ListStrings(r.Form, "SecurityGroupIds.SecurityGroupId"),
+		SnapshotRetentionLimit:     retention,
+		SnapshotWindow:             optionalString(r.Form, "SnapshotWindow"),
+		PreferredMaintenanceWindow: optionalString(r.Form, "PreferredMaintenanceWindow"),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -130,21 +168,24 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// cacheRebooter is the AWS-specific RebootCacheCluster surface. Like
-// ModifyCache it is not part of the portable Cache driver, so the handler
-// type-asserts for it.
-type cacheRebooter interface {
-	RebootCache(ctx context.Context, name string) (*cachedriver.CacheInfo, error)
-}
-
 func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
-	rebooter, ok := h.cache.(cacheRebooter)
+	rebooter, ok := h.cache.(cachedriver.CacheRebooter)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "RebootCacheCluster not supported"))
 		return
 	}
 
-	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"))
+	// CacheNodeIdsToReboot is required on the wire; the Go API treats an empty
+	// list as every node.
+	nodeIDs := awsquery.ListStrings(r.Form, "CacheNodeIdsToReboot.CacheNodeId")
+	if len(nodeIDs) == 0 {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMissingParameter,
+			"The request must contain the parameter CacheNodeIdsToReboot"))
+
+		return
+	}
+
+	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"), nodeIDs...)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -186,14 +227,29 @@ func (h *Handler) describeCacheClusters(w http.ResponseWriter, r *http.Request) 
 		infos = all
 	}
 
+	if flag := optionalBool(r.Form, "ShowCacheClustersNotInReplicationGroups"); flag != nil && *flag {
+		infos = slices.DeleteFunc(infos, func(c cachedriver.CacheInfo) bool { return c.ReplicationGroupID != "" })
+	}
+
+	infos, marker, err := pageOf(r.Form, infos)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := cacheClustersXML{CacheCluster: make([]cacheClusterXML, 0, len(infos))}
 	for i := range infos {
-		out.CacheCluster = append(out.CacheCluster, toCacheClusterXML(&infos[i]))
+		cluster := toCacheClusterXML(&infos[i])
+		if flag := optionalBool(r.Form, "ShowCacheNodeInfo"); flag == nil || !*flag {
+			cluster.CacheNodes = nil
+		}
+
+		out.CacheCluster = append(out.CacheCluster, cluster)
 	}
 
 	awsquery.WriteXMLResponse(w, describeCacheClustersResponse{
 		Xmlns:    Namespace,
-		Result:   describeCacheClustersResult{CacheClusters: out},
+		Result:   describeCacheClustersResult{CacheClusters: out, Marker: marker},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -115,7 +116,7 @@ func TestSDKResourceGraph_RealResourceGroupAndLocation(t *testing.T) {
 
 	// Create a VNet through the ARM wire so the resource-group tag and region
 	// metadata the discovery walker reads are actually populated.
-	vnets, err := armnetwork.NewVirtualNetworksClient("123456789012", fakeCred{}, opts)
+	vnets, err := armnetwork.NewVirtualNetworksClient("123456789012", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	vnetPoller, err := vnets.BeginCreateOrUpdate(ctx, rg, "vnet-app", armnetwork.VirtualNetwork{
@@ -132,13 +133,33 @@ func TestSDKResourceGraph_RealResourceGroupAndLocation(t *testing.T) {
 
 	// Create a VM through the ARM wire so it carries the internal cloudemu:azureName
 	// tag the wire handler stamps: the tag that must not leak into an ARG row.
-	vms, err := armcompute.NewVirtualMachinesClient("123456789012", fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient("123456789012", sdkconfig.AzureCredential(), opts)
+	require.NoError(t, err)
+
+	nicPoller, err := nics.BeginCreateOrUpdate(ctx, rg, "nic-app", armnetwork.Interface{
+		Location: to.Ptr(region),
+		Properties: &armnetwork.InterfacePropertiesFormat{
+			IPConfigurations: []*armnetwork.InterfaceIPConfiguration{{
+				Name:       to.Ptr("ip"),
+				Properties: &armnetwork.InterfaceIPConfigurationPropertiesFormat{Primary: to.Ptr(true)},
+			}},
+		},
+	}, nil)
+	require.NoError(t, err)
+
+	_, err = nicPoller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: time.Millisecond})
+	require.NoError(t, err)
+
+	vms, err := armcompute.NewVirtualMachinesClient("123456789012", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	vmPoller, err := vms.BeginCreateOrUpdate(ctx, rg, "vm-app", armcompute.VirtualMachine{
 		Location: to.Ptr(region),
 		Tags:     map[string]*string{"env": to.Ptr("prod")},
-		Properties: &armcompute.VirtualMachineProperties{
+		Properties: &armcompute.VirtualMachineProperties{StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
+			OSProfile:      &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+			NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/123456789012/resourceGroups/" + rg + "/providers/Microsoft.Network/networkInterfaces/nic-app")}}},
+
 			HardwareProfile: &armcompute.HardwareProfile{VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3)},
 		},
 	}, nil)
