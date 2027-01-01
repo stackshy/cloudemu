@@ -933,3 +933,20 @@ func (a *API) UpgradeService(ctx context.Context, resourceGroup string, name str
 			return a.Mock.UpgradeService(ctx, resourceGroup, name)
 		})
 }
+
+func (a *API) UpsertPrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string, cfg driver.PrivateEndpointConnectionConfig) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpsertPrivateEndpointConnection(ctx, resourceGroup, name, connName, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "UpsertPrivateEndpointConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "name": name, "connName": connName, "cfg": cfg}
+		},
+		func(ctx context.Context) (*driver.PrivateEndpointConnection, error) {
+			return a.Mock.UpsertPrivateEndpointConnection(ctx, resourceGroup, name, connName, cfg)
+		})
+}

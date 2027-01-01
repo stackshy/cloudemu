@@ -159,6 +159,19 @@ func generatedQueueName(stack, logicalID string, fifo bool) string {
 	return name
 }
 
+// iamMaxRoleName is the longest role name IAM accepts.
+const iamMaxRoleName = 64
+
+// generatedRoleName builds the name CloudFormation gives a role with no
+// RoleName: {stack}-{logicalId}-{suffix}. The stack name and logical ID are
+// shortened to fit IAM's limit, and the random suffix is kept whole.
+func generatedRoleName(stack, logicalID string) string {
+	suffix := strings.ReplaceAll(idgen.UUID(), "-", "")[:cfnNameSuffixLen]
+	stack, logicalID = fitNameParts(stack, logicalID, iamMaxRoleName-len(suffix)-cfnNameSeparators)
+
+	return stack + "-" + logicalID + "-" + suffix
+}
+
 // fitNameParts shortens a and b so their combined length is at most budget.
 // Each part gets half the budget, and a part shorter than its half gives the
 // unused room to the other.
@@ -373,7 +386,7 @@ func (p sqsQueueProvisioner) checkFree(ctx context.Context, name string) error {
 // SQS attribute defaults.
 const (
 	sqsDefaultVisibilityTimeout = 30
-	sqsDefaultMaxMessageSize    = 262144
+	sqsDefaultMaxMessageSize    = 1048576
 	sqsDefaultRetention         = 345600
 )
 
@@ -533,7 +546,10 @@ type iamRoleProvisioner struct{ iam iamdriver.IAM }
 
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (p iamRoleProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
-	name := physicalName(&req, "RoleName", false)
+	name := cfn.PropString(req.Properties, "RoleName")
+	if name == "" {
+		name = generatedRoleName(req.StackName, req.LogicalID)
+	}
 
 	info, err := p.iam.CreateRole(ctx, iamdriver.RoleConfig{
 		Name:                name,

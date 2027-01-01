@@ -5,21 +5,16 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
-
-// tableSep separates the project, database and collection path parts of the
-// table names the Firestore wire layer uses.
-const tableSep = "\x00"
-
-func databaseKey(project, database string) string { return project + tableSep + database }
 
 // dropDatabase forgets a database and deletes every document stored in it.
 // Caller must hold m.mu.
 func (m *Mock) dropDatabase(project, database string) {
-	delete(m.databases, databaseKey(project, database))
+	delete(m.databases, firestorevalue.DatabaseKey(project, database))
 
-	prefix := databaseKey(project, database) + tableSep
+	prefix := firestorevalue.NamespacePrefix(project, database)
 
 	for name := range m.collections {
 		if strings.HasPrefix(name, prefix) {
@@ -60,7 +55,7 @@ func (m *Mock) checkDatabase(project, database string) error {
 
 // databaseExists is DatabaseExists for a caller that holds m.mu.
 func (m *Mock) databaseExists(project, database string) bool {
-	return database == driver.FirestoreDefaultDatabase || m.databases[databaseKey(project, database)]
+	return database == driver.FirestoreDefaultDatabase || m.databases[firestorevalue.DatabaseKey(project, database)]
 }
 
 // databaseList returns the registered databases in a stable order. Caller must

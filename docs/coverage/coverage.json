@@ -3232,6 +3232,9 @@
       },
       {
         "name": "UpgradeService"
+      },
+      {
+        "name": "UpsertPrivateEndpointConnection"
       }
     ],
     "optionalCapabilities": [
@@ -3322,6 +3325,9 @@
           },
           {
             "name": "UpgradeService"
+          },
+          {
+            "name": "UpsertPrivateEndpointConnection"
           }
         ]
       },
@@ -5253,8 +5259,12 @@
             "doc": "ParentCache is GetCacheInScope for a request about a child of the cache."
           },
           {
+            "name": "ReplaceCacheInScope",
+            "doc": "ReplaceCacheInScope replaces the cache's mutable state with cfg when the"
+          },
+          {
             "name": "UpdateCacheInScope",
-            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope."
+            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope, merging"
           }
         ]
       },
@@ -6939,6 +6949,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey rotates either the Primary or Secondary access key of an"
       }
     ],
     "providers": {
@@ -7329,6 +7343,16 @@
         "operations": [
           {
             "name": "FindVM"
+          }
+        ]
+      },
+      {
+        "name": "AzureOperations",
+        "doc": "AzureOperations exposes the Microsoft.Compute provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Compute provider operations catalog."
           }
         ]
       },
@@ -11459,16 +11483,44 @@
     "interface": "Factories",
     "operations": [
       {
+        "name": "CreateOrUpdateDataset",
+        "doc": "CreateOrUpdateDataset creates or replaces a dataset under an existing factory."
+      },
+      {
         "name": "CreateOrUpdateFactory",
         "doc": "CreateOrUpdateFactory stores the factory as a full replace and reports"
+      },
+      {
+        "name": "CreateOrUpdateLinkedService",
+        "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+      },
+      {
+        "name": "DeleteDataset",
+        "doc": "DeleteDataset removes a dataset and reports whether it existed."
       },
       {
         "name": "DeleteFactory",
         "doc": "DeleteFactory removes the factory, returning NotFound if it does not exist."
       },
       {
+        "name": "DeleteLinkedService",
+        "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
+      },
+      {
+        "name": "GetDataset",
+        "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
+      },
+      {
         "name": "GetFactory",
         "doc": "GetFactory returns the factory identified by (resourceGroup, name), or"
+      },
+      {
+        "name": "GetLinkedService",
+        "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+      },
+      {
+        "name": "ListDatasetsByFactory",
+        "doc": "ListDatasetsByFactory lists the datasets of a factory, ordered by ID."
       },
       {
         "name": "ListFactories",
@@ -11479,8 +11531,66 @@
         "doc": "ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered"
       },
       {
+        "name": "ListLinkedServicesByFactory",
+        "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
+      },
+      {
+        "name": "PatchFactory",
+        "doc": "PatchFactory applies a PATCH (Factories_Update) with optional"
+      },
+      {
         "name": "UpdateFactory",
         "doc": "UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Datasets",
+        "doc": "Datasets manages the datasets of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDataset",
+            "doc": "CreateOrUpdateDataset creates or replaces a dataset under an existing factory."
+          },
+          {
+            "name": "DeleteDataset",
+            "doc": "DeleteDataset removes a dataset and reports whether it existed."
+          },
+          {
+            "name": "GetDataset",
+            "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListDatasetsByFactory",
+            "doc": "ListDatasetsByFactory lists the datasets of a factory, ordered by ID."
+          }
+        ]
+      },
+      {
+        "name": "LinkedServices",
+        "doc": "LinkedServices manages the linked services of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateLinkedService",
+            "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+          },
+          {
+            "name": "DeleteLinkedService",
+            "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
+          },
+          {
+            "name": "GetLinkedService",
+            "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListLinkedServicesByFactory",
+            "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+          }
+        ]
       }
     ],
     "providers": {
@@ -24303,6 +24413,10 @@
       {
         "name": "ListKeys",
         "doc": "ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Purview provider operations catalog."
       }
     ],
     "providers": {
@@ -31224,6 +31338,15 @@
         ]
       },
       {
+        "name": "GCSServiceAccount",
+        "doc": "GCSServiceAccount names the Cloud Storage service account of a project.",
+        "operations": [
+          {
+            "name": "ServiceAccountEmailGCS"
+          }
+        ]
+      },
+      {
         "name": "GCSSoftDelete",
         "doc": "GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring",
         "operations": [
@@ -32178,6 +32301,10 @@
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
       {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
+      },
+      {
         "name": "ListSQLPools",
         "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
       },
@@ -32302,6 +32429,16 @@
           {
             "name": "StopIntegrationRuntime",
             "doc": "StopIntegrationRuntime stops an integration runtime."
+          }
+        ]
+      },
+      {
+        "name": "Operations",
+        "doc": "Operations exposes the Microsoft.Synapse provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
           }
         ]
       },
@@ -33789,6 +33926,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "Restart",
+        "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
     ],
     "providers": {

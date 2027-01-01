@@ -18,7 +18,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations
 - [ChaosStudio](./chaosstudio.md): 5 operations
-- [Communication](./communication.md): 5 operations
+- [Communication](./communication.md): 6 operations
 - [ContainerApps](./containerapps.md): 38 operations
 - [ContainerInstances](./containerinstances.md): 10 operations
 - [CosmosDB](./cosmosdb.md): 24 operations
@@ -26,7 +26,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Cosmosaccount](./cosmosaccount.md): 10 operations
 - [CostManagement](./costmanagement.md): 1 operation
 - [DNS](./dns.md): 16 operations
-- [DataFactory](./datafactory.md): 6 operations
+- [DataFactory](./datafactory.md): 16 operations
 - [Databricks](./databricks.md): 46 operations
 - [Deployments](./deployments.md): 11 operations
 - [DevCenter](./devcenter.md): 5 operations
@@ -64,7 +64,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [PredefinedTags](./predefinedtags.md): 5 operations
 - [PrivateDNS](./privatedns.md): 17 operations
 - [Providers](./providers.md): 4 operations
-- [Purview](./purview.md): 6 operations
+- [Purview](./purview.md): 7 operations
 - [Queue](./queue.md): 6 operations
 - [QueueStorage](./queuestorage.md): 14 operations
 - [RPRegistration](./rpregistration.md): 4 operations
@@ -75,17 +75,17 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [SQL](./sql.md): 21 operations
 - [SQLVirtualMachine](./sqlvirtualmachine.md): 6 operations
 - [ScopeTags](./scopetags.md): 2 operations
-- [Search](./search.md): 62 operations
+- [Search](./search.md): 63 operations
 - [SignalR](./signalr.md): 5 operations
 - [Snapshots](./snapshots.md): 5 operations
 - [Sshpublickeys](./sshpublickeys.md): 7 operations
 - [Storageaccount](./storageaccount.md): 10 operations
 - [StreamAnalytics](./streamanalytics.md): 14 operations
 - [Subscriptions](./subscriptions.md): 4 operations
-- [Synapse](./synapse.md): 31 operations
+- [Synapse](./synapse.md): 32 operations
 - [TableStorage](./tablestorage.md): 11 operations
 - [Tags](./tags.md): 4 operations
 - [Tenants](./tenants.md): 1 operation
 - [VNet](./vnet.md): 57 operations
 - [VirtualMachines](./virtualmachines.md): 37 operations
-- [WebPubSub](./webpubsub.md): 5 operations
+- [WebPubSub](./webpubsub.md): 6 operations

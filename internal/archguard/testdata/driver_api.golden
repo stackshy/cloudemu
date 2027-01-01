@@ -652,6 +652,7 @@ services/azuresearch/driver.SearchControl.ReconcileNSPConfiguration(context.Cont
 services/azuresearch/driver.SearchControl.RegenerateAdminKey(context.Context, string, string, string) (*AdminKeys, error)
 services/azuresearch/driver.SearchControl.UpdateService(context.Context, string, string, int, int, map[string]string) (*Service, error)
 services/azuresearch/driver.SearchControl.UpgradeService(context.Context, string, string) (*Service, error)
+services/azuresearch/driver.SearchControl.UpsertPrivateEndpointConnection(context.Context, string, string, string, PrivateEndpointConnectionConfig) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchDataPlane.AutocompleteDocuments(context.Context, string, string, string, string, int) ([]string, error)
 services/azuresearch/driver.SearchDataPlane.CountDocuments(context.Context, string, string) (int64, error)
 services/azuresearch/driver.SearchDataPlane.CreateOrUpdateAlias(context.Context, string, Alias) (*Alias, error)
@@ -1101,6 +1102,7 @@ services/cache/driver.RedisInstanceOps.UpgradeRedisVersion(context.Context, stri
 services/cache/driver.RedisInstances.CheckKeyRequest(context.Context, string, scope.Scope, string) error
 services/cache/driver.RedisInstances.GetCacheInScope(context.Context, string, scope.Scope) (*CacheInfo, error)
 services/cache/driver.RedisInstances.ParentCache(context.Context, string, scope.Scope) (*CacheInfo, error)
+services/cache/driver.RedisInstances.ReplaceCacheInScope(context.Context, CacheConfig) (*CacheInfo, error)
 services/cache/driver.RedisInstances.UpdateCacheInScope(context.Context, CacheConfig) (*CacheInfo, error)
 services/cache/driver.ReplicationGroupDescriptionModifier.ModifyReplicationGroupDescription(context.Context, string, string) (*ReplicationGroup, error)
 services/cache/driver.ReplicationGroupParameterGroupModifier.ModifyReplicationGroupParameterGroup(context.Context, string, string) (*ReplicationGroup, error)
@@ -1438,6 +1440,7 @@ services/communication/driver.CommunicationServices.Delete(context.Context, stri
 services/communication/driver.CommunicationServices.Get(context.Context, string, string, string) (Communication, error)
 services/communication/driver.CommunicationServices.ListByResourceGroup(context.Context, string, string) ([]Communication, error)
 services/communication/driver.CommunicationServices.ListBySubscription(context.Context, string) ([]Communication, error)
+services/communication/driver.CommunicationServices.RegenerateKey(context.Context, string, string, string, string) (Communication, error)
 services/composer/driver.Composer.CreateEnvironment(context.Context, *CreateEnvironmentConfig) (*Environment, *Operation, error)
 services/composer/driver.Composer.DeleteEnvironment(context.Context, string, string, string) (*Operation, error)
 services/composer/driver.Composer.GetEnvironment(context.Context, string, string, string) (*Environment, error)
@@ -1492,6 +1495,7 @@ services/compute/driver.AzureNamedStorage.FindSnapshot(context.Context, string, 
 services/compute/driver.AzureNamedStorage.ImageSource(context.Context, AzureImageSource) (ImageConfig, error)
 services/compute/driver.AzureNamedStorage.SnapshotSource(context.Context, string) (string, error)
 services/compute/driver.AzureNamedVMs.FindVM(context.Context, string, string) (*Instance, error)
+services/compute/driver.AzureOperations.ListOperations(context.Context) ([]AzureOperation, error)
 services/compute/driver.AzurePlatformImages.GetPlatformImageOffer(context.Context, string, string) (*AzureImageOffer, error)
 services/compute/driver.AzurePlatformImages.GetPlatformImageSKU(context.Context, string, string, string) (*AzureImageSKU, error)
 services/compute/driver.AzurePlatformImages.GetPlatformImageVersion(context.Context, string, string, string, string) (*AzureImageSKU, error)
@@ -2390,12 +2394,24 @@ services/datacatalog/driver.DataCatalog.PatchEntryGroup(context.Context, *EntryG
 services/datacatalog/driver.DataCatalog.PatchTag(context.Context, *TagConfig, []string) (*Tag, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplate(context.Context, *TagTemplateConfig, []string) (*TagTemplate, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplateField(context.Context, *TagTemplateFieldConfig, []string) (*TagTemplate, error)
+services/datafactory/driver.Datasets.CreateOrUpdateDataset(context.Context, DatasetConfig) (*Dataset, error)
+services/datafactory/driver.Datasets.DeleteDataset(context.Context, string, string, string) (bool, error)
+services/datafactory/driver.Datasets.GetDataset(context.Context, string, string, string, string) (*Dataset, bool, error)
+services/datafactory/driver.Datasets.ListDatasetsByFactory(context.Context, string, string) ([]Dataset, error)
+services/datafactory/driver.Factories embeds Datasets
+services/datafactory/driver.Factories embeds LinkedServices
 services/datafactory/driver.Factories.CreateOrUpdateFactory(context.Context, FactoryConfig) (*Factory, bool, error)
 services/datafactory/driver.Factories.DeleteFactory(context.Context, string, string) error
 services/datafactory/driver.Factories.GetFactory(context.Context, string, string) (*Factory, error)
 services/datafactory/driver.Factories.ListFactories(context.Context) ([]Factory, error)
 services/datafactory/driver.Factories.ListFactoriesByResourceGroup(context.Context, string) ([]Factory, error)
+services/datafactory/driver.Factories.ListOperations(context.Context) ([]Operation, error)
+services/datafactory/driver.Factories.PatchFactory(context.Context, string, string, FactoryUpdate) (*Factory, error)
 services/datafactory/driver.Factories.UpdateFactory(context.Context, string, string, map[string]string, *ManagedIdentity) (*Factory, error)
+services/datafactory/driver.LinkedServices.CreateOrUpdateLinkedService(context.Context, LinkedServiceConfig) (*LinkedService, error)
+services/datafactory/driver.LinkedServices.DeleteLinkedService(context.Context, string, string, string) (bool, error)
+services/datafactory/driver.LinkedServices.GetLinkedService(context.Context, string, string, string, string) (*LinkedService, bool, error)
+services/datafactory/driver.LinkedServices.ListLinkedServicesByFactory(context.Context, string, string) ([]LinkedService, error)
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
 services/dataform/driver.Dataform.GetRepository(context.Context, string, string, string) (*Repository, error)
@@ -5025,6 +5041,7 @@ services/purview/driver.Purview.Get(context.Context, string, string, string) (Ac
 services/purview/driver.Purview.ListByResourceGroup(context.Context, string, string) ([]Account, error)
 services/purview/driver.Purview.ListBySubscription(context.Context, string) ([]Account, error)
 services/purview/driver.Purview.ListKeys(context.Context, string, string, string) (Keys, error)
+services/purview/driver.Purview.ListOperations(context.Context) ([]Operation, error)
 services/recoveryservices/driver.RecoveryServices.CreateOrUpdatePolicy(context.Context, string, string, string, string, json.RawMessage) (BackupPolicy, bool, error)
 services/recoveryservices/driver.RecoveryServices.CreateOrUpdateVault(context.Context, string, string, string, string, *VaultInput) (Vault, bool, error)
 services/recoveryservices/driver.RecoveryServices.DeletePolicy(context.Context, string, string, string, string) (bool, error)
@@ -6190,6 +6207,7 @@ services/storage/driver.GCSRetention.BucketRetentionPolicyGCS(context.Context, s
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS(context.Context, string) error
 services/storage/driver.GCSRetention.SetBucketRetentionPolicyGCS(context.Context, string, int64) error
 services/storage/driver.GCSRewriter.RewriteObjectGCS(context.Context, *GCSRewriteRequest) (*GCSRewriteResult, error)
+services/storage/driver.GCSServiceAccount.ServiceAccountEmailGCS(context.Context, string) (string, error)
 services/storage/driver.GCSSoftDelete.BucketSoftDeletePolicyGCS(context.Context, string) (int64, string, error)
 services/storage/driver.GCSSoftDelete.HeadSoftDeletedGCS(context.Context, string, string, int64) (*ObjectInfo, error)
 services/storage/driver.GCSSoftDelete.ListSoftDeletedGCS(context.Context, string, *ListOptions) (*ListResult, error)
@@ -6312,6 +6330,7 @@ services/synapse/driver.IntegrationRuntimes.GetIntegrationRuntime(context.Contex
 services/synapse/driver.IntegrationRuntimes.ListIntegrationRuntimes(context.Context, WorkspaceRef) ([]IntegrationRuntime, error)
 services/synapse/driver.IntegrationRuntimes.StartIntegrationRuntime(context.Context, WorkspaceRef, string) (*IntegrationRuntimeStatus, error)
 services/synapse/driver.IntegrationRuntimes.StopIntegrationRuntime(context.Context, WorkspaceRef, string) error
+services/synapse/driver.Operations.ListOperations(context.Context) ([]Operation, error)
 services/synapse/driver.SQLControls.GetSQLControl(context.Context, WorkspaceRef) (*SQLControl, error)
 services/synapse/driver.SQLControls.SetSQLControl(context.Context, WorkspaceRef, SettingState) (*SQLControl, error)
 services/synapse/driver.SQLPools.CreateOrUpdateSQLPool(context.Context, WorkspaceRef, string, *SQLPoolInput) (*SQLPool, error)
@@ -6326,6 +6345,7 @@ services/synapse/driver.SQLPools.UpdateSQLPool(context.Context, WorkspaceRef, st
 services/synapse/driver.Synapse embeds BigDataPools
 services/synapse/driver.Synapse embeds FirewallRules
 services/synapse/driver.Synapse embeds IntegrationRuntimes
+services/synapse/driver.Synapse embeds Operations
 services/synapse/driver.Synapse embeds SQLControls
 services/synapse/driver.Synapse embeds SQLPools
 services/synapse/driver.Synapse embeds Workspaces
@@ -6523,6 +6543,7 @@ services/webpubsub/driver.WebPubSubService.Delete(context.Context, string, strin
 services/webpubsub/driver.WebPubSubService.Get(context.Context, string, string, string) (WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.ListByResourceGroup(context.Context, string, string) ([]WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.ListBySubscription(context.Context, string) ([]WebPubSub, error)
+services/webpubsub/driver.WebPubSubService.Restart(context.Context, string, string, string) error
 services/workflows/driver.Workflows.CreateWorkflow(context.Context, *Config) (*Resource, *Operation, error)
 services/workflows/driver.Workflows.DeleteWorkflow(context.Context, string, string, string) (*Operation, error)
 services/workflows/driver.Workflows.GetOperation(context.Context, string) (*Operation, error)

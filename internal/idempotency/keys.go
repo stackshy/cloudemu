@@ -68,6 +68,32 @@ func (k *Keys) ShareKey(ctx context.Context, key string) (release func()) {
 	})
 }
 
+func (k *Keys) TryHoldKey(key string) func() {
+	e := k.use(key)
+	if !e.mu.TryLock() {
+		k.drop(key, e)
+		return nil
+	}
+
+	return sync.OnceFunc(func() {
+		e.mu.Unlock()
+		k.drop(key, e)
+	})
+}
+
+func (k *Keys) TryShareKey(key string) func() {
+	e := k.use(key)
+	if !e.mu.TryRLock() {
+		k.drop(key, e)
+		return nil
+	}
+
+	return sync.OnceFunc(func() {
+		e.mu.RUnlock()
+		k.drop(key, e)
+	})
+}
+
 func (k *Keys) use(key string) *keyLock {
 	k.mu.Lock()
 	defer k.mu.Unlock()

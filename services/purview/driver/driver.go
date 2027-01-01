@@ -20,6 +20,18 @@ const (
 	ResourceType = "accounts"
 )
 
+// Operation describes one RBAC operation exposed at
+// GET /providers/Microsoft.Purview/operations.
+type Operation struct {
+	Name         string
+	Origin       string
+	IsDataAction bool
+	Provider     string
+	Resource     string
+	Operation    string
+	Description  string
+}
+
 // Purview manages the Purview accounts.
 //
 //cloudemu:primary
@@ -44,6 +56,8 @@ type Purview interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Account, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Account, error)
+	// ListOperations returns the Microsoft.Purview provider operations catalog.
+	ListOperations(ctx context.Context) ([]Operation, error)
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

@@ -127,7 +127,7 @@ func (v *VCR) record(next http.Handler, provider string) http.Handler {
 			Request: requestKey(provider, r.Method, r.URL, body),
 			Response: Response{
 				Status:  cw.status,
-				Headers: recordableHeaders(cw.Header()),
+				Headers: recordableHeaders(cw.Header(), r.Method),
 				Body:    cw.body.Bytes(),
 			},
 		})
@@ -177,8 +177,10 @@ func drainBody(r *http.Request) []byte {
 	return body
 }
 
-// writeRecorded writes a recorded response verbatim. Content-Length is left to
-// the transport (it was dropped at record time), so it always matches the body.
+// writeRecorded writes a recorded response verbatim. For a bodied response
+// Content-Length is left to the transport (it was dropped at record time), so it
+// always matches the body; a HEAD response carries its recorded Content-Length
+// because it has no body to derive one from.
 func writeRecorded(w http.ResponseWriter, resp Response) {
 	for k, vals := range resp.Headers {
 		for _, val := range vals {

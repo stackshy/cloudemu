@@ -2,6 +2,7 @@ package virtualmachines
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,16 +67,79 @@ func TestDiskCreation(t *testing.T) {
 	ctx := context.Background()
 	m := newStorage(t)
 
-	_, err := m.CreateVolume(ctx, driver.VolumeConfig{AzureCreation: &driver.AzureDiskCreation{}})
+	_, err := m.CreateVolume(ctx, driver.VolumeConfig{Location: "eastus", AzureCreation: &driver.AzureDiskCreation{}})
 	assert.True(t, cerrors.IsInvalidArgument(err), "an empty disk without a size: %v", err)
 
-	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{AzureCreation: &driver.AzureDiskCreation{
+	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Location: "eastus", AzureCreation: &driver.AzureDiskCreation{
 		CreateOption: "Copy", SourceID: computeID + "/snapshots/s",
 	}})
 	require.NoError(t, err)
 	assert.Equal(t, 64, vol.Size)
 	assert.Equal(t, "eastus", vol.Location)
 	assert.Equal(t, "Copy", vol.Tags[createOptionTag])
+}
+
+func TestDiskCreationRefusals(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	config := func(location, option string) driver.VolumeConfig {
+		return driver.VolumeConfig{Size: 8, Location: location, AzureCreation: &driver.AzureDiskCreation{CreateOption: option}}
+	}
+
+	refused := func(write func(driver.VolumeConfig) error) {
+		t.Helper()
+
+		err := write(config("", "Empty"))
+		assert.True(t, cerrors.IsInvalidArgument(err), "no location: %v", err)
+		assert.Equal(t, driver.AzureReasonLocationRequired, cerrors.ReasonOf(err))
+
+		err = write(config("westus", "Bogus"))
+		assert.True(t, cerrors.IsInvalidArgument(err), "unknown createOption: %v", err)
+		assert.ErrorContains(t, err, "'Bogus'")
+	}
+
+	refused(func(cfg driver.VolumeConfig) error {
+		_, err := m.CreateVolume(ctx, cfg)
+		return err
+	})
+
+	vols, err := m.DescribeVolumes(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, vols, "a refused disk was stored")
+
+	vol, err := m.CreateVolume(ctx, config("westus", ""))
+	require.NoError(t, err)
+	assert.Equal(t, "Empty", vol.Tags[createOptionTag])
+
+	refused(func(cfg driver.VolumeConfig) error {
+		cfg.Size = 16
+		_, err := m.UpdateVolume(ctx, vol.ID, cfg)
+
+		return err
+	})
+
+	vols, err = m.DescribeVolumes(ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []driver.VolumeInfo{*vol}, vols, "a refused update changed the disk")
+}
+
+func TestDiskCreateOptions(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	for _, want := range []string{
+		"Attach", "Copy", "CopyFromSanSnapshot", "CopyStart", "Empty", "FromImage",
+		"Import", "ImportSecure", "Restore", "Upload", "UploadPreparedSecure",
+	} {
+		for _, option := range []string{want, strings.ToLower(want)} {
+			vol, err := m.CreateVolume(ctx, driver.VolumeConfig{
+				Size: 8, Location: "eastus", AzureCreation: &driver.AzureDiskCreation{CreateOption: option},
+			})
+			require.NoError(t, err, option)
+			assert.Equal(t, want, vol.Tags[createOptionTag])
+		}
+	}
 }
 
 func TestSnapshotSource(t *testing.T) {

@@ -83,6 +83,7 @@ func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *c
 	s.wServices.publish(EventAdded, namespace, *svc.DeepCopy())
 	s.wEndpoints.publish(EventAdded, namespace, *ep.DeepCopy())
 	s.reconcileServiceEndpointsLocked(&svc)
+	s.releaseQuotaLocked(namespace, kindEndpoints, resourceEndpoints)
 
 	return &Result{Object: svc.DeepCopy(), Created: true}, nil
 }
@@ -368,6 +369,7 @@ func (s *ClusterState) deleteService(req *Request, namespace, name string) (*Res
 	if ep, ok := s.endpoints[endpointsKey(namespace, name)]; ok {
 		delete(s.endpoints, endpointsKey(namespace, name))
 		s.wEndpoints.publish(EventDeleted, namespace, *ep.DeepCopy())
+		s.releaseQuotaLocked(namespace, kindEndpoints, resourceEndpoints)
 	}
 
 	return &Result{Object: svc.DeepCopy()}, nil
