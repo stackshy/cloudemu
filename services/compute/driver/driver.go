@@ -332,6 +332,14 @@ type AutoScalingGroupConfig struct {
 	LaunchTemplateName      string
 	LaunchTemplateID        string
 	LaunchTemplateVersion   string
+	// InstanceID and MixedInstancesPolicy say that the request named one of
+	// these as its launch source (AWS).
+	InstanceID           string
+	MixedInstancesPolicy bool
+	// RequireLaunchSource refuses a group that names none of the launch sources
+	// above, as the AWS API does. A Go caller that gives InstanceConfig leaves
+	// it false.
+	RequireLaunchSource bool
 }
 
 // AutoScalingGroup describes an auto-scaling group.
@@ -1509,4 +1517,22 @@ type KeyPairImporter interface {
 // type assertion.
 type VolumeModifier interface {
 	ModifyVolume(ctx context.Context, input ModifyVolumeInput) (*VolumeModification, error)
+}
+
+// AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the
+// built-in run commands Azure lists for a location.
+type AzureRunCommands interface {
+	ListRunCommands(ctx context.Context, location string) ([]RunCommandDocument, error)
+	// GetRunCommand returns one command with its script, or NotFound.
+	GetRunCommand(ctx context.Context, location, id string) (*RunCommandDocument, error)
+}
+
+// RunCommandDocument describes a built-in run command of an Azure VM.
+type RunCommandDocument struct {
+	Schema      string
+	ID          string
+	OSType      string
+	Label       string
+	Description string
+	Script      []string
 }

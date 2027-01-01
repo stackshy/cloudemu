@@ -52,14 +52,14 @@ type accountPropertiesResponse struct {
 	AutoStorage                           *autoStorageWire `json:"autoStorage,omitempty"`
 }
 
-// accountKeysResponse is the ARM listKeys/regenerateKey action body.
+// accountKeysResponse is the ARM listKeys/regenerateKeys action body.
 type accountKeysResponse struct {
 	AccountName string `json:"accountName"`
 	Primary     string `json:"primary"`
 	Secondary   string `json:"secondary"`
 }
 
-// regenerateKeyRequest is the regenerateKey POST body: which key to rotate.
+// regenerateKeyRequest is the regenerateKeys POST body: which key to rotate.
 type regenerateKeyRequest struct {
 	KeyName string `json:"keyName"`
 }

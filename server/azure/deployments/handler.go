@@ -103,7 +103,7 @@ func (h *Handler) SetRouter(router http.Handler) { h.router = router }
 func (h *Handler) SetCatalog(catalog Catalog) { h.catalog = catalog }
 
 // route is a parsed deployments request path. rg is empty for a deployment at
-// subscription scope.
+// subscription scope, and sub too for the listing of the tenant.
 type route struct {
 	sub, rg, name, action, id string
 	// depth is the number of path segments from the "deployments" segment on,
@@ -123,8 +123,9 @@ const (
 // /subscriptions/{sub}/providers/Microsoft.Resources/deployments and
 // /subscriptions/{sub}/resourcegroups/{rg}/providers/Microsoft.Resources/deployments.
 const (
-	subCollectionIdx = 4
-	rgCollectionIdx  = 6
+	subCollectionIdx    = 4
+	rgCollectionIdx     = 6
+	tenantCollectionLen = 3
 )
 
 // parseRoute recognizes a deployments path at resource-group or subscription
@@ -134,6 +135,10 @@ const (
 // to the provider form first.
 func parseRoute(urlPath string) (*route, bool) {
 	p := strings.Split(strings.Trim(urlPath, "/"), "/")
+
+	if isTenantCollection(p) {
+		return &route{depth: depthCollection}, true
+	}
 
 	const (
 		rgWithoutProvider  = 5
@@ -183,6 +188,14 @@ func isSubscriptionPrefix(p []string) bool {
 func isResourceGroupPrefix(p []string) bool {
 	return strings.EqualFold(p[2], "resourcegroups") && strings.EqualFold(p[4], providersSegment) &&
 		strings.EqualFold(p[5], providerNamespace) && strings.EqualFold(p[6], "deployments")
+}
+
+// isTenantCollection reports /providers/Microsoft.Resources/deployments. Only
+// the listing is served: nothing can be deployed at tenant scope yet, so it is
+// always empty.
+func isTenantCollection(p []string) bool {
+	return len(p) == tenantCollectionLen && strings.EqualFold(p[0], providersSegment) && strings.EqualFold(p[1], providerNamespace) &&
+		strings.EqualFold(p[2], "deployments")
 }
 
 // subscriptionScope reports a deployment at subscription scope.

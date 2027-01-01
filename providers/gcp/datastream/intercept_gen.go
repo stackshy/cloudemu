@@ -86,6 +86,19 @@ func (a *API) DeleteStream(ctx context.Context, project string, location string,
 		})
 }
 
+func (a *API) FetchStaticIPs(ctx context.Context, arg1 string, arg2 string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FetchStaticIPs(ctx, arg1, arg2)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datastream", Native: a.native, Operation: "FetchStaticIPs", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1, "arg2": arg2} },
+		func(ctx context.Context) ([]string, error) { return a.Mock.FetchStaticIPs(ctx, arg1, arg2) })
+}
+
 func (a *API) GetConnectionProfile(ctx context.Context, project string, location string, id string) (*dsdriver.Resource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

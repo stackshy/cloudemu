@@ -68,8 +68,8 @@ func (m *Mock) subnetLocation(id string) string {
 	return m.vnetLocation(sub.VPCID)
 }
 
-func (m *Mock) endpointLocation(rg, name string) string {
-	pe, _ := m.azurePrivateEndpoints.Get(privateLinkKey(rg, name))
+func (m *Mock) endpointLocation(ctx context.Context, rg, name string) string {
+	pe, _ := m.azurePrivateEndpoints.Get(m.endpointKey(ctx, rg, name))
 
 	return pe.Location
 }
@@ -216,7 +216,7 @@ func (m *Mock) putAzurePrivateDNSZoneGroupOperation(
 ) (opdriver.Start, bool) {
 	target := m.resourceID(ctx, resourceGroup, "privateEndpoints", endpoint) + "/privateDnsZoneGroups/" + out.Name
 
-	return m.putOperation(ctx, m.endpointLocation(resourceGroup, endpoint), target), true
+	return m.putOperation(ctx, m.endpointLocation(ctx, resourceGroup, endpoint), target), true
 }
 
 func (m *Mock) deleteVPCOperation(ctx context.Context, id string) (opdriver.Start, bool) {

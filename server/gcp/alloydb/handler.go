@@ -97,6 +97,9 @@ func (h *Handler) claims(r *http.Request) bool {
 	switch coll := collectionOf(parts[idxCollection]); coll {
 	case collectionClusters, collectionBackups:
 		return h.matchesShared(r, coll)
+	case collectionFlags:
+		// A longer path is claimed to be refused, not left to another handler.
+		return true
 	default:
 		return false
 	}
@@ -104,7 +107,9 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the backups and, shared, the clusters with their verbs.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups),
+	collections := sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups, collectionFlags)
+
+	return server.WithCodec(gcprest.OnePlatform, append(collections,
 		sharedpath.Shared(collectionClusters).Choose(sharedpath.AlloyDB, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.AlloyDB, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.AlloyDB, h.claims),
@@ -126,6 +131,8 @@ type alloyPath struct {
 	subAction string // failover | restart (custom method on an instance)
 
 	backupID string
+
+	extra bool // a segment or verb the collection does not have
 }
 
 // collectionOf strips any ":method" suffix from a collection segment.
@@ -161,6 +168,8 @@ func parsePath(urlPath string) (alloyPath, bool) {
 	rest := parts[4:]
 
 	switch p.collection {
+	case collectionFlags:
+		p.extra = len(rest) > 0 || p.collAction != ""
 	case collectionBackups:
 		if len(rest) > 0 {
 			p.backupID = rest[0]
@@ -204,6 +213,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveBackups(w, r, &p)
 	case collectionClusters:
 		h.serveClusters(w, r, &p)
+	case collectionFlags:
+		h.serveFlags(w, r, &p)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported AlloyDB collection")
 	}

@@ -246,16 +246,6 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	instanceID := r.Form.Get("InstanceId")
 	networkInterfaceID := r.Form.Get("NetworkInterfaceId")
 
-	// The networking provider refuses the two together, which comes before an
-	// unknown instance. It does not model instances, so the compute one checks
-	// that.
-	if instanceID != "" && networkInterfaceID == "" {
-		if err := h.checkInstanceExists(r.Context(), instanceID); err != nil {
-			writeErr(w, err)
-			return
-		}
-	}
-
 	assocID, err := h.vpc.AssociateAddress(r.Context(), allocationID, netdriver.AssociateAddressInput{
 		InstanceID:         instanceID,
 		NetworkInterfaceID: networkInterfaceID,

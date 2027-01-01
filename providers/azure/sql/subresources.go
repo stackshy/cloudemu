@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -86,8 +87,12 @@ func cloneStrings(s []string) []string {
 
 // CreateFirewallRule creates or replaces a server firewall rule.
 func (m *Mock) CreateFirewallRule(
-	_ context.Context, cfg rdsdriver.FirewallRuleConfig,
+	ctx context.Context, cfg rdsdriver.FirewallRuleConfig,
 ) (*rdsdriver.FirewallRule, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "firewall rule name is required")
 	}
@@ -123,7 +128,11 @@ func (m *Mock) CreateFirewallRule(
 }
 
 // GetFirewallRule returns a single firewall rule.
-func (m *Mock) GetFirewallRule(_ context.Context, server, name string) (*rdsdriver.FirewallRule, error) {
+func (m *Mock) GetFirewallRule(ctx context.Context, server, name string) (*rdsdriver.FirewallRule, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -138,27 +147,18 @@ func (m *Mock) GetFirewallRule(_ context.Context, server, name string) (*rdsdriv
 }
 
 // ListFirewallRules returns all firewall rules on a server.
-func (m *Mock) ListFirewallRules(_ context.Context, server string) ([]rdsdriver.FirewallRule, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if err := m.requireServer(server); err != nil {
-		return nil, err
-	}
-
-	out := []rdsdriver.FirewallRule{}
-
-	for _, rule := range m.firewallRules.SortedValues() {
-		if rule.Server == server {
-			out = append(out, rule)
-		}
-	}
-
-	return out, nil
+func (m *Mock) ListFirewallRules(ctx context.Context, server string) ([]rdsdriver.FirewallRule, error) {
+	return childrenOf(ctx, m, m.firewallRules, server, func(v *rdsdriver.FirewallRule) string { return v.Server })
 }
 
 // DeleteFirewallRule removes a firewall rule.
+//
+//nolint:dupl // parallel delete over a different child type and store
 func (m *Mock) DeleteFirewallRule(ctx context.Context, server, name string) (err error) {
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/firewallRules", server, name)
 
@@ -175,7 +175,11 @@ func (m *Mock) DeleteFirewallRule(ctx context.Context, server, name string) (err
 // ---- Virtual network rules ----
 
 // CreateVNetRule creates or replaces a virtual-network rule.
-func (m *Mock) CreateVNetRule(_ context.Context, cfg rdsdriver.VNetRuleConfig) (*rdsdriver.VNetRule, error) {
+func (m *Mock) CreateVNetRule(ctx context.Context, cfg rdsdriver.VNetRuleConfig) (*rdsdriver.VNetRule, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "vnet rule name is required")
 	}
@@ -204,7 +208,11 @@ func (m *Mock) CreateVNetRule(_ context.Context, cfg rdsdriver.VNetRuleConfig) (
 }
 
 // GetVNetRule returns a single virtual-network rule.
-func (m *Mock) GetVNetRule(_ context.Context, server, name string) (*rdsdriver.VNetRule, error) {
+func (m *Mock) GetVNetRule(ctx context.Context, server, name string) (*rdsdriver.VNetRule, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -219,27 +227,18 @@ func (m *Mock) GetVNetRule(_ context.Context, server, name string) (*rdsdriver.V
 }
 
 // ListVNetRules returns all virtual-network rules on a server.
-func (m *Mock) ListVNetRules(_ context.Context, server string) ([]rdsdriver.VNetRule, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if err := m.requireServer(server); err != nil {
-		return nil, err
-	}
-
-	out := []rdsdriver.VNetRule{}
-
-	for _, rule := range m.vnetRules.SortedValues() {
-		if rule.Server == server {
-			out = append(out, rule)
-		}
-	}
-
-	return out, nil
+func (m *Mock) ListVNetRules(ctx context.Context, server string) ([]rdsdriver.VNetRule, error) {
+	return childrenOf(ctx, m, m.vnetRules, server, func(v *rdsdriver.VNetRule) string { return v.Server })
 }
 
 // DeleteVNetRule removes a virtual-network rule.
+//
+//nolint:dupl // parallel delete over a different child type and store
 func (m *Mock) DeleteVNetRule(ctx context.Context, server, name string) (err error) {
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/virtualNetworkRules", server, name)
 
@@ -259,6 +258,10 @@ func (m *Mock) DeleteVNetRule(ctx context.Context, server, name string) (err err
 //
 //nolint:gocritic // cfg matches the ElasticPools capability interface signature.
 func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolConfig) (*rdsdriver.ElasticPool, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "elastic pool name is required")
 	}
@@ -321,7 +324,11 @@ func (m *Mock) emitElasticPoolMetrics(ctx context.Context, server, name string) 
 }
 
 // GetElasticPool returns a single elastic pool.
-func (m *Mock) GetElasticPool(_ context.Context, server, name string) (*rdsdriver.ElasticPool, error) {
+func (m *Mock) GetElasticPool(ctx context.Context, server, name string) (*rdsdriver.ElasticPool, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -336,24 +343,8 @@ func (m *Mock) GetElasticPool(_ context.Context, server, name string) (*rdsdrive
 }
 
 // ListElasticPools returns all elastic pools on a server.
-func (m *Mock) ListElasticPools(_ context.Context, server string) ([]rdsdriver.ElasticPool, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if err := m.requireServer(server); err != nil {
-		return nil, err
-	}
-
-	out := []rdsdriver.ElasticPool{}
-
-	pools := m.elasticPools.SortedValues()
-	for i := range pools {
-		if pools[i].Server == server {
-			out = append(out, pools[i])
-		}
-	}
-
-	return out, nil
+func (m *Mock) ListElasticPools(ctx context.Context, server string) ([]rdsdriver.ElasticPool, error) {
+	return childrenOf(ctx, m, m.elasticPools, server, func(v *rdsdriver.ElasticPool) string { return v.Server })
 }
 
 // DeleteElasticPool removes an elastic pool. Like real Azure it refuses to
@@ -367,6 +358,10 @@ func (m *Mock) ListElasticPools(_ context.Context, server string) ([]rdsdriver.E
 // and populated purely over the wire is protected the same as one populated
 // via the portable API.
 func (m *Mock) DeleteElasticPool(ctx context.Context, server, name string) (err error) {
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/elasticPools", server, name)
 
@@ -417,7 +412,11 @@ func (m *Mock) elasticPoolHasMembers(server, name string) bool {
 // (PATCH merge semantics), leaving unspecified fields untouched.
 //
 //nolint:gocritic // cfg matches the ElasticPools capability interface signature.
-func (m *Mock) UpdateElasticPool(_ context.Context, cfg rdsdriver.ElasticPoolConfig) (*rdsdriver.ElasticPool, error) {
+func (m *Mock) UpdateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolConfig) (*rdsdriver.ElasticPool, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -470,8 +469,12 @@ func (m *Mock) UpdateElasticPool(_ context.Context, cfg rdsdriver.ElasticPoolCon
 //
 //nolint:gocritic // cfg matches the FailoverGroups capability interface signature.
 func (m *Mock) CreateFailoverGroup(
-	_ context.Context, cfg rdsdriver.FailoverGroupConfig,
+	ctx context.Context, cfg rdsdriver.FailoverGroupConfig,
 ) (*rdsdriver.FailoverGroup, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "failover group name is required")
 	}
@@ -500,7 +503,11 @@ func (m *Mock) CreateFailoverGroup(
 }
 
 // GetFailoverGroup returns a single failover group.
-func (m *Mock) GetFailoverGroup(_ context.Context, server, name string) (*rdsdriver.FailoverGroup, error) {
+func (m *Mock) GetFailoverGroup(ctx context.Context, server, name string) (*rdsdriver.FailoverGroup, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -513,7 +520,11 @@ func (m *Mock) GetFailoverGroup(_ context.Context, server, name string) (*rdsdri
 }
 
 // ListFailoverGroups returns all failover groups on a server.
-func (m *Mock) ListFailoverGroups(_ context.Context, server string) ([]rdsdriver.FailoverGroup, error) {
+func (m *Mock) ListFailoverGroups(ctx context.Context, server string) ([]rdsdriver.FailoverGroup, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -535,6 +546,10 @@ func (m *Mock) ListFailoverGroups(_ context.Context, server string) ([]rdsdriver
 
 // DeleteFailoverGroup removes a failover group.
 func (m *Mock) DeleteFailoverGroup(ctx context.Context, server, name string) (err error) {
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/failoverGroups", server, name)
 
@@ -550,7 +565,11 @@ func (m *Mock) DeleteFailoverGroup(ctx context.Context, server, name string) (er
 
 // FailoverFailoverGroup flips the local replication role between Primary and
 // Secondary, modeling a planned failover.
-func (m *Mock) FailoverFailoverGroup(_ context.Context, server, name string) (*rdsdriver.FailoverGroup, error) {
+func (m *Mock) FailoverFailoverGroup(ctx context.Context, server, name string) (*rdsdriver.FailoverGroup, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -596,8 +615,12 @@ func copyFailoverGroup(fg rdsdriver.FailoverGroup) *rdsdriver.FailoverGroup {
 //
 //nolint:gocritic // cfg matches the FailoverGroups capability interface signature.
 func (m *Mock) UpdateFailoverGroup(
-	_ context.Context, cfg rdsdriver.FailoverGroupConfig,
+	ctx context.Context, cfg rdsdriver.FailoverGroupConfig,
 ) (*rdsdriver.FailoverGroup, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -636,7 +659,11 @@ func (m *Mock) UpdateFailoverGroup(
 // ---- Azure AD administrator ----
 
 // SetAADAdmin sets the server's Azure AD administrator (there is at most one).
-func (m *Mock) SetAADAdmin(_ context.Context, cfg rdsdriver.AADAdminConfig) (*rdsdriver.AADAdmin, error) {
+func (m *Mock) SetAADAdmin(ctx context.Context, cfg rdsdriver.AADAdminConfig) (*rdsdriver.AADAdmin, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -661,7 +688,11 @@ func (m *Mock) SetAADAdmin(_ context.Context, cfg rdsdriver.AADAdminConfig) (*rd
 }
 
 // GetAADAdmin returns the server's Azure AD administrator.
-func (m *Mock) GetAADAdmin(_ context.Context, server, _ string) (*rdsdriver.AADAdmin, error) {
+func (m *Mock) GetAADAdmin(ctx context.Context, server, _ string) (*rdsdriver.AADAdmin, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -676,7 +707,11 @@ func (m *Mock) GetAADAdmin(_ context.Context, server, _ string) (*rdsdriver.AADA
 }
 
 // ListAADAdmins returns the server's Azure AD administrator as a list (0 or 1).
-func (m *Mock) ListAADAdmins(_ context.Context, server string) ([]rdsdriver.AADAdmin, error) {
+func (m *Mock) ListAADAdmins(ctx context.Context, server string) ([]rdsdriver.AADAdmin, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -694,6 +729,10 @@ func (m *Mock) ListAADAdmins(_ context.Context, server string) ([]rdsdriver.AADA
 
 // DeleteAADAdmin removes the server's Azure AD administrator.
 func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error) {
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/administrators",
 		server, "ActiveDirectory")
@@ -710,10 +749,42 @@ func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error)
 
 // GetVulnerabilityAssessment returns the setting of a server. It is Disabled:
 // turning it on is not modeled.
-func (m *Mock) GetVulnerabilityAssessment(_ context.Context, server string) (*rdsdriver.VulnerabilityAssessment, error) {
+func (m *Mock) GetVulnerabilityAssessment(ctx context.Context, server string) (*rdsdriver.VulnerabilityAssessment, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	if !m.clusters.Has(server) {
 		return nil, cerrors.New(cerrors.NotFound, "server "+server+" not found")
 	}
 
 	return &rdsdriver.VulnerabilityAssessment{Server: server, State: "Disabled"}, nil
+}
+
+// childrenOf returns the records of store on server, or NotFound when the
+// subscription of the call has no such server.
+func childrenOf[T any](
+	ctx context.Context, m *Mock, store *memstore.Store[T], server string, serverOf func(*T) string,
+) ([]T, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if err := m.requireServer(server); err != nil {
+		return nil, err
+	}
+
+	out := []T{}
+
+	all := store.SortedValues()
+	for i := range all {
+		if serverOf(&all[i]) == server {
+			out = append(out, all[i])
+		}
+	}
+
+	return out, nil
 }

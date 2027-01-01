@@ -82,7 +82,8 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+	if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p",
+		OutputConfig: &assetdriver.OutputConfig{GCSDestination: &assetdriver.GCSDestination{URI: "gs://b/o"}}}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -51,6 +51,7 @@ type repoData struct {
 type Mock struct {
 	mu         sync.RWMutex
 	repos      *memstore.Store[*repoData]
+	settings   *memstore.Store[driver.GCPLocationSettings] // set ones, by location name
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 
@@ -87,9 +88,10 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes: writes,
-		repos:  memstore.New[*repoData](counted),
-		opts:   opts,
+		writes:   writes,
+		repos:    memstore.New[*repoData](counted),
+		settings: memstore.New[driver.GCPLocationSettings](counted),
+		opts:     opts,
 	}
 }
 

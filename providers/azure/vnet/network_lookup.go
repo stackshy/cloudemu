@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var (
@@ -36,10 +37,23 @@ func inGroup(have, want string) bool {
 }
 
 // FindAzureVNet implements driver.AzureNetworkLookup.
-func (m *Mock) FindAzureVNet(_ context.Context, resourceGroup, name string) (*driver.VPCInfo, error) {
+func (m *Mock) FindAzureVNet(ctx context.Context, resourceGroup, name string) (*driver.VPCInfo, error) {
 	return find(m.vpcs, "virtualNetwork", name, func(v *vpcData) bool {
-		return v.Tags[armVNetNameTag] == name && inGroup(v.Tags[armVNetRGTag], resourceGroup)
+		return scope.Lists(ctx, v.Subscription) && v.Tags[armVNetNameTag] == name && inGroup(v.Tags[armVNetRGTag], resourceGroup)
 	}, toVPCInfo)
+}
+
+// FindAzureVNetByID implements driver.AzureNetworkLookup.
+func (m *Mock) FindAzureVNetByID(_ context.Context, id string) (*driver.VPCInfo, error) {
+	if ref, ok := driver.ParseAzureResourceID(id); ok && ref.Child == "" && strings.EqualFold(ref.Type, "virtualNetworks") {
+		if v, found := m.vnetByID(id); found {
+			info := toVPCInfo(v)
+
+			return &info, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", id)
 }
 
 // FindAzureSubnet implements driver.AzureNetworkLookup.
@@ -50,30 +64,32 @@ func (m *Mock) FindAzureSubnet(_ context.Context, vnetID, name string) (*driver.
 }
 
 // FindAzureNSG implements driver.AzureNetworkLookup.
-func (m *Mock) FindAzureNSG(_ context.Context, resourceGroup, name string) (*driver.SecurityGroupInfo, error) {
+func (m *Mock) FindAzureNSG(ctx context.Context, resourceGroup, name string) (*driver.SecurityGroupInfo, error) {
 	return find(m.securityGroups, "networkSecurityGroup", name, func(g *sgData) bool {
-		return g.Tags[tagNSGName] == name && inGroup(g.Tags[tagNSGGroup], resourceGroup)
+		return scope.Lists(ctx, g.Subscription) && g.Tags[tagNSGName] == name && inGroup(g.Tags[tagNSGGroup], resourceGroup)
 	}, toSGInfo)
 }
 
 // FindAzureRouteTable implements driver.AzureNetworkLookup.
-func (m *Mock) FindAzureRouteTable(_ context.Context, resourceGroup, name string) (*driver.RouteTable, error) {
+func (m *Mock) FindAzureRouteTable(ctx context.Context, resourceGroup, name string) (*driver.RouteTable, error) {
 	return find(m.routeTables, "routeTable", name, func(t *routeTableData) bool {
-		return t.Tags[armRouteTableNameTag] == name && inGroup(t.Tags[tagRouteTableGroup], resourceGroup)
+		return scope.Lists(ctx, t.Subscription) && t.Tags[armRouteTableNameTag] == name && inGroup(t.Tags[tagRouteTableGroup], resourceGroup)
 	}, toRouteTableInfo)
 }
 
 // FindAzurePublicIP implements driver.AzureNetworkLookup.
-func (m *Mock) FindAzurePublicIP(_ context.Context, resourceGroup, name string) (*driver.ElasticIP, error) {
+func (m *Mock) FindAzurePublicIP(ctx context.Context, resourceGroup, name string) (*driver.ElasticIP, error) {
 	return find(m.eips, "publicIPAddress", name, func(e *eipData) bool {
-		return e.Tags[tagPublicIPName] == name && (resourceGroup == "" || e.Tags[tagPublicIPGroup] == resourceGroup)
+		return scope.Lists(ctx, e.Subscription) && e.Tags[tagPublicIPName] == name &&
+			(resourceGroup == "" || e.Tags[tagPublicIPGroup] == resourceGroup)
 	}, toEIPInfo)
 }
 
 // FindAzureNATGateway implements driver.AzureNetworkLookup.
-func (m *Mock) FindAzureNATGateway(_ context.Context, resourceGroup, name string) (*driver.NATGateway, error) {
+func (m *Mock) FindAzureNATGateway(ctx context.Context, resourceGroup, name string) (*driver.NATGateway, error) {
 	return find(m.natGateways, "natGateway", name, func(n *natGatewayData) bool {
-		return n.Tags[tagNATGatewayName] == name && (resourceGroup == "" || n.Tags[tagNATGatewayGroup] == resourceGroup)
+		return scope.Lists(ctx, n.Subscription) && n.Tags[tagNATGatewayName] == name &&
+			(resourceGroup == "" || n.Tags[tagNATGatewayGroup] == resourceGroup)
 	}, toNATGatewayInfo)
 }
 

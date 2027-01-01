@@ -40,6 +40,14 @@ GCPRepositoryUpdater replaces the labels of a repository.
 
 - `UpdateRepository`
 
+### GCPSettings
+
+GCPSettings reads and writes the settings of a location.
+
+- `LocationSettings`: LocationSettings returns the settings, empty until they are set.
+- `UpdateProjectConfig`: UpdateProjectConfig writes the platform logs fields of in that mask
+- `UpdateVPCSCConfig`: UpdateVPCSCConfig writes the policy of in that mask names.
+
 ### GCPTagCreator
 
 GCPTagCreator is packages.tags.create, which refuses a tag that exists.

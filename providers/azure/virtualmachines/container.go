@@ -141,6 +141,7 @@ func (*Mock) PurgePhase() int { return scope.PurgePhaseCompute }
 // group that was attached to a VM here keeps its own group and survives,
 // detached.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	ctx = scope.Covering(ctx, in)
 	subscription, resourceGroup := in.Subscription, in.ResourceGroup
 
 	var errs []error

@@ -146,3 +146,7 @@ type FirestoreDocuments interface {
 	// ListOrdered returns one page of a collection in a given order.
 	ListOrdered(ctx context.Context, list FirestoreList) (*FirestoreListResult, error)
 }
+
+// FirestoreReasonNestedArray is the reason of the error for an array directly
+// inside an array.
+const FirestoreReasonNestedArray = "FirestoreNestedArray"

@@ -60,6 +60,8 @@ type Mock struct {
 	resources *memstore.Store[*driver.EventarcResource]
 
 	writes *memstore.Counter // of the whole state, for Generation
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.

@@ -66,6 +66,18 @@ func renderResource(op *opdriver.Operation) (json.RawMessage, error) {
 		runtimesColl:         resource("NotebookRuntime", nbRuntimeJSON),
 		runtimeTemplatesColl: resource("NotebookRuntimeTemplate", nbTemplateJSON),
 	}[path.Base(path.Dir(op.Target))]
+
+	// A setting is one per project or location, so its own name says which it is.
+	// The segment count keeps a resource that shares the name out.
+	const cacheTargetParts, ragTargetParts = 3, 5
+
+	switch parts := strings.Split(op.Target, "/"); {
+	case len(parts) == cacheTargetParts && parts[2] == cacheConfigSeg:
+		render, ok = resource("CacheConfig", cacheConfigJSON), true
+	case len(parts) == ragTargetParts && parts[4] == ragEngineConfigSeg:
+		render, ok = resource("RagEngineConfig", ragEngineConfigJSON), true
+	}
+
 	if !ok {
 		return nil, cerrors.Newf(cerrors.Internal, "operation %s: no message for %s of %s", op.Name, op.Type, op.Target)
 	}

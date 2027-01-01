@@ -35,6 +35,8 @@ type Mock struct {
 	queues *memstore.Store[*driver.Queue]
 	tasks  *memstore.Store[*driver.Task]
 	opts   *config.Options
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
 
 	// queueTombs and taskTombs record when a queue/task name was deleted (or a
 	// task was purged), so the name cannot be reused within the real cloud's
@@ -56,7 +58,7 @@ func New(opts *config.Options) *Mock {
 
 // CreateQueue stores a new queue, RUNNING, with rateLimits/retryConfig defaults.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Queue, error) {
-	name, err := newQueueName(&cfg)
+	name, err := m.newQueueName(&cfg)
 	if err != nil {
 		return nil, err
 	}

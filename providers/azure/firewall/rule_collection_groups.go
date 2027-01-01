@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Real Azure accepts rule collection group and rule collection priorities in
@@ -16,17 +17,23 @@ const (
 	maxRulePriority = 65000
 )
 
+// policySub is the subscription of the call about the policy, see scope.SubscriptionHolding.
+func (m *Mock) policySub(ctx context.Context, rg, policy string) string {
+	return scope.SubscriptionHolding(ctx, m.policies, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(policy))
+}
+
 // groupKey keys a rule collection group under its policy.
-func groupKey(rg, policy, name string) string {
-	return key(rg, policy) + "/" + strings.ToLower(name)
+func groupKey(sub, rg, policy, name string) string {
+	return key(sub, rg, policy) + "/" + strings.ToLower(name)
 }
 
 // CreateOrUpdateRuleCollectionGroup stores g under the policy as a full
 // replace.
 func (m *Mock) CreateOrUpdateRuleCollectionGroup(
-	_ context.Context, rg, policy, name string, g driver.RuleCollectionGroup,
+	ctx context.Context, rg, policy, name string, g driver.RuleCollectionGroup,
 ) (*driver.RuleCollectionGroup, bool, error) {
-	if _, ok := m.policies.Get(key(rg, policy)); !ok {
+	sub := m.policySub(ctx, rg, policy)
+	if _, ok := m.policies.Get(key(sub, rg, policy)); !ok {
 		return nil, false, cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", policy)
 	}
 
@@ -34,7 +41,7 @@ func (m *Mock) CreateOrUpdateRuleCollectionGroup(
 		return nil, false, err
 	}
 
-	k := groupKey(rg, policy, name)
+	k := groupKey(sub, rg, policy, name)
 	_, existed := m.groups.Get(k)
 
 	stored := cloneGroup(g)
@@ -129,8 +136,9 @@ func validateCollectionRuleTypes(name string, obj map[string]any) error {
 }
 
 // GetRuleCollectionGroup returns one group of a policy.
-func (m *Mock) GetRuleCollectionGroup(_ context.Context, rg, policy, name string) (*driver.RuleCollectionGroup, error) {
-	g, ok := m.groups.Get(groupKey(rg, policy, name))
+func (m *Mock) GetRuleCollectionGroup(ctx context.Context, rg, policy, name string) (*driver.RuleCollectionGroup, error) {
+	sub := m.policySub(ctx, rg, policy)
+	g, ok := m.groups.Get(groupKey(sub, rg, policy, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "rule collection group %q not found", name)
 	}
@@ -142,9 +150,10 @@ func (m *Mock) GetRuleCollectionGroup(_ context.Context, rg, policy, name string
 
 // DeleteRuleCollectionGroup removes one group of a policy.
 func (m *Mock) DeleteRuleCollectionGroup(ctx context.Context, rg, policy, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies/ruleCollectionGroups", policy, name)
+	sub := m.policySub(ctx, rg, policy)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/firewallPolicies/ruleCollectionGroups", policy, name)
 
-	if !m.groups.Delete(groupKey(rg, policy, name)) {
+	if !m.groups.Delete(groupKey(sub, rg, policy, name)) {
 		return cerrors.Newf(cerrors.NotFound, "rule collection group %q not found", name)
 	}
 
@@ -152,12 +161,13 @@ func (m *Mock) DeleteRuleCollectionGroup(ctx context.Context, rg, policy, name s
 }
 
 // ListRuleCollectionGroups returns a policy's groups sorted by name.
-func (m *Mock) ListRuleCollectionGroups(_ context.Context, rg, policy string) ([]driver.RuleCollectionGroup, error) {
-	if _, ok := m.policies.Get(key(rg, policy)); !ok {
+func (m *Mock) ListRuleCollectionGroups(ctx context.Context, rg, policy string) ([]driver.RuleCollectionGroup, error) {
+	sub := m.policySub(ctx, rg, policy)
+	if _, ok := m.policies.Get(key(sub, rg, policy)); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", policy)
 	}
 
-	prefix := key(rg, policy) + "/"
+	prefix := key(sub, rg, policy) + "/"
 	out := []driver.RuleCollectionGroup{}
 
 	keys := m.groups.Keys()
@@ -173,8 +183,8 @@ func (m *Mock) ListRuleCollectionGroups(_ context.Context, rg, policy string) ([
 }
 
 // dropGroups removes every rule collection group of a deleted policy.
-func (m *Mock) dropGroups(rg, policy string) {
-	prefix := key(rg, policy) + "/"
+func (m *Mock) dropGroups(sub, rg, policy string) {
+	prefix := key(sub, rg, policy) + "/"
 
 	for _, k := range m.groups.Keys() {
 		if strings.HasPrefix(k, prefix) {

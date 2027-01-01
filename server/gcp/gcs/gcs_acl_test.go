@@ -46,7 +46,8 @@ func TestGCSBucketACLLifecycle(t *testing.T) {
 		t.Fatalf("ACL.List: %v", err)
 	}
 
-	if !hasRule(rules, "project-owners-123456789012", storage.RoleOwner) {
+	owners := projectOwners(t, ctx, bkt)
+	if !hasRule(rules, owners, storage.RoleOwner) {
 		t.Errorf("new bucket ACL missing project-owners OWNER: %+v", rules)
 	}
 
@@ -321,7 +322,7 @@ func TestGCSACLRESTUpdatePatch(t *testing.T) {
 		t.Errorf("patch of a missing entity with no role = %d, want 400", code)
 	}
 
-	if code, _ = do(http.MethodGet, "/b/rest-acl/defaultObjectAcl/project-owners-123456789012", ""); code != http.StatusOK {
+	if code, _ = do(http.MethodGet, "/b/rest-acl/defaultObjectAcl/project-owners-"+cloudP.ResourceManager.NumberForID("p"), ""); code != http.StatusOK {
 		t.Errorf("get default object ACL entry = %d, want 200", code)
 	}
 

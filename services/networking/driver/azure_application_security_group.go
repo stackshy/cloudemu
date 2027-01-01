@@ -16,6 +16,9 @@ type AzureApplicationSecurityGroup struct {
 	ResourceGroup string
 	Location      string
 	Tags          map[string]string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureApplicationSecurityGroups is the Azure-only application-security-group

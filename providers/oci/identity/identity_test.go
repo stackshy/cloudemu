@@ -290,8 +290,23 @@ func TestMembershipLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, byOtherGroup)
 
-	// Deleting the user cascades to its memberships.
+	// Neither side can go while the membership exists.
+	for _, del := range []func() error{
+		func() error { return m.DeleteOCIUser(ctx, user.ID) },
+		func() error { return m.DeleteOCIGroup(ctx, group.ID) },
+		func() error { return m.DeleteUser(ctx, user.Name) },
+		func() error { return m.DeleteGroup(ctx, group.Name) },
+	} {
+		assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(del()))
+	}
+
+	byUser, err = m.ListOCIGroupMemberships(ctx, tenancy, user.ID, "")
+	require.NoError(t, err)
+	assert.Len(t, byUser, 1, "a refused delete keeps the membership")
+
+	require.NoError(t, m.DeleteOCIGroupMembership(ctx, mem.ID))
 	require.NoError(t, m.DeleteOCIUser(ctx, user.ID))
+	require.NoError(t, m.DeleteOCIGroup(ctx, group.ID))
 
 	remaining, err := m.ListOCIGroupMemberships(ctx, tenancy, "", "")
 	require.NoError(t, err)

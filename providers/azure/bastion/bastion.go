@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/bastion/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the Bastion host store.
@@ -64,8 +65,8 @@ func New(opts *config.Options) *Mock {
 // the key is lower-cased to resolve differently-cased GET/DELETE requests to the
 // same resource and keep a re-PUT an in-place update rather than a duplicate.
 // Only the map key is normalized; the stored body preserves the original casing.
-func key(rg, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(name)
+func key(sub, rg, name string) string {
+	return scope.ARMKey(sub, strings.ToLower(rg)+"/"+strings.ToLower(name))
 }
 
 // bastionDNSName derives the stable, deterministic dnsName for a host from its
@@ -75,14 +76,20 @@ func bastionDNSName(seed string) string {
 	return dnsNamePrefix + idgen.SyntheticGUID(seed) + dnsNameSuffix
 }
 
+// sub is the subscription of the call about (rg, name), see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, rg, name string) string {
+	return scope.SubscriptionHolding(ctx, m.hosts, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(name))
+}
+
 // CreateOrUpdateBastionHost stores host as a full replace and reports whether it
 // did not previously exist. It injects the sku/scaleUnits defaults and, on first
 // create, a stable dnsName that is preserved unchanged across later updates.
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreateOrUpdateBastionHost(
-	_ context.Context, rg, name string, host driver.BastionHost,
+	ctx context.Context, rg, name string, host driver.BastionHost,
 ) (*driver.BastionHost, bool, error) {
+	sub := m.sub(ctx, rg, name)
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "bastion host name is required")
 	}
@@ -90,6 +97,7 @@ func (m *Mock) CreateOrUpdateBastionHost(
 	stored := cloneHost(host)
 	stored.Name = name
 	stored.ResourceGroup = rg
+	stored.Subscription = sub
 
 	sku, err := canonicalSKU(stored.SKUName)
 	if err != nil {
@@ -108,16 +116,16 @@ func (m *Mock) CreateOrUpdateBastionHost(
 		return nil, false, err
 	}
 
-	existing, existed := m.hosts.Get(key(rg, name))
+	existing, existed := m.hosts.Get(key(sub, rg, name))
 
 	switch {
 	case existed && existing.DNSName != "":
 		stored.DNSName = existing.DNSName
 	case stored.DNSName == "":
-		stored.DNSName = bastionDNSName(key(rg, name))
+		stored.DNSName = bastionDNSName(key(sub, rg, name))
 	}
 
-	m.hosts.Set(key(rg, name), stored)
+	m.hosts.Set(key(sub, rg, name), stored)
 
 	out := cloneHost(stored)
 
@@ -241,8 +249,9 @@ func checkSubnets(configs []driver.BastionHostIPConfig) error {
 }
 
 // GetBastionHost returns the stored host.
-func (m *Mock) GetBastionHost(_ context.Context, rg, name string) (*driver.BastionHost, error) {
-	host, ok := m.hosts.Get(key(rg, name))
+func (m *Mock) GetBastionHost(ctx context.Context, rg, name string) (*driver.BastionHost, error) {
+	sub := m.sub(ctx, rg, name)
+	host, ok := m.hosts.Get(key(sub, rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bastion host %q not found", name)
 	}
@@ -256,11 +265,12 @@ func (m *Mock) GetBastionHost(_ context.Context, rg, name string) (*driver.Basti
 // without revalidating unchanged settings. A nil tags map leaves existing tags
 // untouched; a non-nil map (including empty) replaces them wholesale.
 func (m *Mock) UpdateBastionHostTags(
-	_ context.Context, rg, name string, tags map[string]string,
+	ctx context.Context, rg, name string, tags map[string]string,
 ) (*driver.BastionHost, error) {
+	sub := m.sub(ctx, rg, name)
 	var out driver.BastionHost
 
-	found, err := m.hosts.Mutate(key(rg, name), func(h *driver.BastionHost) error {
+	found, err := m.hosts.Mutate(key(sub, rg, name), func(h *driver.BastionHost) error {
 		if tags != nil {
 			h.Tags = cloneStringMap(tags)
 		}
@@ -282,9 +292,10 @@ func (m *Mock) UpdateBastionHostTags(
 
 // DeleteBastionHost removes the stored host.
 func (m *Mock) DeleteBastionHost(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/bastionHosts", name)
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/bastionHosts", name)
 
-	if !m.hosts.Delete(key(rg, name)) {
+	if !m.hosts.Delete(key(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "bastion host %q not found", name)
 	}
 
@@ -293,13 +304,13 @@ func (m *Mock) DeleteBastionHost(ctx context.Context, rg, name string) (err erro
 
 // ListBastionHosts returns the hosts in rg, or all when rg is empty
 // (subscription-wide list).
-func (m *Mock) ListBastionHosts(_ context.Context, rg string) ([]driver.BastionHost, error) {
+func (m *Mock) ListBastionHosts(ctx context.Context, rg string) ([]driver.BastionHost, error) {
 	all := m.hosts.SortedValues()
 
 	out := make([]driver.BastionHost, 0, len(all))
 
 	for i := range all {
-		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) {
+		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) || !scope.Lists(ctx, all[i].Subscription) {
 			continue
 		}
 

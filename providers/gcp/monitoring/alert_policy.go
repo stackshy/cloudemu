@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/protoduration"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -67,6 +68,26 @@ func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error
 	}
 
 	return m.checkPolicyChannelsLocked(parent, strList(doc, fieldChannels))
+}
+
+// channelsByProjectID rewrites the channels of an alert policy that name their
+// project by number. It runs before gcpMu is taken: the lookup asks Resource
+// Manager.
+func (m *Mock) channelsByProjectID(kind, parent string, doc map[string]any) {
+	channels := list(doc, fieldChannels)
+	if kind != driver.GCPAlertPolicies || len(channels) == 0 {
+		return
+	}
+
+	refs := slices.Clone(channels)
+
+	for i, c := range refs {
+		if ref, ok := c.(string); ok && !strings.HasPrefix(ref, parent+"/") {
+			refs[i] = scope.ByProjectID(ref, m.projectID)
+		}
+	}
+
+	doc[fieldChannels] = refs
 }
 
 // checkAlertStrategy validates the durations of a policy's alert strategy.

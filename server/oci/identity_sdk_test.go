@@ -273,6 +273,13 @@ func TestIdentitySDKPrincipalsRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "on call", *gotGroup.Description)
 
+	// A user in a group and a group with a member cannot be deleted.
+	_, err = iam.DeleteUser(ctx, identity.DeleteUserRequest{UserId: user.Id, RequestMetadata: sdkMeta})
+	assertServiceError(t, err, http.StatusConflict, "IncorrectState")
+
+	_, err = iam.DeleteGroup(ctx, identity.DeleteGroupRequest{GroupId: group.Id, RequestMetadata: sdkMeta})
+	assertServiceError(t, err, http.StatusConflict, "IncorrectState")
+
 	_, err = iam.RemoveUserFromGroup(ctx, identity.RemoveUserFromGroupRequest{
 		UserGroupMembershipId: membership.Id, RequestMetadata: sdkMeta,
 	})
