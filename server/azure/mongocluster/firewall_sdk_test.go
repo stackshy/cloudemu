@@ -207,4 +207,14 @@ func TestSDKRestoreSourceMustBeAMongoClusterID(t *testing.T) {
 	if respErr.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status %d, want %d", respErr.StatusCode, http.StatusBadRequest)
 	}
+
+	if respErr.ErrorCode != "InvalidParameter" {
+		t.Fatalf("code %q, want InvalidParameter", respErr.ErrorCode)
+	}
+
+	if _, err := clusters.Get(ctx, "rg1", "rs1", nil); err == nil {
+		t.Fatal("a refused restore must not create the cluster")
+	} else if !errors.As(err, &respErr) || respErr.ErrorCode != "ResourceNotFound" {
+		t.Fatalf("get after a refused restore: error %v, want code ResourceNotFound", err)
+	}
 }
