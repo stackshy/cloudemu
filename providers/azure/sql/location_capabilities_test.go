@@ -28,6 +28,9 @@ func TestGetLocationCapabilitiesCatalog(t *testing.T) {
 	generalPurpose := requireEdition(t, got, "GeneralPurpose")
 	assertEqual(t, true, generalPurpose.ZoneRedundant)
 
+	premium := requireEdition(t, got, "Premium")
+	assertEqual(t, true, premium.ZoneRedundant)
+
 	objective := requireObjective(t, got, "GeneralPurpose", "GP_Gen5_4")
 	assertEqual(t, "Available", objective.Status)
 	assertEqual(t, "Provisioned", objective.ComputeModel)
@@ -51,17 +54,24 @@ func TestGetLocationCapabilitiesCatalog(t *testing.T) {
 		assertEqual(t, capacity, objective.SKU.Capacity)
 		assertEqual(t, "GP_S_Gen5", objective.SKU.Name)
 		assertEqual(t, "Serverless", objective.ComputeModel)
-		assertEqual(t, false, objective.ZoneRedundant)
+		assertEqual(t, true, objective.ZoneRedundant)
 	}
 
 	for _, capacity := range []int{2, 4, 8, 16, 32} {
 		bc := requireObjective(t, got, "BusinessCritical", fmt.Sprintf("BC_Gen5_%d", capacity))
 		assertEqual(t, "BusinessCritical", bc.SKU.Tier)
 		assertEqual(t, capacity, bc.SKU.Capacity)
+		assertEqual(t, true, bc.ZoneRedundant)
 
 		hs := requireObjective(t, got, "Hyperscale", fmt.Sprintf("HS_Gen5_%d", capacity))
 		assertEqual(t, "Hyperscale", hs.SKU.Tier)
 		assertEqual(t, capacity, hs.SKU.Capacity)
+		assertEqual(t, true, hs.ZoneRedundant)
+	}
+
+	for _, capacity := range []int{1, 2, 4, 6, 11, 15} {
+		premium := requireObjective(t, got, "Premium", fmt.Sprintf("P%d", capacity))
+		assertEqual(t, true, premium.ZoneRedundant)
 	}
 }
 
@@ -71,20 +81,23 @@ func TestGetLocationCapabilitiesDTUEditions(t *testing.T) {
 	requireNoError(t, err)
 
 	tests := []struct {
-		edition   string
-		objective string
-		dtu       int
+		edition       string
+		objective     string
+		dtu           int
+		zoneRedundant bool
 	}{
-		{edition: "Basic", objective: "Basic", dtu: 5},
-		{edition: "Standard", objective: "S0", dtu: 10},
-		{edition: "Standard", objective: "S12", dtu: 1600},
-		{edition: "Premium", objective: "P1", dtu: 125},
-		{edition: "Premium", objective: "P15", dtu: 4000},
+		{edition: "Basic", objective: "Basic", dtu: 5, zoneRedundant: false},
+		{edition: "Standard", objective: "S0", dtu: 10, zoneRedundant: false},
+		{edition: "Standard", objective: "S9", dtu: 1600, zoneRedundant: false},
+		{edition: "Standard", objective: "S12", dtu: 3000, zoneRedundant: false},
+		{edition: "Premium", objective: "P1", dtu: 125, zoneRedundant: true},
+		{edition: "Premium", objective: "P11", dtu: 1750, zoneRedundant: true},
+		{edition: "Premium", objective: "P15", dtu: 4000, zoneRedundant: true},
 	}
 
 	for _, tc := range tests {
 		edition := requireEdition(t, got, tc.edition)
-		assertEqual(t, false, edition.ZoneRedundant)
+		assertEqual(t, tc.zoneRedundant, edition.ZoneRedundant)
 
 		objective := requireObjective(t, got, tc.edition, tc.objective)
 		assertEqual(t, float64(tc.dtu), objective.PerformanceLevel.Value)
@@ -92,6 +105,26 @@ func TestGetLocationCapabilitiesDTUEditions(t *testing.T) {
 		assertEqual(t, tc.objective, objective.SKU.Name)
 		assertEqual(t, tc.dtu, objective.SKU.Capacity)
 		assertEqual(t, "", objective.SKU.Family)
+		assertEqual(t, tc.zoneRedundant, objective.ZoneRedundant)
+	}
+}
+
+func TestGetLocationCapabilitiesZoneRedundancyByRegion(t *testing.T) {
+	capabilities := newTestMock()
+	ctx := context.Background()
+
+	withoutZones, err := capabilities.GetLocationCapabilities(ctx, "westus")
+	requireNoError(t, err)
+
+	for _, editionName := range []string{
+		"Basic", "Standard", "Premium", "GeneralPurpose", "BusinessCritical", "Hyperscale",
+	} {
+		edition := requireEdition(t, withoutZones, editionName)
+		assertEqual(t, false, edition.ZoneRedundant)
+
+		for i := range edition.SupportedServiceLevelObjectives {
+			assertEqual(t, false, edition.SupportedServiceLevelObjectives[i].ZoneRedundant)
+		}
 	}
 }
 
@@ -127,9 +160,14 @@ func TestGetLocationCapabilitiesLocationHandling(t *testing.T) {
 		t.Fatalf("empty location: got %v, want InvalidArgument", err)
 	}
 
-	got, err := capabilities.GetLocationCapabilities(ctx, "marswest")
+	if _, err := capabilities.GetLocationCapabilities(ctx, "marswest"); !cerrors.IsInvalidArgument(err) ||
+		cerrors.ReasonOf(err) != reasonInvalidLocation {
+		t.Fatalf("invalid location: got %v, want InvalidArgument with reason InvalidLocation", err)
+	}
+
+	got, err := capabilities.GetLocationCapabilities(ctx, "East US")
 	requireNoError(t, err)
-	assertEqual(t, "marswest", got.Name)
+	assertEqual(t, "eastus", got.Name)
 	requireObjective(t, got, "GeneralPurpose", "GP_Gen5_4")
 }
 

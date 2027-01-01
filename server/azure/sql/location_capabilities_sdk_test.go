@@ -2,8 +2,11 @@ package sql_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 )
@@ -97,5 +100,22 @@ search:
 		got.Database.Properties.CurrentServiceObjectiveName == nil ||
 		*got.Database.Properties.CurrentServiceObjectiveName != "GP_Gen5_4" {
 		t.Fatalf("database properties = %+v", got.Database.Properties)
+	}
+}
+
+func TestSDKAzureSQLLocationCapabilitiesRejectInvalidLocation(t *testing.T) {
+	ctx := context.Background()
+	capabilities := newFactory(t).NewCapabilitiesClient()
+
+	_, err := capabilities.ListByLocation(ctx, "marswest", nil)
+
+	var responseErr *azcore.ResponseError
+	if !errors.As(err, &responseErr) {
+		t.Fatalf("ListByLocation: got %T %v, want *azcore.ResponseError", err, err)
+	}
+
+	if responseErr.StatusCode != http.StatusBadRequest || responseErr.ErrorCode != "InvalidLocation" {
+		t.Fatalf("ListByLocation: got HTTP %d %q, want 400 InvalidLocation",
+			responseErr.StatusCode, responseErr.ErrorCode)
 	}
 }

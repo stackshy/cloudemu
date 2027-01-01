@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -17,12 +19,17 @@ const locationCapabilitiesPath = "/subscriptions/sub-1/providers/Microsoft.Sql/l
 type locationCapabilitiesDriver struct {
 	rdsdriver.RelationalDB
 	requestedLocation string
+	err               error
 }
 
 func (d *locationCapabilitiesDriver) GetLocationCapabilities(
 	_ context.Context, location string,
 ) (*rdsdriver.LocationCapability, error) {
 	d.requestedLocation = location
+	if d.err != nil {
+		return nil, d.err
+	}
+
 	return testLocationCapabilities(), nil
 }
 
@@ -185,6 +192,28 @@ func TestServeLocationCapabilitiesMethodNotAllowed(t *testing.T) {
 
 	if !strings.Contains(rec.Body.String(), "MethodNotAllowed") {
 		t.Fatalf("body = %s, want MethodNotAllowed", rec.Body.String())
+	}
+}
+
+func TestServeLocationCapabilitiesInvalidLocation(t *testing.T) {
+	driver := &locationCapabilitiesDriver{err: cerrors.NewReason(cerrors.InvalidArgument,
+		azurearm.ReasonInvalidLocation, "An invalid location was specified.")}
+	handler := New(driver)
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/subscriptions/sub-1/providers/Microsoft.Sql/locations/marswest/capabilities",
+		nil,
+	)
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+
+	if !strings.Contains(rec.Body.String(), `"code":"InvalidLocation"`) {
+		t.Fatalf("body = %s, want InvalidLocation", rec.Body.String())
 	}
 }
 

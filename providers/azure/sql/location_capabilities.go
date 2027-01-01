@@ -3,9 +3,11 @@ package sql
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const (
@@ -19,19 +21,28 @@ const (
 
 	performanceUnitDTU    = "DTU"
 	performanceUnitVCores = "VCores"
+
+	reasonInvalidLocation = "InvalidLocation"
 )
 
 // GetLocationCapabilities returns the Microsoft.Sql editions and service
-// objectives the mock offers in location. The mock does not region-gate the
-// catalog: every non-empty location receives the same deterministic catalog
-// with the requested location echoed in Name. Each call returns a fresh value
-// so callers can safely mutate their result.
+// objectives the mock offers in a recognized Azure location. Region support
+// for zone redundancy follows Azure's public availability-zone region list.
+// Each call returns a fresh value so callers can safely mutate their result.
 func (*Mock) GetLocationCapabilities(
 	_ context.Context, location string,
 ) (*rdsdriver.LocationCapability, error) {
-	if location == "" {
+	if strings.TrimSpace(location) == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "location is required")
 	}
+
+	if !subdriver.IsRegion(location) {
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidLocation,
+			"An invalid location was specified.")
+	}
+
+	location = subdriver.CanonicalLocation(location)
+	zoneRedundant := supportsZoneRedundancy(location)
 
 	return &rdsdriver.LocationCapability{
 		Name:   location,
@@ -40,10 +51,10 @@ func (*Mock) GetLocationCapabilities(
 			Name:   "12.0",
 			Status: capabilityStatusDefault,
 			SupportedEditions: []rdsdriver.EditionCapability{
-				newEditionCapability("Basic", false, dtuObjectives("Basic",
+				newEditionCapability("Basic", false, dtuObjectives("Basic", false,
 					dtuCapacity{name: "Basic", value: 5},
 				)),
-				newEditionCapability("Standard", false, dtuObjectives("Standard",
+				newEditionCapability("Standard", false, dtuObjectives("Standard", false,
 					dtuCapacity{name: "S0", value: 10},
 					dtuCapacity{name: "S1", value: 20},
 					dtuCapacity{name: "S2", value: 50},
@@ -51,29 +62,30 @@ func (*Mock) GetLocationCapabilities(
 					dtuCapacity{name: "S4", value: 200},
 					dtuCapacity{name: "S6", value: 400},
 					dtuCapacity{name: "S7", value: 800},
-					dtuCapacity{name: "S12", value: 1600},
+					dtuCapacity{name: "S9", value: 1600},
+					dtuCapacity{name: "S12", value: 3000},
 				)),
-				newEditionCapability("Premium", false, dtuObjectives("Premium",
+				newEditionCapability("Premium", zoneRedundant, dtuObjectives("Premium", zoneRedundant,
 					dtuCapacity{name: "P1", value: 125},
 					dtuCapacity{name: "P2", value: 250},
 					dtuCapacity{name: "P4", value: 500},
 					dtuCapacity{name: "P6", value: 1000},
-					dtuCapacity{name: "P8", value: 2000},
+					dtuCapacity{name: "P11", value: 1750},
 					dtuCapacity{name: "P15", value: 4000},
 				)),
-				newEditionCapability("GeneralPurpose", true, append(
+				newEditionCapability("GeneralPurpose", zoneRedundant, append(
 					vCoreObjectives("GP_Gen5", "GeneralPurpose",
-						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, true),
+						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, zoneRedundant),
 					vCoreObjectives("GP_S_Gen5", "GeneralPurpose",
-						[]int{1, 2, 4, 8, 16, 32}, computeModelServerless, false)...,
+						[]int{1, 2, 4, 8, 16, 32}, computeModelServerless, zoneRedundant)...,
 				)),
-				newEditionCapability("BusinessCritical", true,
+				newEditionCapability("BusinessCritical", zoneRedundant,
 					vCoreObjectives("BC_Gen5", "BusinessCritical",
-						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, true),
+						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, zoneRedundant),
 				),
-				newEditionCapability("Hyperscale", true,
+				newEditionCapability("Hyperscale", zoneRedundant,
 					vCoreObjectives("HS_Gen5", "Hyperscale",
-						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, true),
+						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, zoneRedundant),
 				),
 			},
 		}},
@@ -96,7 +108,9 @@ func newEditionCapability(
 	}
 }
 
-func dtuObjectives(tier string, capacities ...dtuCapacity) []rdsdriver.ServiceObjectiveCapability {
+func dtuObjectives(
+	tier string, zoneRedundant bool, capacities ...dtuCapacity,
+) []rdsdriver.ServiceObjectiveCapability {
 	objectives := make([]rdsdriver.ServiceObjectiveCapability, 0, len(capacities))
 
 	for _, capacity := range capacities {
@@ -112,6 +126,7 @@ func dtuObjectives(tier string, capacities ...dtuCapacity) []rdsdriver.ServiceOb
 				Tier:     tier,
 				Capacity: capacity.value,
 			},
+			ZoneRedundant: zoneRedundant,
 		})
 	}
 
@@ -146,4 +161,63 @@ func vCoreObjectives(
 	}
 
 	return objectives
+}
+
+// Azure SQL supports zone redundancy for Premium, Business Critical, General
+// Purpose (provisioned and serverless), and Hyperscale in public regions with
+// availability zones:
+// https://learn.microsoft.com/en-us/azure/azure-sql/database/high-availability-sla-local-zone-redundancy?view=azuresql
+// https://learn.microsoft.com/en-us/azure/reliability/regions-list
+//
+//nolint:gochecknoglobals // immutable static catalog of public Azure regions
+var zoneRedundantRegions = map[string]struct{}{
+	"australiaeast":      {},
+	"austriaeast":        {},
+	"belgiumcentral":     {},
+	"brazilsouth":        {},
+	"canadacentral":      {},
+	"centralindia":       {},
+	"centralus":          {},
+	"chilecentral":       {},
+	"denmarkeast":        {},
+	"eastasia":           {},
+	"eastus":             {},
+	"eastus2":            {},
+	"francecentral":      {},
+	"germanywestcentral": {},
+	"indiasouthcentral":  {},
+	"indonesiacentral":   {},
+	"israelcentral":      {},
+	"italynorth":         {},
+	"japaneast":          {},
+	"japanwest":          {},
+	"koreacentral":       {},
+	"malaysiawest":       {},
+	"mexicocentral":      {},
+	"newzealandnorth":    {},
+	"northcentralus":     {},
+	"northeurope":        {},
+	"norwayeast":         {},
+	"polandcentral":      {},
+	"qatarcentral":       {},
+	"saudiarabiaeast":    {},
+	"southafricanorth":   {},
+	"southcentralus":     {},
+	"southeastasia":      {},
+	"southeastasia3":     {},
+	"spaincentral":       {},
+	"swedencentral":      {},
+	"switzerlandnorth":   {},
+	"taiwannorth":        {},
+	"uaenorth":           {},
+	"uksouth":            {},
+	"westeurope":         {},
+	"westus2":            {},
+	"westus3":            {},
+}
+
+func supportsZoneRedundancy(location string) bool {
+	_, ok := zoneRedundantRegions[location]
+
+	return ok
 }
