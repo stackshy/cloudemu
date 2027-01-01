@@ -12,7 +12,8 @@ import (
 // createOrUpdateZone handles PUT .../privateDnsZones/{zone}. The whole zone
 // arrives in one body and fully REPLACES the stored state (ARM CreateOrUpdate).
 // PrivateZones.CreateOrUpdate is an LRO; returning the fully-provisioned body
-// completes the poller on the first response: 201 on create, 200 on update.
+// completes the poller on the first response: 201 on create, 200 on update. With
+// If-None-Match: * it only creates.
 func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body zoneJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
@@ -20,6 +21,18 @@ func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	zone := pddriver.PrivateZone{Location: defaultLocation, Tags: body.Tags}
+
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		stored, err := h.pdns.CreatePrivateZoneIfAbsent(r.Context(), rp.ResourceGroup, rp.ResourceName, zone)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusCreated, toZoneJSON(rp, stored))
+
+		return
+	}
 
 	stored, created, err := h.pdns.CreateOrUpdatePrivateZone(r.Context(), rp.ResourceGroup, rp.ResourceName, zone)
 	if err != nil {

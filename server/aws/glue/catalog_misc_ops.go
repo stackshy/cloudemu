@@ -2,6 +2,7 @@ package glue
 
 import (
 	"context"
+	"maps"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -175,10 +176,18 @@ type connectionJSON struct {
 	LastUpdatedTime      *float64          `json:"LastUpdatedTime,omitempty"`
 }
 
-func connToWire(c *driver.Connection) connectionJSON {
+// connToWire renders a connection. With hidePassword it leaves out the PASSWORD
+// property, on a copy so that the caller's connection keeps it.
+func connToWire(c *driver.Connection, hidePassword bool) connectionJSON {
+	props := c.ConnectionProperties
+	if hidePassword {
+		props = maps.Clone(props)
+		delete(props, "PASSWORD")
+	}
+
 	return connectionJSON{
 		Name: c.Name, Description: c.Description, ConnectionType: c.ConnectionType,
-		MatchCriteria: c.MatchCriteria, ConnectionProperties: c.ConnectionProperties,
+		MatchCriteria: c.MatchCriteria, ConnectionProperties: props,
 		CreationTime: epochOrNil(c.CreationTime), LastUpdatedTime: epochOrNil(c.LastUpdatedTime),
 	}
 }
@@ -207,8 +216,9 @@ func (h *Handler) createConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 type getConnectionRequest struct {
-	CatalogID string `json:"CatalogId"`
-	Name      string `json:"Name"`
+	CatalogID    string `json:"CatalogId"`
+	Name         string `json:"Name"`
+	HidePassword bool   `json:"HidePassword"`
 }
 
 type getConnectionResponse struct {
@@ -222,7 +232,7 @@ func (h *Handler) getConnection(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		return getConnectionResponse{Connection: connToWire(c)}, nil
+		return getConnectionResponse{Connection: connToWire(c, req.HidePassword)}, nil
 	})
 }
 
@@ -254,9 +264,10 @@ func (h *Handler) deleteConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 type getConnectionsRequest struct {
-	CatalogID  string `json:"CatalogId"`
-	NextToken  string `json:"NextToken"`
-	MaxResults int32  `json:"MaxResults"`
+	CatalogID    string `json:"CatalogId"`
+	HidePassword bool   `json:"HidePassword"`
+	NextToken    string `json:"NextToken"`
+	MaxResults   int32  `json:"MaxResults"`
 }
 
 type getConnectionsResponse struct {
@@ -275,7 +286,7 @@ func (h *Handler) getConnections(w http.ResponseWriter, r *http.Request) {
 
 		out := make([]connectionJSON, 0, len(conns))
 		for i := range conns {
-			out = append(out, connToWire(&conns[i]))
+			out = append(out, connToWire(&conns[i], req.HidePassword))
 		}
 
 		return getConnectionsResponse{ConnectionList: out, NextToken: next}, nil

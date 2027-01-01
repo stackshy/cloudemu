@@ -1970,6 +1970,16 @@ func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[str
 		if tags != nil {
 			kp.Tags = copyTags(tags)
 		}
+
+		// An unscoped update is a write like the scoped one: re-derive the
+		// publicKey tag from the stored key in the same step, so readers
+		// preferring the tag never return key material this write replaced
+		// or a tag set that dropped it. The scoped create-or-replace calls
+		// here under keyPairMu with its effective tags already carrying
+		// the key; the resync records the same value.
+		if publicKey != nil || tags != nil {
+			syncPublicKeyTag(kp)
+		}
 	})
 }
 

@@ -30,11 +30,14 @@ cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/gcp
+cmd/cloudemu:TestHelpAndUnknownOptionsChangeNothing
 cmd/cloudemu:TestHelpIsNoError
+cmd/cloudemu:TestHelpPrintsTheUsage
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistGRPCWritesAreSaved/P17
 cmd/cloudemu:TestPollTCP
@@ -511,6 +514,8 @@ cmd/cloudemu:TestServeWireErrors/x17/gcp-oneplatform/shape
 cmd/cloudemu:TestServeWorkers/gcp/pubsub/push-after-reset
 cmd/cloudemu:TestServeWorkers/serve/cloudlogging-under-lock
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
+cmd/cloudemu:TestSnapshotRefusesHomeWithoutValue
+cmd/cloudemu:TestSnapshotRefusesUnknownOptions
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd

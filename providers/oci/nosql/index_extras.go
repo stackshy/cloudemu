@@ -3,7 +3,6 @@ package nosql
 import (
 	"context"
 	"sort"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -63,8 +62,14 @@ func (m *Mock) GetOCIIndex(_ context.Context, compartmentID, nameOrID, indexName
 }
 
 // ListOCIIndexes returns a table's indexes ordered by name. A non-empty
-// indexName narrows the listing, as OCI's name query parameter does.
+// indexName is a shell-glob pattern that narrows the listing, as OCI's name
+// query parameter does.
 func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexName string) ([]driver.OCIIndex, error) {
+	matches, err := nameMatcher(indexName)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -76,7 +81,7 @@ func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexN
 	out := make([]driver.OCIIndex, 0, len(t.Indexes))
 
 	for _, idx := range t.Indexes {
-		if indexName != "" && !strings.EqualFold(idx.Name, indexName) {
+		if !matches(idx.Name) {
 			continue
 		}
 

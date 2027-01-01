@@ -37,7 +37,7 @@ func TestCreateInstanceUsesEngineForPostgres(t *testing.T) {
 	ctx := context.Background()
 
 	inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-		ID: "pg1", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret", DBName: "app",
+		ID: "pg1", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret-pw", DBName: "app",
 	})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)
@@ -318,7 +318,7 @@ func TestRestoreInstanceFromSnapshotProvisions(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-		ID: "src", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "pw",
+		ID: "src", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret-pw",
 	}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestRestoreInstanceFromSnapshotProvisions(t *testing.T) {
 	}
 
 	last := lastProvision(t, eng, "restored")
-	if last.Username != "admin" || last.Password != "pw" {
+	if last.Username != "admin" || last.Password != "secret-pw" {
 		t.Fatalf("restore did not inherit source credentials: %+v", last)
 	}
 }
@@ -352,7 +352,7 @@ func TestModifyInstanceRotatesPassword(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-		ID: "pg", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "old",
+		ID: "pg", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "old-password",
 	}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}

@@ -12,17 +12,14 @@ import (
 // runCost fetches and prints the estimated monthly cost of the current
 // inventory. Flags: --json (raw), --home <dir>.
 func runCost(args []string) error {
-	home, rest := splitHomeFlag(args)
+	fs, home := newVerbFlags(cmdCost, "Estimate the monthly cost of the current resources.")
+	jsonOut := fs.Bool("json", false, "print the answer of the server as JSON")
 
-	jsonOut := false
-
-	for _, a := range rest {
-		if a == flagJSON {
-			jsonOut = true
-		}
+	if err := parseVerbFlags(fs, args); err != nil {
+		return ignoreHelp(err)
 	}
 
-	dir, err := runDir(home)
+	dir, err := runDir(*home)
 	if err != nil {
 		return err
 	}
@@ -37,7 +34,7 @@ func runCost(args []string) error {
 		return err
 	}
 
-	if jsonOut {
+	if *jsonOut {
 		fmt.Println(string(body))
 
 		return nil

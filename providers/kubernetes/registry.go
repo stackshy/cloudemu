@@ -35,6 +35,8 @@ type resourceDef struct {
 	// prepareUpdate carries server-generated fields over to a replacement.
 	prepareCreate func(obj *unstructured.Unstructured) error
 	prepareUpdate func(cur, next *unstructured.Unstructured)
+	// validateCreate checks a new object after admission, as webhooks changed it.
+	validateCreate func(obj *unstructured.Unstructured) error
 	// selectableFields are the dot paths a CRD version declares usable in a
 	// fieldSelector (spec.versions[].selectableFields).
 	selectableFields []string
@@ -360,6 +362,12 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 
 	if err := s.admission(req, opCreate, st.def.gvr(), obj); err != nil {
 		return nil, err
+	}
+
+	if st.def.validateCreate != nil {
+		if err := st.def.validateCreate(obj); err != nil {
+			return nil, err
+		}
 	}
 
 	// Quota counts against the URL's namespace.

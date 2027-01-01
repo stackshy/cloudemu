@@ -3,11 +3,13 @@
 
 This page lists what CloudEmu can do for PrivateDNS on Azure. In Go, it is the interface `driver.PrivateDNS` of the `privatedns` service. See also [all Azure services](./README.md).
 
-## Operations (15)
+## Operations (17)
 
 - `CreateOrUpdatePrivateZone`: CreateOrUpdatePrivateZone stores zone as a full replace and reports whether
 - `CreateOrUpdateRecordSet`: CreateOrUpdateRecordSet stores rs as a full replace under an existing zone,
 - `CreateOrUpdateVirtualNetworkLink`: CreateOrUpdateVirtualNetworkLink stores link as a full replace under an
+- `CreatePrivateZoneIfAbsent`: CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists.
+- `CreateRecordSetIfAbsent`: CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists.
 - `DeletePrivateZone`: DeletePrivateZone removes the zone and cascades to its records, or
 - `DeleteRecordSet`: DeleteRecordSet removes the record set, or returns NotFound.
 - `DeleteVirtualNetworkLink`: DeleteVirtualNetworkLink removes the link, or returns NotFound.

@@ -97,20 +97,64 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// list answers the work requests of one compartment, oldest first.
+// list answers a page of the work requests of one compartment, oldest first,
+// narrowed to one resource when the query names a resourceId.
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID string) {
-	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{Kind: opdriver.KindWorkRequest})
+	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{
+		Kind: opdriver.KindWorkRequest,
+	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	out := make([]ocirest.WorkRequestBody, 0, len(ops))
-	for i := range ops {
-		out = append(out, ocirest.WorkRequest(&ops[i]))
+	ops = forResource(ops, r.URL.Query().Get("resourceId"))
+
+	page, ok := ocirest.Paginate(w, r, ops, "is not a page token this listing issued")
+	if !ok {
+		return
+	}
+
+	out := make([]ocirest.WorkRequestBody, 0, len(page))
+	for i := range page {
+		out = append(out, ocirest.WorkRequest(&page[i]))
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, out)
+}
+
+// forResource keeps the work requests that name resourceID. An OCI work
+// request stores only its first resource in Target, so every resource id is
+// checked. An empty resourceID keeps the whole list.
+func forResource(ops []opdriver.Operation, resourceID string) []opdriver.Operation {
+	if resourceID == "" {
+		return ops
+	}
+
+	kept := ops[:0]
+
+	for i := range ops {
+		if namesResource(&ops[i], resourceID) {
+			kept = append(kept, ops[i])
+		}
+	}
+
+	return kept
+}
+
+// namesResource reports whether op worked on resourceID.
+func namesResource(op *opdriver.Operation, resourceID string) bool {
+	if op.Target == resourceID {
+		return true
+	}
+
+	for _, resource := range op.Resources {
+		if resource.ID == resourceID {
+			return true
+		}
+	}
+
+	return false
 }
 
 // parse splits /{version}/workRequests[/{id}[/{sub}]], or the unversioned

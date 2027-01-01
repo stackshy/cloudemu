@@ -229,18 +229,27 @@ func nameAfter(id, segment string) (name string, ok bool) {
 }
 
 // applyCreation fills in what the creationData of a disk decides: its size and
-// the tags that record it. It refuses an empty disk without a size.
+// the tags that record it. It refuses a disk without a location, an unknown
+// createOption and an empty disk without a size.
 func (m *Mock) applyCreation(cfg *driver.VolumeConfig) error {
 	c := cfg.AzureCreation
 	if c == nil {
 		return nil
 	}
 
+	if err := requireLocation(cfg.Location); err != nil {
+		return err
+	}
+
+	option, err := canonicalCreateOption(c.CreateOption)
+	if err != nil {
+		return err
+	}
+
 	if cfg.Size == 0 {
 		cfg.Size = m.sourceSize(c.SourceID)
 	}
 
-	option := cmp.Or(c.CreateOption, createOptionEmpty)
 	if option == createOptionEmpty && cfg.Size == 0 {
 		return cerrors.New(cerrors.InvalidArgument,
 			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'.")

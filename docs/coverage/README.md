@@ -147,7 +147,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `postgresflex`: Azure [PostgresFlex](./azure/postgresflex.md) (21 operations)
 - `predefinedtags`: Azure [PredefinedTags](./azure/predefinedtags.md) (5 operations)
 - `privateca`: GCP [PrivateCA](./gcp/privateca.md) (26 operations)
-- `privatedns`: Azure [PrivateDNS](./azure/privatedns.md) (15 operations)
+- `privatedns`: Azure [PrivateDNS](./azure/privatedns.md) (17 operations)
 - `providers`: Azure [Providers](./azure/providers.md) (4 operations)
 - `purview`: Azure [Purview](./azure/purview.md) (6 operations)
 - `queue`: Azure [Queue](./azure/queue.md) (6 operations)
