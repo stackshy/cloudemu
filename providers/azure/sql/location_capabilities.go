@@ -43,9 +43,18 @@ func (*Mock) GetLocationCapabilities(
 
 	location = subdriver.CanonicalLocation(location)
 	zoneRedundant := supportsZoneRedundancy(location)
+	generalPurposeProvisionedCapacities := []int{
+		2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80, 128,
+	}
+	serverlessCapacities := []int{
+		1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80,
+	}
+	hyperscaleProvisionedCapacities := []int{
+		2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80,
+	}
 
 	return &rdsdriver.LocationCapability{
-		Name:   location,
+		Name:   locationDisplayName(location),
 		Status: capabilityStatusAvailable,
 		SupportedServerVersions: []rdsdriver.ServerVersionCapability{{
 			Name:   "12.0",
@@ -75,21 +84,39 @@ func (*Mock) GetLocationCapabilities(
 				)),
 				newEditionCapability("GeneralPurpose", zoneRedundant, append(
 					vCoreObjectives("GP_Gen5", "GeneralPurpose",
-						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, zoneRedundant),
+						generalPurposeProvisionedCapacities, computeModelProvisioned, zoneRedundant),
 					vCoreObjectives("GP_S_Gen5", "GeneralPurpose",
-						[]int{1, 2, 4, 8, 16, 32}, computeModelServerless, zoneRedundant)...,
+						serverlessCapacities, computeModelServerless, zoneRedundant)...,
 				)),
 				newEditionCapability("BusinessCritical", zoneRedundant,
 					vCoreObjectives("BC_Gen5", "BusinessCritical",
-						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, zoneRedundant),
+						generalPurposeProvisionedCapacities, computeModelProvisioned, zoneRedundant),
 				),
 				newEditionCapability("Hyperscale", zoneRedundant,
-					vCoreObjectives("HS_Gen5", "Hyperscale",
-						[]int{2, 4, 8, 16, 32}, computeModelProvisioned, zoneRedundant),
+					append(
+						markDefaultServiceObjective(
+							vCoreObjectives("HS_Gen5", "Hyperscale",
+								hyperscaleProvisionedCapacities, computeModelProvisioned, zoneRedundant),
+							"HS_Gen5_2",
+						),
+						vCoreObjectives("HS_S_Gen5", "Hyperscale",
+							hyperscaleProvisionedCapacities, computeModelServerless, zoneRedundant)...,
+					),
 				),
 			},
 		}},
 	}, nil
+}
+
+func locationDisplayName(location string) string {
+	regions := subdriver.Regions()
+	for i := range regions {
+		if regions[i].Name == location {
+			return regions[i].DisplayName
+		}
+	}
+
+	return location
 }
 
 type dtuCapacity struct {
@@ -158,6 +185,20 @@ func vCoreObjectives(
 			},
 			ZoneRedundant: zoneRedundant,
 		})
+	}
+
+	return objectives
+}
+
+func markDefaultServiceObjective(
+	objectives []rdsdriver.ServiceObjectiveCapability, name string,
+) []rdsdriver.ServiceObjectiveCapability {
+	for i := range objectives {
+		if objectives[i].Name == name {
+			objectives[i].Status = capabilityStatusDefault
+
+			break
+		}
 	}
 
 	return objectives

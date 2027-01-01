@@ -15,7 +15,7 @@ func TestGetLocationCapabilitiesCatalog(t *testing.T) {
 	got, err := capabilities.GetLocationCapabilities(context.Background(), "eastus")
 	requireNoError(t, err)
 
-	assertEqual(t, "eastus", got.Name)
+	assertEqual(t, "East US", got.Name)
 	assertEqual(t, "Available", got.Status)
 	if len(got.SupportedServerVersions) == 0 {
 		t.Fatal("expected at least one server version capability")
@@ -42,32 +42,58 @@ func TestGetLocationCapabilitiesCatalog(t *testing.T) {
 	assertEqual(t, 4, objective.SKU.Capacity)
 	assertEqual(t, true, objective.ZoneRedundant)
 
-	for _, capacity := range []int{2, 4, 8, 16, 32} {
+	for _, capacity := range []int{
+		2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80, 128,
+	} {
 		objective := requireObjective(t, got, "GeneralPurpose", fmt.Sprintf("GP_Gen5_%d", capacity))
 		assertEqual(t, capacity, objective.SKU.Capacity)
 		assertEqual(t, float64(capacity), objective.PerformanceLevel.Value)
 		assertEqual(t, "Provisioned", objective.ComputeModel)
+		assertEqual(t, "Available", objective.Status)
 	}
 
-	for _, capacity := range []int{1, 2, 4, 8, 16, 32} {
+	for _, capacity := range []int{
+		1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80,
+	} {
 		objective := requireObjective(t, got, "GeneralPurpose", fmt.Sprintf("GP_S_Gen5_%d", capacity))
 		assertEqual(t, capacity, objective.SKU.Capacity)
 		assertEqual(t, "GP_S_Gen5", objective.SKU.Name)
 		assertEqual(t, "Serverless", objective.ComputeModel)
+		assertEqual(t, "Available", objective.Status)
 		assertEqual(t, true, objective.ZoneRedundant)
 	}
 
-	for _, capacity := range []int{2, 4, 8, 16, 32} {
+	for _, capacity := range []int{
+		2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80, 128,
+	} {
 		bc := requireObjective(t, got, "BusinessCritical", fmt.Sprintf("BC_Gen5_%d", capacity))
 		assertEqual(t, "BusinessCritical", bc.SKU.Tier)
 		assertEqual(t, capacity, bc.SKU.Capacity)
 		assertEqual(t, true, bc.ZoneRedundant)
+	}
 
+	for _, capacity := range []int{
+		2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 32, 40, 80,
+	} {
 		hs := requireObjective(t, got, "Hyperscale", fmt.Sprintf("HS_Gen5_%d", capacity))
 		assertEqual(t, "Hyperscale", hs.SKU.Tier)
 		assertEqual(t, capacity, hs.SKU.Capacity)
+		assertEqual(t, "Provisioned", hs.ComputeModel)
 		assertEqual(t, true, hs.ZoneRedundant)
+
+		hsServerless := requireObjective(t, got, "Hyperscale", fmt.Sprintf("HS_S_Gen5_%d", capacity))
+		assertEqual(t, "Hyperscale", hsServerless.SKU.Tier)
+		assertEqual(t, capacity, hsServerless.SKU.Capacity)
+		assertEqual(t, "HS_S_Gen5", hsServerless.SKU.Name)
+		assertEqual(t, "Serverless", hsServerless.ComputeModel)
+		assertEqual(t, "Available", hsServerless.Status)
+		assertEqual(t, true, hsServerless.ZoneRedundant)
 	}
+
+	defaultHyperscale := requireObjective(t, got, "Hyperscale", "HS_Gen5_2")
+	assertEqual(t, "Default", defaultHyperscale.Status)
+	assertEqual(t, "Available", requireObjective(t, got, "Hyperscale", "HS_Gen5_4").Status)
+	assertEqual(t, "Available", requireObjective(t, got, "Hyperscale", "HS_S_Gen5_2").Status)
 
 	for _, capacity := range []int{1, 2, 4, 6, 11, 15} {
 		premium := requireObjective(t, got, "Premium", fmt.Sprintf("P%d", capacity))
@@ -145,7 +171,7 @@ func TestGetLocationCapabilitiesReturnsFreshCatalog(t *testing.T) {
 	second, err := capabilities.GetLocationCapabilities(ctx, "eastus")
 	requireNoError(t, err)
 
-	assertEqual(t, "eastus", second.Name)
+	assertEqual(t, "East US", second.Name)
 	assertEqual(t, "Available", second.Status)
 	assertEqual(t, "Default", second.SupportedServerVersions[0].Status)
 	assertEqual(t, "Basic", second.SupportedServerVersions[0].SupportedEditions[0].Name)
@@ -167,7 +193,7 @@ func TestGetLocationCapabilitiesLocationHandling(t *testing.T) {
 
 	got, err := capabilities.GetLocationCapabilities(ctx, "East US")
 	requireNoError(t, err)
-	assertEqual(t, "eastus", got.Name)
+	assertEqual(t, "East US", got.Name)
 	requireObjective(t, got, "GeneralPurpose", "GP_Gen5_4")
 }
 

@@ -25,8 +25,8 @@ func TestSDKAzureSQLLocationCapabilitiesResolveDatabaseSKU(t *testing.T) {
 	}
 
 	location := resp.LocationCapabilities
-	if location.Name == nil || *location.Name != "eastus" {
-		t.Fatalf("location name = %v, want eastus", location.Name)
+	if location.Name == nil || *location.Name != "East US" {
+		t.Fatalf("location name = %v, want East US", location.Name)
 	}
 
 	if location.Status == nil || *location.Status != armsql.CapabilityStatusAvailable {
@@ -34,25 +34,36 @@ func TestSDKAzureSQLLocationCapabilitiesResolveDatabaseSKU(t *testing.T) {
 	}
 
 	var selected *armsql.ServiceObjectiveCapability
+	var capacity6 *armsql.ServiceObjectiveCapability
+	var capacity80 *armsql.ServiceObjectiveCapability
+	var defaultHyperscale *armsql.ServiceObjectiveCapability
 
-search:
 	for _, version := range location.SupportedServerVersions {
 		if version.Name == nil || *version.Name != "12.0" {
 			continue
 		}
 
 		for _, edition := range version.SupportedEditions {
-			if edition.Name == nil || *edition.Name != "GeneralPurpose" {
-				continue
-			}
-
 			for _, objective := range edition.SupportedServiceLevelObjectives {
-				if objective.ComputeModel != nil && *objective.ComputeModel == "Provisioned" &&
-					objective.SKU != nil &&
-					objective.SKU.Family != nil && *objective.SKU.Family == "Gen5" &&
-					objective.SKU.Capacity != nil && *objective.SKU.Capacity == 4 {
-					selected = objective
-					break search
+				if edition.Name != nil && *edition.Name == "GeneralPurpose" {
+					if objective.ComputeModel != nil && *objective.ComputeModel == "Provisioned" &&
+						objective.SKU != nil &&
+						objective.SKU.Family != nil && *objective.SKU.Family == "Gen5" &&
+						objective.SKU.Capacity != nil && *objective.SKU.Capacity == 4 {
+						selected = objective
+					}
+
+					if objective.Name != nil && *objective.Name == "GP_Gen5_6" {
+						capacity6 = objective
+					}
+
+					if objective.Name != nil && *objective.Name == "GP_Gen5_80" {
+						capacity80 = objective
+					}
+				}
+
+				if objective.Name != nil && *objective.Name == "HS_Gen5_2" {
+					defaultHyperscale = objective
 				}
 			}
 		}
@@ -60,6 +71,24 @@ search:
 
 	if selected == nil {
 		t.Fatal("GeneralPurpose Gen5 capacity 4 service objective not found")
+	}
+
+	if capacity6 == nil || capacity6.SKU == nil || capacity6.SKU.Capacity == nil ||
+		*capacity6.SKU.Capacity != 6 || capacity6.PerformanceLevel == nil ||
+		capacity6.PerformanceLevel.Value == nil || *capacity6.PerformanceLevel.Value != 6 {
+		t.Fatalf("GeneralPurpose Gen5 capacity 6 service objective = %+v", capacity6)
+	}
+
+	if capacity80 == nil || capacity80.SKU == nil || capacity80.SKU.Capacity == nil ||
+		*capacity80.SKU.Capacity != 80 || capacity80.PerformanceLevel == nil ||
+		capacity80.PerformanceLevel.Value == nil || *capacity80.PerformanceLevel.Value != 80 {
+		t.Fatalf("GeneralPurpose Gen5 capacity 80 service objective = %+v", capacity80)
+	}
+
+	if defaultHyperscale == nil ||
+		defaultHyperscale.Status == nil ||
+		*defaultHyperscale.Status != armsql.CapabilityStatusDefault {
+		t.Fatalf("default Hyperscale service objective = %+v", defaultHyperscale)
 	}
 
 	if selected.Name == nil || *selected.Name != "GP_Gen5_4" {
@@ -84,10 +113,10 @@ search:
 
 	dbs := cf.NewDatabasesClient()
 	createDB(ctx, t, dbs, "cap-srv", "cap-db", &armsql.SKU{
-		Name:     selected.Name,
+		Name:     capacity6.Name,
 		Tier:     selected.SKU.Tier,
 		Family:   selected.SKU.Family,
-		Capacity: selected.SKU.Capacity,
+		Capacity: capacity6.SKU.Capacity,
 	})
 
 	got, err := dbs.Get(ctx, "rg-1", "cap-srv", "cap-db", nil)
@@ -95,10 +124,10 @@ search:
 		t.Fatalf("Get: %v", err)
 	}
 
-	assertSKU(t, got.Database.SKU, "GeneralPurpose", "Gen5", 4)
+	assertSKU(t, got.Database.SKU, "GeneralPurpose", "Gen5", 6)
 	if got.Database.Properties == nil ||
 		got.Database.Properties.CurrentServiceObjectiveName == nil ||
-		*got.Database.Properties.CurrentServiceObjectiveName != "GP_Gen5_4" {
+		*got.Database.Properties.CurrentServiceObjectiveName != "GP_Gen5_6" {
 		t.Fatalf("database properties = %+v", got.Database.Properties)
 	}
 }

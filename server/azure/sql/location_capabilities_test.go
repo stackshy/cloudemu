@@ -149,7 +149,7 @@ func TestServeLocationCapabilities(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 
-	if got.Name != "eastus" || got.Status != "Available" {
+	if got.Name != "East US" || got.Status != "Available" {
 		t.Fatalf("location capability = %+v", got)
 	}
 
@@ -235,7 +235,7 @@ func TestServeLocationCapabilitiesUnsupportedDriver(t *testing.T) {
 
 func testLocationCapabilities() *rdsdriver.LocationCapability {
 	return &rdsdriver.LocationCapability{
-		Name:   "eastus",
+		Name:   "East US",
 		Status: "Available",
 		SupportedServerVersions: []rdsdriver.ServerVersionCapability{{
 			Name:   "12.0",
