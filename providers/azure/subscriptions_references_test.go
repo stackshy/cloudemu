@@ -41,7 +41,7 @@ func TestDeleteDropsTagsInItsSubscription(t *testing.T) {
 // resource, so a twin in another subscription has another principal.
 func TestIdentityPerSubscription(t *testing.T) {
 	p := azure.New(config.WithAzureSubscriptions("sub-a", "sub-b"))
-	factories, connectors := map[string]bool{}, map[string]bool{}
+	factories, connectors := map[string]string{}, map[string]string{}
 
 	for _, sub := range []string{"sub-a", "sub-b", "SUB-B"} {
 		ctx := scope.WithSubscription(context.Background(), sub)
@@ -56,11 +56,17 @@ func TestIdentityPerSubscription(t *testing.T) {
 		})
 		noError(t, err)
 
-		factories[f.Identity.PrincipalID], connectors[ac.Identity.PrincipalID] = true, true
+		factories[sub], connectors[sub] = f.Identity.PrincipalID, ac.Identity.PrincipalID
 	}
 
-	if len(factories) != 2 || len(connectors) != 2 {
-		t.Errorf("principals: %d for factories and %d for connectors, want 2 each", len(factories), len(connectors))
+	for kind, ids := range map[string]map[string]string{"factory": factories, "access connector": connectors} {
+		if ids["sub-a"] == ids["sub-b"] {
+			t.Errorf("%s: both subscriptions have the principal %s", kind, ids["sub-a"])
+		}
+
+		if ids["sub-b"] != ids["SUB-B"] {
+			t.Errorf("%s: principal %s, and %s for the other letter case", kind, ids["sub-b"], ids["SUB-B"])
+		}
 	}
 }
 
