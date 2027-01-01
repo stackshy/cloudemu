@@ -105,7 +105,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	// Reject a PITR sourced from the system database before the duplicate-target
 	// path turns a PUT against master into an update.
-	if err := m.validateSystemDatabasePITR(cfg); err != nil {
+	if err := m.validateSystemDatabasePITR(&cfg); err != nil {
 		return nil, err
 	}
 
@@ -225,7 +225,7 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 
 // validateSystemDatabasePITR rejects PointInTimeRestore requests whose source
 // is the built-in master database. The caller holds m.mu.
-func (m *Mock) validateSystemDatabasePITR(cfg rdsdriver.DatabaseConfig) error {
+func (m *Mock) validateSystemDatabasePITR(cfg *rdsdriver.DatabaseConfig) error {
 	if cfg.CreateMode != createModePITR {
 		return nil
 	}
