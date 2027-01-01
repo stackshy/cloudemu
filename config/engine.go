@@ -109,6 +109,7 @@ type FunctionEngine interface {
 	// Invoke runs the named function with the event payload and returns its
 	// result. A handler that raises is reported via FunctionResult.FunctionError
 	// (not a Go error); a Go error is reserved for the engine failing to run it.
+	// FunctionSettingsFrom(ctx) gives the function's current settings.
 	Invoke(ctx context.Context, name string, event []byte) (FunctionResult, error)
 
 	// Remove tears down the deployment backing the function. It is a no-op if
@@ -116,23 +117,31 @@ type FunctionEngine interface {
 	Remove(ctx context.Context, name string) error
 }
 
-// FunctionSettingsInvoker is an optional interface for a FunctionEngine that can
-// run a deployment with settings other than the ones it was deployed with. The
-// functions services use it so that a configuration update, which carries no
-// code, applies to the next invocation. An engine without it keeps running each
-// function with the settings of its last Deploy.
-type FunctionSettingsInvoker interface {
-	// InvokeWithSettings is Invoke with the function's settings taken from
-	// settings instead of from the deployment.
-	InvokeWithSettings(ctx context.Context, name string, settings FunctionSettings, event []byte) (FunctionResult, error)
-}
-
 // FunctionSettings are the settings an invocation runs the deployed code with.
+// The functions services put them in the invocation's context, so that a
+// configuration update, which carries no code, applies to the next invocation.
+// An engine that doesn't read them keeps running each function with the
+// settings of its last Deploy.
 type FunctionSettings struct {
 	Runtime string            // "" = the runtime it was deployed with
 	Handler string            // "" = the handler it was deployed with
 	Env     map[string]string // replaces the deployed environment; read only
 	Timeout int               // max seconds; 0 = engine default
+}
+
+type functionSettingsKey struct{}
+
+// WithFunctionSettings returns ctx carrying s.
+func WithFunctionSettings(ctx context.Context, s FunctionSettings) context.Context {
+	return context.WithValue(ctx, functionSettingsKey{}, s)
+}
+
+// FunctionSettingsFrom returns the settings of an invocation, if its context
+// carries them.
+func FunctionSettingsFrom(ctx context.Context) (FunctionSettings, bool) {
+	s, ok := ctx.Value(functionSettingsKey{}).(FunctionSettings)
+
+	return s, ok
 }
 
 // FunctionDeployment describes the code and runtime contract a FunctionEngine

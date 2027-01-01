@@ -14,10 +14,9 @@ import (
 // ran with.
 type settingsEngine struct{ *codeEngine }
 
-func (e settingsEngine) InvokeWithSettings(
-	ctx context.Context, name string, s config.FunctionSettings, event []byte,
-) (config.FunctionResult, error) {
-	res, err := e.Invoke(ctx, name, event)
+func (e settingsEngine) Invoke(ctx context.Context, name string, event []byte) (config.FunctionResult, error) {
+	s, _ := config.FunctionSettingsFrom(ctx)
+	res, err := e.codeEngine.Invoke(ctx, name, event)
 	res.Payload = fmt.Appendf(res.Payload, " %s %s %s %d", s.Env["STAGE"], s.Handler, s.Runtime, s.Timeout)
 
 	return res, err

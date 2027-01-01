@@ -53,26 +53,7 @@ func Settings(info *driver.FunctionInfo) config.FunctionSettings {
 // portable InvokeOutput. A handler that raised is surfaced via Error (mirroring
 // X-Amz-Function-Error); a returned Go error means the engine itself failed.
 func Invoke(ctx context.Context, engine config.FunctionEngine, name string, event []byte) (*driver.InvokeOutput, error) {
-	return output(engine.Invoke(ctx, name, event))
-}
-
-// InvokeWithSettings is Invoke with the function's current settings, for an
-// engine that supports them (config.FunctionSettingsInvoker). Any other engine
-// runs the function with the settings of its last deploy.
-func InvokeWithSettings(
-	ctx context.Context, engine config.FunctionEngine, name string, settings config.FunctionSettings, event []byte,
-) (*driver.InvokeOutput, error) {
-	e, ok := engine.(config.FunctionSettingsInvoker)
-	if !ok {
-		return Invoke(ctx, engine, name, event)
-	}
-
-	return output(e.InvokeWithSettings(ctx, name, settings, event))
-}
-
-// output maps the outcome of an engine invocation onto the portable
-// InvokeOutput.
-func output(res config.FunctionResult, err error) (*driver.InvokeOutput, error) {
+	res, err := engine.Invoke(ctx, name, event)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +65,14 @@ func output(res config.FunctionResult, err error) (*driver.InvokeOutput, error) 
 	}
 
 	return out, nil
+}
+
+// InvokeWithSettings is Invoke with the function's current settings, which the
+// engine reads from the context (config.FunctionSettingsFrom).
+func InvokeWithSettings(
+	ctx context.Context, engine config.FunctionEngine, name string, settings config.FunctionSettings, event []byte,
+) (*driver.InvokeOutput, error) {
+	return Invoke(config.WithFunctionSettings(ctx, settings), engine, name, event)
 }
 
 // Remove tears down the engine deployment backing name. It is a no-op when no

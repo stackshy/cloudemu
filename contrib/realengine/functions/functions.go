@@ -115,7 +115,9 @@ func (s *Subprocess) Deploy(_ context.Context, fn config.FunctionDeployment) err
 	return nil
 }
 
-// Invoke runs the function with event on stdin and returns its result.
+// Invoke runs the function with event on stdin and returns its result. Settings
+// in ctx replace those of the deployment, so a configuration update applies
+// without a new Deploy.
 func (s *Subprocess) Invoke(ctx context.Context, name string, event []byte) (config.FunctionResult, error) {
 	s.mu.Lock()
 	fn, ok := s.funcs[name]
@@ -125,25 +127,11 @@ func (s *Subprocess) Invoke(ctx context.Context, name string, event []byte) (con
 		return config.FunctionResult{}, fmt.Errorf("%q: %w", name, errNotDeployed)
 	}
 
-	return fn.run(ctx, event)
-}
-
-// InvokeWithSettings is Invoke with the runtime, handler, environment and
-// timeout of settings, so a configuration update applies without a new Deploy.
-func (s *Subprocess) InvokeWithSettings(
-	ctx context.Context, name string, settings config.FunctionSettings, event []byte,
-) (config.FunctionResult, error) {
-	s.mu.Lock()
-	deployed, ok := s.funcs[name]
-	s.mu.Unlock()
-
-	if !ok {
-		return config.FunctionResult{}, fmt.Errorf("%q: %w", name, errNotDeployed)
-	}
-
-	fn, err := deployed.withSettings(settings)
-	if err != nil {
-		return config.FunctionResult{}, err
+	if settings, ok := config.FunctionSettingsFrom(ctx); ok {
+		var err error
+		if fn, err = fn.withSettings(settings); err != nil {
+			return config.FunctionResult{}, err
+		}
 	}
 
 	return fn.run(ctx, event)

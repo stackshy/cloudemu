@@ -99,16 +99,14 @@ func TestRemoveDelegates(t *testing.T) {
 	assert.Equal(t, "f", eng.removed)
 }
 
-// settingsEngine is a stubEngine that supports per-invocation settings.
+// settingsEngine is a stubEngine that records the settings of an invocation.
 type settingsEngine struct {
 	stubEngine
 	got config.FunctionSettings
 }
 
-func (s *settingsEngine) InvokeWithSettings(
-	_ context.Context, _ string, settings config.FunctionSettings, _ []byte,
-) (config.FunctionResult, error) {
-	s.got = settings
+func (s *settingsEngine) Invoke(ctx context.Context, _ string, _ []byte) (config.FunctionResult, error) {
+	s.got, _ = config.FunctionSettingsFrom(ctx)
 
 	return s.result, s.invErr
 }
@@ -125,12 +123,4 @@ func TestInvokeWithSettingsPassesSettings(t *testing.T) {
 	assert.Equal(t, config.FunctionSettings{
 		Runtime: "python3.12", Handler: "m.h", Env: map[string]string{"K": "V"}, Timeout: 7,
 	}, eng.got)
-}
-
-func TestInvokeWithSettingsFallsBackToInvoke(t *testing.T) {
-	eng := &stubEngine{result: config.FunctionResult{Payload: []byte(`1`)}}
-
-	out, err := InvokeWithSettings(context.Background(), eng, "f", config.FunctionSettings{Handler: "m.h"}, nil)
-	require.NoError(t, err)
-	assert.Equal(t, "1", string(out.Payload))
 }

@@ -12,8 +12,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
+	"github.com/stackshy/cloudemu/contrib/realengine/functions"
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
 )
 
 const stagePython = `import os, time
@@ -60,8 +61,8 @@ func stageZip(t *testing.T) []byte {
 // AWS SDK and checks that the next invocation runs with it, while a published
 // version keeps the configuration it was published with.
 func TestLambdaConfigurationUpdateE2E(t *testing.T) {
-	requireBinary(t, "python3")
-	requireBinary(t, "node")
+	rtest.RequireTool(t, "python3")
+	rtest.RequireTool(t, "node")
 
 	ctx := context.Background()
 
@@ -110,9 +111,9 @@ func TestLambdaConfigurationUpdateE2E(t *testing.T) {
 	assertReturns("1", "python one a")
 }
 
-func TestInvokeWithSettings(t *testing.T) {
-	requireBinary(t, "python3")
-	requireBinary(t, "node")
+func TestInvokeReadsSettings(t *testing.T) {
+	rtest.RequireTool(t, "python3")
+	rtest.RequireTool(t, "node")
 
 	ctx := context.Background()
 
@@ -126,28 +127,32 @@ func TestInvokeWithSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	invoke := func(name string, settings config.FunctionSettings) (config.FunctionResult, error) {
+		return eng.Invoke(config.WithFunctionSettings(ctx, settings), name, nil)
+	}
+
 	t.Run("empty runtime and handler keep the deployed ones", func(t *testing.T) {
-		res, err := eng.InvokeWithSettings(ctx, "f", config.FunctionSettings{}, nil)
+		res, err := invoke("f", config.FunctionSettings{})
 		if err != nil || string(res.Payload) != `"python one unset"` {
 			t.Errorf("got %s, %v", res.Payload, err)
 		}
 	})
 
 	t.Run("timeout applies", func(t *testing.T) {
-		if _, err := eng.InvokeWithSettings(ctx, "f", config.FunctionSettings{Handler: "app.slow", Timeout: 1}, nil); err == nil {
+		if _, err := invoke("f", config.FunctionSettings{Handler: "app.slow", Timeout: 1}); err == nil {
 			t.Error("want an error once the timeout passes")
 		}
 	})
 
 	t.Run("unsupported runtime", func(t *testing.T) {
-		_, err := eng.InvokeWithSettings(ctx, "f", config.FunctionSettings{Runtime: "java21"}, nil)
+		_, err := invoke("f", config.FunctionSettings{Runtime: "java21"})
 		if err == nil || !strings.Contains(err.Error(), "unsupported runtime") {
 			t.Errorf("err = %v, want unsupported runtime", err)
 		}
 	})
 
 	t.Run("unknown function", func(t *testing.T) {
-		if _, err := eng.InvokeWithSettings(ctx, "nope", config.FunctionSettings{}, nil); err == nil {
+		if _, err := invoke("nope", config.FunctionSettings{}); err == nil {
 			t.Error("want an error for a function that was never deployed")
 		}
 	})
@@ -157,8 +162,7 @@ func TestInvokeWithSettings(t *testing.T) {
 
 		for range 8 {
 			wg.Go(func() {
-				res, err := eng.InvokeWithSettings(ctx, "f",
-					config.FunctionSettings{Runtime: "nodejs22.x", Env: map[string]string{"STAGE": "x"}}, nil)
+				res, err := invoke("f", config.FunctionSettings{Runtime: "nodejs22.x", Env: map[string]string{"STAGE": "x"}})
 				if err != nil || string(res.Payload) != `"node one x"` {
 					t.Errorf("got %s, %v", res.Payload, err)
 				}

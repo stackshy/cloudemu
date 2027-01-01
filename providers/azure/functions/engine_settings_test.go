@@ -16,12 +16,10 @@ type settingsEngine struct {
 	got config.FunctionSettings
 }
 
-func (e *settingsEngine) InvokeWithSettings(
-	ctx context.Context, name string, s config.FunctionSettings, event []byte,
-) (config.FunctionResult, error) {
-	e.got = s
+func (e *settingsEngine) Invoke(ctx context.Context, name string, event []byte) (config.FunctionResult, error) {
+	e.got, _ = config.FunctionSettingsFrom(ctx)
 
-	return e.Invoke(ctx, name, event)
+	return e.fakeEngine.Invoke(ctx, name, event)
 }
 
 func TestConfigurationUpdateReachesEngine(t *testing.T) {
