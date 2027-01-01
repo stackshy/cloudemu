@@ -12,7 +12,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
@@ -480,19 +479,15 @@ func TestInsertTableViewImpliesType(t *testing.T) {
 }
 
 func TestDefaultAccessNamesCreator(t *testing.T) {
-	sa := authctx.GCPPrincipal{Kind: authctx.GCPServiceAccount, Email: "sa@proj-1.iam.gserviceaccount.com"}
+	const sa = "sa@proj-1.iam.gserviceaccount.com"
 
-	for _, tc := range []struct {
-		name, id, want string
-		ctx            context.Context
-	}{
-		{"service account", "sa", sa.Email, authctx.WithGCPPrincipal(context.Background(), sa)},
-		{"admin token has no email", "admin", creatorEmail,
-			authctx.WithGCPPrincipal(context.Background(), authctx.GCPPrincipal{Kind: authctx.GCPAdmin})},
-		{"authentication off", "off", creatorEmail, context.Background()},
+	for _, tc := range []struct{ name, id, sent, want string }{
+		{"service account", "sa", sa, sa},
+		{"no email", "none", "", creatorEmail},
 	} {
 		m := newMock(t)
-		_, err := m.InsertDataset(tc.ctx, testProject, &driver.Dataset{DatasetID: tc.id})
+		_, err := m.InsertDataset(context.Background(), testProject,
+			&driver.Dataset{DatasetID: tc.id, CreatorEmail: tc.sent})
 		requireNoError(t, err)
 
 		got, err := m.GetDataset(context.Background(), testProject, tc.id)
@@ -501,6 +496,10 @@ func TestDefaultAccessNamesCreator(t *testing.T) {
 		want := driver.AccessEntry{Role: roleOwner, UserByEmail: tc.want}
 		if !slices.ContainsFunc(got.Access, func(e driver.AccessEntry) bool { return reflect.DeepEqual(e, want) }) {
 			t.Errorf("%s: access = %+v, want %+v", tc.name, got.Access, want)
+		}
+
+		if got.CreatorEmail != "" {
+			t.Errorf("%s: stored creator email = %q, want none", tc.name, got.CreatorEmail)
 		}
 	}
 }

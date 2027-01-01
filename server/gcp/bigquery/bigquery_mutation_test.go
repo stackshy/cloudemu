@@ -11,6 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
+	srvbq "github.com/stackshy/cloudemu/v2/server/gcp/bigquery"
 )
 
 // mustDo issues a request that must answer 200 and returns the decoded body.
@@ -719,4 +723,31 @@ func TestPatchNullClearsTableField(t *testing.T) {
 	if tbl := mustDo(t, ts, http.MethodGet, tables+"/v1", ""); tbl["view"] != nil || tbl["type"] != "TABLE" {
 		t.Fatalf("view = %v, type = %v after a PATCH with null, want a TABLE without a view", tbl["view"], tbl["type"])
 	}
+}
+
+// TestInsertDatasetNamesAuthenticatedCreator checks that the handler passes the
+// authenticated service account on to the default access list.
+func TestInsertDatasetNamesAuthenticatedCreator(t *testing.T) {
+	const email = "sa@proj-1.iam.gserviceaccount.com"
+
+	h := srvbq.New(cloudemu.NewGCP().BigQuery)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := authctx.GCPPrincipal{Kind: authctx.GCPServiceAccount, Email: email}
+		h.ServeHTTP(w, r.WithContext(authctx.WithGCPPrincipal(r.Context(), p)))
+	}))
+	t.Cleanup(ts.Close)
+
+	out := mustDo(t, ts, http.MethodPost, "/bigquery/v2/projects/proj-1/datasets",
+		`{"datasetReference":{"datasetId":"ds1"}}`)
+
+	want := map[string]any{"role": "OWNER", "userByEmail": email}
+	access, _ := out["access"].([]any)
+
+	for _, entry := range access {
+		if reflect.DeepEqual(entry, want) {
+			return
+		}
+	}
+
+	t.Errorf("access = %v, want %v", out["access"], want)
 }

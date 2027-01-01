@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
@@ -24,6 +25,12 @@ func (h *Handler) insertDataset(w http.ResponseWriter, r *http.Request, rt route
 	ds := datasetFromWire(&wd)
 	if wd.DatasetReference != nil && wd.DatasetReference.DatasetID != "" {
 		ds.DatasetID = wd.DatasetReference.DatasetID
+	}
+
+	// The admin token has no email, and with authentication off there is no
+	// principal, so both leave this empty.
+	if p, ok := authctx.GCPPrincipalFrom(r.Context()); ok {
+		ds.CreatorEmail = p.Email
 	}
 
 	created, err := h.bq.InsertDataset(r.Context(), rt.project, ds)

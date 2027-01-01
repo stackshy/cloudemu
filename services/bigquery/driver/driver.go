@@ -116,6 +116,10 @@ type Dataset struct {
 	Location                     string
 	Labels                       map[string]string
 	Access                       []AccessEntry
+	// CreatorEmail is input to InsertDataset only: the email of the account
+	// that creates the dataset, named in the default access list. It is empty
+	// when the caller has no email, and it is not stored.
+	CreatorEmail string
 
 	Etag             string
 	CreationTime     time.Time

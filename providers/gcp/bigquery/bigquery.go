@@ -17,7 +17,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
@@ -26,7 +25,7 @@ import (
 const defaultLocation = "US"
 
 // creatorEmail is recorded as a dataset's creator when the call carries no
-// authenticated email, as when authentication is off.
+// creator email, as when authentication is off.
 const creatorEmail = "cloudemu@example.com"
 
 // Legacy dataset roles, the form BigQuery stores and returns.
@@ -99,7 +98,7 @@ func dsKey(project, datasetID string) string {
 }
 
 // InsertDataset creates a dataset under project.
-func (m *Mock) InsertDataset(ctx context.Context, project string, ds *driver.Dataset) (*driver.Dataset, error) {
+func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Dataset) (*driver.Dataset, error) {
 	if err := checkNewDataset(project, ds); err != nil {
 		return nil, err
 	}
@@ -113,10 +112,12 @@ func (m *Mock) InsertDataset(ctx context.Context, project string, ds *driver.Dat
 	stored.LastModifiedTime = now
 
 	if len(stored.Access) == 0 {
-		stored.Access = defaultAccess(ctx)
+		stored.Access = defaultAccess(ds.CreatorEmail)
 	} else {
 		normalizeAccessRoles(stored.Access)
 	}
+
+	stored.CreatorEmail = ""
 
 	entry := &datasetEntry{info: *stored.Clone(), tables: memstore.New[*driver.Table](memstore.WithCounter(m.writes))}
 
@@ -144,11 +145,8 @@ func normalizeAccessRoles(access []driver.AccessEntry) {
 
 // defaultAccess is the access list BigQuery gives a dataset created without one.
 // Its user entry names the creator.
-func defaultAccess(ctx context.Context) []driver.AccessEntry {
-	creator := creatorEmail
-	if p, ok := authctx.GCPPrincipalFrom(ctx); ok && p.Email != "" {
-		creator = p.Email
-	}
+func defaultAccess(email string) []driver.AccessEntry {
+	creator := firstNonEmpty(email, creatorEmail)
 
 	return []driver.AccessEntry{
 		{Role: roleWriter, SpecialGroup: "projectWriters"},
