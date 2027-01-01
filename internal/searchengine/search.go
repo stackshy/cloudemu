@@ -257,7 +257,9 @@ type scored struct {
 	doc   *Document
 	score float64
 	keys  []sortValue
-	// cursor holds the search_after values as the index of the hit reads them.
+	// sorts and cursor are the sort and the search_after values as the index of
+	// the hit reads them.
+	sorts  []boundSort
 	cursor []sortValue
 }
 
@@ -333,7 +335,7 @@ func (v View) match(x *Index, hits []scored, m matcher, req *SearchRequest) ([]s
 			return nil, driver.Unsupported("a score that does not fit a 32-bit float")
 		}
 
-		h := scored{x: x, doc: d, score: score, cursor: cursor}
+		h := scored{x: x, doc: d, score: score, sorts: sorts, cursor: cursor}
 		for i := range sorts {
 			h.keys = append(h.keys, sorts[i].value(&h))
 		}

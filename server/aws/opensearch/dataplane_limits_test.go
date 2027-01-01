@@ -56,3 +56,19 @@ func TestSearchAfterAcrossNumberTypes(t *testing.T) {
 	d.want(http.MethodPost, "/a,b/_search", `{"size":1,"sort":["n","id"],"search_after":[9007199254740992,2]}`, http.StatusOK,
 		`"_id":"missing"`, `"sort":["Infinity",3]`)
 }
+
+// Each index reads a cursor as its own type, also that of an unmapped field.
+func TestSearchAfterReadsTheTypeOfEachIndex(t *testing.T) {
+	d := newDataPlane(t)
+	d.want(http.MethodPut, "/a", `{"mappings":{"properties":{"f":{"type":"float"},"t":{"type":"date","format":"epoch_second"}}}}`, http.StatusOK)
+	d.want(http.MethodPut, "/b", `{"mappings":{"properties":{"t":{"type":"double"}}}}`, http.StatusOK)
+	d.want(http.MethodPut, "/a/_doc/1", `{"f":0.1,"t":"1","id":1}`, http.StatusCreated)
+	d.want(http.MethodPut, "/b/_doc/2", `{"id":2}`, http.StatusCreated)
+
+	for _, body := range []string{
+		`{"sort":[{"f":{"unmapped_type":"float"}},"id"],"search_after":[0.1,1]}`,
+		`{"sort":["t","id"],"search_after":["1",1]}`,
+	} {
+		d.want(http.MethodPost, "/a,b/_search?filter_path=hits.hits._id", body, http.StatusOK, `{"hits":{"hits":[{"_id":"2"}]}}`)
+	}
+}

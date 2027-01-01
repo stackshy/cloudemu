@@ -35,6 +35,8 @@ type sortKey struct {
 	// wide compares numbers as doubles: the hits hold numbers of types that
 	// cannot be compared exactly.
 	wide bool
+	// nulls is set when a hit has no text, whose sort value is null.
+	nulls bool
 }
 
 // parseSort reads the "sort" of a search body.
@@ -159,6 +161,12 @@ type sortValue struct {
 	isText  bool
 	text    string
 	num     number
+
+	// A value of search_after can come from an index of another type. double is
+	// the number as it was sent, nil for the text of a date. null is set for a
+	// null that num replaces.
+	double *float64
+	null   bool
 }
 
 func (v sortValue) json() any {
@@ -338,7 +346,7 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 	case a.isText:
 		c = cmp.Compare(a.text, b.text)
 	case k.wide:
-		c = compareFloats(a.num.f, b.num.f)
+		c = compareFloats(a.num.f, b.asDouble())
 	default:
 		c = a.num.compare(b.num)
 	}
@@ -350,6 +358,15 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 	return c
 }
 
+// asDouble is the number that v compares as with one of another type.
+func (v sortValue) asDouble() float64 {
+	if v.double != nil {
+		return *v.double
+	}
+
+	return v.num.f
+}
+
 // settle prepares the sort keys for hits of indexes that map a field in
 // different ways. Whole and decimal numbers compare as doubles, and so does a
 // float with a double. Text and numbers have no order: OpenSearch fails to merge
@@ -359,8 +376,10 @@ func (r *SearchRequest) settle(hits []scored) error {
 		orders := map[string]bool{}
 
 		for j := range hits {
-			if v := hits[j].keys[i]; !v.missing {
-				orders[v.order(hits[j].x.Schema.fields[r.sort[i].field])] = true
+			if hits[j].keys[i].missing {
+				r.sort[i].nulls = true
+			} else {
+				orders[hits[j].sorts[i].order()] = true
 			}
 		}
 
@@ -371,45 +390,20 @@ func (r *SearchRequest) settle(hits []scored) error {
 		r.sort[i].wide = len(orders) > 1
 	}
 
-	r.widenCursors(hits)
-
 	return nil
 }
 
-// order names the values that v, a value of f, compares with exactly.
-func (v sortValue) order(f *field) string {
-	switch {
-	case v.isText:
+// order names the values that compare exactly with those of the sort.
+func (b *boundSort) order() string {
+	switch b.kind {
+	case kindText, kindKeyword:
 		return kindText
-	case v.num.isInt:
-		return kindLong
-	case f != nil && f.kind == kindFloat:
+	case kindFloat:
 		return kindFloat
-	default:
+	case kindDouble, kindScaledFloat:
 		return kindDouble
-	}
-}
-
-// widenCursors reads the numbers of search_after as doubles where the hits
-// compare as doubles. Cut to the type of one index, a number would not be at the
-// place where the last page ended.
-func (r *SearchRequest) widenCursors(hits []scored) {
-	for i, raw := range r.after {
-		if !r.sort[i].wide {
-			continue
-		}
-
-		n, ok := infinite(scalarString(raw))
-		if !ok {
-			if n.f, ok = parseDecimal(scalarString(raw)); !ok {
-				continue // a date or null, which has one value in every index
-			}
-		}
-
-		for j := range hits {
-			hits[j].cursor = slices.Clone(hits[j].cursor)
-			hits[j].cursor[i].num = n
-		}
+	default:
+		return kindLong
 	}
 }
 
@@ -451,7 +445,12 @@ func (v View) cursor(sorts []boundSort, after []any) ([]sortValue, error) {
 // orders them as compare does, so that no page skips or repeats a hit.
 func (r *SearchRequest) reached(h *scored) bool {
 	for i := range h.cursor {
-		if c := r.sort[i].compareValues(h.keys[i], h.cursor[i]); c != 0 {
+		after := h.cursor[i]
+		if after.null && r.sort[i].nulls {
+			after = sortValue{missing: true} // of a text, which no number equals
+		}
+
+		if c := r.sort[i].compareValues(h.keys[i], after); c != 0 {
 			return c < 0
 		}
 	}
@@ -463,10 +462,13 @@ func (r *SearchRequest) reached(h *scored) bool {
 func (v View) cursorValue(b *boundSort, raw any) (sortValue, error) {
 	switch {
 	case raw == nil:
-		return b.missing(), nil
+		v := b.missing()
+		v.null = !v.missing
+
+		return v, nil
 	case b.kind == kindKeyword || b.kind == kindText:
 		return sortValue{isText: true, text: scalarString(raw)}, nil
-	case b.kind == kindDate && !isNumber(raw):
+	case b.kind == kindDate && !isNumber(raw) && !isInfinite(raw):
 		return v.cursorDate(b, scalarString(raw))
 	default:
 		return cursorNumber(b, raw)
@@ -497,65 +499,71 @@ func isNumber(v any) bool {
 	return ok
 }
 
-// cursorNumber converts a number, or a string that holds one. A JSON decimal is
-// cut for a field of whole numbers.
+// isInfinite reports whether v is the infinity that stands for a missing decimal.
+func isInfinite(v any) bool { return v == infinity || v == "-"+infinity }
+
+// cursorNumber converts a number, or a string that holds one. A number that is
+// too large becomes the nearest one that the field can have or compare with: it
+// can come from an index with a wider type.
 func cursorNumber(b *boundSort, raw any) (sortValue, error) {
 	s := scalarString(raw)
-	num := field{kind: cursorKind(b)}
 
-	n, ok := number{}, false
-	if _, _, whole := intBounds(num.kind); !whole {
-		n, ok = infinite(s)
-	} else if !isNumber(raw) {
-		if n, ok = wholeCursor(s, num.kind); !ok {
-			return sortValue{}, badCursor(b)
+	f, ok := parseDecimal(s)
+	if isInfinite(raw) {
+		f, ok = math.Inf(1), true
+		if s != infinity {
+			f = math.Inf(-1)
 		}
 	}
 
-	if ok {
-		return sortValue{num: n}, nil
-	}
-
-	n, why := num.parseNumber(s, true)
-	if why != "" {
+	if !ok {
 		return sortValue{}, badCursor(b)
 	}
 
-	return sortValue{num: n}, nil
-}
+	n := number{f: f}
 
-// infinite reads the infinity that stands for a missing decimal.
-func infinite(s string) (number, bool) {
-	switch s {
-	case infinity:
-		return number{f: math.Inf(1)}, true
-	case "-" + infinity:
-		return number{f: math.Inf(-1)}, true
-	default:
-		return number{}, false
-	}
-}
-
-// wholeCursor reads a string for a field of whole numbers. It must fit the type;
-// only a long takes a decimal, rounded down and cut to its range.
-func wholeCursor(s, kind string) (number, bool) {
-	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-		lo, hi, _ := intBounds(kind)
-
-		return intNumber(n), n >= lo && n <= hi
+	kind := cursorKind(b)
+	if _, _, whole := intBounds(kind); whole {
+		if n, ok = wholeCursor(raw, f, kind); !ok {
+			return sortValue{}, badCursor(b)
+		}
+	} else if kind == kindFloat {
+		n.f = float64(float32(f))
 	}
 
-	f, err := strconv.ParseFloat(s, 64)
+	return sortValue{num: n, double: &f}, nil
+}
+
+// wholeCursor converts raw, whose value is about f, for a field of whole numbers.
+// A JSON decimal is cut. A string must fit the type; only a long takes a decimal
+// in one, rounded down.
+func wholeCursor(raw any, f float64, kind string) (number, bool) {
+	s := scalarString(raw)
+
+	if !isNumber(raw) && !math.IsInf(f, 0) {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			lo, hi, _ := intBounds(kind)
+
+			return intNumber(n), n >= lo && n <= hi
+		}
+
+		if kind != kindLong {
+			return number{}, false
+		}
+
+		f = math.Floor(f)
+		s = strconv.FormatFloat(f, 'f', -1, 64)
+	}
+
+	n, _, ok := wholePart(s, f)
 
 	switch {
-	case err != nil || kind != kindLong || math.IsNaN(f):
-		return number{}, false
-	case f >= math.MaxInt64:
+	case ok:
+		return intNumber(n), true
+	case f > 0:
 		return intNumber(math.MaxInt64), true
-	case f <= math.MinInt64:
-		return intNumber(math.MinInt64), true
 	default:
-		return intNumber(int64(math.Floor(f))), true
+		return intNumber(math.MinInt64), true
 	}
 }
 

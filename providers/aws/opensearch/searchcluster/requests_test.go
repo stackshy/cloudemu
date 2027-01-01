@@ -262,6 +262,8 @@ func TestSearchAfterHasTheTypeOfTheField(t *testing.T) {
 		{"l", `"9007199254740992"`, "2"}, {"l", `9007199254740992`, "2"}, {"l", `"9007199254740992.0"`, "2"}, {"l", `-0.5`, "1 2"},
 		{"i", `2.9`, "2"}, {"i", `"2"`, "2"}, {"f", `0.1`, "2"}, {"f", `"0.1"`, "2"}, {"s", `0.1`, "2"},
 		{"d", `86400000`, "2"}, {"d", `"1970-01-02"`, "2"}, {"b", `0`, "2"}, {"_doc", `-1`, "1 2"},
+		// A number out of the range of the type is beyond every value.
+		{"f", `1e39`, ""}, {"f", `-1e39`, "1 2"}, {"i", `3000000000`, ""}, {"l", `1e300`, ""}, {"l", `-1e300`, "1 2"},
 	} {
 		if got := strings.Join(searchIDs(t, c, `{"sort":["`+tt.field+`"],"search_after":[`+tt.after+`]}`), " "); got != tt.want {
 			t.Errorf("%s after %s = %q, want %q", tt.field, tt.after, got, tt.want)
@@ -276,7 +278,7 @@ func TestSearchAfterHasTheTypeOfTheField(t *testing.T) {
 		{"d", `"now"`, cerrors.Internal, "illegal_state_exception"}, {"d", `"now-1d"`, cerrors.Internal, "illegal_state_exception"},
 		{"d", `"86400000"`, cerrors.InvalidArgument, illegalArgument}, {"i", `"2.5"`, cerrors.InvalidArgument, illegalArgument},
 		{"i", `"2147483648"`, cerrors.InvalidArgument, illegalArgument},
-		{"l", `"x"`, cerrors.InvalidArgument, illegalArgument}, {"f", `1e39`, cerrors.InvalidArgument, illegalArgument},
+		{"l", `"x"`, cerrors.InvalidArgument, illegalArgument}, {"f", `"x"`, cerrors.InvalidArgument, illegalArgument},
 	} {
 		_, err := c.Search("i", []byte(`{"sort":["`+tt.field+`"],"search_after":[`+tt.after+`]}`), ResolveOptions{})
 		wantError(t, err, tt.code, tt.typ)
