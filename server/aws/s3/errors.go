@@ -35,6 +35,7 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 	return base.With(wire.Table[awsrestxml.Entry]{Reasons: awsrestxml.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			"BadDigest", codeBadRequest, "EntityTooLarge", "EntityTooSmall", "IllegalLocationConstraintException", "InvalidPolicyDocument",
+			"MalformedPolicy",
 			"IllegalVersioningConfigurationException", "IncompleteBody", "InvalidBucketName", "InvalidDigest",
 			codeInvalidRequest, "InvalidPartOrder", codeInvalidTag, "MalformedXML", "TooManyConfigurations",
 		},

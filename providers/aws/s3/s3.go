@@ -1,11 +1,13 @@
 package s3
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // S3 object ETags are defined as MD5 digests, not a security primitive
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -2242,6 +2244,13 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	// A bucket policy is a JSON object with a Statement. S3 refuses anything
+	// else with MalformedPolicy, and the document that was stored before stays.
+	if name == configPolicy && !isPolicyDocument(body) {
+		return cerrors.NewReason(cerrors.InvalidArgument, "MalformedPolicy",
+			"Policies must be valid JSON and the first byte must be '{'")
+	}
+
 	stored := make([]byte, len(body))
 	copy(stored, body)
 
@@ -2355,4 +2364,26 @@ func (m *Mock) BucketExists(name string) bool {
 	}
 
 	return m.bucketNames.has(name)
+}
+
+// configPolicy is the bucket-configuration sub-resource name of a bucket policy.
+const configPolicy = "policy"
+
+// isPolicyDocument reports whether body is the JSON object a bucket policy is:
+// an object that carries a Statement member.
+func isPolicyDocument(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return false
+	}
+
+	var document struct {
+		Statement json.RawMessage `json:"Statement"`
+	}
+
+	if err := json.Unmarshal(trimmed, &document); err != nil {
+		return false
+	}
+
+	return len(document.Statement) > 0 && string(document.Statement) != "null"
 }
