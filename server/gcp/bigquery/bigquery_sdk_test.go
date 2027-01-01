@@ -3,8 +3,10 @@ package bigquery_test
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	bq "google.golang.org/api/bigquery/v2"
@@ -264,5 +266,32 @@ func TestSDKDatasetACLView(t *testing.T) {
 		acl.LastModifiedTime == 0 || acl.LastModifiedTime != full.LastModifiedTime ||
 		len(acl.Access) == 0 || acl.Description != "" {
 		t.Fatalf("unexpected ACL projection: %+v", acl)
+	}
+}
+
+func TestSDKInvalidTableDefaultsAndSchema(t *testing.T) {
+	svc := newSDK(t)
+	_, err := svc.Datasets.Insert(sdkProject, &bq.Dataset{
+		DatasetReference:         &bq.DatasetReference{DatasetId: "ds"},
+		DefaultTableExpirationMs: math.MaxInt64,
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for field, table := range map[string]*bq.Table{
+		"defaultTableExpirationMs": {},
+		"FOREIGN": {
+			ExpirationTime: math.MaxInt64,
+			Schema:         &bq.TableSchema{Fields: []*bq.TableFieldSchema{{Name: "external", Type: "FOREIGN"}}},
+		},
+	} {
+		table.TableReference = &bq.TableReference{DatasetId: "ds", TableId: "t"}
+		_, err := svc.Tables.Insert(sdkProject, "ds", table).Do()
+
+		var apiErr *googleapi.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest || !strings.Contains(apiErr.Message, field) {
+			t.Errorf("insert = %v, want 400 mentioning %s", err, field)
+		}
 	}
 }

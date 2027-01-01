@@ -2,6 +2,7 @@ package bigquery
 
 import (
 	"context"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -86,6 +87,20 @@ func TestTableSchemaValidation(t *testing.T) {
 
 		return ctx, m
 	}
+
+	t.Run("foreign_without_definition", func(t *testing.T) {
+		ctx, m := setup(t)
+		fields := append(baseFields(), driver.Field{Name: "external", Type: "FOREIGN"})
+		_, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t2", Schema: fields})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("insert FOREIGN = %v, want InvalidArgument", err)
+		}
+
+		_, err = m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: fields})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("append FOREIGN = %v, want InvalidArgument", err)
+		}
+	})
 
 	t.Run("create_unknown_field_type", func(t *testing.T) {
 		ctx := context.Background()
@@ -720,6 +735,34 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: 432000000},
 	}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("PUT without type = %v, want InvalidArgument", err)
+	}
+}
+
+func TestDefaultTableExpirationOverflow(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	ds, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
+		DatasetID: "ds", DefaultTableExpirationMs: math.MaxInt64,
+	})
+	requireNoError(t, err)
+
+	_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("overflow = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetTable(ctx, testProject, "ds", "t"); !cerrors.IsNotFound(err) {
+		t.Fatalf("read after rejected insert = %v, want NotFound", err)
+	}
+
+	// The largest representable deadline still fits.
+	lifetime := math.MaxInt64 - ds.CreationTime.UnixMilli()
+	_, err = m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{DefaultTableExpirationMs: &lifetime})
+	requireNoError(t, err)
+
+	tbl, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+	if got := tbl.ExpirationTime.UnixMilli(); got != math.MaxInt64 {
+		t.Errorf("expirationTime = %d, want %d", got, int64(math.MaxInt64))
 	}
 }
 

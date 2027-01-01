@@ -3,6 +3,7 @@ package bigquery
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -46,8 +47,12 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 		if stored.TimePartitioning.ExpirationMs == 0 {
 			stored.TimePartitioning.ExpirationMs = entry.info.DefaultPartitionExpirationMs
 		}
-	} else if stored.ExpirationTime.IsZero() && entry.info.DefaultTableExpirationMs > 0 {
-		stored.ExpirationTime = time.UnixMilli(now.UnixMilli() + entry.info.DefaultTableExpirationMs).UTC()
+	} else if lifetime := entry.info.DefaultTableExpirationMs; stored.ExpirationTime.IsZero() && lifetime > 0 {
+		if now.UnixMilli() > math.MaxInt64-lifetime {
+			return nil, invalidf("Invalid value for defaultTableExpirationMs: %d. The table expiration exceeds int64 milliseconds", lifetime)
+		}
+
+		stored.ExpirationTime = time.UnixMilli(now.UnixMilli() + lifetime).UTC()
 	}
 
 	if !entry.tables.SetIfAbsent(tbl.TableID, stored) {
@@ -419,7 +424,7 @@ const (
 func isValidFieldType(fieldType string) bool {
 	switch strings.ToUpper(strings.TrimSpace(fieldType)) {
 	case "STRING", "NUMERIC", "BIGNUMERIC", "DATE", "DATETIME", "TIME",
-		"TIMESTAMP", "GEOGRAPHY", "JSON", "BYTES", "INTERVAL", "RANGE", "FOREIGN",
+		"TIMESTAMP", "GEOGRAPHY", "JSON", "BYTES", "INTERVAL", "RANGE",
 		fieldTypeInt64, fieldTypeInteger,
 		fieldTypeFloat64, fieldTypeFloat,
 		fieldTypeBool, fieldTypeBoolean,

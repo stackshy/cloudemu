@@ -256,6 +256,7 @@ func invalidTableFields() []invalidCase {
 		{"field name too long", `"schema":{"fields":[{"name":"` + strings.Repeat("a", 301) + `","type":"STRING"}]}`, "300"},
 		{"field name reserved prefix", `"schema":{"fields":[{"name":"_PARTITIONTIME","type":"STRING"}]}`, "_PARTITION"},
 		{"field type", `"schema":{"fields":[{"name":"a","type":"NOT_A_TYPE"}]}`, "NOT_A_TYPE"},
+		{"foreign field", `"schema":{"fields":[{"name":"a","type":"FOREIGN"}]}`, "FOREIGN"},
 		{"field type missing", `"schema":{"fields":[{"name":"a"}]}`, "type"},
 		{"field mode", `"schema":{"fields":[{"name":"a","type":"STRING","mode":"BAD"}]}`, "BAD"},
 		{"duplicate field", `"schema":{"fields":[{"name":"a","type":"STRING"},{"name":"A","type":"STRING"}]}`, "already exists"},
