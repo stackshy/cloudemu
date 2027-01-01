@@ -135,6 +135,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
+	if strings.TrimSpace(req.Location) == "" {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired, "The location property is required for this definition."))
+		return
+	}
+
 	// ARM CreateOrUpdate is idempotent: a repeated PUT replaces the resource
 	// rather than failing with AlreadyExists. Names are unique per resource
 	// group, so only this group's key is replaced. The whole decision —

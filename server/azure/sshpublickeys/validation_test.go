@@ -579,3 +579,28 @@ func TestSDKSSHPublicKeyGeneratedKeyReadback(t *testing.T) {
 		t.Errorf("after tags-only update and generate, Get publicKey = %q, want generated %q", got, generated)
 	}
 }
+
+// TestSSHKeyPutRequiresLocation proves Azure parity: location is required on
+// PUT, so a body without one is refused with 400 and nothing is created.
+func TestSSHKeyPutRequiresLocation(t *testing.T) {
+	ts := newKeyValidationServer(t)
+
+	for _, body := range []string{`{"properties":{}}`, `{"location":"  ","properties":{}}`} {
+		status, out := doKeyReq(t, ts, http.MethodPut, keyPath("nolocation"), body)
+		if status != http.StatusBadRequest {
+			t.Fatalf("PUT %s status = %d, want 400", body, status)
+		}
+
+		if errObj, _ := out["error"].(map[string]any); errObj["code"] != "LocationRequired" {
+			t.Errorf("PUT %s error code = %v, want LocationRequired", body, errObj["code"])
+		}
+
+		if status, _ := doKeyReq(t, ts, http.MethodGet, keyPath("nolocation"), ""); status != http.StatusNotFound {
+			t.Errorf("GET after refused PUT status = %d, want 404", status)
+		}
+	}
+
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("withlocation"), `{"location":"westus","properties":{}}`); status != http.StatusOK {
+		t.Errorf("PUT with location status = %d, want 200", status)
+	}
+}
