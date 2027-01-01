@@ -190,7 +190,7 @@ func checkModifyConfig(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstance
 		return err
 	}
 
-	if input.BackupRetentionPeriod > 0 {
+	if input.BackupRetentionPeriod != 0 {
 		if err := checkBackupRetention(input.BackupRetentionPeriod); err != nil {
 			return err
 		}

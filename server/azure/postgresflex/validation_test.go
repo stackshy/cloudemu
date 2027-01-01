@@ -277,3 +277,111 @@ func TestServerReplicaWithoutAdministrator(t *testing.T) {
 		t.Fatalf("replica state = %+v, want Ready", got.Server.Properties)
 	}
 }
+
+// TestServerRefusesNegativeStorageAndRetention checks that signed storage and
+// backup retention values reach validation on create, re-PUT and PATCH instead
+// of being treated as zero defaults.
+func TestServerRefusesNegativeStorageAndRetention(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	baseServer := func() armpostgresqlflexibleservers.Server {
+		return armpostgresqlflexibleservers.Server{
+			Location: to.Ptr("eastus"),
+			SKU: &armpostgresqlflexibleservers.SKU{
+				Name: to.Ptr("Standard_D2s_v3"),
+				Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+			},
+			Properties: &armpostgresqlflexibleservers.ServerProperties{
+				AdministratorLogin:         to.Ptr("pgadm"),
+				AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+				Version:                    to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+			},
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		server armpostgresqlflexibleservers.Server
+	}{
+		{"negative storage", func() armpostgresqlflexibleservers.Server {
+			server := baseServer()
+			server.Properties.Storage = &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(-1))}
+			return server
+		}()},
+		{"negative retention", func() armpostgresqlflexibleservers.Server {
+			server := baseServer()
+			server.Properties.Backup = &armpostgresqlflexibleservers.Backup{BackupRetentionDays: to.Ptr(int32(-1))}
+			return server
+		}()},
+	} {
+		t.Run("create "+tc.name, func(t *testing.T) {
+			poller, err := servers.BeginCreate(ctx, "rg-1", "negative-create", tc.server, nil)
+			if err == nil {
+				_, err = poller.PollUntilDone(ctx, nil)
+			}
+			requireInvalidParameterValue(t, err)
+			if _, err := servers.Get(ctx, "rg-1", "negative-create", nil); err == nil {
+				t.Fatal("refused create left negative-create behind")
+			} else if statusOf(t, err) != http.StatusNotFound {
+				t.Fatalf("GET refused create: %v, want 404", err)
+			}
+		})
+	}
+
+	poller, err := servers.BeginCreate(ctx, "rg-1", "pgupdate", baseServer(), nil)
+	if err != nil {
+		t.Fatalf("create pgupdate: %v", err)
+	}
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("create pgupdate PollUntilDone: %v", err)
+	}
+
+	t.Run("re-PUT negative storage", func(t *testing.T) {
+		server := baseServer()
+		server.Properties.Storage = &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(-1))}
+		poller, err := servers.BeginCreate(ctx, "rg-1", "pgupdate", server, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+		requireInvalidParameterValue(t, err)
+	})
+
+	t.Run("PATCH negative storage with changed tags", func(t *testing.T) {
+		poller, err := servers.BeginUpdate(ctx, "rg-1", "pgupdate", armpostgresqlflexibleservers.ServerForUpdate{
+			Tags: map[string]*string{"env": to.Ptr("prod")},
+			Properties: &armpostgresqlflexibleservers.ServerPropertiesForUpdate{
+				Storage: &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(-1))},
+			},
+		}, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+		requireInvalidParameterValue(t, err)
+	})
+
+	t.Run("PATCH negative retention", func(t *testing.T) {
+		poller, err := servers.BeginUpdate(ctx, "rg-1", "pgupdate", armpostgresqlflexibleservers.ServerForUpdate{
+			Properties: &armpostgresqlflexibleservers.ServerPropertiesForUpdate{
+				Backup: &armpostgresqlflexibleservers.Backup{BackupRetentionDays: to.Ptr(int32(-1))},
+			},
+		}, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+		requireInvalidParameterValue(t, err)
+	})
+
+	got, err := servers.Get(ctx, "rg-1", "pgupdate", nil)
+	if err != nil {
+		t.Fatalf("get pgupdate: %v", err)
+	}
+	if got.Server.Tags != nil {
+		t.Fatalf("refused PATCH changed tags: %+v", got.Server.Tags)
+	}
+	if got.Server.Properties == nil || got.Server.Properties.Storage == nil ||
+		got.Server.Properties.Storage.StorageSizeGB == nil ||
+		*got.Server.Properties.Storage.StorageSizeGB != 32 {
+		t.Fatalf("refused update changed pgupdate storage: %+v", got.Server.Properties)
+	}
+}

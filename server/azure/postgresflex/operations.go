@@ -70,11 +70,11 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 			cfg.MasterInstanceName = body.Properties.SourceServerResourceID
 		}
 
-		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
+		if body.Properties.Storage != nil {
 			cfg.AllocatedStorage = body.Properties.Storage.StorageSizeGB
 		}
 
-		if b := body.Properties.Backup; b != nil && b.BackupRetentionDays > 0 {
+		if b := body.Properties.Backup; b != nil {
 			cfg.BackupRetentionPeriod = b.BackupRetentionDays
 		}
 
@@ -149,11 +149,11 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 	if body.Properties != nil {
 		input.EngineVersion = body.Properties.Version
 
-		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
+		if body.Properties.Storage != nil {
 			input.AllocatedStorage = body.Properties.Storage.StorageSizeGB
 		}
 
-		if b := body.Properties.Backup; b != nil && b.BackupRetentionDays > 0 {
+		if b := body.Properties.Backup; b != nil {
 			input.BackupRetentionPeriod = b.BackupRetentionDays
 		}
 
