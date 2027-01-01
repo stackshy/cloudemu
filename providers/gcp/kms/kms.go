@@ -48,6 +48,8 @@ type Mock struct {
 	versions *memstore.Store[keyVersion]
 	autokeys *memstore.Store[driver.GCPAutokeyConfig] // set ones, by config name
 	ancestry Ancestry
+	// projectExists checks a key project; nil accepts any.
+	projectExists func(idOrNumber string) bool
 
 	writes *memstore.Counter // of the whole state, for Generation
 }

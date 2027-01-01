@@ -56,6 +56,23 @@ func TestSDKAutokeyConfig(t *testing.T) {
 		t.Error("key project without projects/: no error")
 	}
 
+	if _, err := svc.Folders.UpdateAutokeyConfig(folder, &cloudkms.AutokeyConfig{KeyProject: "projects/ghost"}).
+		UpdateMask("keyProject").Do(); err == nil {
+		t.Error("key project that does not exist: no error")
+	}
+
+	byNumber := "projects/" + cloud.ResourceManager.NumberForID("demo")
+	if _, err := svc.Folders.UpdateAutokeyConfig("folders/7/autokeyConfig",
+		&cloudkms.AutokeyConfig{KeyProject: byNumber}).UpdateMask("keyProject").Do(); err != nil {
+		t.Errorf("key project by number: %v", err)
+	}
+
+	if _, err := svc.Folders.UpdateAutokeyConfig(folder,
+		&cloudkms.AutokeyConfig{KeyProjectResolutionMode: "RESOURCE_PROJECT"}).
+		UpdateMask("keyProjectResolutionMode").Do(); err == nil {
+		t.Error("RESOURCE_PROJECT with a key project: no error")
+	}
+
 	crm, err := cloudresourcemanager.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

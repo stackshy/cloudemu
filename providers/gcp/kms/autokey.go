@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	driver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 	crmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
@@ -12,6 +13,8 @@ import (
 const (
 	autokeyStateActive        = "ACTIVE"
 	autokeyStateUninitialized = "UNINITIALIZED"
+	autokeyStateKeyGone       = "KEY_PROJECT_DELETED"
+	autokeyResourceProject    = "RESOURCE_PROJECT"
 )
 
 // Ancestry returns a project and the resources above it, bottom up.
@@ -20,6 +23,16 @@ type Ancestry func(ctx context.Context, project string) ([]crmdriver.ResourceID,
 // SetAncestry wires the lookup of the folder a project is in.
 func (m *Mock) SetAncestry(fn Ancestry) {
 	m.ancestry = fn
+}
+
+// SetProjects wires the check that a project, named by ID or number, exists.
+func (m *Mock) SetProjects(exists func(idOrNumber string) bool) {
+	m.projectExists = exists
+}
+
+// keyProjectExists reports whether the key project of a config is there.
+func (m *Mock) keyProjectExists(keyProject string) bool {
+	return m.projectExists == nil || m.projectExists(strings.TrimPrefix(keyProject, "projects/"))
 }
 
 func autokeyName(parent string) string { return parent + "/autokeyConfig" }
@@ -32,6 +45,10 @@ func (m *Mock) GetAutokeyConfig(_ context.Context, parent string) (driver.GCPAut
 	cfg, ok := m.autokeys.Get(autokeyName(parent))
 	if !ok {
 		cfg = driver.GCPAutokeyConfig{Parent: parent, State: autokeyStateUninitialized}
+	}
+
+	if cfg.KeyProject != "" && !m.keyProjectExists(cfg.KeyProject) {
+		cfg.State = autokeyStateKeyGone
 	}
 
 	return cfg, nil
@@ -50,7 +67,7 @@ func (m *Mock) UpdateAutokeyConfig(
 		return driver.GCPAutokeyConfig{}, invalid("key_project must be in the form projects/{project}")
 	}
 
-	modes := []string{"", "DEDICATED_KEY_PROJECT", "RESOURCE_PROJECT", "DISABLED"}
+	modes := []string{"", "DEDICATED_KEY_PROJECT", autokeyResourceProject, "DISABLED"}
 	if !slices.Contains(modes, in.ResolutionMode) {
 		return driver.GCPAutokeyConfig{}, invalid("invalid key_project_resolution_mode %q", in.ResolutionMode)
 	}
@@ -72,6 +89,17 @@ func (m *Mock) UpdateAutokeyConfig(
 		}
 	}
 
+	if cfg.ResolutionMode == autokeyResourceProject && cfg.KeyProject != "" {
+		return driver.GCPAutokeyConfig{}, invalid("key_project must not be set with RESOURCE_PROJECT")
+	}
+
+	// Real Cloud KMS checks the caller's permission on the key project, which
+	// no one has on a project that is not there.
+	if cfg.KeyProject != "" && !m.keyProjectExists(cfg.KeyProject) {
+		return driver.GCPAutokeyConfig{}, cerrors.Newf(cerrors.PermissionDenied,
+			"Permission 'cloudkms.cryptoKeys.setIamPolicy' denied on %s (or it may not exist)", cfg.KeyProject)
+	}
+
 	cfg.State = autokeyStateUninitialized
 	if cfg.KeyProject != "" || cfg.ResolutionMode != "" {
 		cfg.State = autokeyStateActive
@@ -86,7 +114,7 @@ func (m *Mock) UpdateAutokeyConfig(
 // folder a project is in.
 func (m *Mock) EffectiveAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
 	cfg, err := m.GetAutokeyConfig(ctx, parent)
-	if err != nil || cfg.State == autokeyStateActive {
+	if err != nil || cfg.State != autokeyStateUninitialized {
 		return cfg, err
 	}
 
