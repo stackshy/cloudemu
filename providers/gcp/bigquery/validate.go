@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -20,6 +21,7 @@ const (
 	maxLabels            = 64
 	maxLabelLength       = 63
 	minTableExpirationMs = 3600000 // one hour
+	maxSnapshotYear      = 9999    // snapshots encode time.Time as RFC 3339
 )
 
 // flexibleNameSymbols are the symbols a column name may hold besides letters,
@@ -137,7 +139,34 @@ func checkNewTable(project, datasetID string, tbl *driver.Table) error {
 		return err
 	}
 
-	return checkTableFields(tbl.Schema, tbl.TimePartitioning, tbl.Clustering)
+	if err := checkTableFields(tbl.Schema, tbl.TimePartitioning, tbl.Clustering); err != nil {
+		return err
+	}
+
+	if err := checkViewQuery(tbl.View); err != nil {
+		return err
+	}
+
+	return checkExpiration(tbl.ExpirationTime)
+}
+
+// checkViewQuery rejects a view that has no SQL. A nil view is no view.
+func checkViewQuery(view *driver.ViewDefinition) error {
+	if view != nil && view.Query == "" {
+		return invalidf("view.query is required")
+	}
+
+	return nil
+}
+
+// checkExpiration rejects a table expiration that a snapshot cannot encode.
+// The zero time means no expiration.
+func checkExpiration(t time.Time) error {
+	if year := t.Year(); year < 0 || year > maxSnapshotYear {
+		return invalidf("Invalid value for expirationTime: %d. The table expiration exceeds year %d", t.UnixMilli(), maxSnapshotYear)
+	}
+
+	return nil
 }
 
 // checkTablePatch validates the fields a patch or update of tbl supplies.
@@ -175,6 +204,17 @@ func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) 
 	// expiration can change in place.
 	if !samePartitioningScheme(tbl.TimePartitioning, tp) {
 		return invalidf("Cannot change the timePartitioning type or field of an existing table")
+	}
+
+	// A patch that only changes the dialect keeps the stored query.
+	if patch.View != nil {
+		if err := checkViewQuery(mergeView(tbl.View, patch.View, replace)); err != nil {
+			return err
+		}
+	}
+
+	if patch.ExpirationTime != nil {
+		return checkExpiration(*patch.ExpirationTime)
 	}
 
 	return nil

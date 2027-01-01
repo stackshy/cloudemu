@@ -47,10 +47,8 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 			stored.TimePartitioning.ExpirationMs = entry.info.DefaultPartitionExpirationMs
 		}
 	} else if lifetime := entry.info.DefaultTableExpirationMs; stored.ExpirationTime.IsZero() && lifetime > 0 {
-		// Snapshots encode time.Time as RFC 3339. Check before adding the
-		// lifetime so even the largest int64 cannot wrap the deadline.
-		const maxSnapshotYear = 9999
-
+		// Check before adding the lifetime so even the largest int64 cannot
+		// wrap the deadline.
 		limit := time.Date(maxSnapshotYear+1, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 		if now.UnixMilli() >= limit-lifetime {
 			return nil, invalidf("Invalid value for defaultTableExpirationMs: %d. The table expiration exceeds year %d", lifetime, maxSnapshotYear)

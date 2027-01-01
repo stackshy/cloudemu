@@ -903,6 +903,94 @@ func TestDefaultTableExpirationOverflow(t *testing.T) {
 	}
 }
 
+// TestExplicitExpirationPastSnapshotYear rejects an expiration that a snapshot
+// cannot encode, on insert, patch and update.
+func TestExplicitExpirationPastSnapshotYear(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds"})
+	requireNoError(t, err)
+
+	want, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	tooLate := time.UnixMilli(math.MaxInt64)
+	patch := &driver.TablePatch{ExpirationTime: &tooLate}
+
+	for name, write := range map[string]func() error{
+		"insert": func() error {
+			_, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "late", ExpirationTime: tooLate})
+			return err
+		},
+		"patch": func() error {
+			_, err := m.PatchTable(ctx, testProject, "ds", "t", patch)
+			return err
+		},
+		"update": func() error {
+			_, err := m.UpdateTable(ctx, testProject, "ds", "t", patch)
+			return err
+		},
+	} {
+		if err := write(); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("%s = %v, want InvalidArgument", name, err)
+		}
+
+		_, err = snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
+	}
+
+	if _, err := m.GetTable(ctx, testProject, "ds", "late"); !cerrors.IsNotFound(err) {
+		t.Fatalf("read after rejected insert = %v, want NotFound", err)
+	}
+
+	got, err := m.GetTable(ctx, testProject, "ds", "t")
+	requireNoError(t, err)
+
+	if !got.ExpirationTime.IsZero() || got.Etag != want.Etag {
+		t.Fatalf("table changed by a rejected write: %+v", got)
+	}
+}
+
+func TestViewRequiresQuery(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds"})
+	requireNoError(t, err)
+
+	empty := &driver.ViewDefinition{UseLegacySQL: true}
+
+	if _, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "v", View: empty}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("insert view without query = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetTable(ctx, testProject, "ds", "v"); !cerrors.IsNotFound(err) {
+		t.Fatalf("read after rejected insert = %v, want NotFound", err)
+	}
+
+	view, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "v", View: &driver.ViewDefinition{Query: "SELECT 1"}})
+	requireNoError(t, err)
+
+	plain, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	patch := &driver.TablePatch{View: empty}
+
+	if _, err := m.UpdateTable(ctx, testProject, "ds", "v", patch); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("update view without query = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.PatchTable(ctx, testProject, "ds", "t", patch); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("patch view without query onto a table = %v, want InvalidArgument", err)
+	}
+
+	for _, want := range []*driver.Table{view, plain} {
+		got, err := m.GetTable(ctx, testProject, "ds", want.TableID)
+		requireNoError(t, err)
+
+		if got.Etag != want.Etag || got.Type != want.Type {
+			t.Fatalf("%s changed by a rejected write: %+v", want.TableID, got)
+		}
+	}
+}
+
 // TestDefaultPartitionExpirationOverridesTable ensures defaultPartitionExpirationMs
 // propagates to partitioned tables and suppresses defaultTableExpirationMs.
 func TestDefaultPartitionExpirationOverridesTable(t *testing.T) {
