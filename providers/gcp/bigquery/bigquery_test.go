@@ -302,8 +302,12 @@ func TestDatasetAccessPresence(t *testing.T) {
 		patch   driver.DatasetPatch
 		want    []driver.AccessEntry
 	}{
-		{"update", true, driver.DatasetPatch{Access: owners}, owners},
-		{"patch", false, driver.DatasetPatch{Access: readers}, readers},
+		{"update", true, driver.DatasetPatch{Access: []driver.AccessEntry{
+			{Role: "roles/bigquery.dataOwner", UserByEmail: "owner@example.com"},
+		}}, owners},
+		{"patch", false, driver.DatasetPatch{Access: []driver.AccessEntry{
+			{Role: "roles/bigquery.dataViewer", SpecialGroup: "projectReaders"},
+		}}, readers},
 		{"omitted", true, driver.DatasetPatch{}, readers},
 		{"clear", false, driver.DatasetPatch{AccessSet: true}, nil},
 	} {

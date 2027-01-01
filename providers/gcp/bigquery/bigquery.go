@@ -113,6 +113,8 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 
 	if len(stored.Access) == 0 {
 		stored.Access = defaultAccess()
+	} else {
+		normalizeAccessRoles(stored.Access)
 	}
 
 	entry := &datasetEntry{info: *stored.Clone(), tables: memstore.New[*driver.Table](memstore.WithCounter(m.writes))}
@@ -122,6 +124,21 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 	}
 
 	return stored, nil
+}
+
+// normalizeAccessRoles applies the three legacy mappings in the Dataset
+// access[].role reference to a provider-owned access list.
+func normalizeAccessRoles(access []driver.AccessEntry) {
+	for i := range access {
+		switch access[i].Role {
+		case "roles/bigquery.dataOwner":
+			access[i].Role = roleOwner
+		case "roles/bigquery.dataEditor":
+			access[i].Role = roleWriter
+		case "roles/bigquery.dataViewer":
+			access[i].Role = roleReader
+		}
+	}
 }
 
 // defaultAccess is the access list BigQuery gives a dataset created without one.
@@ -279,6 +296,7 @@ func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replac
 
 	if patch.AccessSet || patch.Access != nil {
 		info.Access = (&driver.Dataset{Access: patch.Access}).Clone().Access
+		normalizeAccessRoles(info.Access)
 	}
 }
 

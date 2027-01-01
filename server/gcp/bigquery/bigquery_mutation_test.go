@@ -403,8 +403,15 @@ func TestDocumentedFormsAccepted(t *testing.T) {
 		{`"defaultTableExpirationMs":"0"`, `{"defaultTableExpirationMs":null}`},
 		{`"labels":{"k":"","ключ":"значение","a-b_1":"1-x_"}`, ""},
 		{`"access":[{"role":"roles/bigquery.dataOwner","userByEmail":"a@example.com"},
+			{"role":"roles/bigquery.dataEditor","specialGroup":"projectWriters"},
+			{"role":"roles/bigquery.dataViewer","specialGroup":"projectReaders"},
 			{"role":"projects/p/roles/custom","iamMember":"allUsers"},
-			{"view":{"projectId":"p","datasetId":"d","tableId":"v"}}]`, ""},
+			{"view":{"projectId":"p","datasetId":"d","tableId":"v"}}]`,
+			`{"access":[{"role":"OWNER","userByEmail":"a@example.com"},
+			{"role":"WRITER","specialGroup":"projectWriters"},
+			{"role":"READER","specialGroup":"projectReaders"},
+			{"role":"projects/p/roles/custom","iamMember":"allUsers"},
+			{"view":{"projectId":"p","datasetId":"d","tableId":"v"}}]}`},
 	} {
 		id := "_Ds" + strconv.Itoa(i)
 		created := mustDo(t, ts, http.MethodPost, datasetsPath(),
