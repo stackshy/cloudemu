@@ -2,8 +2,11 @@ package kusto_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 
@@ -48,7 +51,8 @@ func TestSDKKustoNameChecks(t *testing.T) {
 	_, err = databases.CheckNameAvailability(ctx, rgName, "nocluster", armkusto.CheckNameRequest{
 		Name: to.Ptr("db"), Type: to.Ptr(armkusto.TypeMicrosoftKustoClustersDatabases),
 	}, nil)
-	if err == nil {
-		t.Fatal("database name check of a missing cluster succeeded")
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusNotFound || re.ErrorCode != "ResourceNotFound" {
+		t.Fatalf("database name check of a missing cluster: got %v, want 404 ResourceNotFound", err)
 	}
 }

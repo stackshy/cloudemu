@@ -1,6 +1,7 @@
 package tablestorage_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,7 @@ func TestInsertClaimOnBareHost(t *testing.T) {
 		t.Fatalf("CreateTable: %v", err)
 	}
 
-	post := func(path, header, value string) int {
+	post := func(path, header, value string) (int, string) {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+path,
 			strings.NewReader(`{"PartitionKey":"p","RowKey":"`+header+`r"}`))
 		if err != nil {
@@ -40,19 +41,30 @@ func TestInsertClaimOnBareHost(t *testing.T) {
 
 		defer resp.Body.Close()
 
-		return resp.StatusCode
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+
+		return resp.StatusCode, string(body)
 	}
 
 	for _, tc := range []struct {
 		name, path, header, value string
 		want                      int
+		body                      string
 	}{
-		{"not a table call", "/completions", "", "", http.StatusNotImplemented},
-		{"plain POST to a table that exists", "/known", "", "", http.StatusCreated},
-		{"OData client, missing table", "/ghost", "DataServiceVersion", "3.0", http.StatusNotFound},
+		{"not a table call", "/completions", "", "", http.StatusNotImplemented, "NotImplemented"},
+		{"plain POST to a table that exists", "/known", "", "", http.StatusCreated, `"RowKey":"r"`},
+		{"OData client, missing table", "/ghost", "DataServiceVersion", "3.0", http.StatusNotFound, "TableNotFound"},
 	} {
-		if got := post(tc.path, tc.header, tc.value); got != tc.want {
-			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		got, body := post(tc.path, tc.header, tc.value)
+		if got != tc.want || !strings.Contains(body, tc.body) {
+			t.Errorf("%s: got %d %s, want %d with %s", tc.name, got, body, tc.want, tc.body)
 		}
+	}
+
+	if _, err := cloudP.TableStorage.GetEntity(t.Context(), "known", "p", "r"); err != nil {
+		t.Errorf("the inserted entity: %v", err)
 	}
 }
