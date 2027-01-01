@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -138,11 +139,35 @@ func TestServeGet(t *testing.T) {
 	}
 }
 
-// TestCancelRegisteredOperationMarksCanceled: a cancel succeeds and a later Get reports the error
-// and no response.
-func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
+// TestCancelFinishedOperationKeepsResult: Cancel on a finished operation is
+// accepted, and the operation keeps its response and gets no error, because it
+// completed before the cancel arrived.
+func TestCancelFinishedOperationKeepsResult(t *testing.T) {
 	ops := operations.New(config.RealClock{}, operations.Limits{})
 	recordOp(t, ops, opdriver.Start{Service: "widgets", Result: json.RawMessage(`{"ok":true}`)})
+
+	h := lro.New(ops, map[string]gcprest.ResultRenderer{"widgets": widgetRenderer{}})
+
+	if code, body := do(t, h, http.MethodPost, cancelPath); code != http.StatusOK || strings.TrimSpace(body) != "{}" {
+		t.Fatalf("cancel = %d %s, want 200 and no fields", code, body)
+	}
+
+	code, body := get(t, h, opPath)
+	if code != http.StatusOK || !strings.Contains(body, `"done":true`) || !strings.Contains(body, `"response":{"ok":true}`) || strings.Contains(body, `"error"`) {
+		t.Fatalf("get = %d %s, want done with its response and no error", code, body)
+	}
+}
+
+// TestCancelRegisteredOperationMarksCanceled: Cancel on a pending operation
+// succeeds and a later Get reports the error and no response.
+func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	ops := operations.New(config.NewFakeClock(now), operations.Limits{})
+	recordOp(t, ops, opdriver.Start{
+		Service:      "widgets",
+		Result:       json.RawMessage(`{"ok":true}`),
+		PendingUntil: now.Add(time.Minute),
+	})
 
 	h := lro.New(ops, map[string]gcprest.ResultRenderer{"widgets": widgetRenderer{}})
 
@@ -161,14 +186,47 @@ func TestDeleteRegisteredOperationRemovesIt(t *testing.T) {
 	ops := operations.New(config.RealClock{}, operations.Limits{})
 	recordOp(t, ops, opdriver.Start{Service: "widgets"})
 
-	h := lro.New(ops, nil)
+	// Delete must not depend on a separate Get that could see a different owner.
+	h := lro.New(failingOps{ops}, nil)
 
 	if code, body := do(t, h, http.MethodDelete, opPath); code != http.StatusOK {
 		t.Fatalf("delete = %d %s, want 200", code, body)
 	}
 
-	if code, body := get(t, h, opPath); code != http.StatusNotFound {
+	if code, body := get(t, lro.New(ops, nil), opPath); code != http.StatusNotFound {
 		t.Fatalf("get after delete = %d %s, want 404", code, body)
+	}
+}
+
+type restrictedRenderer struct {
+	widgetRenderer
+	missing lro.Missing
+}
+
+func (r restrictedRenderer) MissingMethods() lro.Missing { return r.missing }
+
+// TestMissingOperationMethodsReturn404: a service whose renderer declares
+// NoCancel or NoDelete answers 404 Method not found. and keeps the operation.
+func TestMissingOperationMethodsReturn404(t *testing.T) {
+	ops := operations.New(config.RealClock{}, operations.Limits{})
+	recordOp(t, ops, opdriver.Start{Service: "widgets", Result: json.RawMessage(`{"ok":true}`)})
+
+	h := lro.New(ops, map[string]gcprest.ResultRenderer{
+		"widgets": restrictedRenderer{missing: lro.NoCancel | lro.NoDelete},
+	})
+
+	for verb, req := range map[string][2]string{
+		"cancel": {http.MethodPost, cancelPath},
+		"delete": {http.MethodDelete, opPath},
+	} {
+		code, body := do(t, h, req[0], req[1])
+		if code != http.StatusNotFound || !strings.Contains(body, `"message":"Method not found."`) {
+			t.Errorf("%s = %d %s, want 404 Method not found.", verb, code, body)
+		}
+	}
+
+	if code, body := get(t, h, opPath); code != http.StatusOK || !strings.Contains(body, `"ok":true`) {
+		t.Fatalf("get after refused cancel/delete = %d %s, want 200 with response", code, body)
 	}
 }
 

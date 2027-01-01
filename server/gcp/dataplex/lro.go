@@ -3,16 +3,21 @@ package dataplex
 import (
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+const opMetaTypeURL = "type.googleapis.com/google.cloud.dataplex.v1.OperationMetadata"
+
 // RenderOperationResult implements gcprest.ResultRenderer for a poll of a
-// Dataplex operation: the resource as the call left it, and
-// google.protobuf.Empty after a delete. The metadata is not emulated.
+// Dataplex operation: the resource as the call left it,
+// google.protobuf.Empty after a delete, and the OperationMetadata.
 func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
+	metadata = gcprest.OperationMetadata(opMetaTypeURL, op.Created, op.Target, op.Type)
+
 	if op.Result == nil {
-		return emptyResponse, nil, nil
+		return emptyResponse, metadata, nil
 	}
 
 	var res dpdriver.Resource
@@ -30,5 +35,5 @@ func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metad
 		return nil, nil, err
 	}
 
-	return responseAny(raw, lvl.typeURL), nil, nil
+	return responseAny(raw, lvl.typeURL), metadata, nil
 }

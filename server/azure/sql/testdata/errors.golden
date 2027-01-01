@@ -21,6 +21,17 @@ Content-Type: application/json
   }
 }
 
+## azurearm.WriteError 400 InvalidLocation
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidLocation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
 ## azurearm.WriteError 400 OperationNotSupported
 status: 400
 Content-Type: application/json

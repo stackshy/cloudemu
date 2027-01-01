@@ -1,6 +1,6 @@
 // Package servicenetworking is the in-memory backend for GCP Service
 // Networking private services access connections. A connection is a record
-// per consumer network; the peering it stands for is not modeled, because
+// per service and consumer network; the peering it stands for is not modeled, because
 // nothing in the emulator routes packets.
 package servicenetworking
 
@@ -12,7 +12,7 @@ import (
 
 var _ driver.ServiceNetworking = (*Mock)(nil)
 
-// Mock holds the connections, keyed by consumer network.
+// Mock holds the connections, keyed by consumer network and service.
 type Mock struct {
 	connections *memstore.Store[driver.Connection]
 	opts        *config.Options

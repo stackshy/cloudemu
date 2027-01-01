@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -34,9 +35,46 @@ func wantState(t *testing.T, m *Mock) {
 	ops, err := m.ListOperations(context.Background(), "projects", opdriver.Filter{ParentPrefix: true})
 	requireNoError(t, err)
 
+	// A snapshot retains the result, skipping the simulated wait.
+	for i := range ops {
+		ops[i].Done = true
+	}
+
 	want, err := json.Marshal(savedRegistry{Operations: ops, Seq: m.seq})
 	requireNoError(t, err)
 	assertEqual(t, state(t, m), string(want))
+}
+
+func TestSnapshotSettlesPendingOperation(t *testing.T) {
+	ctx, clock := t.Context(), testClock()
+	m := New(clock, Limits{})
+	start := fullStart()
+	start.RequestID = "11111111-1111-4111-8111-111111111111"
+	start.PendingUntil = clock.Now().Add(time.Minute)
+
+	pending, err := m.Record(start)
+	requireNoError(t, err)
+	assertEqual(t, pending.Done, false)
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	first, err := m.FirstOperation(ctx, start.RequestID, start.Type, start.Target)
+	requireNoError(t, err)
+	assertEqual(t, *first, pending)
+
+	restored := New(clock, Limits{})
+	requireNoError(t, restored.Restore(ctx, seg))
+
+	done, err := restored.CancelOperation(ctx, start.Name)
+	requireNoError(t, err)
+	pending.Done = true
+	assertEqual(t, *done, pending)
+
+	clock.Advance(time.Minute)
+	settled, err := m.GetOperation(ctx, start.Name)
+	requireNoError(t, err)
+	assertEqual(t, settled, done)
 }
 
 // TestSnapshotBytes: the saved state is what json.Marshal writes for the
@@ -48,6 +86,7 @@ func TestSnapshotBytes(t *testing.T) {
 
 	full := fullStart()
 	full.Target, full.Result = "a <b> & c", json.RawMessage(`{ "name": "<v>" }`)
+	full.PendingUntil = m.clock.Now().Add(time.Minute)
 
 	_, err := m.Record(full)
 	requireNoError(t, err)
