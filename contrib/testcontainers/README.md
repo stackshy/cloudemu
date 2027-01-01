@@ -33,13 +33,33 @@ func TestMyApp(t *testing.T) {
 
 The port is a free one, so ask for the address each time. For the other clouds there are `AzureEndpoint`, `GCPEndpoint` and `KubernetesEndpoint`. `Seed` takes a `seed.Fixtures` or anything that becomes the [same JSON](../../docs/server.md#load-test-data).
 
+`AzureEndpoint` and `KubernetesEndpoint` are `https`. Azure has a self-signed certificate: [how to trust it](../../docs/connect.md#the-azure-certificate). For Kubernetes, see [below](#kubernetes).
+
 For a fixed version or an image of your own, pass `cloudemu.WithImage("...")` to `Run`.
+
+## Kubernetes
+
+Create a cluster in EKS, AKS or GKE first. Its endpoint has the port of the server inside the container, so take only the path, `/k8s/<id>`, and put `KubernetesEndpoint` in front. For AKS, the endpoint is the `server` in the kubeconfig. A GKE endpoint has no scheme, so put `https://` in front of it before you parse it. The certificate to trust comes with the cluster. With EKS and `client-go`:
+
+```go
+base, _ := ctr.KubernetesEndpoint(ctx)
+u, _ := url.Parse(*cluster.Endpoint) // cluster is from DescribeCluster
+ca, _ := base64.StdEncoding.DecodeString(*cluster.CertificateAuthority.Data)
+
+client, err := kubernetes.NewForConfig(&rest.Config{
+    Host: base + u.Path,
+    // The certificate has this name, also when Docker runs on another machine.
+    TLSClientConfig: rest.TLSClientConfig{CAData: ca, ServerName: "localhost"},
+})
+```
+
+`Reset` deletes the clusters, and a new one comes with a new certificate.
 
 ## With credentials checked
 
 `cloudemu.WithEnforceAuth(token)` starts the server with `--enforce-auth`. `Reset` and `Seed` send the token for you. If you pass `""`, it makes one up.
 
-Your app then needs a real key. Seed the first user before you make a call:
+Your app then needs a real key, and a Kubernetes client needs a token. Seed the first user before you make a call:
 
 ```json
 { "iamUsers": [{ "name": "admin", "accessKeys": [

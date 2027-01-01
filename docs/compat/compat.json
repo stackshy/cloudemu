@@ -6139,6 +6139,190 @@
     "status": "green"
   },
   {
+    "service": "privatedns",
+    "operation": "CreateOrUpdatePrivateZone",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreateOrUpdateRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreateOrUpdateVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "CreatePrivateZoneIfAbsent",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "DeletePrivateZone",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "DeleteRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "DeleteVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "GetPrivateZone",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "GetRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "GetVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS",
+        "clients": {
+          "sdkGo": "pass"
+        }
+      }
+    },
+    "status": "green"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListPrivateZones",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListRecordSets",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListRecordSetsByType",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "ListVirtualNetworkLinks",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "UpdateRecordSet",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
+    "operation": "UpdateVirtualNetworkLink",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
     "service": "secrets",
     "operation": "CreateSecret",
     "providers": {

@@ -17,6 +17,7 @@ func WithComputeChange(r *http.Request, rp *ResourcePath) *http.Request {
 
 	c := computeop.Change{
 		Project: rp.Project, Scope: rp.Scope, Collection: rp.ResourceType, Name: rp.ResourceName, Type: ComputeVerb(r.Method, rp.Action),
+		RequestID: r.URL.Query().Get("requestId"),
 	}
 	if rp.ScopeName != "" {
 		c.Scope += "/" + rp.ScopeName
@@ -51,7 +52,7 @@ func WriteComputeOperation(w http.ResponseWriter, r *http.Request, host string) 
 		op = opdriver.Operation{Progress: 100}
 
 		if c, found := computeop.Request(r.Context()); found {
-			op.Parent, op.Type, op.Target = c.Parent(), c.Type, c.Target()
+			op.Parent, op.Type, op.Target, op.RequestID = c.Parent(), c.Type, c.Target(), c.RequestID
 		}
 	}
 

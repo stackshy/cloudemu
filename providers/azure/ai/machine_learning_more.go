@@ -2,11 +2,13 @@ package ai
 
 import (
 	"context"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 // versionNewer reports whether candidate is a newer asset version than current.
@@ -24,12 +26,22 @@ func versionNewer(candidate, current string) bool {
 
 // --- Endpoints (online + batch) ---
 
+const collOnlineEndpoints = "onlineEndpoints"
+
 func endpointCollection(kind string) string {
 	if strings.EqualFold(kind, "batch") {
 		return "batchEndpoints"
 	}
 
-	return "onlineEndpoints"
+	return collOnlineEndpoints
+}
+
+func defaultEndpointIdentity(coll string, requested *azureidentity.Identity) *azureidentity.Identity {
+	if requested == nil && coll == collOnlineEndpoints {
+		return &azureidentity.Identity{Type: "SystemAssigned"}
+	}
+
+	return requested
 }
 
 func cloneEndpoint(e *driver.Endpoint) *driver.Endpoint {
@@ -42,7 +54,20 @@ func cloneEndpoint(e *driver.Endpoint) *driver.Endpoint {
 		}
 	}
 
+	out.Identity = e.Identity.Clone()
+
 	return &out
+}
+
+func sameIdentity(a, b *azureidentity.Identity) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	return normalizeIdentityType(a.Type) == normalizeIdentityType(b.Type) &&
+		a.PrincipalID == b.PrincipalID &&
+		a.TenantID == b.TenantID &&
+		reflect.DeepEqual(a.UserAssigned, b.UserAssigned)
 }
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
@@ -55,15 +80,48 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 		return nil, errors.New(errors.InvalidArgument, "endpoint name is required")
 	}
 
+	if err := validateIdentity(cfg.Identity); err != nil {
+		return nil, err
+	}
+
 	coll := endpointCollection(cfg.Kind)
+	k := key(cfg.ResourceGroup, cfg.Workspace, coll, cfg.Name)
 
 	auth := cfg.AuthMode
 	if auth == "" {
 		auth = "Key"
 	}
 
+	var result *driver.Endpoint
+
+	found, err := m.mlEndpoints.Mutate(k, func(p **driver.Endpoint) error {
+		existing := *p
+		if cfg.Identity != nil {
+			resolved := azureidentity.Resolve(cfg.Identity, existing.ID)
+			if !sameIdentity(resolved, existing.Identity) {
+				return errors.New(errors.InvalidArgument, "managed identity cannot be changed after endpoint creation")
+			}
+		}
+
+		updated := *existing
+		updated.AuthMode = auth
+		updated.Description = cfg.Description
+		*p = &updated
+		result = cloneEndpoint(&updated)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if found {
+		return result, nil
+	}
+
+	id := m.wsChildID(cfg.ResourceGroup, cfg.Workspace, coll+"/"+cfg.Name)
 	e := &driver.Endpoint{
-		ID:                m.wsChildID(cfg.ResourceGroup, cfg.Workspace, coll+"/"+cfg.Name),
+		ID:                id,
 		Name:              cfg.Name,
 		Kind:              cfg.Kind,
 		AuthMode:          auth,
@@ -71,9 +129,10 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 		ScoringURI:        "https://" + cfg.Name + ".inference.ml.azure.com/score",
 		ProvisioningState: driver.StateSucceeded,
 		Traffic:           map[string]int{},
+		Identity:          azureidentity.Resolve(defaultEndpointIdentity(coll, cfg.Identity), id),
 		CreatedAt:         m.now(),
 	}
-	m.mlEndpoints.Set(key(cfg.ResourceGroup, cfg.Workspace, coll, cfg.Name), e)
+	m.mlEndpoints.Set(k, e)
 
 	return cloneEndpoint(e), nil
 }
@@ -508,10 +567,12 @@ func (m *Mock) ListMLSchedules(_ context.Context, resourceGroup, workspace strin
 func cloneRegistry(r *driver.Registry) *driver.Registry {
 	out := *r
 	out.Tags = copyMap(r.Tags)
+	out.Identity = r.Identity.Clone()
 
 	return &out
 }
 
+//nolint:gocritic // cfg matches the driver signature; copied once on entry.
 func (m *Mock) CreateRegistry(_ context.Context, cfg driver.RegistryConfig) (*driver.Registry, error) {
 	switch {
 	case cfg.Name == "":
@@ -522,12 +583,36 @@ func (m *Mock) CreateRegistry(_ context.Context, cfg driver.RegistryConfig) (*dr
 		return nil, errors.New(errors.InvalidArgument, "location is required")
 	}
 
-	r := &driver.Registry{
-		ID: m.mlID(cfg.ResourceGroup, "registries", cfg.Name), Name: cfg.Name, Location: cfg.Location,
-		Description: cfg.Description, ProvisioningState: driver.StateSucceeded,
-		Tags: copyMap(cfg.Tags), CreatedAt: m.now(),
+	if err := validateIdentity(cfg.Identity); err != nil {
+		return nil, err
 	}
-	m.registries.Set(key(cfg.ResourceGroup, cfg.Name), r)
+
+	k := key(cfg.ResourceGroup, cfg.Name)
+
+	var result *driver.Registry
+	if m.registries.Update(k, func(existing *driver.Registry) *driver.Registry {
+		updated := *existing
+		updated.Description = cfg.Description
+		updated.Tags = copyMap(cfg.Tags)
+
+		if cfg.Identity != nil {
+			updated.Identity = azureidentity.Resolve(cfg.Identity, updated.ID)
+		}
+
+		result = cloneRegistry(&updated)
+
+		return &updated
+	}) {
+		return result, nil
+	}
+
+	id := m.mlID(cfg.ResourceGroup, "registries", cfg.Name)
+	r := &driver.Registry{
+		ID: id, Name: cfg.Name, Location: cfg.Location,
+		Description: cfg.Description, ProvisioningState: driver.StateSucceeded,
+		Tags: copyMap(cfg.Tags), Identity: azureidentity.Resolve(cfg.Identity, id), CreatedAt: m.now(),
+	}
+	m.registries.Set(k, r)
 
 	return cloneRegistry(r), nil
 }

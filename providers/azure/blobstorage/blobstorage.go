@@ -181,6 +181,9 @@ type blockStaging struct {
 // https://learn.microsoft.com/en-us/rest/api/storageservices/put-block.
 const stagedBlockTTL = 7 * 24 * time.Hour
 
+// maxDeleteRetentionDays is the longest Azure keeps a soft-deleted blob.
+const maxDeleteRetentionDays = 365
+
 func (s *blockStaging) expired(now time.Time) bool { return now.Sub(s.stagedAt) >= stagedBlockTTL }
 
 // Mock is an in-memory mock implementation of Azure Blob Storage.
@@ -378,8 +381,14 @@ func (m *Mock) UpdateBucketAttributes(
 // SetBlobServiceProperties implements the storage BlobServiceConfig optional
 // capability (…/blobServices/default PUT), replacing any previously stored
 // properties for the account wholesale, matching real Azure's Set Blob
-// Service Properties, which takes a complete properties document each call.
+// Service Properties, which takes a complete properties document each call. A
+// delete retention that is turned on needs 1 to 365 days.
 func (m *Mock) SetBlobServiceProperties(_ context.Context, account string, props driver.BlobServiceProperties) error {
+	if days := props.DeleteRetentionDays; props.DeleteRetentionEnabled && (days < 1 || days > maxDeleteRetentionDays) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"deleteRetentionPolicy.days must be between 1 and %d, got %d", maxDeleteRetentionDays, days)
+	}
+
 	m.blobServiceProps.Set(cmp.Or(account, driver.AzureDefaultStorageAccount), props)
 
 	return nil
@@ -1306,6 +1315,10 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 
 // PutObjectTagging sets tags on a blob.
 func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
+	if err := validateBlobTags(tags); err != nil {
+		return err
+	}
+
 	copied := make(map[string]string, len(tags))
 	for k, v := range tags {
 		copied[k] = v

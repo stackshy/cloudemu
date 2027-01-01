@@ -316,6 +316,10 @@ func New(opts ...config.Option) *Provider {
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.
 	p.CloudRun.SetFunctionInvoker(p.CloudFunctions.Mock)
+	// A connector on an existing subnet needs that subnet in the VPC, and a
+	// network connector needs an existing network with a free range.
+	p.VPCAccess.SetSubnetSource(p.VPC.Mock)
+	p.VPCAccess.SetNetworkChecker(p.VPC.Mock)
 	p.CloudSQL.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.AlloyDB.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.GKE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())

@@ -43,6 +43,18 @@ func TestNthCall_ShouldInject(t *testing.T) {
 			calls:   3,
 			expects: []bool{true, true, true},
 		},
+		{
+			name:    "0 counts as 1",
+			n:       0,
+			calls:   3,
+			expects: []bool{true, true, true},
+		},
+		{
+			name:    "below 0 counts as 1",
+			n:       -2,
+			calls:   3,
+			expects: []bool{true, true, true},
+		},
 	}
 
 	for _, tc := range tests {
@@ -54,6 +66,10 @@ func TestNthCall_ShouldInject(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("zero value", func(t *testing.T) {
+		assert.True(t, (&NthCall{}).ShouldInject())
+	})
 }
 
 func TestProbabilistic_ShouldInject(t *testing.T) {

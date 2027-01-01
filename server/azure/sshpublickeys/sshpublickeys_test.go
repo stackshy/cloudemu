@@ -82,7 +82,7 @@ func TestSDKSSHPublicKeyRoundTrip(t *testing.T) {
 		armcompute.SSHPublicKeyResource{
 			Location: to.Ptr("eastus"),
 			Properties: &armcompute.SSHPublicKeyResourceProperties{
-				PublicKey: to.Ptr("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ test@cloudemu"),
+				PublicKey: to.Ptr("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv test@cloudemu"),
 			},
 		}, nil)
 	if err != nil {

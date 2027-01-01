@@ -34,6 +34,9 @@ const (
 	// defaultLocation is the location Private DNS resources always report.
 	defaultLocation = "global"
 
+	// headerIfNoneMatch set to "*" makes a PUT create-only.
+	headerIfNoneMatch = "If-None-Match"
+
 	// Fixed per-zone quota constants real Azure reports on every zone.
 	maxNumberOfRecordSets                          = 25000
 	maxNumberOfVirtualNetworkLinks                 = 1000

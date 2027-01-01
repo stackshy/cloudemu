@@ -115,15 +115,16 @@ func dueSchedule(sched *cronSchedule, last, now time.Time) (time.Time, bool) {
 }
 
 // lastScheduleOrCreation is the reference time the next due slot is measured
-// from: status.lastScheduleTime once set, else the CronJob's creation time.
+// from: status.lastScheduleTime once set, else the CronJob's creation time. It is
+// in UTC, because nextAfter reads the schedule in the location of this time.
 func lastScheduleOrCreation(cj *unstructured.Unstructured) time.Time {
 	if str, found, _ := unstructured.NestedString(cj.Object, "status", "lastScheduleTime"); found && str != "" {
 		if t, err := time.Parse(time.RFC3339, str); err == nil {
-			return t
+			return t.UTC()
 		}
 	}
 
-	return cj.GetCreationTimestamp().Time
+	return cj.GetCreationTimestamp().UTC()
 }
 
 // setLastScheduleTime records the fired (or missed) slot on status so the next

@@ -277,7 +277,7 @@ GET - /storage/v1/b/bkt/o -> *gcs.Handler
 POST - /upload/storage/v1/b/bkt/o?uploadType=media&name=x body=x -> *gcs.Handler
 GET - /download/storage/v1/b/bkt/o/x -> *gcs.Handler
 GET - /bkt/obj -> *gcs.Handler
-GET - /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Handler
+GET - /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Retries
 GET - /compute/v1/projects/demo/global/networks -> *vpc.Handler
 GET - /dns/v1/projects/demo/managedZones -> *clouddns.Handler
 GET - /_cloudemu/snapshot -> <nil>
@@ -287,6 +287,7 @@ GET - / -> <nil>
 # API hint: Host header and /<api>.googleapis.com/ path alias.
 [empty]
 GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/operations/nope -> *lro.Handler
+GET - /managedkafka.googleapis.com/v1/projects/demo/locations/us-central1/operations -> *managedkafka.OperationsHandler
 POST - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances?instanceId=x body={"tier":"NOPE"} -> *filestore.Handler
 POST - /securesourcemanager.googleapis.com/v1/projects/demo/locations/us-central1/repositories?repositoryId=x body={} -> *securesourcemanager.Handler
 GET - /artifactregistry.googleapis.com/v1/projects/demo/locations/us-central1/repositories -> *artifactregistry.Handler
@@ -325,6 +326,10 @@ POST - /v1/projects/demo:exportAssets body={} -> *cloudasset.Handler
 POST - /v2/entries:write body={} -> *cloudlogging.Handler
 POST - /v2/entries:list body={} -> *cloudlogging.Handler
 GET - /v2/projects/demo/sinks -> *cloudlogging.Handler
+GET - /v2/projects/demo/locations/us-central1/operations/logging-nope -> *cloudlogging.OperationsHandler
+GET - /v2/projects/demo/locations/global/operations -> *cloudlogging.OperationsHandler
+GET logging.googleapis.com /v2/projects/demo/locations/us-central1/operations -> *cloudlogging.OperationsHandler
+GET - /v2/organizations/123/locations/global/operations/nope -> *cloudlogging.OperationsHandler
 GET - /v2/projects/demo/locations/us-central1/queues -> *cloudtasks.Handler
 GET - /v1/projects/demo/locations/us-central1/entryGroups -> *datacatalog.Handler
 GET - /v1/projects/demo/regions/us-central1/clusters -> *dataproc.Handler
@@ -338,7 +343,7 @@ GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 GET pubsub.googleapis.com /v1/projects/demo/topics -> *pubsub.Handler
 GET sqladmin.googleapis.com /v1/projects/demo/instances -> *cloudsql.Handler
 GET spanner.googleapis.com /v1/projects/demo/instances -> *spanner.Handler
-GET compute.googleapis.com /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Handler
+GET compute.googleapis.com /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Retries
 GET cloudresourcemanager.googleapis.com /v1/projects/demo -> *resourcemanager.Handler
 GET firestore.googleapis.com /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 

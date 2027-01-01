@@ -120,6 +120,25 @@ func TestSubnetRanges(t *testing.T) {
 		require.Equal(t, driver.AzureCodeInvalidCIDRNotation, cerrors.ReasonOf(err))
 	}
 
+	for _, bad := range []string{"224.0.0.0/8", "255.255.255.255/32", "127.0.0.0/8", "169.254.0.0/16", "168.63.129.16/32", "10.1.1.0/24"} {
+		err := m.CheckSubnetsInSpace(ctx, "vn", []string{"10.1.0.0/16", bad}, nil)
+		require.True(t, cerrors.IsInvalidArgument(err), "%s: want InvalidArgument, got %v", bad, err)
+	}
+
+	_, hostBits := create("c", "10.0.3.5/24")
+
+	for _, err := range []error{hostBits, m.UpdateSubnetCIDR(ctx, b, "10.0.2.1/24")} {
+		require.Equal(t, driver.AzureCodeInvalidCIDRNotation, cerrors.ReasonOf(err))
+	}
+
+	for _, small := range []string{"10.0.4.0/30", "10.0.4.0/31", "10.0.4.0/32"} {
+		_, err := create("c", small)
+		require.True(t, cerrors.IsInvalidArgument(err), "%s: %v", small, err)
+	}
+
+	_, err = create("smallest", "10.0.4.0/29")
+	require.NoError(t, err)
+
 	_, over := create("c", "10.0.1.0/28")
 
 	for _, err := range []error{over, m.UpdateSubnetCIDR(ctx, b, "10.0.0.0/20")} {
@@ -127,6 +146,37 @@ func TestSubnetRanges(t *testing.T) {
 	}
 
 	require.NoError(t, m.UpdateSubnetCIDR(ctx, b, "10.0.2.0/25"), "a subnet does not overlap itself")
+}
+
+func TestCheckSubnetsInSpacePrefixes(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	for _, space := range [][]string{{"10.5.0.0/16"}, nil} {
+		for _, bad := range []string{"10.5.0.0/30", "10.5.0.5/24", "10.5"} {
+			err := m.CheckSubnetsInSpace(ctx, "vn", space, []driver.AzureSubnetRange{{Name: "a", CIDR: "10.5.1.0/24"}, {Name: "b", CIDR: bad}})
+			require.True(t, cerrors.IsInvalidArgument(err), "%s: %v", bad, err)
+		}
+	}
+
+	stored := []driver.AzureSubnetRange{{Name: "old", CIDR: "10.5.0.0/30", Stored: true}}
+	require.NoError(t, m.CheckSubnetsInSpace(ctx, "vn", []string{"10.5.0.0/16"}, stored), "a stored subnet is not held to the /29 limit")
+
+	err := m.CheckSubnetsInSpace(ctx, "vn", []string{"10.6.0.0/16"}, stored)
+	require.Equal(t, driver.AzureCodeNetcfgSubnetRangeOutsideVnet, cerrors.ReasonOf(err))
+}
+
+func TestSubnetRangesIPv6(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	vnet, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "fd00:db8::/48", Tags: map[string]string{armVNetNameTag: "vn"}})
+	require.NoError(t, err)
+
+	require.NoError(t, m.CheckSubnetRanges(ctx, vnet.ID, "a", []string{"fd00:db8:0:1::/64"}), "an IPv6 mask is longer than 29")
+
+	err = m.CheckSubnetRanges(ctx, vnet.ID, "a", []string{"fd00:db8:0:1::5/64"})
+	require.Equal(t, driver.AzureCodeInvalidCIDRNotation, cerrors.ReasonOf(err))
 }
 
 func TestCheckAzureIPAddress(t *testing.T) {

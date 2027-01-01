@@ -82,11 +82,11 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
 	}
 
-	selfLink := idgen.GCPID(m.opts.ProjectID, "topics", cfg.Name)
-
-	if m.topics.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
+	if err := checkTopicName(targetTopic, cfg.Name); err != nil {
+		return nil, err
 	}
+
+	selfLink := idgen.GCPID(m.opts.ProjectID, "topics", cfg.Name)
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -108,7 +108,9 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		subscriptions: memstore.New[driver.SubscriptionInfo](memstore.WithCounter(m.writes)),
 	}
 
-	m.topics.Set(cfg.Name, td)
+	if !m.topics.SetIfAbsent(cfg.Name, td) {
+		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
+	}
 
 	result := info
 

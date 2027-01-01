@@ -795,6 +795,243 @@ func TestEchoDoesNotLeakContainerAppSecretValue(t *testing.T) {
 	}
 }
 
+// TestEchoDoesNotLeakMachineLearningCredentialKey is the regression for #2220:
+// a Machine Learning datastore or workspace connection accepts a key on write,
+// and GET must not return it. The overlay used to treat credentials.key as an
+// unmodeled property and echo it. A non-secret sibling still round-trips, and a
+// plain key on another resource stays ordinary data.
+func TestEchoDoesNotLeakMachineLearningCredentialKey(t *testing.T) {
+	ts, c := echoTestServer(t)
+	base := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.MachineLearningServices/workspaces/ws1"
+	putJSON(t, c, base+"?api-version=2024-04-01", map[string]any{"location": "eastus"})
+
+	const secret = "TOPSECRET"
+	conn := base + "/connections/cn?api-version=2024-04-01"
+	created := putJSON(t, c, conn, map[string]any{
+		"properties": map[string]any{
+			"category": "ApiKey",
+			"target":   "https://x.test",
+			"authType": "ApiKey",
+			"credentials": map[string]any{
+				"key": secret,
+			},
+			"note": "keep-me",
+		},
+	})
+	createdRaw, err := json.Marshal(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(createdRaw, []byte(secret)) {
+		t.Fatalf("create response leaked the connection key: %s", createdRaw)
+	}
+
+	raw := getRawBody(t, c, conn)
+	if bytes.Contains(raw, []byte(secret)) {
+		t.Fatalf("GET leaked the connection key: %s", raw)
+	}
+	if props(t, getJSON(t, c, conn))["note"] != "keep-me" {
+		t.Fatalf("GET dropped the non-secret note: %s", raw)
+	}
+
+	ds := base + "/datastores/ds?api-version=2024-04-01"
+	dsCreated := putJSON(t, c, ds, map[string]any{
+		"properties": map[string]any{
+			"datastoreType": "AzureBlob",
+			"accountName":   "acct",
+			"containerName": "data",
+			"credentials": map[string]any{
+				"credentialsType": "AccountKey",
+				"secrets": map[string]any{
+					"secretsType": "AccountKey",
+					"key":         secret,
+				},
+			},
+		},
+	})
+	dsCreatedRaw, err := json.Marshal(dsCreated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(dsCreatedRaw, []byte(secret)) {
+		t.Fatalf("create response leaked the datastore key: %s", dsCreatedRaw)
+	}
+
+	dsRaw := getRawBody(t, c, ds)
+	if bytes.Contains(dsRaw, []byte(secret)) {
+		t.Fatalf("GET leaked the datastore key: %s", dsRaw)
+	}
+	dsProps := props(t, getJSON(t, c, ds))
+	creds, _ := dsProps["credentials"].(map[string]any)
+	if creds["credentialsType"] != "AccountKey" {
+		t.Fatalf("GET dropped datastore credentialsType: %v", dsProps["credentials"])
+	}
+
+	sql := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Sql/servers/keysrv"
+	putJSON(t, c, sql+"?api-version=2021-11-01", map[string]any{"location": "eastus"})
+	db := sql + "/databases/keydb?api-version=2021-11-01"
+	putJSON(t, c, db, map[string]any{
+		"location": "eastus",
+		"properties": map[string]any{
+			"key": "ordinary-key",
+		},
+	})
+	if props(t, getJSON(t, c, db))["key"] != "ordinary-key" {
+		t.Fatalf("GET dropped a plain key on a non-Machine-Learning resource: %v", props(t, getJSON(t, c, db)))
+	}
+}
+
+// TestEchoDoesNotLeakDatastoreKerberosKeytab covers the preview datastore
+// secret. Azure accepts credentials.secrets.kerberosKeytab on write, and a
+// read returns only the credential type. The keytab name does not end in
+// password or secret, so the suffix rule does not hide it.
+func TestEchoDoesNotLeakDatastoreKerberosKeytab(t *testing.T) {
+	ts, c := echoTestServer(t)
+	base := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.MachineLearningServices/workspaces/ws1"
+	putJSON(t, c, base+"?api-version=2024-01-01-preview", map[string]any{"location": "eastus"})
+
+	const secret = "KEYTABSECRET"
+	ds := base + "/datastores/kerb?api-version=2024-01-01-preview"
+	created := putJSON(t, c, ds, map[string]any{
+		"properties": map[string]any{
+			"datastoreType": "AzureBlob",
+			"accountName":   "acct",
+			"containerName": "data",
+			"credentials": map[string]any{
+				"credentialsType":    "KerberosKeytab",
+				"kerberosKdcAddress": "kdc.test",
+				"kerberosPrincipal":  "svc",
+				"kerberosRealm":      "TEST",
+				"secrets": map[string]any{
+					"secretsType":    "KerberosKeytab",
+					"kerberosKeytab": secret,
+				},
+			},
+		},
+	})
+	createdRaw, err := json.Marshal(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(createdRaw, []byte(secret)) {
+		t.Fatalf("create response leaked the datastore keytab: %s", createdRaw)
+	}
+
+	raw := getRawBody(t, c, ds)
+	if bytes.Contains(raw, []byte(secret)) {
+		t.Fatalf("GET leaked the datastore keytab: %s", raw)
+	}
+	list := getRawBody(t, c, base+"/datastores?api-version=2024-01-01-preview")
+	if bytes.Contains(list, []byte(secret)) {
+		t.Fatalf("list leaked the datastore keytab: %s", list)
+	}
+
+	creds, _ := props(t, getJSON(t, c, ds))["credentials"].(map[string]any)
+	if creds["credentialsType"] != "KerberosKeytab" || creds["kerberosPrincipal"] != "svc" {
+		t.Fatalf("GET dropped a non-secret Kerberos field: %v", creds)
+	}
+	secrets, _ := creds["secrets"].(map[string]any)
+	if secrets["secretsType"] != "KerberosKeytab" {
+		t.Fatalf("GET dropped datastore secretsType: %v", creds["secrets"])
+	}
+}
+
+// TestEchoKeepsKeyUnderWorkspaceNamedLikeCredentialResource checks that the
+// Machine Learning secret rule reads the resource type from its position in the
+// id. A compute is not a connection or datastore because its workspace has that
+// name, and a real connection under such a workspace still hides its key.
+func TestEchoKeepsKeyUnderWorkspaceNamedLikeCredentialResource(t *testing.T) {
+	const (
+		label      = "ordinary-label"
+		secret     = "TOPSECRET"
+		apiVersion = "?api-version=2024-04-01"
+	)
+
+	for _, workspace := range []string{"ws1", "connections", "datastores"} {
+		t.Run(workspace, func(t *testing.T) {
+			ts, c := echoTestServer(t)
+			base := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/" +
+				"Microsoft.MachineLearningServices/workspaces/" + workspace
+			putJSON(t, c, base+apiVersion, map[string]any{"location": "eastus"})
+
+			compute := base + "/computes/c1" + apiVersion
+			putJSON(t, c, compute, map[string]any{
+				"location": "eastus",
+				"properties": map[string]any{
+					"computeType": "AmlCompute",
+					"credentials": map[string]any{"key": label},
+				},
+			})
+
+			creds, _ := props(t, getJSON(t, c, compute))["credentials"].(map[string]any)
+			if creds["key"] != label {
+				t.Errorf("GET compute credentials = %v, want key %q", creds, label)
+			}
+
+			for _, child := range []string{"/connections/cn", "/datastores/ds"} {
+				url := base + child + apiVersion
+				putJSON(t, c, url, map[string]any{
+					"properties": map[string]any{
+						"credentials": map[string]any{"key": secret},
+					},
+				})
+
+				if raw := getRawBody(t, c, url); bytes.Contains(raw, []byte(secret)) {
+					t.Errorf("GET %s leaked the key: %s", child, raw)
+				}
+			}
+		})
+	}
+}
+
+// TestEchoKeepsMachineLearningSecretsOutsideCredentials checks that a "secrets"
+// object on a connection holds write-only keys only when it sits under
+// credentials.
+func TestEchoKeepsMachineLearningSecretsOutsideCredentials(t *testing.T) {
+	const (
+		label      = "ordinary-label"
+		secret     = "TOPSECRET"
+		apiVersion = "?api-version=2024-04-01"
+	)
+
+	ts, c := echoTestServer(t)
+	base := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.MachineLearningServices/workspaces/ws1"
+	putJSON(t, c, base+apiVersion, map[string]any{"location": "eastus"})
+
+	conn := base + "/connections/cn" + apiVersion
+	putJSON(t, c, conn, map[string]any{
+		"properties": map[string]any{
+			"category": "ApiKey",
+			"target":   "https://x.test",
+			"authType": "ApiKey",
+			"credentials": map[string]any{
+				"key": secret,
+				"secrets": map[string]any{
+					"key": secret, "sasToken": secret, "certificate": secret,
+				},
+			},
+			"metadata": map[string]any{
+				"secrets": map[string]any{
+					"key": label, "sasToken": label, "certificate": label,
+				},
+			},
+		},
+	})
+
+	if raw := getRawBody(t, c, conn); bytes.Contains(raw, []byte(secret)) {
+		t.Errorf("GET leaked a connection secret: %s", raw)
+	}
+
+	metadata, _ := props(t, getJSON(t, c, conn))["metadata"].(map[string]any)
+	secrets, _ := metadata["secrets"].(map[string]any)
+
+	for _, key := range []string{"key", "sasToken", "certificate"} {
+		if secrets[key] != label {
+			t.Errorf("GET metadata.secrets.%s = %v, want %q", key, secrets[key], label)
+		}
+	}
+}
+
 func bytesReader(t *testing.T, v map[string]any) *bytes.Reader {
 	t.Helper()
 
@@ -1016,5 +1253,53 @@ func TestAccountKeyDenylistIsScopedToAzureFile(t *testing.T) {
 
 	if file["shareName"] != "s" {
 		t.Errorf("azureFile.shareName = %v, want s", file["shareName"])
+	}
+}
+
+// TestEchoDoesNotLeakCognitiveServicesConnectionSecrets verifies that the
+// property overlay omits credentials.key on both Cognitive Services account
+// and project connection routes while preserving non-secret fields.
+func TestEchoDoesNotLeakCognitiveServicesConnectionSecrets(t *testing.T) {
+	ts, c := echoTestServer(t)
+	acctBase := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.CognitiveServices/accounts/csacct1"
+	putJSON(t, c, acctBase+"?api-version=2025-06-01", map[string]any{
+		"location": "eastus", "kind": "AIServices", "sku": map[string]any{"name": "S0"},
+	})
+	putJSON(t, c, acctBase+"/projects/proj1?api-version=2025-06-01", map[string]any{
+		"location": "eastus",
+	})
+
+	const (
+		secret = "CS-TOPSECRET-KEY"
+		label  = "ordinary-value"
+	)
+
+	for _, connURL := range []string{
+		acctBase + "/connections/acct-conn?api-version=2025-06-01",
+		acctBase + "/projects/proj1/connections/proj-conn?api-version=2025-06-01",
+	} {
+		putJSON(t, c, connURL, map[string]any{
+			"properties": map[string]any{
+				"authType":    "ApiKey",
+				"category":    "AzureOpenAI",
+				"target":      "https://aoai.example.com",
+				"credentials": map[string]any{"key": secret},
+				"metadata":    map[string]any{"key": label},
+			},
+		})
+
+		if raw := getRawBody(t, c, connURL); bytes.Contains(raw, []byte(secret)) {
+			t.Errorf("GET %s leaked connection secret: %s", connURL, raw)
+		}
+
+		got := props(t, getJSON(t, c, connURL))
+		if got["target"] != "https://aoai.example.com" {
+			t.Errorf("GET %s target = %v, want https://aoai.example.com", connURL, got["target"])
+		}
+
+		metadata, _ := got["metadata"].(map[string]any)
+		if metadata["key"] != label {
+			t.Errorf("GET %s metadata.key = %v, want %q", connURL, metadata["key"], label)
+		}
 	}
 }

@@ -33,7 +33,7 @@ func TestTickCronJobs_MaterializesJob(t *testing.T) {
 				"spec": map[string]any{
 					"template": map[string]any{
 						"spec": map[string]any{
-							"containers": []any{map[string]any{"name": "c", "image": "busybox"}},
+							"restartPolicy": "Never", "containers": []any{map[string]any{"name": "c", "image": "busybox"}},
 						},
 					},
 				},

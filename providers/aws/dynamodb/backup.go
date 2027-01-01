@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -30,6 +31,62 @@ type backupData struct {
 
 // CreateBackup snapshots the table's schema and items under a fresh BackupArn.
 func (m *Mock) CreateBackup(_ context.Context, table, backupName string) (driver.BackupInfo, error) {
+	return m.createBackup(table, backupName, driver.BackupTypeUser)
+}
+
+// CreateAWSBackup takes a backup on behalf of the AWS Backup service.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
+func (m *Mock) CreateAWSBackup(_ context.Context, table, backupName string) (driver.BackupInfo, error) {
+	return m.createBackup(table, backupName, driver.BackupTypeAWSBackup)
+}
+
+// ImportBackupFrom copies a backup from src, which may serve another Region,
+// under a new BackupArn. AWS Backup copy jobs use it.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
+func (m *Mock) ImportBackupFrom(_ context.Context, src *Mock, backupArn, backupName string) (driver.BackupInfo, error) {
+	info, items, err := src.exportBackup(backupArn)
+	if err != nil {
+		return driver.BackupInfo{}, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	table := idgen.AWSARN("dynamodb", m.opts.Region, m.opts.AccountID, "table/"+info.SourceTable.Name)
+	info.BackupArn = table + "/backup/" + m.newBackupID()
+	info.BackupName = backupName
+	info.Type = driver.BackupTypeAWSBackup
+	info.CreatedUnix = float64(m.opts.Clock.Now().Unix())
+
+	m.backups[info.BackupArn] = &backupData{info: info, items: items}
+
+	return describedBackup(&info), nil
+}
+
+// exportBackup returns copies of a backup's description and items.
+func (m *Mock) exportBackup(backupArn string) (driver.BackupInfo, []map[string]any, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	b, ok := m.backups[backupArn]
+	if !ok {
+		return driver.BackupInfo{}, nil, cerrors.Newf(cerrors.NotFound, "Backup not found: %s", backupArn)
+	}
+
+	info := b.info
+	info.SourceTable = deepCopyTableConfig(&b.info.SourceTable)
+
+	items := make([]map[string]any, 0, len(b.items))
+	for _, it := range b.items {
+		items = append(items, deepCopyItem(it))
+	}
+
+	return info, items, nil
+}
+
+func (m *Mock) createBackup(table, backupName, backupType string) (driver.BackupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -51,7 +108,7 @@ func (m *Mock) CreateBackup(_ context.Context, table, backupName string) (driver
 		BackupArn:   td.config.TableArn + "/backup/" + m.newBackupID(),
 		BackupName:  backupName,
 		Status:      driver.BackupStatusAvailable,
-		Type:        driver.BackupTypeUser,
+		Type:        backupType,
 		CreatedUnix: float64(m.opts.Clock.Now().Unix()),
 		SizeBytes:   size,
 		ItemCount:   int64(len(items)),
@@ -84,20 +141,49 @@ func (m *Mock) DescribeBackup(_ context.Context, backupArn string) (driver.Backu
 	return describedBackup(&b.info), nil
 }
 
-// ListBackups returns every backup (ordered by BackupArn), or only those of
+// ListBackups returns the USER backups (ordered by BackupArn), or only those of
 // tableName when it is non-empty.
-func (m *Mock) ListBackups(_ context.Context, tableName string) ([]driver.BackupInfo, error) {
+func (m *Mock) ListBackups(ctx context.Context, tableName string) ([]driver.BackupInfo, error) {
+	return m.ListBackupsFiltered(ctx, driver.BackupFilter{TableName: tableName})
+}
+
+// selectedBackupTypes returns the backup types a BackupType filter selects. The
+// default is USER, and ALL covers USER and SYSTEM backups; the ones AWS Backup
+// took are only listed when asked for.
+func selectedBackupTypes(filter string) ([]string, error) {
+	switch filter {
+	case "":
+		return []string{driver.BackupTypeUser}, nil
+	case driver.BackupTypeAll:
+		return []string{driver.BackupTypeUser, driver.BackupTypeSystem}, nil
+	case driver.BackupTypeUser, driver.BackupTypeSystem, driver.BackupTypeAWSBackup:
+		return []string{filter}, nil
+	default:
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%s' at 'backupType' failed to satisfy "+
+			"constraint: Member must satisfy enum value set: [USER, SYSTEM, AWS_BACKUP, ALL]", filter)
+	}
+}
+
+// ListBackupsFiltered returns the backups filter selects, ordered by BackupArn.
+func (m *Mock) ListBackupsFiltered(_ context.Context, filter driver.BackupFilter) ([]driver.BackupInfo, error) {
+	types, err := selectedBackupTypes(filter.Type)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	out := make([]driver.BackupInfo, 0, len(m.backups))
 
 	for _, b := range m.backups {
-		if tableName != "" && b.info.SourceTable.Name != tableName {
+		if filter.TableName != "" && b.info.SourceTable.Name != filter.TableName {
 			continue
 		}
 
-		out = append(out, describedBackup(&b.info))
+		if slices.Contains(types, b.info.Type) {
+			out = append(out, describedBackup(&b.info))
+		}
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].BackupArn < out[j].BackupArn })
@@ -316,4 +402,25 @@ func deepCopyValue(v any) any {
 	default:
 		return v
 	}
+}
+
+// TableSizeBytes returns the size of a table's items, computed the way a
+// backup's size is.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
+func (m *Mock) TableSizeBytes(_ context.Context, table string) (int64, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	td, exists := m.tables[table]
+	if !exists {
+		return 0, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
+	}
+
+	var size int64
+	for _, it := range td.items.All() {
+		size += int64(itemSizeBytes(it))
+	}
+
+	return size, nil
 }

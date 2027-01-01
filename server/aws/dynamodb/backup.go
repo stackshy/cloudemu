@@ -98,6 +98,7 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request) {
 		TableName               string `json:"TableName"`
 		Limit                   *int   `json:"Limit"`
 		ExclusiveStartBackupArn string `json:"ExclusiveStartBackupArn"`
+		BackupType              string `json:"BackupType"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -109,7 +110,7 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	infos, err := b.ListBackups(r.Context(), req.TableName)
+	infos, err := selectBackups(r.Context(), b, dbdriver.BackupFilter{TableName: req.TableName, Type: req.BackupType})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -117,6 +118,16 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request) {
 
 	infos = backupsAfter(infos, req.ExclusiveStartBackupArn)
 	wire.WriteJSON(w, listBackupsResponse(infos, req.Limit))
+}
+
+// selectBackups lists the backups filter selects. Without a type that is the
+// driver's plain list.
+func selectBackups(ctx context.Context, b dbdriver.Backuper, filter dbdriver.BackupFilter) ([]dbdriver.BackupInfo, error) {
+	if filter.Type == "" {
+		return b.ListBackups(ctx, filter.TableName)
+	}
+
+	return b.ListBackupsFiltered(ctx, filter)
 }
 
 // backupsAfter drops every backup whose ARN is at or before start, resuming an

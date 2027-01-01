@@ -12,6 +12,7 @@ import (
 const (
 	ReasonAccountNameInvalid                                 = "AccountNameInvalid"
 	ReasonBadRequest                                         = "BadRequest"
+	ReasonCannotDeleteResource                               = "CannotDeleteResource"
 	ReasonConflict                                           = "Conflict"
 	ReasonConflictError                                      = "ConflictError"
 	ReasonConflictingUserInput                               = "ConflictingUserInput"
@@ -49,6 +50,7 @@ const (
 	ReasonJobExecutionNotFound                               = "JobExecutionNotFound"
 	ReasonKeyNotFound                                        = "KeyNotFound"
 	ReasonLocationNotAvailableForResourceGroup               = "LocationNotAvailableForResourceGroup"
+	ReasonLocationNotAvailableForResourceType                = "LocationNotAvailableForResourceType"
 	ReasonLocationRequired                                   = "LocationRequired"
 	ReasonManagedEnvironmentHasContainerApps                 = "ManagedEnvironmentHasContainerApps"
 	ReasonManagedEnvironmentNotFound                         = "ManagedEnvironmentNotFound"
@@ -119,6 +121,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidSkuName,
 			ReasonInvalidValuesForRequestParameters,
 			ReasonLocationNotAvailableForResourceGroup,
+			ReasonLocationNotAvailableForResourceType,
 			ReasonLocationRequired,
 			ReasonMethodNotAllowedInPricingTier,
 			ReasonMissingRequiredParameter,
@@ -168,6 +171,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonMethodNotAllowed,
 		},
 		http.StatusConflict: {
+			ReasonCannotDeleteResource,
 			ReasonConflict,
 			ReasonConflictError,
 			ReasonConflictingUserInput,
