@@ -199,6 +199,7 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		Mode:           props.Mode,
 		Tags:           group.Tags,
 		Reader:         h.reader(r),
+		List:           h.listCaller(r),
 		Providers:      h.providerLookup(),
 		Start:          h.now(),
 	}, params)

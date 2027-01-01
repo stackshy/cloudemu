@@ -418,3 +418,271 @@ func TestProvidersFunction(t *testing.T) {
 		t.Error("providers() without a catalog should fail")
 	}
 }
+
+func TestNewScopeAndResourceFunctions(t *testing.T) {
+	runCases(t, []fnCase{
+		{"[environment().name]", "AzureCloud"},
+		{"[environment().resourceManager]", "https://management.azure.com/"},
+		{"[tenant().tenantId]", "tenant-1"},
+		{"[tenant().id]", "/tenants/tenant-1"},
+		{"[managementGroup().name]", "tenant-1"},
+		{"[managementGroup().id]", "/providers/Microsoft.Management/managementGroups/tenant-1"},
+		{"[deployer().tenantId]", "tenant-1"},
+		{"[tenantResourceId('Microsoft.Authorization/roleDefinitions','r1')]", "/providers/Microsoft.Authorization/roleDefinitions/r1"},
+		{"[managementGroupResourceId('Microsoft.Authorization/policyDefinitions','p1')]",
+			"/providers/Microsoft.Management/managementGroups/tenant-1/providers/Microsoft.Authorization/policyDefinitions/p1"},
+		{"[managementGroupResourceId('mg-a','Microsoft.Authorization/policyDefinitions','p1')]",
+			"/providers/Microsoft.Management/managementGroups/mg-a/providers/Microsoft.Authorization/policyDefinitions/p1"},
+		{"[extensionResourceId(resourceGroup().id,'Microsoft.Authorization/locks','l1')]",
+			"/subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Authorization/locks/l1"},
+		{"[pickZones('Microsoft.Compute','virtualMachines','eastus')]", []any{"1"}},
+		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,1)]", []any{"2", "3"}},
+		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,2)]", []any{"3", "1"}},
+	})
+}
+
+func TestListKeysAndListActions(t *testing.T) {
+	tpl, err := Parse([]byte(`{
+		"$schema":"s","contentVersion":"1.0.0.0",
+		"resources":[
+			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"sa1","location":"eastus"}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var gotID, gotAction, gotVer string
+	var gotBody map[string]any
+
+	s, err := tpl.NewSession(&Env{
+		Subscription: testSub, TenantID: "t1", ResourceGroup: "rg1", Location: "eastus",
+		Start: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
+		List: func(id, action, apiVersion string, body map[string]any) (map[string]any, error) {
+			gotID, gotAction, gotVer, gotBody = id, action, apiVersion, body
+			return map[string]any{"keys": []any{map[string]any{"value": "secret-k1"}}}, nil
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Plan(); err != nil {
+		t.Fatal(err)
+	}
+
+	val, err := s.c.evalValue("[listKeys(resourceId('Microsoft.Storage/storageAccounts','sa1'),'2023-01-01').keys[0].value]")
+	if err != nil || val != "secret-k1" {
+		t.Fatalf("listKeys = %v, %v", val, err)
+	}
+
+	wantID := "/subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/sa1"
+	if gotID != wantID || gotAction != "listKeys" || gotVer != "2023-01-01" || gotBody != nil {
+		t.Errorf("listKeys call = (%s, %s, %s, %v)", gotID, gotAction, gotVer, gotBody)
+	}
+
+	if _, err := s.c.evalValue("[listAccountSas('sa1','2023-01-01',createObject('signedServices','b'))]"); err != nil {
+		t.Fatalf("listAccountSas: %v", err)
+	}
+
+	if gotAction != "listAccountSas" || gotBody["signedServices"] != "b" {
+		t.Errorf("listAccountSas call = (%s, %v)", gotAction, gotBody)
+	}
+
+	if _, err := s.c.evalValue("[listKeys('missing','2023-01-01')]"); err == nil {
+		t.Error("listKeys for unknown resource should fail")
+	}
+
+	if _, err := testContext(t).evalValue("[listKeys('/subscriptions/x/providers/Microsoft.Storage/storageAccounts/sa1','2023-01-01')]"); err == nil {
+		t.Error("listKeys without List caller should fail")
+	}
+}
+
+func TestReferencesFunction(t *testing.T) {
+	tpl, err := Parse([]byte(`{
+		"$schema":"s","contentVersion":"1.0.0.0",
+		"resources":[
+			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[concat('sa', copyIndex())]","location":"eastus",
+			 "copy":{"name":"stLoop","count":2}}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := tpl.NewSession(&Env{
+		Subscription: testSub, TenantID: "t1", ResourceGroup: "rg1", Location: "eastus",
+		Start: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
+		Reader: func(id, _ string) (map[string]any, error) {
+			return map[string]any{"id": id, "properties": map[string]any{"endpoint": "https://" + id}}, nil
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Plan(); err != nil {
+		t.Fatal(err)
+	}
+
+	props, err := s.c.evalValue("[references('stLoop')]")
+	if err != nil {
+		t.Fatalf("references: %v", err)
+	}
+
+	if arr, ok := props.([]any); !ok || len(arr) != 2 {
+		t.Fatalf("references len = %#v, want 2", props)
+	}
+
+	full, err := s.c.evalValue("[references('stLoop','Full')[1].id]")
+	if err != nil || !strings.HasSuffix(toStr(full), "/sa1") {
+		t.Fatalf("references Full[1].id = %v, %v", full, err)
+	}
+
+	if _, err := s.c.evalValue("[references('missingLoop')]"); err == nil {
+		t.Error("references for unknown loop should fail")
+	}
+}
+
+func TestURIStringAndMathFunctions(t *testing.T) {
+	runCases(t, []fnCase{
+		{"[uri('https://a/','b')]", "https://a/b"},
+		{"[uri('https://a/dir/file','other')]", "https://a/dir/other"},
+		{"[uriComponent('a b/c?d=e&f~g-h_i.j')]", "a%20b%2Fc%3Fd%3De%26f~g-h_i.j"},
+		{"[dataUri('Hello')]", "data:text/plain;charset=utf8;base64,SGVsbG8="},
+		{"[base64ToJson('eyJhIjoxfQ==')]", map[string]any{"a": int64(1)}},
+		{"[buildUri(createObject('scheme','https','host','example.com','port',8443,'path','a/b','query','?k=v','fragment','#sec'))]",
+			"https://example.com:8443/a/b?k=v#sec"},
+		{"[float(3)]", float64(3)},
+		{"[float('3.5')]", float64(3.5)},
+	})
+
+	c := testContext(t)
+	for _, bad := range []string{
+		"[uri('relative/base','b')]",
+		"[base64ToJson('not-base64!')]",
+		"[base64ToJson('bm90LWpzb24=')]",
+		"[buildUri(createObject('scheme','https'))]",
+		"[float('NaN')]",
+		"[float('abc')]",
+	} {
+		if _, err := c.evalValue(bad); err == nil {
+			t.Errorf("eval %s should fail", bad)
+		}
+	}
+}
+
+func TestCollectionExtensionFunctions(t *testing.T) {
+	runCases(t, []fnCase{
+		{"[intersection(createArray(1,2,3,2),createArray(2,3,4))]", []any{int64(2), int64(3)}},
+		{"[intersection(createObject('a',1,'b',2),createObject('a',1,'b',3,'c',4))]", map[string]any{"a": int64(1)}},
+		{"[flatten(createArray(createArray(1,2),3,createArray(4)))]", []any{int64(1), int64(2), int64(3), int64(4)}},
+		{"[items(createObject('b',2,'a',1))]", []any{
+			map[string]any{"key": "a", "value": int64(1)},
+			map[string]any{"key": "b", "value": int64(2)},
+		}},
+		{"[objectKeys(createObject('b',2,'a',1))]", []any{"a", "b"}},
+		{"[shallowMerge(createArray(createObject('a',1,'b',2),createObject('b',3,'c',4)))]",
+			map[string]any{"a": int64(1), "b": int64(3), "c": int64(4)}},
+		{"[tryGet(variables('obj'),'a','b')]", int64(7)},
+		{"[tryGet(variables('obj'),'a','missing')]", nil},
+		{"[tryGet(variables('arr'),1)]", "y"},
+		{"[tryGet(variables('arr'),9)]", nil},
+		{"[indexFromEnd(variables('arr'),1)]", "z"},
+		{"[indexFromEnd(variables('arr'),3)]", "x"},
+		{"[indexFromEnd('abcd',2)]", "c"},
+	})
+
+	c := testContext(t)
+	for _, bad := range []string{
+		"[indexFromEnd(variables('arr'),0)]",
+		"[indexFromEnd(variables('arr'),4)]",
+		"[indexFromEnd('ab',3)]",
+	} {
+		if _, err := c.evalValue(bad); err == nil {
+			t.Errorf("eval %s should fail", bad)
+		}
+	}
+}
+
+func TestDateTimeFunctions(t *testing.T) {
+	runCases(t, []fnCase{
+		{"[dateTimeAdd('2026-01-01T00:00:00Z','P1Y2M3DT4H5M6S')]", "2027-03-04T04:05:06Z"},
+		{"[dateTimeAdd('2026-01-10T00:00:00Z','-P2D')]", "2026-01-08T00:00:00Z"},
+		{"[dateTimeAdd('2026-01-01T00:00:00Z','P1W','yyyy-MM-dd')]", "2026-01-08"},
+		{"[dateTimeToEpoch('1970-01-01T00:01:00Z')]", int64(60)},
+		{"[dateTimeFromEpoch(60)]", "1970-01-01T00:01:00Z"},
+	})
+
+	c := testContext(t)
+	for _, bad := range []string{
+		"[dateTimeAdd('bad','P1D')]",
+		"[dateTimeAdd('2026-01-01T00:00:00Z','P')]",
+		"[dateTimeToEpoch('bad')]",
+	} {
+		if _, err := c.evalValue(bad); err == nil {
+			t.Errorf("eval %s should fail", bad)
+		}
+	}
+}
+
+func TestCIDRFunctions(t *testing.T) {
+	runCases(t, []fnCase{
+		{"[parseCidr('10.144.0.0/20')]", map[string]any{
+			"network":     "10.144.0.0",
+			"netmask":     "255.255.240.0",
+			"broadcast":   "10.144.15.255",
+			"firstUsable": "10.144.0.1",
+			"lastUsable":  "10.144.15.254",
+			"cidr":        int64(20),
+		}},
+		{"[parseCidr('10.0.0.4/31').firstUsable]", "10.0.0.4"},
+		{"[parseCidr('10.0.0.5/32').lastUsable]", "10.0.0.5"},
+		{"[parseCidr('2001:db8::/64').network]", "2001:db8::"},
+		{"[tryGet(parseCidr('2001:db8::/64'),'broadcast')]", nil},
+		{"[cidrSubnet('10.144.0.0/20',24,1)]", "10.144.1.0/24"},
+		{"[cidrSubnet('2001:db8::/48',64,2)]", "2001:db8:0:2::/64"},
+		{"[cidrHost('10.144.0.0/24',0)]", "10.144.0.1"},
+		{"[cidrHost('10.144.0.0/24',253)]", "10.144.0.254"},
+		{"[cidrHost('2001:db8::/64',5)]", "2001:db8::5"},
+	})
+
+	c := testContext(t)
+	for _, bad := range []string{
+		"[parseCidr('not-a-cidr')]",
+		"[cidrSubnet('10.0.0.0/24',16,0)]",
+		"[cidrSubnet('10.0.0.0/24',26,4)]",
+		"[cidrHost('10.0.0.0/24',254)]",
+	} {
+		if _, err := c.evalValue(bad); err == nil {
+			t.Errorf("eval %s should fail", bad)
+		}
+	}
+}
+
+func TestLambdaFunctions(t *testing.T) {
+	runCases(t, []fnCase{
+		{"[filter(createArray(1,2,3,4),lambda('x',greater(lambdaVariables('x'),2)))]", []any{int64(3), int64(4)}},
+		{"[map(createArray(1,2,3),lambda('x','i',add(lambdaVariables('x'),lambdaVariables('i'))))]", []any{int64(1), int64(3), int64(5)}},
+		{"[reduce(createArray(1,2,3,4),0,lambda('cur','next',add(lambdaVariables('cur'),lambdaVariables('next'))))]", int64(10)},
+		{"[sort(createArray(3,1,2),lambda('a','b',less(lambdaVariables('a'),lambdaVariables('b'))))]", []any{int64(1), int64(2), int64(3)}},
+		{"[toObject(createArray(createObject('k','a','v',1),createObject('k','b','v',2)),lambda('x',lambdaVariables('x').k),lambda('x',lambdaVariables('x').v))]",
+			map[string]any{"a": int64(1), "b": int64(2)}},
+		{"[mapValues(createObject('a',1,'b',2),lambda('v',mul(lambdaVariables('v'),10)))]",
+			map[string]any{"a": int64(10), "b": int64(20)}},
+		{"[groupBy(createArray(createObject('g','a','v',1),createObject('g','b','v',2),createObject('g','a','v',3)),lambda('x',lambdaVariables('x').g))]",
+			map[string]any{
+				"a": []any{map[string]any{"g": "a", "v": int64(1)}, map[string]any{"g": "a", "v": int64(3)}},
+				"b": []any{map[string]any{"g": "b", "v": int64(2)}},
+			}},
+	})
+
+	c := testContext(t)
+	if _, err := c.evalValue("[lambda('x',lambdaVariables('x'))]"); err == nil {
+		t.Error("standalone lambda() should fail")
+	}
+
+	if _, err := c.evalValue("[lambdaVariables('x')]"); err == nil {
+		t.Error("lambdaVariables outside lambda should fail")
+	}
+}

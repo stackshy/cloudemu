@@ -870,3 +870,76 @@ func TestDeployProvidersFunction(t *testing.T) {
 		t.Error("providers() for an unknown namespace should fail the deployment")
 	}
 }
+
+func TestDeployNewTemplateFunctionsAndListKeys(t *testing.T) {
+	e := newEnv(t)
+
+	tpl := `{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [
+	    {
+	      "type": "Microsoft.Storage/storageAccounts",
+	      "apiVersion": "2023-01-01",
+	      "name": "stfuncs1234",
+	      "location": "eastus",
+	      "kind": "StorageV2",
+	      "sku": {"name": "Standard_LRS"}
+	    }
+	  ],
+	  "outputs": {
+	    "u": {"type": "string", "value": "[uri('https://a/','b')]"},
+	    "env": {"type": "string", "value": "[environment().name]"},
+	    "cidr": {"type": "string", "value": "[cidrSubnet('10.10.0.0/16',24,2)]"},
+	    "filtered": {"type": "array", "value": "[filter(createArray(1,2,3,4),lambda('n',greater(lambdaVariables('n'),2)))]"},
+	    "key": {"type": "string", "value": "[listKeys(resourceId('Microsoft.Storage/storageAccounts','stfuncs1234'),'2023-01-01').keys[0].value]"}
+	  }
+	}`
+
+	res, err := e.deploy(t, "newfuncs", incremental(tpl, nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	if got := outs["u"].(map[string]any)["value"]; got != "https://a/b" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("u = %v, want https://a/b", got)
+	}
+
+	if got := outs["env"].(map[string]any)["value"]; got != "AzureCloud" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("env = %v, want AzureCloud", got)
+	}
+
+	if got := outs["cidr"].(map[string]any)["value"]; got != "10.10.2.0/24" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("cidr = %v, want 10.10.2.0/24", got)
+	}
+
+	if key, _ := outs["key"].(map[string]any)["value"].(string); key == "" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("key is empty, outputs = %v", outs["key"])
+	}
+
+	if _, err := e.deploy(t, "references-copy", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [
+	    {
+	      "type": "Microsoft.Storage/storageAccounts",
+	      "apiVersion": "2023-01-01",
+	      "name": "[concat('stref',copyIndex())]",
+	      "location": "eastus",
+	      "kind": "StorageV2",
+	      "sku": {"name": "Standard_LRS"},
+	      "copy": {"name": "stCopy", "count": 2}
+	    }
+	  ],
+	  "outputs": {
+	    "count": {"type": "int", "value": "[length(references('stCopy'))]"}
+	  }
+	}`, nil)); err != nil {
+		t.Fatalf("deploy references-copy: %v", err)
+	}
+}

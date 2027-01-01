@@ -1,6 +1,7 @@
 package armtemplate
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -58,6 +59,8 @@ func (s *Session) Plan() ([]*Resource, error) {
 		}
 	}
 
+	s.c.copies = indexCopies(all)
+
 	s.c.index = func(nameOrID string) (string, string, bool) {
 		for _, r := range all {
 			if strings.EqualFold(r.ID, nameOrID) {
@@ -80,6 +83,25 @@ func (s *Session) Plan() ([]*Resource, error) {
 }
 
 // linkDeps resolves every resource's declared and implicit dependencies.
+func indexCopies(all []*Resource) map[string][]*Resource {
+	copies := map[string][]*Resource{}
+
+	for _, r := range all {
+		if r.CopyName != "" {
+			key := strings.ToLower(r.CopyName)
+			copies[key] = append(copies[key], r)
+		}
+	}
+
+	for _, list := range copies {
+		slices.SortFunc(list, func(a, b *Resource) int {
+			return a.CopyIndex - b.CopyIndex
+		})
+	}
+
+	return copies
+}
+
 func linkDeps(s *Session, all []*Resource) error {
 	for _, r := range all {
 		s.addImplicitDeps(r, all)

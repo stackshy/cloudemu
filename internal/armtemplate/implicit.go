@@ -55,7 +55,7 @@ func (s *Session) walkRefs(n *node, found func(string)) {
 
 	if n.kind == nodeCall && len(n.args) > 0 {
 		name := strings.ToLower(n.str)
-		if name == "reference" || strings.HasPrefix(name, "list") {
+		if name == "reference" || name == "references" || strings.HasPrefix(name, "list") {
 			if v, err := s.c.eval(n.args[0]); err == nil {
 				found(toStr(v))
 			}
