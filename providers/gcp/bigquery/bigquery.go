@@ -145,6 +145,8 @@ func (m *Mock) GetDataset(_ context.Context, project, datasetID string) (*driver
 }
 
 // GetDatasetView returns the part of the dataset that view selects.
+//
+//cloudemu:name GetDataset
 func (m *Mock) GetDatasetView(ctx context.Context, project, datasetID, view string) (*driver.Dataset, error) {
 	ds, err := m.GetDataset(ctx, project, datasetID)
 	if err != nil {

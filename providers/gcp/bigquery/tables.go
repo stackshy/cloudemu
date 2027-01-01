@@ -152,6 +152,8 @@ func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (
 }
 
 // GetTableView returns the part of the table that view selects.
+//
+//cloudemu:name GetTable
 func (m *Mock) GetTableView(ctx context.Context, project, datasetID, tableID, view string) (*driver.Table, error) {
 	tbl, err := m.GetTable(ctx, project, datasetID, tableID)
 	if err != nil {

@@ -2,14 +2,20 @@ package bigquery_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	bq "google.golang.org/api/bigquery/v2"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/inject"
+	"github.com/stackshy/cloudemu/v2/features/recorder"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -19,10 +25,10 @@ const sdkProject = "demo-project"
 // pointed at an in-process GCP server. The endpoint keeps the /bigquery/v2/
 // path segment (the client appends projects/... to its BasePath), which the
 // handler's Matches gate requires.
-func newSDK(t *testing.T) *bq.Service {
+func newSDK(t *testing.T, interceptors ...config.Interceptor) *bq.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects(sdkProject))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(sdkProject), config.WithInterceptors(interceptors...))
 	srv := gcpserver.New(gcpserver.Drivers{BigQuery: cloud.BigQuery})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -192,5 +198,49 @@ func assertSchemaRoundTrip(t *testing.T, schema *bq.TableSchema) {
 
 	if rec.Fields[0].Mode != "NULLABLE" || rec.Fields[1].Mode != "REQUIRED" {
 		t.Fatalf("nested field modes lost: %+v", rec.Fields)
+	}
+}
+
+func TestSDKGetOperationNames(t *testing.T) {
+	rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
+	svc := newSDK(t, rec, inj)
+
+	for _, tc := range []struct {
+		op, view string
+	}{
+		{"GetDataset", ""}, {"GetDataset", "ACL"},
+		{"GetTable", ""}, {"GetTable", "BASIC"},
+	} {
+		t.Run(tc.op+"/"+tc.view, func(t *testing.T) {
+			rec.Reset()
+			inj.Set(inject.Rule{Service: "bigquery", Operation: tc.op},
+				cerrors.New(cerrors.Unavailable, "injected"), inject.NewCountdown(1))
+
+			var err error
+			if tc.op == "GetDataset" {
+				call := svc.Datasets.Get(sdkProject, "ds")
+				if tc.view != "" {
+					call.DatasetView(tc.view)
+				}
+
+				_, err = call.Do()
+			} else {
+				call := svc.Tables.Get(sdkProject, "ds", "t")
+				if tc.view != "" {
+					call.View(tc.view)
+				}
+
+				_, err = call.Do()
+			}
+
+			var apiErr *googleapi.Error
+			if !errors.As(err, &apiErr) || apiErr.Code != http.StatusServiceUnavailable || apiErr.Message != "injected" {
+				t.Fatalf("GET error = %v, want injected 503", err)
+			}
+
+			if calls := rec.CallsFor("bigquery", tc.op); len(calls) != 1 {
+				t.Fatalf("recorded %d %s calls, want one", len(calls), tc.op)
+			}
+		})
 	}
 }
