@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 
 	"cloud.google.com/go/storage"
-	"google.golang.org/api/option"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -45,19 +45,14 @@ func BootGCP(tb TB, d gcpserver.Drivers) *GCPSession {
 }
 
 // Transport returns the test server's HTTP client, for building google-cloud
-// clients with option.WithHTTPClient + option.WithoutAuthentication against
-// Endpoint().
+// clients with sdkconfig.GCP against Endpoint().
 func (g *GCPSession) Transport() *http.Client { return g.transport }
 
 // StorageClient returns a real GCS client pointed at the emulator (anonymous,
 // retries disabled). The /storage/v1/ suffix is required: the SDK appends
 // /b/... directly to the endpoint.
 func (g *GCPSession) StorageClient(ctx context.Context) (*storage.Client, error) {
-	c, err := storage.NewClient(ctx,
-		option.WithEndpoint(g.endpoint+"/storage/v1/"),
-		option.WithoutAuthentication(),
-		option.WithHTTPClient(g.transport),
-	)
+	c, err := storage.NewClient(ctx, sdkconfig.GCP(g.endpoint+"/storage/v1/", g.transport, "")...)
 	if err != nil {
 		return nil, err
 	}

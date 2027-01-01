@@ -3,6 +3,7 @@ package grafana_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -52,8 +53,8 @@ func TestCreateComputedFields(t *testing.T) {
 		t.Fatalf("status = %q, want ACTIVE", w.Status)
 	}
 
-	if w.GrafanaVersion != "9.4" {
-		t.Fatalf("grafanaVersion = %q, want default 9.4", w.GrafanaVersion)
+	if w.GrafanaVersion != "13.2" {
+		t.Fatalf("grafanaVersion = %q, want default 13.2", w.GrafanaVersion)
 	}
 
 	if !strings.Contains(w.Arn, ":grafana:") || !strings.Contains(w.Arn, "/workspaces/"+w.ID) {
@@ -153,7 +154,7 @@ func TestUpdateRemoveVpc(t *testing.T) {
 func TestConfiguration(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
-	w := createWS(t, m)
+	w := createVersion(t, m, "9.4")
 
 	cfg, ver, err := m.DescribeWorkspaceConfiguration(ctx, w.ID)
 	requireNoError(t, err)
@@ -193,7 +194,7 @@ func TestAuthentication(t *testing.T) {
 	updated, err := m.UpdateWorkspaceAuthentication(ctx, &driver.UpdateAuthenticationInput{
 		ID:                      w.ID,
 		AuthenticationProviders: []string{driver.AuthAWSSSO, driver.AuthSAML},
-		SamlConfigured:          true,
+		SamlConfiguration:       &driver.SamlConfiguration{IdpMetadata: driver.IdpMetadata{XML: "<md/>"}},
 	})
 	requireNoError(t, err)
 
@@ -238,6 +239,34 @@ func TestTags(t *testing.T) {
 
 	if _, err := m.ListTagsForResource(ctx, "arn:aws:s3:::bucket"); err == nil {
 		t.Fatal("expected error for non-grafana ARN")
+	}
+}
+
+// The 50-tag limit applies to the workspace total, so a second TagResource
+// call cannot push it past 50, while overwriting an existing key at the
+// limit still works.
+func TestTagResourceEnforcesTotalTagLimit(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	w := createWS(t, m) // starts with one tag, "a"
+
+	batch := make(map[string]string, 49)
+	for i := range 49 {
+		batch[fmt.Sprintf("k%02d", i)] = "v"
+	}
+	requireNoError(t, m.TagResource(ctx, w.Arn, batch))
+
+	requireNoError(t, m.TagResource(ctx, w.Arn, map[string]string{"a": "2"}))
+
+	requireException(t, m.TagResource(ctx, w.Arn, map[string]string{"one-too-many": "v"}), driver.ExValidation)
+
+	tags, err := m.ListTagsForResource(ctx, w.Arn)
+	requireNoError(t, err)
+	if len(tags) != 50 || tags["a"] != "2" {
+		t.Fatalf("tags = %d entries, a=%q; want 50 entries and a=2", len(tags), tags["a"])
+	}
+	if _, ok := tags["one-too-many"]; ok {
+		t.Fatal("rejected tag was stored")
 	}
 }
 

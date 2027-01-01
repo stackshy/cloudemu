@@ -6,6 +6,10 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	driver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // opID names the S3 operation a request runs. classify picks it from the
@@ -14,9 +18,11 @@ import (
 type opID string
 
 // The S3 operations this handler serves. opNotAllowed is every request it
-// answers with 405 MethodNotAllowed.
+// answers with 405 MethodNotAllowed, opNotImplemented every bucket
+// sub-resource it does not serve.
 const (
-	opNotAllowed opID = "MethodNotAllowed"
+	opNotAllowed     opID = "MethodNotAllowed"
+	opNotImplemented opID = "NotImplemented"
 
 	opListBuckets          opID = "ListBuckets"
 	opCreateBucket         opID = "CreateBucket"
@@ -40,6 +46,10 @@ const (
 	opGetBucketConfig        opID = "GetBucketConfig"
 	opPutBucketConfig        opID = "PutBucketConfig"
 	opDeleteBucketConfig     opID = "DeleteBucketConfig"
+	opGetBucketMetrics       opID = "GetBucketMetricsConfiguration"
+	opPutBucketMetrics       opID = "PutBucketMetricsConfiguration"
+	opDeleteBucketMetrics    opID = "DeleteBucketMetricsConfiguration"
+	opListBucketMetrics      opID = "ListBucketMetricsConfigurations"
 
 	opPutObject             opID = "PutObject"
 	opCopyObject            opID = "CopyObject"
@@ -79,6 +89,8 @@ type opArgs struct {
 const (
 	msgNotAllowed        = "method not allowed"
 	msgUploadsNotAllowed = "method not allowed on ?uploads"
+	// msgNotImplemented is the message S3 sends with 501 NotImplemented.
+	msgNotImplemented = "A header you provided implies functionality that is not implemented"
 )
 
 // byMethod maps a request method to an operation.
@@ -105,8 +117,11 @@ var (
 		http.MethodPut: opPutBucketTagging, http.MethodGet: opGetBucketTagging, http.MethodDelete: opDeleteBucketTagging,
 	}
 	notificationMethods = byMethod{http.MethodPut: opPutBucketNotification, http.MethodGet: opGetBucketNotification}
-	versioningMethods   = byMethod{http.MethodPut: opPutBucketVersioning, http.MethodGet: opGetBucketVersioning}
-	objectMethods       = byMethod{
+	metricsMethods      = byMethod{
+		http.MethodPut: opPutBucketMetrics, http.MethodGet: opGetBucketMetrics, http.MethodDelete: opDeleteBucketMetrics,
+	}
+	versioningMethods = byMethod{http.MethodPut: opPutBucketVersioning, http.MethodGet: opGetBucketVersioning}
+	objectMethods     = byMethod{
 		http.MethodPut: opPutObject, http.MethodGet: opGetObject,
 		http.MethodHead: opHeadObject, http.MethodDelete: opDeleteObject,
 	}
@@ -116,6 +131,18 @@ var (
 	multipartMethods = byMethod{
 		http.MethodPut: opUploadPart, http.MethodPost: opCompleteMultipart,
 		http.MethodDelete: opAbortMultipartUpload, http.MethodGet: opListParts,
+	}
+
+	// bucketCRUDQueryKeys are the query keys CreateBucket, DeleteBucket and
+	// ListObjects (V1 and V2) take: the list request parameters of the S3 API
+	// reference, the x-id the SDKs add, and the query authentication keys of a
+	// presigned URL (SigV4 and SigV2).
+	bucketCRUDQueryKeys = map[string]bool{
+		"list-type": true, "prefix": true, "delimiter": true, "max-keys": true, "continuation-token": true,
+		"start-after": true, "encoding-type": true, "fetch-owner": true, "marker": true, "x-id": true,
+		"X-Amz-Algorithm": true, "X-Amz-Credential": true, "X-Amz-Date": true, "X-Amz-Expires": true,
+		"X-Amz-SignedHeaders": true, "X-Amz-Signature": true, "X-Amz-Security-Token": true,
+		"AWSAccessKeyId": true, "Signature": true, "Expires": true,
 	}
 )
 
@@ -211,7 +238,25 @@ func classifyBucket(r *http.Request, a *opArgs) opID {
 		}
 	}
 
-	return bucketMethods.pick(r.Method)
+	return bucketCRUD(r.Method, q)
+}
+
+// bucketCRUD names CreateBucket, DeleteBucket, ListObjects or HeadBucket. A
+// GET, PUT, DELETE or POST with a query key bucket CRUD does not take names a
+// sub-resource this handler does not serve (such as POST ?metadataTable): it
+// answers 501, as S3 does for a feature it does not support, and never
+// creates, deletes or lists the bucket. A bare POST stays 405.
+func bucketCRUD(method string, q url.Values) opID {
+	switch method {
+	case http.MethodGet, http.MethodPut, http.MethodDelete, http.MethodPost:
+		for k := range q {
+			if !bucketCRUDQueryKeys[k] {
+				return opNotImplemented
+			}
+		}
+	}
+
+	return bucketMethods.pick(method)
 }
 
 // bucketSubresourceOp names the operations of the bucket sub-resources that
@@ -227,6 +272,12 @@ func bucketSubresourceOp(method string, q url.Values, a *opArgs) (opID, bool) {
 		}
 
 		return opNotificationNotAllowed, true
+	case q.Has("metrics"):
+		if method == http.MethodGet && !q.Has("id") {
+			return opListBucketMetrics, true
+		}
+
+		return metricsMethods.pick(method), true
 	case q.Has("versioning"):
 		return versioningMethods.pick(method), true
 	case q.Has("uploads"):
@@ -320,7 +371,10 @@ type opHandler func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArg
 //nolint:gochecknoglobals // static dispatch table
 var dispatchTable = map[opID]opHandler{
 	opNotAllowed: func(_ *Handler, w http.ResponseWriter, _ *http.Request, a *opArgs) {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", a.notAllowed)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", a.notAllowed))
+	},
+	opNotImplemented: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, msgNotImplemented))
 	},
 	opListBuckets: func(h *Handler, w http.ResponseWriter, r *http.Request, _ *opArgs) { h.listBuckets(w, r) },
 
@@ -336,13 +390,17 @@ var dispatchTable = map[opID]opHandler{
 	opDeleteBucketTagging:  bucketOp((*Handler).deleteBucketTagging),
 	opGetBucketVersioning:  bucketOp((*Handler).getBucketVersioning),
 	opPutBucketVersioning:  bucketOp((*Handler).putBucketVersioning),
+	opGetBucketMetrics:     metricsOp((*Handler).getMetricsConfiguration),
+	opPutBucketMetrics:     metricsOp((*Handler).putMetricsConfiguration),
+	opDeleteBucketMetrics:  metricsOp((*Handler).deleteMetricsConfiguration),
+	opListBucketMetrics:    metricsOp((*Handler).listMetricsConfigurations),
 
 	opGetBucketNotification:  notificationOp((*Handler).getBucketNotification),
 	opPutBucketNotification:  notificationOp((*Handler).putBucketNotification),
 	opNotificationNotAllowed: notificationOp(nil),
 
-	opGetBucketACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { writeCannedACL(w) },
-	opPutBucketACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { w.WriteHeader(http.StatusOK) },
+	opGetBucketACL: bucketOp((*Handler).getBucketACL),
+	opPutBucketACL: bucketOp((*Handler).putBucketACL),
 	opGetObjectACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { writeCannedACL(w) },
 	opPutObjectACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { w.WriteHeader(http.StatusOK) },
 
@@ -394,16 +452,16 @@ func configOp(f func(*Handler, http.ResponseWriter, *http.Request, string, strin
 // notificationOp runs a ?notification operation on a driver that supports
 // bucket notifications, and answers 501 otherwise. A nil f is the 405 for a
 // method the sub-resource does not serve.
-func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string, bucketNotifier)) opHandler {
+func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string, driver.BucketNotifications)) opHandler {
 	return func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArgs) {
-		notifier, ok := h.bucket.(bucketNotifier)
+		notifier, ok := h.bucket.(driver.BucketNotifications)
 		if !ok {
-			writeError(w, http.StatusNotImplemented, "NotImplemented", "notifications not supported")
+			writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
 			return
 		}
 
 		if f == nil {
-			writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", msgNotAllowed)
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", msgNotAllowed))
 			return
 		}
 
@@ -413,6 +471,21 @@ func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string,
 
 // ServeHTTP classifies the request and runs the operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = sigv4.DecodeChunked(r)
 	op, a := classify(r)
+
+	if up := postUploadOf(r.Context()); up != nil {
+		if h.postPolicy == nil {
+			op = opNotAllowed
+		} else if err := h.postPolicy.CheckPostPolicy(r.Context(), up.form); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
+	if h.inOtherRegion(w, r, op, &a) {
+		return
+	}
+
 	dispatchTable[op](h, w, r, &a)
 }

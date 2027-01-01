@@ -3,7 +3,7 @@ package redisenterprise
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
+	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
 )
 
 // clusterRequest is the ARM cluster PUT/PATCH body. location, tags, sku, zones and
@@ -147,7 +147,7 @@ type databaseListResponse struct {
 }
 
 // toClusterResponse projects a stored cluster onto its ARM wire representation.
-func toClusterResponse(c *redisenterprise.Cluster) clusterResponse {
+func toClusterResponse(c *driver.Cluster) clusterResponse {
 	out := clusterResponse{
 		ID:       c.ARMID(),
 		Name:     c.Name,
@@ -173,7 +173,7 @@ func toClusterResponse(c *redisenterprise.Cluster) clusterResponse {
 }
 
 // toDatabaseResponse projects a stored database onto its ARM wire representation.
-func toDatabaseResponse(d *redisenterprise.Database) databaseResponse {
+func toDatabaseResponse(d *driver.Database) databaseResponse {
 	out := databaseResponse{
 		ID:   d.ARMID(),
 		Name: d.ClusterName + "/" + d.Name,
@@ -197,11 +197,11 @@ func toDatabaseResponse(d *redisenterprise.Database) databaseResponse {
 }
 
 // toKeysResponse projects a database's stable keys onto the listKeys body.
-func toKeysResponse(d *redisenterprise.Database) keysResponse {
+func toKeysResponse(d *driver.Database) keysResponse {
 	return keysResponse{PrimaryKey: d.PrimaryKey, SecondaryKey: d.SecondaryKey}
 }
 
-func toIdentityResponse(in *redisenterprise.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -218,7 +218,7 @@ func toIdentityResponse(in *redisenterprise.Identity) *identityResponse {
 	return out
 }
 
-func toModulesWire(in []redisenterprise.Module) []moduleWire {
+func toModulesWire(in []driver.Module) []moduleWire {
 	if len(in) == 0 {
 		return nil
 	}
@@ -232,27 +232,27 @@ func toModulesWire(in []redisenterprise.Module) []moduleWire {
 }
 
 // toDriverSku maps a wire sku onto the driver sku.
-func toDriverSku(in *skuWire) *redisenterprise.Sku {
+func toDriverSku(in *skuWire) *driver.Sku {
 	if in == nil {
 		return nil
 	}
 
-	return &redisenterprise.Sku{Name: in.Name, Capacity: in.Capacity}
+	return &driver.Sku{Name: in.Name, Capacity: in.Capacity}
 }
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only the
 // type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *redisenterprise.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &redisenterprise.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]redisenterprise.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = redisenterprise.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -260,14 +260,14 @@ func toDriverIdentity(in *identityRequest) *redisenterprise.Identity {
 }
 
 // toDriverModules maps wire modules onto the driver modules.
-func toDriverModules(in []moduleWire) []redisenterprise.Module {
+func toDriverModules(in []moduleWire) []driver.Module {
 	if in == nil {
 		return nil
 	}
 
-	out := make([]redisenterprise.Module, 0, len(in))
+	out := make([]driver.Module, 0, len(in))
 	for i := range in {
-		out = append(out, redisenterprise.Module{Name: in[i].Name, Args: in[i].Args, Version: in[i].Version})
+		out = append(out, driver.Module{Name: in[i].Name, Args: in[i].Args, Version: in[i].Version})
 	}
 
 	return out

@@ -80,7 +80,8 @@ func TestSDKRDSClusterVersionPropagatesToMembers(t *testing.T) {
 	wantAPICode(t, err, "InvalidParameterCombination")
 
 	if _, err = client.ModifyDBCluster(ctx, &awsrds.ModifyDBClusterInput{
-		DBClusterIdentifier: aws.String("cl"), EngineVersion: aws.String("16.1"), AllowMajorVersionUpgrade: aws.Bool(true),
+		DBClusterIdentifier: aws.String("cl"), EngineVersion: aws.String("16.1"),
+		AllowMajorVersionUpgrade: aws.Bool(true), ApplyImmediately: aws.Bool(true),
 	}); err != nil {
 		t.Fatalf("ModifyDBCluster: %v", err)
 	}

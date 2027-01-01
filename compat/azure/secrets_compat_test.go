@@ -12,6 +12,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -28,7 +29,7 @@ func TestAzureSecretsCompat(t *testing.T) {
 
 	// On a bare host the vault is named by a leading path segment (/{vault}); the
 	// emulator no longer collapses an unnamed host to a single "default" vault.
-	client, err := azsecrets.NewClient(sess.Endpoint()+"/default", compat.FakeAzureCred(), &azsecrets.ClientOptions{
+	client, err := azsecrets.NewClient(sess.Endpoint()+"/default", sdkconfig.AzureCredential(), &azsecrets.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Transport: sess.Transport(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},

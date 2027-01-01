@@ -50,6 +50,8 @@ func TestSDKRecordSetValidation(t *testing.T) {
 		{name: "AAAA zoned", rr: plainRecord("qz.rrval.com.", r53types.RRTypeAaaa, "fe80::1%eth0"), want: "InvalidChangeBatch"},
 		{name: "AAAA given IPv4", rr: plainRecord("q.rrval.com.", r53types.RRTypeAaaa, "10.0.0.1"), want: "InvalidChangeBatch"},
 		{name: "CNAME two values", rr: plainRecord("c.rrval.com.", r53types.RRTypeCname, "a.com.", "b.com."), want: "InvalidChangeBatch"},
+		{name: "name in another domain", rr: plainRecord("www.other.org.", r53types.RRTypeA, "10.0.0.1"), want: "InvalidChangeBatch"},
+		{name: "name that only ends alike", rr: plainRecord("badrrval.com", r53types.RRTypeA, "10.0.0.1"), want: "InvalidChangeBatch"},
 		{name: "alias with TTL", rr: aliasWithTTL, want: "InvalidInput"},
 		{name: "no alias and no TTL", rr: &r53types.ResourceRecordSet{Name: aws.String("n.rrval.com."), Type: r53types.RRTypeA},
 			want: "InvalidInput"},

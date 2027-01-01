@@ -2,27 +2,28 @@ package pubsub
 
 import "encoding/json"
 
-// topic is the GCP Pub/Sub Topic resource shape. Extended fields
-// (schemaSettings/messageStoragePolicy) are kept as raw JSON so they round-trip
-// verbatim without modeling every nested member.
+// topic is the GCP Pub/Sub Topic resource shape. messageStoragePolicy is kept
+// as raw JSON so it round-trips verbatim.
 type topic struct {
 	Name                     string            `json:"name"`
 	Labels                   map[string]string `json:"labels,omitempty"`
 	MessageRetentionDuration string            `json:"messageRetentionDuration,omitempty"`
-	SchemaSettings           json.RawMessage   `json:"schemaSettings,omitempty"`
+	SchemaSettings           *schemaSettings   `json:"schemaSettings,omitempty"`
 	KmsKeyName               string            `json:"kmsKeyName,omitempty"`
 	MessageStoragePolicy     json.RawMessage   `json:"messageStoragePolicy,omitempty"`
 	SatisfiesPzs             bool              `json:"satisfiesPzs,omitempty"`
 }
 
-// subscription is the GCP Pub/Sub Subscription resource shape. Extended fields
-// (pushConfig/bigqueryConfig/cloudStorageConfig/bigtableConfig/retryPolicy/
-// deadLetterPolicy/expirationPolicy) are kept as raw JSON so they round-trip
-// verbatim without modeling every nested member. pushConfig, bigqueryConfig,
-// cloudStorageConfig and bigtableConfig are the four mutually-exclusive
-// delivery types Pub/Sub supports (a subscription with none of them is a plain
-// pull subscription); all four must round-trip so Terraform's push_config /
-// bigquery_config / cloud_storage_config blocks don't perpetually drift.
+type schemaSettings struct {
+	Schema          string `json:"schema,omitempty"`
+	Encoding        string `json:"encoding,omitempty"`
+	FirstRevisionID string `json:"firstRevisionId,omitempty"`
+	LastRevisionID  string `json:"lastRevisionId,omitempty"`
+}
+
+// subscription is the GCP Pub/Sub Subscription resource shape. The four delivery
+// configs exclude each other; one with none of them is pulled. They are kept as
+// raw JSON, so every nested member round-trips and Terraform sees no drift.
 type subscription struct {
 	Name                      string            `json:"name"`
 	Topic                     string            `json:"topic"`
@@ -35,15 +36,17 @@ type subscription struct {
 	MessageRetentionDuration  string            `json:"messageRetentionDuration,omitempty"`
 	Labels                    map[string]string `json:"labels,omitempty"`
 	EnableMessageOrdering     bool              `json:"enableMessageOrdering,omitempty"`
-	ExpirationPolicy          json.RawMessage   `json:"expirationPolicy,omitempty"`
+	ExpirationPolicy          *expirationPolicy `json:"expirationPolicy,omitempty"`
 	Filter                    string            `json:"filter,omitempty"`
-	DeadLetterPolicy          json.RawMessage   `json:"deadLetterPolicy,omitempty"`
-	RetryPolicy               json.RawMessage   `json:"retryPolicy,omitempty"`
+	DeadLetterPolicy          *deadLetterPolicy `json:"deadLetterPolicy,omitempty"`
+	RetryPolicy               *retryPolicy      `json:"retryPolicy,omitempty"`
 	Detached                  bool              `json:"detached,omitempty"`
 	EnableExactlyOnceDelivery bool              `json:"enableExactlyOnceDelivery,omitempty"`
 	// State is output-only: real Pub/Sub always reports ACTIVE for a healthy
 	// subscription. It is server-assigned and ignored on create/patch input.
 	State string `json:"state,omitempty"`
+	// TopicMessageRetentionDuration is output-only.
+	TopicMessageRetentionDuration string `json:"topicMessageRetentionDuration,omitempty"`
 }
 
 // updateTopicRequest is PATCH topics/{name} (topics.patch): the topic fields to
@@ -59,11 +62,18 @@ type updateSubscriptionRequest struct {
 	UpdateMask   string       `json:"updateMask"`
 }
 
-// deadLetterPolicyJSON is the parsed shape of subscription.deadLetterPolicy,
-// used to route exhausted messages to the dead-letter topic.
-type deadLetterPolicyJSON struct {
-	DeadLetterTopic     string `json:"deadLetterTopic"`
-	MaxDeliveryAttempts int    `json:"maxDeliveryAttempts"`
+type expirationPolicy struct {
+	TTL string `json:"ttl,omitempty"`
+}
+
+type deadLetterPolicy struct {
+	DeadLetterTopic     string `json:"deadLetterTopic,omitempty"`
+	MaxDeliveryAttempts int    `json:"maxDeliveryAttempts,omitempty"`
+}
+
+type retryPolicy struct {
+	MinimumBackoff string `json:"minimumBackoff,omitempty"`
+	MaximumBackoff string `json:"maximumBackoff,omitempty"`
 }
 
 type listTopicsResponse struct {

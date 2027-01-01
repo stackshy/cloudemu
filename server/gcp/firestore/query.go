@@ -1,229 +1,292 @@
 package firestore
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// buildFilterNode translates a Firestore StructuredQuery where clause into an
-// expr AST, reusing the shared type-aware evaluator. A nil filter (or an empty
-// composite) yields a nil node, meaning "match every document".
-func buildFilterNode(f *queryFilter) (expr.Node, error) {
-	if f == nil {
-		return nil, nil
+type runQueryRequest struct {
+	StructuredQuery structuredQuery `json:"structuredQuery"`
+}
+
+type structuredQuery struct {
+	From []struct {
+		CollectionID   string `json:"collectionId"`
+		AllDescendants bool   `json:"allDescendants"`
+	} `json:"from"`
+	Where   *queryFilter    `json:"where"`
+	OrderBy []orderByClause `json:"orderBy"`
+	Limit   int             `json:"limit"`
+	Offset  int             `json:"offset"`
+	StartAt *queryCursor    `json:"startAt"`
+	EndAt   *queryCursor    `json:"endAt"`
+	Select  *selectClause   `json:"select"`
+}
+
+type orderByClause struct {
+	Field     fieldRef  `json:"field"`
+	Direction direction `json:"direction"` // ASCENDING (default) or DESCENDING
+}
+
+// direction decodes an ORDER BY direction sent as its enum name ("DESCENDING")
+// or its protobuf number (ASCENDING=1, DESCENDING=2).
+type direction string
+
+//nolint:gochecknoglobals // static lookup table
+var directionNames = map[int]direction{1: "ASCENDING", 2: "DESCENDING"}
+
+func (d *direction) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+
+		*d = direction(v)
+
+		return nil
 	}
+
+	var n int
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+
+	*d = directionNames[n]
+
+	return nil
+}
+
+// queryCursor is a startAt/endAt boundary: values align positionally to the
+// orderBy fields, and before selects the inclusive/exclusive side.
+type queryCursor struct {
+	Values []value `json:"values"`
+	Before bool    `json:"before"`
+}
+
+type selectClause struct {
+	Fields []fieldRef `json:"fields"`
+}
+
+// queryFilter mirrors StructuredQuery.Filter: a single fieldFilter, a
+// compositeFilter (AND/OR) of nested filters, or a unaryFilter.
+type queryFilter struct {
+	FieldFilter     *fieldFilter     `json:"fieldFilter"`
+	CompositeFilter *compositeFilter `json:"compositeFilter"`
+	UnaryFilter     *unaryFilter     `json:"unaryFilter"`
+}
+
+type fieldRef struct {
+	FieldPath string `json:"fieldPath"`
+}
+
+type fieldFilter struct {
+	Field fieldRef `json:"field"`
+	Op    fieldOp  `json:"op"`
+	Value value    `json:"value"`
+}
+
+type compositeFilter struct {
+	Op      compositeOp   `json:"op"`
+	Filters []queryFilter `json:"filters"`
+}
+
+type unaryFilter struct {
+	Op    unaryOp  `json:"op"`
+	Field fieldRef `json:"field"`
+}
+
+// fieldOp decodes a FieldFilter operator sent either as its enum name
+// ("EQUAL") or its protobuf number (5), as the REST client does.
+type fieldOp string
+
+func (o *fieldOp) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+
+		*o = fieldOp(v)
+
+		return nil
+	}
+
+	var n int
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+
+	*o = fieldOpNames[n] // unknown numbers stay "" and fail downstream
+
+	return nil
+}
+
+// compositeOp decodes a CompositeFilter operator name or number (AND=1, OR=2).
+type compositeOp string
+
+const (
+	compositeAnd compositeOp = "AND"
+	compositeOr  compositeOp = "OR"
+)
+
+func (o *compositeOp) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+
+		*o = compositeOp(v)
+
+		return nil
+	}
+
+	var n int
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+
+	*o = compositeOpNames[n] // unknown numbers stay "" and fail downstream
+
+	return nil
+}
+
+// unaryOp decodes a UnaryFilter operator name or number (IS_NAN=2, IS_NULL=3,
+// IS_NOT_NAN=4, IS_NOT_NULL=5).
+type unaryOp string
+
+func (o *unaryOp) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var v string
+		if err := json.Unmarshal(b, &v); err != nil {
+			return err
+		}
+
+		*o = unaryOp(v)
+
+		return nil
+	}
+
+	var n int
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+
+	*o = unaryOpNames[n]
+
+	return nil
+}
+
+type runQueryResponseEntry struct {
+	Document *document `json:"document,omitempty"`
+	ReadTime string    `json:"readTime"`
+}
+
+// runQuery handles POST .../documents:runQuery. Its base path is the parent the
+// queried collections are below: the documents root or a document.
+func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) {
+	var req runQueryRequest
+
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	p, perr := parseFirestorePath(base)
+	if perr != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", perr.Error())
+		return
+	}
+
+	res, err := h.docs.RunQuery(r.Context(), driverQuery(p, &req.StructuredQuery))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
+
+	now := wireTime(res.ReadTime)
+
+	for i := range res.Documents {
+		if i > 0 {
+			w.Write([]byte(",")) //nolint:errcheck // best-effort
+		}
+
+		found := &res.Documents[i]
+		p.collection = found.Collection
+		doc := mapToDocument(found.Item, p, found.ID)
+
+		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Document: &doc, ReadTime: now})
+	}
+
+	w.Write([]byte("]")) //nolint:errcheck // best-effort
+}
+
+// driverQuery decodes a structured query that runs below parent.
+func driverQuery(parent firestorePath, q *structuredQuery) dbdriver.FirestoreQuery {
+	out := dbdriver.FirestoreQuery{
+		Project: parent.project, Database: parent.database, Parent: parent.parentPath(),
+		Where: driverFilter(q.Where), StartAt: driverCursor(q.StartAt), EndAt: driverCursor(q.EndAt),
+		Offset: q.Offset, Limit: q.Limit,
+	}
+
+	for _, from := range q.From {
+		out.From = append(out.From, dbdriver.FirestoreCollectionSelector(from))
+	}
+
+	for _, o := range q.OrderBy {
+		out.OrderBy = append(out.OrderBy, dbdriver.FirestoreOrder{
+			Path: o.Field.FieldPath, Descending: strings.EqualFold(string(o.Direction), "DESCENDING"),
+		})
+	}
+
+	if q.Select != nil {
+		out.Select = make([]string, len(q.Select.Fields)) // an empty select is a select
+		for i, f := range q.Select.Fields {
+			out.Select[i] = f.FieldPath
+		}
+	}
+
+	return out
+}
+
+func driverCursor(c *queryCursor) *dbdriver.FirestoreCursor {
+	if c == nil {
+		return nil
+	}
+
+	return &dbdriver.FirestoreCursor{Values: goValues(c.Values), Before: c.Before}
+}
+
+func driverFilter(f *queryFilter) *dbdriver.FirestoreFilter {
+	if f == nil {
+		return nil
+	}
+
+	var out dbdriver.FirestoreFilter
 
 	switch {
 	case f.FieldFilter != nil:
-		return fieldFilterNode(f.FieldFilter)
+		out = dbdriver.FirestoreFilter{
+			Kind: dbdriver.FirestoreCompare, Op: string(f.FieldFilter.Op), Path: f.FieldFilter.Field.FieldPath,
+			Value: firestoreValueToGo(f.FieldFilter.Value),
+		}
 	case f.CompositeFilter != nil:
-		return compositeFilterNode(f.CompositeFilter)
+		out = dbdriver.FirestoreFilter{Kind: dbdriver.FirestoreComposite, Op: string(f.CompositeFilter.Op)}
+		for i := range f.CompositeFilter.Filters {
+			out.Filters = append(out.Filters, *driverFilter(&f.CompositeFilter.Filters[i]))
+		}
 	case f.UnaryFilter != nil:
-		return unaryFilterNode(f.UnaryFilter)
-	default:
-		return nil, nil
-	}
-}
-
-// firestoreCompareOps maps the relational Firestore operators onto expr
-// comparison operators.
-//
-//nolint:gochecknoglobals // static lookup table
-var firestoreCompareOps = map[fieldOp]string{
-	"EQUAL":                 "=",
-	"LESS_THAN":             "<",
-	"LESS_THAN_OR_EQUAL":    "<=",
-	"GREATER_THAN":          ">",
-	"GREATER_THAN_OR_EQUAL": ">=",
-}
-
-func fieldFilterNode(ff *fieldFilter) (expr.Node, error) {
-	path := fieldPathToOperand(ff.Field.FieldPath)
-
-	if ff.Op == "NOT_EQUAL" {
-		return notEqualNode(path, valueOperand(ff.Value)), nil
-	}
-
-	if op, ok := firestoreCompareOps[ff.Op]; ok {
-		return &expr.Comparison{Op: op, Left: path, Right: valueOperand(ff.Value)}, nil
-	}
-
-	if ff.Op == "ARRAY_CONTAINS" {
-		return arrayContainsNode(path, &expr.Contains{Path: path, Operand: valueOperand(ff.Value)}), nil
-	}
-
-	return listFilterNode(ff)
-}
-
-// notEqualNode matches documents whose field is present, non-null, and not
-// equal to the value. Firestore excludes absent and null fields from a !=
-// filter (a bare negation would wrongly include them), mirroring notInNode.
-func notEqualNode(path *expr.PathOperand, val *expr.ValueOperand) expr.Node {
-	presentAndNotNull := &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}
-	notEqual := &expr.Comparison{Op: "<>", Left: path, Right: val}
-
-	return &expr.And{Left: presentAndNotNull, Right: notEqual}
-}
-
-// listFilterNode handles the array-operand operators IN, NOT_IN and
-// ARRAY_CONTAINS_ANY, whose value is a (non-empty) array.
-func listFilterNode(ff *fieldFilter) (expr.Node, error) {
-	path := fieldPathToOperand(ff.Field.FieldPath)
-
-	members, err := arrayMembers(ff.Value)
-	if err != nil {
-		return nil, err
-	}
-
-	switch ff.Op {
-	case "IN":
-		return inNode(path, members), nil
-	case "NOT_IN":
-		return notInNode(path, members), nil
-	case "ARRAY_CONTAINS_ANY":
-		return arrayContainsNode(path, orContains(path, members)), nil
-	default:
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported filter op %q", ff.Op)
-	}
-}
-
-// notInNode matches documents whose field is present, non-null, and not equal
-// to any member. Firestore excludes absent and null fields from not-in (a bare
-// negation would wrongly include them).
-func notInNode(path *expr.PathOperand, members []any) expr.Node {
-	presentAndNotNull := &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}
-	return &expr.And{Left: presentAndNotNull, Right: &expr.Not{Child: inNode(path, members)}}
-}
-
-// arrayContainsNode gates an array-membership test on the field actually being
-// an array, so it never falls back to the substring match that the shared
-// Contains node performs on string fields.
-func arrayContainsNode(path *expr.PathOperand, membership expr.Node) expr.Node {
-	return &expr.And{Left: isArray(path), Right: membership}
-}
-
-// isArray is true when path resolves to a list ("L" is the type code
-// expr.dynamoType reports for a native []any).
-func isArray(path *expr.PathOperand) expr.Node {
-	return &expr.AttrType{Path: path, Type: &expr.ValueOperand{Value: "L"}}
-}
-
-func compositeFilterNode(cf *compositeFilter) (expr.Node, error) {
-	if cf.Op != compositeAnd && cf.Op != compositeOr {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported composite op %q", cf.Op)
-	}
-
-	var node expr.Node
-
-	for i := range cf.Filters {
-		child, err := buildFilterNode(&cf.Filters[i])
-		if err != nil {
-			return nil, err
+		out = dbdriver.FirestoreFilter{
+			Kind: dbdriver.FirestoreUnary, Op: string(f.UnaryFilter.Op), Path: f.UnaryFilter.Field.FieldPath,
 		}
-
-		if child == nil {
-			// A match-all sub-filter absorbs an OR (always true) but is a no-op
-			// in an AND.
-			if cf.Op == compositeOr {
-				return nil, nil
-			}
-
-			continue
-		}
-
-		if node == nil {
-			node = child
-			continue
-		}
-
-		node = combine(cf.Op, node, child)
 	}
 
-	return node, nil
-}
-
-func combine(op compositeOp, left, right expr.Node) expr.Node {
-	if op == compositeOr {
-		return &expr.Or{Left: left, Right: right}
-	}
-
-	return &expr.And{Left: left, Right: right}
-}
-
-func unaryFilterNode(uf *unaryFilter) (expr.Node, error) {
-	path := fieldPathToOperand(uf.Field.FieldPath)
-
-	switch uf.Op {
-	case "IS_NULL":
-		return &expr.Comparison{Op: "=", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
-	case "IS_NOT_NULL":
-		return &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
-	default:
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"unsupported unary op %q (IS_NAN/IS_NOT_NAN are not modeled)", uf.Op)
-	}
-}
-
-func inNode(path *expr.PathOperand, members []any) expr.Node {
-	list := make([]expr.Operand, len(members))
-	for i, m := range members {
-		list[i] = &expr.ValueOperand{Value: m}
-	}
-
-	return &expr.In{Operand: path, List: list}
-}
-
-// orContains builds an OR of ARRAY_CONTAINS over each member, for
-// ARRAY_CONTAINS_ANY. members is non-empty (validated by arrayMembers).
-func orContains(path *expr.PathOperand, members []any) expr.Node {
-	var node expr.Node
-
-	for _, m := range members {
-		c := &expr.Contains{Path: path, Operand: &expr.ValueOperand{Value: m}}
-		if node == nil {
-			node = c
-			continue
-		}
-
-		node = &expr.Or{Left: node, Right: c}
-	}
-
-	return node
-}
-
-// arrayMembers returns the native values of an array-valued query operand,
-// rejecting a non-array or empty array (Firestore requires a non-empty array
-// for IN / NOT_IN / ARRAY_CONTAINS_ANY).
-//
-//nolint:gocritic // hugeParam: value is the wire field type
-func arrayMembers(v value) ([]any, error) {
-	if v.ArrayValue == nil || len(v.ArrayValue.Values) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument,
-			"IN / NOT_IN / ARRAY_CONTAINS_ANY require a non-empty array value")
-	}
-
-	out := make([]any, len(v.ArrayValue.Values))
-	for i, el := range v.ArrayValue.Values {
-		out[i] = firestoreValueToGo(el)
-	}
-
-	return out, nil
-}
-
-func fieldPathToOperand(path string) *expr.PathOperand {
-	segments := strings.Split(path, ".")
-
-	parts := make([]expr.PathPart, 0, len(segments))
-	for _, name := range segments {
-		parts = append(parts, expr.PathPart{Name: name})
-	}
-
-	return &expr.PathOperand{Parts: parts}
-}
-
-//nolint:gocritic // hugeParam: value is the wire field type
-func valueOperand(v value) *expr.ValueOperand {
-	return &expr.ValueOperand{Value: firestoreValueToGo(v)}
+	return &out
 }

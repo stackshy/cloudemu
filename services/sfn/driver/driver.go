@@ -85,12 +85,15 @@ type StateMachine struct {
 
 // Version is a published, immutable snapshot of a state machine.
 type Version struct {
-	ARN          string
-	Description  string
-	Definition   string
-	RoleArn      string
-	RevisionID   string
-	CreationDate time.Time
+	ARN               string
+	Description       string
+	Definition        string
+	RoleArn           string
+	RevisionID        string
+	CreationDate      time.Time
+	LoggingConfigJSON string
+	TracingConfigJSON string
+	EncryptionCfgJSON string
 }
 
 // Alias is a named pointer to one or more state machine versions.
@@ -125,6 +128,17 @@ type Execution struct {
 	// and RedriveDate the most recent redrive (zero until the first).
 	RedriveCount int32
 	RedriveDate  time.Time
+	// FailedState and FailedStateInput name the top-level state that ended the
+	// run abnormally and the input it received: the point RedriveExecution
+	// resumes from. Empty when unknown (resume from StartAt).
+	FailedState      string
+	FailedStateInput string
+	// FailedStatePartial is the JSON array of branch/iteration outputs that had
+	// completed when a Parallel/Map state failed; a redrive re-runs only the rest.
+	FailedStatePartial string
+	// Definition is the state machine definition the execution started with,
+	// which a redrive runs again. Empty in snapshots from before it was kept.
+	Definition string
 	// History is the full per-state event list the interpreter produced, stored
 	// on the execution so it round-trips through snapshot/persist for free.
 	History []HistoryEvent
@@ -232,9 +246,9 @@ type MapRunCounts struct {
 	Total          int64
 }
 
-// MapRun models a distributed-map child-execution run. The emulator does not
-// interpret Amazon States Language, so Map Runs are not produced by executing a
-// state machine; SeedMapRun populates one for describe/list/update to operate on.
+// MapRun models a distributed-map child-execution run. An execution runs the
+// items of a distributed Map state itself and records no MapRun; SeedMapRun adds
+// one for describe, list and update to operate on.
 type MapRun struct {
 	ARN                        string
 	ExecutionArn               string
@@ -297,6 +311,8 @@ type ValidationResult struct {
 }
 
 // SFN is the interface a Step Functions backend implements.
+//
+//cloudemu:primary
 type SFN interface {
 	// State machines.
 	CreateStateMachine(ctx context.Context, in CreateStateMachineInput) (arn, versionArn string, created time.Time, err error)

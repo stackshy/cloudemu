@@ -30,7 +30,7 @@ func newClockServer(t *testing.T) (*httptest.Server, *config.FakeClock) {
 }
 
 // brokerHeader parses the BrokerProperties response header into a map.
-func brokerHeader(t *testing.T, resp *http.Response) map[string]string {
+func brokerHeader(t *testing.T, resp *http.Response) map[string]any {
 	t.Helper()
 
 	raw := resp.Header.Get("BrokerProperties")
@@ -38,7 +38,7 @@ func brokerHeader(t *testing.T, resp *http.Response) map[string]string {
 		t.Fatal("response missing BrokerProperties header")
 	}
 
-	var props map[string]string
+	var props map[string]any
 	if err := json.Unmarshal([]byte(raw), &props); err != nil {
 		t.Fatalf("decode BrokerProperties %q: %v", raw, err)
 	}
@@ -73,18 +73,18 @@ func TestDataPlaneSystemPropertiesRoundTrip(t *testing.T) {
 
 	props := brokerHeader(t, lock)
 	if props["MessageId"] != "m-1" {
-		t.Fatalf("MessageId = %q, want sender's m-1 (not the server id)", props["MessageId"])
+		t.Fatalf("MessageId = %v, want sender's m-1 (not the server id)", props["MessageId"])
 	}
 
 	if props["CorrelationId"] != "cid-1" {
-		t.Fatalf("CorrelationId = %q, want cid-1", props["CorrelationId"])
+		t.Fatalf("CorrelationId = %v, want cid-1", props["CorrelationId"])
 	}
 
 	if props["Label"] != "lbl" {
-		t.Fatalf("Label = %q, want lbl", props["Label"])
+		t.Fatalf("Label = %v, want lbl", props["Label"])
 	}
 
-	if props["LockToken"] == "" {
+	if props["LockToken"] == nil {
 		t.Fatal("peek-lock BrokerProperties missing LockToken")
 	}
 }

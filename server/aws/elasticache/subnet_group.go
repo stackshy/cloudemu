@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -40,6 +41,7 @@ type modifyCacheSubnetGroupResponse struct {
 }
 
 type cacheSubnetGroupsList struct {
+	Marker            string                `xml:"Marker,omitempty"`
 	CacheSubnetGroups []cacheSubnetGroupXML `xml:"CacheSubnetGroups>CacheSubnetGroup"`
 }
 
@@ -130,6 +132,12 @@ func (h *Handler) describeCacheSubnetGroups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	groups, marker, err := pageOf(r.Form, groups)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := make([]cacheSubnetGroupXML, 0, len(groups))
 	for i := range groups {
 		out = append(out, toCacheSubnetGroupXML(&groups[i]))
@@ -137,7 +145,7 @@ func (h *Handler) describeCacheSubnetGroups(w http.ResponseWriter, r *http.Reque
 
 	awsquery.WriteXMLResponse(w, describeCacheSubnetGroupsResponse{
 		Xmlns:    Namespace,
-		Result:   cacheSubnetGroupsList{CacheSubnetGroups: out},
+		Result:   cacheSubnetGroupsList{Marker: marker, CacheSubnetGroups: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -182,6 +190,5 @@ func toCacheSubnetGroupXML(sg *cachedriver.SubnetGroup) cacheSubnetGroupXML {
 // this, not the message. Routing it through the generic error mapping would
 // have produced InvalidParameterValue while the message claimed otherwise.
 func writeUnsupported(w http.ResponseWriter, what string) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
-		"this driver does not model "+what)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model "+what))
 }

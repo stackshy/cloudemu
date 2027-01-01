@@ -7,14 +7,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	smithy "github.com/aws/smithy-go"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -24,15 +23,7 @@ import (
 func iamClientAt(t *testing.T, endpoint, accessKeyID, secret, token string) *iam.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider(accessKeyID, secret, token),
-		),
-	)
-	if err != nil {
-		t.Fatalf("load aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", accessKeyID, secret, token)
 
 	return iam.NewFromConfig(cfg, func(o *iam.Options) {
 		o.BaseEndpoint = aws.String(endpoint)
@@ -147,13 +138,7 @@ func TestCompatAWSSigV4AuthEnabled(t *testing.T) {
 	// A real S3 client disables SigV4 path escaping, so its signed object-key
 	// path exercises the verifier's S3 single-encode branch end-to-end.
 	t.Run("S3SignedObjectKey", func(t *testing.T) {
-		cfg, err := awsconfig.LoadDefaultConfig(ctx,
-			awsconfig.WithRegion("us-east-1"),
-			awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(akid, secret, "")),
-		)
-		if err != nil {
-			t.Fatalf("load aws config: %v", err)
-		}
+		cfg := sdkconfig.AWS("", "us-east-1", akid, secret, "")
 
 		s3c := s3.NewFromConfig(cfg, func(o *s3.Options) {
 			o.BaseEndpoint = aws.String(sess.Endpoint())

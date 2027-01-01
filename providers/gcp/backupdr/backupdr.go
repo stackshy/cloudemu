@@ -8,15 +8,16 @@ package backupdr
 
 import (
 	"context"
-	"fmt"
+	"maps"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ bdrdriver.BackupDR = (*Mock)(nil)
@@ -38,19 +39,26 @@ const (
 type Mock struct {
 	mu sync.RWMutex
 
-	vaults     *memstore.Store[bdrdriver.BackupVault]
-	operations *memstore.Store[bdrdriver.Operation]
+	vaults *memstore.Store[bdrdriver.BackupVault]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Backup and DR mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		vaults:     memstore.New[bdrdriver.BackupVault](),
-		operations: memstore.New[bdrdriver.Operation](),
-		opts:       opts,
+		writes: writes,
+		vaults: memstore.New[bdrdriver.BackupVault](counted),
+		opts:   opts,
+		ops:    ops,
 	}
 }
 
@@ -59,27 +67,29 @@ func resourceName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/" + vaultsColl + "/" + id
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it. The caller holds the write lock.
-//
-// A validateOnly request performs no mutation, so it mints no operation id and
-// records nothing: it returns a done operation with an empty name, which an LRO
-// client resolves from the inline response without polling.
-func (m *Mock) newOp(project, location, opType, target string, validateOnly bool) *bdrdriver.Operation {
+// newOp records the completed operation that did opType on target and returns
+// it. res is the vault as the call left it, nil after a delete. A validateOnly
+// call changed nothing, so its operation has no name and no record. The caller
+// holds the write lock.
+func (m *Mock) newOp(
+	project, location, opType, target string, res *bdrdriver.BackupVault, validateOnly bool,
+) (*bdrdriver.Operation, error) {
 	if validateOnly {
-		return &bdrdriver.Operation{Done: true, TargetName: target, Type: opType}
+		return &bdrdriver.Operation{Done: true, TargetName: target, Type: opType}, nil
 	}
 
-	scope := "projects/" + project + "/locations/" + location
-	op := bdrdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, bdrdriver.OperationService, project, location, opType, target), res)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *bdrdriver.Operation {
+	return &bdrdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // CreateBackupVault validates the request, mints the output-only fields (state
@@ -106,13 +116,13 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 		Location:                               cfg.Location,
 		ID:                                     cfg.ID,
 		Description:                            cfg.Description,
-		Labels:                                 cloneStrMap(cfg.Labels),
-		Annotations:                            cloneStrMap(cfg.Annotations),
+		Labels:                                 maps.Clone(cfg.Labels),
+		Annotations:                            maps.Clone(cfg.Annotations),
 		BackupMinimumEnforcedRetentionDuration: cfg.BackupMinimumEnforcedRetentionDuration,
 		BackupRetentionInheritance:             cfg.BackupRetentionInheritance,
 		EffectiveTime:                          cfg.EffectiveTime,
 		AccessRestriction:                      defaultAccessRestriction(cfg.AccessRestriction),
-		EncryptionConfig:                       cloneEncryption(cfg.EncryptionConfig),
+		EncryptionConfig:                       cfg.EncryptionConfig.Clone(),
 		State:                                  stateActive,
 		ServiceAccount:                         serviceAccount(cfg.Project),
 		UID:                                    idgen.UUID(),
@@ -126,8 +136,12 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 		m.vaults.Set(key, v)
 	}
 
-	op := m.newOp(cfg.Project, cfg.Location, opCreate, key, cfg.ValidateOnly)
-	out := cloneVault(&v)
+	out := v.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, opCreate, key, &out, cfg.ValidateOnly)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -142,7 +156,7 @@ func (m *Mock) GetBackupVault(_ context.Context, project, location, id string) (
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneVault(&v)
+	out := v.Clone()
 
 	return &out, nil
 }
@@ -161,7 +175,7 @@ func (m *Mock) ListBackupVaults(_ context.Context, project, location string) ([]
 			continue
 		}
 
-		out = append(out, cloneVault(&all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out, nil
@@ -190,7 +204,7 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 	}
 
 	if cfg.Etag != "" && cfg.Etag != v.Etag {
-		return nil, nil, fmt.Errorf("backup vault %q: %w", key, bdrdriver.ErrEtagMismatch)
+		return nil, nil, staleEtagErr(key)
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -207,10 +221,20 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 		m.vaults.Set(key, v)
 	}
 
-	op := m.newOp(cfg.Project, cfg.Location, opUpdate, key, cfg.ValidateOnly)
-	out := cloneVault(&v)
+	out := v.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, opUpdate, key, &out, cfg.ValidateOnly)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
+}
+
+// staleEtagErr is ErrEtagMismatch for the vault key.
+func staleEtagErr(key string) error {
+	return cerrors.NewReasonf(cerrors.Aborted, bdrdriver.ErrEtagMismatch.Reason,
+		"backup vault %q: %s", key, bdrdriver.ErrEtagMismatch.Message)
 }
 
 // DeleteBackupVault removes a vault and returns the completed LRO. An absent
@@ -227,14 +251,14 @@ func (m *Mock) DeleteBackupVault(_ context.Context, req *bdrdriver.DeleteBackupV
 	v, ok := m.vaults.Get(key)
 	if !ok {
 		if req.AllowMissing {
-			return m.newOp(req.Project, req.Location, opDelete, key, req.ValidateOnly), nil
+			return m.newOp(req.Project, req.Location, opDelete, key, nil, req.ValidateOnly)
 		}
 
 		return nil, notFoundErr(req.Project, req.Location, req.ID)
 	}
 
 	if req.Etag != "" && req.Etag != v.Etag {
-		return nil, fmt.Errorf("backup vault %q: %w", key, bdrdriver.ErrEtagMismatch)
+		return nil, staleEtagErr(key)
 	}
 
 	if !v.Deletable() && !req.Force {
@@ -246,24 +270,18 @@ func (m *Mock) DeleteBackupVault(_ context.Context, req *bdrdriver.DeleteBackupV
 		m.vaults.Delete(key)
 	}
 
-	return m.newOp(req.Project, req.Location, opDelete, key, req.ValidateOnly), nil
+	return m.newOp(req.Project, req.Location, opDelete, key, nil, req.ValidateOnly)
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*bdrdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &bdrdriver.Operation{Name: name, Done: true}, nil
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*bdrdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, bdrdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // notFoundErr builds the NOT_FOUND error carrying the full resource name.

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/googleapi"
 	iamv1 "google.golang.org/api/iam/v1"
@@ -21,8 +22,8 @@ const (
 func newSDKService(t *testing.T) *iamv1.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b"))
+	srv := gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -201,7 +202,7 @@ func TestSDKGCPIAMNotFoundIsTyped(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := svc.Projects.ServiceAccounts.Get(
-		"projects/-/serviceAccounts/ghost@demo-project.iam.gserviceaccount.com",
+		"projects/demo-project/serviceAccounts/ghost@demo-project.iam.gserviceaccount.com",
 	).Context(ctx).Do()
 	if err == nil {
 		t.Fatalf("Get on missing SA: expected error, got nil")

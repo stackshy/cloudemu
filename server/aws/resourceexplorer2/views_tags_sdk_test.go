@@ -3,6 +3,7 @@ package resourceexplorer2_test
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -26,6 +27,7 @@ func newViewsClient(t *testing.T) *rex.Client {
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
 		EKS:               cloud.EKS,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	}))
@@ -213,4 +215,21 @@ func TestSDKResourceExplorer2UpdateView(t *testing.T) {
 	_, err = client.UpdateView(ctx, &rex.UpdateViewInput{ViewArn: aws.String(ghostViewARN)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ResourceNotFoundException")
+}
+
+func TestSDKResourceExplorer2ARNLength(t *testing.T) {
+	client := newViewsClient(t)
+	ctx := context.Background()
+	long := aws.String(strings.Repeat("x", 1012))
+
+	_, deleteErr := client.DeleteIndex(ctx, &rex.DeleteIndexInput{Arn: long})
+	_, defaultErr := client.AssociateDefaultView(ctx, &rex.AssociateDefaultViewInput{ViewArn: long})
+	_, updateErr := client.UpdateView(ctx, &rex.UpdateViewInput{ViewArn: long})
+
+	for name, err := range map[string]error{
+		"DeleteIndex": deleteErr, "AssociateDefaultView": defaultErr, "UpdateView": updateErr,
+	} {
+		var invalid *rextypes.ValidationException
+		require.ErrorAs(t, err, &invalid, name)
+	}
 }

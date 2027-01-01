@@ -1,0 +1,15 @@
+# setup workspace
+PUT rg:Microsoft.OperationalInsights/workspaces/ws?api-version=2023-09-01
+{"location":"eastus"}
+
+# delete a missing saved search
+DELETE rg:Microsoft.OperationalInsights/workspaces/ws/savedSearches/none?api-version=2020-08-01
+
+# delete a missing data export
+DELETE rg:Microsoft.OperationalInsights/workspaces/ws/dataExports/none?api-version=2020-08-01
+
+# delete a missing table
+DELETE rg:Microsoft.OperationalInsights/workspaces/ws/tables/none?api-version=2022-10-01
+
+# delete a saved search of a missing workspace
+DELETE rg:Microsoft.OperationalInsights/workspaces/ghost/savedSearches/none?api-version=2020-08-01

@@ -1,0 +1,95 @@
+# GetManagedRuleSet, a missing set
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.GetManagedRuleSet
+{"Name":"mine","Scope":"REGIONAL","Id":"1","LockToken":"x"}
+
+# GetManagedRuleSet, no name
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.GetManagedRuleSet
+{}
+
+# GetManagedRuleSet, another scope
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.GetManagedRuleSet
+{"Name":"mine","Scope":"NONE","Id":"1"}
+
+# GetManagedRuleSet, no JSON
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.GetManagedRuleSet
+{
+
+# PutManagedRuleSetVersions, a missing set
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.PutManagedRuleSetVersions
+{"Name":"mine","Scope":"REGIONAL","Id":"1","LockToken":"x"}
+
+# PutManagedRuleSetVersions, no name
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.PutManagedRuleSetVersions
+{}
+
+# PutManagedRuleSetVersions, another scope
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.PutManagedRuleSetVersions
+{"Name":"mine","Scope":"NONE","Id":"1"}
+
+# PutManagedRuleSetVersions, no JSON
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.PutManagedRuleSetVersions
+{
+
+# UpdateManagedRuleSetVersionExpiryDate, a missing set
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.UpdateManagedRuleSetVersionExpiryDate
+{"Name":"mine","Scope":"REGIONAL","Id":"1","LockToken":"x"}
+
+# UpdateManagedRuleSetVersionExpiryDate, no name
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.UpdateManagedRuleSetVersionExpiryDate
+{}
+
+# UpdateManagedRuleSetVersionExpiryDate, another scope
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.UpdateManagedRuleSetVersionExpiryDate
+{"Name":"mine","Scope":"NONE","Id":"1"}
+
+# UpdateManagedRuleSetVersionExpiryDate, no JSON
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.UpdateManagedRuleSetVersionExpiryDate
+{
+
+# ListManagedRuleSets, a missing set
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.ListManagedRuleSets
+{"Name":"mine","Scope":"REGIONAL","Id":"1","LockToken":"x"}
+
+# ListManagedRuleSets, no name
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.ListManagedRuleSets
+{}
+
+# ListManagedRuleSets, another scope
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.ListManagedRuleSets
+{"Name":"mine","Scope":"NONE","Id":"1"}
+
+# ListManagedRuleSets, no JSON
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSWAF_20190729.ListManagedRuleSets
+{

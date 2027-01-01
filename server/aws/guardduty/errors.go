@@ -2,10 +2,11 @@ package guardduty
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
@@ -21,69 +22,32 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg})
+// errorTable holds the GuardDuty exceptions that differ from the shared ones.
+// https://docs.aws.amazon.com/guardduty/latest/APIReference/API_CreateDetector.html
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.ByType(awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExInternal},
+		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
+	}, Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: driver.ExBadRequest},
+		awsjson.ReasonUnknownPath:      {Status: http.StatusNotFound, Type: driver.ExBadRequest},
+	}}))
 }
 
-// statusForException returns the HTTP status for a GuardDuty exception name.
-func statusForException(exception string) int {
-	switch exception {
-	case driver.ExResourceNotFound:
-		return http.StatusNotFound
-	case driver.ExConflict:
-		return http.StatusConflict
-	case driver.ExBadRequest:
-		return http.StatusBadRequest
-	case driver.ExAccessDenied:
-		return http.StatusForbidden
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
-// exceptionForCode maps a canonical cloudemu code to a GuardDuty exception name
-// for errors that did not carry an explicit driver.APIError tag.
-func exceptionForCode(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, driver.ExResourceNotFound
-	case cerrors.IsAlreadyExists(err):
-		return http.StatusConflict, driver.ExConflict
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, driver.ExBadRequest
-	default:
-		return http.StatusInternalServerError, driver.ExInternal
-	}
-}
-
-// writeErr maps a driver error to the precise GuardDuty exception. Tagged
-// driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors fall back to the canonical-code mapping.
+// writeErr writes err as GuardDuty answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, msg)
-
-		return
-	}
-
-	status, errType := exceptionForCode(err)
-	writeError(w, status, errType, msg)
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg})
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExBadRequest, "unsupported path: "+path)
+	writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, driver.ExBadRequest, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // writeJSON writes a 200 restJson1 success body.
@@ -99,7 +63,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 func readBody(w http.ResponseWriter, r *http.Request) (body []byte, ok bool) {
 	b, err := readAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, driver.ExBadRequest, "read body: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 
 		return nil, false
 	}

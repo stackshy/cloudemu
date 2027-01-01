@@ -16,58 +16,40 @@ func requestScope(rp *azurearm.ResourcePath) scope.Scope {
 	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
 }
 
-// lookupInScope resolves the server named in rp and verifies it lives in the
-// request's subscription/resource group before any by-name mutation. It writes
-// the wire error and returns false when the server is missing (WriteCErr) or
-// belongs to a different scope (404 ResourceNotFound), so a caller in one
-// resource group can never update, start, stop, restart, fail over, or reach
-// the sub-resources of another group's server. A server's Scope is fixed at
-// create time, so this check-then-act needs no extra lock.
+// lookupInScope reads the server named in rp, or writes why it can't be reached
+// from the resource group of the request.
 func (h *Handler) lookupInScope(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath,
 ) (*rdsdriver.Instance, bool) {
-	insts, err := h.db.DescribeInstances(r.Context(), []string{rp.ResourceName})
+	db, ok := h.scoped(w)
+	if !ok {
+		return nil, false
+	}
+
+	inst, err := db.GetInstanceInScope(r.Context(), rp.ResourceName, requestScope(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return nil, false
 	}
 
-	if len(insts) == 0 || !insts[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "server "+rp.ResourceName+" not found")
-		return nil, false
+	return inst, true
+}
+
+// scoped returns the backend's instances by resource group.
+func (h *Handler) scoped(w http.ResponseWriter) (rdsdriver.ScopedInstances, bool) {
+	db, ok := h.db.(rdsdriver.ScopedInstances)
+	if !ok {
+		writeUnsupported(w, "resource groups")
 	}
 
-	return &insts[0], true
+	return db, ok
 }
 
 // ---- Server lifecycle ----
 
-// rejectInvalidHAMode writes a 400 and returns true when the body carries a
-// highAvailability.mode that is not a recognized enum value: real Azure
-// rejects a bogus mode rather than storing it.
-func rejectInvalidHAMode(w http.ResponseWriter, body *armServer) bool {
-	if body.Properties == nil || body.Properties.HighAvailability == nil {
-		return false
-	}
-
-	mode := body.Properties.HighAvailability.Mode
-	if rdsdriver.ValidHAMode(mode) {
-		return false
-	}
-
-	azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameterValue",
-		"invalid highAvailability.mode: "+mode)
-
-	return true
-}
-
 func (h *Handler) createServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body armServer
 	if !azurearm.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if rejectInvalidHAMode(w, &body) {
 		return
 	}
 
@@ -83,7 +65,7 @@ func (h *Handler) createServer(w http.ResponseWriter, r *http.Request, rp *azure
 		}
 
 		var ok bool
-		if inst, ok = h.upsertOnNameCollision(w, r, rp, &body); !ok {
+		if inst, ok = h.modify(w, r, rp, &body); !ok {
 			return
 		}
 
@@ -137,29 +119,16 @@ func instanceConfigFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdrive
 	return cfg
 }
 
-// upsertOnNameCollision resolves a PUT whose server name is already taken.
-// Flexible Server names are globally unique (they back a public FQDN), so a
-// same-name PUT from a different resource group is a naming conflict: mutating
-// the real owner's server would be a cross-tenant write. Only an in-scope
-// collision is a legitimate idempotent PUT that applies the body's
-// storage/sku/version/HA. It writes the wire error and returns false when the
-// caller must stop.
-func (h *Handler) upsertOnNameCollision(
+// modify applies body to the server named in rp.
+func (h *Handler) modify(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, body *armServer,
 ) (*rdsdriver.Instance, bool) {
-	existing, err := h.db.DescribeInstances(r.Context(), []string{rp.ResourceName})
-	if err != nil {
-		azurearm.WriteCErr(w, err)
+	db, ok := h.scoped(w)
+	if !ok {
 		return nil, false
 	}
 
-	if len(existing) == 0 || !existing[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"server name "+rp.ResourceName+" is already in use")
-		return nil, false
-	}
-
-	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(body))
+	inst, err := db.ModifyInstanceInScope(r.Context(), rp.ResourceName, modifyInputFromBody(body), requestScope(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return nil, false
@@ -205,17 +174,8 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	if rejectInvalidHAMode(w, &body) {
-		return
-	}
-
-	if _, ok := h.lookupInScope(w, r, rp); !ok {
-		return
-	}
-
-	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(&body))
-	if err != nil {
-		azurearm.WriteCErr(w, err)
+	inst, ok := h.modify(w, r, rp, &body)
+	if !ok {
 		return
 	}
 

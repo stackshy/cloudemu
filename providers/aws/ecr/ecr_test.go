@@ -733,9 +733,7 @@ func TestPutImageIdenticalRepush(t *testing.T) {
 			require.Error(t, err)
 			assert.True(t, cerrors.IsAlreadyExists(err))
 
-			var ex interface{ ECRException() string }
-			require.ErrorAs(t, err, &ex)
-			assert.Equal(t, "ImageAlreadyExistsException", ex.ECRException())
+			assert.Equal(t, "ImageAlreadyExistsException", cerrors.ReasonOf(err))
 		})
 	}
 }
@@ -1039,7 +1037,8 @@ func TestImageScan(t *testing.T) {
 	t.Run("start scan", func(t *testing.T) {
 		result, err := m.StartImageScan(ctx, "scan-repo", "v1")
 		require.NoError(t, err)
-		assert.Equal(t, scanStatusComplete, result.Status)
+		// Real StartImageScan always answers IN_PROGRESS.
+		assert.Equal(t, scanStatusInProgress, result.Status)
 		assert.Equal(t, "scan-repo", result.Repository)
 		assert.NotEmpty(t, result.Digest)
 		assert.NotEmpty(t, result.CompletedAt)

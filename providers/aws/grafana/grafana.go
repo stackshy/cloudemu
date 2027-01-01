@@ -1,8 +1,9 @@
 // Package grafana provides an in-memory mock implementation of the Amazon
 // Managed Grafana control plane: workspaces plus their configuration string,
-// authentication summary and resource tags. A workspace is created immediately
-// in the ACTIVE state with a stable id (g-[0-9a-f]{10}), arn, endpoint,
-// grafanaVersion and created timestamp; its nested vpcConfiguration and
+// authentication, license, API keys, service accounts, user permissions and
+// resource tags. A workspace has a stable id (g-[0-9a-f]{10}), arn, endpoint,
+// grafanaVersion and created timestamp, and is ACTIVE at once unless
+// config.Options.AsyncSettle is set; its nested vpcConfiguration and
 // networkAccessControl blocks are carried verbatim so a round-tripped workspace
 // reflects everything the caller sent. Running a Grafana server is out of
 // scope: this is a control-plane-only surface.
@@ -13,11 +14,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
 
@@ -26,11 +29,6 @@ var _ driver.Grafana = (*Mock)(nil)
 
 // defaultMaxResults caps a page when the caller requests none.
 const defaultMaxResults = 25
-
-// defaultGrafanaVersion is the version assigned to a workspace that does not
-// request one. It is a computed default, so it is stable across reads and never
-// drifts an IaC plan.
-const defaultGrafanaVersion = "9.4"
 
 // defaultConfiguration is the configuration string reported for a workspace
 // that did not supply one. The Grafana configuration is a JSON string; an empty
@@ -47,14 +45,28 @@ const idBytes = 5
 // Mock is an in-memory implementation of the Amazon Managed Grafana control
 // plane.
 type Mock struct {
+	// mu guards every field below, so a change that spans a workspace and its
+	// access state is atomic.
+	mu sync.RWMutex
+
 	workspaces *memstore.Store[driver.Workspace]
-	opts       *config.Options
+	access     map[string]*workspaceAccess // by workspace id
+
+	// status overlays a transitional status (CREATING, UPDATING, DELETING, ...)
+	// on the stored one. deleting holds the workspaces to drop once theirs ends.
+	status   *settle.Set
+	deleting map[string]bool
+
+	opts *config.Options
 }
 
 // New creates a new Grafana mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		workspaces: memstore.New[driver.Workspace](),
+		access:     map[string]*workspaceAccess{},
+		status:     settle.NewSet(),
+		deleting:   map[string]bool{},
 		opts:       opts,
 	}
 }
@@ -121,12 +133,26 @@ func copyRaw(in json.RawMessage) json.RawMessage {
 	return append(json.RawMessage(nil), in...)
 }
 
+func copySaml(in *driver.SamlConfiguration) *driver.SamlConfiguration {
+	if in == nil {
+		return nil
+	}
+
+	out := *in
+	out.AllowedOrganizations = copyStrings(in.AllowedOrganizations)
+	out.RoleValues.Admin = copyStrings(in.RoleValues.Admin)
+	out.RoleValues.Editor = copyStrings(in.RoleValues.Editor)
+
+	return &out
+}
+
 // copyWorkspace returns an alias-free copy of a workspace so callers cannot
 // mutate stored state through the result.
 func copyWorkspace(w *driver.Workspace) driver.Workspace {
 	out := *w
 	out.Tags = copyTags(w.Tags)
 	out.AuthenticationProviders = copyStrings(w.AuthenticationProviders)
+	out.SamlConfiguration = copySaml(w.SamlConfiguration)
 	out.DataSources = copyStrings(w.DataSources)
 	out.NotificationDestinations = copyStrings(w.NotificationDestinations)
 	out.OrganizationalUnits = copyStrings(w.OrganizationalUnits)

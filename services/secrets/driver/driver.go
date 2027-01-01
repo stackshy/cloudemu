@@ -4,6 +4,8 @@ package driver
 import (
 	"context"
 	"errors"
+
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // ErrDecryptionFailure marks a secret read that failed because KMS could not
@@ -24,8 +26,12 @@ type SecretConfig struct {
 	Tags        map[string]string
 	// KMSKeyID is the customer KMS key (ARN, key id, or alias) the secret is
 	// encrypted with (AWS Secrets Manager). Empty means the default
-	// aws/secretsmanager key. Ignored by Azure/GCP.
+	// aws/secretsmanager key. GCP takes it as the CMEK key of a regional
+	// secret and rejects it on a global one. Ignored by Azure.
 	KMSKeyID string
+	// OwningService names the AWS service that manages the secret, such as
+	// EventBridge. Its secrets may have a name a caller cannot choose.
+	OwningService string
 	// ClientRequestToken pins the initial version's id (AWS Secrets Manager uses
 	// the token as the VersionId, a UUID). Empty means the provider generates
 	// one. Ignored by Azure/GCP.
@@ -33,6 +39,9 @@ type SecretConfig struct {
 	// Replication is the GCP Secret Manager replication policy (automatic or
 	// user-managed). Required by GCP's secrets.create; ignored by AWS/Azure.
 	Replication *GCPReplication
+	// RequireReplication refuses a create without a Replication, as GCP does for
+	// a global secret. A regional one has none.
+	RequireReplication bool
 	// Annotations is GCP Secret Manager custom metadata, distinct from labels.
 	// Ignored by AWS/Azure.
 	Annotations map[string]string
@@ -50,6 +59,9 @@ type SecretConfig struct {
 	// VersionAliases maps GCP Secret Manager version aliases to version ids.
 	// Ignored by AWS/Azure.
 	VersionAliases map[string]string
+	// VersionDestroyTTL is the GCP Secret Manager delayed-destruction window (a
+	// duration such as "86400s"). Ignored by AWS/Azure.
+	VersionDestroyTTL string
 	// AddReplicaRegions are the AWS Secrets Manager Regions (and optional
 	// per-replica KMS keys) to replicate the new secret to (CreateSecret
 	// AddReplicaRegions). Ignored by Azure/GCP.
@@ -67,7 +79,8 @@ type SecretInfo struct {
 	Tags        map[string]string
 	// KMSKeyID is the customer KMS key the secret is encrypted with (AWS Secrets
 	// Manager), echoed on DescribeSecret. Empty when the default
-	// aws/secretsmanager key is used. Ignored by Azure/GCP.
+	// aws/secretsmanager key is used. GCP regional secrets report their CMEK
+	// key name here. Ignored by Azure.
 	KMSKeyID string
 	// Etag is an opaque optimistic-concurrency tag (GCP Secret Manager), echoed
 	// on the secret resource. Empty for providers that don't model it.
@@ -102,6 +115,9 @@ type SecretInfo struct {
 	// The slice is replaced, never mutated in place, so copies of SecretInfo
 	// may share it safely.
 	ReplicationStatus []SecretReplicationStatus
+	// VersionDestroyTTL is the GCP Secret Manager delayed-destruction window.
+	// Empty when versions are destroyed immediately.
+	VersionDestroyTTL string
 }
 
 // SecretReplicaRegion is one AWS Secrets Manager replica target
@@ -164,6 +180,12 @@ type SecretVersion struct {
 	// Etag is an opaque optimistic-concurrency tag (GCP Secret Manager), echoed
 	// on the version resource. Empty for providers that don't model it.
 	Etag string
+	// ScheduledDestroyTime is the RFC3339 time a delayed destroy takes effect
+	// (GCP Secret Manager); empty unless a destroy is pending.
+	ScheduledDestroyTime string
+	// ClientSpecifiedChecksum reports that the caller supplied a CRC32C with
+	// the payload (GCP Secret Manager).
+	ClientSpecifiedChecksum bool
 }
 
 // SecretRotationRules is the AWS Secrets Manager RotateSecret rotation-schedule
@@ -187,6 +209,8 @@ type SecretRotationInfo struct {
 }
 
 // Secrets is the interface that secret management provider implementations must satisfy.
+//
+//cloudemu:primary
 type Secrets interface {
 	CreateSecret(ctx context.Context, config SecretConfig, value []byte) (*SecretInfo, error)
 	DeleteSecret(ctx context.Context, name string) error
@@ -221,8 +245,19 @@ type GCPSecretPatch struct {
 	VersionAliases    map[string]string
 	SetVersionAliases bool
 
-	Rotation    *GCPRotation
-	SetRotation bool
+	// SetRotation replaces the whole policy; SetRotationPeriod and
+	// SetNextRotationTime change one field of it (nested update-mask paths).
+	Rotation            *GCPRotation
+	SetRotation         bool
+	SetRotationPeriod   bool
+	SetNextRotationTime bool
+
+	VersionDestroyTTL    string
+	SetVersionDestroyTTL bool
+
+	// KMSKeyName is the CMEK key of a regional secret.
+	KMSKeyName    string
+	SetKMSKeyName bool
 
 	// ExpireTime / TTL carry the new expiry: TTL (a duration such as "3600s") is
 	// resolved against the provider clock, ExpireTime is an explicit RFC3339
@@ -237,29 +272,17 @@ type GCPSecretPatch struct {
 	Etag string
 }
 
-// GCPSecretPreconditionError signals a caller-supplied etag precondition (on a
-// version lifecycle verb or secrets.patch) that did not match the currently
-// stored resource's etag. Real Secret Manager answers 412 Precondition Failed
-// with reason "conditionNotMet", matching GCS/Compute Engine's fingerprint
-// convention elsewhere in cloudemu, which does NOT map to the canonical
-// FailedPrecondition→409 the gcprest default uses, so providers return this
-// typed error and the handler matches it with errors.As to emit the exact 412.
-type GCPSecretPreconditionError struct {
-	Message string
-}
-
-func (e *GCPSecretPreconditionError) Error() string {
-	if e.Message == "" {
-		return "conditionNotMet"
-	}
-
-	return e.Message
-}
+// GCPReasonEtagMismatch is a FailedPrecondition for a caller-supplied etag (on a
+// version lifecycle verb, secrets.patch or secrets.delete) that does not match
+// the currently stored resource's etag. Secret Manager answers 400, not the 409
+// of a stale etag elsewhere: https://cloud.google.com/secret-manager/docs/etags
+const GCPReasonEtagMismatch = "etagMismatch"
 
 // GCPIAMBinding binds an IAM role to a set of members.
 type GCPIAMBinding struct {
-	Role    string
-	Members []string
+	Role      string
+	Members   []string
+	Condition *resourceiamdriver.Expr `json:",omitempty"`
 }
 
 // GCPIAMPolicy is a GCP IAM policy as served by getIamPolicy/setIamPolicy.
@@ -269,33 +292,58 @@ type GCPIAMPolicy struct {
 	Etag     string
 }
 
+// GCPLocation is one location Secret Manager is available in.
+type GCPLocation struct {
+	ID          string
+	DisplayName string
+}
+
 // GCPSecrets is the GCP Secret Manager-specific surface kept off the shared
 // Secrets interface (a type-asserted optional interface) so the AWS and Azure
 // providers need not model version lifecycle, secret patch, or IAM semantics.
 type GCPSecrets interface {
+	// AddSecretVersion adds a version, verifying the caller's CRC32C checksum of
+	// the payload when one is given.
+	AddSecretVersion(ctx context.Context, name string, value []byte, crc32c *int64) (*SecretVersion, error)
+	// GetSecretVersion returns a version's metadata, resolving "latest" (empty
+	// id) and version aliases.
+	GetSecretVersion(ctx context.Context, name, versionID string) (*SecretVersion, error)
+	// DeleteSecretWithEtag deletes a secret; a non-empty etag must match.
+	DeleteSecretWithEtag(ctx context.Context, name, etag string) error
+	// ListSecretLocations returns the locations of the request project.
+	ListSecretLocations(ctx context.Context) ([]GCPLocation, error)
+	// ListSecretLocationsFiltered applies a Secret Manager list filter before pagination.
+	ListSecretLocationsFiltered(ctx context.Context, filter string) ([]GCPLocation, error)
+	GetSecretLocation(ctx context.Context, id string) (*GCPLocation, error)
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
 	// must match the version's currently stored etag or the call fails with a
-	// *GCPSecretPreconditionError; an empty etag always succeeds.
+	// GCPReasonEtagMismatch; an empty etag always succeeds.
 	EnableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DisableSecretVersion moves a version to DISABLED. It fails on a DESTROYED
 	// version. A non-empty etag must match the version's currently stored etag
-	// or the call fails with a *GCPSecretPreconditionError; an empty etag
+	// or the call fails with GCPReasonEtagMismatch; an empty etag
 	// always succeeds.
 	DisableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DestroySecretVersion moves a version to DESTROYED, wipes its payload, and
-	// stamps its destroyTime. It fails on an already-DESTROYED version. A
+	// stamps its destroyTime. With a versionDestroyTtl on the secret it instead
+	// disables the version and schedules the destruction. It fails on an already-DESTROYED version. A
 	// non-empty etag must match the version's currently stored etag or the call
-	// fails with a *GCPSecretPreconditionError; an empty etag always succeeds.
+	// fails with GCPReasonEtagMismatch; an empty etag always succeeds.
 	DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
+	// CheckSecretMask checks an update mask of a secret: it is required and names
+	// only fields that can change.
+	CheckSecretMask(ctx context.Context, mask string) error
 	// PatchSecret applies a partial update (labels, annotations, topics, version
 	// aliases, rotation, expiry) to a secret's metadata, honoring the update
 	// mask. A non-empty patch.Etag must match the secret's currently stored
-	// etag or the call fails with a *GCPSecretPreconditionError.
+	// etag or the call fails with GCPReasonEtagMismatch.
 	PatchSecret(ctx context.Context, name string, patch GCPSecretPatch) (*SecretInfo, error)
-	// GetSecretIAMPolicy returns the secret's stored IAM policy (an empty
-	// versioned policy when none has been set).
+	// GetSecretIAMPolicy returns the default version 1 view of the policy.
 	GetSecretIAMPolicy(ctx context.Context, name string) (*GCPIAMPolicy, error)
+	// GetSecretIAMPolicyVersion returns the policy with up to the requested
+	// version. Request version 3 to read binding conditions.
+	GetSecretIAMPolicyVersion(ctx context.Context, name string, version int) (*GCPIAMPolicy, error)
 	// SetSecretIAMPolicy stores the secret's IAM policy and returns it with a
 	// refreshed etag.
 	SetSecretIAMPolicy(ctx context.Context, name string, policy GCPIAMPolicy) (*GCPIAMPolicy, error)

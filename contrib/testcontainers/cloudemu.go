@@ -34,6 +34,7 @@ const (
 	azurePort = "4568/tcp"
 	gcpPort   = "4569/tcp"
 	k8sPort   = "4570/tcp"
+	ociPort   = "4571/tcp"
 )
 
 // adminTokenEnv is the server's environment fallback for --admin-token.
@@ -103,7 +104,7 @@ func WithEnforceAuth(adminToken string) testcontainers.CustomizeRequestOption {
 // Run starts a cloudemu container and waits until the AWS endpoint answers.
 func Run(ctx context.Context, opts ...testcontainers.ContainerCustomizer) (*Container, error) {
 	base := []testcontainers.ContainerCustomizer{
-		testcontainers.WithExposedPorts(awsPort, azurePort, gcpPort, k8sPort),
+		testcontainers.WithExposedPorts(awsPort, azurePort, gcpPort, k8sPort, ociPort),
 		testcontainers.WithWaitStrategy(
 			wait.ForHTTP("/").WithPort(awsPort).WithStartupTimeout(startupTimeout),
 		),
@@ -143,9 +144,20 @@ func (c *Container) GCPEndpoint(ctx context.Context) (string, error) {
 	return c.PortEndpoint(ctx, gcpPort, "http")
 }
 
-// KubernetesEndpoint is the host URL for the shared Kubernetes data-plane.
+// OCIEndpoint is the host URL for the OCI surface. OCI is off by default: start
+// the container with testcontainers.WithCmd("serve", "--host", "0.0.0.0",
+// "--providers", "aws,azure,gcp,oci").
+func (c *Container) OCIEndpoint(ctx context.Context) (string, error) {
+	return c.PortEndpoint(ctx, ociPort, "http")
+}
+
+// KubernetesEndpoint is the host URL for the shared Kubernetes data-plane
+// (HTTPS). A cluster is at this URL plus /k8s/<id>, the path of the endpoint
+// that EKS, AKS or GKE gives for it: the port in that endpoint is the one inside
+// the container. The CA to trust comes with the cluster, and the certificate is
+// valid for the name localhost.
 func (c *Container) KubernetesEndpoint(ctx context.Context) (string, error) {
-	return c.PortEndpoint(ctx, k8sPort, "http")
+	return c.PortEndpoint(ctx, k8sPort, "https")
 }
 
 // Reset wipes all emulator state. Call it between tests for a clean slate.

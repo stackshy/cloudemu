@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"net/url"
@@ -10,27 +9,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
-
-// resourceTagger is the AWS-specific ElastiCache tagging surface. It is not part
-// of the portable Cache driver, so the handler type-asserts for it.
-type resourceTagger interface {
-	AddTags(ctx context.Context, arn string, tags map[string]string) error
-	ListTags(ctx context.Context, arn string) (map[string]string, error)
-	RemoveTags(ctx context.Context, arn string, keys []string) error
-}
-
-// parameterGroupManager is the AWS-specific cache-parameter-group surface.
-type parameterGroupManager interface {
-	CreateCacheParameterGroup(ctx context.Context, name, family, description string) (*ecprovider.ParameterGroup, error)
-	DescribeCacheParameterGroups(ctx context.Context, names []string) ([]ecprovider.ParameterGroup, error)
-	DescribeCacheParameters(ctx context.Context, name, source string) ([]ecprovider.Parameter, error)
-	ModifyCacheParameterGroup(ctx context.Context, name string, updates []ecprovider.ParameterUpdate) error
-	ResetCacheParameterGroup(ctx context.Context, name string, resetAll bool, names []string) error
-	DeleteCacheParameterGroup(ctx context.Context, name string) error
-}
 
 type tagXML struct {
 	Key   string `xml:"Key"`
@@ -75,8 +56,8 @@ func tagListXML(tags map[string]string) []tagXML {
 	return list
 }
 
-func (h *Handler) tagger() (resourceTagger, bool) {
-	t, ok := h.cache.(resourceTagger)
+func (h *Handler) tagger() (cachedriver.ElastiCacheTagger, bool) {
+	t, ok := h.cache.(cachedriver.ElastiCacheTagger)
 
 	return t, ok
 }
@@ -169,6 +150,7 @@ type createCacheParameterGroupResponse struct {
 type describeCacheParameterGroupsResponse struct {
 	XMLName  xml.Name                 `xml:"DescribeCacheParameterGroupsResponse"`
 	Xmlns    string                   `xml:"xmlns,attr"`
+	Marker   string                   `xml:"DescribeCacheParameterGroupsResult>Marker,omitempty"`
 	Groups   []cacheParameterGroupXML `xml:"DescribeCacheParameterGroupsResult>CacheParameterGroups>CacheParameterGroup"`
 	Metadata responseMetadata         `xml:"ResponseMetadata"`
 }
@@ -211,8 +193,8 @@ type describeCacheParametersResponse struct {
 	Metadata   responseMetadata `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) paramGroups() (parameterGroupManager, bool) {
-	m, ok := h.cache.(parameterGroupManager)
+func (h *Handler) paramGroups() (cachedriver.ElastiCacheParameterGroups, bool) {
+	m, ok := h.cache.(cachedriver.ElastiCacheParameterGroups)
 
 	return m, ok
 }
@@ -260,6 +242,12 @@ func (h *Handler) describeCacheParameterGroups(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	groups, marker, err := pageOf(r.Form, groups)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := make([]cacheParameterGroupXML, 0, len(groups))
 	for i := range groups {
 		out = append(out, cacheParameterGroupXML{
@@ -272,6 +260,7 @@ func (h *Handler) describeCacheParameterGroups(w http.ResponseWriter, r *http.Re
 	awsquery.WriteXMLResponse(w, describeCacheParameterGroupsResponse{
 		Xmlns:    Namespace,
 		Groups:   out,
+		Marker:   marker,
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -363,7 +352,7 @@ func (h *Handler) describeCacheParameters(w http.ResponseWriter, r *http.Request
 // parseParameterNameValues parses the ParameterNameValues.ParameterNameValue.N
 // list (each with a ParameterName and optional ParameterValue) shared by
 // ModifyCacheParameterGroup and ResetCacheParameterGroup.
-func parseParameterNameValues(form url.Values) []ecprovider.ParameterUpdate {
+func parseParameterNameValues(form url.Values) []cachedriver.ElastiCacheParameterUpdate {
 	const prefix = "ParameterNameValues.ParameterNameValue"
 
 	indices := awsquery.CollectIndices(form, prefix)
@@ -371,7 +360,7 @@ func parseParameterNameValues(form url.Values) []ecprovider.ParameterUpdate {
 		return nil
 	}
 
-	out := make([]ecprovider.ParameterUpdate, 0, len(indices))
+	out := make([]cachedriver.ElastiCacheParameterUpdate, 0, len(indices))
 
 	for _, idx := range indices {
 		base := prefix + "." + strconv.Itoa(idx)
@@ -381,7 +370,7 @@ func parseParameterNameValues(form url.Values) []ecprovider.ParameterUpdate {
 			continue
 		}
 
-		out = append(out, ecprovider.ParameterUpdate{Name: name, Value: form.Get(base + ".ParameterValue")})
+		out = append(out, cachedriver.ElastiCacheParameterUpdate{Name: name, Value: form.Get(base + ".ParameterValue")})
 	}
 
 	return out

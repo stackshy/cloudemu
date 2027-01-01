@@ -265,3 +265,22 @@ type removePermissionResponse struct {
 	Xmlns    string           `xml:"xmlns,attr"`
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
+
+// --- PutDataProtectionPolicy / GetDataProtectionPolicy ---
+
+type putDataProtectionPolicyResponse struct {
+	XMLName  xml.Name         `xml:"PutDataProtectionPolicyResponse"`
+	Xmlns    string           `xml:"xmlns,attr"`
+	Metadata responseMetadata `xml:"ResponseMetadata"`
+}
+
+type getDataProtectionPolicyResult struct {
+	DataProtectionPolicy string `xml:"DataProtectionPolicy,omitempty"`
+}
+
+type getDataProtectionPolicyResponse struct {
+	XMLName  xml.Name                      `xml:"GetDataProtectionPolicyResponse"`
+	Xmlns    string                        `xml:"xmlns,attr"`
+	Result   getDataProtectionPolicyResult `xml:"GetDataProtectionPolicyResult"`
+	Metadata responseMetadata              `xml:"ResponseMetadata"`
+}

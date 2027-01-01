@@ -14,12 +14,21 @@ import (
 func rawStatus(t *testing.T, method, url string, body any) (int, map[string]any) {
 	t.Helper()
 
+	return hostStatus(t, "", method, url, body)
+}
+
+// hostStatus is rawStatus with the Host header set to host, the way a DNS
+// override points a service's real name at the emulator.
+func hostStatus(t *testing.T, host, method, url string, body any) (int, map[string]any) {
+	t.Helper()
+
 	b, err := json.Marshal(body)
 	require.NoError(t, err)
 
 	req, err := http.NewRequest(method, url, bytes.NewReader(b))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
+	req.Host = host
 
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
@@ -87,6 +96,40 @@ func TestSearchFilterTopSelect(t *testing.T) {
 	first := get["value"].([]any)[0].(map[string]any)
 	_, hasName := first["name"]
 	assert.False(t, hasName, "$select=id should drop name")
+}
+
+func TestSearchOrderByMissingValue(t *testing.T) {
+	url := newServer(t)
+	makeProductsIndex(t, url)
+
+	for name, doc := range map[string]map[string]any{
+		"missing": {"@search.action": "upload", "id": "2", "name": "b"},
+		"null":    {"@search.action": "upload", "id": "2", "name": "b", "price": nil},
+	} {
+		do(t, http.MethodPost, url+"/indexes/products/docs/index", map[string]any{
+			"value": []any{
+				map[string]any{"@search.action": "upload", "id": "1", "name": "a", "price": 5},
+				doc,
+				map[string]any{"@search.action": "upload", "id": "3", "name": "c", "price": 1},
+			},
+		})
+
+		for orderBy, want := range map[string][]any{
+			"price asc":  {"2", "3", "1"},
+			"price desc": {"1", "3", "2"},
+		} {
+			res := do(t, http.MethodPost, url+"/indexes/products/docs/search", map[string]any{
+				"search": "*", "orderby": orderBy,
+			})
+
+			var got []any
+			for _, d := range res["value"].([]any) {
+				got = append(got, d.(map[string]any)["id"])
+			}
+
+			assert.Equal(t, want, got, "%s, %s", name, orderBy)
+		}
+	}
 }
 
 func TestODataParenFormRouting(t *testing.T) {
@@ -194,10 +237,18 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 	})
 	assert.Equal(t, "blob1", ds["name"])
 
+	skill := map[string]any{
+		"@odata.type": "#Microsoft.Skills.Text.SplitSkill",
+		"name":        "split",
+	}
 	ss := do(t, http.MethodPut, url+"/skillsets/enrich", map[string]any{
-		"name": "enrich", "skills": []any{map[string]any{"x": 1}},
+		"name": "enrich", "skills": []any{skill},
 	})
 	assert.Equal(t, "enrich", ss["name"])
+	assert.Equal(t, []any{skill}, ss["skills"])
+
+	gotSS := do(t, http.MethodGet, url+"/skillsets/enrich", nil)
+	assert.Equal(t, []any{skill}, gotSS["skills"])
 
 	ix := do(t, http.MethodPut, url+"/indexers/idxr", map[string]any{
 		"name": "idxr", "dataSourceName": "blob1", "targetIndexName": "products", "skillsetName": "enrich",
@@ -220,11 +271,33 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 
 	assert.Len(t, do(t, http.MethodGet, url+"/indexers", nil)["value"], 1)
 	assert.Len(t, do(t, http.MethodGet, url+"/datasources", nil)["value"], 1)
-	assert.Len(t, do(t, http.MethodGet, url+"/skillsets", nil)["value"], 1)
+	ssList := do(t, http.MethodGet, url+"/skillsets", nil)["value"].([]any)
+	require.Len(t, ssList, 1)
+	assert.Equal(t, []any{skill}, ssList[0].(map[string]any)["skills"])
 	assert.Len(t, do(t, http.MethodGet, url+"/synonymmaps", nil)["value"], 1)
 	assert.Len(t, do(t, http.MethodGet, url+"/aliases", nil)["value"], 1)
 
 	stats := do(t, http.MethodGet, url+"/servicestats", nil)
 	counters := stats["counters"].(map[string]any)
 	assert.EqualValues(t, 1, counters["indexesCount"].(map[string]any)["usage"])
+}
+
+// TestDataPlaneServiceHost keeps the indexes of two service hosts apart. A host
+// no index was made on answers 404.
+func TestDataPlaneServiceHost(t *testing.T) {
+	url := newServer(t)
+	index := map[string]any{"fields": []any{map[string]any{"name": "id", "type": "Edm.String", "key": true}}}
+
+	status, _ := hostStatus(t, "svc-a.search.windows.net", http.MethodPut, url+"/indexes/products", index)
+	require.Equal(t, http.StatusOK, status)
+
+	for host, want := range map[string]int{
+		"svc-a.search.windows.net":     http.StatusOK,
+		"svc-a.search.windows.net:443": http.StatusOK,
+		"ghost.search.windows.net":     http.StatusNotFound,
+		"":                             http.StatusNotFound,
+	} {
+		status, _ := hostStatus(t, host, http.MethodGet, url+"/indexes('products')", nil)
+		assert.Equal(t, want, status, "index read through host %q", host)
+	}
 }

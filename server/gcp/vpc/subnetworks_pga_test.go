@@ -57,8 +57,8 @@ func TestSDKSubnetworkSetPrivateIpGoogleAccess(t *testing.T) {
 		t.Error("privateIpGoogleAccess=false after enabling")
 	}
 
-	if got.GetIpCidrRange() != "10.0.0.0/24" || got.GetFingerprint() != before {
-		t.Errorf("unrelated fields changed: cidr=%s fingerprint %s -> %s", got.GetIpCidrRange(), before, got.GetFingerprint())
+	if got.GetIpCidrRange() != "10.0.0.0/24" || got.GetFingerprint() == before {
+		t.Errorf("cidr=%s, want it unchanged and a new fingerprint (%s -> %s)", got.GetIpCidrRange(), before, got.GetFingerprint())
 	}
 
 	if err := set("sub-pga", false); err != nil {

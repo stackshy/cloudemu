@@ -5,7 +5,12 @@ package rtest
 
 import (
 	"context"
+	"net"
+	"net/http"
 	"net/http/httptest"
+	"os/exec"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -38,4 +43,64 @@ func ARMOpts(ts *httptest.Server) *arm.ClientOptions {
 			Retry:     policy.RetryOptions{MaxRetries: -1},
 		},
 	}
+}
+
+// CreateResourceGroup creates resource group rg of subscription sub on ts,
+// like `az group create`: Azure refuses a resource in a group that does not
+// exist, so every ARM flow starts with its group.
+func CreateResourceGroup(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url, strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("resource group request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer fake")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("create resource group %s: %v", rg, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create resource group %s: status %d", rg, resp.StatusCode)
+	}
+}
+
+// RequireTool fails the test on a host without the program name. It does not
+// skip: a skipped test looks like one that passed.
+func RequireTool(t *testing.T, name string) {
+	t.Helper()
+
+	if _, err := exec.LookPath(name); err != nil {
+		t.Fatalf("this test needs %s: %v", name, err)
+	}
+}
+
+// FreePort returns a TCP port on 127.0.0.1 that was free a moment ago. A
+// hard-coded port such as 55450 sits in Linux's ephemeral range (32768-60999),
+// so any outgoing connection on the runner can hold it and the engine fails to
+// start with "process already listening".
+func FreePort(t *testing.T) int {
+	t.Helper()
+
+	var lc net.ListenConfig
+
+	l, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("free port: %v", err)
+	}
+	defer l.Close()
+
+	addr, ok := l.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("free port: unexpected address %v", l.Addr())
+	}
+
+	return addr.Port
 }

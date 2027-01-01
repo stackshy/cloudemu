@@ -15,7 +15,7 @@ import (
 )
 
 // TestDeleteInUseNICMessageHasNoInternalPrefix guards the
-// InUseNetworkInterfaceCannotBeDeleted error path in network_interface.go:
+// NicInUse error path in network_interface.go:
 // deleting a NIC still attached to a VM must surface a clean message, not the
 // internal "FailedPrecondition: " taxonomy prefix that err.Error() on a
 // *cerrors.Error carries.
@@ -70,8 +70,8 @@ func TestDeleteInUseNICMessageHasNoInternalPrefix(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 
-	if body.Error.Code != "InUseNetworkInterfaceCannotBeDeleted" {
-		t.Errorf("code=%q want InUseNetworkInterfaceCannotBeDeleted", body.Error.Code)
+	if body.Error.Code != "NicInUse" {
+		t.Errorf("code=%q want NicInUse", body.Error.Code)
 	}
 
 	if strings.Contains(body.Error.Message, "FailedPrecondition:") {

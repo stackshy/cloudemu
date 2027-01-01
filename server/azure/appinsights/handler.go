@@ -3,63 +3,56 @@
 // and the Terraform azurerm provider drive this surface the same way they hit
 // management.azure.com.
 //
-// A component's InstrumentationKey and AppId are GUID-shaped values Azure
-// computes once at create and returns verbatim on every read (the REST contract
-// forbids specifying a different value on a PUT). This handler generates them
-// deterministically and stores them once, so they are stable across repeated
-// GETs: the property that keeps a Terraform plan drift-free. ConnectionString is
-// derived from the stored key, region and app id. kind is a top-level field the
-// generic property-echo overlay cannot reach, so it is modeled explicitly here.
-//
-// Component state lives in the provider store (providers/azure/appinsights) so
-// it is persisted; the handler has no driver interface and is always registered. It shares the microsoft.insights provider with the Azure
-// Monitor handler but claims the disjoint "components" resource type, so their
-// registration order is unconstrained.
+// The driver owns the rules: the defaults, the keys Azure computes once at
+// create, the billing features and the API keys. ConnectionString is derived here
+// from the stored key, region and app id, and kind is a top-level field the
+// generic property-echo overlay cannot reach, so it is modeled explicitly.
 package appinsights
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 )
 
-// Handler serves Microsoft.Insights/components requests over the provider's
-// persisted component store.
+// Handler serves Microsoft.Insights/components requests over the Application
+// Insights driver.
 type Handler struct {
-	store *aiprov.Mock
+	components driver.Components
 }
 
-// New returns an Application Insights control-plane handler over store. A nil
-// store gives the handler a private one.
-func New(store *aiprov.Mock) *Handler {
-	if store == nil {
-		store = aiprov.New()
-	}
-
-	return &Handler{store: store}
+// New returns an Application Insights control-plane handler over d.
+func New(d driver.Components) *Handler {
+	return &Handler{components: d}
 }
 
-// Matches reports whether r targets a Microsoft.Insights/components URL. The
+// claims reports whether r targets a Microsoft.Insights/components URL. The
 // provider is matched case-insensitively because armapplicationinsights emits
 // "Microsoft.Insights" while other tooling emits the lowercase form.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 
 	return ok && strings.EqualFold(rp.Provider, providerName) && strings.EqualFold(rp.ResourceType, typeComponent)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeComponent)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
 	if rp.ResourceName == "" {
-		h.list(w, &rp)
+		h.list(w, r, &rp)
 		return
 	}
 
@@ -68,7 +61,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "ProactiveDetectionConfigs", "ApiKeys", "exportconfiguration", "analyticsItems") {
+	if strings.EqualFold(rp.SubResource, subAPIKeys) && rp.Depth <= apiKeyMaxDepth {
+		h.serveAPIKeys(w, r, &rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp, "ProactiveDetectionConfigs", "exportconfiguration", "analyticsItems") {
 		return
 	}
 
@@ -78,22 +76,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPatch:
 		h.patch(w, r, &rp)
 	case http.MethodGet:
-		h.get(w, &rp)
+		h.get(w, r, &rp)
 	case http.MethodDelete:
-		h.delete(w, &rp)
+		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
-// createOrUpdate handles PUT. On first create it computes and stores the
-// instrumentation key, app id, tenant id and creation date; on a subsequent PUT
-// those computed values are carried forward unchanged (they can never be
-// re-specified), while location, kind, tags and the writable properties are
-// replaced.
+func refOf(rp *azurearm.ResourcePath) driver.ComponentRef {
+	return driver.ComponentRef{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Name: rp.ResourceName}
+}
+
+// createOrUpdate handles PUT.
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -102,91 +100,78 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	existing, existed := h.store.Get(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-
-	cs := &aiprov.Component{
-		Subscription:  rp.Subscription,
-		ResourceGroup: rp.ResourceGroup,
-		Name:          rp.ResourceName,
-		Location:      req.Location,
-		Kind:          req.Kind,
-		Tags:          cloneTags(req.Tags),
-		Props:         applyDefaults(req.Properties),
+	c, err := h.components.CreateOrUpdateComponent(r.Context(), refOf(rp), req.input())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
-
-	if existed {
-		cs.InstrumentationKey = existing.InstrumentationKey
-		cs.AppID = existing.AppID
-		cs.TenantID = existing.TenantID
-		cs.CreationDate = existing.CreationDate
-		cs.Billing = existing.Billing
-	} else {
-		id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeComponent, rp.ResourceName)
-		cs.InstrumentationKey = newInstrumentationKey(id)
-		cs.AppID = newAppID(id)
-		cs.TenantID = newTenantID(rp.Subscription)
-		cs.CreationDate = nowISO8601()
-	}
-
-	h.store.Set(cs)
 
 	// Real ARM answers 200 for both create and replace of a component, and
 	// azurerm treats any other status on this PUT as a failure.
-	azurearm.WriteJSON(w, http.StatusOK, toResponse(cs))
+	azurearm.WriteJSON(w, http.StatusOK, toResponse(c))
 }
 
-// patch handles the ARM Update (HTTP PATCH): tags are replaced wholesale when a
-// tags key is present, location and kind are preserved unless supplied, and the
-// writable properties merge over the stored set. Update on a missing component is
-// a 404, matching the real ARM Update contract.
+// patch handles the ARM Update (HTTP PATCH). Update on a missing component is a
+// 404.
 func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existing, ok := h.store.Get(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "component "+rp.ResourceName+" not found")
-		return
-	}
-
 	var req componentRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	if !azurearm.DecodeJSONFor(w, r, &req, func() bool { return h.exists(w, r, rp, writeComponentErr) }) {
 		return
 	}
 
-	merged := *existing
-	merged.Props = mergePatchProps(existing.Props, req.Properties)
-
-	if req.Location != "" {
-		merged.Location = req.Location
-	}
-
-	if req.Kind != "" {
-		merged.Kind = req.Kind
-	}
-
-	if req.Tags != nil {
-		merged.Tags = cloneTags(req.Tags)
-	}
-
-	h.store.Set(&merged)
-
-	azurearm.WriteJSON(w, http.StatusOK, toResponse(&merged))
-}
-
-func (h *Handler) get(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	cs, ok := h.store.Get(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "component "+rp.ResourceName+" not found")
+	c, err := h.components.UpdateComponent(r.Context(), refOf(rp), req.input())
+	if err != nil {
+		writeComponentErr(w, rp, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toResponse(cs))
+	azurearm.WriteJSON(w, http.StatusOK, toResponse(c))
 }
 
-func (h *Handler) list(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	components := h.store.ListBy(rp.Subscription, rp.ResourceGroup)
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	c, err := h.components.GetComponent(r.Context(), refOf(rp))
+	if err != nil {
+		writeComponentErr(w, rp, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toResponse(c))
+}
+
+// exists reports whether the component rp names is there, and writes the answer
+// with writeErr when it is not.
+func (h *Handler) exists(
+	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath,
+	writeErr func(http.ResponseWriter, *azurearm.ResourcePath, error),
+) bool {
+	if _, err := h.components.GetComponent(r.Context(), refOf(rp)); err != nil {
+		writeErr(w, rp, err)
+		return false
+	}
+
+	return true
+}
+
+// writeComponentErr writes the error of an operation on the component rp names.
+func writeComponentErr(w http.ResponseWriter, rp *azurearm.ResourcePath, err error) {
+	if cerrors.IsNotFound(err) {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "component "+rp.ResourceName+" not found"))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	components, err := h.components.ListComponents(r.Context(), rp.Subscription, rp.ResourceGroup)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	out := componentListResponse{Value: make([]componentResponse, 0, len(components))}
-	for _, cs := range components {
-		out.Value = append(out.Value, toResponse(cs))
+	for i := range components {
+		out.Value = append(out.Value, toResponse(&components[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
@@ -194,18 +179,15 @@ func (h *Handler) list(w http.ResponseWriter, rp *azurearm.ResourcePath) {
 
 // delete removes a component. ARM DELETE is idempotent: a missing component
 // returns 204 No Content, an existing one 200 OK.
-func (h *Handler) delete(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	if h.store.Delete(rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	existed, err := h.components.DeleteComponent(r.Context(), refOf(rp))
+
+	switch {
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	case existed:
 		w.WriteHeader(http.StatusOK)
-		return
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// PurgeResourceGroup deletes every component under sub/rg, so a resource-group
-// delete cascades into them (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.store.Purge(subscription, resourceGroup)
-	return nil
 }

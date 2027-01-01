@@ -30,6 +30,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -45,7 +46,7 @@ const (
 func newFullAzureServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(sbSubID, "s1"))))
 	t.Cleanup(ts.Close)
 
 	return ts

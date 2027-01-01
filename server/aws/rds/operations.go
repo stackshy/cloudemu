@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -18,11 +19,11 @@ import (
 func paginateRDS[T any](w http.ResponseWriter, r *http.Request,
 	items []T, key func(*T) string,
 ) (pagination.Page[T], bool) {
-	page, err := pagination.PaginateSorted(items,
-		func(a, b T) bool { return key(&a) < key(&b) },
+	page, err := pagination.KeyedPage(items,
+		func(v T) []string { return []string{key(&v)} }, pagination.Ascending,
 		r.Form.Get("Marker"), formInt(r.Form.Get("MaxRecords")))
 	if err != nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", "invalid Marker")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid Marker"))
 		return pagination.Page[T]{}, false
 	}
 
@@ -54,6 +55,8 @@ func instanceConfigFromForm(form url.Values) rdsdriver.InstanceConfig {
 		StorageEncrypted:     formBool(form.Get("StorageEncrypted")),
 		KmsKeyID:             form.Get("KmsKeyId"),
 		DeletionProtection:   formBool(form.Get("DeletionProtection")),
+		CopyTagsToSnapshot:   formBool(form.Get("CopyTagsToSnapshot")),
+		EnabledLogExports:    awsquery.ListStrings(form, "EnableCloudwatchLogsExports.member"),
 		Tags:                 parseRDSTags(form),
 
 		BackupRetentionPeriod:      backupRetentionPeriodFromForm(form),
@@ -67,6 +70,22 @@ func instanceConfigFromForm(form url.Values) rdsdriver.InstanceConfig {
 // RDS CreateDBInstance defaults BackupRetentionPeriod to 1 when the caller
 // omits the parameter entirely.
 const defaultBackupRetentionPeriod = 1
+
+const invalidBackupRetentionIntMsg = "Invalid integer value for BackupRetentionPeriod"
+
+func parseBackupRetentionParam(form url.Values, defaultVal int) (val int, set, ok bool) {
+	raw := form.Get("BackupRetentionPeriod")
+	if raw == "" {
+		return defaultVal, false, true
+	}
+
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, false, false
+	}
+
+	return n, true, true
+}
 
 // autoMinorVersionUpgradeFromForm mirrors real CreateDBInstance: the parameter
 // defaults to true when the caller omits it entirely, and to the explicit
@@ -123,7 +142,14 @@ func tagsByPrefix(form url.Values, prefix string) map[string]string {
 }
 
 func (h *Handler) createDBInstance(w http.ResponseWriter, r *http.Request) {
+	ret, _, ok := parseBackupRetentionParam(r.Form, defaultBackupRetentionPeriod)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidBackupRetentionIntMsg))
+		return
+	}
+
 	cfg := instanceConfigFromForm(r.Form)
+	cfg.BackupRetentionPeriod = ret
 
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {
@@ -146,21 +172,11 @@ func (h *Handler) describeDBInstances(w http.ResponseWriter, r *http.Request) {
 		ids = []string{id}
 	}
 
-	filters := parseInstanceFilters(r.Form)
-	if name, ok := unknownInstanceFilter(filters); !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue",
-			"Unrecognized RDS filter: "+name)
-
-		return
-	}
-
-	insts, err := h.db.DescribeInstances(r.Context(), ids)
+	insts, err := h.findInstances(r.Context(), ids, parseInstanceFilters(r.Form))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-
-	insts = filterInstances(insts, filters)
 
 	page, ok := paginateRDS(w, r, insts, func(i *rdsdriver.Instance) string { return i.ID })
 	if !ok {
@@ -180,118 +196,14 @@ func (h *Handler) describeDBInstances(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// parseInstanceFilters reads the Filters.Filter.N.{Name,Values.Value.M} entries
-// into a name→values map. The handler validates the names via
-// unknownInstanceFilter before filtering, so an unrecognized name is rejected
-// with InvalidParameterValue rather than silently matching nothing.
-func parseInstanceFilters(form url.Values) map[string][]string {
-	indices := awsquery.CollectIndices(form, "Filters.Filter")
-	if len(indices) == 0 {
-		return nil
-	}
-
-	out := make(map[string][]string, len(indices))
-
-	for _, n := range indices {
-		base := "Filters.Filter." + strconv.Itoa(n)
-
-		name := form.Get(base + ".Name")
-		if name == "" {
-			continue
-		}
-
-		out[name] = awsquery.ListStrings(form, base+".Values.Value")
-	}
-
-	return out
-}
-
-// filterInstances keeps only the instances matching every supplied filter (AND
-// across names, OR within a name's values), mirroring RDS filter semantics for
-// db-instance-id, dbi-resource-id, engine and db-cluster-id.
-func filterInstances(insts []rdsdriver.Instance, filters map[string][]string) []rdsdriver.Instance {
-	if len(filters) == 0 {
-		return insts
-	}
-
-	out := make([]rdsdriver.Instance, 0, len(insts))
-
-	for i := range insts {
-		if instanceMatchesFilters(&insts[i], filters) {
-			out = append(out, insts[i])
-		}
-	}
-
-	return out
-}
-
-func instanceMatchesFilters(inst *rdsdriver.Instance, filters map[string][]string) bool {
-	for name, values := range filters {
-		field, known := instanceFilterField(inst, name)
-		if !known {
-			// Unknown names are rejected up front by unknownInstanceFilter, so a
-			// filter reaching here is always modeled.
-			continue
-		}
-
-		if !containsString(values, field) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// instanceFilterField returns the instance field a DescribeDBInstances filter
-// name selects, and whether the name is one RDS models. Real RDS errors on any
-// other name rather than silently matching nothing.
-//
-// dbi-resource-id matters beyond completeness: terraform-provider-aws polls
-// DescribeDBInstances by this filter (the immutable resource id, stable across
-// a rename) right after CreateDBInstance, so rejecting it as unrecognized
-// breaks every aws_db_instance apply.
-func instanceFilterField(inst *rdsdriver.Instance, name string) (field string, known bool) {
-	switch name {
-	case "db-instance-id":
-		return inst.ID, true
-	case "engine":
-		return inst.Engine, true
-	case "db-cluster-id":
-		return inst.ClusterID, true
-	case "dbi-resource-id":
-		return inst.DbiResourceID, true
-	default:
-		return "", false
-	}
-}
-
-// unknownInstanceFilter reports the first filter name DescribeDBInstances does
-// not recognize (ok=false), so the handler can answer InvalidParameterValue the
-// way real RDS does instead of returning an empty result set.
-func unknownInstanceFilter(filters map[string][]string) (name string, ok bool) {
-	var probe rdsdriver.Instance
-
-	for n := range filters {
-		if _, known := instanceFilterField(&probe, n); !known {
-			return n, false
-		}
-	}
-
-	return "", true
-}
-
-func containsString(values []string, want string) bool {
-	for _, v := range values {
-		if v == want {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
+
+	ret, retSet, ok := parseBackupRetentionParam(form, 0)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidBackupRetentionIntMsg))
+		return
+	}
 
 	id := form.Get("DBInstanceIdentifier")
 
@@ -303,13 +215,16 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		DBParameterGroupName:       form.Get("DBParameterGroupName"),
 		OptionGroupName:            form.Get("OptionGroupName"),
 		NewInstanceID:              form.Get("NewDBInstanceIdentifier"),
-		BackupRetentionPeriod:      formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriod:      ret,
+		BackupRetentionPeriodSet:   retSet,
 		PreferredBackupWindow:      form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow: form.Get("PreferredMaintenanceWindow"),
 		StorageType:                form.Get("StorageType"),
 		Iops:                       formInt(form.Get("Iops")),
 		ApplyImmediately:           formBool(form.Get("ApplyImmediately")),
 		AllowMajorVersionUpgrade:   formBool(form.Get("AllowMajorVersionUpgrade")),
+		EnableLogExports:           awsquery.ListStrings(form, "CloudwatchLogsExportConfiguration.EnableLogTypes.member"),
+		DisableLogExports:          awsquery.ListStrings(form, "CloudwatchLogsExportConfiguration.DisableLogTypes.member"),
 		Tags:                       parseRDSTags(form),
 	}
 
@@ -326,6 +241,11 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	if v := form.Get("AutoMinorVersionUpgrade"); v != "" {
 		b := formBool(v)
 		input.AutoMinorVersionUpgrade = &b
+	}
+
+	if v := form.Get("CopyTagsToSnapshot"); v != "" {
+		b := formBool(v)
+		input.CopyTagsToSnapshot = &b
 	}
 
 	inst, err := h.db.ModifyInstance(r.Context(), id, input)
@@ -350,57 +270,20 @@ func (h *Handler) deleteDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
-		return
-	}
-
 	last := insts[0]
 	last.State = rdsdriver.StateDeleting
 
-	// A deletion-protected instance cannot be deleted; the flag must be cleared
-	// via ModifyDBInstance first. Real RDS rejects with InvalidParameterCombination
-	// and leaves the instance untouched.
-	if last.DeletionProtection {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-			"Cannot delete protected DB Instance, please disable deletion protection and try again.")
-
+	del, ok := h.db.(rdsdriver.FinalSnapshotInstances)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "final snapshots are not supported"))
 		return
 	}
 
-	// A standalone instance takes a final snapshot unless SkipFinalSnapshot is
-	// set. When a final snapshot is requested, FinalDBSnapshotIdentifier is
-	// mandatory (InvalidParameterCombination otherwise). Cluster members carry no
-	// final-snapshot semantics; that belongs to DeleteDBCluster.
-	var finalID string
-
-	if last.ClusterID == "" && !formBool(r.Form.Get("SkipFinalSnapshot")) {
-		finalID = r.Form.Get("FinalDBSnapshotIdentifier")
-		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-				"FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true")
-
-			return
-		}
-
-		if _, err := h.db.CreateSnapshot(r.Context(),
-			rdsdriver.SnapshotConfig{ID: finalID, InstanceID: id}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	final := rdsdriver.FinalSnapshot{
+		Skip: formBool(r.Form.Get("SkipFinalSnapshot")), ID: r.Form.Get("FinalDBSnapshotIdentifier"),
 	}
-
-	if err := h.db.DeleteInstance(r.Context(), id); err != nil {
-		// The delete precondition (live read replicas, invalid state) is enforced
-		// inside DeleteInstance, so a rejection can land after the final snapshot
-		// was already written. Roll that snapshot back so a rejected delete leaves
-		// no phantom snapshot behind. Real RDS validates before taking it.
-		if finalID != "" {
-			_ = h.db.DeleteSnapshot(r.Context(), finalID)
-		}
-
+	if err := del.DeleteInstanceWithSnapshot(r.Context(), id, final); err != nil {
 		writeErr(w, err)
-
 		return
 	}
 
@@ -421,8 +304,8 @@ func (h *Handler) startDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	insts, err := h.db.DescribeInstances(r.Context(), []string{id})
-	if err != nil || len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -443,8 +326,8 @@ func (h *Handler) stopDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	insts, err := h.db.DescribeInstances(r.Context(), []string{id})
-	if err != nil || len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -465,8 +348,8 @@ func (h *Handler) rebootDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	insts, err := h.db.DescribeInstances(r.Context(), []string{id})
-	if err != nil || len(insts) == 0 {
-		writeErr(w, errInstanceNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -480,6 +363,12 @@ func (h *Handler) rebootDBInstance(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) createDBCluster(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	ret, _, ok := parseBackupRetentionParam(form, 0)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidBackupRetentionIntMsg))
+		return
+	}
+
 	cfg := rdsdriver.ClusterConfig{
 		ID:                               form.Get("DBClusterIdentifier"),
 		Engine:                           form.Get("Engine"),
@@ -491,7 +380,7 @@ func (h *Handler) createDBCluster(w http.ResponseWriter, r *http.Request) {
 		VPCSecurityGroups:                awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
 		SubnetGroupName:                  form.Get("DBSubnetGroupName"),
 		DBClusterParameterGroupName:      form.Get("DBClusterParameterGroupName"),
-		BackupRetentionPeriod:            formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriod:            ret,
 		PreferredBackupWindow:            form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow:       form.Get("PreferredMaintenanceWindow"),
 		EngineMode:                       form.Get("EngineMode"),
@@ -550,15 +439,23 @@ func (h *Handler) describeDBClusters(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyDBCluster(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	ret, retSet, ok := parseBackupRetentionParam(form, 0)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidBackupRetentionIntMsg))
+		return
+	}
+
 	id := form.Get("DBClusterIdentifier")
 
 	input := rdsdriver.ModifyInstanceInput{
 		EngineVersion:               form.Get("EngineVersion"),
 		MasterUserPassword:          form.Get("MasterUserPassword"),
 		DBClusterParameterGroupName: form.Get("DBClusterParameterGroupName"),
-		BackupRetentionPeriod:       formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriod:       ret,
+		BackupRetentionPeriodSet:    retSet,
 		PreferredBackupWindow:       form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow:  form.Get("PreferredMaintenanceWindow"),
+		ApplyImmediately:            formBool(form.Get("ApplyImmediately")),
 		AllowMajorVersionUpgrade:    formBool(form.Get("AllowMajorVersionUpgrade")),
 		Tags:                        parseRDSTags(form),
 	}
@@ -595,43 +492,19 @@ func (h *Handler) deleteDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
 	last := clusters[0]
 	last.State = rdsdriver.StateDeleting
 
-	// A deletion-protected cluster cannot be deleted; the flag must be cleared via
-	// ModifyDBCluster first. Real RDS rejects with InvalidParameterCombination.
-	if last.DeletionProtection {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-			"Cannot delete protected DB Cluster, please disable deletion protection and try again.")
-
+	del, ok := h.db.(rdsdriver.FinalSnapshotClusters)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "final snapshots are not supported"))
 		return
 	}
 
-	// A cluster takes a final snapshot unless SkipFinalSnapshot is set. When a
-	// final snapshot is requested, FinalDBSnapshotIdentifier is mandatory
-	// (InvalidParameterCombination otherwise), mirroring DeleteDBInstance.
-	if !formBool(r.Form.Get("SkipFinalSnapshot")) {
-		finalID := r.Form.Get("FinalDBSnapshotIdentifier")
-		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-				"FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is true")
-
-			return
-		}
-
-		if _, err := h.db.CreateClusterSnapshot(r.Context(),
-			rdsdriver.ClusterSnapshotConfig{ID: finalID, ClusterID: id}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	final := rdsdriver.FinalSnapshot{
+		Skip: formBool(r.Form.Get("SkipFinalSnapshot")), ID: r.Form.Get("FinalDBSnapshotIdentifier"),
 	}
-
-	if err := h.db.DeleteCluster(r.Context(), id); err != nil {
+	if err := del.DeleteClusterWithSnapshot(r.Context(), id, final); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -653,8 +526,8 @@ func (h *Handler) startDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -675,8 +548,8 @@ func (h *Handler) stopDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -727,15 +600,6 @@ func (h *Handler) describeDBSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A specific DBSnapshotIdentifier that matches nothing is a hard error in
-	// real RDS (DBSnapshotNotFoundFault), mirroring DescribeDBInstances /
-	// DescribeDBClusters; the provider's filter-style lookup returns an empty
-	// set instead, so surface the fault here.
-	if id != "" && len(snaps) == 0 {
-		writeErr(w, errSnapshotNotFound(id))
-		return
-	}
-
 	page, ok := paginateRDS(w, r, snaps, func(s *rdsdriver.Snapshot) string { return s.ID })
 	if !ok {
 		return
@@ -758,8 +622,8 @@ func (h *Handler) deleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("DBSnapshotIdentifier")
 
 	snaps, err := h.db.DescribeSnapshots(r.Context(), []string{id}, "")
-	if err != nil || len(snaps) == 0 {
-		writeErr(w, errSnapshotNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -865,16 +729,19 @@ func (h *Handler) deleteDBClusterSnapshot(w http.ResponseWriter, r *http.Request
 	id := r.Form.Get("DBClusterSnapshotIdentifier")
 
 	snaps, err := h.db.DescribeClusterSnapshots(r.Context(), []string{id}, "")
-	if err != nil || len(snaps) == 0 {
-		writeErr(w, errClusterSnapshotNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-
-	last := snaps[0]
 
 	if err := h.db.DeleteClusterSnapshot(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	last := rdsdriver.ClusterSnapshot{ID: id}
+	if len(snaps) > 0 {
+		last = snaps[0]
 	}
 
 	awsquery.WriteXMLResponse(w, deleteDBClusterSnapshotResponse{

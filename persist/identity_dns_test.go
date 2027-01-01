@@ -2,11 +2,11 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -17,23 +17,13 @@ func roundTripDNS(t *testing.T, provider string, src, dst persist.Services) {
 
 	ctx := context.Background()
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{provider: src}, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{provider: src}, persist.Options{IncludeBodies: true})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
-	}
-
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{provider: dst}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{provider: dst}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 }
 
@@ -46,7 +36,7 @@ func TestDNSSnapshotIdentityAWS(t *testing.T) {
 
 	src := cloudemu.NewAWS()
 
-	if _, ok := src.SnapshotServices()["route53"]; !ok {
+	if _, ok := snapServices(t, src)["route53"]; !ok {
 		t.Fatalf("SnapshotServices() missing DNS key %q", "route53")
 	}
 
@@ -84,7 +74,7 @@ func TestDNSSnapshotIdentityAWS(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAWS()
-	roundTripDNS(t, "aws", src.SnapshotServices(), dst.SnapshotServices())
+	roundTripDNS(t, "aws", snapServices(t, src), snapServices(t, dst))
 
 	// Zone identity + VPC association survive.
 	gotZone, err := dst.Route53.GetZone(ctx, wantZoneID)
@@ -132,7 +122,7 @@ func TestDNSSnapshotIdentityAzure(t *testing.T) {
 
 	src := cloudemu.NewAzure()
 
-	if _, ok := src.SnapshotServices()["dns"]; !ok {
+	if _, ok := snapServices(t, src)["dns"]; !ok {
 		t.Fatalf("SnapshotServices() missing DNS key %q", "dns")
 	}
 
@@ -160,7 +150,7 @@ func TestDNSSnapshotIdentityAzure(t *testing.T) {
 	}
 
 	dst := cloudemu.NewAzure()
-	roundTripDNS(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	roundTripDNS(t, "azure", snapServices(t, src), snapServices(t, dst))
 
 	gotZone, err := dst.DNS.GetZone(ctx, wantZoneID)
 	if err != nil {
@@ -191,7 +181,7 @@ func TestDNSSnapshotIdentityGCP(t *testing.T) {
 
 	src := cloudemu.NewGCP()
 
-	if _, ok := src.SnapshotServices()["clouddns"]; !ok {
+	if _, ok := snapServices(t, src)["clouddns"]; !ok {
 		t.Fatalf("SnapshotServices() missing DNS key %q", "clouddns")
 	}
 
@@ -219,7 +209,7 @@ func TestDNSSnapshotIdentityGCP(t *testing.T) {
 	}
 
 	dst := cloudemu.NewGCP()
-	roundTripDNS(t, "gcp", src.SnapshotServices(), dst.SnapshotServices())
+	roundTripDNS(t, "gcp", snapServices(t, src), snapServices(t, dst))
 
 	gotZone, err := dst.CloudDNS.GetZone(ctx, wantZoneID)
 	if err != nil {

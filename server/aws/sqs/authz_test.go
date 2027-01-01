@@ -65,6 +65,7 @@ func TestIAMChecksQueueARNs(t *testing.T) {
 		{"SendMessage", `{}`, "sqs:SendMessage", ""},
 		{"SendMessage", `{"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/"}`, "sqs:SendMessage", ""},
 		{"SendMessage", `{"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/q*"}`, "sqs:SendMessage", ""},
+		{"SendMessage", `{"QueueUrl":"` + q1URL + `?x=/other"}`, "sqs:SendMessage", ""},
 		{"CreateQueue", `{"QueueName":"bad name"}`, "sqs:CreateQueue", ""},
 		{"StartMessageMoveTask", `{"SourceArn":"q1"}`, "sqs:StartMessageMoveTask", ""},
 		{"CancelMessageMoveTask", `{"TaskHandle":"not-base64!"}`, "sqs:CancelMessageMoveTask", ""},
@@ -140,6 +141,41 @@ func TestIAMChecksUnknownOperation(t *testing.T) {
 	for _, op := range []string{"", "Bogus", "sendmessage"} {
 		if checks, ok := h.IAMChecks(sqsRequest(op, `{}`), testScope); ok {
 			t.Errorf("%q: got %+v, want ok=false", op, checks)
+		}
+	}
+}
+
+// TestIAMChecksQueryProtocol: a query-protocol request names its operation in
+// the form Action and its queue in the form, or in the path of a request sent
+// to the queue URL.
+func TestIAMChecksQueryProtocol(t *testing.T) {
+	cases := []struct {
+		path, form, action, resource string
+		ok                           bool
+	}{
+		{"/", "Action=SendMessage&QueueUrl=" + q1URL, "sqs:SendMessage", q1ARN, true},
+		{"/", "Action=CreateQueue&QueueName=q1", "sqs:CreateQueue", q1ARN, true},
+		{"/", "Action=ListQueues", "sqs:ListQueues", "*", true},
+		{"/", "Action=DeleteMessageBatch&QueueUrl=" + q1URL, "sqs:DeleteMessage", q1ARN, true},
+		{"/123456789012/q1", "Action=ReceiveMessage", "sqs:ReceiveMessage", q1ARN, true},
+		{"/", "Action=SendMessage", "sqs:SendMessage", "", true},
+		{"/", "Action=FrobnicateThings", "", "", false},
+	}
+
+	h := sqs.New(nil)
+
+	for _, tc := range cases {
+		r := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+		checks, ok := h.IAMChecks(r, testScope)
+		if ok != tc.ok {
+			t.Errorf("%s %s: ok=%v, want %v", tc.path, tc.form, ok, tc.ok)
+			continue
+		}
+
+		if ok && (len(checks) == 0 || checks[0].Action != tc.action || checks[0].Resource != tc.resource) {
+			t.Errorf("%s %s: got %+v, want %s on %q", tc.path, tc.form, checks, tc.action, tc.resource)
 		}
 	}
 }

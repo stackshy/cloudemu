@@ -2,12 +2,14 @@ package cloudformation
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // paramProv is a fake Parameter Store: names are unique, so creating a name
@@ -45,7 +47,9 @@ func (p paramProv) Delete(_ context.Context, physicalID string, _ map[string]any
 	return nil
 }
 
-func (paramProv) RequiresReplacement(property string) bool { return property == "Name" || property == "Kind" }
+func (paramProv) RequiresReplacement(property string) bool {
+	return property == "Name" || property == "Kind"
+}
 
 func (paramProv) NameProperty() string { return "Name" }
 
@@ -335,7 +339,7 @@ func TestContinueUpdateRollbackSurvivesSnapshot(t *testing.T) {
 	m := newParamMock(p)
 	failIntoRollbackFailed(t, m, p)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newParamMock(p)
@@ -541,16 +545,13 @@ func TestCapabilitiesEnforced(t *testing.T) {
 			continue
 		}
 
-		var ex *cfn.ExceptionError
-		if !errors.As(err, &ex) || ex.Exception() != cfn.ExceptionInsufficientCapabilities || cerrors.Message(err) != c.want {
+		if cerrors.ReasonOf(err) != cfndriver.ExceptionInsufficientCapabilities || cerrors.Message(err) != c.want {
 			t.Fatalf("case %d: err = %v", i, err)
 		}
 	}
 
 	_, err := m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "sc", TemplateBody: named})
-
-	var ex *cfn.ExceptionError
-	if !errors.As(err, &ex) {
+	if cerrors.ReasonOf(err) != cfndriver.ExceptionInsufficientCapabilities {
 		t.Fatalf("UpdateStack must check capabilities too, got %v", err)
 	}
 }

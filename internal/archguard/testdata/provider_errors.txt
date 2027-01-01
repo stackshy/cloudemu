@@ -1,0 +1,1 @@
+providers/aws/sfn/asl/interpret.go:stateError	allow	-	ASL error names (States.TaskFailed and the like) are execution history data, not wire errors

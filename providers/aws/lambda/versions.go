@@ -22,8 +22,8 @@ const latestVersionPublished = "$LATEST.PUBLISHED"
 // Like real Lambda it fails with ResourceConflictException while the function is
 // still Pending creation or an update is InProgress (only observable under
 // config.Options.AsyncSettle).
-func (m *Mock) PublishVersion(ctx context.Context, functionName, description string) (*driver.FunctionVersion, error) {
-	return m.publishVersion(ctx, functionName, description, true)
+func (m *Mock) PublishVersion(_ context.Context, functionName, description string) (*driver.FunctionVersion, error) {
+	return m.publishVersion(functionName, description, true)
 }
 
 // PublishVersionOnWrite publishes a version as part of the write that just
@@ -32,19 +32,19 @@ func (m *Mock) PublishVersion(ctx context.Context, functionName, description str
 // standalone PublishVersion it is not rejected by the Pending/InProgress window
 // the write itself opened. It is an AWS-only capability the Lambda server
 // handler type-asserts for.
-func (m *Mock) PublishVersionOnWrite(ctx context.Context, functionName, description string) (*driver.FunctionVersion, error) {
-	return m.publishVersion(ctx, functionName, description, false)
+func (m *Mock) PublishVersionOnWrite(_ context.Context, functionName, description string) (*driver.FunctionVersion, error) {
+	return m.publishVersion(functionName, description, false)
 }
 
 func (m *Mock) publishVersion(
-	ctx context.Context, functionName, description string, gate bool,
+	functionName, description string, gate bool,
 ) (*driver.FunctionVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, functionName, "")
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	// A standalone PublishVersion is refused while the function is Pending or an
@@ -86,14 +86,31 @@ func (m *Mock) publishVersion(
 		createdAt:   m.opts.Clock.Now().UTC().Format(time.RFC3339),
 		description: verDesc,
 		awsConfig:   cloneAWSConfig(&fd.awsConfig),
-		// Only the atomic Publish=true on CreateFunction can cut a version while
-		// the function is still Pending; a standalone PublishVersion is refused then.
-		cutWhilePending: !gate && m.isPending(functionName),
 	}
+	m.setVersionLifecycle(vd, functionName, gate)
+
 	fd.versions = append(fd.versions, vd)
 	m.funcs.Set(functionName, fd)
 
 	return m.versionResult(functionName, vd, ""), nil
+}
+
+// setVersionLifecycle records whether vd, being cut from function functionName,
+// reports Pending until a write completes. Only a version a write cut with
+// Publish=true (gate false) can: the one CreateFunction cut while the function
+// is still Pending, and the one UpdateFunctionCode cut while its update is
+// InProgress, which settles together with that update. A standalone
+// PublishVersion is refused in both states.
+func (m *Mock) setVersionLifecycle(vd *versionData, functionName string, gate bool) {
+	if gate {
+		return
+	}
+
+	vd.cutWhilePending = m.isPending(functionName)
+
+	if w := m.updateSettle.Window(functionName); !w.Settled(m.opts.Clock.Now()) {
+		vd.updateWindow = w
+	}
 }
 
 // versionResult renders a published version's driver.FunctionVersion, used both
@@ -134,12 +151,14 @@ func (m *Mock) versionInfo(functionName string, v *versionData) driver.FunctionV
 }
 
 // observeVersion sets a published version's lifecycle. A published version is
-// immutable, so an update of $LATEST (and its InProgress window) never reaches
-// it: it is Active with LastUpdateStatus Successful. The one exception is the
-// version CreateFunction(Publish=true) cut, which AWS reports Pending (reason
-// Creating, no LastUpdateStatus) until the function's creation completes.
+// immutable, so a later update of $LATEST (and its InProgress window) never
+// reaches it: it is Active with LastUpdateStatus Successful. The exceptions are
+// the versions a write cut with Publish=true: the one CreateFunction cut is
+// Pending (reason Creating, no LastUpdateStatus) until the function's creation
+// completes, and the one UpdateFunctionCode cut is Pending the same way until
+// that update completes, as real Lambda reports them.
 func (m *Mock) observeVersion(functionName string, v *versionData, out *driver.FunctionVersion) {
-	if v.cutWhilePending && m.isPending(functionName) {
+	if (v.cutWhilePending && m.isPending(functionName)) || !v.updateWindow.Settled(m.opts.Clock.Now()) {
 		out.State = statePending
 		out.StateReason = stateReasonCreating
 		out.StateReasonCode = stateReasonCodeCreating
@@ -152,10 +171,10 @@ func (m *Mock) observeVersion(functionName string, v *versionData, out *driver.F
 }
 
 // ListVersions returns all published versions for a function.
-func (m *Mock) ListVersions(ctx context.Context, functionName string) ([]driver.FunctionVersion, error) {
+func (m *Mock) ListVersions(_ context.Context, functionName string) ([]driver.FunctionVersion, error) {
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, functionName, "")
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	result := make([]driver.FunctionVersion, 0, len(fd.versions)+1)
@@ -188,10 +207,10 @@ func (m *Mock) ListVersions(ctx context.Context, functionName string) ([]driver.
 // published version froze when it was cut. It is an AWS-only capability the
 // Lambda server handler type-asserts for, so a published version reports its own
 // configuration rather than whatever $LATEST was changed to afterwards.
-func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (driver.AWSFunctionConfig, error) {
+func (m *Mock) GetVersionAWSConfig(_ context.Context, name, version string) (driver.AWSFunctionConfig, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(ctx, name, "")
+		return driver.AWSFunctionConfig{}, m.errFunctionNotFound(name, "")
 	}
 
 	if version == "" || version == latestVersion {
@@ -204,7 +223,7 @@ func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (d
 		}
 	}
 
-	return driver.AWSFunctionConfig{}, m.errFunctionNotFound(ctx, name, version)
+	return driver.AWSFunctionConfig{}, m.errFunctionNotFound(name, version)
 }
 
 // DeleteVersion deletes a single published version of a function, matching the
@@ -212,17 +231,19 @@ func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (d
 // can be removed, deleting $LATEST is rejected, and a version an alias still
 // references cannot be removed until the alias is deleted. It backs the AWS
 // server handler's version-scoped DeleteFunction (?Qualifier= or a
-// "name:qualifier" FunctionName); an unqualified DeleteFunction still removes the
-// whole function (all versions and aliases) via DeleteFunction. It has no Azure
-// Functions / GCP Cloud Functions equivalent, so it is an AWS-only capability
-// asserted by the handler rather than part of the portable Serverless driver.
-func (m *Mock) DeleteVersion(ctx context.Context, name, qualifier string) error {
+// "name:qualifier" FunctionName). Deleting a numbered version that does not
+// exist is a no-op success; a missing function is ResourceNotFoundException. An
+// unqualified DeleteFunction still removes the whole function (all versions and
+// aliases) via DeleteFunction. It has no Azure Functions / GCP Cloud Functions
+// equivalent, so it is an AWS-only capability asserted by the handler rather
+// than part of the portable Serverless driver.
+func (m *Mock) DeleteVersion(_ context.Context, name, qualifier string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	if qualifier == latestVersion || qualifier == latestVersionPublished {
@@ -239,7 +260,16 @@ func (m *Mock) DeleteVersion(ctx context.Context, name, qualifier string) error 
 	}
 
 	if !m.versionExists(&fd, qualifier) {
-		return cerrors.Newf(cerrors.NotFound, "function version %s not found", qualifier)
+		// Real Lambda treats deleting a numbered version the function does not
+		// have as a no-op success: version-scoped DeleteFunction is idempotent
+		// while the function exists. Any other unknown qualifier stays
+		// ResourceNotFoundException (real behavior for it is unverified), worded
+		// like the emulator's other not-found errors: the qualified function ARN.
+		if isVersionQualifier(qualifier) {
+			return nil
+		}
+
+		return m.errFunctionNotFound(name, qualifier)
 	}
 
 	if alias := aliasReferencing(&fd, qualifier); alias != "" {
@@ -278,14 +308,11 @@ func removeVersionEntry(versions []*versionData, version string) []*versionData 
 // at (ResourceConflictException).
 func aliasReferencing(fd *funcData, version string) string {
 	for name, ad := range fd.aliases.All() {
-		ad.mu.Lock()
 		referenced := ad.alias.FunctionVersion == version
 
 		if !referenced && ad.alias.RoutingConfig != nil {
 			_, referenced = ad.alias.RoutingConfig.AdditionalVersionWeights[version]
 		}
-
-		ad.mu.Unlock()
 
 		if referenced {
 			return name

@@ -26,7 +26,7 @@ const (
 )
 
 func invalidPolicy(format string, args ...any) error {
-	return &driver.APIError{Exception: driver.ExInvalidPermissionPolicy, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidPermissionPolicy, format, args...)
 }
 
 // validateRuleGroupARN checks the ARN is a rule group ARN owned by this account

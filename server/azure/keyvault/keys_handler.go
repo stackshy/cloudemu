@@ -21,6 +21,8 @@
 //	POST   /keys/{name}/{version}/unwrapkey     : unwrap key
 //	POST   /keys/{name}/{version}/sign          : sign digest
 //	POST   /keys/{name}/{version}/verify        : verify signature
+//	POST   /keys/{name}/backup                  : back up key (all versions)
+//	POST   /keys/restore                        : restore key from a backup
 //	GET    /keys/{name}/rotationpolicy          : get key rotation policy
 //	PUT    /keys/{name}/rotationpolicy          : update key rotation policy
 //	GET    /deletedkeys                         : list deleted keys
@@ -34,6 +36,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -66,25 +70,18 @@ func NewKeys(s secretsdriver.Secrets) *KeysHandler {
 	return &KeysHandler{kv: kv}
 }
 
-// Matches claims /keys and /deletedkeys data-plane requests. Disjoint from ARM
-// (/subscriptions/…) and from the secrets surface (/secrets, /deletedsecrets).
-func (*KeysHandler) Matches(r *http.Request) bool {
-	_, p, ok := vaultScope(r)
-	if !ok {
-		return false
-	}
-
-	return p == keysPrefix || strings.HasPrefix(p, keysPrefix+"/") ||
-		p == deletedKeysPrefix || strings.HasPrefix(p, deletedKeysPrefix+"/")
+// Routes declares the key collections on a vault host and, on the bare host, under
+// the vault name.
+func (*KeysHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.DataPlane(errorTable("KeyNotFound")).WithChallenge(challenge), vaultRoutes(keysPrefix, deletedKeysPrefix))
 }
 
-// ServeHTTP answers the bearer challenge for unauthenticated requests, then
-// routes on the vault-stripped path and method.
+// ServeHTTP routes on the vault-stripped path and method.
 func (h *KeysHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	_, kvPath, _ := vaultScope(r)
+	_, kvPath := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault keys backend unavailable", dataPlaneRoutes{
-		softDeleted:   softDeletedFunc(h.kv),
+		checkVault:    vaultCheckOf(h.kv),
 		deletedPrefix: deletedKeysPrefix,
 		mainPrefix:    keysPrefix,
 		routeDeleted:  func(tail string) { h.routeDeleted(w, r, tail) },
@@ -93,13 +90,18 @@ func (h *KeysHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *KeysHandler) routeKeys(w http.ResponseWriter, r *http.Request, tail string) {
+	if tail == restoreSeg && r.Method == http.MethodPost {
+		h.restoreKey(w, r)
+		return
+	}
+
 	if tail == "" {
 		if r.Method == http.MethodGet {
 			h.listKeys(w, r)
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 
 		return
 	}
@@ -123,7 +125,7 @@ func (h *KeysHandler) routeBareKey(w http.ResponseWriter, r *http.Request, name 
 	case http.MethodDelete:
 		h.deleteKey(w, r, name)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -156,7 +158,7 @@ func (h *KeysHandler) routeNamedKey(w http.ResponseWriter, r *http.Request, name
 	case http.MethodPatch:
 		h.updateKey(w, r, name, version)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -170,6 +172,8 @@ func (h *KeysHandler) routeKeySubcommand(w http.ResponseWriter, r *http.Request,
 		h.createKey(w, r, name)
 	case sub == rotateSeg && r.Method == http.MethodPost:
 		h.rotateKey(w, r, name)
+	case sub == backupSeg && r.Method == http.MethodPost:
+		h.backupKey(w, r, name)
 	case sub == versionsSeg && r.Method == http.MethodGet:
 		h.listKeyVersions(w, r, name)
 	case sub == rotationPolicySeg:
@@ -193,7 +197,7 @@ func isCryptoOp(seg string) bool {
 // routeCryptoOp dispatches /keys/{name}/{version}/{op} crypto operations.
 func (h *KeysHandler) routeCryptoOp(w http.ResponseWriter, r *http.Request, name, version, op string) {
 	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 		return
 	}
 
@@ -211,7 +215,7 @@ func (h *KeysHandler) routeCryptoOp(w http.ResponseWriter, r *http.Request, name
 	case verifySeg:
 		h.verify(w, r, name, version)
 	default:
-		writeErr(w, http.StatusNotFound, "NotFound", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeObjectNotFound, "unsupported Key Vault operation"))
 	}
 }
 
@@ -223,7 +227,7 @@ func (h *KeysHandler) routeKeyRotationPolicy(w http.ResponseWriter, r *http.Requ
 	case http.MethodPut:
 		h.updateKeyRotationPolicy(w, r, name)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -238,7 +242,7 @@ func (h *KeysHandler) routeDeleted(w http.ResponseWriter, r *http.Request, tail 
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 
 		return
 	}
@@ -253,26 +257,6 @@ func (h *KeysHandler) routeDeleted(w http.ResponseWriter, r *http.Request, tail 
 	case sub == recoverSeg && r.Method == http.MethodPost:
 		h.recoverDeletedKey(w, r, name)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
-	}
-}
-
-// writeKeyErr maps a canonical cloudemu error to a Key Vault key error response.
-func writeKeyErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErr(w, http.StatusNotFound, "KeyNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err) && strings.Contains(err.Error(), "deleted but recoverable"):
-		writeErrInner(w, http.StatusConflict, "Conflict", cerrors.Message(err), "ObjectIsDeletedButRecoverable")
-	case cerrors.IsAlreadyExists(err):
-		writeErr(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeErr(w, http.StatusBadRequest, "BadParameter", cerrors.Message(err))
-	case cerrors.IsPermissionDenied(err):
-		writeErr(w, http.StatusForbidden, "Forbidden", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeErr(w, http.StatusForbidden, "Forbidden", cerrors.Message(err))
-	default:
-		writeErr(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }

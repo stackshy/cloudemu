@@ -14,46 +14,56 @@ func (m *Mock) CreateRoute(_ context.Context, apiID string, in *driver.CreateRou
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Route
 
-	protocol := ad.api.ProtocolType
-	authType := orDefault(in.AuthorizationType, defaultAuthorizationType)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		protocol := ad.api.ProtocolType
+		authType := orDefault(in.AuthorizationType, defaultAuthorizationType)
 
-	if err := validateRouteKey(protocol, in.RouteKey); err != nil {
-		return nil, err
-	}
+		if err := validateRouteKey(protocol, in.RouteKey); err != nil {
+			return err
+		}
 
-	if err := validateAuthorizationType(protocol, authType); err != nil {
-		return nil, err
-	}
+		if err := validateAuthorizationType(protocol, authType); err != nil {
+			return err
+		}
 
-	if err := validateRouteAuthorizer(ad, authType, in.AuthorizerID); err != nil {
-		return nil, err
-	}
+		if err := validateRouteAuthorizer(ad, authType, in.AuthorizerID); err != nil {
+			return err
+		}
 
-	if err := validateRouteTarget(ad, in.Target); err != nil {
-		return nil, err
-	}
+		if err := validateRouteTarget(ad, in.Target); err != nil {
+			return err
+		}
 
-	if err := checkRouteKeyFree(ad, in.RouteKey, ""); err != nil {
-		return nil, err
-	}
+		if err := checkRouteKeyFree(ad, in.RouteKey, ""); err != nil {
+			return err
+		}
 
-	rt := &driver.Route{
-		RouteID: genID(), RouteKey: in.RouteKey, Target: in.Target,
-		AuthorizationType:   authType,
-		APIKeyRequired:      in.APIKeyRequired,
-		AuthorizerID:        in.AuthorizerID,
-		AuthorizationScopes: append([]string(nil), in.AuthorizationScopes...),
-		OperationName:       in.OperationName,
-	}
-	ad.routes[rt.RouteID] = rt
-	m.autoDeploy(ad)
+		rt := &driver.Route{
+			RouteID: genID(), RouteKey: in.RouteKey, Target: in.Target,
+			AuthorizationType:   authType,
+			APIKeyRequired:      in.APIKeyRequired,
+			AuthorizerID:        in.AuthorizerID,
+			AuthorizationScopes: append([]string(nil), in.AuthorizationScopes...),
+			OperationName:       in.OperationName,
 
-	out := copyRoute(rt)
+			RouteResponseSelectionExpression: in.RouteResponseSelectionExpression,
+			ModelSelectionExpression:         in.ModelSelectionExpression,
+			RequestModels:                    copyStrMap(in.RequestModels),
+			RequestParameters:                copyParams(in.RequestParameters),
+		}
+		ad.routes[rt.RouteID] = rt
+		m.autoDeploy(ad)
 
-	return &out, nil
+		out := copyRoute(rt)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // GetRoute returns a single Route.
@@ -62,9 +72,6 @@ func (m *Mock) GetRoute(_ context.Context, apiID, routeID string) (*driver.Route
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	rt, ok := ad.routes[routeID]
 	if !ok {
@@ -89,37 +96,53 @@ func (m *Mock) UpdateRoute(_ context.Context, apiID, routeID string, in *driver.
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Route
 
-	rt, ok := ad.routes[routeID]
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid route identifier specified %s", routeID)
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		rt, ok := ad.routes[routeID]
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid route identifier specified %s", routeID)
+		}
 
-	next := copyRoute(rt)
-	setString(&next.RouteKey, in.RouteKey)
-	setString(&next.Target, in.Target)
-	setString(&next.AuthorizationType, in.AuthorizationType)
-	setString(&next.AuthorizerID, in.AuthorizerID)
-	setString(&next.OperationName, in.OperationName)
-	setBool(&next.APIKeyRequired, in.APIKeyRequired)
+		next := copyRoute(rt)
+		setString(&next.RouteKey, in.RouteKey)
+		setString(&next.Target, in.Target)
+		setString(&next.AuthorizationType, in.AuthorizationType)
+		setString(&next.AuthorizerID, in.AuthorizerID)
+		setString(&next.OperationName, in.OperationName)
+		setBool(&next.APIKeyRequired, in.APIKeyRequired)
 
-	if in.AuthorizationScopes != nil {
-		next.AuthorizationScopes = append([]string(nil), in.AuthorizationScopes...)
-	}
+		setString(&next.RouteResponseSelectionExpression, in.RouteResponseSelectionExpression)
+		setString(&next.ModelSelectionExpression, in.ModelSelectionExpression)
 
-	if err := validateRouteUpdate(ad, rt, &next); err != nil {
-		return nil, err
-	}
+		if in.RequestModels != nil {
+			next.RequestModels = copyStrMap(in.RequestModels)
+		}
 
-	*rt = next
+		if in.RequestParameters != nil {
+			next.RequestParameters = copyParams(in.RequestParameters)
+		}
 
-	m.autoDeploy(ad)
+		if in.AuthorizationScopes != nil {
+			next.AuthorizationScopes = append([]string(nil), in.AuthorizationScopes...)
+		}
 
-	out := copyRoute(rt)
+		if err := validateRouteUpdate(ad, rt, &next); err != nil {
+			return err
+		}
 
-	return &out, nil
+		*rt = next
+
+		m.autoDeploy(ad)
+
+		out := copyRoute(rt)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteRoute removes a Route.
@@ -129,21 +152,21 @@ func (m *Mock) DeleteRoute(_ context.Context, apiID, routeID string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.routes[routeID]; !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid route identifier specified %s", routeID)
+		}
 
-	if _, ok := ad.routes[routeID]; !ok {
-		return cerrors.Newf(cerrors.NotFound, "Invalid route identifier specified %s", routeID)
-	}
+		delete(ad.routes, routeID)
+		delete(ad.routeResps, routeID)
+		m.autoDeploy(ad)
 
-	delete(ad.routes, routeID)
-	m.autoDeploy(ad)
-
-	return nil
+		return nil
+	})
 }
 
 // validateRouteUpdate checks the route an UpdateRoute would produce. A managed
-// (quick-create) route keeps its route key. ad must be held.
+// (quick-create) route keeps its route key.
 func validateRouteUpdate(ad *apiData, cur, next *driver.Route) error {
 	protocol := ad.api.ProtocolType
 
@@ -180,6 +203,21 @@ func validateRouteUpdate(ad *apiData, cur, next *driver.Route) error {
 func copyRoute(r *driver.Route) driver.Route {
 	out := *r
 	out.AuthorizationScopes = append([]string(nil), r.AuthorizationScopes...)
+	out.RequestModels = copyStrMap(r.RequestModels)
+	out.RequestParameters = copyParams(r.RequestParameters)
+
+	return out
+}
+
+func copyParams(in map[string]driver.ParamConstraint) map[string]driver.ParamConstraint {
+	if in == nil {
+		return nil
+	}
+
+	out := make(map[string]driver.ParamConstraint, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
 
 	return out
 }

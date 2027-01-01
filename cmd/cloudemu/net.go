@@ -17,7 +17,7 @@ import (
 // (can-connect A B; trace A destIP).
 const netPositionalArgs = 2
 
-// flagJSON requests machine-readable JSON output (net and cost commands).
+// flagJSON requests machine-readable JSON output (net command).
 const flagJSON = "--json"
 
 var (

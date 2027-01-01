@@ -2,9 +2,13 @@ package cloudrun
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -27,7 +31,13 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	id := lastSegment(name)
 
 	m.mu.Lock()
-	_, ok := m.services.Get(id)
+	svc, ok := m.services.Get(id)
+
+	var function string
+	if ok {
+		function = svc.Annotations[driver.AnnotationFunctionID]
+	}
+
 	m.mu.Unlock()
 
 	if !ok {
@@ -38,13 +48,17 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	h := m.handlers[id]
 	m.handlersMu.RUnlock()
 
+	if h == nil && function != "" && m.functions != nil {
+		return m.invokeFunction(ctx, function, &req)
+	}
+
 	if h == nil {
 		resp := stubInvoke(id, &req)
 
 		return &resp, nil
 	}
 
-	resp, err := h(ctx, req)
+	resp, err := h(lifecycle.WithoutBoundary(ctx), req)
 	if err != nil {
 		return &driver.InvokeResponse{StatusCode: invokeStatusError, Body: []byte(err.Error())}, nil
 	}
@@ -52,9 +66,37 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	return &resp, nil
 }
 
+// FunctionInvoker runs the Cloud Function behind a function-backed service.
+type FunctionInvoker interface {
+	Invoke(ctx context.Context, input sdrv.InvokeInput) (*sdrv.InvokeOutput, error)
+}
+
+// SetFunctionInvoker wires Cloud Functions, so a request to the service of a
+// 2nd gen function runs that function.
+func (m *Mock) SetFunctionInvoker(f FunctionInvoker) { m.functions = f }
+
+func (m *Mock) invokeFunction(ctx context.Context, name string, req *driver.InvokeRequest) (*driver.InvokeResponse, error) {
+	ctx = sdrv.WithHTTPRequest(ctx, &sdrv.HTTPRequest{
+		Method: req.Method, Path: req.Path, RawQuery: req.Query, Headers: req.Headers,
+	})
+
+	out, err := m.functions.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: req.Body})
+	if err != nil {
+		return nil, err
+	}
+
+	if out.Error != "" {
+		return &driver.InvokeResponse{StatusCode: invokeStatusError, Body: []byte(out.Error)}, nil
+	}
+
+	return &driver.InvokeResponse{StatusCode: out.StatusCode, Body: out.Payload}, nil
+}
+
 // RegisterHandler plugs a Go handler in for the named service id, standing in
 // for its container image. Registering nil clears a previously registered
 // handler, reverting the service to the echo stub.
+//
+//cloudemu:nointercept installs a Go handler for library users; no Cloud Run operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	defer m.handlersMu.Unlock()
@@ -85,4 +127,30 @@ func stubInvoke(name string, req *driver.InvokeRequest) driver.InvokeResponse {
 		Headers:    map[string][]string{contentTypeHeader: {textPlainHeader}},
 		Body:       []byte("Hello from Cloud Run service \"" + name + "\"!\n"),
 	}
+}
+
+// FindServiceByHost implements driver.CloudRun.
+func (m *Mock) FindServiceByHost(ctx context.Context, host string) (*driver.Service, error) {
+	services, err := m.ListServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range services {
+		if uriHost(services[i].URI) == host {
+			return &services[i], nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "no Cloud Run service found for host %q", host)
+}
+
+// uriHost extracts and lower-cases the host of a service's serving URL.
+func uriHost(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return ""
+	}
+
+	return strings.ToLower(u.Host)
 }

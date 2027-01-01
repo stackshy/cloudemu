@@ -7,12 +7,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsgrafana "github.com/aws/aws-sdk-go-v2/service/grafana"
 	gtypes "github.com/aws/aws-sdk-go-v2/service/grafana/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -25,13 +24,7 @@ func newClient(t *testing.T) *awsgrafana.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsgrafana.NewFromConfig(cfg, func(o *awsgrafana.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -101,8 +94,8 @@ func assertComputedPresent(t *testing.T, w *gtypes.WorkspaceDescription, id stri
 		t.Fatalf("endpoint = %q, want %q", aws.ToString(w.Endpoint), wantEndpoint)
 	}
 
-	if aws.ToString(w.GrafanaVersion) != "9.4" {
-		t.Fatalf("grafanaVersion = %q, want default 9.4", aws.ToString(w.GrafanaVersion))
+	if aws.ToString(w.GrafanaVersion) != "13.2" {
+		t.Fatalf("grafanaVersion = %q, want default 13.2", aws.ToString(w.GrafanaVersion))
 	}
 
 	if w.Created == nil || w.Modified == nil {
@@ -167,7 +160,10 @@ func TestSDKUpdateStability(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(t)
 
-	create, err := c.CreateWorkspace(ctx, createInput("upd-ws"))
+	in := createInput("upd-ws")
+	in.GrafanaVersion = aws.String("9.4")
+
+	create, err := c.CreateWorkspace(ctx, in)
 	if err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)
 	}

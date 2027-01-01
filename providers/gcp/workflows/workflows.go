@@ -19,12 +19,13 @@ import (
 	"hash/fnv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	wdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
 
@@ -53,19 +54,37 @@ type workflowRecord struct {
 type Mock struct {
 	mu sync.RWMutex
 
+<<<<<<< HEAD
 	items      *memstore.Store[workflowRecord]
 	operations *memstore.Store[wdriver.Operation]
+=======
+	items *memstore.Store[wdriver.Resource]
+>>>>>>> upstream/development
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Cloud Workflows mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
+<<<<<<< HEAD
 		items:      memstore.New[workflowRecord](),
 		operations: memstore.New[wdriver.Operation](),
 		opts:       opts,
+=======
+		writes: writes,
+		items:  memstore.New[wdriver.Resource](counted),
+		opts:   opts,
+		ops:    ops,
+>>>>>>> upstream/development
 	}
 }
 
@@ -80,26 +99,29 @@ func notFoundErr(project, location, id string) error {
 	return cerrors.Newf(cerrors.NotFound, "workflow %q not found", resourceName(project, location, id))
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it. The caller holds the write lock.
-func (m *Mock) newOp(project, location, opType, target string) *wdriver.Operation {
-	scope := "projects/" + project + "/locations/" + location
-	op := wdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
+// newOp records the completed operation that did opType on target and returns
+// it. res is the resource as the call left it, nil after a delete. The caller
+// holds the write lock.
+func (m *Mock) newOp(project, location, opType, target string, res *wdriver.Resource) (*wdriver.Operation, error) {
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, wdriver.OperationService, project, location, opType, target), res)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *wdriver.Operation {
+	return &wdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // CreateWorkflow provisions a new workflow with computed output fields derived
 // deterministically, and returns the completed LRO.
 func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.Resource, *wdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "workflow id is required")
+		return nil, nil, gcperr.MissingID(workflowsColl)
 	}
 
 	if cfg.Location == "" {
@@ -124,13 +146,21 @@ func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.
 		CreateTime:         now,
 		UpdateTime:         now,
 		RevisionCreateTime: now,
-		Fields:             cloneRawMap(cfg.Fields),
+		Fields:             cfg.Fields,
 	}
 	res.RevisionID = mintRevisionID(res.Revision, revisionSignature(res.Fields))
+<<<<<<< HEAD
 	m.items.Set(key, workflowRecord{Resource: res})
+=======
+	m.items.Set(key, res.Clone())
+>>>>>>> upstream/development
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -145,7 +175,11 @@ func (m *Mock) GetWorkflow(_ context.Context, project, location, id string) (*wd
 		return nil, notFoundErr(project, location, id)
 	}
 
+<<<<<<< HEAD
 	out := cloneResource(&r.Resource)
+=======
+	out := r.Clone()
+>>>>>>> upstream/development
 
 	return &out, nil
 }
@@ -162,7 +196,11 @@ func (m *Mock) ListWorkflows(_ context.Context, project, location string) ([]wdr
 	for i := range all {
 		key := resourceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
+<<<<<<< HEAD
 			out = append(out, cloneResource(&all[i].Resource))
+=======
+			out = append(out, all[i].Clone())
+>>>>>>> upstream/development
 		}
 	}
 
@@ -189,7 +227,11 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 	r := rec.Resource
 	prev := cloneResource(&r) // snapshot of the revision being replaced
 	oldSig := revisionSignature(r.Fields)
+<<<<<<< HEAD
 
+=======
+	r = r.Clone()
+>>>>>>> upstream/development
 	applyMask(&r, cfg.Fields, mask)
 
 	now := m.opts.Clock.Now().UTC()
@@ -205,8 +247,12 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 	rec.Resource = r
 	m.items.Set(key, rec)
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -223,9 +269,10 @@ func (m *Mock) DeleteWorkflow(_ context.Context, project, location, id string) (
 
 	m.items.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
+<<<<<<< HEAD
 func (m *Mock) ListWorkflowRevisions(_ context.Context, project, location, id string) ([]wdriver.Resource, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -258,11 +305,17 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*wdriver.Operation,
 	op, ok := m.operations.Get(name)
 	if !ok {
 		return &wdriver.Operation{Name: name, Done: true}, nil
+=======
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*wdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, wdriver.OperationService, name)
+	if err != nil {
+		return nil, err
+>>>>>>> upstream/development
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // applyMask folds the masked top-level body fields from desired into the stored

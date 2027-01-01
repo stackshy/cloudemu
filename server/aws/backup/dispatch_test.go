@@ -3,9 +3,11 @@ package backup_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	backupsrv "github.com/stackshy/cloudemu/v2/server/aws/backup"
 )
 
@@ -44,8 +46,8 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }
@@ -71,5 +73,20 @@ func TestMethodNotAllowed(t *testing.T) {
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", w.Code)
+	}
+}
+
+// TestLegalHoldNeedsBothDates sends the date ranges the SDK refuses to build.
+func TestLegalHoldNeedsBothDates(t *testing.T) {
+	h := newHandler()
+
+	for _, dateRange := range []string{`{}`, `{"FromDate":1}`, `{"ToDate":1}`} {
+		body := `{"Title":"t","Description":"d","RecoveryPointSelection":{"DateRange":` + dateRange + `}}`
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/legal-holds", strings.NewReader(body)))
+
+		if w.Code != http.StatusBadRequest || w.Header().Get("X-Amzn-Errortype") != "MissingParameterValueException" {
+			t.Errorf("DateRange %s: %d %s, want MissingParameterValueException", dateRange, w.Code, w.Header())
+		}
 	}
 }

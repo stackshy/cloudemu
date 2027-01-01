@@ -79,6 +79,11 @@ const (
 
 	DefaultFlowOperationSettle = 2 * time.Second // Network Firewall flow operation IN_PROGRESS->COMPLETED
 
+	// DefaultFlowRunSettle is how long an AppFlow run stays InProgress. It is long
+	// enough for a real CLI or SDK client to call CancelFlowExecutions on it.
+	DefaultFlowRunSettle    = 5 * time.Second
+	DefaultFlowCancelSettle = 1 * time.Second // AppFlow run CancelStarted->Canceled
+
 	DefaultExportTaskPendingSettle = 1 * time.Second // CloudWatch Logs export task PENDING->RUNNING
 	DefaultExportTaskRunSettle     = 2 * time.Second // CloudWatch Logs export task RUNNING->COMPLETED
 
@@ -97,8 +102,30 @@ const (
 	// running job and call TerminateJob on it before it finishes.
 	DefaultBatchJobRunDwell = 5 * time.Second
 
+	// DefaultEMRPhase is how long an EMR cluster dwells in STARTING,
+	// BOOTSTRAPPING and TERMINATING, a canceled running step in CANCEL_PENDING
+	// and a notebook execution in each of its phases.
+	DefaultEMRPhase = 1 * time.Second
+
+	// DefaultEMRStepRun is how long an EMR step stays RUNNING. Like
+	// DefaultBatchJobRunDwell it leaves a client time to cancel it.
+	DefaultEMRStepRun = 5 * time.Second
+
+	DefaultImageScanSettle        = 2 * time.Second // ECR image scan IN_PROGRESS->COMPLETE
+	DefaultLifecyclePreviewSettle = 1 * time.Second // ECR lifecycle policy preview IN_PROGRESS->COMPLETE
+
 	DefaultLambdaCreateSettle = 1 * time.Second // Lambda function State Pending->Active
 	DefaultLambdaUpdateSettle = 1 * time.Second // Lambda LastUpdateStatus InProgress->Successful
+
+	DefaultKeyStateSettle = 1 * time.Second // OCI Vault key ENABLING->ENABLED, DISABLING->DISABLED
+
+	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
+	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
+
+	DefaultGrafanaWorkspaceSettle = 2 * time.Second // Managed Grafana workspace CREATING/UPDATING/DELETING->settled
+	DefaultQuotaReviewSettle      = 3 * time.Second // Service Quotas increase request PENDING->APPROVED
+
+	DefaultResourceIndexSettle = 2 * time.Second // Resource Explorer index CREATING/UPDATING->ACTIVE
 )
 
 // Window is a read-time overlay describing a resource still settling into its
@@ -200,6 +227,16 @@ func (s *Set) Settled(id string, now time.Time) bool {
 	}
 
 	return true
+}
+
+// Window returns id's window, or the inactive zero Window when id has none. It
+// lets a dependent resource share the exact deadline of the window it is tied to
+// (for example a Lambda version cut during an update settles with that update).
+func (s *Set) Window(id string) Window {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.m[id]
 }
 
 // Clear drops id's window (on delete, or when a terminal state is reached and

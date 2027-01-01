@@ -9,20 +9,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
-
-// eventSubscriber is the Redshift event subscription surface. It is not part
-// of the shared relationaldb driver, so the handler type-asserts for it.
-type eventSubscriber interface {
-	CreateEventSubscription(ctx context.Context, cfg redshiftprovider.EventSubscriptionConfig) (*redshiftprovider.EventSubscription, error)
-	DescribeEventSubscriptions(ctx context.Context, name string) ([]redshiftprovider.EventSubscription, error)
-	ModifyEventSubscription(
-		ctx context.Context, name string, in redshiftprovider.ModifyEventSubscriptionInput,
-	) (*redshiftprovider.EventSubscription, error)
-	DeleteEventSubscription(ctx context.Context, name string) error
-}
 
 type eventSubscriptionXML struct {
 	CustomerAwsID            string   `xml:"CustomerAwsId"`
@@ -74,27 +63,8 @@ type eventSubscriptionsResult struct {
 	Subscriptions []eventSubscriptionXML `xml:"EventSubscriptionsList>EventSubscription"`
 }
 
-type eventInfoMapXML struct {
-	EventID          string   `xml:"EventId"`
-	EventCategories  []string `xml:"EventCategories>EventCategory"`
-	EventDescription string   `xml:"EventDescription"`
-	Severity         string   `xml:"Severity"`
-}
-
-type eventCategoriesMapXML struct {
-	SourceType string            `xml:"SourceType"`
-	Events     []eventInfoMapXML `xml:"Events>EventInfoMap"`
-}
-
-type describeEventCategoriesResponse struct {
-	XMLName  xml.Name                `xml:"DescribeEventCategoriesResponse"`
-	Xmlns    string                  `xml:"xmlns,attr"`
-	Maps     []eventCategoriesMapXML `xml:"DescribeEventCategoriesResult>EventCategoriesMapList>EventCategoriesMap"`
-	Metadata responseMetadata        `xml:"ResponseMetadata"`
-}
-
-func (h *Handler) eventSubscriber() (eventSubscriber, bool) {
-	s, ok := h.db.(eventSubscriber)
+func (h *Handler) eventSubscriber() (rdbdriver.RedshiftEventSubscriptions, bool) {
+	s, ok := h.db.(rdbdriver.RedshiftEventSubscriptions)
 
 	return s, ok
 }
@@ -107,7 +77,7 @@ func (h *Handler) createEventSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	form := r.Form
-	cfg := redshiftprovider.EventSubscriptionConfig{
+	cfg := rdbdriver.RedshiftEventSubscriptionConfig{
 		Name:        form.Get("SubscriptionName"),
 		SnsTopicARN: form.Get("SnsTopicArn"),
 		SourceType:  form.Get("SourceType"),
@@ -149,7 +119,7 @@ func (h *Handler) modifyEventSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	form := r.Form
-	in := redshiftprovider.ModifyEventSubscriptionInput{
+	in := rdbdriver.ModifyRedshiftEventSubscriptionInput{
 		SnsTopicARN:     optionalString(form, "SnsTopicArn"),
 		SourceType:      optionalString(form, "SourceType"),
 		SourceIDs:       listField(form, "SourceIds", "SourceId"),
@@ -231,33 +201,8 @@ func (h *Handler) describeEventSubscriptions(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (*Handler) describeEventCategories(w http.ResponseWriter, r *http.Request) {
-	sourceType := r.Form.Get("SourceType")
-
-	maps := make([]eventCategoriesMapXML, 0, len(eventCatalogSourceTypes))
-
-	for _, st := range eventCatalogSourceTypes {
-		if sourceType != "" && sourceType != st {
-			continue
-		}
-
-		events := make([]eventInfoMapXML, 0, len(eventCatalog[st]))
-		for _, e := range eventCatalog[st] {
-			events = append(events, eventInfoMapXML{
-				EventID: e.id, EventCategories: []string{e.category}, EventDescription: e.description, Severity: e.severity,
-			})
-		}
-
-		maps = append(maps, eventCategoriesMapXML{SourceType: st, Events: events})
-	}
-
-	awsquery.WriteXMLResponse(w, describeEventCategoriesResponse{
-		Xmlns: Namespace, Maps: maps, Metadata: responseMetadata{RequestID: awsquery.RequestID},
-	})
-}
-
 // toEventSubscriptionXML renders a subscription with its tags, sorted by key.
-func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *redshiftprovider.EventSubscription) eventSubscriptionXML {
+func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *rdbdriver.RedshiftEventSubscription) eventSubscriptionXML {
 	var tags []tagXML
 
 	if tagger, ok := h.resourceTagger(); ok {
@@ -285,7 +230,7 @@ func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *redshiftprovi
 	}
 }
 
-// tagsMatch applies the TagKeys and TagValues filters. A subscription matches
+// tagsMatch applies the TagKeys and TagValues filters. A resource matches
 // when it has any of the keys and any of the values that were given.
 func tagsMatch(tags []tagXML, keys, values []string) bool {
 	return anyTag(tags, keys, func(t tagXML) string { return t.Key }) &&
@@ -340,25 +285,6 @@ func optionalString(form url.Values, key string) *string {
 	v := form.Get(key)
 
 	return &v
-}
-
-// writeEventSubErr maps provider errors to the Redshift event subscription
-// fault codes.
-func writeEventSubErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, eventSubNotFoundCode(msg), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "SubscriptionAlreadyExist", msg)
-	case cerrors.IsInvalidArgument(err) && strings.Contains(msg, "SNS topic ARN"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "SNSInvalidTopic", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "TagLimitExceededFault", msg)
-	default:
-		writeErr(w, err)
-	}
 }
 
 func eventSubNotFoundCode(msg string) string {

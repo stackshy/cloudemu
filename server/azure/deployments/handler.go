@@ -24,18 +24,22 @@
 // own endpoints, and resource-group, lock and authentication rules apply to
 // them exactly as they do to a direct call. Deployments run to completion
 // inside the PUT, so the first response already carries the terminal
-// provisioningState. Only Incremental mode is supported.
+// provisioningState. Incremental and, at resource-group scope, Complete mode
+// are supported.
 package deployments
 
 import (
-	"context"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	rpdriver "github.com/stackshy/cloudemu/v2/services/rpregistration/driver"
 )
 
 const (
@@ -50,38 +54,53 @@ const (
 	pageSize = 100
 )
 
-// Handler serves resource-group deployments.
-type Handler struct {
-	store  *armdeployments.Mock
-	tenant string
-	router http.Handler
-	now    func() time.Time
-
-	mu         sync.Mutex
-	whatIf     map[string]whatIfResult
-	whatIfKeys []string
+// Backend is what the handler needs of the deployment provider: the deployment
+// operations, and the lookups the engine makes while it runs one.
+type Backend interface {
+	driver.Deployments
+	driver.History
+	driver.Rules
 }
 
-// New returns a deployments handler over store. A nil store gives the handler a
-// private one. tenantID is what subscription().tenantId evaluates to.
-func New(store *armdeployments.Mock, tenantID string) *Handler {
-	if store == nil {
-		store = armdeployments.New()
-	}
+// Handler serves resource-group deployments.
+type Handler struct {
+	store     Backend
+	tenant    string
+	router    http.Handler
+	now       func() time.Time
+	registrar Registrar
+	// catalog backs providers() in templates; nil makes providers() fail.
+	catalog Catalog
+}
 
-	return &Handler{store: store, tenant: tenantID, now: time.Now, whatIf: map[string]whatIfResult{}}
+// Registrar registers a provider namespace for a subscription, as ARM does for
+// the namespaces of the resources a deployment creates.
+// The providers API handler implements it.
+type Registrar interface {
+	Register(subscription, namespace string)
+}
+
+// Catalog is the resource provider catalog templates read through providers():
+// the namespaces, their resource types and the api-versions Azure publishes for
+// each. The providers API handler implements it.
+type Catalog interface {
+	GetProvider(namespace string) (*rpdriver.Provider, bool)
+}
+
+// New returns a deployments handler over store that registers namespaces with
+// registrar, when there is one. tenantID is what subscription().tenantId
+// evaluates to; clock dates deployments and utcNow().
+func New(store Backend, tenantID string, registrar Registrar, clock config.Clock) *Handler {
+	return &Handler{store: store, tenant: tenantID, now: clock.Now, registrar: registrar}
 }
 
 // SetRouter installs the ARM router that deployed resources are created
 // through. Until it is set, a deployment of any resource fails.
 func (h *Handler) SetRouter(router http.Handler) { h.router = router }
 
-// PurgeResourceGroup removes a resource group's deployment history, so deleting
-// the group does not leave its deployments readable.
-func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.store.DeleteGroup(subscription, resourceGroup)
-	return nil
-}
+// SetCatalog installs the resource provider catalog providers() reads. Until it
+// is set, a template that calls providers() fails.
+func (h *Handler) SetCatalog(catalog Catalog) { h.catalog = catalog }
 
 // route is a parsed deployments request path. rg is empty for a deployment at
 // subscription scope.
@@ -184,16 +203,25 @@ func (rt *route) base(groupWord string) string {
 	return scopePath(rt.sub, rt.rg, groupWord) + "/providers/" + deploymentType + "/" + rt.name
 }
 
-// Matches claims deployments requests at resource-group and subscription scope.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts deployments requests at resource-group and subscription
+// scope, but for the polls of their operations, which are not the handler's.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
-	return ok
+	return ok && !operations.IsPollPath(r.URL.Path)
+}
+
+// Routes declares the deployments resource type and the provider-less
+// deployment paths ARM also accepts, which are a shape the router tries in
+// declared order.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerNamespace, h.claims, "deployments"),
+		server.Route{Service: providerNamespace, Owns: h.claims, APIVersion: server.APIVersionDated}))
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown deployments path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown deployments path"))
 		return
 	}
 
@@ -213,7 +241,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -223,7 +251,7 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
 	case http.MethodGet:
 		h.get(w, r, rt)
 	case http.MethodHead:
-		h.head(w, rt)
+		h.head(w, r, rt)
 	case http.MethodDelete:
 		h.remove(w, r, rt)
 	default:
@@ -243,20 +271,18 @@ type action struct {
 //
 //nolint:gochecknoglobals // read-only routing table
 var actions = map[string]action{
-	"validate":               {http.MethodPost, depthAction, (*Handler).validate},
-	"whatif":                 {http.MethodPost, depthAction, (*Handler).startWhatIf},
-	"exporttemplate":         {http.MethodPost, depthAction, (*Handler).exportTemplate},
-	"cancel":                 {http.MethodPost, depthAction, (*Handler).cancel},
-	"operations":             {http.MethodGet, 0, (*Handler).operations},
-	"operationstatuses":      {http.MethodGet, depthActionID, (*Handler).operationStatus},
-	"whatifoperationresults": {http.MethodGet, depthActionID, (*Handler).whatIfPoll},
+	"validate":       {http.MethodPost, depthAction, (*Handler).validate},
+	"whatif":         {http.MethodPost, depthAction, (*Handler).startWhatIf},
+	"exporttemplate": {http.MethodPost, depthAction, (*Handler).exportTemplate},
+	"cancel":         {http.MethodPost, depthAction, (*Handler).cancel},
+	"operations":     {http.MethodGet, 0, (*Handler).operations},
 }
 
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route) {
 	a, ok := actions[strings.ToLower(rt.action)]
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-			"The resource type 'deployments/"+rt.action+"' could not be found for api version of the deployments API.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+			"The resource type 'deployments/"+rt.action+"' could not be found for api version of the deployments API."))
 
 		return
 	}
@@ -269,46 +295,75 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route)
 	a.serve(h, w, r, rt)
 }
 
-func (h *Handler) get(w http.ResponseWriter, _ *http.Request, rt *route) {
-	d, ok := h.store.Get(rt.sub, rt.rg, rt.name)
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, rt *route) {
+	d, ok := h.stored(w, r, rt)
 	if !ok {
-		notFound(w, rt)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, render(&d))
+	azurearm.WriteJSON(w, http.StatusOK, render(d))
 }
 
-func (h *Handler) head(w http.ResponseWriter, rt *route) {
-	if _, ok := h.store.Get(rt.sub, rt.rg, rt.name); !ok {
-		w.WriteHeader(http.StatusNotFound)
-		return
+// stored reads the deployment the route names. When it cannot, it writes the
+// error and reports false.
+func (h *Handler) stored(w http.ResponseWriter, r *http.Request, rt *route) (*driver.Deployment, bool) {
+	d, err := h.store.GetDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		notFound(w, rt)
+		return nil, false
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+		return nil, false
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	return d, true
 }
 
 func notFound(w http.ResponseWriter, rt *route) {
-	azurearm.WriteError(w, http.StatusNotFound, "DeploymentNotFound",
-		"Deployment '"+rt.name+"' could not be found.")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDeploymentNotFound,
+		"Deployment '"+rt.name+"' could not be found."))
+}
+
+func (h *Handler) head(w http.ResponseWriter, r *http.Request, rt *route) {
+	_, err := h.store.GetDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		w.WriteHeader(azurearm.Errors().Codes[cerrors.NotFound].Status)
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // remove deletes a deployment record (never the resources it created). It
 // answers 202 with a Location the SDK polls, and 204 when there is nothing to
 // delete.
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, rt *route) {
-	if !h.store.Delete(rt.sub, rt.rg, rt.name) {
+	existed, err := h.store.DeleteDeployment(r.Context(), rt.sub, rt.rg, rt.name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !existed {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
-	w.Header().Set("Location", statusURL(r, rt, "del-"+rt.name))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rt *route) {
-	all := h.store.List(rt.sub, rt.rg)
+	all, err := h.store.ListDeployments(r.Context(), rt.sub, rt.rg)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	if state := provisioningStateFilter(r.URL.Query().Get("$filter")); state != "" {
 		kept := all[:0]

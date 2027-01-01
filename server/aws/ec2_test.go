@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
@@ -22,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	smithy "github.com/aws/smithy-go"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -40,13 +39,7 @@ func newEC2Client(t *testing.T) *ec2.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return ec2.NewFromConfig(cfg, func(o *ec2.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -466,13 +459,7 @@ func newMultiClient(t *testing.T) (*ec2.Client, *s3.Client, *dynamodb.Client) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	ec2c := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -847,7 +834,7 @@ func TestEC2DoesNotStealDynamoDBRequests(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := ddbc.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String("xt"),
+		TableName: aws.String("xt_tbl"),
 		KeySchema: []ddbtypes.KeySchemaElement{
 			{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash},
 		},
@@ -859,7 +846,7 @@ func TestEC2DoesNotStealDynamoDBRequests(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = ddbc.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String("xt"),
+		TableName: aws.String("xt_tbl"),
 		Item: map[string]ddbtypes.AttributeValue{
 			"id": &ddbtypes.AttributeValueMemberS{Value: "1"},
 		},
@@ -1794,11 +1781,9 @@ func TestASGLifecycle(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
+
+	var err error
 
 	asc := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -1849,10 +1834,7 @@ func TestASGScalingPolicy(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 	asc := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
@@ -1894,10 +1876,7 @@ func TestASGDeleteUnknownReturnsError(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 	asc := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
@@ -2174,10 +2153,7 @@ func TestCloudWatchMetricsFlow(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 	cw := cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
@@ -2220,10 +2196,7 @@ func TestCloudWatchPutMetricData(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 	cw := cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
@@ -2255,10 +2228,7 @@ func TestCloudWatchAlarmLifecycle(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 	cw := cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
@@ -2302,13 +2272,7 @@ func ec2ClientFromProvider(t *testing.T, provider *awsprovider.Provider) *ec2.Cl
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return ec2.NewFromConfig(cfg, func(o *ec2.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)

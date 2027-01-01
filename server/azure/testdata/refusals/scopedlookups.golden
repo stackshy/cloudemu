@@ -1,0 +1,36 @@
+== setup a storage account
+200
+== an event subscription of a missing resource
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Storage/storageAccounts/ghost' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== an event subscription
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/providers/Microsoft.EventGrid/eventSubscriptions/e","name":"e","type":"Microsoft.EventGrid/eventSubscriptions","properties":{"destination":{"endpointType":"WebHook","properties":{"endpointUrl":"https://127.0.0.1/x"}},"eventDeliverySchema":"EventGridSchema","filter":{"subjectBeginsWith":"","subjectEndsWith":""},"provisioningState":"Succeeded","retryPolicy":{"eventTimeToLiveInMinutes":1440,"maxDeliveryAttempts":30},"topic":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first"}}
+== the event subscriptions of a missing resource
+200 application/json
+{"value":[]}
+== a role assignment on a missing child
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Storage/storageAccounts/ghost' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== the resources of a group with their state
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first","kind":"StorageV2","location":"westus","name":"first","provisioningState":"Succeeded","sku":{"name":"Standard_LRS"},"tags":{},"type":"Microsoft.Storage/storageAccounts"}]}
+== the resources of a missing group with a malformed filter
+404 application/json
+{"error":{"code":"ResourceGroupNotFound","message":"Resource group 'ghost' could not be found."}}
+== setup a queue
+201
+== setup another queue
+201
+== a page of queues
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<EnumerationResults ServiceEndpoint="https://cloudemu.queue.core.windows.net/"><MaxResults>1</MaxResults><Queues><Queue><Name>one-queue</Name></Queue></Queues><NextMarker>/cloudemu/two-queue</NextMarker></EnumerationResults>
+== setup a queue of an account
+201
+== setup another queue of an account
+201
+== a page of queues of an account
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<EnumerationResults ServiceEndpoint="https://first.queue.core.windows.net/"><MaxResults>1</MaxResults><Queues><Queue><Name>one-queue</Name></Queue></Queues><NextMarker>/first/two-queue</NextMarker></EnumerationResults>

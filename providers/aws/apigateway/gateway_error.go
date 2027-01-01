@@ -18,6 +18,7 @@ const headerLambdaStub = "X-Cloudemu-Lambda-Stub"
 //nolint:gochecknoglobals // immutable lookup table of error type names
 var gatewayErrorTypes = map[string]string{
 	respMissingToken: "MissingAuthenticationTokenException", respInvalidKey: "ForbiddenException",
+	respExpiredToken: "ExpiredTokenException", respBadSignature: "InvalidSignatureException",
 	respAccessDenied: "AccessDeniedException", respUnauthorized: "UnauthorizedException",
 	respThrottled: "TooManyRequestsException", respQuotaExceeded: "LimitExceededException",
 	respBadBody: "BadRequestException", respBadParameters: "BadRequestException",

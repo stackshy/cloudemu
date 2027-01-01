@@ -76,20 +76,34 @@ func (m *Mock) StartLiveTail(ctx context.Context, in *driver.StartLiveTailInput)
 	}
 
 	m.liveTailMu.Lock()
-
-	if len(m.liveTails) >= maxLiveTailSessions {
-		m.liveTailMu.Unlock()
-
-		return nil, errors.Newf(errors.ResourceExhausted,
-			"The maximum number of concurrent Live Tail sessions (%d) has been reached", maxLiveTailSessions)
-	}
-
 	m.liveTails[t.id] = t
 	m.liveTailMu.Unlock()
 
-	go m.runLiveTail(ctx, t)
+	if m.sessions.Submit(func(stop context.Context) { m.runLiveTail(ctx, stop.Done(), t) }) {
+		return t, nil
+	}
 
-	return t, nil
+	m.forgetLiveTail(t)
+
+	if m.sessions.Context().Err() != nil {
+		return nil, errors.New(errors.Unavailable, "The service is shutting down")
+	}
+
+	return nil, errors.Newf(errors.ResourceExhausted,
+		"The maximum number of concurrent Live Tail sessions (%d) has been reached", maxLiveTailSessions)
+}
+
+func (m *Mock) forgetLiveTail(t *liveTail) {
+	m.liveTailMu.Lock()
+	defer m.liveTailMu.Unlock()
+
+	delete(m.liveTails, t.id)
+}
+
+// Close ends every open Live Tail session: the state it tails is being
+// replaced or shut down.
+func (m *Mock) Close() error {
+	return m.sessions.Close()
 }
 
 // newLiveTail validates a request and builds its session.
@@ -211,17 +225,15 @@ func validateLiveTailStreams(field string, names []string) error {
 }
 
 // runLiveTail sends one update per interval until the session's context
-// ends, it is closed, or it reaches the session timeout. Session age is read
-// from opts.Clock; the cadence is wall-clock time, since a fake clock's After
-// fires at once.
-func (m *Mock) runLiveTail(ctx context.Context, t *liveTail) {
+// ends, it is closed, the provider stops it, or it reaches the session
+// timeout. Session age is read from opts.Clock; the cadence is wall-clock
+// time, since a fake clock's After fires at once.
+func (m *Mock) runLiveTail(ctx context.Context, stop <-chan struct{}, t *liveTail) {
 	ticker := time.NewTicker(liveTailUpdateInterval)
 
 	defer func() {
 		ticker.Stop()
-		m.liveTailMu.Lock()
-		delete(m.liveTails, t.id)
-		m.liveTailMu.Unlock()
+		m.forgetLiveTail(t)
 		close(t.out)
 	}()
 
@@ -230,6 +242,8 @@ func (m *Mock) runLiveTail(ctx context.Context, t *liveTail) {
 		case <-ctx.Done():
 			return
 		case <-t.done:
+			return
+		case <-stop:
 			return
 		case <-ticker.C:
 			if m.opts.Clock.Since(t.started) >= liveTailSessionTimeout {

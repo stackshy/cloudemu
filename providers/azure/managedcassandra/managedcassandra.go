@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
 )
@@ -28,19 +29,27 @@ var _ mcdriver.ManagedCassandra = (*Mock)(nil)
 
 // Mock is the in-memory Azure Managed Cassandra implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	clusters    *memstore.Store[mcdriver.Cluster]    // key = "rg/name"
 	dataCenters *memstore.Store[mcdriver.DataCenter] // key = "rg/cluster/name"
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Managed Cassandra mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		clusters:    memstore.New[mcdriver.Cluster](),
-		dataCenters: memstore.New[mcdriver.DataCenter](),
+		writes:      writes,
+		clusters:    memstore.New[mcdriver.Cluster](counted),
+		dataCenters: memstore.New[mcdriver.DataCenter](counted),
 		opts:        opts,
 	}
 }
@@ -257,7 +266,9 @@ func (m *Mock) UpdateCluster(_ context.Context, rg, name string, patch mcdriver.
 }
 
 // DeleteCluster removes a cluster and cascade-deletes its datacenters.
-func (m *Mock) DeleteCluster(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DocumentDB/cassandraClusters", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -279,11 +290,15 @@ func (m *Mock) DeleteCluster(_ context.Context, rg, name string) error {
 }
 
 // DeallocateCluster stops the cluster and its datacenters.
+//
+//cloudemu:operation arm
 func (m *Mock) DeallocateCluster(_ context.Context, rg, name string) (*mcdriver.Cluster, error) {
 	return m.setClusterDeallocated(rg, name, true)
 }
 
 // StartCluster restarts a deallocated cluster and its datacenters.
+//
+//cloudemu:operation arm
 func (m *Mock) StartCluster(_ context.Context, rg, name string) (*mcdriver.Cluster, error) {
 	return m.setClusterDeallocated(rg, name, false)
 }
@@ -321,6 +336,8 @@ func (m *Mock) setClusterDeallocated(rg, name string, deallocated bool) (*mcdriv
 
 // InvokeCommand runs a command on the cluster and returns its stdout. The mock
 // echoes the request rather than executing anything.
+//
+//cloudemu:operation arm
 func (m *Mock) InvokeCommand(_ context.Context, rg, name, command, host string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

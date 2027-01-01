@@ -25,7 +25,7 @@ func TestCreateSinkWriterIdentity(t *testing.T) {
 			Destination: "storage.googleapis.com/b",
 		})
 		require.NoError(t, err)
-		assert.Equal(t, defaultSinkWriterIdentity, s.WriterIdentity)
+		assert.Equal(t, sharedWriterIdentity, s.WriterIdentity)
 	})
 
 	t.Run("caller-supplied identity preserved", func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestUpdateSinkPartialMask(t *testing.T) {
 	assert.Equal(t, "severity>=WARNING", updated.Filter, "filter updated")
 	assert.Equal(t, "storage.googleapis.com/keep", updated.Destination, "destination preserved")
 	assert.Equal(t, "keep me", updated.Description, "description preserved")
-	assert.Equal(t, defaultSinkWriterIdentity, updated.WriterIdentity, "writer identity preserved")
+	assert.Equal(t, sharedWriterIdentity, updated.WriterIdentity, "writer identity preserved")
 }
 
 // TestUpdateSinkWriterIdentityReplace guards that a non-empty WriterIdentity on
@@ -97,4 +97,23 @@ func TestUpdateSinkNotFound(t *testing.T) {
 
 	_, err := m.UpdateSink(context.Background(), testProject, "nope", &driver.SinkUpdate{})
 	require.Error(t, err)
+}
+
+// An update without an updateMask replaces the fields a mask defaults to.
+func TestUpdateSinkUnmasked(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+
+	_, err := m.CreateSink(ctx, testProject, &driver.LogSink{
+		Name: "s", Destination: "storage.googleapis.com/old", Filter: "severity>=ERROR", IncludeChildren: true, Description: "keep me",
+	})
+	require.NoError(t, err)
+
+	got, err := m.UpdateSink(ctx, testProject, "s", &driver.SinkUpdate{Destination: "storage.googleapis.com/new", Unmasked: true})
+	require.NoError(t, err)
+
+	assert.Equal(t, "storage.googleapis.com/new", got.Destination)
+	assert.Empty(t, got.Filter)
+	assert.False(t, got.IncludeChildren)
+	assert.Equal(t, "keep me", got.Description)
 }

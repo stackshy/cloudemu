@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -17,7 +18,7 @@ import (
 // crashed the provider. Real ARM always reports "ports" (empty when none) and
 // the required resources block; a declared port must round-trip on GET.
 func TestContainerPortsAndResourcesAlwaysReported(t *testing.T) {
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)

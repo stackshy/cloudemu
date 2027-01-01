@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/appflow"
 )
 
@@ -28,6 +29,16 @@ func TestMatches(t *testing.T) {
 		{http.MethodPost, "/create-connector-profile", true},
 		{http.MethodPost, "/describe-connector-profiles", true},
 		{http.MethodPost, "/delete-connector-profile", true},
+		{http.MethodPost, "/cancel-flow-executions", true},
+		{http.MethodPost, "/register-connector", true},
+		{http.MethodPost, "/unregister-connector", true},
+		{http.MethodPost, "/update-connector-registration", true},
+		{http.MethodPost, "/list-connectors", true},
+		{http.MethodPost, "/describe-connectors", true},
+		{http.MethodPost, "/describe-connector", true},
+		{http.MethodPost, "/list-connector-entities", true},
+		{http.MethodPost, "/describe-connector-entity", true},
+		{http.MethodGet, "/list-connectors", false},                                    // GET on bucket "list-connectors"
 		{http.MethodGet, "/tags/arn:aws:appflow:us-east-1:1:flow%2Fmy-flow", true},     // ListTagsForResource
 		{http.MethodPost, "/tags/arn:aws:appflow:us-east-1:1:flow%2Fmy-flow", true},    // TagResource
 		{http.MethodGet, "/tags/arn:aws:vpc-lattice:us-east-1:1:service%2Fsvc", false}, // other-service ARN
@@ -39,8 +50,8 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }

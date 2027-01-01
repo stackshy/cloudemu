@@ -115,6 +115,8 @@ var (
 	// ErrInvalidArgument means a request field is missing or holds an unsupported
 	// value (HTTP 400). It is wrapped with the offending field.
 	ErrInvalidArgument = errors.New("invalid argument")
+	// ErrMalformedXML means a config is not the XML the operation expects.
+	ErrMalformedXML = errors.New("the XML you provided was not well-formed")
 )
 
 // Allowed OriginAccessControlConfig values.
@@ -261,6 +263,8 @@ type CreateInvalidationInput struct {
 // CloudFront is the interface a CloudFront backend implements. It carries the
 // distribution control plane, a synchronous invalidation surface, and the
 // resource-tagging operations Terraform reads on every refresh.
+//
+//cloudemu:primary
 type CloudFront interface {
 	// Distributions.
 	CreateDistribution(ctx context.Context, in *CreateDistributionInput) (*Distribution, error)
@@ -309,6 +313,24 @@ type CloudFront interface {
 	ListInvalidations(ctx context.Context, distributionID string) ([]Invalidation, error)
 
 	// Tags (ARN-keyed).
+	CreateEntity(ctx context.Context, kind string, in *EntityInput) (*Entity, error)
+	GetEntity(ctx context.Context, kind, id string) (*Entity, error)
+	UpdateEntity(ctx context.Context, kind, id, ifMatch string, in *EntityInput) (*Entity, error)
+	DeleteEntity(ctx context.Context, kind, id, ifMatch string) error
+	ListEntities(ctx context.Context, kind, marker string, maxItems int) ([]Entity, string, error)
+
+	CreateFunction(ctx context.Context, in *FunctionInput) (*Function, error)
+	DescribeFunction(ctx context.Context, name, stage string) (*Function, error)
+	UpdateFunction(ctx context.Context, name, ifMatch string, in *FunctionInput) (*Function, error)
+	DeleteFunction(ctx context.Context, name, ifMatch string) error
+	ListFunctions(ctx context.Context, stage, marker string, maxItems int) ([]Function, string, error)
+	PublishFunction(ctx context.Context, name, ifMatch string) (*Function, error)
+	TestFunction(ctx context.Context, name, ifMatch, stage string, event []byte) error
+
+	// ListDistributionIDsByRef returns the ids of the distributions whose
+	// config references the given policy or key group, in creation order.
+	ListDistributionIDsByRef(ctx context.Context, refKind, refID string) ([]string, error)
+
 	ListTagsForResource(ctx context.Context, arn string) (map[string]string, error)
 	TagResource(ctx context.Context, arn string, tags map[string]string) error
 	UntagResource(ctx context.Context, arn string, keys []string) error

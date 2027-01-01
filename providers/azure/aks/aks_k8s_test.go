@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
@@ -18,7 +20,7 @@ func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -44,7 +46,7 @@ func TestKubeconfig_RealURLWhenWired(t *testing.T) {
 	api.SetBaseURL("http://127.0.0.1:8080")
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -63,15 +65,21 @@ func TestKubeconfig_RealURLWhenWired(t *testing.T) {
 		t.Fatalf("kubeconfig server URL missing real prefix:\n%s", kc)
 	}
 
-	if !strings.Contains(kc, "token: "+kubernetes.StubToken) {
-		t.Fatalf("kubeconfig missing stub token:\n%s", kc)
+	uid := m.k8sUIDs[clusterKey("rg-1", "c1")]
+
+	if token := api.ClusterToken(uid); token == "" || !strings.Contains(kc, "token: "+token) {
+		t.Fatalf("kubeconfig missing the cluster token %q:\n%s", token, kc)
+	}
+
+	if creds, _ := api.Credentials(uid); creds.Distribution != k8sdriver.DistributionAKS || creds.Name != "c1" {
+		t.Fatalf("cluster owner = %+v, want AKS c1", creds)
 	}
 }
 
 func TestKubeconfig_NoAPIKeepsSentinel(t *testing.T) {
 	m := newTestMock()
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -93,7 +101,7 @@ func TestKubeconfig_APIWithoutBaseURLKeepsSentinel(t *testing.T) {
 	// Intentionally no SetBaseURL: Kubeconfig should fall back.
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -115,7 +123,7 @@ func TestDeleteCluster_DeregistersK8sState(t *testing.T) {
 	api.SetBaseURL("http://127.0.0.1:8080")
 	m.SetK8sAPI(api)
 
-	if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription:  "sub-1",
 		ResourceGroup: "rg-1",
 		Name:          "c1",
@@ -147,7 +155,7 @@ func TestCreateOrUpdate_DoesNotReRegister(t *testing.T) {
 	m.SetK8sAPI(api)
 
 	for i := 0; i < 3; i++ {
-		if _, err := m.CreateOrUpdateCluster(context.Background(), ClusterInput{
+		if _, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 			Subscription:      "sub-1",
 			ResourceGroup:     "rg-1",
 			Name:              "c1",

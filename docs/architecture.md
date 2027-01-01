@@ -1,136 +1,395 @@
-# Architecture
+# How CloudEmu works
 
-## Overview
+CloudEmu pretends to be a cloud. Your app sends the same requests it would send to AWS, Azure, Google Cloud or OCI, and CloudEmu answers them from memory.
 
-CloudEmu keeps what a service does separate from which cloud provides it. There are three layers: a provider-agnostic portable API, a small driver interface per service, and an in-memory provider mock per cloud. Every provider implements the same driver interface, so the cross-cutting behaviors (recording, metrics, rate limiting, error injection, latency) and the wire servers work the same way for every cloud.
+This page is for people and AI agents who change the code. It explains the parts, the rules they follow and where your change belongs.
 
-AWS, Azure and GCP are fully implemented. OCI is a fourth provider that is still being built (see [below](#fourth-provider-oci-in-progress)). The generated [capability coverage](coverage/README.md) is the source of truth for which services exist.
-
-## The three layers
-
-```mermaid
-flowchart TB
-    L1["<b>Layer 1 · Portable API</b> · services/&lt;svc&gt;<br/>optional wrapper: recording · metrics · rate limiting · error injection · latency<br/>provider-agnostic (the same wrapper works over S3, Blob, or GCS)"]
-    L2{{"<b>Layer 2 · Driver interface</b> · services/&lt;svc&gt;/driver<br/>a minimal Go contract per service · no cloud SDK types"}}
-    L3["<b>Layer 3 · Provider mock</b> · providers/&lt;cloud&gt;/&lt;service&gt;<br/>an in-memory backend, one per cloud (aws · azure · gcp · oci)"]
-    S[("State: internal/memstore Store&lt;V&gt;<br/>or an opt-in real engine")]
-
-    L1 -->|delegates to| L2
-    L3 -. implements .-> L2
-    L3 -->|reads / writes| S
+```
+   Your app, CLI or Terraform             Your Go code
+              |                                |
+              | HTTP                           |
+              v                                |
+     +------------------+                      |
+  1  |     Listener     |  opens the ports     |
+     +------------------+                      |
+              |                                |
+              v                                |
+     +------------------+                      |
+  2  |      Router      |  which service       |
+     |                  |  is this for?        |
+     +------------------+                      |
+              |                                |
+              v                                |
+     +------------------+                      |
+  3  |      Gates       |  may this call       |
+     |                  |  go on?              |
+     +------------------+                      |
+              |                                |
+              v                                |
+     +------------------+                      |
+  4  | Handler + codec  |  turns HTTP into     |
+     |                  |  a Go call           |
+     +------------------+                      |
+              |                                |
+              +---------------+----------------+
+                              |
+                              v
+                    +------------------+
+  5                 |      Driver      |  the list of things a service can do
+                    +------------------+
+                              |
+                              v
+                    +------------------+
+  6                 |   Interceptors   |  record, slow down or fail a call
+                    +------------------+
+                              |
+                              v
+                    +------------------+
+  7                 |     Provider     |  does what the real service does
+                    +------------------+
+                              |
+                              v
+                    +------------------+
+  8                 |     Storage      |  buckets, queues, machines, ...
+                    +------------------+
 ```
 
-- Layer 1, portable API (`services/storage`, `services/compute`, `services/database`, …). Each portable type wraps a driver and adds the cross-cutting behaviors above to every call. It doesn't depend on a provider, and it is optional: wrap a driver with it when you want those behaviors. For example, `storage.Bucket` wraps any `driver.Bucket`, whether that is S3, Blob or GCS.
-- Layer 2, driver interface (`services/<svc>/driver/driver.go`). This is the core of the design: a small Go interface listing the operations every provider must implement (`CreateBucket`, `PutObject`, …), using plain Go types. Everything that touches state goes through a driver.
-- Layer 3, provider mock (`providers/{aws,azure,gcp,oci}/<service>`). The implementation for one cloud. It implements the driver interface and keeps state in `internal/memstore.Store[V]`, a generic thread-safe in-memory store, or in a [real engine](#real-data-plane-engines) if you opt in.
+The answer goes back the same way, from the bottom to the top.
 
-## How a call reaches state
+## The layers, with one example
 
-There are two entry points, and both end at the driver interface:
+Each layer has one job. To see what that means, we follow one call through all of them. Somebody creates a queue with the normal AWS command-line tool:
 
-```mermaid
-flowchart LR
-    SDK["Real SDK / CLI / IaC<br/>(any language)"] -->|"HTTP · native protocol"| WH["Wire handler<br/>server/&lt;cloud&gt;/&lt;service&gt;"]
-    Go["Go code / tests"] -->|typed call| PW["Portable wrapper<br/>services/&lt;svc&gt; · optional"]
-    Go -.->|or straight to the mock| DRV
-    WH --> DRV{{"Driver<br/>interface"}}
-    PW --> DRV
-    DRV -. implemented by .-> MOCK["Provider mock<br/>providers/&lt;cloud&gt;/…"]
-    MOCK -->|default| MEM[("memstore")]
-    MOCK -.->|"opt-in With&lt;X&gt;Engine"| ENG[("real engine")]
+```bash
+aws --endpoint-url http://localhost:4566 sqs create-queue \
+  --queue-name orders --attributes VisibilityTimeout=60
 ```
 
-- Standalone / SDK path. A real `aws-sdk-go-v2`, `azure-sdk-for-go` or `cloud.google.com/go` client (or a CLI, or an IaC tool) sends an HTTP request in the cloud's native wire format. The matching wire handler decodes it and calls the driver. You only change the client's endpoint. See [sdk-server.md](sdk-server.md) and [standalone-server.md](standalone-server.md).
-- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls a provider mock (a driver implementation) directly. Wrap it in the portable API first (`storage.New(mock, …)`) if you want recording, metrics, rate limiting, injection or latency on those calls.
+This is what the tool sends, without the headers we don't need here:
 
-In both cases the request reaches the driver interface, the provider mock handles it, and state lives in `memstore` unless a real engine is wired in.
+```
+POST / HTTP/1.1
+Host: localhost:4566
+X-Amz-Target: AmazonSQS.CreateQueue
+Authorization: AWS4-HMAC-SHA256 Credential=test/20261229/us-east-1/sqs/aws4_request, ...
 
-## Real data-plane engines
-
-Normally the provider mock's data path is `memstore`. Passing a `config.With<X>Engine` option sends that path to an opt-in real engine instead: real Postgres/MySQL, Redis, function runtimes, Docker compute/containers, or filesystem-backed object bytes. Clients then run real workloads against the emulator. If you don't set one (the default), everything stays in memory. Engine code lives in the sibling modules `contrib/realengine` (no Docker) and `contrib/dockerengine` (Docker). `Provider.Close()` shuts down every wired engine via `Options.EngineClosers()`. The full list is in [features.md: Real Data-Plane Engines](features.md#11-real-data-plane-engines-opt-in).
-
-## Cross-service engines
-
-Some features need to read several drivers at once. They sit next to the portable API and use the Layer 2 interfaces directly (never concrete provider types), which is why they work the same across clouds:
-
-```mermaid
-flowchart LR
-    subgraph drivers["Driver interfaces (Layer 2)"]
-        C["compute"]
-        N["networking"]
-        D["dns"]
-        R["all service drivers"]
-    end
-    T["features/topology<br/>CanConnect · TraceRoute · Resolve"]
-    RD["services/resourcediscovery<br/>one unified inventory view"]
-    SV["server/<br/>SDK-compat wire handlers"]
-
-    C --> T
-    N --> T
-    D --> T
-    R --> RD
-    R --> SV
+{"QueueName": "orders", "Attributes": {"VisibilityTimeout": "60"}}
 ```
 
-- `features/topology` reads the compute, networking and DNS drivers to work out network reachability. See [topology.md](topology.md).
-- `services/resourcediscovery` walks every driver a provider holds and returns one normalized inventory. It backs AWS Resource Explorer, Azure Resource Graph and GCP Cloud Asset. See [features.md](features.md#10-cross-service-resource-discovery).
-- `server/` exposes drivers over HTTP in each cloud's native wire format. It uses a pluggable `Handler` registry, so each new service is a self-contained package. The billing/FinOps APIs also live here (`server/aws/{costexplorer,savingsplans,servicequotas}`, `server/azure/costmanagement`, `server/gcp/cloudbilling`), all served from the `services/cost`/`services/pricing` model. The shared `server/serverkit` assembly wraps each provider handler with optional middleware (`features/vcr` record/replay) and mounts the `features/timetravel` save/rewind/fork routes under the `/_cloudemu` admin plane. See [sdk-server.md](sdk-server.md).
+### 1. Listener
 
-## Provider factory and cross-service wiring
+*The front door.* It lives in `cmd/cloudemu/` and `server/serverkit/`.
 
-Each provider has a factory (`New()` in `providers/aws/aws.go`, etc.). It reads the `config.Option` values, creates every service mock with the shared options, wires up the cross-service dependencies, and returns a `Provider` struct whose services are public fields.
+It starts CloudEmu, opens one port for each cloud you start and one for Kubernetes, and sets up HTTPS where it's needed. It also loads and saves the state, and answers the `/_cloudemu` pages such as reset and health. If you start it with `--latency`, it's also where every request waits.
+
+**In the example:** the request arrives on port 4566. That's the AWS port, so it goes to the AWS server.
+
+**Doesn't belong here:** anything about a single service. The listener doesn't know what a queue is.
+
+### 2. Router
+
+*The receptionist.* It lives in `server/router.go`.
+
+Every handler tells the router which requests are its own, for example by path, host or header. The router looks for the best match and picks one handler.
+
+**In the example:** the SQS handler has asked for every request whose `X-Amz-Target` starts with `AmazonSQS.`. This one does, so SQS gets it.
+
+**If nobody wants the request**, the caller gets a "not implemented" error. It's never passed to a service that only looks similar.
+
+### 3. Gates
+
+*The security check.* The order of the checks is in `server/pipeline.go`. How a cloud does them is in `server/<cloud>/gates.go`.
+
+These checks are the same for every service of a cloud: who is calling, which region or project is meant, is the caller allowed. On AWS, Azure and Google Cloud the gates also write the activity log, such as CloudTrail.
+
+**In the example:** the gates read `us-east-1` from the `Authorization` header, so the queue will be created in that region. With `--enforce-auth` they also check the signature and ask IAM if this user may call `sqs:CreateQueue`.
+
+**Doesn't belong here:** rules of one service, such as how long a queue name may be.
+
+### 4. Handler and codec
+
+*The translator.* Handlers live in `server/<cloud>/<service>/`, codecs in `server/wire/`.
+
+The handler turns the HTTP request into a Go call, and the result into an HTTP answer. The codec knows a format that many services share, such as the JSON of AWS or the errors of Azure, so a handler doesn't have to write it again.
+
+**In the example:** the handler reads the JSON and turns the text `"60"` into the number 60. Then it calls the driver, shortened here:
 
 ```go
-aws := cloudemu.NewAWS(config.WithRegion("us-west-2"))
-defer aws.Close()                       // tears down any wired real engines
-
-aws.S3.CreateBucket(ctx, "my-bucket")
-aws.EC2.RunInstances(ctx, instanceConfig, 1)
+info, err := h.mq.CreateQueue(r.Context(), driver.QueueConfig{
+	Name:              "orders",
+	VisibilityTimeout: 60,
+})
 ```
 
-The main piece of wiring is auto-metrics. `SetMonitoring()` connects a service to its monitoring backend at construction time, so a launched VM pushes metrics into CloudWatch, Azure Monitor or Cloud Monitoring.
+**Doesn't belong here:** data and decisions. The handler doesn't check the name. It doesn't even know if the queue exists already.
+
+### 5. Driver
+
+*The contract.* It lives in `services/<service>/driver/`.
+
+A driver is a Go interface: the list of things a service can do, and what goes in and out. It does no work itself. SQS, Service Bus and Pub/Sub share one driver, so the same Go code works with all three.
+
+**In the example:** this line is all the handler needs to create a queue:
 
 ```go
-p.EC2.SetMonitoring(p.CloudWatch)          // AWS
-p.VirtualMachines.SetMonitoring(p.Monitor) // Azure
-p.GCE.SetMonitoring(p.CloudMonitoring)     // GCP
+CreateQueue(ctx context.Context, config QueueConfig) (*QueueInfo, error)
 ```
 
-On every provider, Compute, Storage, Database, Serverless, Message Queue, Cache, Logging, Notification, Container Registry and Event Bus push auto-metrics this way. Some services beyond these are wired too (on AWS, for example, RDS, Redshift, EKS and SageMaker). The factory files have the full list.
+**This is where Go code comes in.** If you use CloudEmu as a library, you call `cloud.SQS.CreateQueue(...)` yourself. Layers 1 to 4 are skipped, and from here on everything is the same.
 
-## Package map
+### 6. Interceptors
 
-| Package | Purpose |
-|---------|---------|
-| `config` | Functional options (`WithClock`/`WithRegion`/`WithAccountID`/`WithProjectID`/`WithLatency`, the `With<X>Engine` engine options), the `Clock` interface, and `FakeClock` for deterministic time |
-| `errors` | Canonical error codes: `NotFound`, `AlreadyExists`, `InvalidArgument`, `FailedPrecondition`, `PermissionDenied`, `Throttled`, `Internal`, … |
-| `internal/memstore` | Generic thread-safe `Store[V]`, the backing store for every mock |
-| `internal/idgen` | ID generators: AWS ARNs, Azure resource IDs, GCP self-links, OCIDs |
-| `statemachine` | Generic FSM for VM lifecycle transitions (pending → running → stopping → …) |
-| `pagination` | Generic `Paginate[T]` with base64 page tokens |
-| `features/{recorder,metrics,ratelimit,inject,chaos,topology,vcr,timetravel,quota}` | The cross-cutting behaviors and cross-service engines, including `vcr` (record/replay the wire protocol), `timetravel` (named state save/rewind/fork) and `quota` (per-service quota and increase-request registry) |
-| `services/cost`, `services/pricing` | Cost modeling: a per-operation `cost.Tracker`, a resource-inventory `cost.Estimate`/commitment model, and the `services/pricing` rate tables that feed it |
+*The person with the remote control.* They live in `features/`.
 
-The source tree follows the layers: `services/<svc>/` (portable API + `driver/`), `providers/<cloud>/<service>/` (mocks), `server/<cloud>/<service>/` (wire handlers), plus the `contrib/*` sibling modules. See [STRUCTURE.md](STRUCTURE.md) for the full layout, naming rules, and where new code goes.
+They stand in front of the provider and see every call that comes from a handler or from your Go code. What one service sends to another inside CloudEmu doesn't pass them. They can record it, count it, delay it, limit it or make it fail. They work the same for all services, so no service has code for this.
 
-## Concurrency and thread safety
+**In the example:** nothing is switched on, so the call goes straight through. Had your test asked for an SQS outage, the call would end here with an error. The provider would never see it, and there would be no queue.
 
-Mocks get concurrent traffic: the wire server handles requests on many goroutines, and SDK/CLI callers fan out. `internal/memstore.Store[V]` only makes the map operations (`Get`/`Set`/`Delete`/`All`/…) atomic. When a store holds pointers (`Store[*fooData]`), the struct behind the pointer has no synchronization of its own. Two goroutines changing the same entity's fields, or one writing while another reads, is a data race.
+**Doesn't belong here:** what a service does. An interceptor can stop a call, but it can't create a queue.
 
-For any entity stored as a pointer and changed after it is first put in the store:
+### 7. Provider
 
-- Give the stored struct its own `sync.Mutex` (or `RWMutex`) and hold it around every read and write of its mutable fields. See `providers/aws/sqs.queueData.mu` for an example. `providers/aws/ec2.instanceData.mu` does the same, and also updates the readable `State` field under the lock in step with the authoritative `statemachine.Machine` transition. Fully initialize an entity before you `Set` it into the store, so a concurrent reader never sees a half-written struct.
-- Or make the change through `memstore.Store.Update(key, fn)`, which does the read-modify-write while holding the store lock.
+*The service itself.* It lives in `providers/<cloud>/<service>/`.
 
-Don't "update" shared state with `v, _ := store.Get(k); mutate(v); store.Set(k, v)`. Besides the field-level race, `Get` followed by `Set` loses updates: two callers read the same value, each changes its copy, and the second `Set` overwrites the first. The `-race` detector doesn't catch this, because there is no conflicting access to the same memory address, so CI won't flag it. Use `Update` or a per-entity lock.
+All the rules are here: which names are allowed, what the default values are, when a delete is refused. If you want to know how CloudEmu behaves, read the provider.
 
-CI has a `Race` job. On pull requests it runs a fast subset under `-race`, and the full `go test -race ./...` sweep runs nightly (#587).
+**In the example:** the SQS provider does what the real SQS does.
 
-## Fourth provider: OCI (in progress)
+- It checks the name. `orders` is fine, `my orders` is not.
+- It looks if there is a queue with this name. The same queue again is fine, one with other settings is an error.
+- It fills in what the caller left out. Messages are kept for four days, because that's the default on AWS.
+- It makes the address and the ARN, `arn:aws:sqs:us-east-1:000000000000:orders`. In Go code the account is `123456789012` unless you set another one.
 
-OCI (`providers/oci/`) has the same three-layer shape: a `memstore`-backed mock per service that implements the shared driver, plus a `server/oci/<service>/` handler. The foundation is in place: identity options, OCID generation in `internal/idgen/ocid.go`, `services/scope` compartment scoping, the `server/wire/ocirest` format, and the `server/oci/workrequest` async envelope. Services are added one PR at a time; see [oci-conventions.md](oci-conventions.md).
+Providers also tell each other what happened. A file in S3 can put a message into this queue, and the message can start a Lambda function.
 
-Until every service is in, OCI differs in two documented ways:
+**Doesn't belong here:** HTTP. The provider returns "invalid argument" and not "400".
 
-- The provider is only partly populated. `providers/oci.Provider` declares each service as a bare driver interface, so a service that hasn't been added yet is `nil` instead of a compile error. The generated [capability coverage](coverage/README.md) is the source of truth for what exists.
-- Resource discovery has no OCI branch. The ARN/ID formatters in `services/resourcediscovery` fall through to a default for OCI, so discovery doesn't return native OCIDs yet. This will be filled in as services that produce discoverable resources are added.
+### 8. Storage
+
+*The shelf.* It lives in `internal/memstore/`.
+
+A map in memory that many calls can use at the same time. Every provider has its own, and nobody else touches it. `persist/` can write all of them to a file and read them back later.
+
+**In the example:** one line puts the queue on the shelf:
+
+```go
+m.queues.Set(url, qd)
+```
+
+**Doesn't belong here:** rules. The storage keeps what it's given.
+
+### And back again
+
+The provider returns the new queue. The handler writes it the way AWS writes it, and the tool prints it:
+
+```json
+{
+    "QueueUrl": "http://localhost:4566/000000000000/orders"
+}
+```
+
+The tool can't tell that this wasn't AWS.
+
+### When something goes wrong
+
+The layer that finds the problem stops the call. The layers below never see it. With the same command:
+
+- An operation CloudEmu doesn't know: **the handler** says so, or **the router** if no service wants the request.
+- A wrong key, with `--enforce-auth`: **the gates** refuse it.
+- An outage your test asked for: **an interceptor** makes the call fail.
+- The name `my orders`: **the provider** says no, and the handler turns that into the error AWS sends:
+
+```
+HTTP/1.1 400 Bad Request
+
+{"__type": "InvalidParameterValue",
+ "Message": "Can only include alphanumeric characters, hyphens, or underscores. 1 to 80 in length"}
+```
+
+### Two more helpers
+
+**The factory**, `providers/<cloud>/<cloud>.go`, puts the pieces together when CloudEmu starts. It creates all services of a cloud, connects the ones that talk to each other and puts the interceptors in front.
+
+**Real engines**, in `contrib/`, are for when memory isn't enough. If you want a real Postgres or Redis, or your function code to really run, you give CloudEmu an engine and the provider uses it. The normal `cloudemu` program has none, the `engines` Docker image does. Without an engine, everything stays in memory.
+
+## One service, three folders
+
+You will mostly work in three of these layers, and each has a folder for the service. For S3:
+
+```
+services/storage/driver/    what a storage service can do
+providers/aws/s3/           how S3 behaves, and the buckets
+server/aws/s3/              how S3 talks over HTTP
+```
+
+Every service follows this pattern. Know one and you can find your way around the others.
+
+## What the gates check
+
+Before a handler sees a request, the request passes these checks. The first one that fails sends the answer, in the format of the service you called.
+
+```
+   request
+      |
+      v
+   Who are you?  ........  mostly with --enforce-auth
+      |
+      v
+   Is it well formed?  ..  Azure wants an api-version
+      |
+      v
+   Where does it belong?   region, subscription, project or compartment
+      |
+      v
+   Are you allowed?  ....  IAM policies, on AWS, only with --enforce-auth
+      |
+      v
+   Does the place exist?   resource group, project or compartment
+      |
+      v
+   Is it locked?  .......  Azure management locks
+      |
+      v
+   handler
+```
+
+## The rules
+
+These rules hold in every cloud. Tests check them on each pull request.
+
+**Only providers keep data.** Create a bucket and the S3 provider remembers it. The server, the handlers and the interceptors remember nothing. That's why a reset can empty everything and a snapshot can save everything.
+
+**Handlers only translate.** Checks, default values and "not found" belong in the provider. Go code never passes through a handler, so a rule in there would be missing for half of our users. Some older handlers still have rules in them. Please don't copy those. [Is it a rule or the format?](#is-it-a-rule-or-the-format) helps when you aren't sure.
+
+**Providers don't know HTTP.** They return an error such as `NotFound`, and the handler turns it into the 404 of its cloud.
+
+**Every call takes the same way.** A handler reaches a service through its driver, never through the provider. The interceptors run once for each call.
+
+**One request is one operation.** The handler makes one driver call, and that call does all of it or nothing. If a handler deletes the old route and then adds the new one, a mistake in the second step leaves the user without a route.
+
+**No silent surprises.** A request we don't support gets a "not implemented" error in the format of its cloud. It never ends up in some other operation.
+
+**Drivers only grow.** Add a method whenever you need one. Changing or removing one breaks somebody's code.
+
+**Write it once.** What two clouds need goes into shared code.
+
+**Data survives a restart.** When you add a field to a provider, add it to its snapshot too. If it shouldn't be saved, say why in the code.
+
+**Time comes from `config.Clock`.** Tests move that clock by hand, so nobody waits five minutes for a timeout.
+
+**Background work ends.** Start it with `internal/lifecycle`, and it stops when CloudEmu stops or is reset.
+
+If a test tells you that you broke a rule, change your code. If you think the rule is wrong, open an issue and let's talk about it. The tests keep their own lists in [internal/archguard](../internal/archguard/RULES.md). You don't need to read them.
+
+## Where does my change go?
+
+- The answer looks wrong, such as a field name or a status code: **the handler**.
+- CloudEmu behaves differently from the real cloud: **the provider**.
+- An operation is missing: **the driver**, then the provider, then the handler.
+- It should happen on every call of every service: **an interceptor**.
+- Every service of a cloud should refuse something in the same way: **the gates**.
+- One service should react to another: **the provider**, and **the factory** connects the two.
+
+## Is it a rule or the format?
+
+This is the mistake we see most. Ask yourself: if a Go program calls the provider directly, does it get the same answer? If not, the code is in the wrong layer.
+
+These are about the format, so they stay in the handler:
+
+- The JSON is broken, or a number is not a number.
+- A part of the path is missing, or a page token can't be read.
+- Nobody knows this operation.
+
+These are rules, so they belong in the provider:
+
+- A name is missing, too long or has a wrong character.
+- The caller left something out and the cloud fills it in.
+- The thing doesn't exist, exists already, is still in use or is in the wrong state.
+- Two things are wrong, and one error has to come first.
+- A new resource gets its id, its key or its time.
+
+Watch out for a few that look right:
+
+- **A check beside the operation.** If the provider has a `ValidateQueue` and only the handler calls it, Go code still skips it. `CreateQueue` itself has to check.
+- **Look first, then change.** A handler that reads a queue, checks its state and then updates it leaves a gap: another request can come in between. The provider does all of it under its lock.
+- **A default on the way out.** If the provider returns nothing and the handler writes `STANDARD`, Go code sees nothing.
+- **A setting hidden in a tag.** Sooner or later it shows up in somebody's list of tags. Give it a field in the driver.
+- **A rule of one cloud in a shared driver.** What Google refuses may be a fine name on AWS. The rule goes into Google's provider.
+
+## Add an operation
+
+Say SQS had no `PurgeQueue` yet.
+
+**1. Add it to the driver**, `services/messagequeue/driver/driver.go`:
+
+```go
+PurgeQueue(ctx context.Context, queue string) error
+```
+
+**2. Write it in the provider**, `providers/aws/sqs`. This is where it fails if the queue isn't there:
+
+```go
+func (m *Mock) PurgeQueue(_ context.Context, queue string) error {
+	qd, ok := m.accessQueue(queue)
+	if !ok {
+		return errors.Newf(errors.NotFound, "queue %q not found", queue)
+	}
+	// drop the messages of qd
+}
+```
+
+Service Bus and Pub/Sub share this driver, so they need the method too.
+
+**3. Run `go generate ./...`.** It writes the interceptor code and the coverage pages. Commit what it changes and never edit those files by hand.
+
+**4. Call it from the handler**, `server/aws/sqs`:
+
+```go
+if err := h.mq.PurgeQueue(r.Context(), req.QueueURL); err != nil {
+	writeErr(w, err)
+	return
+}
+```
+
+**5. Test it twice.** One test for the provider, and one that calls the handler with the real AWS SDK. If Terraform uses the operation, add it to a fixture in `contrib/terraform` as well.
+
+A whole new service goes the same way. You also create it in the factory and add its handler to the list in `server/<cloud>/<cloud>.go`. For OCI, read [these notes](contributing/oci.md) first.
+
+## Names
+
+In `services/`, use a word that fits every cloud: `storage`, `compute`, `messagequeue`. In `providers/` and `server/`, use the name people know in that cloud: `s3`, `blobstorage`, `gcs`. Don't repeat the cloud, so `providers/azure/cache` and not `azurecache`.
+
+Files are in `snake_case` and named after what they do. A feature has the same file name in every layer: `elastic_ip.go` in the provider, `elastic_ip.go` in the handler, and `elastic_ip_test.go` next to each. Names like `misc.go` or `common.go` say nothing and aren't allowed.
+
+Please don't add folders to the root. Here is what's in there:
+
+```
+cmd/          the cloudemu command
+server/       the HTTP side
+services/     the drivers
+providers/    the clouds and their data
+features/     failures, delays, recording, "can A reach B?"
+persist/      saving and loading        seed/      test data
+config/       options and the clock     errors/    error codes
+internal/     helpers shared by all of the above
+contrib/      Terraform, Testcontainers, real engines
+docs/         these pages               examples/  small programs
+```
+
+## Locks
+
+Many requests run at the same time, so two of them may change the same queue. `memstore.Store` protects its own map, but this is still wrong:
+
+```go
+v, _ := store.Get(key)
+v.Count++
+store.Set(key, v)
+```
+
+Two callers read the same value, and one of the changes is lost. Use `store.Update`, which runs your function while the store is locked. Return copies to the caller.
+
+Don't call another service while you hold a lock. It may call you back and wait forever. `lifecycle.Defer` runs such a call after your locks are free.
+
+## Tests
+
+Put a test next to the code it checks. Tests that use the finished program with real SDKs, command-line tools and Terraform have [a page of their own](contributing/testing.md).

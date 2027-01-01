@@ -1,0 +1,2 @@
+grpc-code: NotFound
+message: table "projects/cloudemu-local/instances/x13b/tables/missing" not found

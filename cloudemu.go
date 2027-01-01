@@ -5,9 +5,17 @@ package cloudemu
 // a new service into a provider.
 //go:generate go run ./internal/coveragegen
 
+// Regenerate each provider package's interceptor API (intercept_gen.go) from
+// its Mock methods. It reads docs/coverage, so it runs after coveragegen.
+//go:generate go run ./internal/interceptgen
+
 // Regenerate the GCP numeric-enum tables (server/gcp/*/enums_gen.go) from the
 // proto descriptors.
 //go:generate go run ./internal/gcpenumgen
+
+// Regenerate the Clone methods (clone_gen.go) of the stored types listed in
+// internal/clonegen/types.txt.
+//go:generate go run ./internal/clonegen
 
 import (
 	"github.com/stackshy/cloudemu/v2/config"

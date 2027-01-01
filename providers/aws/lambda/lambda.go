@@ -1,6 +1,7 @@
 package lambda
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,9 +19,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -28,7 +29,26 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
-var _ driver.Serverless = (*Mock)(nil)
+var (
+	_ driver.Serverless                   = (*Mock)(nil)
+	_ driver.LayerContents                = (*Mock)(nil)
+	_ driver.LayerLocations               = (*Mock)(nil)
+	_ driver.LambdaAccountSettings        = (*Mock)(nil)
+	_ driver.LambdaTagger                 = (*Mock)(nil)
+	_ driver.LambdaConfigurations         = (*Mock)(nil)
+	_ driver.LambdaVersionDeleter         = (*Mock)(nil)
+	_ driver.LambdaVersionConfigurations  = (*Mock)(nil)
+	_ driver.LambdaWritePublisher         = (*Mock)(nil)
+	_ driver.LambdaPolicyStatements       = (*Mock)(nil)
+	_ driver.LambdaPermissions            = (*Mock)(nil)
+	_ driver.LambdaLayerPermissions       = (*Mock)(nil)
+	_ driver.LambdaCodeSigning            = (*Mock)(nil)
+	_ driver.LambdaCodeSigningTagger      = (*Mock)(nil)
+	_ driver.LambdaEventInvokeConfigs     = (*Mock)(nil)
+	_ driver.LambdaProvisionedConcurrency = (*Mock)(nil)
+	_ driver.LambdaFunctionURLs           = (*Mock)(nil)
+	_ driver.LambdaFunctionURLResolver    = (*Mock)(nil)
+)
 
 // initialVersion is the starting version number for published versions.
 const initialVersion = 1
@@ -199,23 +219,32 @@ type versionData struct {
 	awsConfig driver.AWSFunctionConfig
 	// cutWhilePending marks the version CreateFunction(Publish=true) cut while
 	// the function was still Pending creation; it reports Pending until creation
-	// completes. Every other published version is Active/Successful.
+	// completes.
 	cutWhilePending bool
+	// updateWindow is the InProgress window of the update a Publish=true
+	// UpdateFunctionCode cut this version with. Real Lambda reports that version
+	// Pending (reason Creating) until the update completes. It is inactive for
+	// every other version, which is Active/Successful. Like the function's own
+	// settle windows it is not persisted.
+	updateWindow settle.Window
 }
 
+// aliasData is one stored alias. Writes go through the aliases store's Mutate.
 type aliasData struct {
-	mu    sync.Mutex // guards alias, mutated in place after the entity is stored
 	alias driver.Alias
 }
 
+// layerData is one stored layer. It changes only through the layers store's
+// Mutate, so no reader and no snapshot sees a version without its zip, or a zip
+// without its version.
 type layerData struct {
-	// mu guards nextVer (the monotonic version counter's read-modify-write) and
-	// permissions, the two pieces of layerData mutated in place after the entry
-	// is stored; versions is itself a memstore.Store and is safe on its own.
-	mu          sync.Mutex
-	versions    *memstore.Store[*driver.LayerVersion]
+	// versions holds the published versions by number.
+	versions    map[string]*driver.LayerVersion
 	nextVer     int
 	permissions map[int]*layerVersionPolicy
+	// content holds each version's zip bytes, so a function that imports the
+	// layer gets its files.
+	content map[int]memstore.Body
 }
 
 // layerVersionPolicy is one layer version's resource-based policy: the set of
@@ -229,12 +258,13 @@ type layerVersionPolicy struct {
 
 type funcData struct {
 	info         driver.FunctionInfo
-	handler      driver.HandlerFunc
 	engineBacked bool // real code deployed to the configured FunctionEngine
-	versions     []*versionData
-	nextVersion  int
-	aliases      *memstore.Store[*aliasData]
-	concurrency  *driver.ConcurrencyConfig
+	// pkg is the $LATEST code and layers. A layer change redeploys from it.
+	pkg         deploymentPackage //clonegen:share
+	versions    []*versionData
+	nextVersion int
+	aliases     *memstore.Store[*aliasData] //clonegen:share
+	concurrency *driver.ConcurrencyConfig
 	// policies is the resource-based policy keyed by qualifier (normalized via
 	// policyKey: "" and "$LATEST" collapse to the unqualified function policy),
 	// then by statement id. AWS keeps a separate policy per version/alias.
@@ -246,7 +276,8 @@ type funcData struct {
 	// outright. See validateFunctionURLQualifier.
 	urlConfigs map[string]*driver.FunctionURLConfig
 	// awsConfig holds the AWS-only settings (VpcConfig/DeadLetterConfig/
-	// TracingConfig) applied through the AWSConfigurable optional interface.
+	// TracingConfig) applied through the AWSConfigurable optional interface, and
+	// the Layers a create or update imported.
 	awsConfig driver.AWSFunctionConfig
 	// eventInvokeConfigs holds the asynchronous-invocation config keyed by
 	// qualifier (normalized via policyKey: "" and "$LATEST" collapse to the
@@ -261,6 +292,19 @@ type funcData struct {
 	// codeSigningConfigARN is the code signing config attached to the function
 	// (PutFunctionCodeSigningConfig), or "" when none is.
 	codeSigningConfigARN string
+	// engineName is the FunctionEngine key the function's current code is
+	// deployed under; "" means the function name. Under AsyncSettle a code update
+	// deploys to a fresh key, so the previous deployment keeps serving
+	// invocations until the update completes (see prior).
+	engineName string
+	// prior is the function as it was before its latest update under
+	// AsyncSettle. Invoke of $LATEST runs it while that update is InProgress,
+	// as real Lambda does. nil until such an update; not persisted, like the
+	// settle windows, so a restored function serves its current revision.
+	prior *priorRevision
+	// retired lists engine keys that no longer serve any invocation. They are
+	// removed at the function's next code update or on delete.
+	retired []string
 }
 
 // Mock is an in-memory mock implementation of AWS Lambda.
@@ -295,6 +339,9 @@ type Mock struct {
 	// call (see engine_ops.go); engineSeq mints the tokens. Both under mu.
 	engineOps map[string]uint64
 	engineSeq uint64
+	// draining maps an engine key whose deployment is being removed to the
+	// function that retired it (see drain.go). Under mu.
+	draining map[string]string
 	// createSettle / updateSettle overlay the transient lifecycle a function
 	// reports under config.Options.AsyncSettle: State Pending (keyed by function
 	// name) until creation completes, and LastUpdateStatus InProgress until an
@@ -309,6 +356,14 @@ type Mock struct {
 	// per function name. It backs reserved-concurrency enforcement on Invoke.
 	inflightMu sync.Mutex
 	inflight   map[string]int
+	// pins counts the invocations running on each engine deployment, so a
+	// deployment a code update retired is removed only once they have finished.
+	pins *deployPins
+	// drains runs the removals that wait for those invocations; Close stops them.
+	drains *lifecycle.Pool
+	// locationKey signs the links to layer zips (see layer_location.go). It is
+	// set once by New.
+	locationKey []byte
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -356,10 +411,14 @@ func New(opts *config.Options) *Mock {
 		handlers:  make(map[string]driver.HandlerFunc),
 		inflight:  make(map[string]int),
 		engineOps: make(map[string]uint64),
+		draining:  make(map[string]string),
 
 		createSettle: settle.NewSet(),
 		updateSettle: settle.NewSet(),
 		cscs:         memstore.New[driver.CodeSigningConfig](),
+		pins:         newDeployPins(),
+		drains:       lifecycle.NewPool(opts, "lambda drain", maxDrains, lifecycle.DefaultQueue),
+		locationKey:  newLocationKey(),
 	}
 }
 
@@ -388,7 +447,12 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, err
 	}
 
-	arn := idgen.AWSARN("lambda", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "function:"+cfg.Name)
+	layers, err := m.importLayers(cfg.Layers)
+	if err != nil {
+		return nil, err
+	}
+
+	arn := idgen.AWSARN("lambda", m.opts.Region, m.opts.AccountID, "function:"+cfg.Name)
 	info := driver.FunctionInfo{
 		Name: cfg.Name, ARN: arn, Runtime: cfg.Runtime, Handler: cfg.Handler,
 		Role: cfg.Role, Description: cfg.Description,
@@ -399,19 +463,15 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		Version: latestVersion, RevisionID: newRevisionID(),
 	}
 
-	return m.deployNewFunction(ctx, &cfg, info)
+	return m.deployNewFunction(ctx, &cfg, info, layers)
 }
 
 // newFuncData is the stored state of a just-created function.
 //
 //nolint:gocritic // hugeParam: info is copied into the entry.
-func (m *Mock) newFuncData(info driver.FunctionInfo, engineBacked bool) funcData {
-	m.handlersMu.RLock()
-	h := m.handlers[info.Name]
-	m.handlersMu.RUnlock()
-
+func newFuncData(info driver.FunctionInfo, pkg deploymentPackage, engineBacked bool) funcData {
 	return funcData{
-		info: info, handler: h, engineBacked: engineBacked,
+		info: info, engineBacked: engineBacked, pkg: pkg,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 		// AWS always reports a TracingConfig, defaulting to PassThrough when the
@@ -437,10 +497,10 @@ func validateFunctionLimits(memory, timeout int) error {
 	return nil
 }
 
-func (m *Mock) GetFunction(ctx context.Context, name string) (*driver.FunctionInfo, error) {
+func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, name, "")
+		return nil, m.errFunctionNotFound(name, "")
 	}
 
 	info := fd.info
@@ -464,23 +524,33 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 	return infos, nil
 }
 
-// commitUpdate applies cfg to the stored function and writes it back. backed,
-// when set, is the engine state after a code deploy. Callers hold mu.
+// codeDeploy is the outcome of a code update's engine deploy: whether the
+// function is engine-backed afterwards, and the engine key the code went to.
+type codeDeploy struct {
+	backed bool
+	key    string
+}
+
+// commitUpdate applies cfg and layers (nil: unchanged) to the stored function
+// and writes it back. deployed,
+// when set, is the engine state after a code deploy. Under AsyncSettle the
+// function as it was before is kept as fd.prior, which Invoke serves until the
+// update completes. Callers hold mu.
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
 func (m *Mock) commitUpdate(
-	ctx context.Context, name string, cfg driver.FunctionConfig, backed *bool,
+	name string, cfg driver.FunctionConfig, layers *layerImports, deployed *codeDeploy,
 ) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, name, "")
+		return nil, m.errFunctionNotFound(name, "")
 	}
 
 	// A configuration update is refused while the function is still Pending
 	// creation or a previous update is InProgress (an AsyncSettle window or an
 	// engine deploy), as real Lambda does. A code update was checked when it
 	// reserved the name (reserveCodeUpdate) and is finalized here.
-	if backed == nil {
+	if deployed == nil {
 		if err := m.checkUpdatable(&fd); err != nil {
 			return nil, err
 		}
@@ -491,14 +561,24 @@ func (m *Mock) commitUpdate(
 		return nil, err
 	}
 
+	// The update's InProgress window opens now; the prior revision serves
+	// $LATEST invocations until it closes.
+	m.keepPrior(&fd, m.beginUpdateSettle(name))
 	fd.info = info
+	fd.pkg = fd.pkg.with(cfg.Code, layers)
 
-	if backed != nil {
-		fd.engineBacked = *backed
+	if layers != nil {
+		fd.awsConfig.Layers = layers.refs
+	}
+
+	if deployed != nil {
+		fd.engineBacked = deployed.backed
+		if deployed.backed {
+			fd.engineName = engineNameFor(name, deployed.key)
+		}
 	}
 
 	m.funcs.Set(name, fd)
-	m.beginUpdateSettle(name)
 
 	result := info
 	m.observe(&result)
@@ -543,7 +623,7 @@ func (m *Mock) mergeUpdate(cur driver.FunctionInfo, cfg driver.FunctionConfig) (
 func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
 	fd, ok := m.funcs.Get(input.FunctionName)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, input.FunctionName, "")
+		return nil, m.errFunctionNotFound(input.FunctionName, "")
 	}
 
 	// A function still Pending creation cannot be invoked
@@ -552,10 +632,14 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return nil, err
 	}
 
-	executedVersion, err := m.resolveQualifier(ctx, &fd, input.Qualifier, input.Payload)
+	executedVersion, err := m.resolveQualifier(&fd, input.Qualifier, input.Payload)
 	if err != nil {
 		return nil, err
 	}
+
+	// While an update is InProgress, $LATEST still runs the code and
+	// configuration it had before the update.
+	fd = m.servedRevision(&fd, executedVersion)
 
 	// A DryRun validates the function, qualifier, and permissions but runs
 	// nothing and emits no metrics: resolveQualifier above has already rejected
@@ -607,10 +691,10 @@ func (m *Mock) runInvocation(
 	dims := map[string]string{"FunctionName": input.FunctionName}
 	start := m.opts.Clock.Now()
 
-	h := m.resolveHandler(fd, input.FunctionName)
+	h := m.resolveHandler(input.FunctionName)
 
 	if h == nil && fd.engineBacked {
-		return m.invokeEngine(ctx, input, dims, executedVersion, start)
+		return m.invokeEngine(ctx, input, fd, dims, executedVersion, start)
 	}
 
 	if h == nil {
@@ -634,7 +718,7 @@ func (m *Mock) runInvocation(
 		}, nil
 	}
 
-	payload, err := h(ctx, input.Payload)
+	payload, err := h(lifecycle.WithoutBoundary(ctx), input.Payload)
 	duration := m.durationMillis(start)
 
 	if err != nil {
@@ -664,14 +748,10 @@ func (m *Mock) durationMillis(start time.Time) float64 {
 	return float64(m.opts.Clock.Since(start)) / float64(time.Millisecond)
 }
 
-// resolveHandler returns the Go handler to run for an invoke: the one attached
-// to the function record, else one registered out-of-band via RegisterHandler,
-// or nil when the function has no Go handler (a stub or engine-backed invoke).
-func (m *Mock) resolveHandler(fd *funcData, name string) driver.HandlerFunc {
-	if fd.handler != nil {
-		return fd.handler
-	}
-
+// resolveHandler returns the Go handler registered for the function through
+// RegisterHandler, or nil when it has none (a stub or engine-backed invoke).
+// Handlers live beside the store, never in a stored funcData.
+func (m *Mock) resolveHandler(name string) driver.HandlerFunc {
 	m.handlersMu.RLock()
 	defer m.handlersMu.RUnlock()
 
@@ -688,20 +768,21 @@ func (m *Mock) resolveHandler(fd *funcData, name string) driver.HandlerFunc {
 // routingKey (the invoke payload) selects one deterministically (see
 // selectAliasVersion). An unknown qualifier is a ResourceNotFoundException,
 // the same error AWS returns for an alias or version that doesn't exist.
-func (m *Mock) resolveQualifier(ctx context.Context, fd *funcData, qualifier string, routingKey []byte) (string, error) {
+func (m *Mock) resolveQualifier(fd *funcData, qualifier string, routingKey []byte) (string, error) {
 	if qualifier == "" || qualifier == latestVersion {
 		return latestVersion, nil
 	}
 
 	if ad, ok := fd.aliases.Get(qualifier); ok {
-		return selectAliasVersion(&ad.alias, routingKey), nil
+		// An alias made without a version runs $LATEST.
+		return cmp.Or(selectAliasVersion(&ad.alias, routingKey), latestVersion), nil
 	}
 
 	if m.versionExists(fd, qualifier) {
 		return qualifier, nil
 	}
 
-	return "", m.errFunctionNotFound(ctx, fd.info.Name, qualifier)
+	return "", m.errFunctionNotFound(fd.info.Name, qualifier)
 }
 
 // selectAliasVersion picks the concrete version a weighted alias routes an
@@ -828,13 +909,23 @@ func functionNameFromARN(arn string) string {
 }
 
 // invokeEngine runs a function whose code was deployed to the configured
-// FunctionEngine and records the same metrics as a real handler invocation. A
-// handler that raised is reported via out.Error (HTTP stays 200), matching real
-// Lambda's X-Amz-Function-Error semantics.
+// FunctionEngine and records the same metrics as a real handler invocation. fd
+// is the invocation's copy of the function; the deployment it runs is pinned
+// for the call (see pinDeployment). A handler that raised is reported via
+// out.Error (HTTP stays 200), matching real Lambda's X-Amz-Function-Error
+// semantics.
 func (m *Mock) invokeEngine(
-	ctx context.Context, input driver.InvokeInput, dims map[string]string, executedVersion string, start time.Time,
+	ctx context.Context, input driver.InvokeInput, fd *funcData, dims map[string]string,
+	executedVersion string, start time.Time,
 ) (*driver.InvokeOutput, error) {
-	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, input.Payload)
+	engineKey, err := m.pinDeployment(fd, executedVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	defer m.pins.unpin(engineKey)
+
+	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, engineKey, input.Payload)
 	duration := m.durationMillis(start)
 
 	if err != nil {
@@ -860,18 +951,11 @@ func (m *Mock) invokeEngine(
 	return out, nil
 }
 
+//cloudemu:nointercept installs a Go handler for library users; no AWS operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler
 	m.handlersMu.Unlock()
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if fd, ok := m.funcs.Get(name); ok {
-		fd.handler = handler
-		m.funcs.Set(name, fd)
-	}
 }
 
 // applyConfigUpdates applies non-zero config fields to the function info.

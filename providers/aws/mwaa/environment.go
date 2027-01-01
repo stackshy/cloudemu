@@ -20,15 +20,22 @@ const (
 	fieldNetworkConfiguration      = "NetworkConfiguration"
 )
 
+// Members CreateEnvironment requires, besides Name and NetworkConfiguration.
+const (
+	fieldExecutionRoleArn = "ExecutionRoleArn"
+	fieldSourceBucketArn  = "SourceBucketArn"
+	fieldDagS3Path        = "DagS3Path"
+)
+
 // CreateEnvironment provisions a new environment directly in the AVAILABLE
 // state with stable computed fields (arn, webserverUrl, serviceRoleArn,
 // createdAt). The configuration blocks are carried verbatim so a GetEnvironment
 // reflects exactly what the caller sent, with the per-module
-// CloudWatchLogGroupArn injected into LoggingConfiguration. A name already in
-// use yields a ValidationException.
+// CloudWatchLogGroupArn injected into LoggingConfiguration. An invalid name, a
+// missing required member or a name already in use yields a ValidationException.
 func (m *Mock) CreateEnvironment(_ context.Context, in *driver.CreateEnvironmentInput) (*driver.Environment, error) {
-	if in.Name == "" {
-		return nil, validation("Name is required")
+	if err := validateCreate(in); err != nil {
+		return nil, err
 	}
 
 	if m.envs.Has(in.Name) {
@@ -87,7 +94,17 @@ func (m *Mock) GetEnvironment(_ context.Context, name string) (*driver.Environme
 func (m *Mock) UpdateEnvironment(_ context.Context, in *driver.UpdateEnvironmentInput) (*driver.Environment, error) {
 	var updated driver.Environment
 
-	ok := m.envs.Update(in.Name, func(e driver.Environment) driver.Environment {
+	found, err := m.envs.Mutate(in.Name, func(e *driver.Environment) error {
+		// The pair the environment would hold after the update has to be
+		// ordered, checked before anything is merged: a refused update changes
+		// nothing. A PATCH may send only one of the two counts.
+		if err := validateWorkerLimits(
+			workerLimitField(in.Config, e.Config, fieldMinWorkers),
+			workerLimitField(in.Config, e.Config, fieldMaxWorkers),
+		); err != nil {
+			return err
+		}
+
 		e.Config = copyConfig(e.Config)
 		if e.Config == nil {
 			e.Config = map[string]json.RawMessage{}
@@ -107,12 +124,16 @@ func (m *Mock) UpdateEnvironment(_ context.Context, in *driver.UpdateEnvironment
 		}
 
 		e.LastUpdatedAt = m.now()
-		updated = e
+		updated = *e
 
-		return e
+		return nil
 	})
-	if !ok {
+	if !found {
 		return nil, notFound(in.Name)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	out := copyEnv(&updated)

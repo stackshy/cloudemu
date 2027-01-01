@@ -209,7 +209,7 @@ func TestSDKCopyObjectVersionedSource(t *testing.T) {
 	mustCreateBucket(t, client, "vsrc")
 
 	if _, err := client.PutBucketVersioning(ctx, &awss3.PutBucketVersioningInput{
-		Bucket: aws.String("vsrc"),
+		Bucket:                  aws.String("vsrc"),
 		VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
 	}); err != nil {
 		t.Fatalf("PutBucketVersioning: %v", err)

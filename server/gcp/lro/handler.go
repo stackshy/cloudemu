@@ -18,19 +18,21 @@
 // `response`, an operation name that was never created is 404 NOT_FOUND (not
 // masked as done or fabricated success on cancel/delete), Cancel flips a done
 // operation's terminal state to canceled, and Delete removes the completed
-// operation's record so a later poll 404s. To do that the handler consults a
-// shared Registry that each service populates when it creates an operation. A
-// handler built without a Registry falls back to the legacy always-succeed
-// response on every verb, so standalone per-service package servers (which
-// register their own operations handler) are unaffected.
+// operation's record so a later poll 404s. To do that the handler reads the
+// provider's operation records and has the service that owns a record render
+// its messages.
 package lro
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -38,130 +40,30 @@ const (
 	locationsSeg  = "locations"
 	operationsSeg = "operations"
 	cancelVerb    = "cancel"
-
-	// canceledCode is the numeric google.rpc.Code value (1) a canceled
-	// operation's error carries.
-	canceledCode = 1
 )
-
-// entry is the recorded state of one operation: the typed response a done
-// poll replays, and whether Cancel has since been called on it.
-type entry struct {
-	response any
-	metadata any
-	canceled bool
-}
-
-// Registry records the operations services create, keyed by the operation
-// resource name (e.g. "projects/p/locations/l/operations/op-1"), so the
-// shared poller can replay the typed response, 404 unknown names, and honor
-// Cancel/Delete against a real operation. It is safe for concurrent use:
-// services register operations while polls read and mutate them.
-type Registry struct {
-	mu  sync.RWMutex
-	ops map[string]entry
-}
-
-// NewRegistry returns an empty operation registry.
-func NewRegistry() *Registry {
-	return &Registry{ops: make(map[string]entry)}
-}
-
-// Register records a completed operation under its resource name together with
-// the typed response a poller reads off the done operation (nil for operations
-// whose result is empty, e.g. deletes). A nil registry is a no-op, so a service
-// wired without the shared poller (a standalone package server) is unaffected.
-func (r *Registry) Register(name string, response any) {
-	if r == nil {
-		return
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.ops[name] = entry{response: response}
-}
-
-// RegisterWithMetadata is Register for a service whose operations also carry a
-// typed metadata message (an OperationMetadata google.protobuf.Any), which a
-// done poll then replays alongside the response. A nil registry is a no-op.
-func (r *Registry) RegisterWithMetadata(name string, response, metadata any) {
-	if r == nil {
-		return
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.ops[name] = entry{response: response, metadata: metadata}
-}
-
-// lookup returns the recorded entry for name and whether it was registered.
-func (r *Registry) lookup(name string) (e entry, found bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	e, found = r.ops[name]
-
-	return e, found
-}
-
-// cancel marks a recorded operation canceled, matching real GCP's
-// best-effort Operations.Cancel: since CloudEmu completes every mutation
-// synchronously, the operation is already done, so canceling only flips its
-// terminal state for a subsequent Get. Reports whether name was registered.
-func (r *Registry) cancel(name string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	e, ok := r.ops[name]
-	if !ok {
-		return false
-	}
-
-	e.canceled = true
-	r.ops[name] = e
-
-	return true
-}
-
-// delete removes a recorded operation, matching real GCP's Operations.Delete
-// (only valid on a completed operation, which every CloudEmu operation already
-// is). Reports whether name was registered.
-func (r *Registry) delete(name string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if _, ok := r.ops[name]; !ok {
-		return false
-	}
-
-	delete(r.ops, name)
-
-	return true
-}
 
 // Handler answers GET, POST …:cancel, and DELETE on location-scoped operation
 // names.
 type Handler struct {
-	reg *Registry
+	ops       opdriver.Operations // nil finds no operation
+	renderers map[string]gcprest.ResultRenderer
 }
 
-// New returns the shared location-operations handler. When reg is non-nil the
-// handler resolves only operations that were registered (404ing unknown names
-// on every verb, and applying Get/Cancel/Delete against the registered
-// entry); when reg is nil it answers every request with unconditional success
-// (legacy standalone behavior).
-func New(reg *Registry) *Handler { return &Handler{reg: reg} }
+// New returns the shared location-operations handler over ops. renderers maps
+// the Service of a record to the codec of its response and metadata; a record
+// without Result or Detail needs none.
+func New(ops opdriver.Operations, renderers map[string]gcprest.ResultRenderer) *Handler {
+	return &Handler{ops: ops, renderers: renderers}
+}
 
-// Matches claims GET, POST /v1/projects/{p}/locations/{l}/operations/{op}:cancel,
+// claims accepts GET, POST /v1/projects/{p}/locations/{l}/operations/{op}:cancel,
 // and DELETE /v1/projects/{p}/locations/{l}/operations/{op}, every verb the
 // google.longrunning.Operations service exposes on a location-scoped
 // operation. Claiming all three verbs (not just GET) is what keeps the
 // operations-minting handlers (artifactregistry, eventarc, memorystore,
 // alloydb) from greedily answering a cancel/delete on an operation they never
 // created; see the package doc.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, _, op, cancel, ok := parse(r.URL.Path)
 	if !ok {
 		return false
@@ -177,122 +79,95 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the location operations no other member serves.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+		sharedpath.LocationOperations().Choose("longrunning", h.claims),
+	})
+}
+
 // ServeHTTP dispatches Get/Cancel/Delete for a location-scoped operation. An
-// operation name that was never registered is 404 NOT_FOUND on every verb,
+// operation name nobody made is 404 NOT_FOUND on every verb,
 // matching real GCP instead of fabricating success.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project, location, op, cancel, ok := parse(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed operation path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed operation path"))
 		return
 	}
 
 	name := "projects/" + project + "/locations/" + location + "/operations/" + op
 
-	if h.reg == nil {
-		writeLegacy(w, name, cancel, r.Method)
+	if h.ops == nil {
+		notFound(w, name)
 		return
 	}
 
 	switch {
 	case cancel:
-		h.serveCancel(w, name)
+		_, err := h.ops.CancelOperation(r.Context(), name)
+		writeEmpty(w, name, err)
 	case r.Method == http.MethodDelete:
-		h.serveDelete(w, name)
+		writeEmpty(w, name, h.ops.DeleteOperation(r.Context(), name))
 	default:
-		h.serveGet(w, name)
+		h.serveGet(w, r, name)
 	}
 }
 
 // serveGet implements Operations.Get.
-func (h *Handler) serveGet(w http.ResponseWriter, name string) {
-	ServeGet(w, h.reg, name)
-}
-
-// ServeGet answers Operations.Get for name from reg. It serves the services
-// whose operation paths this Handler does not route (Cloud Run and Functions
-// gen2 under /v2, Functions gen1 and Service Networking at the service root
-// /v1/operations/{op}), so their polls replay the stored operation too. A name
-// that was never registered, or a nil reg, is 404 NOT_FOUND.
-func ServeGet(w http.ResponseWriter, reg *Registry, name string) {
-	if reg == nil {
-		notFound(w, name)
+func (h *Handler) serveGet(w http.ResponseWriter, r *http.Request, name string) {
+	op, err := h.ops.GetOperation(r.Context(), name)
+	if err != nil {
+		writeErr(w, name, err)
 		return
 	}
 
-	e, found := reg.lookup(name)
-	if !found {
-		notFound(w, name)
-		return
-	}
-
-	writeDone(w, name, e, e.canceled)
+	h.writeRecord(w, op)
 }
 
-// serveCancel implements Operations.Cancel. Real GCP makes a best-effort
-// cancel and returns an empty success body even when the operation has
-// already completed; CloudEmu's operations are always already complete, so
-// cancel just flips the terminal state a later Get reports.
-func (h *Handler) serveCancel(w http.ResponseWriter, name string) {
-	if !h.reg.cancel(name) {
-		notFound(w, name)
+// writeEmpty answers Operations.Cancel and Operations.Delete, whose response is
+// empty. Every operation has finished when it is returned, so a cancel only
+// changes what a later Get reports, as real GCP's best-effort cancel may.
+func writeEmpty(w http.ResponseWriter, name string, err error) {
+	if err != nil {
+		writeErr(w, name, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
-// serveDelete implements Operations.Delete: removes a completed operation's
-// record, so a subsequent poll 404s, matching real GCP.
-func (h *Handler) serveDelete(w http.ResponseWriter, name string) {
-	if !h.reg.delete(name) {
+func writeErr(w http.ResponseWriter, name string, err error) {
+	if cerrors.IsNotFound(err) {
 		notFound(w, name)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
+	gcprest.WriteCErr(w, err)
 }
 
-// notFound writes the NOT_FOUND envelope for an operation name that was never
-// registered (or was already deleted).
+// writeRecord answers a poll with op, rendered by the service that owns it.
+func (h *Handler) writeRecord(w http.ResponseWriter, op *opdriver.Operation) {
+	var response, metadata json.RawMessage
+
+	if rd := h.renderers[op.Service]; rd != nil {
+		var err error
+		if response, metadata, err = rd.RenderOperationResult(op); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	} else if op.Result != nil || op.Detail != nil {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.Internal, "operation %s: service %q has no result renderer", op.Name, op.Service))
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, gcprest.LongRunning(op, response, metadata))
+}
+
+// notFound writes the NOT_FOUND envelope for an operation name nobody made
+// or whose record is gone.
 func notFound(w http.ResponseWriter, name string) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "operation "+name+" not found")
-}
-
-// writeLegacy answers a nil-registry (standalone) handler: every verb
-// succeeds unconditionally, matching CloudEmu's pre-registry behavior.
-func writeLegacy(w http.ResponseWriter, name string, cancel bool, method string) {
-	if cancel || method == http.MethodDelete {
-		gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-		return
-	}
-
-	writeDone(w, name, entry{}, false)
-}
-
-// writeDone writes a completed operation. It returns a superset that satisfies
-// both operation schemas served here: google.longrunning.Operation reads `done`
-// (artifactregistry, eventarc, memorystore, alloydb) while GKE's
-// container.Operation reads `status`.
-func writeDone(w http.ResponseWriter, name string, e entry, canceled bool) {
-	body := map[string]any{
-		"name":   name,
-		"done":   true,
-		"status": "DONE",
-	}
-
-	if e.metadata != nil {
-		body["metadata"] = e.metadata
-	}
-
-	switch {
-	case canceled:
-		body["error"] = map[string]any{"code": canceledCode, "message": "Operation was canceled"}
-	case e.response != nil:
-		body["response"] = e.response
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, body)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "operation "+name+" not found"))
 }
 
 // parse splits /v1/projects/{p}/locations/{l}/operations/{op}[:cancel].

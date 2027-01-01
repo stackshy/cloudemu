@@ -15,11 +15,11 @@ func TestSDKPubSubSubscriptionPatch(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
 
-	mustTopic(t, svc, "projects/demo/topics/pt")
-	mustSub(t, svc, "projects/demo/subscriptions/ps",
-		&pubsubv1.Subscription{Topic: "projects/demo/topics/pt", AckDeadlineSeconds: 10})
+	mustTopic(t, svc, "projects/demo/topics/pt-id")
+	mustSub(t, svc, "projects/demo/subscriptions/ps-id",
+		&pubsubv1.Subscription{Topic: "projects/demo/topics/pt-id", AckDeadlineSeconds: 10})
 
-	_, err := svc.Projects.Subscriptions.Patch("projects/demo/subscriptions/ps",
+	_, err := svc.Projects.Subscriptions.Patch("projects/demo/subscriptions/ps-id",
 		&pubsubv1.UpdateSubscriptionRequest{
 			Subscription: &pubsubv1.Subscription{AckDeadlineSeconds: 30},
 			UpdateMask:   "ackDeadlineSeconds",
@@ -28,7 +28,7 @@ func TestSDKPubSubSubscriptionPatch(t *testing.T) {
 		t.Fatalf("Subscriptions.Patch: %v", err)
 	}
 
-	got, err := svc.Projects.Subscriptions.Get("projects/demo/subscriptions/ps").Context(ctx).Do()
+	got, err := svc.Projects.Subscriptions.Get("projects/demo/subscriptions/ps-id").Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -76,11 +76,11 @@ func TestSDKPubSubSubscriptionPatchFilterImmutable(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
 
-	mustTopic(t, svc, "projects/demo/topics/pf")
-	mustSub(t, svc, "projects/demo/subscriptions/pf",
-		&pubsubv1.Subscription{Topic: "projects/demo/topics/pf", Filter: `attributes.a = "1"`})
+	mustTopic(t, svc, "projects/demo/topics/pf-id")
+	mustSub(t, svc, "projects/demo/subscriptions/pf-id",
+		&pubsubv1.Subscription{Topic: "projects/demo/topics/pf-id", Filter: `attributes.a = "1"`})
 
-	_, err := svc.Projects.Subscriptions.Patch("projects/demo/subscriptions/pf",
+	_, err := svc.Projects.Subscriptions.Patch("projects/demo/subscriptions/pf-id",
 		&pubsubv1.UpdateSubscriptionRequest{
 			Subscription: &pubsubv1.Subscription{Filter: `attributes.a = "2"`},
 			UpdateMask:   "filter",
@@ -95,9 +95,9 @@ func TestSDKPubSubTopicPatch(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
 
-	mustTopic(t, svc, "projects/demo/topics/tp")
+	mustTopic(t, svc, "projects/demo/topics/tp-id")
 
-	if _, err := svc.Projects.Topics.Patch("projects/demo/topics/tp",
+	if _, err := svc.Projects.Topics.Patch("projects/demo/topics/tp-id",
 		&pubsubv1.UpdateTopicRequest{
 			Topic:      &pubsubv1.Topic{Labels: map[string]string{"team": "core"}},
 			UpdateMask: "labels",
@@ -105,7 +105,7 @@ func TestSDKPubSubTopicPatch(t *testing.T) {
 		t.Fatalf("Topics.Patch: %v", err)
 	}
 
-	got, err := svc.Projects.Topics.Get("projects/demo/topics/tp").Context(ctx).Do()
+	got, err := svc.Projects.Topics.Get("projects/demo/topics/tp-id").Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}

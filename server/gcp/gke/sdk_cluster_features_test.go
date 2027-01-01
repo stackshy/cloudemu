@@ -43,7 +43,8 @@ func TestSDKGKEInitialClusterVersionHonored(t *testing.T) {
 		{"exact", "1.29.0-gke.0", "", "1.29.0-gke.0"},
 		{"prefix", "1.28", "", "1.28.0-gke.0"},
 		{"channel default", "", "STABLE", "1.29.0-gke.0"},
-		{"latest", "latest", "", "1.30.0-gke.0"},
+		{"latest", "latest", "", "1.31.1-gke.0"},
+		{"dash is the default", "-", "", "1.30.0-gke.0"},
 	}
 
 	for _, tc := range tests {

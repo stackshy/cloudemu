@@ -239,6 +239,79 @@ func TestProfileTagsReplace(t *testing.T) {
 	}
 }
 
+// TestProfilePatchTimeout proves PATCH updates originResponseTimeoutSeconds,
+// persists it across GETs, preserves tags when omitted, applies tags and
+// timeout together, and preserves the stored timeout when a later PATCH omits it.
+func TestProfilePatchTimeout(t *testing.T) {
+	ts := newServer(t)
+
+	do(t, ts, http.MethodPut, profileURL(ts.URL, profile), map[string]any{
+		"location": "global",
+		"sku":      map[string]any{"name": "Standard_AzureFrontDoor"},
+		"tags":     map[string]any{"env": "prod"},
+	})
+
+	status, patched := do(t, ts, http.MethodPatch, profileURL(ts.URL, profile), map[string]any{
+		"properties": map[string]any{
+			"originResponseTimeoutSeconds": 60,
+		},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("patch timeout status = %d, want 200", status)
+	}
+
+	if got := props(t, patched)["originResponseTimeoutSeconds"]; got != float64(60) {
+		t.Fatalf("patched originResponseTimeoutSeconds = %v, want 60", got)
+	}
+
+	tags, _ := patched["tags"].(map[string]any)
+	if len(tags) != 1 || tags["env"] != "prod" {
+		t.Errorf("patch without tags altered tags: got %v, want {env:prod}", tags)
+	}
+
+	// Read back via GET to confirm persistence.
+	status, got := do(t, ts, http.MethodGet, profileURL(ts.URL, profile), nil)
+	if status != http.StatusOK {
+		t.Fatalf("get after patch status = %d, want 200", status)
+	}
+
+	if v := props(t, got)["originResponseTimeoutSeconds"]; v != float64(60) {
+		t.Fatalf("get originResponseTimeoutSeconds = %v, want 60", v)
+	}
+
+	// A subsequent PATCH with only tags must keep the stored timeout (60).
+	status, tagsOnly := do(t, ts, http.MethodPatch, profileURL(ts.URL, profile), map[string]any{
+		"tags": map[string]any{"env": "stage"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("patch tags-only status = %d, want 200", status)
+	}
+
+	if v := props(t, tagsOnly)["originResponseTimeoutSeconds"]; v != float64(60) {
+		t.Errorf("tags-only patch reset originResponseTimeoutSeconds to %v, want 60", v)
+	}
+
+	// A PATCH with both tags and timeout updates both.
+	status, both := do(t, ts, http.MethodPatch, profileURL(ts.URL, profile), map[string]any{
+		"tags": map[string]any{"env": "qa"},
+		"properties": map[string]any{
+			"originResponseTimeoutSeconds": 120,
+		},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("patch both status = %d, want 200", status)
+	}
+
+	if v := props(t, both)["originResponseTimeoutSeconds"]; v != float64(120) {
+		t.Errorf("patch both originResponseTimeoutSeconds = %v, want 120", v)
+	}
+
+	bothTags, _ := both["tags"].(map[string]any)
+	if len(bothTags) != 1 || bothTags["env"] != "qa" {
+		t.Errorf("patch both tags = %v, want {env:qa}", bothTags)
+	}
+}
+
 // TestEndpointRoundTrip proves the endpoint hostName is computed and stable, the
 // enabledState default is injected, and an explicit Disabled round-trips.
 func TestEndpointRoundTrip(t *testing.T) {

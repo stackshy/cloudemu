@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
@@ -26,30 +25,6 @@ const hashLen = 12
 
 // jsonNull is the JSON null literal, treated as an absent value.
 const jsonNull = "null"
-
-// errRepositoryNoInstance surfaces a repository create that omits the required
-// `instance` reference as a 400, matching the real API.
-var errRepositoryNoInstance = errors.New("repository must set the instance it is hosted in")
-
-// validateRepository enforces the repository's required `instance` reference:
-// the full resource name of the instance hosting it must be present, matching
-// the real API (a 400 otherwise). The referenced instance is NOT checked for
-// existence. Terraform may pass a project-number-normalized name that would not
-// match a project-id-keyed store, and a false 404 would break an apply that
-// creates the instance and repository in the same plan (see BUILDOUT_BACKLOG.md).
-func validateRepository(fields map[string]json.RawMessage) error {
-	raw, ok := fields["instance"]
-	if !ok || len(raw) == 0 || string(raw) == jsonNull {
-		return errRepositoryNoInstance
-	}
-
-	var instance string
-	if json.Unmarshal(raw, &instance) != nil || instance == "" {
-		return errRepositoryNoInstance
-	}
-
-	return nil
-}
 
 // seedInstance mints the instance's output-only computed blocks once at create,
 // deterministically from its identity, so a GET reports them byte-identically

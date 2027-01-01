@@ -57,7 +57,7 @@ func (m *Mock) CreateSecret(
 			"secret %q is already scheduled for deletion", cfg.Name)
 	}
 
-	spec := &SecretSpec{
+	spec := &driver.OCISecretSpec{
 		VaultID:      vaultID,
 		KeyID:        keyID,
 		Name:         cfg.Name,
@@ -86,7 +86,9 @@ func (m *Mock) DeleteSecret(_ context.Context, name string) error {
 		return err
 	}
 
-	return scheduleSecret(s, m.earliestDeletion(minSecretDeletionDays))
+	_, err = m.scheduleSecretLocked(s.ID, m.earliestDeletion(minSecretDeletionDays))
+
+	return err
 }
 
 // GetSecret retrieves secret metadata by name.
@@ -123,7 +125,8 @@ func (m *Mock) ListSecrets(_ context.Context) ([]driver.SecretInfo, error) {
 	return out, nil
 }
 
-// PutSecretValue writes a new version of a secret and makes it CURRENT.
+// PutSecretValue writes a new version of a secret and makes it CURRENT. The
+// secret's key must be ENABLED.
 func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*driver.SecretVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -133,9 +136,19 @@ func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*dr
 		return nil, err
 	}
 
-	v := m.addVersionLocked(s, value, "", StageCurrent)
+	if _, err := m.requireEnabledKeyLocked(s.KeyID); err != nil {
+		return nil, err
+	}
 
-	return toPortableVersion(v, s.CurrentVersion), nil
+	var out *driver.SecretVersion
+
+	m.secrets.Update(s.ID, func(s *secretData) *secretData {
+		out = toPortableVersion(m.addVersionLocked(s, value, "", StageCurrent), s.CurrentVersion)
+
+		return s
+	})
+
+	return out, nil
 }
 
 // GetSecretValue reads one version of a secret. An empty versionID reads the
@@ -215,16 +228,17 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 	cur, vok := m.vaults.Get(m.defaultVaultID)
 	curKey, kok := m.keys.Get(m.defaultKeyID)
 
-	if vok && kok && cur.LifecycleState == StateActive && curKey.LifecycleState == StateEnabled {
+	if vok && kok && cur.LifecycleState == StateActive && m.keyStateLocked(curKey) == StateEnabled {
 		return m.defaultVaultID, m.defaultKeyID
 	}
 
-	v := m.newVaultLocked(&VaultSpec{DisplayName: defaultVaultName}, VaultTypeDefault)
-	k := m.newKeyLocked(&KeySpec{
+	v := m.newVaultLocked(&driver.OCIVaultSpec{DisplayName: defaultVaultName}, VaultTypeDefault)
+	shape := driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 32}
+	k := m.newKeyLocked(&driver.OCIKeySpec{
 		VaultID:     v.ID,
 		DisplayName: defaultKeyName,
-		Shape:       KeyShape{Algorithm: AlgorithmAES, Length: 32},
-	}, ProtectionModeHSM)
+		Shape:       shape,
+	}, ProtectionModeHSM, newAESKey(shape.Length))
 
 	m.defaultVaultID = v.ID
 	m.defaultKeyID = k.ID
@@ -234,18 +248,18 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 
 // portableSelector turns the portable version identifier into a bundle
 // selector. OCI numbers versions, so a non-numeric identifier cannot name one.
-func portableSelector(versionID string) (BundleSelector, error) {
+func portableSelector(versionID string) (driver.OCIBundleSelector, error) {
 	if versionID == "" {
-		return BundleSelector{}, nil
+		return driver.OCIBundleSelector{}, nil
 	}
 
 	n, err := strconv.ParseInt(versionID, 10, 64)
 	if err != nil {
-		return BundleSelector{}, cerrors.Newf(cerrors.InvalidArgument,
+		return driver.OCIBundleSelector{}, cerrors.Newf(cerrors.InvalidArgument,
 			"version %q is not an OCI secret version number", versionID)
 	}
 
-	return BundleSelector{VersionNumber: &n}, nil
+	return driver.OCIBundleSelector{VersionNumber: &n}, nil
 }
 
 // toPortableInfo projects a secret onto the portable shape. OCI has no ARN or

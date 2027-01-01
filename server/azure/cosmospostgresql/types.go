@@ -27,9 +27,7 @@ const (
 	actionStop    = "stop"
 	actionPromote = "promote"
 
-	resourceCheckName    = "checkNameAvailability"
-	resourceLocations    = "locations"
-	subOperationStatuses = "operationStatuses"
+	resourceCheckName = "checkNameAvailability"
 
 	clusterResourceType = providerName + "/" + resourceType
 )
@@ -241,25 +239,15 @@ func cloneMW(in *cpgdriver.MaintenanceWindow) *maintenanceWindow {
 	}
 }
 
-// nodeFQDN builds a node's fully-qualified domain name, matching the servers
-// sub-resource: <node>.<location>.postgres.cosmos.azure.com.
-func nodeFQDN(node, location string) string {
-	if location == "" {
-		location = "eastus"
-	}
-
-	return node + "." + location + ".postgres.cosmos.azure.com"
-}
-
 // serverNames enumerates the cluster's nodes (coordinator + workers), matching
 // the servers sub-resource in both the set and the FQDN.
 func serverNames(c *cpgdriver.Cluster) []serverNameItem {
 	coord := c.Name + "-c"
-	items := []serverNameItem{{Name: coord, FullyQualifiedDomainName: nodeFQDN(coord, c.Location)}}
+	items := []serverNameItem{{Name: coord, FullyQualifiedDomainName: c.NodeFQDN(coord)}}
 
 	for i := 0; i < c.NodeCount; i++ {
 		w := fmt.Sprintf("%s-w%d", c.Name, i)
-		items = append(items, serverNameItem{Name: w, FullyQualifiedDomainName: nodeFQDN(w, c.Location)})
+		items = append(items, serverNameItem{Name: w, FullyQualifiedDomainName: c.NodeFQDN(w)})
 	}
 
 	return items

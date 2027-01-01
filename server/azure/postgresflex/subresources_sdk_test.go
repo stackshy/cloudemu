@@ -7,6 +7,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func mustCreateServer(t *testing.T, opts *arm.ClientOptions) {
@@ -14,7 +16,7 @@ func mustCreateServer(t *testing.T, opts *arm.ClientOptions) {
 
 	ctx := context.Background()
 
-	servers, err := armpostgresqlflexibleservers.NewServersClient(subID, fakeCred{}, opts)
+	servers, err := armpostgresqlflexibleservers.NewServersClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewServersClient: %v", err)
 	}
@@ -37,7 +39,7 @@ func TestSDKPostgresFlexDatabases(t *testing.T) {
 
 	ctx := context.Background()
 
-	dbs, err := armpostgresqlflexibleservers.NewDatabasesClient(subID, fakeCred{}, opts)
+	dbs, err := armpostgresqlflexibleservers.NewDatabasesClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewDatabasesClient: %v", err)
 	}
@@ -96,7 +98,7 @@ func TestSDKPostgresFlexFirewallRules(t *testing.T) {
 
 	ctx := context.Background()
 
-	fw, err := armpostgresqlflexibleservers.NewFirewallRulesClient(subID, fakeCred{}, opts)
+	fw, err := armpostgresqlflexibleservers.NewFirewallRulesClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewFirewallRulesClient: %v", err)
 	}
@@ -155,7 +157,7 @@ func TestSDKPostgresFlexConfigurations(t *testing.T) {
 
 	ctx := context.Background()
 
-	conf, err := armpostgresqlflexibleservers.NewConfigurationsClient(subID, fakeCred{}, opts)
+	conf, err := armpostgresqlflexibleservers.NewConfigurationsClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewConfigurationsClient: %v", err)
 	}

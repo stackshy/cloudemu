@@ -15,10 +15,10 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-func (f *fixture) attach(t *testing.T, volumeID, instanceID string, shareable bool) *ocicompute.VolumeAttachment {
+func (f *fixture) attach(t *testing.T, volumeID, instanceID string, shareable bool) *driver.OCIVolumeAttachment {
 	t.Helper()
 
-	att, err := f.compute.AttachVolumeToInstance(f.ctx, ocicompute.VolumeAttachment{
+	att, err := f.compute.AttachVolumeToInstance(f.ctx, driver.OCIVolumeAttachment{
 		InstanceID: instanceID, VolumeID: volumeID, IsShareable: shareable,
 	})
 	require.NoError(t, err)
@@ -58,7 +58,7 @@ func TestSharedVolumeAttachRules(t *testing.T) {
 	shared := f.volume(t, 50)
 	f.attach(t, shared, a.ID, true)
 
-	for name, tc := range map[string]ocicompute.VolumeAttachment{
+	for name, tc := range map[string]driver.OCIVolumeAttachment{
 		"shareable onto an exclusive attachment": {InstanceID: b.ID, VolumeID: exclusive, IsShareable: true},
 		"exclusive onto a shared volume":         {InstanceID: b.ID, VolumeID: shared},
 		"same instance twice":                    {InstanceID: a.ID, VolumeID: shared, IsShareable: true},
@@ -102,7 +102,7 @@ func TestAttachAcrossAvailabilityDomainsIsRefused(t *testing.T) {
 	vol, err := f.compute.CreateVolume(f.ctx, driver.VolumeConfig{Size: 50, AvailabilityZone: "cloudemu:US-ASHBURN-1-AD-2"})
 	require.NoError(t, err)
 
-	_, err = f.compute.AttachVolumeToInstance(f.ctx, ocicompute.VolumeAttachment{InstanceID: inst.ID, VolumeID: vol.ID})
+	_, err = f.compute.AttachVolumeToInstance(f.ctx, driver.OCIVolumeAttachment{InstanceID: inst.ID, VolumeID: vol.ID})
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }
 
@@ -110,7 +110,7 @@ func TestISCSIAttachmentCarriesItsTarget(t *testing.T) {
 	f := newFixture(t)
 	inst := f.launch(t)
 
-	att, err := f.compute.AttachVolumeToInstance(f.ctx, ocicompute.VolumeAttachment{
+	att, err := f.compute.AttachVolumeToInstance(f.ctx, driver.OCIVolumeAttachment{
 		InstanceID: inst.ID, VolumeID: f.volume(t, 50), AttachmentType: ocicompute.AttachmentISCSI,
 	})
 	require.NoError(t, err)
@@ -139,12 +139,12 @@ func TestUpdateVolumeBounds(t *testing.T) {
 		"vpus off a step": {0, 35},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := f.compute.UpdateBlockVolume(f.ctx, vol, ocicompute.Update{}, tc.size, tc.vpus)
+			_, err := f.compute.UpdateBlockVolume(f.ctx, vol, driver.OCIUpdate{}, tc.size, tc.vpus)
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 		})
 	}
 
-	got, err := f.compute.UpdateBlockVolume(f.ctx, vol, ocicompute.Update{}, 32768, 120)
+	got, err := f.compute.UpdateBlockVolume(f.ctx, vol, driver.OCIUpdate{}, 32768, 120)
 	require.NoError(t, err)
 	assert.Equal(t, 32768, got.Size)
 	assert.Equal(t, 120, got.IOPS)
@@ -153,17 +153,17 @@ func TestUpdateVolumeBounds(t *testing.T) {
 func TestUpdatesReplaceFreeformTags(t *testing.T) {
 	f := newFixture(t)
 	inst := f.launch(t)
-	upd := ocicompute.Update{Tags: map[string]string{"b": "2"}}
+	upd := driver.OCIUpdate{Tags: map[string]string{"b": "2"}}
 	want := map[string]string{"b": "2"}
 
 	vol, err := f.compute.CreateVolume(f.ctx, driver.VolumeConfig{
-		Size: 50, Tags: map[string]string{"a": "1", ocicompute.TagDisplayName: "data"},
+		Size: 50, Tags: map[string]string{"a": "1", driver.OCITagDisplayName: "data"},
 	})
 	require.NoError(t, err)
 
 	updated, err := f.compute.UpdateBlockVolume(f.ctx, vol.ID, upd, 0, 0)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"b": "2", ocicompute.TagDisplayName: "data"}, updated.Tags,
+	assert.Equal(t, map[string]string{"b": "2", driver.OCITagDisplayName: "data"}, updated.Tags,
 		"the internal display name survives a tag replace")
 
 	img, err := f.compute.CreateImage(f.ctx, driver.ImageConfig{
@@ -175,7 +175,7 @@ func TestUpdatesReplaceFreeformTags(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, gotImage.Tags)
 
-	group, err := f.compute.CreateVolumeGroup(f.ctx, ocicompute.VolumeGroup{
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{
 		VolumeIDs: []string{vol.ID}, Tags: map[string]string{"a": "1"},
 	})
 	require.NoError(t, err)
@@ -184,7 +184,7 @@ func TestUpdatesReplaceFreeformTags(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, gotGroup.Tags)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image,
 	}, map[string]string{"a": "1"})
 	require.NoError(t, err)
@@ -193,7 +193,7 @@ func TestUpdatesReplaceFreeformTags(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, gotCfg.Tags)
 
-	kept, err := f.compute.UpdateInstanceConfiguration(f.ctx, cfg.ID, ocicompute.Update{DisplayName: ptr("tpl2")})
+	kept, err := f.compute.UpdateInstanceConfiguration(f.ctx, cfg.ID, driver.OCIUpdate{DisplayName: ptr("tpl2")})
 	require.NoError(t, err)
 	assert.Equal(t, want, kept.Tags, "an update naming no tags leaves them alone")
 }
@@ -203,10 +203,10 @@ func TestLaunchSizesTheBootVolume(t *testing.T) {
 
 	out, err := f.compute.RunInstances(f.ctx, driver.InstanceConfig{
 		ImageID: f.image, InstanceType: shape,
-		Tags: map[string]string{ocicompute.TagBootVolumeSizeInGBs: "100"},
+		Tags: map[string]string{driver.OCITagBootVolumeSizeInGBs: "100"},
 	}, 1)
 	require.NoError(t, err)
-	assert.NotContains(t, out[0].Tags, ocicompute.TagBootVolumeSizeInGBs, "the size is not kept on the instance")
+	assert.NotContains(t, out[0].Tags, driver.OCITagBootVolumeSizeInGBs, "the size is not kept on the instance")
 
 	bv, err := f.compute.GetBootVolume(f.ctx, f.bootVolumeOf(t, out[0].ID))
 	require.NoError(t, err)
@@ -215,7 +215,7 @@ func TestLaunchSizesTheBootVolume(t *testing.T) {
 	for _, size := range []string{"10", "40000", "big"} {
 		_, err := f.compute.RunInstances(f.ctx, driver.InstanceConfig{
 			ImageID: f.image, InstanceType: shape,
-			Tags: map[string]string{ocicompute.TagBootVolumeSizeInGBs: size},
+			Tags: map[string]string{driver.OCITagBootVolumeSizeInGBs: size},
 		}, 1)
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "size %s", size)
 	}

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
@@ -29,23 +30,23 @@ type policySpec struct {
 	name, plural string
 	// arnPrefix is the resource part of the policy ARN.
 	arnPrefix string
-	// canon validates a config body and renders it as stored.
-	canon func(body []byte) (*cfdriver.PolicyInput, error)
-	api   func(cf cfdriver.CloudFront) policyAPI
+	// decode reads a config body.
+	decode func(body []byte) (*cfdriver.PolicyInput, error)
+	api    func(cf cfdriver.CloudFront) policyAPI
 }
 
 //nolint:gochecknoglobals // static lookup table
 var policySpecs = []policySpec{
 	{
 		seg: "cache-policy", name: "CachePolicy", plural: "CachePolicies", arnPrefix: "cache-policy/",
-		canon: canonCachePolicy,
+		decode: decodeCachePolicy,
 		api: func(cf cfdriver.CloudFront) policyAPI {
 			return policyAPI{cf.CreateCachePolicy, cf.GetCachePolicy, cf.UpdateCachePolicy, cf.DeleteCachePolicy, cf.ListCachePolicies}
 		},
 	},
 	{
 		seg: "origin-request-policy", name: "OriginRequestPolicy", plural: "OriginRequestPolicies",
-		arnPrefix: "origin-request-policy/", canon: canonOriginRequestPolicy,
+		arnPrefix: "origin-request-policy/", decode: decodeOriginRequestPolicy,
 		api: func(cf cfdriver.CloudFront) policyAPI {
 			return policyAPI{
 				cf.CreateOriginRequestPolicy, cf.GetOriginRequestPolicy, cf.UpdateOriginRequestPolicy,
@@ -55,7 +56,7 @@ var policySpecs = []policySpec{
 	},
 	{
 		seg: "response-headers-policy", name: "ResponseHeadersPolicy", plural: "ResponseHeadersPolicies",
-		arnPrefix: "response-headers-policy/", canon: canonResponseHeadersPolicy,
+		arnPrefix: "response-headers-policy/", decode: decodeResponseHeadersPolicy,
 		api: func(cf cfdriver.CloudFront) policyAPI {
 			return policyAPI{
 				cf.CreateResponseHeadersPolicy, cf.GetResponseHeadersPolicy, cf.UpdateResponseHeadersPolicy,
@@ -240,15 +241,15 @@ func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, op opID, i
 	return true
 }
 
-// readConfig reads the request body and validates it as the policy's config.
+// readConfig reads the request body as the policy's config.
 func readConfig(w http.ResponseWriter, r *http.Request, s *policySpec) (*cfdriver.PolicyInput, bool) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeErr(w, errMalformedXML)
+		writeErr(w, cfdriver.ErrMalformedXML)
 		return nil, false
 	}
 
-	in, err := s.canon(body)
+	in, err := s.decode(body)
 	if err != nil {
 		writeErr(w, err)
 		return nil, false
@@ -332,11 +333,11 @@ func (*Handler) listPolicies(w http.ResponseWriter, r *http.Request, s *policySp
 	if v := q.Get("MaxItems"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "InvalidArgument", "MaxItems must be an integer")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "MaxItems must be an integer"))
 			return
 		}
 
-		maxItems = n
+		maxItems = min(n, listMaxItems)
 	}
 
 	items, next, err := api.list(r.Context(), q.Get("Type"), q.Get("Marker"), maxItems)
@@ -356,11 +357,11 @@ func (*Handler) listPolicies(w http.ResponseWriter, r *http.Request, s *policySp
 	if len(items) > 0 {
 		inner, mErr := marshalSummaries(s, items)
 		if mErr != nil {
-			writeError(w, http.StatusInternalServerError, "InternalFailure", mErr.Error())
+			writeErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
-		resp.Items = &rawElem{XMLName: xml.Name{Local: "Items"}, Inner: inner}
+		resp.Items = &rawElem{XMLName: xml.Name{Local: itemsElem}, Inner: inner}
 	}
 
 	wire.WriteXML(w, http.StatusOK, resp)
