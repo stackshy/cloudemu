@@ -1,7 +1,6 @@
 package postgresflex
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -106,16 +105,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	// Older states hold servers without an HA mode, a replication role or a
-	// network setting. Every server of theirs is a primary.
+	// Older states hold servers without an HA mode.
 	for _, id := range m.instances.Keys() {
 		m.instances.Update(id, func(inst rdsdriver.Instance) rdsdriver.Instance {
 			inst.HighAvailabilityMode = rdsdriver.HAModeOr(inst.HighAvailabilityMode, inst.MultiAZ)
-			inst.PublicNetworkAccess = cmp.Or(inst.PublicNetworkAccess, publicNetworkEnabled)
-
-			if inst.ReplicationRole == "" {
-				inst.ReplicationRole, inst.ReplicaCapacity = rolePrimary, maxReplicas
-			}
 
 			return inst
 		})

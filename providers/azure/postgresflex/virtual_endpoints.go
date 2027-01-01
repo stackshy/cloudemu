@@ -2,7 +2,6 @@ package postgresflex
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -47,7 +46,7 @@ func (m *Mock) SetVirtualEndpoint(
 ) (*rdsdriver.VirtualEndpoint, error) {
 	valid, _ := regexp.MatchString(`^[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9]$`, cfg.Name)
 	if !valid || len(cfg.Name) < minNameLength || len(cfg.Name) > maxNameLength {
-		return nil, invalidEndpoint("virtual endpoint name %q is invalid: it must have 3 to 63 letters, digits or "+
+		return nil, invalidParameter("virtual endpoint name %q is invalid: it must have 3 to 63 letters, digits or "+
 			"hyphens, and start and end with a letter or digit", cfg.Name)
 	}
 
@@ -59,7 +58,7 @@ func (m *Mock) SetVirtualEndpoint(
 	}
 
 	if inst, _ := m.instances.Get(cfg.Server); inst.ReadReplicaSource != "" {
-		return nil, invalidEndpoint("server %q is a read replica: virtual endpoints belong to the primary server", cfg.Server)
+		return nil, invalidParameter("server %q is a read replica: virtual endpoints belong to the primary server", cfg.Server)
 	}
 
 	if err := m.endpointTakenLocked(&cfg); err != nil {
@@ -119,7 +118,7 @@ func (m *Mock) UpdateVirtualEndpoint(
 // write lock.
 func (m *Mock) storeEndpointLocked(cfg *rdsdriver.VirtualEndpointConfig) (*rdsdriver.VirtualEndpoint, error) {
 	if !strings.EqualFold(cfg.EndpointType, endpointReadWrite) {
-		return nil, invalidEndpoint("endpointType %q is invalid: it must be %s", cfg.EndpointType, endpointReadWrite)
+		return nil, invalidParameter("endpointType %q is invalid: it must be %s", cfg.EndpointType, endpointReadWrite)
 	}
 
 	members := []string{cfg.Server}
@@ -130,14 +129,14 @@ func (m *Mock) storeEndpointLocked(cfg *rdsdriver.VirtualEndpointConfig) (*rdsdr
 		}
 
 		if member, ok := m.instances.Get(name); !ok || member.ReadReplicaSource != cfg.Server {
-			return nil, invalidEndpoint("member %q is not server %q or one of its read replicas", name, cfg.Server)
+			return nil, invalidParameter("member %q is not server %q or one of its read replicas", name, cfg.Server)
 		}
 
 		members = append(members, name)
 	}
 
 	if len(members) > 2 { //nolint:mnd // the primary and one read target
-		return nil, invalidEndpoint("a virtual endpoint can point to one read target, got %d", len(members)-1)
+		return nil, invalidParameter("a virtual endpoint can point to one read target, got %d", len(members)-1)
 	}
 
 	e := rdsdriver.VirtualEndpoint{
@@ -149,14 +148,6 @@ func (m *Mock) storeEndpointLocked(cfg *rdsdriver.VirtualEndpointConfig) (*rdsdr
 	m.virtualEndpoints.Set(endpointKey(cfg.Server, cfg.Name), e)
 
 	return cloneEndpoint(&e), nil
-}
-
-func invalidRequest(format string, args ...any) error {
-	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
-}
-
-func invalidEndpoint(format string, args ...any) error {
-	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
 }
 
 func endpointNotFound(server, name string) error {
@@ -235,7 +226,7 @@ func (m *Mock) CheckServerName(
 	_ context.Context, name, resourceType string,
 ) (*rdsdriver.NameAvailability, error) {
 	if !strings.EqualFold(resourceType, armProvider+"/"+armResourceType) {
-		return nil, invalidRequest("type must be %s/%s", armProvider, armResourceType)
+		return nil, invalidParameter("type must be %s/%s", armProvider, armResourceType)
 	}
 
 	if !validServerName(name) {

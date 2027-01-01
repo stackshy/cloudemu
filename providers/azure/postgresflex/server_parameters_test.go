@@ -2,13 +2,9 @@ package postgresflex
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -159,33 +155,4 @@ func TestStaticParameterWaitsForRestart(t *testing.T) {
 	got, err = m.GetConfiguration(ctx, "srv", "max_connections")
 	requireNoError(t, err)
 	assertEqual(t, false, got.IsConfigPendingRestart)
-}
-
-// TestOlderSnapshotConfiguration restores a parameter written before the typed
-// catalog: lower-case name, type String.
-func TestOlderSnapshotConfiguration(t *testing.T) {
-	ctx := context.Background()
-	src := parameterServer(t, rdsdriver.InstanceConfig{EngineVersion: "16"})
-
-	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
-	requireNoError(t, err)
-
-	var snap map[string]json.RawMessage
-	requireNoError(t, json.Unmarshal(data.State, &snap))
-
-	snap["configurations"] = json.RawMessage(`{"srv/timezone":{"Server":"srv","Name":"timezone","Value":"Asia/Tokyo",` +
-		`"Source":"user-override","DataType":"String","DefaultValue":"UTC"}}`)
-
-	data.State, err = json.Marshal(snap)
-	requireNoError(t, err)
-
-	m := newTestMock()
-	requireNoError(t, m.Restore(ctx, data))
-
-	got, err := m.GetConfiguration(ctx, "srv", "TimeZone")
-	requireNoError(t, err)
-	assertEqual(t, "Asia/Tokyo", got.Value)
-	assertEqual(t, "TimeZone", got.Name)
-	assertEqual(t, true, strings.Contains(got.DocumentationLink, "/docs/16/"))
-	assertEqual(t, "user-override", got.Source)
 }

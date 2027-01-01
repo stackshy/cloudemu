@@ -1,12 +1,19 @@
 package postgresflex
 
 import (
+	"fmt"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // reasonInvalidParameterValue is the ARM error code of a value outside its enum.
 const reasonInvalidParameterValue = "InvalidParameterValue"
+
+// invalidParameter refuses a value of a request.
+func invalidParameter(format string, args ...any) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
+}
 
 // invalidServerName refuses a new server whose name is not a DNS label.
 func invalidServerName() error {

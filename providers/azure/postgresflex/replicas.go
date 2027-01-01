@@ -3,7 +3,6 @@ package postgresflex
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -31,10 +30,6 @@ const (
 
 var _ rdsdriver.ReplicaPromotion = (*Mock)(nil)
 
-func invalidReplica(format string, args ...any) error {
-	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
-}
-
 // replicasLocked returns the servers that replicate from source. The caller
 // holds the lock.
 func (m *Mock) replicasLocked(source string) []string {
@@ -59,11 +54,11 @@ func (m *Mock) replicaSourceLocked(cfg *rdsdriver.InstanceConfig) (*rdsdriver.In
 	}
 
 	if strings.EqualFold(source.SKUTier, tierBurstable) || strings.EqualFold(cfg.SKUTier, tierBurstable) {
-		return nil, invalidReplica("read replicas are not supported on the Burstable compute tier")
+		return nil, invalidParameter("read replicas are not supported on the Burstable compute tier")
 	}
 
 	if len(m.replicasLocked(source.ID)) >= maxReplicas {
-		return nil, invalidReplica("server %q already has %d read replicas, the maximum", source.ID, maxReplicas)
+		return nil, invalidParameter("server %q already has %d read replicas, the maximum", source.ID, maxReplicas)
 	}
 
 	return &source, m.checkCascadeLocked(&source)
@@ -77,11 +72,11 @@ func (m *Mock) checkCascadeLocked(source *rdsdriver.Instance) error {
 	}
 
 	if major, _ := parametersFor(source); major < minCascadeVersion {
-		return invalidReplica("a replica of a replica needs PostgreSQL %d or later", minCascadeVersion)
+		return invalidParameter("a replica of a replica needs PostgreSQL %d or later", minCascadeVersion)
 	}
 
 	if parent, ok := m.instances.Get(source.ReadReplicaSource); ok && parent.ReadReplicaSource != "" {
-		return invalidReplica("server %q is a second-level replica and cannot have replicas", source.ID)
+		return invalidParameter("server %q is a second-level replica and cannot have replicas", source.ID)
 	}
 
 	return nil
@@ -193,7 +188,7 @@ func checkModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 	}
 
 	if input.MasterUserPassword != "" && replica {
-		return invalidReplica("the administrator password of the read replica %q cannot be changed: "+
+		return invalidParameter("the administrator password of the read replica %q cannot be changed: "+
 			"promote it first, then change the password in a second request", inst.ID)
 	}
 
@@ -212,7 +207,7 @@ func resolveReplicaSource(cfg *rdsdriver.InstanceConfig) error {
 	if len(parts) != serverIDParts || !strings.EqualFold(parts[0], "subscriptions") ||
 		!strings.EqualFold(parts[2], "resourceGroups") || !strings.EqualFold(parts[5], armProvider) ||
 		!strings.EqualFold(parts[6], "flexibleServers") || parts[3] == "" || parts[serverIDParts-1] == "" {
-		return invalidReplica("sourceServerResourceId %q is not the resource id of a flexible server.", id)
+		return invalidParameter("sourceServerResourceId %q is not the resource id of a flexible server.", id)
 	}
 
 	cfg.ReadReplicaSource = parts[serverIDParts-1]
