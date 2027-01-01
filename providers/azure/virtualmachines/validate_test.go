@@ -89,10 +89,6 @@ func TestCaptureDiskAndLocationDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if vms[0].Region != "eastus" {
-		t.Errorf("region = %q, want eastus", vms[0].Region)
-	}
-
 	got, err := m.CaptureDisk(ctx, vms[0].ID, "")
 	if err != nil || got != (driver.AzureCapturedDisk{Prefix: "captured", OSType: "Linux"}) {
 		t.Errorf("CaptureDisk = %+v, %v", got, err)

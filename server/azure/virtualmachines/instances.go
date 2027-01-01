@@ -1338,6 +1338,7 @@ func (h *Handler) buildVMResponse(
 	ctx context.Context, inst *computedriver.Instance, rp azurearm.ResourcePath, req vmRequest, provisioningState string,
 ) vmResponse {
 	resp := toVMResponse(inst, rp, req, provisioningState)
+	resp.Location = computedriver.ResourceLocationOf(h.compute, resp.Location)
 
 	if disks := h.attachedDataDisks(ctx, rp, inst.ID); len(disks) > 0 {
 		if resp.Properties.StorageProfile == nil {
