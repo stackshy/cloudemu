@@ -1,6 +1,8 @@
 package s3
 
 import (
+	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -142,6 +144,15 @@ func (h *Handler) putBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
+		return
+	}
+
+	// A bucket policy is a JSON object. S3 refuses anything else with
+	// MalformedPolicy and leaves the stored policy as it was.
+	if sub == subPolicy && !isPolicyDocument(body) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedPolicy",
+			"Policies must be valid JSON and the first byte must be '{'"))
+
 		return
 	}
 
@@ -376,4 +387,15 @@ func defaultEncryptionConfig() serverSideEncryptionConfigXML {
 			BucketKeyEnabled: false,
 		}},
 	}
+}
+
+// isPolicyDocument reports whether body is a JSON object, the only shape a
+// bucket policy document has.
+func isPolicyDocument(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return false
+	}
+
+	return json.Valid(trimmed)
 }

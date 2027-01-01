@@ -327,3 +327,44 @@ func TestSDKBucketWebsiteRoundTrip(t *testing.T) {
 		t.Fatalf("GetBucketWebsite after delete: want NoSuchWebsiteConfiguration, got %v", err)
 	}
 }
+
+// TestSDKBucketPolicyRefusesMalformedJSON covers PutBucketPolicy with a body
+// that is not a JSON policy: S3 answers MalformedPolicy (400) and the stored
+// policy is left as it was, instead of storing whatever text arrived.
+func TestSDKBucketPolicyRefusesMalformedJSON(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+
+	const bucket = "policy-malformed-bucket"
+	mustCreateBucket(t, client, bucket)
+
+	stored := `{"Version":"2012-10-17","Statement":[]}`
+	if _, err := client.PutBucketPolicy(ctx, &awss3.PutBucketPolicyInput{
+		Bucket: aws.String(bucket), Policy: aws.String(stored),
+	}); err != nil {
+		t.Fatalf("PutBucketPolicy with a valid policy: %v", err)
+	}
+
+	for _, bad := range []string{"this is not json", `["not","an","object"]`} {
+		_, err := client.PutBucketPolicy(ctx, &awss3.PutBucketPolicyInput{
+			Bucket: aws.String(bucket), Policy: aws.String(bad),
+		})
+		if err == nil {
+			t.Fatalf("PutBucketPolicy(%q): expected MalformedPolicy, got nil", bad)
+		}
+
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "MalformedPolicy" {
+			t.Fatalf("PutBucketPolicy(%q) error = %v, want MalformedPolicy", bad, err)
+		}
+	}
+
+	got, err := client.GetBucketPolicy(ctx, &awss3.GetBucketPolicyInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("GetBucketPolicy after a refused put: %v", err)
+	}
+
+	if aws.ToString(got.Policy) != stored {
+		t.Fatalf("stored policy changed by a refused put:\n got %q\nwant %q", aws.ToString(got.Policy), stored)
+	}
+}
