@@ -24,6 +24,9 @@ const (
 // sixth field and itself may contain slashes.
 const arnParts = 6
 
+// arnEKS is the service field of an EKS ARN.
+const arnEKS = "eks"
+
 // The positions of the service, region and account fields of an ARN.
 const (
 	arnService      = 2
@@ -58,7 +61,7 @@ func parseResourceRef(arn string) (kind arnKind, key string, err error) {
 
 	if isARN {
 		fields := strings.SplitN(arn, ":", arnParts)
-		if len(fields) != arnParts || fields[arnService] != "eks" {
+		if len(fields) != arnParts || fields[arnService] != arnEKS {
 			return arnCluster, "", cerrors.NewReasonf(cerrors.InvalidArgument, eksdriver.ReasonBadRequest, "Invalid ARN: %s", arn)
 		}
 
