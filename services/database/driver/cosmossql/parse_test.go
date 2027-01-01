@@ -164,3 +164,174 @@ func TestParseGuardedNot(t *testing.T) {
 	got, _ = expr.Eval(s.Where, map[string]any{"x": float64(1)})
 	assert.False(t, got, "NOT IS_DEFINED excludes a present field")
 }
+
+func TestEvalIssue2508Queries(t *testing.T) {
+	items := []map[string]any{
+		{"id": "1", "pk": "a", "name": "Bob", "n": float64(5), "tags": []any{"x"}},
+	}
+
+	cases := []struct {
+		query string
+		want  []any
+	}{
+		{"SELECT c.pk, COUNT(1) AS cnt FROM c GROUP BY c.pk", []any{map[string]any{"pk": "a", "cnt": float64(1)}}},
+		{"SELECT VALUE t FROM c JOIN t IN c.tags", []any{"x"}},
+		{"SELECT c.id FROM c WHERE EXISTS(SELECT VALUE t FROM t IN c.tags WHERE t='x')", []any{map[string]any{"id": "1"}}},
+		{"SELECT c.n * 2 AS d FROM c", []any{map[string]any{"d": float64(10)}}},
+		{"SELECT VALUE {'a':c.id} FROM c", []any{map[string]any{"a": "1"}}},
+		{"SELECT c.id FROM c WHERE c.name LIKE 'B%'", []any{map[string]any{"id": "1"}}},
+		{"SELECT COUNT(1) AS a, SUM(c.n) AS b FROM c", []any{map[string]any{"a": float64(1), "b": float64(5)}}},
+		{"SELECT VALUE ARRAY_LENGTH(c.tags) FROM c", []any{float64(1)}},
+		{"SELECT VALUE CONCAT(c.name,'!') FROM c", []any{"Bob!"}},
+		{"SELECT c.id FROM c WHERE ARRAY_CONTAINS([5,7], c.n)", []any{map[string]any{"id": "1"}}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.query, func(t *testing.T) {
+			stmt, err := Parse(tc.query, nil)
+			require.NoError(t, err)
+
+			got, err := stmt.Eval(items)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestEvalGroupByAndAggregates(t *testing.T) {
+	items := []map[string]any{
+		{"id": "1", "pk": "a", "sub": "x", "n": float64(2)},
+		{"id": "2", "pk": "a", "sub": "x", "n": float64(8)},
+		{"id": "3", "pk": "b", "sub": "y", "n": float64(5)},
+		{"id": "4", "pk": "b", "sub": "y"},
+	}
+
+	stmt, err := Parse(
+		"SELECT c.pk, COUNT(1) AS cnt, COUNT(c.n) AS definedN, SUM(c.n) AS s, AVG(c.n) AS av, MIN(c.n) AS lo, MAX(c.n) AS hi "+
+			"FROM c GROUP BY c.pk ORDER BY c.pk DESC", nil)
+	require.NoError(t, err)
+	assert.False(t, stmt.PagesByDocument())
+
+	got, err := stmt.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{
+		map[string]any{"pk": "b", "cnt": float64(2), "definedN": float64(1), "s": float64(5), "av": float64(5), "lo": float64(5), "hi": float64(5)},
+		map[string]any{"pk": "a", "cnt": float64(2), "definedN": float64(2), "s": float64(10), "av": float64(5), "lo": float64(2), "hi": float64(8)},
+	}, got)
+
+	// Empty set: GROUP BY returns no rows; COUNT+SUM returns COUNT=0 without SUM; SUM alone returns no rows.
+	emptyRes, err := stmt.Eval(nil)
+	require.NoError(t, err)
+	assert.Empty(t, emptyRes)
+
+	s2, err := Parse("SELECT COUNT(1) AS a, SUM(c.n) AS b FROM c", nil)
+	require.NoError(t, err)
+	got2, err := s2.Eval(nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"a": float64(0)}}, got2)
+
+	s3, err := Parse("SELECT SUM(c.n) AS b FROM c", nil)
+	require.NoError(t, err)
+	got3, err := s3.Eval(nil)
+	require.NoError(t, err)
+	assert.Empty(t, got3)
+
+	// Unnamed multiple aggregates assign $1, $2.
+	s4, err := Parse("SELECT COUNT(1), SUM(c.n * 2) FROM c", nil)
+	require.NoError(t, err)
+	got4, err := s4.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"$1": float64(4), "$2": float64(30)}}, got4)
+
+	// Invalid aggregate combinations fail to parse.
+	_, err = Parse("SELECT * FROM c GROUP BY c.pk", nil)
+	assert.Error(t, err)
+	_, err = Parse("SELECT c.pk, COUNT(1) FROM c", nil)
+	assert.Error(t, err)
+}
+
+func TestEvalJoinsExistsLikeAndArithmetic(t *testing.T) {
+	items := []map[string]any{
+		{"id": "1", "name": "Bob", "n": float64(5), "tags": []any{"x", "y"}, "groups": []any{map[string]any{"items": []any{"i1"}}}},
+		{"id": "2", "name": "Alice_1%", "n": float64(10), "tags": []any{"z"}, "groups": []any{}},
+		{"id": "3", "n": float64(0)},
+	}
+
+	// Chained JOIN.
+	s, err := Parse("SELECT c.id, it FROM c JOIN g IN c.groups JOIN it IN g.items", nil)
+	require.NoError(t, err)
+	got, err := s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"id": "1", "it": "i1"}}, got)
+
+	// NOT EXISTS.
+	s, err = Parse("SELECT VALUE c.id FROM c WHERE NOT EXISTS(SELECT VALUE t FROM t IN c.tags WHERE t = 'x')", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{"2", "3"}, got)
+
+	// LIKE with %, _, [...], [^...], ESCAPE, and undefined/non-string exclusion on NOT LIKE.
+	likeCases := []struct {
+		query string
+		want  []any
+	}{
+		{"SELECT VALUE c.id FROM c WHERE c.name LIKE 'B_b'", []any{"1"}},
+		{"SELECT VALUE c.id FROM c WHERE c.name LIKE '[A-B]%'", []any{"1", "2"}},
+		{"SELECT VALUE c.id FROM c WHERE c.name LIKE '[^B]%'", []any{"2"}},
+		{"SELECT VALUE c.id FROM c WHERE c.name LIKE 'Alice!_1!%' ESCAPE '!'", []any{"2"}},
+		{"SELECT VALUE c.id FROM c WHERE c.name NOT LIKE 'B%'", []any{"2"}},
+	}
+
+	for _, tc := range likeCases {
+		st, perr := Parse(tc.query, nil)
+		require.NoError(t, perr, tc.query)
+
+		res, eerr := st.Eval(items)
+		require.NoError(t, eerr, tc.query)
+		assert.Equal(t, tc.want, res, tc.query)
+	}
+
+	// Arithmetic, unary minus, no-space subtraction, precedence, parentheses, div-by-zero undefined.
+	s, err = Parse("SELECT (c.n-1)*2 AS calc, 10 / c.n AS div FROM c WHERE c.n > -1 AND c.id IN ('1', '3')", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{
+		map[string]any{"calc": float64(8), "div": float64(2)},
+		map[string]any{"calc": float64(-2)},
+	}, got)
+
+	// Literal object omits undefined fields; ARRAY_CONTAINS supports partial match.
+	s, err = Parse("SELECT VALUE {'a': c.name, 'b': c.missing, 'c': [1, c.n]} FROM c WHERE c.id = '3'", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"c": []any{float64(1), float64(0)}}}, got)
+
+	s, err = Parse("SELECT VALUE ARRAY_CONTAINS(c.groups, {'items': ['i1']}, true) FROM c WHERE c.id = '1'", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{true}, got)
+
+	// Invalid CONCAT arity and unknown function fail.
+	_, err = Parse("SELECT VALUE CONCAT('onlyone') FROM c", nil)
+	assert.Error(t, err)
+	_, err = Parse("SELECT VALUE UNKNOWN_FN(c.n) FROM c", nil)
+	assert.Error(t, err)
+}
+
+func TestEvalLikeUnicodeAndBadEscape(t *testing.T) {
+	items := []map[string]any{{"id": "1", "s": "café"}}
+	st, err := Parse("SELECT VALUE c.id FROM c WHERE c.s LIKE 'caf_'", nil)
+	require.NoError(t, err)
+	got, err := st.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{"1"}, got)
+
+	bad, err := Parse("SELECT VALUE c.id FROM c WHERE c.s LIKE 'caf%' ESCAPE 'ab'", nil)
+	require.NoError(t, err)
+	_, err = bad.Eval(items)
+	assert.Error(t, err)
+}

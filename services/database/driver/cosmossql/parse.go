@@ -7,6 +7,22 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
+const (
+	opAnd       = "AND"
+	opOr        = "OR"
+	opNot       = "NOT"
+	opBangEqual = "!="
+	opNotEqual  = "<>"
+	opLessEq    = "<="
+	opGreaterEq = ">="
+
+	aggCount = "COUNT"
+	aggSum   = "SUM"
+	aggAvg   = "AVG"
+	aggMin   = "MIN"
+	aggMax   = "MAX"
+)
+
 // Parse parses a Cosmos SQL query. params resolves @name placeholders (already
 // native values). It returns a cerrors.InvalidArgument error on malformed or
 // unsupported input.
@@ -39,8 +55,18 @@ type parser struct {
 
 func (p *parser) peek() token { return p.toks[p.pos] }
 
+func (p *parser) peekAt(offset int) token {
+	idx := p.pos + offset
+	if idx >= len(p.toks) {
+		return token{kind: tEOF}
+	}
+
+	return p.toks[idx]
+}
+
 func (p *parser) next() token {
 	t := p.toks[p.pos]
+
 	if p.pos < len(p.toks)-1 {
 		p.pos++
 	}
@@ -51,6 +77,11 @@ func (p *parser) next() token {
 // keyword reports whether the current token is the identifier kw (case-insensitive).
 func (p *parser) keyword(kw string) bool {
 	t := p.peek()
+	return t.kind == tIdent && strings.EqualFold(t.text, kw)
+}
+
+func (p *parser) keywordAt(offset int, kw string) bool {
+	t := p.peekAt(offset)
 	return t.kind == tIdent && strings.EqualFold(t.text, kw)
 }
 
@@ -96,28 +127,66 @@ func (p *parser) parseStatement() (*Statement, error) {
 		return nil, err
 	}
 
-	if aerr := p.parseFrom(); aerr != nil {
-		return nil, aerr
+	if ferr := p.parseFromAndJoins(stmt); ferr != nil {
+		return nil, ferr
 	}
 
-	if werr := p.parseTail(stmt); werr != nil {
-		return nil, werr
+	savedAlias := p.alias
+	p.alias = stmt.From.Alias
+
+	defer func() { p.alias = savedAlias }()
+
+	if terr := p.parseTail(stmt); terr != nil {
+		return nil, terr
 	}
 
-	stmt.Proj = p.stripProjection(proj)
+	stmt.Proj = proj
+
+	if verr := validateAndFinalize(stmt); verr != nil {
+		return nil, verr
+	}
+
+	p.stripProjection(&stmt.Proj)
 
 	return stmt, nil
 }
 
-// parseTail parses the optional WHERE, ORDER BY and OFFSET/LIMIT clauses.
+func (p *parser) parseFromAndJoins(stmt *Statement) error {
+	from, err := p.parseFrom()
+	if err != nil {
+		return err
+	}
+
+	stmt.From = from
+
+	for p.accept("JOIN") {
+		j, jerr := p.parseJoin()
+		if jerr != nil {
+			return jerr
+		}
+
+		stmt.Joins = append(stmt.Joins, j)
+	}
+
+	return nil
+}
+
+// parseTail parses the optional WHERE, GROUP BY, ORDER BY, and OFFSET/LIMIT clauses.
 func (p *parser) parseTail(stmt *Statement) error {
 	if p.accept("WHERE") {
-		node, err := p.parsePredicate()
+		pred, err := p.parsePredicate()
 		if err != nil {
 			return err
 		}
 
-		stmt.Where = node
+		stmt.WhereExpr = pred
+		stmt.Where = toLegacyExpr(pred, stmt.From.Alias)
+	}
+
+	if p.accept("GROUP") {
+		if err := p.parseGroupBy(stmt); err != nil {
+			return err
+		}
 	}
 
 	if p.accept("ORDER") {
@@ -129,18 +198,69 @@ func (p *parser) parseTail(stmt *Statement) error {
 	return p.parseOffsetLimit(stmt)
 }
 
-func (p *parser) parseFrom() error {
+func (p *parser) parseFrom() (FromClause, error) {
 	if !p.accept("FROM") {
-		return cerrors.Newf(cerrors.InvalidArgument, "expected FROM but found %q", p.peek().text)
+		return FromClause{}, cerrors.Newf(cerrors.InvalidArgument, "expected FROM but found %q", p.peek().text)
 	}
 
 	if p.peek().kind != tIdent {
-		return cerrors.Newf(cerrors.InvalidArgument, "expected a container alias but found %q", p.peek().text)
+		return FromClause{}, cerrors.Newf(cerrors.InvalidArgument, "expected a container alias but found %q", p.peek().text)
 	}
 
-	p.alias = p.next().text
+	fc := FromClause{Alias: p.next().text}
 
-	return nil
+	if p.accept("IN") {
+		inExpr, err := p.parseValueExpr()
+		if err != nil {
+			return FromClause{}, err
+		}
+
+		fc.InExpr = inExpr
+	}
+
+	return fc, nil
+}
+
+func (p *parser) parseJoin() (JoinClause, error) {
+	if p.peek().kind != tIdent {
+		return JoinClause{}, cerrors.Newf(cerrors.InvalidArgument, "expected a JOIN alias but found %q", p.peek().text)
+	}
+
+	jc := JoinClause{Alias: p.next().text}
+
+	if !p.accept("IN") {
+		return JoinClause{}, cerrors.Newf(cerrors.InvalidArgument, "expected IN after JOIN alias %q", jc.Alias)
+	}
+
+	inExpr, err := p.parseValueExpr()
+	if err != nil {
+		return JoinClause{}, err
+	}
+
+	jc.InExpr = inExpr
+
+	return jc, nil
+}
+
+func (p *parser) parseGroupBy(stmt *Statement) error {
+	if !p.accept("BY") {
+		return cerrors.Newf(cerrors.InvalidArgument, "expected BY after GROUP but found %q", p.peek().text)
+	}
+
+	for {
+		e, err := p.parseValueExpr()
+		if err != nil {
+			return err
+		}
+
+		stmt.GroupBy = append(stmt.GroupBy, e)
+
+		if p.peek().kind != tComma {
+			return nil
+		}
+
+		p.next()
+	}
 }
 
 func (p *parser) parseOrderBy(stmt *Statement) error {
@@ -149,12 +269,15 @@ func (p *parser) parseOrderBy(stmt *Statement) error {
 	}
 
 	for {
-		segs, err := p.parseSegments()
+		e, err := p.parseValueExpr()
 		if err != nil {
 			return err
 		}
 
-		term := OrderTerm{Path: p.strip(segs)}
+		term := OrderTerm{Expr: e}
+		if segs := simplePath(e); segs != nil {
+			term.Path = p.strip(segs)
+		}
 
 		if p.accept("DESC") {
 			term.Desc = true
@@ -217,26 +340,61 @@ func (p *parser) parseIntToken() (int, error) {
 	return n, nil
 }
 
-// parseSegments parses a dotted path (alias.a.b) into its raw name segments.
-// Aliases are stripped later once FROM is known.
-func (p *parser) parseSegments() ([]string, error) {
-	if p.peek().kind != tIdent {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "expected a property path but found %q", p.peek().text)
-	}
-
-	segs := []string{p.next().text}
-
-	for p.peek().kind == tDot {
-		p.next()
-
-		if p.peek().kind != tIdent {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "expected a property name but found %q", p.peek().text)
+func validateAndFinalize(stmt *Statement) error {
+	if len(stmt.GroupBy) > 0 {
+		if stmt.Proj.Kind == ProjStar {
+			return cerrors.New(cerrors.InvalidArgument, "SELECT * is not valid with GROUP BY")
 		}
 
-		segs = append(segs, p.next().text)
+		return nil
 	}
 
-	return segs, nil
+	if stmt.Proj.Kind == ProjValue {
+		if agg, ok := simpleAggregate(stmt.Proj.ValueExpr); ok {
+			stmt.Proj = Projection{
+				Kind:      ProjAggregate,
+				Aggregate: agg,
+				ValueExpr: stmt.Proj.ValueExpr,
+				Bare:      false,
+			}
+		}
+
+		return nil
+	}
+
+	if stmt.Proj.Kind != ProjFields {
+		return nil
+	}
+
+	if len(stmt.Proj.Fields) == 1 && stmt.Proj.Fields[0].Alias == "" {
+		if agg, ok := simpleAggregate(stmt.Proj.Fields[0].Expr); ok {
+			stmt.Proj = Projection{
+				Kind:      ProjAggregate,
+				Aggregate: agg,
+				ValueExpr: stmt.Proj.Fields[0].Expr,
+				Bare:      true,
+			}
+
+			return nil
+		}
+	}
+
+	return validateNoMixedAggregates(stmt)
+}
+
+func validateNoMixedAggregates(stmt *Statement) error {
+	if !stmt.HasAggregates() {
+		return nil
+	}
+
+	for i := range stmt.Proj.Fields {
+		if hasUnaggregatedPath(stmt.Proj.Fields[i].Expr) {
+			return cerrors.New(cerrors.InvalidArgument,
+				"SELECT cannot mix aggregates and non-aggregated fields without GROUP BY")
+		}
+	}
+
+	return nil
 }
 
 // strip removes the FROM alias head from a path (alias.a → a). A lone alias
