@@ -240,11 +240,11 @@ AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
 - `CheckSubnetUnused`: CheckSubnetUnused refuses a subnet that a network interface still uses.
 - `CheckSubnetsInSpace`: CheckSubnetsInSpace refuses an address space for the virtual network that
 
-### AzureVNetPutRules
+### AzureVNetPuts
 
-AzureVNetPutRules is an OPTIONAL, type-asserted capability next to
+AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,
 
-- `CheckAzureVNetPut`: CheckAzureVNetPut refuses what CheckSubnetsInSpace refuses, for the address
+- `AzureRangesAfterPut`: AzureRangesAfterPut returns the ranges the network has after the PUT: those
 
 ### NetworkInterfaceAttacher
 

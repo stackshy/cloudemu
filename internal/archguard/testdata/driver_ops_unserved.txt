@@ -87,7 +87,6 @@ services/networking/driver.AzureNetworkTagReplacer.ReplaceVPCTags	allow	-	the se
 services/networking/driver.AzurePrivateLink.GetAzurePrivateEndpoint	allow	-	the server reads with FindAzurePrivateEndpoint
 services/networking/driver.AzurePrivateLink.GetAzurePrivateLinkService	allow	-	the server reads with FindAzurePrivateLinkService
 services/networking/driver.AzurePublicIPPrefixes.GetAzurePublicIPPrefix	allow	-	the server reads with FindAzurePublicIPPrefix
-services/networking/driver.AzureSubnetRules.CheckSubnetsInSpace	allow	-	the server checks with CheckAzureVNetPut, which also takes the resource group
 services/networking/driver.GCPNetworkLookup.ResolveGCPInterface	allow	-	the compute provider resolves the network of an interface with it
 services/networking/driver.IPAMMetrics.IpamMetrics	allow	-	the CloudWatch provider reads the pool metrics with it
 services/networking/driver.Networking.AddEgressRule	allow	-	the server adds the rules of a request at once with AuthorizeSecurityGroupRules

@@ -202,7 +202,7 @@ func TestCheckSubnetsInSpaceOverlap(t *testing.T) {
 	}
 }
 
-func TestCheckAzureVNetPut(t *testing.T) {
+func TestAzureRangesAfterPut(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
@@ -225,6 +225,15 @@ func TestCheckAzureVNetPut(t *testing.T) {
 		return []driver.AzureVNetPutSubnet{kept, {Name: "new", Prefixes: []string{cidr}}}
 	}
 
+	check := func(put driver.AzureVNetPut) error {
+		t.Helper()
+
+		after, err := m.AzureRangesAfterPut(ctx, &put)
+		require.NoError(t, err)
+
+		return m.CheckSubnetsInSpace(ctx, put.Name, after.AddressPrefixes, after.Subnets)
+	}
+
 	for _, c := range []struct {
 		name    string
 		vnet    string
@@ -242,7 +251,7 @@ func TestCheckAzureVNetPut(t *testing.T) {
 		{name: "new network", vnet: "other", space: both, subnets: with("10.6.1.0/24")[1:]},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			err := m.CheckAzureVNetPut(ctx, &driver.AzureVNetPut{ResourceGroup: "rg", Name: c.vnet, AddressPrefixes: c.space, Subnets: c.subnets})
+			err := check(driver.AzureVNetPut{ResourceGroup: "rg", Name: c.vnet, AddressPrefixes: c.space, Subnets: c.subnets})
 			if c.code == "" {
 				require.NoError(t, err)
 				return
@@ -252,7 +261,7 @@ func TestCheckAzureVNetPut(t *testing.T) {
 		})
 	}
 
-	err = m.CheckAzureVNetPut(ctx, &driver.AzureVNetPut{ResourceGroup: "rg", Name: "other", AddressPrefixes: both, Subnets: []driver.AzureVNetPutSubnet{kept}})
+	err = check(driver.AzureVNetPut{ResourceGroup: "rg", Name: "other", AddressPrefixes: both, Subnets: []driver.AzureVNetPutSubnet{kept}})
 	require.True(t, cerrors.IsInvalidArgument(err), "a new subnet needs a prefix: %v", err)
 }
 

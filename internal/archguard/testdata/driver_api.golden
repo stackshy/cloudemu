@@ -4466,7 +4466,7 @@ services/networking/driver.AzureServiceTags.ListServiceTags(context.Context, str
 services/networking/driver.AzureSubnetRules.CheckSubnetRanges(context.Context, string, string, []string) error
 services/networking/driver.AzureSubnetRules.CheckSubnetUnused(context.Context, string) error
 services/networking/driver.AzureSubnetRules.CheckSubnetsInSpace(context.Context, string, []string, []AzureSubnetRange) error
-services/networking/driver.AzureVNetPutRules.CheckAzureVNetPut(context.Context, *AzureVNetPut) error
+services/networking/driver.AzureVNetPuts.AzureRangesAfterPut(context.Context, *AzureVNetPut) (*AzureVNetRanges, error)
 services/networking/driver.ClientVPN.AssociateClientVPNTargetNetwork(context.Context, string, string) (*ClientVPNTargetNetwork, error)
 services/networking/driver.ClientVPN.AuthorizeClientVPNIngress(context.Context, string, string, string, bool) (*ClientVPNAuthorizationRule, error)
 services/networking/driver.ClientVPN.CreateClientVPNEndpoint(context.Context, ClientVPNEndpointConfig) (*ClientVPNEndpoint, error)

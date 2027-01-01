@@ -14,7 +14,7 @@ import (
 
 var (
 	_ driver.AzureSubnetRules      = (*Mock)(nil)
-	_ driver.AzureVNetPutRules     = (*Mock)(nil)
+	_ driver.AzureVNetPuts         = (*Mock)(nil)
 	_ driver.AzureIPAvailabilities = (*Mock)(nil)
 )
 
@@ -304,8 +304,8 @@ func reservedAddressRanges() []string {
 	}
 }
 
-// CheckAzureVNetPut implements driver.AzureVNetPutRules.
-func (m *Mock) CheckAzureVNetPut(ctx context.Context, put *driver.AzureVNetPut) error {
+// AzureRangesAfterPut implements driver.AzureVNetPuts.
+func (m *Mock) AzureRangesAfterPut(ctx context.Context, put *driver.AzureVNetPut) (*driver.AzureVNetRanges, error) {
 	space := put.AddressPrefixes
 
 	var stored []driver.AzureSubnetRange
@@ -319,7 +319,7 @@ func (m *Mock) CheckAzureVNetPut(ctx context.Context, put *driver.AzureVNetPut) 
 		}
 	}
 
-	return m.CheckSubnetsInSpace(ctx, put.Name, space, rangesAfterPut(put.Subnets, stored))
+	return &driver.AzureVNetRanges{AddressPrefixes: space, Subnets: subnetsAfterPut(put.Subnets, stored)}, nil
 }
 
 // storedRanges lists the subnets the virtual network has.
@@ -335,10 +335,10 @@ func (m *Mock) storedRanges(vnetID string) []driver.AzureSubnetRange {
 	return stored
 }
 
-// rangesAfterPut lists the ranges a virtual network PUT leaves the network with:
+// subnetsAfterPut lists the ranges a virtual network PUT leaves the network with:
 // those of its subnets, or the stored ones when it has none. A subnet without a
 // prefix is listed with the one it has stored, or with an empty one.
-func rangesAfterPut(subnets []driver.AzureVNetPutSubnet, stored []driver.AzureSubnetRange) []driver.AzureSubnetRange {
+func subnetsAfterPut(subnets []driver.AzureVNetPutSubnet, stored []driver.AzureSubnetRange) []driver.AzureSubnetRange {
 	if subnets == nil {
 		return stored
 	}

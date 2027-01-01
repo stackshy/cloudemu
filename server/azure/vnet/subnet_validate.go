@@ -35,10 +35,15 @@ type ipAddressAvailabilityResult struct {
 	AvailableIPAddresses []string `json:"availableIPAddresses,omitempty"`
 }
 
-// checkVNetPut asks the provider, before a VNet PUT changes anything, whether it
-// takes the address space and the inline subnets of the body.
+// checkVNetPut asks the provider, before a VNet PUT changes anything, whether the
+// network can have the address space and the subnets the PUT leaves it with.
 func (h *Handler) checkVNetPut(ctx context.Context, rg, vnetName string, prefixes []string, subs []subnetRequest) error {
-	rules, ok := h.net.(netdriver.AzureVNetPutRules)
+	puts, ok := h.net.(netdriver.AzureVNetPuts)
+	if !ok {
+		return nil
+	}
+
+	rules, ok := h.net.(netdriver.AzureSubnetRules)
 	if !ok {
 		return nil
 	}
@@ -55,5 +60,10 @@ func (h *Handler) checkVNetPut(ctx context.Context, rg, vnetName string, prefixe
 		})
 	}
 
-	return rules.CheckAzureVNetPut(ctx, &put)
+	after, err := puts.AzureRangesAfterPut(ctx, &put)
+	if err != nil {
+		return err
+	}
+
+	return rules.CheckSubnetsInSpace(ctx, vnetName, after.AddressPrefixes, after.Subnets)
 }

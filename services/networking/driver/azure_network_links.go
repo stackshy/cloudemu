@@ -113,12 +113,19 @@ type AzureVNetPutSubnet struct {
 	Prefixes []string
 }
 
-// AzureVNetPutRules is an OPTIONAL, type-asserted capability next to
-// Networking, implemented by the Azure provider only.
-type AzureVNetPutRules interface {
-	// CheckAzureVNetPut refuses what CheckSubnetsInSpace refuses, for the address
-	// space and the subnets the network has after the PUT. It changes nothing.
-	CheckAzureVNetPut(ctx context.Context, put *AzureVNetPut) error
+// AzureVNetRanges is the address space and the subnets of a virtual network, as
+// CheckSubnetsInSpace takes them.
+type AzureVNetRanges struct {
+	AddressPrefixes []string
+	Subnets         []AzureSubnetRange
+}
+
+// AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,
+// implemented by the Azure provider only.
+type AzureVNetPuts interface {
+	// AzureRangesAfterPut returns the ranges the network has after the PUT: those
+	// of the PUT, and the stored ones for what it leaves out. It changes nothing.
+	AzureRangesAfterPut(ctx context.Context, put *AzureVNetPut) (*AzureVNetRanges, error)
 }
 
 // AzureResourceID is a parsed ARM id of a resource in a resource group, or of

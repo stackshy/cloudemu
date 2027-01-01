@@ -22145,12 +22145,12 @@
         ]
       },
       {
-        "name": "AzureVNetPutRules",
-        "doc": "AzureVNetPutRules is an OPTIONAL, type-asserted capability next to",
+        "name": "AzureVNetPuts",
+        "doc": "AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,",
         "operations": [
           {
-            "name": "CheckAzureVNetPut",
-            "doc": "CheckAzureVNetPut refuses what CheckSubnetsInSpace refuses, for the address"
+            "name": "AzureRangesAfterPut",
+            "doc": "AzureRangesAfterPut returns the ranges the network has after the PUT: those"
           }
         ]
       },
