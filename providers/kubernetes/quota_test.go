@@ -1,12 +1,20 @@
 package kubernetes_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // TestResourceQuota_ObjectCountEnforced pins the object-count enforcement a
@@ -90,4 +98,626 @@ func TestResourceQuota_NoQuotaNoEnforcement(t *testing.T) {
 
 		resp.Body.Close()
 	}
+}
+
+const quotasPath = "/api/v1/namespaces/default/resourcequotas"
+
+// createObject POSTs obj and fails the test unless it is created.
+func createObject(t *testing.T, url string, obj any) {
+	t.Helper()
+
+	resp := do(t, http.MethodPost, url, mustJSON(t, obj))
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST %s: got %d, want 201", url, resp.StatusCode)
+	}
+}
+
+func newQuota(hard corev1.ResourceList) *corev1.ResourceQuota {
+	return &corev1.ResourceQuota{
+		TypeMeta:   metav1.TypeMeta{Kind: "ResourceQuota", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "q"},
+		Spec:       corev1.ResourceQuotaSpec{Hard: hard},
+	}
+}
+
+func newConfigMap(name string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		TypeMeta:   metav1.TypeMeta{Kind: "ConfigMap", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+	}
+}
+
+func newQuotaPod(name string, phase corev1.PodPhase) *corev1.Pod {
+	return &corev1.Pod{
+		TypeMeta:   metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "nginx:1.27"}}},
+		Status:     corev1.PodStatus{Phase: phase},
+	}
+}
+
+// wantQuotaStatus GETs the quota "q" and checks its whole status.
+func wantQuotaStatus(t *testing.T, base string, hard, used map[corev1.ResourceName]string) {
+	t.Helper()
+
+	resp := do(t, http.MethodGet, base+quotasPath+"/q", nil)
+
+	var got corev1.ResourceQuota
+	mustDecode(t, resp.Body, &got)
+	resp.Body.Close()
+
+	check := func(field string, list corev1.ResourceList, want map[corev1.ResourceName]string) {
+		if len(list) != len(want) {
+			t.Errorf("status.%s: got %v, want %v", field, list, want)
+		}
+
+		for name, value := range want {
+			if q, ok := list[name]; !ok || q.String() != value {
+				t.Errorf("status.%s[%s]: got %q (set: %t), want %q", field, name, q.String(), ok, value)
+			}
+		}
+	}
+
+	check("hard", got.Status.Hard, hard)
+	check("used", got.Status.Used, used)
+}
+
+// TestResourceQuota_StatusFilledOnCreate pins that a new quota reports the
+// objects that were in the namespace before it.
+func TestResourceQuota_StatusFilledOnCreate(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	createObject(t, base+"/api/v1/namespaces/default/configmaps", newConfigMap("existing"))
+	createObject(t, base+"/api/v1/namespaces/default/pods", newQuotaPod("running", ""))
+	createObject(t, base+"/api/v1/namespaces/default/pods", newQuotaPod("failed", corev1.PodFailed))
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"configmaps":             resource.MustParse("10"),
+		"pods":                   resource.MustParse("5"),
+		"count/pods":             resource.MustParse("6"),
+		"count/deployments.apps": resource.MustParse("2"),
+		"requests.cpu":           resource.MustParse("4"),
+	}))
+
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{
+			"configmaps": "10", "pods": "5", "count/pods": "6", "count/deployments.apps": "2", "requests.cpu": "4",
+		},
+		map[corev1.ResourceName]string{
+			"configmaps": "1", "pods": "1", "count/pods": "2", "count/deployments.apps": "0",
+		})
+}
+
+// TestResourceQuota_StatusFilledOnChange pins that a PUT and a PATCH of a
+// quota's spec both recompute its status.
+func TestResourceQuota_StatusFilledOnChange(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	createObject(t, base+"/api/v1/namespaces/default/configmaps", newConfigMap("existing"))
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("5")}))
+
+	resp := do(t, http.MethodPut, base+quotasPath+"/q",
+		mustJSON(t, newQuota(corev1.ResourceList{"configmaps": resource.MustParse("3")})))
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT quota: got %d, want 200", resp.StatusCode)
+	}
+
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{"configmaps": "3"},
+		map[corev1.ResourceName]string{"configmaps": "1"})
+
+	resp = do(t, http.MethodPatch, base+quotasPath+"/q",
+		[]byte(`{"spec":{"hard":{"configmaps":"4","secrets":"2"}}}`))
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH quota: got %d, want 200", resp.StatusCode)
+	}
+
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{"configmaps": "4", "secrets": "2"},
+		map[corev1.ResourceName]string{"configmaps": "1", "secrets": "0"})
+}
+
+// TestResourceQuota_FinishedJobPodNotCounted pins that the Succeeded Pod of a
+// completed Job leaves room for a new Pod under pods=1, and that the running
+// Pod then uses up the quota.
+func TestResourceQuota_FinishedJobPodNotCounted(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}))
+	createObject(t, base+"/apis/batch/v1/namespaces/default/jobs", &batchv1.Job{
+		TypeMeta:   metav1.TypeMeta{Kind: "Job", APIVersion: "batch/v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "once"},
+		Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+			RestartPolicy: corev1.RestartPolicyNever,
+			Containers:    []corev1.Container{{Name: "app", Image: "busybox:1.36"}},
+		}}},
+	})
+
+	podsURL := base + "/api/v1/namespaces/default/pods"
+
+	resp := do(t, http.MethodGet, podsURL, nil)
+
+	var list corev1.PodList
+	mustDecode(t, resp.Body, &list)
+	resp.Body.Close()
+
+	if len(list.Items) != 1 || list.Items[0].Status.Phase != corev1.PodSucceeded {
+		t.Fatalf("pods after the job: got %+v, want one Succeeded pod", list.Items)
+	}
+
+	createObject(t, podsURL, newQuotaPod("web-1", ""))
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{"pods": "1"},
+		map[corev1.ResourceName]string{"pods": "1"})
+
+	resp = do(t, http.MethodPost, podsURL, mustJSON(t, newQuotaPod("web-2", "")))
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("create second running pod: got %d, want 403", resp.StatusCode)
+	}
+}
+
+const podsPath = "/api/v1/namespaces/default/pods"
+
+// newScopedQuota is the quota "q" with hard limits that only pods in every one
+// of scopes count against.
+func newScopedQuota(hard corev1.ResourceList, scopes ...corev1.ResourceQuotaScope) *corev1.ResourceQuota {
+	quota := newQuota(hard)
+	quota.Spec.Scopes = scopes
+
+	return quota
+}
+
+func newCPUPod(name string) *corev1.Pod {
+	pod := newQuotaPod(name, "")
+	pod.Spec.Containers[0].Resources.Requests = corev1.ResourceList{"cpu": resource.MustParse("100m")}
+
+	return pod
+}
+
+// wantForbidden POSTs obj and fails the test unless it is refused with the 403
+// of the exceeded quota "q". It returns the message of that Status.
+func wantForbidden(t *testing.T, url string, obj any) string {
+	t.Helper()
+
+	resp := do(t, http.MethodPost, url, mustJSON(t, obj))
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST %s: got %d, want 403", url, resp.StatusCode)
+	}
+
+	var status metav1.Status
+	mustDecode(t, resp.Body, &status)
+
+	if status.Reason != metav1.StatusReasonForbidden {
+		t.Errorf("POST %s: got reason %q, want Forbidden", url, status.Reason)
+	}
+
+	if !strings.Contains(status.Message, "exceeded quota: q,") {
+		t.Errorf("POST %s: got message %q, want it to contain \"exceeded quota: q,\"", url, status.Message)
+	}
+
+	return status.Message
+}
+
+// TestResourceQuota_SubmittedPhaseNotTrusted pins that a finished phase in the
+// body of a create does not get a Pod past pods=0.
+func TestResourceQuota_SubmittedPhaseNotTrusted(t *testing.T) {
+	for _, phase := range []corev1.PodPhase{corev1.PodSucceeded, corev1.PodFailed} {
+		t.Run(string(phase), func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+
+			createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("0")}))
+			wantForbidden(t, base+podsPath, newQuotaPod("done", phase))
+			wantForbidden(t, base+podsPath+"?dryRun=All", newQuotaPod("done", phase))
+
+			resp := do(t, http.MethodGet, base+podsPath+"/done", nil)
+			resp.Body.Close()
+
+			if resp.StatusCode != http.StatusNotFound {
+				t.Errorf("GET refused pod: got %d, want 404", resp.StatusCode)
+			}
+
+			wantQuotaStatus(t, base,
+				map[corev1.ResourceName]string{"pods": "0"},
+				map[corev1.ResourceName]string{"pods": "0"})
+		})
+	}
+}
+
+// TestResourceQuota_StoredFinishedPodNotCounted pins that a Pod admitted and
+// stored as finished is in the used count of count/pods, but not of pods.
+func TestResourceQuota_StoredFinishedPodNotCounted(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "1", "count/pods": "5"}
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"pods": resource.MustParse("1"), "count/pods": resource.MustParse("5"),
+	}))
+
+	createObject(t, base+podsPath, newQuotaPod("done", corev1.PodSucceeded))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0", "count/pods": "1"})
+
+	createObject(t, base+podsPath, newQuotaPod("running", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1", "count/pods": "2"})
+}
+
+// wantPodPhase checks the phase of the stored Pod name.
+func wantPodPhase(t *testing.T, base, name string, want corev1.PodPhase) {
+	t.Helper()
+
+	resp := do(t, http.MethodGet, base+podsPath+"/"+name, nil)
+	defer resp.Body.Close()
+
+	var got corev1.Pod
+	mustDecode(t, resp.Body, &got)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET pod %s: got %d, want 200", name, resp.StatusCode)
+	}
+
+	if got.Status.Phase != want {
+		t.Fatalf("stored phase of pod %s: got %q, want %q", name, got.Status.Phase, want)
+	}
+}
+
+// TestResourceQuota_PatchToFinishedReleases pins that a PATCH that finishes a
+// running Pod drops it from the used count at once, and that a new Pod then
+// takes its place under pods=1.
+func TestResourceQuota_PatchToFinishedReleases(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "1"}
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}))
+	createObject(t, base+podsPath, newQuotaPod("web-1", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1"})
+
+	resp := mergePatch(t, base+podsPath+"/web-1", `{"status":{"phase":"Succeeded"}}`)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH pod: got %d, want 200", resp.StatusCode)
+	}
+
+	wantPodPhase(t, base, "web-1", corev1.PodSucceeded)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0"})
+
+	createObject(t, base+podsPath, newQuotaPod("web-2", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1"})
+}
+
+// TestResourceQuota_PutToFinishedReleases pins that a PUT that finishes a
+// running Pod drops it from the used count at once.
+func TestResourceQuota_PutToFinishedReleases(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "1"}
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}))
+	createObject(t, base+podsPath, newQuotaPod("web-1", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1"})
+
+	resp := do(t, http.MethodGet, base+podsPath+"/web-1", nil)
+
+	var pod corev1.Pod
+	mustDecode(t, resp.Body, &pod)
+
+	pod.Status.Phase = corev1.PodSucceeded
+
+	resp = do(t, http.MethodPut, base+podsPath+"/web-1", mustJSON(t, &pod))
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT pod: got %d, want 200", resp.StatusCode)
+	}
+
+	wantPodPhase(t, base, "web-1", corev1.PodSucceeded)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0"})
+}
+
+// TestResourceQuota_MessageNamesExceededKey pins that a refusal names the hard
+// key as the quota spells it, in the bare and in the count/ form.
+func TestResourceQuota_MessageNamesExceededKey(t *testing.T) {
+	pod := func(name string) any { return newQuotaPod(name, "") }
+	claim := func(name string) any {
+		return &corev1.PersistentVolumeClaim{
+			TypeMeta:   metav1.TypeMeta{Kind: "PersistentVolumeClaim", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+		}
+	}
+
+	tests := []struct {
+		key  corev1.ResourceName
+		path string
+		obj  func(name string) any
+	}{
+		{"pods", podsPath, pod},
+		{"count/pods", podsPath, pod},
+		{"persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
+		{"count/persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
+	}
+
+	for _, tc := range tests {
+		t.Run(string(tc.key), func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+
+			createObject(t, base+quotasPath, newQuota(corev1.ResourceList{tc.key: resource.MustParse("1")}))
+			createObject(t, base+tc.path, tc.obj("first"))
+
+			want := fmt.Sprintf("exceeded quota: q, requested: %[1]s=1, used: %[1]s=1, limited: %[1]s=1", tc.key)
+			if got := wantForbidden(t, base+tc.path, tc.obj("second")); got != want {
+				t.Errorf("message: got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestResourceQuota_NotBestEffortStatus pins that a BestEffort pod is not in
+// the used count of a NotBestEffort quota, and that a pod with a request is,
+// both when the quota is created and when a pod is created after it.
+func TestResourceQuota_NotBestEffortStatus(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "5", "count/pods": "5"}
+
+	createObject(t, base+podsPath, newQuotaPod("best-effort", ""))
+	createObject(t, base+quotasPath, newScopedQuota(corev1.ResourceList{
+		"pods": resource.MustParse("5"), "count/pods": resource.MustParse("5"),
+	}, corev1.ResourceQuotaScopeNotBestEffort))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0", "count/pods": "0"})
+
+	createObject(t, base+podsPath, newQuotaPod("best-effort-2", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0", "count/pods": "0"})
+
+	createObject(t, base+podsPath, newCPUPod("burstable"))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1", "count/pods": "1"})
+}
+
+// TestResourceQuota_NotBestEffortEnforced pins that a NotBestEffort quota with
+// pods=0 accepts a BestEffort pod and refuses a pod with a CPU request.
+func TestResourceQuota_NotBestEffortEnforced(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	createObject(t, base+quotasPath, newScopedQuota(
+		corev1.ResourceList{"pods": resource.MustParse("0")}, corev1.ResourceQuotaScopeNotBestEffort))
+
+	createObject(t, base+podsPath, newQuotaPod("best-effort", ""))
+	wantForbidden(t, base+podsPath, newCPUPod("burstable"))
+	wantForbidden(t, base+podsPath+"?dryRun=All", newCPUPod("burstable"))
+
+	wantQuotaStatus(t, base,
+		map[corev1.ResourceName]string{"pods": "0"},
+		map[corev1.ResourceName]string{"pods": "0"})
+}
+
+// TestResourceQuota_ScopesSelectPods pins which pods each scope counts.
+func TestResourceQuota_ScopesSelectPods(t *testing.T) {
+	selector := func(op corev1.ScopeSelectorOperator, values ...string) corev1.ResourceQuotaSpec {
+		return corev1.ResourceQuotaSpec{ScopeSelector: &corev1.ScopeSelector{
+			MatchExpressions: []corev1.ScopedResourceSelectorRequirement{{
+				ScopeName: corev1.ResourceQuotaScopePriorityClass, Operator: op, Values: values,
+			}},
+		}}
+	}
+	scopes := func(names ...corev1.ResourceQuotaScope) corev1.ResourceQuotaSpec {
+		return corev1.ResourceQuotaSpec{Scopes: names}
+	}
+
+	deadline := int64(0)
+	memory := corev1.ResourceList{"memory": resource.MustParse("1Mi")}
+	storage := corev1.ResourceList{"ephemeral-storage": resource.MustParse("1Mi")}
+
+	plain := newQuotaPod("plain", "")
+	limited := newQuotaPod("limited", "")
+	limited.Spec.Containers[0].Resources.Limits = storage
+	limited.Spec.ActiveDeadlineSeconds = &deadline
+	initRequest := newQuotaPod("init-request", "")
+	initRequest.Spec.InitContainers = []corev1.Container{{
+		Name: "init", Image: "busybox", Resources: corev1.ResourceRequirements{Requests: memory},
+	}}
+	initRequest.Spec.PriorityClassName = "high"
+	low := newQuotaPod("low", "")
+	low.Spec.PriorityClassName = "low"
+
+	tests := []struct {
+		name string
+		spec corev1.ResourceQuotaSpec
+		used string
+	}{
+		{"none", corev1.ResourceQuotaSpec{}, "5"},
+		{"BestEffort", scopes(corev1.ResourceQuotaScopeBestEffort), "4"},
+		{"NotBestEffort", scopes(corev1.ResourceQuotaScopeNotBestEffort), "1"},
+		{"Terminating", scopes(corev1.ResourceQuotaScopeTerminating), "1"},
+		{"NotTerminating", scopes(corev1.ResourceQuotaScopeNotTerminating), "4"},
+		{"every scope must match", scopes(corev1.ResourceQuotaScopeNotBestEffort, corev1.ResourceQuotaScopeNotTerminating), "1"},
+		{"PriorityClass in scopes", scopes(corev1.ResourceQuotaScopePriorityClass), "2"},
+		{"PriorityClass In", selector(corev1.ScopeSelectorOpIn, "high", "other"), "1"},
+		{"PriorityClass NotIn", selector(corev1.ScopeSelectorOpNotIn, "high"), "4"},
+		{"PriorityClass Exists", selector(corev1.ScopeSelectorOpExists), "2"},
+		{"PriorityClass DoesNotExist", selector(corev1.ScopeSelectorOpDoesNotExist), "3"},
+		{"CrossNamespacePodAffinity", corev1.ResourceQuotaSpec{ScopeSelector: &corev1.ScopeSelector{
+			MatchExpressions: []corev1.ScopedResourceSelectorRequirement{{
+				ScopeName: corev1.ResourceQuotaScopeCrossNamespacePodAffinity,
+				Operator:  corev1.ScopeSelectorOpExists,
+			}},
+		}}, "1"},
+	}
+
+	across := newQuotaPod("across", "")
+	across.Spec.Affinity = &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{
+		RequiredDuringSchedulingIgnoredDuringExecution: []corev1.PodAffinityTerm{{
+			TopologyKey: "kubernetes.io/hostname", Namespaces: []string{"other"},
+		}},
+	}}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+
+			for _, pod := range []*corev1.Pod{plain, limited, initRequest, low, across} {
+				createObject(t, base+podsPath, pod)
+			}
+
+			quota := newQuota(nil)
+			quota.Spec = tc.spec
+			quota.Spec.Hard = corev1.ResourceList{"pods": resource.MustParse("9")}
+
+			createObject(t, base+quotasPath, quota)
+			wantQuotaStatus(t, base,
+				map[corev1.ResourceName]string{"pods": "9"},
+				map[corev1.ResourceName]string{"pods": tc.used})
+		})
+	}
+}
+
+// TestResourceQuota_EndpointsCounted pins that a quota counts the Endpoints
+// object each Service has, under both key forms, as Services come and go.
+func TestResourceQuota_EndpointsCounted(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	servicesURL := base + "/api/v1/namespaces/default/services"
+	service := func(name string) *corev1.Service {
+		return &corev1.Service{
+			TypeMeta:   metav1.TypeMeta{Kind: "Service", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{Name: name},
+			Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 80}}},
+		}
+	}
+	hard := map[corev1.ResourceName]string{"count/endpoints": "5", "endpoints": "5"}
+
+	createObject(t, servicesURL, service("web"))
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		"count/endpoints": resource.MustParse("5"), "endpoints": resource.MustParse("5"),
+	}))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"count/endpoints": "1", "endpoints": "1"})
+
+	createObject(t, servicesURL, service("api"))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"count/endpoints": "2", "endpoints": "2"})
+
+	resp := do(t, http.MethodDelete, servicesURL+"/web", nil)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE service: got %d, want 200", resp.StatusCode)
+	}
+
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"count/endpoints": "1", "endpoints": "1"})
+}
+
+// TestResourceQuota_ClientGo drives the quota flow with client-go: status is
+// filled after a create, an update and a patch, and a completed Job's pod
+// leaves room for a new pod under pods=1.
+func TestResourceQuota_ClientGo(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	pods := f.cs.CoreV1().Pods("default")
+
+	wantStatus := func(hard, used map[corev1.ResourceName]int64) {
+		t.Helper()
+
+		got, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, hard, quantityValues(got.Status.Hard), "status.hard")
+		assert.Equal(t, used, quantityValues(got.Status.Used), "status.used")
+	}
+
+	_, err := f.cs.CoreV1().ConfigMaps("default").Create(ctx, newConfigMap("existing"), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	quota, err := quotas.Create(ctx, newQuota(corev1.ResourceList{"configmaps": resource.MustParse("3")}), metav1.CreateOptions{})
+	require.NoError(t, err)
+	wantStatus(map[corev1.ResourceName]int64{"configmaps": 3}, map[corev1.ResourceName]int64{"configmaps": 1})
+
+	quota.Spec.Hard = corev1.ResourceList{"configmaps": resource.MustParse("4"), "secrets": resource.MustParse("2")}
+	_, err = quotas.Update(ctx, quota, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	wantStatus(map[corev1.ResourceName]int64{"configmaps": 4, "secrets": 2},
+		map[corev1.ResourceName]int64{"configmaps": 1, "secrets": 0})
+
+	_, err = quotas.Patch(ctx, "q", types.MergePatchType,
+		[]byte(`{"spec":{"hard":{"configmaps":null,"secrets":null,"pods":"1"}}}`), metav1.PatchOptions{})
+	require.NoError(t, err)
+	wantStatus(map[corev1.ResourceName]int64{"pods": 1}, map[corev1.ResourceName]int64{"pods": 0})
+
+	_, err = f.cs.BatchV1().Jobs("default").Create(ctx, &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{Name: "once"},
+		Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+			RestartPolicy: corev1.RestartPolicyNever,
+			Containers:    []corev1.Container{{Name: "app", Image: "busybox:1.36"}},
+		}}},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	finished := f.pods(t)
+	require.Len(t, finished, 1)
+	require.Equal(t, corev1.PodSucceeded, finished[0].Status.Phase)
+
+	_, err = pods.Create(ctx, newQuotaPod("web-1", ""), metav1.CreateOptions{})
+	require.NoError(t, err, "a finished pod must not use up pods=1")
+	wantStatus(map[corev1.ResourceName]int64{"pods": 1}, map[corev1.ResourceName]int64{"pods": 1})
+
+	_, err = pods.Create(ctx, newQuotaPod("web-2", ""), metav1.CreateOptions{})
+	require.True(t, apierrors.IsForbidden(err), "second running pod: got %v, want Forbidden", err)
+}
+
+// TestResourceQuota_ClientGoPodFinished pins that client-go reads the refreshed
+// used count right after it patches a running Pod to Succeeded.
+func TestResourceQuota_ClientGoPodFinished(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	pods := f.cs.CoreV1().Pods("default")
+
+	wantUsed := func(want int64) {
+		t.Helper()
+
+		got, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, map[corev1.ResourceName]int64{"pods": 1}, quantityValues(got.Status.Hard), "status.hard")
+		assert.Equal(t, map[corev1.ResourceName]int64{"pods": want}, quantityValues(got.Status.Used), "status.used")
+	}
+
+	_, err := quotas.Create(ctx, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = pods.Create(ctx, newQuotaPod("web-1", ""), metav1.CreateOptions{})
+	require.NoError(t, err)
+	wantUsed(1)
+
+	patched, err := pods.Patch(ctx, "web-1", types.MergePatchType,
+		[]byte(`{"status":{"phase":"Succeeded"}}`), metav1.PatchOptions{})
+	require.NoError(t, err)
+	require.Equal(t, corev1.PodSucceeded, patched.Status.Phase)
+	wantUsed(0)
+}
+
+func quantityValues(list corev1.ResourceList) map[corev1.ResourceName]int64 {
+	out := make(map[corev1.ResourceName]int64, len(list))
+	for name, q := range list {
+		out[name] = q.Value()
+	}
+
+	return out
 }
