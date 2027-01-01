@@ -326,3 +326,23 @@ func TestGCSDecompressiveTranscoding(t *testing.T) {
 		}
 	}
 }
+
+func TestGCSMediaContentEncodingAndInvalidGzipHead(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("gzip-head")
+	const upload = "/upload/storage/v1/b/gzip-head/o?uploadType=media&name=q&contentEncoding=gzip"
+	status, _, body := g.do(http.MethodPost, upload, "plain")
+	if status != http.StatusOK || !strings.Contains(body, `"contentEncoding":"gzip"`) {
+		t.Fatalf("media insert = %d %s", status, body)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		resp, data := g.send(method, "/gzip-head/q", nil)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Encoding") != "gzip" || resp.ContentLength != 5 ||
+			resp.Header.Get("Accept-Ranges") != "bytes" {
+			t.Errorf("%s returned %d, headers %v", method, resp.StatusCode, resp.Header)
+		}
+		if method == http.MethodGet && data != "plain" {
+			t.Errorf("stored bytes = %q", data)
+		}
+	}
+}

@@ -54,6 +54,7 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 	}
 
 	attrs := uploadAttrs(&meta)
+	attrs.ContentEncoding = firstNonEmpty(q.Get("contentEncoding"), attrs.ContentEncoding)
 	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return

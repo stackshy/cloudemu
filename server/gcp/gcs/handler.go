@@ -1146,7 +1146,7 @@ func (h *Handler) uploadMedia(
 		return
 	}
 
-	attrs := &storagedriver.GCSObjectAttrs{}
+	attrs := &storagedriver.GCSObjectAttrs{ContentEncoding: r.URL.Query().Get("contentEncoding")}
 	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
@@ -1197,6 +1197,7 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 	}
 
 	attrs := uploadAttrs(&meta)
+	attrs.ContentEncoding = firstNonEmpty(r.URL.Query().Get("contentEncoding"), attrs.ContentEncoding)
 	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
@@ -1359,7 +1360,7 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 	}
 
 	// Decompression comes first: GCS ignores a Range header when it transcodes.
-	if servesDecompressed(r, &obj.Info) && writeDecompressed(w, obj) {
+	if servesDecompressed(r, &obj.Info) && writeDecompressed(w, obj, false) {
 		return
 	}
 
@@ -1606,10 +1607,16 @@ func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key 
 	}
 
 	if servesDecompressed(r, info) {
-		setDecompressedHeaders(w, info)
-		w.WriteHeader(http.StatusOK)
-
-		return
+		// Inspect only possible gzip responses, using the generation selected above.
+		obj, readErr := h.ext.GetObjectGCS(r.Context(), bucket, key, &info.Generation)
+		if readErr != nil {
+			writeReadErr(w, r, readErr)
+			return
+		}
+		obj.Info = *info
+		if writeDecompressed(w, obj, true) {
+			return
+		}
 	}
 
 	w.Header().Set("Content-Type", info.ContentType)
