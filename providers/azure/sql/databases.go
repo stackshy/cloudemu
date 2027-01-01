@@ -331,8 +331,8 @@ func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Da
 
 // DeleteDatabase removes a logical database, or returns NotFound.
 func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
-	if err = m.otherSubscription(ctx, server); err != nil {
-		return err
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
 	}
 
 	at := m.serverScope(server)

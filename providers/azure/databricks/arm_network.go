@@ -36,7 +36,7 @@ func subKey(sub, resourceGroup, workspace, childType, name string) string {
 // subID builds the ARM ID for a workspace sub-resource. The subscription is
 // taken from the parent workspace so a child's id shares its parent's
 // subscription rather than defaulting to the emulator account.
-func (m *Mock) subID(sub, resourceGroup, workspace, childType, name string) string {
+func (*Mock) subID(sub, resourceGroup, workspace, childType, name string) string {
 	return idgen.AzureID(sub, resourceGroup, providerNamespace, resourceType, workspace) +
 		"/" + childType + "/" + name
 }
@@ -49,6 +49,7 @@ func (m *Mock) PutPrivateEndpointConnection(
 	ctx context.Context, resourceGroup, workspace, name, status, description string,
 ) (*driver.PrivateEndpointConnection, error) {
 	sub := m.sub(ctx, resourceGroup, workspace)
+
 	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
@@ -115,6 +116,7 @@ func (m *Mock) ListPrivateEndpointConnections(
 	ctx context.Context, resourceGroup, workspace string,
 ) ([]driver.PrivateEndpointConnection, error) {
 	sub := m.sub(ctx, resourceGroup, workspace)
+
 	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
@@ -209,6 +211,7 @@ func (m *Mock) CreateOrUpdateVNetPeering(
 	ctx context.Context, resourceGroup, workspace, name string, cfg driver.VirtualNetworkPeeringConfig,
 ) (*driver.VirtualNetworkPeering, error) {
 	sub := m.sub(ctx, resourceGroup, workspace)
+
 	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
@@ -269,6 +272,7 @@ func (m *Mock) ListVNetPeerings(
 	ctx context.Context, resourceGroup, workspace string,
 ) ([]driver.VirtualNetworkPeering, error) {
 	sub := m.sub(ctx, resourceGroup, workspace)
+
 	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}

@@ -2,12 +2,12 @@ package loadbalancer
 
 import (
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // The load balancer children a NIC ipConfiguration can join.

@@ -67,14 +67,16 @@ func (m *Mock) FindAzureRouteTable(ctx context.Context, resourceGroup, name stri
 // FindAzurePublicIP implements driver.AzureNetworkLookup.
 func (m *Mock) FindAzurePublicIP(ctx context.Context, resourceGroup, name string) (*driver.ElasticIP, error) {
 	return find(m.eips, "publicIPAddress", name, func(e *eipData) bool {
-		return scope.Lists(ctx, e.Subscription) && e.Tags[tagPublicIPName] == name && (resourceGroup == "" || e.Tags[tagPublicIPGroup] == resourceGroup)
+		return scope.Lists(ctx, e.Subscription) && e.Tags[tagPublicIPName] == name &&
+			(resourceGroup == "" || e.Tags[tagPublicIPGroup] == resourceGroup)
 	}, toEIPInfo)
 }
 
 // FindAzureNATGateway implements driver.AzureNetworkLookup.
 func (m *Mock) FindAzureNATGateway(ctx context.Context, resourceGroup, name string) (*driver.NATGateway, error) {
 	return find(m.natGateways, "natGateway", name, func(n *natGatewayData) bool {
-		return scope.Lists(ctx, n.Subscription) && n.Tags[tagNATGatewayName] == name && (resourceGroup == "" || n.Tags[tagNATGatewayGroup] == resourceGroup)
+		return scope.Lists(ctx, n.Subscription) && n.Tags[tagNATGatewayName] == name &&
+			(resourceGroup == "" || n.Tags[tagNATGatewayGroup] == resourceGroup)
 	}, toNATGatewayInfo)
 }
 

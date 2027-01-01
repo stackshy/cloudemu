@@ -261,7 +261,9 @@ func (m *Mock) ListServerConfigurations(ctx context.Context, rg, cluster, server
 }
 
 // UpdateCoordinatorConfiguration sets a parameter's coordinator-role value.
-func (m *Mock) UpdateCoordinatorConfiguration(ctx context.Context, rg, cluster, name, value string) (*cpgdriver.ServerConfiguration, error) {
+func (m *Mock) UpdateCoordinatorConfiguration(
+	ctx context.Context, rg, cluster, name, value string,
+) (*cpgdriver.ServerConfiguration, error) {
 	return m.updateServerConfig(ctx, rg, cluster, cpgdriver.RoleCoordinator, name, value)
 }
 

@@ -3,10 +3,10 @@ package vnet
 import (
 	"cmp"
 	"context"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the Azure application-security-group surface.

@@ -13,7 +13,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"maps"
 	"slices"
 	"strings"
@@ -32,6 +31,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time checks that Mock implements driver.Compute and, when a real
@@ -282,7 +282,7 @@ const armNameTag = "cloudemu:azureName"
 // When inst was created directly through the portable driver (no ARM name
 // tag recorded), the internal instance id is used instead.
 func (m *Mock) armResourceID(inst *instanceData) string {
-	return armResourceIDIn(m.opts.AccountID, inst)
+	return armResourceIDIn(cmp.Or(inst.Tags[subTag], m.opts.AccountID), inst)
 }
 
 // armResourceIDIn is the ARM resource id of inst in subscription.

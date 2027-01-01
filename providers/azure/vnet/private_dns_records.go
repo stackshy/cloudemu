@@ -130,7 +130,7 @@ func (m *Mock) checkDNSZones(ctx context.Context, pe *driver.AzurePrivateEndpoin
 	for _, c := range group.Configs {
 		ref, ok := zoneOf(c.PrivateDNSZoneID)
 		if ok {
-			_, err := m.privateDNS.GetPrivateZone(m.refCtx(ctx, ref), ref.ResourceGroup, ref.Name)
+			_, err := m.privateDNS.GetPrivateZone(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 			ok = err == nil
 		}
 
@@ -221,7 +221,7 @@ func (m *Mock) wantedIP(owner string, r dnsRecord) string {
 
 // writeRecord sets record r to ip, or removes it when ip is empty.
 func (m *Mock) writeRecord(ctx context.Context, r dnsRecord, ip string) error {
-	ctx = m.refCtx(ctx, driver.AzureResourceID{Subscription: r.sub})
+	ctx = m.refCtx(ctx, &driver.AzureResourceID{Subscription: r.sub})
 
 	if ip == "" {
 		if err := m.privateDNS.DeleteRecordSet(ctx, r.rg, r.zone, pddriver.RecordTypeA, r.name); err != nil && !cerrors.IsNotFound(err) {

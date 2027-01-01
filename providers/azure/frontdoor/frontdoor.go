@@ -265,7 +265,7 @@ func (m *Mock) ListEndpoints(ctx context.Context, rg, profile string) ([]driver.
 
 // CreateOrUpdateOriginGroup stores g under (rg, profile, name) as a full replace.
 //
-//nolint:dupl // parallel to CreateOrUpdateEndpoint over distinct child types and stores.
+//nolint:dupl,gocritic // parallel to CreateOrUpdateEndpoint over distinct child types and stores.
 func (m *Mock) CreateOrUpdateOriginGroup(
 	ctx context.Context, rg, profile, name string, g driver.AzureFrontDoorOriginGroup,
 ) (*driver.AzureFrontDoorOriginGroup, bool, error) {

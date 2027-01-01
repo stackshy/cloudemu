@@ -223,7 +223,7 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 		Subscription: m.newSub(ctx),
 		ID:           id,
 		CIDRBlock:    cfg.CIDRBlock,
-		State:        "available",
+		State:        "available", //nolint:goconst // a network state, not a NAT state
 		Tags:         tags,
 	}
 	m.vpcs.Set(id, v)

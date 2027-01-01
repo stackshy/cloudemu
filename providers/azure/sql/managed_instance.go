@@ -379,8 +379,8 @@ func (m *Mock) ListManagedDatabases(ctx context.Context, instance string) ([]rds
 
 // DeleteManagedDatabase removes a managed database.
 func (m *Mock) DeleteManagedDatabase(ctx context.Context, instance, name string) (err error) {
-	if err = m.otherSubscriptionInstance(ctx, instance); err != nil {
-		return err
+	if gate := m.otherSubscriptionInstance(ctx, instance); gate != nil {
+		return gate
 	}
 
 	at := m.managedInstanceScope(instance)

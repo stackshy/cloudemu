@@ -57,7 +57,8 @@ func (m *Mock) PutAzurePrivateEndpoint(ctx context.Context, pe driver.AzurePriva
 func (m *Mock) GetAzurePrivateEndpoint(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePrivateEndpoint, bool) {
-	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, name)), resourceGroup, name))
+	sub := m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, name))
+	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(sub, resourceGroup, name))
 	if !ok {
 		return driver.AzurePrivateEndpoint{}, false
 	}
@@ -135,7 +136,8 @@ func (m *Mock) PutAzurePrivateLinkService(ctx context.Context, pls driver.AzureP
 func (m *Mock) GetAzurePrivateLinkService(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePrivateLinkService, bool) {
-	pls, ok := m.azurePrivateLinkServices.Get(privateLinkKey(m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name)), resourceGroup, name))
+	sub := m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name))
+	pls, ok := m.azurePrivateLinkServices.Get(privateLinkKey(sub, resourceGroup, name))
 	if !ok {
 		return driver.AzurePrivateLinkService{}, false
 	}
@@ -160,7 +162,8 @@ func (m *Mock) FindAzurePrivateLinkService(
 func (m *Mock) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) bool {
 	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateLinkServices", name)
 
-	return m.azurePrivateLinkServices.Delete(privateLinkKey(m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name)), resourceGroup, name))
+	sub := m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name))
+	return m.azurePrivateLinkServices.Delete(privateLinkKey(sub, resourceGroup, name))
 }
 
 // ListAzurePrivateLinkServices returns the services in a resource group, or all

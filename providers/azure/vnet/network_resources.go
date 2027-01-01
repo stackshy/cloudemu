@@ -117,7 +117,8 @@ func (m *Mock) validateNetResource(res *driver.AzureNetworkResource, key string)
 // checkWatcherRegion refuses a second network watcher in a region.
 func (m *Mock) checkWatcherRegion(res *driver.AzureNetworkResource, key string) error {
 	for k, other := range m.azureNetResources.All() {
-		if k != key && strings.EqualFold(other.Subscription, res.Subscription) && other.Type == res.Type && strings.EqualFold(other.Location, res.Location) {
+		if k != key && strings.EqualFold(other.Subscription, res.Subscription) && other.Type == res.Type &&
+			strings.EqualFold(other.Location, res.Location) {
 			return cerrors.New(cerrors.ResourceExhausted,
 				"Cannot create more than 1 network watchers for this subscription in this region.")
 		}

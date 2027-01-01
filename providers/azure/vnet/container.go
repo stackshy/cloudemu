@@ -123,6 +123,9 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 		return nil
 	}
 
+	nsgOwner := func(v *sgData) (string, string) { return v.Subscription, v.Tags[tagNSGGroup] }
+	rtOwner := func(v *routeTableData) (string, string) { return v.Subscription, v.Tags[tagRouteTableGroup] }
+
 	nics, err := m.ListNetworkInterfaces(ctx, rg)
 	err = errors.Join(err,
 		containers.DeleteEach(nics, func(v *driver.AzureNIC) error {
@@ -137,12 +140,12 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 
 			return m.deleteVPC(ctx, id)
 		}),
-		purgeTagged(ctx, m.securityGroups, rg, func(v *sgData) (string, string) { return v.Subscription, v.Tags[tagNSGGroup] }, func(id string) error {
+		purgeTagged(ctx, m.securityGroups, rg, nsgOwner, func(id string) error {
 			m.DeleteAzureNSGMetadata(ctx, id)
 
 			return m.deleteSecurityGroup(ctx, id)
 		}),
-		purgeTagged(ctx, m.routeTables, rg, func(v *routeTableData) (string, string) { return v.Subscription, v.Tags[tagRouteTableGroup] }, func(id string) error {
+		purgeTagged(ctx, m.routeTables, rg, rtOwner, func(id string) error {
 			m.DeleteAzureRouteTableMetadata(ctx, id)
 
 			return m.deleteRouteTable(ctx, id)

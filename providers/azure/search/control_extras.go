@@ -73,8 +73,8 @@ func (m *Mock) SeedNSPConfiguration(resourceGroup, name string, cfg driver.NSPCo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireService(context.Background(), resourceGroup, name); err != nil {
-		return nil, err
+	if _, ok := m.services.Get(key(resourceGroup, name)); !ok {
+		return nil, errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
 
 	stored := cfg

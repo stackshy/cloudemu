@@ -192,7 +192,7 @@ func (m *Mock) referencedSubnetPrefixes(ctx context.Context, id string) ([]strin
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", id)
 	}
 
-	vnet, err := m.FindAzureVNet(m.refCtx(ctx, ref), "", ref.Name)
+	vnet, err := m.FindAzureVNet(m.refCtx(ctx, &ref), "", ref.Name)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references vnet %q which does not exist", ref.Name)
 	}
@@ -228,7 +228,7 @@ func (m *Mock) checkNICPublicIP(ctx context.Context, rg, nic, id string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "malformed public IP id %q", id)
 	}
 
-	pip, err := m.FindAzurePublicIP(m.refCtx(ctx, ref), ref.ResourceGroup, ref.Name)
+	pip, err := m.FindAzurePublicIP(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 	if err != nil {
 		return cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references public IP %q which does not exist", ref.Name)
 	}
@@ -251,7 +251,7 @@ func (m *Mock) checkNICSecurityGroup(ctx context.Context, id string) error {
 		return cerrors.New(cerrors.InvalidArgument, "malformed networkSecurityGroup id")
 	}
 
-	_, err := m.FindAzureNSG(m.refCtx(ctx, ref), ref.ResourceGroup, ref.Name)
+	_, err := m.FindAzureNSG(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 
 	return err
 }
@@ -707,7 +707,7 @@ func (m *Mock) checkLoadBalancerRef(ctx context.Context, child, id string) error
 		return cerrors.Newf(cerrors.InvalidArgument, "malformed loadBalancer %s id %q", child, id)
 	}
 
-	lb, err := m.loadBalancers.GetAzureLoadBalancer(m.refCtx(ctx, ref), ref.ResourceGroup, ref.Name)
+	lb, err := m.loadBalancers.GetAzureLoadBalancer(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 	if err != nil || !hasLBChild(lb, child, ref.ChildName) {
 		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidResourceReference,
 			"Resource %s referenced by resource was not found.", id)

@@ -38,7 +38,7 @@ func (m *Mock) reaches(named, have string) bool {
 }
 
 // refCtx scopes ctx to the subscription an ARM id names.
-func (m *Mock) refCtx(ctx context.Context, ref driver.AzureResourceID) context.Context {
+func (m *Mock) refCtx(ctx context.Context, ref *driver.AzureResourceID) context.Context {
 	if !scope.Known(ref.Subscription, m.opts.AccountID, m.opts.AzureSubscriptions) {
 		return ctx
 	}

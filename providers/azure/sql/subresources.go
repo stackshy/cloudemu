@@ -170,9 +170,11 @@ func (m *Mock) ListFirewallRules(ctx context.Context, server string) ([]rdsdrive
 }
 
 // DeleteFirewallRule removes a firewall rule.
+//
+//nolint:dupl // parallel delete over a different child type and store
 func (m *Mock) DeleteFirewallRule(ctx context.Context, server, name string) (err error) {
-	if err = m.otherSubscription(ctx, server); err != nil {
-		return err
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
 	}
 
 	at := m.serverScope(server)
@@ -267,9 +269,11 @@ func (m *Mock) ListVNetRules(ctx context.Context, server string) ([]rdsdriver.VN
 }
 
 // DeleteVNetRule removes a virtual-network rule.
+//
+//nolint:dupl // parallel delete over a different child type and store
 func (m *Mock) DeleteVNetRule(ctx context.Context, server, name string) (err error) {
-	if err = m.otherSubscription(ctx, server); err != nil {
-		return err
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
 	}
 
 	at := m.serverScope(server)
@@ -411,8 +415,8 @@ func (m *Mock) ListElasticPools(ctx context.Context, server string) ([]rdsdriver
 // and populated purely over the wire is protected the same as one populated
 // via the portable API.
 func (m *Mock) DeleteElasticPool(ctx context.Context, server, name string) (err error) {
-	if err = m.otherSubscription(ctx, server); err != nil {
-		return err
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
 	}
 
 	at := m.serverScope(server)
@@ -599,8 +603,8 @@ func (m *Mock) ListFailoverGroups(ctx context.Context, server string) ([]rdsdriv
 
 // DeleteFailoverGroup removes a failover group.
 func (m *Mock) DeleteFailoverGroup(ctx context.Context, server, name string) (err error) {
-	if err = m.otherSubscription(ctx, server); err != nil {
-		return err
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
 	}
 
 	at := m.serverScope(server)
@@ -782,8 +786,8 @@ func (m *Mock) ListAADAdmins(ctx context.Context, server string) ([]rdsdriver.AA
 
 // DeleteAADAdmin removes the server's Azure AD administrator.
 func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error) {
-	if err = m.otherSubscription(ctx, server); err != nil {
-		return err
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
 	}
 
 	at := m.serverScope(server)

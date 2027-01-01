@@ -180,6 +180,17 @@ func TestSameGroupAndNameInTwoSubscriptions(t *testing.T) {
 	seedTwins(c, twinSubA, "a")
 	seedTwins(c, twinSubB, "b")
 
+	// An interface names the machine of its own subscription.
+	for _, sub := range []string{twinSubA, twinSubB} {
+		_, nic := c.do(http.MethodGet, twinGroup(sub)+"/providers/Microsoft.Network/networkInterfaces/nic", "")
+		props, _ := nic["properties"].(map[string]any)
+		vm, _ := props["virtualMachine"].(map[string]any)
+
+		if id, _ := vm["id"].(string); !strings.HasPrefix(id, "/subscriptions/"+sub+"/") {
+			t.Errorf("interface of %s names the machine %q", sub, id)
+		}
+	}
+
 	for _, w := range twins() {
 		w.check(c, twinSubA, twinSubB, "a")
 		w.check(c, twinSubB, twinSubA, "b")

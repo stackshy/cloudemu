@@ -108,21 +108,24 @@ func (m *Mock) replaceKeyedTags(ctx context.Context, kind, id string, tags map[s
 
 	switch kind {
 	case driver.AzureTagKindApplicationSecurityGroups:
-		found = m.azureASGs.Update(asgKey(m.subOf(ctx, m.azureASGs, groupKey(rg, name)), rg, name), func(asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationSecurityGroup {
+		key := asgKey(m.subOf(ctx, m.azureASGs, groupKey(rg, name)), rg, name)
+		found = m.azureASGs.Update(key, func(asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationSecurityGroup {
 			asg = cloneASG(asg)
 			asg.Tags = tags
 
 			return asg
 		})
 	case driver.AzureTagKindVirtualNetworkGateways:
-		found = m.azureVNGateways.Update(gatewayKey(m.subOf(ctx, m.azureVNGateways, groupKey(rg, name)), rg, name), func(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
+		key := gatewayKey(m.subOf(ctx, m.azureVNGateways, groupKey(rg, name)), rg, name)
+		found = m.azureVNGateways.Update(key, func(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
 			gw = cloneVNG(gw)
 			gw.Tags = tags
 
 			return gw
 		})
 	case driver.AzureTagKindLocalNetworkGateways:
-		found = m.azureLNGateways.Update(gatewayKey(m.subOf(ctx, m.azureLNGateways, groupKey(rg, name)), rg, name), func(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGateway {
+		key := gatewayKey(m.subOf(ctx, m.azureLNGateways, groupKey(rg, name)), rg, name)
+		found = m.azureLNGateways.Update(key, func(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGateway {
 			gw = cloneLNG(gw)
 			gw.Tags = tags
 
@@ -137,7 +140,8 @@ func (m *Mock) replaceKeyedTags(ctx context.Context, kind, id string, tags map[s
 				return c
 			})
 	case driver.AzureTagKindPublicIPPrefixes:
-		found = m.azurePrefixes.Update(prefixKey(m.subOf(ctx, m.azurePrefixes, groupKey(rg, name)), rg, name), func(p driver.AzurePublicIPPrefix) driver.AzurePublicIPPrefix {
+		key := prefixKey(m.subOf(ctx, m.azurePrefixes, groupKey(rg, name)), rg, name)
+		found = m.azurePrefixes.Update(key, func(p driver.AzurePublicIPPrefix) driver.AzurePublicIPPrefix {
 			p = clonePrefix(p)
 			p.Tags = tags
 

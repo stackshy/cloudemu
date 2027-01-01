@@ -248,6 +248,7 @@ func (m *Mock) storeCluster(ctx context.Context, cfg *cpgdriver.CreateClusterCon
 	defer m.mu.Unlock()
 
 	key := clusterKey(cfg.ResourceGroup, cfg.Name)
+
 	existing, isUpdate := m.clusters.Get(key)
 	if isUpdate && !scope.Lists(ctx, existing.Subscription) {
 		return cpgdriver.Cluster{}, false, cerrors.Newf(cerrors.AlreadyExists, "cluster name %q is already in use", cfg.Name)

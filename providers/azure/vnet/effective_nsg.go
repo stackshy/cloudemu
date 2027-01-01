@@ -125,7 +125,7 @@ func (m *Mock) attachedNIC(ctx context.Context, ids []string) (*driver.AzureNIC,
 			continue
 		}
 
-		if nic, err := m.GetNetworkInterface(m.refCtx(ctx, ref), ref.ResourceGroup, ref.Name); err == nil {
+		if nic, err := m.GetNetworkInterface(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name); err == nil {
 			return nic, true
 		}
 	}
