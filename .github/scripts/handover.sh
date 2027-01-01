@@ -44,7 +44,7 @@ choose='
   def labeled: any(.labels.nodes[]; .name == $label);
   # The maintainers who review it: who did so last, then who is asked.
   def ours: (.author.login // "") as $author
-    | [(.reviews.nodes | reverse[] | .author.login), .reviewRequests.nodes[].requestedReviewer.login]
+    | [((.reviews, .latestOpinionatedReviews).nodes | reverse[] | .author.login), .reviewRequests.nodes[].requestedReviewer.login]
     | map(select(IN($people[]) and . != $author));
   def opinions: [.latestOpinionatedReviews.nodes[] | select(.author.login | IN($people[]))];
 
