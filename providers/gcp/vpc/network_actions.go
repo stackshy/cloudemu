@@ -89,8 +89,42 @@ func (m *Mock) NewNetworkGCP(ctx context.Context, n *driver.GCPNewNetwork) (*dri
 	}
 
 	cfg.Tags[NetworkNameTag] = n.Name
+	setNetworkSettingTags(cfg.Tags, &n.GCPNetworkSettings)
 
 	return &cfg, nil
+}
+
+// setNetworkSettingTags puts the settings s carries into tags.
+func setNetworkSettingTags(tags map[string]string, s *driver.GCPNetworkSettings) {
+	if s.RoutingMode != "" {
+		tags[driver.GCPNetworkRoutingModeTag] = s.RoutingMode
+	}
+
+	if s.MTU != 0 {
+		tags[driver.GCPNetworkMTUTag] = strconv.Itoa(int(s.MTU))
+	}
+
+	if s.FirewallPolicyOrder != "" {
+		tags[driver.GCPNetworkFwOrderTag] = s.FirewallPolicyOrder
+	}
+}
+
+// PatchNetworkTagsGCP implements driver.GCPNetworks. A network patch that sets
+// and removes fields is one change, recorded as the update it is.
+//
+//cloudemu:name UpdateVPCTags
+//cloudemu:operation compute
+func (m *Mock) PatchNetworkTagsGCP(_ context.Context, id string, set map[string]string, remove []string) error {
+	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
+		next := *v
+		next.Tags = removeTagMapKeys(mergeTagMap(v.Tags, set), remove)
+
+		return &next
+	}) {
+		return cerrors.Newf(cerrors.NotFound, "network %q not found", id)
+	}
+
+	return nil
 }
 
 func checkNetworkSettings(s *driver.GCPNetworkSettings) error {

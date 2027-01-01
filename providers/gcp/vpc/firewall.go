@@ -126,6 +126,11 @@ func (m *Mock) writeFirewall(
 		return nil, err
 	}
 
+	// https://cloud.google.com/firewall/docs/using-firewalls#updating_firewall_rules
+	if (len(cur.Denied) == 0) != (len(f.Denied) == 0) {
+		return nil, invalidField("resource.allowed", "", "The action of a firewall rule cannot be changed.")
+	}
+
 	m.firewalls.Set(key, f)
 
 	return f.Clone(), nil
@@ -188,6 +193,11 @@ func newFirewall(f *driver.GCPFirewall) *driver.GCPFirewall {
 func (m *Mock) buildFirewall(f *driver.GCPFirewall, cfg *driver.GCPFirewallConfig) (*driver.GCPFirewall, error) {
 	mergeFirewall(f, cfg)
 
+	// Filled in before the check: the default is an IPv4 range like any other.
+	if f.Direction == driver.GCPFirewallIngress && len(f.SourceRanges)+len(f.SourceTags)+len(f.SourceServiceAccounts) == 0 {
+		f.SourceRanges = []string{anySource}
+	}
+
 	if err := checkFirewall(f); err != nil {
 		return nil, err
 	}
@@ -202,10 +212,6 @@ func (m *Mock) buildFirewall(f *driver.GCPFirewall, cfg *driver.GCPFirewallConfi
 		if f.Network == "" {
 			f.Network = path.Base(v.ID)
 		}
-	}
-
-	if f.Direction == driver.GCPFirewallIngress && len(f.SourceRanges)+len(f.SourceTags)+len(f.SourceServiceAccounts) == 0 {
-		f.SourceRanges = []string{anySource}
 	}
 
 	return f, nil
@@ -304,11 +310,7 @@ func checkFirewall(f *driver.GCPFirewall) error {
 			"Must be between 0 and "+strconv.Itoa(maxFirewallPriority)+".")
 	}
 
-	if err := checkFirewallRanges("resource.sourceRanges", f.SourceRanges); err != nil {
-		return err
-	}
-
-	if err := checkFirewallRanges("resource.destinationRanges", f.DestinationRanges); err != nil {
+	if err := checkFirewallMatch(f); err != nil {
 		return err
 	}
 
@@ -325,6 +327,56 @@ func checkFirewall(f *driver.GCPFirewall) error {
 	}
 
 	return checkFirewallProtocols("resource.denied", f.Denied)
+}
+
+// checkFirewallMatch checks the ranges, tags and service accounts a rule
+// matches on.
+func checkFirewallMatch(f *driver.GCPFirewall) error {
+	if err := checkFirewallRanges("resource.sourceRanges", f.SourceRanges); err != nil {
+		return err
+	}
+
+	if err := checkFirewallRanges("resource.destinationRanges", f.DestinationRanges); err != nil {
+		return err
+	}
+
+	if err := checkFirewallFamilies(f); err != nil {
+		return err
+	}
+
+	return checkFirewallTargets(f)
+}
+
+// checkFirewallFamilies refuses a rule with both IPv4 and IPv6 ranges
+// (https://cloud.google.com/firewall/docs/firewalls).
+func checkFirewallFamilies(f *driver.GCPFirewall) error {
+	var v4, v6 bool
+
+	for _, s := range slices.Concat(f.SourceRanges, f.DestinationRanges) {
+		if strings.Contains(s, ":") {
+			v6 = true
+		} else {
+			v4 = true
+		}
+	}
+
+	if v4 && v6 {
+		return invalidField("resource.sourceRanges", strings.Join(f.SourceRanges, ","),
+			"A firewall rule can contain either IPv4 or IPv6 ranges, but not both.")
+	}
+
+	return nil
+}
+
+// checkFirewallTargets refuses a rule that names both network tags and service
+// accounts (https://cloud.google.com/firewall/docs/firewalls).
+func checkFirewallTargets(f *driver.GCPFirewall) error {
+	if len(f.SourceTags)+len(f.TargetTags) > 0 && len(f.SourceServiceAccounts)+len(f.TargetServiceAccounts) > 0 {
+		return invalidField("resource.sourceServiceAccounts", "",
+			"Network tags and service accounts cannot be used in the same firewall rule.")
+	}
+
+	return nil
 }
 
 // checkFirewallPorts requires every port of an allowed or denied list to be a

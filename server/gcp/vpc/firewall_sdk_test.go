@@ -254,7 +254,8 @@ func TestFirewallWriteValidation(t *testing.T) {
 
 	for _, fields := range []string{
 		`"direction":"INGRESS","priority":0,"sourceRanges":["0.0.0.0/0"]`,
-		`"priority":65535,"sourceRanges":["2001:db8::/32","192.0.2.1/32"]`,
+		`"priority":65535,"sourceRanges":["2001:db8::/32"]`,
+		`"sourceRanges":["192.0.2.1/32"]`,
 	} {
 		st, b = rawCall(t, ts, "PATCH", "global/firewalls/in", `{`+fields+`}`)
 		wantCode(t, "valid patch "+fields, st, 200, b)
@@ -279,9 +280,24 @@ func TestFirewallPatchNullClearsField(t *testing.T) {
 
 	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"fw","network":"global/networks/n1","description":"keepme",
 		"priority":7,"allowed":[{"IPProtocol":"icmp"}],"sourceRanges":["10.0.0.0/8"],"destinationRanges":["10.1.0.0/16"],
-		"sourceTags":["s"],"targetTags":["t"],"sourceServiceAccounts":["a@b.c"],"targetServiceAccounts":["d@e.f"],
-		"logConfig":{"enable":true},"disabled":true}`)
+		"sourceTags":["s"],"targetTags":["t"],"logConfig":{"enable":true},"disabled":true}`)
 	wantCode(t, "seed rule", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"sa","network":"global/networks/n1",
+		"allowed":[{"IPProtocol":"icmp"}],"sourceServiceAccounts":["a@b.c"],"targetServiceAccounts":["d@e.f"]}`)
+	wantCode(t, "seed service account rule", st, 200, b)
+
+	st, b = rawCall(t, ts, "PATCH", "global/firewalls/sa", `{"sourceServiceAccounts":null,"targetServiceAccounts":null}`)
+	wantCode(t, "clear service accounts", st, 200, b)
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/sa", "")
+	wantCode(t, "get service account rule", st, 200, b)
+
+	for _, field := range []string{"sourceServiceAccounts", "targetServiceAccounts"} {
+		if v, ok := b[field]; ok {
+			t.Errorf("%s after null = %v, want none", field, v)
+		}
+	}
 
 	patch := func(body string) map[string]any {
 		t.Helper()
@@ -323,14 +339,18 @@ func TestFirewallPatchNullClearsField(t *testing.T) {
 		}
 	}
 
-	b = patch(`{"allowed":null,"denied":[{"IPProtocol":"tcp"}]}`)
-	if b["allowed"] != nil || b["denied"] == nil {
-		t.Errorf("allowed=%v denied=%v, want only denied", b["allowed"], b["denied"])
+	// The action of a rule cannot be changed, in either form of write.
+	deny := `"allowed":null,"denied":[{"IPProtocol":"tcp"}]`
+	for _, method := range []string{"PATCH", "PUT"} {
+		st, refused := rawCall(t, ts, method, "global/firewalls/fw", `{`+deny+`}`)
+		wantCode(t, method+" to deny", st, 400, refused)
 	}
 
-	b = patch(`{"denied":null,"allowed":[{"IPProtocol":"tcp"}]}`)
-	if b["denied"] != nil || b["allowed"] == nil {
-		t.Errorf("allowed=%v denied=%v, want only allowed", b["allowed"], b["denied"])
+	st, b = rawCall(t, ts, "GET", "global/firewalls/fw", "")
+	wantCode(t, "get after refused action change", st, 200, b)
+
+	if b["allowed"] == nil || b["denied"] != nil {
+		t.Errorf("allowed=%v denied=%v, want the rule unchanged", b["allowed"], b["denied"])
 	}
 
 	st, b = rawCall(t, ts, "PATCH", "global/firewalls/fw", `{"allowed":null}`)

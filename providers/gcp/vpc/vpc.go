@@ -3,6 +3,7 @@ package vpc
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -43,7 +44,9 @@ type subnetData struct {
 	Tags             map[string]string
 	// Leases are the subnetwork's IPs held by instances, addresses and
 	// forwarding rules, keyed by IP.
-	Leases    map[string]subnetLease `json:",omitempty"`
+	Leases map[string]subnetLease `json:",omitempty"`
+	// FlowLogs is the subnetwork's VPC flow log settings, as JSON.
+	FlowLogs  json.RawMessage `json:",omitempty"`
 	CreatedAt time.Time
 }
 
@@ -295,6 +298,7 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 		AvailabilityZone: cfg.AvailabilityZone,
 		State:            "READY",
 		Tags:             tags,
+		FlowLogs:         slices.Clone(cfg.GCPLogConfig),
 		CreatedAt:        m.opts.Clock.Now().UTC(),
 	}
 
@@ -696,6 +700,7 @@ func toSubnetInfo(s *subnetData) driver.SubnetInfo {
 		AvailabilityZone: s.AvailabilityZone,
 		State:            s.State,
 		Tags:             copyTags(s.Tags),
+		GCPLogConfig:     slices.Clone(s.FlowLogs),
 		CreatedAt:        s.CreatedAt,
 	}
 }

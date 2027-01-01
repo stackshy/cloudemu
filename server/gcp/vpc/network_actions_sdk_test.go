@@ -3,6 +3,7 @@ package vpc_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -353,16 +354,16 @@ func TestNetworkDeleteBlockedByPeering(t *testing.T) {
 	wantPeering(ctx, t, svc, "pd-b", "p2", "INACTIVE")
 }
 
-// TestListPeeringRoutesPagesDuplicateRanges (GCP-125): two peers may announce
-// the same range, and one-item pages must still return every route once.
+// TestListPeeringRoutesPagesDuplicateRanges (GCP-125): every peering exports the
+// same ranges, and one-item pages must still return every route once.
 func TestListPeeringRoutesPagesDuplicateRanges(t *testing.T) {
 	ctx := context.Background()
 	svc := newComputeV1(t)
 
 	insertCustomNet(ctx, t, svc, "hub", "10.1.0.0/24")
 
-	for _, spoke := range []string{"sa", "sb"} {
-		insertCustomNet(ctx, t, svc, spoke, "10.254.0.0/24")
+	for spoke, cidr := range map[string]string{"sa": "10.254.0.0/24", "sb": "10.254.1.0/24"} {
+		insertCustomNet(ctx, t, svc, spoke, cidr)
 
 		if err := addPeeringTo(ctx, svc, "hub", "to-"+spoke, spoke, false); err != nil {
 			t.Fatalf("addPeering hub to %s: %v", spoke, err)
@@ -373,7 +374,9 @@ func TestListPeeringRoutesPagesDuplicateRanges(t *testing.T) {
 		}
 	}
 
-	for direction, want := range map[string]string{"INCOMING": "10.254.0.0/24", "OUTGOING": "10.1.0.0/24"} {
+	for direction, want := range map[string][]string{
+		"INCOMING": {"10.254.0.0/24", "10.254.1.0/24"}, "OUTGOING": {"10.1.0.0/24", "10.1.0.0/24"},
+	} {
 		var got []string
 
 		err := svc.Networks.ListPeeringRoutes(testProject, "hub").Direction(direction).MaxResults(1).
@@ -392,8 +395,10 @@ func TestListPeeringRoutesPagesDuplicateRanges(t *testing.T) {
 			t.Fatalf("%s: %v", direction, err)
 		}
 
-		if len(got) != 2 || got[0] != want || got[1] != want {
-			t.Errorf("%s: routes = %v, want %s once per peering", direction, got, want)
+		slices.Sort(got)
+
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: routes = %v, want %v", direction, got, want)
 		}
 	}
 }

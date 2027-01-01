@@ -42,6 +42,12 @@ func mergeFlowLogs(enable *bool, logConfig json.RawMessage, stored, purpose stri
 		return "", cerrors.New(cerrors.InvalidArgument, err.Error())
 	}
 
+	// Only what this request sends is refused: settings stored earlier stay when
+	// logging is turned off.
+	if err := checkSentSettings(logConfig, merged); err != nil {
+		return "", err
+	}
+
 	// A list kept from an earlier request is dropped, not rejected, when metadata
 	// moves away from CUSTOM_METADATA.
 	if strOf(merged.Metadata) != flowLogMetadataCustom && !sendsMetadataFields(logConfig) {
@@ -70,8 +76,10 @@ func mergeLogConfig(enable *bool, logConfig json.RawMessage, stored string) (*su
 
 	// enableFlowLogs is the older name of logConfig.enable, which wins when a
 	// body has both.
+	// The value is copied: decoding logConfig writes into it.
 	if enable != nil {
-		merged.Enable = enable
+		v := *enable
+		merged.Enable = &v
 	}
 
 	if len(logConfig) > 0 {
@@ -83,6 +91,40 @@ func mergeLogConfig(enable *bool, logConfig json.RawMessage, stored string) (*su
 	merged.setDefaults()
 
 	return merged, nil
+}
+
+// checkSentSettings refuses a logConfig setting sent while logging is off
+// (subnetworks reference, "Can only be specified if VPC flow logging for this
+// subnetwork is enabled").
+func checkSentSettings(raw json.RawMessage, merged *subnetLogConfig) error {
+	if len(raw) == 0 || (merged.Enable != nil && *merged.Enable) {
+		return nil
+	}
+
+	var sent subnetLogConfig
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		return cerrors.New(cerrors.InvalidArgument, err.Error())
+	}
+
+	var field string
+
+	switch {
+	case sent.AggregationInterval != nil:
+		field = "aggregationInterval"
+	case sent.FlowSampling != nil:
+		field = "flowSampling"
+	case sent.Metadata != nil:
+		field = "metadata"
+	case len(sent.MetadataFields) > 0:
+		field = "metadataFields"
+	case sent.FilterExpr != nil:
+		field = "filterExpr"
+	default:
+		return nil
+	}
+
+	return invalidField("resource.logConfig."+field, "",
+		"Can only be specified if VPC flow logging for this subnetwork is enabled.")
 }
 
 // storedLogConfig decodes stored flow log settings, or returns nil when there

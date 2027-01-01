@@ -144,6 +144,7 @@ GCPNetworks finds GCP networks and subnetworks by name and checks requests
 - `FindSubnetworkGCP`: FindSubnetworkGCP matches every region when region is empty.
 - `NewNetworkGCP`
 - `NewSubnetworkGCP`
+- `PatchNetworkTagsGCP`: PatchNetworkTagsGCP sets and removes tags of the network with driver id in
 - `SwitchToCustomModeGCP`: SwitchToCustomModeGCP makes an auto mode network a custom mode one. Its
 
 ### GCPPeerings

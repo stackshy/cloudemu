@@ -1,9 +1,11 @@
 package vpc
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -59,6 +61,21 @@ type usableSubnetworksList struct {
 	NextPageToken string             `json:"nextPageToken,omitempty"`
 }
 
+// listedSubnetwork is a usableSubnetwork while it is filtered and sorted: the
+// reply has no creation time, but orderBy sorts by it.
+type listedSubnetwork struct {
+	usableSubnetwork
+	created string
+}
+
+// MarshalJSON adds the creation time for orderBy to read.
+func (l *listedSubnetwork) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		usableSubnetwork
+		CreationTimestamp string `json:"creationTimestamp"`
+	}{l.usableSubnetwork, l.created})
+}
+
 // listUsableSubnetworks serves aggregated/subnetworks/listUsable: every
 // subnetwork of the project the caller may use, as a flat list.
 //
@@ -71,7 +88,7 @@ func (h *Handler) listUsableSubnetworks(w http.ResponseWriter, r *http.Request, 
 	}
 
 	host := hostOf(r)
-	items := make([]usableSubnetwork, 0, len(infos))
+	items := make([]*listedSubnetwork, 0, len(infos))
 
 	for i := range infos {
 		s := &infos[i]
@@ -79,7 +96,7 @@ func (h *Handler) listUsableSubnetworks(w http.ResponseWriter, r *http.Request, 
 		scope.ScopeName = s.AvailabilityZone
 		resp := toSubnetworkResponse(s, scope, host)
 
-		items = append(items, usableSubnetwork{
+		entry := usableSubnetwork{
 			Subnetwork:        resp.SelfLink,
 			Network:           resp.Network,
 			IPCIDRRange:       resp.IPCIDRRange,
@@ -87,10 +104,11 @@ func (h *Handler) listUsableSubnetworks(w http.ResponseWriter, r *http.Request, 
 			StackType:         resp.StackType,
 			Purpose:           resp.Purpose,
 			Role:              resp.Role,
-		})
+		}
+		items = append(items, &listedSubnetwork{usableSubnetwork: entry, created: s.CreatedAt.UTC().Format(time.RFC3339Nano)})
 	}
 
-	page, next, ok := gcplist.FilterPage(w, r, items, func(u usableSubnetwork) string {
+	page, next, ok := gcplist.FilterPage(w, r, items, func(u *listedSubnetwork) string {
 		// Page by region and name: a name alone is unique only within a region.
 		_, key, _ := strings.Cut(u.Subnetwork, "/"+gcprest.ScopeRegions+"/")
 
@@ -100,10 +118,15 @@ func (h *Handler) listUsableSubnetworks(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	out := make([]usableSubnetwork, len(page))
+	for i := range page {
+		out[i] = page[i].usableSubnetwork
+	}
+
 	gcprest.WriteJSON(w, http.StatusOK, usableSubnetworksList{
 		Kind:          "compute#usableSubnetworksAggregatedList",
 		ID:            "projects/" + rp.Project + "/aggregated/subnetworks/listUsable",
-		Items:         page,
+		Items:         out,
 		SelfLink:      host + "/compute/v1/projects/" + rp.Project + "/aggregated/subnetworks/listUsable",
 		NextPageToken: next,
 	})

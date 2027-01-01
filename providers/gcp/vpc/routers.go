@@ -24,7 +24,28 @@ func (m *Mock) CheckNewRouterGCP(ctx context.Context, key driver.GCPNetKey, body
 		return err
 	}
 
+	if err := m.checkRouterProject(ctx, body); err != nil {
+		return err
+	}
+
 	return m.checkNetNameFree(key, "router")
+}
+
+// checkRouterProject looks up the network of a new router in the project its
+// reference names: the router keeps that reference.
+func (m *Mock) checkRouterProject(ctx context.Context, body json.RawMessage) error {
+	var b struct {
+		Network string `json:"network"`
+	}
+
+	_ = json.Unmarshal(body, &b)
+
+	project, name := peerOf(b.Network, m.project(ctx))
+	if _, ok := m.findNetwork(project, name); !ok {
+		return networkNotFound(b.Network)
+	}
+
+	return nil
 }
 
 // CheckRouterGCP implements driver.GCPNetworkChecks.

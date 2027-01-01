@@ -2,12 +2,20 @@ package vpc_test
 
 import (
 	"context"
+	"fmt"
+	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/iterator"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func TestSDKSubnetFingerprintChangesAndGuards(t *testing.T) {
@@ -277,5 +285,47 @@ func TestSDKListUsablePagesSameNameSubnets(t *testing.T) {
 
 	if len(seen) != len(items) {
 		t.Errorf("paging returned %d subnetworks, want %d", len(seen), len(items))
+	}
+}
+
+// TestListUsableOrderByCreation: "creationTimestamp desc" lists the newest
+// subnetwork first, though an entry has no creation time.
+func TestListUsableOrderByCreation(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithClock(clock))
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations}))
+	t.Cleanup(ts.Close)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	// Created in an order that neither name order nor its reverse gives.
+	for i, name := range []string{"b", "c", "a"} {
+		clock.Advance(time.Hour)
+
+		st, b = rawCall(t, ts, "POST", "regions/"+testRegion+"/subnetworks",
+			fmt.Sprintf(`{"name":%q,"network":"global/networks/n1","ipCidrRange":"10.%d.0.0/24"}`, name, i+1))
+		wantCode(t, "seed "+name, st, 200, b)
+	}
+
+	_, b = rawCall(t, ts, "GET", "aggregated/subnetworks/listUsable?orderBy=creationTimestamp+desc", "")
+
+	var got []string
+
+	items, _ := b["items"].([]any)
+	for _, it := range items {
+		entry, _ := it.(map[string]any)
+		if _, ok := entry["creationTimestamp"]; ok {
+			t.Errorf("entry has a creationTimestamp: %v", entry)
+		}
+
+		link, _ := entry["subnetwork"].(string)
+		got = append(got, path.Base(link))
+	}
+
+	// The older subnetworks of the default network follow.
+	if want := "[a c b]"; len(got) < 3 || fmt.Sprint(got[:3]) != want {
+		t.Errorf("order = %v, want %s", got, want)
 	}
 }

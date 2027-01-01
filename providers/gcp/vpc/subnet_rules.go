@@ -61,7 +61,7 @@ func (m *Mock) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnet
 		return err
 	}
 
-	set, remove, err := m.checkSubnetPatch(ctx, cur, &p)
+	set, remove, logs, err := m.checkSubnetPatch(ctx, cur, &p)
 	if err != nil {
 		return err
 	}
@@ -73,6 +73,10 @@ func (m *Mock) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnet
 
 		next := *s
 		next.Tags = tags
+
+		if logs != nil {
+			next.FlowLogs = rawOrNil(*logs)
+		}
 
 		if p.CIDRBlock != "" {
 			next.CIDRBlock = p.CIDRBlock
@@ -105,12 +109,13 @@ func checkGeneration(s *subnetData, p *driver.GCPSubnetPatch) error {
 }
 
 // checkSubnetPatch checks what p changes on cur, and returns the tags to set and
-// to remove. The caller holds peeringMu.
+// to remove, and the new flow log settings, nil when they stay. The caller holds
+// peeringMu.
 func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.GCPSubnetPatch,
-) (set map[string]string, remove []string, err error) {
-	set, remove, err = patchedSubnetTags(cur, p)
+) (set map[string]string, remove []string, logs *string, err error) {
+	set, remove, logs, err = patchedSubnetSettings(cur, p)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	next := *cur
@@ -118,22 +123,23 @@ func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.
 
 	if p.CIDRBlock != "" && p.CIDRBlock != cur.CIDRBlock {
 		if err := checkExpansion(cur.CIDRBlock, p.CIDRBlock); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 
 		next.CIDRBlock = p.CIDRBlock
 	}
 
 	if next.CIDRBlock == cur.CIDRBlock && next.Tags[driver.GCPSubnetSecondaryTag] == cur.Tags[driver.GCPSubnetSecondaryTag] {
-		return set, remove, nil
+		return set, remove, logs, nil
 	}
 
-	return set, remove, m.checkSubnetRanges(ctx, &next, secondaryRanges(&next))
+	return set, remove, logs, m.checkSubnetRanges(ctx, &next, secondaryRanges(&next))
 }
 
-// patchedSubnetTags checks the settings of p and returns the tags it sets and
-// removes, the merged flow log settings among them.
-func patchedSubnetTags(cur *subnetData, p *driver.GCPSubnetPatch) (set map[string]string, remove []string, err error) {
+// patchedSubnetSettings checks the settings of p and returns the tags it sets and
+// removes, and the merged flow log settings, nil when p has none.
+func patchedSubnetSettings(cur *subnetData, p *driver.GCPSubnetPatch,
+) (set map[string]string, remove []string, logs *string, err error) {
 	set, remove = copyTags(p.SetTags), slices.Clone(p.RemoveTags)
 	if set == nil {
 		set = map[string]string{}
@@ -150,26 +156,29 @@ func patchedSubnetTags(cur *subnetData, p *driver.GCPSubnetPatch) (set map[strin
 		checkPurpose(req.Purpose), checkStackType(req.StackType), checkSubnetRole(set[driver.GCPSubnetRoleTag], purpose),
 	} {
 		if check != nil {
-			return nil, nil, check
+			return nil, nil, nil, check
 		}
 	}
 
 	if req.EnableFlowLogs == nil && len(req.LogConfig) == 0 {
-		return set, remove, nil
+		return set, remove, nil, nil
 	}
 
-	logs, err := mergeFlowLogs(req.EnableFlowLogs, req.LogConfig, cur.Tags[driver.GCPSubnetLogConfigTag], purpose)
-
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case logs == "":
-		remove = append(remove, driver.GCPSubnetLogConfigTag)
-	default:
-		set[driver.GCPSubnetLogConfigTag] = logs
+	merged, err := mergeFlowLogs(req.EnableFlowLogs, req.LogConfig, string(cur.FlowLogs), purpose)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
-	return set, remove, nil
+	return set, remove, &merged, nil
+}
+
+// rawOrNil is the JSON s, or nil when s is empty.
+func rawOrNil(s string) json.RawMessage {
+	if s == "" {
+		return nil
+	}
+
+	return json.RawMessage(s)
 }
 
 // checkExpansion checks the new primary range of an expansion: it strictly
@@ -273,10 +282,13 @@ func (m *Mock) checkNewSubnet(ctx context.Context, s *subnetData) error {
 		return err
 	}
 
-	if logs := s.Tags[driver.GCPSubnetLogConfigTag]; logs != "" {
-		if _, err := mergeFlowLogs(nil, json.RawMessage(logs), "", purpose); err != nil {
+	if len(s.FlowLogs) > 0 {
+		logs, err := mergeFlowLogs(nil, s.FlowLogs, "", purpose)
+		if err != nil {
 			return err
 		}
+
+		s.FlowLogs = rawOrNil(logs)
 	}
 
 	return m.checkSubnetRanges(ctx, s, secondaryRanges(s))
@@ -312,12 +324,19 @@ func (m *Mock) NewSubnetworkGCP(ctx context.Context, s *driver.GCPNewSubnetwork)
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "subnetwork %s already exists", s.Name)
 	}
 
+	logs, err := mergeFlowLogs(s.EnableFlowLogs, s.LogConfig, "", s.Purpose)
+	if err != nil {
+		return nil, err
+	}
+
 	tags, err := subnetTags(s)
 	if err != nil {
 		return nil, err
 	}
 
-	cfg := driver.SubnetConfig{CIDRBlock: s.IPCIDRRange, AvailabilityZone: s.Region, Tags: tags}
+	cfg := driver.SubnetConfig{
+		CIDRBlock: s.IPCIDRRange, AvailabilityZone: s.Region, Tags: tags, GCPLogConfig: rawOrNil(logs),
+	}
 
 	if s.Network == "" {
 		return &cfg, nil // CreateSubnet asks for the network
@@ -341,15 +360,6 @@ func subnetTags(s *driver.GCPNewSubnetwork) (map[string]string, error) {
 	}
 
 	tags[subnetNameTag] = s.Name
-
-	logs, err := mergeFlowLogs(s.EnableFlowLogs, s.LogConfig, "", s.Purpose)
-	if err != nil {
-		return nil, err
-	}
-
-	if logs != "" {
-		tags[driver.GCPSubnetLogConfigTag] = logs
-	}
 
 	if s.StackType != "" {
 		tags[driver.GCPSubnetStackTag] = s.StackType

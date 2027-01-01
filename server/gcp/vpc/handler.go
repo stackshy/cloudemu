@@ -60,9 +60,9 @@ const (
 	autoSubnetTag       = netdriver.GCPAutoModeTag
 	legacyNetTag        = netdriver.GCPLegacyNetworkTag
 	netDescTag          = netdriver.GCPNetworkDescriptionTag
-	netRoutingModeTag   = "cloudemu:gcpNetRoutingMode"
-	netMtuTag           = "cloudemu:gcpNetMtu"
-	netFwOrderTag       = "cloudemu:gcpNetFwOrder"
+	netRoutingModeTag   = netdriver.GCPNetworkRoutingModeTag
+	netMtuTag           = netdriver.GCPNetworkMTUTag
+	netFwOrderTag       = netdriver.GCPNetworkFwOrderTag
 	subnetPurposeTag    = netdriver.GCPSubnetPurposeTag
 	subnetStackTag      = netdriver.GCPSubnetStackTag
 	subnetPGATag        = "cloudemu:gcpSubnetPGA"
@@ -440,7 +440,7 @@ func networkSettings(req *networkRequest) netdriver.GCPNetworkSettings {
 }
 
 // networkTags holds the fields of a network insert that the portable driver has
-// no place for; a read puts them back.
+// no place for; a read puts them back. The provider adds the settings.
 func networkTags(req *networkRequest) map[string]string {
 	tags := map[string]string{}
 
@@ -450,18 +450,6 @@ func networkTags(req *networkRequest) map[string]string {
 
 	if desc := derefStr(req.Description); desc != "" {
 		tags[netDescTag] = desc
-	}
-
-	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
-		tags[netRoutingModeTag] = req.RoutingConfig.RoutingMode
-	}
-
-	if req.Mtu > 0 {
-		tags[netMtuTag] = strconv.Itoa(int(req.Mtu))
-	}
-
-	if req.NetworkFirewallPolicyEnforcementOrder != "" {
-		tags[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
 	}
 
 	return tags
@@ -585,6 +573,10 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 
 // writeNetworkTags sets and removes a network's tags.
 func (h *Handler) writeNetworkTags(ctx context.Context, id string, set map[string]string, remove []string) error {
+	if len(set) > 0 && len(remove) > 0 {
+		return h.gce.PatchNetworkTagsGCP(ctx, id, set, remove)
+	}
+
 	if len(set) > 0 {
 		if err := h.net.UpdateVPCTags(ctx, id, set); err != nil {
 			return err
@@ -1129,7 +1121,7 @@ func toSubnetworkResponse(info *netdriver.SubnetInfo, rp gcprest.ResourcePath, h
 		CreationTimestamp:     createdStamp(info.CreatedAt),
 	}
 
-	if c := storedLogConfig(info.Tags); c != nil {
+	if c := storedLogConfig(info.GCPLogConfig); c != nil {
 		resp.LogConfig = c
 		resp.EnableFlowLogs = c.Enable
 	}

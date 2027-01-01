@@ -361,7 +361,46 @@ func (m *Mock) checkNewPeering(project string, self *vpcData, p *driver.GCPNetwo
 		return nil
 	}
 
-	return checkNoOverlap(m.networkRanges(project, self.ID), m.networkRanges(peerProj, peer.ID))
+	return m.checkPeeringRanges(project, self, peerProj, peer)
+}
+
+// checkPeeringRanges refuses a peering that would bring overlapping subnet
+// ranges together once ACTIVE.
+func (m *Mock) checkPeeringRanges(project string, self *vpcData, peerProj string, peer *vpcData) error {
+	mine, theirs := m.networkRanges(project, self.ID), m.networkRanges(peerProj, peer.ID)
+	if err := checkNoOverlap(mine, theirs); err != nil {
+		return err
+	}
+
+	// A network may not see the same range through two of its peers either
+	// (https://cloud.google.com/vpc/docs/vpc-peering#limitations).
+	if err := m.checkCommonPeer(self, peer.ID, theirs, "peer", "local"); err != nil {
+		return err
+	}
+
+	return m.checkCommonPeer(peer, self.ID, mine, "local", "peer")
+}
+
+// checkCommonPeer refuses ranges, those of the side network, that overlap a
+// network actively peered with hub, the of network, other than skip.
+func (m *Mock) checkCommonPeer(hub *vpcData, skip string, ranges []*net.IPNet, side, of string) error {
+	for _, other := range m.activePeers(hub) {
+		if other.data.ID == skip {
+			continue
+		}
+
+		for _, a := range ranges {
+			for _, b := range m.networkRanges(m.ownerOf(other.data.Tags), other.data.ID) {
+				if a.Contains(b.IP) || b.Contains(a.IP) {
+					return cerrors.Newf(cerrors.InvalidArgument,
+						"An IP range in the %s network (%s) overlaps with an IP range (%s) in an active peer (%s) of the %s network.",
+						side, a, b, other.data.Tags[NetworkNameTag], of)
+				}
+			}
+		}
+	}
+
+	return nil
 }
 
 // checkNoOverlap returns InvalidArgument when a range of one network overlaps

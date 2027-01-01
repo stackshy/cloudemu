@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
+	"github.com/stackshy/cloudemu/v2/features/inject"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -81,4 +83,41 @@ func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
 
 	op, err = insertGateway("gw2")
 	mustDo(t, "gateway after the outage", op, err)
+}
+
+// TestNetworkPatchIsOneCall: a patch that sets one field and clears another is
+// one provider call, still recorded as UpdateVPCTags, so a fault leaves neither
+// half done.
+func TestNetworkPatchIsOneCall(t *testing.T) {
+	faults := inject.NewInjector()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(faults))
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations}))
+	t.Cleanup(ts.Close)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false,"description":"d"}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	patch := `{"description":"","mtu":1500}`
+	rule := inject.Rule{Service: "networking", Operation: "UpdateVPCTags"}
+	faults.Set(rule, errors.New("down"), inject.Always{})
+
+	if st, _ = rawCall(t, ts, "PATCH", "global/networks/n1", patch); st == 200 {
+		t.Fatal("the patch succeeded while UpdateVPCTags failed")
+	}
+
+	faults.Remove(rule)
+
+	_, b = rawCall(t, ts, "GET", "global/networks/n1", "")
+	if b["description"] != "d" || b["mtu"] == float64(1500) {
+		t.Fatalf("network after a failed patch = %v, want it unchanged", b)
+	}
+
+	st, b = rawCall(t, ts, "PATCH", "global/networks/n1", patch)
+	wantCode(t, "patch", st, 200, b)
+
+	_, b = rawCall(t, ts, "GET", "global/networks/n1", "")
+	if b["description"] != nil || b["mtu"] != float64(1500) {
+		t.Fatalf("network after the patch = %v, want mtu 1500 and no description", b)
+	}
 }

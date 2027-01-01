@@ -16,8 +16,11 @@ const (
 	GCPSubnetSecondaryTag = "cloudemu:gcpSubnetSecondary"
 	GCPSubnetStackTag     = "cloudemu:gcpSubnetStack"
 	GCPSubnetRoleTag      = "cloudemu:gcpSubnetRole"
-	// GCPSubnetLogConfigTag holds the flow log settings as JSON.
-	GCPSubnetLogConfigTag = "cloudemu:gcpSubnetLogConfig"
+	// GCPNetworkRoutingModeTag, GCPNetworkMTUTag and GCPNetworkFwOrderTag hold
+	// a network's settings.
+	GCPNetworkRoutingModeTag = "cloudemu:gcpNetRoutingMode"
+	GCPNetworkMTUTag         = "cloudemu:gcpNetMtu"
+	GCPNetworkFwOrderTag     = "cloudemu:gcpNetFwOrder"
 )
 
 // Roles of a proxy-only subnetwork.
@@ -86,6 +89,9 @@ type GCPNetworks interface {
 	NewNetworkGCP(ctx context.Context, n *GCPNewNetwork) (*VPCConfig, error)
 	// CheckNetworkPatchGCP checks new settings of the network with driver id.
 	CheckNetworkPatchGCP(ctx context.Context, id string, s *GCPNetworkSettings) error
+	// PatchNetworkTagsGCP sets and removes tags of the network with driver id in
+	// one step.
+	PatchNetworkTagsGCP(ctx context.Context, id string, set map[string]string, remove []string) error
 	// SwitchToCustomModeGCP makes an auto mode network a custom mode one. Its
 	// subnetworks stay, as ordinary ones.
 	SwitchToCustomModeGCP(ctx context.Context, name string) error

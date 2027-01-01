@@ -1,12 +1,6 @@
 package vpc
 
-import (
-	"encoding/json"
-
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-)
-
-const subnetLogConfigTag = netdriver.GCPSubnetLogConfigTag
+import "encoding/json"
 
 // subnetLogConfig is a subnetwork's logConfig block, its VPC flow log settings.
 // A nil field was never set and does not read back.
@@ -19,16 +13,15 @@ type subnetLogConfig struct {
 	FilterExpr          *string  `json:"filterExpr,omitempty"`
 }
 
-// storedLogConfig returns the flow log settings kept in a subnetwork's tags, or
-// nil when it has none.
-func storedLogConfig(tags map[string]string) *subnetLogConfig {
-	raw := tags[subnetLogConfigTag]
-	if raw == "" {
+// storedLogConfig returns a subnetwork's flow log settings, or nil when it has
+// none.
+func storedLogConfig(raw json.RawMessage) *subnetLogConfig {
+	if len(raw) == 0 {
 		return nil
 	}
 
 	var c subnetLogConfig
-	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+	if err := json.Unmarshal(raw, &c); err != nil {
 		return nil
 	}
 
