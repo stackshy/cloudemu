@@ -2,11 +2,10 @@ package cache
 
 import (
 	"context"
-	"strings"
-
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 var _ driver.RedisInstances = (*Mock)(nil)
@@ -77,12 +76,12 @@ func (m *Mock) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) 
 		return nil, notInResourceGroup(cfg.Name, cfg.Scope)
 	}
 
-	if cfg.Location != "" && !strings.EqualFold(cfg.Location, info.Location) {
+	if cfg.Location != "" && subdriver.NormalizeLocation(cfg.Location) != subdriver.NormalizeLocation(info.Location) {
 		return nil, errors.NewReason(errors.InvalidArgument, "InvalidParameterValue",
 			"location can only be set at create")
 	}
 
-	return m.replaceCache(cfg)
+	return m.replaceCache(&cfg)
 }
 
 // CheckKeyRequest judges the rotation of a key of a cache of the resource group

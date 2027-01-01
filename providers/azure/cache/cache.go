@@ -343,12 +343,12 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 // ARM create-or-replace semantics a PUT has. Fields only a create sets (the
 // location, endpoint, access keys and creation time) are preserved, and the data
 // plane store pointer is kept.
-func (m *Mock) replaceCache(cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) replaceCache(cfg *driver.CacheConfig) (*driver.CacheInfo, error) {
 	var result driver.CacheInfo
 
 	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
 		updated := *cd
-		replaceCacheConfig(&updated.info, &cfg)
+		replaceCacheConfig(&updated.info, cfg)
 		result = withDefaults(updated.info)
 
 		return &updated
@@ -362,7 +362,9 @@ func (m *Mock) replaceCache(cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 
 // replaceCacheConfig writes every mutable field of info from cfg, so a setting
 // the request omits returns to its create-time default rather than keeping the
-// stored value. That is the whole difference between a PUT and a PATCH here.
+// stored value. That is the whole difference between a PUT and a PATCH here. An
+// omitted identity is the exception: like real Azure, a PUT without one leaves
+// the stored managed identity in place rather than removing it.
 func replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	info.NodeType = cmp.Or(requestedNodeType(cfg), "Standard_C1")
 	info.SKUFamily = cfg.SKUFamily

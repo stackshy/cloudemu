@@ -191,13 +191,22 @@ func TestCacheReplaceResetsOmittedSettings(t *testing.T) {
 		t.Errorf("location = %q, want eastus", replaced.Location)
 	}
 
-	// A PATCH keeps merging: the fields it supplies change, the rest stay.
+	// A PATCH keeps merging: the fields it supplies change, and a setting it
+	// leaves out keeps the value the cache already had.
+	if _, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{
+		Name:                "c1",
+		Scope:               homeGroup,
+		PublicNetworkAccess: "Disabled",
+		MinimumTLSVersion:   "1.2",
+	}); err != nil {
+		t.Fatalf("ReplaceCacheInScope with settings: %v", err)
+	}
+
 	patched, err := m.UpdateCacheInScope(ctx, driver.CacheConfig{
-		Name:     "c1",
-		Scope:    homeGroup,
-		Tags:     map[string]string{"b": "2"},
-		Zones:    []string{"2"},
-		Location: "",
+		Name:  "c1",
+		Scope: homeGroup,
+		Tags:  map[string]string{"b": "2"},
+		Zones: []string{"2"},
 	})
 	if err != nil {
 		t.Fatalf("UpdateCacheInScope: %v", err)
@@ -209,6 +218,11 @@ func TestCacheReplaceResetsOmittedSettings(t *testing.T) {
 
 	if len(patched.Zones) != 1 || patched.Zones[0] != "2" {
 		t.Errorf("zones = %v, want [2] applied by the PATCH", patched.Zones)
+	}
+
+	if patched.PublicNetworkAccess != "Disabled" || patched.MinimumTLSVersion != "1.2" {
+		t.Errorf("publicNetworkAccess = %q, minimumTlsVersion = %q, want the values the PATCH left alone",
+			patched.PublicNetworkAccess, patched.MinimumTLSVersion)
 	}
 }
 
@@ -223,6 +237,11 @@ func TestCacheReplaceRefusesLocationChange(t *testing.T) {
 	if !errors.IsInvalidArgument(err) || errors.ReasonOf(err) != "InvalidParameterValue" ||
 		errors.Message(err) != "location can only be set at create" {
 		t.Fatalf("err = %v, want InvalidParameterValue %q", err, "location can only be set at create")
+	}
+
+	// The same region in another spelling is the same region, not a change.
+	if _, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup, Location: "East US"}); err != nil {
+		t.Fatalf("a PUT naming East US for a cache in eastus: %v", err)
 	}
 
 	// The stored location is unchanged.
