@@ -95,6 +95,17 @@ type FactoryConfig struct {
 	OtherProps          map[string]any
 }
 
+// Operation describes one RBAC operation exposed at
+// GET /providers/Microsoft.DataFactory/operations.
+type Operation struct {
+	Name        string
+	Origin      string
+	Provider    string
+	Resource    string
+	Operation   string
+	Description string
+}
+
 // Factories is the Azure-only Data Factory store, keyed by (resourceGroup, name)
 // to match ARM addressing. CreateOrUpdate is a full replace; Update (PATCH) is a
 // tags+identity replace. An empty resourceGroup is not used on List: the
@@ -125,4 +136,6 @@ type Factories interface {
 	ListFactoriesByResourceGroup(ctx context.Context, resourceGroup string) ([]Factory, error)
 	// ListFactories returns every factory in the subscription, ordered by ID.
 	ListFactories(ctx context.Context) ([]Factory, error)
+	// ListOperations returns the Microsoft.DataFactory provider operations catalog.
+	ListOperations(ctx context.Context) ([]Operation, error)
 }

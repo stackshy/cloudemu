@@ -95,6 +95,19 @@ func (a *API) ListFactoriesByResourceGroup(ctx context.Context, resourceGroup st
 		})
 }
 
+func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOperations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "ListOperations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.Operation, error) { return a.Mock.ListOperations(ctx) })
+}
+
 func (a *API) UpdateFactory(ctx context.Context, resourceGroup string, name string, tags map[string]string, identity *driver.ManagedIdentity) (*driver.Factory, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
