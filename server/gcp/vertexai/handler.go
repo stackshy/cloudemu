@@ -126,7 +126,7 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	if strings.HasPrefix(r.URL.Path, publishersPrefix) {
+	if strings.HasPrefix(r.URL.Path, publishersPrefix) || claimsSettings(r) {
 		return true
 	}
 
@@ -168,6 +168,10 @@ func (h *Handler) Routes() []server.Route {
 		publishersPrefix+"**",
 		pathPrefix+"{project}/locations/{location}/"+publishersColl+"/**",
 		v1beta1Prefix+"{project}/locations/{location}/"+publishersColl+"/**",
+		pathPrefix+"{project}/"+cacheConfigSeg,
+		v1beta1Prefix+"{project}/"+cacheConfigSeg,
+		pathPrefix+"{project}/locations/{location}/"+ragEngineConfigSeg,
+		v1beta1Prefix+"{project}/locations/{location}/"+ragEngineConfigSeg,
 	)
 
 	for _, c := range slices.Sorted(maps.Keys(vertexCollections)) {
@@ -278,6 +282,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if model, action, ok := projectPublisherModel(r.URL.Path); ok {
 		h.servePublisherModel(w, r, model, action)
+
+		return
+	}
+
+	if project, location, ok := settingsRoute(r.URL.Path); ok {
+		if location == "" {
+			h.serveCacheConfig(w, r, project)
+		} else {
+			h.serveRAGEngineConfig(w, r, project, location)
+		}
 
 		return
 	}

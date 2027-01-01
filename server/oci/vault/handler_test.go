@@ -574,17 +574,23 @@ func TestSecretVersionScheduledDeletionOverTheWire(t *testing.T) {
 	keyID := f.newKey(vaultID)
 	secretID := f.newSecret(vaultID, keyID, "versioned", "one")
 
-	require.Equal(t, http.StatusOK, f.do(http.MethodPut, "/20180608/secrets/"+secretID, map[string]any{
-		"secretContent": map[string]any{
-			"contentType": "BASE64",
-			"content":     base64.StdEncoding.EncodeToString([]byte("two")),
-		},
-	}).Code)
+	for _, content := range []string{"two", "three"} {
+		require.Equal(t, http.StatusOK, f.do(http.MethodPut, "/20180608/secrets/"+secretID, map[string]any{
+			"secretContent": map[string]any{
+				"contentType": "BASE64",
+				"content":     base64.StdEncoding.EncodeToString([]byte(content)),
+			},
+		}).Code)
+	}
 
 	base := "/20180608/secrets/" + secretID + "/version/"
 
-	current := f.do(http.MethodPost, base+"2/actions/scheduleDeletion", nil)
-	assert.Equal(t, http.StatusConflict, current.Code, current.Body.String())
+	// Version 3 is CURRENT and version 2 is PREVIOUS: only DEPRECATED ones can go.
+	for _, number := range []string{"3", "2"} {
+		inUse := f.do(http.MethodPost, base+number+"/actions/scheduleDeletion", nil)
+		assert.Equal(t, http.StatusConflict, inUse.Code, inUse.Body.String())
+		assert.Contains(t, inUse.Body.String(), "IncorrectState")
+	}
 
 	scheduled := f.do(http.MethodPost, base+"1/actions/scheduleDeletion", nil)
 	require.Equal(t, http.StatusNoContent, scheduled.Code, scheduled.Body.String())

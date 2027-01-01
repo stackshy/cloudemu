@@ -13,8 +13,12 @@ import (
 // sub-resource: the database must exist (real Azure answers 404 otherwise), and
 // an unset state defaults to Enabled to match Azure's encrypted-at-rest default.
 func (m *Mock) SetTransparentDataEncryption(
-	_ context.Context, cfg rdsdriver.TransparentDataEncryptionConfig,
+	ctx context.Context, cfg rdsdriver.TransparentDataEncryptionConfig,
 ) (*rdsdriver.TransparentDataEncryption, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -38,8 +42,12 @@ func (m *Mock) SetTransparentDataEncryption(
 
 // GetTransparentDataEncryption returns a database's TDE state, or NotFound.
 func (m *Mock) GetTransparentDataEncryption(
-	_ context.Context, server, database string,
+	ctx context.Context, server, database string,
 ) (*rdsdriver.TransparentDataEncryption, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -57,8 +65,12 @@ func (m *Mock) GetTransparentDataEncryption(
 // TDE as the single "current" sub-resource, so the list holds one entry (or is
 // empty when the database does not exist).
 func (m *Mock) ListTransparentDataEncryption(
-	_ context.Context, server, database string,
+	ctx context.Context, server, database string,
 ) ([]rdsdriver.TransparentDataEncryption, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

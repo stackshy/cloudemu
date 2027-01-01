@@ -168,14 +168,24 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the repositories, shared with other services.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+	settings := sharedpath.Routes(sharedpath.ArtifactRegistry, claimsSettings,
+		pathPrefix+"{project}/locations/{location}/"+vpcscConfigSeg,
+		pathPrefix+"{project}/locations/{location}/"+projectConfigSeg,
+	)
+
+	return server.WithCodec(gcprest.OnePlatform, append(settings,
 		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.ArtifactRegistry, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.ArtifactRegistry, h.claims),
-	})
+	))
 }
 
 // ServeHTTP dispatches on method and path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if path, ok := settingsRoute(r.URL.Path); ok {
+		h.serveSettings(w, r, path)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Artifact Registry v1 path"))

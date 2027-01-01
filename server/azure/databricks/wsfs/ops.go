@@ -1,7 +1,6 @@
 package wsfs
 
 import (
-	"cmp"
 	"encoding/base64"
 	"io"
 	"mime"
@@ -125,6 +124,11 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request) {
 
 	q := r.URL.Query()
 
+	format := q.Get("format")
+	if formats, ok := h.dp.(driver.WorkspaceExportFormats); ok {
+		format = formats.ExportFormat(format)
+	}
+
 	content, err := h.dp.ExportWorkspaceObject(r.Context(), scope.DataPlaneID(r.Context()), normalizePath(q.Get("path")))
 	if err != nil {
 		databricks.WriteFileError(w, err)
@@ -134,7 +138,7 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request) {
 
 	wsfsJSON(w, exportResponse{
 		Content:  base64.StdEncoding.EncodeToString(content),
-		FileType: cmp.Or(q.Get("format"), "SOURCE"),
+		FileType: format,
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -73,6 +74,25 @@ func (m *Mock) project(ctx context.Context) string {
 	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
+// splitScope splits a store scope into its project and, for the regional
+// secrets kept under "{project}@{location}", its location. A project id never
+// contains "@".
+func splitScope(storeScope string) (project, location string) {
+	project, location, _ = strings.Cut(storeScope, "@")
+
+	return project, location
+}
+
+// scopeName is the resource name of the parent that a store scope stands for.
+func scopeName(storeScope string) string {
+	project, location := splitScope(storeScope)
+	if location == "" {
+		return "projects/" + project
+	}
+
+	return "projects/" + project + "/locations/" + location
+}
+
 // key is the store key of secret name in the request project.
 func (m *Mock) key(ctx context.Context, name string) string {
 	return scope.Key(m.project(ctx), name)
@@ -137,7 +157,7 @@ func (m *Mock) find(ctx context.Context, name string) (*secretData, error) {
 }
 
 func (m *Mock) notFound(ctx context.Context, name string) error {
-	return errors.Newf(errors.NotFound, "Secret [projects/%s/secrets/%s] not found.", m.project(ctx), name)
+	return errors.Newf(errors.NotFound, "Secret [%s/secrets/%s] not found.", scopeName(m.project(ctx)), name)
 }
 
 // CreateSecret creates a new secret with an initial value.
@@ -220,7 +240,11 @@ func (m *Mock) newInfo(ctx context.Context, cfg *driver.SecretConfig) (*driver.S
 		VersionDestroyTTL: cfg.VersionDestroyTTL,
 	}
 
-	if err := validateMetadata(&info); err != nil {
+	if err := validateMetadata(&info, true); err != nil {
+		return nil, err
+	}
+
+	if err := checkSecretKey(m.project(ctx), info.KMSKeyID); err != nil {
 		return nil, err
 	}
 

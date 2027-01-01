@@ -170,6 +170,9 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeError 400 InvalidRequest", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequest", servetest.ErrorGoldenMessage))
 	})
+	pair("writeError 400 MalformedPolicy", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedPolicy", servetest.ErrorGoldenMessage))
+	})
 	pair("writeError 400 MalformedXML", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", servetest.ErrorGoldenMessage))
 	})

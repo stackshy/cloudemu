@@ -12,8 +12,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/seedctx"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -152,6 +154,9 @@ type asgData struct {
 
 // Mock is an in-memory mock implementation of Google Compute Engine.
 type Mock struct {
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
+
 	instances     *memstore.Store[*instanceData]
 	asgs          *memstore.Store[*asgData]
 	spotRequests  *memstore.Store[*driver.SpotInstanceRequest]
@@ -168,7 +173,9 @@ type Mock struct {
 	templateUse sync.Mutex
 	// deviceNames serializes the attaches that take a default device name, so two
 	// disks never get the same one. It is taken before the store locks.
-	deviceNames sync.Mutex
+	deviceNames   sync.Mutex
+	nameMu        sync.Mutex
+	instanceNames idempotency.Keys
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
 	projectSettings *memstore.Store[*driver.GCPProjectSettings]
@@ -358,6 +365,42 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
+	batchBase := ""
+
+	if seedctx.InstanceNames(ctx) {
+		cfg.Tags = withLabels(cfg.Tags)
+		batchBase = m.seedInstanceTags(cfg.Tags)
+	}
+
+	if batchBase != "" || cfg.Tags[driver.GCPNameTag] != "" {
+		release, err := m.reserveLaunchNames(ctx, cfg.Tags, count, batchBase)
+		if err != nil {
+			return nil, err
+		}
+
+		defer release()
+	}
+
+	return m.runInstances(ctx, &cfg, count, batchBase)
+}
+
+func (m *Mock) seedInstanceTags(tags map[string]string) string {
+	if !driver.KnownGCPZone(tags[driver.GCPZoneTag]) {
+		tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+	}
+
+	if driver.ValidateGCPResourceName(tags[driver.GCPNameTag]) == nil {
+		return ""
+	}
+
+	if name := tags[portableNameTag]; driver.ValidateGCPResourceName(name) == nil {
+		return name
+	}
+
+	return idgen.GenerateID("gce-")
+}
+
+func (m *Mock) runInstances(ctx context.Context, cfg *driver.InstanceConfig, count int, batchBase string) ([]driver.Instance, error) {
 	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)
 	if err != nil {
 		return nil, err
@@ -376,13 +419,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	for i := 0; i < count; i++ {
 		id := idgen.GCPID(project, "instances", idgen.GenerateID("gce-"))
 
-		tags := make(map[string]string, len(cfg.Tags))
-
-		for k, v := range cfg.Tags {
-			tags[k] = v
-		}
-
-		tags[ProjectTag] = project
+		tags := launchTags(cfg.Tags, project, batchBase, i)
 
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)
@@ -420,7 +457,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			LaunchTime: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 			LeasedIP:   leased, LeaseHolder: holder,
 		}
-		inst.setNetwork(&cfg, at)
+		inst.setNetwork(cfg, at)
 
 		// Back the instance with a real compute engine when one is configured.
 		// The engine runs the startup-script (carried in cfg.UserData) as the
@@ -428,7 +465,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		// synthetic private IP.
 		if engine := m.opts.ComputeEngine; engine != nil {
 			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
-			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
+			if err := computeengine.Provision(ctx, engine, &di, cfg); err != nil {
 				m.release(ctx, inst.lease())
 				m.rollbackInstances(ctx, created)
 

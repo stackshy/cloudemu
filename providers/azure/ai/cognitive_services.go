@@ -221,6 +221,13 @@ func (m *Mock) DeleteProject(ctx context.Context, resourceGroup, account, name s
 		return errors.Newf(errors.NotFound, "project %q not found", name)
 	}
 
+	prefix := projectConnectionPrefix(resourceGroup, account, name)
+	for _, k := range m.projectConnections.Keys() {
+		if strings.HasPrefix(k, prefix) {
+			m.projectConnections.Delete(k)
+		}
+	}
+
 	return nil
 }
 

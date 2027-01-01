@@ -584,6 +584,21 @@ func (a *API) StopInstance(ctx context.Context, arg1 string) error {
 		func(ctx context.Context) error { return a.Mock.StopInstance(ctx, arg1) })
 }
 
+func (a *API) SupportedDatabaseFlags(ctx context.Context) ([]rdsdriver.AlloyDBDatabaseFlag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SupportedDatabaseFlags(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "SupportedDatabaseFlags", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]rdsdriver.AlloyDBDatabaseFlag, error) {
+			return a.Mock.SupportedDatabaseFlags(ctx)
+		})
+}
+
 func (a *API) UpdateAlloyDBBackup(ctx context.Context, id string, update rdsdriver.AlloyDBBackupUpdate) (*rdsdriver.ClusterSnapshot, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

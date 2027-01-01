@@ -26,6 +26,7 @@ const (
 	opDisassociateVPCFromHostedZone opID = "DisassociateVPCFromHostedZone"
 	opGetChange                     opID = "GetChange"
 	opGetHostedZoneCount            opID = "GetHostedZoneCount"
+	opGetHealthCheckCount           opID = "GetHealthCheckCount"
 	opListHostedZonesByName         opID = "ListHostedZonesByName"
 	opListHostedZonesByVPC          opID = "ListHostedZonesByVPC"
 	opTestDNSAnswer                 opID = "TestDNSAnswer"
@@ -89,6 +90,8 @@ func classify(r *http.Request) (opID, opArgs) {
 	}
 
 	switch p {
+	case healthCheckCountPath:
+		return onMethod(r.Method, http.MethodGet, opGetHealthCheckCount, opArgs{})
 	case hostedZoneCountPath:
 		return onMethod(r.Method, http.MethodGet, opGetHostedZoneCount, opArgs{})
 	case hostedZonesByNamePath:

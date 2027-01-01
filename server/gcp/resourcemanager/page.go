@@ -1,6 +1,10 @@
 package resourcemanager
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
+)
 
 const defaultPage = 50
 
@@ -16,7 +20,7 @@ func paginate[T any](all []T, size, token string) (page []T, next string) {
 		start = 0
 	}
 
-	end := start + n
+	end := pagination.End(start, n, len(all))
 	if end >= len(all) {
 		return all[start:], ""
 	}

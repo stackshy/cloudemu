@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -33,6 +34,8 @@ type Mock struct {
 	backups   *memstore.Store[spdriver.Backup]
 
 	opts *config.Options
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
 	// ddl runs the DDL updates of a database one at a time.
@@ -86,6 +89,11 @@ func (m *Mock) CreateInstance(_ context.Context, cfg spdriver.CreateInstanceConf
 
 	if cfg.Config == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "instance config is required")
+	}
+
+	project, _, _ := strings.Cut(cfg.Name, "/instances/")
+	if !strings.HasPrefix(cfg.Config, project+"/") {
+		cfg.Config = scope.ByProjectID(cfg.Config, m.projectID)
 	}
 
 	if err := checkInstanceName(cfg.Name, cfg.Config); err != nil {

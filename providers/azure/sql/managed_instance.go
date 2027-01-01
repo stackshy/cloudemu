@@ -50,7 +50,11 @@ func (m *Mock) CreateManagedInstance(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.managedInstances.Get(cfg.Name); ok {
+	if existing, ok := m.managedInstances.Get(cfg.Name); ok {
+		if err := nameTaken(existing.Scope, cfg.Scope, cfg.Name); err != nil {
+			return nil, err
+		}
+
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "managed instance %q already exists", cfg.Name)
 	}
 
@@ -106,17 +110,28 @@ func (m *Mock) emitManagedInstanceMetrics(ctx context.Context, name string) {
 	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
+// instance returns the managed instance name in the subscription of the call.
+// The caller holds a lock.
+func (m *Mock) instance(ctx context.Context, name string) (rdsdriver.ManagedInstance, bool) {
+	mi, ok := m.managedInstances.Get(name)
+	if !ok || !visible(ctx, mi.Scope) {
+		return rdsdriver.ManagedInstance{}, false
+	}
+
+	return mi, true
+}
+
 // UpdateManagedInstance applies the non-zero fields of cfg to an existing
 // managed instance (PATCH merge semantics).
 //
 //nolint:gocritic // cfg matches the ManagedInstances capability interface signature.
 func (m *Mock) UpdateManagedInstance(
-	_ context.Context, cfg rdsdriver.ManagedInstanceConfig,
+	ctx context.Context, cfg rdsdriver.ManagedInstanceConfig,
 ) (*rdsdriver.ManagedInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	mi, ok := m.managedInstances.Get(cfg.Name)
+	mi, ok := m.instance(ctx, cfg.Name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", cfg.Name)
 	}
@@ -149,11 +164,11 @@ func (m *Mock) UpdateManagedInstance(
 }
 
 // GetManagedInstance returns a managed instance by name.
-func (m *Mock) GetManagedInstance(_ context.Context, name string) (*rdsdriver.ManagedInstance, error) {
+func (m *Mock) GetManagedInstance(ctx context.Context, name string) (*rdsdriver.ManagedInstance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	mi, ok := m.managedInstances.Get(name)
+	mi, ok := m.instance(ctx, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
@@ -165,7 +180,7 @@ func (m *Mock) GetManagedInstance(_ context.Context, name string) (*rdsdriver.Ma
 }
 
 // ListManagedInstances returns all managed instances.
-func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInstance, error) {
+func (m *Mock) ListManagedInstances(ctx context.Context) ([]rdsdriver.ManagedInstance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -176,6 +191,10 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 	mis := m.managedInstances.SortedValues()
 	for i := range mis {
 		mi := mis[i]
+		if !visible(ctx, mi.Scope) {
+			continue
+		}
+
 		mi.Tags = copyTags(mi.Tags)
 		out = append(out, mi)
 	}
@@ -187,12 +206,16 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 // databases.
 func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) (err error) {
 	at := m.managedInstanceScope(name)
+	if !visible(ctx, at) {
+		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
+	}
+
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances", name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.managedInstances.Delete(name) {
+	if _, ok := m.instance(ctx, name); !ok || !m.managedInstances.Delete(name) {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
 
@@ -230,7 +253,7 @@ func (m *Mock) FailoverManagedInstance(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	mi, ok := m.managedInstances.Get(name)
+	mi, ok := m.instance(ctx, name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
@@ -248,11 +271,11 @@ func (m *Mock) FailoverManagedInstance(ctx context.Context, name string) error {
 // transitionManagedInstance moves a managed instance from one state to another,
 // no-op when already in the target state and a precondition error when it is in
 // neither, matching the sibling flex/Cloud SQL lifecycle guards.
-func (m *Mock) transitionManagedInstance(_ context.Context, name, from, to, verb string) error {
+func (m *Mock) transitionManagedInstance(ctx context.Context, name, from, to, verb string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	mi, ok := m.managedInstances.Get(name)
+	mi, ok := m.instance(ctx, name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
@@ -274,8 +297,12 @@ func (m *Mock) transitionManagedInstance(_ context.Context, name, from, to, verb
 
 // CreateManagedDatabase adds a database to a managed instance.
 func (m *Mock) CreateManagedDatabase(
-	_ context.Context, cfg rdsdriver.ManagedDatabaseConfig,
+	ctx context.Context, cfg rdsdriver.ManagedDatabaseConfig,
 ) (*rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, cfg.Instance); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "managed database name is required")
 	}
@@ -308,7 +335,11 @@ func (m *Mock) CreateManagedDatabase(
 }
 
 // GetManagedDatabase returns a managed database.
-func (m *Mock) GetManagedDatabase(_ context.Context, instance, name string) (*rdsdriver.ManagedDatabase, error) {
+func (m *Mock) GetManagedDatabase(ctx context.Context, instance, name string) (*rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, instance); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -323,7 +354,11 @@ func (m *Mock) GetManagedDatabase(_ context.Context, instance, name string) (*rd
 }
 
 // ListManagedDatabases returns all databases on a managed instance.
-func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdriver.ManagedDatabase, error) {
+func (m *Mock) ListManagedDatabases(ctx context.Context, instance string) ([]rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, instance); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -344,6 +379,10 @@ func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdr
 
 // DeleteManagedDatabase removes a managed database.
 func (m *Mock) DeleteManagedDatabase(ctx context.Context, instance, name string) (err error) {
+	if gate := m.otherSubscriptionInstance(ctx, instance); gate != nil {
+		return gate
+	}
+
 	at := m.managedInstanceScope(instance)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances/databases", instance, name)
 

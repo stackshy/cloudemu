@@ -367,7 +367,7 @@ func TestTransactionEnds(t *testing.T) {
 func TestCommitTTLAndListeners(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
-	table := tableName(databaseKey("p", driver.FirestoreDefaultDatabase), testDoc.Collection)
+	table := firestorevalue.CollectionKey("p", driver.FirestoreDefaultDatabase, testDoc.Collection)
 	missing := false
 
 	create := set(testDoc, map[string]any{"ttl": int64(1)})

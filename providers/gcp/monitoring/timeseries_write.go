@@ -12,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -42,13 +43,14 @@ func (m *Mock) GCPWriteTimeSeries(ctx context.Context, project string, series []
 
 	updated := map[metricstore.Metric]bool{}
 	seen := map[string]bool{}
+	own := m.labelsOf(project, series)
 
 	m.gcpMu.Lock()
 
 	for i := range series {
 		ns, metric := splitMetricType(series[i].MetricType)
 
-		if err := m.writeSeriesLocked(project, &series[i], seen); err != nil {
+		if err := m.writeSeriesLocked(project, &series[i], own, seen); err != nil {
 			failures = append(failures, cerrors.Message(err)+": timeSeries["+strconv.Itoa(i)+"]")
 
 			continue
@@ -69,12 +71,28 @@ func (m *Mock) GCPWriteTimeSeries(ctx context.Context, project string, series []
 	return nil
 }
 
-func (m *Mock) writeSeriesLocked(project string, s *driver.GCPTimeSeries, seen map[string]bool) error {
+// labelsOf returns the values of the project_id label in series that stand for
+// project: none, its ID or its number. It runs before gcpMu is taken: the lookup
+// asks Resource Manager.
+func (m *Mock) labelsOf(project string, series []driver.GCPTimeSeries) map[string]bool {
+	own := map[string]bool{"": true, project: true}
+
+	for i := range series {
+		p := series[i].ResourceLabels[labelProject]
+		if !own[p] && scope.ByProjectID("projects/"+p, m.projectID) == "projects/"+project {
+			own[p] = true
+		}
+	}
+
+	return own
+}
+
+func (m *Mock) writeSeriesLocked(project string, s *driver.GCPTimeSeries, own, seen map[string]bool) error {
 	if err := checkSeriesShape(s); err != nil {
 		return err
 	}
 
-	if p := s.ResourceLabels[labelProject]; p != "" && p != project {
+	if p := s.ResourceLabels[labelProject]; !own[p] {
 		return invalidField("resource.labels.project_id", "%q does not match the project %q of the request.", p, project)
 	}
 

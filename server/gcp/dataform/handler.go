@@ -117,12 +117,22 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.Dataform, h.claims),
+		{
+			Service: sharedpath.Dataform,
+			Match:   server.Match{Template: "/{version}/projects/{project}/locations/{location}/" + configSeg},
+			Owns:    claimsConfig,
+		},
 	})
 }
 
 // ServeHTTP routes on whether the path addresses a collection or an item, then
 // by method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if project, location, ok := configLocation(r.URL.Path); ok {
+		h.serveConfig(w, r, project, location)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Dataform path"))

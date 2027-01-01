@@ -6,6 +6,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // NAT gateway state constants.
@@ -33,6 +34,9 @@ type natGatewayData struct {
 	SKU                string
 	IdleTimeoutMinutes int
 	Zones              []string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // Azure NAT gateway defaults a real natGateways GET reports when the request
@@ -93,6 +97,7 @@ func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig
 	cfg = applyNATGatewayDefaults(cfg)
 
 	nat := &natGatewayData{
+		Subscription:       m.newSub(ctx),
 		ID:                 id,
 		SubnetID:           cfg.SubnetID,
 		VPCID:              vpcID,
@@ -136,7 +141,17 @@ func (m *Mock) natGatewayAllocation(ctx context.Context, gatewayID string, cfg *
 		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed publicIpAddresses[0].id %q", id)
 	}
 
-	pip, err := m.FindAzurePublicIP(ctx, ref.ResourceGroup, ref.Name)
+	sub := m.newSub(ctx)
+	if nat, held := m.natGateways.Get(gatewayID); held {
+		sub = nat.Subscription
+	}
+
+	// A NAT gateway only takes public IPs of its own subscription.
+	if !m.reaches(ref.Subscription, sub) {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "public IP %q is not in subscription %q of the NAT gateway", id, sub)
+	}
+
+	pip, err := m.FindAzurePublicIP(scope.WithSubscription(ctx, sub), ref.ResourceGroup, ref.Name)
 	if err != nil {
 		return "", err
 	}
@@ -288,8 +303,8 @@ func (m *Mock) UpdateAzureNATGateway(ctx context.Context, id string, cfg driver.
 }
 
 // DescribeNATGateways returns NAT gateways matching the given IDs, or all if empty.
-func (m *Mock) DescribeNATGateways(_ context.Context, ids []string) ([]driver.NATGateway, error) {
-	return describeResources(m.natGateways, ids, toNATGatewayInfo), nil
+func (m *Mock) DescribeNATGateways(ctx context.Context, ids []string) ([]driver.NATGateway, error) {
+	return describeScoped(ctx, m.natGateways, ids, func(v *natGatewayData) string { return v.Subscription }, toNATGatewayInfo), nil
 }
 
 func toNATGatewayInfo(n *natGatewayData) driver.NATGateway {

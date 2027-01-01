@@ -68,6 +68,10 @@ func (m *Mock) validateSecretSpecLocked(spec *driver.OCISecretSpec) error {
 		return cerrors.New(cerrors.InvalidArgument, "secretName is required")
 	}
 
+	if err := validateSecretName(spec.Name); err != nil {
+		return err
+	}
+
 	if spec.VaultID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "vaultId is required")
 	}
@@ -91,6 +95,20 @@ func (m *Mock) validateSecretSpecLocked(spec *driver.OCISecretSpec) error {
 		}
 
 		return cerrors.Newf(cerrors.AlreadyExists, "secret %q already exists in vault %s", spec.Name, spec.VaultID)
+	}
+
+	return nil
+}
+
+// validateSecretName checks the characters OCI allows in a secret name.
+func validateSecretName(name string) error {
+	for _, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+		default:
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"secret name %q may hold only ASCII letters, digits, '-', '_' and '.'", name)
+		}
 	}
 
 	return nil

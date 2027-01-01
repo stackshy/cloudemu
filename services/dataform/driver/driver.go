@@ -82,4 +82,16 @@ type Dataform interface {
 	// Source Manager, by them.
 	OwnsRepository(project, location, id string) bool
 	HasRepositories(project, location string) bool
+
+	// GetConfig returns the settings of a location, empty until they are set.
+	GetConfig(ctx context.Context, project, location string) (*Config, error)
+	// UpdateConfig writes the fields of cfg that mask names, all when empty.
+	UpdateConfig(ctx context.Context, cfg *Config, mask []string) (*Config, error)
+}
+
+// Config is the Dataform settings of a project's location.
+type Config struct {
+	Project           string
+	Location          string
+	DefaultKMSKeyName string
 }

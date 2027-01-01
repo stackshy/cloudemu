@@ -183,8 +183,26 @@ type pushedMessage struct {
 
 // pushEnvelope is the body of a push request.
 type pushEnvelope struct {
-	Message      pushedMessage `json:"message"`
-	Subscription string        `json:"subscription"`
+	Message      pushRequestMessage `json:"message"`
+	Subscription string             `json:"subscription"`
+}
+
+// pushRequestMessage is the message of a push request. Google sends the id and
+// the publish time in both spellings:
+// https://cloud.google.com/pubsub/docs/push#receive_push
+type pushRequestMessage struct {
+	pushedMessage
+	MessageIDSnake   string `json:"message_id,omitempty"`
+	PublishTimeSnake string `json:"publish_time,omitempty"`
+}
+
+func newPushEnvelope(msg *driver.PubSubMessage, subscription string) pushEnvelope {
+	m := newPushedMessage(msg)
+
+	return pushEnvelope{
+		Message:      pushRequestMessage{pushedMessage: m, MessageIDSnake: m.MessageID, PublishTimeSnake: m.PublishTime},
+		Subscription: subscription,
+	}
 }
 
 func newPushedMessage(msg *driver.PubSubMessage) pushedMessage {
@@ -334,7 +352,7 @@ func (m *Mock) push(ctx context.Context, l driver.PubSubTriggerLease) {
 		return
 	}
 
-	body, err := json.Marshal(pushEnvelope{Message: newPushedMessage(&d.Message), Subscription: d.Subscription})
+	body, err := json.Marshal(newPushEnvelope(&d.Message, d.Subscription))
 	if err != nil || d.Endpoint == "" {
 		m.settlePush(l, false)
 

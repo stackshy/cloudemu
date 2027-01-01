@@ -200,6 +200,8 @@ func (m *Mock) purgeAccountChildren(resourceGroup, name string) {
 	purgePrefix(m.raiBlocklistItems, prefix)
 	purgePrefix(m.commitmentPlans, prefix)
 	purgePrefix(m.privateEndpoints, prefix)
+	purgePrefix(m.accountConnections, prefix)
+	purgePrefix(m.projectConnections, prefix)
 
 	if !m.hasAnyAccountWithNameLocked(name) {
 		m.purgeAccountDataPlaneLocked(name)

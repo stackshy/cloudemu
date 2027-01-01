@@ -419,3 +419,16 @@ func (a *API) UpdateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*d
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.LogGroupInfo, error) { return a.Mock.UpdateLogGroup(ctx, cfg) })
 }
+
+func (a *API) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateWorkspace(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateWorkspace", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.Workspace, error) { return a.Mock.UpdateWorkspace(ctx, cfg) })
+}

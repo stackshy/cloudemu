@@ -79,6 +79,120 @@ func TestZoneSeedsSOA(t *testing.T) {
 	}
 }
 
+// TestCreatePrivateZoneIfAbsent proves that of several creates at once exactly
+// one gets the zone, and that a zone of the same name in another resource group
+// does not count.
+func TestCreatePrivateZoneIfAbsent(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	errs := make([]error, 10)
+
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, errs[i] = m.CreatePrivateZoneIfAbsent(ctx, rg, zone, driver.PrivateZone{})
+		}()
+	}
+
+	wg.Wait()
+
+	created := 0
+
+	for _, err := range errs {
+		if err == nil {
+			created++
+			continue
+		}
+
+		if code := cerrors.GetCode(err); code != cerrors.Aborted {
+			t.Errorf("refused create: code = %v, want Aborted", code)
+		}
+	}
+
+	if created != 1 {
+		t.Errorf("created = %d, want 1", created)
+	}
+
+	stored, err := m.CreatePrivateZoneIfAbsent(ctx, "other", zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone in another resource group")
+
+	if stored.NumberOfRecordSets != 1 {
+		t.Errorf("numberOfRecordSets = %d, want 1 (auto-SOA)", stored.NumberOfRecordSets)
+	}
+}
+
+// TestCreateRecordSetIfAbsent: of many creates at the same time one succeeds,
+// and its data stays. One of another type does not count, and a zone that is
+// not there is refused.
+func TestCreateRecordSetIfAbsent(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	aRecord := func(i int) map[string]any {
+		return map[string]any{"aRecords": []any{map[string]any{"ipv4Address": "10.0.0." + strconv.Itoa(i)}}}
+	}
+
+	errs := make([]error, 10)
+
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, errs[i] = m.CreateRecordSetIfAbsent(ctx, rg, zone, "A", "www", driver.RecordSet{RecordData: aRecord(i)})
+		}()
+	}
+
+	wg.Wait()
+
+	created, winner := 0, 0
+
+	for i, err := range errs {
+		if err == nil {
+			created++
+			winner = i
+
+			continue
+		}
+
+		if code := cerrors.GetCode(err); code != cerrors.Aborted {
+			t.Errorf("refused create: code = %v, want Aborted", code)
+		}
+	}
+
+	if created != 1 {
+		t.Errorf("created = %d, want 1", created)
+	}
+
+	txt := map[string]any{"txtRecords": []any{map[string]any{"value": []any{"hello"}}}}
+
+	_, err = m.CreateRecordSetIfAbsent(ctx, rg, zone, "TXT", "www", driver.RecordSet{RecordData: txt})
+	requireNoError(t, err, "create a record set of another type")
+
+	for recordType, want := range map[string]map[string]any{"A": aRecord(winner), "TXT": txt} {
+		got, err := m.GetRecordSet(ctx, rg, zone, recordType, "www")
+		requireNoError(t, err, "get the "+recordType+" record set")
+
+		if got.RecordType != recordType || !reflect.DeepEqual(got.RecordData, want) {
+			t.Errorf("stored %s record set = %s %v, want %v", recordType, got.RecordType, got.RecordData, want)
+		}
+	}
+
+	_, err = m.CreateRecordSetIfAbsent(ctx, rg, "other.internal", "A", "www", driver.RecordSet{})
+	if code := cerrors.GetCode(err); code != cerrors.NotFound {
+		t.Errorf("create in a missing zone: code = %v, want NotFound", code)
+	}
+}
+
 // TestZoneCounts proves numberOfVirtualNetworkLinks and
 // numberOfVirtualNetworkLinksWithRegistration are computed from the live links.
 func TestZoneCounts(t *testing.T) {
@@ -499,6 +613,26 @@ func TestLinkConflicts(t *testing.T) {
 				t.Errorf("get refused link = %v, want NotFound", err)
 			}
 		})
+	}
+}
+
+// A network resolves one zone of a name, so a second one is refused wherever it is.
+func TestLinkToZoneOfTheSameName(t *testing.T) {
+	m := newMock()
+	link := driver.VirtualNetworkLink{VirtualNetworkID: "/vnets/v1"}
+
+	for i, at := range []struct{ sub, group string }{{"sub-a", rg}, {"sub-b", rg}, {"sub-a", "other-rg"}} {
+		ctx := scope.WithSubscription(context.Background(), at.sub)
+
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, at.group, zone, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, at.group, zone, "l", link)
+		if i == 0 {
+			requireNoError(t, err, "create first link")
+		} else if cerrors.ReasonOf(err) != driver.ReasonLinkConflict {
+			t.Errorf("link in %s/%s = %v, want %s", at.sub, at.group, err, driver.ReasonLinkConflict)
+		}
 	}
 }
 

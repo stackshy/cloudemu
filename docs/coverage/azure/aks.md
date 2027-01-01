@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for AKS on Azure. In Go, it is the interface `driver.AKS` of the `aks` service. See also [all Azure services](./README.md).
 
-## Operations (18)
+## Operations (19)
 
 - `CreateOrUpdateAgentPool`: CreateOrUpdateAgentPool creates or replaces an agent pool on a cluster.
 - `CreateOrUpdateCluster`: CreateOrUpdateCluster creates a new managed cluster or updates an existing
@@ -18,6 +18,7 @@ This page lists what CloudEmu can do for AKS on Azure. In Go, it is the interfac
 - `ListClusterCredentials`: ListClusterCredentials returns the kubeconfig of role for a cluster. format
 - `ListClusters`: ListClusters returns all managed clusters across all resource groups,
 - `ListClustersByResourceGroup`: ListClustersByResourceGroup returns all clusters in a resource group,
+- `ListKubernetesVersions`: ListKubernetesVersions returns the versions a cluster can run in a location.
 - `ListMaintenanceConfigs`: ListMaintenanceConfigs returns all maintenance configs on a cluster.
 - `RotateClusterCertificates`: RotateClusterCertificates is a stub that simply marks the cluster updated.
 - `StartCluster`: StartCluster starts a stopped managed cluster

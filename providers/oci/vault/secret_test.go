@@ -47,12 +47,38 @@ func TestCreateOCISecretRejections(t *testing.T) {
 	_, err := m.CreateOCISecret(ctx, base)
 	require.NoError(t, err)
 
+	withName := func(name string) *driver.OCISecretSpec {
+		spec := *base
+		spec.Name = name
+
+		return &spec
+	}
+
+	specWithKey := func(name string, shape driver.OCIKeyShape) *driver.OCISecretSpec {
+		t.Helper()
+
+		key, err := m.CreateKey(ctx, &driver.OCIKeySpec{
+			CompartmentID: testCompartment, VaultID: vaultID, DisplayName: name, Shape: shape,
+		})
+		require.NoError(t, err)
+
+		spec := *base
+		spec.Name = name
+		spec.KeyID = key.ID
+
+		return &spec
+	}
+
 	tests := []struct {
 		name   string
 		spec   *driver.OCISecretSpec
 		expect cerrors.Code
 	}{
 		{name: "duplicate name", spec: base, expect: cerrors.AlreadyExists},
+		{name: "space in name", spec: withName("my secret"), expect: cerrors.InvalidArgument},
+		{name: "slash in name", spec: withName("my/secret"), expect: cerrors.InvalidArgument},
+		{name: "non-ASCII letter in name", spec: withName("café"), expect: cerrors.InvalidArgument},
+		{name: "all allowed character types", spec: withName("Db_pass-1.v2"), expect: cerrors.OK},
 		{
 			name:   "no name",
 			spec:   &driver.OCISecretSpec{CompartmentID: testCompartment, VaultID: vaultID, KeyID: keyID, Content: []byte("v")},
@@ -85,6 +111,19 @@ func TestCreateOCISecretRejections(t *testing.T) {
 			spec:   &driver.OCISecretSpec{CompartmentID: testCompartment, VaultID: vaultID, KeyID: otherKey, Name: "x", Content: []byte("v")},
 			expect: cerrors.InvalidArgument,
 		},
+		{name: "RSA key", spec: specWithKey("rsa", rsaShape), expect: cerrors.InvalidArgument},
+		{name: "ECDSA key", spec: specWithKey("ecdsa", p256Shape), expect: cerrors.InvalidArgument},
+		{
+			name:   "AES-128 key",
+			spec:   specWithKey("aes128", driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 16}),
+			expect: cerrors.OK,
+		},
+		{
+			name:   "AES-192 key",
+			spec:   specWithKey("aes192", driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: 24}),
+			expect: cerrors.OK,
+		},
+		{name: "AES-256 key", spec: specWithKey("aes256", aesShape), expect: cerrors.OK},
 		{
 			name:   "vault from another compartment still resolves by OCID",
 			spec:   &driver.OCISecretSpec{CompartmentID: otherCompart, VaultID: otherVault, KeyID: otherKey, Name: "x", Content: []byte("v")},

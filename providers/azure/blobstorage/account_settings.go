@@ -24,9 +24,10 @@ func settingKey(account, kind string) string {
 // SetAccountSetting implements driver.AccountServiceSettings. The document
 // replaces any earlier one wholesale, as an ARM PUT does.
 func (m *Mock) SetAccountSetting(_ context.Context, account, kind string, props []byte) (driver.AccountSetting, error) {
-	if strings.EqualFold(kind, driver.AzureManagementPolicyKind) && !hasPolicy(props) {
-		return driver.AccountSetting{}, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequestContent",
-			"The management policy requires properties.policy.")
+	if strings.EqualFold(kind, driver.AzureManagementPolicyKind) {
+		if err := checkManagementPolicy(props); err != nil {
+			return driver.AccountSetting{}, err
+		}
 	}
 
 	s := driver.AccountSetting{Properties: slices.Clone(props), LastModified: m.opts.Clock.Now().UTC()}
@@ -58,6 +59,83 @@ func hasPolicy(props []byte) bool {
 	}
 
 	return json.Unmarshal(props, &p) == nil && len(p.Policy) > 0 && string(p.Policy) != "null"
+}
+
+// policyRule is the part of a lifecycle rule that Azure's checks read.
+type policyRule struct {
+	Name       string `json:"name"`
+	Definition struct {
+		Filters struct {
+			BlobTypes []string `json:"blobTypes"`
+		} `json:"filters"`
+		// Actions holds the actions for baseBlob, snapshot and version.
+		Actions map[string]map[string]json.RawMessage `json:"actions"`
+	} `json:"definition"`
+}
+
+// checkManagementPolicy refuses the properties of a management policy without a
+// policy or with a rule that Azure does not accept.
+func checkManagementPolicy(props []byte) error {
+	if !hasPolicy(props) {
+		return invalidPolicy("The management policy requires properties.policy.")
+	}
+
+	var p struct {
+		Policy struct {
+			Rules []policyRule `json:"rules"`
+		} `json:"policy"`
+	}
+
+	if err := json.Unmarshal(props, &p); err != nil {
+		return invalidPolicy("The rules of the management policy are not valid.")
+	}
+
+	names := make(map[string]bool, len(p.Policy.Rules))
+
+	for i := range p.Policy.Rules {
+		rule := &p.Policy.Rules[i]
+		if names[rule.Name] {
+			return invalidRule(rule.Name, "The rule name is not unique in the policy.")
+		}
+
+		names[rule.Name] = true
+
+		if err := rule.check(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// check refuses a blob type that has no lifecycle rules and a rule that does nothing.
+func (r *policyRule) check() error {
+	for _, t := range r.Definition.Filters.BlobTypes {
+		if !strings.EqualFold(t, "blockBlob") && !strings.EqualFold(t, "appendBlob") {
+			return invalidRule(r.Name, "Invalid value for parameter : blobType"+policyExamples)
+		}
+	}
+
+	for _, actions := range r.Definition.Actions {
+		for _, action := range actions {
+			if v := string(action); v != "null" && v != "false" {
+				return nil
+			}
+		}
+	}
+
+	return invalidRule(r.Name, "Invalid value for parameter : actions"+policyExamples)
+}
+
+// policyExamples ends the message for a value Azure does not accept in a rule.
+const policyExamples = " For more information, see - https://aka.ms/managementpolicyexamples"
+
+func invalidRule(name, why string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, "InvalidManagementPolicyRule", "ManagementPolicy rule "+name+" is invalid. "+why)
+}
+
+func invalidPolicy(message string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequestContent", message)
 }
 
 // CheckManagementPolicy returns NotFound for an account without a management

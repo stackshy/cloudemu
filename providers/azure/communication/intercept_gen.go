@@ -107,3 +107,18 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Comm
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]driver.Communication, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
+
+func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name string, keyType string) (driver.Communication, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RegenerateKey(ctx, sub, rg, name, keyType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "communication", Native: a.native, Operation: "RegenerateKey", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "keyType": keyType} },
+		func(ctx context.Context) (driver.Communication, error) {
+			return a.Mock.RegenerateKey(ctx, sub, rg, name, keyType)
+		})
+}

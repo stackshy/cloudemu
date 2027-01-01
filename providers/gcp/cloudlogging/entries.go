@@ -133,12 +133,21 @@ type pendingEntry struct {
 //
 //cloudemu:nointercept the sink the server reports every request to; no Cloud Logging operation
 func (m *Mock) RecordAuditEntry(ctx context.Context, e *driver.GCPLogEntry) error {
-	return m.WriteEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}})
+	return m.writeEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}}, nil)
 }
 
-// WriteEntries validates and stores a batch. Without PartialSuccess one bad
-// entry rejects the whole request.
+// WriteEntries validates and stores a batch of a caller. An entry for a
+// project that does not exist is a bad entry: it refuses the whole batch, or
+// with PartialSuccess only itself.
 func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
+	return m.writeEntries(ctx, req, m.checkProjects(ctx, req))
+}
+
+// writeEntries validates and stores a batch. Without PartialSuccess one bad
+// entry rejects the whole request. refused holds the entries already turned
+// down, by index. The audit log writes here too, also for the call that deletes
+// its own project.
+func (m *Mock) writeEntries(ctx context.Context, req *driver.WriteEntriesRequest, refused map[int]error) error {
 	if req.SizeBytes > maxRequestBytes {
 		return errors.Newf(errors.InvalidArgument,
 			"Request payload size exceeds the limit: %d bytes.", maxRequestBytes)
@@ -149,7 +158,7 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	valid, failed, first := prepareEntries(req, now)
+	valid, failed, first := prepareEntries(req, refused, now)
 
 	if first != nil && (!req.PartialSuccess || len(valid) == 0) {
 		return first
@@ -197,12 +206,20 @@ func checkPayloads(entries []driver.GCPLogEntry) error {
 
 // prepareEntries splits a batch into storable entries and per index errors.
 // first is the error of the first bad entry.
-func prepareEntries(req *driver.WriteEntriesRequest, now time.Time) (valid []pendingEntry, failed map[int]error, first error) {
+func prepareEntries(
+	req *driver.WriteEntriesRequest, refused map[int]error, now time.Time,
+) (valid []pendingEntry, failed map[int]error, first error) {
 	valid = make([]pendingEntry, 0, len(req.Entries))
 	failed = map[int]error{}
 
 	for i := range req.Entries {
-		p, err := prepareEntry(req, i, now)
+		var p pendingEntry
+
+		err := refused[i]
+		if err == nil {
+			p, err = prepareEntry(req, i, now)
+		}
+
 		if err == nil {
 			valid = append(valid, p)
 			continue
