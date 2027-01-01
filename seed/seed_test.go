@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -19,6 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/seed"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -97,6 +99,42 @@ func TestLoadMalformed(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsTrailingData(t *testing.T) {
+	for _, input := range []string{`{} {}`, `{} junk`, `{}]`} {
+		if _, err := seed.Load([]byte(input)); err == nil {
+			t.Errorf("Load(%q) accepted trailing data", input)
+		}
+	}
+}
+
+func TestLoadAllowsCustomItemFields(t *testing.T) {
+	input := `{"tables":[{"name":"users","partitionKey":"id","items":[{"id":"1","nickname":"Sam"}]}]}`
+	f, err := seed.Load([]byte(input + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Tables[0].Items[0]["nickname"]; got != "Sam" {
+		t.Errorf("nickname = %v, want Sam", got)
+	}
+}
+
+func TestLoadRejectsUnknownFields(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		input string
+	}{
+		{"bucketz", `{"bucketz":[{"name":"demo"}]}`},
+		{"objectz", `{"buckets":[{"name":"demo","objectz":[{"key":"a"}]}]}`},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			_, err := seed.Load([]byte(tc.input))
+			if err == nil || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("Load error = %v, want an error naming %q", err, tc.field)
+			}
+		})
+	}
+}
+
 // TestApplyValidationRejectsBeforeWriting is the important guard: an invalid
 // fixture (here, a table with no partition key, whose items would otherwise
 // silently collapse to one key) must be rejected, and nothing created.
@@ -128,6 +166,60 @@ func TestApplyNilDriver(t *testing.T) {
 	err := seed.Apply(ctx, seed.Fixtures{Buckets: []seed.Bucket{{Name: "b"}}}, seed.Target{})
 	if err == nil {
 		t.Fatal("Apply with buckets but nil Storage returned nil error")
+	}
+}
+
+type recordingTableSeeder struct {
+	dbdriver.Database
+
+	tables         []seed.Table
+	ignoreExisting []bool
+}
+
+func (s *recordingTableSeeder) SeedTable(
+	_ context.Context, table seed.Table, ignoreExisting bool,
+) error {
+	s.tables = append(s.tables, table)
+	s.ignoreExisting = append(s.ignoreExisting, ignoreExisting)
+
+	return nil
+}
+
+func TestApplyDelegatesWholeTablesToTableSeeder(t *testing.T) {
+	ctx := context.Background()
+	database := &recordingTableSeeder{}
+	tables := []seed.Table{
+		{
+			Name:         "users",
+			PartitionKey: "id",
+			Items:        []map[string]any{{"id": "u1"}},
+		},
+		{
+			Name:         "events",
+			PartitionKey: "id",
+			SortKey:      "version",
+			Items:        []map[string]any{{"id": "u1", "version": "v1"}},
+		},
+	}
+
+	if err := seed.Apply(ctx, seed.Fixtures{Tables: tables}, seed.Target{Database: database},
+		seed.IgnoreExisting()); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	if len(database.tables) != len(tables) {
+		t.Fatalf("SeedTable calls = %d, want %d", len(database.tables), len(tables))
+	}
+	for i := range tables {
+		if database.tables[i].Name != tables[i].Name ||
+			database.tables[i].PartitionKey != tables[i].PartitionKey ||
+			database.tables[i].SortKey != tables[i].SortKey ||
+			len(database.tables[i].Items) != len(tables[i].Items) {
+			t.Fatalf("SeedTable table %d = %#v, want %#v", i, database.tables[i], tables[i])
+		}
+		if !database.ignoreExisting[i] {
+			t.Fatalf("SeedTable table %d did not receive ignoreExisting", i)
+		}
 	}
 }
 

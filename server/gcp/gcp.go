@@ -499,6 +499,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 
 		hs = append(hs, kafkaH)
+
+		if d.Operations != nil {
+			opsH := managedkafkasrv.NewOperations(d.Operations)
+			opsH.SetSharedPath()
+			hs = append(hs, opsH)
+		}
 	}
 
 	if d.GKE != nil {
@@ -523,8 +529,9 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// made (as real GCP does).
 	// A handler that renders its own operations joins below, where it is built.
 	renderers := map[string]gcprest.ResultRenderer{
-		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
-		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+		logdriver.BucketOperationService: cloudloggingsrv.OperationRenderer{},
+		sdrv.FunctionOperationService:    cloudfunctions.OperationRenderer{},
+		cloudrundriver.OperationService:  cloudrunsrv.OperationRenderer{},
 
 		filestoredriver.OperationService: filestoresrv.OperationRenderer{},
 
@@ -555,7 +562,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		// networkIP from the referenced subnetwork's CIDR.
 		computeH = compute.New(d.Compute)
 		computeH.SetIAMStore(d.ResourceIAM)
-		hs = append(hs, computeH)
+
+		if d.Operations != nil {
+			hs = append(hs, compute.NewRetries(computeH, d.Operations))
+		} else {
+			hs = append(hs, computeH)
+		}
 	}
 
 	if d.Networking != nil {
@@ -624,8 +636,13 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 	}
 
+	// Logging shares project operation paths with Cloud Run and Cloud Functions.
+	if d.CloudLogging != nil && d.Operations != nil {
+		hs = append(hs, cloudloggingsrv.NewOperations(d.Operations, d.CloudRun != nil))
+	}
+
 	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|services}[/…], and
-	// its operations handler the operations Cloud Functions did not claim above.
+	// its operations handler the operations neither Functions nor Logging claimed above.
 	if d.CloudRun != nil {
 		crH := cloudrunsrv.New(d.CloudRun)
 		crH.SetIAMStore(d.ResourceIAM)
@@ -770,10 +787,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.VPCAccess != nil {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
 		renderers[vpcaccessdriver.OperationService] = vpcaccessH
-
-		if d.Networking != nil {
-			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
-		}
 
 		hs = append(hs, vpcaccessH)
 	}

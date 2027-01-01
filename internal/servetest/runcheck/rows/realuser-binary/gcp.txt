@@ -30,14 +30,18 @@ cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/gcp
+cmd/cloudemu:TestHelpAndUnknownOptionsChangeNothing
 cmd/cloudemu:TestHelpIsNoError
+cmd/cloudemu:TestHelpPrintsTheUsage
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistGRPCWritesAreSaved/P17
 cmd/cloudemu:TestPollTCP
+cmd/cloudemu:TestPortChecksFollowServeFlags
 cmd/cloudemu:TestProcessAlive
 cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
@@ -511,6 +515,8 @@ cmd/cloudemu:TestServeWireErrors/x17/gcp-oneplatform/shape
 cmd/cloudemu:TestServeWorkers/gcp/pubsub/push-after-reset
 cmd/cloudemu:TestServeWorkers/serve/cloudlogging-under-lock
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
+cmd/cloudemu:TestSnapshotRefusesHomeWithoutValue
+cmd/cloudemu:TestSnapshotRefusesUnknownOptions
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
@@ -529,6 +535,7 @@ cmd/cloudemu:TestWaitForEndpointsTimeout
 cmd/cloudemu:TestWaitServerReady
 cmd/cloudemu:TestWriteDoctorReportAllClear
 cmd/cloudemu:TestWriteDoctorReportBlockingPort
+cmd/cloudemu:TestWriteEnvPrintsTheOCIOnRamp
 internal/servetest:TestAzureCLIProxy
 internal/servetest:TestAzureCLIProxyConcurrent
 internal/servetest:TestCheckErrorsGoldenRoundTrip

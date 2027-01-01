@@ -15,11 +15,10 @@ import (
 
 // What selectCases wants of the jobs of codeJobs.
 const (
-	runAll      = "all"      // each of them runs
 	runNoCode   = "none"     // none runs
-	runForALeg  = "build"    // only Build, because a leg runs its binary
-	runData     = "data"     // Build and Lint: the code reads what changed, and no Go file did
-	runGo       = "go"       // Race too
+	runForALeg  = "build"    // only Build, because a leg on the images needs it
+	runData     = "data"     // Build and Lint
+	runModules  = "modules"  // Build, Lint and Contrib compile
 	runCompat   = "compat"   // Build, Lint and Compat matrix
 	selectFails = "no-graph" // the selection cannot tell: each of them runs
 )
@@ -27,8 +26,8 @@ const (
 // wantedJobs are the jobs of codeJobs that a selectCase wants.
 func wantedJobs(want string) []string {
 	return map[string][]string{
-		runAll: codeJobs(), selectFails: codeJobs(), runForALeg: {buildJobName}, runData: {buildJobName, lintJobName},
-		runGo: {buildJobName, lintJobName, raceJobName}, runCompat: {buildJobName, lintJobName, compatJobName},
+		selectFails: codeJobs(), runForALeg: {buildJobName}, runData: {buildJobName, lintJobName},
+		runModules: {buildJobName, lintJobName, compileJobName}, runCompat: {buildJobName, lintJobName, compatJobName},
 	}[want]
 }
 
@@ -91,8 +90,8 @@ func selectCases() map[string]selectCase {
 		"new-text":            {files: map[string]string{"docs/architecture.md": text, "services/new/NOTES.md": text}, want: runNoCode},
 		"docker-command":      {files: map[string]string{"README.md": "docker run --rm cloudemu serve"}, want: runForALeg},
 		"engines-page":        {files: map[string]string{"contrib/server/README.md": "docker run --rm cloudemu"}, want: runForALeg},
-		"text-and-go":         {files: map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3.go": "package s3 // changed\n"}, want: runGo},
-		"text-and-go-test":    {files: map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3_test.go": "package s3 // changed\n"}, want: runGo},
+		"text-and-go":         {files: map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3.go": "package s3 // changed\n"}, want: runData},
+		"text-and-go-test":    {files: map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3_test.go": "package s3 // changed\n"}, want: runData},
 		"embedded":            {files: map[string]string{"docs/architecture.md": text, "services/pages/guide.md": text}, want: runData},
 		"embedded-on-windows": {files: map[string]string{"docs/architecture.md": text, "services/windows/guide.md": text}, want: runData},
 		"compat":              {files: map[string]string{"docs/compat/README.md": text}, want: runCompat},
@@ -108,8 +107,8 @@ func selectCases() map[string]selectCase {
 		"deleted":              {files: map[string]string{"docs/architecture.md": text, "docs/old.md": ""}, want: runData},
 		"renamed": {files: map[string]string{"docs/architecture.md": text, "docs/old.md": "",
 			"docs/new.md": "# old\n\nthe same text in both places\n"}, want: runData},
-		"workflow": {files: map[string]string{"docs/architecture.md": text, ".github/workflows/ci.yml": "x"}, want: runAll},
-		"go-mod":   {files: map[string]string{"docs/architecture.md": text, "go.mod": "module github.com/stackshy/cloudemu/v2\n\ngo 1.25.1\n"}, want: runAll},
+		"workflow": {files: map[string]string{"docs/architecture.md": text, ".github/workflows/ci.yml": "x"}, want: runData},
+		"go-mod":   {files: map[string]string{"docs/architecture.md": text, "go.mod": "module github.com/stackshy/cloudemu/v2\n\ngo 1.25.1\n"}, want: runModules},
 		"rules":    {files: map[string]string{"internal/archguard/RULES.md": text}, want: runData},
 		"fails":    {files: map[string]string{"docs/architecture.md": text}, want: selectFails},
 	}
@@ -159,7 +158,7 @@ func checkSelectedJobs(t *testing.T, wf ciWorkflow, selection string) []string {
 			}
 		}
 
-		if c.want == runForALeg && (!on[realUserLegName] || !on[realUserImageName]) {
+		if c.want == runForALeg && !on[realUserImageName] {
 			out = append(out, fmt.Sprintf("a pull request with the change %q does not run the documented commands", name))
 		}
 	}

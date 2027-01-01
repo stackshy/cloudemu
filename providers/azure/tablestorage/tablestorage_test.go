@@ -2,7 +2,9 @@ package tablestorage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -123,6 +125,25 @@ func TestConditionalUpdateIfMatch(t *testing.T) {
 	}
 }
 
+func TestDeleteEntityRequiresIfMatch(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	_ = m.CreateTable(ctx, "tbl")
+	seed(t, m, "tbl", "p", "r", driver.Entity{"V": 1.0})
+
+	if err := m.DeleteEntity(ctx, "tbl", "p", "r", ""); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("DeleteEntity without If-Match error = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetEntity(ctx, "tbl", "p", "r"); err != nil {
+		t.Fatalf("entity removed despite missing If-Match: %v", err)
+	}
+
+	if err := m.DeleteEntity(ctx, "tbl", "p", "r", driver.MatchAny); err != nil {
+		t.Fatalf("DeleteEntity with wildcard If-Match: %v", err)
+	}
+}
+
 func TestApplyBatchAtomicRollback(t *testing.T) {
 	ctx := context.Background()
 	m := newMock(t)
@@ -146,6 +167,40 @@ func TestApplyBatchAtomicRollback(t *testing.T) {
 	// The first insert must have been rolled back.
 	if _, err := m.GetEntity(ctx, "tbl", "p", "fresh"); !cerrors.IsNotFound(err) {
 		t.Errorf("entity 'fresh' present after rollback (err=%v), want NotFound", err)
+	}
+}
+
+func TestApplyBatchDeleteRequiresIfMatch(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	_ = m.CreateTable(ctx, "tbl")
+	seed(t, m, "tbl", "p", "victim", nil)
+
+	ops := []driver.BatchOp{
+		{
+			Type: driver.BatchInsert, PartitionKey: "p", RowKey: "fresh",
+			Entity: driver.Entity{"PartitionKey": "p", "RowKey": "fresh"},
+		},
+		{Type: driver.BatchDelete, PartitionKey: "p", RowKey: "victim"},
+	}
+
+	_, err := m.ApplyBatch(ctx, "tbl", ops)
+	failed, ok := cerrors.DetailOf[driver.BatchFailure](err)
+	if !ok || failed.Index != 1 || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("ApplyBatch without delete If-Match = %v, want InvalidArgument at index 1", err)
+	}
+
+	if _, err := m.GetEntity(ctx, "tbl", "p", "fresh"); !cerrors.IsNotFound(err) {
+		t.Errorf("entity 'fresh' present after rejected batch (err=%v), want NotFound", err)
+	}
+
+	if _, err := m.GetEntity(ctx, "tbl", "p", "victim"); err != nil {
+		t.Errorf("entity 'victim' removed by rejected batch: %v", err)
+	}
+
+	ops[1].IfMatch = driver.MatchAny
+	if _, err := m.ApplyBatch(ctx, "tbl", ops); err != nil {
+		t.Fatalf("ApplyBatch with wildcard delete If-Match: %v", err)
 	}
 }
 
@@ -233,6 +288,96 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 	}
 }
 
+// TestDoubleWholeValueRetainsType checks provider compatibility for a typed
+// float64 inserted through ApplyBatch. JSON decoding and wire formatting are
+// covered by the HTTP fidelity tests in server/azure/tablestorage.
+func TestDoubleWholeValueRetainsType(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	entity := driver.Entity{
+		"PartitionKey": "p",
+		"RowKey":       "whole",
+		"x":            float64(1),
+	}
+
+	if _, err := m.ApplyBatch(ctx, "tbl", []driver.BatchOp{{
+		Type:         driver.BatchInsert,
+		PartitionKey: "p",
+		RowKey:       "whole",
+		Entity:       entity,
+	}}); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "tbl", "p", "whole")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if value, ok := got["x"].(float64); !ok || value != 1 {
+		t.Errorf("stored x = %v (%T), want float64(1)", got["x"], got["x"])
+	}
+}
+
+// TestDoubleAnnotationRetainsType covers the provider side of an
+// Edm.Double-annotated whole number arriving before JSON normalization.
+func TestDoubleAnnotationRetainsType(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	entity := driver.Entity{
+		"PartitionKey": "p",
+		"RowKey":       "annotated",
+		"x":            json.Number("1"),
+		"x@odata.type": edmDouble,
+	}
+
+	if _, err := m.InsertEntity(ctx, "tbl", "p", "annotated", entity); err != nil {
+		t.Fatalf("InsertEntity: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "tbl", "p", "annotated")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if value, ok := got["x"].(float64); !ok || value != 1 {
+		t.Errorf("stored x = %v (%T), want float64(1)", got["x"], got["x"])
+	}
+}
+
+func TestFilterInt64LiteralPreservesPrecision(t *testing.T) {
+	m := newMock(t)
+	if err := m.CreateTable(context.Background(), "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	seed(t, m, "tbl", "p", "1", driver.Entity{"big": "9007199254740993", "big@odata.type": edmInt64})
+	seed(t, m, "tbl", "p", "2", driver.Entity{"big": "9007199254740992", "big@odata.type": edmInt64})
+
+	for _, tc := range []struct {
+		filter string
+		want   []string
+	}{
+		{"big eq 9007199254740993L", []string{"1"}},
+		{"big gt 9007199254740992L", []string{"1"}},
+	} {
+		got := queryRowKeys(t, m, "tbl", tc.filter)
+		if !sameSet(got, tc.want) {
+			t.Errorf("filter %q = %v, want %v", tc.filter, got, tc.want)
+		}
+	}
+}
+
 // partition is a set of keys of one partition.
 type partition string
 
@@ -271,6 +416,92 @@ func TestQueryWithin(t *testing.T) {
 
 		opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
 	}
+}
+
+func TestQueryPageSize(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatal(err)
+	}
+
+	keys := func(i int) (string, string) {
+		pk := "a"
+		if i >= 1000 {
+			pk = "b"
+		}
+
+		return pk, fmt.Sprintf("%04d", i)
+	}
+
+	for i := 1000; i >= 0; i-- {
+		pk, rk := keys(i)
+		seed(t, m, "tbl", pk, rk, nil)
+	}
+
+	checkPages := func(t *testing.T, opts driver.QueryOptions, start int, sizes []int) {
+		t.Helper()
+
+		for page, size := range sizes {
+			res, err := m.QueryEntities(ctx, "tbl", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Entities) != size {
+				t.Fatalf("page %d has %d entities, want %d", page+1, len(res.Entities), size)
+			}
+
+			for i, entity := range res.Entities {
+				pk, rk := keys(start + i)
+				if entity["PartitionKey"] != pk || entity["RowKey"] != rk {
+					t.Fatalf("page %d entity %d has keys %v/%v, want %s/%s",
+						page+1, i, entity["PartitionKey"], entity["RowKey"], pk, rk)
+				}
+			}
+			start += size
+
+			var nextPK, nextRK string
+			if page+1 < len(sizes) {
+				nextPK, nextRK = keys(start)
+			}
+			if res.NextPartitionKey != nextPK || res.NextRowKey != nextRK {
+				t.Fatalf("page %d continues at %q/%q, want %q/%q", page+1,
+					res.NextPartitionKey, res.NextRowKey, nextPK, nextRK)
+			}
+
+			opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
+		}
+	}
+
+	cases := []struct {
+		name  string
+		opts  driver.QueryOptions
+		start int
+		sizes []int
+	}{
+		{"default", driver.QueryOptions{}, 0, []int{1000, 1}},
+		{"above maximum", driver.QueryOptions{Top: 5000}, 0, []int{1000, 1}},
+		{"exact maximum", driver.QueryOptions{Top: 1000}, 0, []int{1000, 1}},
+		{"below maximum", driver.QueryOptions{Top: 500}, 0, []int{500, 500, 1}},
+		{"negative top", driver.QueryOptions{Top: -1}, 0, []int{1000, 1}},
+		{"exact fit", driver.QueryOptions{Filter: "RowKey ge '0001'"}, 1, []int{1000}},
+		{"exact fit before filtered row", driver.QueryOptions{Filter: "PartitionKey eq 'a'"}, 0, []int{1000}},
+		{"smaller result", driver.QueryOptions{Filter: "RowKey ge '0002'"}, 2, []int{999}},
+		{"empty result", driver.QueryOptions{Filter: "RowKey eq 'missing'"}, 0, []int{0}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkPages(t, tc.opts, tc.start, tc.sizes)
+		})
+	}
+
+	seed(t, m, "tbl", "a", "0999-extra", nil)
+	t.Run("filtered page boundary", func(t *testing.T) {
+		opts := driver.QueryOptions{Filter: "RowKey ne '0999-extra'", Select: "PartitionKey,RowKey"}
+		checkPages(t, opts, 0, []int{1000, 1})
+	})
 }
 
 func TestTableRefusals(t *testing.T) {

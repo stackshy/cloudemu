@@ -134,7 +134,7 @@ func cliFaultVerbs(t *testing.T, inst *servetest.Instance) error {
 		{"inject list --json", `"policy":\{"type":"nth","n":3\}`},
 		{"inject clear --native s3", `^removed 1 rule`},
 		{"inject clear", `^removed 1 rule`},
-		{"chaos apply --scenario latency --native s3 --latency 5ms --duration 1m", `^c-1: latency 5ms on native=s3 until 20`},
+		{"chaos apply --scenario latency --native s3 --operation PutObject --latency 5ms --duration 1m", `^c-1: latency 5ms on native=s3 operation=PutObject until 20`},
 		{"chaos apply --scenario throttle --cloud aws --rps 5 --duration 1m", `^c-2: throttle rps=5 on cloud=aws until 20`},
 		{"chaos stop c-1", `^stopped`},
 		{"chaos list", `^c-2: throttle rps=5`},

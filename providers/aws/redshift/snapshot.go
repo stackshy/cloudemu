@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -30,6 +31,14 @@ type redshiftSnapshot struct {
 	EventSubs        json.RawMessage `json:"eventSubscriptions,omitempty"`
 	EngineDatabases  json.RawMessage `json:"engineDatabases,omitempty"`
 
+	Logging          json.RawMessage           `json:"logging,omitempty"`
+	SecurityGroups   json.RawMessage           `json:"clusterSecurityGroups,omitempty"`
+	ReservedNodes    json.RawMessage           `json:"reservedNodes,omitempty"`
+	ScheduledActions json.RawMessage           `json:"scheduledActions,omitempty"`
+	Events           []rdbdriver.RedshiftEvent `json:"events,omitempty"`
+	// PendingEvents are the notifications still waiting for their time.
+	PendingEvents []pendingDelivery `json:"pendingEvents,omitempty"`
+
 	TagsByARN map[string]map[string]string `json:"tagsByArn,omitempty"`
 }
 
@@ -47,6 +56,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 
 	snap.TagsByARN = m.tagsByARN
 
+	m.events.mu.Lock()
+	snap.Events = slices.Clone(m.events.log)
+	snap.PendingEvents = slices.Clone(m.events.pending)
+	m.events.mu.Unlock()
+
 	return snapshot.Encoded(snap)
 }
 
@@ -60,6 +74,10 @@ func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
 		{&snap.ParameterGroups, m.parameterGroups.Snapshot},
 		{&snap.SubnetGroups, m.subnetGroups.Snapshot},
 		{&snap.EventSubs, m.eventSubs.Snapshot},
+		{&snap.Logging, m.logging.Snapshot},
+		{&snap.SecurityGroups, m.securityGroups.Snapshot},
+		{&snap.ReservedNodes, m.reservedNodes.Snapshot},
+		{&snap.ScheduledActions, m.scheduledActions.Snapshot},
 		{&snap.EngineDatabases, m.engineDatabases.Snapshot},
 	}
 
@@ -89,11 +107,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	m.mu.Lock()
-	if snap.TagsByARN != nil {
-		m.tagsByARN = snap.TagsByARN
+
+	m.tagsByARN = snap.TagsByARN
+	if m.tagsByARN == nil {
+		m.tagsByARN = make(map[string]map[string]string)
 	}
 
 	m.mu.Unlock()
+
+	m.events.mu.Lock()
+	m.events.log = snap.Events
+	m.events.pending = snap.PendingEvents
+	m.events.mu.Unlock()
 
 	return nil
 }
@@ -108,8 +133,19 @@ func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
 		{snap.ParameterGroups, m.parameterGroups.LoadSnapshot},
 		{snap.SubnetGroups, m.subnetGroups.LoadSnapshot},
 		{snap.EventSubs, m.eventSubs.LoadSnapshot},
+		{snap.Logging, m.logging.LoadSnapshot},
+		{snap.SecurityGroups, m.securityGroups.LoadSnapshot},
+		{snap.ReservedNodes, m.reservedNodes.LoadSnapshot},
+		{snap.ScheduledActions, m.scheduledActions.LoadSnapshot},
 		{snap.EngineDatabases, m.engineDatabases.LoadSnapshot},
 	}
+
+	// LoadSnapshot adds to what a store holds, so start these from nothing.
+	m.logging.Clear()
+	m.reservedNodes.Clear()
+	m.scheduledActions.Clear()
+	m.securityGroups.Clear()
+	m.securityGroups.Set(defaultSecurityGroup, defaultGroup())
 
 	for _, l := range loads {
 		if len(l.src) == 0 {

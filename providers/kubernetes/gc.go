@@ -54,7 +54,7 @@ func (s *ClusterState) nodeLocked(ref objRef) (gcNode, bool) {
 	case schema.GroupKind{Kind: kindService}:
 		return typedNode(s, ref, s.services, key, s.wServices, s.serviceRemoved)
 	case schema.GroupKind{Kind: kindEndpoints}:
-		return typedNode(s, ref, s.endpoints, key, s.wEndpoints, nil)
+		return typedNode(s, ref, s.endpoints, key, s.wEndpoints, s.quotaRelease(kindEndpoints, resourceEndpoints))
 	case schema.GroupKind{Kind: kindPod}:
 		return typedNode(s, ref, s.pods, key, s.wPods, s.podRemoved)
 	case schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment}:
@@ -172,6 +172,7 @@ func (s *ClusterState) serviceRemoved(obj metav1.Object) {
 	if ep, ok := s.endpoints[key]; ok {
 		delete(s.endpoints, key)
 		s.wEndpoints.publish(EventDeleted, obj.GetNamespace(), *ep.DeepCopy())
+		s.releaseQuotaLocked(obj.GetNamespace(), kindEndpoints, resourceEndpoints)
 	}
 
 	s.releaseQuotaLocked(obj.GetNamespace(), kindService, "services")

@@ -27,18 +27,22 @@ func checksOfEveryRun() []string {
 	return []string{changesJobName, checksJobName, formatJobName, "Test", realUserGateName, terraformGateName}
 }
 
-// cacheJobs are the jobs that save a cache of development. They run on every
-// push to it, tested or not, unless a run did it a short time ago.
-func cacheJobs() []string {
-	return []string{goCacheJobName, lintJobName, imageJobName, enginesJobName, terraformLegName, "Contrib (server)"}
+// cacheJobs are the jobs that save the caches every pull request starts from. They
+// run on a push to development unless a run did it a short time ago.
+func cacheJobs() []string { return []string{goCacheJobName, lintJobName} }
+
+// fullCacheJobs save a cache that only few pull requests restore, in the full runs.
+func fullCacheJobs() []string {
+	return []string{imageJobName, enginesJobName, terraformLegName, "Contrib (server)"}
 }
 
-// TestGuardReuseNeedsAGreenFullRun keeps the only way to leave a test out after a
-// change landed: the step of the classifier job that asks for the green run of the
-// same files. Without such a run every job runs, on a push to development, a pull
-// request to master and a push to master. With one, a push to development runs the
-// guards and, unless a run before it just did, the jobs that save its caches, a pull request to master races the whole tree, and a
-// push to master and the full run of the afternoon do the checks of the whole tree
+// TestGuardReuseNeedsAGreenFullRun keeps the only way to leave a test out on
+// development and on master: the step of the classifier job that knows what ran
+// before. A push to development runs the guards and, unless a run before it just did,
+// the jobs that save its caches, because its pull request ran the tests of the change.
+// A pull request to master, a push to master and the full run of the afternoon run
+// every job without a green full run of the same files. With one, the pull request to
+// master races the whole tree, and the two others do the checks of the whole tree
 // alone.
 func TestGuardReuseNeedsAGreenFullRun(t *testing.T) {
 	t.Parallel()
@@ -99,24 +103,22 @@ func reuseCases() []reuseCase {
 	var out []reuseCase
 
 	for _, green := range []bool{false, true} {
-		jobs := map[string][]string{"development": append(cacheJobs(), testLegName), "release": {raceJobName, lintJobName}, "master": {lintJobName},
-			"schedule": {goCacheJobName}}
+		jobs := map[string][]string{"release": {raceJobName, lintJobName}, "master": {lintJobName}, "schedule": {goCacheJobName}}
 		if !green {
 			jobs = map[string][]string{}
 		}
 
 		out = append(
 			out,
-			reuseCase{event: "push", ref: "refs/heads/development", green: green, jobs: jobs["development"]},
+			reuseCase{event: "push", ref: "refs/heads/development", green: green, jobs: append(cacheJobs(), testLegName)},
+			reuseCase{event: "push", ref: "refs/heads/development", green: green, cached: true, jobs: []string{testLegName}},
 			reuseCase{event: "pull_request", base: "master", green: green, jobs: jobs["release"]},
 			reuseCase{event: "push", ref: "refs/heads/master", green: green, jobs: jobs["master"]},
 			reuseCase{event: "schedule", ref: "refs/heads/development", green: green, jobs: jobs["schedule"]},
 		)
 	}
 
-	return append(out,
-		reuseCase{event: "push", ref: "refs/heads/development", green: true, cached: true, jobs: []string{testLegName}},
-		reuseCase{event: "push", ref: "refs/heads/development", cached: true})
+	return out
 }
 
 // check runs the classifier and the step with an API that knows a green run, or
@@ -206,7 +208,7 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 	return out
 }
 
-// fakeRuns is a gh that knows a green run of the queue and of the release pull
+// fakeRuns is a gh that knows a green full run and one of the release pull
 // request on commit, with every job of the workflow, or no run at all. With cached
 // it also knows a push before this one that still saves the caches.
 func fakeRuns(wf ciWorkflow, green, cached bool, commit string) string {
@@ -230,7 +232,7 @@ esac
 		return fmt.Sprintf(`{"id":%d,"run_number":%d,"head_sha":%q,"head_branch":%q,"event":%q,"status":"completed","conclusion":"success","head_repository":{"full_name":"o/r"}}`,
 			id, id, commit, branch, event)
 	}
-	queue := run(7, queueEvent, "gh-readonly-queue/development/pr-1-abc")
+	full := run(7, "schedule", "development")
 	pull := run(8, "pull_request", "development")
 
 	var jobs []string
@@ -249,9 +251,9 @@ esac
 
 	return saving + `case "$2" in
   */jobs?*) echo ` + shellQuote(`{"jobs":[`+strings.Join(jobs, ",")+`]}`) + ` ;;
-  *event=merge_group*) echo ` + shellQuote(`{"workflow_runs":[`+queue+`]}`) + ` ;;
+  *event=schedule*) echo ` + shellQuote(`{"workflow_runs":[`+full+`]}`) + ` ;;
   *event=pull_request*) echo ` + shellQuote(`{"workflow_runs":[`+pull+`]}`) + ` ;;
-  */runs/7) echo ` + shellQuote(queue) + ` ;;
+  */runs/7) echo ` + shellQuote(full) + ` ;;
   */runs/8) echo ` + shellQuote(pull) + ` ;;
   *) echo '{"workflow_runs":[]}' ;;
 esac`
@@ -306,16 +308,16 @@ func TestPushGroupCatches(t *testing.T) {
 	}
 }
 
-// checkCachesSaved wants every job that saves a cache of development among those
-// a tested push still runs.
+// checkCachesSaved wants every job that saves a cache of development among those a
+// push or a full run has.
 func checkCachesSaved(wf ciWorkflow) []string {
 	var out []string
 
 	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		for _, st := range wf.Jobs[id].Steps {
 			to, _ := st.With["cache-to"].(string)
-			if (strings.HasPrefix(st.Uses, "actions/cache/save@") || strings.HasPrefix(st.Uses, "actions/cache@") || to != "") && !slices.Contains(cacheJobs(), wf.Jobs[id].Name) {
-				out = append(out, fmt.Sprintf("%s: step %q saves a cache, so a tested push has to run the job: add it to cacheJobs", id, st.Name))
+			if (strings.HasPrefix(st.Uses, "actions/cache/save@") || strings.HasPrefix(st.Uses, "actions/cache@") || to != "") && !slices.Contains(append(cacheJobs(), fullCacheJobs()...), wf.Jobs[id].Name) {
+				out = append(out, fmt.Sprintf("%s: step %q saves a cache: add it to cacheJobs, or to fullCacheJobs when few pull requests restore it", id, st.Name))
 			}
 		}
 	}

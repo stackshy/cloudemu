@@ -74,6 +74,9 @@ const (
 	APIVersionDated
 	// APIVersionPresent asks for any value, as the Key Vault data plane does.
 	APIVersionPresent
+	// APIVersionDatedOptional allows an omitted api-version and validates one
+	// like APIVersionDated when it is supplied.
+	APIVersionDatedOptional
 )
 
 // LockRule says whether a management lock can block a request.

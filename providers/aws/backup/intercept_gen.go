@@ -26,6 +26,23 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CancelLegalHold(ctx context.Context, id string, description string, retainRecordInDays *int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CancelLegalHold(ctx, id, description, retainRecordInDays)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CancelLegalHold", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"id": id, "description": description, "retainRecordInDays": retainRecordInDays}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.CancelLegalHold(ctx, id, description, retainRecordInDays)
+		})
+}
+
 func (a *API) CreateBackupPlan(ctx context.Context, in *driver.CreatePlanInput) (*driver.Plan, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -63,6 +80,75 @@ func (a *API) CreateBackupVault(ctx context.Context, in *driver.CreateVaultInput
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CreateBackupVault", CanFail: true},
 		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) (*driver.Vault, error) { return a.Mock.CreateBackupVault(ctx, in) })
+}
+
+func (a *API) CreateFramework(ctx context.Context, in *driver.Framework) (*driver.Framework, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateFramework(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CreateFramework", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Framework, error) { return a.Mock.CreateFramework(ctx, in) })
+}
+
+func (a *API) CreateLegalHold(ctx context.Context, in *driver.LegalHold) (*driver.LegalHold, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateLegalHold(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CreateLegalHold", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.LegalHold, error) { return a.Mock.CreateLegalHold(ctx, in) })
+}
+
+func (a *API) CreateReportPlan(ctx context.Context, in *driver.ReportPlan) (*driver.ReportPlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateReportPlan(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CreateReportPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.ReportPlan, error) { return a.Mock.CreateReportPlan(ctx, in) })
+}
+
+func (a *API) CreateRestoreTestingPlan(ctx context.Context, in *driver.RestoreTestingPlan) (*driver.RestoreTestingPlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateRestoreTestingPlan(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CreateRestoreTestingPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.RestoreTestingPlan, error) {
+			return a.Mock.CreateRestoreTestingPlan(ctx, in)
+		})
+}
+
+func (a *API) CreateRestoreTestingSelection(ctx context.Context, in *driver.RestoreTestingSelection) (*driver.RestoreTestingSelection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateRestoreTestingSelection(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "CreateRestoreTestingSelection", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.RestoreTestingSelection, error) {
+			return a.Mock.CreateRestoreTestingSelection(ctx, in)
+		})
 }
 
 func (a *API) DeleteBackupPlan(ctx context.Context, id string) (*driver.Plan, error) {
@@ -143,6 +229,86 @@ func (a *API) DeleteBackupVaultNotifications(ctx context.Context, name string) e
 		func(ctx context.Context) error { return a.Mock.DeleteBackupVaultNotifications(ctx, name) })
 }
 
+func (a *API) DeleteFramework(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteFramework(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DeleteFramework", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteFramework(ctx, name) })
+}
+
+func (a *API) DeleteRecoveryPoint(ctx context.Context, vaultName string, recoveryPointArn string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteRecoveryPoint(ctx, vaultName, recoveryPointArn)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DeleteRecoveryPoint", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"vaultName": vaultName, "recoveryPointArn": recoveryPointArn}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteRecoveryPoint(ctx, vaultName, recoveryPointArn) })
+}
+
+func (a *API) DeleteReportPlan(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteReportPlan(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DeleteReportPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteReportPlan(ctx, name) })
+}
+
+func (a *API) DeleteRestoreTestingPlan(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteRestoreTestingPlan(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DeleteRestoreTestingPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteRestoreTestingPlan(ctx, name) })
+}
+
+func (a *API) DeleteRestoreTestingSelection(ctx context.Context, planName string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteRestoreTestingSelection(ctx, planName, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DeleteRestoreTestingSelection", CanFail: true},
+		func() map[string]any { return map[string]any{"planName": planName, "name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteRestoreTestingSelection(ctx, planName, name) })
+}
+
+func (a *API) DescribeBackupJob(ctx context.Context, id string) (*driver.BackupJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeBackupJob(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeBackupJob", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.BackupJob, error) { return a.Mock.DescribeBackupJob(ctx, id) })
+}
+
 func (a *API) DescribeBackupVault(ctx context.Context, name string) (*driver.Vault, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -154,6 +320,129 @@ func (a *API) DescribeBackupVault(ctx context.Context, name string) (*driver.Vau
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeBackupVault", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.Vault, error) { return a.Mock.DescribeBackupVault(ctx, name) })
+}
+
+func (a *API) DescribeCopyJob(ctx context.Context, id string) (*driver.CopyJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeCopyJob(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeCopyJob", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.CopyJob, error) { return a.Mock.DescribeCopyJob(ctx, id) })
+}
+
+func (a *API) DescribeFramework(ctx context.Context, name string) (*driver.Framework, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeFramework(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeFramework", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.Framework, error) { return a.Mock.DescribeFramework(ctx, name) })
+}
+
+func (a *API) DescribeGlobalSettings(ctx context.Context) (*driver.GlobalSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeGlobalSettings(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeGlobalSettings", CanFail: true},
+		nil,
+		func(ctx context.Context) (*driver.GlobalSettings, error) { return a.Mock.DescribeGlobalSettings(ctx) })
+}
+
+func (a *API) DescribeProtectedResource(ctx context.Context, resourceArn string) (*driver.ProtectedResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeProtectedResource(ctx, resourceArn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeProtectedResource", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceArn": resourceArn} },
+		func(ctx context.Context) (*driver.ProtectedResource, error) {
+			return a.Mock.DescribeProtectedResource(ctx, resourceArn)
+		})
+}
+
+func (a *API) DescribeRecoveryPoint(ctx context.Context, vaultName string, recoveryPointArn string) (*driver.RecoveryPoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeRecoveryPoint(ctx, vaultName, recoveryPointArn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeRecoveryPoint", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"vaultName": vaultName, "recoveryPointArn": recoveryPointArn}
+		},
+		func(ctx context.Context) (*driver.RecoveryPoint, error) {
+			return a.Mock.DescribeRecoveryPoint(ctx, vaultName, recoveryPointArn)
+		})
+}
+
+func (a *API) DescribeRegionSettings(ctx context.Context) (*driver.RegionSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeRegionSettings(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeRegionSettings", CanFail: true},
+		nil,
+		func(ctx context.Context) (*driver.RegionSettings, error) { return a.Mock.DescribeRegionSettings(ctx) })
+}
+
+func (a *API) DescribeReportPlan(ctx context.Context, name string) (*driver.ReportPlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeReportPlan(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeReportPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.ReportPlan, error) { return a.Mock.DescribeReportPlan(ctx, name) })
+}
+
+func (a *API) DescribeRestoreJob(ctx context.Context, id string) (*driver.RestoreJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeRestoreJob(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "DescribeRestoreJob", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.RestoreJob, error) { return a.Mock.DescribeRestoreJob(ctx, id) })
+}
+
+func (a *API) ExportBackupPlanTemplate(ctx context.Context, id string) (*driver.PlanBody, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ExportBackupPlanTemplate(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ExportBackupPlanTemplate", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.PlanBody, error) { return a.Mock.ExportBackupPlanTemplate(ctx, id) })
 }
 
 func (a *API) GetBackupPlan(ctx context.Context, id string, versionID string) (*driver.Plan, driver.PlanVersion, error) {
@@ -169,6 +458,19 @@ func (a *API) GetBackupPlan(ctx context.Context, id string, versionID string) (*
 		func(ctx context.Context) (*driver.Plan, driver.PlanVersion, error) {
 			return a.Mock.GetBackupPlan(ctx, id, versionID)
 		})
+}
+
+func (a *API) GetBackupPlanFromJSON(ctx context.Context, body *driver.PlanBody) (*driver.PlanBody, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetBackupPlanFromJSON(ctx, body)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetBackupPlanFromJSON", CanFail: true},
+		func() map[string]any { return map[string]any{"body": body} },
+		func(ctx context.Context) (*driver.PlanBody, error) { return a.Mock.GetBackupPlanFromJSON(ctx, body) })
 }
 
 func (a *API) GetBackupSelection(ctx context.Context, planID string, selectionID string) (*driver.Selection, error) {
@@ -213,6 +515,107 @@ func (a *API) GetBackupVaultNotifications(ctx context.Context, name string) (*dr
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.Vault, driver.Notifications, error) {
 			return a.Mock.GetBackupVaultNotifications(ctx, name)
+		})
+}
+
+func (a *API) GetLegalHold(ctx context.Context, id string) (*driver.LegalHold, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetLegalHold(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetLegalHold", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.LegalHold, error) { return a.Mock.GetLegalHold(ctx, id) })
+}
+
+func (a *API) GetRecoveryPointRestoreMetadata(ctx context.Context, vaultName string, recoveryPointArn string) (*driver.RecoveryPoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRecoveryPointRestoreMetadata(ctx, vaultName, recoveryPointArn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetRecoveryPointRestoreMetadata", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"vaultName": vaultName, "recoveryPointArn": recoveryPointArn}
+		},
+		func(ctx context.Context) (*driver.RecoveryPoint, error) {
+			return a.Mock.GetRecoveryPointRestoreMetadata(ctx, vaultName, recoveryPointArn)
+		})
+}
+
+func (a *API) GetRestoreJobMetadata(ctx context.Context, id string) (map[string]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRestoreJobMetadata(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetRestoreJobMetadata", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (map[string]string, error) { return a.Mock.GetRestoreJobMetadata(ctx, id) })
+}
+
+func (a *API) GetRestoreTestingPlan(ctx context.Context, name string) (*driver.RestoreTestingPlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRestoreTestingPlan(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetRestoreTestingPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.RestoreTestingPlan, error) {
+			return a.Mock.GetRestoreTestingPlan(ctx, name)
+		})
+}
+
+func (a *API) GetRestoreTestingSelection(ctx context.Context, planName string, name string) (*driver.RestoreTestingSelection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRestoreTestingSelection(ctx, planName, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetRestoreTestingSelection", CanFail: true},
+		func() map[string]any { return map[string]any{"planName": planName, "name": name} },
+		func(ctx context.Context) (*driver.RestoreTestingSelection, error) {
+			return a.Mock.GetRestoreTestingSelection(ctx, planName, name)
+		})
+}
+
+func (a *API) GetSupportedResourceTypes(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSupportedResourceTypes(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "GetSupportedResourceTypes", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]string, error) { return a.Mock.GetSupportedResourceTypes(ctx) })
+}
+
+func (a *API) ListBackupJobs(ctx context.Context, filter *driver.JobFilter, page driver.Page) ([]*driver.BackupJob, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListBackupJobs(ctx, filter, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListBackupJobs", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter, "page": page} },
+		func(ctx context.Context) ([]*driver.BackupJob, string, error) {
+			return a.Mock.ListBackupJobs(ctx, filter, page)
 		})
 }
 
@@ -272,6 +675,201 @@ func (a *API) ListBackupVaults(ctx context.Context, page driver.Page) ([]*driver
 		func(ctx context.Context) ([]*driver.Vault, string, error) { return a.Mock.ListBackupVaults(ctx, page) })
 }
 
+func (a *API) ListCopyJobs(ctx context.Context, filter *driver.JobFilter, page driver.Page) ([]*driver.CopyJob, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListCopyJobs(ctx, filter, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListCopyJobs", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter, "page": page} },
+		func(ctx context.Context) ([]*driver.CopyJob, string, error) {
+			return a.Mock.ListCopyJobs(ctx, filter, page)
+		})
+}
+
+func (a *API) ListFrameworks(ctx context.Context, page driver.Page) ([]*driver.Framework, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListFrameworks(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListFrameworks", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]*driver.Framework, string, error) {
+			return a.Mock.ListFrameworks(ctx, page)
+		})
+}
+
+func (a *API) ListLegalHolds(ctx context.Context, page driver.Page) ([]*driver.LegalHold, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListLegalHolds(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListLegalHolds", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]*driver.LegalHold, string, error) {
+			return a.Mock.ListLegalHolds(ctx, page)
+		})
+}
+
+func (a *API) ListProtectedResources(ctx context.Context, page driver.Page) ([]*driver.ProtectedResource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListProtectedResources(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListProtectedResources", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]*driver.ProtectedResource, string, error) {
+			return a.Mock.ListProtectedResources(ctx, page)
+		})
+}
+
+func (a *API) ListProtectedResourcesByBackupVault(ctx context.Context, vaultName string, page driver.Page) ([]*driver.ProtectedResource, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListProtectedResourcesByBackupVault(ctx, vaultName, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListProtectedResourcesByBackupVault", CanFail: true},
+		func() map[string]any { return map[string]any{"vaultName": vaultName, "page": page} },
+		func(ctx context.Context) ([]*driver.ProtectedResource, string, error) {
+			return a.Mock.ListProtectedResourcesByBackupVault(ctx, vaultName, page)
+		})
+}
+
+func (a *API) ListRecoveryPointsByBackupVault(ctx context.Context, vaultName string, f *driver.RecoveryPointFilter, page driver.Page) ([]*driver.RecoveryPoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRecoveryPointsByBackupVault(ctx, vaultName, f, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRecoveryPointsByBackupVault", CanFail: true},
+		func() map[string]any { return map[string]any{"vaultName": vaultName, "f": f, "page": page} },
+		func(ctx context.Context) ([]*driver.RecoveryPoint, string, error) {
+			return a.Mock.ListRecoveryPointsByBackupVault(ctx, vaultName, f, page)
+		})
+}
+
+func (a *API) ListRecoveryPointsByLegalHold(ctx context.Context, id string, page driver.Page) ([]*driver.RecoveryPoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRecoveryPointsByLegalHold(ctx, id, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRecoveryPointsByLegalHold", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "page": page} },
+		func(ctx context.Context) ([]*driver.RecoveryPoint, string, error) {
+			return a.Mock.ListRecoveryPointsByLegalHold(ctx, id, page)
+		})
+}
+
+func (a *API) ListRecoveryPointsByResource(ctx context.Context, resourceArn string, page driver.Page) ([]*driver.RecoveryPoint, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRecoveryPointsByResource(ctx, resourceArn, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRecoveryPointsByResource", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceArn": resourceArn, "page": page} },
+		func(ctx context.Context) ([]*driver.RecoveryPoint, string, error) {
+			return a.Mock.ListRecoveryPointsByResource(ctx, resourceArn, page)
+		})
+}
+
+func (a *API) ListReportPlans(ctx context.Context, page driver.Page) ([]*driver.ReportPlan, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListReportPlans(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListReportPlans", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]*driver.ReportPlan, string, error) {
+			return a.Mock.ListReportPlans(ctx, page)
+		})
+}
+
+func (a *API) ListRestoreJobs(ctx context.Context, filter *driver.JobFilter, page driver.Page) ([]*driver.RestoreJob, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRestoreJobs(ctx, filter, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRestoreJobs", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter, "page": page} },
+		func(ctx context.Context) ([]*driver.RestoreJob, string, error) {
+			return a.Mock.ListRestoreJobs(ctx, filter, page)
+		})
+}
+
+func (a *API) ListRestoreJobsByProtectedResource(ctx context.Context, filter *driver.JobFilter, page driver.Page) ([]*driver.RestoreJob, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRestoreJobsByProtectedResource(ctx, filter, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRestoreJobsByProtectedResource", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter, "page": page} },
+		func(ctx context.Context) ([]*driver.RestoreJob, string, error) {
+			return a.Mock.ListRestoreJobsByProtectedResource(ctx, filter, page)
+		})
+}
+
+func (a *API) ListRestoreTestingPlans(ctx context.Context, page driver.Page) ([]*driver.RestoreTestingPlan, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRestoreTestingPlans(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRestoreTestingPlans", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]*driver.RestoreTestingPlan, string, error) {
+			return a.Mock.ListRestoreTestingPlans(ctx, page)
+		})
+}
+
+func (a *API) ListRestoreTestingSelections(ctx context.Context, planName string, page driver.Page) ([]*driver.RestoreTestingSelection, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRestoreTestingSelections(ctx, planName, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ListRestoreTestingSelections", CanFail: true},
+		func() map[string]any { return map[string]any{"planName": planName, "page": page} },
+		func(ctx context.Context) ([]*driver.RestoreTestingSelection, string, error) {
+			return a.Mock.ListRestoreTestingSelections(ctx, planName, page)
+		})
+}
+
 func (a *API) ListTags(ctx context.Context, resourceArn string, page driver.Page) (map[string]string, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -326,6 +924,58 @@ func (a *API) PutBackupVaultNotifications(ctx context.Context, in *driver.PutVau
 		func(ctx context.Context) error { return a.Mock.PutBackupVaultNotifications(ctx, in) })
 }
 
+func (a *API) StartBackupJob(ctx context.Context, in *driver.StartBackupJobInput) (*driver.BackupJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartBackupJob(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "StartBackupJob", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.BackupJob, error) { return a.Mock.StartBackupJob(ctx, in) })
+}
+
+func (a *API) StartCopyJob(ctx context.Context, in *driver.StartCopyJobInput) (*driver.CopyJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartCopyJob(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "StartCopyJob", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.CopyJob, error) { return a.Mock.StartCopyJob(ctx, in) })
+}
+
+func (a *API) StartRestoreJob(ctx context.Context, in *driver.StartRestoreJobInput) (*driver.RestoreJob, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartRestoreJob(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "StartRestoreJob", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.RestoreJob, error) { return a.Mock.StartRestoreJob(ctx, in) })
+}
+
+func (a *API) StopBackupJob(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StopBackupJob(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "StopBackupJob", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.StopBackupJob(ctx, id) })
+}
+
 func (a *API) TagResource(ctx context.Context, resourceArn string, tags map[string]string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -363,4 +1013,103 @@ func (a *API) UpdateBackupPlan(ctx context.Context, in *driver.UpdatePlanInput) 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateBackupPlan", CanFail: true},
 		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) (*driver.Plan, error) { return a.Mock.UpdateBackupPlan(ctx, in) })
+}
+
+func (a *API) UpdateFramework(ctx context.Context, in *driver.UpdateFrameworkInput) (*driver.Framework, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateFramework(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateFramework", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Framework, error) { return a.Mock.UpdateFramework(ctx, in) })
+}
+
+func (a *API) UpdateGlobalSettings(ctx context.Context, settings map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateGlobalSettings(ctx, settings)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateGlobalSettings", CanFail: true},
+		func() map[string]any { return map[string]any{"settings": settings} },
+		func(ctx context.Context) error { return a.Mock.UpdateGlobalSettings(ctx, settings) })
+}
+
+func (a *API) UpdateRecoveryPointLifecycle(ctx context.Context, vaultName string, recoveryPointArn string, arg3 *driver.Lifecycle) (*driver.RecoveryPoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRecoveryPointLifecycle(ctx, vaultName, recoveryPointArn, arg3)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateRecoveryPointLifecycle", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"vaultName": vaultName, "recoveryPointArn": recoveryPointArn, "lifecycle": arg3}
+		},
+		func(ctx context.Context) (*driver.RecoveryPoint, error) {
+			return a.Mock.UpdateRecoveryPointLifecycle(ctx, vaultName, recoveryPointArn, arg3)
+		})
+}
+
+func (a *API) UpdateRegionSettings(ctx context.Context, update *driver.RegionSettings) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRegionSettings(ctx, update)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateRegionSettings", CanFail: true},
+		func() map[string]any { return map[string]any{"update": update} },
+		func(ctx context.Context) error { return a.Mock.UpdateRegionSettings(ctx, update) })
+}
+
+func (a *API) UpdateReportPlan(ctx context.Context, in *driver.UpdateReportPlanInput) (*driver.ReportPlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateReportPlan(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateReportPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.ReportPlan, error) { return a.Mock.UpdateReportPlan(ctx, in) })
+}
+
+func (a *API) UpdateRestoreTestingPlan(ctx context.Context, in *driver.UpdateRestoreTestingPlanInput) (*driver.RestoreTestingPlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRestoreTestingPlan(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateRestoreTestingPlan", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.RestoreTestingPlan, error) {
+			return a.Mock.UpdateRestoreTestingPlan(ctx, in)
+		})
+}
+
+func (a *API) UpdateRestoreTestingSelection(ctx context.Context, in *driver.UpdateRestoreTestingSelectionInput) (*driver.RestoreTestingSelection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRestoreTestingSelection(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "UpdateRestoreTestingSelection", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.RestoreTestingSelection, error) {
+			return a.Mock.UpdateRestoreTestingSelection(ctx, in)
+		})
 }

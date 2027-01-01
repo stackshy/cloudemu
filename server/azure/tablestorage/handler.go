@@ -23,7 +23,6 @@
 package tablestorage
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -498,10 +497,5 @@ func readEntity(w http.ResponseWriter, r *http.Request) (map[string]any, error) 
 		return nil, err
 	}
 
-	var ent map[string]any
-	if err := json.Unmarshal(data, &ent); err != nil {
-		return nil, err
-	}
-
-	return ent, nil
+	return decodeEntityJSON(data)
 }

@@ -1,7 +1,6 @@
 package ec2
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"slices"
@@ -140,9 +139,8 @@ func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request)
 }
 
 // attachNetworkInterface attaches an existing ENI to an instance
-// (ec2:AttachNetworkInterface). The instance's existence is verified against
-// the compute driver here, because the networking provider does not model
-// instances. An unknown instance answers InvalidInstanceID.NotFound.
+// (ec2:AttachNetworkInterface). An unknown instance answers
+// InvalidInstanceID.NotFound.
 func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request) {
 	attacher, ok := h.vpc.(netdriver.NetworkInterfaceAttacher)
 	if !ok {
@@ -151,11 +149,6 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	}
 
 	instanceID := r.Form.Get("InstanceId")
-	if err := h.checkInstanceExists(r.Context(), instanceID); err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	deviceIndex, _ := strconv.Atoi(r.Form.Get("DeviceIndex"))
 
 	attachmentID, err := attacher.AttachNetworkInterface(r.Context(),
@@ -170,20 +163,6 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 		RequestID:    awsquery.RequestID,
 		AttachmentID: attachmentID,
 	})
-}
-
-// checkInstanceExists refuses an unknown instance. The networking provider does
-// not model instances and takes any id.
-func (h *Handler) checkInstanceExists(ctx context.Context, instanceID string) error {
-	if h.compute == nil {
-		return nil
-	}
-
-	if insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil); err != nil || len(insts) == 0 {
-		return cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found")
-	}
-
-	return nil
 }
 
 // writeENIAttachErr maps an already-attached interface to InvalidNetworkInterface.InUse

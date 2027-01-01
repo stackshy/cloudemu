@@ -247,6 +247,10 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterCon
 		return nil, err
 	}
 
+	if err := validNodeType(cfg.NodeType); err != nil {
+		return nil, err
+	}
+
 	release := m.engineOps.HoldKeys(ctx, cfg.Name)
 	defer release()
 
@@ -479,6 +483,10 @@ func (m *Mock) UpdateCluster(_ context.Context, cfg mdbdriver.UpdateClusterConfi
 	c, ok := m.clusters.Get(cfg.Name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cfg.Name)
+	}
+
+	if err := validNodeType(cfg.NodeType); err != nil {
+		return nil, err
 	}
 
 	if err := m.validateClusterRefs(cfg.ACLName, cfg.ParameterGroupName, ""); err != nil {

@@ -270,7 +270,8 @@ func (m *Mock) CreateBucket(ctx context.Context, name string) error {
 }
 
 // DeleteBucket removes an empty bucket. OCI refuses to delete a bucket that
-// still holds objects or uncommitted multipart uploads.
+// still holds objects, uncommitted multipart uploads or pre-authenticated
+// requests.
 func (m *Mock) DeleteBucket(ctx context.Context, name string) error {
 	return m.DeleteBucketIf(ctx, name, "")
 }
@@ -299,6 +300,11 @@ func (m *Mock) DeleteBucketIf(ctx context.Context, name, ifMatch string) error {
 	if bkt.multiparts.Len() > 0 {
 		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonBucketInUse,
 			"bucket %q has uncommitted multipart uploads", name)
+	}
+
+	if bkt.pars.Len() > 0 {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonBucketInUse,
+			"bucket %q has pre-authenticated requests", name)
 	}
 
 	m.buckets.Delete(name)

@@ -1,9 +1,11 @@
 package rds
 
 import (
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // validEngines is the set of Engine values RDS accepts on CreateDBInstance,
@@ -64,6 +66,134 @@ var instanceClassSizes = map[string]struct{}{ //nolint:gochecknoglobals // stati
 	"2xlarge": {}, "4xlarge": {}, "6xlarge": {}, "8xlarge": {}, "9xlarge": {},
 	"12xlarge": {}, "16xlarge": {}, "18xlarge": {}, "24xlarge": {}, "32xlarge": {},
 	"48xlarge": {}, "metal": {},
+}
+
+// validateNewInstance checks the values of a CreateDBInstance call that need
+// nothing but the call itself.
+func validateNewInstance(cfg *rdsdriver.InstanceConfig) error {
+	if err := validateInstanceIdentifier(cfg.ID); err != nil {
+		return err
+	}
+
+	if err := validateEngine(cfg.Engine); err != nil {
+		return err
+	}
+
+	if err := validateInstanceClass(cfg.InstanceClass); err != nil {
+		return err
+	}
+
+	if err := validateBackupRetentionPeriod(cfg.BackupRetentionPeriod); err != nil {
+		return err
+	}
+
+	// A cluster holds the password and the storage of its instances.
+	if cfg.ClusterID != "" || isClusterEngine(cfg.Engine) {
+		return nil
+	}
+
+	if err := validateMasterPassword(cfg.Engine, cfg.MasterUserPassword); err != nil {
+		return err
+	}
+
+	return validateAllocatedStorage(cfg)
+}
+
+// isClusterEngine reports whether instances of the engine only exist in a cluster.
+func isClusterEngine(engine string) bool {
+	engine = strings.ToLower(engine)
+
+	return strings.HasPrefix(engine, "aurora-") || engine == engineNeptune || engine == engineDocDB
+}
+
+const maxIdentifierLen = 63
+
+// identifierPattern is a letter, then letters and digits with single hyphens between them.
+var identifierPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)*$`)
+
+// validateInstanceIdentifier enforces the documented DBInstanceIdentifier format.
+func validateInstanceIdentifier(id string) error {
+	if len(id) <= maxIdentifierLen && identifierPattern.MatchString(id) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "The parameter DBInstanceIdentifier is not a valid identifier. "+
+		"Identifiers must have at most %d characters, begin with a letter, contain only ASCII letters, digits, and hyphens, "+
+		"and must not end with a hyphen or contain two consecutive hyphens.", maxIdentifierLen)
+}
+
+const minMasterPasswordLen = 8
+
+// maxMasterPasswordLen returns the longest master password an engine takes, or
+// 0 when there is no single limit: Oracle's depends on the engine version.
+func maxMasterPasswordLen(engine string) int {
+	const (
+		mysqlMax    = 41
+		postgresMax = 128
+		db2Max      = 255
+	)
+
+	engine = strings.ToLower(engine)
+
+	switch {
+	case engine == "mysql", engine == "mariadb":
+		return mysqlMax
+	case engine == "postgres", strings.HasPrefix(engine, "sqlserver-"):
+		return postgresMax
+	case strings.HasPrefix(engine, "db2-"):
+		return db2Max
+	default:
+		return 0
+	}
+}
+
+// validateMasterPassword enforces the engine's password length. An empty
+// password passes: a caller that lets RDS manage it sends none.
+func validateMasterPassword(engine, password string) error {
+	if password == "" {
+		return nil
+	}
+
+	if len(password) < minMasterPasswordLen {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"The parameter MasterUserPassword is not a valid password because it is shorter than %d characters.", minMasterPasswordLen)
+	}
+
+	if limit := maxMasterPasswordLen(engine); limit != 0 && len(password) > limit {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"The parameter MasterUserPassword is not a valid password because it is longer than %d characters.", limit)
+	}
+
+	return nil
+}
+
+// storageTypeGP3 is the newer of the two General Purpose storage types.
+const storageTypeGP3 = "gp3"
+
+// validateAllocatedStorage enforces the size limits of General Purpose storage.
+// Other storage types have limits of their own and are not checked. An unset
+// size or type passes on to its default.
+func validateAllocatedStorage(cfg *rdsdriver.InstanceConfig) error {
+	const (
+		minGiB = 20
+		maxGiB = 65536
+	)
+
+	storageType := strings.ToLower(cfg.StorageType)
+	if storageType == "" {
+		storageType = defaultStorageType
+	}
+
+	if storageType != "gp2" && storageType != storageTypeGP3 {
+		return nil
+	}
+
+	if size := cfg.AllocatedStorage; size != 0 && (size < minGiB || size > maxGiB) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid storage size for engine name %s and storage type %s: %d", cfg.Engine, storageType, size)
+	}
+
+	return nil
 }
 
 // validateEngine rejects an Engine value outside the accepted enum, matching

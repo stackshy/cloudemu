@@ -106,7 +106,7 @@ func TestTableStorageSnapshotKeepsLastTS(t *testing.T) {
 	seed(t, src, "tbl", "p", "deleted", nil)
 
 	last := mustGet(t, src, "tbl", "p", "deleted")
-	if err := src.DeleteEntity(t.Context(), "tbl", "p", "deleted", ""); err != nil {
+	if err := src.DeleteEntity(t.Context(), "tbl", "p", "deleted", driver.MatchAny); err != nil {
 		t.Fatalf("DeleteEntity: %v", err)
 	}
 

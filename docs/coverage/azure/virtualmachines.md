@@ -128,6 +128,12 @@ AzureGalleries is an optional Azure-only capability for Azure Compute
 - `PutGalleryImage`: PutGalleryImage creates or replaces an image definition. The gallery
 - `PutGalleryImageVersion`: PutGalleryImageVersion creates or replaces a version. The image
 
+### AzureLocations
+
+AzureLocations knows the region an Azure resource is in.
+
+- `ResourceLocation`: ResourceLocation returns requested, or the default region when it is empty.
+
 ### AzureNamedStorage
 
 AzureNamedStorage are the Azure calls that find a disk, snapshot or image by
@@ -144,6 +150,12 @@ AzureNamedStorage are the Azure calls that find a disk, snapshot or image by
 AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
 
 - `FindVM`
+
+### AzureOperations
+
+AzureOperations exposes the Microsoft.Compute provider operations catalog.
+
+- `ListOperations`: ListOperations returns the Microsoft.Compute provider operations catalog.
 
 ### AzurePlatformImages
 
@@ -174,10 +186,12 @@ AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 
 AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique
 
+- `CreateOrUpdateKeyPairScoped`: CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one
 - `DeleteKeyPairScoped`
+- `GenerateKeyPairOfType`: GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
 - `GenerateKeyPairScoped`
 - `GetKeyPairScoped`
-- `UpdateKeyPairScoped`
+- `UpdateKeyPairScoped`: UpdateKeyPairScoped updates the key and/or replaces its tags. A nil
 
 ### AzureSnapshotController
 
@@ -213,6 +227,14 @@ AzureVMController is an optional Azure-only capability supporting the ARM
 AzureVMDeleter is an optional Azure-only capability that removes VMs
 
 - `DeleteInstances`
+
+### AzureVMDeployment
+
+AzureVMDeployment are the rules of an ARM virtual machine call that a plain
+
+- `CaptureDisk`: CaptureDisk fills in the VHD prefix and OS type of a capture template.
+- `CheckVMBody`: CheckVMBody refuses a body without a required property.
+- `VMDiskConfig`: VMDiskConfig is the volume to create for one disk of a VM. An Attach
 
 ### AzureVMExtensionImages
 

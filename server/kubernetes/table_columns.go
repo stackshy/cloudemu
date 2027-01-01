@@ -704,7 +704,20 @@ func numToString(v any) string {
 	}
 }
 
+// nodeStatus is the STATUS cell of a node. As in kubectl, a cordoned node adds
+// SchedulingDisabled to whatever its Ready condition says.
 func nodeStatus(u *unstructured.Unstructured) string {
+	status := nodeReadiness(u)
+
+	if cordoned, _, _ := unstructured.NestedBool(u.Object, "spec", "unschedulable"); cordoned {
+		status += ",SchedulingDisabled"
+	}
+
+	return status
+}
+
+// nodeReadiness is Ready or NotReady by the Ready condition, Unknown without one.
+func nodeReadiness(u *unstructured.Unstructured) string {
 	conds, _, _ := unstructured.NestedSlice(u.Object, "status", "conditions")
 	for _, raw := range conds {
 		c, ok := raw.(map[string]any)

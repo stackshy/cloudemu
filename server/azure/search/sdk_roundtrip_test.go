@@ -248,6 +248,116 @@ func TestServiceNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
+func TestServiceParityIdentityUniquenessValidationAndDelete(t *testing.T) {
+	cloudP := cloudemu.NewAzure()
+	srv := azureserver.New(azureserver.Drivers{
+		SearchControl:   cloudP.Search,
+		SearchDataPlane: cloudP.Search,
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts.Client(), ts.URL, sub, rg)
+	ensureRG(t, ts.Client(), ts.URL, sub, "rg-2")
+
+	// Identity + disableLocalAuth always present on GET (fixes Terraform drift).
+	created := do(t, http.MethodPut, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"location": "East US",
+		"sku":      map[string]any{"name": "standard"},
+		"identity": map[string]any{"type": "SystemAssigned"},
+	})
+	idObj, ok := created["identity"].(map[string]any)
+	require.True(t, ok, "identity must be returned")
+	assert.NotEmpty(t, idObj["principalId"])
+	assert.NotEmpty(t, idObj["tenantId"])
+
+	got := do(t, http.MethodGet, ts.URL+armBase()+"/"+svcN, nil)
+	disableVal, hasDisable := props(got)["disableLocalAuth"]
+	require.True(t, hasDisable, "disableLocalAuth must always be present on GET")
+	assert.Equal(t, false, disableVal)
+
+	// Normalized equivalent location PUT must succeed.
+	do(t, http.MethodPut, ts.URL+armBase()+"/"+svcN, map[string]any{"location": "eastus"})
+
+	// PATCH disableLocalAuth and identity must persist.
+	patchedAuth := do(t, http.MethodPatch, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"properties": map[string]any{"disableLocalAuth": true},
+	})
+	assert.Equal(t, true, props(patchedAuth)["disableLocalAuth"])
+
+	afterAuth := do(t, http.MethodGet, ts.URL+armBase()+"/"+svcN, nil)
+	assert.Equal(t, true, props(afterAuth)["disableLocalAuth"])
+
+	patchedID := do(t, http.MethodPatch, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"identity": map[string]any{"type": "None"},
+	})
+	assert.Nil(t, patchedID["identity"])
+
+	patchedID2 := do(t, http.MethodPatch, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"identity": map[string]any{"type": "SystemAssigned"},
+	})
+	idObj2, ok := patchedID2["identity"].(map[string]any)
+	require.True(t, ok)
+	assert.NotEmpty(t, idObj2["principalId"])
+	assert.NotEmpty(t, idObj2["tenantId"])
+
+	// Digit-leading name with serverless SKU succeeds; hyphen as second char fails.
+	do(t, http.MethodPut, ts.URL+armBase()+"/1abc", map[string]any{
+		"location": "eastus",
+		"sku":      map[string]any{"name": "serverless"},
+	})
+
+	reqBadName, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/a-b", "2025-05-01"),
+		bytes.NewReader([]byte(`{"location":"eastus"}`)))
+	require.NoError(t, err)
+	respBadName, err := ts.Client().Do(reqBadName)
+	require.NoError(t, err)
+	respBadName.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, respBadName.StatusCode)
+
+	// Same name in another resource group must be rejected with 409 Conflict.
+	rg2URL := ts.URL + "/subscriptions/" + sub + "/resourceGroups/rg-2/providers/Microsoft.Search/searchServices/" + svcN
+	reqDup, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(rg2URL, "2025-05-01"), bytes.NewReader([]byte(`{"location":"eastus"}`)))
+	require.NoError(t, err)
+	respDup, err := ts.Client().Do(reqDup)
+	require.NoError(t, err)
+	respDup.Body.Close()
+	assert.Equal(t, http.StatusConflict, respDup.StatusCode)
+
+	// Location change must return 409 Conflict with InvalidResourceLocation.
+	reqLoc, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/"+svcN, "2025-05-01"), bytes.NewReader([]byte(`{"location":"westus"}`)))
+	require.NoError(t, err)
+	respLoc, err := ts.Client().Do(reqLoc)
+	require.NoError(t, err)
+	locRaw, _ := io.ReadAll(respLoc.Body)
+	respLoc.Body.Close()
+	assert.Equal(t, http.StatusConflict, respLoc.StatusCode)
+	var locErr map[string]any
+	require.NoError(t, json.Unmarshal(locRaw, &locErr))
+	assert.Equal(t, "InvalidResourceLocation", locErr["error"].(map[string]any)["code"])
+
+	reqBadSKU, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/badsku", "2025-05-01"),
+		bytes.NewReader([]byte(`{"location":"eastus","sku":{"name":"invalid"}}`)))
+	require.NoError(t, err)
+	respBadSKU, err := ts.Client().Do(reqBadSKU)
+	require.NoError(t, err)
+	respBadSKU.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, respBadSKU.StatusCode)
+
+	// DELETE of a missing service must return 204 No Content.
+	reqDel, err := http.NewRequestWithContext(context.Background(), http.MethodDelete,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/does-not-exist", "2025-05-01"), nil)
+	require.NoError(t, err)
+	respDel, err := ts.Client().Do(reqDel)
+	require.NoError(t, err)
+	respDel.Body.Close()
+	assert.Equal(t, http.StatusNoContent, respDel.StatusCode)
+}
+
 // --- real armsearch (Microsoft.Search control-plane) SDK roundtrip ---
 //
 // Azure ships no Go data-plane search SDK (no azsearch/azsearchindex module),
@@ -322,4 +432,79 @@ func TestSDKSearchServiceAndKeys(t *testing.T) {
 
 	_, err = services.Delete(ctx, rg, svcN, nil, nil)
 	require.NoError(t, err)
+}
+
+func TestSDKSharedPrivateLinkDeleteAndPECDescription(t *testing.T) {
+	cf := newSearchClientFactory(t)
+	ctx := context.Background()
+
+	poller, err := cf.NewServicesClient().BeginCreateOrUpdate(ctx, rg, svcN, armsearch.Service{
+		Location: to.Ptr("eastus"),
+		SKU:      &armsearch.SKU{Name: to.Ptr(armsearch.SKUNameStandard)},
+	}, nil, nil)
+	require.NoError(t, err)
+	_, err = poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	// Shared private link DELETE returns 204 (both existing and missing).
+	splClient := cf.NewSharedPrivateLinkResourcesClient()
+	splPoller, err := splClient.BeginCreateOrUpdate(ctx, rg, svcN, "blob-link", armsearch.SharedPrivateLinkResource{
+		Properties: &armsearch.SharedPrivateLinkResourceProperties{
+			GroupID:               to.Ptr("blob"),
+			PrivateLinkResourceID: to.Ptr("/subscriptions/" + sub + "/resourceGroups/" + rg + "/providers/Microsoft.Storage/storageAccounts/st1"),
+		},
+	}, nil, nil)
+	require.NoError(t, err)
+	_, err = splPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	delPoller, err := splClient.BeginDelete(ctx, rg, svcN, "blob-link", nil, nil)
+	require.NoError(t, err)
+	_, err = delPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	missingPoller, err := splClient.BeginDelete(ctx, rg, svcN, "blob-link", nil, nil)
+	require.NoError(t, err)
+	_, err = missingPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	_, err = splClient.Get(ctx, rg, svcN, "blob-link", nil, nil)
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusNotFound, respErr.StatusCode)
+
+	// Deleting a shared private link on a missing service must return 404.
+	_, err = splClient.BeginDelete(ctx, rg, "missing-search-svc", "blob", nil, nil)
+	var missingSvcErr *azcore.ResponseError
+	require.ErrorAs(t, err, &missingSvcErr)
+	assert.Equal(t, http.StatusNotFound, missingSvcErr.StatusCode)
+
+	// Private endpoint connection preserves description across update, get, and list.
+	pecClient := cf.NewPrivateEndpointConnectionsClient()
+	const desc = "approved for search app"
+
+	updated, err := pecClient.Update(ctx, rg, svcN, "pec-1", armsearch.PrivateEndpointConnection{
+		Properties: &armsearch.PrivateEndpointConnectionProperties{
+			PrivateLinkServiceConnectionState: &armsearch.PrivateEndpointConnectionPropertiesPrivateLinkServiceConnectionState{
+				Status:      to.Ptr(armsearch.PrivateLinkServiceConnectionStatusApproved),
+				Description: to.Ptr(desc),
+			},
+		},
+	}, nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, updated.Properties)
+	require.NotNil(t, updated.Properties.PrivateLinkServiceConnectionState)
+	require.NotNil(t, updated.Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *updated.Properties.PrivateLinkServiceConnectionState.Description)
+
+	got, err := pecClient.Get(ctx, rg, svcN, "pec-1", nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *got.Properties.PrivateLinkServiceConnectionState.Description)
+
+	page, err := pecClient.NewListByServicePager(rg, svcN, nil, nil).NextPage(ctx)
+	require.NoError(t, err)
+	require.Len(t, page.Value, 1)
+	require.NotNil(t, page.Value[0].Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *page.Value[0].Properties.PrivateLinkServiceConnectionState.Description)
 }

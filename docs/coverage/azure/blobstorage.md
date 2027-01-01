@@ -172,11 +172,13 @@ AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
 AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 
 - `CheckAccountSAS`: CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
+- `CheckBlobServiceName`: CheckBlobServiceName refuses any blob service name but "default".
 - `CheckContainerResource`: CheckContainerResource, CheckQueueResource and CheckTableResource refuse the
 - `CheckManagementPolicy`: CheckManagementPolicy returns NotFound for an account without a
 - `CheckManagementPolicyName`: CheckManagementPolicyName returns NotFound for any policy but "default".
 - `CheckQueueResource`
 - `CheckServiceSAS`
+- `CheckStorageAccountLocation`: CheckStorageAccountLocation refuses a location that is no Azure region.
 - `CheckStorageAccountName`: CheckStorageAccountName refuses a name no storage account can have.
 - `CheckStorageAccountSKU`: CheckStorageAccountSKU refuses a missing or unknown SKU name.
 - `CheckTableResource`

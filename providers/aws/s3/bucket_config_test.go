@@ -30,3 +30,24 @@ func TestGetBucketConfigNotFound(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "<C/>", string(body))
 }
+
+// TestPutBucketConfigRefusesMalformedPolicy: a bucket policy must be a JSON
+// document with a Statement. S3 refuses any other text with MalformedPolicy,
+// and a refused put leaves the stored document unchanged.
+func TestPutBucketConfigRefusesMalformedPolicy(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	requireNoError(t, m.CreateBucket(ctx, "b"))
+
+	requireNoError(t, m.PutBucketConfig(ctx, "b", "policy", []byte(`{"Statement":[]}`)))
+
+	err := m.PutBucketConfig(ctx, "b", "policy", []byte("this is not json"))
+	assertEqual(t, "MalformedPolicy", cerrors.ReasonOf(err))
+
+	err = m.PutBucketConfig(ctx, "b", "policy", []byte(`{}`))
+	assertEqual(t, "MalformedPolicy", cerrors.ReasonOf(err))
+
+	body, err := m.GetBucketConfig(ctx, "b", "policy")
+	requireNoError(t, err)
+	assertEqual(t, `{"Statement":[]}`, string(body))
+}

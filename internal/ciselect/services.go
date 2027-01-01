@@ -8,7 +8,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -55,12 +54,11 @@ type services struct {
 	fixtures []fixture
 	states   map[string]string // the <cloud>/<name> of a state row to the service, "" when unknown
 	compat   map[string]bool   // the portable services with a compat cell
-	contrib  map[string]bool   // the packages whose symbols a contrib module can name
 }
 
 // readServices reads the checkout at root, whose packages g holds.
 func readServices(root string, g *graph) (*services, error) {
-	s := &services{known: map[string]bool{}, contrib: map[string]bool{}, compat: map[string]bool{},
+	s := &services{known: map[string]bool{}, compat: map[string]bool{},
 		keys: map[string]string{}, states: map[string]string{}}
 
 	for dir := range g.packages {
@@ -75,11 +73,11 @@ func readServices(root string, g *graph) (*services, error) {
 		}
 	}
 
-	if err := errors.Join(s.readFixtures(root), s.readStates(root), s.readCompat(root), s.readContrib(root)); err != nil {
+	if err := errors.Join(s.readFixtures(root), s.readStates(root), s.readCompat(root)); err != nil {
 		return nil, err
 	}
 
-	if min(len(s.known), len(s.keys), len(s.fixtures), len(s.states), len(s.compat), len(s.contrib)) == 0 {
+	if min(len(s.known), len(s.keys), len(s.fixtures), len(s.states), len(s.compat)) == 0 {
 		return nil, fmt.Errorf("%w: a source names none", errServices)
 	}
 
@@ -184,71 +182,6 @@ func (s *services) service(name string) string {
 	}
 
 	return ""
-}
-
-// readContrib finds the packages the code of the contrib modules imports, and those
-// it reaches without an import, through a field of a provider, such as
-// cloud.ElastiCache.ReconcileEngines.
-func (s *services) readContrib(root string) error {
-	names := map[string]bool{}
-
-	err := filepath.WalkDir(filepath.Join(root, "contrib"), func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(file, ".go") {
-			return err
-		}
-
-		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
-
-		for _, dir := range importDirs(f) {
-			s.contrib[dir] = true
-		}
-
-		ast.Inspect(f, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok {
-				names[sel.Sel.Name] = true
-			}
-
-			return true
-		})
-
-		return nil
-	})
-
-	for _, c := range []string{aws, azure, gcp, oci} {
-		err = errors.Join(err, s.readFields(root, c, names))
-	}
-
-	return err
-}
-
-// readFields adds the packages of the fields of a provider that have one of the
-// names.
-func (s *services) readFields(root, c string, names map[string]bool) error {
-	f, err := parse(root, "providers/"+c+"/"+c+".go")
-	if err != nil {
-		return err
-	}
-
-	imports := importDirs(f)
-
-	ast.Inspect(f, func(n ast.Node) bool {
-		field, ok := n.(*ast.Field)
-		if !ok {
-			return true
-		}
-
-		named := slices.ContainsFunc(field.Names, func(i *ast.Ident) bool { return names[i.Name] })
-		if dir := imports[packageOf(field.Type)]; dir != "" && named {
-			s.contrib[dir] = true
-		}
-
-		return true
-	})
-
-	return nil
 }
 
 // readFixtures reads the rows of TestTerraformLifecycle.

@@ -202,3 +202,50 @@ func TestSDKCreateRejectsNonR4(t *testing.T) {
 		t.Fatalf("create with R5 err = %v, want ValidationException", err)
 	}
 }
+
+// A MaxResults outside 1 to 500 is the modeled ValidationException through the
+// SDK, and a page size inside the range is honored.
+func TestSDKListFHIRDatastoresMaxResults(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+
+	for _, name := range []string{"alpha", "beta"} {
+		if _, err := c.CreateFHIRDatastore(ctx, &awshl.CreateFHIRDatastoreInput{
+			DatastoreName:        aws.String(name),
+			DatastoreTypeVersion: hltypes.FHIRVersionR4,
+		}); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+
+	var ve *hltypes.ValidationException
+
+	for _, maxResults := range []int32{501, 1000} {
+		_, err := c.ListFHIRDatastores(ctx, &awshl.ListFHIRDatastoresInput{
+			MaxResults: aws.Int32(maxResults),
+		})
+		if !errors.As(err, &ve) {
+			t.Fatalf("MaxResults %d: got %v, want ValidationException", maxResults, err)
+		}
+	}
+
+	one, err := c.ListFHIRDatastores(ctx, &awshl.ListFHIRDatastoresInput{MaxResults: aws.Int32(1)})
+	if err != nil {
+		t.Fatalf("ListFHIRDatastores MaxResults 1: %v", err)
+	}
+
+	if len(one.DatastorePropertiesList) != 1 || aws.ToString(one.NextToken) == "" {
+		t.Fatalf("MaxResults 1: %d stores and token %q, want one store and a next token",
+			len(one.DatastorePropertiesList), aws.ToString(one.NextToken))
+	}
+
+	all, err := c.ListFHIRDatastores(ctx, &awshl.ListFHIRDatastoresInput{MaxResults: aws.Int32(500)})
+	if err != nil {
+		t.Fatalf("ListFHIRDatastores MaxResults 500: %v", err)
+	}
+
+	if len(all.DatastorePropertiesList) != 2 || aws.ToString(all.NextToken) != "" {
+		t.Fatalf("MaxResults 500: %d stores and token %q, want both stores and no token",
+			len(all.DatastorePropertiesList), aws.ToString(all.NextToken))
+	}
+}

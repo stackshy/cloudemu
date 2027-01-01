@@ -21,6 +21,9 @@ const (
 	typeSubnets         = "subnets"
 
 	armSubnetNATTag = "cloudemu:azureSubnetNATGateway"
+
+	// maxSubnetPrefixLen is the mask of the smallest IPv4 subnet.
+	maxSubnetPrefixLen = 29
 )
 
 // The checks below read one store and the delete after them writes another, so
@@ -208,9 +211,9 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 	}
 
 	for _, cidr := range prefixes {
-		_, candidate, err := net.ParseCIDR(cidr)
+		candidate, err := parseSubnetPrefix(name, cidr)
 		if err != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "invalid address prefix %q", cidr)
+			return err
 		}
 
 		if !cidrWithinAny(candidate, space) {
@@ -227,9 +230,32 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 	return nil
 }
 
-// checkAddressSpace refuses a prefix that is no CIDR block or carries host bits.
+// parseSubnetPrefix returns the range of a subnet. It refuses a prefix that is
+// no CIDR block, carries host bits or is an IPv4 range smaller than /29.
+func parseSubnetPrefix(name, cidr string) (*net.IPNet, error) {
+	ip, block, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid address prefix %q", cidr)
+	}
+
+	if !ip.Equal(block.IP) {
+		return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidCIDRNotation,
+			"The address prefix %s in subnet %s is not valid. For the given prefix length, the address prefix should be %s.",
+			cidr, name, block)
+	}
+
+	if ones, _ := block.Mask.Size(); block.IP.To4() != nil && ones > maxSubnetPrefixLen {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"The address prefix %s in subnet %s is not valid. The smallest IPv4 subnet is /%d.", cidr, name, maxSubnetPrefixLen)
+	}
+
+	return block, nil
+}
+
+// checkAddressSpace refuses a prefix that is no CIDR block, carries host bits, is
+// in a reserved range or overlaps another prefix of the same address space.
 func checkAddressSpace(vnetName string, space []string) error {
-	for _, p := range space {
+	for i, p := range space {
 		ip, block, err := net.ParseCIDR(p)
 		if err != nil {
 			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidCIDRNotation,
@@ -241,21 +267,53 @@ func checkAddressSpace(vnetName string, space []string) error {
 				"The address prefix %s in virtual network %s is not valid. For the given prefix length, the address prefix should be %s.",
 				p, vnetName, block)
 		}
+
+		if cidrWithinAny(block, reservedAddressRanges()) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"The address prefix %s in virtual network %s is in a range that virtual networks cannot use.", p, vnetName)
+		}
+
+		for _, other := range space[:i] {
+			if cidrsOverlap(p, other) {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"The address prefix %s in virtual network %s overlaps with the address prefix %s.", p, vnetName, other)
+			}
+		}
 	}
 
 	return nil
 }
 
+// reservedAddressRanges returns the ranges Azure does not allow in an address
+// space: https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq
+func reservedAddressRanges() []string {
+	return []string{
+		"224.0.0.0/4",        // multicast
+		"255.255.255.255/32", // broadcast
+		"127.0.0.0/8",        // loopback
+		"169.254.0.0/16",     // link-local
+		"168.63.129.16/32",   // internal DNS
+	}
+}
+
 // CheckSubnetsInSpace refuses an address space that is not valid or leaves out
-// a subnet.
+// a subnet, and a subnet prefix that is not valid. It runs before a virtual
+// network PUT stores anything. A stored subnet is held to the space only, so
+// one saved before a rule existed does not block an update that leaves it alone.
 func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
 	if err := checkAddressSpace(vnetName, space); err != nil {
 		return err
 	}
 
 	for _, subnet := range subnets {
+		if !subnet.Stored {
+			if _, err := parseSubnetPrefix(subnet.Name, subnet.CIDR); err != nil {
+				return err
+			}
+		}
+
 		_, candidate, err := net.ParseCIDR(subnet.CIDR)
-		if err != nil || cidrWithinAny(candidate, space) {
+		if err != nil || len(space) == 0 || cidrWithinAny(candidate, space) {
 			continue
 		}
 

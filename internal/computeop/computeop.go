@@ -36,6 +36,8 @@ type Change struct {
 	Name       string
 	TargetID   string
 	Type       string // "insert"
+	// RequestID is the requestId of the API request, empty when it has none.
+	RequestID string
 	// NamePrefix starts the operation's name. gcloud reads the organization of
 	// a firewall policy change out of it.
 	NamePrefix string
@@ -81,13 +83,14 @@ func Describe(ctx context.Context, now time.Time, c Change) (s opdriver.Start, o
 	}
 
 	return opdriver.Start{
-		Name:     c.Parent() + "/operations/" + c.NamePrefix + idgen.GCPOperationID(now),
-		Kind:     opdriver.KindCompute,
-		Service:  Service,
-		Parent:   c.Parent(),
-		Type:     c.Type,
-		Target:   c.Target(),
-		TargetID: c.TargetID,
+		Name:      c.Parent() + "/operations/" + c.NamePrefix + idgen.GCPOperationID(now),
+		Kind:      opdriver.KindCompute,
+		Service:   Service,
+		Parent:    c.Parent(),
+		Type:      c.Type,
+		Target:    c.Target(),
+		TargetID:  c.TargetID,
+		RequestID: c.RequestID,
 	}, true
 }
 

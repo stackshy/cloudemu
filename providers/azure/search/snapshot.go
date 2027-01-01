@@ -22,6 +22,7 @@ type searchSnapshot struct {
 	QueryKeys    json.RawMessage `json:"queryKeys,omitempty"`
 	SharedLinks  json.RawMessage `json:"sharedLinks,omitempty"`
 	PrivateConns json.RawMessage `json:"privateConns,omitempty"`
+	NSPConfigs   json.RawMessage `json:"nspConfigs,omitempty"`
 	Indexes      json.RawMessage `json:"indexes,omitempty"`
 	Documents    json.RawMessage `json:"documents,omitempty"`
 	Indexers     json.RawMessage `json:"indexers,omitempty"`
@@ -50,6 +51,7 @@ func (m *Mock) storeDumps(snap *searchSnapshot) []struct {
 		{&snap.QueryKeys, m.queryKeys.Snapshot, m.queryKeys.LoadSnapshot},
 		{&snap.SharedLinks, m.sharedLinks.Snapshot, m.sharedLinks.LoadSnapshot},
 		{&snap.PrivateConns, m.privateConns.Snapshot, m.privateConns.LoadSnapshot},
+		{&snap.NSPConfigs, m.nspConfigs.Snapshot, m.nspConfigs.LoadSnapshot},
 		{&snap.Indexes, m.indexes.Snapshot, m.indexes.LoadSnapshot},
 		{&snap.Documents, m.documents.Snapshot, m.documents.LoadSnapshot},
 		{&snap.Indexers, m.indexers.Snapshot, m.indexers.LoadSnapshot},
