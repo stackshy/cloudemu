@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -46,10 +47,12 @@ const (
 type Mock struct {
 	containers.Reporter
 
-	mu        sync.Mutex
-	etagSeq   *memstore.Cell[uint64]
-	factories *memstore.Store[driver.Factory]
-	opts      *config.Options
+	mu                   sync.Mutex
+	etagSeq              *memstore.Cell[uint64]
+	factories            *memstore.Store[driver.Factory]
+	linkedServices       *memstore.Store[driver.LinkedService]
+	linkedServiceETagSeq *memstore.Cell[uint64]
+	opts                 *config.Options
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -60,10 +63,12 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes:    writes,
-		etagSeq:   memstore.NewCell[uint64](0, counted),
-		factories: memstore.New[driver.Factory](counted),
-		opts:      opts,
+		writes:               writes,
+		etagSeq:              memstore.NewCell[uint64](0, counted),
+		factories:            memstore.New[driver.Factory](counted),
+		linkedServices:       memstore.New[driver.LinkedService](counted),
+		linkedServiceETagSeq: memstore.NewCell[uint64](0, counted),
+		opts:                 opts,
 	}
 }
 
@@ -266,16 +271,30 @@ func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd d
 	return cloneFactory(f), nil
 }
 
-// DeleteFactory deletes a factory.
+// DeleteFactory deletes a factory and cascades to its child linked services.
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
 
 	m.mu.Lock()
-	deleted := m.factories.Delete(key(resourceGroup, name))
+
+	k := key(resourceGroup, name)
+
+	factory, existed := m.factories.Get(k)
+	if !existed {
+		m.mu.Unlock()
+
+		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
+	}
+
+	m.factories.Delete(k)
+	cascaded := m.deleteLinkedServicesLocked(resourceGroup, name)
+
 	m.mu.Unlock()
 
-	if !deleted {
-		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
+	var nilErr error
+	for _, lsName := range cascaded {
+		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
+			linkedServicesFullType, factory.Name, lsName)
 	}
 
 	return nil
@@ -482,7 +501,7 @@ func cloneAnyMap(in map[string]any) map[string]any {
 	return out
 }
 
-// cloneAnyValue recursively deep-copies a decoded JSON value.
+// cloneAnyValue recursively deep-copies a decoded JSON value or typed Go map/slice.
 func cloneAnyValue(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -495,8 +514,77 @@ func cloneAnyValue(v any) any {
 
 		return out
 	default:
+		return cloneReflectValue(v)
+	}
+}
+
+func cloneReflectValue(v any) any {
+	if v == nil {
+		return nil
+	}
+
+	rv := reflect.ValueOf(v)
+
+	switch rv.Kind() { //nolint:exhaustive // only maps and slices can alias mutable heap storage here
+	case reflect.Map:
+		if rv.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeMapWithSize(rv.Type(), rv.Len())
+		iter := rv.MapRange()
+
+		for iter.Next() {
+			setClonedMapEntry(out, iter.Key(), iter.Value(), rv.Type().Elem())
+		}
+
+		return out.Interface()
+	case reflect.Slice:
+		if rv.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
+		for i := range rv.Len() {
+			setClonedSliceElem(out, i, rv.Index(i), rv.Type().Elem())
+		}
+
+		return out.Interface()
+	default:
 		return v
 	}
+}
+
+func setClonedMapEntry(dst, key, val reflect.Value, elemType reflect.Type) {
+	cloned := cloneAnyValue(val.Interface())
+	if cloned == nil {
+		dst.SetMapIndex(key, reflect.Zero(elemType))
+		return
+	}
+
+	cv := reflect.ValueOf(cloned)
+	if cv.Type().AssignableTo(elemType) {
+		dst.SetMapIndex(key, cv)
+		return
+	}
+
+	dst.SetMapIndex(key, val)
+}
+
+func setClonedSliceElem(dst reflect.Value, idx int, val reflect.Value, elemType reflect.Type) {
+	cloned := cloneAnyValue(val.Interface())
+	if cloned == nil {
+		dst.Index(idx).Set(reflect.Zero(elemType))
+		return
+	}
+
+	cv := reflect.ValueOf(cloned)
+	if cv.Type().AssignableTo(elemType) {
+		dst.Index(idx).Set(cv)
+		return
+	}
+
+	dst.Index(idx).Set(val)
 }
 
 // guidNodeMask isolates the low 48 bits used as a GUID's final node segment.
