@@ -376,3 +376,49 @@ func TestValidation(t *testing.T) {
 		t.Errorf("empty sub err = %v, want InvalidArgument", err)
 	}
 }
+
+func TestListOperations(t *testing.T) {
+	m := newMock()
+
+	ops, err := m.ListOperations(context.Background())
+	if err != nil {
+		t.Fatalf("ListOperations: %v", err)
+	}
+
+	if len(ops) == 0 {
+		t.Fatal("expected non-empty operations catalog")
+	}
+
+	seen := make(map[string]bool, len(ops))
+	for i, op := range ops {
+		if !strings.HasPrefix(op.Name, "Microsoft.Purview/") {
+			t.Errorf("op[%d].Name = %q, want Microsoft.Purview/ prefix", i, op.Name)
+		}
+
+		if op.Provider != "Microsoft.Purview" || op.Resource == "" || op.Operation == "" || op.Description == "" {
+			t.Errorf("op[%d] incomplete display metadata: %+v", i, op)
+		}
+
+		seen[op.Name] = true
+	}
+
+	if !seen["Microsoft.Purview/checknameavailability/read"] {
+		t.Error("operations catalog missing Microsoft.Purview/checknameavailability/read")
+	}
+
+	if seen["Microsoft.Purview/checkNameAvailability/action"] {
+		t.Error("operations catalog should not include invalid Microsoft.Purview/checkNameAvailability/action")
+	}
+
+	origName := ops[0].Name
+	ops[0].Name = "mutated"
+
+	again, err := m.ListOperations(context.Background())
+	if err != nil {
+		t.Fatalf("ListOperations second call: %v", err)
+	}
+
+	if again[0].Name != origName {
+		t.Errorf("catalog mutated via returned slice: got %q, want %q", again[0].Name, origName)
+	}
+}

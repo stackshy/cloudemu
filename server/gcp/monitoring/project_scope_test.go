@@ -12,10 +12,10 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
-func newScopedClient(t *testing.T) *monitoring.Service {
+func newScopedClient(t *testing.T, opts ...config.Option) *monitoring.Service {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p-a", "p-b"))
+	cloudP := cloudemu.NewGCP(append([]config.Option{config.WithGCPProjects("p-a", "p-b")}, opts...)...)
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

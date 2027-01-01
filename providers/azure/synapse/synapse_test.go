@@ -496,3 +496,38 @@ func TestConcurrentCreates(t *testing.T) {
 	assertEqual(t, "SQL pools", len(pools), n)
 	assertSQLControl(t, m, "SQL control setting", driver.SettingEnabled)
 }
+
+func TestListOperations(t *testing.T) {
+	m := New()
+
+	ops, err := m.ListOperations(context.Background())
+	requireNoError(t, err)
+
+	if len(ops) == 0 {
+		t.Fatal("expected non-empty operations catalog")
+	}
+
+	for i, op := range ops {
+		if !strings.HasPrefix(op.Name, "Microsoft.Synapse/") {
+			t.Errorf("op[%d].Name = %q, want Microsoft.Synapse/ prefix", i, op.Name)
+		}
+
+		if op.IsDataAction != "false" {
+			t.Errorf("op[%d].IsDataAction = %q, want \"false\"", i, op.IsDataAction)
+		}
+
+		if op.Provider != "Microsoft.Synapse" || op.Resource == "" || op.Operation == "" || op.Description == "" {
+			t.Errorf("op[%d] incomplete display metadata: %+v", i, op)
+		}
+	}
+
+	origName := ops[0].Name
+	ops[0].Name = "mutated"
+
+	again, err := m.ListOperations(context.Background())
+	requireNoError(t, err)
+
+	if again[0].Name != origName {
+		t.Errorf("catalog mutated via returned slice: got %q, want %q", again[0].Name, origName)
+	}
+}

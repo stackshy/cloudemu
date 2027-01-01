@@ -83,6 +83,12 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `UpdateDomain`: UpdateDomain changes only the fields the input sets.
 - `UpdateScopedSubscription`: UpdateScopedSubscription merges patch into the properties.
 
+### EventGridBatches
+
+EventGridBatches knows how large a batch of published events may be.
+
+- `CheckBatchSize`: CheckBatchSize refuses a batch of size bytes that is over the limit.
+
 ### EventGridDomains
 
 EventGridDomains manages Azure Event Grid domains and their topics. Domains

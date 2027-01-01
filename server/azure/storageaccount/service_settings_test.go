@@ -199,6 +199,28 @@ func TestSDKManagementPolicyLifecycle(t *testing.T) {
 	require.Len(t, got.Properties.Policy.Rules, 1)
 	assert.InDelta(t, 45, *got.Properties.Policy.Rules[0].Definition.Actions.BaseBlob.Delete.DaysAfterModificationGreaterThan, 0)
 
+	twice, badType, noAction := rule(60), rule(60), rule(60)
+	twice.Properties.Policy.Rules = append(twice.Properties.Policy.Rules, rule(90).Properties.Policy.Rules...)
+	badType.Properties.Policy.Rules[0].Definition.Filters.BlobTypes[0] = to.Ptr("fooBlob")
+	noAction.Properties.Policy.Rules[0].Definition.Actions = &armstorage.ManagementPolicyAction{}
+
+	for name, body := range map[string]armstorage.ManagementPolicy{
+		"two rules of one name": twice, "unknown blob type": badType, "rule without an action": noAction,
+	} {
+		_, err = client.CreateOrUpdate(ctx, "rg-1", "stset1", armstorage.ManagementPolicyNameDefault, body, nil)
+
+		var re *azcore.ResponseError
+
+		require.ErrorAs(t, err, &re, name)
+		assert.Equal(t, http.StatusBadRequest, re.StatusCode, name)
+		assert.Equal(t, "InvalidManagementPolicyRule", re.ErrorCode, name)
+	}
+
+	got, err = client.Get(ctx, "rg-1", "stset1", armstorage.ManagementPolicyNameDefault, nil)
+	require.NoError(t, err)
+	require.Len(t, got.Properties.Policy.Rules, 1, "a refused policy replaced the old one")
+	assert.InDelta(t, 45, *got.Properties.Policy.Rules[0].Definition.Actions.BaseBlob.Delete.DaysAfterModificationGreaterThan, 0)
+
 	_, err = client.Delete(ctx, "rg-1", "stset1", armstorage.ManagementPolicyNameDefault, nil)
 	require.NoError(t, err)
 

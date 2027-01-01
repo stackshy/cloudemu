@@ -58,6 +58,14 @@ func TestKubectlSmoke(t *testing.T) {
 	manifest := writeSmokeDeploymentManifest(t)
 	runKubectl(t, kubectlPath, kubeconfig, "apply", "-f", manifest)
 	runKubectl(t, kubectlPath, kubeconfig, "get", "deploy", "-n", "default")
+
+	all := kubectlOut(t, kubectlPath, kubeconfig, "get", "all", "-n", "default")
+	for _, want := range []string{"deployment.apps/smoke", "replicaset.apps/smoke-", "pod/smoke-"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("get all has no %s:\n%s", want, all)
+		}
+	}
+
 	runKubectl(t, kubectlPath, kubeconfig, "explain", "deployment")
 }
 

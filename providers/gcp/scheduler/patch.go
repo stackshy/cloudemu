@@ -29,6 +29,9 @@ const (
 
 	// Subfield the OAuth and OIDC tokens share.
 	pathServiceAccountEmail = "serviceAccountEmail"
+
+	// Output-only nested field; accepted as a no-op before allocating messages.
+	pathAppEngineRoutingHost = pathAppEngineTarget + ".appEngineRouting.host"
 )
 
 // applyMask copies the fields of job named in mask from patch, and leaves every
@@ -37,7 +40,8 @@ const (
 // patched, so the caller passes a copy.
 func applyMask(job, patch *driver.Job, mask []string) error {
 	for _, path := range expandMask(mask) {
-		if !applyPath(job, patch, camelPath(path)) {
+		camel, ok := camelPath(path)
+		if !ok || !applyPath(job, patch, camel) {
 			return cerrors.Newf(cerrors.InvalidArgument, "updateMask path %q is not a Job field", path)
 		}
 	}
@@ -60,33 +64,60 @@ func expandMask(mask []string) []string {
 
 // maskHas reports whether mask names the scalar field path.
 func maskHas(mask []string, path string) bool {
-	return slices.ContainsFunc(expandMask(mask), func(p string) bool { return camelPath(p) == path })
+	return slices.ContainsFunc(expandMask(mask), func(p string) bool {
+		camel, ok := camelPath(p)
+		return ok && camel == path
+	})
 }
 
 // maskHasTarget reports whether mask names a target or a field inside one.
 func maskHasTarget(mask []string) bool {
 	return slices.ContainsFunc(expandMask(mask), func(p string) bool {
-		head, _, _ := strings.Cut(camelPath(p), ".")
+		camel, ok := camelPath(p)
+		if !ok {
+			return false
+		}
+
+		head, _, _ := strings.Cut(camel, ".")
 		return head == pathHTTPTarget || head == pathPubsubTarget || head == pathAppEngineTarget
 	})
 }
 
 // camelPath converts a snake_case mask path (the proto spelling) to the
-// camelCase JSON spelling, so both are accepted.
-func camelPath(path string) string {
-	words := strings.Split(strings.TrimSpace(path), "_")
-	for i, w := range words[1:] {
-		if w != "" {
-			words[i+1] = strings.ToUpper(w[:1]) + w[1:]
-		}
+// camelCase JSON spelling, so both are accepted. It reports false when any
+// dot-segment or underscore-separated component is empty.
+func camelPath(path string) (string, bool) {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return "", false
 	}
 
-	return strings.Join(words, "")
+	segs := strings.Split(trimmed, ".")
+	for i, seg := range segs {
+		words := strings.Split(seg, "_")
+		for j, w := range words {
+			if w == "" {
+				return "", false
+			}
+
+			if j > 0 {
+				words[j] = strings.ToUpper(w[:1]) + w[1:]
+			}
+		}
+
+		segs[i] = strings.Join(words, "")
+	}
+
+	return strings.Join(segs, "."), true
 }
 
 // applyPath copies the field at path from patch to job. It reports false when a
 // Job has no such field.
 func applyPath(job, patch *driver.Job, path string) bool {
+	if path == pathAppEngineRoutingHost {
+		return true
+	}
+
 	head, sub, nested := strings.Cut(path, ".")
 
 	switch head {
@@ -294,8 +325,6 @@ func applyRoutingField(dst, src *driver.AppEngineRouting, path string) bool {
 		dst.Version = src.Version
 	case "instance":
 		dst.Instance = src.Instance
-	case "host":
-		dst.Host = src.Host
 	default:
 		return false
 	}

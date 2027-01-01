@@ -73,6 +73,7 @@ func ComputeOperation(op *opdriver.Operation, host string) Operation {
 		Name:          op.Name[strings.LastIndexByte(op.Name, '/')+1:],
 		OperationType: op.Type,
 		TargetID:      op.TargetID,
+		ClientOpID:    op.RequestID,
 		TargetLink:    link(op.Target),
 		User:          OperationUser,
 		Status:        statusDone,

@@ -567,3 +567,70 @@ func TestVaultSDKSignAndVerify(t *testing.T) {
 		assert.False(t, *verified.IsSignatureValid)
 	}
 }
+
+// TestVaultSDKSecretVersionDeletion schedules versions for deletion with the
+// real Vaults client: only a DEPRECATED one is accepted.
+func TestVaultSDKSecretVersionDeletion(t *testing.T) {
+	ctx := context.Background()
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(ociprovider.New())))
+	t.Cleanup(ts.Close)
+
+	cp := sdkConfig(t)
+	v := createSDKVault(t, cp, ts.URL)
+
+	key, err := createSDKKey(t, sdkKMSClient(t, cp, v))
+	require.NoError(t, err)
+
+	vaults, err := ocivault.NewVaultsClientWithConfigurationProvider(cp)
+	require.NoError(t, err)
+	vaults.Host = ts.URL
+
+	content := func(value string, stage ocivault.SecretContentDetailsStageEnum) ocivault.Base64SecretContentDetails {
+		return ocivault.Base64SecretContentDetails{
+			Content: common.String(base64.StdEncoding.EncodeToString([]byte(value))), Stage: stage,
+		}
+	}
+
+	secret, err := vaults.CreateSecret(ctx, ocivault.CreateSecretRequest{
+		CreateSecretDetails: ocivault.CreateSecretDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID),
+			SecretName:    common.String("versioned"),
+			VaultId:       v.Id,
+			KeyId:         key.Id,
+			SecretContent: content("one", ocivault.SecretContentDetailsStageCurrent),
+		},
+	})
+	require.NoError(t, err)
+
+	for _, next := range []ocivault.Base64SecretContentDetails{
+		content("two", ocivault.SecretContentDetailsStageCurrent),
+		content("three", ocivault.SecretContentDetailsStageCurrent),
+		content("four", ocivault.SecretContentDetailsStagePending),
+	} {
+		_, err = vaults.UpdateSecret(ctx, ocivault.UpdateSecretRequest{
+			SecretId: secret.Id, UpdateSecretDetails: ocivault.UpdateSecretDetails{SecretContent: next},
+		})
+		require.NoError(t, err)
+	}
+
+	schedule := func(number int64) error {
+		_, err := vaults.ScheduleSecretVersionDeletion(ctx, ocivault.ScheduleSecretVersionDeletionRequest{
+			SecretId: secret.Id, SecretVersionNumber: common.Int64(number),
+			RequestMetadata: common.RequestMetadata{RetryPolicy: &noRetry},
+		})
+
+		return err
+	}
+
+	// PREVIOUS, CURRENT and PENDING.
+	for _, number := range []int64{2, 3, 4} {
+		requireSDKStatus(t, schedule(number), http.StatusConflict, "IncorrectState")
+	}
+
+	require.NoError(t, schedule(1))
+
+	_, err = vaults.CancelSecretVersionDeletion(ctx, ocivault.CancelSecretVersionDeletionRequest{
+		SecretId: secret.Id, SecretVersionNumber: common.Int64(1),
+	})
+	require.NoError(t, err)
+}

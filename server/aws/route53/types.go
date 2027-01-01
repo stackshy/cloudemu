@@ -207,6 +207,12 @@ type getChangeResponse struct {
 	ChangeInfo changeInfoXML `xml:"ChangeInfo"`
 }
 
+type getHealthCheckCountResponse struct {
+	XMLName          xml.Name `xml:"GetHealthCheckCountResponse"`
+	Xmlns            string   `xml:"xmlns,attr"`
+	HealthCheckCount int64    `xml:"HealthCheckCount"`
+}
+
 type getHostedZoneCountResponse struct {
 	XMLName         xml.Name `xml:"GetHostedZoneCountResponse"`
 	Xmlns           string   `xml:"xmlns,attr"`

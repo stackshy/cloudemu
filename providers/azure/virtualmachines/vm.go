@@ -184,6 +184,9 @@ type instanceData struct {
 	// Plan is the marketplace purchase plan the VM was created from
 	// (VirtualMachine.plan), nil for a first-party image. Immutable after create.
 	Plan *driver.MarketplacePlan
+	// ComputerName and AdminUsername are the osProfile values fixed at create.
+	ComputerName  string
+	AdminUsername string
 	// engineBacked is true when a real config.ComputeEngine backs this
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
@@ -240,8 +243,9 @@ type Mock struct {
 	// in a parent that a concurrent delete has just found empty.
 	treeMu sync.Mutex
 	// keyPairMu makes a scoped SSH key create-or-replace (existence check
-	// plus write) one step, so concurrent PUTs of one name cannot interleave
-	// their checks and writes.
+	// plus write) and a scoped update one step, so concurrent PUTs of one
+	// name cannot interleave their checks and writes, and a tags-only
+	// update cannot restore a stale publicKey tag over a concurrent PUT.
 	keyPairMu   sync.Mutex
 	sm          *statemachine.Machine
 	opts        *config.Options
@@ -515,6 +519,8 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			Region:        cfg.Region,
 			ResourceGroup: cfg.ResourceGroup,
 			PowerState:    powerStateRunning,
+			ComputerName:  cfg.ComputerName,
+			AdminUsername: cfg.AdminUsername,
 
 			NetworkInterfaceIDs: slices.Clone(nicIDs),
 		}
@@ -960,9 +966,15 @@ func applyMutableConfig(inst *instanceData, cfg driver.InstanceConfig, instanceI
 // replace since it is never part of the caller-supplied patch.Tags and
 // findByName depends on it surviving a tag PATCH. Everything else (priority,
 // licenseType, image, zones, …) is left untouched, unlike UpdateInstance's
-// full-config replace.
+// full-config replace. A PATCH that changes osProfile.computerName or
+// osProfile.adminUsername is refused: both are fixed when the VM is created.
 func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.AzureVMPatch) error {
-	ok := m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
+	found, err := m.instances.Mutate(instanceID, func(instp **instanceData) error {
+		inst := *instp
+		if err := rejectOSProfileChange(inst, patch); err != nil {
+			return err
+		}
+
 		if patch.VMSize != "" {
 			inst.InstanceType = patch.VMSize
 		}
@@ -984,11 +996,26 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 			inst.Identity = resolveIdentity(patch.Identity, instanceID)
 		}
 
-		return inst
+		return nil
 	})
-
-	if !ok {
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return err
+}
+
+// rejectOSProfileChange refuses a PATCH that changes the computer name or the
+// admin user name. Both are fixed when the VM is created.
+func rejectOSProfileChange(inst *instanceData, patch driver.AzureVMPatch) error {
+	if patch.AdminUsername != nil && inst.AdminUsername != "" && *patch.AdminUsername != inst.AdminUsername {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureReasonPropertyChangeNotAllowed,
+			"Changing property 'properties.osProfile.adminUsername' is not allowed.")
+	}
+
+	if patch.ComputerName != nil && inst.ComputerName != "" && *patch.ComputerName != inst.ComputerName {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureReasonPropertyChangeNotAllowed,
+			"Changing property 'properties.osProfile.computerName' is not allowed.")
 	}
 
 	return nil
@@ -1732,16 +1759,24 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 // ssh.ParseAuthorizedKey alone is not enough: it reads a whole
 // authorized_keys file — skipping lines it cannot read and stopping after
 // the first key — so "hello\nssh-ed25519 ..." would pass and the junk would
-// be stored with the key. A publicKey is a single key line: past trailing
-// newlines (the form ssh.MarshalAuthorizedKey emits) it must contain no
-// further line breaks, parse with no authorized_keys options, and leave no
-// remainder.
+// be stored with the key. A publicKey is a single key line: past one
+// trailing line ending (the form ssh.MarshalAuthorizedKey emits) it must
+// contain no further line breaks, parse with no authorized_keys options,
+// and leave no remainder.
 func validateSSHPublicKey(publicKey string) error {
 	if publicKey == "" {
 		return nil
 	}
 
-	line := strings.TrimRight(publicKey, "\r\n")
+	line := publicKey
+
+	switch {
+	case strings.HasSuffix(line, "\r\n"):
+		line = line[:len(line)-len("\r\n")]
+	case strings.HasSuffix(line, "\n"), strings.HasSuffix(line, "\r"):
+		line = line[:len(line)-1]
+	}
+
 	if line == "" || strings.ContainsAny(line, "\r\n") {
 		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
 	}
@@ -1774,12 +1809,20 @@ func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driv
 		keyType = keyTypeRSA
 	}
 
+	// A supplied key (carried in the publicKeyTag tag, validated above) is
+	// the stored PublicKey, so a direct create and a later update with the
+	// same key agree; without one the provider mints its placeholder.
+	publicKey := "mock-public-key-" + cfg.Name
+	if supplied := cfg.Tags[publicKeyTag]; supplied != "" {
+		publicKey = supplied
+	}
+
 	kp := &driver.KeyPairInfo{
 		ID:          idgen.AzureID("sub", "rg", "Microsoft.Compute", "sshPublicKeys", cfg.Name),
 		Name:        cfg.Name,
 		Fingerprint: "fp-" + cfg.Name,
 		KeyType:     keyType,
-		PublicKey:   "mock-public-key-" + cfg.Name,
+		PublicKey:   publicKey,
 		PrivateKey:  "mock-private-key-" + cfg.Name,
 		CreatedAt:   m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		Tags:        copyTags(cfg.Tags),
@@ -1818,11 +1861,20 @@ func (m *Mock) generateKeyPairAt(key, name, keyType string) (*driver.KeyPairInfo
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
+	// The write runs under keyPairMu, like a scoped create-or-replace and a
+	// scoped update, and the publicKey tag is synced to the generated key
+	// in the same step: readers prefer the tag over PublicKey, so leaving
+	// it in place would keep returning the replaced key.
+	m.keyPairMu.Lock()
+	defer m.keyPairMu.Unlock()
+
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
 		kp.KeyType = keyType
 		kp.PublicKey = pub
 		kp.PrivateKey = priv
 		kp.Fingerprint = "fp-" + name
+
+		syncPublicKeyTag(kp)
 	})
 }
 
@@ -1917,6 +1969,16 @@ func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[str
 
 		if tags != nil {
 			kp.Tags = copyTags(tags)
+		}
+
+		// An unscoped update is a write like the scoped one: re-derive the
+		// publicKey tag from the stored key in the same step, so readers
+		// preferring the tag never return key material this write replaced
+		// or a tag set that dropped it. The scoped create-or-replace calls
+		// here under keyPairMu with its effective tags already carrying
+		// the key; the resync records the same value.
+		if publicKey != nil || tags != nil {
+			syncPublicKeyTag(kp)
 		}
 	})
 }

@@ -21,6 +21,7 @@ func createWidgetCRD(t *testing.T, base string) {
 			"group": "example.com",
 			"names": map[string]any{
 				"plural": "widgets", "singular": "widget", "kind": "Widget", "listKind": "WidgetList",
+				"categories": []any{"all", "gadgets"},
 			},
 			"scope": "Namespaced",
 			"versions": []any{

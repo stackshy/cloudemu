@@ -16,31 +16,86 @@ import (
 )
 
 const (
-	uploadedKeyIDBytes    = 20 // 40 hex characters, like a Google key id
-	certificatePEMType    = "CERTIFICATE"
-	x509Version3          = 3
+	rsaKeyBits         = 2048
+	rsaSmallKeyBits    = 1024
+	keyIDBytes         = 20 // 40 hex characters, like a Google key id
+	pemPrivateKey      = "PRIVATE KEY"
+	certificatePEMType = "CERTIFICATE"
+	x509Version3       = 3
+
 	keyOriginUserProvided = "USER_PROVIDED"
 	keyAlgUnspecified     = "KEY_ALG_UNSPECIFIED"
-	rsaKeyBits            = 2048
-	rsaSmallKeyBits       = 1024
 )
+
+var _ driver.GCPKeyMaker = (*Mock)(nil)
+
+// NewServiceAccountKeyMaterial makes a 2048-bit RSA key. Its stored form records
+// algorithm and keyType in PEM headers.
+//
+//cloudemu:nointercept makes key material without reading or changing state
+func (*Mock) NewServiceAccountKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error) {
+	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	idRaw := make([]byte, keyIDBytes)
+	if _, err = rand.Read(idRaw); err != nil {
+		return "", "", "", err
+	}
+
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: pemPrivateKey, Bytes: der}))
+	stored = string(pem.EncodeToMemory(&pem.Block{
+		Type:    pemPrivateKey,
+		Headers: map[string]string{driver.GCPKeyAlgorithmHeader: algorithm, driver.GCPKeyTypeHeader: keyType},
+		Bytes:   der,
+	}))
+
+	return hex.EncodeToString(idRaw), privPEM, stored, nil
+}
+
+// CreatedServiceAccountKey returns the key keyID of keys.
+//
+//cloudemu:nointercept reads no state; ImportAccessKey and ListAccessKeys are wrapped
+func (*Mock) CreatedServiceAccountKey(keys []driver.AccessKeyInfo, keyID string) (*driver.AccessKeyInfo, error) {
+	for i := range keys {
+		if keys[i].AccessKeyID == keyID {
+			return &keys[i], nil
+		}
+	}
+
+	return nil, cerrors.New(cerrors.Internal, "created key not found")
+}
 
 // UploadAccessKey registers the RSA public key in certificatePEM as a
 // user-managed key of the service account. The certificate takes the place of
-// the key's secret, so it is kept in snapshots like any other key.
+// the key's secret, so it is kept in snapshots like any other key. Its stored
+// form records the algorithm and key type like a key made here.
 // https://cloud.google.com/iam/docs/keys-upload
 func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*driver.UploadedKey, error) {
-	stored, cert, err := rsaCertificate(certificatePEM)
+	cert, err := rsaCertificate(certificatePEM)
 	if err != nil {
 		return nil, err
 	}
 
-	raw := make([]byte, uploadedKeyIDBytes)
+	raw := make([]byte, keyIDBytes)
 	if _, err = rand.Read(raw); err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "generate key id: %v", err)
 	}
 
 	keyID := hex.EncodeToString(raw)
+	algorithm := rsaKeyAlgorithm(cert)
+	stored := string(pem.EncodeToMemory(&pem.Block{
+		Type:    certificatePEMType,
+		Headers: map[string]string{driver.GCPKeyAlgorithmHeader: algorithm, driver.GCPKeyTypeHeader: driver.GCPKeyUserManaged},
+		Bytes:   cert.Raw,
+	}))
+
 	if importErr := m.ImportAccessKey(ctx, userName, keyID, stored); importErr != nil {
 		return nil, importErr
 	}
@@ -54,7 +109,7 @@ func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificate
 		AccessKeyInfo:   toAccessKeyInfo(ak),
 		KeyType:         driver.GCPKeyUserManaged,
 		KeyOrigin:       keyOriginUserProvided,
-		KeyAlgorithm:    rsaKeyAlgorithm(cert),
+		KeyAlgorithm:    algorithm,
 		ValidAfterTime:  cert.NotBefore.UTC().Format(timeFormat),
 		ValidBeforeTime: cert.NotAfter.UTC().Format(timeFormat),
 	}, nil
@@ -101,23 +156,23 @@ func (m *Mock) EnsureSystemManagedKey(_ context.Context, userName, accessKeyID, 
 }
 
 // rsaCertificate checks that data is a PEM X.509 v3 certificate of an RSA key
-// and returns it without PEM headers or surrounding text.
-func rsaCertificate(data []byte) (string, *x509.Certificate, error) {
+// and returns it, without the PEM headers or surrounding text of data.
+func rsaCertificate(data []byte) (*x509.Certificate, error) {
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != certificatePEMType {
-		return "", nil, errPublicKeyData()
+		return nil, errPublicKeyData()
 	}
 
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil || cert.Version != x509Version3 {
-		return "", nil, errPublicKeyData()
+		return nil, errPublicKeyData()
 	}
 
 	if _, ok := cert.PublicKey.(*rsa.PublicKey); !ok {
-		return "", nil, errPublicKeyData()
+		return nil, errPublicKeyData()
 	}
 
-	return string(pem.EncodeToMemory(&pem.Block{Type: certificatePEMType, Bytes: block.Bytes})), cert, nil
+	return cert, nil
 }
 
 // rsaKeyAlgorithm returns the GCP keyAlgorithm for an uploaded RSA certificate.

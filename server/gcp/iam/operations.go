@@ -34,8 +34,6 @@ const (
 	saEtagBytes = 9
 	roleEtagLen = 9 // bytes
 
-	keyAlgUnspecified = "KEY_ALG_UNSPECIFIED"
-
 	defaultPageSize = 100
 	maxPageSize     = 1000
 )
@@ -678,7 +676,6 @@ func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, pri
 	if cert := uploadedCertificate(k.SecretAccessKey); cert != nil {
 		out.PrivateKeyType = ""
 		out.KeyOrigin = keyOriginUserProvided
-		out.KeyAlgorithm = rsaKeyAlgorithm(cert)
 		out.ValidAfterTime = cert.NotBefore.UTC().Format(time.RFC3339)
 		out.ValidBeforeTime = cert.NotAfter.UTC().Format(time.RFC3339)
 	}

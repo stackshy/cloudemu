@@ -399,19 +399,13 @@ func (p firestorePath) parentPath() string {
 	return joinPath(p.collection, p.documentID)
 }
 
-// nsSep separates the project and database namespace components from the
-// collection path inside a driver table key. A NUL byte can never appear in a
-// Firestore project id, database id, or collection path (all UTF-8 text without
-// NUL), so it cannot collide with any real path content.
-const nsSep = "\x00"
-
 // namespacePrefix is the driver-table-key prefix that scopes a collection to a
 // single (project, database). Documents under different projects, or under the
 // same project but different databases, including the default database
 // "(default)" vs a named database, resolve to distinct prefixes and therefore
 // never share a collection namespace.
 func (p firestorePath) namespacePrefix() string {
-	return p.project + nsSep + p.database + nsSep
+	return firestorevalue.NamespacePrefix(p.project, p.database)
 }
 
 // tableKey returns the driver "table" this location's collection maps to,
@@ -419,7 +413,7 @@ func (p firestorePath) namespacePrefix() string {
 // must key on this, not on the bare collection path, so a document written
 // under project A / database X is invisible under project B or database Y.
 func (p firestorePath) tableKey() string {
-	return p.namespacePrefix() + p.collection
+	return firestorevalue.CollectionKey(p.project, p.database, p.collection)
 }
 
 // documentName returns this location's full Firestore document resource

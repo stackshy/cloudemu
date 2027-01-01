@@ -322,6 +322,9 @@ type GlobalServices struct {
 	STS               *sts.API
 	OCM               *ocm.API
 	S3Names           *s3.NameReservation
+	// Backup holds the account-wide AWS Backup settings and lets copy jobs reach
+	// the vaults of other Regions.
+	Backup backup.Account
 	// ResourceExplorer holds the Resource Explorer indexes and views of the
 	// account, which one region's aggregator index reads for every region.
 	ResourceExplorer *resourceexplorer2.Registry
@@ -344,6 +347,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		STS:               sts.NewAPI(sts.New(o), chain, "sts"),
 		OCM:               ocm.NewAPI(ocm.New(o), intercept.New(o, ocmCloudName), "ocm"),
 		S3Names:           s3.NewNameReservation(),
+		Backup:            backup.NewAccount(),
 		ResourceExplorer:  resourceexplorer2.NewRegistry(),
 	}
 }
@@ -360,6 +364,7 @@ func (p *Provider) Globals() *GlobalServices {
 		STS:               p.STS,
 		OCM:               p.OCM,
 		S3Names:           p.S3.NameReservation(),
+		Backup:            p.Backup.Account(),
 		ResourceExplorer:  p.ResourceExplorer.Registry(),
 	}
 }
@@ -519,6 +524,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// S3 is regional but shares the global bucket-name namespace, so a name taken
 	// in any region blocks a create in another (BucketAlreadyExists).
 	p.S3.SetNameReservation(g.S3Names)
+	p.Backup.JoinAccount(g.Backup)
 	p.EC2.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	p.S3.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	p.DynamoDB.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
@@ -568,6 +574,8 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.ELB.SetSubnetResolver(p.VPC.Mock)
 	// RegisterTargets checks instance and lambda targets exist, as ELBv2 does.
 	p.ELB.SetInstanceResolver(p.EC2.Mock)
+	// An address or a network interface goes only to an instance that exists.
+	p.VPC.SetInstanceResolver(p.EC2.Mock)
 	p.ELB.SetFunctionResolver(p.Lambda.Mock)
 	// Trust stores read CA bundles and revocation lists from S3.
 	p.ELB.SetObjectStore(p.S3.Mock)
@@ -718,6 +726,13 @@ func wirePostBuildServices(o *config.Options, chain *intercept.Chain, p *Provide
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// AWS Backup state changes go to EventBridge, CloudWatch and the SNS topics
+	// of vault notifications.
+	p.Backup.SetEventPublisher(p.EventBridge.Mock)
+	p.Backup.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.Backup.SetSNS(backupTopics{p.SNS.Mock})
+	wireBackup(p)
+
 	// Service Quotas records request status changes in CloudTrail, and puts them
 	// on the default EventBridge bus while a trail is logging.
 	p.ServiceQuotas.SetTrail(p.CloudTrail.Mock)

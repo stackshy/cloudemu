@@ -264,6 +264,20 @@ func (m *Mock) routeTargetVCNs(targetID string) (vcnIDs []string, known bool) {
 	return nil, false
 }
 
+// checkNotRouted refuses to take a gateway away while a route rule targets it.
+// The caller holds m.mu.
+func (m *Mock) checkNotRouted(kind, id string) error {
+	for _, rt := range m.routeTables.SortedValues() {
+		for i := range rt.Routes {
+			if rt.Routes[i].TargetID == id {
+				return cerrors.Newf(cerrors.FailedPrecondition, "%s %q is the target of a rule in route table %q", kind, id, rt.ID)
+			}
+		}
+	}
+
+	return nil
+}
+
 // AssociateRouteTable attaches a route table to a subnet. A subnet has
 // exactly one route table in OCI, so an existing attachment is replaced.
 func (m *Mock) AssociateRouteTable(_ context.Context, routeTableID, subnetID string) (*driver.RouteTableAssociation, error) {

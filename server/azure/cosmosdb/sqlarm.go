@@ -316,7 +316,19 @@ func (a *ARMHandler) createOrUpdateContainer(
 		return
 	}
 
-	a.h.setContainerAttrs(table, res.DefaultTTL, res.UniqueKeyPolicy, res.IndexingPolicy)
+	attrs := containerAttrs{
+		defaultTTL:               res.DefaultTTL,
+		uniqueKeys:               uniqueKeysFromPolicy(res.UniqueKeyPolicy),
+		indexingPolicy:           res.IndexingPolicy,
+		conflictResolutionPolicy: res.ConflictResolutionPolicy,
+		computedProperties:       res.ComputedProperties,
+		vectorEmbeddingPolicy:    res.VectorEmbeddingPolicy,
+		fullTextPolicy:           res.FullTextPolicy,
+		geospatialConfig:         res.GeospatialConfig,
+		analyticalStorageTTL:     res.AnalyticalStorageTTL,
+	}
+
+	a.h.setContainerAttrs(table, &attrs)
 
 	if st, ok := offerFromOptions(body.Properties.Options); ok {
 		a.h.setOffer(table, st)
@@ -359,14 +371,20 @@ func (a *ARMHandler) renderContainer(
 		Type: typeSQLContainer,
 		Properties: &armSQLContainerGetProps{
 			Resource: &armSQLContainerGetResource{
-				ID:              container,
-				PartitionKey:    pk,
-				DefaultTTL:      attrs.defaultTTL,
-				UniqueKeyPolicy: uniqueKeyPolicyFromDef(attrs.uniqueKeys),
-				IndexingPolicy:  attrs.indexingPolicy,
-				RID:             resourceRID(table),
-				TS:              tsOf(a.h.db.Meta().ContainerUpdatedAt(table)),
-				ETag:            azurearm.ETag(id),
+				ID:                       container,
+				PartitionKey:             pk,
+				DefaultTTL:               attrs.defaultTTL,
+				UniqueKeyPolicy:          uniqueKeyPolicyFromDef(attrs.uniqueKeys),
+				IndexingPolicy:           attrs.indexingPolicy,
+				ConflictResolutionPolicy: attrs.conflictResolutionPolicy,
+				ComputedProperties:       attrs.computedProperties,
+				VectorEmbeddingPolicy:    attrs.vectorEmbeddingPolicy,
+				FullTextPolicy:           attrs.fullTextPolicy,
+				GeospatialConfig:         attrs.geospatialConfig,
+				AnalyticalStorageTTL:     attrs.analyticalStorageTTL,
+				RID:                      resourceRID(table),
+				TS:                       tsOf(a.h.db.Meta().ContainerUpdatedAt(table)),
+				ETag:                     azurearm.ETag(id),
 			},
 		},
 	}, nil

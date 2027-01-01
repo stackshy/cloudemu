@@ -219,7 +219,7 @@ func (e *Engine) delay(ctx context.Context, d time.Duration) error {
 // Check returns the merged effect of every active scenario on c and records
 // it. Intercept calls it for every driver call:
 //   - latencies sum (worst case)
-//   - the first non-nil error wins
+//   - the error of the scenario applied first wins
 //
 // Expired scenarios are dropped lazily here.
 func (e *Engine) Check(c *config.Call) Effect {
@@ -234,7 +234,8 @@ func (e *Engine) Check(c *config.Call) Effect {
 
 	var merged Effect
 
-	for id, s := range e.active {
+	for _, id := range slices.Sorted(maps.Keys(e.active)) {
+		s := e.active[id]
 		if !s.Active(now) {
 			delete(e.active, id)
 

@@ -333,11 +333,6 @@ const usEast1 = "us-east-1"
 const maxCreateBucketBody = 1 << 16
 
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket string) {
-	if err := checkBucketName(bucket); err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	cfg := parseCreateBucketConfiguration(r)
 
 	tags, err := tagSetMap(cfg.Tags)

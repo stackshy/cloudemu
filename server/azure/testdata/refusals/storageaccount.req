@@ -126,6 +126,22 @@ PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-ve
 PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
 {"properties":[]}
 
+# a management policy with two rules of one name
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":{"policy":{"rules":[{"name":"a","type":"Lifecycle","definition":{"filters":{"blobTypes":["blockBlob"]},"actions":{"baseBlob":{"delete":{"daysAfterModificationGreaterThan":30}}}}},{"name":"a","type":"Lifecycle","definition":{"filters":{"blobTypes":["blockBlob"]},"actions":{"baseBlob":{"delete":{"daysAfterModificationGreaterThan":30}}}}}]}}}
+
+# a management policy with an unknown blob type
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":{"policy":{"rules":[{"name":"a","type":"Lifecycle","definition":{"filters":{"blobTypes":["fooBlob"]},"actions":{"baseBlob":{"delete":{"daysAfterModificationGreaterThan":30}}}}}]}}}
+
+# a management policy with a rule without an action
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":{"policy":{"rules":[{"name":"a","type":"Lifecycle","definition":{"filters":{"blobTypes":["blockBlob"]},"actions":{}}}]}}}
+
+# a management policy with rules of a wrong type
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":{"policy":{"rules":["a"]}}}
+
 # delete a missing management policy
 DELETE rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
 

@@ -44,6 +44,10 @@ func (s *ClusterState) createSecretLocked(req *Request, namespace string, in *co
 
 	mergeStringData(in)
 
+	if err := invalidFields(kindSecret, "", in.Name, dataKeyErrors("data", in.Data)); err != nil {
+		return nil, err
+	}
+
 	key := secretKey(namespace, in.Name)
 
 	if _, ok := s.secrets[key]; ok {
@@ -154,6 +158,10 @@ func (s *ClusterState) updateSecret(req *Request, namespace, name string) (*Resu
 		return nil, err
 	}
 
+	if err := secretUpdateError(cur, &in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -208,9 +216,15 @@ func (s *ClusterState) patchSecret(req *Request, namespace, name string) (*Resul
 		return nil, err
 	}
 
+	mergeStringData(patched)
+
 	patched.ResourceVersion = s.rvForLocked(req)
 
 	if err := newFinalizersError("", "Secret", cur, patched); err != nil {
+		return nil, err
+	}
+
+	if err := secretUpdateError(cur, patched); err != nil {
 		return nil, err
 	}
 
@@ -271,6 +285,15 @@ func (s *ClusterState) deleteSecret(req *Request, namespace, name string) (*Resu
 	s.wSecrets.publish(EventDeleted, namespace, *sec.DeepCopy())
 
 	return &Result{Object: sec.DeepCopy()}, nil
+}
+
+// secretUpdateError checks what may change in an update, and then the key names.
+func secretUpdateError(cur, next *corev1.Secret) error {
+	if err := secretImmutableError(cur, next); err != nil {
+		return err
+	}
+
+	return invalidFields(kindSecret, "", next.Name, dataKeyErrors("data", next.Data))
 }
 
 func secretKey(namespace, name string) string {

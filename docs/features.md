@@ -31,6 +31,7 @@ cloudemu chaos apply --scenario outage --native s3 --duration 30s
 - `--scenario` is what goes wrong: `outage`, `latency`, `failure` or `throttle`.
 - `--native` is the service it happens to, by the name its cloud uses, such as `s3` or `gcs`.
 - `--duration` is how long. After that it ends by itself.
+- `--operation` picks one operation, such as `PutObject`. Leave it out and all calls of the service are hit.
 
 `latency` also takes `--latency 200ms`, the extra time per call. `failure` takes `--rate 0.2`, so one call in five fails. `throttle` takes `--rps 10`, the calls per second that still pass.
 

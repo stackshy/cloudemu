@@ -51,6 +51,10 @@ type AzureNamedVMs interface {
 // within its resource group. Each returns NotFound when there is none.
 type AzureScopedSSHKeys interface {
 	GetKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) (*KeyPairInfo, error)
+	// UpdateKeyPairScoped updates the key and/or replaces its tags. A nil
+	// publicKey leaves the stored key material unchanged and is not
+	// validated; the stored publicKey tag always records the key material
+	// current at write time, never a stale caller-supplied snapshot.
 	UpdateKeyPairScoped(
 		ctx context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
 	) (*KeyPairInfo, error)

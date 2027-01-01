@@ -249,8 +249,9 @@ func TestGetUserByResourceName(t *testing.T) {
 	}
 }
 
-// An uploaded certificate is stored without PEM headers, so it can neither pose
-// as a Google-managed key nor escape the key quota, and it survives a restore.
+// An uploaded certificate is stored without the caller's PEM headers, so it can
+// neither pose as a Google-managed key nor escape the key quota. It records the
+// key type and algorithm like a key made here, and survives a restore.
 func TestUploadAccessKey(t *testing.T) {
 	ctx := context.Background()
 	m, clock := newLifecycleMock()
@@ -270,12 +271,19 @@ func TestUploadAccessKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plain := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	kept := string(pem.EncodeToMemory(&pem.Block{
+		Type: "CERTIFICATE",
+		Headers: map[string]string{
+			driver.GCPKeyTypeHeader:      driver.GCPKeyUserManaged,
+			driver.GCPKeyAlgorithmHeader: driver.GCPKeyAlgRSA2048,
+		},
+		Bytes: der,
+	}))
 	marked := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Headers: map[string]string{"Key-Type": "SYSTEM_MANAGED"}, Bytes: der})
 
 	for range maxUserKeys {
 		k, uploadErr := m.UploadAccessKey(ctx, lifeEmail, marked)
-		if uploadErr != nil || k.SecretAccessKey != plain || k.UserName != lifeEmail ||
+		if uploadErr != nil || k.SecretAccessKey != kept || k.UserName != lifeEmail ||
 			k.KeyType != driver.GCPKeyUserManaged || k.KeyOrigin != "USER_PROVIDED" || k.KeyAlgorithm != driver.GCPKeyAlgRSA2048 ||
 			k.ValidAfterTime != from.Format(time.RFC3339) || k.ValidBeforeTime != until.Format(time.RFC3339) {
 			t.Fatalf("upload = %+v, %v", k, uploadErr)
@@ -305,7 +313,7 @@ func TestUploadAccessKey(t *testing.T) {
 	}
 
 	keys, err := next.ListAccessKeys(ctx, lifeEmail)
-	if err != nil || len(keys) != maxUserKeys || keys[0].SecretAccessKey != plain || keys[0].Status != keyStatusActive {
+	if err != nil || len(keys) != maxUserKeys || keys[0].SecretAccessKey != kept || keys[0].Status != keyStatusActive {
 		t.Fatalf("keys after restore = %+v, %v", keys, err)
 	}
 
