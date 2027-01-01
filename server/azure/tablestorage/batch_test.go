@@ -8,11 +8,18 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/textproto"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/data/aztables"
+
+	"github.com/stackshy/cloudemu/v2"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
+	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
 func marshalEntity(t *testing.T, pk, rk string, extra map[string]any) []byte {
@@ -245,5 +252,86 @@ func TestBatchDeleteWithoutIfMatchRejected(t *testing.T) {
 
 	if _, err := client.GetEntity(ctx, "p", "victim", nil); err != nil {
 		t.Errorf("entity removed by rejected batch: %v", err)
+	}
+}
+
+func insertRequest(table, pk, rk string) string {
+	ent := fmt.Sprintf(`{"PartitionKey":%q,"RowKey":%q}`, pk, rk)
+
+	return fmt.Sprintf("POST /%s HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", table, len(ent), ent)
+}
+
+func deleteRequest(table, pk, rk string) string {
+	return fmt.Sprintf("DELETE /%s(PartitionKey='%s',RowKey='%s') HTTP/1.1\r\nIf-Match: *\r\nContent-Length: 0\r\n\r\n", table, pk, rk)
+}
+
+// TestBatchTables: a change set over two tables is refused and changes neither,
+// one on a single table runs whatever the letter case of its name.
+func TestBatchTables(t *testing.T) {
+	const account = "batchacct"
+
+	for _, prefix := range []string{"", account + "/"} {
+		nums, people := prefix+"nums", prefix+"people"
+
+		for _, tc := range []struct {
+			name     string
+			requests []string
+			refused  bool
+			wantNums []string
+		}{
+			{"insert into two tables", []string{insertRequest(nums, "p", "3"), insertRequest(people, "p", "4")}, true, []string{"1", "2"}},
+			{"delete from two tables", []string{deleteRequest(nums, "p", "1"), deleteRequest(people, "p", "2")}, true, []string{"1", "2"}},
+			{"one table", []string{insertRequest(nums, "p", "3"), deleteRequest(nums, "p", "1")}, false, []string{"2", "3"}},
+			{"one table in two letter cases", []string{insertRequest(nums, "p", "3"), insertRequest(prefix+"Nums", "p", "4")}, false,
+				[]string{"1", "2", "3", "4"}},
+		} {
+			t.Run(prefix+tc.name, func(t *testing.T) {
+				ctx := context.Background()
+				cloud := cloudemu.NewAzure()
+
+				if _, err := cloud.BlobStorage.CreateStorageAccount(ctx, storagedriver.StorageAccountRef{Name: account}); err != nil {
+					t.Fatalf("CreateStorageAccount: %v", err)
+				}
+
+				for _, table := range []string{nums, people} {
+					if err := cloud.TableStorage.CreateTable(ctx, table); err != nil {
+						t.Fatalf("CreateTable %s: %v", table, err)
+					}
+
+					for _, rk := range []string{"1", "2"} {
+						ent := driver.Entity{"PartitionKey": "p", "RowKey": rk}
+						if _, err := cloud.TableStorage.InsertEntity(ctx, table, "p", rk, ent); err != nil {
+							t.Fatalf("InsertEntity %s/%s: %v", table, rk, err)
+						}
+					}
+				}
+
+				ts := httptest.NewServer(azureserver.New(azureserver.Drivers{TableStorage: cloud.TableStorage, BlobStorage: cloud.BlobStorage}))
+				t.Cleanup(ts.Close)
+
+				contentType, body := buildRawBatchRequests(t, tc.requests...)
+
+				got := postRawBatch(t, strings.TrimSuffix(ts.URL+"/"+prefix, "/"), contentType, body)
+				if refused := strings.Contains(got, `"code":"InvalidInput"`); refused != tc.refused {
+					t.Errorf("batch response = %q, want refused = %v", got, tc.refused)
+				}
+
+				for table, want := range map[string][]string{nums: tc.wantNums, people: {"1", "2"}} {
+					res, err := cloud.TableStorage.QueryEntities(ctx, table, driver.QueryOptions{})
+					if err != nil {
+						t.Fatalf("QueryEntities %s: %v", table, err)
+					}
+
+					var rows []string
+					for _, e := range res.Entities {
+						rows = append(rows, fmt.Sprint(e["RowKey"]))
+					}
+
+					if !slices.Equal(rows, want) {
+						t.Errorf("rows of %s = %v, want %v", table, rows, want)
+					}
+				}
+			})
+		}
 	}
 }

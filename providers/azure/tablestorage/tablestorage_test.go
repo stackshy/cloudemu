@@ -224,6 +224,59 @@ func TestApplyBatchRefusesChangeSet(t *testing.T) {
 	}
 }
 
+// TestApplyBatchTables: every op of a change set that names a table must name
+// the one of the call, and a mix changes nothing.
+func TestApplyBatchTables(t *testing.T) {
+	insert := func(table, rk string) driver.BatchOp {
+		return driver.BatchOp{
+			Type: driver.BatchInsert, Table: table, PartitionKey: "p", RowKey: rk, Entity: driver.Entity{"PartitionKey": "p", "RowKey": rk},
+		}
+	}
+	del := func(table, rk string) driver.BatchOp {
+		return driver.BatchOp{Type: driver.BatchDelete, Table: table, PartitionKey: "p", RowKey: rk, IfMatch: driver.MatchAny}
+	}
+
+	for _, tc := range []struct {
+		name     string
+		ops      []driver.BatchOp
+		refused  bool
+		wantNums []string
+	}{
+		{"insert into two tables", []driver.BatchOp{insert("nums", "3"), insert("people", "4")}, true, []string{"1", "2"}},
+		{"delete from two tables", []driver.BatchOp{del("nums", "1"), del("people", "2")}, true, []string{"1", "2"}},
+		{"another table than the call", []driver.BatchOp{insert("people", "3")}, true, []string{"1", "2"}},
+		{"one table", []driver.BatchOp{insert("nums", "3"), del("nums", "1")}, false, []string{"2", "3"}},
+		{"one table in two letter cases", []driver.BatchOp{insert("nums", "3"), insert("NUMS", "4")}, false, []string{"1", "2", "3", "4"}},
+		{"no table named", []driver.BatchOp{insert("", "3"), del("", "1")}, false, []string{"2", "3"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			m := newMock(t)
+
+			for _, table := range []string{"nums", "people"} {
+				if err := m.CreateTable(ctx, table); err != nil {
+					t.Fatal(err)
+				}
+
+				seed(t, m, table, "p", "1", nil)
+				seed(t, m, table, "p", "2", nil)
+			}
+
+			if _, err := m.ApplyBatch(ctx, "nums", tc.ops); cerrors.IsInvalidArgument(err) != tc.refused || (err != nil) != tc.refused {
+				t.Errorf("err = %v, want InvalidArgument = %v", err, tc.refused)
+			}
+
+			if got := queryRowKeys(t, m, "nums", ""); !sameSet(got, tc.wantNums) {
+				t.Errorf("rows of nums = %v, want %v", got, tc.wantNums)
+			}
+
+			if got := queryRowKeys(t, m, "people", ""); !sameSet(got, []string{"1", "2"}) {
+				t.Errorf("rows of people = %v, want [1 2]", got)
+			}
+		})
+	}
+}
+
 func sameSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

@@ -58,7 +58,7 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request, account string) 
 }
 
 // parseBatch decodes the multipart batch body into an ordered op list and the
-// (single) target table name.
+// table name of the first one.
 func parseBatch(w http.ResponseWriter, r *http.Request, account string) ([]driver.BatchOp, string, error) {
 	changeset, err := changesetReader(w, r)
 	if err != nil {
@@ -90,16 +90,17 @@ func parseBatch(w http.ResponseWriter, r *http.Request, account string) ([]drive
 			return nil, "", oerr
 		}
 
+		// A path-style change set addresses its entities as /{account}/{table}(…).
+		if account != "" {
+			opTable = strings.TrimPrefix(opTable, account+"/")
+		}
+
 		if table == "" {
 			table = opTable
 		}
 
+		op.Table = tableKey(account, opTable)
 		ops = append(ops, op)
-	}
-
-	// A path-style change set addresses its entities as /{account}/{table}(…).
-	if account != "" {
-		table = strings.TrimPrefix(table, account+"/")
 	}
 
 	return ops, table, nil
