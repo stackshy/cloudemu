@@ -2,7 +2,6 @@ package datafactory
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -492,56 +491,6 @@ func TestPatchMissingFactoryAndETagSequenceLifecycle(t *testing.T) {
 	third := mustCreate(t, restoredMock, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
 	if third.ETag == second.ETag || third.ETag == first.ETag {
 		t.Fatalf("post-restore recreated factory reused ETag: first=%q second=%q third=%q", first.ETag, second.ETag, third.ETag)
-	}
-}
-
-func TestRestoreBackfillsLegacyEmptyETag(t *testing.T) {
-	ctx := context.Background()
-	legacyFactories, err := json.Marshal(map[string]driver.Factory{
-		"rg1/adf-legacy": {
-			Name: "adf-legacy", ResourceGroup: "rg1", Location: "eastus",
-			CreateTime: "2026-01-01T00:00:00.0000000Z", ProvisioningState: driver.StateSucceeded,
-			PublicNetworkAccess: driver.PublicNetworkAccessEnabled,
-		},
-	})
-	if err != nil {
-		t.Fatalf("marshal legacy factories: %v", err)
-	}
-
-	state, err := json.Marshal(dfSnapshot{Factories: legacyFactories})
-	if err != nil {
-		t.Fatalf("marshal legacy snapshot: %v", err)
-	}
-
-	m := newMock()
-	if err := m.Restore(ctx, snapshot.Segment{State: state}); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	got, err := m.GetFactory(ctx, "rg1", "adf-legacy")
-	if err != nil || got.ETag == "" {
-		t.Fatalf("expected backfilled non-empty ETag, got %+v err=%v", got, err)
-	}
-
-	if _, err := m.PatchFactory(ctx, "rg1", "adf-legacy", driver.FactoryUpdate{IfMatch: `"wrong"`}); cerrors.GetCode(err) != cerrors.Aborted {
-		t.Fatalf("PATCH wrong If-Match on backfilled ETag: got %v, want Aborted", err)
-	}
-
-	patched, err := m.PatchFactory(ctx, "rg1", "adf-legacy", driver.FactoryUpdate{IfMatch: got.ETag})
-	if err != nil || patched.ETag == got.ETag {
-		t.Fatalf("PATCH matching backfilled ETag failed: %+v err=%v", patched, err)
-	}
-
-	if _, _, err := m.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
-		Name: "adf-legacy", ResourceGroup: "rg1", Location: "eastus", IfMatch: got.ETag,
-	}); cerrors.GetCode(err) != cerrors.Aborted {
-		t.Fatalf("PUT stale If-Match after backfill: got %v, want Aborted", err)
-	}
-
-	if _, _, err := m.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
-		Name: "adf-legacy", ResourceGroup: "rg1", Location: "eastus", IfMatch: patched.ETag,
-	}); err != nil {
-		t.Fatalf("PUT matching ETag after backfill: %v", err)
 	}
 }
 

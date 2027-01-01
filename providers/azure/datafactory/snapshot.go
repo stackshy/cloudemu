@@ -39,8 +39,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 }
 
 // Restore rebuilds the mock's state under the original identities: every
-// resource-group/name key round-trips unchanged. Legacy snapshots without an
-// ETag are backfilled so conditional writes remain enforceable.
+// resource-group/name key round-trips unchanged.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dfSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -53,13 +52,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if len(snap.Factories) > 0 {
 		if err := m.factories.LoadSnapshot(snap.Factories); err != nil {
 			return fmt.Errorf("azure data factory: restore factories: %w", err)
-		}
-
-		for _, k := range m.factories.Keys() {
-			if f, ok := m.factories.Get(k); ok && f.ETag == "" {
-				f.ETag = nextFactoryETag(k, f.CreateTime, "", 0)
-				m.factories.Set(k, f)
-			}
 		}
 	}
 
