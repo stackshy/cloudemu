@@ -22,9 +22,9 @@ const (
 // whether it tracks limits rather than requests.
 func podComputeSpec(key string) (resName corev1.ResourceName, isLimit, ok bool) {
 	switch key {
-	case "requests.cpu", "cpu":
+	case "requests.cpu", string(corev1.ResourceCPU):
 		return corev1.ResourceCPU, false, true
-	case "requests.memory", "memory":
+	case "requests.memory", string(corev1.ResourceMemory):
 		return corev1.ResourceMemory, false, true
 	case "limits.cpu":
 		return corev1.ResourceCPU, true, true
@@ -126,8 +126,15 @@ func sumInitContainers(
 
 		if isSidecarContainer(ic) {
 			sidecarSum.Add(q)
-		} else if q.Cmp(initMax) > 0 {
-			initMax = q.DeepCopy()
+			continue
+		}
+
+		// Sidecars declared earlier are already running while this init container executes.
+		peak := q.DeepCopy()
+		peak.Add(sidecarSum)
+
+		if peak.Cmp(initMax) > 0 {
+			initMax = peak
 		}
 	}
 
@@ -253,6 +260,13 @@ func objectNameOf(obj any) string {
 	return ""
 }
 
+type quotaExceededItem struct {
+	key       string
+	requested resource.Quantity
+	used      resource.Quantity
+	limit     resource.Quantity
+}
+
 func quotaMissingResourcesStatus(resourcePlural, objName, quotaName string, missing []string) *metav1.Status {
 	sort.Strings(missing)
 
@@ -260,7 +274,7 @@ func quotaMissingResourcesStatus(resourcePlural, objName, quotaName string, miss
 		resourcePlural, objName, quotaName, strings.Join(missing, ","))
 
 	return &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: "v1"},
 		Status:   metav1.StatusFailure,
 		Code:     statusForbidden,
 		Reason:   metav1.StatusReasonForbidden,
@@ -269,11 +283,28 @@ func quotaMissingResourcesStatus(resourcePlural, objName, quotaName string, miss
 }
 
 func quotaQuantityExceededStatus(quotaName, key string, requested, used, limit resource.Quantity) *metav1.Status {
-	msg := fmt.Sprintf("exceeded quota: %s, requested: %s=%s, used: %s=%s, limited: %s=%s",
-		quotaName, key, requested.String(), key, used.String(), key, limit.String())
+	return quotaQuantitiesExceededStatus(quotaName, []quotaExceededItem{{
+		key: key, requested: requested, used: used, limit: limit,
+	}})
+}
+
+func quotaQuantitiesExceededStatus(quotaName string, items []quotaExceededItem) *metav1.Status {
+	reqParts := make([]string, len(items))
+	usedParts := make([]string, len(items))
+	limParts := make([]string, len(items))
+
+	for i := range items {
+		it := &items[i]
+		reqParts[i] = it.key + "=" + it.requested.String()
+		usedParts[i] = it.key + "=" + it.used.String()
+		limParts[i] = it.key + "=" + it.limit.String()
+	}
+
+	msg := fmt.Sprintf("exceeded quota: %s, requested: %s, used: %s, limited: %s",
+		quotaName, strings.Join(reqParts, ","), strings.Join(usedParts, ","), strings.Join(limParts, ","))
 
 	return &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: "v1"},
 		Status:   metav1.StatusFailure,
 		Code:     statusForbidden,
 		Reason:   metav1.StatusReasonForbidden,

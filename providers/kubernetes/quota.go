@@ -220,6 +220,8 @@ func enforceOneQuota(resourcePlural, objName, quotaName string, matches []quotaM
 		return quotaMissingResourcesStatus(resourcePlural, objName, quotaName, missing)
 	}
 
+	var exceeded []quotaExceededItem
+
 	for i := range matches {
 		m := &matches[i]
 
@@ -232,8 +234,14 @@ func enforceOneQuota(resourcePlural, objName, quotaName string, matches []quotaM
 		next.Add(m.requested)
 
 		if next.Cmp(limit) > 0 {
-			return quotaQuantityExceededStatus(quotaName, m.key, m.requested, m.used, limit)
+			exceeded = append(exceeded, quotaExceededItem{
+				key: m.key, requested: m.requested, used: m.used, limit: limit,
+			})
 		}
+	}
+
+	if len(exceeded) > 0 {
+		return quotaQuantitiesExceededStatus(quotaName, exceeded)
 	}
 
 	return nil

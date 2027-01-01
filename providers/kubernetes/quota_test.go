@@ -800,7 +800,7 @@ func TestResourceQuota_ComputeEnforcedAndReleased(t *testing.T) {
 		corev1.ResourceList{"cpu": resource.MustParse("8")},
 		corev1.ResourceList{"cpu": resource.MustParse("8"), "memory": resource.MustParse("8Gi")},
 	)
-	wantForbiddenMsg(t, base+podsPath, big, "exceeded quota: q")
+	wantForbiddenMsg(t, base+podsPath, big, "exceeded quota: q, requested: limits.memory=8Gi,requests.cpu=8")
 	wantForbiddenMsg(t, base+podsPath, newQuotaPod("none", ""), "must specify limits.memory,requests.cpu")
 	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"requests.cpu": "0", "limits.memory": "0"})
 
@@ -926,6 +926,90 @@ func TestResourceQuota_ComputeKeysAliasesAndContainers(t *testing.T) {
 				}
 			}(),
 			used: map[corev1.ResourceName]string{"requests.cpu": "700m"},
+		},
+		{
+			name: "sidecar before regular init container adds running sidecar",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("4")},
+			pod: func() *corev1.Pod {
+				always := corev1.ContainerRestartPolicyAlways
+
+				return &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "sidecar-then-init"},
+					Spec: corev1.PodSpec{
+						InitContainers: []corev1.Container{
+							{
+								Name: "sidecar", Image: "envoy", RestartPolicy: &always,
+								Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("1")}},
+							},
+							{
+								Name: "init", Image: "busybox",
+								Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("2")}},
+							},
+						},
+						Containers: []corev1.Container{{
+							Name: "app", Image: "nginx",
+							Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("1")}},
+						}},
+					},
+				}
+			}(),
+			used: map[corev1.ResourceName]string{"requests.cpu": "3"},
+		},
+		{
+			name: "sidecar before regular init container refused at limit 2",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("2")},
+			pod: func() *corev1.Pod {
+				always := corev1.ContainerRestartPolicyAlways
+
+				return &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "sidecar-then-init-refused"},
+					Spec: corev1.PodSpec{
+						InitContainers: []corev1.Container{
+							{
+								Name: "sidecar", Image: "envoy", RestartPolicy: &always,
+								Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("1")}},
+							},
+							{
+								Name: "init", Image: "busybox",
+								Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("2")}},
+							},
+						},
+						Containers: []corev1.Container{{
+							Name: "app", Image: "nginx",
+							Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("1")}},
+						}},
+					},
+				}
+			}(),
+			want: "exceeded quota: q, requested: requests.cpu=3",
+		},
+		{
+			name: "regular init container before sidecar uses max",
+			hard: corev1.ResourceList{"requests.cpu": resource.MustParse("4")},
+			pod: func() *corev1.Pod {
+				always := corev1.ContainerRestartPolicyAlways
+
+				return &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "init-then-sidecar"},
+					Spec: corev1.PodSpec{
+						InitContainers: []corev1.Container{
+							{
+								Name: "init", Image: "busybox",
+								Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("2")}},
+							},
+							{
+								Name: "sidecar", Image: "envoy", RestartPolicy: &always,
+								Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("1")}},
+							},
+						},
+						Containers: []corev1.Container{{
+							Name: "app", Image: "nginx",
+							Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{"cpu": resource.MustParse("1")}},
+						}},
+					},
+				}
+			}(),
+			used: map[corev1.ResourceName]string{"requests.cpu": "2"},
 		},
 		{
 			name: "pod-level spec.resources wins",
