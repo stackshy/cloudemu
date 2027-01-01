@@ -27,8 +27,10 @@ const (
 // dnsRecord addresses the A record a private endpoint keeps in one zone.
 type dnsRecord struct{ sub, rg, zone, name string }
 
-func (r dnsRecord) same(o dnsRecord) bool {
-	return strings.EqualFold(r.sub, o.sub) && strings.EqualFold(r.rg, o.rg) &&
+// same reports whether two records are one: their zone ids can name it by
+// different subscriptions.
+func (m *Mock) same(r, o dnsRecord) bool {
+	return strings.EqualFold(m.reached(r.sub), m.reached(o.sub)) && strings.EqualFold(r.rg, o.rg) &&
 		strings.EqualFold(r.zone, o.zone) && strings.EqualFold(r.name, o.name)
 }
 
@@ -197,7 +199,7 @@ func (m *Mock) settleRecord(ctx context.Context, owner string, r dnsRecord) erro
 func (m *Mock) wantedIP(owner string, r dnsRecord) string {
 	keeps := func(pe *driver.AzurePrivateEndpoint) bool {
 		for _, have := range recordsOf(endpointRecordName(pe), pe.DNSZoneGroups) {
-			if have.same(r) {
+			if m.same(have, r) {
 				return true
 			}
 		}

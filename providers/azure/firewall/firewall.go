@@ -101,7 +101,7 @@ func (m *Mock) GetAzureFirewall(ctx context.Context, rg, name string) (*driver.A
 // DeleteAzureFirewall removes the stored firewall.
 func (m *Mock) DeleteAzureFirewall(ctx context.Context, rg, name string) (err error) {
 	sub := m.sub(ctx, rg, name)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/azureFirewalls", name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/azureFirewalls", name)
 
 	if !m.firewalls.Delete(key(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "azure firewall %q not found", name)
@@ -170,7 +170,7 @@ func (m *Mock) GetFirewallPolicy(ctx context.Context, rg, name string) (*driver.
 // DeleteFirewallPolicy removes the stored policy.
 func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err error) {
 	sub := m.policySub(ctx, rg, name)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies", name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/firewallPolicies", name)
 
 	if user := m.firewallUsing(sub, rg, name); user != "" {
 		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonPolicyInUse,
@@ -188,11 +188,14 @@ func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err e
 
 // firewallUsing returns the name of a firewall that points at the policy, or "".
 func (m *Mock) firewallUsing(sub, rg, policy string) string {
-	want := strings.ToLower("/subscriptions/" + sub + "/resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy)
+	want := "resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy
 
 	all := m.firewalls.SortedValues()
 	for i := range all {
-		if strings.HasSuffix(strings.ToLower(all[i].FirewallPolicyID), want) {
+		rest, _ := strings.CutPrefix(all[i].FirewallPolicyID, "/subscriptions/")
+
+		named, local, _ := strings.Cut(rest, "/")
+		if strings.EqualFold(local, want) && scope.Reaches(named, sub, m.opts.AccountID, m.opts.AzureSubscriptions) {
 			return all[i].Name
 		}
 	}

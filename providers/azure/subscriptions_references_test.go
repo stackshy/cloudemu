@@ -1,0 +1,143 @@
+package azure_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/azure"
+	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
+	searchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// TestDeleteDropsTagsInItsSubscription: a library caller that names no
+// subscription deletes the gateway of sub-b, and the tags kept on it go too.
+func TestDeleteDropsTagsInItsSubscription(t *testing.T) {
+	p := azure.New(config.WithAzureSubscriptions("sub-b"))
+
+	_, _, err := p.AppGateway.CreateOrUpdateAzureApplicationGateway(
+		scope.WithSubscription(context.Background(), "sub-b"), "rg", "agw", agdriver.AzureAppGateway{})
+	noError(t, err)
+
+	const id = "/subscriptions/sub-b/resourceGroups/rg/providers/Microsoft.Network/applicationGateways/agw"
+
+	p.ScopeTags.Set(id, map[string]string{"k": "v"})
+	noError(t, p.AppGateway.DeleteAzureApplicationGateway(context.Background(), "rg", "agw"))
+
+	if got := p.ScopeTags.Get(id); len(got) != 0 {
+		t.Errorf("tags after the delete: %v", got)
+	}
+}
+
+// TestIdentityPerSubscription: a system-assigned identity belongs to one
+// resource, so a twin in another subscription has another principal.
+func TestIdentityPerSubscription(t *testing.T) {
+	p := azure.New(config.WithAzureSubscriptions("sub-a", "sub-b"))
+	factories, connectors := map[string]bool{}, map[string]bool{}
+
+	for _, sub := range []string{"sub-a", "sub-b", "SUB-B"} {
+		ctx := scope.WithSubscription(context.Background(), sub)
+
+		f, _, err := p.DataFactory.CreateOrUpdateFactory(ctx, dfdriver.FactoryConfig{
+			ResourceGroup: "rg", Name: "adf", Location: "eastus", Identity: &dfdriver.ManagedIdentity{Type: "SystemAssigned"},
+		})
+		noError(t, err)
+
+		ac, err := p.Databricks.CreateOrUpdateAccessConnector(ctx, dbxdriver.AccessConnectorConfig{
+			ResourceGroup: "rg", Name: "ac", Location: "eastus", Identity: &dbxdriver.ManagedIdentity{Type: "SystemAssigned"},
+		})
+		noError(t, err)
+
+		factories[f.Identity.PrincipalID], connectors[ac.Identity.PrincipalID] = true, true
+	}
+
+	if len(factories) != 2 || len(connectors) != 2 {
+		t.Errorf("principals: %d for factories and %d for connectors, want 2 each", len(factories), len(connectors))
+	}
+}
+
+// TestSearchUsageCountsItsSubscription: the usage names the default
+// subscription when the caller names none, so it counts only that one.
+func TestSearchUsageCountsItsSubscription(t *testing.T) {
+	p := azure.New(config.WithAzureSubscriptions("sub-b"))
+	ctx := context.Background()
+
+	for name, c := range map[string]context.Context{"srch-a": ctx, "srch-b": scope.WithSubscription(ctx, "sub-b")} {
+		_, err := p.Search.CreateService(c, searchdriver.ServiceConfig{
+			Name: name, ResourceGroup: "rg", Location: "eastus", SKUName: "standard",
+		})
+		noError(t, err)
+	}
+
+	got, err := p.Search.GetUsageBySubscriptionSKU(ctx, "eastus", "standard")
+	noError(t, err)
+
+	if got.CurrentValue != 1 {
+		t.Errorf("usage of %s = %d, want 1", got.ID, got.CurrentValue)
+	}
+}
+
+// TestInterfaceIDNamesItsSubscription: a reference without a subscription can
+// find an interface outside the default one, and the VM reports the id of that.
+func TestInterfaceIDNamesItsSubscription(t *testing.T) {
+	p := azure.New(config.WithAzureSubscriptions("sub-b"))
+	ctx := context.Background()
+	ctxB := scope.WithSubscription(ctx, "sub-b")
+
+	vnet, err := p.VNet.CreateVPC(ctxB, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	noError(t, err)
+
+	subnet, err := p.VNet.CreateSubnet(ctxB, netdriver.SubnetConfig{VPCID: vnet.ID, CIDRBlock: "10.0.0.0/24"})
+	noError(t, err)
+
+	_, err = p.VNet.CreateOrUpdateNetworkInterface(ctxB, "rg", "nic", netdriver.AzureNICConfig{
+		IPConfigs: []netdriver.AzureIPConfig{{Name: "ip", SubnetID: subnet.ID}},
+	})
+	noError(t, err)
+
+	vms, err := p.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
+		ImageID: "i", InstanceType: "Standard_B1s", ResourceGroup: "rg",
+		NetworkInterfaces: []computedriver.AzureNICRef{{ResourceGroup: "rg", Name: "nic"}},
+	}, 1)
+	noError(t, err)
+
+	const want = "/subscriptions/sub-b/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic"
+	if got := vms[0].NetworkInterfaceIDs; len(got) != 1 || got[0] != want {
+		t.Errorf("interface ids = %v, want %s", got, want)
+	}
+}
+
+// TestUnscopedInstanceIsTakenOver: a managed instance made by library code
+// without a scope answers a create with AlreadyExists, which an ARM PUT turns
+// into an update, and not with the refusal for a name of someone else.
+func TestUnscopedInstanceIsTakenOver(t *testing.T) {
+	p := azure.New()
+	ctx := context.Background()
+
+	_, err := p.SQL.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "mi", Location: "eastus", SubnetID: "snet"})
+	noError(t, err)
+
+	at := rdsdriver.ManagedInstanceConfig{
+		Name: "mi", Location: "eastus", SubnetID: "snet", Scope: scope.Scope{Subscription: "s", ResourceGroup: "rg"},
+	}
+
+	if _, err := p.SQL.CreateManagedInstance(ctx, at); !cerrors.IsAlreadyExists(err) {
+		t.Errorf("create with a scope: %v, want AlreadyExists", err)
+	}
+
+	_, err = p.SQL.UpdateManagedInstance(ctx, at)
+	noError(t, err)
+
+	at.Scope.Subscription = "other"
+
+	if _, err := p.SQL.CreateManagedInstance(ctx, at); !cerrors.IsFailedPrecondition(err) {
+		t.Errorf("create in another subscription: %v, want FailedPrecondition", err)
+	}
+}

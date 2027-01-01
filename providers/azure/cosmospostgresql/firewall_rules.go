@@ -97,7 +97,7 @@ func identity[T any](v *T) T { return *v }
 
 // DeleteFirewallRule removes a firewall rule.
 func (m *Mock) DeleteFirewallRule(ctx context.Context, rg, cluster, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/firewallRules", cluster, name)
+	defer m.Extensions().Deleted(ctx, &err, m.clusterSub(ctx, rg, cluster), rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/firewallRules", cluster, name)
 
 	return deleteChild(ctx, m, m.firewallRules, "firewall rule", rg, cluster, name)
 }

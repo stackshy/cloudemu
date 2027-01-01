@@ -151,7 +151,7 @@ func (m *Mock) GetRuleCollectionGroup(ctx context.Context, rg, policy, name stri
 // DeleteRuleCollectionGroup removes one group of a policy.
 func (m *Mock) DeleteRuleCollectionGroup(ctx context.Context, rg, policy, name string) (err error) {
 	sub := m.policySub(ctx, rg, policy)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies/ruleCollectionGroups", policy, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/firewallPolicies/ruleCollectionGroups", policy, name)
 
 	if !m.groups.Delete(groupKey(sub, rg, policy, name)) {
 		return cerrors.Newf(cerrors.NotFound, "rule collection group %q not found", name)

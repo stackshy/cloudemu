@@ -560,9 +560,10 @@ func (m *Mock) otherSubscriptionInstance(ctx context.Context, name string) error
 }
 
 // nameTaken refuses a create of a name that another resource group or
-// subscription holds: it is a host name, so it is taken for everyone.
+// subscription holds: it is a host name, so it is taken for everyone. One that
+// was made without a scope is free for the caller to take over.
 func nameTaken(have, want scope.Scope, name string) error {
-	if want.IsZero() || (strings.EqualFold(have.Subscription, want.Subscription) &&
+	if have.IsZero() || want.IsZero() || (strings.EqualFold(have.Subscription, want.Subscription) &&
 		strings.EqualFold(have.ResourceGroup, want.ResourceGroup)) {
 		return nil
 	}

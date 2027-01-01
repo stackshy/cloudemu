@@ -213,7 +213,7 @@ func (m *Mock) ListUsagesBySubscription(ctx context.Context, location string) ([
 	}
 
 	sub := scope.SubscriptionOr(ctx, m.opts.AccountID)
-	counts := m.countSKUsInLocation(ctx, location)
+	counts := m.countSKUsInLocation(scope.WithSubscription(ctx, sub), location)
 	out := make([]driver.QuotaUsage, 0, len(searchSKUQuotas))
 
 	for _, q := range searchSKUQuotas {
@@ -238,7 +238,7 @@ func (m *Mock) GetUsageBySubscriptionSKU(ctx context.Context, location, skuName 
 
 	for _, q := range searchSKUQuotas {
 		if q.name == target {
-			counts := m.countSKUsInLocation(ctx, location)
+			counts := m.countSKUsInLocation(scope.WithSubscription(ctx, sub), location)
 			out := buildQuotaUsage(sub, location, q, counts[q.name])
 
 			return &out, nil

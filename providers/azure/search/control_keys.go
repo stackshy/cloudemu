@@ -143,7 +143,11 @@ func (m *Mock) PutSharedPrivateLink(
 	return &out, nil
 }
 
-func (m *Mock) GetSharedPrivateLink(_ context.Context, resourceGroup, name, linkName string) (*driver.SharedPrivateLink, error) {
+func (m *Mock) GetSharedPrivateLink(ctx context.Context, resourceGroup, name, linkName string) (*driver.SharedPrivateLink, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
+		return nil, err
+	}
+
 	l, ok := m.sharedLinks.Get(key(resourceGroup, name, "spl", linkName))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "shared private link %q not found", linkName)
@@ -155,7 +159,7 @@ func (m *Mock) GetSharedPrivateLink(_ context.Context, resourceGroup, name, link
 }
 
 func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name, linkName string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources",
+	defer m.Extensions().Deleted(ctx, &err, m.serviceSub(ctx, resourceGroup, name), resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources",
 		name, linkName)
 
 	if err := m.requireService(ctx, resourceGroup, name); err != nil {
@@ -167,7 +171,11 @@ func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name,
 	return nil
 }
 
-func (m *Mock) ListSharedPrivateLinks(_ context.Context, resourceGroup, name string) ([]driver.SharedPrivateLink, error) {
+func (m *Mock) ListSharedPrivateLinks(ctx context.Context, resourceGroup, name string) ([]driver.SharedPrivateLink, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
+		return nil, err
+	}
+
 	prefix := key(resourceGroup, name, "spl") + "/"
 	out := make([]driver.SharedPrivateLink, 0)
 
@@ -217,8 +225,12 @@ func (m *Mock) UpsertPrivateEndpointConnection(
 }
 
 func (m *Mock) GetPrivateEndpointConnection(
-	_ context.Context, resourceGroup, name, connName string,
+	ctx context.Context, resourceGroup, name, connName string,
 ) (*driver.PrivateEndpointConnection, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
+		return nil, err
+	}
+
 	c, ok := m.privateConns.Get(key(resourceGroup, name, "pec", connName))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "private endpoint connection %q not found", connName)
@@ -230,8 +242,12 @@ func (m *Mock) GetPrivateEndpointConnection(
 }
 
 func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/privateEndpointConnections",
+	defer m.Extensions().Deleted(ctx, &err, m.serviceSub(ctx, resourceGroup, name), resourceGroup, "Microsoft.Search/searchServices/privateEndpointConnections",
 		name, connName)
+
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
+		return err
+	}
 
 	if !m.privateConns.Delete(key(resourceGroup, name, "pec", connName)) {
 		return errors.Newf(errors.NotFound, "private endpoint connection %q not found", connName)
@@ -241,8 +257,12 @@ func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGrou
 }
 
 func (m *Mock) ListPrivateEndpointConnections(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) ([]driver.PrivateEndpointConnection, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
+		return nil, err
+	}
+
 	prefix := key(resourceGroup, name, "pec") + "/"
 	out := make([]driver.PrivateEndpointConnection, 0)
 

@@ -6,6 +6,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // NAT gateway state constants.
@@ -140,7 +141,17 @@ func (m *Mock) natGatewayAllocation(ctx context.Context, gatewayID string, cfg *
 		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed publicIpAddresses[0].id %q", id)
 	}
 
-	pip, err := m.FindAzurePublicIP(ctx, ref.ResourceGroup, ref.Name)
+	sub := m.newSub(ctx)
+	if nat, held := m.natGateways.Get(gatewayID); held {
+		sub = nat.Subscription
+	}
+
+	// A NAT gateway only takes public IPs of its own subscription.
+	if !m.reaches(ref.Subscription, sub) {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "public IP %q is not in subscription %q of the NAT gateway", id, sub)
+	}
+
+	pip, err := m.FindAzurePublicIP(scope.WithSubscription(ctx, sub), ref.ResourceGroup, ref.Name)
 	if err != nil {
 		return "", err
 	}

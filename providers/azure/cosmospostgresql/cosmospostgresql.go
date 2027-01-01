@@ -109,6 +109,14 @@ func (m *Mock) cluster(ctx context.Context, rg, name string) (cpgdriver.Cluster,
 	return c, true
 }
 
+// clusterSub returns the subscription of a cluster, or "" when the call reaches
+// none.
+func (m *Mock) clusterSub(ctx context.Context, rg, name string) string {
+	c, _ := m.cluster(ctx, rg, name)
+
+	return c.Subscription
+}
+
 func childKey(rg, cluster, name string) string { return rg + "/" + cluster + "/" + name }
 
 func deleteChild[T any](ctx context.Context, m *Mock, items *memstore.Store[T], what, rg, cluster, name string) error {
@@ -611,7 +619,7 @@ func setInt(dst, v *int) {
 // DeleteCluster removes a cluster and cascade-deletes its children, tearing down
 // the real Postgres database backing it when a DatabaseEngine is wired in.
 func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2", name)
+	defer m.Extensions().Deleted(ctx, &err, m.clusterSub(ctx, rg, name), rg, "Microsoft.DBforPostgreSQL/serverGroupsv2", name)
 
 	release := m.engineOps.HoldKeys(ctx, clusterKey(rg, name))
 	defer release()

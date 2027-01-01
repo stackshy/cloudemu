@@ -300,12 +300,13 @@ func (m *Mock) GetNetworkInterface(ctx context.Context, resourceGroup, name stri
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteNetworkInterface(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/networkInterfaces", name)
+	sub := m.subOf(ctx, m.nics, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Network/networkInterfaces", name)
 
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	key := nicKey(m.subOf(ctx, m.nics, groupKey(resourceGroup, name)), resourceGroup, name)
+	key := nicKey(sub, resourceGroup, name)
 
 	nic, ok := m.nics.Get(key)
 	if !ok {
@@ -355,21 +356,28 @@ func (m *Mock) AttachNetworkInterface(ctx context.Context, resourceGroup, name, 
 // DetachNetworkInterface clears the NIC's virtualMachine back-reference, but
 // only when it currently points at vmID. Detaching a NIC that is unattached,
 // already deleted, or attached to a different VM is a no-op: a stale or
-// duplicate detach must not disturb a real, current attachment.
-func (m *Mock) DetachNetworkInterface(ctx context.Context, resourceGroup, name, vmID string) error {
+// duplicate detach must not disturb a real, current attachment. vmID says which
+// NIC is meant when several subscriptions have one of that group and name.
+func (m *Mock) DetachNetworkInterface(_ context.Context, resourceGroup, name, vmID string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	m.nics.Update(nicKey(m.subOf(ctx, m.nics, groupKey(resourceGroup, name)), resourceGroup, name), func(nic *nicData) *nicData {
-		if nic.VirtualMachineID != vmID {
-			return nic
+	for _, key := range m.nics.Keys() {
+		if _, local, ok := scope.Split(key); !ok || local != groupKey(resourceGroup, name) {
+			continue
 		}
 
-		cp := *nic
-		cp.VirtualMachineID = ""
+		m.nics.Update(key, func(nic *nicData) *nicData {
+			if nic.VirtualMachineID != vmID {
+				return nic
+			}
 
-		return &cp
-	})
+			cp := *nic
+			cp.VirtualMachineID = ""
+
+			return &cp
+		})
+	}
 
 	return nil
 }

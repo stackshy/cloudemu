@@ -286,6 +286,17 @@ func (m *Mock) service(ctx context.Context, resourceGroup, name string) (*driver
 	return s, true
 }
 
+// serviceSub returns the subscription of a service, or "" when the call reaches
+// none.
+func (m *Mock) serviceSub(ctx context.Context, resourceGroup, name string) string {
+	s, ok := m.service(ctx, resourceGroup, name)
+	if !ok {
+		return ""
+	}
+
+	return s.Subscription
+}
+
 func updateExistingService(existing *driver.Service, cfg *driver.ServiceConfig, replicas, partitions int) (*driver.Service, error) {
 	if subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(cfg.Location) {
 		return nil, errors.Newf(
@@ -398,7 +409,7 @@ func (m *Mock) GetService(ctx context.Context, resourceGroup, name string) (*dri
 // (indexes, documents, indexers, data sources, skillsets, synonym maps and
 // aliases), so a same-name recreate starts empty.
 func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices", name)
+	defer m.Extensions().Deleted(ctx, &err, m.serviceSub(ctx, resourceGroup, name), resourceGroup, "Microsoft.Search/searchServices", name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -182,9 +182,8 @@ func (m *Mock) GetDataset(
 
 // DeleteDataset removes a dataset and reports whether it existed.
 func (m *Mock) DeleteDataset(ctx context.Context, resourceGroup, factoryName, name string) (existed bool, err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, datasetsFullType, factoryName, name)
-
 	sub := m.sub(ctx, resourceGroup, factoryName)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, datasetsFullType, factoryName, name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

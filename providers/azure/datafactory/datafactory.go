@@ -178,7 +178,7 @@ func (m *Mock) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConf
 		ResourceGroup:       cfg.ResourceGroup,
 		Location:            location,
 		Tags:                copyStringMap(cfg.Tags),
-		Identity:            resolveIdentity(cfg.Identity, cfg.ResourceGroup, cfg.Name),
+		Identity:            resolveIdentity(cfg.Identity, sub, cfg.ResourceGroup, cfg.Name),
 		ProvisioningState:   driver.StateSucceeded,
 		Version:             driver.Version,
 		PublicNetworkAccess: defaultPublicNetworkAccess(cfg.PublicNetworkAccess),
@@ -257,7 +257,8 @@ func (m *Mock) PatchFactory(ctx context.Context, resourceGroup, name string, upd
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k := key(m.sub(ctx, resourceGroup, name), resourceGroup, name)
+	sub := m.sub(ctx, resourceGroup, name)
+	k := key(sub, resourceGroup, name)
 
 	f, ok := m.factories.Get(k)
 	if err := checkFactoryIfMatch(ok, f.ETag, upd.IfMatch, name); err != nil {
@@ -273,7 +274,7 @@ func (m *Mock) PatchFactory(ctx context.Context, resourceGroup, name string, upd
 	}
 
 	if upd.Identity != nil {
-		f.Identity = resolveIdentity(upd.Identity, resourceGroup, name)
+		f.Identity = resolveIdentity(upd.Identity, sub, resourceGroup, name)
 	}
 
 	if upd.PublicNetworkAccess != nil {
@@ -288,9 +289,8 @@ func (m *Mock) PatchFactory(ctx context.Context, resourceGroup, name string, upd
 
 // DeleteFactory deletes a factory and cascades to its child datasets and linked services.
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
-
 	sub := m.sub(ctx, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.DataFactory/factories", name)
 	k := key(sub, resourceGroup, name)
 
 	m.mu.Lock()
@@ -435,7 +435,7 @@ func validateIdentity(in *driver.ManagedIdentity) error {
 // resolveIdentity normalizes an incoming managed identity: for a system-assigned
 // identity it synthesizes deterministic principal/tenant GUIDs (as Azure does on
 // assignment); a nil or "None" identity resolves to nil.
-func resolveIdentity(in *driver.ManagedIdentity, resourceGroup, name string) *driver.ManagedIdentity {
+func resolveIdentity(in *driver.ManagedIdentity, sub, resourceGroup, name string) *driver.ManagedIdentity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
@@ -446,10 +446,10 @@ func resolveIdentity(in *driver.ManagedIdentity, resourceGroup, name string) *dr
 	}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		// PrincipalID is per-resource: keying on (resource group, name) keeps it
-		// stable across gets/restarts for the same factory while distinguishing
-		// same-named factories in different resource groups.
-		out.PrincipalID = synthGUID("principal/" + resourceGroup + "/" + name)
+		// PrincipalID is per-resource: keying on (subscription, resource group,
+		// name) keeps it stable across gets/restarts for the same factory while
+		// distinguishing same-named factories elsewhere.
+		out.PrincipalID = synthGUID("principal/" + strings.ToLower(sub) + "/" + resourceGroup + "/" + name)
 		// TenantID is the emulator's single directory (one tenant per directory).
 		out.TenantID = emulatorTenantID
 	}

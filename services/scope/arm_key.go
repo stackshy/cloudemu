@@ -37,6 +37,14 @@ func SubscriptionHolding(ctx context.Context, store interface{ Keys() []string }
 	return fallback
 }
 
+// AllSubscriptions is ctx naming no subscription, for a look across all of them.
+func AllSubscriptions(ctx context.Context) context.Context {
+	req, _ := FromContext(ctx)
+	req.Scope.Subscription = ""
+
+	return WithRequest(ctx, req)
+}
+
 // Lists reports whether a list covers a record of subscription: a call that
 // names a subscription lists only its records.
 func Lists(ctx context.Context, subscription string) bool {

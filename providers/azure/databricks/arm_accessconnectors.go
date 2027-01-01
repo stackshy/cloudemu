@@ -51,7 +51,7 @@ func (m *Mock) CreateOrUpdateAccessConnector(
 		// immutable in real Azure, so it is left untouched.
 		updated := *existing
 		updated.Tags = copyMap(cfg.Tags)
-		updated.Identity = resolveIdentity(cfg.Identity, cfg.ResourceGroup, cfg.Name)
+		updated.Identity = resolveIdentity(cfg.Identity, sub, cfg.ResourceGroup, cfg.Name)
 		m.accessConnectors.Set(k, &updated)
 
 		return cloneAccessConnector(&updated), nil
@@ -64,7 +64,7 @@ func (m *Mock) CreateOrUpdateAccessConnector(
 		ResourceGroup:     cfg.ResourceGroup,
 		Location:          cfg.Location,
 		Tags:              copyMap(cfg.Tags),
-		Identity:          resolveIdentity(cfg.Identity, cfg.ResourceGroup, cfg.Name),
+		Identity:          resolveIdentity(cfg.Identity, sub, cfg.ResourceGroup, cfg.Name),
 		ProvisioningState: driver.StateSucceeded,
 		CreatedAt:         m.opts.Clock.Now().UTC().Format(time.RFC3339),
 	}
@@ -104,7 +104,7 @@ func (m *Mock) UpdateAccessConnector(
 	}
 
 	if identity != nil {
-		updated.Identity = resolveIdentity(identity, resourceGroup, name)
+		updated.Identity = resolveIdentity(identity, ac.Subscription, resourceGroup, name)
 	}
 
 	m.accessConnectors.Set(k, &updated)
@@ -114,9 +114,10 @@ func (m *Mock) UpdateAccessConnector(
 
 // DeleteAccessConnector deletes an access connector.
 func (m *Mock) DeleteAccessConnector(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/accessConnectors", name)
+	sub := m.connectorSub(ctx, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Databricks/accessConnectors", name)
 
-	if !m.accessConnectors.Delete(key(m.connectorSub(ctx, resourceGroup, name), resourceGroup, name)) {
+	if !m.accessConnectors.Delete(key(sub, resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "access connector %q not found", name)
 	}
 
@@ -165,7 +166,7 @@ func sortAccessConnectors(in []driver.AccessConnector) {
 // resolveIdentity normalizes an incoming managed identity: for a system-assigned
 // identity it synthesizes deterministic principal/tenant GUIDs (as Azure does on
 // assignment); a nil or "None" identity resolves to nil.
-func resolveIdentity(in *driver.ManagedIdentity, resourceGroup, name string) *driver.ManagedIdentity {
+func resolveIdentity(in *driver.ManagedIdentity, sub, resourceGroup, name string) *driver.ManagedIdentity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
@@ -176,10 +177,10 @@ func resolveIdentity(in *driver.ManagedIdentity, resourceGroup, name string) *dr
 	}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		// PrincipalID is per-resource: keying on (resource group, name) means two
-		// connectors with the same name in different RGs get distinct principals,
+		// PrincipalID is per-resource: keying on (subscription, resource group, name)
+		// means two connectors with the same name elsewhere get distinct principals,
 		// while the value stays stable across gets/restarts for the same resource.
-		out.PrincipalID = synthGUID("principal/" + resourceGroup + "/" + name)
+		out.PrincipalID = synthGUID("principal/" + strings.ToLower(sub) + "/" + resourceGroup + "/" + name)
 		// TenantID is the emulator's single directory (one tenant per directory).
 		out.TenantID = emulatorTenantID
 	}

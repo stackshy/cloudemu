@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var (
@@ -176,7 +177,7 @@ func (m *Mock) PacketRules(ctx context.Context, a *driver.Attachment) ([]driver.
 		return nil, nil
 	}
 
-	groups, err := m.ListAzureEffectiveNSGs(ctx, nic.ResourceGroup, nic.Name)
+	groups, err := m.ListAzureEffectiveNSGs(scope.WithSubscription(ctx, nic.Subscription), nic.ResourceGroup, nic.Name)
 	if err != nil {
 		return nil, err
 	}

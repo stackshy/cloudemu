@@ -301,7 +301,7 @@ func (m *Mock) removePrivateDNSLinks(ctx context.Context, virtualNetworkIDs ...s
 	}
 
 	// A network can be linked to a zone of another subscription.
-	zones, err := m.privateDNS.ListPrivateZones(anySubscription(ctx), "")
+	zones, err := m.privateDNS.ListPrivateZones(scope.AllSubscriptions(ctx), "")
 	if err != nil {
 		return
 	}

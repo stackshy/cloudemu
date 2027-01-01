@@ -293,7 +293,7 @@ func (m *Mock) UpdateBastionHostTags(
 // DeleteBastionHost removes the stored host.
 func (m *Mock) DeleteBastionHost(ctx context.Context, rg, name string) (err error) {
 	sub := m.sub(ctx, rg, name)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/bastionHosts", name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/bastionHosts", name)
 
 	if !m.hosts.Delete(key(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "bastion host %q not found", name)

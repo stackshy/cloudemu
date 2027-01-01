@@ -228,9 +228,10 @@ func (m *Mock) GetWorkspace(ctx context.Context, resourceGroup, name string) (*d
 // DeleteWorkspace deletes a workspace by resource group and name, with its
 // private endpoint connections, its VNet peerings and its data plane.
 func (m *Mock) DeleteWorkspace(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/workspaces", name)
+	sub := m.sub(ctx, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Databricks/workspaces", name)
 
-	if !m.dropWorkspace(key(m.sub(ctx, resourceGroup, name), resourceGroup, name)) {
+	if !m.dropWorkspace(key(sub, resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}
 

@@ -43,7 +43,8 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 		return nil
 	}
 
-	nics, err := m.nics.ListNetworkInterfaces(ctx, "")
+	// A NIC can refer to a load balancer of another subscription.
+	nics, err := m.nics.ListNetworkInterfaces(scope.AllSubscriptions(ctx), "")
 	if err != nil {
 		return nil
 	}

@@ -482,7 +482,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, err
 	}
 
-	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags}))
+	nics, nicIDs, err := m.resolveNICs(inVMSubscription(ctx, cfg.Tags), &cfg, m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags}))
 	if err != nil {
 		return nil, err
 	}
@@ -566,7 +566,7 @@ func (m *Mock) provisionInstance(ctx context.Context, inst *instanceData, cfg *d
 		inst.bootScript = cfg.UserData
 	}
 
-	if err := m.attachNICs(ctx, inst, nics); err != nil {
+	if err := m.attachNICs(inVMSubscription(ctx, inst.Tags), inst, nics); err != nil {
 		m.rollbackInstances(ctx, []*instanceData{inst})
 
 		return err
@@ -881,14 +881,16 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// supplied a networkProfile (>=1 NIC): an omitted/empty set on a PUT leaves
 	// the existing NICs untouched (no wipe), mirroring applyDataDisks'
 	// present-vs-omitted discriminator for data disks.
-	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(inst))
+	nicCtx := inVMSubscription(ctx, inst.Tags)
+
+	nics, nicIDs, err := m.resolveNICs(nicCtx, &cfg, m.armResourceID(inst))
 	if err != nil {
 		return err
 	}
 
 	setNICs := len(nics) > 0
 	if setNICs {
-		if err := m.reconcileNICs(ctx, inst, nics); err != nil {
+		if err := m.reconcileNICs(nicCtx, inst, nics); err != nil {
 			return err
 		}
 	}

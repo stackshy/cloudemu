@@ -97,7 +97,7 @@ func pecKey(pec *cpgdriver.PrivateEndpointConnection) string {
 
 // DeletePrivateEndpointConnection removes a connection.
 func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, rg, cluster, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/privateEndpointConnections", cluster, name)
+	defer m.Extensions().Deleted(ctx, &err, m.clusterSub(ctx, rg, cluster), rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/privateEndpointConnections", cluster, name)
 
 	return deleteChild(ctx, m, m.privateEPs, "private endpoint connection", rg, cluster, name)
 }

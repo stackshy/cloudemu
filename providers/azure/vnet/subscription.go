@@ -37,21 +37,24 @@ func (m *Mock) reaches(named, have string) bool {
 	return scope.Reaches(named, have, m.opts.AccountID, m.opts.AzureSubscriptions)
 }
 
-// refCtx scopes ctx to the subscription an ARM id names.
+// refCtx scopes ctx to the subscription whose records an ARM id reaches, as
+// scope.Reaches decides it.
 func (m *Mock) refCtx(ctx context.Context, ref *driver.AzureResourceID) context.Context {
-	if !scope.Known(ref.Subscription, m.opts.AccountID, m.opts.AzureSubscriptions) {
+	if ref.Subscription == "" || strings.EqualFold(ref.Subscription, scope.SubscriptionOr(ctx, "")) {
 		return ctx
 	}
 
-	return scope.WithSubscription(ctx, ref.Subscription)
+	return scope.WithSubscription(ctx, m.reached(ref.Subscription))
 }
 
-// anySubscription is ctx naming no subscription, for a look across all.
-func anySubscription(ctx context.Context) context.Context {
-	req, _ := scope.FromContext(ctx)
-	req.Scope.Subscription = ""
+// reached is the subscription that an id naming subscription named means: that
+// one, or the default when the cloud was not set up with it.
+func (m *Mock) reached(named string) string {
+	if scope.Known(named, m.opts.AccountID, m.opts.AzureSubscriptions) {
+		return named
+	}
 
-	return scope.WithRequest(ctx, req)
+	return m.opts.AccountID
 }
 
 // describeScoped is describeResources with the full list limited to the

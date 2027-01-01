@@ -125,8 +125,9 @@ func (m *Mock) ListAzurePrivateEndpoints(ctx context.Context, resourceGroup stri
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: pls mirrors the AzurePrivateLink driver signature.
 func (m *Mock) PutAzurePrivateLinkService(ctx context.Context, pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
+	// The alias is made from the subscription, so that is set first.
+	pls.Subscription = cmp.Or(pls.Subscription, m.subOf(ctx, m.azurePrivateLinkServices, groupKey(pls.ResourceGroup, pls.Name)))
 	stored := clonePrivateLinkService(pls)
-	stored.Subscription = cmp.Or(pls.Subscription, m.subOf(ctx, m.azurePrivateLinkServices, groupKey(pls.ResourceGroup, pls.Name)))
 	m.azurePrivateLinkServices.Set(privateLinkKey(stored.Subscription, pls.ResourceGroup, pls.Name), stored)
 
 	return clonePrivateLinkService(stored)

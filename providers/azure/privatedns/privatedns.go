@@ -208,7 +208,7 @@ func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) error {
 // LIFO) the mutex is released before Extensions().Deleted runs.
 func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force bool) (err error) {
 	sub := m.sub(ctx, rg, name)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/privateDnsZones", name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -510,7 +510,7 @@ func (m *Mock) UpdateVirtualNetworkLink(
 // DeleteVirtualNetworkLink removes the stored link.
 func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) (err error) {
 	sub := m.sub(ctx, rg, zone)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
 
 	if !m.links.Delete(linkKey(sub, rg, zone, name)) {
 		return cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
@@ -671,7 +671,7 @@ func (m *Mock) UpdateRecordSet(
 // DeleteRecordSet removes the stored record set.
 func (m *Mock) DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) (err error) {
 	sub := m.sub(ctx, rg, zone)
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/"+recordType, zone, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/privateDnsZones/"+recordType, zone, name)
 
 	if !m.records.Delete(recordKey(sub, rg, zone, recordType, name)) {
 		return cerrors.Newf(cerrors.NotFound, "record set %q not found", name)

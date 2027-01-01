@@ -154,12 +154,24 @@ func (m *Mock) imageSourceVM(id string) (string, error) {
 	}
 
 	for _, inst := range m.instances.SortedValues() {
-		if inst.Tags[armNameTag] == name {
+		if inst.Tags[armNameTag] == name && m.named(id, inst) {
 			return inst.ID, nil
 		}
 	}
 
 	return "", cerrors.Newf(cerrors.NotFound, "source VM %s not found", name)
+}
+
+// named reports whether the ARM id of a VM has the subscription and resource
+// group of inst.
+func (m *Mock) named(id string, inst *instanceData) bool {
+	// /subscriptions/{s}/resourceGroups/{rg}/providers/...
+	const subAt, groupAt = 2, 4
+
+	p := strings.Split(id, "/")
+
+	return len(p) > groupAt && strings.EqualFold(p[groupAt], inst.ResourceGroup) &&
+		m.reaches(p[subAt], cmp.Or(inst.Tags[subTag], m.opts.AccountID))
 }
 
 func (m *Mock) imageFromSnapshot(ctx context.Context, src *driver.AzureImageSource) (driver.ImageConfig, error) {

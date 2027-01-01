@@ -205,9 +205,10 @@ func (m *Mock) GetAzureNetworkResource(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureNetworkResource(ctx context.Context, resourceType, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/"+resourceType, name)
+	sub := m.netSub(ctx, resourceType, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Network/"+resourceType, name)
 
-	if !m.azureNetResources.Delete(netResourceKey(m.netSub(ctx, resourceType, resourceGroup, name), resourceType, resourceGroup, name)) {
+	if !m.azureNetResources.Delete(netResourceKey(sub, resourceType, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound,
 			"The Resource 'Microsoft.Network/%s/%s' under resource group '%s' was not found.", resourceType, name, resourceGroup)
 	}

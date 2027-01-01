@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // routeVNetPeering serves the VirtualNetworkPeeringsClient sub-resource
@@ -157,6 +158,9 @@ func (h *Handler) reciprocalPeering(
 	if !parsed || rp.ResourceType != typeVNet {
 		return "", ""
 	}
+
+	// The two networks can be in different subscriptions.
+	ctx = scope.WithSubscription(ctx, rp.Subscription)
 
 	remote, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
