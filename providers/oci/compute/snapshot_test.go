@@ -6,9 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	driver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestSnapshotRestoreRoundTrip fills every one of the mock's sixteen stores,
@@ -37,7 +38,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	// volGroups.
-	group, err := src.compute.CreateVolumeGroup(ctx, ocicompute.VolumeGroup{
+	group, err := src.compute.CreateVolumeGroup(ctx, driver.OCIVolumeGroup{
 		DisplayName:        "grp",
 		AvailabilityDomain: details.AvailabilityDomain,
 		VolumeIDs:          []string{vol.ID},
@@ -77,9 +78,9 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// A non-default compartment, so the scopes store is exercised beyond the
 	// create-time default.
-	src.compute.SetScope(vol.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, src.compute.ChangeCompartment(src.ctx, vol.ID, otherCompartment))
 
-	data, err := src.compute.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src.compute, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newFixture(t)
@@ -188,7 +189,7 @@ func TestSnapshotCarriesEngineBackedInstances(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	data, err := src.compute.Snapshot(src.ctx, false)
+	data, err := snapshottest.Take(src.ctx, src.compute, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newEngineFixture(t, eng)
@@ -204,11 +205,42 @@ func TestSnapshotCarriesEngineBackedInstances(t *testing.T) {
 	assert.Equal(t, []string{out[0].ID}, eng.deprovisioned)
 }
 
-func idsOfBootVolumes(vols []ocicompute.BootVolume) []string {
+func idsOfBootVolumes(vols []driver.OCIBootVolume) []string {
 	out := make([]string, 0, len(vols))
 	for i := range vols {
 		out = append(out, vols[i].ID)
 	}
 
 	return out
+}
+
+// TestISCSICounterSnapshot attaches a volume before and after a restore: each
+// attachment has a portal address of its own.
+func TestISCSICounterSnapshot(t *testing.T) {
+	src := newFixture(t)
+
+	inst, err := src.compute.RunInstances(src.ctx, driver.InstanceConfig{
+		ImageID: src.image, InstanceType: "VM.Standard.E4.Flex", SubnetID: src.subnet,
+	}, 1)
+	require.NoError(t, err)
+
+	attach := func(m *ocicompute.Mock) string {
+		vol, err := m.CreateVolume(src.ctx, driver.VolumeConfig{Size: 50})
+		require.NoError(t, err)
+
+		att, err := m.AttachVolumeToInstance(src.ctx, driver.OCIVolumeAttachment{
+			InstanceID: inst[0].ID, VolumeID: vol.ID, AttachmentType: ocicompute.AttachmentISCSI,
+		})
+		require.NoError(t, err)
+
+		return att.IPv4
+	}
+	first := attach(src.compute)
+
+	seg, err := snapshottest.Take(src.ctx, src.compute, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newFixture(t)
+	require.NoError(t, dst.compute.Restore(src.ctx, seg))
+	assert.NotEqual(t, first, attach(dst.compute))
 }

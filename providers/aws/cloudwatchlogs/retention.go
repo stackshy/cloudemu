@@ -28,9 +28,9 @@ func (m *Mock) PutRetentionPolicy(_ context.Context, name string, retentionDays 
 				"731, 1096, 1827, 2192, 2557, 2922, 3288, 3653]", retentionDays)
 	}
 
-	if !m.groups.Update(name, func(g *logGroup) *logGroup {
-		g.info.RetentionDays = retentionDays
-		return g
+	if !m.groups.Update(name, func(cur *logGroup) *logGroup {
+		cur.info.RetentionDays = retentionDays
+		return cur
 	}) {
 		return errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
@@ -87,8 +87,16 @@ func (m *Mock) purgeExpired(name string, g *logGroup) {
 
 	var purged int64
 
-	for _, s := range g.streams.All() {
-		purged += s.purgeBefore(cutoff)
+	for sName, s := range g.streams.All() {
+		if !s.hasBefore(cutoff) {
+			continue
+		}
+
+		_, _ = g.streams.Mutate(sName, func(cur **logStream) error {
+			purged += (*cur).purgeBefore(cutoff)
+
+			return nil
+		})
 	}
 
 	if purged == 0 {
@@ -101,14 +109,17 @@ func (m *Mock) purgeExpired(name string, g *logGroup) {
 	})
 }
 
+// hasBefore reports whether the stream holds an event older than cutoff.
+func (s *logStream) hasBefore(cutoff time.Time) bool {
+	return len(s.events) > 0 && s.events[0].Timestamp.Before(cutoff)
+}
+
 // purgeBefore drops the stream's events older than cutoff and returns the
 // bytes they held. Events are kept sorted ascending, so the expired ones are a
-// prefix. The stream's first/last event timestamps are left alone: AWS keeps
-// reporting them after the events themselves expire.
+// prefix. The kept events go to a new array, so readers of the old stream are
+// untouched. The stream's first/last event timestamps are left alone: AWS
+// keeps reporting them after the events themselves expire. s is a clone.
 func (s *logStream) purgeBefore(cutoff time.Time) int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	n := sort.Search(len(s.events), func(i int) bool {
 		return !s.events[i].Timestamp.Before(cutoff)
 	})

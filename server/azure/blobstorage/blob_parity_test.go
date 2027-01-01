@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -68,6 +69,56 @@ func TestSDKContainerNameValidation(t *testing.T) {
 
 	if _, err := client.CreateContainer(ctx, "good-name1", nil); err != nil {
 		t.Errorf("create valid container: %v", err)
+	}
+}
+
+// List Containers returns only the containers whose name begins with the
+// prefix, and maxresults and NextMarker count only those.
+func TestSDKListContainersPrefix(t *testing.T) {
+	ctx := context.Background()
+	client := newSoftDeleteClient(t, storagedriver.BlobServiceProperties{})
+
+	for _, name := range []string{"aaother", "rc1", "rc2", "xrc3", "zzother"} {
+		if _, err := client.CreateContainer(ctx, name, nil); err != nil {
+			t.Fatalf("create container %q: %v", name, err)
+		}
+	}
+
+	prefix, one := "rc", int32(1)
+
+	for _, tc := range []struct {
+		name      string
+		opts      *azblob.ListContainersOptions
+		wantPages [][]string
+	}{
+		{"one page", &azblob.ListContainersOptions{Prefix: &prefix}, [][]string{{"rc1", "rc2"}}},
+		{"paged", &azblob.ListContainersOptions{Prefix: &prefix, MaxResults: &one}, [][]string{{"rc1"}, {"rc2"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pages [][]string
+
+			for pager := client.NewListContainersPager(tc.opts); pager.More(); {
+				page, err := pager.NextPage(ctx)
+				if err != nil {
+					t.Fatalf("list containers: %v", err)
+				}
+
+				if page.Prefix == nil || *page.Prefix != prefix {
+					t.Errorf("Prefix element = %v, want %q", page.Prefix, prefix)
+				}
+
+				names := make([]string, 0, len(page.ContainerItems))
+				for _, item := range page.ContainerItems {
+					names = append(names, *item.Name)
+				}
+
+				pages = append(pages, names)
+			}
+
+			if !reflect.DeepEqual(pages, tc.wantPages) {
+				t.Errorf("pages = %v, want %v", pages, tc.wantPages)
+			}
+		})
 	}
 }
 

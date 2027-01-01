@@ -511,3 +511,31 @@ func TestIncrPreservesTTL(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ttl > 0)
 }
+
+// The network and the connect mode have a default, which an update that replaces
+// the tags doesn't lose.
+func TestNetworkDefaults(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	want := func(info *driver.CacheInfo, err error, network, mode string) {
+		t.Helper()
+		require.NoError(t, err)
+		assert.Equal(t, network, info.AuthorizedNetwork)
+		assert.Equal(t, mode, info.ConnectMode)
+	}
+
+	info, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c", Engine: "redis"})
+	want(info, err, "default", "DIRECT_PEERING")
+
+	assert.Empty(t, info.Tags)
+
+	info, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "c", Tags: map[string]string{"a": "b"}})
+	want(info, err, "default", "DIRECT_PEERING")
+	assert.Equal(t, map[string]string{"a": "b"}, info.Tags)
+
+	info, err = m.CreateCache(ctx, driver.CacheConfig{Name: "own", Engine: "redis", Tags: map[string]string{
+		driver.RedisNetworkTag: "n", driver.RedisConnectModeTag: "PRIVATE_SERVICE_ACCESS",
+	}})
+	want(info, err, "n", "PRIVATE_SERVICE_ACCESS")
+}

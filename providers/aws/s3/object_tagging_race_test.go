@@ -11,7 +11,7 @@ import (
 
 // TestPutObjectTaggingConcurrentWithRestore runs PutObjectTagging against
 // RestoreObject and object-lock writers on the same object. Every writer must
-// take versionsMu and replace the record, so the race detector stays quiet and
+// run inside vers.Mutate and replace the record, so the race detector stays quiet and
 // the final object has both the last tag set and the restore.
 func TestPutObjectTaggingConcurrentWithRestore(t *testing.T) {
 	ctx := context.Background()

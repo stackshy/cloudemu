@@ -10,6 +10,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -27,7 +29,7 @@ const (
 )
 
 // PutItem writes a row, replacing any row with the same primary key.
-func (m *Mock) PutItem(_ context.Context, table string, item map[string]any) error {
+func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) error {
 	m.mu.Lock()
 
 	t, err := m.lookup("", table)
@@ -39,7 +41,7 @@ func (m *Mock) PutItem(_ context.Context, table string, item map[string]any) err
 	m.putRow(t, item, nil)
 	m.mu.Unlock()
 
-	m.emitMetric("WriteUnits", 1, table)
+	m.emitMetric(ctx, "WriteUnits", 1, table)
 
 	return nil
 }
@@ -78,7 +80,7 @@ func (m *Mock) expiryOf(t *tableData, ttlDays *int) int64 {
 }
 
 // GetItem returns a row by primary key.
-func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map[string]any, error) {
+func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
 	m.mu.RLock()
 
 	t, err := m.lookup("", table)
@@ -100,7 +102,7 @@ func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map
 		return nil, cerrors.New(cerrors.NotFound, "row not found")
 	}
 
-	m.emitMetric("ReadUnits", 1, table)
+	m.emitMetric(ctx, "ReadUnits", 1, table)
 
 	return item, nil
 }
@@ -145,7 +147,7 @@ func (m *Mock) UpdateItem(_ context.Context, input driver.UpdateItemInput) (map[
 
 // DeleteItem removes a row by primary key. Deleting a row that is not there
 // is not an error, matching OCI's DeleteRow.
-func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) error {
+func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any) error {
 	m.mu.Lock()
 
 	t, err := m.lookup("", table)
@@ -157,132 +159,153 @@ func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) e
 	t.items.Delete(itemKey(t, key))
 	m.mu.Unlock()
 
-	m.emitMetric("WriteUnits", 1, table)
+	m.emitMetric(ctx, "WriteUnits", 1, table)
 
 	return nil
 }
 
-// Query returns the rows sharing a shard key value, optionally narrowed by a
-// sort key condition and post-conditions.
+// Query returns one page of the rows sharing a shard key value, in sort key
+// order, optionally narrowed by a sort key condition and post-conditions. It
+// reads only the page.
 //
 //nolint:gocritic // hugeParam: the driver interface fixes the signature.
-func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	m.mu.RLock()
-
-	t, err := m.lookup("", input.Table)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, err
-	}
-
-	pkField, skField, err := indexKeys(t, input.IndexName)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, err
-	}
-
-	var matched []map[string]any
-
-	for _, item := range m.liveItems(t) {
-		if !matchesKeyCondition(item, pkField, skField, &input.KeyCondition) {
-			continue
+func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
+	return m.readPage(ctx, input.Table, func(t *tableData) (*itemindex.Page, error) {
+		view, skField, err := viewNamed(t, input.IndexName)
+		if err != nil {
+			return nil, err
 		}
 
-		if matchesFilters(item, input.Filters) {
-			matched = append(matched, item)
-		}
-	}
+		pkField := view.Fields[0]
 
-	keyFields := []string{partitionKeyOf(&t.Schema), sortKeyOf(&t.Schema)}
-	if input.IndexName != "" {
-		keyFields = append(keyFields, pkField, skField)
-	}
-
-	identity := identityFunc(t)
-	m.mu.RUnlock()
-
-	res, err := driver.PageOrdered(matched, pkField, skField, keyFields,
-		pageLimit(input.Limit), input.PageToken, input.ExclusiveStartKey, input.SortDescending, identity)
-	if err != nil {
-		return nil, err
-	}
-
-	m.emitMetric("ReadUnits", float64(len(res.Items)), input.Table)
-
-	return res, nil
+		return &itemindex.Page{
+			View: view, Prefix: itemindex.Key(columnValue(t, pkField, input.KeyCondition.PartitionVal)),
+			StartKey: input.ExclusiveStartKey, Token: input.PageToken, Desc: input.SortDescending, Limit: input.Limit,
+			KeyFields: view.Fields,
+			Keep: func(item map[string]any) bool {
+				return !m.expired(t, item) && matchesKeyCondition(item, pkField, skField, &input.KeyCondition) &&
+					matchesFilters(item, input.Filters)
+			},
+		}, nil
+	})
 }
 
-// Scan returns every row, narrowed by filters.
+// Scan returns one page of the rows in primary key order, narrowed by
+// filters. It reads only the page.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Scan(_ context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	m.mu.RLock()
+func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
+	return m.readPage(ctx, input.Table, func(t *tableData) (*itemindex.Page, error) {
+		table := tableView(&t.Schema)
 
-	t, err := m.lookup("", input.Table)
-	if err != nil {
-		m.mu.RUnlock()
-		return nil, err
-	}
+		return &itemindex.Page{
+			View: table, StartKey: input.ExclusiveStartKey, Token: input.PageToken, Limit: input.Limit, KeyFields: table.Fields,
+			Keep: func(item map[string]any) bool { return !m.expired(t, item) && matchesFilters(item, input.Filters) },
+		}, nil
+	})
+}
 
-	var matched []map[string]any
-
-	for _, item := range m.liveItems(t) {
-		if matchesFilters(item, input.Filters) {
-			matched = append(matched, item)
-		}
-	}
-
-	pk, sk := partitionKeyOf(&t.Schema), sortKeyOf(&t.Schema)
-	identity := identityFunc(t)
-	m.mu.RUnlock()
-
-	res, err := driver.PageOrdered(matched, pk, sk, []string{pk, sk},
-		pageLimit(input.Limit), input.PageToken, input.ExclusiveStartKey, false, identity)
+// readPage reads the page that plan describes for a table and meters it.
+func (m *Mock) readPage(ctx context.Context, table string, plan func(t *tableData) (*itemindex.Page, error)) (*driver.QueryResult, error) {
+	res, err := m.readPageLocked(table, plan)
 	if err != nil {
 		return nil, err
 	}
 
-	m.emitMetric("ReadUnits", float64(len(res.Items)), input.Table)
+	m.emitMetric(ctx, "ReadUnits", float64(len(res.Items)), table)
 
 	return res, nil
 }
 
-// identityFunc returns a row-identity function safe to call after m.mu is
-// released: it closes over the key columns rather than the table pointer.
-func identityFunc(t *tableData) func(map[string]any) string {
-	columns := append([]string(nil), t.Schema.PrimaryKey...)
+func (m *Mock) readPageLocked(table string, plan func(t *tableData) (*itemindex.Page, error)) (*driver.QueryResult, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	return func(item map[string]any) string {
-		return encodeKey(columns, item)
+	t, err := m.lookup("", table)
+	if err != nil {
+		return nil, err
 	}
+
+	page, err := plan(t)
+	if err != nil {
+		return nil, err
+	}
+
+	page.ItemKey = func(key map[string]any) string { return itemKey(t, key) }
+
+	res, err := itemindex.Read(t.items, page)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, item := range res.Items {
+		res.Items[i] = visible(item)
+	}
+
+	return res, nil
 }
 
-// indexKeys resolves the columns a query orders and filters on. Callers must
-// hold m.mu.
-func indexKeys(t *tableData, indexName string) (pkField, skField string, err error) {
+// viewNamed returns the view a query names, "" for the table, and the column
+// its sort condition applies to, "" when it has none. Callers must hold m.mu.
+func viewNamed(t *tableData, indexName string) (view itemindex.View, skField string, err error) {
 	if indexName == "" {
-		return partitionKeyOf(&t.Schema), sortKeyOf(&t.Schema), nil
+		return tableView(&t.Schema), sortKeyOf(&t.Schema), nil
 	}
 
 	for _, idx := range t.Indexes {
-		if idx.Name != indexName {
-			continue
+		if idx.Name == indexName {
+			return indexView(t, idx), toGSIConfig(idx).SortKey, nil
 		}
-
-		cfg := toGSIConfig(idx)
-
-		return cfg.PartitionKey, cfg.SortKey, nil
 	}
 
-	return "", "", cerrors.Newf(cerrors.NotFound, "index %q not found on table %q", indexName, t.Name)
+	return view, "", cerrors.Newf(cerrors.NotFound, "index %q not found on table %q", indexName, t.Name)
 }
 
-func pageLimit(limit int) int {
-	if limit <= 0 {
-		return defaultPageLimit
+// columnValue reads a string given for a column of another type as that
+// type, the way the rows hold it.
+func columnValue(t *tableData, column string, v any) any {
+	raw, ok := v.(string)
+	i := columnIndex(t, column)
+
+	if !ok || i < 0 {
+		return v
 	}
 
-	return limit
+	typed, err := parseTyped(&t.Schema.Columns[i], raw)
+	if err != nil {
+		return v
+	}
+
+	return typed
+}
+
+// tableView is a table in primary key order.
+func tableView(s *driver.OCISchema) itemindex.View { return itemindex.View{Fields: s.PrimaryKey} }
+
+// indexView is a secondary index in the order of its columns, then of the
+// primary key.
+func indexView(t *tableData, idx *driver.OCIIndex) itemindex.View {
+	v := itemindex.View{Name: idx.Name, Sparse: true}
+	for _, k := range idx.Keys {
+		v.Fields = append(v.Fields, k.ColumnName)
+	}
+
+	v.Fields = append(v.Fields, t.Schema.PrimaryKey...)
+
+	return v
+}
+
+// newItems returns the empty row store of a table, with a view for the table
+// and each index.
+func newItems(t *tableData, opts ...memstore.Option) *memstore.Store[map[string]any] {
+	views := make([]itemindex.View, 0, 1+len(t.Indexes))
+	views = append(views, tableView(&t.Schema))
+
+	for _, idx := range t.Indexes {
+		views = append(views, indexView(t, idx))
+	}
+
+	return itemindex.NewItems[map[string]any](views, opts...)
 }
 
 func matchesKeyCondition(item map[string]any, pkField, skField string, cond *driver.KeyCondition) bool {

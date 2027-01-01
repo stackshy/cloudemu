@@ -226,7 +226,7 @@ func (m *Mock) GetDiscoveredResourceCounts(
 	return m.discoveredCounts(resourceTypes, page)
 }
 
-// selectResultsFiltered applies a parsed SELECT query (WHERE resourceType filter
+// selectResultsFiltered applies a parsed SELECT query (WHERE filter
 // + projection) to the recorded items and returns the projected rows.
 func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []string, nextToken string, err error) {
 	items := m.allItems()
@@ -234,7 +234,7 @@ func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []st
 	out := make([]string, 0, len(items))
 
 	for i := range items {
-		if q.hasResFilter && items[i].ResourceType != q.resourceType {
+		if !q.matches(&items[i]) {
 			continue
 		}
 
@@ -250,7 +250,7 @@ func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []st
 }
 
 // SelectResourceConfig runs the supported subset of the Config SQL SELECT
-// grammar (projection + WHERE resourceType=...) against the recorded items.
+// grammar (projection + WHERE conditions) against the recorded items.
 // Unsupported syntax is a typed InvalidExpressionException.
 func (m *Mock) SelectResourceConfig(
 	_ context.Context, expression string, page driver.Page,

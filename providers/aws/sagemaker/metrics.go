@@ -3,7 +3,6 @@ package sagemaker
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -92,6 +91,13 @@ func variantInstanceCount(ep *driver.Endpoint, variant string) int {
 	return 0
 }
 
+// Statuses of a failed invocation: a request the endpoint refused, and the first
+// one that counts as a 5XX error.
+const (
+	statusBadRequest  = 400
+	statusServerError = 500
+)
+
 // emitInvocationFailure records a failed invocation of an existing endpoint:
 // a 4XX or 5XX counter by status class, plus InvocationModelErrors when the
 // model container itself failed the call.
@@ -104,7 +110,7 @@ func (m *Mock) emitInvocationFailure(ctx context.Context, endpoint, variant stri
 	dims := variantDims(endpoint, variant)
 	name := "Invocation4XXErrors"
 
-	if status >= http.StatusInternalServerError {
+	if status >= statusServerError {
 		name = "Invocation5XXErrors"
 	}
 
@@ -121,7 +127,7 @@ func (m *Mock) emitInvocationFailure(ctx context.Context, endpoint, variant stri
 // or <job>/<instance-id> (transform, which publishes no DiskUtilization);
 // GPU metrics appear only on GPU instance types. Under --async-settle the
 // metrics are skipped: the job has not finished at creation time.
-func (m *Mock) emitJobUtilization(kind, job string, res driver.ResourceConfig, at string) {
+func (m *Mock) emitJobUtilization(ctx context.Context, kind, job string, res driver.ResourceConfig, at string) {
 	if m.monitoring == nil || m.opts.SettleDuration(settle.DefaultJobStageSettle) > 0 {
 		return
 	}
@@ -167,7 +173,7 @@ func (m *Mock) emitJobUtilization(kind, job string, res driver.ResourceConfig, a
 		}
 	}
 
-	m.putMetrics(context.Background(), data)
+	m.putMetrics(ctx, data)
 }
 
 // isGPUInstance reports whether a SageMaker instance type carries GPUs (the p

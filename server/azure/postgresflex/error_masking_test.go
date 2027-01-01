@@ -13,6 +13,7 @@ import (
 	azpg "github.com/stackshy/cloudemu/v2/providers/azure/postgresflex"
 	"github.com/stackshy/cloudemu/v2/server/azure/postgresflex"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // createFailingDB wraps a real provider Mock but makes CreateInstance fail with a
@@ -29,12 +30,12 @@ func (d *createFailingDB) CreateInstance(_ context.Context, _ rdsdriver.Instance
 	return nil, d.createErr
 }
 
-func (d *createFailingDB) ModifyInstance(
-	ctx context.Context, id string, in rdsdriver.ModifyInstanceInput,
+func (d *createFailingDB) ModifyInstanceInScope(
+	ctx context.Context, id string, in rdsdriver.ModifyInstanceInput, filter scope.Scope,
 ) (*rdsdriver.Instance, error) {
 	d.modifyCalled = true
 
-	return d.Mock.ModifyInstance(ctx, id, in)
+	return d.Mock.ModifyInstanceInScope(ctx, id, in, filter)
 }
 
 func newFailingDB(createErr error) *createFailingDB {
@@ -94,6 +95,6 @@ func TestPutServerAlreadyExistsUpserts(t *testing.T) {
 	}
 
 	if !db.modifyCalled {
-		t.Error("ModifyInstance was not called for an AlreadyExists create; upsert path broken")
+		t.Error("ModifyInstanceInScope was not called for an AlreadyExists create; upsert path broken")
 	}
 }

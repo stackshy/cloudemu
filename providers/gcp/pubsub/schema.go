@@ -4,22 +4,32 @@ import (
 	"context"
 	"fmt"
 	"hash/crc32"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/internal/pubsubschema"
+	"github.com/stackshy/cloudemu/v2/internal/avro"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-const (
-	schemaTypeAvro     = "AVRO"
-	schemaTypeProtobuf = "PROTOCOL_BUFFER"
+var _ driver.PubSubSchemas = (*Mock)(nil)
 
-	encodingBinary = "BINARY"
-	encodingJSON   = "JSON"
+const (
+	// deletedSchemaName is the schema a topic reports after its schema is
+	// deleted.
+	deletedSchemaName = "_deleted-schema_"
+
+	encodingUnspecified = "ENCODING_UNSPECIFIED"
+	encodingBinary      = "BINARY"
+	encodingJSON        = "JSON"
 )
 
 // schemaRevision is one committed revision of a schema.
@@ -32,315 +42,500 @@ type schemaRevision struct {
 	CreateTime time.Time `json:"createTime"`
 }
 
-// schemaRecord is a schema and its revision history; the last entry is current.
-// The slice and the map are replaced, never changed in place, because readers
-// share them.
-type schemaRecord struct {
-	ID        string           `json:"-"` // the local part of the store key
+// schemaState is a schema and its revision history; the last entry is current.
+type schemaState struct {
 	Revisions []schemaRevision `json:"revisions"`
-	Counter   int              `json:"counter"`
+	// Counter counts every revision ever made, so ids do not repeat.
+	Counter int `json:"counter"`
 	// Deleted maps a deleted revision's id to its seq: a topic's revision range
 	// may still name it.
-	Deleted map[string]int    `json:"deleted,omitempty"`
-	IAM     *driver.GCPPolicy `json:"iam,omitempty"`
+	Deleted map[string]int          `json:"deleted,omitempty"`
+	IAM     *driver.PubSubIAMPolicy `json:"iam,omitempty"`
 }
 
-// ValidateSchema checks a schema's type and definition.
-func (*Mock) ValidateSchema(typ, definition string) error {
-	def := strings.TrimSpace(definition)
-	if def == "" {
-		return cerrors.New(cerrors.InvalidArgument, "Schema definition must not be empty.")
+// schemaKey is the store key of a schema reference: a full name keeps its own
+// project, a short one is in project.
+func schemaKey(project, ref string) string {
+	if p := scope.FromPath(ref); p != "" {
+		project = p
 	}
 
-	switch typ {
-	case schemaTypeAvro:
-		if _, err := pubsubschema.ParseAvro(def); err != nil {
-			return cerrors.New(cerrors.InvalidArgument, "Invalid Avro schema: "+err.Error())
-		}
-	case schemaTypeProtobuf:
-		if !strings.Contains(def, "message") {
-			return cerrors.New(cerrors.InvalidArgument, "Invalid protocol buffer schema: no message definition found.")
-		}
-	default:
-		return cerrors.New(cerrors.InvalidArgument, "Schema type must be one of AVRO or PROTOCOL_BUFFER.")
-	}
-
-	return nil
-}
-
-// CreateSchema stores a new schema with its first revision.
-func (m *Mock) CreateSchema(ctx context.Context, id, typ, definition string) (*driver.GCPSchema, error) {
-	if err := m.ValidateSchema(typ, definition); err != nil {
-		return nil, err
-	}
-
-	key := m.nativeKey(ctx, id)
-	rec := schemaRecord{ID: id}
-	rev := rec.addRevision(m.nativeNow(), key, typ, definition)
-
-	if !m.schemas.SetIfAbsent(key, rec) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "schema %s already exists", id)
-	}
-
-	return rev, nil
-}
-
-// addRevision appends a revision and returns it.
-func (r *schemaRecord) addRevision(now time.Time, key, typ, def string) *driver.GCPSchema {
-	r.Counter++
-	rev := schemaRevision{
-		ID:         fmt.Sprintf("%08x", crc32.ChecksumIEEE(fmt.Appendf(nil, "%s/%d", key, r.Counter))),
-		Seq:        r.Counter,
-		Type:       typ,
-		Definition: def,
-		CreateTime: now,
-	}
-	r.Revisions = append(slices.Clone(r.Revisions), rev)
-
-	return r.view(&rev)
-}
-
-func (r *schemaRecord) view(rev *schemaRevision) *driver.GCPSchema {
-	return &driver.GCPSchema{
-		ID: r.ID, Type: rev.Type, Definition: rev.Definition, RevisionID: rev.ID, RevisionCreateTime: rev.CreateTime,
-	}
-}
-
-func (r *schemaRecord) current() *schemaRevision { return &r.Revisions[len(r.Revisions)-1] }
-
-// revision returns the index of the revision with the given id, or -1.
-func (r *schemaRecord) revision(id string) int {
-	return slices.IndexFunc(r.Revisions, func(rev schemaRevision) bool { return rev.ID == id })
-}
-
-// lookupSchema resolves name in project. The name may carry an
-// @revisionId suffix; without one it is the current revision.
-func (m *Mock) lookupSchema(project, name string) (*driver.GCPSchema, bool) {
-	id, revID, _ := strings.Cut(name, "@")
-
-	rec, ok := m.schemas.Get(projectctx.Key(project, id))
-	if !ok {
-		return nil, false
-	}
-
-	if revID == "" {
-		return rec.view(rec.current()), true
-	}
-
-	idx := rec.revision(revID)
-	if idx < 0 {
-		return nil, false
-	}
-
-	return rec.view(&rec.Revisions[idx]), true
-}
-
-// GetSchema returns the current revision of a schema, or the one name carries.
-func (m *Mock) GetSchema(ctx context.Context, name string) (*driver.GCPSchema, error) {
-	s, ok := m.lookupSchema(m.nativeProject(ctx), name)
-	if !ok {
-		return nil, schemaNotFound(name)
-	}
-
-	return s, nil
+	return scope.Key(project, shortName(ref))
 }
 
 func schemaNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "schema %s not found", name)
 }
 
-// ListSchemas returns the current revision of every schema of the project.
-func (m *Mock) ListSchemas(ctx context.Context) ([]driver.GCPSchema, error) {
-	project := m.nativeProject(ctx)
-
-	var out []driver.GCPSchema
-
-	for key, rec := range m.schemas.All() {
-		if p, _, _ := projectctx.Split(key); p == project {
-			out = append(out, *rec.view(rec.current()))
-		}
-	}
-
-	slices.SortFunc(out, func(a, b driver.GCPSchema) int { return strings.Compare(a.ID, b.ID) })
-
-	return out, nil
+func invalidArg(format string, args ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
-// DeleteSchema deletes a schema with all its revisions.
-func (m *Mock) DeleteSchema(ctx context.Context, id string) error {
-	if !m.schemas.Delete(m.nativeKey(ctx, id)) {
-		return schemaNotFound(id)
+// ValidateSchema checks a schema's type and definition.
+func (*Mock) ValidateSchema(_ context.Context, def driver.PubSubSchemaDefinition) error {
+	return checkDefinition(def)
+}
+
+func checkDefinition(def driver.PubSubSchemaDefinition) error {
+	text := strings.TrimSpace(def.Definition)
+	if text == "" {
+		return invalidArg("Schema definition must not be empty.")
+	}
+
+	switch def.Type {
+	case driver.PubSubSchemaAvro:
+		if _, err := avro.Parse(text); err != nil {
+			return invalidArg("Invalid Avro schema: %v", err)
+		}
+	case driver.PubSubSchemaProtobuf:
+		if _, err := parseProto(text); err != nil {
+			return invalidArg("Invalid protocol buffer schema: %v", err)
+		}
+	default:
+		return invalidArg("Schema type must be one of AVRO or PROTOCOL_BUFFER.")
 	}
 
 	return nil
 }
 
-// CommitSchema adds a revision of the schema's own type.
-func (m *Mock) CommitSchema(ctx context.Context, id, typ, definition string) (*driver.GCPSchema, error) {
-	if err := m.ValidateSchema(typ, definition); err != nil {
+// CreateSchema creates a schema with its first revision.
+func (m *Mock) CreateSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
+	if err := checkID("schema", name); err != nil {
 		return nil, err
 	}
 
-	key := m.nativeKey(ctx, id)
-
-	var rev *driver.GCPSchema
-
-	found, err := m.schemas.Mutate(key, func(rec *schemaRecord) error {
-		if rec.current().Type != typ {
-			return cerrors.New(cerrors.InvalidArgument, "The type of a schema cannot be changed by a commit.")
-		}
-
-		rev = rec.addRevision(m.nativeNow(), key, typ, definition)
-
-		return nil
-	})
-	if !found {
-		return nil, schemaNotFound(id)
+	if err := checkDefinition(def); err != nil {
+		return nil, err
 	}
 
-	return rev, err
-}
+	key := scope.Key(m.project(ctx), name)
+	st := &schemaState{}
+	out := st.add(key, def, m.opts.Clock.Now())
 
-// RollbackSchema creates a new revision copying the named earlier revision.
-func (m *Mock) RollbackSchema(ctx context.Context, id, revisionID string) (*driver.GCPSchema, error) {
-	if revisionID == "" {
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"revisionId is required: it must name the revision of schema %s to roll back to", id)
-	}
-
-	key := m.nativeKey(ctx, id)
-
-	var rev *driver.GCPSchema
-
-	found, err := m.schemas.Mutate(key, func(rec *schemaRecord) error {
-		idx := rec.revision(revisionID)
-		if idx < 0 {
-			return revisionNotFound(id, revisionID)
-		}
-
-		src := rec.Revisions[idx]
-		rev = rec.addRevision(m.nativeNow(), key, src.Type, src.Definition)
-
-		return nil
-	})
-	if !found {
-		return nil, revisionNotFound(id, revisionID)
-	}
-
-	return rev, err
-}
-
-func revisionNotFound(id, revisionID string) error {
-	return cerrors.Newf(cerrors.NotFound, "schema revision %s@%s not found", id, revisionID)
-}
-
-// ListSchemaRevisions returns the revisions of a schema, newest first.
-func (m *Mock) ListSchemaRevisions(ctx context.Context, id string) ([]driver.GCPSchema, error) {
-	rec, ok := m.schemas.Get(m.nativeKey(ctx, id))
-	if !ok {
-		return nil, schemaNotFound(id)
-	}
-
-	out := make([]driver.GCPSchema, 0, len(rec.Revisions))
-	for i := len(rec.Revisions) - 1; i >= 0; i-- {
-		out = append(out, *rec.view(&rec.Revisions[i]))
+	if !m.schemas.SetIfAbsent(key, st) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "schema %s already exists", name)
 	}
 
 	return out, nil
 }
 
-// DeleteSchemaRevision removes the revision named by schema@revisionId, or by
-// revisionID when the name carries none. The only remaining revision cannot be
-// deleted (delete the schema instead).
-func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*driver.GCPSchema, error) {
+// add appends a revision and returns it.
+func (st *schemaState) add(key string, def driver.PubSubSchemaDefinition, now time.Time) *driver.PubSubSchema {
+	st.Counter++
+	st.Revisions = append(st.Revisions, schemaRevision{
+		ID:   fmt.Sprintf("%08x", crc32.ChecksumIEEE(fmt.Appendf(nil, "%s/%d", key, st.Counter))),
+		Seq:  st.Counter,
+		Type: def.Type, Definition: def.Definition, CreateTime: now.UTC(),
+	})
+
+	return st.at(key, len(st.Revisions)-1)
+}
+
+func (st *schemaState) at(key string, i int) *driver.PubSubSchema {
+	project, name, _ := scope.Split(key)
+	rev := &st.Revisions[i]
+
+	return &driver.PubSubSchema{
+		Project: project, Name: name, Type: rev.Type, Definition: rev.Definition,
+		RevisionID: rev.ID, RevisionCreateTime: rev.CreateTime,
+	}
+}
+
+// find is the index of a revision, -1 when there is none.
+func (st *schemaState) find(revisionID string) int {
+	return slices.IndexFunc(st.Revisions, func(r schemaRevision) bool { return r.ID == revisionID })
+}
+
+// GetSchema returns a schema at its current revision, or at the one named after
+// an @.
+func (m *Mock) GetSchema(ctx context.Context, name string) (*driver.PubSubSchema, error) {
+	id, revisionID, _ := strings.Cut(name, "@")
+	key := scope.Key(m.project(ctx), id)
+
+	st, ok := m.schemas.Get(key)
+	if !ok {
+		return nil, schemaNotFound(name)
+	}
+
+	i := len(st.Revisions) - 1
+	if revisionID != "" {
+		i = st.find(revisionID)
+	}
+
+	if i < 0 {
+		return nil, schemaNotFound(name)
+	}
+
+	return st.at(key, i), nil
+}
+
+// ListSchemas returns the current revision of every schema in the project, by
+// name.
+func (m *Mock) ListSchemas(ctx context.Context) ([]driver.PubSubSchema, error) {
+	project := m.project(ctx)
+
+	var out []driver.PubSubSchema
+
+	for key, st := range m.schemas.All() {
+		if p, _, _ := scope.Split(key); p == project {
+			out = append(out, *st.at(key, len(st.Revisions)-1))
+		}
+	}
+
+	slices.SortFunc(out, func(a, b driver.PubSubSchema) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, nil
+}
+
+// CommitSchema adds a revision to a schema.
+func (m *Mock) CommitSchema(ctx context.Context, name string, def driver.PubSubSchemaDefinition) (*driver.PubSubSchema, error) {
+	if err := checkDefinition(def); err != nil {
+		return nil, err
+	}
+
+	return m.changeSchema(ctx, name, func(key string, st *schemaState) (*driver.PubSubSchema, error) {
+		if st.Revisions[len(st.Revisions)-1].Type != def.Type {
+			return nil, invalidArg("The type of a schema cannot be changed by a commit.")
+		}
+
+		return st.add(key, def, m.opts.Clock.Now()), nil
+	})
+}
+
+// ListSchemaRevisions returns the revisions of a schema, newest first.
+func (m *Mock) ListSchemaRevisions(ctx context.Context, name string) ([]driver.PubSubSchema, error) {
+	key := scope.Key(m.project(ctx), name)
+
+	st, ok := m.schemas.Get(key)
+	if !ok {
+		return nil, schemaNotFound(name)
+	}
+
+	out := make([]driver.PubSubSchema, 0, len(st.Revisions))
+	for i := range slices.Backward(st.Revisions) {
+		out = append(out, *st.at(key, i))
+	}
+
+	return out, nil
+}
+
+// RollbackSchema commits an earlier revision again.
+func (m *Mock) RollbackSchema(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
+	if revisionID == "" {
+		return nil, invalidArg("revisionId is required: it must name the revision of schema %s to roll back to", name)
+	}
+
+	return m.changeRevision(ctx, name, revisionID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
+		def := driver.PubSubSchemaDefinition{Type: st.Revisions[i].Type, Definition: st.Revisions[i].Definition}
+
+		return st.add(key, def, m.opts.Clock.Now()), nil
+	})
+}
+
+// DeleteSchemaRevision deletes the revision named by schema@revisionId, or by
+// revisionID when the name carries none, and returns the deleted revision. The
+// only remaining revision cannot be deleted.
+func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
 	id, revID, _ := strings.Cut(name, "@")
 	if revID == "" {
 		revID = revisionID
 	}
 
 	if revID == "" {
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
+		return nil, invalidArg("Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
 	}
 
-	var deleted *driver.GCPSchema
-
-	found, err := m.schemas.Mutate(m.nativeKey(ctx, id), func(rec *schemaRecord) error {
-		idx := rec.revision(revID)
-		if idx < 0 {
-			return revisionNotFound(id, revID)
-		}
-
-		if len(rec.Revisions) == 1 {
-			return cerrors.New(cerrors.FailedPrecondition,
+	return m.changeRevision(ctx, id, revID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
+		if len(st.Revisions) == 1 {
+			return nil, cerrors.New(cerrors.FailedPrecondition,
 				"cannot delete the only revision of a schema; delete the schema instead")
 		}
 
-		gone := rec.Revisions[idx]
-		deleted = rec.view(&gone)
+		gone := st.Revisions[i]
+		deleted := st.at(key, i)
 
-		dead := make(map[string]int, len(rec.Deleted))
-		for k, seq := range rec.Deleted {
-			dead[k] = seq
+		dead := maps.Clone(st.Deleted)
+		if dead == nil {
+			dead = make(map[string]int, 1)
 		}
 
 		dead[revID] = gone.Seq
-		rec.Deleted = dead
-		rec.Revisions = slices.Delete(slices.Clone(rec.Revisions), idx, idx+1)
+		st.Deleted = dead
+		st.Revisions = slices.Delete(st.Revisions, i, i+1)
 
-		return nil
+		return deleted, nil
+	})
+}
+
+// changeSchema runs fn on a schema under the store's lock.
+func (m *Mock) changeSchema(
+	ctx context.Context, name string, fn func(key string, st *schemaState) (*driver.PubSubSchema, error),
+) (out *driver.PubSubSchema, err error) {
+	key := scope.Key(m.project(ctx), name)
+
+	found, err := m.schemas.Mutate(key, func(st **schemaState) error {
+		var ferr error
+
+		out, ferr = fn(key, *st)
+
+		return ferr
 	})
 	if !found {
-		return nil, revisionNotFound(id, revID)
+		return nil, schemaNotFound(name)
 	}
 
-	return deleted, err
+	return out, err
 }
 
-// GetSchemaPolicy returns the IAM policy of a schema, nil when none was set.
-func (m *Mock) GetSchemaPolicy(ctx context.Context, id string) (*driver.GCPPolicy, error) {
-	rec, ok := m.schemas.Get(m.nativeKey(ctx, id))
-	if !ok {
-		return nil, schemaNotFound(id)
-	}
+// changeRevision is changeSchema for a call that names a revision.
+func (m *Mock) changeRevision(
+	ctx context.Context, name, revisionID string, fn func(key string, st *schemaState, i int) (*driver.PubSubSchema, error),
+) (*driver.PubSubSchema, error) {
+	out, err := m.changeSchema(ctx, name, func(key string, st *schemaState) (*driver.PubSubSchema, error) {
+		i := st.find(revisionID)
+		if i < 0 {
+			return nil, schemaNotFound(name)
+		}
 
-	return copyPolicy(rec.IAM), nil
-}
-
-// SetSchemaPolicy replaces the IAM policy of a schema.
-func (m *Mock) SetSchemaPolicy(ctx context.Context, id string, policy *driver.GCPPolicy) error {
-	ok := m.schemas.Update(m.nativeKey(ctx, id), func(rec schemaRecord) schemaRecord {
-		rec.IAM = copyPolicy(policy)
-
-		return rec
+		return fn(key, st, i)
 	})
-	if !ok {
-		return schemaNotFound(id)
+	if cerrors.IsNotFound(err) {
+		return nil, cerrors.Newf(cerrors.NotFound, "schema revision %s@%s not found", name, revisionID)
+	}
+
+	return out, err
+}
+
+// DeleteSchema deletes a schema and marks it deleted on the topics that use it.
+func (m *Mock) DeleteSchema(ctx context.Context, name string) error {
+	key := scope.Key(m.project(ctx), name)
+
+	// No topic may take up the schema between the delete and the marking.
+	m.schemaUse.Lock()
+	defer m.schemaUse.Unlock()
+
+	if !m.schemas.Delete(key) {
+		return schemaNotFound(name)
+	}
+
+	for _, qd := range m.queues.All() {
+		if err := qd.topic.Mutate(forgetSchema(scope.FromPath(qd.info.URL), key)); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
-// restoredSchemas prepares saved schemas for the store: the ID comes from the
-// key, and state saved before revisions carried a seq is in commit order.
-func restoredSchemas(saved map[string]schemaRecord) map[string]schemaRecord {
-	out := make(map[string]schemaRecord, len(saved))
+// checkSchemaSettings checks that a topic's schema and its revisions exist.
+func (m *Mock) checkSchemaSettings(project string, s *driver.PubSubSchemaSettings) error {
+	if s == nil || s.Schema == "" {
+		return nil
+	}
 
-	for key, rec := range saved {
-		if len(rec.Revisions) == 0 {
-			continue
+	switch s.Encoding {
+	case "", encodingUnspecified, encodingJSON, encodingBinary:
+	default:
+		return invalidArg("schemaSettings.encoding must be JSON or BINARY")
+	}
+
+	st, ok := m.schemas.Get(schemaKey(project, s.Schema))
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "Schema not found: %s", s.Schema)
+	}
+
+	first, last, ok := st.accepted(s)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "Schema revision not found for %s", s.Schema)
+	}
+
+	if first > last {
+		return invalidArg("schemaSettings.firstRevisionId must not be newer than lastRevisionId")
+	}
+
+	return nil
+}
+
+// GetSchemaIAMPolicy returns the policy of a schema, an empty one when none was
+// set.
+func (m *Mock) GetSchemaIAMPolicy(ctx context.Context, name string) (*driver.PubSubIAMPolicy, error) {
+	st, ok := m.schemas.Get(scope.Key(m.project(ctx), name))
+	if !ok {
+		return nil, schemaNotFound(name)
+	}
+
+	return currentPolicy(st.IAM), nil
+}
+
+// SetSchemaIAMPolicy replaces the policy of a schema, under the etag rule of
+// SetTopicIAMPolicy.
+func (m *Mock) SetSchemaIAMPolicy(
+	ctx context.Context, name string, policy *driver.PubSubIAMPolicy,
+) (*driver.PubSubIAMPolicy, error) {
+	key := scope.Key(m.project(ctx), name)
+
+	var out *driver.PubSubIAMPolicy
+
+	found, err := m.schemas.Mutate(key, func(st **schemaState) error {
+		next, err := nextPolicy((*st).IAM, policy)
+		if err != nil {
+			return err
 		}
 
-		_, rec.ID, _ = projectctx.Split(key)
+		(*st).IAM, out = next, next.Clone()
 
-		for i := range rec.Revisions {
-			if rec.Revisions[i].Seq == 0 {
-				rec.Revisions[i].Seq = i + 1
+		return nil
+	})
+	if !found {
+		return nil, schemaNotFound(name)
+	}
+
+	return out, err
+}
+
+// accepted returns the indices of the first and last live revision a topic
+// names, with ok false when a revision it names does not exist.
+func (st *schemaState) accepted(s *driver.PubSubSchemaSettings) (first, last int, ok bool) {
+	last = len(st.Revisions) - 1
+
+	if s.FirstRevisionID != "" {
+		first = st.find(s.FirstRevisionID)
+	}
+
+	if s.LastRevisionID != "" {
+		last = st.find(s.LastRevisionID)
+	}
+
+	return first, last, first >= 0 && last >= 0
+}
+
+// revisionSeq returns the sequence number of a live or deleted revision.
+func (st *schemaState) revisionSeq(id string) (seq int, ok bool) {
+	if i := st.find(id); i >= 0 {
+		return st.Revisions[i].Seq, true
+	}
+
+	seq, ok = st.Deleted[id]
+
+	return seq, ok
+}
+
+// rangeRevisions returns the live revisions left within the topic's revision
+// range. ok is false when a bound names a revision that never existed.
+func (st *schemaState) rangeRevisions(s *driver.PubSubSchemaSettings) (revs []schemaRevision, ok bool) {
+	firstSeq := 0
+	hasLast := s.LastRevisionID != ""
+	lastSeq := 0
+
+	if s.FirstRevisionID != "" {
+		firstSeq, ok = st.revisionSeq(s.FirstRevisionID)
+		if !ok {
+			return nil, false
+		}
+	}
+
+	if hasLast {
+		lastSeq, ok = st.revisionSeq(s.LastRevisionID)
+		if !ok {
+			return nil, false
+		}
+	}
+
+	for i := range st.Revisions {
+		r := st.Revisions[i]
+		if r.Seq >= firstSeq && (!hasLast || r.Seq <= lastSeq) {
+			revs = append(revs, r)
+		}
+	}
+
+	return revs, true
+}
+
+// checkConforms rejects messages that match no accepted revision of the topic's
+// schema. Both Avro and Protocol Buffers revisions are checked; definitions
+// that cannot be parsed are skipped.
+func (m *Mock) checkConforms(project string, s *driver.PubSubSchemaSettings, msgs []driver.PubSubMessage) error {
+	if s == nil || s.Schema == "" {
+		return nil
+	}
+
+	if s.Schema == deletedSchemaName {
+		return cerrors.New(cerrors.FailedPrecondition, "the topic's schema has been deleted")
+	}
+
+	st, ok := m.schemas.Get(schemaKey(project, s.Schema))
+	if !ok {
+		return nil
+	}
+
+	inRange, ok := st.rangeRevisions(s)
+	if !ok {
+		return cerrors.New(cerrors.FailedPrecondition, "a schema revision the topic is pinned to has been deleted")
+	}
+
+	if len(inRange) == 0 {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"every revision of %s in the topic's schema revision range has been deleted", s.Schema)
+	}
+
+	revisions := parseRevisions(inRange)
+	if len(revisions) == 0 {
+		return nil
+	}
+
+	for i := range msgs {
+		if !conforms(revisions, []byte(msgs[i].Data), s.Encoding == encodingBinary) {
+			return invalidArg("Request contains an invalid argument: the message does not conform to the schema %s", s.Schema)
+		}
+	}
+
+	return nil
+}
+
+type compiledRevision interface {
+	match(data []byte, binary bool) bool
+}
+
+type avroRevision struct{ schema *avro.Schema }
+
+func (a avroRevision) match(data []byte, binary bool) bool {
+	return matchAvro(a.schema, data, binary)
+}
+
+type protoRevision struct {
+	desc protoreflect.MessageDescriptor
+}
+
+func (p protoRevision) match(data []byte, binary bool) bool {
+	msg := dynamicpb.NewMessage(p.desc)
+	if binary {
+		return proto.Unmarshal(data, msg) == nil
+	}
+
+	return protojson.Unmarshal(data, msg) == nil
+}
+
+func parseRevisions(revs []schemaRevision) []compiledRevision {
+	var out []compiledRevision
+
+	for i := range revs {
+		switch revs[i].Type {
+		case driver.PubSubSchemaAvro:
+			if s, err := avro.Parse(revs[i].Definition); err == nil {
+				out = append(out, avroRevision{schema: s})
+			}
+		case driver.PubSubSchemaProtobuf:
+			if desc, err := parseProto(revs[i].Definition); err == nil {
+				out = append(out, protoRevision{desc: desc})
 			}
 		}
-
-		out[key] = rec
 	}
 
 	return out
+}
+
+func conforms(revisions []compiledRevision, data []byte, binary bool) bool {
+	return slices.ContainsFunc(revisions, func(r compiledRevision) bool {
+		return r.match(data, binary)
+	})
 }

@@ -80,6 +80,20 @@ func TestUnknownOperationEnvelopes(t *testing.T) {
 		assert.Contains(t, resp.Header.Get("Content-Type"), "xml")
 	})
 
+	for name, tc := range map[string]struct{ body, code string }{
+		"query without an action": {"Foo=bar", "MissingAction"},
+		"query form malformed":    {"Action=%zz", "InvalidRequest"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, _ := http.NewRequest(http.MethodPost, ts.URL, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			resp, body := do(t, req)
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Contains(t, body, "<Code>"+tc.code+"</Code>")
+		})
+	}
+
 	t.Run("restJson signed for another service", func(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/restapis/abc/stages", nil)
 		req.Header.Set("Authorization", apiGWScope)

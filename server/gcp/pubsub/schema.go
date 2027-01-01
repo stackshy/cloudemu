@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -33,16 +34,26 @@ type listSchemasResponse struct {
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
-type schemaEnvelope struct {
+// schemaRequest is the body of schemas.validate, commit and rollback.
+type schemaRequest struct {
 	Schema     schema `json:"schema"`
 	RevisionID string `json:"revisionId"`
 }
 
+// validateMessageRequest is POST schemas:validateMessage. Exactly one of Name
+// (a stored schema) and Schema (an ad-hoc one) is set.
+type validateMessageRequest struct {
+	Name     string  `json:"name"`
+	Schema   *schema `json:"schema"`
+	Message  string  `json:"message"` // base64
+	Encoding string  `json:"encoding"`
+}
+
 // serveSchemas routes /v1/projects/{p}/schemas[:validate|:validateMessage] and
 // /v1/projects/{p}/schemas/{id}[:verb].
-func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project string, parts []string, typeAction string) {
+func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, parts []string, typeAction string) {
 	if len(parts) == partsTypeOnly {
-		h.serveSchemaCollection(w, r, project, typeAction)
+		h.serveSchemaCollection(w, r, typeAction)
 		return
 	}
 
@@ -58,20 +69,20 @@ func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project s
 	case http.MethodGet:
 		switch action {
 		case "":
-			h.getSchema(w, r, project, name)
+			h.getSchema(w, r, name)
 		case verbListRevisions:
-			h.listSchemaRevisions(w, r, project, name)
+			h.listSchemaRevisions(w, r, name)
 		default:
 			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 		}
 	case http.MethodPost:
-		h.servePostSchemaVerb(w, r, project, name, action)
+		h.servePostSchemaVerb(w, r, name, action)
 	case http.MethodDelete:
 		switch action {
 		case "":
-			h.deleteSchema(w, r, project, name)
+			h.deleteSchema(w, r, name)
 		case verbDeleteRevision:
-			h.deleteSchemaRevision(w, r, project, name)
+			h.deleteSchemaRevision(w, r, name)
 		default:
 			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 		}
@@ -80,47 +91,45 @@ func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project s
 	}
 }
 
-func (h *Handler) servePostSchemaVerb(w http.ResponseWriter, r *http.Request, project, name, action string) {
+func (h *Handler) servePostSchemaVerb(w http.ResponseWriter, r *http.Request, name, action string) {
 	switch action {
 	case verbCommit:
-		h.commitSchema(w, r, project, name)
+		h.commitSchema(w, r, name)
 	case verbRollback:
-		h.rollbackSchema(w, r, project, name)
+		h.rollbackSchema(w, r, name)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 	}
 }
 
-func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, project, typeAction string) {
+func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, typeAction string) {
 	switch {
 	case typeAction == verbValidate && r.Method == http.MethodPost:
 		h.validateSchema(w, r)
 	case typeAction == verbValidateMessage && r.Method == http.MethodPost:
 		h.validateMessage(w, r)
 	case typeAction == "" && r.Method == http.MethodPost:
-		h.createSchema(w, r, project)
+		h.createSchema(w, r)
 	case typeAction == "" && r.Method == http.MethodGet:
-		h.listSchemas(w, r, project)
+		h.listSchemas(w, r)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 	}
 }
 
-func (h *Handler) validateSchema(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Schema schema `json:"schema"`
-	}
-
-	if !decodeJSON(w, r, &req) {
+func (h *Handler) validateMessage(w http.ResponseWriter, r *http.Request) {
+	var req validateMessageRequest
+	if !decodeJSONLimit(w, r, &req, maxPublishBodyBytes) {
 		return
 	}
 
-	x, err := h.gcpExtras()
-	if err == nil {
-		err = x.ValidateSchema(req.Schema.Type, req.Schema.Definition)
+	msg := mqdriver.PubSubSchemaMessage{Name: req.Name, Message: req.Message, Encoding: req.Encoding}
+	if req.Schema != nil {
+		def := req.Schema.definition()
+		msg.Schema = &def
 	}
 
-	if err != nil {
+	if err := h.ps.ValidateSchemaMessage(r.Context(), &msg); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -128,7 +137,25 @@ func (h *Handler) validateSchema(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request, project string) {
+func (s *schema) definition() mqdriver.PubSubSchemaDefinition {
+	return mqdriver.PubSubSchemaDefinition{Type: s.Type, Definition: s.Definition}
+}
+
+func (h *Handler) validateSchema(w http.ResponseWriter, r *http.Request) {
+	var req schemaRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if err := h.ps.ValidateSchema(r.Context(), req.Schema.definition()); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request) {
 	var body schema
 	if !decodeJSON(w, r, &body) {
 		return
@@ -139,38 +166,22 @@ func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request, project s
 		id = shortName(body.Name)
 	}
 
-	if rejectBadID(w, "schema", id) {
-		return
-	}
-
-	h.writeSchema(w, project, true, func(x mqdriver.GCPSchemas) (*mqdriver.GCPSchema, error) {
-		return x.CreateSchema(r.Context(), id, body.Type, body.Definition)
-	})
+	s, err := h.ps.CreateSchema(r.Context(), id, body.definition())
+	writeSchema(w, s, err)
 }
 
-// writeSchema answers with the schema revision that call returns, with its
-// definition when full is set.
-func (h *Handler) writeSchema(
-	w http.ResponseWriter, project string, full bool, call func(x mqdriver.GCPSchemas) (*mqdriver.GCPSchema, error),
-) {
-	x, err := h.gcpExtras()
+func writeSchema(w http.ResponseWriter, s *mqdriver.PubSubSchema, err error) {
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	s, err := call(x)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, schemaJSON(project, s, full))
+	writeJSON(w, http.StatusOK, toSchema(s, true))
 }
 
-func schemaJSON(project string, s *mqdriver.GCPSchema, full bool) schema {
+func toSchema(s *mqdriver.PubSubSchema, full bool) schema {
 	out := schema{
-		Name:               "projects/" + project + "/schemas/" + s.ID,
+		Name:               "projects/" + s.Project + "/schemas/" + s.Name,
 		Type:               s.Type,
 		RevisionID:         s.RevisionID,
 		RevisionCreateTime: s.RevisionCreateTime.Format(time.RFC3339Nano),
@@ -182,55 +193,61 @@ func schemaJSON(project string, s *mqdriver.GCPSchema, full bool) schema {
 	return out
 }
 
-func (h *Handler) getSchema(w http.ResponseWriter, r *http.Request, project, name string) {
-	full := r.URL.Query().Get("view") != schemaViewBasic
+func (h *Handler) getSchema(w http.ResponseWriter, r *http.Request, name string) {
+	s, err := h.ps.GetSchema(r.Context(), name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	h.writeSchema(w, project, full, func(x mqdriver.GCPSchemas) (*mqdriver.GCPSchema, error) {
-		return x.GetSchema(r.Context(), name)
+	writeJSON(w, http.StatusOK, toSchema(s, r.URL.Query().Get("view") != schemaViewBasic))
+}
+
+func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request) {
+	schemas, err := h.ps.ListSchemas(r.Context())
+	writeSchemas(w, r, schemas, err, func(s mqdriver.PubSubSchema) []string { return []string{s.Name} })
+}
+
+func (h *Handler) listSchemaRevisions(w http.ResponseWriter, r *http.Request, name string) {
+	schemas, err := h.ps.ListSchemaRevisions(r.Context(), name)
+	writeSchemas(w, r, schemas, err, func(s mqdriver.PubSubSchema) []string {
+		return []string{pagination.IntPosition(^s.RevisionCreateTime.UnixNano()), s.RevisionID} // newest first
 	})
 }
 
-func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request, project string) {
-	h.writeSchemaPage(w, r, project, func(x mqdriver.GCPSchemas) ([]mqdriver.GCPSchema, error) {
-		return x.ListSchemas(r.Context())
-	})
-}
-
-// writeSchemaPage answers with the page the request asks for of the schema
-// revisions that call returns.
-func (h *Handler) writeSchemaPage(
-	w http.ResponseWriter, r *http.Request, project string,
-	call func(x mqdriver.GCPSchemas) ([]mqdriver.GCPSchema, error),
+// writeSchemas writes one page of schemas in the order of their positions.
+func writeSchemas(
+	w http.ResponseWriter, r *http.Request, schemas []mqdriver.PubSubSchema, err error,
+	pos func(mqdriver.PubSubSchema) []string,
 ) {
-	x, err := h.gcpExtras()
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	revisions, err := call(x)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	full := r.URL.Query().Get("view") == schemaViewFull
-	items := make([]schema, 0, len(revisions))
-
-	for i := range revisions {
-		items = append(items, schemaJSON(project, &revisions[i], full))
-	}
-
-	page, ok := pageOf(w, r, items)
+	sz, ok := pageSizeOrErr(w, r)
 	if !ok {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, listSchemasResponse{Schemas: page.Items, NextPageToken: page.NextPageToken})
+	page, err := pagination.KeyedPage(schemas, pos, pagination.Ascending, r.URL.Query().Get("pageToken"), sz)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return
+	}
+
+	full := r.URL.Query().Get("view") == schemaViewFull
+	items := make([]schema, 0, len(page.Items))
+
+	for i := range page.Items {
+		items = append(items, toSchema(&page.Items[i], full))
+	}
+
+	writeJSON(w, http.StatusOK, listSchemasResponse{Schemas: items, NextPageToken: page.NextPageToken})
 }
 
-func (h *Handler) deleteSchema(w http.ResponseWriter, r *http.Request, project, name string) {
-	if err := h.dropSchema(r, project, name); err != nil {
+func (h *Handler) deleteSchema(w http.ResponseWriter, r *http.Request, name string) {
+	if err := h.ps.DeleteSchema(r.Context(), name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -238,63 +255,27 @@ func (h *Handler) deleteSchema(w http.ResponseWriter, r *http.Request, project, 
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-// dropSchema deletes a schema and repoints the topics that used it, as one step
-// for a concurrent publish.
-func (h *Handler) dropSchema(r *http.Request, project, name string) error {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return err
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if err := x.DeleteSchema(r.Context(), name); err != nil {
-		return err
-	}
-
-	h.markSchemaDeletedLocked(project, name)
-
-	return nil
-}
-
-func (h *Handler) commitSchema(w http.ResponseWriter, r *http.Request, project, name string) {
-	var req struct {
-		Schema schema `json:"schema"`
-	}
-
+func (h *Handler) commitSchema(w http.ResponseWriter, r *http.Request, name string) {
+	var req schemaRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	h.writeSchema(w, project, true, func(x mqdriver.GCPSchemas) (*mqdriver.GCPSchema, error) {
-		return x.CommitSchema(r.Context(), name, req.Schema.Type, req.Schema.Definition)
-	})
+	s, err := h.ps.CommitSchema(r.Context(), name, req.Schema.definition())
+	writeSchema(w, s, err)
 }
 
-func (h *Handler) listSchemaRevisions(w http.ResponseWriter, r *http.Request, project, name string) {
-	h.writeSchemaPage(w, r, project, func(x mqdriver.GCPSchemas) ([]mqdriver.GCPSchema, error) {
-		return x.ListSchemaRevisions(r.Context(), name)
-	})
-}
-
-// rollbackSchema creates a new revision copying the named earlier revision.
-func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project, name string) {
-	var req schemaEnvelope
-
+func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, name string) {
+	var req schemaRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	h.writeSchema(w, project, true, func(x mqdriver.GCPSchemas) (*mqdriver.GCPSchema, error) {
-		return x.RollbackSchema(r.Context(), name, req.RevisionID)
-	})
+	s, err := h.ps.RollbackSchema(r.Context(), name, req.RevisionID)
+	writeSchema(w, s, err)
 }
 
-// deleteSchemaRevision removes the revision named by schema@revisionId, or by
-// the deprecated revisionId parameter when the name carries none.
-func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, project, name string) {
-	h.writeSchema(w, project, true, func(x mqdriver.GCPSchemas) (*mqdriver.GCPSchema, error) {
-		return x.DeleteSchemaRevision(r.Context(), name, r.URL.Query().Get("revisionId"))
-	})
+func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, name string) {
+	s, err := h.ps.DeleteSchemaRevision(r.Context(), name, r.URL.Query().Get("revisionId"))
+	writeSchema(w, s, err)
 }

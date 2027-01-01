@@ -66,8 +66,8 @@ func validateTags(tags []driver.Tag) error {
 // requireTaggable returns NotFound unless resourceARN names a live resource of
 // a taggable type, so tagging a missing or malformed ARN is never a silent
 // success.
-func (m *Mock) requireTaggable(resourceARN string) error {
-	if !m.arnExists(resourceARN) {
+func (m *Mock) requireTaggable(ctx context.Context, resourceARN string) error {
+	if !m.arnExists(ctx, resourceARN) {
 		return errors.Newf(errors.NotFound, "Could not find resource %q", resourceARN)
 	}
 
@@ -75,12 +75,12 @@ func (m *Mock) requireTaggable(resourceARN string) error {
 }
 
 // AddTags merges tags onto a resource, overwriting values for existing keys.
-func (m *Mock) AddTags(_ context.Context, resourceARN string, tags []driver.Tag) ([]driver.Tag, error) {
+func (m *Mock) AddTags(ctx context.Context, resourceARN string, tags []driver.Tag) ([]driver.Tag, error) {
 	if err := validateTags(tags); err != nil {
 		return nil, err
 	}
 
-	if err := m.requireTaggable(resourceARN); err != nil {
+	if err := m.requireTaggable(ctx, resourceARN); err != nil {
 		return nil, err
 	}
 
@@ -120,8 +120,8 @@ func (m *Mock) AddTags(_ context.Context, resourceARN string, tags []driver.Tag)
 }
 
 // ListTags returns the tags for a resource ARN.
-func (m *Mock) ListTags(_ context.Context, resourceARN string) ([]driver.Tag, error) {
-	if err := m.requireTaggable(resourceARN); err != nil {
+func (m *Mock) ListTags(ctx context.Context, resourceARN string) ([]driver.Tag, error) {
+	if err := m.requireTaggable(ctx, resourceARN); err != nil {
 		return nil, err
 	}
 
@@ -131,8 +131,8 @@ func (m *Mock) ListTags(_ context.Context, resourceARN string) ([]driver.Tag, er
 }
 
 // DeleteTags removes the given tag keys from a resource ARN.
-func (m *Mock) DeleteTags(_ context.Context, resourceARN string, keys []string) error {
-	if err := m.requireTaggable(resourceARN); err != nil {
+func (m *Mock) DeleteTags(ctx context.Context, resourceARN string, keys []string) error {
+	if err := m.requireTaggable(ctx, resourceARN); err != nil {
 		return err
 	}
 
@@ -164,7 +164,7 @@ func (m *Mock) DeleteTags(_ context.Context, resourceARN string, keys []string) 
 
 // arnExists reports whether arn names a live SageMaker resource of a taggable
 // type. The ARN resource segment ("training-job/name") selects the store.
-func (m *Mock) arnExists(arn string) bool {
+func (m *Mock) arnExists(ctx context.Context, arn string) bool {
 	prefix := "arn:aws:sagemaker:" + m.opts.Region + ":" + m.opts.AccountID + ":"
 	if !strings.HasPrefix(arn, prefix) {
 		return false
@@ -175,14 +175,14 @@ func (m *Mock) arnExists(arn string) bool {
 		return false
 	}
 
-	check, known := m.arnChecks()[kind]
+	check, known := m.arnChecks(ctx)[kind]
 
 	return known && check(arn, rest)
 }
 
 // arnChecks maps an ARN resource type to a liveness check (full ARN, the part
 // after "<type>/"). A new resource family registers its type here.
-func (m *Mock) arnChecks() map[string]func(arn, rest string) bool {
+func (m *Mock) arnChecks(ctx context.Context) map[string]func(arn, rest string) bool {
 	byName := func(has func(string) bool) func(string, string) bool {
 		return func(_, rest string) bool { return has(rest) }
 	}
@@ -202,7 +202,7 @@ func (m *Mock) arnChecks() map[string]func(arn, rest string) bool {
 		"endpoint-config":            byName(m.endpointConfigs.Has),
 		// An endpoint whose Deleting window has elapsed is purged lazily; liveness
 		// goes through endpointStatus so a tag never lands on a deleted endpoint.
-		"endpoint":                           byName(func(name string) bool { return m.endpointStatus(context.Background(), name) != "" }),
+		"endpoint":                           byName(func(name string) bool { return m.endpointStatus(ctx, name) != "" }),
 		"inference-component":                byName(m.inferenceComponents.Has),
 		"model-package-group":                byName(m.packageGroups.Has),
 		"model-package":                      byARN(m.packages.Has),

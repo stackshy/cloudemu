@@ -1,26 +1,43 @@
 package unitycatalog
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
 // schemaView is the JSON shape returned for a single schema (SchemaInfo).
 type schemaView struct {
-	Name        string `json:"name"`
-	CatalogName string `json:"catalog_name"`
-	FullName    string `json:"full_name"`
-	Comment     string `json:"comment,omitempty"`
+	Name                   string            `json:"name"`
+	CatalogName            string            `json:"catalog_name"`
+	FullName               string            `json:"full_name"`
+	SchemaID               string            `json:"schema_id"`
+	MetastoreID            string            `json:"metastore_id"`
+	Comment                string            `json:"comment,omitempty"`
+	StorageRoot            string            `json:"storage_root,omitempty"`
+	PredictiveOptimization string            `json:"enable_predictive_optimization"`
+	Properties             map[string]string `json:"properties,omitempty"`
+	databricks.AuditView
 }
 
 // createSchemaRequest is the POST /schemas body (CreateSchema).
 type createSchemaRequest struct {
-	Name        string `json:"name"`
-	CatalogName string `json:"catalog_name"`
-	Comment     string `json:"comment"`
+	Name        string            `json:"name"`
+	CatalogName string            `json:"catalog_name"`
+	Comment     string            `json:"comment"`
+	StorageRoot string            `json:"storage_root"`
+	Properties  map[string]string `json:"properties"`
 }
 
 // updateSchemaRequest is the PATCH /schemas/{full_name} body (UpdateSchema).
 type updateSchemaRequest struct {
-	NewName string `json:"new_name"`
-	Comment string `json:"comment"`
+	NewName                *string           `json:"new_name"`
+	Comment                *string           `json:"comment"`
+	Owner                  *string           `json:"owner"`
+	PredictiveOptimization *string           `json:"enable_predictive_optimization"`
+	Properties             map[string]string `json:"properties"`
 }
 
 // listSchemasResponse is the GET /schemas body.
@@ -36,24 +53,32 @@ func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, fullName 
 		return
 	}
 
+	ctx := r.Context()
+
 	switch r.Method {
 	case http.MethodGet:
-		h.getSchema(w, fullName)
+		s, err := h.dp.GetSchema(ctx, scope.DataPlaneID(ctx), fullName)
+		databricks.Reply(w, s, err, schemaToView)
 	case http.MethodPatch:
 		h.updateSchema(w, r, fullName)
 	case http.MethodDelete:
-		h.deleteSchema(w, fullName)
+		databricks.ReplyEmpty(w, h.dp.DeleteSchema(ctx, scope.DataPlaneID(ctx), fullName, databricks.Forced(r)))
 	default:
 		methodNotAllowed(w)
 	}
 }
 
 func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
 	switch r.Method {
 	case http.MethodPost:
 		h.createSchema(w, r)
 	case http.MethodGet:
-		h.listSchemas(w, r)
+		list, err := h.dp.ListSchemas(ctx, scope.DataPlaneID(ctx), r.URL.Query().Get("catalog_name"))
+		databricks.Reply(w, list, err, func(in []driver.Schema) listSchemasResponse {
+			return listSchemasResponse{Schemas: databricks.Views(in, schemaToView)}
+		})
 	default:
 		methodNotAllowed(w)
 	}
@@ -65,66 +90,9 @@ func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" || req.CatalogName == "" {
-		writeErr(w, http.StatusBadRequest, codeInvalidParam, "name and catalog_name are required")
-
-		return
-	}
-
-	full := req.CatalogName + "." + req.Name
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.catalogs[req.CatalogName]; !ok {
-		writeErr(w, http.StatusNotFound, codeNotFound, "catalog does not exist: "+req.CatalogName)
-
-		return
-	}
-
-	if _, ok := h.schemas[full]; ok {
-		writeErr(w, http.StatusConflict, codeAlreadyExists, "schema already exists: "+full)
-
-		return
-	}
-
-	s := &schema{Name: req.Name, CatalogName: req.CatalogName, Comment: req.Comment}
-	h.schemas[full] = s
-
-	writeJSON(w, schemaToView(s))
-}
-
-func (h *Handler) getSchema(w http.ResponseWriter, fullName string) {
-	h.mu.RLock()
-	s, ok := h.schemas[fullName]
-	h.mu.RUnlock()
-
-	if !ok {
-		writeErr(w, http.StatusNotFound, codeNotFound, "schema does not exist: "+fullName)
-
-		return
-	}
-
-	writeJSON(w, schemaToView(s))
-}
-
-func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request) {
-	catalogName := r.URL.Query().Get("catalog_name")
-
-	h.mu.RLock()
-
-	views := make([]schemaView, 0, len(h.schemas))
-
-	for _, s := range h.schemas {
-		if catalogName != "" && s.CatalogName != catalogName {
-			continue
-		}
-
-		views = append(views, schemaToView(s))
-	}
-	h.mu.RUnlock()
-
-	writeJSON(w, listSchemasResponse{Schemas: views})
+	ctx := r.Context()
+	s, err := h.dp.CreateSchema(ctx, scope.DataPlaneID(ctx), driver.SchemaConfig(req))
+	databricks.Reply(w, s, err, schemaToView)
 }
 
 func (h *Handler) updateSchema(w http.ResponseWriter, r *http.Request, fullName string) {
@@ -133,53 +101,15 @@ func (h *Handler) updateSchema(w http.ResponseWriter, r *http.Request, fullName 
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	s, ok := h.schemas[fullName]
-	if !ok {
-		writeErr(w, http.StatusNotFound, codeNotFound, "schema does not exist: "+fullName)
-
-		return
-	}
-
-	if req.Comment != "" {
-		s.Comment = req.Comment
-	}
-
-	if req.NewName != "" && req.NewName != s.Name {
-		delete(h.schemas, fullName)
-
-		s.Name = req.NewName
-		h.schemas[s.CatalogName+"."+s.Name] = s
-	}
-
-	writeJSON(w, schemaToView(s))
+	ctx := r.Context()
+	s, err := h.dp.UpdateSchema(ctx, scope.DataPlaneID(ctx), fullName, driver.SchemaUpdate(req))
+	databricks.Reply(w, s, err, schemaToView)
 }
 
-func (h *Handler) deleteSchema(w http.ResponseWriter, fullName string) {
-	h.mu.Lock()
-
-	_, ok := h.schemas[fullName]
-	if ok {
-		delete(h.schemas, fullName)
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		writeErr(w, http.StatusNotFound, codeNotFound, "schema does not exist: "+fullName)
-
-		return
-	}
-
-	writeJSON(w, struct{}{})
-}
-
-func schemaToView(s *schema) schemaView {
+func schemaToView(s *driver.Schema) schemaView {
 	return schemaView{
-		Name:        s.Name,
-		CatalogName: s.CatalogName,
-		FullName:    s.CatalogName + "." + s.Name,
-		Comment:     s.Comment,
+		Name: s.Name, CatalogName: s.CatalogName, FullName: s.FullName(), SchemaID: s.ID, MetastoreID: s.MetastoreID,
+		Comment: s.Comment, StorageRoot: s.StorageRoot, PredictiveOptimization: s.PredictiveOptimization,
+		Properties: s.Properties, AuditView: databricks.AuditView(s.Audit),
 	}
 }

@@ -46,9 +46,9 @@ type apiSnapshot struct {
 	GatewayResps    map[string]*driver.GatewayResponse     `json:"gatewayResponses,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. API Gateway holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. API Gateway holds
 // only control-plane definitions, no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := apigatewaySnapshot{}
 
 	if m.apis.Len() > 0 {
@@ -76,7 +76,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	m.snapshotRegionExt(&snap)
 	m.regionMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotRegionExt(snap *apigatewaySnapshot) {
@@ -159,9 +159,6 @@ func copyDayCounts(in map[string]int64) map[string]int64 {
 // snapshotAPI deep-copies one API's tree under its lock so the marshal that
 // follows never races a concurrent mutation.
 func snapshotAPI(ad *apiData) *apiSnapshot {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	as := &apiSnapshot{
 		API:         copyAPI(&ad.api),
 		Resources:   make(map[string]*driver.Resource, len(ad.resources)),
@@ -214,7 +211,7 @@ func snapshotAPI(ad *apiData) *apiSnapshot {
 }
 
 // snapshotAPIExt copies the per-API authorizers, models, validators and gateway
-// response overrides. ad.mu is held for reading.
+// response overrides.
 func snapshotAPIExt(as *apiSnapshot, ad *apiData) {
 	as.Authorizers = make(map[string]*driver.Authorizer, len(ad.authorizers))
 
@@ -247,9 +244,9 @@ func snapshotAPIExt(as *apiSnapshot, ad *apiData) {
 
 // Restore rebuilds the mock's state under the original identities: every REST
 // API id, resource id, deployment id and stage name is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apigatewaySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("apigateway: parse snapshot: %w", err)
 	}
 
@@ -309,8 +306,8 @@ func (m *Mock) restoreRegionExt(snap *apigatewaySnapshot) {
 	}
 }
 
-// restoreAPIExt restores the per-API extension stores. A snapshot written before
-// they existed has none, so the default models stay.
+// restoreAPIExt restores the per-API extension stores over the ones newAPIExt
+// made. The default models cannot be deleted, so the snapshot holds them too.
 func restoreAPIExt(ad *apiData, as *apiSnapshot) {
 	for id, az := range as.Authorizers {
 		ad.authorizers[id] = az
@@ -329,9 +326,8 @@ func restoreAPIExt(ad *apiData, as *apiSnapshot) {
 	}
 }
 
-// restoreAPI rebuilds an apiData from its exported snapshot form. A snapshot
-// written before deployments captured their own tree has none, so each such
-// deployment falls back to a copy of the restored live tree.
+// restoreAPI rebuilds an apiData from its exported snapshot form, each
+// deployment with the tree it captured.
 func restoreAPI(as *apiSnapshot) *apiData {
 	ad := &apiData{
 		api:         as.API,
@@ -358,12 +354,7 @@ func restoreAPI(as *apiSnapshot) *apiData {
 
 	for did, d := range as.Deployments {
 		ad.deployments[did] = d
-
-		if tree, ok := as.DeploymentTrees[did]; ok {
-			ad.trees[did] = tree
-		} else {
-			ad.trees[did] = copyTree(ad.resources)
-		}
+		ad.trees[did] = as.DeploymentTrees[did]
 	}
 
 	for name, s := range as.Stages {

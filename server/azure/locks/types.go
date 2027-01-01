@@ -1,6 +1,6 @@
 package locks
 
-import lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
+import "github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 
 // lockRequest is the ARM PUT body for a management lock. Only the properties
 // block is writable; the id/name/type are server-minted.
@@ -31,7 +31,7 @@ type listResponse struct {
 
 // toResponse projects a stored lock onto its ARM wire representation, minting
 // the id from the lock's own scope so it round-trips as addressed.
-func toResponse(l lockprov.Lock) lockResponse {
+func toResponse(l driver.Lock) lockResponse {
 	return lockResponse{
 		ID:   l.Scope + providerSegmentCanonical + l.Name,
 		Name: l.Name,

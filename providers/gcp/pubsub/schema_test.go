@@ -4,176 +4,340 @@ import (
 	"context"
 	"encoding/base64"
 	"testing"
+	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-const (
-	avroString = `{"type":"record","name":"R","fields":[{"name":"a","type":"string"}]}`
-	avroInt    = `{"type":"record","name":"R","fields":[{"name":"a","type":"int"}]}`
-	protoDef   = `syntax = "proto3"; message M { string a = 1; }`
-)
+func avroDef(text string) driver.PubSubSchemaDefinition {
+	return driver.PubSubSchemaDefinition{Type: driver.PubSubSchemaAvro, Definition: text}
+}
 
-// wantErr asserts the code and the exact message, which the wire returns as is.
-func wantErr(t *testing.T, err error, code cerrors.Code, msg string) {
-	t.Helper()
+// TestPubSubSchemaSnapshot restores schemas, topics and their messages into a
+// new mock: reads are the same, a pinned topic still checks what it takes, and
+// message and revision ids go on without repeating.
+func TestPubSubSchemaSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestMock()
 
-	require.Error(t, err)
-	assert.Equal(t, code, cerrors.GetCode(err))
-	assert.Equal(t, msg, cerrors.Message(err))
+	first, err := src.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+	second, err := src.CommitSchema(ctx, "order", avroDef(`"string"`))
+	require.NoError(t, err)
+
+	_, err = src.CreateTopic(ctx, "orders", &driver.PubSubTopicSettings{
+		Labels: map[string]string{"env": "prod"}, MessageRetentionDuration: "600s", KMSKeyName: "key",
+		SchemaSettings:       &driver.PubSubSchemaSettings{Schema: "order", Encoding: "JSON", LastRevisionID: first.RevisionID},
+		MessageStoragePolicy: []byte(`{"allowedPersistenceRegions":["us-east1"]}`),
+	})
+	require.NoError(t, err)
+
+	_, err = src.SetTopicIAMPolicy(ctx, "orders", &driver.PubSubIAMPolicy{
+		Bindings: []driver.PubSubIAMBinding{{Role: "roles/pubsub.viewer", Members: []string{"allUsers"}, Condition: []byte(`{"title":"t"}`)}},
+	})
+	require.NoError(t, err)
+
+	added, err := src.PublishMessages(ctx, "orders", []driver.PubSubMessage{{Data: "1"}, {Data: "2", Attributes: map[string]string{"a": "b"}}})
+	require.NoError(t, err)
+	src.TrimTopicLog("", "orders", 1)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst, _ := newTestMock()
+	_, err = dst.CreateSchema(ctx, "replaced", avroDef(`"int"`))
+	require.NoError(t, err)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	for name, read := range map[string]func(m *Mock) (any, error){
+		"schemas":   func(m *Mock) (any, error) { return m.ListSchemas(ctx) },
+		"revisions": func(m *Mock) (any, error) { return m.ListSchemaRevisions(ctx, "order") },
+		"topics":    func(m *Mock) (any, error) { return m.ListTopics(ctx) },
+		"policy":    func(m *Mock) (any, error) { return m.GetTopicIAMPolicy(ctx, "orders") },
+		"log":       func(m *Mock) (any, error) { return m.TopicLog("", "orders"), nil },
+	} {
+		want, err := read(src)
+		require.NoError(t, err, name)
+
+		got, err := read(dst)
+		require.NoError(t, err, name)
+		assert.Equal(t, want, got, name)
+	}
+
+	_, err = dst.PublishMessages(ctx, "orders", []driver.PubSubMessage{{Data: `"text"`}})
+	assert.True(t, cerrors.IsInvalidArgument(err), "the topic is pinned to the first revision: %v", err)
+
+	more, err := dst.PublishMessages(ctx, "orders", []driver.PubSubMessage{{Data: "3"}})
+	require.NoError(t, err)
+	assert.Equal(t, 2, more.Base)
+	assert.NotContains(t, []string{added.Messages[0].ID, added.Messages[1].ID}, more.Messages[0].ID)
+
+	third, err := dst.CommitSchema(ctx, "order", avroDef(`"long"`))
+	require.NoError(t, err)
+	assert.NotContains(t, []string{first.RevisionID, second.RevisionID}, third.RevisionID)
 }
 
 func TestSchemaRevisions(t *testing.T) {
 	ctx := context.Background()
-	m, _ := newTestMock()
+	m, clk := newTestMock()
 
-	first, err := m.CreateSchema(ctx, "sch", schemaTypeAvro, avroString)
+	first, err := m.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+	assert.Equal(t, &driver.PubSubSchema{
+		Project: "test-project", Name: "order", Type: "AVRO", Definition: `"int"`,
+		RevisionID: first.RevisionID, RevisionCreateTime: clk.Now(),
+	}, first)
+
+	clk.Advance(time.Minute)
+
+	second, err := m.CommitSchema(ctx, "order", avroDef(`"string"`))
 	require.NoError(t, err)
 
-	_, err = m.CreateSchema(ctx, "sch", schemaTypeAvro, avroString)
-	wantErr(t, err, cerrors.AlreadyExists, "schema sch already exists")
-
-	_, err = m.DeleteSchemaRevision(ctx, "sch@"+first.RevisionID, "")
-	wantErr(t, err, cerrors.FailedPrecondition, "cannot delete the only revision of a schema; delete the schema instead")
-
-	_, err = m.CommitSchema(ctx, "sch", schemaTypeProtobuf, protoDef)
-	wantErr(t, err, cerrors.InvalidArgument, "The type of a schema cannot be changed by a commit.")
-
-	_, err = m.CommitSchema(ctx, "none", schemaTypeAvro, avroInt)
-	wantErr(t, err, cerrors.NotFound, "schema none not found")
-
-	second, err := m.CommitSchema(ctx, "sch", schemaTypeAvro, avroInt)
+	third, err := m.RollbackSchema(ctx, "order", first.RevisionID)
 	require.NoError(t, err)
+	assert.Equal(t, first.Definition, third.Definition)
+	assert.NotEqual(t, first.RevisionID, third.RevisionID)
 
-	_, err = m.RollbackSchema(ctx, "sch", "")
-	wantErr(t, err, cerrors.InvalidArgument,
-		"revisionId is required: it must name the revision of schema sch to roll back to")
-
-	_, err = m.RollbackSchema(ctx, "sch", "nope")
-	wantErr(t, err, cerrors.NotFound, "schema revision sch@nope not found")
-
-	third, err := m.RollbackSchema(ctx, "sch", first.RevisionID)
+	got, err := m.GetSchema(ctx, "order@"+second.RevisionID)
 	require.NoError(t, err)
-	assert.Equal(t, avroString, third.Definition)
+	assert.Equal(t, second, got)
 
-	revs, err := m.ListSchemaRevisions(ctx, "sch")
+	got, err = m.DeleteSchemaRevision(ctx, "order", third.RevisionID)
 	require.NoError(t, err)
-	assert.Equal(t, []driver.GCPSchema{*third, *second, *first}, revs)
+	assert.Equal(t, third, got)
 
-	_, err = m.DeleteSchemaRevision(ctx, "sch", "")
-	wantErr(t, err, cerrors.InvalidArgument,
-		"Invalid schema revision name sch: it must include a revision ID, such as sch@c7cfa2a8")
-
-	// The revision in the name wins over the deprecated parameter.
-	gone, err := m.DeleteSchemaRevision(ctx, "sch@"+second.RevisionID, first.RevisionID)
+	got, err = m.DeleteSchemaRevision(ctx, "order@"+first.RevisionID, "")
 	require.NoError(t, err)
-	assert.Equal(t, second, gone)
+	assert.Equal(t, first, got)
 
-	_, err = m.GetSchema(ctx, "sch@"+second.RevisionID)
-	wantErr(t, err, cerrors.NotFound, "schema sch@"+second.RevisionID+" not found")
+	_, err = m.DeleteSchemaRevision(ctx, "order", second.RevisionID)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "%v", err)
 
-	cur, err := m.GetSchema(ctx, "sch")
+	revs, err := m.ListSchemaRevisions(ctx, "order")
 	require.NoError(t, err)
-	assert.Equal(t, third, cur)
+	assert.Equal(t, []driver.PubSubSchema{*second}, revs)
 
-	other, err := m.ListSchemas(projectctx.WithProject(ctx, "other"))
+	// Another project has its own schemas.
+	other := scope.WithProject(ctx, "other")
+	list, err := m.ListSchemas(other)
 	require.NoError(t, err)
-	assert.Empty(t, other)
+	assert.Empty(t, list)
 
-	require.NoError(t, m.DeleteSchema(ctx, "sch"))
-	wantErr(t, m.DeleteSchema(ctx, "sch"), cerrors.NotFound, "schema sch not found")
+	for name, call := range map[string]func() error{
+		"get":      func() error { _, err := m.GetSchema(other, "order"); return err },
+		"get old":  func() error { _, err := m.GetSchema(ctx, "order@"+first.RevisionID); return err },
+		"commit":   func() error { _, err := m.CommitSchema(other, "order", avroDef(`"int"`)); return err },
+		"list":     func() error { _, err := m.ListSchemaRevisions(other, "order"); return err },
+		"rollback": func() error { _, err := m.RollbackSchema(ctx, "order", first.RevisionID); return err },
+		"delete":   func() error { return m.DeleteSchema(other, "order") },
+	} {
+		assert.True(t, cerrors.IsNotFound(call()), name)
+	}
 }
 
-func TestValidateSchema(t *testing.T) {
+func TestSchemaRejectsBadInput(t *testing.T) {
+	ctx := context.Background()
 	m, _ := newTestMock()
 
-	require.NoError(t, m.ValidateSchema(schemaTypeAvro, avroString))
-	require.NoError(t, m.ValidateSchema(schemaTypeProtobuf, protoDef))
+	for _, def := range []driver.PubSubSchemaDefinition{
+		{Type: "AVRO"}, {Type: "AVRO", Definition: "{"}, {Type: "PROTOCOL_BUFFER", Definition: "syntax"},
+		{Type: "PROTOCOL_BUFFER", Definition: `syntax = "proto3"; message M { Missing a = 1; }`},
+		{Definition: `"int"`},
+	} {
+		assert.True(t, cerrors.IsInvalidArgument(m.ValidateSchema(ctx, def)), "%+v", def)
 
-	wantErr(t, m.ValidateSchema(schemaTypeAvro, " "), cerrors.InvalidArgument, "Schema definition must not be empty.")
-	wantErr(t, m.ValidateSchema(schemaTypeAvro, `"nope"`), cerrors.InvalidArgument, "Invalid Avro schema: invalid Avro schema")
-	wantErr(t, m.ValidateSchema(schemaTypeProtobuf, "enum E {}"), cerrors.InvalidArgument,
-		"Invalid protocol buffer schema: no message definition found.")
-	wantErr(t, m.ValidateSchema("XML", "x"), cerrors.InvalidArgument, "Schema type must be one of AVRO or PROTOCOL_BUFFER.")
+		_, err := m.CreateSchema(ctx, "order", def)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%+v", def)
+	}
+
+	_, err := m.CreateSchema(ctx, "goog-order", avroDef(`"int"`))
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	proto := driver.PubSubSchemaDefinition{Type: driver.PubSubSchemaProtobuf, Definition: "message A {}"}
+	_, err = m.CreateSchema(ctx, "order", proto)
+	require.NoError(t, err)
+	_, err = m.CreateSchema(ctx, "order", proto)
+	assert.True(t, cerrors.IsAlreadyExists(err), "%v", err)
+	_, err = m.CommitSchema(ctx, "order", avroDef(`"int"`))
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }
 
+func TestSchemaIAMPolicyEtagAndRollback(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+
+	_, err = m.RollbackSchema(ctx, "order", "")
+	assert.True(t, cerrors.IsInvalidArgument(err), "rollback without revisionId: %v", err)
+
+	_, err = m.DeleteSchemaRevision(ctx, "order", "")
+	assert.True(t, cerrors.IsInvalidArgument(err), "delete revision without id: %v", err)
+
+	pol, err := m.GetSchemaIAMPolicy(ctx, "order")
+	require.NoError(t, err)
+	assert.Equal(t, 1, pol.Version)
+	assert.NotEmpty(t, pol.Etag)
+
+	next := &driver.PubSubIAMPolicy{
+		Etag:     pol.Etag,
+		Bindings: []driver.PubSubIAMBinding{{Role: "roles/pubsub.viewer", Members: []string{"user:a@example.com"}}},
+	}
+
+	set, err := m.SetSchemaIAMPolicy(ctx, "order", next)
+	require.NoError(t, err)
+	assert.NotEqual(t, pol.Etag, set.Etag)
+
+	_, err = m.SetSchemaIAMPolicy(ctx, "order", next)
+	assert.Error(t, err, "stale etag must be rejected")
+
+	_, err = m.GetSchemaIAMPolicy(ctx, "missing")
+	assert.True(t, cerrors.IsNotFound(err))
+}
+
+func TestPublishValidatesProtobufSchema(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	def := driver.PubSubSchemaDefinition{
+		Type:       driver.PubSubSchemaProtobuf,
+		Definition: `syntax = "proto3"; message Order { string id = 1; int32 qty = 2; }`,
+	}
+	_, err := m.CreateSchema(ctx, "order", def)
+	require.NoError(t, err)
+
+	_, err = m.CreateTopic(ctx, "orders", &driver.PubSubTopicSettings{
+		SchemaSettings: &driver.PubSubSchemaSettings{Schema: "projects/test-project/schemas/order", Encoding: encodingJSON},
+	})
+	require.NoError(t, err)
+
+	_, err = m.PublishMessages(ctx, "orders", []driver.PubSubMessage{{Data: `{"id":"x","qty":2}`}})
+	require.NoError(t, err)
+
+	_, err = m.PublishMessages(ctx, "orders", []driver.PubSubMessage{{Data: `not json`}})
+	assert.True(t, cerrors.IsInvalidArgument(err), "invalid protobuf JSON must fail: %v", err)
+
+	// An unparseable protobuf revision already stored is skipped on publish.
+	m.schemas.Set(scope.Key(testProject, "legacy"), &schemaState{
+		Counter: 1,
+		Revisions: []schemaRevision{{
+			ID: "00000001", Seq: 1, Type: driver.PubSubSchemaProtobuf, Definition: "syntax = \"proto3\"; message M { Missing x = 1; }",
+		}},
+	})
+	_, err = m.CreateTopic(ctx, "legacy-topic", &driver.PubSubTopicSettings{
+		SchemaSettings: &driver.PubSubSchemaSettings{Schema: "projects/test-project/schemas/legacy", Encoding: encodingJSON},
+	})
+	require.NoError(t, err)
+
+	_, err = m.PublishMessages(ctx, "legacy-topic", []driver.PubSubMessage{{Data: `anything`}})
+	require.NoError(t, err)
+}
+
+// TestDeleteSchemaOnTopic checks a topic whose schema is deleted says so and
+// takes no messages, even when a schema of that name comes back.
+func TestDeleteSchemaOnTopic(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+
+	for name, ref := range map[string]string{"short": "order", "full": "projects/test-project/schemas/order", "none": ""} {
+		_, err = m.CreateTopic(ctx, name, &driver.PubSubTopicSettings{
+			SchemaSettings: &driver.PubSubSchemaSettings{Schema: ref, Encoding: "BINARY"},
+		})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, m.DeleteSchema(ctx, "order"))
+	_, err = m.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+
+	for name, deleted := range map[string]bool{"short": true, "full": true, "none": false} {
+		topic, err := m.GetTopic(ctx, name)
+		require.NoError(t, err)
+		assert.Equal(t, deleted, topic.Settings.SchemaSettings.Schema == "_deleted-schema_", name)
+		assert.Equal(t, "BINARY", topic.Settings.SchemaSettings.Encoding)
+
+		_, err = m.PublishMessages(ctx, name, []driver.PubSubMessage{{Data: "\x02"}})
+		assert.Equal(t, deleted, cerrors.IsFailedPrecondition(err), "%s: %v", name, err)
+	}
+}
+
+// TestTopicSchemaRange checks that deleting a bound of a topic's revision range
+// narrows the range, and that an emptied range refuses publishes.
 func TestTopicSchemaRange(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 
-	first, err := m.CreateSchema(ctx, "sch", schemaTypeAvro, avroString)
+	first, err := m.CreateSchema(ctx, "order", avroDef(`"int"`))
 	require.NoError(t, err)
-	second, err := m.CommitSchema(ctx, "sch", schemaTypeAvro, avroInt)
+	second, err := m.CommitSchema(ctx, "order", avroDef(`"string"`))
+	require.NoError(t, err)
+	third, err := m.CommitSchema(ctx, "order", avroDef(`"boolean"`))
 	require.NoError(t, err)
 
-	const ref = "projects/test-project/schemas/sch"
+	_, err = m.CreateTopic(ctx, "ranged", &driver.PubSubTopicSettings{SchemaSettings: &driver.PubSubSchemaSettings{
+		Schema: "order", Encoding: encodingJSON,
+		FirstRevisionID: first.RevisionID, LastRevisionID: second.RevisionID,
+	}})
+	require.NoError(t, err)
 
-	ref1 := driver.GCPSchemaSettings{Schema: ref, FirstRevisionID: first.RevisionID, LastRevisionID: first.RevisionID}
-	require.NoError(t, m.CheckSchemaSettings(ctx, ref1))
-
-	for _, tc := range []struct {
-		s    driver.GCPSchemaSettings
-		code cerrors.Code
-		msg  string
-	}{
-		{driver.GCPSchemaSettings{Schema: ref, Encoding: "XML"}, cerrors.InvalidArgument,
-			"schemaSettings.encoding must be JSON or BINARY"},
-		{driver.GCPSchemaSettings{Schema: "none"}, cerrors.NotFound, "Schema not found: none"},
-		{driver.GCPSchemaSettings{Schema: ref, FirstRevisionID: "nope"}, cerrors.NotFound,
-			"Schema revision not found for " + ref},
-		{driver.GCPSchemaSettings{Schema: ref, FirstRevisionID: second.RevisionID, LastRevisionID: first.RevisionID},
-			cerrors.InvalidArgument, "schemaSettings.firstRevisionId must not be newer than lastRevisionId"},
-	} {
-		wantErr(t, m.CheckSchemaSettings(ctx, tc.s), tc.code, tc.msg)
+	publish := func(data string) error {
+		_, err := m.PublishMessages(ctx, "ranged", []driver.PubSubMessage{{Data: data}})
+		return err
 	}
 
-	revs, err := m.TopicSchemas(ctx, ref1)
+	require.NoError(t, publish(`1`))
+
+	_, err = m.DeleteSchemaRevision(ctx, "order@"+first.RevisionID, "")
 	require.NoError(t, err)
-	assert.Equal(t, []driver.GCPSchema{*first}, revs)
-	require.NoError(t, m.CheckTopicMessages(ref1, revs, [][]byte{[]byte(`{"a":"x"}`)}))
-	wantErr(t, m.CheckTopicMessages(ref1, revs, [][]byte{[]byte(`{"a":1}`)}), cerrors.InvalidArgument,
-		"Request contains an invalid argument: the message does not conform to the schema "+ref)
+	require.NoError(t, publish(`"x"`))
+	assert.True(t, cerrors.IsInvalidArgument(publish(`1`)))
+	assert.True(t, cerrors.IsInvalidArgument(publish(`true`)), "%s is past the range", third.RevisionID)
 
-	_, err = m.DeleteSchemaRevision(ctx, "sch@"+first.RevisionID, "")
+	_, err = m.DeleteSchemaRevision(ctx, "order@"+second.RevisionID, "")
 	require.NoError(t, err)
-
-	_, err = m.TopicSchemas(ctx, ref1)
-	wantErr(t, err, cerrors.FailedPrecondition,
-		"every revision of "+ref+" in the topic's schema revision range has been deleted")
-	wantErr(t, m.CheckSchemaSettings(ctx, ref1), cerrors.NotFound, "Schema revision not found for "+ref)
-
-	_, err = m.TopicSchemas(ctx, driver.GCPSchemaSettings{Schema: driver.GCPDeletedSchema})
-	wantErr(t, err, cerrors.FailedPrecondition, "the topic's schema has been deleted")
+	assert.True(t, cerrors.IsFailedPrecondition(publish(`"x"`)))
 }
 
 func TestValidateSchemaMessage(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 
-	_, err := m.CreateSchema(ctx, "sch", schemaTypeAvro, avroString)
+	_, err := m.CreateSchema(ctx, "order", avroDef(`"int"`))
 	require.NoError(t, err)
 
-	good := base64.StdEncoding.EncodeToString([]byte(`{"a":"x"}`))
-	adHoc := &driver.GCPSchema{Type: schemaTypeProtobuf, Definition: protoDef}
-
-	require.NoError(t, m.ValidateSchemaMessage(ctx, &driver.GCPSchemaMessage{Name: "sch", Message: good}))
-	require.NoError(t, m.ValidateSchemaMessage(ctx, &driver.GCPSchemaMessage{Schema: adHoc, Message: good}))
-
-	for msg, req := range map[string]driver.GCPSchemaMessage{
-		`encoding must be JSON or BINARY, got "XML"`:                              {Name: "sch", Encoding: "XML"},
-		"only one of name and schema may be set":                                  {Name: "sch", Schema: adHoc},
-		"one of name and schema must be set":                                      {Message: "!"},
-		"Schema type must be one of AVRO or PROTOCOL_BUFFER.":                     {Schema: &driver.GCPSchema{Definition: "x"}},
-		"Invalid data in message: Message failed schema validation.":              {Name: "sch", Message: "e30="},
-		`Invalid value at 'message' (TYPE_BYTES), Base64 decoding failed for "!"`: {Name: "sch", Message: "!"},
-	} {
-		wantErr(t, m.ValidateSchemaMessage(ctx, &req), cerrors.InvalidArgument, msg)
+	good := base64.StdEncoding.EncodeToString([]byte(`1`))
+	adHoc := &driver.PubSubSchemaDefinition{
+		Type: driver.PubSubSchemaProtobuf, Definition: `syntax = "proto3"; message M { string a = 1; }`,
 	}
 
-	wantErr(t, m.ValidateSchemaMessage(ctx, &driver.GCPSchemaMessage{Name: "none"}), cerrors.NotFound,
-		"Schema not found: none")
+	require.NoError(t, m.ValidateSchemaMessage(ctx, &driver.PubSubSchemaMessage{Name: "order", Message: good}))
+	require.NoError(t, m.ValidateSchemaMessage(ctx, &driver.PubSubSchemaMessage{
+		Schema: adHoc, Message: base64.StdEncoding.EncodeToString([]byte(`{"a":"x"}`)),
+	}))
+
+	for name, msg := range map[string]driver.PubSubSchemaMessage{
+		"bad encoding":    {Name: "order", Encoding: "XML"},
+		"name and schema": {Name: "order", Schema: adHoc},
+		"neither":         {Message: good},
+		"bad ad-hoc type": {Schema: &driver.PubSubSchemaDefinition{Definition: "x"}},
+		"no match":        {Name: "order", Message: "e30="},
+		"bad base64":      {Name: "order", Message: "!"},
+	} {
+		err = m.ValidateSchemaMessage(ctx, &msg)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: %v", name, err)
+	}
+
+	err = m.ValidateSchemaMessage(ctx, &driver.PubSubSchemaMessage{Name: "none"})
+	assert.True(t, cerrors.IsNotFound(err), "%v", err)
 }

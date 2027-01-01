@@ -1,7 +1,6 @@
 package loadbalancer
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -11,23 +10,23 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Reserved tag keys for the forwarding-rule fields added on top of the base set
 // in operations.go, plus the generation counters behind the fingerprints.
 const (
 	frAllPortsTag          = "cloudemu:gcpFrAllPorts"
-	frPortsTag             = "cloudemu:gcpFrPorts"
+	frPortsTag             = lbdriver.GCPRulePortsTag
 	frLabelsTag            = "cloudemu:gcpFrLabels"
 	frIPVersionTag         = "cloudemu:gcpFrIPVersion"
-	frNetworkTierTag       = "cloudemu:gcpFrNetworkTier"
+	frNetworkTierTag       = lbdriver.GCPRuleNetworkTierTag
 	frAllowGlobalAccessTag = "cloudemu:gcpFrAllowGlobalAccess"
 	frMirroringTag         = "cloudemu:gcpFrIsMirroringCollector"
 	frGenerationTag        = "cloudemu:gcpFrGeneration"
-	bsGenerationTag        = "cloudemu:gcpBsGeneration"
+	bsGenerationTag        = lbdriver.GCPServiceGenerationTag
 )
 
 const (
@@ -35,9 +34,6 @@ const (
 	// emptyLabelFingerprint is the labelFingerprint real GCP returns for a
 	// resource with no labels.
 	emptyLabelFingerprint = "42WmSpB8rSM="
-	// maxForwardingRulePorts is the API limit on ports[].
-	maxForwardingRulePorts = 5
-	defaultNetworkTier     = "PREMIUM"
 )
 
 // setLabelsRequest is the forwardingRules.setLabels body.
@@ -53,21 +49,6 @@ type forwardingRulePatchRequest struct {
 	NetworkTier       string `json:"networkTier,omitempty"`
 	AllowGlobalAccess *bool  `json:"allowGlobalAccess,omitempty"`
 	Fingerprint       string `json:"fingerprint,omitempty"`
-}
-
-// validateForwardingRulePorts rejects the port combinations real GCP rejects.
-func validateForwardingRulePorts(req *forwardingRuleRequest) error {
-	if req.AllPorts != nil && *req.AllPorts && (req.PortRange != "" || len(req.Ports) > 0) {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.allPorts': 'true'. portRange and ports cannot be used with allPorts.")
-	}
-
-	if len(req.Ports) > maxForwardingRulePorts {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.ports': too many ports, at most 5 are allowed.")
-	}
-
-	return nil
 }
 
 // mergeForwardingRuleExtraTags stores the optional insert fields that have no
@@ -117,7 +98,7 @@ func applyForwardingRuleExtras(out *forwardingRuleResponse, lb *lbdriver.LBInfo,
 	decodeJSONTag(lb.Tags, frPortsTag, &out.Ports)
 	decodeJSONTag(lb.Tags, frLabelsTag, &out.Labels)
 	out.IPVersion = lb.Tags[frIPVersionTag]
-	out.NetworkTier = tagOrDefault(lb.Tags, frNetworkTierTag, defaultNetworkTier)
+	out.NetworkTier = lb.Tags[frNetworkTierTag]
 	out.LabelFingerprint = labelFingerprint(out.Labels)
 	out.Fingerprint = generationFingerprint(lb.Name, lb.Tags, frGenerationTag)
 }
@@ -166,28 +147,12 @@ func labelFingerprint(labels map[string]string) string {
 	return base64.StdEncoding.EncodeToString(b[:])
 }
 
-// generationOf reads a generation counter tag, treating absent or malformed as 0.
-func generationOf(tags map[string]string, key string) int {
-	n, err := strconv.Atoi(tags[key])
-	if err != nil {
-		return 0
-	}
-
-	return n
-}
-
-// bumpGeneration advances the generation counter so the next fingerprint differs.
-func bumpGeneration(tags map[string]string, key string) {
-	tags[key] = strconv.Itoa(generationOf(tags, key) + 1)
-}
-
 // generationFingerprint changes on every mutation. driverName is the
 // scope-qualified store key, so a global and a regional resource of the same
-// name never share a fingerprint. Global keys are the plain name, and
-// generation 0 hashes the key alone, so global records written before the
-// counter existed read the same.
+// name never share a fingerprint. Generation 0, a record never mutated, hashes
+// the key alone.
 func generationFingerprint(driverName string, tags map[string]string, key string) string {
-	gen := generationOf(tags, key)
+	gen := lbdriver.GCPGeneration(tags, key)
 	if gen == 0 {
 		return fingerprintOf(driverName)
 	}
@@ -197,11 +162,11 @@ func generationFingerprint(driverName string, tags map[string]string, key string
 
 // writeConditionNotMet answers a stale fingerprint with GCP's 412.
 func writeConditionNotMet(w http.ResponseWriter, msg string) {
-	gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", msg)
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet, msg))
 }
 
 // errStaleFingerprint marks a mutate closure that rejected a stale fingerprint.
-var errStaleFingerprint = cerrors.New(cerrors.FailedPrecondition, "stale fingerprint")
+var errStaleFingerprint = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet, "stale fingerprint")
 
 // setForwardingRuleLabels serves forwardingRules.setLabels (global and regional).
 // Labels are replaced, not merged, and a non-empty labelFingerprint must match
@@ -214,14 +179,13 @@ func (h *Handler) setForwardingRuleLabels(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, actionSetLabels,
-		"Labels fingerprint either invalid or resource labels have changed",
+	h.mutateForwardingRule(w, r, rp, "Labels fingerprint either invalid or resource labels have changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			var cur map[string]string
 
 			decodeJSONTag(lb.Tags, frLabelsTag, &cur)
 
-			if req.LabelFingerprint != "" && !providerlb.SameFingerprint(req.LabelFingerprint, labelFingerprint(cur)) {
+			if req.LabelFingerprint != "" && !lbdriver.SameGCPFingerprint(req.LabelFingerprint, labelFingerprint(cur)) {
 				return false, errStaleFingerprint
 			}
 
@@ -246,10 +210,9 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, "patch",
-		"Fingerprint either invalid or resource has changed",
+	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
-			if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
+			if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
 				return false, errStaleFingerprint
 			}
 
@@ -283,39 +246,15 @@ func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if req.Target == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'target' not specified")
-		return
-	}
-
-	if err := h.validateNewTarget(r.Context(), rp, req.Target); err != nil {
+	if err := h.gce.CheckGCPRuleTarget(r.Context(), scopeKeyOf(rp), rp.ResourceName, req.Target); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, actionSetTarget, "Fingerprint either invalid or resource has changed",
+	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
 		})
-}
-
-// validateNewTarget requires the new target of setTarget to exist and to be of
-// the same type as the rule's current one.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateNewTarget(ctx context.Context, rp gcprest.ResourcePath, target string) error {
-	lb, err := h.findLBByName(ctx, rp, rp.ResourceName)
-	if err != nil {
-		return err
-	}
-
-	collection := targetCollectionFor(target)
-	if collection == "" || collection != targetCollectionFor(lb.Tags[frTargetTag]) {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'target.target': '%s'. The new target must be of the same type as the old target.", target)
-	}
-
-	return h.validateForwardingRuleTarget(ctx, rp, &forwardingRuleRequest{Target: target})
 }
 
 // setTagIfChanged stores value under key and reports whether it differed.
@@ -336,11 +275,11 @@ func setTagIfChanged(tags map[string]string, key, value string) bool {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	opType, staleMsg string, mutate func(*lbdriver.LBInfo) (bool, error),
+	staleMsg string, mutate func(*lbdriver.LBInfo) (bool, error),
 ) {
 	patcher, ok := h.lb.(lbdriver.GCPForwardingRulePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch forwarding rules")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch forwarding rules"))
 		return
 	}
 
@@ -351,7 +290,7 @@ func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, r
 		}
 
 		if changed {
-			bumpGeneration(lb.Tags, frGenerationTag)
+			lbdriver.BumpGCPGeneration(lb.Tags, frGenerationTag)
 		}
 
 		return nil
@@ -371,8 +310,5 @@ func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

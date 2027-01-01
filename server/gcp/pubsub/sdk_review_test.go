@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -108,7 +110,7 @@ func TestSDKPubSubDeadLetterForwardedOnFailure(t *testing.T) {
 
 				select {
 				case <-pushed:
-				default:
+				case <-time.After(5 * time.Second):
 					t.Fatal("dead letter was not pushed on the final nack")
 				}
 			} else {
@@ -308,7 +310,7 @@ func TestSDKPubSubAvroLargeValidBinary(t *testing.T) {
 // The serve scheduler's Tick forwards a lapsed last attempt with no pull.
 func TestSDKPubSubDeadLetterTick(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 
@@ -336,14 +338,20 @@ func TestSDKPubSubDeadLetterTick(t *testing.T) {
 
 	wantData(t, svc, retSub, "poison")
 
-	if cloud.PubSub.Tick(clock.Now()) {
+	if cloud.PubSub.Tick(context.Background(), clock.Now()) {
 		t.Fatal("tick reported a change before the deadline")
 	}
 
 	clock.Advance(11 * time.Second)
 
-	if !cloud.PubSub.Tick(clock.Now()) || len(pushed) != 1 {
+	if !cloud.PubSub.Tick(context.Background(), clock.Now()) {
 		t.Fatal("tick did not forward the lapsed message")
+	}
+
+	select {
+	case <-pushed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the forwarded message was not pushed")
 	}
 }
 
@@ -356,7 +364,8 @@ func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
 		topic = "projects/p-a/topics/ranged"
 	)
 
-	svc, backend := newScopedBackend(t)
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p-a", "p-b"))
+	svc := sdkServiceFor(t, cloud)
 
 	commit := func(def string) string {
 		rev, err := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
@@ -407,12 +416,12 @@ func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
 	remove(last)
 	commit(`"string"`)
 
-	state, err := backend.Snapshot(context.Background(), false)
+	state, err := snapshottest.Take(context.Background(), cloud.PubSub, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	if err = backend.Restore(context.Background(), state); err != nil {
+	if err = cloud.PubSub.Restore(context.Background(), state); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 

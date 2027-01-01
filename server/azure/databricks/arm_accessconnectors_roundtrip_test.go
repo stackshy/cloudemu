@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const accessConnectorType = "Microsoft.Databricks/accessConnectors"
@@ -15,7 +17,7 @@ func newAccessConnectorsClient(t *testing.T) *armdatabricks.AccessConnectorsClie
 
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewAccessConnectorsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewAccessConnectorsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

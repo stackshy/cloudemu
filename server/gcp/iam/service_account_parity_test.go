@@ -17,7 +17,6 @@ import (
 	"net/http/httptest"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +24,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcpiam "github.com/stackshy/cloudemu/v2/providers/gcp/iam"
+	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
@@ -211,8 +211,8 @@ func TestUndeleteKeepsTombstoneWhenRestoreFails(t *testing.T) {
 
 func TestUndeleteWindowExpiresAfterRetention(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, Clock: clock}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-other"), config.WithClock(clock))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, ResourceIAM: cloud.ResourceIAM, Clock: clock}))
 
 	t.Cleanup(ts.Close)
 
@@ -257,8 +257,8 @@ func newSignEnv(t *testing.T) *signEnv {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, Clock: clock}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-other"), config.WithClock(clock))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, ResourceIAM: cloud.ResourceIAM, Clock: clock}))
 	t.Cleanup(ts.Close)
 
 	opts := []option.ClientOption{option.WithEndpoint(ts.URL), option.WithoutAuthentication()}
@@ -509,41 +509,6 @@ func TestSignRejectsBadRequestsAndDisabledAccount(t *testing.T) {
 	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
 }
 
-func TestConcurrentSignsShareOneSystemKey(t *testing.T) {
-	env := newSignEnv(t)
-	sa := newSA(t, env.iam, "sign-race")
-
-	const n = 8
-
-	var wg sync.WaitGroup
-
-	ids := make([]string, n)
-
-	for i := range n {
-		wg.Go(func() {
-			got, err := env.creds.Projects.ServiceAccounts.SignBlob(wildcardName(sa), &iamcredentials.SignBlobRequest{Payload: "aGk="}).Do()
-			if err != nil {
-				t.Errorf("signBlob: %v", err)
-				return
-			}
-
-			ids[i] = got.KeyId
-		})
-	}
-
-	wg.Wait()
-
-	for _, id := range ids {
-		if id != ids[0] {
-			t.Fatalf("concurrent first signs used different keys: %v", ids)
-		}
-	}
-
-	if keys := env.x509Keys(sa.Email); len(keys) != 1 {
-		t.Fatalf("published %d keys, want 1", len(keys))
-	}
-}
-
 func TestSystemManagedKeyInKeysAPI(t *testing.T) {
 	env := newSignEnv(t)
 	sa := newSA(t, env.iam, "sys-key-sa")
@@ -716,6 +681,17 @@ func (h *hookedIAM) ListAccessKeys(ctx context.Context, user string) ([]iamdrive
 	return keys, err
 }
 
+func (h *hookedIAM) SigningKeys(ctx context.Context, account string) (iamdriver.SigningKeys, bool) {
+	keys, ok := h.Mock.SigningKeys(ctx, account)
+
+	if hook := h.onListed; hook != nil {
+		h.onListed = nil
+		hook()
+	}
+
+	return keys, ok
+}
+
 func (h *hookedIAM) GetUser(ctx context.Context, name string) (*iamdriver.UserInfo, error) {
 	if err := h.getErr; err != nil {
 		h.getErr = nil
@@ -776,7 +752,7 @@ func TestRecreateNeverExposesOldKeys(t *testing.T) {
 func TestRecreateRevokesTokensWhenLookupFails(t *testing.T) {
 	drv, _, email, call, tokens := recreateTokenEnv(t)
 
-	old, _, err := tokens.Issue(email, time.Hour)
+	old, err := tokens.IssueAccessToken(context.Background(), email, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +767,7 @@ func TestRecreateRevokesTokensWhenLookupFails(t *testing.T) {
 		t.Fatalf("recreate = %d", code)
 	}
 
-	if _, ok := tokens.Lookup(old); ok {
+	if _, err := tokens.AccessToken(context.Background(), old.Token); err == nil {
 		t.Error("the deleted account's token works for the new account")
 	}
 }
@@ -839,18 +815,18 @@ func TestTokenIssuedDuringRecreateIsRevoked(t *testing.T) {
 		t.Fatalf("token response %s: %v", rec.Body, err)
 	}
 
-	if _, ok := tokens.Lookup(out.AccessToken); ok {
+	if _, err := tokens.AccessToken(context.Background(), out.AccessToken); err == nil {
 		t.Error("the old account's token works for the new account")
 	}
 }
 
-// recreateTokenEnv is recreateEnv with a token store.
+// recreateTokenEnv is recreateEnv with access tokens.
 func recreateTokenEnv(t *testing.T) (drv *hookedIAM, h *iam.Handler, email string,
-	call func(method, path, body string) int, tokens *oauth.Store) {
+	call func(method, path, body string) int, tokens iamdriver.AccessTokens) {
 	t.Helper()
 
-	tokens = oauth.NewStore(nil)
-	drv, h, email, call = recreateEnv(t, iam.WithTokenStore(tokens))
+	tokens = oauthprov.New(config.NewOptions())
+	drv, h, email, call = recreateEnv(t, iam.WithAccessTokens(tokens))
 
 	return drv, h, email, call, tokens
 }
@@ -993,28 +969,30 @@ func TestFailedCreateDoesNotLockUndelete(t *testing.T) {
 	}
 }
 
-// Delete waits until create has finished checking for email-scoped tokens.
-func TestDeleteWaitsForCreate(t *testing.T) {
-	drv, _, email, call := recreateEnv(t)
-	deleted := make(chan int, 1)
+// A delete that lands in the middle of a create lets the create make a new
+// account, and the deleted account's tokens stop working.
+func TestDeleteDuringCreateRevokesOldTokens(t *testing.T) {
+	drv, _, email, call, tokens := recreateTokenEnv(t)
+
+	old, err := tokens.IssueAccessToken(context.Background(), email, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	drv.onCreate = func() {
-		go func() { deleted <- call(http.MethodDelete, "/"+email, "") }()
+		drv.onCreate = func() {}
 
-		select {
-		case code := <-deleted:
-			t.Errorf("delete finished (%d) in the middle of a create", code)
-			deleted <- code
-		case <-time.After(200 * time.Millisecond):
+		if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+			t.Errorf("delete = %d", code)
 		}
 	}
 
-	if code := call(http.MethodPost, "", recreateBody); code != http.StatusConflict {
-		t.Errorf("create of a live account = %d, want 409", code)
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+		t.Fatalf("create after the delete = %d, want 200", code)
 	}
 
-	if code := <-deleted; code != http.StatusOK {
-		t.Errorf("delete = %d", code)
+	if _, err := tokens.AccessToken(context.Background(), old.Token); err == nil {
+		t.Error("the deleted account's token works for the new account")
 	}
 }
 

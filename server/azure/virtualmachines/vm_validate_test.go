@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	validNIC     = `{"networkInterfaces":[{"id":"/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/n"}]}`
+	validNICID   = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/n"
+	validNIC     = `{"networkInterfaces":[{"id":"` + validNICID + `"}]}`
 	validImage   = `{"imageReference":{"publisher":"Canonical","offer":"o","sku":"s","version":"latest"},"osDisk":{"createOption":"FromImage"}}`
 	validOSProf  = `{"computerName":"vm","adminUsername":"u"}`
 	validVMSize  = `{"vmSize":"Standard_D2s_v3"}`
@@ -25,6 +26,7 @@ func putVMBody(t *testing.T, name, props string) (int, string) {
 	t.Helper()
 
 	ts := newAzureTestServer(t)
+	putNIC(t, ts, validNICID)
 
 	req, _ := http.NewRequest(http.MethodPut, ts.URL+armBasePath(name)+apiVersion,
 		strings.NewReader(`{"location":"eastus","properties":`+props+`}`))
@@ -94,6 +96,7 @@ func TestVMPutValidation(t *testing.T) {
 // each accepted shape and expects the re-PUT to be accepted.
 func TestVMGetPutRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "n-attach", "n-image-id")
 	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines, Disks: cloudP.VirtualMachines,
 	}))
@@ -118,6 +121,9 @@ func TestVMGetPutRoundTrip(t *testing.T) {
 	}
 
 	for name, props := range bodies {
+		// An interface attaches to one VM.
+		props = strings.Replace(props, validNICID, validNICID+"-"+name, 1)
+
 		do := func(method, body string) (int, map[string]any) {
 			req, _ := http.NewRequest(method, ts.URL+armBasePath(name)+apiVersion, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")

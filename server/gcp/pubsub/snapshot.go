@@ -4,12 +4,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-// ---------- Snapshots ----------
-
-func (h *Handler) serveSnapshot(w http.ResponseWriter, r *http.Request, project, name, action string) {
+func (h *Handler) serveSnapshot(w http.ResponseWriter, r *http.Request, name, action string) {
 	if action != "" {
 		h.serveIam(w, r, resSnapshots, name, action)
 		return
@@ -17,81 +16,17 @@ func (h *Handler) serveSnapshot(w http.ResponseWriter, r *http.Request, project,
 
 	switch r.Method {
 	case http.MethodPut:
-		h.createSnapshot(w, r, project, name)
+		h.createSnapshot(w, r, name)
 	case http.MethodGet:
-		h.getSnapshot(w, r, name)
+		snap, err := h.ps.GetSnapshot(r.Context(), name)
+		writeSnapshot(w, snap, err)
 	case http.MethodPatch:
 		h.patchSnapshot(w, r, name)
 	case http.MethodDelete:
-		h.deleteSnapshot(w, r, name)
+		writeEmpty(w, h.ps.DeleteSnapshot(r.Context(), name))
 	default:
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 	}
-}
-
-func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project, name string) {
-	var body createSnapshotRequest
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	if rejectBadID(w, "snapshot", name) {
-		return
-	}
-
-	snap, err := h.captureSnapshot(r, project, name, &body)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, snapshotJSON(snap))
-}
-
-// captureSnapshot hands the subscription's cursor to the backend, with no
-// delivery or ack in between.
-func (h *Handler) captureSnapshot(
-	r *http.Request, project, name string, body *createSnapshotRequest,
-) (*mqdriver.GCPSnapshot, error) {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return nil, err
-	}
-
-	cfg := mqdriver.GCPSnapshotConfig{Name: name, Subscription: body.Subscription, Labels: body.Labels}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if sub, ok := h.subs[h.refKeyIn(project, body.Subscription)]; ok {
-		cursor := sub.cursor()
-		cursor.OldestUnacked = h.oldestUnackedAge(sub, h.now())
-		cfg.Cursor = &cursor
-	}
-
-	return x.CreateSnapshot(r.Context(), &cfg)
-}
-
-// cursor is the subscription's position in its topic's log. The caller holds
-// h.mu for as long as it uses the result.
-func (s *subState) cursor() mqdriver.GCPCursor {
-	return mqdriver.GCPCursor{Topic: topicRef(s.topic), End: s.end, Acked: s.acked}
-}
-
-func (h *Handler) getSnapshot(w http.ResponseWriter, r *http.Request, name string) {
-	x, err := h.gcpExtras()
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	snap, err := x.GetSnapshot(r.Context(), name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, snapshotJSON(snap))
 }
 
 func (h *Handler) patchSnapshot(w http.ResponseWriter, r *http.Request, name string) {
@@ -100,62 +35,40 @@ func (h *Handler) patchSnapshot(w http.ResponseWriter, r *http.Request, name str
 		return
 	}
 
-	x, err := h.gcpExtras()
-	if err != nil {
-		writeErr(w, err)
-		return
+	in := &mqdriver.PubSubSnapshot{Labels: req.Snapshot.Labels}
+	if req.Snapshot.ExpireTime != "" {
+		t, err := time.Parse(time.RFC3339Nano, req.Snapshot.ExpireTime)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+				"invalid snapshot.expireTime: it must be an RFC 3339 timestamp")
+			return
+		}
+
+		in.ExpireTime = t
 	}
 
-	masks, err := h.maskFromRequest(r, req.UpdateMask, "Snapshot")
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	snap, err := x.UpdateSnapshot(r.Context(), name, &mqdriver.GCPSnapshotUpdate{
-		Fields: masks, Labels: req.Snapshot.Labels, ExpireTime: req.Snapshot.ExpireTime,
-	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, snapshotJSON(snap))
+	snap, err := h.ps.UpdateSnapshot(r.Context(), name, in, maskFromRequest(r, req.UpdateMask))
+	writeSnapshot(w, snap, err)
 }
 
-func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request, name string) {
-	x, err := h.gcpExtras()
-	if err == nil {
-		err = x.DeleteSnapshot(r.Context(), name)
-	}
-
-	if err != nil {
-		writeErr(w, err)
+func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, name string) {
+	var body createSnapshotRequest
+	if !decodeJSON(w, r, &body) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{})
+	snap, err := h.ps.CreateSnapshot(r.Context(), name, body.Subscription, body.Labels)
+	writeSnapshot(w, snap, err)
 }
 
 func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request) {
-	x, err := h.gcpExtras()
+	snaps, err := h.ps.ListSnapshots(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	snaps, err := x.ListSnapshots(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	items := make([]snapshot, 0, len(snaps))
-	for i := range snaps {
-		items = append(items, snapshotJSON(&snaps[i]))
-	}
-
-	page, ok := pageOf(w, r, items)
+	page, ok := listPage(w, r, snaps, toSnapshot, func(s *snapshot) string { return s.Name })
 	if !ok {
 		return
 	}
@@ -163,21 +76,15 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, listSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
-func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, project, topicShort string) {
-	if _, err := h.findQueueByName(r, topicShort); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	x, err := h.gcpExtras()
+func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, topicShort string) {
+	snaps, err := h.ps.ListTopicSnapshots(r.Context(), topicShort)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	snaps, err := x.ListTopicSnapshots(topicRef(h.keyFor(project, topicShort)))
-	if err != nil {
-		writeErr(w, err)
+	sz, ok := pageSizeOrErr(w, r)
+	if !ok {
 		return
 	}
 
@@ -186,107 +93,26 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, pro
 		names = append(names, snapshotName(snaps[i].Project, snaps[i].Name))
 	}
 
-	page, ok := pageOf(w, r, names)
-	if !ok {
+	page, err := pagination.KeyedPage(names, func(n string) []string { return []string{n} }, pagination.Ascending,
+		r.URL.Query().Get("pageToken"), sz)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
 		return
 	}
 
 	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
-// seek rewinds a subscription's ack cursor to a snapshot or a timestamp.
-func (h *Handler) seek(w http.ResponseWriter, r *http.Request, name string) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-		return
-	}
-
-	var req seekRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	if err := h.applySeek(r, name, req); err != nil {
+func writeSnapshot(w http.ResponseWriter, snap *mqdriver.PubSubSnapshot, err error) {
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{})
+	writeJSON(w, http.StatusOK, toSnapshot(snap))
 }
 
-// applySeek moves the subscription's ack cursor to where the backend resolves
-// the seek to.
-func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) error {
-	seek := mqdriver.GCPSeek{Subscription: name, Time: req.Time, Snapshot: req.Snapshot}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	sub, ok := h.subs[h.key(r, name)]
-	if ok {
-		cursor := sub.cursor()
-		seek.Cursor = &cursor
-	}
-
-	target, err := h.resolveSeek(r, &seek)
-	if err != nil {
-		return err
-	}
-
-	if target.Acked != nil {
-		sub.acked = target.Acked
-	} else {
-		h.seekToTime(sub, target.Time)
-	}
-
-	sub.outstanding = make(map[string]*lease)
-	sub.notBefore = make(map[int]time.Time)
-	// A seek restarts delivery attempt counting.
-	sub.deliveryAttempts = make(map[int]int)
-
-	return nil
-}
-
-// resolveSeek asks the backend for the target of a seek. Only a seek to a
-// snapshot needs one with snapshots.
-func (h *Handler) resolveSeek(r *http.Request, seek *mqdriver.GCPSeek) (*mqdriver.GCPSeekTarget, error) {
-	target, err := h.rules().ResolveSeekTime(seek)
-	if err != nil || target != nil {
-		return target, err
-	}
-
-	x, err := h.gcpExtras()
-	if err != nil {
-		return nil, err
-	}
-
-	return x.ResolveSeek(r.Context(), seek)
-}
-
-// seekToTime acks everything published before t and makes retained messages
-// published from t on unacked again. Acked messages that were not retained stay
-// acked. The caller holds h.mu.
-func (h *Handler) seekToTime(sub *subState, t time.Time) {
-	ts, ok := h.topics[sub.topic]
-	if !ok {
-		return
-	}
-
-	now := h.now()
-
-	for i := ts.base; i < ts.end(); i++ {
-		published := ts.at(i).publishTime
-
-		switch {
-		case published.Before(t):
-			sub.acked[i] = true
-		case sub.replayable(ts, i, now.Sub(published)):
-			delete(sub.acked, i)
-		}
-	}
-}
-
-func snapshotJSON(snap *mqdriver.GCPSnapshot) snapshot {
+func toSnapshot(snap *mqdriver.PubSubSnapshot) snapshot {
 	return snapshot{
 		Name:       snapshotName(snap.Project, snap.Name),
 		Topic:      snap.Topic,

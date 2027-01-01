@@ -1,0 +1,132 @@
+== get a missing machine
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachine ghost not found"}}
+== an extension of a missing machine
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachine ghost not found"}}
+== setup create a machine
+201
+== create an extension without a location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm/extensions/e","name":"e","type":"Microsoft.Compute/virtualMachines/extensions","location":"westus","properties":{"provisioningState":"Succeeded","publisher":"p","type":"t"}}
+== create an extension with a location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm/extensions/f","name":"f","type":"Microsoft.Compute/virtualMachines/extensions","location":"northeurope","properties":{"provisioningState":"Succeeded","publisher":"p","type":"t"}}
+== change an extension
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm/extensions/f","name":"f","type":"Microsoft.Compute/virtualMachines/extensions","location":"northeurope","tags":{"a":"b"},"properties":{"provisioningState":"Succeeded","publisher":"p","type":"t"}}
+== attach a data disk without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"dataDisk lun 1: createOption Attach requires managedDisk.id"}}
+== attach a data disk with a broken id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed managed disk id \"nope\""}}
+== attach a missing data disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"managed disk \"ghost\" not found"}}
+== a machine on a disk without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"osDisk createOption Attach requires managedDisk.id"}}
+== a machine on a disk with a broken id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed managed disk id \"nope\""}}
+== a machine on a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"managed disk \"ghost\" not found"}}
+== setup create a disk
+202
+== setup create a gallery
+201
+== setup create a gallery image
+201
+== a version without a source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'storageProfile.source.id' or 'storageProfile.osDiskImage.source.id' is missing (null)."}}
+== a version from a broken source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource 'nope' of the gallery image version was not found."}}
+== a version from another provider
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/disks/d' of the gallery image version was not found."}}
+== a version from a missing disk
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/ghost' of the gallery image version was not found."}}
+== a version from a missing snapshot
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/snapshots/ghost' of the gallery image version was not found."}}
+== a version from a missing image
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/images/ghost' of the gallery image version was not found."}}
+== a version from a missing machine
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/ghost' of the gallery image version was not found."}}
+== a version from a missing version
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/9.9.9' of the gallery image version was not found."}}
+== a version from a disk type that is no source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/a' of the gallery image version was not found."}}
+== a bad version name after a missing source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/ghost' of the gallery image version was not found."}}
+== a bad version name
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The gallery image version name 'one' is not valid. It must be in the format Major.Minor.Patch with each part a 32-bit integer."}}
+== a missing gallery image after a missing source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The source resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/ghost' of the gallery image version was not found."}}
+== setup a version from a disk
+201
+== get the version of the disk
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/1.0.0","name":"1.0.0","type":"Microsoft.Compute/galleries/images/versions","location":"westus","properties":{"publishingProfile":{"targetRegions":[{"name":"westus","regionalReplicaCount":1,"storageAccountType":"Standard_LRS","excludeFromLatest":false}],"replicaCount":1,"storageAccountType":"Standard_LRS","replicationMode":"Full","excludeFromLatest":false,"publishedDate":"2026-01-02T03:04:05Z"},"storageProfile":{"osDiskImage":{"sizeInGB":77,"hostCaching":"ReadWrite","source":{"id":"/SUBSCRIPTIONS/00000000-0000-0000-0000-000000000000/resourceGroups/rg/Providers/Microsoft.Compute/DISKS/D"}}},"safetyProfile":{"allowDeletionOfReplicatedLocations":false,"reportedForPolicyViolation":false},"provisioningState":"Succeeded"}}
+== setup a version from a version
+201
+== get the version of the version
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/1.0.1","name":"1.0.1","type":"Microsoft.Compute/galleries/images/versions","location":"westus","properties":{"publishingProfile":{"targetRegions":[{"name":"westus","regionalReplicaCount":1,"storageAccountType":"Standard_LRS","excludeFromLatest":false}],"replicaCount":1,"storageAccountType":"Standard_LRS","replicationMode":"Full","excludeFromLatest":false,"publishedDate":"2026-01-02T03:04:05Z"},"storageProfile":{"source":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/1.0.0"},"osDiskImage":{"sizeInGB":77,"hostCaching":"ReadWrite"}},"safetyProfile":{"allowDeletionOfReplicatedLocations":false,"reportedForPolicyViolation":false},"provisioningState":"Succeeded"}}
+== setup a version from a machine
+201
+== get the version of the machine
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/1.0.2","name":"1.0.2","type":"Microsoft.Compute/galleries/images/versions","location":"westus","properties":{"publishingProfile":{"targetRegions":[{"name":"westus","regionalReplicaCount":1,"storageAccountType":"Standard_LRS","excludeFromLatest":false}],"replicaCount":1,"storageAccountType":"Standard_LRS","replicationMode":"Full","excludeFromLatest":false,"publishedDate":"2026-01-02T03:04:05Z"},"storageProfile":{"source":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm"},"osDiskImage":{"sizeInGB":30,"hostCaching":"ReadWrite"}},"safetyProfile":{"allowDeletionOfReplicatedLocations":false,"reportedForPolicyViolation":false},"provisioningState":"Succeeded"}}
+== setup delete the disk
+202
+== replace the version with its source gone
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/1.0.0","name":"1.0.0","type":"Microsoft.Compute/galleries/images/versions","location":"westus","properties":{"publishingProfile":{"targetRegions":[{"name":"westus","regionalReplicaCount":1,"storageAccountType":"Standard_LRS","excludeFromLatest":false}],"replicaCount":1,"storageAccountType":"Standard_LRS","replicationMode":"Full","excludeFromLatest":false,"publishedDate":"2026-01-02T03:04:05Z"},"storageProfile":{"osDiskImage":{"sizeInGB":77,"hostCaching":"ReadOnly","source":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}},"safetyProfile":{"allowDeletionOfReplicatedLocations":false,"reportedForPolicyViolation":false},"provisioningState":"Succeeded"}}
+== get the replaced version
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/galleries/g/images/i/versions/1.0.0","name":"1.0.0","type":"Microsoft.Compute/galleries/images/versions","location":"westus","properties":{"publishingProfile":{"targetRegions":[{"name":"westus","regionalReplicaCount":1,"storageAccountType":"Standard_LRS","excludeFromLatest":false}],"replicaCount":1,"storageAccountType":"Standard_LRS","replicationMode":"Full","excludeFromLatest":false,"publishedDate":"2026-01-02T03:04:05Z"},"storageProfile":{"osDiskImage":{"sizeInGB":77,"hostCaching":"ReadOnly","source":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}},"safetyProfile":{"allowDeletionOfReplicatedLocations":false,"reportedForPolicyViolation":false},"provisioningState":"Succeeded"}}
+== get a missing scale set
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachineScaleSet ghost not found"}}
+== instances of a missing scale set
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachineScaleSet \"ghost\" not found"}}
+== upgrades of a missing scale set
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachineScaleSet ghost not found"}}
+== setup create a scale set
+200
+== get the scale set in another case
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachineScaleSets/s","name":"s","type":"Microsoft.Compute/virtualMachineScaleSets","location":"westus","sku":{"name":"Standard_D2s_v3","tier":"Standard","capacity":1},"properties":{"provisioningState":"Succeeded","virtualMachineProfile":{"priority":"Regular","storageProfile":{"osDisk":{"osType":"Linux"}}}}}
+== upgrades of a scale set
+404 application/json
+{"error":{"code":"NotFound","message":"no rolling upgrade has been run for virtualMachineScaleSet s"}}
+== instances of the scale set
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachineScaleSets/s/virtualMachines/0","name":"s_0","type":"Microsoft.Compute/virtualMachineScaleSets/virtualMachines","location":"westus","instanceId":"0","properties":{"provisioningState":"Succeeded","instanceView":{"statuses":[{"code":"ProvisioningState/succeeded","level":"Info","displayStatus":"Provisioning succeeded"},{"code":"PowerState/running","level":"Info","displayStatus":"VM running"}]}}}]}
+== view of the scale set
+200 application/json
+{"virtualMachine":{"statusesSummary":[{"code":"ProvisioningState/succeeded","count":1}]},"statuses":[{"code":"ProvisioningState/succeeded","level":"Info","displayStatus":"Provisioning succeeded"}]}
+== view of an instance
+200 application/json
+{"statuses":[{"code":"ProvisioningState/succeeded","level":"Info","displayStatus":"Provisioning succeeded"},{"code":"PowerState/running","level":"Info","displayStatus":"VM running"}]}
+== a missing instance
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualMachineScaleSet \"s\" has no instance \"7\""}}
+== create a scale set without a location
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachineScaleSets/noloc","name":"noloc","type":"Microsoft.Compute/virtualMachineScaleSets","location":"us-east-1","sku":{"name":"Standard_D2s_v3","tier":"Standard","capacity":0},"properties":{"provisioningState":"Succeeded","virtualMachineProfile":{"priority":"Regular","storageProfile":{"osDisk":{"osType":"Linux"}}}}}

@@ -189,15 +189,11 @@ func (m *Mock) stagesUsingCert(id string) []string {
 	var users []string
 
 	for apiID, ad := range m.apis.All() {
-		ad.mu.RLock()
-
 		for name, st := range ad.stages {
 			if st.ClientCertificateID == id {
 				users = append(users, fmt.Sprintf("%s/%s", apiID, name))
 			}
 		}
-
-		ad.mu.RUnlock()
 	}
 
 	sort.Strings(users)

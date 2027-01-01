@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // sqsSnapshot is the full serialized state of the SQS mock: every queue keyed by
 // its URL and every in-flight message-move task keyed by its handle. Both stored
@@ -90,10 +91,13 @@ type moveTaskSnapshot struct {
 	StartedAt     time.Time `json:"startedAt"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused —
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // SQS message bodies are always captured (they are the queue state, not bulk
 // object assets).
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := sqsSnapshot{
 		Queues:    make(map[string]*queueSnapshot, m.queues.Len()),
 		MoveTasks: make(map[string]*moveTaskSnapshot, m.moveTasks.Len()),
@@ -120,12 +124,11 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.MoveTasks = nil
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
 }
 
 func snapshotQueue(qd *queueData) *queueSnapshot {
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	rt := qd.rt.Load()
 
 	qs := &queueSnapshot{
 		Info: qd.info, DelaySeconds: qd.delaySeconds, VisibilityTimeout: qd.visibilityTimeout,
@@ -135,14 +138,14 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 		Policy: qd.policy, KMSMasterKeyID: qd.kmsMasterKeyID, KMSDataKeyReuse: qd.kmsDataKeyReuse,
 		SqsManagedSSE: qd.sqsManagedSSE, DeduplicationScope: qd.deduplicationScope,
 		FifoThroughputLim: qd.fifoThroughputLim, CreatedAt: qd.createdAt,
-		LastModifiedAt: qd.lastModifiedAt, DeduplicationIndex: qd.deduplicationIndex,
-		DLQConfig: qd.dlqConfig, SeqCounter: qd.seqCounter.Load(),
-		LastAccessedAt: qd.lastAccessedAt(), LastSampleAt: qd.lastSampleAt,
+		LastModifiedAt: qd.lastModifiedAt, DeduplicationIndex: rt.deduplicationIndex,
+		DLQConfig: qd.dlqConfig, SeqCounter: rt.seqCounter,
+		LastAccessedAt: rt.lastAccessed, LastSampleAt: rt.lastSampleAt,
 	}
 
-	if len(qd.messages) > 0 {
-		qs.Messages = make([]*messageSnapshot, 0, len(qd.messages))
-		for _, msg := range qd.messages {
+	if len(rt.messages) > 0 {
+		qs.Messages = make([]*messageSnapshot, 0, len(rt.messages))
+		for _, msg := range rt.messages {
 			qs.Messages = append(qs.Messages, snapshotMessage(msg))
 		}
 	}
@@ -164,14 +167,15 @@ func snapshotMessage(msg *sqsMessage) *messageSnapshot {
 // Restore rebuilds every queue under its original URL (and every move task under
 // its handle), with messages, attributes, dedup state, and sequence counter
 // intact, so receive-handles and cross-queue DLQ references still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap sqsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sqs: parse snapshot: %w", err)
 	}
 
 	for url, qs := range snap.Queues {
-		m.queues.Set(url, restoreQueue(qs))
+		m.queues.Set(url, restoreQueue(qs, memstore.WithCounter(m.writes)))
+		m.markActive(url) // Tick drops the ones that are not
 	}
 
 	for handle, ts := range snap.MoveTasks {
@@ -186,7 +190,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	return nil
 }
 
-func restoreQueue(qs *queueSnapshot) *queueData {
+func restoreQueue(qs *queueSnapshot, counted memstore.Option) *queueData {
 	qd := &queueData{
 		info: qs.Info, delaySeconds: qs.DelaySeconds, visibilityTimeout: qs.VisibilityTimeout,
 		maxMessageSize: qs.MaxMessageSize, messageRetention: qs.MessageRetention,
@@ -195,24 +199,24 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 		policy: qs.Policy, kmsMasterKeyID: qs.KMSMasterKeyID, kmsDataKeyReuse: qs.KMSDataKeyReuse,
 		sqsManagedSSE: qs.SqsManagedSSE, deduplicationScope: qs.DeduplicationScope,
 		fifoThroughputLim: qs.FifoThroughputLim, createdAt: qs.CreatedAt,
-		lastModifiedAt: qs.LastModifiedAt, deduplicationIndex: qs.DeduplicationIndex,
-		dlqConfig: qs.DLQConfig, lastSampleAt: qs.LastSampleAt,
+		lastModifiedAt: qs.LastModifiedAt, dlqConfig: qs.DLQConfig,
 	}
 
-	if !qs.LastAccessedAt.IsZero() {
-		qd.touch(qs.LastAccessedAt)
+	rt := queueRuntime{
+		deduplicationIndex: qs.DeduplicationIndex,
+		seqCounter:         qs.SeqCounter,
+		lastAccessed:       qs.LastAccessedAt.UTC(),
+		lastSampleAt:       qs.LastSampleAt,
 	}
 
-	if qd.deduplicationIndex == nil {
-		qd.deduplicationIndex = make(map[string]time.Time)
+	if rt.deduplicationIndex == nil {
+		rt.deduplicationIndex = make(map[string]time.Time)
 	}
-
-	qd.seqCounter.Store(qs.SeqCounter)
 
 	if len(qs.Messages) > 0 {
-		qd.messages = make([]*sqsMessage, 0, len(qs.Messages))
+		rt.messages = make([]*sqsMessage, 0, len(qs.Messages))
 		for _, ms := range qs.Messages {
-			qd.messages = append(qd.messages, &sqsMessage{
+			rt.messages = append(rt.messages, &sqsMessage{
 				ID: ms.ID, Body: ms.Body, GroupID: ms.GroupID, DeduplicationID: ms.DeduplicationID,
 				Attributes: ms.Attributes, MessageAttributes: ms.MessageAttributes,
 				SystemAttributes: ms.SystemAttributes, SenderID: ms.SenderID,
@@ -222,6 +226,8 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 			})
 		}
 	}
+
+	qd.rt = memstore.NewCell(rt, counted)
 
 	return qd
 }

@@ -1,9 +1,10 @@
 package pubsub
 
 import (
+	"context"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -11,33 +12,36 @@ import (
 //
 // Pub/Sub topics, subscriptions, snapshots and schemas expose the standard
 // google.iam.v1 policy surface (getIamPolicy/setIamPolicy/testIamPermissions),
-// which the google_pubsub_topic_iam_*, google_pubsub_subscription_iam_* and
-// google_pubsub_schema_iam_* Terraform resources depend on. Policies are stored per-resource and round-trip verbatim.
+// which google_pubsub_*_iam_* Terraform resources depend on. Policies are
+// stored per-resource and round-trip verbatim.
 //
 // setIamPolicy enforces the same etag optimistic-concurrency contract real
 // Pub/Sub does: a request that carries an etag must match the resource's
 // current one or the write is rejected (409 ABORTED) instead of silently
 // clobbering a concurrent change; an empty etag is an unconditional write.
-// reasonAborted mirrors server/gcp/iam's service-account-level policy conflict.
-const reasonAborted = "ABORTED"
 
 func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name, action string) {
-	method := http.MethodPost
-	if action == verbGetIamPolicy {
-		method = http.MethodGet
-	}
-
-	if r.Method != method {
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-		return
-	}
-
 	switch action {
 	case verbGetIamPolicy:
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+			return
+		}
+
 		h.getIamPolicy(w, r, resType, name)
 	case verbSetIamPolicy:
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+			return
+		}
+
 		h.setIamPolicy(w, r, resType, name)
 	case verbTestIamPermissions:
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+			return
+		}
+
 		h.testIamPermissions(w, r, resType, name)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unknown IAM verb: "+action)
@@ -45,79 +49,81 @@ func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, resType, name
 }
 
 func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
-	if !h.resourceExists(r, resType, name) {
-		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
-		return
+	switch resType {
+	case resTopics:
+		pol, err := h.ps.GetTopicIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
+	case resSubscriptions:
+		pol, err := h.ps.GetSubscriptionIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
+	case resSchemas:
+		pol, err := h.ps.GetSchemaIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
+	default:
+		pol, err := h.ps.GetSnapshotIAMPolicy(r.Context(), name)
+		writePolicy(w, pol, err)
 	}
-
-	h.mu.RLock()
-	pol := h.loadPolicy(r, resType, name)
-	h.mu.RUnlock()
-
-	if pol == nil {
-		pol = &mqdriver.GCPPolicy{Version: 1, Etag: resourceiam.InitialEtag()}
-	}
-
-	writeJSON(w, http.StatusOK, pol)
 }
 
 func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, resType, name string) {
-	if !h.resourceExists(r, resType, name) {
-		writeError(w, http.StatusNotFound, reasonNotFound, resType+" "+name+" not found")
-		return
-	}
-
 	var req setIamPolicyRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	pol := req.Policy
-	if pol.Version == 0 {
-		pol.Version = 1
+	switch resType {
+	case resTopics:
+		pol, err := h.ps.SetTopicIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
+	case resSubscriptions:
+		pol, err := h.ps.SetSubscriptionIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
+	case resSchemas:
+		pol, err := h.ps.SetSchemaIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
+	default:
+		pol, err := h.ps.SetSnapshotIAMPolicy(r.Context(), name, req.Policy.toDriver())
+		writePolicy(w, pol, err)
+	}
+}
+
+func (p *iamPolicy) toDriver() *mqdriver.PubSubIAMPolicy {
+	out := &mqdriver.PubSubIAMPolicy{Version: p.Version, Etag: p.Etag}
+	for _, b := range p.Bindings {
+		out.Bindings = append(out.Bindings, mqdriver.PubSubIAMBinding(b))
 	}
 
-	// The etag precondition check and the write happen atomically under one
-	// h.mu.Lock() (read-compare-write in a single critical section), so
-	// concurrent setIamPolicy calls that all read the same starting etag
-	// can't all "win" the way a separate getIamPolicy-then-setIamPolicy pair
-	// here would allow (a lost update), mirrors providers/gcp/gcs's
-	// CompareAndSetBucketIAMPolicy for bucket IAM (#1014).
-	h.mu.Lock()
+	return out
+}
 
-	currentEtag := policyEtag(h.loadPolicy(r, resType, name))
-	if req.Policy.Etag != "" && req.Policy.Etag != currentEtag {
-		h.mu.Unlock()
-		writeError(w, http.StatusConflict, reasonAborted,
-			"there were concurrent policy changes; please retry the whole "+
-				"read-modify-write with the new etag")
-
-		return
-	}
-
-	pol.Etag = resourceiam.NextEtag(currentEtag)
-	err := h.storePolicy(r, resType, name, &pol)
-
-	h.mu.Unlock()
-
+func writePolicy(w http.ResponseWriter, pol *mqdriver.PubSubIAMPolicy, err error) {
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, pol)
+	out := iamPolicy{Version: pol.Version, Etag: pol.Etag}
+	for _, b := range pol.Bindings {
+		out.Bindings = append(out.Bindings, iamBinding(b))
+	}
+
+	writeJSON(w, http.StatusOK, out)
 }
 
-// testIamPermissions reports the permissions held on the resource. One that does
-// not exist grants none, which is an empty set rather than a NOT_FOUND.
 func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, resType, name string) {
 	var req testIamPermissionsRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	if !h.resourceExists(r, resType, name) {
+	err := h.resourceExists(r.Context(), resType, name)
+	if cerrors.IsNotFound(err) {
 		writeJSON(w, http.StatusOK, testIamPermissionsResponse{})
+		return
+	}
+
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -126,92 +132,19 @@ func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, res
 	writeJSON(w, http.StatusOK, testIamPermissionsResponse(req))
 }
 
-func (h *Handler) resourceExists(r *http.Request, resType, name string) bool {
+func (h *Handler) resourceExists(ctx context.Context, resType, name string) error {
 	switch resType {
 	case resTopics:
-		_, err := h.findQueueByName(r, name)
-		return err == nil
+		_, err := h.ps.GetTopic(ctx, name)
+		return err
 	case resSubscriptions:
-		h.mu.RLock()
-		_, ok := h.subs[h.key(r, name)]
-		h.mu.RUnlock()
-
-		return ok
-	case resSnapshots, resSchemas:
-		_, err := h.backendPolicy(r, resType, name)
-		return err == nil
+		_, err := h.ps.GetSubscription(ctx, name)
+		return err
+	case resSchemas:
+		_, err := h.ps.GetSchema(ctx, name)
+		return err
 	default:
-		return false
+		_, err := h.ps.GetSnapshot(ctx, name)
+		return err
 	}
-}
-
-// backendPolicy returns the policy of a snapshot or a schema, which the backend
-// keeps, or nil when none was set.
-func (h *Handler) backendPolicy(r *http.Request, resType, name string) (*mqdriver.GCPPolicy, error) {
-	x, err := h.gcpExtras()
-	if err != nil {
-		return nil, err
-	}
-
-	if resType == resSchemas {
-		return x.GetSchemaPolicy(r.Context(), name)
-	}
-
-	return x.GetSnapshotPolicy(r.Context(), name)
-}
-
-// loadPolicy returns the stored policy of the resource, or nil. The caller
-// holds h.mu.
-func (h *Handler) loadPolicy(r *http.Request, resType, name string) *mqdriver.GCPPolicy {
-	switch resType {
-	case resTopics:
-		if ts, ok := h.topics[h.key(r, name)]; ok {
-			return ts.iam
-		}
-	case resSubscriptions:
-		if s, ok := h.subs[h.key(r, name)]; ok {
-			return s.iam
-		}
-	case resSnapshots, resSchemas:
-		// A resource deleted since the caller looked it up has no policy.
-		if pol, err := h.backendPolicy(r, resType, name); err == nil {
-			return pol
-		}
-	}
-
-	return nil
-}
-
-// storePolicy persists the policy of the resource. The caller holds h.mu.
-func (h *Handler) storePolicy(r *http.Request, resType, name string, pol *mqdriver.GCPPolicy) error {
-	switch resType {
-	case resTopics:
-		h.topicLog(h.key(r, name)).iam = pol
-	case resSubscriptions:
-		if s, ok := h.subs[h.key(r, name)]; ok {
-			s.iam = pol
-		}
-	case resSnapshots, resSchemas:
-		x, err := h.gcpExtras()
-		if err != nil {
-			return err
-		}
-
-		if resType == resSchemas {
-			return x.SetSchemaPolicy(r.Context(), name, pol)
-		}
-
-		return x.SetSnapshotPolicy(r.Context(), name, pol)
-	}
-
-	return nil
-}
-
-// policyEtag returns pol's etag, or the initial etag when no policy was set.
-func policyEtag(pol *mqdriver.GCPPolicy) string {
-	if pol != nil && pol.Etag != "" {
-		return pol.Etag
-	}
-
-	return resourceiam.InitialEtag()
 }

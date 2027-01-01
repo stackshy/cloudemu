@@ -1,0 +1,163 @@
+package azure
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server"
+	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
+	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+const (
+	databricksHostSuffix = ".azuredatabricks.net"
+	// databricksHeader carries the ARM id of the workspace a caller means.
+	databricksHeader = "X-Databricks-Azure-Workspace-Resource-Id"
+
+	kustoHostSuffix = ".kusto.windows.net"
+	// kustoIngestPrefix is what the ingestion host of a cluster adds to its name.
+	kustoIngestPrefix = "ingest-"
+
+	serviceBusHostSuffix = ".servicebus.windows.net"
+)
+
+// dataPlaneKinds returns every kind a route may declare, by service.
+func dataPlaneKinds() map[string]scope.DataPlaneKind {
+	kinds := map[string]scope.DataPlaneKind{}
+
+	for _, k := range []scope.DataPlaneKind{
+		{Service: scope.DataPlaneCognitive, HostSuffix: cognitiveHostSuffixes(), KeepCase: true, Parse: hostLabel},
+		{
+			Service: scope.DataPlaneCosmos, Parse: hostLabel,
+			HostSuffix: []string{".documents.azure.com", ".documents.azure.cn", ".documents.azure.us"},
+		},
+		{
+			Service: scope.DataPlaneDatabricks, HostSuffix: []string{databricksHostSuffix}, Header: databricksHeader,
+			Parse: databricksWorkspace,
+		},
+		{Service: scope.DataPlaneEventGrid, HostSuffix: eventgridsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
+		{Service: scope.DataPlaneKeyVault, HostSuffix: keyvaultsrv.HostSuffixes(), KeepCase: true, Parse: hostLabel},
+		{Service: scope.DataPlaneKusto, HostSuffix: []string{kustoHostSuffix}, Parse: kustoCluster},
+		{
+			Service: scope.DataPlaneNotificationHubs, HostSuffix: []string{serviceBusHostSuffix},
+			KeepCase: true, Parse: hostLabel,
+		},
+		{
+			Service: scope.DataPlaneSearch, KeepCase: true, Parse: hostLabel,
+			HostSuffix: []string{".search.windows.net", ".search.azure.cn", ".search.azure.us"},
+		},
+		{Service: scope.DataPlaneServiceBus, HostSuffix: []string{serviceBusHostSuffix}, Parse: hostLabel},
+		{Service: scope.DataPlaneStorage, HostSuffix: azurearm.StorageHostSuffixes(), Parse: storageAccount},
+	} {
+		kinds[k.Service] = k
+	}
+
+	return kinds
+}
+
+// cognitiveHostSuffixes are the endpoints of an Azure AI account, and of the
+// Machine Learning online endpoints the same handler scores.
+func cognitiveHostSuffixes() []string {
+	return []string{
+		".openai.azure.com", ".openai.azure.cn", ".openai.azure.us",
+		".cognitiveservices.azure.com", ".cognitiveservices.azure.cn", ".cognitiveservices.azure.us",
+		".services.ai.azure.com", ".services.ai.azure.cn", ".services.ai.azure.us",
+		".inference.ml.azure.com",
+	}
+}
+
+// databricksWorkspace returns the workspace host, or without one the ARM id of
+// the workspace from the header.
+func databricksWorkspace(host, header string) (string, bool) {
+	if host != "" {
+		return host, true
+	}
+
+	return header, header != ""
+}
+
+// kustoCluster returns the cluster of a query or ingestion host with its
+// region, because cluster names are unique per region only.
+func kustoCluster(host, _ string) (string, bool) {
+	name := strings.TrimPrefix(strings.TrimSuffix(host, kustoHostSuffix), kustoIngestPrefix)
+
+	return name, name != "" && !strings.HasPrefix(name, ".")
+}
+
+// hostLabel returns the first label of the host, where most services put the
+// name of the resource: {vault}.vault.azure.net.
+func hostLabel(host, _ string) (string, bool) {
+	name, _, _ := strings.Cut(host, ".")
+
+	return name, name != ""
+}
+
+func storageAccount(host, _ string) (string, bool) {
+	account, _, ok := azurearm.StorageHost(host)
+
+	return account, ok
+}
+
+// dataPlaneMember is the part of a provider that knows the parents of one kind.
+// It returns the id of the parent key names, or a NotFound error. The empty key
+// is the default parent.
+type dataPlaneMember func(ctx context.Context, key string) (string, error)
+
+// dataPlaneMembers returns the providers that resolve the parents of a kind.
+func dataPlaneMembers(d *Drivers) map[string]dataPlaneMember {
+	members := map[string]dataPlaneMember{}
+
+	if ws, ok := d.DatabricksDataPlane.(dbxdriver.WorkspaceResolver); ok {
+		members[scope.DataPlaneDatabricks] = ws.ResolveWorkspace
+	}
+
+	if d.Kusto != nil {
+		members[scope.DataPlaneKusto] = d.Kusto.ResolveCluster
+	}
+
+	return members
+}
+
+// dataPlaneScope finds the parent resource of data-plane calls in the scope
+// stage: parent reads its name from the request, resolve looks up its id.
+type dataPlaneScope struct {
+	kinds   map[string]scope.DataPlaneKind
+	members map[string]dataPlaneMember
+}
+
+// parent returns what the request names as its parent. ok is false when the
+// route declares no kind.
+func (s dataPlaneScope) parent(route *server.Route, r *http.Request) (p scope.DataPlaneParent, ok bool) {
+	if route == nil {
+		return p, false
+	}
+
+	k, ok := s.kinds[route.DataPlane]
+	if !ok {
+		return p, false
+	}
+
+	return k.Parent(r.Host, r.Header.Get(k.Header)), true
+}
+
+// resolve returns p with the id its provider keeps it under. A named parent
+// that does not exist is an error. A kind without a member stays as it is.
+func (s dataPlaneScope) resolve(ctx context.Context, p scope.DataPlaneParent) (scope.DataPlaneParent, error) {
+	m, ok := s.members[p.Service]
+	if !ok {
+		return p, nil
+	}
+
+	id, err := m(ctx, p.Key)
+	if err != nil {
+		return p, err
+	}
+
+	p.ID = id
+
+	return p, nil
+}

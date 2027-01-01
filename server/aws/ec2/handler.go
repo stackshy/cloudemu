@@ -5,19 +5,12 @@ package ec2
 
 import (
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ec2prov "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// formContentType is the request Content-Type AWS SDKs use for the query
-// protocol (form-encoded POST). We match this prefix rather than a strict
-// equality because SDKs append "; charset=utf-8".
-const formContentType = "application/x-www-form-urlencoded"
 
 // maxFormBodyBytes caps EC2 form-encoded request bodies. Real EC2 requests
 // are small (a few KB even for deeply nested TagSpecifications), so 1 MiB is
@@ -44,57 +37,125 @@ type Handler struct {
 	// rest of the AWS server (STS/IAM/SQS/...) reports. Defaults to
 	// defaultAccountID when the caller passes an empty string.
 	accountID string
-	// ri is the region's Reserved Instance state (a billing instrument, so no
-	// compute-driver method backs it). Nil leaves the RI actions unserved.
-	ri *ec2prov.ReservedInstances
-}
-
-// Option configures optional Handler behavior.
-type Option func(*Handler)
-
-// WithReservedInstances serves the Reserved Instance actions from the region's
-// state in ri.
-func WithReservedInstances(ri *ec2prov.ReservedInstances) Option {
-	return func(h *Handler) { h.ri = ri }
 }
 
 // New returns an EC2 handler backed by c and v. Either may be nil if only
 // one service is being emulated, though most workflows need both together.
 // accountID is the owner account echoed on resources; an empty string falls
-// back to defaultAccountID. Options add the optional Reserved Instance surface.
-func New(c computedriver.Compute, v netdriver.Networking, accountID string, opts ...Option) *Handler {
+// back to defaultAccountID.
+func New(c computedriver.Compute, v netdriver.Networking, accountID string) *Handler {
 	if accountID == "" {
 		accountID = defaultAccountID
 	}
 
-	h := &Handler{
+	return &Handler{
 		compute:   c,
 		vpc:       v,
 		accountID: accountID,
 	}
-
-	for _, opt := range opts {
-		opt(h)
-	}
-
-	return h
 }
 
-// Matches returns true for EC2-shaped requests. EC2 uses the AWS query
-// protocol: either a POST with form-encoded body (the SDK default) or a GET
-// with ?Action=... on the URL. It never sets X-Amz-Target; that's reserved
-// for JSON-RPC services like DynamoDB.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "ec2"
 
-	if r.URL.Query().Get("Action") != "" {
+// Routes declares the query calls of EC2 and of Auto Scaling, which this
+// handler serves too.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(server.PickCodec(codecOf), append(
+		server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2016-11-15"}, claimsAction),
+		server.QueryRoutes(server.QueryAPI{SigningName: autoScalingService, Version: autoScalingVersion}, nil)...,
+	))
+}
+
+// claimsAction reports whether a query call that names no service, only
+// action, is EC2's or Auto Scaling's. A signed call, or one with a Version,
+// is routed without it.
+//
+//nolint:goconst // the action names of the dispatch switches
+func claimsAction(action string) bool {
+	if _, ok := autoScalingRoutes[action]; ok {
 		return true
 	}
 
-	if r.Method == http.MethodPost &&
-		strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
+	switch action {
+	case "AcceptVpcPeeringConnection", "AdvertiseByoipCidr", "AllocateAddress", "AllocateIpamPoolCidr", "AssociateAddress",
+		"AssociateClientVpnTargetNetwork", "AssociateDhcpOptions", "AssociateIamInstanceProfile", "AssociateIpamByoasn",
+		"AssociateIpamResourceDiscovery", "AssociateRouteTable", "AssociateTransitGatewayRouteTable", "AttachInternetGateway",
+		"AttachNetworkInterface", "AttachVolume", "AttachVpnGateway", "AuthorizeClientVpnIngress",
+		"AuthorizeSecurityGroupEgress", "AuthorizeSecurityGroupIngress", "CancelSpotInstanceRequests", "CopyImage",
+		"CopySnapshot", "CreateClientVpnEndpoint", "CreateClientVpnRoute", "CreateCustomerGateway", "CreateDhcpOptions",
+		"CreateEgressOnlyInternetGateway", "CreateFlowLogs", "CreateImage", "CreateInternetGateway", "CreateIpam",
+		"CreateIpamExternalResourceVerificationToken", "CreateIpamPolicy", "CreateIpamPool", "CreateIpamPrefixListResolver",
+		"CreateIpamPrefixListResolverTarget", "CreateIpamResourceDiscovery", "CreateIpamScope", "CreateKeyPair",
+		"CreateLaunchTemplate", "CreateLaunchTemplateVersion", "CreateManagedPrefixList", "CreateNatGateway",
+		"CreateNetworkAcl", "CreateNetworkAclEntry", "CreateNetworkInsightsAccessScope", "CreateNetworkInsightsPath",
+		"CreateNetworkInterface", "CreatePlacementGroup", "CreateRoute", "CreateRouteTable", "CreateSecurityGroup",
+		"CreateSnapshot", "CreateSubnet", "CreateTags", "CreateTrafficMirrorFilter", "CreateTrafficMirrorFilterRule",
+		"CreateTrafficMirrorSession", "CreateTrafficMirrorTarget", "CreateTransitGateway", "CreateTransitGatewayRoute",
+		"CreateTransitGatewayRouteTable", "CreateTransitGatewayVpcAttachment", "CreateVolume", "CreateVpc",
+		"CreateVpcBlockPublicAccessExclusion", "CreateVpcEndpoint", "CreateVpcEndpointServiceConfiguration",
+		"CreateVpcPeeringConnection", "CreateVpnConnection", "CreateVpnConnectionRoute", "CreateVpnGateway",
+		"DeleteClientVpnEndpoint", "DeleteClientVpnRoute", "DeleteCustomerGateway", "DeleteDhcpOptions",
+		"DeleteEgressOnlyInternetGateway", "DeleteFlowLogs", "DeleteInternetGateway", "DeleteIpam",
+		"DeleteIpamExternalResourceVerificationToken", "DeleteIpamPolicy", "DeleteIpamPool", "DeleteIpamPrefixListResolver",
+		"DeleteIpamPrefixListResolverTarget", "DeleteIpamResourceDiscovery", "DeleteIpamScope", "DeleteKeyPair",
+		"DeleteLaunchTemplate", "DeleteManagedPrefixList", "DeleteNatGateway", "DeleteNetworkAcl", "DeleteNetworkAclEntry",
+		"DeleteNetworkInsightsAccessScope", "DeleteNetworkInsightsAccessScopeAnalysis", "DeleteNetworkInsightsAnalysis",
+		"DeleteNetworkInsightsPath", "DeleteNetworkInterface", "DeletePlacementGroup", "DeleteRoute", "DeleteRouteTable",
+		"DeleteSecurityGroup", "DeleteSnapshot", "DeleteSubnet", "DeleteTags", "DeleteTrafficMirrorFilter",
+		"DeleteTrafficMirrorFilterRule", "DeleteTrafficMirrorSession", "DeleteTrafficMirrorTarget", "DeleteTransitGateway",
+		"DeleteTransitGatewayRoute", "DeleteTransitGatewayRouteTable", "DeleteTransitGatewayVpcAttachment", "DeleteVolume",
+		"DeleteVpc", "DeleteVpcBlockPublicAccessExclusion", "DeleteVpcEndpointServiceConfigurations", "DeleteVpcEndpoints",
+		"DeleteVpcPeeringConnection", "DeleteVpnConnection", "DeleteVpnConnectionRoute", "DeleteVpnGateway",
+		"DeprovisionByoipCidr", "DeprovisionIpamByoasn", "DeprovisionIpamPoolCidr", "DeregisterImage", "DescribeAddresses",
+		"DescribeAddressesAttribute", "DescribeAvailabilityZones", "DescribeByoipCidrs",
+		"DescribeClientVpnAuthorizationRules", "DescribeClientVpnEndpoints", "DescribeClientVpnRoutes",
+		"DescribeClientVpnTargetNetworks", "DescribeCustomerGateways", "DescribeDhcpOptions",
+		"DescribeEgressOnlyInternetGateways", "DescribeFlowLogs", "DescribeIamInstanceProfileAssociations",
+		"DescribeImageAttribute", "DescribeImages", "DescribeInstanceAttribute", "DescribeInstanceStatus",
+		"DescribeInstanceTypes", "DescribeInstances", "DescribeInternetGateways", "DescribeIpamByoasn",
+		"DescribeIpamExternalResourceVerificationTokens", "DescribeIpamPolicies", "DescribeIpamPoolAllocations",
+		"DescribeIpamPools", "DescribeIpamPrefixListResolverTargets", "DescribeIpamPrefixListResolvers",
+		"DescribeIpamResourceDiscoveries", "DescribeIpamResourceDiscoveryAssociations", "DescribeIpamScopes", "DescribeIpams",
+		"DescribeKeyPairs", "DescribeLaunchTemplateVersions", "DescribeLaunchTemplates", "DescribeManagedPrefixLists",
+		"DescribeNatGateways", "DescribeNetworkAcls", "DescribeNetworkInsightsAccessScopeAnalyses",
+		"DescribeNetworkInsightsAccessScopes", "DescribeNetworkInsightsAnalyses", "DescribeNetworkInsightsPaths",
+		"DescribeNetworkInterfaces", "DescribePlacementGroups", "DescribeRegions", "DescribeReservedInstances",
+		"DescribeReservedInstancesModifications", "DescribeReservedInstancesOfferings", "DescribeRouteTables",
+		"DescribeSecurityGroupRules", "DescribeSecurityGroups", "DescribeSnapshotAttribute", "DescribeSnapshots",
+		"DescribeSpotInstanceRequests", "DescribeSubnets", "DescribeTags", "DescribeTrafficMirrorFilterRules",
+		"DescribeTrafficMirrorFilters", "DescribeTrafficMirrorSessions", "DescribeTrafficMirrorTargets",
+		"DescribeTransitGatewayRouteTables", "DescribeTransitGatewayVpcAttachments", "DescribeTransitGateways",
+		"DescribeVolumeStatus", "DescribeVolumes", "DescribeVpcAttribute", "DescribeVpcBlockPublicAccessExclusions",
+		"DescribeVpcBlockPublicAccessOptions", "DescribeVpcEndpointServiceConfigurations",
+		"DescribeVpcEndpointServicePermissions", "DescribeVpcEndpoints", "DescribeVpcPeeringConnections", "DescribeVpcs",
+		"DescribeVpnConnections", "DescribeVpnGateways", "DetachInternetGateway", "DetachNetworkInterface", "DetachVolume",
+		"DetachVpnGateway", "DisableIpamOrganizationAdminAccount", "DisableIpamPolicy",
+		"DisableTransitGatewayRouteTablePropagation", "DisassociateAddress", "DisassociateClientVpnTargetNetwork",
+		"DisassociateIamInstanceProfile", "DisassociateIpamByoasn", "DisassociateIpamResourceDiscovery",
+		"DisassociateRouteTable", "EnableIpamOrganizationAdminAccount", "EnableIpamPolicy",
+		"EnableTransitGatewayRouteTablePropagation", "GetConsoleOutput", "GetEnabledIpamPolicy", "GetIpamAddressHistory",
+		"GetIpamDiscoveredAccounts", "GetIpamDiscoveredPublicAddresses", "GetIpamDiscoveredResourceCidrs",
+		"GetIpamPolicyAllocationRules", "GetIpamPolicyOrganizationTargets", "GetIpamPoolAllocations", "GetIpamPoolCidrs",
+		"GetIpamPrefixListResolverRules", "GetIpamPrefixListResolverVersionEntries", "GetIpamPrefixListResolverVersions",
+		"GetIpamResourceCidrs", "GetLaunchTemplateData", "GetManagedPrefixListEntries",
+		"GetNetworkInsightsAccessScopeAnalysisFindings", "GetNetworkInsightsAccessScopeContent", "ImportKeyPair",
+		"ModifyImageAttribute", "ModifyInstanceAttribute", "ModifyInstanceMetadataOptions", "ModifyIpam",
+		"ModifyIpamPolicyAllocationRules", "ModifyIpamPool", "ModifyIpamPoolAllocation", "ModifyIpamPrefixListResolver",
+		"ModifyIpamPrefixListResolverTarget", "ModifyIpamResourceCidr", "ModifyIpamResourceDiscovery", "ModifyIpamScope",
+		"ModifyLaunchTemplate", "ModifyManagedPrefixList", "ModifyNetworkInterfaceAttribute", "ModifyReservedInstances",
+		"ModifySecurityGroupRules", "ModifySnapshotAttribute", "ModifySubnetAttribute",
+		"ModifyTrafficMirrorFilterNetworkServices", "ModifyTrafficMirrorFilterRule", "ModifyTrafficMirrorSession",
+		"ModifyVolume", "ModifyVpcAttribute", "ModifyVpcBlockPublicAccessExclusion", "ModifyVpcBlockPublicAccessOptions",
+		"ModifyVpcEndpoint", "ModifyVpcEndpointServicePermissions", "ModifyVpnConnection", "MonitorInstances",
+		"MoveByoipCidrToIpam", "ProvisionByoipCidr", "ProvisionIpamByoasn", "ProvisionIpamPoolCidr",
+		"PurchaseReservedInstancesOffering", "RebootInstances", "RegisterImage", "RejectVpcPeeringConnection",
+		"ReleaseAddress", "ReleaseIpamPoolAllocation", "ReplaceIamInstanceProfileAssociation", "ReplaceNetworkAclAssociation",
+		"ReplaceNetworkAclEntry", "ReplaceRoute", "RequestSpotInstances", "RevokeClientVpnIngress",
+		"RevokeSecurityGroupEgress", "RevokeSecurityGroupIngress", "RunInstances", "SearchTransitGatewayRoutes",
+		"StartInstances", "StartNetworkInsightsAccessScopeAnalysis", "StartNetworkInsightsAnalysis", "StopInstances",
+		"TerminateInstances", "UnmonitorInstances", "UpdateSecurityGroupRuleDescriptionsEgress",
+		"UpdateSecurityGroupRuleDescriptionsIngress", "WithdrawByoipCidr":
 		return true
 	}
 
@@ -111,7 +172,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBodyBytes)
 
 	if err := r.ParseForm(); err != nil {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidRequest", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequest", err.Error()))
 		return
 	}
 
@@ -122,8 +183,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// own Version, so it reaches only the Auto Scaling actions.
 	if r.Form.Get("Version") == autoScalingVersion {
 		if !h.routeAutoScaling(w, r, action) {
-			awsquery.WriteErrorResponse(w, http.StatusBadRequest, asgNamespace, awsquery.FaultSender,
-				"InvalidAction", "unknown action: "+action)
+			writeASGErr(w, cerrors.New(cerrors.Unimplemented, "unknown action: "+action))
 		}
 
 		return
@@ -174,8 +234,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	awsquery.WriteXMLError(w, http.StatusBadRequest,
-		"InvalidAction", "unknown action: "+action)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown action: "+action))
 }
 
 func (h *Handler) routeSnapshots(w http.ResponseWriter, r *http.Request, action string) bool {
@@ -630,41 +689,6 @@ func (h *Handler) routeVPCNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
-// writeErr maps CloudEmu errors to EC2 XML error responses for instance ops.
-// VPC ops should use writeErrWithNotFound to emit resource-specific codes like
-// "InvalidVpcID.NotFound" or "InvalidSubnetID.NotFound".
-func writeErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, codeInvalidInstanceID, "IncorrectInstanceState")
-}
-
-// writeErrWithNotFound writes an error with caller-supplied NotFound and
-// FailedPrecondition codes so each resource type emits the right AWS error.
-func writeErrWithNotFound(w http.ResponseWriter, err error, notFoundCode, preconditionCode string) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, notFoundCode, msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"ResourceAlreadyExists", msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidParameterValue", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			preconditionCode, msg)
-	case cerrors.GetCode(err) == cerrors.Unimplemented:
-		// An unsupported optional op is a client-facing 400 InvalidAction, not a
-		// 500, matching how the launch-template ops answer an absent capability.
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError,
-			"InternalError", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ec2" }
+func (*Handler) IAMService() string { return signingName }

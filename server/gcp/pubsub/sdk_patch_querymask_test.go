@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/option"
 	pubsubv1 "google.golang.org/api/pubsub/v1"
@@ -22,7 +23,7 @@ import (
 func newRawServer(t *testing.T) (*httptest.Server, *pubsubv1.Service) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "bare"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 
@@ -244,6 +245,13 @@ func TestPubSubPatchUnknownMaskPath(t *testing.T) {
 				t.Errorf("%s mask %s: error %v does not name the path", name, path, err)
 			}
 		}
+	}
+
+	for _, path := range []string{
+		"pushConfig.pushEndpoint", "pushConfig.noSuch", "retryPolicy.minimumBackoff", "expirationPolicy.ttl",
+	} {
+		err := patchSub(path)
+		requireStatus(t, err, http.StatusBadRequest, "subscription dotted mask "+path)
 	}
 
 	assertKnownFields(t, reflect.TypeOf(pubsubv1.Topic{}), patchTopic)

@@ -3,7 +3,7 @@ package resourcediscovery
 import (
 	"context"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -17,6 +17,7 @@ import (
 	monitoringdriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -243,6 +244,10 @@ type Engine struct {
 	accountID string
 	region    string
 	drivers   Drivers
+
+	// chain and native are set on the engine callers use (Intercepted).
+	chain  *intercept.Chain
+	native string
 }
 
 // New constructs an Engine. provider is one of "aws", "azure", "gcp".
@@ -279,21 +284,12 @@ func (e *Engine) Region() string {
 	return e.region
 }
 
-// ListAll walks every configured driver and returns the merged inventory.
-// Nil drivers are skipped silently. The first walker error short-circuits
-// the rest.
-func (e *Engine) ListAll(ctx context.Context) ([]Resource, error) {
-	return e.List(ctx, Query{})
-}
-
-// List walks every configured driver and returns resources matching q.
+// list walks every configured driver and returns resources matching q.
 // Filtering happens after collection: walkers always return their full set
 // so tag/region resolution is consistent regardless of query shape.
-//
-//nolint:gocritic // q is the public Query filter, taken by value by API contract
-func (e *Engine) List(ctx context.Context, q Query) ([]Resource, error) {
+func (e *Engine) list(ctx context.Context, q *Query) ([]Resource, error) {
 	// GCP drivers scope every list to one project; the inventory spans them all.
-	ctx = projectctx.AllProjects(ctx)
+	ctx = scope.AllProjects(ctx)
 
 	var out []Resource
 

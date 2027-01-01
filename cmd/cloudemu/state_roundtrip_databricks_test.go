@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
@@ -70,6 +71,7 @@ func databricksRows() []servetest.Case {
 			Want: dbxStorageWant(),
 		},
 		{Name: "azure/databricks/scim/user+group+service-principal", Create: dbxSCIMCreate, Read: dbxSCIMRead, Want: dbxSCIMWant()},
+		{Name: "azure/databricks/current-user", Create: dbxCurrentUserCreate, Read: dbxCurrentUserRead, Want: dbxCurrentUserWant()},
 	}
 }
 
@@ -80,7 +82,12 @@ const (
 
 // dbxWorkspaceHost creates the rows' workspace through ARM (a second call
 // updates it) and returns its workspace URL host.
-func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, error) {
+func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance, name string) (string, error) {
+	return dbxWorkspaceIn(ctx, inst, name, azLocation)
+}
+
+// dbxWorkspaceIn is dbxWorkspaceHost for a workspace in another region.
+func dbxWorkspaceIn(ctx context.Context, inst *servetest.Instance, name, location string) (string, error) {
 	if err := azGroup(ctx, inst, dbxGroup, nil); err != nil {
 		return "", err
 	}
@@ -90,8 +97,8 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, er
 		return "", err
 	}
 
-	p, err := c.BeginCreateOrUpdate(ctx, dbxGroup, dbxWorkspace, armdatabricks.Workspace{
-		Location: to.Ptr(azLocation),
+	p, err := c.BeginCreateOrUpdate(ctx, dbxGroup, name, armdatabricks.Workspace{
+		Location: to.Ptr(location),
 		SKU:      &armdatabricks.SKU{Name: to.Ptr("premium")},
 		Properties: &armdatabricks.WorkspaceProperties{
 			ManagedResourceGroupID: to.Ptr(azGroupID(dbxGroup + "-managed")),
@@ -107,7 +114,7 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, er
 	}
 
 	if ws.Properties == nil || deref(ws.Properties.WorkspaceURL) == "" {
-		return "", fmt.Errorf("%w: workspace %s has no workspace URL", errMismatch, dbxWorkspace)
+		return "", fmt.Errorf("%w: workspace %s has no workspace URL", errMismatch, name)
 	}
 
 	return *ws.Properties.WorkspaceURL, nil
@@ -116,7 +123,7 @@ func dbxWorkspaceHost(ctx context.Context, inst *servetest.Instance) (string, er
 // dbxCreate creates the workspace, then runs fn with a client for it; the
 // returned Ref also names the workspace host for the reads.
 func dbxCreate(ctx context.Context, e *servetest.Env, fn func(*databricks.WorkspaceClient) (servetest.Ref, error)) (servetest.Ref, error) {
-	host, err := dbxWorkspaceHost(ctx, e.Inst)
+	host, err := dbxWorkspaceHost(ctx, e.Inst, dbxWorkspace)
 	if err != nil {
 		return nil, err
 	}
@@ -676,12 +683,15 @@ const (
 	dbxCredential = "rt-credential"
 	dbxLocation   = "rt-location"
 	dbxVolume     = "rtvol"
+
+	// Not dbxCatalog: the rows share a metastore.
+	dbxVolumeCatalog = "rtvolcat"
 )
 
 func dbxStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	return dbxCreate(ctx, e, func(w *databricks.WorkspaceClient) (servetest.Ref, error) {
 		ms, err := w.Metastores.Create(ctx, catalog.CreateMetastore{
-			Name: "rt-metastore", Region: azLocation, StorageRoot: "abfss://root@rtacct.dfs.core.windows.net/",
+			Name: "rt-metastore", Region: otherAzLocation, StorageRoot: "abfss://root@rtacct.dfs.core.windows.net/",
 		})
 		if err != nil {
 			return nil, err
@@ -702,8 +712,16 @@ func dbxStorageCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, err
 			return nil, err
 		}
 
+		if _, err := w.Catalogs.Create(ctx, catalog.CreateCatalog{Name: dbxVolumeCatalog}); err != nil {
+			return nil, err
+		}
+
+		if _, err := w.Schemas.Create(ctx, catalog.CreateSchema{Name: dbxSchema, CatalogName: dbxVolumeCatalog}); err != nil {
+			return nil, err
+		}
+
 		_, err = w.Volumes.Create(ctx, catalog.CreateVolumeRequestContent{
-			CatalogName: dbxCatalog, SchemaName: dbxSchema, Name: dbxVolume, VolumeType: catalog.VolumeTypeManaged, Comment: "kept",
+			CatalogName: dbxVolumeCatalog, SchemaName: dbxSchema, Name: dbxVolume, VolumeType: catalog.VolumeTypeManaged, Comment: "kept",
 		})
 
 		return servetest.Ref{"metastore": ms.MetastoreId}, err
@@ -721,7 +739,7 @@ func dbxStorageWant() servetest.Observed {
 		"location.url":             `"abfss://data@rtacct.dfs.core.windows.net/dir"`,
 		"metastore.name":           `"rt-metastore"`,
 		"metastore.storage_root":   `"abfss://root@rtacct.dfs.core.windows.net/"`,
-		"volume.catalog_name":      `"rtcat"`,
+		"volume.catalog_name":      `"rtvolcat"`,
 		"volume.comment":           `"kept"`,
 		"volume.name":              `"rtvol"`,
 		"volume.schema_name":       `"rtsch"`,
@@ -734,7 +752,7 @@ func dbxStorageRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (ser
 			{"metastore", func() (any, error) { return w.Metastores.GetById(ctx, r["metastore"]) }},
 			{"credential", func() (any, error) { return w.StorageCredentials.GetByName(ctx, dbxCredential) }},
 			{"location", func() (any, error) { return w.ExternalLocations.GetByName(ctx, dbxLocation) }},
-			{"volume", func() (any, error) { return w.Volumes.ReadByName(ctx, dbxCatalog+"."+dbxSchema+"."+dbxVolume) }},
+			{"volume", func() (any, error) { return w.Volumes.ReadByName(ctx, dbxVolumeCatalog+"."+dbxSchema+"."+dbxVolume) }},
 		}
 	})
 }
@@ -784,4 +802,47 @@ func dbxSCIMRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servet
 			{"servicePrincipal", func() (any, error) { return w.ServicePrincipals.GetById(ctx, r["sp"]) }},
 		}
 	})
+}
+
+// dbxCurrentUserCreate makes the workspace only: the current user is the
+// caller, which nobody creates.
+func dbxCurrentUserCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	return dbxCreate(ctx, e, func(*databricks.WorkspaceClient) (servetest.Ref, error) { return servetest.Ref{}, nil })
+}
+
+// dbxCurrentUserWant is the caller of a request without a checked identity.
+func dbxCurrentUserWant() servetest.Observed {
+	return servetest.Observed{
+		"me.active":           "true",
+		"me.emails.0.value":   `"admin@example.com"`,
+		"me.groups.0.display": `"admins"`,
+		"me.userName":         `"admin@example.com"`,
+	}
+}
+
+// dbxCurrentUserRead asks who the caller is and which workspace it talks to,
+// which must be the one the workspace URL names.
+func dbxCurrentUserRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	obs, err := dbxRead(e, r, func(w *databricks.WorkspaceClient) []modelRead {
+		return []modelRead{{"me", func() (any, error) { return w.CurrentUser.Me(ctx, iam.MeRequest{}) }}}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	w, err := databricksClient(e.Inst, r["host"])
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := w.CurrentWorkspaceID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if want := fmt.Sprintf("adb-%d.", id); !strings.HasPrefix(r["host"], want) {
+		return nil, fmt.Errorf("%w: the workspace id is %d, the workspace URL is %s", errMismatch, id, r["host"])
+	}
+
+	return obs, nil
 }

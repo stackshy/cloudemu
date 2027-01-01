@@ -22,6 +22,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -34,7 +35,7 @@ func newAggServer(t *testing.T, project string, colls ...string) (context.Contex
 	t.Helper()
 
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("agg-iso-project", dbProject))
 
 	for _, c := range colls {
 		if err := cloudP.Firestore.CreateTable(ctx, dbdriver.TableConfig{Name: c, PartitionKey: "\x00id"}); err != nil {
@@ -302,7 +303,7 @@ func TestDatabaseAggregationCountUpTo(t *testing.T) {
 // counts only its own documents, confirming the #969 (project, database)
 // namespace keying still holds on the aggregation path.
 func TestAggregationCrossDatabaseIsolation(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("agg-iso-project", dbProject))
 	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

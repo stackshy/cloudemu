@@ -2,6 +2,8 @@ package privatedns_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -45,4 +47,38 @@ func TestRecordRejectsBadAddress(t *testing.T) {
 	good := map[string]any{"aaaaRecords": []any{map[string]any{"ipv6Address": "fd00::1"}}}
 	_, _, err = m.CreateOrUpdateRecordSet(ctx, rg, zone, "AAAA", "good", driver.RecordSet{RecordData: good})
 	requireNoError(t, err, "good AAAA")
+}
+
+// TestRecordSetSizeLimit checks that a private record set takes 20 records of
+// any type and that a create or update with 21 is refused.
+func TestRecordSetSizeLimit(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	entries := map[string]map[string]any{
+		driver.RecordTypeA:   {"ipv4Address": "10.0.0.1"},
+		driver.RecordTypeTXT: {"value": []any{"v"}},
+	}
+
+	for rtype, entry := range entries {
+		records := func(n int) map[string]any {
+			return map[string]any{strings.ToLower(rtype) + "Records": slices.Repeat([]any{entry}, n)}
+		}
+
+		_, _, err = m.CreateOrUpdateRecordSet(ctx, rg, zone, rtype, "full", driver.RecordSet{RecordData: records(20)})
+		requireNoError(t, err, "20 "+rtype+" records")
+
+		_, _, err = m.CreateOrUpdateRecordSet(ctx, rg, zone, rtype, "over", driver.RecordSet{RecordData: records(21)})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Errorf("create with 21 %s records: got %v, want InvalidArgument", rtype, err)
+		}
+
+		_, err = m.UpdateRecordSet(ctx, rg, zone, rtype, "full", driver.RecordSetUpdate{RecordData: records(21)})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Errorf("update to 21 %s records: got %v, want InvalidArgument", rtype, err)
+		}
+	}
 }

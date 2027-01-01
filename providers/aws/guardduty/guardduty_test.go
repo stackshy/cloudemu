@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/guardduty"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
@@ -981,7 +982,7 @@ func TestMalwareScanResourceTypeFromARN(t *testing.T) {
 	}
 }
 
-func TestTagResourceConcurrentNoLostUpdate(t *testing.T) {
+func TestConcurrentTagResourceNoLostUpdate(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 	id := mustDetector(t, m)
@@ -1022,11 +1023,11 @@ func TestTagResourceConcurrentNoLostUpdate(t *testing.T) {
 	}
 }
 
-// isException reports whether err is a driver.APIError with the given exception.
+// isException reports whether err is an error with an exception name with the given exception.
 func isException(err error, exception string) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return errors.As(err, &apiErr) && apiErr.Exception == exception
+	return errors.As(err, &apiErr) && apiErr.Reason == exception
 }
 
 // --- Malware protection plans ---

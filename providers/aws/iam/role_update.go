@@ -14,10 +14,12 @@ func (m *Mock) UpdateRole(_ context.Context, roleName string, description *strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
+
+	rd := stored.Clone()
 
 	if description != nil {
 		rd.Description = *description
@@ -39,13 +41,16 @@ func (m *Mock) UpdateAssumeRolePolicy(_ context.Context, roleName, policyDocumen
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
 
+	rd := stored.Clone()
+
 	rd.AssumeRolePolicyDoc = policyDocument
 	rd.TrustPrincipalIDs = m.resolveTrustPrincipals(policyDocument)
+
 	m.roles.Set(roleName, rd)
 
 	return nil

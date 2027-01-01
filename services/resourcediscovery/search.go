@@ -5,16 +5,10 @@ import (
 	"sort"
 )
 
-// SearchByTag returns every resource carrying tag key. If value is non-empty,
-// the tag's value must also match exactly.
-func (e *Engine) SearchByTag(ctx context.Context, key, value string) ([]Resource, error) {
-	return e.List(ctx, Query{Tags: map[string]string{key: value}})
-}
-
-// GetTagKeys returns the deduplicated, sorted set of tag keys present on
+// tagKeys returns the deduplicated, sorted set of tag keys present on
 // any resource across the engine's drivers.
-func (e *Engine) GetTagKeys(ctx context.Context) ([]string, error) {
-	all, err := e.ListAll(ctx)
+func (e *Engine) tagKeys(ctx context.Context) ([]string, error) {
+	all, err := e.list(ctx, &Query{})
 	if err != nil {
 		return nil, err
 	}
@@ -37,10 +31,14 @@ func (e *Engine) GetTagKeys(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// GetTagValues returns the deduplicated, sorted set of values seen for the
+// tagValues returns the deduplicated, sorted set of values seen for the
 // given tag key across every resource.
-func (e *Engine) GetTagValues(ctx context.Context, key string) ([]string, error) {
-	all, err := e.ListAll(ctx)
+func (e *Engine) tagValues(ctx context.Context, key string) ([]string, error) {
+	if key == "" {
+		return nil, validationErr("Key is required")
+	}
+
+	all, err := e.list(ctx, &Query{})
 	if err != nil {
 		return nil, err
 	}

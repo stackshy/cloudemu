@@ -66,7 +66,7 @@ func serveGalleryImage(w http.ResponseWriter, r *http.Request, rp azurearm.Resou
 
 		azurearm.WriteJSON(w, http.StatusOK, toGalleryImageResponse(img))
 	case r.Method == http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription, store.DeleteGalleryImage(ctx, rp.Subscription, rp.ResourceGroup, gallery, name),
+		writeAsyncDelete(w, r, store.DeleteGalleryImage(ctx, rp.Subscription, rp.ResourceGroup, gallery, name),
 			codeCannotDeleteResource)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
@@ -98,9 +98,6 @@ func putGalleryImage(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 		if req.Tags != nil {
 			img.Tags = req.Tags
 		}
-	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
-		return
 	default:
 		img = computedriver.AzureGalleryImage{
 			Name: name, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Gallery: gallery,
@@ -116,7 +113,7 @@ func putGalleryImage(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toGalleryImageResponse(stored))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toGalleryImageResponse(stored))
 }
 
 // applyImageProperties copies the request properties onto img: the modeled

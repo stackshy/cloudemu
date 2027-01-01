@@ -15,6 +15,9 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -197,7 +200,7 @@ const concurrentSetIAMWriters = 10
 func TestSDKPubSubTopicIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 	ctx := context.Background()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{PubSub: cloudP.PubSub})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -291,7 +294,8 @@ func TestSDKPubSubTopicIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 // empty, a set one is returned with its etag checked and survives an export,
 // and a missing schema is NOT_FOUND.
 func TestSDKPubSubSchemaIAM(t *testing.T) {
-	svc, backend := newScopedBackend(t)
+	src := cloudemu.NewGCP(config.WithGCPProjects(projA, projB))
+	svc := sdkServiceFor(t, src)
 	schemas := svc.Projects.Schemas
 
 	const res = "projects/" + projA + "/schemas/guarded"
@@ -328,13 +332,14 @@ func TestSDKPubSubSchemaIAM(t *testing.T) {
 	_, err = schemas.GetIamPolicy("projects/" + projA + "/schemas/missing").Do()
 	requireStatus(t, err, http.StatusNotFound, "policy of a missing schema")
 
-	state, err := backend.Snapshot(context.Background(), false)
+	state, err := snapshottest.Take(context.Background(), src.PubSub, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	restored, backend2 := newScopedBackend(t)
-	if err := backend2.Restore(context.Background(), state); err != nil {
+	dst := cloudemu.NewGCP(config.WithGCPProjects(projA, projB))
+	restored := sdkServiceFor(t, dst)
+	if err := dst.PubSub.Restore(context.Background(), state); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 

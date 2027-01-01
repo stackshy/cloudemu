@@ -188,3 +188,37 @@ func TestSDKAzureDNSCreateOrUpdateIfNoneMatchNewRecord(t *testing.T) {
 		t.Fatal("created record set has empty etag")
 	}
 }
+
+// TestSDKAzureDNSZoneIfNoneMatch asserts If-None-Match:"*" makes the
+// CreateOrUpdate of a zone create-only: it creates a new zone with its apex
+// record sets, and is rejected 412 without changing a zone that exists.
+func TestSDKAzureDNSZoneIfNoneMatch(t *testing.T) {
+	zones, _ := newDNSClients(t)
+	ctx := context.Background()
+	createOnly := &armdns.ZonesClientCreateOrUpdateOptions{IfNoneMatch: to.Ptr("*")}
+
+	const zone = "create-only.com"
+
+	created, err := zones.CreateOrUpdate(ctx, testRG, zone,
+		armdns.Zone{Location: to.Ptr("global"), Tags: map[string]*string{"env": to.Ptr("first")}}, createOnly)
+	if err != nil {
+		t.Fatalf("create-only against an absent zone: %v", err)
+	}
+	if created.Properties == nil || created.Properties.NumberOfRecordSets == nil || *created.Properties.NumberOfRecordSets != 2 {
+		t.Fatalf("created zone should have its SOA and NS record sets: %+v", created.Properties)
+	}
+
+	_, err = zones.CreateOrUpdate(ctx, testRG, zone,
+		armdns.Zone{Location: to.Ptr("global"), Tags: map[string]*string{"env": to.Ptr("second")}}, createOnly)
+	if !isStatus(err, 412) {
+		t.Fatalf("create-only over an existing zone: got %v, want 412", err)
+	}
+
+	got, err := zones.Get(ctx, testRG, zone, nil)
+	if err != nil {
+		t.Fatalf("Zones.Get after rejected create: %v", err)
+	}
+	if got.Tags["env"] == nil || *got.Tags["env"] != "first" {
+		t.Fatalf("zone changed despite rejected create: tags %v", got.Tags)
+	}
+}

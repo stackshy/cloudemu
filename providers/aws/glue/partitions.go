@@ -3,16 +3,14 @@ package glue
 import (
 	"context"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// partitionData is a partition plus its own lock.
+// partitionData is a partition.
 type partitionData struct {
 	part driver.Partition
-	mu   sync.RWMutex
 }
 
 // requireTable errors with EntityNotFound if the parent table is absent, so a
@@ -39,9 +37,7 @@ func (m *Mock) checkPartitionValueCount(cat, db, table string, values []string) 
 		return nil // parent check already ran; nothing to validate against
 	}
 
-	td.mu.RLock()
 	want := len(td.table.PartitionKeys)
-	td.mu.RUnlock()
 
 	if want != len(values) {
 		return invalidInput(
@@ -105,9 +101,6 @@ func (m *Mock) GetPartition(
 		return nil, entityNotFound("Partition not found: %v", values)
 	}
 
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
-
 	out := copyPartition(pd.part)
 
 	return &out, nil
@@ -127,9 +120,6 @@ func (m *Mock) UpdatePartition(
 		return entityNotFound("Partition not found: %v", oldValues)
 	}
 
-	pd.mu.Lock()
-	defer pd.mu.Unlock()
-
 	updated := copyPartition(p)
 	updated.CatalogID = cat
 	updated.DatabaseName = dbName
@@ -147,9 +137,11 @@ func (m *Mock) UpdatePartition(
 		return nil
 	}
 
-	pd.part = updated
+	return edit(m.partitions, oldKey, func(cur *partitionData) error {
+		cur.part = updated
 
-	return nil
+		return nil
+	})
 }
 
 // DeletePartition removes a partition by its values.
@@ -176,14 +168,12 @@ func (m *Mock) partitionFilter(cat, db, table, expr string) (partPredicate, map[
 		return nil, nil, nil
 	}
 
-	td.mu.RLock()
 	keys := td.table.PartitionKeys
 	idx := make(map[string]int, len(keys))
 
 	for i := range keys {
 		idx[keys[i].Name] = i
 	}
-	td.mu.RUnlock()
 
 	pred, err := compilePartitionFilter(expr)
 	if err != nil {
@@ -223,9 +213,7 @@ func (m *Mock) GetPartitions(
 			continue
 		}
 
-		pd.mu.RLock()
 		part := copyPartition(pd.part)
-		pd.mu.RUnlock()
 
 		if pred == nil || pred(part.Values, idx) {
 			all = append(all, part)
@@ -238,7 +226,7 @@ func (m *Mock) GetPartitions(
 // BatchCreatePartition creates several partitions, validating all values before
 // any mutation so a bad entry can't leave a partial batch committed.
 func (m *Mock) BatchCreatePartition(
-	_ context.Context, catalogID, dbName, tblName string, ps []driver.Partition,
+	ctx context.Context, catalogID, dbName, tblName string, ps []driver.Partition,
 ) ([]driver.BatchError, error) {
 	cat := m.catalogOrDefault(catalogID)
 
@@ -255,7 +243,7 @@ func (m *Mock) BatchCreatePartition(
 	var errs []driver.BatchError
 
 	for i := range ps {
-		if err := m.CreatePartition(context.Background(), cat, dbName, tblName, ps[i]); err != nil {
+		if err := m.CreatePartition(ctx, cat, dbName, tblName, ps[i]); err != nil {
 			errs = append(errs, driver.BatchError{
 				Values: copyStrings(ps[i].Values), ErrorCode: driver.ExAlreadyExists, ErrorMessage: cerrors.Message(err),
 			})
@@ -268,7 +256,7 @@ func (m *Mock) BatchCreatePartition(
 // BatchDeletePartition deletes several partitions, collecting per-partition
 // errors after validating every value list.
 func (m *Mock) BatchDeletePartition(
-	_ context.Context, catalogID, dbName, tblName string, values [][]string,
+	ctx context.Context, catalogID, dbName, tblName string, values [][]string,
 ) ([]driver.BatchError, error) {
 	for i := range values {
 		if len(values[i]) == 0 {
@@ -279,7 +267,7 @@ func (m *Mock) BatchDeletePartition(
 	var errs []driver.BatchError
 
 	for i := range values {
-		if err := m.DeletePartition(context.Background(), catalogID, dbName, tblName, values[i]); err != nil {
+		if err := m.DeletePartition(ctx, catalogID, dbName, tblName, values[i]); err != nil {
 			errs = append(errs, driver.BatchError{
 				Values: copyStrings(values[i]), ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err),
 			})
@@ -291,7 +279,7 @@ func (m *Mock) BatchDeletePartition(
 
 // BatchUpdatePartition updates several partitions, validating every entry first.
 func (m *Mock) BatchUpdatePartition(
-	_ context.Context, catalogID, dbName, tblName string, entries []driver.BatchUpdatePartitionEntry,
+	ctx context.Context, catalogID, dbName, tblName string, entries []driver.BatchUpdatePartitionEntry,
 ) ([]driver.BatchError, error) {
 	for i := range entries {
 		if len(entries[i].PartitionValueList) == 0 || len(entries[i].Partition.Values) == 0 {
@@ -303,7 +291,7 @@ func (m *Mock) BatchUpdatePartition(
 
 	for i := range entries {
 		err := m.UpdatePartition(
-			context.Background(), catalogID, dbName, tblName,
+			ctx, catalogID, dbName, tblName,
 			entries[i].PartitionValueList, entries[i].Partition,
 		)
 		if err != nil {
@@ -320,7 +308,7 @@ func (m *Mock) BatchUpdatePartition(
 // BatchGetPartition returns the found partitions and the value lists that had no
 // matching partition (unprocessed), matching Glue's split response.
 func (m *Mock) BatchGetPartition(
-	_ context.Context, catalogID, dbName, tblName string, values [][]string,
+	ctx context.Context, catalogID, dbName, tblName string, values [][]string,
 ) ([]driver.Partition, [][]string, error) {
 	cat := m.catalogOrDefault(catalogID)
 
@@ -333,7 +321,7 @@ func (m *Mock) BatchGetPartition(
 	var unprocessed [][]string
 
 	for i := range values {
-		p, err := m.GetPartition(context.Background(), cat, dbName, tblName, values[i])
+		p, err := m.GetPartition(ctx, cat, dbName, tblName, values[i])
 		if err != nil {
 			unprocessed = append(unprocessed, copyStrings(values[i]))
 

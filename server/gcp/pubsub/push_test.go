@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -34,7 +35,7 @@ type pushBody struct {
 func newServerWithFunctions(t *testing.T) (*httptest.Server, *gcp.Provider) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		PubSub:         cloud.PubSub,
 		CloudFunctions: cloud.CloudFunctions,
@@ -126,7 +127,8 @@ func TestPushDeliveryAutoAcksSoPullSkips(t *testing.T) {
 	doRequest(t, srv, http.MethodPost, topicURL("ack-topic")+":publish",
 		`{"messages":[{"data":"`+base64.StdEncoding.EncodeToString([]byte("x"))+`"}]}`)
 
-	// Give the synchronous best-effort push time to record the ack.
+	// A message on its way to the endpoint is leased and an accepted one is
+	// acked, so a pull finds nothing at any time.
 	pull := doRequest(t, srv, http.MethodPost, subURL("ack-sub")+":pull", `{"maxMessages":10}`)
 
 	var pr struct {
@@ -180,12 +182,11 @@ func TestPushSubscriptionHonorsFilter(t *testing.T) {
 		t.Fatalf("publish = %d: %s", pub.StatusCode, readBody(t, pub))
 	}
 
-	// Push delivery completes before the publish response is written.
-	mu.Lock()
-	defer mu.Unlock()
-
-	if len(received) != 1 || received[0].Message.Attributes["env"] != "prod" {
-		t.Errorf("pushed messages = %+v, want only env=prod", received)
+	// Filtered messages are acked before the publish response, so only the
+	// matching one is ever sent.
+	got := waitForPush(t, &mu, &received, 1)
+	if len(got) != 1 || got[0].Message.Attributes["env"] != "prod" {
+		t.Errorf("pushed messages = %+v, want only env=prod", got)
 	}
 
 	var pr struct {
@@ -194,9 +195,12 @@ func TestPushSubscriptionHonorsFilter(t *testing.T) {
 		} `json:"receivedMessages"`
 	}
 
-	pull := doRequest(t, srv, http.MethodPost, subURL("filter-sub")+":pull", `{"maxMessages":10}`)
-	if err := json.Unmarshal([]byte(readBody(t, pull)), &pr); err != nil {
-		t.Fatalf("decode pull: %v", err)
+	// The refused message is pullable once its attempt is over.
+	for deadline := time.Now().Add(5 * time.Second); len(pr.ReceivedMessages) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		pull := doRequest(t, srv, http.MethodPost, subURL("filter-sub")+":pull", `{"maxMessages":10}`)
+		if err := json.Unmarshal([]byte(readBody(t, pull)), &pr); err != nil {
+			t.Fatalf("decode pull: %v", err)
+		}
 	}
 
 	if len(pr.ReceivedMessages) != 1 || pr.ReceivedMessages[0].Message.Attributes["env"] != "prod" {
@@ -227,13 +231,17 @@ func TestPublishSucceedsWhenPushEndpointUnreachable(t *testing.T) {
 	}
 	_ = readBody(t, pub)
 
-	// Not acked (push failed) -> still pullable.
-	pull := doRequest(t, srv, http.MethodPost, subURL("dead-sub")+":pull", `{"maxMessages":10}`)
-
+	// Not acked (push failed) -> pullable once the attempt is over.
 	var pr struct {
 		ReceivedMessages []json.RawMessage `json:"receivedMessages"`
 	}
-	_ = json.Unmarshal([]byte(readBody(t, pull)), &pr)
+
+	for deadline := time.Now().Add(5 * time.Second); len(pr.ReceivedMessages) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		pull := doRequest(t, srv, http.MethodPost, subURL("dead-sub")+":pull", `{"maxMessages":10}`)
+		if err := json.Unmarshal([]byte(readBody(t, pull)), &pr); err != nil {
+			t.Fatalf("decode pull: %v", err)
+		}
+	}
 
 	if len(pr.ReceivedMessages) != 1 {
 		t.Errorf("pull after failed push returned %d messages, want 1 (left for redelivery)", len(pr.ReceivedMessages))

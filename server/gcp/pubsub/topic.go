@@ -1,0 +1,192 @@
+package pubsub
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
+
+func (h *Handler) serveTopic(w http.ResponseWriter, r *http.Request, name, action string) {
+	switch action {
+	case "publish":
+		h.publish(w, r, name)
+		return
+	case verbGetIamPolicy, verbSetIamPolicy, verbTestIamPermissions:
+		h.serveIam(w, r, resTopics, name, action)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPut:
+		h.createTopic(w, r, name)
+	case http.MethodGet:
+		h.getTopic(w, r, name)
+	case http.MethodPatch:
+		h.patchTopic(w, r, name)
+	case http.MethodDelete:
+		h.deleteTopic(w, r, name)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, name string) {
+	var body topic
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
+		return
+	}
+
+	t, err := h.ps.CreateTopic(r.Context(), name, body.settings())
+	writeTopic(w, t, err)
+}
+
+func (h *Handler) getTopic(w http.ResponseWriter, r *http.Request, name string) {
+	t, err := h.ps.GetTopic(r.Context(), name)
+	writeTopic(w, t, err)
+}
+
+// patchTopic applies topics.patch: only the fields named by updateMask are
+// merged.
+func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, name string) {
+	var req updateTopicRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	t, err := h.ps.UpdateTopic(r.Context(), name, req.Topic.settings(), maskFromRequest(r, req.UpdateMask))
+	writeTopic(w, t, err)
+}
+
+func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, name string) {
+	if err := h.ps.DeleteTopic(r.Context(), name); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request) {
+	topics, err := h.ps.ListTopics(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	page, ok := listPage(w, r, topics, toTopic, func(t *topic) string { return t.Name })
+	if !ok {
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listTopicsResponse{Topics: page.Items, NextPageToken: page.NextPageToken})
+}
+
+// listPage converts found to its wire form and returns the page r asks for,
+// sorted by name. It writes the error and reports false for a bad token.
+func listPage[T, W any](
+	w http.ResponseWriter, r *http.Request, found []T, toWire func(*T) W, name func(*W) string,
+) (pagination.Page[W], bool) {
+	items := make([]W, 0, len(found))
+	for i := range found {
+		items = append(items, toWire(&found[i]))
+	}
+
+	sz, ok := pageSizeOrErr(w, r)
+	if !ok {
+		return pagination.Page[W]{}, false
+	}
+
+	page, err := pagination.KeyedPage(items, func(v W) []string { return []string{name(&v)} }, pagination.Ascending,
+		r.URL.Query().Get("pageToken"), sz)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return page, false
+	}
+
+	return page, true
+}
+
+func (h *Handler) publish(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	var req publishRequest
+	if !decodeJSONLimit(w, r, &req, maxPublishBodyBytes) {
+		return
+	}
+
+	if _, err := h.ps.GetTopic(r.Context(), name); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	msgs := make([]mqdriver.PubSubMessage, 0, len(req.Messages))
+
+	for i := range req.Messages {
+		data, err := base64.StdEncoding.DecodeString(req.Messages[i].Data)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, reasonInvalidArgument, "The data field of a message must be valid base64.")
+			return
+		}
+
+		msgs = append(msgs, mqdriver.PubSubMessage{
+			Data:        string(data),
+			Attributes:  req.Messages[i].Attributes,
+			OrderingKey: req.Messages[i].OrderingKey,
+			Depth:       headerDepth(r),
+		})
+	}
+
+	added, err := h.ps.PublishMessages(r.Context(), name, msgs)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out := publishResponse{MessageIDs: make([]string, 0, len(added.Messages))}
+	for i := range added.Messages {
+		out.MessageIDs = append(out.MessageIDs, added.Messages[i].ID)
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+func writeTopic(w http.ResponseWriter, t *mqdriver.PubSubTopic, err error) {
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toTopic(t))
+}
+
+func toTopic(t *mqdriver.PubSubTopic) topic {
+	return topic{
+		Name:                     topicName(t.Project, t.Name),
+		Labels:                   t.Settings.Labels,
+		MessageRetentionDuration: t.Settings.MessageRetentionDuration,
+		SchemaSettings:           (*schemaSettings)(t.Settings.SchemaSettings),
+		KmsKeyName:               t.Settings.KMSKeyName,
+		MessageStoragePolicy:     t.Settings.MessageStoragePolicy,
+		SatisfiesPzs:             t.Settings.SatisfiesPZS,
+	}
+}
+
+func (t *topic) settings() *mqdriver.PubSubTopicSettings {
+	return &mqdriver.PubSubTopicSettings{
+		Labels:                   t.Labels,
+		MessageRetentionDuration: t.MessageRetentionDuration,
+		SchemaSettings:           (*mqdriver.PubSubSchemaSettings)(t.SchemaSettings),
+		KMSKeyName:               t.KmsKeyName,
+		MessageStoragePolicy:     t.MessageStoragePolicy,
+		SatisfiesPZS:             t.SatisfiesPzs,
+	}
+}

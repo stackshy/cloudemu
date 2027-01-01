@@ -345,6 +345,9 @@ func TestSDKPubSubTestIamPermissionsMissingResource(t *testing.T) {
 		"snapshot": func() (*pubsubv1.TestIamPermissionsResponse, error) {
 			return svc.Projects.Snapshots.TestIamPermissions("projects/demo/snapshots/missing", req).Do()
 		},
+		"schema": func() (*pubsubv1.TestIamPermissionsResponse, error) {
+			return svc.Projects.Schemas.TestIamPermissions("projects/demo/schemas/missing", req).Do()
+		},
 	} {
 		got, err := call()
 		if err != nil {

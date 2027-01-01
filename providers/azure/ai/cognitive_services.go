@@ -41,7 +41,7 @@ func childPrefix(resourceGroup, account, childType string) string {
 // --- Deployments ---
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateDeployment(_ context.Context, cfg driver.DeploymentConfig) (*driver.Deployment, error) {
+func (m *Mock) CreateDeployment(ctx context.Context, cfg driver.DeploymentConfig) (*driver.Deployment, error) {
 	if err := m.requireAccount(cfg.ResourceGroup, cfg.Account); err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (m *Mock) CreateDeployment(_ context.Context, cfg driver.DeploymentConfig) 
 		CreatedAt:            m.now(),
 	}
 	m.deployments.Set(childKey(cfg.ResourceGroup, cfg.Account, "deployments", cfg.Name), d)
-	m.emitMetric("deployment/count", 1, map[string]string{"model": cfg.ModelName})
+	m.emitMetric(ctx, "deployment/count", 1, map[string]string{dimModel: cfg.ModelName})
 
 	out := *d
 
@@ -92,7 +92,9 @@ func (m *Mock) GetDeployment(_ context.Context, resourceGroup, account, name str
 	return &out, nil
 }
 
-func (m *Mock) DeleteDeployment(_ context.Context, resourceGroup, account, name string) error {
+func (m *Mock) DeleteDeployment(ctx context.Context, resourceGroup, account, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts/deployments", account, name)
+
 	if !m.deployments.Delete(childKey(resourceGroup, account, "deployments", name)) {
 		return errors.Newf(errors.NotFound, "deployment %q not found", name)
 	}
@@ -156,7 +158,9 @@ func (m *Mock) GetProject(_ context.Context, resourceGroup, account, name string
 	return cloneProject(p), nil
 }
 
-func (m *Mock) DeleteProject(_ context.Context, resourceGroup, account, name string) error {
+func (m *Mock) DeleteProject(ctx context.Context, resourceGroup, account, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts/projects", account, name)
+
 	if !m.projects.Delete(childKey(resourceGroup, account, "projects", name)) {
 		return errors.Newf(errors.NotFound, "project %q not found", name)
 	}
@@ -179,6 +183,13 @@ func (m *Mock) ListProjects(_ context.Context, resourceGroup, account string) ([
 
 // --- RAI policies ---
 
+func cloneRaiPolicy(p *driver.RaiPolicy) *driver.RaiPolicy {
+	out := *p
+	out.Tags = copyMap(p.Tags)
+
+	return &out
+}
+
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
 func (m *Mock) CreateRaiPolicy(_ context.Context, cfg driver.RaiPolicyConfig) (*driver.RaiPolicy, error) {
 	if err := m.requireAccount(cfg.ResourceGroup, cfg.Account); err != nil {
@@ -189,23 +200,17 @@ func (m *Mock) CreateRaiPolicy(_ context.Context, cfg driver.RaiPolicyConfig) (*
 		return nil, errors.New(errors.InvalidArgument, "RAI policy name is required")
 	}
 
-	mode := cfg.Mode
-	if mode == "" {
-		mode = kindDefault
-	}
-
 	p := &driver.RaiPolicy{
 		ID:         m.subResourceID(cfg.ResourceGroup, cfg.Account, "raiPolicies", cfg.Name),
 		Name:       cfg.Name,
-		Mode:       mode,
+		Mode:       cfg.Mode,
 		BasePolicy: cfg.BasePolicy,
+		Tags:       copyMap(cfg.Tags),
 		CreatedAt:  m.now(),
 	}
 	m.raiPolicies.Set(childKey(cfg.ResourceGroup, cfg.Account, "raiPolicies", cfg.Name), p)
 
-	out := *p
-
-	return &out, nil
+	return cloneRaiPolicy(p), nil
 }
 
 func (m *Mock) GetRaiPolicy(_ context.Context, resourceGroup, account, name string) (*driver.RaiPolicy, error) {
@@ -214,12 +219,12 @@ func (m *Mock) GetRaiPolicy(_ context.Context, resourceGroup, account, name stri
 		return nil, errors.Newf(errors.NotFound, "RAI policy %q not found", name)
 	}
 
-	out := *p
-
-	return &out, nil
+	return cloneRaiPolicy(p), nil
 }
 
-func (m *Mock) DeleteRaiPolicy(_ context.Context, resourceGroup, account, name string) error {
+func (m *Mock) DeleteRaiPolicy(ctx context.Context, resourceGroup, account, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts/raiPolicies", account, name)
+
 	if !m.raiPolicies.Delete(childKey(resourceGroup, account, "raiPolicies", name)) {
 		return errors.Newf(errors.NotFound, "RAI policy %q not found", name)
 	}
@@ -233,7 +238,7 @@ func (m *Mock) ListRaiPolicies(_ context.Context, resourceGroup, account string)
 
 	for k, p := range m.raiPolicies.All() {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, *p)
+			out = append(out, *cloneRaiPolicy(p))
 		}
 	}
 
@@ -279,7 +284,9 @@ func (m *Mock) GetCommitmentPlan(_ context.Context, resourceGroup, account, name
 	return &out, nil
 }
 
-func (m *Mock) DeleteCommitmentPlan(_ context.Context, resourceGroup, account, name string) error {
+func (m *Mock) DeleteCommitmentPlan(ctx context.Context, resourceGroup, account, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts/commitmentPlans", account, name)
+
 	if !m.commitmentPlans.Delete(childKey(resourceGroup, account, "commitmentPlans", name)) {
 		return errors.Newf(errors.NotFound, "commitment plan %q not found", name)
 	}
@@ -339,7 +346,10 @@ func (m *Mock) GetPrivateEndpointConnection(
 	return &out, nil
 }
 
-func (m *Mock) DeletePrivateEndpointConnection(_ context.Context, resourceGroup, account, name string) error {
+func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts/privateEndpointConnections",
+		account, name)
+
 	if !m.privateEndpoints.Delete(childKey(resourceGroup, account, "privateEndpointConnections", name)) {
 		return errors.Newf(errors.NotFound, "private endpoint connection %q not found", name)
 	}

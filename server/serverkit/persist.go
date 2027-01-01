@@ -4,109 +4,130 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/persist"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
-// restoreState loads the snapshot at path (if any) into the freshly-built
-// providers and the shared Kubernetes data plane. A missing or empty file is
-// not an error: the server just starts empty, exactly as it does without
-// --persist. Any other read error stops the start and leaves the file alone,
-// because starting empty would save over the user's state at the next save.
-// Providers present in the snapshot but not running now are skipped. k8s may
-// be nil (the data plane is disabled), in which case any persisted Kubernetes
-// state is left alone.
-func restoreState(
-	ctx context.Context, path string, targets map[string]persist.Services,
-	ensure func(providerKey string) (persist.Services, bool), k8s *kubernetes.APIServer,
-) error {
-	snap, err := persist.ReadFile(path)
+// openState opens the state directory of --state-file. It fails when another
+// server uses it and when it cannot be read: starting empty would save over the
+// state of the user.
+func (a *App) openState() (*persist.StateDir, error) {
+	state, err := persist.OpenStateDir(a.cfg.StateFile)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || emptyFile(path) {
-			return nil // first run, nothing to restore
-		}
-
-		return fmt.Errorf("state file %s: %w; the file was not changed: move or delete it to start empty", path, err)
+		return nil, a.stateError(err)
 	}
 
-	// ensure materializes an AWS region ("aws@<region>") captured in the snapshot
-	// but not live yet, so a stop→start brings back every region, not just the
-	// default one.
-	if err := persist.RestoreAllWithFactory(ctx, &snap, targets, ensure); err != nil {
+	for _, w := range state.Warnings() {
+		fmt.Fprintf(a.out, "warning: state file %s: %s\n", a.cfg.StateFile, w)
+	}
+
+	return state, nil
+}
+
+// fillFromStateDir loads the saved state into set, the first provider set.
+// Without any saved state the server starts empty, as it does without
+// --persist. What belongs to providers that do not run stays on disk.
+func (a *App) fillFromStateDir(ctx context.Context, set *providerSet) error {
+	targets, err := set.persistTargets()
+	if err != nil {
 		return err
 	}
 
-	return restoreKubernetes(ctx, &snap, k8s)
-}
+	off := func(key, service string) bool { return stopped(set.running, key, service) }
 
-// emptyFile reports whether path is a regular file of zero bytes.
-func emptyFile(path string) bool {
-	fi, err := os.Stat(path)
-
-	return err == nil && fi.Mode().IsRegular() && fi.Size() == 0
-}
-
-// restoreKubernetes reinstates the shared Kubernetes data plane from the
-// top-level Kubernetes field. It is a no-op when the data plane is disabled or
-// the snapshot carries no Kubernetes state, and fails loudly otherwise so a
-// broken data-plane snapshot surfaces rather than silently leaving restored
-// kubeconfigs pointing at empty clusters.
-func restoreKubernetes(ctx context.Context, snap *persist.Snapshot, k8s *kubernetes.APIServer) error {
-	if k8s == nil || len(snap.Kubernetes) == 0 {
-		return nil
+	if err := a.state.Restore(ctx, targets, set.awsRegionEnsure(), off); err != nil {
+		return a.stateError(err)
 	}
 
-	if err := k8s.Restore(ctx, snap.Kubernetes); err != nil {
-		return fmt.Errorf("restore kubernetes data plane: %w", err)
-	}
+	a.releaseSaved = a.holdStorage()
 
 	return nil
 }
 
-// exportSnapshot captures every running provider's state and, when a data plane
-// is wired, attaches the shared Kubernetes state. It is the single place the
-// providers-before-Kubernetes ordering is enforced, shared by the flusher save
-// and the admin snapshot endpoint so the two export call sites can never drift.
-//
-// The ordering is a correctness requirement, not a preference: a CreateCluster
-// completing between the two captures inserts a provider-side UID whose
-// ClusterState a later Kubernetes capture would still see, but never the reverse.
-// Capturing providers first bounds the race to the harmless direction (an
-// orphan ClusterState with no provider reference), never a dangling provider UID
-// that restores to a 404.
-func exportSnapshot(
-	ctx context.Context, targets map[string]persist.Services, k8s *kubernetes.APIServer, includeAssets bool,
-) (persist.Snapshot, error) {
-	snap, err := persist.ExportAll(ctx, targets, persist.Options{IncludeAssets: includeAssets})
-	if err != nil {
-		return persist.Snapshot{}, err
-	}
+func (a *App) stateError(err error) error {
+	file := a.cfg.StateFile
 
-	if k8s != nil {
-		raw, err := k8s.Snapshot(ctx, includeAssets)
-		if err != nil {
-			return persist.Snapshot{}, fmt.Errorf("snapshot kubernetes data plane: %w", err)
-		}
-
-		snap.Kubernetes = raw
-	}
-
-	return snap, nil
+	return fmt.Errorf("restore persisted state: state file %s: %w; nothing was changed%s", file, err, stateHint(file, err))
 }
 
-// snapshotState exports every running provider's state plus the shared Kubernetes
-// data plane and writes the snapshot file. Called on a background tick / after
-// Shutdown, so the providers are quiescent.
-func snapshotState(
-	ctx context.Context, path string, includeAssets bool,
-	targets map[string]persist.Services, k8s *kubernetes.APIServer,
-) error {
-	snap, err := exportSnapshot(ctx, targets, k8s, includeAssets)
+// stateHint says what helps when serve cannot use the state file. Starting empty
+// is for a state this build cannot read. It must not cost the state of a server
+// that runs, or one that only this user cannot reach.
+func stateHint(file string, err error) string {
+	data := persist.StateDataDir(file)
+
+	var errno syscall.Errno
+
+	switch {
+	case errors.Is(err, persist.ErrStateInUse):
+		return ": stop the other server or use another --state-file"
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Sprintf(": %s must be able to write to the directory %s and what is in it; "+
+			"in Docker mount a named volume there or run the container with --user \"$(id -u):$(id -g)\"", processUser(), filepath.Dir(data))
+	case errors.Is(err, syscall.EROFS):
+		return fmt.Sprintf(": the directory %s must be on a file system that is not read-only", filepath.Dir(data))
+	case errors.Is(err, persist.ErrStateMounted), errors.As(err, &errno) && !errors.Is(err, fs.ErrNotExist):
+		return ""
+	default:
+		return fmt.Sprintf(": move or delete it and %s to start empty", data)
+	}
+}
+
+func processUser() string {
+	if uid := os.Getuid(); uid >= 0 {
+		return fmt.Sprintf("the user of serve (uid %d)", uid)
+	}
+
+	return "the user of serve"
+}
+
+// saveState writes what changed since the last save to the state directory.
+func (a *App) saveState(ctx context.Context, includeBodies bool) error {
+	frozen, release, err := a.takeCapture(ctx, persist.Options{
+		IncludeBodies: includeBodies, Saved: a.state.Saved, Unchanged: a.state.Unchanged,
+	})
 	if err != nil {
 		return err
 	}
 
-	return snap.WriteFile(path)
+	frozen.Meta = a.captureMeta("")
+
+	// ctx limits the wait for the capture. A write that began is not cut off:
+	// on a stop there is no later save.
+	_, err = a.state.Save(context.WithoutCancel(ctx), frozen)
+	if err == nil {
+		// What the state directory names now replaces what it named before.
+		release, a.releaseSaved = a.releaseSaved, release
+	}
+
+	release(context.WithoutCancel(ctx))
+
+	return err
+}
+
+func (a *App) captureMeta(name string) *persist.Meta {
+	return &persist.Meta{Name: name, CreatedAt: a.clock.Now().UTC().Format(time.RFC3339), CloudemuVersion: a.cfg.Version}
+}
+
+// stopped reports whether the snapshot section key belongs to a provider that
+// serve knows and that is not in running, the Kubernetes data plane included. A
+// key of no known provider is not stopped, so a restore fails on it. The
+// clusters advertise their CA also when the data plane is off.
+func stopped(running []*Backend, key, service string) bool {
+	p := sectionOf(key)
+	if !slices.Contains([]string{providerAWS, providerAzure, providerGCP, providerOCI, backendK8s}, p) {
+		return false
+	}
+
+	if p == backendK8s && service == clusterCAService {
+		return false
+	}
+
+	return !slices.ContainsFunc(running, func(b *Backend) bool { return b.Name == p })
 }

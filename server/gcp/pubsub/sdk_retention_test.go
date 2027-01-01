@@ -14,6 +14,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -26,7 +28,7 @@ func newClockedService(t *testing.T) (*pubsubv1.Service, *config.FakeClock) {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 
@@ -212,9 +214,10 @@ func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
 		fresh  = "projects/p-a/snapshots/fresh"
 	)
 
-	svc, backend := newScopedBackend(t)
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p-a", "p-b"))
+	svc := sdkServiceFor(t, cloud)
 
-	snapshot := func(name, sub string) {
+	create := func(name, sub string) {
 		if _, err := svc.Projects.Snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: sub}).Do(); err != nil {
 			t.Fatalf("create snapshot %s: %v", name, err)
 		}
@@ -228,7 +231,7 @@ func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
 	mustTopic(t, svc, topic)
 	mustSub(t, svc, oldSub, &pubsubv1.Subscription{Topic: topic})
 	publish(t, svc, topic, text("old"))
-	snapshot(before, oldSub)
+	create(before, oldSub)
 
 	if _, err := svc.Projects.Topics.Delete(topic).Do(); err != nil {
 		t.Fatalf("delete topic: %v", err)
@@ -236,15 +239,15 @@ func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
 
 	mustTopic(t, svc, topic)
 	mustSub(t, svc, newSub, &pubsubv1.Subscription{Topic: topic})
-	snapshot(after, oldSub)
-	snapshot(fresh, newSub)
+	create(after, oldSub)
+	create(fresh, newSub)
 
-	state, err := backend.Snapshot(context.Background(), false)
+	state, err := snapshottest.Take(context.Background(), cloud.PubSub, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	if err = backend.Restore(context.Background(), state); err != nil {
+	if err = cloud.PubSub.Restore(context.Background(), state); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 

@@ -55,13 +55,19 @@ type Mock struct {
 	streams  *memstore.Store[driver.StreamInfo]
 	channels *memstore.Store[driver.ChannelInfo]
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Kinesis Video mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		streams:  memstore.New[driver.StreamInfo](),
-		channels: memstore.New[driver.ChannelInfo](),
+		writes:   writes,
+		streams:  memstore.New[driver.StreamInfo](counted),
+		channels: memstore.New[driver.ChannelInfo](counted),
 		opts:     opts,
 	}
 }

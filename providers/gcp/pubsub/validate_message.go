@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pubsubschema"
+	"github.com/stackshy/cloudemu/v2/internal/avro"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -18,7 +18,7 @@ import (
 // treated as JSON.
 func validEncoding(s string) bool {
 	switch s {
-	case "", "ENCODING_UNSPECIFIED", encodingJSON, encodingBinary:
+	case "", encodingUnspecified, encodingJSON, encodingBinary:
 		return true
 	}
 
@@ -26,59 +26,72 @@ func validEncoding(s string) bool {
 }
 
 // ValidateSchemaMessage checks a message against a stored or an ad-hoc schema.
-func (m *Mock) ValidateSchemaMessage(ctx context.Context, msg *driver.GCPSchemaMessage) error {
+func (m *Mock) ValidateSchemaMessage(ctx context.Context, msg *driver.PubSubSchemaMessage) error {
 	if !validEncoding(msg.Encoding) {
-		return cerrors.Newf(cerrors.InvalidArgument, "encoding must be JSON or BINARY, got %q", msg.Encoding)
+		return invalidArg("encoding must be JSON or BINARY, got %q", msg.Encoding)
 	}
 
-	s, err := m.messageSchema(ctx, msg)
+	def, err := m.messageSchemaDef(ctx, msg)
 	if err != nil {
 		return err
 	}
 
 	data, err := decodeBytesField(msg.Message)
 	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value at 'message' (TYPE_BYTES), Base64 decoding failed for %q", msg.Message)
+		return invalidArg("Invalid value at 'message' (TYPE_BYTES), Base64 decoding failed for %q", msg.Message)
 	}
 
-	return checkSchemaData(s, data, msg.Encoding == encodingBinary)
+	return checkSchemaData(def, data, msg.Encoding == encodingBinary)
 }
 
-// messageSchema returns the schema a message is validated against.
-func (m *Mock) messageSchema(ctx context.Context, msg *driver.GCPSchemaMessage) (*driver.GCPSchema, error) {
+// messageSchemaDef returns the schema definition a message is validated against.
+func (m *Mock) messageSchemaDef(ctx context.Context, msg *driver.PubSubSchemaMessage) (driver.PubSubSchemaDefinition, error) {
 	switch {
 	case msg.Name != "" && msg.Schema != nil:
-		return nil, cerrors.New(cerrors.InvalidArgument, "only one of name and schema may be set")
+		return driver.PubSubSchemaDefinition{}, invalidArg("only one of name and schema may be set")
 	case msg.Schema != nil:
-		return msg.Schema, m.ValidateSchema(msg.Schema.Type, msg.Schema.Definition)
+		return *msg.Schema, checkDefinition(*msg.Schema)
 	case msg.Name == "":
-		return nil, cerrors.New(cerrors.InvalidArgument, "one of name and schema must be set")
+		return driver.PubSubSchemaDefinition{}, invalidArg("one of name and schema must be set")
 	}
 
-	s, ok := m.lookupSchema(m.nativeRefProject(ctx, msg.Name), shortName(msg.Name))
+	id, revID, _ := strings.Cut(msg.Name, "@")
+	key := schemaKey(m.project(ctx), id)
+
+	st, ok := m.schemas.Get(key)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Schema not found: %s", msg.Name)
+		return driver.PubSubSchemaDefinition{}, cerrors.Newf(cerrors.NotFound, "Schema not found: %s", msg.Name)
 	}
 
-	return s, nil
+	i := len(st.Revisions) - 1
+	if revID != "" {
+		i = st.find(revID)
+	}
+
+	if i < 0 {
+		return driver.PubSubSchemaDefinition{}, cerrors.Newf(cerrors.NotFound, "Schema not found: %s", msg.Name)
+	}
+
+	rev := &st.Revisions[i]
+
+	return driver.PubSubSchemaDefinition{Type: rev.Type, Definition: rev.Definition}, nil
 }
 
-func checkSchemaData(s *driver.GCPSchema, data []byte, binaryEncoded bool) error {
+func checkSchemaData(def driver.PubSubSchemaDefinition, data []byte, binaryEncoded bool) error {
 	const failed = "Invalid data in message: Message failed schema validation."
 
-	if s.Type == schemaTypeAvro {
-		t, err := pubsubschema.ParseAvro(s.Definition)
-		if err != nil || !t.Matches(data, binaryEncoded) {
-			return cerrors.New(cerrors.InvalidArgument, failed)
+	if def.Type == driver.PubSubSchemaAvro {
+		s, err := avro.Parse(def.Definition)
+		if err != nil || !matchAvro(s, data, binaryEncoded) {
+			return invalidArg("%s", failed)
 		}
 
 		return nil
 	}
 
-	desc, err := pubsubschema.ParseProto(s.Definition)
+	desc, err := parseProto(def.Definition)
 	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "Invalid schema.definition: %v", err)
+		return invalidArg("Invalid schema.definition: %v", err)
 	}
 
 	msg := dynamicpb.NewMessage(desc)
@@ -89,10 +102,18 @@ func checkSchemaData(s *driver.GCPSchema, data []byte, binaryEncoded bool) error
 	}
 
 	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "%s %v", failed, err)
+		return invalidArg("%s %v", failed, err)
 	}
 
 	return nil
+}
+
+func matchAvro(s *avro.Schema, data []byte, binaryEncoded bool) bool {
+	if binaryEncoded {
+		return s.MatchBinary(data)
+	}
+
+	return s.MatchJSON(data)
 }
 
 // decodeBytesField decodes a protobuf JSON bytes field, which may use the
