@@ -305,13 +305,14 @@ func (m *Mock) ListWorkflowRevisions(_ context.Context, project, location, id st
 // revision. The other body fields are workflow-wide and read from the current
 // workflow even when an older revision is listed or fetched.
 func isRevisionField(key string) bool {
-	return key == "sourceContents" || key == "serviceAccount"
+	return key == "sourceContents" || key == "serviceAccount" || key == "userEnvVars"
 }
 
 // revisionView combines an old revision's revision-scoped fields with the
 // current workflow's workflow-wide fields, as real Cloud Workflows does.
 func revisionView(current, old *wdriver.Resource) wdriver.Resource {
 	out := old.Clone()
+	out.UpdateTime = current.UpdateTime
 	out.Fields = make(map[string]json.RawMessage, len(current.Fields)+len(old.Fields))
 
 	for k, v := range current.Fields {

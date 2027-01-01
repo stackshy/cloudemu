@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -407,35 +408,51 @@ func TestListWorkflowRevisions(t *testing.T) {
 }
 
 // TestListWorkflowRevisionsUsesCurrentWorkflowWideFields proves old revisions
-// carry the current workflow-wide fields (description, labels, ...) while
-// keeping their own revision-scoped sourceContents and serviceAccount.
+// carry current workflow-wide fields (description, updateTime, ...) while
+// keeping their own revision-scoped sourceContents, serviceAccount and
+// userEnvVars.
 func TestListWorkflowRevisionsUsesCurrentWorkflowWideFields(t *testing.T) {
-	m := newMock(t)
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithProjectID("p"), config.WithClock(clock)),
+		operations.New(config.RealClock{}, operations.Limits{}))
 	ctx := context.Background()
 
+	createFields := fields(map[string]string{
+		"description":    "v1",
+		"sourceContents": "SOURCE-A",
+		"serviceAccount": "sa-a@p.iam.gserviceaccount.com",
+	})
+	createFields["userEnvVars"] = json.RawMessage(`{"MODE":"old"}`)
+
 	if _, _, err := m.CreateWorkflow(ctx, &wdriver.Config{
-		Project: "p", Location: "us-central1", ID: "wf",
-		Fields: fields(map[string]string{
-			"description":    "v1",
-			"sourceContents": "SOURCE-A",
-			"serviceAccount": "sa-a@p.iam.gserviceaccount.com",
-		}),
+		Project: "p", Location: "us-central1", ID: "wf", Fields: createFields,
 	}); err != nil {
 		t.Fatalf("CreateWorkflow: %v", err)
 	}
 
+	clock.Advance(time.Hour)
+
+	patchFields := fields(map[string]string{"sourceContents": "SOURCE-B"})
+	patchFields["userEnvVars"] = json.RawMessage(`{"MODE":"new"}`)
+
 	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
-		Project: "p", Location: "us-central1", ID: "wf",
-		Fields: fields(map[string]string{"sourceContents": "SOURCE-B"}),
-	}, []string{"sourceContents"}); err != nil {
-		t.Fatalf("PatchWorkflow(sourceContents): %v", err)
+		Project: "p", Location: "us-central1", ID: "wf", Fields: patchFields,
+	}, []string{"sourceContents", "userEnvVars"}); err != nil {
+		t.Fatalf("PatchWorkflow(sourceContents,userEnvVars): %v", err)
 	}
+
+	clock.Advance(time.Hour)
 
 	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
 		Project: "p", Location: "us-central1", ID: "wf",
 		Fields: fields(map[string]string{"description": "v2"}),
 	}, []string{"description"}); err != nil {
 		t.Fatalf("PatchWorkflow(description): %v", err)
+	}
+
+	current, err := m.GetWorkflow(ctx, "p", "us-central1", "wf")
+	if err != nil {
+		t.Fatalf("GetWorkflow: %v", err)
 	}
 
 	revs := mustListRevisions(t, m, "p", "us-central1", "wf")
@@ -448,12 +465,35 @@ func TestListWorkflowRevisionsUsesCurrentWorkflowWideFields(t *testing.T) {
 		t.Fatalf("old revision description = %q, want current v2", got)
 	}
 
+	if !oldest.UpdateTime.Equal(current.UpdateTime) {
+		t.Fatalf("old revision updateTime = %v, want current %v", oldest.UpdateTime, current.UpdateTime)
+	}
+
 	if got := fieldString(t, &oldest, "sourceContents"); got != "SOURCE-A" {
 		t.Fatalf("old revision sourceContents = %q, want SOURCE-A", got)
 	}
 
 	if got := fieldString(t, &oldest, "serviceAccount"); got != "sa-a@p.iam.gserviceaccount.com" {
 		t.Fatalf("old revision serviceAccount = %q", got)
+	}
+
+	var oldEnv map[string]string
+	if err := json.Unmarshal(oldest.Fields["userEnvVars"], &oldEnv); err != nil {
+		t.Fatalf("decode old userEnvVars: %v", err)
+	}
+
+	if oldEnv["MODE"] != "old" {
+		t.Fatalf("old revision userEnvVars = %v, want MODE=old", oldEnv)
+	}
+
+	fetched, err := m.GetWorkflowRevision(ctx, "p", "us-central1", "wf", oldest.RevisionID)
+	if err != nil {
+		t.Fatalf("GetWorkflowRevision: %v", err)
+	}
+
+	if !fetched.UpdateTime.Equal(current.UpdateTime) ||
+		string(fetched.Fields["userEnvVars"]) != `{"MODE":"old"}` {
+		t.Fatalf("historical GET = %+v, want current updateTime and old userEnvVars", fetched)
 	}
 }
 

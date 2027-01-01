@@ -1,10 +1,41 @@
 package workflows
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
+
+type errorResponse struct {
+	Error struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+		Status  string `json:"status"`
+		Errors  []struct {
+			Message string `json:"message"`
+			Reason  string `json:"reason"`
+		} `json:"errors"`
+	} `json:"error"`
+}
+
+func assertErrorResponse(t *testing.T, rr *httptest.ResponseRecorder,
+	code int, status, reason, message string,
+) {
+	t.Helper()
+
+	var body errorResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error body %q: %v", rr.Body.String(), err)
+	}
+
+	if body.Error.Code != code || body.Error.Status != status ||
+		body.Error.Message != message || len(body.Error.Errors) != 1 ||
+		body.Error.Errors[0].Reason != reason || body.Error.Errors[0].Message != message {
+		t.Fatalf("error body = %+v, want code %d status %q reason %q message %q",
+			body.Error, code, status, reason, message)
+	}
+}
 
 // TestPageSize locks the two page-size profiles: workflow lists use 500/500,
 // while :listRevisions uses the real 20 default and 100 ceiling. Invalid or
@@ -50,6 +81,8 @@ func TestListRevisionsMethodNotAllowed(t *testing.T) {
 	if rr.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST :listRevisions status = %d, want %d", rr.Code, http.StatusMethodNotAllowed)
 	}
+
+	assertErrorResponse(t, rr, http.StatusMethodNotAllowed, "", "methodNotAllowed", "method not allowed")
 }
 
 // TestUnknownWorkflowVerbNotServed proves this handler does not claim arbitrary
@@ -64,4 +97,7 @@ func TestUnknownWorkflowVerbNotServed(t *testing.T) {
 	if rr.Code != http.StatusNotFound {
 		t.Fatalf("unknown verb status = %d, want %d", rr.Code, http.StatusNotFound)
 	}
+
+	assertErrorResponse(t, rr, http.StatusNotFound, "NOT_FOUND", "notFound",
+		"unrecognized Cloud Workflows path")
 }
