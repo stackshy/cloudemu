@@ -67,7 +67,7 @@ func (a *API) DeleteServiceConnection(ctx context.Context, service string, peeri
 		return a.Mock.DeleteServiceConnection(ctx, service, peering, network)
 	}
 
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "DeleteServiceConnection", CanFail: true, OpKind: "lro"},
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "DeleteConnection", CanFail: true, OpKind: "lro"},
 		func() map[string]any {
 			return map[string]any{"service": service, "peering": peering, "network": network}
 		},
@@ -98,7 +98,7 @@ func (a *API) ListServiceConnections(ctx context.Context, service string, networ
 		return a.Mock.ListServiceConnections(ctx, service, network)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "ListServiceConnections", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "ListConnections", CanFail: true},
 		func() map[string]any { return map[string]any{"service": service, "network": network} },
 		func(ctx context.Context) ([]driver.Connection, error) {
 			return a.Mock.ListServiceConnections(ctx, service, network)

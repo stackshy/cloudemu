@@ -160,6 +160,7 @@ func (m *Mock) DeleteConnection(_ context.Context, network string) error {
 // DeleteServiceConnection removes only the specified service's connection.
 //
 //cloudemu:operation lro
+//cloudemu:name DeleteConnection
 func (m *Mock) DeleteServiceConnection(_ context.Context, service, peering, network string) error {
 	network, err := networkName(network)
 	if err != nil {
@@ -188,6 +189,8 @@ func (m *Mock) ListConnections(ctx context.Context, network string) ([]driver.Co
 }
 
 // ListServiceConnections returns independent copies in network and service order.
+//
+//cloudemu:name ListConnections
 func (m *Mock) ListServiceConnections(_ context.Context, service, network string) ([]driver.Connection, error) {
 	if network != driver.AllNetworks && network != "" {
 		var err error

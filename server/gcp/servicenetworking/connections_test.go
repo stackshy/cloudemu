@@ -2,6 +2,7 @@ package servicenetworking_test
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +10,15 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	servicenetworking "google.golang.org/api/servicenetworking/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/inject"
+	"github.com/stackshy/cloudemu/v2/features/recorder"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -163,6 +169,37 @@ func TestConnectionsAreScopedToTheirService(t *testing.T) {
 	}
 
 	wantRanges(t, c, parent, testNetwork, "r1")
+}
+
+func TestConnectionOperationNames(t *testing.T) {
+	const service = "servicenetworking"
+
+	rec := recorder.New(config.RealClock{})
+	inj := inject.NewInjector()
+	svc := client(t, cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithInterceptors(rec, inj)))
+	connect(t, svc)
+
+	inj.Set(inject.Rule{Native: service, Operation: "DeleteConnection"},
+		cerrors.New(cerrors.Unavailable, "injected fault"), inject.NewCountdown(1))
+
+	c := svc.Services.Connections
+	_, err := c.DeleteConnection(parent+connID, &servicenetworking.DeleteConnectionRequest{ConsumerNetwork: network}).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusServiceUnavailable {
+		t.Errorf("delete = %v, want injected 503", err)
+	}
+
+	got := list(t, c, parent, network)
+	if len(got) != 1 || got[0].Network != network {
+		t.Errorf("connections after failed delete = %+v, want the original connection", got)
+	}
+
+	for _, op := range []string{"DeleteConnection", "ListConnections"} {
+		if count := rec.CallCountFor(service, op); count != 1 {
+			t.Errorf("recorded %d calls to %s, want 1", count, op)
+		}
+	}
 }
 
 // TestMalformedBodiesAreRejected: a body that is not a Connection is 400 and
