@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKPublicIPDeleteInUseNamesResource checks the error for deleting a
@@ -19,7 +21,7 @@ func TestSDKPublicIPDeleteInUseNamesResource(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestSDKPublicIPDeleteInUseNamesResource(t *testing.T) {
 
 	pipID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPAddresses/pip-busy"
 
-	nats, err := armnetwork.NewNatGatewaysClient("sub-1", fakeCred{}, opts)
+	nats, err := armnetwork.NewNatGatewaysClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

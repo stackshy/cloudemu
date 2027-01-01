@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -99,7 +98,7 @@ func fromStoredACL(in []storagedriver.SignedIdentifier) []armTableSignedIDs {
 func (h *Handler) serveQueueChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.Rest == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -116,7 +115,7 @@ func (h *Handler) serveQueueChild(w http.ResponseWriter, r *http.Request, rp *az
 	case http.MethodPut, http.MethodPatch:
 		h.putARMQueue(w, r, rp, key)
 	case http.MethodDelete:
-		if url, ok := h.queueURL(r.Context(), key); ok {
+		if url, err := h.queueURL(key); err == nil {
 			if err := h.queues.DeleteQueue(r.Context(), url); err != nil {
 				azurearm.WriteCErr(w, err)
 				return
@@ -125,15 +124,13 @@ func (h *Handler) serveQueueChild(w http.ResponseWriter, r *http.Request, rp *az
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
-	if !validStorageName(rp.Rest, true) {
-		azurearm.WriteError(w, http.StatusBadRequest, "QueueNameInvalid",
-			"Queue name must be 3-63 lowercase letters, numbers or hyphens.")
-
+	if err := h.accounts.CheckQueueResource(rp.Rest); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -145,8 +142,8 @@ func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	url, exists := h.queueURL(r.Context(), key)
-	if !exists {
+	url, lookupErr := h.queueURL(key)
+	if lookupErr != nil {
 		_, err := h.queues.CreateQueue(r.Context(), mqdriver.QueueConfig{Name: key, Metadata: body.Properties.Metadata})
 		if err == nil {
 			h.writeARMQueue(w, r, rp, key)
@@ -159,8 +156,8 @@ func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurea
 			return
 		}
 
-		if url, exists = h.queueURL(r.Context(), key); !exists {
-			azurearm.WriteError(w, http.StatusNotFound, "QueueNotFound", "The specified queue does not exist.")
+		if url, err = h.queueURL(key); err != nil {
+			azurearm.WriteCErr(w, err)
 			return
 		}
 	}
@@ -182,9 +179,9 @@ func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurea
 }
 
 func (h *Handler) writeARMQueue(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
-	url, ok := h.queueURL(r.Context(), key)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "QueueNotFound", "The specified queue does not exist.")
+	url, err := h.queueURL(key)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -234,27 +231,27 @@ func (h *Handler) listARMQueues(w http.ResponseWriter, r *http.Request, rp *azur
 	azurearm.WriteJSON(w, http.StatusOK, armValueList{Value: out})
 }
 
-// queueURL resolves a queue key to the driver's queue URL.
-func (h *Handler) queueURL(ctx context.Context, key string) (string, bool) {
-	queues, err := h.queues.ListQueues(ctx, "")
+// queueURL resolves a queue key to the driver's queue URL, or returns the ARM
+// answer for a queue that does not exist.
+func (h *Handler) queueURL(key string) (string, error) {
+	svc, ok := h.queues.(mqdriver.AzureQueueStorage)
+	if !ok {
+		return "", cerrors.New(cerrors.Unimplemented, "Queue Storage is not supported by this queue driver")
+	}
+
+	url, err := svc.StorageQueueURL(key)
 	if err != nil {
-		return "", false
+		return "", cerrors.NewReason(cerrors.NotFound, azurearm.ReasonQueueNotFound, "The specified queue does not exist.")
 	}
 
-	for _, qi := range queues {
-		if qi.Name == key {
-			return qi.URL, true
-		}
-	}
-
-	return "", false
+	return url, nil
 }
 
 // serveTableChild serves …/tableServices/default/tables[/{name}].
 func (h *Handler) serveTableChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.Rest == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -280,15 +277,13 @@ func (h *Handler) serveTableChild(w http.ResponseWriter, r *http.Request, rp *az
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) putARMTable(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
-	if !validStorageName(rp.Rest, false) {
-		azurearm.WriteError(w, http.StatusBadRequest, "OutOfRangeInput",
-			"Table name must be 3-63 letters or numbers and start with a letter.")
-
+	if err := h.accounts.CheckTableResource(rp.Rest); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -300,7 +295,7 @@ func (h *Handler) putARMTable(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	if !h.tableExists(r.Context(), key) {
+	if err := h.tables.CheckTable(r.Context(), key); err != nil {
 		// AlreadyExists means a concurrent PUT created it first.
 		if err := h.tables.CreateTable(r.Context(), key); err != nil && !cerrors.IsAlreadyExists(err) {
 			azurearm.WriteCErr(w, err)
@@ -324,8 +319,8 @@ func (h *Handler) putARMTable(w http.ResponseWriter, r *http.Request, rp *azurea
 }
 
 func (h *Handler) writeARMTable(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
-	if !h.tableExists(r.Context(), key) {
-		azurearm.WriteError(w, http.StatusNotFound, "TableNotFound", "The table specified does not exist.")
+	if err := h.tables.CheckTable(r.Context(), key); err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonTableNotFound, "The table specified does not exist."))
 		return
 	}
 
@@ -366,21 +361,6 @@ func (*Handler) armTableOf(rp *azurearm.ResourcePath, name string) armTable {
 		Type:       providerName + "/" + resourceType + "/tableServices/tables",
 		Properties: armTableProperties{TableName: name},
 	}
-}
-
-func (h *Handler) tableExists(ctx context.Context, key string) bool {
-	names, err := h.tables.ListTables(ctx)
-	if err != nil {
-		return false
-	}
-
-	for _, n := range names {
-		if n == key {
-			return true
-		}
-	}
-
-	return false
 }
 
 // purgeQueuesAndTables deletes every queue and table of account, backing the
@@ -436,32 +416,9 @@ func (h *Handler) purgeQueues(ctx context.Context, account string) error {
 // inAccount reports whether a queue or table key belongs to account and, if
 // so, its own name. The default account "cloudemu" owns the bare keys.
 func inAccount(key, account string) (string, bool) {
-	acct, name := storagedriver.SplitAzureContainerKey(key)
-	if acct == "" {
-		acct = storagedriver.AzureDefaultStorageAccount
-	}
+	acct, name := storagedriver.AzureOwner(key)
 
 	return name, strings.EqualFold(acct, account)
-}
-
-// queueNamePattern and tableNamePattern are the Azure naming rules: a queue
-// is lowercase letters, digits and single hyphens, starting and ending with a
-// letter or digit; a table is letters and digits starting with a letter.
-// Both are 3-63 characters (checked separately for queues).
-var (
-	queueNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9]|-[a-z0-9])+$`)
-	tableNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{2,62}$`)
-)
-
-// validStorageName checks a queue name (queue true) or a table name.
-func validStorageName(name string, queue bool) bool {
-	const minLen, maxLen = 3, 63
-
-	if !queue {
-		return tableNamePattern.MatchString(name)
-	}
-
-	return len(name) >= minLen && len(name) <= maxLen && queueNamePattern.MatchString(name)
 }
 
 // armValueList is the {"value":[…]} envelope of an ARM list.

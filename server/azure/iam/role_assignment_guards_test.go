@@ -24,6 +24,17 @@ func assignmentParams(roleDefID, principalID string) armauthorization.RoleAssign
 	}
 }
 
+func errorCode(t *testing.T, err error) string {
+	t.Helper()
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("expected *azcore.ResponseError, got %T: %v", err, err)
+	}
+
+	return respErr.ErrorCode
+}
+
 func statusCode(t *testing.T, err error) int {
 	t.Helper()
 
@@ -56,10 +67,11 @@ func TestSDKAzureIAMAssignmentDanglingRoleDefinitionRejected(t *testing.T) {
 	}
 }
 
-// TestSDKAzureIAMDuplicateAssignmentGUIDConflicts confirms re-creating the same
-// assignment GUID conflicts with 409 (RoleAssignmentExists), rather than
-// silently overwriting.
-func TestSDKAzureIAMDuplicateAssignmentGUIDConflicts(t *testing.T) {
+// TestSDKAzureIAMReputSameAssignmentIsUpdate confirms a second PUT to the same
+// assignment name with the same principal, role and scope is an update (200),
+// as `az role assignment update` relies on, while changing the principal is
+// refused with 400 RoleAssignmentUpdateNotPermitted.
+func TestSDKAzureIAMReputSameAssignmentIsUpdate(t *testing.T) {
 	_, roleAssigns := newSDKClients(t)
 	ctx := context.Background()
 
@@ -71,13 +83,26 @@ func TestSDKAzureIAMDuplicateAssignmentGUIDConflicts(t *testing.T) {
 		t.Fatalf("first Create: %v", err)
 	}
 
-	_, err := roleAssigns.Create(ctx, testScope, assignmentID, params, nil)
-	if err == nil {
-		t.Fatalf("re-create of same assignment GUID: expected error, got nil")
+	params.Properties.Description = to.Ptr("updated")
+
+	got, err := roleAssigns.Create(ctx, testScope, assignmentID, params, nil)
+	if err != nil {
+		t.Fatalf("update PUT: %v", err)
 	}
 
-	if got := statusCode(t, err); got != 409 {
-		t.Fatalf("got status %d, want 409", got)
+	if d := got.Properties.Description; d == nil || *d != "updated" {
+		t.Fatalf("description = %v, want updated", d)
+	}
+
+	moved := assignmentParams(builtInReaderRoleDefinitionID(), "aaaaaaaa-0000-0000-0000-000000000009")
+
+	_, err = roleAssigns.Create(ctx, testScope, assignmentID, moved, nil)
+	if got := statusCode(t, err); got != 400 {
+		t.Fatalf("principal change: got status %d, want 400", got)
+	}
+
+	if code := errorCode(t, err); code != "RoleAssignmentUpdateNotPermitted" {
+		t.Fatalf("principal change: code %q, want RoleAssignmentUpdateNotPermitted", code)
 	}
 }
 

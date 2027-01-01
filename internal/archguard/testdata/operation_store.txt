@@ -1,0 +1,11 @@
+providers/aws/kafka/kafka.go:Mock.operations	allow	-	MSK cluster operations are product resources (ListClusterOperations), not poll records
+providers/aws/lambda/lambda.go:Mock.engineOps	allow	-	tokens of in-flight engine calls, not operation records
+providers/aws/networkfirewall/networkfirewall.go:Mock.flowOperations	allow	-	flow operations are Network Firewall resources (StartFlowCapture, ListFlowOperations), not poll records
+providers/aws/sfn/asl/choice.go:ChoiceRule.ops	allow	-	comparison operators of a Step Functions Choice rule
+server/aws/elasticache/ops_table.go:var.extendedOps	allow	-	static dispatch table of API operations
+server/aws/grafana/handler.go:Handler.routes	allow	-	route table of API operations
+server/aws/sagemaker/handler.go:Handler.ops	allow	-	dispatch table of API operations
+server/aws/ssm/handler.go:Handler.ops	allow	-	dispatch table of API operations
+server/gcp/firestore/handler.go:var.compositeOpNames	allow	-	names of Firestore query operators
+server/gcp/firestore/handler.go:var.fieldOpNames	allow	-	names of Firestore query operators
+server/gcp/firestore/handler.go:var.unaryOpNames	allow	-	names of Firestore query operators

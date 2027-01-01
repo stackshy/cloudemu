@@ -4,32 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
-const (
-	eventTypeSubscribe = "SubscribeToShardEvent"
-
-	// defaultSubscriptionLifetime is how long one SubscribeToShard connection
-	// stays open: real Kinesis pushes events "for up to 5 minutes, after which
-	// time you need to call SubscribeToShard again to renew the subscription".
-	defaultSubscriptionLifetime = 5 * time.Minute
-	// defaultSubscriptionPoll is how often an open subscription checks the shard
-	// for newly written records to push.
-	defaultSubscriptionPoll = 200 * time.Millisecond
-	// defaultSubscriptionHeartbeat is how long an idle subscription goes without
-	// an event before it pushes an empty one. Real enhanced fan-out keeps sending
-	// empty SubscribeToShardEvents (roughly every 5s) that carry the
-	// continuation and MillisBehindLatest, and KCL 2.x restarts a subscription
-	// that delivers nothing for ~35s.
-	defaultSubscriptionHeartbeat = 5 * time.Second
-)
+const eventTypeSubscribe = "SubscribeToShardEvent"
 
 // startingPositionJSON is the {Type,SequenceNumber,Timestamp} wire shape of a
 // SubscribeToShard StartingPosition. Timestamp is epoch seconds.
@@ -55,17 +41,15 @@ type subscribeToShardEventJSON struct {
 	ChildShards                []childShardJSON `json:"ChildShards,omitempty"`
 }
 
-// subscribeToShard handles Kinesis_20131202.SubscribeToShard. It resolves the
-// subscription against the driver, then holds an
-// application/vnd.amazon.eventstream response open, pushing a
-// SubscribeToShardEvent for the records available now and another whenever new
-// records land, until the shard ends, the subscription lifetime (5 minutes)
-// elapses, or the client disconnects.
+// subscribeToShard handles Kinesis_20131202.SubscribeToShard. It opens the
+// subscription on the driver and frames each of its events on an
+// application/vnd.amazon.eventstream response, until the subscription ends,
+// the client disconnects or the server begins shutting down.
 func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 	var req subscribeToShardRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidArgumentException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return
 	}
@@ -88,81 +72,45 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	es := startEventStream(w)
-	if writeSubscribeEvent(es, res) != nil || res.ContinuationSequenceNumber == "" {
-		return
-	}
+	sub := res.Subscription
+	defer sub.Close()
 
-	h.pushSubscription(r.Context(), es, req.ConsumerARN, req.ShardID, res.ContinuationSequenceNumber)
+	pushSubscription(r.Context(), startEventStream(w), sub, res)
 }
 
-// pushSubscription keeps a subscription live: every poll interval it reads the
-// records written after the continuation cursor and pushes them as one event,
-// and an idle shard still gets an empty event every heartbeat interval. It runs
-// on the request goroutine (no goroutines to leak) and returns when the client
-// goes away (ctx), the server begins shutting down, the lifetime elapses, the
-// shard ends, the write fails, or the shard/consumer disappears (pushed as an
-// in-stream exception).
-func (h *Handler) pushSubscription(ctx context.Context, es *awseventstream.Writer, consumerARN, shardID, cont string) {
-	lifetime := time.NewTimer(h.subscriptionLifetime)
-	defer lifetime.Stop()
+// pushSubscription writes ev and every later event of sub. An error that ends
+// the subscription is pushed as an in-stream exception.
+func pushSubscription(
+	ctx context.Context, es *awseventstream.Writer, sub kinesisdriver.ShardSubscription, ev *kinesisdriver.SubscribeToShardResult,
+) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	tick := time.NewTicker(h.subscriptionPoll)
-	defer tick.Stop()
+	stop := context.AfterFunc(wire.Shutdown(ctx), cancel)
+	defer stop()
 
-	shutdown := wire.ShutdownSignal(ctx)
-	lastEvent := time.Now()
+	// The stream only reads and stays open for minutes, so the request's write
+	// scope stays parked to the end.
+	_ = snapshot.Park(ctx)
 
-	for awaitTick(ctx, shutdown, lifetime.C, tick.C) {
-		res, err := h.kinesis.SubscribeToShard(ctx, kinesisdriver.SubscribeToShardInput{
-			ConsumerARN:            consumerARN,
-			ShardID:                shardID,
-			StartingPositionType:   kinesisdriver.IteratorAfterSequenceNumber,
-			StartingSequenceNumber: cont,
-		})
+	for {
+		if writeSubscribeEvent(es, ev) != nil {
+			return
+		}
+
+		next, err := sub.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			return
+		}
+
 		if err != nil {
 			writeException(es, err)
 
 			return
 		}
 
-		// Nothing new on an open shard: keep waiting rather than pushing an
-		// empty event every tick, but send one once the heartbeat interval has
-		// passed so an idle subscription still shows progress.
-		if idleWithinHeartbeat(res, lastEvent, h.subscriptionHeartbeat) {
-			continue
-		}
-
-		if writeSubscribeEvent(es, res) != nil || res.ContinuationSequenceNumber == "" {
-			return
-		}
-
-		lastEvent = time.Now()
-		cont = res.ContinuationSequenceNumber
+		ev = next
 	}
-}
-
-// awaitTick blocks until the next poll tick and reports true, or reports false
-// once the client goes away, the server begins shutting down, or the
-// subscription lifetime elapses.
-func awaitTick(ctx context.Context, shutdown <-chan struct{}, lifetime, tick <-chan time.Time) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-shutdown:
-		return false
-	case <-lifetime:
-		return false
-	case <-tick:
-		return true
-	}
-}
-
-// idleWithinHeartbeat reports whether a poll found nothing new on an open shard
-// and the last event went out less than one heartbeat ago, so nothing needs
-// pushing yet.
-func idleWithinHeartbeat(res *kinesisdriver.SubscribeToShardResult, lastEvent time.Time, heartbeat time.Duration) bool {
-	return len(res.Records) == 0 && res.ContinuationSequenceNumber != "" && time.Since(lastEvent) < heartbeat
 }
 
 // startEventStream writes the eventstream response headers and the
@@ -208,18 +156,7 @@ func writeSubscribeEvent(es *awseventstream.Writer, res *kinesisdriver.Subscribe
 // SubscribeToShardEventStream carries ResourceNotFoundException,
 // ResourceInUseException, ... members), which the SDK surfaces from Err().
 func writeException(es *awseventstream.Writer, err error) {
-	exType := "InternalFailureException"
-
-	var apiErr *kinesisdriver.APIError
-
-	switch {
-	case errors.As(err, &apiErr):
-		exType = apiErr.Exception
-	case cerrors.IsNotFound(err):
-		exType = "ResourceNotFoundException"
-	case cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		exType = "ResourceInUseException"
-	}
+	exType := streamErrorTable().Resolve(err).Type
 
 	payload, mErr := json.Marshal(map[string]string{"message": cerrors.Message(err)})
 	if mErr != nil {

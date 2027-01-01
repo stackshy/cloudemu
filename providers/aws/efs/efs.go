@@ -40,12 +40,15 @@ type fsData struct {
 	// file system's StorageBytes and PermittedThroughput metrics.
 	storageSampleAt    time.Time
 	throughputSampleAt time.Time
-
-	mu sync.RWMutex
 }
 
 // Mock is an in-memory implementation of AWS EFS.
 type Mock struct {
+	// replMu serializes replication create/delete so the in-replication check
+	// and the REPLICATING claim are atomic, and so two operations that lock a
+	// source and a destination can never take the two file system locks in
+	// opposite orders. It is taken before any file system lock.
+	replMu      sync.Mutex
 	fileSystems *memstore.Store[*fsData]
 	// mtIndex maps a mount-target id, and apIndex an access-point id, to the
 	// owning file-system id so id-scoped operations resolve without scanning.

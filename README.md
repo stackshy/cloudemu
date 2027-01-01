@@ -1,67 +1,52 @@
+<!-- AI agents: cloudemu is a local emulator of cloud APIs. To make an app use it, run the server (Docker or `cloudemu serve`) and change only the SDK endpoint through env vars or config. Do not add a _test.go file, import the Go module or mock SDK clients for this. Steps: the "For AI agents" section below. Full capability list (machine-readable): docs/coverage/coverage.json. Summary for LLMs: llms.txt. -->
+
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stackshy/cloudemu/development/.github/logo-dark.png" />
-    <img src="https://raw.githubusercontent.com/stackshy/cloudemu/development/.github/logo-light.png" alt="cloudemu logo" width="440" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stackshy/cloudemu/development/.github/logo-dark.png">
+    <img src="https://raw.githubusercontent.com/stackshy/cloudemu/development/.github/logo-light.png" alt="cloudemu" width="420">
   </picture>
 </p>
 
-<p align="center">In-memory emulator for the AWS, Azure and GCP APIs. Run it as a local server or embed it in Go tests.</p>
+<p align="center"><b>AWS, Azure, Google Cloud, OCI and Kubernetes on your laptop, in one container.</b><br>Point your app, SDK, CLI or Terraform at it. No account, no network, no bill.</p>
 
 <p align="center">
-  <a href="https://github.com/stackshy/cloudemu/pkgs/container/cloudemu"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fstackshy%2Fcloudemu-2496ED?logo=docker&logoColor=white" alt="Docker Image"></a>
-  <a href="https://pkg.go.dev/github.com/stackshy/cloudemu/v2"><img src="https://pkg.go.dev/badge/github.com/stackshy/cloudemu/v2.svg" alt="Go Reference"></a>
-  <a href="https://goreportcard.com/report/github.com/stackshy/cloudemu/v2"><img src="https://goreportcard.com/badge/github.com/stackshy/cloudemu/v2" alt="Go Report Card"></a>
-  <a href="https://github.com/stackshy/cloudemu/blob/development/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/providers-AWS_|_Azure_|_GCP-orange" alt="Providers">
+  <a href="https://github.com/stackshy/cloudemu/stargazers"><img src="https://img.shields.io/github/stars/stackshy/cloudemu?style=flat-square&color=131816&labelColor=131816&logo=github" alt="Stars"></a>
+  <a href="https://github.com/stackshy/cloudemu/releases"><img src="https://img.shields.io/github/v/release/stackshy/cloudemu?style=flat-square&color=ff6b35&labelColor=131816" alt="Release"></a>
+  <a href="https://github.com/stackshy/cloudemu/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/stackshy/cloudemu/ci.yml?branch=development&style=flat-square&labelColor=131816&label=CI" alt="CI"></a>
+  <a href="https://app.codecov.io/gh/stackshy/cloudemu"><img src="https://img.shields.io/codecov/c/github/stackshy/cloudemu/development?style=flat-square&labelColor=131816&label=coverage" alt="Coverage"></a>
+  <a href="https://pkg.go.dev/github.com/stackshy/cloudemu/v2"><img src="https://img.shields.io/badge/go-reference-ff6b35?style=flat-square&labelColor=131816&logo=go&logoColor=white" alt="Go Reference"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6b35?style=flat-square&labelColor=131816" alt="MIT"></a>
 </p>
+
+<p align="center"><a href="https://zop.dev/zopday/app/deploy?image=ghcr.io/stackshy/cloudemu:latest&amp;port=8000"><img src="https://zop.dev/deploytozopday-inkhard.svg" alt="Deploy to Zopday" height="32"></a></p>
 
 <p align="center">
-  <a href="https://zop.dev/zopday/app/deploy?image=ghcr.io/stackshy/cloudemu:latest&amp;port=8000"><img src="https://zop.dev/deploytozopday-inkhard.svg" alt="Deploy to Zopday"></a>
+  <a href="#quickstart">Quickstart</a> · <a href="#connect-your-code">Connect your code</a> · <a href="#for-ai-agents">For AI agents</a> · <a href="docs/coverage/README.md">Coverage</a> · <a href="https://cloudemu.info">cloudemu.info</a>
 </p>
 
----
+<br>
 
-cloudemu serves the AWS, Azure and GCP APIs from memory. You point the normal SDK or CLI (any language) at a local endpoint and your code runs unchanged. You don't need a cloud account or network access, and nothing is billed. State is deterministic and can be reset between tests.
+<p align="center"><img src="docs/assets/readme/undo-destroy.gif" alt="A terminal: an order is in a DynamoDB table, cloudemu snapshot save, terraform destroy removes three resources, cloudemu snapshot load, and the order is back. terraform plan answers: No changes." width="760"></p>
 
-It emulates the API surface your code calls. It does not create real infrastructure.
+<p align="center"><b>Undo a <code>terraform destroy</code></b><br><sub>Save your local cloud, break it, and load it again. Your data comes back too. <a href="docs/server.md#save-points">How to do it</a></sub></p>
 
-## Ways to run it
+<br>
 
-1. Standalone server or Docker: `cloudemu serve` or `docker run … ghcr.io/stackshy/cloudemu`. A long-running local cloud that any app, CLI or SDK can use, similar to LocalStack.
-2. In-process SDK server (Go): an `httptest.NewServer` that your tests point the real SDKs at. No container needed.
-3. Typed Go API: call the in-memory backends directly, e.g. `cloud.EC2.RunInstances(ctx, …)`.
+<p align="center"><img src="docs/assets/readme/hero.svg" alt="Your code calls one local cloudemu container instead of the real cloud. cloudemu answers from in-memory AWS, Azure, Google Cloud, OCI and Kubernetes." width="860"></p>
 
-## Install
+<p align="center"><b>230+ services, 4,400+ operations</b><br><sub>Use any SDK in any language. In production, unset one env var and the same code talks to the real cloud.</sub></p>
 
-```sh
-# Homebrew (macOS / Linux)
-brew install stackshy/tap/cloudemu
-
-# Install script (macOS / Linux). Downloads the release binary and checks its SHA-256.
-curl -fsSL https://raw.githubusercontent.com/stackshy/cloudemu/HEAD/install.sh | sh
-
-# Go toolchain
-go install github.com/stackshy/cloudemu/v2/cmd/cloudemu@latest
-
-# Docker (nothing to install, runs the server)
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 \
-  ghcr.io/stackshy/cloudemu:latest
-```
-
-Prebuilt binaries are on the [releases page](https://github.com/stackshy/cloudemu/releases). The install script takes a version argument (`... | sh -s -- v2.5.0`) and an `INSTALL_DIR` override (`... | INSTALL_DIR="$HOME/bin" sh`). To use cloudemu as a Go library, see [Library mode](#library-mode-go-unit-tests) below.
+<p align="center"><img src="docs/assets/readme/works-with.svg" alt="Works with AWS, Azure, Google Cloud, OCI, Kubernetes, Terraform, OpenTofu and Docker." width="760"></p>
 
 ## Quickstart
 
-To use cloudemu with an existing application, run it as a server and change your SDK's endpoint (`AWS_ENDPOINT_URL` / `BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint override). You don't need a `_test.go` file for this. The in-process library mode shown further down is for Go unit tests.
+Start it:
 
 ```sh
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 \
-  ghcr.io/stackshy/cloudemu:latest
-#   AWS 4566 · Azure 4568 (TLS) · GCP 4569 · Kubernetes 4570 (TLS)
-# Apple Silicon: add --platform linux/amd64 if the amd64 image won't start natively.
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu
 ```
 
-Any SDK or CLI works against it:
+Then use the AWS CLI as you always do, with one extra option:
 
 ```sh
 export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
@@ -69,134 +54,174 @@ aws --endpoint-url http://127.0.0.1:4566 s3 mb s3://demo
 aws --endpoint-url http://127.0.0.1:4566 s3 ls
 ```
 
-In code, you build the client the same way as in production and only change the endpoint:
+You see your `demo` bucket. It lives in memory and is gone when you stop the container. To start over without a restart, run `curl -X POST http://127.0.0.1:4566/_cloudemu/reset`.
+
+Each cloud has its own port:
+
+- AWS: `http://127.0.0.1:4566`
+- Azure: `https://127.0.0.1:4568`
+- Google Cloud: `http://127.0.0.1:4569`
+- Kubernetes: `https://127.0.0.1:4570`
+- OCI: `http://127.0.0.1:4571`
+
+OCI is off until you ask for it with `--providers aws,azure,gcp,oci`. If you come from LocalStack, AWS is on the port you already use.
+
+<details>
+<summary>Install it without Docker</summary>
+
+```sh
+brew install stackshy/tap/cloudemu                                                  # Homebrew
+pip install cloudemu                                                                # Linux, macOS, Windows
+npm install --save-dev cloudemu                                                     # then npx cloudemu serve
+curl -fsSL https://raw.githubusercontent.com/stackshy/cloudemu/HEAD/install.sh | sh # checks SHA-256
+go install github.com/stackshy/cloudemu/v2/cmd/cloudemu@latest                       # Go 1.25+
+```
+
+`cloudemu serve` runs in your terminal. On Linux and macOS, `cloudemu start` runs it in the background, and `eval "$(cloudemu env)"` points your shell at it.
+
+If the Docker image does not start on Apple Silicon, add `--platform linux/amd64`. The same image is on GitHub as `ghcr.io/stackshy/cloudemu`. In GitHub Actions, `uses: stackshy/setup-cloudemu@v1` starts cloudemu and sets the endpoints ([setup-cloudemu](https://github.com/marketplace/actions/setup-cloudemu)).
+</details>
+
+## Connect your code
+
+Your app keeps its code. You only tell its SDK where to send the calls, and any credentials will do.
+
+For AWS, that is an environment variable. Current AWS SDKs and the AWS CLI read it by themselves (for Terraform, see below):
+
+```sh
+export AWS_ENDPOINT_URL=http://127.0.0.1:4566
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1   # Python reads the second one
+```
+
+Would you rather set it in code? This is all that changes:
+
+<img src="docs/assets/readme/icons/go.svg" width="16" height="16" alt=""> **Go**
+
+```diff
+ client := s3.NewFromConfig(cfg, func(o *s3.Options) {
++    o.BaseEndpoint = aws.String("http://127.0.0.1:4566")
++    o.UsePathStyle = true
+ })
+```
+
+<img src="docs/assets/readme/icons/python.svg" width="16" height="16" alt=""> **Python** <sub>([full example](examples/local-dev/python))</sub>
+
+```diff
+-s3 = boto3.client("s3")
++s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:4566")
+```
+
+<img src="docs/assets/readme/icons/nodedotjs.svg" width="16" height="16" alt=""> **Node.js** <sub>([full example](examples/local-dev/node))</sub>
+
+```diff
+-const s3 = new S3Client({});
++const s3 = new S3Client({ endpoint: "http://127.0.0.1:4566", forcePathStyle: true });
+```
+
+<details>
+<summary><b>Google Cloud, Azure, Terraform, Kubernetes and Go tests</b></summary>
+
+<br>
+
+<img src="docs/assets/readme/icons/googlecloud.svg" width="16" height="16" alt=""> **Google Cloud**
+
+```diff
+-gcs, _ := storage.NewClient(ctx)
++gcs, _ := storage.NewClient(ctx,
++    option.WithEndpoint("http://127.0.0.1:4569/storage/v1/"),
++    option.WithoutAuthentication())
+```
+
+<img src="docs/assets/readme/icons/microsoftazure.svg" width="16" height="16" alt=""> **Azure**
 
 ```go
-// AWS (aws-sdk-go-v2), or export AWS_ENDPOINT_URL=http://127.0.0.1:4566
-client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-    o.BaseEndpoint = aws.String("http://127.0.0.1:4566")
-    o.UsePathStyle = true
-})
-
-// GCP (cloud.google.com/go)
-gcs, _ := storage.NewClient(ctx,
-    option.WithEndpoint("http://127.0.0.1:4569"),
-    option.WithoutAuthentication())
-
-// Azure (azure-sdk-for-go): ARM endpoint override (HTTPS, self-signed cert)
 cloudCfg := cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
     cloud.ResourceManager: {Endpoint: "https://127.0.0.1:4568", Audience: "https://management.azure.com"},
 }}
 ```
 
-The app then writes an object and reads it back from the in-memory backend:
+This port is HTTPS with a certificate cloudemu makes itself. [How to trust it](docs/connect.md#the-azure-certificate).
 
-```go
-_, _ = client.PutObject(ctx, &s3.PutObjectInput{
-    Bucket: aws.String("demo"), Key: aws.String("hello.txt"),
-    Body: strings.NewReader("hi from my app")})
+<img src="docs/assets/readme/icons/terraform.svg" width="16" height="16" alt=""> **Terraform and OpenTofu**
 
-out, _ := client.GetObject(ctx, &s3.GetObjectInput{
-    Bucket: aws.String("demo"), Key: aws.String("hello.txt")})
-// out.Body streams "hi from my app"
+```sh
+ln -s "$PWD/contrib/terraform/cloudemu-tf" /usr/local/bin/cloudemu-tf
+cloudemu-tf init && cloudemu-tf apply      # your config needs only: provider "aws" {}
 ```
 
-`kubectl apply -f deployment.yaml` works against the in-memory cluster. `curl -X POST http://127.0.0.1:4566/_cloudemu/reset` clears all state between tests. Flags and per-SDK setup are in [docs/standalone-server.md](docs/standalone-server.md).
+Azure and Google Cloud work too: see [Connect your code](docs/connect.md#terraform).
 
-### Library mode (Go unit tests)
+<img src="docs/assets/readme/icons/kubernetes.svg" width="16" height="16" alt=""> **Kubernetes**
 
-For Go unit tests, you can skip the server and run cloudemu in-process:
+Create an EKS, AKS or GKE cluster through the cloud API and use its kubeconfig with `kubectl` or `client-go`. Deploy something and its Pods go to Running. Watches work, so informers do too.
+
+<img src="docs/assets/readme/icons/go.svg" width="16" height="16" alt=""> **Go tests without a container**
 
 ```go
-cloud := cloudemu.NewAWS()
-ts := httptest.NewServer(awsserver.NewFromProvider(cloud))
-defer ts.Close()
-
-cfg, _ := config.LoadDefaultConfig(ctx) // credentials/region are ignored
-client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-    o.BaseEndpoint = aws.String(ts.URL)
-    o.UsePathStyle = true
-})
-client.PutObject(ctx, &s3.PutObjectInput{ /* … */ }) // hits the in-memory backend
+ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+defer ts.Close() // point the SDK's BaseEndpoint at ts.URL
 ```
 
-`go get github.com/stackshy/cloudemu/v2` (Go 1.25+). See [docs/getting-started.md](docs/getting-started.md).
+This is for Go code that already imports cloudemu. To start the container from a Go test suite, use [contrib/testcontainers](contrib/testcontainers).
+</details>
 
-## Coverage
+S3 on `localhost` needs path-style addressing in the Go and JS SDKs. Otherwise they look for a host called `demo.localhost`. With `127.0.0.1` you don't have to think about it.
 
-76 AWS, 75 Azure and 55 GCP services (173 service interfaces, 3,700+ operations), plus an in-memory Kubernetes data plane. The full list is generated from the code and lives in [docs/coverage](docs/coverage/README.md). Some of what's there:
+## What you get
 
-- Storage, compute, databases: S3/Blob/GCS, EC2/VMs/GCE, DynamoDB/Cosmos/Firestore, RDS/Aurora, Cloud SQL, Spanner, Bigtable
-- Serverless and containers: Lambda/Functions, App Runner, Cloud Run, ECS, Container Apps, and EKS/AKS/GKE with a Kubernetes API
-- Messaging and events: SQS/SNS/EventBridge, Service Bus/Event Grid/Event Hubs, Pub/Sub/Eventarc
-- Networking, DNS, load balancing: VPC, security groups, route tables, Global Accelerator, Azure Firewall, Route 53/Cloud DNS, ELB
-- Data and analytics: Athena, Glue, EMR, Kinesis, Synapse, Kusto, BigQuery, Dataproc
-- Secrets, IAM, KMS, monitoring, logging: Secrets Manager/Key Vault, KMS, managed identities, CloudWatch/Azure Monitor, structured logs
-- AI/ML: Bedrock, SageMaker, Vertex AI, Azure OpenAI
-- Governance and FinOps: Backup, Config, Chaos Studio, management locks, Cost Explorer / Cost Management / Cloud Billing
+New to it? [Services](docs/services.md) gives you the overview.
 
-The Kubernetes data plane supports CRUD, server-side apply and watch streams, so `client-go` informers work. Controllers converge synchronously: writing a Deployment brings its Pods to Running. It has a scheduler (node and inter-pod affinity, topology spread, scoring), an optional multi-node cluster (`--k8s-nodes N`, taints/tolerations, adding and removing nodes at runtime), and `exec`/`attach` over WebSocket. See [docs/services.md](docs/services.md).
+There are 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services, and Kubernetes clusters you can deploy to. [Look up a service or operation](docs/coverage/README.md). That list is generated from the code.
 
-## Tooling
+Services work together as they do in the cloud. Upload a file to S3 and your Lambda gets the event. Publish to SNS and the message lands in SQS. Step Functions, EventBridge, Event Grid and Pub/Sub push deliver too. [All the connections](docs/services.md#they-react-to-each-other).
 
-- Terraform / OpenTofu: `apply`, `plan` and `destroy` run against cloudemu, and CI checks that a second apply is a no-op. The [`cloudemu-tf`](contrib/terraform) wrapper handles the provider setup. See [docs/terraform.md](docs/terraform.md).
-- Testcontainers (Go): starts and stops cloudemu from your test suite. See [contrib/testcontainers](contrib/testcontainers).
-- Any SDK or CLI in any language, since cloudemu speaks the real wire protocols.
+You can also:
 
-## Real engines (opt-in)
+- fill it with test data from a JSON file, reset it between tests, or save a state and come back to it later ([server](docs/server.md#load-test-data))
+- keep everything across restarts with `--persist` ([how](docs/server.md#keep-your-data))
+- run your real Lambda code, Redis, Postgres, MySQL and containers with the `:engines` image ([how](docs/server.md#run-real-databases-functions-and-containers))
+- check signatures and IAM policies with `--enforce-auth` ([how](docs/features.md#test-your-iam-policies))
+- make calls fail or slow down with `cloudemu inject` and `cloudemu chaos` ([features](docs/features.md#break-a-service))
+- ask why one machine can't reach another with `cloudemu net` ([features](docs/features.md#can-a-reach-b))
+- see what your setup would cost with `cloudemu cost`
 
-By default nothing real runs: no database, cache or user code. If you want a resource to run real SQL, real Redis, or your uploaded function or container, opt in with `config.With<X>Engine(...)`. The heavy dependencies live in two separate modules so the core stays small:
+### What it does not do
 
-- [contrib/realengine](contrib/realengine): no Docker. Embedded Postgres, miniredis, and `python3`/`node` for Lambda/Functions code.
-- [contrib/dockerengine](contrib/dockerengine): real containers. MySQL, VM boot scripts, ECS/ACI/Cloud Run, the Azure Functions host.
+- State is in memory. It is gone on exit unless you turn on persistence.
+- Anyone gets in until you use `--enforce-auth`. With it, every cloud checks who is calling, but only AWS checks what the caller may do.
+- EventBridge Scheduler, Cloud Scheduler and Cloud Tasks keep your schedules but never fire them.
+- SNS sends no email or SMS. Secrets Manager does not call your rotation Lambda.
+- You can move the clock only from Go, not on a running server.
+- There is no web UI.
 
-The in-memory default doesn't change. `Provider.Close()` shuts down whatever engines you wired in.
+## For AI agents
 
-## Persistence (opt-in)
+To make an app use cloudemu:
 
-State lives in memory, so by default it is gone when the process exits. To keep it across restarts, you can snapshot the whole emulator to one JSON file and restore it into a fresh instance. This covers every stateful service in all four providers and keeps resource IDs intact. The options are:
+1. Run the server: `docker run -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu`.
+2. Change only configuration: `AWS_ENDPOINT_URL=http://127.0.0.1:4566` with `AWS_ACCESS_KEY_ID=test` and `AWS_SECRET_ACCESS_KEY=test`. GCP: `option.WithEndpoint("http://127.0.0.1:4569")` and `option.WithoutAuthentication()`; a Cloud Storage client needs `http://127.0.0.1:4569/storage/v1/`. Azure ARM: `https://127.0.0.1:4568`.
+3. Run the app as it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
+4. Check support in [`docs/coverage/coverage.json`](docs/coverage/coverage.json). Do not guess from prose.
 
-- run the background server with `--persist`
-- save and load named states with `cloudemu snapshot save` / `load`
-- call `GET` / `POST /_cloudemu/snapshot`
-- use the `persist` package from Go
-
-Named states can also be rewound and forked: `POST /_cloudemu/snapshot/{name}/rewind` restores a checkpoint, and `…/{from}/fork/{to}` copies one to a new name. See [docs/persistence.md](docs/persistence.md).
-
-## Other features
-
-- VCR record/replay: `cloudemu serve --vcr record --vcr-cassette tape.json` records the wire traffic. `--vcr replay` plays it back with no backend, so a recorded session reruns the same way each time.
-- `cloudemu doctor` checks that the default ports are free, prints the build version, and reports whether Docker is available.
+Do not add a `_test.go` file, import the Go module or mock SDK clients to integrate an app. More: [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) · [docs/getting-started.md](docs/getting-started.md)
 
 ## Docs
 
-- [Getting Started](docs/getting-started.md): a working test in a few minutes
-- [Standalone Server](docs/standalone-server.md): Docker, flags, ports
-- [Terraform / OpenTofu](docs/terraform.md)
-- [Persistence](docs/persistence.md): snapshot and restore emulator state
-- [Architecture](docs/architecture.md) · [Features](docs/features.md) · [Chaos](docs/chaos.md) · [Topology](docs/topology.md)
-- [Capability coverage](docs/coverage/README.md): every service and operation, generated from the code
+New here? Read [Getting started](docs/getting-started.md). To see how it works inside, read [Architecture](docs/architecture.md). [All pages](docs/README.md).
 
-## Contributing
+## Community
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the dev setup and the branch-from-`development` flow, and the [Code of Conduct](CODE_OF_CONDUCT.md). Report bugs or ask questions in [GitHub issues](https://github.com/stackshy/cloudemu/issues). For security issues, follow [SECURITY.md](SECURITY.md).
+<p align="center">
+  <a href="https://star-history.com/#stackshy/cloudemu&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=stackshy/cloudemu&type=Date&theme=dark">
+      <img src="https://api.star-history.com/svg?repos=stackshy/cloudemu&type=Date" alt="Star history" width="620">
+    </picture>
+  </a>
+</p>
 
-Thanks to everyone who has contributed code, docs and bug reports:
+Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick a [good first issue](https://github.com/stackshy/cloudemu/issues?q=is%3Aopen+label%3A%22good+first+issue%22). Found a security problem? See [SECURITY.md](SECURITY.md).
 
-<a href="https://github.com/stackshy/cloudemu/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=stackshy/cloudemu" alt="cloudemu contributors" />
-</a>
+cloudemu is free, MIT licensed, and stays that way. If it saves your team money, you can [sponsor it](https://github.com/sponsors/NitinKumar004). Talks, workshops and partnerships: [connect@cloudemu.info](mailto:connect@cloudemu.info).
 
-## Sponsor
-
-cloudemu is free and MIT licensed, and it will stay that way. If it saves your team a cloud bill, a flaky CI run or an afternoon of setup, you can [sponsor the project](https://github.com/sponsors/NitinKumar004). It pays for the time spent fixing the gaps people hit and keeping up with new cloud features.
-
-Thank you to our sponsors:
-
-<a href="https://github.com/sponsors/NitinKumar004">
-  <img src="https://img.shields.io/github/sponsors/NitinKumar004?label=Sponsors&logo=githubsponsors&color=EA4AAA" alt="cloudemu sponsors" />
-</a>
-
-## License
-
-MIT

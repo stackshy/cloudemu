@@ -60,12 +60,12 @@ func TestSDKListObjectVersionsPagination(t *testing.T) {
 		t.Error("page1 IsTruncated = false, want true (2 of 4 versions returned)")
 	}
 
-	if aws.ToString(page1.NextKeyMarker) != "c" {
-		t.Errorf("page1 NextKeyMarker = %q, want %q", aws.ToString(page1.NextKeyMarker), "c")
+	if aws.ToString(page1.NextKeyMarker) != "b" {
+		t.Errorf("page1 NextKeyMarker = %q, want %q", aws.ToString(page1.NextKeyMarker), "b")
 	}
 
 	if aws.ToString(page1.NextVersionIdMarker) == "" {
-		t.Error("page1 NextVersionIdMarker is empty, want the version id of the first key not returned")
+		t.Error("page1 NextVersionIdMarker is empty, want the last returned version id")
 	}
 
 	if firstKey := aws.ToString(page1.Versions[0].Key); firstKey != "a" {
@@ -82,8 +82,8 @@ func TestSDKListObjectVersionsPagination(t *testing.T) {
 		t.Fatalf("ListObjectVersions page2: %v", err)
 	}
 
-	if aws.ToString(page2.KeyMarker) != "c" {
-		t.Errorf("page2 KeyMarker echoed = %q, want %q", aws.ToString(page2.KeyMarker), "c")
+	if aws.ToString(page2.KeyMarker) != "b" {
+		t.Errorf("page2 KeyMarker echoed = %q, want %q", aws.ToString(page2.KeyMarker), "b")
 	}
 
 	if aws.ToBool(page2.IsTruncated) {

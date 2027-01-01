@@ -1,19 +1,11 @@
 package firestore
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"net/http"
-	"sort"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
-
-// transactionIDBytes is the length of the random token beginTransaction mints.
-const transactionIDBytes = 16
 
 // beginTransactionResponse mirrors google.firestore.v1.BeginTransactionResponse:
 // the transaction id is a base64-encoded bytes token.
@@ -21,25 +13,27 @@ type beginTransactionResponse struct {
 	Transaction string `json:"transaction"`
 }
 
-// beginTransaction handles POST .../documents:beginTransaction. The returned
-// token is an opaque handle the client threads through its reads (batchGet /
-// runQuery) and the final :commit. commit uses the registry populated by those
-// reads to enforce optimistic concurrency: see transactionRegistry.
-func (h *Handler) beginTransaction(w http.ResponseWriter, _ *http.Request) {
-	id := newTransactionID()
-	h.txns.begin(id)
+// beginTransaction handles POST .../documents:beginTransaction. The client
+// sends the returned token with its reads (batchGet) and the final :commit.
+func (h *Handler) beginTransaction(w http.ResponseWriter, r *http.Request, base string) {
+	scope := requestScope(base)
+
+	id, err := h.docs.BeginTransaction(r.Context(), scope.project, scope.database)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, beginTransactionResponse{Transaction: id})
 }
 
 // rollbackRequest mirrors the subset of google.firestore.v1.RollbackRequest we
-// need: the transaction id whose read-set should be discarded.
+// need: the transaction to drop.
 type rollbackRequest struct {
 	Transaction string `json:"transaction,omitempty"`
 }
 
-// rollback handles POST .../documents:rollback. There is no pending write
-// state to discard (writes are only staged, never applied, until :commit), but
-// the transaction's tracked read-set is discarded so it cannot leak.
+// rollback handles POST .../documents:rollback.
 func (h *Handler) rollback(w http.ResponseWriter, r *http.Request) {
 	var req rollbackRequest
 
@@ -47,133 +41,12 @@ func (h *Handler) rollback(w http.ResponseWriter, r *http.Request) {
 		_ = decodeJSON(w, r, &req) // best-effort: an empty/malformed body is harmless
 	}
 
-	h.txns.end(req.Transaction)
+	if err := h.docs.RollbackTransaction(r.Context(), req.Transaction); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{})
-}
-
-// txnTTL bounds how long an abandoned transaction's read-set is kept before
-// being swept, so a client that begins a transaction but never commits or
-// rolls back (crash, timeout, a RunTransaction retry that abandons a prior
-// attempt's token) cannot leak memory indefinitely.
-const txnTTL = 5 * time.Minute
-
-// txnRead is a document's state as observed by a read within a transaction:
-// whether it existed and, if so, its stored commit time. commit re-checks this
-// against the document's current state (optimistic concurrency), matching real
-// Firestore: a transaction that raced a conflicting write is aborted rather
-// than silently applying a write computed from a stale read.
-type txnRead struct {
-	existed    bool
-	updateTime time.Time
-}
-
-// txnState is one in-flight transaction's read-set plus a creation stamp for
-// TTL sweeping.
-type txnState struct {
-	reads   map[string]txnRead // keyed by full document resource name
-	started time.Time
-}
-
-// transactionRegistry tracks the documents read within each open transaction
-// so commit can detect a conflicting write that landed after the read and
-// abort. Without this, concurrent read-modify-write transactions (e.g. two
-// clients both incrementing a counter) silently lose updates instead of one
-// being retried, since the in-memory store otherwise applies every commit's
-// writes unconditionally.
-type transactionRegistry struct {
-	mu    sync.Mutex
-	state map[string]*txnState
-}
-
-func newTransactionRegistry() *transactionRegistry {
-	return &transactionRegistry{state: make(map[string]*txnState)}
-}
-
-// begin opens a fresh, empty read-set for id, sweeping any entries that have
-// outlived txnTTL.
-func (tr *transactionRegistry) begin(id string) {
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-
-	now := time.Now()
-
-	for k, s := range tr.state {
-		if now.Sub(s.started) > txnTTL {
-			delete(tr.state, k)
-		}
-	}
-
-	tr.state[id] = &txnState{reads: make(map[string]txnRead), started: now}
-}
-
-// recordRead notes that docName was observed (existed, updateTime) within
-// transaction id. A blank id is a no-op (the read was not transactional). An id
-// the registry has not seen (e.g. its begin() entry was swept, or a
-// non-SDK caller skipped beginTransaction) gets a read-set lazily created so
-// commit can still validate what it reads.
-func (tr *transactionRegistry) recordRead(id, docName string, existed bool, updateTime time.Time) {
-	if id == "" {
-		return
-	}
-
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-
-	s, ok := tr.state[id]
-	if !ok {
-		s = &txnState{reads: make(map[string]txnRead), started: time.Now()}
-		tr.state[id] = s
-	}
-
-	s.reads[docName] = txnRead{existed: existed, updateTime: updateTime}
-}
-
-// reads returns a snapshot copy of id's recorded read-set (nil if id is blank
-// or unknown to the registry).
-func (tr *transactionRegistry) reads(id string) map[string]txnRead {
-	if id == "" {
-		return nil
-	}
-
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-
-	s, ok := tr.state[id]
-	if !ok {
-		return nil
-	}
-
-	out := make(map[string]txnRead, len(s.reads))
-	for k, v := range s.reads {
-		out[k] = v
-	}
-
-	return out
-}
-
-// end discards id's read-set. Called once a transaction resolves, commit
-// (successful or aborted) or rollback, so the registry never grows past the
-// set of currently in-flight transactions (plus stragglers up to txnTTL).
-func (tr *transactionRegistry) end(id string) {
-	if id == "" {
-		return
-	}
-
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-
-	delete(tr.state, id)
-}
-
-// newTransactionID returns a fresh base64-encoded token. A timestamp-seeded
-// fallback keeps it non-empty even if the entropy source is unavailable.
-func newTransactionID() string {
-	buf := make([]byte, transactionIDBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return base64.StdEncoding.EncodeToString([]byte(time.Now().UTC().Format(time.RFC3339Nano)))
-	}
-
-	return base64.StdEncoding.EncodeToString(buf)
 }
 
 // listCollectionIDsRequest mirrors the paging fields of ListCollectionIdsRequest.
@@ -217,9 +90,9 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 	}
 
 	ids := immediateCollectionIDs(names, parent.namespacePrefix(), parent.parentPath())
-	sort.Strings(ids)
 
-	page, pgerr := pagination.Paginate(ids, req.PageToken, req.PageSize)
+	page, pgerr := pagination.KeyedPage(ids, func(id string) []string { return []string{id} }, pagination.Ascending,
+		req.PageToken, req.PageSize)
 	if pgerr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return

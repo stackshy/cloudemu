@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 var _ ssmdriver.ManagedNodes = (*Mock)(nil)
@@ -109,7 +109,7 @@ func validNodeFilter(f ssmdriver.InstanceInformationFilter) error {
 	case nodeKeyPlatformType, nodeKeyPlatformTypes:
 		allowed = []string{platformWindows, platformLinux, platformMacOS}
 	case nodeKeyResourceType:
-		allowed = []string{resourceEC2, "ManagedInstance"}
+		allowed = []string{resourceEC2, kindManagedInstance}
 	case nodeKeyInstanceIDs, nodeKeyAgentVersion, "ActivationIds", "IamRole", "AssociationStatus",
 		nodeKeySourceIDs, nodeKeySourceTypes, nodeKeyTagKey:
 	default:

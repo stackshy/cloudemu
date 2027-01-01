@@ -3,19 +3,32 @@ package driver
 // CodeArtifact exception names. These select the precise X-Amzn-Errortype at the
 // wire layer.
 const (
-	ExNotFound   = "ResourceNotFoundException"
-	ExValidation = "ValidationException"
-	ExConflict   = "ConflictException"
-	ExInternal   = "InternalServerException"
+	ExNotFound     = "ResourceNotFoundException"
+	ExValidation   = "ValidationException"
+	ExConflict     = "ConflictException"
+	ExServiceQuota = "ServiceQuotaExceededException"
+	ExInternal     = "InternalServerException"
 )
 
-// APIError tags a canonical cloudemu error with the CodeArtifact exception name
-// it concerns, so the server can emit the right X-Amzn-Errortype while the
-// canonical code still resolves the HTTP status through Unwrap.
-type APIError struct {
-	Exception string
-	Err       error
-}
+// Resource types a ResourceNotFound, Conflict or ServiceQuotaExceeded error names
+// (the ResourceType enum of the CodeArtifact API).
+const (
+	ResourceTypeDomain         = "domain"
+	ResourceTypeRepository     = "repository"
+	ResourceTypePackage        = "package"
+	ResourceTypePackageVersion = "package-version"
+	ResourceTypeAsset          = "asset"
+)
 
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }
+// ReasonFieldValidationFailed is the ValidationException reason reported for a
+// request field that fails the API's constraints.
+const ReasonFieldValidationFailed = "FIELD_VALIDATION_FAILED"
+
+// ResourceDetail holds the members a CodeArtifact exception has besides its
+// message. ResourceID and ResourceType identify the resource of a not-found,
+// conflict or quota exception and Reason is the ValidationException reason.
+type ResourceDetail struct {
+	ResourceID   string
+	ResourceType string
+	Reason       string
+}

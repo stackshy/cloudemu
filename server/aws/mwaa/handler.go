@@ -7,7 +7,7 @@
 //
 // MWAA routes by HTTP verb + path at the root (e.g. PUT /environments/{Name},
 // GET /environments, POST /tags/{resourceArn}); there is no X-Amz-Target header
-// and no version prefix. Matches claims the /environments tree, the /tags paths
+// and no version prefix. The route claims the /environments tree, the /tags paths
 // carrying an MWAA ARN, and the /clitoken and /webtoken token paths, so it runs
 // before the S3 catch-all and never shadows a sibling service's tag operations.
 package mwaa
@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
 
@@ -47,11 +49,24 @@ func New(d driver.MWAA) *Handler {
 	return &Handler{mw: d}
 }
 
-// Matches claims the MWAA path shapes. The /environments tree is unique to
-// MWAA. The /tags root is shared with other restJson1 services, so it is
-// claimed only for MWAA ARNs; a non-MWAA ARN falls through. The token roots are
-// POST-only with exactly one name segment.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "airflow"
+
+// Routes declares the MWAA REST API. /tags is shared with other services, so
+// a tag call is a predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	post := []string{http.MethodPost}
+
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{Template: "/" + rootEnvironments + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: "/" + rootCliToken + "/{name}", Methods: post}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: "/" + rootWebToken + "/{name}", Methods: post}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -176,4 +191,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "airflow" }
+func (*Handler) IAMService() string { return signingName }

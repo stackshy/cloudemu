@@ -8,8 +8,7 @@ import (
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
-// listMaxItems is the default page size reported in a DistributionList/
-// InvalidationList. The emulator never truncates.
+// listMaxItems is the default page size of a list operation.
 const listMaxItems = 100
 
 // ifMatch returns the request's If-Match header, trimmed of the weak-validator
@@ -118,16 +117,29 @@ func (h *Handler) listDistributions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := distributionListResponse{
-		Xmlns:       xmlns,
-		MaxItems:    listMaxItems,
-		IsTruncated: false,
-		Quantity:    len(dists),
-		Items:       make([]distributionSummaryXML, 0, len(dists)),
+	maxItems, marker, ok := pageParams(w, r)
+	if !ok {
+		return
 	}
 
-	for i := range dists {
-		resp.Items = append(resp.Items, toSummaryXML(&dists[i]))
+	page, next, err := pageByKey(dists, marker, maxItems, func(d *cfdriver.Distribution) string { return d.ID })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	resp := distributionListResponse{
+		Xmlns:       xmlns,
+		Marker:      marker,
+		NextMarker:  next,
+		MaxItems:    maxItems,
+		IsTruncated: next != "",
+		Quantity:    len(page),
+		Items:       make([]distributionSummaryXML, 0, len(page)),
+	}
+
+	for i := range page {
+		resp.Items = append(resp.Items, toSummaryXML(&page[i]))
 	}
 
 	wire.WriteXML(w, http.StatusOK, resp)

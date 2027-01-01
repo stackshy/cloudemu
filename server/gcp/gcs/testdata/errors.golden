@@ -1,0 +1,1156 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr ResourceExhausted
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 503,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "backendError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 401,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "authError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr Aborted
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr ResourceExhausted
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "domain": "usageLimits",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 503,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "backendError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 401,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "authError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr Aborted
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeXMLErr NotFound
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr AlreadyExists
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OperationAborted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr InvalidArgument
+status: 400
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr FailedPrecondition
+status: 412
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr PermissionDenied
+status: 403
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr Throttled
+status: 429
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr Internal
+status: 500
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InternalError</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr Unimplemented
+status: 501
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NotImplemented</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr ResourceExhausted
+status: 429
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr Unavailable
+status: 503
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>SlowDown</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr Unauthenticated
+status: 401
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>AuthenticationRequired</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeXMLErr Aborted
+status: 409
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OperationAborted</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+[reasons]
+## writeXMLErr NoSuchBucket
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error>
+
+## writeErr GCSReasonNotEmpty
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notEmpty"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSReasonEncryptedWithCustomerKey
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "resourceIsEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSReasonNotEncryptedWithCustomerKey
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "resourceNotEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSReasonCustomerKeyIncorrect
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeyIsIncorrect"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Cause=FailedPrecondition Reason=conditionNotMet Status=412}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Cause=FailedPrecondition Reason=objectNotSoftDeleted Status=412}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "objectNotSoftDeleted"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Cause=FailedPrecondition Reason=softDeletePolicyNotSet Status=412}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "softDeletePolicyNotSet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Cause=PermissionDenied Reason=forbidden Status=403}
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Reason=customerEncryptionAlgorithmIsInvalid Status=400}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionAlgorithmIsInvalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Reason=customerEncryptionKeyFormatIsInvalid Status=400}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeyFormatIsInvalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeErr GCSAPIError{Reason=customerEncryptionKeySha256IsInvalid Status=400}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeySha256IsInvalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSReasonEncryptedWithCustomerKey
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "resourceIsEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSReasonNotEncryptedWithCustomerKey
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "resourceNotEncryptedWithCustomerEncryptionKey"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSReasonCustomerKeyIncorrect
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeyIsIncorrect"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Cause=FailedPrecondition Reason=conditionNotMet Status=412}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Cause=FailedPrecondition Reason=objectNotSoftDeleted Status=412}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "objectNotSoftDeleted"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Cause=FailedPrecondition Reason=softDeletePolicyNotSet Status=412}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "softDeletePolicyNotSet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Cause=PermissionDenied Reason=forbidden Status=403}
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Reason=customerEncryptionAlgorithmIsInvalid Status=400}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionAlgorithmIsInvalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Reason=customerEncryptionKeyFormatIsInvalid Status=400}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeyFormatIsInvalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSAPIError{Reason=customerEncryptionKeySha256IsInvalid Status=400}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "customerEncryptionKeySha256IsInvalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSImmutableError{Reason=objectUnderActiveHold}
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "objectUnderActiveHold"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSImmutableError{Reason=retentionPolicyNotMet}
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "retentionPolicyNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writePreconditionOrErr GCSPreconditionError{}
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+[pairs]
+## writeError 400 invalid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 400 parseError
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "parseError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 400 required
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "required"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 405 methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 409 conflict
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conflict"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 409 notEmpty
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notEmpty"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 412 conditionNotMet
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 416 requestedRangeNotSatisfiable
+status: 416
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 416,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "requestedRangeNotSatisfiable"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 500 internalError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeError 501 notImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "domain": "global",
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

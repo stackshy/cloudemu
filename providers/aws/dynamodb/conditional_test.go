@@ -2,12 +2,13 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -57,8 +58,7 @@ func TestPutItemConditionalPutIfAbsentAtomic(t *testing.T) {
 					return
 				}
 
-				var ccf *driver.ConditionalCheckFailed
-				if !errors.As(err, &ccf) {
+				if cerrors.ReasonOf(err) != driver.ReasonConditionalCheckFailed {
 					t.Errorf("round %d: unexpected error: %v", r, err)
 				}
 			}()
@@ -120,8 +120,7 @@ func TestUpdateItemConditionalOptimisticLockAtomic(t *testing.T) {
 					return
 				}
 
-				var ccf *driver.ConditionalCheckFailed
-				if !errors.As(err, &ccf) {
+				if cerrors.ReasonOf(err) != driver.ReasonConditionalCheckFailed {
 					t.Errorf("round %d: unexpected error: %v", r, err)
 				}
 			}()
@@ -142,6 +141,23 @@ func TestUpdateItemConditionalOptimisticLockAtomic(t *testing.T) {
 	if got := final["ver"]; got != expr.Number(fmt.Sprintf("%d", rounds)) {
 		t.Fatalf("final version = %v, want %d (a lost update or double-advance occurred)", got, rounds)
 	}
+}
+
+func TestTransactWriteItemRules(t *testing.T) {
+	m := newTestMock()
+	newHashTable(m, "t")
+
+	write := func(ops ...driver.TransactOp) func() error {
+		return func() error { return m.TransactWrite(context.Background(), ops, "") }
+	}
+	one := driver.TransactOp{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "a"}}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "one item twice", Message: "Transaction request cannot include multiple operations on one item",
+			Call: write(one, driver.TransactOp{Kind: driver.TransactDelete, Table: "t", Key: map[string]any{"pk": "a"}})},
+		{Name: "too long", Message: "1 validation error detected: Value at 'transactItems' failed to satisfy constraint: " +
+			"Member must have length less than or equal to 100", Call: write(make([]driver.TransactOp, 101)...)},
+	})
 }
 
 // TestTransactWriteAllOrNothing proves a transaction is all-or-nothing: one
@@ -165,8 +181,8 @@ func TestTransactWriteAllOrNothing(t *testing.T) {
 
 	err := m.TransactWrite(ctx, ops, "")
 
-	var canceled *driver.TransactionCanceled
-	if !errors.As(err, &canceled) {
+	canceled, ok := cerrors.DetailOf[driver.CancellationReasons](err)
+	if !ok {
 		t.Fatalf("expected TransactionCanceled, got %v", err)
 	}
 
@@ -222,8 +238,7 @@ func TestTransactWriteConcurrentConflict(t *testing.T) {
 					return
 				}
 
-				var canceled *driver.TransactionCanceled
-				if !errors.As(err, &canceled) {
+				if cerrors.ReasonOf(err) != driver.ReasonTransactionCanceled {
 					t.Errorf("round %d: unexpected error: %v", r, err)
 				}
 			}()

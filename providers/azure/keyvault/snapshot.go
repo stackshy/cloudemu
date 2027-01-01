@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // keyvaultSnapshot is the full serialized state of the Key Vault mock: every
 // vault keyed by name, each with its secrets and keys. The defaultVault's
@@ -31,6 +31,10 @@ type vaultSnapshot struct {
 	Secrets map[string]*secretDataSnapshot `json:"secrets,omitempty"`
 	Keys    map[string]*keyDataSnapshot    `json:"keys,omitempty"`
 	Certs   map[string]*certDataSnapshot   `json:"certs,omitempty"`
+	// Issuers and Contacts are the certificate issuer/contact configuration.
+	Issuers     map[string]*driver.KVCertificateIssuer `json:"issuers,omitempty"`
+	Contacts    []driver.KVCertificateContact          `json:"contacts,omitempty"`
+	ContactsSet bool                                   `json:"contactsSet,omitempty"`
 }
 
 type certDataSnapshot struct {
@@ -38,6 +42,8 @@ type certDataSnapshot struct {
 	Versions       []certVersionSnapshot `json:"versions,omitempty"`
 	DeletedAt      time.Time             `json:"deletedAt,omitempty"`
 	ScheduledPurge time.Time             `json:"scheduledPurge,omitempty"`
+	// CancelRequested is the latest create operation's cancellation flag.
+	CancelRequested bool `json:"cancelRequested,omitempty"`
 }
 
 // certVersionSnapshot mirrors the unexported certVersion.
@@ -57,10 +63,9 @@ type certVersionSnapshot struct {
 }
 
 func snapshotCert(cd *certData) *certDataSnapshot {
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
-	cs := &certDataSnapshot{Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge}
+	cs := &certDataSnapshot{
+		Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge, CancelRequested: cd.cancelRequested,
+	}
 
 	for i := range cd.versions {
 		v := &cd.versions[i]
@@ -76,7 +81,9 @@ func snapshotCert(cd *certData) *certDataSnapshot {
 }
 
 func restoreCert(cs *certDataSnapshot) *certData {
-	cd := &certData{name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge}
+	cd := &certData{
+		name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge, cancelRequested: cs.CancelRequested,
+	}
 
 	for i := range cs.Versions {
 		v := &cs.Versions[i]
@@ -143,10 +150,13 @@ type keyVersionSnapshot struct {
 	Managed   bool              `json:"managed,omitempty"`
 }
 
-// Snapshot captures every vault's secrets and keys as JSON. includeAssets is
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every vault's secrets and keys as JSON. IncludeBodies is
 // unused: a secret or key without its material cannot be restored usefully, so
 // it is always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := keyvaultSnapshot{Vaults: make(map[string]*vaultSnapshot, m.vaults.Len())}
 
 	for name, vd := range m.vaults.All() {
@@ -172,7 +182,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotVaultData captures one vault's secrets and keys.
@@ -185,6 +195,18 @@ func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
 
 	for cName, cd := range vd.certs.All() {
 		vs.Certs[cName] = snapshotCert(cd)
+	}
+
+	for iName, in := range vd.issuers.All() {
+		if vs.Issuers == nil {
+			vs.Issuers = map[string]*driver.KVCertificateIssuer{}
+		}
+
+		vs.Issuers[iName] = in.Clone()
+	}
+
+	if cp, ok := vd.contacts.Get(contactsKey); ok {
+		vs.Contacts, vs.ContactsSet = append([]driver.KVCertificateContact(nil), *cp...), true
 	}
 
 	for sName, sd := range vd.secrets.All() {
@@ -209,6 +231,15 @@ func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
 		vd.certs.Set(name, restoreCert(cs))
 	}
 
+	for name, in := range vs.Issuers {
+		vd.issuers.Set(name, in.Clone())
+	}
+
+	if vs.ContactsSet {
+		cp := append([]driver.KVCertificateContact{}, vs.Contacts...)
+		vd.contacts.Set(contactsKey, &cp)
+	}
+
 	for name, ss := range vs.Secrets {
 		vd.secrets.Set(name, restoreSecret(ss))
 	}
@@ -226,9 +257,6 @@ func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
 }
 
 func snapshotSecret(sd *secretData) *secretDataSnapshot {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	ss := &secretDataSnapshot{
 		Info: sd.info, DeletedAt: sd.deletedAt, ScheduledPurge: sd.scheduledPurge,
 	}
@@ -246,9 +274,6 @@ func snapshotSecret(sd *secretData) *secretDataSnapshot {
 }
 
 func snapshotKey(kd *keyData) (*keyDataSnapshot, error) {
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	ks := &keyDataSnapshot{
 		Name: kd.name, DeletedAt: kd.deletedAt, ScheduledPurge: kd.scheduledPurge,
 		RotationPolicy: kd.rotationPolicy,
@@ -287,9 +312,9 @@ func snapshotKey(kd *keyData) (*keyDataSnapshot, error) {
 // version ids. The default vault is repopulated through m.vault(defaultVault),
 // which returns the aliased shared stores so the portable Secrets driver sees
 // the restored secrets.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap keyvaultSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("keyvault: parse snapshot: %w", err)
 	}
 
@@ -300,11 +325,13 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	for name, info := range snap.ARMVaults {
-		m.armVaults.Set(name, cloneVaultInfo(info))
+		m.armVaults.Set(name, fillRestored(info))
 	}
 
 	for name, dv := range snap.DeletedVaults {
-		m.deletedVaults.Set(name, cloneDeletedVault(dv))
+		restored := *dv
+		restored.Info = fillRestored(dv.Info)
+		m.deletedVaults.Set(name, &restored)
 	}
 
 	return nil

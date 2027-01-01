@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func statusOf(t *testing.T, err error) int {
@@ -28,7 +30,7 @@ func TestSDKPostgresFlexWireErrorMapping(t *testing.T) {
 	opts := newClientOpts(t)
 	ctx := context.Background()
 
-	servers, err := armpostgresqlflexibleservers.NewServersClient(subID, fakeCred{}, opts)
+	servers, err := armpostgresqlflexibleservers.NewServersClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewServersClient: %v", err)
 	}
@@ -43,7 +45,7 @@ func TestSDKPostgresFlexWireErrorMapping(t *testing.T) {
 	mustCreateServer(t, opts)
 
 	// 400: firewall rule with start > end.
-	fw, err := armpostgresqlflexibleservers.NewFirewallRulesClient(subID, fakeCred{}, opts)
+	fw, err := armpostgresqlflexibleservers.NewFirewallRulesClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewFirewallRulesClient: %v", err)
 	}

@@ -30,7 +30,7 @@ func (m *Mock) PutFunctionConcurrency(_ context.Context, cfg driver.ConcurrencyC
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return m.errFunctionNotFound(cfg.FunctionName, "")
 	}
 
 	if provisioned := sumProvisionedConcurrency(&fd); cfg.ReservedConcurrentExecutions < provisioned {
@@ -84,7 +84,7 @@ func (m *Mock) sumReservedConcurrencyExcept(excludeName string) int {
 func (m *Mock) GetFunctionConcurrency(_ context.Context, functionName string) (*driver.ConcurrencyConfig, error) {
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	if fd.concurrency == nil {
@@ -106,7 +106,7 @@ func (m *Mock) DeleteFunctionConcurrency(_ context.Context, functionName string)
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	if provisioned := sumProvisionedConcurrency(&fd); provisioned > 0 {
@@ -168,10 +168,9 @@ func (m *Mock) acquireConcurrency(functionName string, reserved int) (func(), bo
 }
 
 // errReservedConcurrencyExceeded is the throttling error Invoke returns when a
-// function's reserved-concurrency limit is exhausted. The wire layer maps a
-// Throttled Lambda error to a 429 TooManyRequestsException whose Reason is
-// ReservedFunctionConcurrentInvocationLimitExceeded, matching real Lambda.
+// function's reserved-concurrency limit is exhausted. Its reason is the
+// Reason member of the 429 TooManyRequestsException real Lambda answers.
 func errReservedConcurrencyExceeded(functionName string) error {
-	return cerrors.Newf(cerrors.Throttled,
+	return cerrors.NewReasonf(cerrors.Throttled, "ReservedFunctionConcurrentInvocationLimitExceeded",
 		"rate exceeded for function %s: reserved concurrency limit reached", functionName)
 }

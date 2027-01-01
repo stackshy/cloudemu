@@ -15,6 +15,7 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -197,7 +198,7 @@ const concurrentSetIAMWriters = 10
 func TestSDKPubSubTopicIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 	ctx := context.Background()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{PubSub: cloudP.PubSub})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

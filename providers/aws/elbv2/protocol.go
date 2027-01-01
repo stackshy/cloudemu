@@ -13,11 +13,15 @@ import (
 //
 //nolint:gochecknoglobals // read-only lookup tables.
 var (
-	albProtocols = []string{protocolHTTP, "HTTPS"}
+	albProtocols = []string{protocolHTTP, protocolHTTPS}
 	nlbProtocols = []string{"TCP", "TLS", "UDP", "TCP_UDP", "QUIC", "TCP_QUIC"}
 )
 
-const protocolGENEVE = "GENEVE"
+const (
+	protocolGENEVE = "GENEVE"
+	protocolHTTPS  = "HTTPS"
+	protocolTLS    = "TLS"
+)
 
 // validProtocol reports whether p is in the ELBv2 protocol enum.
 func validProtocol(p string) bool {
@@ -104,7 +108,7 @@ func validateModifiedListener(lbType string, li *driver.ListenerInfo, requested 
 // validateListenerCertificates checks that an HTTPS or TLS listener has a
 // default certificate.
 func validateListenerCertificates(protocol string, certCount int) error {
-	if (protocol == "HTTPS" || protocol == "TLS") && certCount == 0 {
+	if (protocol == protocolHTTPS || protocol == protocolTLS) && certCount == 0 {
 		return errors.Newf(errors.InvalidArgument, "A certificate must be specified for %s listeners", protocol)
 	}
 

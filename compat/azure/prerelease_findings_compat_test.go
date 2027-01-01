@@ -155,7 +155,12 @@ func TestPreReleaseListBySubscriptionIDs(t *testing.T) {
 	}{
 		{
 			name: "virtualMachines", provider: "Microsoft.Compute", resType: "virtualMachines", resName: "vm1",
-			body: `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_D2s_v3"}}}`,
+			body: `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_D2s_v3"},` +
+				`"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"0001-com-ubuntu-server-jammy",` +
+				`"sku":"22_04-lts-gen2","version":"latest"}},` +
+				`"osProfile":{"computerName":"vm1","adminUsername":"azureuser","adminPassword":"P@ssw0rd!23"},` +
+				`"networkProfile":{"networkApiVersion":"2020-11-01","networkInterfaceConfigurations":` +
+				`[{"name":"vm1-nic","properties":{"primary":true,"ipConfigurations":[{"name":"ipconfig1"}]}}]}}}`,
 		},
 		{
 			name: "disks", provider: "Microsoft.Compute", resType: "disks", resName: "disk1",
@@ -380,7 +385,7 @@ func TestPreReleaseCreateReturns201(t *testing.T) {
 			body: `{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"P@ssw0rd!23"}}`,
 		},
 		{
-			name: "serviceBus", provider: "Microsoft.ServiceBus", resType: "namespaces", resName: "sb201",
+			name: "serviceBus", provider: "Microsoft.ServiceBus", resType: "namespaces", resName: "sbns201",
 			body: `{"location":"eastus","sku":{"name":"Standard"}}`,
 		},
 		{

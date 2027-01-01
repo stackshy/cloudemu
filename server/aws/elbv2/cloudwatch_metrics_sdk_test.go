@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -24,6 +23,7 @@ type elbCWEnv struct {
 	elb *elb.Client
 	cw  *cloudwatch.Client
 	fc  *config.FakeClock
+	ids []string
 }
 
 func newELBCWEnv(t *testing.T) *elbCWEnv {
@@ -36,13 +36,7 @@ func newELBCWEnv(t *testing.T) *elbCWEnv {
 	}))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return &elbCWEnv{
 		elb: elb.NewFromConfig(cfg, func(o *elb.Options) { o.BaseEndpoint = aws.String(ts.URL) }),
@@ -57,6 +51,8 @@ func (e *elbCWEnv) build(t *testing.T, lbType elbtypes.LoadBalancerTypeEnum, pro
 	t.Helper()
 
 	ctx := context.Background()
+	ids := launchInstances(t, e.elb, 2)
+	e.ids = ids
 
 	lb, err := e.elb.CreateLoadBalancer(ctx, &elb.CreateLoadBalancerInput{
 		Name: aws.String("metrics-lb"), Type: lbType, Subnets: []string{"subnet-a", "subnet-b"},
@@ -84,7 +80,7 @@ func (e *elbCWEnv) build(t *testing.T, lbType elbtypes.LoadBalancerTypeEnum, pro
 
 	if _, err = e.elb.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1")}, {Id: aws.String("i-2")}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0])}, {Id: aws.String(ids[1])}},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
 	}
@@ -128,6 +124,7 @@ func dim(name, value string) cwtypes.Dimension {
 
 func TestSDKALBPublishesCloudWatchMetrics(t *testing.T) {
 	e := newELBCWEnv(t)
+
 	lbDim, tgDim, _ := e.build(t, elbtypes.LoadBalancerTypeEnumApplication, elbtypes.ProtocolEnumHttp)
 
 	if !regexp.MustCompile(`^app/metrics-lb/[0-9a-f]{16}$`).MatchString(lbDim) ||
@@ -170,6 +167,7 @@ func TestSDKALBPublishesCloudWatchMetrics(t *testing.T) {
 
 func TestSDKNLBPublishesCloudWatchMetrics(t *testing.T) {
 	e := newELBCWEnv(t)
+
 	lbDim, tgDim, _ := e.build(t, elbtypes.LoadBalancerTypeEnumNetwork, elbtypes.ProtocolEnumTcp)
 
 	if !regexp.MustCompile(`^net/metrics-lb/[0-9a-f]{16}$`).MatchString(lbDim) {
@@ -194,6 +192,7 @@ func TestSDKNLBPublishesCloudWatchMetrics(t *testing.T) {
 
 func TestSDKHealthyHostCountAlarmChangesState(t *testing.T) {
 	e := newELBCWEnv(t)
+
 	ctx := context.Background()
 	lbDim, tgDim, tgARN := e.build(t, elbtypes.LoadBalancerTypeEnumApplication, elbtypes.ProtocolEnumHttp)
 
@@ -224,7 +223,7 @@ func TestSDKHealthyHostCountAlarmChangesState(t *testing.T) {
 
 	if _, err := e.elb.DeregisterTargets(ctx, &elb.DeregisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1")}, {Id: aws.String("i-2")}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(e.ids[0])}, {Id: aws.String(e.ids[1])}},
 	}); err != nil {
 		t.Fatalf("DeregisterTargets: %v", err)
 	}

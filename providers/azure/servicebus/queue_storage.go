@@ -1,12 +1,16 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // Compile-time check that Mock implements the Azure-specific queue surface.
@@ -34,37 +38,14 @@ func clampQueueStorageMessages(maxMessages int) int {
 // DequeueMessages retrieves up to maxMessages visible messages, hiding each for
 // visibilityTimeout seconds and issuing a fresh pop receipt (Azure Get Messages).
 func (m *Mock) DequeueMessages(
-	_ context.Context, queueURL string, maxMessages, visibilityTimeout int,
+	ctx context.Context, queueURL string, maxMessages, visibilityTimeout int,
 ) ([]driver.Message, error) {
 	qd, ok := m.queues.Get(queueURL)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	maxMsgs := clampQueueStorageMessages(maxMessages)
-
-	visTimeout := visibilityTimeout
-	if visTimeout == 0 {
-		visTimeout = qd.visibilityTimeout
-	}
-
-	now := m.opts.Clock.Now()
-	results, toRemove := m.collectVisibleMessages(qd, maxMsgs, visTimeout, now, nil)
-
-	removeByIndices(qd, toRemove)
-
-	if results == nil {
-		results = []driver.Message{}
-	}
-
-	m.emitMetric(qd.info.Name, map[string]float64{
-		"OutgoingMessages": float64(len(results)), "ActiveMessages": float64(len(qd.messages)),
-	})
-
-	return results, nil
+	return m.receive(ctx, qd, clampQueueStorageMessages(maxMessages), visibilityTimeout, nil), nil
 }
 
 // computeExpiry resolves a message's absolute expiration time from the
@@ -73,37 +54,19 @@ func (m *Mock) DequeueMessages(
 // specify a TTL (Service Bus queues never set this field, so they keep their
 // existing no-expiry behavior); a negative value is Azure's "never expire"
 // sentinel. Both map to the zero time.Time, the internal "does not expire"
-// marker isMessageExpired checks for.
+// marker isMessageExpired checks for, as does a TTL beyond the longest Duration.
 func computeExpiry(now time.Time, ttlSeconds *int) time.Time {
-	if ttlSeconds == nil || *ttlSeconds < 0 {
+	if ttlSeconds == nil || *ttlSeconds < 0 || *ttlSeconds >= maxDurationSeconds {
 		return time.Time{}
 	}
 
-	return now.Add(time.Duration(*ttlSeconds) * time.Second)
+	return now.Add(seconds(*ttlSeconds))
 }
 
 // isMessageExpired reports whether msg's TTL has elapsed. A zero ExpiresAt
 // means the message never expires.
 func isMessageExpired(msg *sbMessage, now time.Time) bool {
 	return !msg.ExpiresAt.IsZero() && !msg.ExpiresAt.After(now)
-}
-
-// removeExpiredMessages drops messages whose per-message TTL has elapsed,
-// mirroring the lazy TTL reaping the Cosmos DB mock performs on read
-// (isItemExpired): an expired message is simply never surfaced to Peek
-// Messages rather than actively swept by a background job.
-func removeExpiredMessages(messages []*sbMessage, now time.Time) []*sbMessage {
-	kept := messages[:0]
-
-	for _, msg := range messages {
-		if isMessageExpired(msg, now) {
-			continue
-		}
-
-		kept = append(kept, msg)
-	}
-
-	return kept
 }
 
 // PeekMessages returns up to maxMessages visible messages without changing
@@ -114,17 +77,24 @@ func (m *Mock) PeekMessages(_ context.Context, queueURL string, maxMessages int)
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	limit := clampQueueStorageMessages(maxMessages)
 	now := m.opts.Clock.Now()
 
-	qd.messages = removeExpiredMessages(qd.messages, now)
+	var messages []*sbMessage
+
+	// Expired messages are dropped on read, like the lazy TTL of Cosmos DB,
+	// rather than swept by a background job.
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		r.ownMessages()
+		r.messages = slices.DeleteFunc(r.messages, func(msg *sbMessage) bool { return isMessageExpired(msg, now) })
+		messages = r.messages
+
+		return nil
+	})
 
 	out := make([]driver.AzureQueueMessage, 0, limit)
 
-	for _, msg := range qd.messages {
+	for _, msg := range messages {
 		if len(out) >= limit {
 			break
 		}
@@ -151,37 +121,48 @@ func (m *Mock) PeekMessages(_ context.Context, queueURL string, maxMessages int)
 func (m *Mock) UpdateMessage(
 	_ context.Context, queueURL, messageID, popReceipt string, visibilityTimeout int, body *string,
 ) (driver.AzureUpdateMessageResult, error) {
+	if err := m.CheckPopReceipt(popReceipt); err != nil {
+		return driver.AzureUpdateMessageResult{}, err
+	}
+
+	if err := checkStorageVisibility(visibilityTimeout); err != nil {
+		return driver.AzureUpdateMessageResult{}, err
+	}
+
 	qd, ok := m.queues.Get(queueURL)
 	if !ok {
 		return driver.AzureUpdateMessageResult{}, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	var result driver.AzureUpdateMessageResult
 
-	for _, msg := range qd.messages {
-		if msg.ID != messageID || msg.ReceiptHandle != popReceipt {
-			continue
+	err := qd.rt.Mutate(func(r *queueRuntime) error {
+		i := slices.IndexFunc(r.messages, func(msg *sbMessage) bool {
+			return msg.ID == messageID && msg.ReceiptHandle == popReceipt
+		})
+		if i < 0 {
+			return cerrors.Newf(
+				cerrors.NotFound, "message %q with the specified pop receipt was not found", messageID,
+			)
 		}
 
-		now := m.opts.Clock.Now()
+		r.ownMessages()
 
-		if body != nil {
-			msg.Body = *body
-		}
+		msg := r.updateMessage(i, func(msg *sbMessage) {
+			if body != nil {
+				msg.Body = *body
+			}
 
-		msg.VisibleAt = now.Add(time.Duration(visibilityTimeout) * time.Second)
-		msg.ReceiptHandle = idgen.GenerateID("sb-lock-")
+			msg.VisibleAt = m.opts.Clock.Now().Add(seconds(visibilityTimeout))
+			msg.ReceiptHandle = idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
+		})
 
-		return driver.AzureUpdateMessageResult{
-			PopReceipt:      msg.ReceiptHandle,
-			TimeNextVisible: msg.VisibleAt,
-		}, nil
-	}
+		result = driver.AzureUpdateMessageResult{PopReceipt: msg.ReceiptHandle, TimeNextVisible: msg.VisibleAt}
 
-	return driver.AzureUpdateMessageResult{}, cerrors.Newf(
-		cerrors.NotFound, "message %q with the specified pop receipt was not found", messageID,
-	)
+		return nil
+	})
+
+	return result, err
 }
 
 // GetQueueMetadata reports the approximate visible-message count and the queue's
@@ -192,13 +173,10 @@ func (m *Mock) GetQueueMetadata(_ context.Context, queueURL string) (driver.Azur
 		return driver.AzureQueueMetadata{}, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	// x-ms-approximate-messages-count reflects the total messages in the queue,
 	// counting both visible and invisible (in-flight) messages; it ignores
 	// message visibility. See Get Queue Metadata (Azure Queue Storage) docs.
-	count := len(qd.messages)
+	count := len(qd.rt.Load().messages)
 
 	meta := make(map[string]string, len(qd.metadata))
 	for k, v := range qd.metadata {
@@ -210,20 +188,109 @@ func (m *Mock) GetQueueMetadata(_ context.Context, queueURL string) (driver.Azur
 
 // SetQueueMetadata replaces the queue's user metadata (Azure Set Queue Metadata).
 func (m *Mock) SetQueueMetadata(_ context.Context, queueURL string, metadata map[string]string) error {
-	qd, ok := m.queues.Get(queueURL)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
-	}
-
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	meta := make(map[string]string, len(metadata))
 	for k, v := range metadata {
 		meta[k] = v
 	}
 
-	qd.metadata = meta
+	return m.editQueue(queueURL, func(qd *queueData) { qd.metadata = meta })
+}
+
+const (
+	// storageMessageTTL is how long a Queue Storage message lives when its
+	// request names no time.
+	storageMessageTTL = 7 * secondsPerDay
+	// maxStorageVisibility is the longest a Queue Storage message stays hidden.
+	maxStorageVisibility = 7 * secondsPerDay
+	neverExpires         = -1
+
+	reasonOutOfRangeParameter = "OutOfRangeQueryParameterValue"
+)
+
+// StorageQueueURL returns the URL of the queue stored under name.
+//
+//cloudemu:nointercept a lookup before every queue operation; no Azure operation
+func (m *Mock) StorageQueueURL(name string) (string, error) {
+	for url, qd := range m.queues.All() {
+		if qd.info.Name == name {
+			return url, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
+}
+
+// CheckStorageQueueName refuses a name Queue Storage does not allow. Service
+// Bus queues, which this mock holds too, have other names.
+//
+//cloudemu:nointercept a check of Create Queue; no Azure operation
+func (*Mock) CheckStorageQueueName(name string) error {
+	_, queue := storagedriver.SplitAzureContainerKey(name)
+
+	switch {
+	case storagedriver.ValidAzureQueueName(queue):
+		return nil
+	case !storagedriver.AzureStorageNameLengthOK(queue):
+		return cerrors.NewReason(cerrors.InvalidArgument, "OutOfRangeInput",
+			"The specified resource name length is not within the permissible limits.")
+	default:
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidResourceName",
+			"The specified resource name contains invalid characters.")
+	}
+}
+
+// CheckStorageQueueAgain judges a create of a queue that exists.
+//
+//cloudemu:nointercept a check of Create Queue; no Azure operation
+func (m *Mock) CheckStorageQueueAgain(queueURL string, metadata map[string]string) error {
+	if qd, ok := m.queues.Get(queueURL); ok && maps.Equal(metadata, qd.metadata) {
+		return nil
+	}
+
+	return cerrors.New(cerrors.AlreadyExists, "The specified queue already exists.")
+}
+
+// CheckPopReceipt refuses a message request without a pop receipt.
+//
+//cloudemu:nointercept a check of Delete Message; no Azure operation
+func (*Mock) CheckPopReceipt(popReceipt string) error {
+	if popReceipt == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue", "popreceipt is required")
+	}
 
 	return nil
+}
+
+// StorageMessageTTL returns the time to live of a message whose request named
+// ttl.
+//
+//cloudemu:nointercept a check of Put Message; no Azure operation
+func (*Mock) StorageMessageTTL(ttl *int) (int, error) {
+	if ttl == nil {
+		return storageMessageTTL, nil
+	}
+
+	if *ttl != neverExpires && *ttl < 1 {
+		return 0, cerrors.NewReason(cerrors.InvalidArgument, reasonOutOfRangeParameter, "messagettl is out of range")
+	}
+
+	return *ttl, nil
+}
+
+func checkStorageVisibility(seconds int) error {
+	if seconds < 0 || seconds > maxStorageVisibility {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonOutOfRangeParameter, "visibilitytimeout is out of range")
+	}
+
+	return nil
+}
+
+// defaultAccountName names the storage account of a request that names none.
+const defaultAccountName = "cloudemu"
+
+// AccountName returns account, or the default account name when it is empty.
+//
+//cloudemu:nointercept reads no state, so there is nothing to record or fail
+func (*Mock) AccountName(account string) string {
+	return cmp.Or(account, defaultAccountName)
 }

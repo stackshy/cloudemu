@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
@@ -18,8 +20,7 @@ const (
 
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
 // param, falling back to the trailing segment of the body name. A collection's
-// validate hook rejects a malformed body (a repository's required `instance`
-// reference); its seed hook mints computed values (an instance's state +
+// seed hook mints computed values (an instance's state +
 // hostConfig, a repository's uid + uris) so a later GET is stable. The operation
 // completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
@@ -33,18 +34,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", col.idParam+" is required")
-		return
-	}
-
-	if col.validate != nil {
-		if err := col.validate(fields); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", err.Error())
-			return
-		}
-	}
-
 	if col.seed != nil {
 		col.seed(fields, rt.project, rt.location, id)
 	}
@@ -53,18 +42,18 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
-	h.writeResourceOperation(w, col, op, res)
+	writeResourceOperation(w, col, op, res)
 }
 
 // getResource handles GET .../{collection}/{id}.
 func (*Handler) getResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	res, err := col.get(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -76,15 +65,15 @@ func (*Handler) getResource(w http.ResponseWriter, r *http.Request, rt route, co
 func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	all, err := col.list(r.Context(), rt.project, rt.location)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b ssmdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v ssmdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -93,7 +82,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 	for i := range page.Items {
 		raw, mErr := col.toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -101,8 +90,8 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
-		col.seg:         items,
-		"nextPageToken": page.NextPageToken,
+		col.seg:          items,
+		nextPageTokenKey: page.NextPageToken,
 	})
 }
 
@@ -120,42 +109,23 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 		Project: rt.project, Location: rt.location, ID: rt.name, Fields: fields,
 	}, mask)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
-	h.writeResourceOperation(w, col, op, res)
+	writeResourceOperation(w, col, op, res)
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
 // inline with no response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
-	op, err := col.del(r.Context(), rt.project, rt.location, rt.name)
+	op, err := col.del(r.Context(), rt.project, rt.location, rt.name, r.URL.Query().Get("force") == queryTrue)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
+	gcpiam.DeletePolicies(r.Context(), h.iam, resourceName(col.seg, rt.project, rt.location, rt.name))
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
@@ -163,7 +133,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 func writeResource(w http.ResponseWriter, col *collection, res *ssmdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -174,25 +144,14 @@ func writeResource(w http.ResponseWriter, col *collection, res *ssmdriver.Resour
 
 // writeResourceOperation writes a completed operation carrying the resource as
 // its Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, col *collection, op *ssmdriver.Operation, res *ssmdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, col *collection, op *ssmdriver.Operation, res *ssmdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, col.responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: col.responseAny(raw)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.
@@ -269,4 +228,25 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
+}
+
+// serveIAM answers the IAM colon verbs on an existing instance or repository
+// through the shared resource IAM store. CloudEmu does not enforce IAM.
+func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rt *route, col *collection) {
+	if !gcpiam.IsVerb(rt.verb) {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported verb "+rt.verb))
+		return
+	}
+
+	if _, err := col.get(r.Context(), rt.project, rt.location, rt.name); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	gcpiam.Serve(w, r, rt.verb, resourceName(col.seg, rt.project, rt.location, rt.name), h.iam)
+}
+
+// writeCErr maps a canonical error to a GCP error response.
+func writeCErr(w http.ResponseWriter, err error) {
+	gcprest.WriteCErr(w, err)
 }

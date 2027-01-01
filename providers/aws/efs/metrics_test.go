@@ -2,7 +2,6 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"testing"
 	"time"
 
@@ -30,7 +29,7 @@ func sampleCount(t *testing.T, cw *cloudwatch.Mock, name string, dims map[string
 
 // TestMetricsPublishedOnTick checks AWS/EFS metrics are published by the
 // scheduler, not by API calls: nothing on create, then StorageBytes every 15
-// minutes and PermittedThroughput (provisioned only) once a minute, whatever
+// minutes and PermittedThroughput once a minute, whatever
 // the request traffic.
 func TestMetricsPublishedOnTick(t *testing.T) {
 	ctx := context.Background()
@@ -63,8 +62,8 @@ func TestMetricsPublishedOnTick(t *testing.T) {
 			t.Fatalf("DescribeFileSystems: %v", err)
 		}
 
-		m.Tick(clk.Now())
-		m.Tick(clk.Now()) // a second tick in the same minute publishes nothing
+		m.Tick(context.Background(), clk.Now())
+		m.Tick(context.Background(), clk.Now()) // a second tick in the same minute publishes nothing
 		clk.Advance(time.Minute)
 	}
 
@@ -90,9 +89,13 @@ func TestMetricsPublishedOnTick(t *testing.T) {
 		t.Fatalf("PermittedThroughput = %+v, %v; want 10 MiB/s in Bytes/Second", res, err)
 	}
 
-	if got := sampleCount(t, cw, "PermittedThroughput",
-		map[string]string{"FileSystemId": burst.FileSystemID}, start, end); len(got) != 0 {
-		t.Fatalf("bursting file system published PermittedThroughput: %v", got)
+	res, err = cw.GetMetricData(ctx, mondriver.GetMetricInput{
+		Namespace: "AWS/EFS", MetricName: "PermittedThroughput",
+		Dimensions: map[string]string{"FileSystemId": burst.FileSystemID},
+		StartTime:  start, EndTime: start.Add(time.Minute), Period: 60, Stat: "Maximum",
+	})
+	if err != nil || len(res.Values) != 1 || res.Values[0] != 100*(1<<20) {
+		t.Fatalf("bursting PermittedThroughput = %+v, %v; want the 100 MiB/s burst minimum", res, err)
 	}
 
 	for _, class := range []string{"Total", "Standard", "IA"} {
@@ -119,13 +122,13 @@ func TestMetricsSkipCreatingAndDeleting(t *testing.T) {
 		t.Fatalf("CreateFileSystem: %v", err)
 	}
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick published for a creating file system")
 	}
 
 	clk.Advance(time.Minute)
 
-	if !m.Tick(clk.Now()) {
+	if !m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick published nothing for an available file system")
 	}
 
@@ -138,14 +141,14 @@ func TestMetricsSkipCreatingAndDeleting(t *testing.T) {
 	clk.Advance(time.Hour)
 
 	// This Tick reaps the file system (a state change) but publishes nothing.
-	m.Tick(clk.Now())
+	m.Tick(context.Background(), clk.Now())
 
 	dims := map[string]string{"FileSystemId": fs.FileSystemID, "StorageClass": "Total"}
 	if got := sampleCount(t, cw, "StorageBytes", dims, deletedAt.Add(time.Second), clk.Now().Add(time.Minute)); len(got) != 0 {
 		t.Fatalf("Tick published for a deleted file system: %v", got)
 	}
 
-	if m.Tick(clk.Now()) {
+	if m.Tick(context.Background(), clk.Now()) {
 		t.Fatal("Tick reported a change once the file system was gone")
 	}
 }
@@ -179,6 +182,10 @@ func TestProtectionRejectedInReplication(t *testing.T) {
 	src, _ := m.CreateFileSystem(ctx, driver.CreateFileSystemInput{CreationToken: "src"})
 	dst, _ := m.CreateFileSystem(ctx, driver.CreateFileSystemInput{CreationToken: "dst"})
 
+	if _, err := m.UpdateFileSystemProtection(ctx, dst.FileSystemID, driver.ProtectionDisabled); err != nil {
+		t.Fatalf("disable protection: %v", err)
+	}
+
 	if _, err := m.CreateReplicationConfiguration(ctx, src.FileSystemID,
 		[]driver.DestinationToCreate{{FileSystemID: dst.FileSystemID}}); err != nil {
 		t.Fatalf("CreateReplicationConfiguration: %v", err)
@@ -201,7 +208,7 @@ func TestProtectionRejectedInReplication(t *testing.T) {
 }
 
 func isReplicationConflict(err error) bool {
-	var re *driver.ResourceError
+	d, _ := errors.DetailOf[driver.ErrorDetails](err)
 
-	return stderrors.As(err, &re) && re.Kind == driver.KindReplication && errors.IsAlreadyExists(err)
+	return d.Kind == driver.KindReplication && errors.IsAlreadyExists(err)
 }

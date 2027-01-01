@@ -1,0 +1,53 @@
+[pairs]
+## gcprest.WriteError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## gcprest.WriteError 405 methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeUnsupported
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "unsupported Cloud Billing method",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "unsupported Cloud Billing method"
+  }
+}
+

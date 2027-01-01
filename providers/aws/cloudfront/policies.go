@@ -164,16 +164,9 @@ func (m *Mock) policyNameTaken(kind, name, exceptID string) bool {
 	return false
 }
 
-func validatePolicyInput(in *driver.PolicyInput) error {
-	if in.Name == "" {
-		return fmt.Errorf("%w: Name is required", driver.ErrInvalidArgument)
-	}
-
-	return nil
-}
-
 func (m *Mock) createPolicy(kind string, in *driver.PolicyInput) (*driver.Policy, error) {
-	if err := validatePolicyInput(in); err != nil {
+	cfg, err := canonPolicy(kind, in)
+	if err != nil {
 		return nil, err
 	}
 
@@ -190,7 +183,7 @@ func (m *Mock) createPolicy(kind string, in *driver.PolicyInput) (*driver.Policy
 		ETag:             newETag(),
 		Name:             in.Name,
 		Comment:          in.Comment,
-		ConfigXML:        cloneBytes(in.ConfigXML),
+		ConfigXML:        cloneBytes(cfg),
 		LastModifiedTime: m.now(),
 		Seq:              m.nextSeq(),
 	}
@@ -210,12 +203,13 @@ func (m *Mock) getPolicy(kind, id string) (*driver.Policy, error) {
 }
 
 func (m *Mock) updatePolicy(kind, id, ifMatch string, in *driver.PolicyInput) (*driver.Policy, error) {
-	if strings.TrimSpace(ifMatch) == "" {
-		return nil, driver.ErrInvalidIfMatchVersion
+	cfg, err := canonPolicy(kind, in)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := validatePolicyInput(in); err != nil {
-		return nil, err
+	if strings.TrimSpace(ifMatch) == "" {
+		return nil, driver.ErrInvalidIfMatchVersion
 	}
 
 	m.mu.Lock()
@@ -240,7 +234,7 @@ func (m *Mock) updatePolicy(kind, id, ifMatch string, in *driver.PolicyInput) (*
 
 	p.Name = in.Name
 	p.Comment = in.Comment
-	p.ConfigXML = cloneBytes(in.ConfigXML)
+	p.ConfigXML = cloneBytes(cfg)
 	p.ETag = newETag()
 	p.LastModifiedTime = m.now()
 	m.policies.Set(id, p)
@@ -328,20 +322,7 @@ func (m *Mock) customPolicies(kind string) []driver.Policy {
 // pageAfter returns up to maxItems policies after the one whose id is marker,
 // and the marker of the next page ("" on the last).
 func pageAfter(items []driver.Policy, marker string, maxItems int) (page []driver.Policy, next string) {
-	if marker != "" {
-		for i := range items {
-			if items[i].ID == marker {
-				items = items[i+1:]
-				break
-			}
-		}
-	}
-
-	if len(items) > maxItems {
-		return items[:maxItems], items[maxItems-1].ID
-	}
-
-	return items, ""
+	return pageAfterID(items, marker, maxItems, func(p *driver.Policy) string { return p.ID })
 }
 
 func policyPtr(p *driver.Policy) *driver.Policy {

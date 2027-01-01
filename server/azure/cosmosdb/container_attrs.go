@@ -1,20 +1,11 @@
 package cosmosdb
 
-import (
-	"fmt"
-	"strings"
-	"sync"
-	"time"
-
-	"github.com/stackshy/cloudemu/v2/config"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
-)
+import dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 
 // containerAttrs holds the Cosmos-only container properties the generic
-// database driver has no concept of (default TTL, unique key policy),
-// mirroring how offers.go tracks provisioned throughput out-of-band. Keyed by
-// the qualified table name (see qualify), so it shares the container's
-// database-scoped namespace.
+// database driver has no concept of (default TTL, unique key policy,
+// indexing policy, and the extra data-plane settings). The provider keeps them
+// and the handler round-trips them.
 type containerAttrs struct {
 	// defaultTTL is ContainerProperties.DefaultTimeToLive. nil means TTL is
 	// disabled for the container (the real default): item-level "ttl" values
@@ -22,131 +13,77 @@ type containerAttrs struct {
 	defaultTTL *int32
 	uniqueKeys []uniqueKeyDef
 	// indexingPolicy is ContainerProperties.IndexingPolicy, kept verbatim so it
-	// round-trips on a container read/list (the generic driver has no indexing
-	// concept, same as TTL and unique keys). nil when none was declared.
-	indexingPolicy map[string]any
+	// round-trips on a container read/list. nil when none was declared.
+	indexingPolicy           map[string]any
+	conflictResolutionPolicy map[string]any
+	computedProperties       []map[string]any
+	vectorEmbeddingPolicy    map[string]any
+	fullTextPolicy           map[string]any
+	geospatialConfig         map[string]any
+	analyticalStorageTTL     *int32
 }
 
-// attrsStore tracks containerAttrs plus the per-item TTL bookkeeping needed to
-// honor it (expiry is computed at write time from the container's default and
-// any item-level "ttl" override, since the wire layer (unlike the generic
-// driver) has no absolute-timestamp TTL attribute to reuse: Cosmos TTL is
-// seconds-since-last-write, not an absolute epoch).
-type attrsStore struct {
-	mu    sync.RWMutex
-	attrs map[string]containerAttrs
-	// expiry maps an item identity (table|partitionValue|id) to its computed
-	// expiry time. An item absent here never expires.
-	expiry map[string]time.Time
-	// clock computes expiry at write time and evaluates it at read time, so a
-	// FakeClock injected into the provider drives container-TTL deterministically
-	// rather than the wall clock.
-	clock config.Clock
-}
-
-func newAttrsStore(clock config.Clock) *attrsStore {
-	return &attrsStore{attrs: make(map[string]containerAttrs), expiry: make(map[string]time.Time), clock: clock}
-}
-
-func (s *attrsStore) set(table string, ttl *int32, uk *uniqueKeyPolicy, indexing map[string]any) {
-	var keys []uniqueKeyDef
-	if uk != nil {
-		keys = uk.UniqueKeys
+func uniqueKeysFromPolicy(uk *uniqueKeyPolicy) []uniqueKeyDef {
+	if uk == nil {
+		return nil
 	}
 
-	s.mu.Lock()
-	s.attrs[table] = containerAttrs{defaultTTL: ttl, uniqueKeys: keys, indexingPolicy: indexing}
-	s.mu.Unlock()
+	return uk.UniqueKeys
 }
 
-func (s *attrsStore) get(table string) containerAttrs {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	return s.attrs[table]
-}
-
-// delete removes a container's attrs and every tracked item expiry under it,
-// called when the container (or its owning database) is deleted.
-func (s *attrsStore) delete(table string) {
-	prefix := table + "|"
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.attrs, table)
-
-	for k := range s.expiry {
-		if strings.HasPrefix(k, prefix) {
-			delete(s.expiry, k)
-		}
+// containerAttrsFromResource reads the container settings off a data-plane
+// create body.
+func containerAttrsFromResource(c *containerResource) containerAttrs {
+	return containerAttrs{
+		defaultTTL:               c.DefaultTTL,
+		uniqueKeys:               uniqueKeysFromPolicy(c.UniqueKeyPolicy),
+		indexingPolicy:           c.IndexingPolicy,
+		conflictResolutionPolicy: c.ConflictResolutionPolicy,
+		computedProperties:       c.ComputedProperties,
+		vectorEmbeddingPolicy:    c.VectorEmbeddingPolicy,
+		fullTextPolicy:           c.FullTextPolicy,
+		geospatialConfig:         c.GeospatialConfig,
+		analyticalStorageTTL:     c.AnalyticalStorageTTL,
 	}
 }
 
-// itemIdentity builds the key TTL bookkeeping is stored under: stable across
-// create/replace/read of the same document, scoped to its partition so two
-// containers (or two partitions) never collide.
-func itemIdentity(table, pkAttr string, item map[string]any, id string) string {
-	if pkAttr == "" || pkAttr == idAttr {
-		return table + "|" + id
+// setContainerAttrs stores the attributes of a container, as its create and
+// its replace do. table is the qualified name (see qualify).
+func (h *Handler) setContainerAttrs(table string, attrs *containerAttrs) {
+	settings := dbdriver.CosmosContainerSettings{
+		DefaultTTL:               attrs.defaultTTL,
+		IndexingPolicy:           attrs.indexingPolicy,
+		ConflictResolutionPolicy: attrs.conflictResolutionPolicy,
+		ComputedProperties:       attrs.computedProperties,
+		VectorEmbeddingPolicy:    attrs.vectorEmbeddingPolicy,
+		FullTextPolicy:           attrs.fullTextPolicy,
+		GeospatialConfig:         attrs.geospatialConfig,
+		AnalyticalStorageTTL:     attrs.analyticalStorageTTL,
 	}
 
-	return table + "|" + fmt.Sprintf("%v", item[pkAttr]) + "|" + id
+	for _, key := range attrs.uniqueKeys {
+		settings.UniqueKeys = append(settings.UniqueKeys, key.Paths)
+	}
+
+	h.db.Meta().SetContainerSettings(table, settings)
 }
 
-// recordWrite computes and stores (or clears) an item's TTL expiry at
-// create/replace time, from the container's defaultTTL and the item's own
-// "ttl" override, matching real Cosmos precedence: an item ttl of -1 always
-// wins (never expires); a positive item ttl overrides the container default;
-// otherwise the container default applies (itself -1 meaning no auto-expiry).
-// A container with no defaultTTL declared at all ignores item-level ttl
-// entirely, since TTL is off for the container.
-func (s *attrsStore) recordWrite(table string, cfg *dbdriver.TableConfig, item map[string]any) {
-	attrs := s.get(table)
-	if attrs.defaultTTL == nil {
-		return
+func (h *Handler) containerAttrs(table string) containerAttrs {
+	settings := h.db.Meta().ContainerSettings(table)
+	out := containerAttrs{
+		defaultTTL:               settings.DefaultTTL,
+		indexingPolicy:           settings.IndexingPolicy,
+		conflictResolutionPolicy: settings.ConflictResolutionPolicy,
+		computedProperties:       settings.ComputedProperties,
+		vectorEmbeddingPolicy:    settings.VectorEmbeddingPolicy,
+		fullTextPolicy:           settings.FullTextPolicy,
+		geospatialConfig:         settings.GeospatialConfig,
+		analyticalStorageTTL:     settings.AnalyticalStorageTTL,
 	}
 
-	effective := *attrs.defaultTTL
-	if v, ok := numericValue(item["ttl"]); ok {
-		effective = int32(v)
+	for _, paths := range settings.UniqueKeys {
+		out.uniqueKeys = append(out.uniqueKeys, uniqueKeyDef{Paths: paths})
 	}
 
-	id, _ := item[idAttr].(string)
-	key := itemIdentity(table, cfg.PartitionKey, item, id)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if effective <= 0 {
-		// -1 (or an invalid/absent effective value) never expires; clear any
-		// expiry a previous write under this identity may have recorded.
-		delete(s.expiry, key)
-		return
-	}
-
-	s.expiry[key] = s.clock.Now().Add(time.Duration(effective) * time.Second)
-}
-
-// expired reports whether the item at (table, id, partition value) has
-// passed its recorded TTL expiry.
-func (s *attrsStore) expired(table string, cfg *dbdriver.TableConfig, item map[string]any) bool {
-	id, _ := item[idAttr].(string)
-	key := itemIdentity(table, cfg.PartitionKey, item, id)
-
-	s.mu.RLock()
-	exp, ok := s.expiry[key]
-	s.mu.RUnlock()
-
-	return ok && s.clock.Now().After(exp)
-}
-
-// forget removes an item's TTL bookkeeping, called on delete.
-func (s *attrsStore) forget(table string, cfg *dbdriver.TableConfig, item map[string]any) {
-	id, _ := item[idAttr].(string)
-	key := itemIdentity(table, cfg.PartitionKey, item, id)
-
-	s.mu.Lock()
-	delete(s.expiry, key)
-	s.mu.Unlock()
+	return out
 }

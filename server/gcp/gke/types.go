@@ -3,10 +3,13 @@ package gke
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // gkeCluster mirrors google.golang.org/api/container/v1.Cluster's wire shape
@@ -38,17 +41,19 @@ type gkeCluster struct {
 	CurrentMasterVer  string            `json:"currentMasterVersion,omitempty"`
 	CurrentNodeVer    string            `json:"currentNodeVersion,omitempty"`
 	CreateTime        string            `json:"createTime,omitempty"`
+	Etag              string            `json:"etag,omitempty"`
+	Locations         []string          `json:"locations,omitempty"`
 	// InitialClusterVersion is request-only; the resolved version is reported
 	// through currentMasterVersion / currentNodeVersion.
 	InitialClusterVersion string `json:"initialClusterVersion,omitempty"`
 
-	IPAllocationPolicy             *gke.IPAllocationPolicy             `json:"ipAllocationPolicy,omitempty"`
-	PrivateClusterConfig           *gke.PrivateClusterConfig           `json:"privateClusterConfig,omitempty"`
-	ReleaseChannel                 *gke.ReleaseChannel                 `json:"releaseChannel,omitempty"`
-	WorkloadIdentityConfig         *gke.WorkloadIdentityConfig         `json:"workloadIdentityConfig,omitempty"`
-	Autopilot                      *gke.Autopilot                      `json:"autopilot,omitempty"`
-	MasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"masterAuthorizedNetworksConfig,omitempty"`
-	AddonsConfig                   map[string]json.RawMessage          `json:"addonsConfig,omitempty"`
+	IPAllocationPolicy             *gkedriver.IPAllocationPolicy             `json:"ipAllocationPolicy,omitempty"`
+	PrivateClusterConfig           *gkedriver.PrivateClusterConfig           `json:"privateClusterConfig,omitempty"`
+	ReleaseChannel                 *gkedriver.ReleaseChannel                 `json:"releaseChannel,omitempty"`
+	WorkloadIdentityConfig         *gkedriver.WorkloadIdentityConfig         `json:"workloadIdentityConfig,omitempty"`
+	Autopilot                      *gkedriver.Autopilot                      `json:"autopilot,omitempty"`
+	MasterAuthorizedNetworksConfig *gkedriver.MasterAuthorizedNetworksConfig `json:"masterAuthorizedNetworksConfig,omitempty"`
+	AddonsConfig                   map[string]json.RawMessage                `json:"addonsConfig,omitempty"`
 
 	// Extra holds the passthrough blocks (see passthroughKeys) the emulator
 	// stores and returns verbatim.
@@ -126,6 +131,13 @@ func rawString(b json.RawMessage) string {
 	return s
 }
 
+// Cluster and node pool members the emulator stores as sent and names twice.
+const (
+	autoscalingKey        = "autoscaling"
+	nodeDrainConfigKey    = "nodeDrainConfig"
+	queuedProvisioningKey = "queuedProvisioning"
+)
+
 // passthroughKeys are cluster blocks the emulator does not interpret but must
 // return unchanged so clients (Terraform) see their configuration echoed.
 var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
@@ -134,13 +146,16 @@ var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
 	"securityPostureConfig", "nodePoolDefaults", "nodePoolAutoConfig", "meshCertificates", "costManagementConfig",
 	"enableK8sBetaApis", "authenticatorGroupsConfig", "confidentialNodes", "identityServiceConfig",
 	"resourceUsageExportConfig", "fleet", "enterpriseConfig", "secretManagerConfig", "controlPlaneEndpointsConfig",
-	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig", "etag",
+	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig", autoscalingKey, "clusterTelemetry",
+	"enableTpu", "tpuConfig", "podAutoscaling", "protectConfig", "gkeAutoUpgradeConfig", "controlPlaneEgress",
+	"parentProductConfig", "secretSyncConfig", "compliancePostureConfig", "managedOpentelemetryConfig",
+	"managedMachineLearningDiagnosticsConfig", "nodeCreationConfig", "rollbackSafeUpgrade",
 }
 
 type gkeClusterAlias gkeCluster
 
 //nolint:gochecknoglobals // read-only table.
-var releaseChannels = []string{gke.ChannelRapid, gke.ChannelRegular, gke.ChannelStable, gke.ChannelExtended}
+var releaseChannels = []string{gkedriver.ChannelRapid, gkedriver.ChannelRegular, gkedriver.ChannelStable, gkedriver.ChannelExtended}
 
 // UnmarshalJSON decodes the typed fields and captures the passthrough blocks.
 func (c *gkeCluster) UnmarshalJSON(b []byte) error {
@@ -148,45 +163,18 @@ func (c *gkeCluster) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
+	var err error
 
-	for _, k := range passthroughKeys {
-		if v, ok := raw[k]; ok {
-			if c.Extra == nil {
-				c.Extra = map[string]json.RawMessage{}
-			}
+	c.Extra, err = membersOf(b, passthroughKeys)
 
-			c.Extra[k] = v
-		}
-	}
-
-	return nil
+	return err
 }
 
 // MarshalJSON emits the typed fields plus the stored passthrough blocks.
 //
 //nolint:gocritic // value receiver: handlers encode a gkeCluster value, which would skip a pointer-receiver marshaler.
 func (c gkeCluster) MarshalJSON() ([]byte, error) {
-	b, err := json.Marshal(gkeClusterAlias(c))
-	if err != nil || len(c.Extra) == 0 {
-		return b, err
-	}
-
-	var out map[string]json.RawMessage
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, err
-	}
-
-	for k, v := range c.Extra {
-		if _, taken := out[k]; !taken {
-			out[k] = v
-		}
-	}
-
-	return json.Marshal(out)
+	return marshalWithExtra(gkeClusterAlias(c), c.Extra)
 }
 
 type gkeMasterAuth struct {
@@ -207,10 +195,72 @@ type gkeNodePool struct {
 	Management       *gkeNodeManagement `json:"management,omitempty"`
 	Status           string             `json:"status,omitempty"`
 	SelfLink         string             `json:"selfLink,omitempty"`
+
+	MaxPodsConstraint *gkeMaxPodsConstraint      `json:"maxPodsConstraint,omitempty"`
+	UpgradeSettings   *gkedriver.UpgradeSettings `json:"upgradeSettings,omitempty"`
+	NetworkConfig     map[string]json.RawMessage `json:"networkConfig,omitempty"`
 	// InstanceGroupUrls point at each backing zonal MIG. The Terraform google
 	// provider derives node_count from the targetSize of the MIGs these resolve
 	// to, so emitting them (with a matching MIG) is what stops node_count drift.
 	InstanceGroupUrls []string `json:"instanceGroupUrls,omitempty"`
+
+	// Extra carries the other pool blocks verbatim.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// nodePoolExtraKeys are the NodePool members stored as sent.
+var nodePoolExtraKeys = []string{ //nolint:gochecknoglobals // read-only table.
+	"autopilotConfig", "bestEffortProvisioning", "maintenancePolicy", nodeDrainConfigKey, "placementPolicy",
+	"podIpv4CidrSize", queuedProvisioningKey,
+}
+
+type gkeNodePoolAlias gkeNodePool
+
+// UnmarshalJSON decodes the typed fields and captures the passthrough blocks.
+func (n *gkeNodePool) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*gkeNodePoolAlias)(n)); err != nil {
+		return err
+	}
+
+	var err error
+
+	n.Extra, err = membersOf(b, nodePoolExtraKeys)
+
+	return err
+}
+
+// MarshalJSON emits the typed fields plus the stored blocks.
+//
+//nolint:gocritic // value receiver so a gkeNodePool value marshals the same way.
+func (n gkeNodePool) MarshalJSON() ([]byte, error) {
+	return marshalWithExtra(gkeNodePoolAlias(n), n.Extra)
+}
+
+// gkeMaxPodsConstraint mirrors container/v1.MaxPodsConstraint. The count is an
+// int64, which the wire carries as a decimal string; a bare number is accepted too.
+type gkeMaxPodsConstraint struct {
+	MaxPodsPerNode flexInt64 `json:"maxPodsPerNode"`
+}
+
+// flexInt64 decodes an int64 sent as either a JSON string or number, and
+// encodes it as a string like every proto3 int64.
+type flexInt64 int64
+
+// UnmarshalJSON accepts "110" and 110.
+func (f *flexInt64) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseInt(strings.Trim(string(b), `"`), 10, 64)
+	if err != nil {
+		return err
+	}
+
+	*f = flexInt64(n)
+
+	return nil
+}
+
+// MarshalJSON encodes the value as a decimal string.
+func (f flexInt64) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(strconv.FormatInt(int64(f), 10))), nil
 }
 
 type gkeNodeConfig struct {
@@ -222,6 +272,88 @@ type gkeNodeConfig struct {
 	Tags           []string          `json:"tags,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
 	ServiceAccount string            `json:"serviceAccount,omitempty"`
+
+	// Extra carries every other node_config block verbatim.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// nodeConfigKeys are the NodeConfig members with a typed field above.
+var nodeConfigKeys = []string{ //nolint:gochecknoglobals // read-only table.
+	"machineType", "diskSizeGb", "oauthScopes", "labels", "imageType", "tags", "metadata", "serviceAccount",
+}
+
+type gkeNodeConfigAlias gkeNodeConfig
+
+// UnmarshalJSON decodes the typed fields and keeps the rest.
+func (c *gkeNodeConfig) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*gkeNodeConfigAlias)(c)); err != nil {
+		return err
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+
+	for _, k := range nodeConfigKeys {
+		delete(raw, k)
+	}
+
+	if len(raw) > 0 {
+		c.Extra = raw
+	}
+
+	return nil
+}
+
+// MarshalJSON emits the typed fields plus the stored blocks.
+//
+//nolint:gocritic // value receiver so a gkeNodeConfig value marshals the same way.
+func (c gkeNodeConfig) MarshalJSON() ([]byte, error) {
+	return marshalWithExtra(gkeNodeConfigAlias(c), c.Extra)
+}
+
+// membersOf returns the members of the object b named in keys, nil when none is.
+func membersOf(b []byte, keys []string) (map[string]json.RawMessage, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, err
+	}
+
+	var out map[string]json.RawMessage
+
+	for _, k := range keys {
+		if v, ok := raw[k]; ok {
+			if out == nil {
+				out = map[string]json.RawMessage{}
+			}
+
+			out[k] = v
+		}
+	}
+
+	return out, nil
+}
+
+// marshalWithExtra encodes v and adds the extra members v did not set.
+func marshalWithExtra(v any, extra map[string]json.RawMessage) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil || len(extra) == 0 {
+		return b, err
+	}
+
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+
+	for k, raw := range extra {
+		if _, taken := out[k]; !taken {
+			out[k] = raw
+		}
+	}
+
+	return json.Marshal(out)
 }
 
 type gkeAutoscaling struct {
@@ -244,20 +376,55 @@ type createClusterReq struct {
 }
 
 type updateClusterReq struct {
-	Update *struct {
-		DesiredNodeVersion       string            `json:"desiredNodeVersion,omitempty"`
-		DesiredNodePoolID        string            `json:"desiredNodePoolId,omitempty"`
-		DesiredMasterVersion     string            `json:"desiredMasterVersion,omitempty"`
-		DesiredLoggingService    string            `json:"desiredLoggingService,omitempty"`
-		DesiredMonitoringService string            `json:"desiredMonitoringService,omitempty"`
-		DesiredResourceLabels    map[string]string `json:"desiredResourceLabels,omitempty"`
+	Update *clusterUpdate `json:"update,omitempty"`
+}
 
-		DesiredReleaseChannel                 *gke.ReleaseChannel                 `json:"desiredReleaseChannel,omitempty"`
-		DesiredMasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"desiredMasterAuthorizedNetworksConfig,omitempty"`
-		DesiredWorkloadIdentityConfig         *gke.WorkloadIdentityConfig         `json:"desiredWorkloadIdentityConfig,omitempty"`
-		DesiredAddonsConfig                   map[string]json.RawMessage          `json:"desiredAddonsConfig,omitempty"`
-		DesiredControlPlaneEndpointsConfig    json.RawMessage                     `json:"desiredControlPlaneEndpointsConfig,omitempty"`
-	} `json:"update,omitempty"`
+type clusterUpdate struct {
+	DesiredNodeVersion       string            `json:"desiredNodeVersion,omitempty"`
+	DesiredNodePoolID        string            `json:"desiredNodePoolId,omitempty"`
+	DesiredMasterVersion     string            `json:"desiredMasterVersion,omitempty"`
+	DesiredLoggingService    string            `json:"desiredLoggingService,omitempty"`
+	DesiredMonitoringService string            `json:"desiredMonitoringService,omitempty"`
+	DesiredResourceLabels    map[string]string `json:"desiredResourceLabels,omitempty"`
+	DesiredLocations         []string          `json:"desiredLocations,omitempty"`
+
+	DesiredReleaseChannel                 *gkedriver.ReleaseChannel                 `json:"desiredReleaseChannel,omitempty"`
+	DesiredMasterAuthorizedNetworksConfig *gkedriver.MasterAuthorizedNetworksConfig `json:"desiredMasterAuthorizedNetworksConfig,omitempty"`
+	DesiredWorkloadIdentityConfig         *gkedriver.WorkloadIdentityConfig         `json:"desiredWorkloadIdentityConfig,omitempty"`
+	DesiredAddonsConfig                   map[string]json.RawMessage                `json:"desiredAddonsConfig,omitempty"`
+	DesiredControlPlaneEndpointsConfig    json.RawMessage                           `json:"desiredControlPlaneEndpointsConfig,omitempty"`
+
+	DesiredImageType           string              `json:"desiredImageType,omitempty"`
+	DesiredImage               string              `json:"desiredImage,omitempty"`
+	DesiredImageProject        string              `json:"desiredImageProject,omitempty"`
+	DesiredNodePoolAutoscaling *gkeAutoscaling     `json:"desiredNodePoolAutoscaling,omitempty"`
+	RemovedPodRanges           *gkePodRangesConfig `json:"removedAdditionalPodRangesConfig,omitempty"`
+
+	// Patches are the members stored as sent (see clusterUpdateFields).
+	Patches []gkedriver.FieldPatch `json:"-"`
+}
+
+type clusterUpdateAlias clusterUpdate
+
+// UnmarshalJSON also collects the members stored as sent.
+func (u *clusterUpdate) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*clusterUpdateAlias)(u)); err != nil {
+		return err
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+
+	u.Patches = clusterPatches(raw)
+
+	return nil
+}
+
+// gkePodRangesConfig mirrors container/v1.AdditionalPodRangesConfig.
+type gkePodRangesConfig struct {
+	PodRangeNames []string `json:"podRangeNames,omitempty"`
 }
 
 type setLoggingReq struct {
@@ -281,19 +448,23 @@ type setLegacyAbacReq struct {
 }
 
 type setNetworkPolicyReq struct {
-	NetworkPolicy *struct {
-		Enabled bool `json:"enabled,omitempty"`
-	} `json:"networkPolicy,omitempty"`
+	NetworkPolicy *gkedriver.NetworkPolicy `json:"networkPolicy,omitempty"`
 }
 
 type setMaintenancePolicyReq struct {
-	MaintenancePolicy *struct {
-		Window *struct {
-			DailyMaintenanceWindow *struct {
-				StartTime string `json:"startTime,omitempty"`
-			} `json:"dailyMaintenanceWindow,omitempty"`
-		} `json:"window,omitempty"`
-	} `json:"maintenancePolicy,omitempty"`
+	MaintenancePolicy json.RawMessage `json:"maintenancePolicy,omitempty"`
+}
+
+type updateMasterReq struct {
+	MasterVersion string `json:"masterVersion,omitempty"`
+}
+
+type setAddonsReq struct {
+	AddonsConfig map[string]json.RawMessage `json:"addonsConfig,omitempty"`
+}
+
+type setLocationsReq struct {
+	Locations []string `json:"locations,omitempty"`
 }
 
 type setLabelsReq struct {
@@ -306,9 +477,128 @@ type createNodePoolReq struct {
 }
 
 type updateNodePoolReq struct {
-	NodeVersion string `json:"nodeVersion,omitempty"`
-	MachineType string `json:"machineType,omitempty"`
-	DiskSizeGb  int64  `json:"diskSizeGb,omitempty"`
+	Taints         *gkeNodeTaints  `json:"taints,omitempty"`
+	Labels         *gkeNodeLabels  `json:"labels,omitempty"`
+	ResourceLabels json.RawMessage `json:"resourceLabels,omitempty"`
+
+	NodeVersion     string                     `json:"nodeVersion,omitempty"`
+	MachineType     string                     `json:"machineType,omitempty"`
+	ImageType       string                     `json:"imageType,omitempty"`
+	Image           string                     `json:"image,omitempty"`
+	ImageProject    string                     `json:"imageProject,omitempty"`
+	DiskSizeGb      flexInt64                  `json:"diskSizeGb,omitempty"`
+	Tags            *gkeNetworkTags            `json:"tags,omitempty"`
+	Locations       []string                   `json:"locations,omitempty"`
+	UpgradeSettings *gkedriver.UpgradeSettings `json:"upgradeSettings,omitempty"`
+
+	// raw is the whole request, for the blocks stored as sent.
+	raw map[string]json.RawMessage
+}
+
+type updateNodePoolAlias updateNodePoolReq
+
+// UnmarshalJSON keeps the whole request beside the typed members.
+func (u *updateNodePoolReq) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*updateNodePoolAlias)(u)); err != nil {
+		return err
+	}
+
+	return json.Unmarshal(b, &u.raw)
+}
+
+// The UpdateNodePoolRequest members stored as sent, by where they live on the
+// NodePool resource.
+var (
+	nodeConfigUpdateKeys = []string{ //nolint:gochecknoglobals // read-only table.
+		"accelerators", "bootDisk", "confidentialNodes", "consolidationDelay", "containerdConfig", "diskType",
+		"fastSocket", "flexStart", "gcfsConfig", "gvnic", "kubeletConfig", "linuxNodeConfig", "loggingConfig",
+		"maxRunDuration", "resourceManagerTags", "storagePools", "taintConfig", "windowsNodeConfig",
+		"workloadMetadataConfig",
+	}
+	nodePoolUpdateKeys = []string{"maintenancePolicy", nodeDrainConfigKey, queuedProvisioningKey} //nolint:gochecknoglobals // read-only table.
+)
+
+const (
+	resourceLabelsKey    = "resourceLabels"
+	nodeNetworkConfigKey = "nodeNetworkConfig"
+)
+
+// gkeNodeTaints mirrors container/v1.NodeTaints.
+type gkeNodeTaints struct {
+	Taints []gkedriver.NodeTaint `json:"taints,omitempty"`
+}
+
+// gkeNodeLabels mirrors container/v1.NodeLabels.
+type gkeNodeLabels struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// pick returns the request members named in keys.
+func (u *updateNodePoolReq) pick(keys []string) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+
+	for _, k := range keys {
+		if v, ok := u.raw[k]; ok {
+			out[k] = v
+		}
+	}
+
+	return out
+}
+
+// nodeConfigExtra gathers the node_config blocks the update replaces.
+func (u *updateNodePoolReq) nodeConfigExtra() map[string]json.RawMessage {
+	out := u.pick(nodeConfigUpdateKeys)
+
+	if labels := unwrapLabels(u.ResourceLabels); len(labels) > 0 {
+		out[resourceLabelsKey] = labels
+	}
+
+	if u.Taints != nil {
+		// NodeTaint is plain strings, so encoding cannot fail.
+		out["taints"], _ = json.Marshal(append([]gkedriver.NodeTaint{}, u.Taints.Taints...))
+	}
+
+	return out
+}
+
+// nodeImage is the nodeImageConfig a custom image update sets.
+func (u *updateNodePoolReq) nodeImage() json.RawMessage {
+	return nodeImageConfig(u.Image, u.ImageProject)
+}
+
+func nodeImageConfig(image, project string) json.RawMessage {
+	if image == "" && project == "" {
+		return nil
+	}
+
+	// Two strings, so encoding cannot fail.
+	raw, _ := json.Marshal(struct {
+		Image        string `json:"image,omitempty"`
+		ImageProject string `json:"imageProject,omitempty"`
+	}{image, project})
+
+	return raw
+}
+
+// unwrapLabels turns the ResourceLabels wrapper {"labels":{...}} into the bare
+// map node_config.resourceLabels holds.
+func unwrapLabels(raw json.RawMessage) json.RawMessage {
+	var w map[string]json.RawMessage
+	if json.Unmarshal(raw, &w) != nil {
+		return nil
+	}
+
+	if labels, ok := w["labels"]; ok {
+		return labels
+	}
+
+	return json.RawMessage(`{}`)
+}
+
+// gkeNetworkTags mirrors container/v1.NetworkTags.
+type gkeNetworkTags struct {
+	Tags []string `json:"tags,omitempty"`
 }
 
 type setNodePoolSizeReq struct {
@@ -345,6 +635,14 @@ type gkeOperation struct {
 	StartTime     string `json:"startTime,omitempty"`
 	EndTime       string `json:"endTime,omitempty"`
 	SelfLink      string `json:"selfLink,omitempty"`
+
+	Error *gkeStatus `json:"error,omitempty"`
+}
+
+// gkeStatus mirrors container/v1.Status, the error of a failed operation.
+type gkeStatus struct {
+	Code    int    `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 // gkeServerConfig mirrors container/v1.ServerConfig for getServerConfig.
@@ -365,9 +663,23 @@ type gkeReleaseChannelConfig struct {
 	ValidVersions  []string `json:"validVersions,omitempty"`
 }
 
-// selfLinkBase is the container-API host+version prefix real GKE stamps onto
-// every selfLink/targetLink it returns.
-const selfLinkBase = "https://container.googleapis.com/v1/"
+// apiRef names the project and API version (v1 or v1beta1) the links in a
+// response are built from.
+type apiRef struct {
+	project string
+	version string
+}
+
+// base is the container-API host+version prefix real GKE stamps onto every
+// selfLink/targetLink it returns.
+func (a apiRef) base() string {
+	v := a.version
+	if v == "" {
+		v = versionV1
+	}
+
+	return "https://container.googleapis.com/" + v + "/projects/" + a.project + "/"
+}
 
 // int64Ptr wraps v so the wire shape emits it explicitly, including a genuine
 // 0 node count, which a bare int64 with omitempty would silently drop.
@@ -376,13 +688,14 @@ func int64Ptr(v int64) *int64 { return &v }
 // toClusterResource converts a provider Cluster into the wire shape. The
 // endpoint argument is what the Mock reported via Endpoint(location, name),
 // either the in-memory K8s data-plane URL when a data plane is wired, or the
-// cluster's synthesized control-plane IP.
+// cluster's synthesized control-plane IP. caData is the CA it is served with.
 func toClusterResource(
-	c *gke.Cluster, project, endpoint string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
+	c *gkedriver.Cluster, ref apiRef, endpoint, caData string, pools []gkedriver.NodePool, igmURLsFor func(np *gkedriver.NodePool) []string,
 ) gkeCluster {
+	// A pool's node count is per zone; the cluster reports the total.
 	var currentNodes int64
 	for i := range pools {
-		currentNodes += pools[i].NodeCount
+		currentNodes += pools[i].NodeCount * int64(len(pools[i].Zones()))
 	}
 
 	out := gkeCluster{
@@ -406,15 +719,17 @@ func toClusterResource(
 		Endpoint:          endpoint,
 		MasterAuth: &gkeMasterAuth{
 			Username: c.MasterUsername,
-			// Advertise the real shared CA the data plane is served with, so
+			// Advertise the CA the data plane is served with, so
 			// gcloud/client-go can validate the endpoint (the previous dummy
 			// blob failed to parse and broke the TLS handshake).
-			ClusterCaCertificate: k8spki.CertificatePEM(),
+			ClusterCaCertificate: caData,
 		},
 		Status:           c.Status,
-		CurrentMasterVer: versionOr(c.MasterVersion),
-		CurrentNodeVer:   versionOr(c.NodeVersion),
-		SelfLink:         selfLinkBase + "projects/" + project + "/locations/" + c.Location + "/clusters/" + c.Name,
+		CurrentMasterVer: c.MasterVersion,
+		CurrentNodeVer:   c.NodeVersion,
+		SelfLink:         ref.base() + "locations/" + c.Location + "/clusters/" + c.Name,
+		Etag:             c.Etag,
+		Locations:        clusterLocations(c),
 		CreateTime:       c.CreatedAt.Format("2006-01-02T15:04:05.000Z"),
 		LegacyAbac:       &gkeLegacyAbac{Enabled: c.LegacyAbacEnabled},
 		NetworkConfig:    &gkeNetworkConfig{Network: c.Network, Subnetwork: c.Subnetwork, Extra: c.NetworkConfigExtra},
@@ -430,7 +745,7 @@ func toClusterResource(
 	}
 
 	for i := range pools {
-		out.NodePools = append(out.NodePools, toNodePoolResource(&pools[i], project, igmURLsFor(&pools[i])))
+		out.NodePools = append(out.NodePools, toNodePoolResource(&pools[i], ref, igmURLsFor(&pools[i])))
 	}
 
 	return out
@@ -440,11 +755,11 @@ func toClusterResource(
 // wire shape. Real GKE always returns cluster.nodeConfig; the Terraform google
 // provider force-replaces a cluster whose read is missing it. A cluster with no
 // stored config (e.g. restored from a pre-field snapshot) emits no nodeConfig.
-func clusterNodeConfig(c *gke.Cluster) *gkeNodeConfig {
+func clusterNodeConfig(c *gkedriver.Cluster) *gkeNodeConfig {
 	nc := c.NodeConfig
 	if nc.MachineType == "" && nc.DiskSizeGB == 0 && len(nc.OauthScopes) == 0 &&
 		nc.ImageType == "" && nc.ServiceAccount == "" && len(nc.Labels) == 0 &&
-		len(nc.Tags) == 0 && len(nc.Metadata) == 0 {
+		len(nc.Tags) == 0 && len(nc.Metadata) == 0 && len(nc.Extra) == 0 {
 		return nil
 	}
 
@@ -457,20 +772,11 @@ func clusterNodeConfig(c *gke.Cluster) *gkeNodeConfig {
 		Tags:           nc.Tags,
 		Metadata:       nc.Metadata,
 		ServiceAccount: nc.ServiceAccount,
+		Extra:          nc.Extra,
 	}
 }
 
-// versionOr returns the cluster's applied version, falling back to the stub
-// version when none was set (i.e. no upgrade has been requested yet).
-func versionOr(v string) string {
-	if v == "" {
-		return gke.StubMasterVer
-	}
-
-	return v
-}
-
-func toNodePoolResource(np *gke.NodePool, project string, igmUrls []string) gkeNodePool {
+func toNodePoolResource(np *gkedriver.NodePool, ref apiRef, igmUrls []string) gkeNodePool {
 	out := gkeNodePool{
 		InstanceGroupUrls: igmUrls,
 		Name:              np.Name,
@@ -485,14 +791,26 @@ func toNodePoolResource(np *gke.NodePool, project string, igmUrls []string) gkeN
 			Tags:           np.Tags,
 			Metadata:       np.Metadata,
 			ServiceAccount: np.ServiceAccount,
+			Extra:          np.NodeConfigExtra,
 		},
 		Management: &gkeNodeManagement{
 			AutoUpgrade: np.AutoUpgrade,
 			AutoRepair:  np.AutoRepair,
 		},
 		Status: np.Status,
-		SelfLink: selfLinkBase + "projects/" + project + "/locations/" + np.Location +
+		SelfLink: ref.base() + "locations/" + np.Location +
 			"/clusters/" + np.ClusterName + "/nodePools/" + np.Name,
+		Locations:     np.Zones(),
+		NetworkConfig: np.NetworkConfig,
+		Extra:         np.Extra,
+	}
+
+	if np.MaxPodsPerNode > 0 {
+		out.MaxPodsConstraint = &gkeMaxPodsConstraint{MaxPodsPerNode: flexInt64(np.MaxPodsPerNode)}
+	}
+
+	if np.UpgradeSettings.Strategy != "" {
+		out.UpgradeSettings = &np.UpgradeSettings
 	}
 
 	// Emit the autoscaling block whenever the pool has it enabled or has been
@@ -510,8 +828,8 @@ func toNodePoolResource(np *gke.NodePool, project string, igmUrls []string) gkeN
 	return out
 }
 
-func toOperationResource(op *gke.Operation, project string) gkeOperation {
-	return gkeOperation{
+func toOperationResource(op *gkedriver.Operation, ref apiRef) gkeOperation {
+	out := gkeOperation{
 		Name:          op.Name,
 		OperationType: op.OperationType,
 		Status:        op.Status,
@@ -520,35 +838,41 @@ func toOperationResource(op *gke.Operation, project string) gkeOperation {
 		// op.TargetLink is stored project-relative ("locations/.../clusters/...")
 		// so the full link carries the project from the request URL, not the
 		// emulator's configured default project.
-		TargetLink: selfLinkBase + "projects/" + project + "/" + op.TargetLink,
+		TargetLink: ref.base() + op.TargetLink,
 		StartTime:  op.StartTime.Format("2006-01-02T15:04:05.000Z"),
 		EndTime:    op.EndTime.Format("2006-01-02T15:04:05.000Z"),
-		SelfLink:   selfLinkBase + "projects/" + project + "/locations/" + op.Location + "/operations/" + op.Name,
+		SelfLink:   ref.base() + "locations/" + op.Location + "/operations/" + op.Name,
 	}
+
+	if op.ErrorCode != 0 {
+		out.Error = &gkeStatus{Code: op.ErrorCode, Message: op.ErrorMessage}
+	}
+
+	return out
 }
 
 // defaultServerConfig returns the versions getServerConfig advertises. They are
 // centered on the emulator's default GKE version so create/upgrade validation
 // against these lists succeeds.
 func defaultServerConfig() gkeServerConfig {
-	versions := gke.ValidVersions()
+	versions := gkedriver.ValidVersions()
 
 	channels := make([]gkeReleaseChannelConfig, 0, len(releaseChannels))
 	for _, ch := range releaseChannels {
 		channels = append(channels, gkeReleaseChannelConfig{
 			Channel:        ch,
-			DefaultVersion: gke.ChannelDefaultVersion(ch),
-			ValidVersions:  versions,
+			DefaultVersion: gkedriver.ChannelDefaultVersion(ch),
+			ValidVersions:  gkedriver.ChannelValidVersions(ch),
 		})
 	}
 
 	return gkeServerConfig{
 		Channels:              channels,
-		DefaultClusterVersion: gke.StubMasterVer,
+		DefaultClusterVersion: gkedriver.StubMasterVer,
 		ValidMasterVersions:   versions,
 		ValidNodeVersions:     versions,
 		DefaultImageType:      "COS_CONTAINERD",
-		ValidImageTypes:       []string{"COS_CONTAINERD", "UBUNTU_CONTAINERD"},
+		ValidImageTypes:       gkedriver.ValidImageTypes(),
 	}
 }
 
@@ -570,6 +894,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	wire.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
 			"code":    status,
@@ -586,18 +911,16 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // wire handler, which never leaks the internal error-taxonomy name into the
 // message an SDK surfaces to the caller.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
+}
 
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusConflict, "FAILED_PRECONDITION", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+// clusterLocations returns the cluster's node zones, deriving them from its
+// location for a cluster stored before locations were tracked.
+func clusterLocations(c *gkedriver.Cluster) []string {
+	if len(c.Locations) > 0 {
+		return c.Locations
 	}
+
+	return gkedriver.DefaultLocations(c.Location)
 }

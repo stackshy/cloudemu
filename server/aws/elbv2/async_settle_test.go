@@ -7,13 +7,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	elb "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	cloudconfig "github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -28,13 +27,7 @@ func newAsyncELBv2(t *testing.T) (*elb.Client, *cloudconfig.FakeClock) {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("load config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 
@@ -50,6 +43,9 @@ func newAsyncELBv2(t *testing.T) (*elb.Client, *cloudconfig.FakeClock) {
 func TestAsyncSettleWireELBv2TargetHealth(t *testing.T) {
 	ctx := context.Background()
 	client, fc := newAsyncELBv2(t)
+
+	ids := launchInstances(t, client, 2)
+	fc.Advance(5 * time.Minute)
 
 	lbOut, err := client.CreateLoadBalancer(ctx, &elb.CreateLoadBalancerInput{
 		Name: aws.String("async-alb"), Type: elbtypes.LoadBalancerTypeEnumApplication,
@@ -81,7 +77,7 @@ func TestAsyncSettleWireELBv2TargetHealth(t *testing.T) {
 
 	if _, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
 	}
@@ -119,7 +115,7 @@ func TestAsyncSettleWireELBv2TargetHealth(t *testing.T) {
 	// Deregister: the target must drain, not vanish immediately.
 	if _, err := client.DeregisterTargets(ctx, &elb.DeregisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("DeregisterTargets: %v", err)
 	}

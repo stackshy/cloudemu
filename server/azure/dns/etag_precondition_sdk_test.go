@@ -188,3 +188,69 @@ func TestSDKAzureDNSCreateOrUpdateIfNoneMatchNewRecord(t *testing.T) {
 		t.Fatal("created record set has empty etag")
 	}
 }
+
+// TestSDKAzureDNSZoneIfNoneMatch asserts If-None-Match:"*" makes the
+// CreateOrUpdate of a zone create-only: it creates a new zone with its apex
+// record sets, and is rejected 412 without changing a zone that exists.
+func TestSDKAzureDNSZoneIfNoneMatch(t *testing.T) {
+	zones, _ := newDNSClients(t)
+	ctx := context.Background()
+	createOnly := &armdns.ZonesClientCreateOrUpdateOptions{IfNoneMatch: to.Ptr("*")}
+
+	const zone = "create-only.com"
+
+	created, err := zones.CreateOrUpdate(ctx, testRG, zone,
+		armdns.Zone{Location: to.Ptr("global"), Tags: map[string]*string{"env": to.Ptr("first")}}, createOnly)
+	if err != nil {
+		t.Fatalf("create-only against an absent zone: %v", err)
+	}
+	if created.Properties == nil || created.Properties.NumberOfRecordSets == nil || *created.Properties.NumberOfRecordSets != 2 {
+		t.Fatalf("created zone should have its SOA and NS record sets: %+v", created.Properties)
+	}
+
+	_, err = zones.CreateOrUpdate(ctx, testRG, zone,
+		armdns.Zone{Location: to.Ptr("global"), Tags: map[string]*string{"env": to.Ptr("second")}}, createOnly)
+	if !isStatus(err, 412) {
+		t.Fatalf("create-only over an existing zone: got %v, want 412", err)
+	}
+
+	got, err := zones.Get(ctx, testRG, zone, nil)
+	if err != nil {
+		t.Fatalf("Zones.Get after rejected create: %v", err)
+	}
+	if got.Tags["env"] == nil || *got.Tags["env"] != "first" {
+		t.Fatalf("zone changed despite rejected create: tags %v", got.Tags)
+	}
+}
+
+// TestSDKAzureDNSZoneNameLetterCase asserts a zone is found under its name in
+// any letter case, by a create-only request and by a plain one.
+func TestSDKAzureDNSZoneNameLetterCase(t *testing.T) {
+	zones, _ := newDNSClients(t)
+	ctx := context.Background()
+	zone := armdns.Zone{Location: to.Ptr("global")}
+
+	if _, err := zones.CreateOrUpdate(ctx, testRG, "letter-case.com", zone, nil); err != nil {
+		t.Fatalf("Zones.CreateOrUpdate: %v", err)
+	}
+
+	_, err := zones.CreateOrUpdate(ctx, testRG, "Letter-Case.com", zone,
+		&armdns.ZonesClientCreateOrUpdateOptions{IfNoneMatch: to.Ptr("*")})
+	if !isStatus(err, 412) {
+		t.Fatalf("create-only over the zone: got %v, want 412", err)
+	}
+
+	zone.Tags = map[string]*string{"env": to.Ptr("dev")}
+	if _, err := zones.CreateOrUpdate(ctx, testRG, "Letter-Case.com", zone, nil); err != nil {
+		t.Fatalf("update of the zone: %v", err)
+	}
+
+	page, err := zones.NewListByResourceGroupPager(testRG, nil).NextPage(ctx)
+	if err != nil {
+		t.Fatalf("Zones.ListByResourceGroup: %v", err)
+	}
+
+	if len(page.Value) != 1 || page.Value[0].Tags["env"] == nil {
+		t.Fatalf("want one zone with the new tag, got %d zones", len(page.Value))
+	}
+}

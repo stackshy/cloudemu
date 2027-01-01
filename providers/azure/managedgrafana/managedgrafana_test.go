@@ -7,7 +7,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedgrafana"
+	"github.com/stackshy/cloudemu/v2/services/managedgrafana/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *managedgrafana.Mock {
@@ -16,17 +20,17 @@ func newMock() *managedgrafana.Mock {
 
 func ptr(s string) *string { return &s }
 
-func standardInput() *managedgrafana.Input {
-	return &managedgrafana.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:                map[string]string{"env": "dev"},
-		Identity:            &managedgrafana.Identity{Type: "SystemAssigned"},
-		Sku:                 &managedgrafana.Sku{Name: "Standard"},
+		Identity:            &driver.Identity{Type: "SystemAssigned"},
+		Sku:                 &driver.Sku{Name: "Standard"},
 		GrafanaMajorVersion: ptr("10"),
 		DeterministicOutIP:  ptr("Enabled"),
 	}
 }
 
-func createStd(t *testing.T, m *managedgrafana.Mock) managedgrafana.Grafana {
+func createStd(t *testing.T, m *managedgrafana.Mock) driver.Grafana {
 	t.Helper()
 
 	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "graf1", "West US", standardInput())
@@ -89,7 +93,7 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 	}
 
 	// A tag-only PATCH must not move any computed field.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &managedgrafana.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &driver.Input{
 		Tags: map[string]string{"env": "prod"},
 	})
 	if err != nil {
@@ -130,7 +134,7 @@ func TestPatchMergesToggles(t *testing.T) {
 	createStd(t, m)
 
 	// PATCH only apiKey → other toggles preserved.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &managedgrafana.Input{
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &driver.Input{
 		APIKey: ptr("Enabled"),
 	})
 	if err != nil {
@@ -154,7 +158,7 @@ func TestDeterministicOutboundIPToggle(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf2", "eastus", &managedgrafana.Input{
+	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf2", "eastus", &driver.Input{
 		DeterministicOutIP: ptr("Disabled"),
 	})
 	if err != nil {
@@ -166,7 +170,7 @@ func TestDeterministicOutboundIPToggle(t *testing.T) {
 	}
 
 	// Enable it → deterministic IPs appear.
-	s2, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf2", "eastus", &managedgrafana.Input{
+	s2, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf2", "eastus", &driver.Input{
 		DeterministicOutIP: ptr("Enabled"),
 	})
 	if err != nil {
@@ -184,7 +188,7 @@ func TestVersionDerivation(t *testing.T) {
 
 	cases := map[string]string{"9": "9.4.5", "11": "11.3.0", "99": "99.0.0"}
 	for major, want := range cases {
-		s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "gv"+major, "eastus", &managedgrafana.Input{
+		s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "gv"+major, "eastus", &driver.Input{
 			GrafanaMajorVersion: ptr(major),
 		})
 		if err != nil {
@@ -202,8 +206,8 @@ func TestExplicitNoneClearsIdentity(t *testing.T) {
 	m := newMock()
 	createStd(t, m)
 
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &managedgrafana.Input{
-		Identity: &managedgrafana.Identity{Type: "None"},
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &driver.Input{
+		Identity: &driver.Identity{Type: "None"},
 	})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
@@ -242,12 +246,12 @@ func TestListAndPurge(t *testing.T) {
 	m := newMock()
 
 	for _, n := range []string{"a", "b"} {
-		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &managedgrafana.Input{}); err != nil {
+		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &driver.Input{}); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &managedgrafana.Input{}); err != nil {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &driver.Input{}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
 
@@ -261,7 +265,7 @@ func TestListAndPurge(t *testing.T) {
 		t.Errorf("ListBySubscription = %d, want 3", len(bySub))
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -276,7 +280,7 @@ func TestSnapshotRestore(t *testing.T) {
 	m := newMock()
 	created := createStd(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -300,7 +304,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &managedgrafana.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "", "rg", "n", "eastus", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("empty sub err = %v, want InvalidArgument", err)
 	}
 }

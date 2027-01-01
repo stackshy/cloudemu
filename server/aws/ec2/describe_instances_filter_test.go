@@ -84,20 +84,22 @@ func TestDescribeInstancesUnknownFilterErrors(t *testing.T) {
 
 	_ = runOneInstance(t, c)
 
-	_, err := c.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
-		Filters: []ec2types.Filter{{Name: aws.String("not-a-real-filter"), Values: []string{"x"}}},
-	})
-	if err == nil {
-		t.Fatal("DescribeInstances with an unknown filter succeeded, want an error")
-	}
+	for _, name := range []string{"not-a-real-filter", "tag:"} {
+		_, err := c.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+			Filters: []ec2types.Filter{{Name: aws.String(name), Values: []string{"x"}}},
+		})
+		if err == nil {
+			t.Fatalf("DescribeInstances with the filter %q succeeded, want an error", name)
+		}
 
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("error is not an API error: %v", err)
-	}
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("filter %q: error is not an API error: %v", name, err)
+		}
 
-	if apiErr.ErrorCode() != "InvalidParameterValue" {
-		t.Fatalf("error code = %q, want InvalidParameterValue", apiErr.ErrorCode())
+		if apiErr.ErrorCode() != "InvalidParameterValue" {
+			t.Fatalf("filter %q: error code = %q, want InvalidParameterValue", name, apiErr.ErrorCode())
+		}
 	}
 }
 

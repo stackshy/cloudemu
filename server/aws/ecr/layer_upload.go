@@ -1,0 +1,212 @@
+package ecr
+
+import (
+	"encoding/base64"
+	stderrors "errors"
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+)
+
+// The legacy JSON layer-upload operations (InitiateLayerUpload,
+// UploadLayerPart, CompleteLayerUpload, BatchCheckLayerAvailability) are what
+// the ECR API exposes for pushing layers without the registry v2 protocol. They
+// share storage with the v2 data plane: a layer completed here is pullable with
+// docker and a layer pushed with docker is AVAILABLE here.
+
+const (
+	// layerPartSize is the part size InitiateLayerUpload advises, 10 MiB.
+	layerPartSize = 10 * 1024 * 1024
+	// maxLayerPartBytes is the UploadLayerPart blob limit, 20 MiB.
+	maxLayerPartBytes = 20 * 1024 * 1024
+	defaultLayerMedia = "application/vnd.docker.image.rootfs.diff.tar.gzip"
+)
+
+func (h *Handler) routeLayers(w http.ResponseWriter, r *http.Request, op string) bool {
+	switch op {
+	case "InitiateLayerUpload":
+		h.initiateLayerUpload(w, r)
+	case "UploadLayerPart":
+		h.uploadLayerPart(w, r)
+	case "CompleteLayerUpload":
+		h.completeLayerUpload(w, r)
+	case "BatchCheckLayerAvailability":
+		h.batchCheckLayerAvailability(w, r)
+	default:
+		return false
+	}
+
+	return true
+}
+
+func (h *Handler) initiateLayerUpload(w http.ResponseWriter, r *http.Request) {
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
+	if !ok {
+		return
+	}
+
+	var req struct {
+		RepositoryName string `json:"repositoryName"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	id, err := be.StartLayerUpload(r.Context(), req.RepositoryName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	wire.WriteJSON(w, map[string]any{keyUploadID: id, "partSize": layerPartSize})
+}
+
+func (h *Handler) uploadLayerPart(w http.ResponseWriter, r *http.Request) {
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
+	if !ok {
+		return
+	}
+
+	var req struct {
+		RepositoryName string `json:"repositoryName"`
+		UploadID       string `json:"uploadId"`
+		PartFirstByte  int64  `json:"partFirstByte"`
+		PartLastByte   int64  `json:"partLastByte"`
+		LayerPartBlob  string `json:"layerPartBlob"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	data, err := base64.StdEncoding.DecodeString(req.LayerPartBlob)
+	if err != nil || int64(len(data)) > maxLayerPartBytes ||
+		req.PartFirstByte < 0 || req.PartLastByte < req.PartFirstByte {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
+			"layerPartBlob must be base64 of at most 20 MiB and partFirstByte/partLastByte a valid range"))
+
+		return
+	}
+
+	if int64(len(data)) != req.PartLastByte-req.PartFirstByte+1 {
+		h.writeLayerPartErr(w, r, be, &req.RepositoryName, &req.UploadID, errLayerPartSize)
+		return
+	}
+
+	end, err := be.UploadLayerPart(r.Context(), req.RepositoryName, req.UploadID, req.PartFirstByte, data)
+	if err != nil {
+		h.writeLayerPartErr(w, r, be, &req.RepositoryName, &req.UploadID, err)
+		return
+	}
+
+	wire.WriteJSON(w, map[string]any{
+		keyRegistryID: h.accountID(r), keyRepositoryName: req.RepositoryName,
+		keyUploadID: req.UploadID, "lastByteReceived": end - 1,
+	})
+}
+
+// writeLayerPartErr answers a rejected part. An InvalidLayerPartException
+// carries lastValidByteReceived so the client can resume from there.
+func (h *Handler) writeLayerPartErr(
+	w http.ResponseWriter, r *http.Request, be crdriver.LayerAPI, repo, uploadID *string, err error,
+) {
+	if !isException(err, excInvalidLayerPart) && !stderrors.Is(err, errLayerPartSize) {
+		writeErr(w, err)
+		return
+	}
+
+	extra := map[string]any{keyRegistryID: h.accountID(r), keyRepositoryName: *repo, keyUploadID: *uploadID}
+
+	if n, serr := be.LayerUploadStatus(r.Context(), *repo, *uploadID); serr == nil {
+		extra["lastValidByteReceived"] = n - 1
+	}
+
+	awsjson.WriteErrorFields(w, errorTable().Reasons[excInvalidLayerPart], err.Error(), extra)
+}
+
+func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
+	if !ok {
+		return
+	}
+
+	var req struct {
+		RepositoryName string   `json:"repositoryName"`
+		UploadID       string   `json:"uploadId"`
+		LayerDigests   []string `json:"layerDigests"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	digest, err := be.FinishLayerUpload(r.Context(), req.RepositoryName, req.UploadID, req.LayerDigests)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	wire.WriteJSON(w, map[string]any{
+		keyRegistryID: h.accountID(r), keyRepositoryName: req.RepositoryName,
+		keyUploadID: req.UploadID, keyLayerDigest: digest,
+	})
+}
+
+func (h *Handler) batchCheckLayerAvailability(w http.ResponseWriter, r *http.Request) {
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
+	if !ok {
+		return
+	}
+
+	var req struct {
+		RepositoryName string   `json:"repositoryName"`
+		LayerDigests   []string `json:"layerDigests"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	checked, err := be.CheckLayers(r.Context(), req.RepositoryName, req.LayerDigests)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	layers := []map[string]any{}
+	failures := []map[string]any{}
+
+	for _, l := range checked {
+		switch {
+		case l.FailureCode != "":
+			failures = append(failures, map[string]any{
+				keyLayerDigest: l.Digest, keyFailureCode: l.FailureCode, keyFailureReason: l.FailureReason,
+			})
+		case !l.Available:
+			layers = append(layers, map[string]any{keyLayerDigest: l.Digest, keyLayerAvailability: "UNAVAILABLE"})
+		default:
+			layers = append(layers, map[string]any{
+				keyLayerDigest: l.Digest, keyLayerAvailability: "AVAILABLE", "layerSize": l.Size, "mediaType": defaultLayerMedia,
+			})
+		}
+	}
+
+	wire.WriteJSON(w, map[string]any{"layers": layers, keyFailures: failures})
+}
+
+// accountID returns the registry id, or "" when the backend cannot tell.
+func (h *Handler) accountID(r *http.Request) string {
+	if m, ok := any(h.registry).(crdriver.RegistryReplication); ok {
+		if id, _, err := m.DescribeRegistry(r.Context()); err == nil {
+			return id
+		}
+	}
+
+	return ""
+}
+
+var errLayerPartSize = stderrors.New("the layer part size does not match partFirstByte and partLastByte")

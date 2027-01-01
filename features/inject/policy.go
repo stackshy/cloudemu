@@ -1,4 +1,10 @@
-// Package inject provides error injection for testing cloudemu services.
+// Package inject fails chosen driver calls of a provider with an error of the
+// caller's choice.
+//
+//	inj := inject.NewInjector()
+//	cloud := cloudemu.NewAWS(config.WithInterceptors(inj))
+//	inj.Set(inject.Rule{Service: "storage", Operation: "PutObject"},
+//		cerrors.New(cerrors.Throttled, "slow down"), inject.Always{})
 package inject
 
 import (
@@ -19,7 +25,8 @@ type Always struct{}
 // ShouldInject always returns true.
 func (Always) ShouldInject() bool { return true }
 
-// NthCall injects an error on every Nth call.
+// NthCall injects an error on every Nth call. An N below 1 counts as 1, so
+// every call fails.
 type NthCall struct {
 	N       int
 	counter int64
@@ -33,7 +40,7 @@ func NewNthCall(n int) *NthCall {
 // ShouldInject returns true on every Nth call.
 func (p *NthCall) ShouldInject() bool {
 	c := atomic.AddInt64(&p.counter, 1)
-	return int(c)%p.N == 0
+	return int(c)%max(p.N, 1) == 0
 }
 
 // Probabilistic injects errors with a given probability.
@@ -80,4 +87,9 @@ func NewCountdown(n int) *Countdown {
 func (p *Countdown) ShouldInject() bool {
 	r := atomic.AddInt64(&p.remaining, -1)
 	return r >= 0
+}
+
+// Remaining returns how many more calls the countdown fails.
+func (p *Countdown) Remaining() int {
+	return int(max(atomic.LoadInt64(&p.remaining), 0))
 }

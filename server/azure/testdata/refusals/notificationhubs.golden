@@ -1,0 +1,58 @@
+== get a missing namespace
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.NotificationHubs/namespaces/ghost-ns' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== update a missing namespace
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.NotificationHubs/namespaces/ghost-ns' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== hubs of a missing namespace
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'ghost-ns' not found."}}
+== setup namespace
+201
+== get the namespace from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.NotificationHubs/namespaces/first-ns' under resource group 'rg2' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== update the namespace from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.NotificationHubs/namespaces/first-ns' under resource group 'rg2' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== hubs of a namespace of another resource group
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'first-ns' not found."}}
+== delete the namespace from another resource group
+204 application/json
+
+== create the namespace in another resource group
+409 application/json
+{"error":{"code":"Conflict","message":"Namespace name 'first-ns' is not available. The specified name is already in use."}}
+== get a missing hub
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/ghost' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== update a missing hub
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/ghost' under resource group 'rg' was not found. For more details please go to https://aka.ms/ARMResourceNotFoundFix"}}
+== rules of a missing hub
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'first-ns/ghost' not found."}}
+== setup hub
+201
+== get the hub
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/Hub","name":"Hub","type":"Microsoft.NotificationHubs/namespaces/notificationHubs","location":"eastus","properties":{"name":"Hub"}}
+== get the hub from another resource group
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'first-ns' not found."}}
+== rules of the hub of another resource group
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'first-ns' not found."}}
+== delete a missing hub
+204 application/json
+
+== a registration without a description
+400 text/plain; charset=utf-8
+invalid registration description
+== a registration of a missing hub
+404 text/plain; charset=utf-8
+notification hub ghost not found
+== a registration
+200 application/atom+xml;type=entry;charset=utf-8
+<?xml version="1.0" encoding="utf-8"?><entry xmlns="http://www.w3.org/2005/Atom"><id>https://first-ns.servicebus.windows.net/Hub/registrations/r1</id><title type="text">/Hub/registrations/r1</title><updated>2026-01-02T03:04:05Z</updated><content type="application/xml"><FcmRegistrationDescription xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"><ETag>1</ETag><RegistrationId>r1</RegistrationId><Tags>t</Tags></FcmRegistrationDescription></content></entry>

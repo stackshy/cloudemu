@@ -27,73 +27,104 @@ const (
 // arnParts is the number of colon-separated fields in an ARN.
 const arnParts = 6
 
-// tagHolder is a locked API or stage whose tags a tagging call reads or
-// replaces. The caller must call unlock.
+// tagHolder is the API, stage, VPC link or domain name whose tags a tagging
+// call reads or replaces. It is only valid inside withTags.
 type tagHolder struct {
 	api    *driver.API
 	stage  *driver.Stage
-	unlock func()
+	vpc    *vpcLinkRecord
+	domain *domainRecord
 }
 
 func (h tagHolder) get() map[string]string {
-	if h.stage != nil {
+	switch {
+	case h.stage != nil:
 		return h.stage.Tags
+	case h.vpc != nil:
+		return h.vpc.Link.Tags
+	case h.domain != nil:
+		return h.domain.Domain.Tags
 	}
 
 	return h.api.Tags
 }
 
 func (h tagHolder) set(tags map[string]string) {
-	if h.stage != nil {
+	switch {
+	case h.stage != nil:
 		h.stage.Tags = tags
-		return
+	case h.vpc != nil:
+		h.vpc.Link.Tags = tags
+	case h.domain != nil:
+		h.domain.Domain.Tags = tags
+	default:
+		h.api.Tags = tags
 	}
-
-	h.api.Tags = tags
 }
 
-// tagTarget locks the resource an ARN names and returns it.
-func (m *Mock) tagTarget(resourceARN string) (tagHolder, error) {
+// accountTags runs fn under acctMu with the VPC link or domain a tagging ARN
+// names.
+func (m *Mock) accountTags(kind, id string, fn func(tagHolder) error) error {
+	m.acctMu.Lock()
+	defer m.acctMu.Unlock()
+
+	if kind == arnPathVpcLinks {
+		m.reapVpcLinks()
+
+		if vpc := m.vpcLinks[id]; vpc != nil {
+			return fn(tagHolder{vpc: vpc})
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "Invalid VpcLink identifier specified %s", id)
+	}
+
+	if domain := m.domains[id]; domain != nil {
+		return fn(tagHolder{domain: domain})
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "Invalid domain name identifier specified %s", id)
+}
+
+// withTags runs fn with the resource an ARN names: inside an edit of the API
+// for an API or stage, under acctMu for a domain name or VPC link.
+func (m *Mock) withTags(resourceARN string, fn func(tagHolder) error) error {
 	path, err := m.parseARN(resourceARN)
 	if err != nil {
-		return tagHolder{}, err
+		return err
 	}
 
 	segs := strings.Split(strings.Trim(path, "/"), "/")
 
 	switch {
 	case segs[0] == arnPathAPIs && (len(segs) == segsTagAPI || (len(segs) == segsTagStage && segs[2] == arnPathStages)):
-		return m.apiOrStageTags(segs)
-	case segs[0] == arnPathDomainNames && len(segs) == segsTagOther:
-		return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid domain name identifier specified %s", segs[1])
-	case segs[0] == arnPathVpcLinks && len(segs) == segsTagOther:
-		return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid VpcLink identifier specified %s", segs[1])
+		return m.apiOrStageTags(segs, fn)
+	case (segs[0] == arnPathDomainNames || segs[0] == arnPathVpcLinks) && len(segs) == segsTagOther:
+		return m.accountTags(segs[0], segs[1], fn)
 	default:
-		return tagHolder{}, badRequest("Invalid resource ARN specified %s", resourceARN)
+		return badRequest("Invalid resource ARN specified %s", resourceARN)
 	}
 }
 
-// apiOrStageTags locks the API named by segs and returns the API or stage.
-func (m *Mock) apiOrStageTags(segs []string) (tagHolder, error) {
+// apiOrStageTags runs fn with the API or stage named by segs, inside an edit
+// of the API.
+func (m *Mock) apiOrStageTags(segs []string, fn func(tagHolder) error) error {
 	ad, err := m.getAPI(segs[1])
 	if err != nil {
-		return tagHolder{}, err
+		return err
 	}
 
-	ad.mu.Lock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if len(segs) == segsTagAPI {
+			return fn(tagHolder{api: &ad.api})
+		}
 
-	if len(segs) == segsTagAPI {
-		return tagHolder{api: &ad.api, unlock: ad.mu.Unlock}, nil
-	}
+		st, ok := ad.stages[segs[3]]
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid stage name specified %s", segs[3])
+		}
 
-	st, ok := ad.stages[segs[3]]
-	if !ok {
-		ad.mu.Unlock()
-
-		return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid stage name specified %s", segs[3])
-	}
-
-	return tagHolder{stage: st, unlock: ad.mu.Unlock}, nil
+		return fn(tagHolder{stage: st})
+	})
 }
 
 // parseARN checks an apigateway ARN in this region and returns its resource
@@ -117,28 +148,24 @@ func (m *Mock) TagResource(_ context.Context, resourceARN string, tags map[strin
 		return err
 	}
 
-	h, err := m.tagTarget(resourceARN)
-	if err != nil {
-		return err
-	}
-	defer h.unlock()
+	return m.withTags(resourceARN, func(h tagHolder) error {
+		merged := copyStrMap(h.get())
+		if merged == nil {
+			merged = make(map[string]string, len(tags))
+		}
 
-	merged := copyStrMap(h.get())
-	if merged == nil {
-		merged = make(map[string]string, len(tags))
-	}
+		for k, v := range tags {
+			merged[k] = v
+		}
 
-	for k, v := range tags {
-		merged[k] = v
-	}
+		if err := validateTags(merged); err != nil {
+			return err
+		}
 
-	if err := validateTags(merged); err != nil {
-		return err
-	}
+		h.set(merged)
 
-	h.set(merged)
-
-	return nil
+		return nil
+	})
 }
 
 // UntagResource removes tag keys from a resource. Unknown keys are ignored.
@@ -147,31 +174,29 @@ func (m *Mock) UntagResource(_ context.Context, resourceARN string, tagKeys []st
 		return badRequest("TagKeys is required")
 	}
 
-	h, err := m.tagTarget(resourceARN)
-	if err != nil {
-		return err
-	}
-	defer h.unlock()
+	return m.withTags(resourceARN, func(h tagHolder) error {
+		tags := h.get()
+		for _, k := range tagKeys {
+			delete(tags, k)
+		}
 
-	tags := h.get()
-	for _, k := range tagKeys {
-		delete(tags, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // GetTags returns a resource's tags (an empty map when it has none).
 func (m *Mock) GetTags(_ context.Context, resourceARN string) (map[string]string, error) {
-	h, err := m.tagTarget(resourceARN)
+	out := map[string]string{}
+
+	err := m.withTags(resourceARN, func(h tagHolder) error {
+		if tags := copyStrMap(h.get()); tags != nil {
+			out = tags
+		}
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	defer h.unlock()
-
-	out := copyStrMap(h.get())
-	if out == nil {
-		out = map[string]string{}
 	}
 
 	return out, nil

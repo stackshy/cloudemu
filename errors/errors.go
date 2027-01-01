@@ -21,6 +21,10 @@ const (
 	Unimplemented
 	ResourceExhausted
 	Unavailable
+	// Unauthenticated means the credentials are missing, malformed, unknown or expired.
+	Unauthenticated
+	// Aborted means a concurrency conflict, such as an etag or If-Match mismatch.
+	Aborted
 )
 
 // codeNames returns the mapping of error codes to their string names.
@@ -37,6 +41,23 @@ func codeNames() map[Code]string {
 		Unimplemented:      "Unimplemented",
 		ResourceExhausted:  "ResourceExhausted",
 		Unavailable:        "Unavailable",
+		Unauthenticated:    "Unauthenticated",
+		Aborted:            "Aborted",
+	}
+}
+
+// Codes returns every code except OK, in declaration order. Codecs use it to
+// prove that their error tables cover every code.
+func Codes() []Code {
+	names := codeNames()
+	codes := make([]Code, 0, len(names)-1)
+
+	for c := OK + 1; ; c++ {
+		if _, ok := names[c]; !ok {
+			return codes
+		}
+
+		codes = append(codes, c)
 	}
 }
 
@@ -49,15 +70,52 @@ func (c Code) String() string {
 	return fmt.Sprintf("Code(%d)", int(c))
 }
 
-// Error is a cloudemu error with a code and message.
-type Error struct {
-	Code    Code
-	Message string
+// ParseCode returns the code whose String is name, such as "Throttled". OK is
+// not an error, so it is not found.
+func ParseCode(name string) (Code, bool) {
+	for _, c := range Codes() {
+		if c.String() == name {
+			return c, true
+		}
+	}
+
+	return OK, false
 }
 
-// Error implements the error interface.
+// Error is a cloudemu error with a code and message.
+//
+// Reason is the service's documented name for the failure (for example
+// LeaseIdMismatchWithLeaseOperation), never an HTTP status. Details holds
+// structured domain data, a plain struct from a driver package and never an
+// error. The codec picks the status and the envelope from Code and Reason.
+type Error struct {
+	Code    Code
+	Reason  string
+	Message string
+	Details any
+}
+
+// Error implements the error interface. The reason is left out so the text
+// stays the same whether or not a provider names one; read it with ReasonOf.
 func (e *Error) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+// WithDetails returns a copy of e that carries d. It copies so a shared
+// error value is never changed.
+func (e *Error) WithDetails(d any) *Error {
+	c := *e
+	c.Details = d
+
+	return &c
+}
+
+// Is reports whether target names the same documented reason, so a sentinel
+// error matches its copy that carries details.
+func (e *Error) Is(target error) bool {
+	t, ok := target.(*Error)
+
+	return ok && t.Reason != "" && t.Reason == e.Reason && t.Code == e.Code
 }
 
 // New creates a new Error with the given code and message.
@@ -68,6 +126,22 @@ func New(code Code, msg string) *Error {
 // Newf creates a new Error with the given code and formatted message.
 func Newf(code Code, format string, args ...any) *Error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// NewReason creates a new Error with the given code, documented reason and message.
+func NewReason(code Code, reason, msg string) *Error {
+	return &Error{Code: code, Reason: reason, Message: msg}
+}
+
+// NewReasonf creates a new Error with the given code, documented reason and formatted message.
+func NewReasonf(code Code, reason, format string, args ...any) *Error {
+	return &Error{Code: code, Reason: reason, Message: fmt.Sprintf(format, args...)}
+}
+
+// WithDetail returns an Error with the code, reason and message of err that
+// carries d.
+func WithDetail(err error, d any) *Error {
+	return &Error{Code: GetCode(err), Reason: ReasonOf(err), Message: Message(err), Details: d}
 }
 
 // Message returns the human-readable message of a cloudemu error, without the
@@ -102,6 +176,33 @@ func GetCode(err error) Code {
 	}
 
 	return Internal
+}
+
+// ReasonOf returns the documented reason of a cloudemu error, or "" when the
+// error is nil, not a cloudemu error, or names no reason.
+func ReasonOf(err error) string {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Reason
+	}
+
+	return ""
+}
+
+// DetailOf returns the details of a cloudemu error when they have type T.
+func DetailOf[T any](err error) (T, bool) {
+	var (
+		e    *Error
+		zero T
+	)
+
+	if !errors.As(err, &e) {
+		return zero, false
+	}
+
+	d, ok := e.Details.(T)
+
+	return d, ok
 }
 
 // IsNotFound returns true if the error is a NotFound error.

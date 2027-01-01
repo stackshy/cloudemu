@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -20,6 +21,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // stores: without them a restored mock would mint a second default vault on
 // the next portable CreateSecret and orphan every secret it had restored.
 //
+// A key version's material travels with it, so ciphertexts and signatures made
+// before a restart still decrypt and verify.
+//
 // Every Vault value type has fully exported fields, so all four stores
 // round-trip through the generic memstore helper; the mutex and *config.Options
 // are not serialized.
@@ -33,9 +37,9 @@ type vaultSnapshot struct {
 	DefaultKeyID   string `json:"defaultKeyId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused —
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused —
 // Vault holds no bulk object bodies; a secret's content is part of its version.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -53,15 +57,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: every OCID,
 // the id-string cross-references between vaults, keys and secrets, each
-// secret's version stages, and any scheduled deletion still pending.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// secret's version stages, etags, and any scheduled deletion still pending. An
+// ENABLING or DISABLING window is not persisted: the key restores as settled.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vaultSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vault: parse snapshot: %w", err)
 	}
 
@@ -77,6 +82,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			return fmt.Errorf("vault: restore store: %w", err)
 		}
 	}
+
+	m.keySettle = settle.NewSet()
 
 	m.defaultVaultID = snap.DefaultVaultID
 	m.defaultKeyID = snap.DefaultKeyID

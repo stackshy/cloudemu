@@ -23,8 +23,8 @@ func newVectorKB(t *testing.T, m *Mock, tags map[string]string) *driver.Knowledg
 	kb, err := m.CreateKnowledgeBase(context.Background(), driver.KnowledgeBaseConfig{
 		Name:                       "kb",
 		RoleArn:                    "role",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 		Tags:                       tags,
 	})
 	require.NoError(t, err)

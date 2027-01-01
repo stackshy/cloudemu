@@ -13,16 +13,15 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
 	streamtypes "github.com/aws/aws-sdk-go-v2/service/dynamodbstreams/types"
 	"github.com/aws/smithy-go"
 	"github.com/stackshy/cloudemu/v2"
-	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,13 +37,7 @@ func newStreamsEnv(t *testing.T) (*dynamodb.Client, *dynamodbstreams.Client) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	httpClient := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
@@ -493,7 +486,7 @@ func TestStreamsShardIDMeetsRealAWSShapeMinLength(t *testing.T) {
 	assert.GreaterOrEqual(t, len(shardID), minAWSShardIDLength,
 		"ShardId %q is shorter than AWS's real minimum length; the AWS SDK/CLI's "+
 			"own client-side validation would reject GetShardIterator before it is ever sent", shardID)
-	assert.Equal(t, ddbprovider.StreamShardID, shardID)
+	assert.Equal(t, driver.StreamShardID, shardID)
 }
 
 // assertS asserts a stream AttributeValue is a string with the expected value.

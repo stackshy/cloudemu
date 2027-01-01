@@ -16,27 +16,51 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 // TestCloudemuTfWrapperIsIdempotent drives the cloudemu-tf wrapper (not raw
-// terraform) through init → apply → plan → destroy against an in-process
-// CloudEmu. The fixture carries only an empty `provider "aws" {}` block; the
-// wrapper injects the endpoints, credentials and flags. A post-apply
+// terraform) through init, apply, plan and destroy against an in-process
+// CloudEmu and against cloudemu serve: TestCloudemuTfWrapperIsIdempotent/<backend>.
+// The fixture carries only an empty `provider "aws" {}` block; the wrapper
+// injects the endpoints, credentials and flags. A post-apply
 // `plan -detailed-exitcode` of 0 proves the generated provider config both
 // reaches CloudEmu and round-trips.
 func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
-	bin := tfBinary(t) // skips when neither tofu nor terraform is present
+	onTFLeg(t, legAWS)
+	onTFHalf(t, t.Name())
+
+	bin := tfBinary(t)
 	wrapper := wrapperPath(t)
 
-	srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
-	defer srv.Close()
+	t.Run(string(backendInProcess), func(t *testing.T) {
+		onTFBackend(t, backendInProcess)
+
+		srv := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+		defer srv.Close()
+
+		runWrapperLifecycle(t, bin, wrapper, srv.URL)
+	})
+
+	t.Run(string(backendServe), func(t *testing.T) {
+		onTFBackend(t, backendServe)
+
+		inst := servetest.Start(t, servetest.WithLeg(servetest.LegAWS), servetest.WithProviders(servetest.AWS))
+
+		runWrapperLifecycle(t, bin, wrapper, inst.URL[servetest.AWS])
+	})
+}
+
+func runWrapperLifecycle(t *testing.T, bin, wrapper, endpoint string) {
+	t.Helper()
 
 	work := copyFixture(t, "wrapper")
 
 	env := append(os.Environ(),
-		"CLOUDEMU_ENDPOINT="+srv.URL,
+		"CLOUDEMU_ENDPOINT="+endpoint,
 		"CLOUDEMU_TF_BIN="+bin,
+		envPluginCache+"="+pluginCacheDir(t),
 	)
 
 	run := func(args ...string) (int, string) {
@@ -44,6 +68,7 @@ func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 		cmd := exec.Command("sh", full...) //nolint:gosec // test-controlled args
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
+
 		return cmd.ProcessState.ExitCode(), string(out) + errString(err)
 	}
 
@@ -52,7 +77,6 @@ func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 
 	code, out = run("apply", "-auto-approve")
 	require.Equal(t, 0, code, "apply failed:\n%s", out)
-	t.Cleanup(func() { _, _ = run("destroy", "-auto-approve") })
 
 	// -detailed-exitcode: 0 = no changes, 2 = a diff (perpetual diff), 1 = error.
 	code, out = run("plan", "-detailed-exitcode")
@@ -219,19 +243,89 @@ func generateOverride(t *testing.T) string {
 func generateOverrideWith(t *testing.T, env ...string) string {
 	t.Helper()
 
-	noop, err := exec.LookPath("true")
-	require.NoError(t, err)
+	override, _ := runWrapper(t, env...)
+
+	return override
+}
+
+// runWrapper runs `cloudemu-tf init` against a fake runner that records the
+// environment it was exec'd with, and returns the generated override file and
+// that environment. Ambient AWS_* variables are dropped so the result does not
+// depend on the developer's shell.
+func runWrapper(t *testing.T, env ...string) (override, runnerEnv string) {
+	t.Helper()
 
 	dir := t.TempDir()
+	envDump := filepath.Join(dir, "runner.env")
+	runner := filepath.Join(t.TempDir(), "runner")
+	script := "#!/bin/sh\nenv > '" + envDump + "'\n"
+	require.NoError(t, os.WriteFile(runner, []byte(script), 0o700)) //nolint:gosec // test runner script
+
+	var base []string
+
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "AWS_") {
+			base = append(base, kv)
+		}
+	}
+
 	cmd := exec.Command("sh", wrapperPath(t), "-chdir="+dir, "init") //nolint:gosec // test-controlled args
-	cmd.Env = append(append(os.Environ(), "CLOUDEMU_TF_BIN="+noop, "CLOUDEMU_ENDPOINT=http://cloudemu.test:4566"), env...)
+	cmd.Env = append(append(base, "CLOUDEMU_TF_BIN="+runner, "CLOUDEMU_ENDPOINT=http://cloudemu.test:4566"), env...)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "wrapper failed:\n%s", out)
 
-	b, err := os.ReadFile(filepath.Join(dir, "cloudemu_providers_override.tf"))
+	path := filepath.Join(dir, "cloudemu_providers_override.tf")
+
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	return string(b)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "override file must be owner-only")
+
+	e, err := os.ReadFile(envDump)
+	require.NoError(t, err)
+
+	return string(b), string(e)
+}
+
+func TestCloudemuTfWrapperDefaultCredentials(t *testing.T) {
+	override, env := runWrapper(t)
+
+	require.Contains(t, override, `access_key = "test"`)
+	require.Contains(t, override, `secret_key = "test"`)
+	require.Contains(t, env, "AWS_ACCESS_KEY_ID=test\n")
+	require.Contains(t, env, "AWS_SECRET_ACCESS_KEY=test\n")
+}
+
+func TestCloudemuTfWrapperHonorsEnvCredentials(t *testing.T) {
+	override, env := runWrapper(t, "AWS_ACCESS_KEY_ID=AKIAREAL", "AWS_SECRET_ACCESS_KEY=s3cr3t", "AWS_SESSION_TOKEN=tok")
+
+	require.NotContains(t, override, "access_key")
+	require.NotContains(t, override, "s3cr3t", "secrets must not be written to the override file")
+	require.Contains(t, env, "AWS_ACCESS_KEY_ID=AKIAREAL\n")
+	require.Contains(t, env, "AWS_SECRET_ACCESS_KEY=s3cr3t\n")
+	require.Contains(t, env, "AWS_SESSION_TOKEN=tok\n")
+}
+
+func TestCloudemuTfWrapperProfileOnly(t *testing.T) {
+	override, env := runWrapper(t, "AWS_PROFILE=dev",
+		"AWS_SHARED_CREDENTIALS_FILE=/home/u/creds", "AWS_CONFIG_FILE=/home/u/config")
+
+	require.Contains(t, override, `profile = "dev"`)
+	require.Contains(t, override, `shared_credentials_files = ["/home/u/creds"]`)
+	require.Contains(t, override, `shared_config_files = ["/home/u/config"]`)
+	require.NotContains(t, override, "access_key")
+	require.NotContains(t, env, "AWS_ACCESS_KEY_ID=")
+	require.NotContains(t, env, "AWS_SECRET_ACCESS_KEY=")
+	require.Contains(t, env, "AWS_PROFILE=dev\n")
+}
+
+func TestCloudemuTfWrapperEscapesHCL(t *testing.T) {
+	override, _ := runWrapper(t, "AWS_PROFILE=we\"ird\\${x}%{y}", "AWS_SHARED_CREDENTIALS_FILE=/a/b\nc")
+
+	require.Contains(t, override, `profile = "we\"ird\\$${x}%%{y}"`)
+	require.Contains(t, override, `shared_credentials_files = ["/a/b\nc"]`)
 }
 
 // generatedEndpointKeys returns the sorted keys of the override's endpoints block.

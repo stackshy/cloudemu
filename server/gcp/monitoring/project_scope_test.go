@@ -8,13 +8,14 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
-func newScopedClient(t *testing.T) *monitoring.Service {
+func newScopedClient(t *testing.T, opts ...config.Option) *monitoring.Service {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(append([]config.Option{config.WithGCPProjects("p-a", "p-b")}, opts...)...)
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -28,6 +29,7 @@ func TestProjectScopeAlertPoliciesIsolated(t *testing.T) {
 	svc := newScopedClient(t)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p-a", &monitoring.AlertPolicy{
+		Conditions:  []*monitoring.Condition{testCondition()},
 		DisplayName: "cpu", Combiner: "OR",
 	}).Do()
 	if err != nil {

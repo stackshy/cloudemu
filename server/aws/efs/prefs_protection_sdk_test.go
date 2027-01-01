@@ -45,6 +45,12 @@ func TestSDKProtectionReplicationAlreadyExists(t *testing.T) {
 	src, _ := c.CreateFileSystem(ctx, &awsefs.CreateFileSystemInput{CreationToken: aws.String("rep-src")})
 	dst, _ := c.CreateFileSystem(ctx, &awsefs.CreateFileSystemInput{CreationToken: aws.String("rep-dst")})
 
+	if _, err := c.UpdateFileSystemProtection(ctx, &awsefs.UpdateFileSystemProtectionInput{
+		FileSystemId: dst.FileSystemId, ReplicationOverwriteProtection: efstypes.ReplicationOverwriteProtectionDisabled,
+	}); err != nil {
+		t.Fatalf("disable protection: %v", err)
+	}
+
 	if _, err := c.CreateReplicationConfiguration(ctx, &awsefs.CreateReplicationConfigurationInput{
 		SourceFileSystemId: src.FileSystemId,
 		Destinations:       []efstypes.DestinationToCreate{{FileSystemId: dst.FileSystemId}},

@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -23,11 +24,6 @@ func (h *Handler) stageBlock(w http.ResponseWriter, r *http.Request, ext blobExt
 	}
 
 	blockID := r.URL.Query().Get("blockid")
-	if blockID == "" {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue", "missing blockid")
-		return
-	}
-
 	data, ok := readLimitedBody(w, r)
 	if !ok {
 		return
@@ -59,7 +55,7 @@ func (h *Handler) commitBlockList(w http.ResponseWriter, r *http.Request, ext bl
 
 	blocks, err := parseBlockListXML(body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidBlockList", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidBlockList, err.Error()))
 		return
 	}
 
@@ -122,17 +118,11 @@ func (h *Handler) setBlobProperties(w http.ResponseWriter, r *http.Request, ext 
 
 // setBlobTier handles PUT /{container}/{blob}?comp=tier.
 func (h *Handler) setBlobTier(w http.ResponseWriter, r *http.Request, ext blobExt, container, blob string) {
-	tier := r.Header.Get("x-ms-access-tier")
-	if tier == "" {
-		writeError(w, http.StatusBadRequest, "MissingRequiredHeader", "x-ms-access-tier is required")
-		return
-	}
-
 	if h.conditionFailed(w, r, container, blob, false) {
 		return
 	}
 
-	status, err := ext.SetBlobTier(r.Context(), container, blob, tier)
+	status, err := ext.SetBlobTier(r.Context(), container, blob, r.Header.Get("X-Ms-Access-Tier"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -192,9 +182,26 @@ func (h *Handler) appendBlock(w http.ResponseWriter, r *http.Request, ext blobEx
 		return
 	}
 
-	offset, committed, info, err := ext.AppendBlock(r.Context(), container, blob, data)
+	cond, ok := appendConditions(w, r)
+	if !ok {
+		return
+	}
+
+	var (
+		offset    int64
+		committed int
+		info      *storagedriver.ObjectInfo
+		err       error
+	)
+
+	if ac, isCond := h.bucket.(storagedriver.AzureAppendConditions); isCond {
+		offset, committed, info, err = ac.AppendBlockWithConditions(r.Context(), container, blob, data, cond)
+	} else {
+		offset, committed, info, err = ext.AppendBlock(r.Context(), container, blob, data)
+	}
+
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -203,11 +210,43 @@ func (h *Handler) appendBlock(w http.ResponseWriter, r *http.Request, ext blobEx
 	writeWriteResult(w, info, http.StatusCreated)
 }
 
+// appendConditions parses the Append Block x-ms-blob-condition-maxsize and
+// x-ms-blob-condition-appendpos headers. A malformed value is 400
+// InvalidHeaderValue, already written when ok is false.
+func appendConditions(w http.ResponseWriter, r *http.Request) (storagedriver.AppendBlockConditions, bool) {
+	var cond storagedriver.AppendBlockConditions
+
+	for header, dst := range map[string]**int64{
+		"X-Ms-Blob-Condition-Maxsize":   &cond.MaxSize,
+		"X-Ms-Blob-Condition-Appendpos": &cond.AppendPosition,
+	} {
+		v := r.Header.Get(header)
+		if v == "" {
+			continue
+		}
+
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue,
+				"The value for one of the HTTP headers is not in the correct format."))
+			return cond, false
+		}
+
+		*dst = &n
+	}
+
+	return cond, true
+}
+
 // setContainerMetadata handles PUT /{container}?restype=container&comp=metadata.
 func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, container string) {
 	ext, ok := h.bucket.(blobExt)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "container metadata not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "container metadata not supported"))
+		return
+	}
+
+	if h.checkContainerLease(w, r, container, false) {
 		return
 	}
 
@@ -218,7 +257,7 @@ func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, c
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -227,7 +266,7 @@ func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, c
 func writeWriteResult(w http.ResponseWriter, info *storagedriver.ObjectInfo, status int) {
 	if info != nil {
 		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-		w.Header().Set("Last-Modified", httpDate(info.LastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 
@@ -249,7 +288,7 @@ func blobContentType(r *http.Request) string {
 func readLimitedBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "could not read body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body"))
 		return nil, false
 	}
 
@@ -290,10 +329,6 @@ func parseBlockListXML(body []byte) ([]storagedriver.BlockListEntry, error) {
 		case xml.EndElement:
 			list = ""
 		}
-	}
-
-	if len(entries) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "block list is empty")
 	}
 
 	return entries, nil

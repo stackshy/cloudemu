@@ -6,8 +6,9 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -19,14 +20,15 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // state machine is rebuilt from each restored instance's stored state.
 type gceSnapshot struct {
 	Instances     map[string]*instanceSnapshot `json:"instances,omitempty"`
-	SpotRequests  json.RawMessage              `json:"spotRequests,omitempty"`
-	Templates     json.RawMessage              `json:"templates,omitempty"`
-	Volumes       json.RawMessage              `json:"volumes,omitempty"`
-	Snapshots     json.RawMessage              `json:"snapshots,omitempty"`
-	Images        json.RawMessage              `json:"images,omitempty"`
-	KeyPairs      json.RawMessage              `json:"keyPairs,omitempty"`
-	Migs          json.RawMessage              `json:"migs,omitempty"`
-	InstTemplates json.RawMessage              `json:"instanceTemplates,omitempty"`
+	SpotRequests  memstore.Frozen              `json:"spotRequests,omitzero"`
+	Templates     memstore.Frozen              `json:"templates,omitzero"`
+	Volumes       memstore.Frozen              `json:"volumes,omitzero"`
+	Snapshots     memstore.Frozen              `json:"snapshots,omitzero"`
+	Images        memstore.Frozen              `json:"images,omitzero"`
+	KeyPairs      memstore.Frozen              `json:"keyPairs,omitzero"`
+	Migs          memstore.Frozen              `json:"migs,omitzero"`
+	InstTemplates memstore.Frozen              `json:"instanceTemplates,omitzero"`
+	ProjectConfig memstore.Frozen              `json:"projectSettings,omitzero"`
 	ASGs          map[string]*asgSnapshot      `json:"asgs,omitempty"`
 	Counters      countersSnapshot             `json:"counters"`
 }
@@ -49,38 +51,39 @@ type instanceSnapshot struct {
 	PublicIP       string            `json:"publicIp,omitempty"`
 	SubnetID       string            `json:"subnetId,omitempty"`
 	VPCID          string            `json:"vpcId,omitempty"`
+	NetworkID      string            `json:"networkId,omitempty"`
+	SubnetworkID   string            `json:"subnetworkId,omitempty"`
+	NetworkTags    []string          `json:"networkTags,omitempty"`
+	Accounts       []string          `json:"serviceAccounts,omitempty"`
+	AccountScopes  []string          `json:"serviceAccountScopes,omitempty"`
 	SecurityGroups []string          `json:"securityGroups,omitempty"`
 	Tags           map[string]string `json:"tags,omitempty"`
 	LaunchTime     string            `json:"launchTime,omitempty"`
 	EngineBacked   bool              `json:"engineBacked,omitempty"`
+	BootScript     string            `json:"bootScript,omitempty"`
+	LeasedIP       string            `json:"leasedIp,omitempty"`
+	LeaseHolder    string            `json:"leaseHolder,omitempty"`
 }
 
 type asgSnapshot struct {
 	Config   driver.AutoScalingGroup `json:"config"`
-	Policies json.RawMessage         `json:"policies,omitempty"`
+	Policies memstore.Frozen         `json:"policies,omitzero"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // GCE holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := gceSnapshot{Instances: m.snapshotInstances()}
 
-	if err := m.snapshotStores(&snap); err != nil {
-		return nil, err
-	}
+	m.snapshotStores(&snap)
 
-	asgs, err := m.snapshotASGs()
-	if err != nil {
-		return nil, err
-	}
-
-	snap.ASGs = asgs
+	snap.ASGs = m.snapshotASGs()
 	snap.Counters = countersSnapshot{
 		IP: m.ipCounter.Load(), Vol: m.volCounter.Load(),
 		Snap: m.snapCounter.Load(), Img: m.imgCounter.Load(),
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
 }
 
 func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
@@ -90,67 +93,49 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 		out[id] = &instanceSnapshot{
 			ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 			PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
+			NetworkID: d.NetworkID, SubnetworkID: d.SubnetworkID, NetworkTags: d.NetworkTags,
+			Accounts: d.ServiceAccounts, AccountScopes: d.ServiceAccountScopes,
 			SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
-			EngineBacked: d.engineBacked,
+			EngineBacked: d.engineBacked, BootScript: d.bootScript, LeasedIP: d.LeasedIP, LeaseHolder: d.LeaseHolder,
 		}
 	}
 
 	return out
 }
 
-func (m *Mock) snapshotStores(snap *gceSnapshot) error {
-	dumps := []struct {
-		dst *json.RawMessage
-		fn  func() ([]byte, error)
-	}{
-		{&snap.SpotRequests, m.spotRequests.Snapshot},
-		{&snap.Templates, m.templates.Snapshot},
-		{&snap.Volumes, m.volumes.Snapshot},
-		{&snap.Snapshots, m.snapshots.Snapshot},
-		{&snap.Images, m.images.Snapshot},
-		{&snap.KeyPairs, m.keyPairs.Snapshot},
-		{&snap.Migs, m.migs.Snapshot},
-		{&snap.InstTemplates, m.instTemplates.Snapshot},
-	}
-
-	for _, d := range dumps {
-		b, err := d.fn()
-		if err != nil {
-			return fmt.Errorf("gce: snapshot store: %w", err)
-		}
-
-		*d.dst = b
-	}
-
-	return nil
+func (m *Mock) snapshotStores(snap *gceSnapshot) {
+	snap.SpotRequests = m.spotRequests.Freeze()
+	snap.Templates = m.templates.Freeze()
+	snap.Volumes = m.volumes.Freeze()
+	snap.Snapshots = m.snapshots.Freeze()
+	snap.Images = m.images.Freeze()
+	snap.KeyPairs = m.keyPairs.Freeze()
+	snap.Migs = m.migs.Freeze()
+	snap.InstTemplates = m.instTemplates.Freeze()
+	snap.ProjectConfig = m.projectSettings.Freeze()
 }
 
-func (m *Mock) snapshotASGs() (map[string]*asgSnapshot, error) {
+func (m *Mock) snapshotASGs() map[string]*asgSnapshot {
 	if m.asgs.Len() == 0 {
-		return nil, nil
+		return nil
 	}
 
 	out := make(map[string]*asgSnapshot, m.asgs.Len())
 
 	for name, a := range m.asgs.All() {
-		pol, err := a.policies.Snapshot()
-		if err != nil {
-			return nil, fmt.Errorf("gce: snapshot asg policies: %w", err)
-		}
-
-		out[name] = &asgSnapshot{Config: a.config, Policies: pol}
+		out[name] = &asgSnapshot{Config: a.config, Policies: a.policies.Freeze()}
 	}
 
-	return out, nil
+	return out
 }
 
 // Restore rebuilds the mock's state under the original identities: instance ids
 // (and their id-string cross-references, e.g. security groups) are preserved,
 // and each restored instance is re-registered with the state machine at its
 // stored state.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap gceSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("gce: parse snapshot: %w", err)
 	}
 
@@ -163,8 +148,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if err := m.restoreASGs(snap.ASGs); err != nil {
 		return err
 	}
-
-	m.adoptLegacyRecords()
 
 	c := snap.Counters
 	m.ipCounter.Store(c.IP)
@@ -180,8 +163,10 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 		m.instances.Set(id, &instanceData{
 			ID: s.ID, ImageID: s.ImageID, InstanceType: s.InstanceType, State: s.State,
 			PrivateIP: s.PrivateIP, PublicIP: s.PublicIP, SubnetID: s.SubnetID, VPCID: s.VPCID,
+			NetworkID: s.NetworkID, SubnetworkID: s.SubnetworkID, NetworkTags: s.NetworkTags,
+			ServiceAccounts: s.Accounts, ServiceAccountScopes: s.AccountScopes,
 			SecurityGroups: s.SecurityGroups, Tags: s.Tags, LaunchTime: s.LaunchTime,
-			engineBacked: s.EngineBacked,
+			engineBacked: s.EngineBacked, bootScript: s.BootScript, LeasedIP: s.LeasedIP, LeaseHolder: s.LeaseHolder,
 		})
 		// Re-register with the state machine so lifecycle transitions
 		// (Start/Stop/Terminate) validate against the restored state.
@@ -191,24 +176,21 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 
 func (m *Mock) restoreStores(snap *gceSnapshot) error {
 	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
+		src memstore.Frozen
+		fn  func(memstore.Frozen) error
 	}{
-		{snap.SpotRequests, m.spotRequests.LoadSnapshot},
-		{snap.Templates, m.templates.LoadSnapshot},
-		{snap.Volumes, m.volumes.LoadSnapshot},
-		{snap.Snapshots, m.snapshots.LoadSnapshot},
-		{snap.Images, m.images.LoadSnapshot},
-		{snap.KeyPairs, m.keyPairs.LoadSnapshot},
-		{snap.Migs, m.migs.LoadSnapshot},
-		{snap.InstTemplates, m.instTemplates.LoadSnapshot},
+		{snap.SpotRequests, m.spotRequests.Thaw},
+		{snap.Templates, m.templates.Thaw},
+		{snap.Volumes, m.volumes.Thaw},
+		{snap.Snapshots, m.snapshots.Thaw},
+		{snap.Images, m.images.Thaw},
+		{snap.KeyPairs, m.keyPairs.Thaw},
+		{snap.Migs, m.migs.Thaw},
+		{snap.InstTemplates, m.instTemplates.Thaw},
+		{snap.ProjectConfig, m.projectSettings.Thaw},
 	}
 
 	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("gce: restore store: %w", err)
 		}
@@ -220,10 +202,8 @@ func (m *Mock) restoreStores(snap *gceSnapshot) error {
 func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	for name, a := range asgs {
 		ad := &asgData{config: a.Config, policies: memstore.New[driver.ScalingPolicy]()}
-		if len(a.Policies) > 0 {
-			if err := ad.policies.LoadSnapshot(a.Policies); err != nil {
-				return fmt.Errorf("gce: restore asg policies: %w", err)
-			}
+		if err := ad.policies.Thaw(a.Policies); err != nil {
+			return fmt.Errorf("gce: restore asg policies: %w", err)
 		}
 
 		m.asgs.Set(name, ad)
@@ -232,52 +212,40 @@ func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	return nil
 }
 
-// adoptLegacyRecords places instances, disks, images and snapshots restored
-// from a snapshot taken before project scoping in the default project, and
-// logs once how many it adopted.
-func (m *Mock) adoptLegacyRecords() {
-	p := m.opts.ProjectID
-	n := adoptLegacy(m.instances, p, func(d *instanceData) *map[string]string { return &d.Tags })
-	n += adoptLegacy(m.volumes, p, func(v *driver.VolumeInfo) *map[string]string { return &v.Tags })
-	n += adoptLegacy(m.snapshots, p, func(v *driver.SnapshotInfo) *map[string]string { return &v.Tags })
-	n += adoptLegacy(m.images, p, func(v *driver.ImageInfo) *map[string]string { return &v.Tags })
-	n += m.adoptLegacyMIGs()
-
-	projectctx.WarnAdopted("compute", n, p)
-}
-
-// adoptLegacyMIGs rekeys managed instance groups and instance templates
-// restored with no project into the default project.
-func (m *Mock) adoptLegacyMIGs() int {
-	n := 0
-
-	migs := m.migs.All()
-	for key := range migs {
-		igm := migs[key]
-		if igm.Project != "" {
-			continue
-		}
-
-		m.migs.Delete(key)
-
-		igm.Project = m.opts.ProjectID
-		m.migs.Set(migKey(igm.Project, igm.Scope(), igm.Name), igm)
-
-		n++
+// ReconcileEngines starts every engine-backed instance again with its startup script.
+// Stopping an instance leaves its backing alone, so a stopped one gets one too.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ComputeEngine == nil {
+		return nil
 	}
 
-	for key, t := range m.instTemplates.All() {
-		if t.Project != "" {
-			continue
+	return reconcile.Each("instance", m.instances.Keys(), func(id string) error {
+		inst, ok := m.instances.Get(id)
+		if !ok || !inst.engineBacked {
+			return nil
 		}
 
-		m.instTemplates.Delete(key)
+		di := driver.Instance{ID: id, PrivateIP: inst.PrivateIP}
+		if err := computeengine.Provision(ctx, m.opts.ComputeEngine, &di, &driver.InstanceConfig{
+			ImageID: inst.ImageID, UserData: inst.bootScript,
+		}); err != nil {
+			return err
+		}
 
-		t.Project = m.opts.ProjectID
-		m.instTemplates.Set(projectctx.Key(t.Project, t.Name), t)
+		kept := false
+		_, _ = m.instances.Mutate(id, func(p **instanceData) error {
+			if kept = (*p).State != driver.StateTerminated; kept {
+				(*p).PrivateIP = di.PrivateIP
+			}
 
-		n++
-	}
+			return nil
+		})
 
-	return n
+		if kept {
+			return nil
+		}
+
+		// Terminated meanwhile: nobody would remove this backing.
+		return computeengine.Deprovision(ctx, m.opts.ComputeEngine, &di)
+	})
 }

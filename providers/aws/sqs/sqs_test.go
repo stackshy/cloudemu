@@ -2,10 +2,12 @@ package sqs
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -216,9 +218,16 @@ func TestDeleteMessage(t *testing.T) {
 		requireNoError(t, err)
 	})
 
-	t.Run("unknown handle is idempotent success", func(t *testing.T) {
-		err := m.DeleteMessage(ctx, q.URL, "invalid-handle")
+	t.Run("stale handle is idempotent success", func(t *testing.T) {
+		err := m.DeleteMessage(ctx, q.URL, msgs[0].ReceiptHandle)
 		requireNoError(t, err)
+	})
+
+	t.Run("handle no receive issued is invalid", func(t *testing.T) {
+		err := m.DeleteMessage(ctx, q.URL, "not-a-handle")
+		if !errors.IsFailedPrecondition(err) {
+			t.Fatalf("DeleteMessage(not-a-handle) = %v, want FailedPrecondition", err)
+		}
 	})
 
 	t.Run("queue not found", func(t *testing.T) {
@@ -436,6 +445,38 @@ func TestDeleteMessageBatch(t *testing.T) {
 	assertEqual(t, 0, len(remaining))
 }
 
+// TestDeleteMessageBatchReceiptHandles: like DeleteMessage, a batch entry with
+// a handle no receive issued fails with ReceiptHandleIsInvalid while a stale
+// handle succeeds, and an unknown queue fails the whole call.
+func TestDeleteMessageBatchReceiptHandles(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+	q := createStdQueue(m, "batch-del-handles")
+
+	_, _ = m.SendMessage(ctx, driver.SendMessageInput{QueueURL: q.URL, Body: "msg"})
+	msgs, err := m.ReceiveMessages(ctx, driver.ReceiveMessageInput{QueueURL: q.URL, MaxMessages: 1})
+	requireNoError(t, err)
+	assertEqual(t, 1, len(msgs))
+
+	entries := []driver.BatchDeleteEntry{
+		{ID: "live", ReceiptHandle: msgs[0].ReceiptHandle},
+		{ID: "stale", ReceiptHandle: msgs[0].ReceiptHandle},
+		{ID: "bad", ReceiptHandle: "not-a-handle"},
+	}
+
+	result, err := m.DeleteMessageBatch(ctx, q.URL, entries)
+	requireNoError(t, err)
+	assertEqual(t, "live,stale", strings.Join(result.Successful, ","))
+	assertEqual(t, 1, len(result.Failed))
+	assertEqual(t, "bad", result.Failed[0].ID)
+	assertEqual(t, "ReceiptHandleIsInvalid", result.Failed[0].Code)
+
+	_, err = m.DeleteMessageBatch(ctx, q.URL+"-missing", entries[:1])
+	if !errors.IsNotFound(err) {
+		t.Fatalf("DeleteMessageBatch on a missing queue = %v, want NotFound", err)
+	}
+}
+
 func TestReceiveMessagesWithOptions(t *testing.T) {
 	m, fc := newTestMock()
 	ctx := context.Background()
@@ -483,17 +524,19 @@ func TestGetQueueAttributes(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
 	q, err := m.CreateQueue(ctx, driver.QueueConfig{
-		Name:              "attr-queue",
-		DelaySeconds:      5,
-		VisibilityTimeout: 45,
-		MaxMessageSize:    1024,
-		MessageRetention:  3600,
+		Name:                          "attr-queue",
+		DelaySeconds:                  5,
+		VisibilityTimeout:             45,
+		MaxMessageSize:                1024,
+		MessageRetention:              3600,
+		ReceiveMessageWaitTimeSeconds: 5,
 	})
 	requireNoError(t, err)
 
 	attrs, err := m.GetQueueAttributes(ctx, q.URL)
 	requireNoError(t, err)
 	assertEqual(t, 5, attrs.DelaySeconds)
+	assertEqual(t, 5, attrs.ReceiveMessageWaitTimeSeconds)
 	assertEqual(t, 45, attrs.VisibilityTimeout)
 	assertEqual(t, 1024, attrs.MaximumMessageSize)
 	assertEqual(t, 3600, attrs.MessageRetentionPeriod)
@@ -504,6 +547,84 @@ func TestGetQueueAttributes(t *testing.T) {
 		_, err := m.GetQueueAttributes(ctx, "https://nope")
 		assertError(t, err, true)
 	})
+}
+
+func TestQueueMaximumMessageSize(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+	q := createStdQueue(m, "size-q")
+
+	t.Run("default is 1 MiB", func(t *testing.T) {
+		attrs, err := m.GetQueueAttributes(ctx, q.URL)
+		requireNoError(t, err)
+		assertEqual(t, 1048576, attrs.MaximumMessageSize)
+	})
+
+	t.Run("300000 byte message succeeds", func(t *testing.T) {
+		_, err := m.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: q.URL,
+			Body:     strings.Repeat("x", 300000),
+		})
+		requireNoError(t, err)
+	})
+
+	t.Run("lowered limit still rejects larger messages", func(t *testing.T) {
+		err := m.SetQueueAttributes(ctx, q.URL, map[string]int{"MaximumMessageSize": 1024})
+		requireNoError(t, err)
+
+		_, err = m.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: q.URL,
+			Body:     strings.Repeat("x", 1025),
+		})
+		assertCode(t, err, errors.InvalidArgument)
+	})
+
+	t.Run("counts user message attributes toward the per-message limit", func(t *testing.T) {
+		attrMock, _ := newTestMock()
+		attrQueue, err := attrMock.CreateQueue(ctx, driver.QueueConfig{
+			Name: "attr-size-q", MaxMessageSize: 1024,
+		})
+		requireNoError(t, err)
+		attrs := map[string]driver.MessageAttributeValue{
+			"x": {DataType: "String", StringValue: "abcdef"},
+		}
+
+		_, err = attrMock.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: attrQueue.URL, Body: strings.Repeat("a", 1011), MessageAttributes: attrs,
+		})
+		requireNoError(t, err)
+
+		_, err = attrMock.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: attrQueue.URL, Body: strings.Repeat("b", 1012), MessageAttributes: attrs,
+		})
+		assertCode(t, err, errors.InvalidArgument)
+
+		messages, recvErr := attrMock.ReceiveMessages(ctx, driver.ReceiveMessageInput{
+			QueueURL: attrQueue.URL, MaxMessages: 10,
+		})
+		requireNoError(t, recvErr)
+		assertEqual(t, 1, len(messages))
+	})
+
+	t.Run("omitting a custom stored limit still conflicts", func(t *testing.T) {
+		custom, _ := newTestMock()
+		_, err := custom.CreateQueue(ctx, driver.QueueConfig{Name: "size-q", MaxMessageSize: 1024})
+		requireNoError(t, err)
+
+		_, err = custom.CreateQueue(ctx, driver.QueueConfig{Name: "size-q"})
+		assertCode(t, err, errors.AlreadyExists)
+	})
+}
+
+func TestMessageSizeBytes(t *testing.T) {
+	attrs := map[string]driver.MessageAttributeValue{
+		"str": {DataType: "String.custom", StringValue: "hi"},
+		"num": {DataType: "Number", StringValue: "42"},
+		"bin": {DataType: "Binary.png", BinaryValue: []byte{1, 2, 3}},
+	}
+
+	assertEqual(t, 48, messageSizeBytes("abc", attrs))
+	assertEqual(t, 3, messageSizeBytes("abc", nil))
 }
 
 func TestSetQueueAttributes(t *testing.T) {

@@ -2,10 +2,12 @@ package rds
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -64,6 +66,93 @@ func TestCreateInstance(t *testing.T) {
 
 			if inst.Port == 0 {
 				t.Errorf("expected default port to be set")
+			}
+		})
+	}
+}
+
+func TestCreateInstanceIdentifier(t *testing.T) {
+	tests := []struct {
+		id    string
+		valid bool
+	}{
+		{"a", true},
+		{"My-DB-1", true},
+		{strings.Repeat("a", 63), true},
+		{strings.Repeat("a", 64), false},
+		{"Bad_Name--", false},
+		{"1db", false},
+		{"-db", false},
+		{"db-", false},
+		{"my--db", false},
+		{"my.db", false},
+		{"db\n", false},
+		{"dé", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.id, func(t *testing.T) {
+			// The format holds for a cluster engine as well.
+			for _, engine := range []string{"mysql", "aurora-mysql"} {
+				_, err := newTestMock().CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: tc.id, Engine: engine})
+				if tc.valid {
+					requireNoError(t, err)
+				} else if !cerrors.IsInvalidArgument(err) {
+					t.Errorf("%s: err = %v, want InvalidArgument", engine, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCreateInstancePasswordAndStorage(t *testing.T) {
+	tests := []struct {
+		name  string
+		cfg   rdsdriver.InstanceConfig
+		valid bool
+	}{
+		{"no password", rdsdriver.InstanceConfig{Engine: "mysql"}, true},
+		{"password of 1", rdsdriver.InstanceConfig{Engine: "mysql", MasterUserPassword: "p"}, false},
+		{"password of 7", rdsdriver.InstanceConfig{Engine: "postgres", MasterUserPassword: strings.Repeat("p", 7)}, false},
+		{"password of 8", rdsdriver.InstanceConfig{Engine: "mysql", MasterUserPassword: strings.Repeat("p", 8)}, true},
+		{"mysql password of 41", rdsdriver.InstanceConfig{Engine: "mysql", MasterUserPassword: strings.Repeat("p", 41)}, true},
+		{"mysql password of 42", rdsdriver.InstanceConfig{Engine: "mysql", MasterUserPassword: strings.Repeat("p", 42)}, false},
+		{"mariadb password of 42", rdsdriver.InstanceConfig{Engine: "mariadb", MasterUserPassword: strings.Repeat("p", 42)}, false},
+		{"postgres password of 128", rdsdriver.InstanceConfig{Engine: "postgres", MasterUserPassword: strings.Repeat("p", 128)}, true},
+		{"sqlserver password of 129", rdsdriver.InstanceConfig{Engine: "sqlserver-ex", MasterUserPassword: strings.Repeat("p", 129)}, false},
+		{"db2 password of 256", rdsdriver.InstanceConfig{Engine: "db2-se", MasterUserPassword: strings.Repeat("p", 256)}, false},
+		{"oracle password of 31", rdsdriver.InstanceConfig{Engine: "oracle-ee", MasterUserPassword: strings.Repeat("p", 31)}, true},
+		{"5 GiB of the default type", rdsdriver.InstanceConfig{Engine: "mysql", AllocatedStorage: 5}, false},
+		{"19 GiB of gp2", rdsdriver.InstanceConfig{Engine: "mysql", StorageType: "gp2", AllocatedStorage: 19}, false},
+		{"19 GiB of gp3", rdsdriver.InstanceConfig{Engine: "postgres", StorageType: "gp3", AllocatedStorage: 19}, false},
+		{"20 GiB of gp3", rdsdriver.InstanceConfig{Engine: "mysql", StorageType: "gp3", AllocatedStorage: 20}, true},
+		{"65536 GiB of gp3", rdsdriver.InstanceConfig{Engine: "mysql", StorageType: "gp3", AllocatedStorage: 65536}, true},
+		{"65537 GiB of gp3", rdsdriver.InstanceConfig{Engine: "mysql", StorageType: "gp3", AllocatedStorage: 65537}, false},
+		{"5 GiB of magnetic storage", rdsdriver.InstanceConfig{Engine: "mysql", StorageType: "standard", AllocatedStorage: 5}, true},
+		{"aurora", rdsdriver.InstanceConfig{Engine: "aurora-mysql", MasterUserPassword: "p", AllocatedStorage: 1}, true},
+		{"cluster member", rdsdriver.InstanceConfig{Engine: "mysql", ClusterID: "cl", MasterUserPassword: "p", AllocatedStorage: 1}, true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, m := context.Background(), newTestMock()
+			_, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "cl", Engine: "mysql"})
+			requireNoError(t, err)
+
+			tc.cfg.ID = "db1"
+			_, err = m.CreateInstance(ctx, tc.cfg)
+
+			if tc.valid {
+				requireNoError(t, err)
+				return
+			}
+
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("err = %v, want InvalidArgument", err)
+			}
+
+			if _, err = m.DescribeInstances(ctx, []string{"db1"}); !cerrors.IsNotFound(err) {
+				t.Errorf("a refused create stored the instance: %v", err)
 			}
 		})
 	}
@@ -128,7 +217,7 @@ func TestModifyInstance(t *testing.T) {
 	updated, err := m.ModifyInstance(ctx, "db1", rdsdriver.ModifyInstanceInput{
 		InstanceClass:    "db.t3.large",
 		AllocatedStorage: 100,
-		EngineVersion:    "8.0.32",
+		EngineVersion:    "8.0.36",
 		MultiAZ:          &multi,
 		Tags:             map[string]string{"env": "prod"},
 		ApplyImmediately: true,
@@ -137,7 +226,7 @@ func TestModifyInstance(t *testing.T) {
 
 	assertEqual(t, "db.t3.large", updated.InstanceClass)
 	assertEqual(t, 100, updated.AllocatedStorage)
-	assertEqual(t, "8.0.32", updated.EngineVersion)
+	assertEqual(t, "8.0.36", updated.EngineVersion)
 	assertTrue(t, updated.MultiAZ, "MultiAZ flag should be set")
 	assertEqual(t, "prod", updated.Tags["env"])
 }

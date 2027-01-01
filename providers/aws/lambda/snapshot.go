@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -28,36 +31,48 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type lambdaSnapshot struct {
 	Funcs    map[string]*funcSnapshot  `json:"funcs,omitempty"`
 	Layers   map[string]*layerSnapshot `json:"layers,omitempty"`
-	Mappings json.RawMessage           `json:"mappings,omitempty"`
+	Mappings memstore.Frozen           `json:"mappings,omitzero"`
+	// CodeSigningConfigs is the code signing config store, keyed by ARN.
+	CodeSigningConfigs memstore.Frozen `json:"codeSigningConfigs,omitzero"`
 }
 
 // funcSnapshot mirrors funcData. Versions carry each published version's config
-// and code identity (CodeSHA256), not the raw deployment-package bytes, which
-// the mock does not retain, so republished code is still identified after a
-// restore; aliases are captured by name.
+// and code identity (CodeSHA256), not its zip, which the mock does not retain;
+// aliases are captured by name.
 type funcSnapshot struct {
-	Info         driver.FunctionInfo                              `json:"info"`
-	EngineBacked bool                                             `json:"engineBacked,omitempty"`
-	Versions     []*versionSnapshot                               `json:"versions,omitempty"`
-	NextVersion  int                                              `json:"nextVersion,omitempty"`
-	Aliases      map[string]driver.Alias                          `json:"aliases,omitempty"`
-	Concurrency  *driver.ConcurrencyConfig                        `json:"concurrency,omitempty"`
-	Policies     map[string]map[string]driver.PermissionStatement `json:"policies,omitempty"`
+	Info         driver.FunctionInfo `json:"info"`
+	EngineBacked bool                `json:"engineBacked,omitempty"`
+	// EngineName is the engine key the function's current code is deployed under
+	// when it is not the function name (a code update under AsyncSettle).
+	EngineName  string                                           `json:"engineName,omitempty"`
+	Versions    []*versionSnapshot                               `json:"versions,omitempty"`
+	NextVersion int                                              `json:"nextVersion,omitempty"`
+	Aliases     map[string]driver.Alias                          `json:"aliases,omitempty"`
+	Concurrency *driver.ConcurrencyConfig                        `json:"concurrency,omitempty"`
+	Policies    map[string]map[string]driver.PermissionStatement `json:"policies,omitempty"`
+
+	// RetiredEngineNames are engine keys the function still holds a deployment
+	// under but no longer serves (see funcData.retired). The prior revision's
+	// key and those still draining are folded in, since neither is persisted.
+	// They are removed at the next code update or on delete.
+	RetiredEngineNames []string `json:"retiredEngineNames,omitempty"`
+
 	// URLConfigs is the Function URL config per qualifier (see funcData.urlConfigs).
 	URLConfigs map[string]*driver.FunctionURLConfig `json:"urlConfigs,omitempty"`
-	// URLConfig is the legacy single-URL shape a snapshot taken before Function
-	// URLs gained qualifier scoping used ("urlConfig", singular). Never written
-	// (snapshotFunc only populates URLConfigs), but still read on restore so an
-	// old on-disk snapshot's Function URL config isn't silently dropped. See
-	// restoreFunc.
-	URLConfig *driver.FunctionURLConfig `json:"urlConfig,omitempty"`
-	AWSConfig driver.AWSFunctionConfig  `json:"awsConfig"`
+	AWSConfig  driver.AWSFunctionConfig             `json:"awsConfig"`
 	// EventInvokeConfigs is the async-invoke config per qualifier (retries,
 	// event age, OnSuccess/OnFailure destinations).
 	EventInvokeConfigs map[string]driver.EventInvokeConfig `json:"eventInvokeConfigs,omitempty"`
 	// ProvisionedConcurrencyConfigs is the provisioned-concurrency config per
 	// qualifier (a published version or alias name).
 	ProvisionedConcurrencyConfigs map[string]driver.ProvisionedConcurrencyConfig `json:"provisionedConcurrencyConfigs,omitempty"`
+	// CodeSigningConfigARN is the attached code signing config, if any.
+	CodeSigningConfigARN string `json:"codeSigningConfigArn,omitempty"`
+	// Code is the function's own zip and LayerContents the zips of the layers
+	// it imports, in the order of AWSConfig.Layers. They are kept only when the
+	// snapshot includes bodies.
+	Code          *snapshot.BodyRef   `json:"code,omitempty"`
+	LayerContents []*snapshot.BodyRef `json:"layerContents,omitempty"`
 }
 
 // versionSnapshot mirrors versionData (all fields unexported). Config carries the
@@ -69,6 +84,11 @@ type versionSnapshot struct {
 	CodeSHA    string                `json:"codeSha,omitempty"`
 	RevisionID string                `json:"revisionId,omitempty"`
 	CreatedAt  string                `json:"createdAt,omitempty"`
+	// CodeSize, Description and AWSConfig are the version's frozen package
+	// size, description and AWS-only settings.
+	CodeSize    int64                     `json:"codeSize,omitempty"`
+	Description string                    `json:"description,omitempty"`
+	AWSConfig   *driver.AWSFunctionConfig `json:"awsConfig,omitempty"`
 }
 
 // layerSnapshot mirrors layerData; its version store holds a fully-exported
@@ -79,6 +99,9 @@ type layerSnapshot struct {
 	Versions    json.RawMessage                        `json:"versions,omitempty"`
 	NextVer     int                                    `json:"nextVer,omitempty"`
 	Permissions map[string]*layerVersionPolicySnapshot `json:"permissions,omitempty"`
+	// Content is each version's zip, keyed by version number. It is kept only
+	// when the snapshot includes bodies.
+	Content map[string]*snapshot.BodyRef `json:"content,omitempty"`
 }
 
 // layerVersionPolicySnapshot mirrors layerVersionPolicy.
@@ -87,61 +110,91 @@ type layerVersionPolicySnapshot struct {
 	RevisionID string                                     `json:"revisionId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Published versions
-// retain only their code identity (CodeSHA256) and config, not raw deployment-package bytes, so
-// there are no bulk object bodies to gate.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	// Held through the final Marshal: the snapshot shares funcData's policy and
-	// config maps, which writers edit under mu.
+// Snapshot captures the mock's entire state. Published function versions retain only their
+// code identity (CodeSHA256) and config, not raw deployment-package bytes. IncludeBodies gates the
+// bulk bodies the mock keeps: function and layer version zips.
+func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen, error) {
+	// Held until the state is copied: funcData's policy and config maps are
+	// edited in place under mu.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	snap := lambdaSnapshot{}
+	snap := lambdaSnapshot{Funcs: make(map[string]*funcSnapshot, m.funcs.Len())}
 
-	if m.funcs.Len() > 0 {
-		snap.Funcs = make(map[string]*funcSnapshot, m.funcs.Len())
-
-		for _, name := range m.funcs.Keys() {
-			fd, ok := m.funcs.Get(name)
-			if !ok {
-				continue
-			}
-
-			snap.Funcs[name] = snapshotFunc(&fd)
+	for _, name := range m.funcs.Keys() {
+		if fd, ok := m.funcs.Get(name); ok {
+			snap.Funcs[name] = snapshotFunc(&fd, m.drainingKeys(name))
 		}
 	}
 
-	if m.layers.Len() > 0 {
-		snap.Layers = make(map[string]*layerSnapshot, m.layers.Len())
-
-		for name, ld := range m.layers.All() {
-			vers, err := ld.versions.Snapshot()
-			if err != nil {
-				return nil, fmt.Errorf("lambda: snapshot layer versions: %w", err)
-			}
-
-			snap.Layers[name] = &layerSnapshot{
-				Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld),
-			}
-		}
-	}
-
-	mappings, err := m.mappings.Snapshot()
+	layers, contents, err := m.snapshotLayers()
 	if err != nil {
-		return nil, fmt.Errorf("lambda: snapshot mappings: %w", err)
+		return nil, err
 	}
 
-	snap.Mappings = mappings
+	snap.Layers = layers
 
-	return json.Marshal(snap)
+	snap.Mappings = m.mappings.Freeze()
+
+	if m.cscs.Len() > 0 {
+		snap.CodeSigningConfigs = m.cscs.Freeze()
+	}
+
+	snap, _ = memstore.CloneTree(snap).(lambdaSnapshot)
+	bodies := &snapshot.Bodies{Options: o}
+
+	m.snapshotZips(&snap, contents, bodies)
+
+	return bodies.Frozen(snap), nil
+}
+
+// snapshotLayers captures every layer without its zips, and returns the zips
+// of each layer by version beside them. The caller holds mu.
+func (m *Mock) snapshotLayers() (layers map[string]*layerSnapshot, contents map[string]map[int]memstore.Body, err error) {
+	if m.layers.Len() == 0 {
+		return nil, nil, nil
+	}
+
+	layers = make(map[string]*layerSnapshot, m.layers.Len())
+	contents = make(map[string]map[int]memstore.Body, m.layers.Len())
+
+	for name, ld := range m.layers.All() {
+		if layers[name], err = snapshotLayer(ld); err != nil {
+			return nil, nil, err
+		}
+
+		contents[name] = ld.content
+	}
+
+	return layers, contents, nil
+}
+
+// snapshotZips adds the layer and function zips to snap. The caller holds mu.
+func (m *Mock) snapshotZips(snap *lambdaSnapshot, contents map[string]map[int]memstore.Body, bodies *snapshot.Bodies) {
+	for name, ls := range snap.Layers {
+		ls.Content = snapshotLayerContent(contents[name], bodies)
+	}
+
+	for name, fs := range snap.Funcs {
+		if fd, ok := m.funcs.Get(name); ok {
+			fs.Code, fs.LayerContents = snapshotPackage(fd.pkg, bodies)
+		}
+	}
+}
+
+// snapshotLayer captures one layer without the zips of its versions.
+func snapshotLayer(ld *layerData) (*layerSnapshot, error) {
+	vers, err := json.Marshal(ld.versions)
+	if err != nil {
+		return nil, fmt.Errorf("lambda: snapshot layer versions: %w", err)
+	}
+
+	return &layerSnapshot{Versions: vers, NextVer: ld.nextVer, Permissions: snapshotLayerPermissions(ld)}, nil
 }
 
 // snapshotLayerPermissions captures ld's per-version resource policies, keyed
 // by version number as a string.
 func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnapshot {
-	ld.mu.Lock()
-	defer ld.mu.Unlock()
-
 	if len(ld.permissions) == 0 {
 		return nil
 	}
@@ -157,25 +210,64 @@ func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnaps
 	return out
 }
 
-func snapshotFunc(fd *funcData) *funcSnapshot {
+func snapshotLayerContent(content map[int]memstore.Body, bodies *snapshot.Bodies) map[string]*snapshot.BodyRef {
+	if len(content) == 0 {
+		return nil
+	}
+
+	out := make(map[string]*snapshot.BodyRef, len(content))
+
+	for ver, b := range content {
+		if ref := bodies.Kept(b); ref != nil {
+			out[strconv.Itoa(ver)] = ref
+		}
+	}
+
+	return out
+}
+
+// snapshotPackage captures the zips of a function. It keeps the layers all or
+// not at all: their order counts.
+func snapshotPackage(p deploymentPackage, bodies *snapshot.Bodies) (code *snapshot.BodyRef, layers []*snapshot.BodyRef) {
+	if p.code.Len() > 0 {
+		code = bodies.Kept(p.code)
+	}
+
+	for _, l := range p.layers {
+		ref := bodies.Kept(l)
+		if ref == nil {
+			return code, nil
+		}
+
+		layers = append(layers, ref)
+	}
+
+	return code, layers
+}
+
+func snapshotFunc(fd *funcData, draining []string) *funcSnapshot {
 	fs := &funcSnapshot{
-		Info: fd.info, EngineBacked: fd.engineBacked, NextVersion: fd.nextVersion,
+		Info: fd.info, EngineBacked: fd.engineBacked, EngineName: fd.engineName, NextVersion: fd.nextVersion,
 		Concurrency: fd.concurrency, Policies: fd.policies, URLConfigs: fd.urlConfigs,
 		AWSConfig: fd.awsConfig, EventInvokeConfigs: fd.eventInvokeConfigs,
 		ProvisionedConcurrencyConfigs: fd.provisionedConcurrencyConfigs,
+		CodeSigningConfigARN:          fd.codeSigningConfigARN,
+		RetiredEngineNames:            fd.retiredForSnapshot(draining),
 	}
 
 	for _, v := range fd.versions {
+		awsCfg := cloneAWSConfig(&v.awsConfig)
 		fs.Versions = append(fs.Versions, &versionSnapshot{
 			Config: v.config, Version: v.version, CodeSHA: v.codeSHA,
 			RevisionID: v.revisionID, CreatedAt: v.createdAt,
+			CodeSize: v.codeSize, Description: v.description, AWSConfig: &awsCfg,
 		})
 	}
 
 	if fd.aliases != nil && fd.aliases.Len() > 0 {
 		fs.Aliases = make(map[string]driver.Alias, fd.aliases.Len())
 		for k, ad := range fd.aliases.All() {
-			fs.Aliases[k] = ad.alias
+			fs.Aliases[k] = ad.Clone().alias
 		}
 	}
 
@@ -185,24 +277,27 @@ func snapshotFunc(fd *funcData) *funcSnapshot {
 // Restore rebuilds the mock's state under the original identities: every
 // function name (and the ARNs/versions/aliases it carries), layer name, and
 // event-source-mapping UUID is preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap lambdaSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("lambda: parse snapshot: %w", err)
 	}
 
-	m.mu.Lock()
-	// In-flight engine calls belong to the replaced state: their finalize sees
-	// its reservation gone and does not write over a restored entry.
-	clear(m.engineOps)
+	funcs := make(map[string]funcData, len(snap.Funcs))
 
 	for name, fs := range snap.Funcs {
-		m.funcs.Set(name, m.restoreFunc(name, fs))
+		fd, err := restoreFunc(seg, name, fs)
+		if err != nil {
+			return err
+		}
+
+		funcs[name] = fd
 	}
-	m.mu.Unlock()
+
+	m.replaceFuncs(funcs)
 
 	for name, ls := range snap.Layers {
-		ld, err := restoreLayerData(ls)
+		ld, err := restoreLayerData(seg, ls)
 		if err != nil {
 			return err
 		}
@@ -210,27 +305,49 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.layers.Set(name, ld)
 	}
 
-	if len(snap.Mappings) > 0 {
-		if err := m.mappings.LoadSnapshot(snap.Mappings); err != nil {
-			return fmt.Errorf("lambda: restore mappings: %w", err)
-		}
+	if err := m.mappings.Thaw(snap.Mappings); err != nil {
+		return fmt.Errorf("lambda: restore mappings: %w", err)
+	}
+
+	if err := m.cscs.Thaw(snap.CodeSigningConfigs); err != nil {
+		return fmt.Errorf("lambda: restore code signing configs: %w", err)
 	}
 
 	return nil
 }
 
+// replaceFuncs stores the restored functions.
+func (m *Mock) replaceFuncs(funcs map[string]funcData) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for name := range funcs {
+		m.funcs.Set(name, funcs[name])
+		// Settle windows are not persisted: a restored function reports its
+		// terminal state.
+		m.clearSettle(name)
+	}
+}
+
 // restoreLayerData rebuilds one layer's *layerData from its snapshot: the
-// version store, the monotonic version counter, and any per-version resource
+// versions, the monotonic version counter, and any per-version resource
 // policies (skipping a policy entry whose key isn't a valid version number,
 // snapshot JSON tampered with out of band, never produced by Snapshot itself).
-func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
-	ld := &layerData{versions: memstore.New[*driver.LayerVersion](), nextVer: ls.NextVer}
+func restoreLayerData(seg snapshot.Segment, ls *layerSnapshot) (*layerData, error) {
+	ld := &layerData{nextVer: ls.NextVer}
 
 	if len(ls.Versions) > 0 {
-		if err := ld.versions.LoadSnapshot(ls.Versions); err != nil {
+		if err := json.Unmarshal(ls.Versions, &ld.versions); err != nil {
 			return nil, fmt.Errorf("lambda: restore layer versions: %w", err)
 		}
 	}
+
+	content, err := restoreLayerContent(seg, ls.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	ld.content = content
 
 	if len(ls.Permissions) == 0 {
 		return ld, nil
@@ -250,44 +367,144 @@ func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
 	return ld, nil
 }
 
-func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
-	fd := funcData{
-		info: fs.Info, engineBacked: fs.EngineBacked, nextVersion: fs.NextVersion,
-		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
-		policies: fs.Policies, urlConfigs: legacyURLConfigs(fs), awsConfig: fs.AWSConfig,
-		eventInvokeConfigs:            fs.EventInvokeConfigs,
-		provisionedConcurrencyConfigs: fs.ProvisionedConcurrencyConfigs,
+func restoreLayerContent(seg snapshot.Segment, in map[string]*snapshot.BodyRef) (map[int]memstore.Body, error) {
+	if len(in) == 0 {
+		return nil, nil
 	}
 
-	// Re-link the live handler if the host process has registered one for this
-	// function; a freshly built mock has none, matching a cold process start.
-	m.handlersMu.RLock()
-	fd.handler = m.handlers[name]
-	m.handlersMu.RUnlock()
+	out := make(map[int]memstore.Body, len(in))
+
+	for verStr, ref := range in {
+		ver, err := strconv.Atoi(verStr)
+		if err != nil {
+			continue
+		}
+
+		body, _, err := seg.Body(*ref)
+		if err != nil {
+			return nil, fmt.Errorf("lambda: restore layer version %d: %w", ver, err)
+		}
+
+		out[ver] = body
+	}
+
+	return out, nil
+}
+
+func restorePackage(seg snapshot.Segment, fs *funcSnapshot) (deploymentPackage, error) {
+	var p deploymentPackage
+
+	if fs.Code != nil {
+		code, _, err := seg.Body(*fs.Code)
+		if err != nil {
+			return p, fmt.Errorf("code: %w", err)
+		}
+
+		p.code = code
+	}
+
+	for _, ref := range fs.LayerContents {
+		content, _, err := seg.Body(*ref)
+		if err != nil {
+			return p, fmt.Errorf("layers: %w", err)
+		}
+
+		p.layers = append(p.layers, content)
+	}
+
+	return p, nil
+}
+
+func restoreFunc(seg snapshot.Segment, name string, fs *funcSnapshot) (funcData, error) {
+	pkg, err := restorePackage(seg, fs)
+	if err != nil {
+		return funcData{}, fmt.Errorf("lambda: restore function %s: %w", name, err)
+	}
+
+	fd := funcData{
+		pkg: pkg, info: fs.Info, engineBacked: fs.EngineBacked, engineName: fs.EngineName, nextVersion: fs.NextVersion,
+		retired: slices.Clone(fs.RetiredEngineNames),
+		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
+		policies: fs.Policies, urlConfigs: fs.URLConfigs, awsConfig: fs.AWSConfig,
+		eventInvokeConfigs:            fs.EventInvokeConfigs,
+		provisionedConcurrencyConfigs: fs.ProvisionedConcurrencyConfigs,
+		codeSigningConfigARN:          fs.CodeSigningConfigARN,
+	}
 
 	for _, v := range fs.Versions {
-		fd.versions = append(fd.versions, &versionData{
+		vd := &versionData{
 			config: v.Config, version: v.Version, codeSHA: v.CodeSHA,
 			revisionID: v.RevisionID, createdAt: v.CreatedAt,
-		})
+			codeSize: v.CodeSize, description: v.Description,
+		}
+		if v.AWSConfig != nil {
+			vd.awsConfig = cloneAWSConfig(v.AWSConfig)
+		}
+
+		fd.versions = append(fd.versions, vd)
 	}
 
 	for k, a := range fs.Aliases {
 		fd.aliases.Set(k, &aliasData{alias: a})
 	}
 
-	return fd
+	return fd, nil
 }
 
-// legacyURLConfigs returns fs.URLConfigs, migrating a pre-qualifier-scoping
-// snapshot's legacy singular "urlConfig" field (fs.URLConfig) into the new
-// per-qualifier map when the snapshot predates it; otherwise a Function URL
-// config in an old on-disk snapshot would silently vanish on restore, since
-// the new map field isn't present in that JSON.
-func legacyURLConfigs(fs *funcSnapshot) map[string]*driver.FunctionURLConfig {
-	if len(fs.URLConfigs) > 0 || fs.URLConfig == nil {
-		return fs.URLConfigs
+// ReconcileEngines deploys the stored code of every function that ran in the
+// function engine, under the function name.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.FunctionEngine == nil {
+		return nil
 	}
 
-	return map[string]*driver.FunctionURLConfig{policyKey(fs.URLConfig.Qualifier): fs.URLConfig}
+	return reconcile.Each("function", m.funcs.Keys(), func(name string) error { return m.redeploy(ctx, name) })
+}
+
+func (m *Mock) redeploy(ctx context.Context, name string) error {
+	m.mu.Lock()
+
+	fd, ok := m.funcs.Get(name)
+	if !ok || !fd.engineBacked || m.engineBusy(name) {
+		m.mu.Unlock()
+		return nil
+	}
+
+	token := m.reserve(name)
+	m.mu.Unlock()
+
+	defer m.release(name, token)
+
+	if fd.pkg.code.Len() == 0 {
+		return cerrors.New(cerrors.FailedPrecondition, "the snapshot has no code to deploy")
+	}
+
+	if _, err := m.deployPackage(ctx, &driver.FunctionConfig{
+		Name: name, Runtime: fd.info.Runtime, Handler: fd.info.Handler,
+		Environment: fd.info.Environment, Timeout: fd.info.Timeout,
+	}, fd.pkg); err != nil {
+		return err
+	}
+
+	m.drainDeployments(ctx, m.commitRedeploy(name))
+
+	return nil
+}
+
+// commitRedeploy records that the function runs under its own name, or returns
+// the deployment to remove when a delete ran meanwhile and left it to this call.
+func (m *Mock) commitRedeploy(name string) (stale []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	fd, ok := m.funcs.Get(name)
+	if !ok {
+		return m.beginDrain(name, []string{name})
+	}
+
+	// The engine holds only this deployment, not the ones of earlier updates.
+	fd.engineName, fd.retired = "", nil
+	m.funcs.Set(name, fd)
+
+	return nil
 }

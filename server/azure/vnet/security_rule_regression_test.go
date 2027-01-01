@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // Finding (BLOCKER): individual SecurityRule sub-resource CRUD
@@ -18,12 +20,12 @@ func TestSDKSecurityRuleSubResourceCRUD(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rules, err := armnetwork.NewSecurityRulesClient("sub-1", fakeCred{}, opts)
+	rules, err := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,12 +145,12 @@ func TestSDKSecurityRulePluralFormsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rules, err := armnetwork.NewSecurityRulesClient("sub-1", fakeCred{}, opts)
+	rules, err := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,12 +264,12 @@ func TestSDKSecurityRulePriorityValidation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rules, err := armnetwork.NewSecurityRulesClient("sub-1", fakeCred{}, opts)
+	rules, err := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,12 +352,12 @@ func TestSDKSecurityRuleReservedNameCollisionRejected(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rules, err := armnetwork.NewSecurityRulesClient("sub-1", fakeCred{}, opts)
+	rules, err := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,10 +396,10 @@ func TestSDKNSGSubnetAndNICAssociation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg-assoc", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),
@@ -476,10 +478,10 @@ func TestSDKEffectiveNetworkSecurityGroups(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	nicNSGP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg-nic-eff", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),

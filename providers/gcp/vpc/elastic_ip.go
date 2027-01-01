@@ -76,28 +76,35 @@ func (m *Mock) DescribeAddresses(
 func (m *Mock) AssociateAddress(
 	_ context.Context, allocationID string, in driver.AssociateAddressInput,
 ) (string, error) {
-	eip, ok := m.eips.Get(allocationID)
-	if !ok {
+	assocID := idgen.GCPID(
+		m.opts.ProjectID,
+		"addressAssociations",
+		idgen.GenerateID("assoc-"),
+	)
+
+	found, err := m.eips.Mutate(allocationID, func(p **eipData) error {
+		if (*p).AssociationID != "" {
+			return cerrors.Newf(
+				cerrors.FailedPrecondition,
+				"address %q is already associated", allocationID,
+			)
+		}
+
+		(*p).AssociationID = assocID
+		(*p).InstanceID = in.InstanceID
+
+		return nil
+	})
+	if !found {
 		return "", cerrors.Newf(
 			cerrors.NotFound,
 			"address %q not found", allocationID,
 		)
 	}
 
-	if eip.AssociationID != "" {
-		return "", cerrors.Newf(
-			cerrors.FailedPrecondition,
-			"address %q is already associated", allocationID,
-		)
+	if err != nil {
+		return "", err
 	}
-
-	assocID := idgen.GCPID(
-		m.opts.ProjectID,
-		"addressAssociations",
-		idgen.GenerateID("assoc-"),
-	)
-	eip.AssociationID = assocID
-	eip.InstanceID = in.InstanceID
 
 	return assocID, nil
 }
@@ -106,19 +113,36 @@ func (m *Mock) AssociateAddress(
 func (m *Mock) DisassociateAddress(
 	_ context.Context, associationID string,
 ) error {
-	for _, eip := range m.eips.All() {
-		if eip.AssociationID == associationID {
-			eip.AssociationID = ""
-			eip.InstanceID = ""
-
-			return nil
-		}
-	}
-
-	return cerrors.Newf(
+	notFound := cerrors.Newf(
 		cerrors.NotFound,
 		"association %q not found", associationID,
 	)
+
+	for id, eip := range m.eips.All() {
+		if eip.AssociationID != associationID {
+			continue
+		}
+
+		// Checked again under the store lock: another call may have ended the
+		// association meanwhile.
+		found, err := m.eips.Mutate(id, func(p **eipData) error {
+			if (*p).AssociationID != associationID {
+				return notFound
+			}
+
+			(*p).AssociationID = ""
+			(*p).InstanceID = ""
+
+			return nil
+		})
+		if !found {
+			return notFound
+		}
+
+		return err
+	}
+
+	return notFound
 }
 
 func toEIPInfo(eip *eipData) driver.ElasticIP {

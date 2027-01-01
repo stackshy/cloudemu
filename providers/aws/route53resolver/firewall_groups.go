@@ -14,19 +14,12 @@ const (
 	failOpenLocal    = "USE_LOCAL_RESOURCE_SETTING"
 
 	mutationProtectionDisabled = "DISABLED"
+	mutationProtectionEnabled  = "ENABLED"
 )
 
 func fwRuleGroupNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "firewall rule group %q not found", id)
 }
-
-func cloneFWRuleGroup(g *driver.FirewallRuleGroup) driver.FirewallRuleGroup { return *g }
-
-func cloneFWAssoc(a *driver.FirewallRuleGroupAssociation) driver.FirewallRuleGroupAssociation {
-	return *a
-}
-
-func cloneFWConfig(c *driver.FirewallConfig) driver.FirewallConfig { return *c }
 
 // ---- rule groups ----
 
@@ -38,7 +31,7 @@ func (m *Mock) CreateFirewallRuleGroup(
 
 	if prior, ok := m.idempotentID("fwrulegroup", creatorRequestID); ok {
 		if g, found := m.fwRuleGroups.Get(prior); found {
-			out := cloneFWRuleGroup(g)
+			out := *g.Clone()
 
 			return &out, nil
 		}
@@ -63,7 +56,7 @@ func (m *Mock) CreateFirewallRuleGroup(
 		m.tags.Set(g.ARN, copyTags(tags))
 	}
 
-	out := cloneFWRuleGroup(g)
+	out := *g.Clone()
 
 	return &out, nil
 }
@@ -77,7 +70,7 @@ func (m *Mock) GetFirewallRuleGroup(_ context.Context, id string) (*driver.Firew
 		return nil, fwRuleGroupNotFound(id)
 	}
 
-	out := cloneFWRuleGroup(g)
+	out := *g.Clone()
 
 	return &out, nil
 }
@@ -107,17 +100,17 @@ func (m *Mock) DeleteFirewallRuleGroup(_ context.Context, id string) (*driver.Fi
 	m.fwPolicies.Delete(g.ARN)
 	m.tags.Delete(g.ARN)
 
-	out := cloneFWRuleGroup(g)
+	out := *g.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
 }
 
-func (m *Mock) ListFirewallRuleGroups(_ context.Context) ([]driver.FirewallRuleGroup, error) {
+func (m *Mock) ListFirewallRuleGroups(_ context.Context, o driver.ListOptions) ([]driver.FirewallRuleGroup, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwRuleGroups.All(), cloneFWRuleGroup), nil
+	return listStore(m.fwRuleGroups, cloneFWRuleGroup, o, boundsDefault, nil)
 }
 
 func (m *Mock) PutFirewallRuleGroupPolicy(_ context.Context, arn, policy string) error {
@@ -183,7 +176,7 @@ func (m *Mock) AssociateFirewallRuleGroup(
 		m.tags.Set(a.ARN, copyTags(in.Tags))
 	}
 
-	out := cloneFWAssoc(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -199,10 +192,14 @@ func (m *Mock) DisassociateFirewallRuleGroup(
 		return nil, fwAssocNotFound(assocID)
 	}
 
+	if a.MutationProtection == mutationProtectionEnabled {
+		return nil, mutationProtected(assocID)
+	}
+
 	m.fwAssocs.Delete(assocID)
 	m.tags.Delete(a.ARN)
 
-	out := cloneFWAssoc(a)
+	out := *a.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
@@ -219,18 +216,18 @@ func (m *Mock) GetFirewallRuleGroupAssociation(
 		return nil, fwAssocNotFound(assocID)
 	}
 
-	out := cloneFWAssoc(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
 
 func (m *Mock) ListFirewallRuleGroupAssociations(
-	_ context.Context,
-) ([]driver.FirewallRuleGroupAssociation, error) {
+	_ context.Context, o driver.ListOptions,
+) ([]driver.FirewallRuleGroupAssociation, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwAssocs.All(), cloneFWAssoc), nil
+	return listStore(m.fwAssocs, cloneFWAssoc, o, boundsDefault, nil)
 }
 
 func (m *Mock) UpdateFirewallRuleGroupAssociation(
@@ -239,26 +236,39 @@ func (m *Mock) UpdateFirewallRuleGroupAssociation(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	a, ok := m.fwAssocs.Get(in.ID)
-	if !ok {
+	var out driver.FirewallRuleGroupAssociation
+
+	found, err := m.fwAssocs.Mutate(in.ID, func(p **driver.FirewallRuleGroupAssociation) error {
+		a := *p
+		if err := checkAssocMutable(a, in); err != nil {
+			return err
+		}
+
+		if in.Name != nil {
+			a.Name = *in.Name
+		}
+
+		if in.Priority != nil {
+			a.Priority = *in.Priority
+		}
+
+		if in.MutationProtection != nil {
+			a.MutationProtection = *in.MutationProtection
+		}
+
+		a.ModifiedAt = m.now()
+		out = *a.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, fwAssocNotFound(in.ID)
 	}
 
-	if in.Name != nil {
-		a.Name = *in.Name
+	if err != nil {
+		return nil, err
 	}
 
-	if in.Priority != nil {
-		a.Priority = *in.Priority
-	}
-
-	if in.MutationProtection != nil {
-		a.MutationProtection = *in.MutationProtection
-	}
-
-	a.ModifiedAt = m.now()
-
-	out := cloneFWAssoc(a)
 	out.Status = fwStatusUpdating
 
 	return &out, nil
@@ -293,7 +303,7 @@ func (m *Mock) GetFirewallConfig(_ context.Context, resourceID string) (*driver.
 	defer m.mu.Unlock()
 
 	if c, ok := m.fwConfigs.Get(resourceID); ok {
-		out := cloneFWConfig(c)
+		out := *c.Clone()
 
 		return &out, nil
 	}
@@ -312,10 +322,16 @@ func (m *Mock) UpdateFirewallConfig(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	c := m.firewallConfigFor(resourceID)
-	c.FirewallFailOpen = failOpenValue(failOpen)
+	m.firewallConfigFor(resourceID)
 
-	out := cloneFWConfig(c)
+	var out driver.FirewallConfig
+
+	_, _ = m.fwConfigs.Mutate(resourceID, func(p **driver.FirewallConfig) error {
+		(*p).FirewallFailOpen = failOpenValue(failOpen)
+		out = *(*p).Clone()
+
+		return nil
+	})
 
 	return &out, nil
 }
@@ -332,13 +348,34 @@ func failOpenValue(v string) string {
 	}
 }
 
-func (m *Mock) ListFirewallConfigs(_ context.Context) ([]driver.FirewallConfig, error) {
+func (m *Mock) ListFirewallConfigs(_ context.Context, o driver.ListOptions) ([]driver.FirewallConfig, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwConfigs.All(), cloneFWConfig), nil
+	return listStore(m.fwConfigs, cloneFWConfig, o, boundsFirewallConfig, nil)
 }
 
-func (*Mock) ListFirewallRuleTypes(_ context.Context) ([]driver.FirewallRuleType, error) {
-	return []driver.FirewallRuleType{}, nil
+func (*Mock) ListFirewallRuleTypes(_ context.Context, o driver.ListOptions) ([]driver.FirewallRuleType, string, error) {
+	kept, err := applyFilters(firewallRuleTypeCatalog(), o.Filters, ruleTypeFilters)
+	if err != nil {
+		return nil, "", err
+	}
+
+	for _, f := range o.Filters {
+		for _, v := range f.Values {
+			if !validRuleTypeVariant(v) {
+				return nil, "", errors.Newf(errors.InvalidArgument, "RuleType %q is not a supported rule type", v)
+			}
+		}
+	}
+
+	return paginate(kept, o, boundsDefault)
 }
+
+func cloneFWAssoc(x *driver.FirewallRuleGroupAssociation) driver.FirewallRuleGroupAssociation {
+	return *x.Clone()
+}
+
+func cloneFWConfig(x *driver.FirewallConfig) driver.FirewallConfig { return *x.Clone() }
+
+func cloneFWRuleGroup(x *driver.FirewallRuleGroup) driver.FirewallRuleGroup { return *x.Clone() }

@@ -30,7 +30,7 @@ var (
 )
 
 func apiDestinationMethods() []string {
-	return []string{httpPOST, httpGET, "HEAD", "OPTIONS", httpPUT, "PATCH", "DELETE"}
+	return []string{httpPOST, httpGET, httpHEAD, "OPTIONS", httpPUT, "PATCH", "DELETE"}
 }
 
 func errDestinationNotExist(name string) error {
@@ -137,7 +137,7 @@ func (m *Mock) CreateAPIDestination(_ context.Context, cfg *driver.APIDestinatio
 	now := m.opts.Clock.Now().UTC()
 	d := driver.APIDestination{
 		Name:                         cfg.Name,
-		ARN:                          idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "api-destination/"+cfg.Name+"/"+idgen.UUID()),
+		ARN:                          idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "api-destination/"+cfg.Name+"/"+idgen.UUID()),
 		Description:                  cfg.Description,
 		ConnectionARN:                cfg.ConnectionARN,
 		InvocationEndpoint:           cfg.InvocationEndpoint,

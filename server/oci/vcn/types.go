@@ -2,9 +2,9 @@ package vcn
 
 // OCI Core Networking REST shapes.
 
-// definedTags is OCI's namespaced tag map. CloudEmu does not model tag
-// namespaces, so it is echoed back empty.
-type definedTags map[string]map[string]any
+// definedTags is OCI's namespaced tag map. A VCN keeps its tags;
+// the other resources answer with none.
+type definedTags map[string]map[string]string
 
 // resourceRequest carries the fields every Core Networking create and update
 // body shares.
@@ -27,7 +27,7 @@ type vcnRequest struct {
 	DNSLabel   string   `json:"dnsLabel,omitempty"`
 }
 
-// vcnCIDRRequest is the body of the addVcnCidr and removeVcnCidr actions.
+// vcnCIDRRequest is the body of the addCidr and removeCidr actions.
 type vcnCIDRRequest struct {
 	CIDRBlock string `json:"cidrBlock"`
 }
@@ -326,6 +326,12 @@ type vnicResponse struct {
 	NSGIDs              []string `json:"nsgIds"`
 	LifecycleState      string   `json:"lifecycleState"`
 	TimeCreated         string   `json:"timeCreated,omitempty"`
+}
+
+// nsgVNICResponse is one entry of an NSG's vnics listing, which names the VNIC
+// rather than repeating it.
+type nsgVNICResponse struct {
+	VNICID string `json:"vnicId"`
 }
 
 type privateIPRequest struct {

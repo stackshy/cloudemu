@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -190,4 +192,60 @@ func TestCreateLaunchTemplateDuplicateIsAlreadyExists(t *testing.T) {
 	})
 	assertError(t, err, true)
 	assertTrue(t, cerrors.IsAlreadyExists(err), "duplicate name is AlreadyExists")
+}
+
+// TestLaunchTemplateByID: a template is found by its id, and an id or a name
+// no template has is refused with the EC2 error of its own.
+func TestLaunchTemplateByID(t *testing.T) {
+	m := newTestMock()
+
+	tmpl, err := m.CreateLaunchTemplate(t.Context(), driver.LaunchTemplateConfig{Name: "web"})
+	requireNoError(t, err)
+
+	got, err := m.LaunchTemplateByID(t.Context(), tmpl.ID)
+	requireNoError(t, err)
+	assertEqual(t, "web", got.Name)
+
+	_, err = m.LaunchTemplateByID(t.Context(), "lt-0123456789abcdef0")
+	assertEqual(t, "InvalidLaunchTemplateId.NotFound", cerrors.ReasonOf(err))
+
+	_, err = m.GetLaunchTemplate(t.Context(), "none")
+	assertEqual(t, "InvalidLaunchTemplateName.NotFoundException", cerrors.ReasonOf(err))
+}
+
+// TestLaunchTemplateTagSpecificationsSurviveSnapshot: the tags of every type
+// of resource are there after a restore, and a new version inherits them.
+func TestLaunchTemplateTagSpecificationsSurviveSnapshot(t *testing.T) {
+	ctx := t.Context()
+	m, restored := newTestMock(), newTestMock()
+
+	_, err := m.CreateLaunchTemplate(ctx, driver.LaunchTemplateConfig{Name: "web", InstanceConfig: driver.InstanceConfig{
+		Tags: map[string]string{"a": "instance"},
+		TagSpecifications: []driver.TagSpecification{
+			{ResourceType: "volume", Tags: map[string]string{"a": "volume"}},
+			{ResourceType: "instance", Tags: map[string]string{"a": "instance"}},
+		},
+	}})
+	requireNoError(t, err)
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+	requireNoError(t, restored.Restore(ctx, data))
+
+	v2, err := restored.CreateLaunchTemplateVersion(ctx, driver.CreateLaunchTemplateVersionInput{
+		Name: "web", SourceVersion: "1", InstanceConfig: driver.InstanceConfig{ImageID: "ami-2"},
+	})
+	requireNoError(t, err)
+
+	specs := v2.InstanceConfig.TagSpecifications
+	assertEqual(t, 2, len(specs))
+	assertEqual(t, "volume", specs[0].ResourceType)
+
+	_, err = restored.RunInstances(ctx, v2.InstanceConfig, 1)
+	requireNoError(t, err)
+
+	volumes, err := restored.DescribeVolumes(ctx, nil)
+	requireNoError(t, err)
+	assertEqual(t, 1, len(volumes))
+	assertEqual(t, "volume", volumes[0].Tags["a"])
 }

@@ -10,6 +10,14 @@ func (m *Mock) PutPermissionPolicy(_ context.Context, resourceARN, policy string
 		return invalidParameter("ResourceArn and Policy are required")
 	}
 
+	if err := m.validateRuleGroupARN(resourceARN); err != nil {
+		return err
+	}
+
+	if err := validatePermissionPolicy(policy); err != nil {
+		return err
+	}
+
 	if _, ok := m.ruleGroupByARN(resourceARN); !ok {
 		return nonexistent("rule group %q not found", resourceARN)
 	}
@@ -24,6 +32,10 @@ func (m *Mock) PutPermissionPolicy(_ context.Context, resourceARN, policy string
 
 // GetPermissionPolicy returns the policy stored for a rule-group ARN.
 func (m *Mock) GetPermissionPolicy(_ context.Context, resourceARN string) (string, error) {
+	if err := m.validateRuleGroupARN(resourceARN); err != nil {
+		return "", err
+	}
+
 	m.policyMu.RLock()
 	defer m.policyMu.RUnlock()
 
@@ -37,6 +49,10 @@ func (m *Mock) GetPermissionPolicy(_ context.Context, resourceARN string) (strin
 
 // DeletePermissionPolicy removes the policy stored for a rule-group ARN.
 func (m *Mock) DeletePermissionPolicy(_ context.Context, resourceARN string) error {
+	if err := m.validateRuleGroupARN(resourceARN); err != nil {
+		return err
+	}
+
 	m.policyMu.Lock()
 	defer m.policyMu.Unlock()
 
@@ -52,9 +68,7 @@ func (m *Mock) DeletePermissionPolicy(_ context.Context, resourceARN string) err
 // ruleGroupByARN finds a stored rule group by its ARN.
 func (m *Mock) ruleGroupByARN(arn string) (*ruleGroupData, bool) {
 	for _, gd := range m.ruleGrps.All() {
-		gd.mu.RLock()
 		match := gd.grp.ARN == arn
-		gd.mu.RUnlock()
 
 		if match {
 			return gd, true

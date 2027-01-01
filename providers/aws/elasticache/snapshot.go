@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -19,16 +18,16 @@ func (m *Mock) snapshotARN(region, name string) string {
 // with SnapshotAlreadyExistsFault; the identity of the source (engine, node
 // type, version, port, node count) is copied into the snapshot so a restore can
 // recreate a like-for-like cluster.
-func (m *Mock) CreateSnapshot(ctx context.Context, cfg cachedriver.SnapshotConfig) (*cachedriver.Snapshot, error) {
+func (m *Mock) CreateSnapshot(_ context.Context, cfg cachedriver.SnapshotConfig) (*cachedriver.Snapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.createSnapshotLocked(ctx, cfg)
+	return m.createSnapshotLocked(cfg)
 }
 
 // createSnapshotLocked is CreateSnapshot for a caller that already holds mu,
 // such as DeleteReplicationGroup taking a final snapshot.
-func (m *Mock) createSnapshotLocked(ctx context.Context, cfg cachedriver.SnapshotConfig) (*cachedriver.Snapshot, error) {
+func (m *Mock) createSnapshotLocked(cfg cachedriver.SnapshotConfig) (*cachedriver.Snapshot, error) {
 	name := strings.ToLower(cfg.SnapshotName)
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "SnapshotName is required")
@@ -39,9 +38,9 @@ func (m *Mock) createSnapshotLocked(ctx context.Context, cfg cachedriver.Snapsho
 	}
 
 	// A snapshot is a child of the cluster or replication group it backs up, so
-	// it inherits that source's region. The request region is only a fallback for
+	// it inherits that source's region. The provider's region is only a fallback for
 	// the (AWS-invalid) case where no source is given.
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	snap := cachedriver.Snapshot{
 		Name:          name,
 		Status:        statusAvailable,
@@ -58,6 +57,7 @@ func (m *Mock) createSnapshotLocked(ctx context.Context, cfg cachedriver.Snapsho
 
 	m.snapshots.Set(name, snap)
 	m.seedTags(snap.ARN, cfg.Tags)
+	m.recordSnapshot(&snap)
 
 	return &snap, nil
 }
@@ -65,7 +65,7 @@ func (m *Mock) createSnapshotLocked(ctx context.Context, cfg cachedriver.Snapsho
 // fillSnapshotSource resolves the snapshot's source cluster or replication group
 // and copies its identity onto snap, including stamping the snapshot's ARN with
 // the source's region (from its stored ARN) so the child inherits the parent's
-// region rather than the request's. fallbackRegion is used only if the source's
+// region. fallbackRegion is used only if the source's
 // stored ARN is malformed.
 func (m *Mock) fillSnapshotSource(cfg cachedriver.SnapshotConfig, snap *cachedriver.Snapshot, fallbackRegion string) error {
 	switch {
@@ -99,7 +99,7 @@ func (m *Mock) fillSnapshotSource(cfg cachedriver.SnapshotConfig, snap *cachedri
 		snap.Engine = rg.Engine
 		snap.EngineVersion = rg.EngineVersion
 		snap.NodeType = rg.NodeType
-		snap.ParameterGroupName = DefaultParameterGroupName(rg.Engine, rg.EngineVersion)
+		snap.ParameterGroupName = cachedriver.DefaultParameterGroupName(rg.Engine, rg.EngineVersion)
 
 		if rg.ParameterGroupName != "" {
 			snap.ParameterGroupName = rg.ParameterGroupName
@@ -119,12 +119,12 @@ func (m *Mock) fillSnapshotSource(cfg cachedriver.SnapshotConfig, snap *cachedri
 // running on a cache.t1.micro node with SnapshotFeatureNotSupportedFault.
 func checkSnapshotSupported(engine, nodeType string) error {
 	if engine == engineMemcached {
-		return newFault(cerrors.FailedPrecondition, FaultSnapshotFeatureNotSupported,
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultSnapshotFeatureNotSupported,
 			"snapshots are not supported for Memcached clusters")
 	}
 
 	if nodeType == "cache.t1.micro" {
-		return newFault(cerrors.FailedPrecondition, FaultSnapshotFeatureNotSupported,
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultSnapshotFeatureNotSupported,
 			"snapshots are not supported for cache.t1.micro nodes")
 	}
 
@@ -138,7 +138,7 @@ func clusterParameterGroup(info *cachedriver.CacheInfo) string {
 		return info.ParameterGroupName
 	}
 
-	return DefaultParameterGroupName(info.Engine, info.EngineVersion)
+	return cachedriver.DefaultParameterGroupName(info.Engine, info.EngineVersion)
 }
 
 // CopySnapshot deep-copies an existing snapshot to a new name. Real ElastiCache
@@ -147,7 +147,7 @@ func clusterParameterGroup(info *cachedriver.CacheInfo) string {
 // independent record: the driver.Snapshot value is copied by value (it holds no
 // slice/map fields), stamped with a fresh name/ARN/create-time and Source
 // "copied", so later mutation of either snapshot cannot corrupt the other.
-func (m *Mock) CopySnapshot(ctx context.Context, cfg cachedriver.CopySnapshotConfig) (*cachedriver.Snapshot, error) {
+func (m *Mock) CopySnapshot(_ context.Context, cfg cachedriver.CopySnapshotConfig) (*cachedriver.Snapshot, error) {
 	source := strings.ToLower(cfg.SourceSnapshotName)
 	target := strings.ToLower(cfg.TargetSnapshotName)
 
@@ -163,7 +163,7 @@ func (m *Mock) CopySnapshot(ctx context.Context, cfg cachedriver.CopySnapshotCon
 		return nil, snapshotNotFound(source)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	dst := src
 	dst.Name = target

@@ -12,6 +12,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // presignWith presigns GET /bucket/key at signingTime. expires is the raw
@@ -67,8 +68,8 @@ func TestVerifyPresignedExpiresParameter(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, aerr := Verify(presignWith(t, tc.value, tc.omit, signingTime), nil, lookupOK(testSecret), clock)
-			if aerr == nil || aerr.Code != "AuthorizationQueryParametersError" || aerr.HTTPStatus != http.StatusBadRequest ||
-				!strings.Contains(aerr.Message, tc.wantMsg) {
+			if aerr == nil || cerrors.ReasonOf(aerr) != "AuthorizationQueryParametersError" ||
+				!strings.Contains(cerrors.Message(aerr), tc.wantMsg) {
 				t.Fatalf("got %v, want 400 AuthorizationQueryParametersError containing %q", aerr, tc.wantMsg)
 			}
 		})
@@ -82,7 +83,7 @@ func TestVerifyPresignedExpiresParameter(t *testing.T) {
 
 	week := config.NewFakeClock(signingTime.Add(604800*time.Second + time.Second))
 	if _, aerr := Verify(presignWith(t, "604800", false, signingTime), nil, lookupOK(testSecret), week); aerr == nil ||
-		aerr.Message != "Request has expired" {
+		cerrors.Message(aerr) != "Request has expired" {
 		t.Fatalf("a URL past X-Amz-Date+X-Amz-Expires: got %v, want Request has expired", aerr)
 	}
 }
@@ -94,10 +95,10 @@ func TestVerifyRejectsUnsignedAmzHeaders(t *testing.T) {
 	signingTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	clock := config.NewFakeClock(signingTime)
 
-	wantUnsigned := func(t *testing.T, aerr *AuthError) {
+	wantUnsigned := func(t *testing.T, aerr error) {
 		t.Helper()
 
-		if aerr == nil || aerr.Code != "AccessDenied" || aerr.Message != "There were headers present in the request which were not signed" {
+		if aerr == nil || cerrors.GetCode(aerr) != cerrors.PermissionDenied || cerrors.Message(aerr) != "There were headers present in the request which were not signed" {
 			t.Fatalf("got %v, want AccessDenied for unsigned headers", aerr)
 		}
 	}
@@ -148,4 +149,46 @@ func TestVerifyRejectsUnsignedAmzHeaders(t *testing.T) {
 			t.Fatalf("non-S3 request with an unsigned x-amz header rejected: %v", aerr)
 		}
 	})
+}
+
+// Only S3 presigns with UNSIGNED-PAYLOAD; every other service signs the hash
+// of the body, so another body does not verify.
+func TestVerifyPresignedPayloadHash(t *testing.T) {
+	signingTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	creds := aws.Credentials{AccessKeyID: testAKID, SecretAccessKey: testSecret}
+	hash := func(body string) string {
+		sum := sha256.Sum256([]byte(body))
+
+		return hex.EncodeToString(sum[:])
+	}
+
+	for _, tc := range []struct {
+		service, payloadHash, body string
+		ok                         bool
+	}{
+		{"execute-api", hash(""), "", true},
+		{"execute-api", hash("a"), "a", true},
+		{"execute-api", hash("a"), "b", false},
+		{"execute-api", "UNSIGNED-PAYLOAD", "", false},
+		{"s3", "UNSIGNED-PAYLOAD", "b", true},
+	} {
+		req, err := http.NewRequest(http.MethodPost, "http://example.local/prod/pets?X-Amz-Expires=60", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		uri, _, err := v4.NewSigner().PresignHTTP(req.Context(), creds, req, tc.payloadHash, tc.service, "us-east-1", signingTime)
+		if err != nil {
+			t.Fatalf("presign: %v", err)
+		}
+
+		if req, err = http.NewRequest(http.MethodPost, uri, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		_, aerr := Verify(req, []byte(tc.body), lookupOK(testSecret), config.NewFakeClock(signingTime))
+		if (aerr == nil) != tc.ok {
+			t.Errorf("%s, body %q signed as %s: %v, want ok %v", tc.service, tc.body, tc.payloadHash, aerr, tc.ok)
+		}
+	}
 }

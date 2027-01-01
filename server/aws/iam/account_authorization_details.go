@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -128,19 +129,28 @@ type gaadFilter struct {
 	awsPolicies   bool
 }
 
-// parseGAADFilter maps Filter.member.N values to the selected entity kinds. It
-// returns the first unrecognized value (if any) so the caller can answer with a
-// ValidationError, matching real IAM which rejects an out-of-enum filter.
-func parseGAADFilter(form url.Values) (gaadFilter, string) {
+// gaadKinds returns the Filter.member.N values.
+func gaadKinds(form url.Values) []string {
 	indices := awsquery.CollectIndices(form, "Filter.member")
-	if len(indices) == 0 {
-		return gaadFilter{users: true, groups: true, roles: true, localPolicies: true, awsPolicies: true}, ""
+	kinds := make([]string, 0, len(indices))
+
+	for _, n := range indices {
+		kinds = append(kinds, form.Get("Filter.member."+strconv.Itoa(n)))
+	}
+
+	return kinds
+}
+
+// parseGAADFilter maps the values to the selected entity kinds.
+func parseGAADFilter(kinds []string) gaadFilter {
+	if len(kinds) == 0 {
+		return gaadFilter{users: true, groups: true, roles: true, localPolicies: true, awsPolicies: true}
 	}
 
 	var f gaadFilter
 
-	for _, n := range indices {
-		switch v := form.Get("Filter.member." + strconv.Itoa(n)); v {
+	for _, k := range kinds {
+		switch k {
 		case "User":
 			f.users = true
 		case "Group":
@@ -151,26 +161,29 @@ func parseGAADFilter(form url.Values) (gaadFilter, string) {
 			f.localPolicies = true
 		case "AWSManagedPolicy":
 			f.awsPolicies = true
-		default:
-			return f, v
 		}
 	}
 
-	return f, ""
+	return f
 }
 
 func (h *Handler) getAccountAuthorizationDetails(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	filter, invalid := parseGAADFilter(r.Form)
-	if invalid != "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError",
-			"Value '"+invalid+"' at 'filter' failed to satisfy constraint: "+
-				"Member must satisfy enum value set: "+
-				"[User, Role, Group, LocalManagedPolicy, AWSManagedPolicy]")
+	kinds := gaadKinds(r.Form)
 
+	checks, ok := h.iam.(iamdriver.PolicyChecks)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "account authorization details not supported"))
 		return
 	}
+
+	if err := checks.CheckAuthorizationDetailsFilter(ctx, kinds); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	filter := parseGAADFilter(kinds)
 
 	var users []userDetailXML
 	if filter.users {

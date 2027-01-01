@@ -1,5 +1,7 @@
 package bastion
 
+import "encoding/json"
+
 // Azure ARM JSON wire structures for Microsoft.Network/bastionHosts. Only the
 // subset needed to model the shell (location, zones, tags, top-level sku) plus
 // the explicitly-modeled properties (dnsName, scaleUnits, the six feature
@@ -27,9 +29,6 @@ const (
 
 	// skuStandard is the sku echoed when a request omits it (Azure's default).
 	skuStandard = "Standard"
-
-	// defaultScaleUnits is the scale-unit count echoed when scaleUnits is unset.
-	defaultScaleUnits = 2
 
 	defaultLocation = "eastus"
 
@@ -87,6 +86,17 @@ type bastionHostJSON struct {
 	Tags       map[string]string `json:"tags,omitempty"`
 	SKU        *skuJSON          `json:"sku,omitempty"`
 	Properties map[string]any    `json:"properties,omitempty"`
+}
+
+// bastionHostRequest is the PUT request body. Keeping Properties as raw JSON
+// per key lets decodeScaleUnits validate the integer wire shape with
+// encoding/json instead of silently truncating float64 values.
+type bastionHostRequest struct {
+	Location   string                     `json:"location,omitempty"`
+	Zones      []string                   `json:"zones,omitempty"`
+	Tags       map[string]string          `json:"tags,omitempty"`
+	SKU        *skuJSON                   `json:"sku,omitempty"`
+	Properties map[string]json.RawMessage `json:"properties,omitempty"`
 }
 
 // bastionListResult is the ARM list envelope for bastionHosts.

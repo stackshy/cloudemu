@@ -2,7 +2,6 @@ package secretmanager
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -29,7 +28,7 @@ func TestVersionLifecycleStateMachine(t *testing.T) {
 	assert.Nil(t, dis.Value, "lifecycle response carries metadata only")
 
 	_, err = m.GetSecretValue(ctx, info.Name, v1)
-	require.NoError(t, err, "GetSecretValue does not itself gate on state")
+	require.True(t, cerrors.IsFailedPrecondition(err), "a disabled version cannot be accessed: %v", err)
 
 	en, err := m.EnableSecretVersion(ctx, info.Name, v1, "")
 	require.NoError(t, err)
@@ -41,9 +40,12 @@ func TestVersionLifecycleStateMachine(t *testing.T) {
 	assert.NotEmpty(t, des.DestroyTime)
 
 	// The payload is wiped in the store, not just the response.
-	got, err := m.GetSecretValue(ctx, info.Name, v1)
+	_, err = m.GetSecretValue(ctx, info.Name, v1)
+	require.True(t, cerrors.IsFailedPrecondition(err), "a destroyed version cannot be accessed: %v", err)
+
+	got, err := m.GetSecretVersion(ctx, info.Name, v1)
 	require.NoError(t, err)
-	assert.Empty(t, got.Value)
+	assert.Equal(t, driver.VersionDestroyed, got.State)
 }
 
 func TestVersionLifecycleDestroyedIsTerminal(t *testing.T) {
@@ -103,8 +105,7 @@ func TestVersionLifecycleEtagPrecondition(t *testing.T) {
 	_, err = m.DisableSecretVersion(ctx, info.Name, v1.VersionID, "stale-etag")
 	require.Error(t, err)
 
-	var preErr *driver.GCPSecretPreconditionError
-	require.True(t, errors.As(err, &preErr), "want a *GCPSecretPreconditionError, got %T", err)
+	assert.Equal(t, driver.GCPReasonEtagMismatch, cerrors.ReasonOf(err))
 
 	// The mismatched call must not have applied the transition.
 	unchanged, err := m.ListSecretVersions(ctx, info.Name)
@@ -158,8 +159,7 @@ func TestPatchSecretEtagPrecondition(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	var preErr *driver.GCPSecretPreconditionError
-	require.True(t, errors.As(err, &preErr), "want a *GCPSecretPreconditionError, got %T", err)
+	assert.Equal(t, driver.GCPReasonEtagMismatch, cerrors.ReasonOf(err))
 
 	// The mismatched call must not have applied the patch.
 	unchanged, err := m.GetSecret(ctx, info.Name)

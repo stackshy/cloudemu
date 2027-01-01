@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -67,6 +68,8 @@ type TopicConfig struct {
 	// Region is the geographic location the resource is created in (Azure
 	// location). Empty for AWS and unscoped portable callers.
 	Region string
+	// DefinedTags are the namespaced tags of an OCI topic.
+	DefinedTags map[string]map[string]string
 }
 
 // TopicInfo describes a notification topic.
@@ -95,6 +98,10 @@ type TopicInfo struct {
 	// enforced.
 	FifoTopic                 bool
 	ContentBasedDeduplication bool
+
+	// DataProtectionPolicy is the JSON data protection policy stored by AWS SNS
+	// PutDataProtectionPolicy; empty when none is set.
+	DataProtectionPolicy string
 
 	// SignatureVersion, TracingConfig, ArchivePolicy, and the delivery-status
 	// feedback family mirror the TopicConfig fields of the same name; see
@@ -191,6 +198,8 @@ type PublishOutput struct {
 }
 
 // Notification is the interface that notification provider implementations must satisfy.
+//
+//cloudemu:primary
 type Notification interface {
 	CreateTopic(ctx context.Context, config TopicConfig) (*TopicInfo, error)
 
@@ -234,6 +243,8 @@ type AzureRegistration struct {
 	Handle         string   // PNS handle / device token
 	Tags           []string // registration tags
 	Body           string   // raw <RegistrationDescription> inner XML
+	// Updated is when the registration was last written, on the provider clock.
+	Updated time.Time
 }
 
 // AzureNotificationHubs is the Azure-only Notification Hubs surface: namespace
@@ -243,6 +254,13 @@ type AzureRegistration struct {
 // topic keys (namespace name, or "{namespace}/{hub}"). A provider opts in by
 // implementing it; the wire handler reaches it via type assertion.
 type AzureNotificationHubs interface {
+	// GetTopicInScope returns the namespace or hub named name when it lives in
+	// filter, or Azure's ResourceNotFound.
+	GetTopicInScope(ctx context.Context, name string, filter scope.Scope) (*TopicInfo, error)
+	// CheckParent refuses a request for something below the namespace or hub
+	// named name when that is not in filter.
+	CheckParent(ctx context.Context, name string, filter scope.Scope) error
+
 	SetNamespaceMeta(ctx context.Context, namespace string, meta AzureNamespaceMeta) error
 	GetNamespaceMeta(ctx context.Context, namespace string) (AzureNamespaceMeta, error)
 

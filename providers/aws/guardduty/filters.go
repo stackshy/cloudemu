@@ -28,6 +28,12 @@ func filterAction(action string) string {
 	return action
 }
 
+// validFilterAction reports whether a is one of GuardDuty's modeled FilterAction
+// enum values.
+func validFilterAction(a string) bool {
+	return a == driver.FilterActionNoop || a == driver.FilterActionArchive
+}
+
 // CreateFilter creates a saved-finding filter under a detector, keyed by its
 // (unique) name. CreateFilter models only BadRequestException, so a duplicate
 // name is rejected with that (not ConflictException). The detector's lock is
@@ -45,32 +51,40 @@ func (m *Mock) CreateFilter(_ context.Context, in driver.CreateFilterInput) (nam
 		return "", badRequest("findingCriteria is required")
 	}
 
+	action := filterAction(in.Action)
+	if !validFilterAction(action) {
+		return "", badRequest("action %q is invalid", action)
+	}
+
 	dd, err := m.getDetector(in.DetectorID)
 	if err != nil {
 		return "", err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	err = m.editDetector(dd, func(dd *detectorData) error {
+		if _, exists := dd.filters[in.Name]; exists {
+			return badRequest("A filter with the name %s already exists", in.Name)
+		}
 
-	if _, exists := dd.filters[in.Name]; exists {
-		return "", badRequest("A filter with the name %s already exists", in.Name)
-	}
+		now := m.now()
 
-	now := m.now()
+		dd.filters[in.Name] = driver.Filter{
+			Name:            in.Name,
+			Action:          action,
+			Description:     in.Description,
+			Rank:            in.Rank,
+			FindingCriteria: copyRaw(in.FindingCriteria),
+			Tags:            copyTags(in.Tags),
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		}
 
-	dd.filters[in.Name] = driver.Filter{
-		Name:            in.Name,
-		Action:          filterAction(in.Action),
-		Description:     in.Description,
-		Rank:            in.Rank,
-		FindingCriteria: copyRaw(in.FindingCriteria),
-		Tags:            copyTags(in.Tags),
-		CreatedAt:       now,
-		UpdatedAt:       now,
-	}
+		name = in.Name
 
-	return in.Name, nil
+		return nil
+	})
+
+	return name, err
 }
 
 // GetFilter returns a deep copy of a stored filter.
@@ -79,9 +93,6 @@ func (m *Mock) GetFilter(_ context.Context, detectorID, filterName string) (*dri
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	f, ok := dd.filters[filterName]
 	if !ok {
@@ -98,39 +109,46 @@ func (m *Mock) GetFilter(_ context.Context, detectorID, filterName string) (*dri
 //
 //nolint:gocritic // hugeParam: signature is fixed by the driver.GuardDuty interface (by-value input).
 func (m *Mock) UpdateFilter(_ context.Context, in driver.UpdateFilterInput) (name string, err error) {
+	if in.Action != nil && !validFilterAction(*in.Action) {
+		return "", badRequest("action %q is invalid", *in.Action)
+	}
+
 	dd, err := m.getDetector(in.DetectorID)
 	if err != nil {
 		return "", err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	err = m.editDetector(dd, func(dd *detectorData) error {
+		f, ok := dd.filters[in.FilterName]
+		if !ok {
+			return badRequest("The request is rejected because the input filterName is not found: %s", in.FilterName)
+		}
 
-	f, ok := dd.filters[in.FilterName]
-	if !ok {
-		return "", badRequest("The request is rejected because the input filterName is not found: %s", in.FilterName)
-	}
+		if in.Action != nil {
+			f.Action = *in.Action
+		}
 
-	if in.Action != nil {
-		f.Action = *in.Action
-	}
+		if in.Description != nil {
+			f.Description = *in.Description
+		}
 
-	if in.Description != nil {
-		f.Description = *in.Description
-	}
+		if in.Rank != nil {
+			f.Rank = *in.Rank
+		}
 
-	if in.Rank != nil {
-		f.Rank = *in.Rank
-	}
+		if in.FindingCriteria != nil {
+			f.FindingCriteria = copyRaw(in.FindingCriteria)
+		}
 
-	if in.FindingCriteria != nil {
-		f.FindingCriteria = copyRaw(in.FindingCriteria)
-	}
+		f.UpdatedAt = m.now()
+		dd.filters[in.FilterName] = f
 
-	f.UpdatedAt = m.now()
-	dd.filters[in.FilterName] = f
+		name = in.FilterName
 
-	return in.FilterName, nil
+		return nil
+	})
+
+	return name, err
 }
 
 // DeleteFilter removes a filter from its detector.
@@ -140,16 +158,15 @@ func (m *Mock) DeleteFilter(_ context.Context, detectorID, filterName string) er
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	return m.editDetector(dd, func(dd *detectorData) error {
+		if _, ok := dd.filters[filterName]; !ok {
+			return badRequest("The request is rejected because the input filterName is not found: %s", filterName)
+		}
 
-	if _, ok := dd.filters[filterName]; !ok {
-		return badRequest("The request is rejected because the input filterName is not found: %s", filterName)
-	}
+		delete(dd.filters, filterName)
 
-	delete(dd.filters, filterName)
-
-	return nil
+		return nil
+	})
 }
 
 // ListFilters lists a detector's filter names, sorted for deterministic output.

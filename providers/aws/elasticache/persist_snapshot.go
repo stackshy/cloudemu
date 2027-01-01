@@ -3,10 +3,13 @@ package elasticache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -26,6 +29,11 @@ type persistSnapshot struct {
 	ReplicationGroups json.RawMessage               `json:"replicationGroups,omitempty"`
 	ParameterGroups   json.RawMessage               `json:"parameterGroups,omitempty"`
 	Snapshots         json.RawMessage               `json:"snapshots,omitempty"`
+	Users             json.RawMessage               `json:"users,omitempty"`
+	UserGroups        json.RawMessage               `json:"userGroups,omitempty"`
+	Serverless        json.RawMessage               `json:"serverless,omitempty"`
+	ServerlessSnaps   json.RawMessage               `json:"serverlessSnapshots,omitempty"`
+	Events            []cachedriver.Event           `json:"events,omitempty"`
 	TagsByARN         map[string]map[string]string  `json:"tagsByArn,omitempty"`
 }
 
@@ -37,14 +45,14 @@ type cacheDataSnapshot struct {
 	Items json.RawMessage       `json:"items,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Cache entry values
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Cache entry values
 // are the payload and are always captured.
 //
 // It holds mu for the whole capture (including the marshal, since the tag map
 // is captured by reference), so it never sees a half-applied create or delete.
 // A cluster or replication group whose real engine is still being provisioned
 // or torn down is not part of the captured state.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -61,8 +69,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Caches = caches
 
 	snap.TagsByARN = m.tagsByARN
+	snap.Events = m.events
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotCaches() (map[string]*cacheDataSnapshot, error) {
@@ -93,6 +102,10 @@ func (m *Mock) snapshotStores(snap *persistSnapshot) error {
 		{&snap.ReplicationGroups, m.replicationGroups.Snapshot},
 		{&snap.ParameterGroups, m.parameterGroups.Snapshot},
 		{&snap.Snapshots, m.snapshots.Snapshot},
+		{&snap.Users, m.users.Snapshot},
+		{&snap.UserGroups, m.userGroups.Snapshot},
+		{&snap.Serverless, m.serverless.Snapshot},
+		{&snap.ServerlessSnaps, m.serverlessSnaps.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -109,9 +122,9 @@ func (m *Mock) snapshotStores(snap *persistSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every cluster,
 // replication group, snapshot and cache entry key is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap persistSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("elasticache: parse snapshot: %w", err)
 	}
 
@@ -119,6 +132,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	// against in-flight creates and deletes.
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	m.clearStores()
 
 	if err := m.restoreStores(&snap); err != nil {
 		return err
@@ -128,11 +143,38 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	if snap.TagsByARN != nil {
-		m.tagsByARN = snap.TagsByARN
+	m.ensureDefaultUser()
+
+	m.tagsByARN = snap.TagsByARN
+	if m.tagsByARN == nil {
+		m.tagsByARN = make(map[string]map[string]string)
 	}
 
+	m.events = snap.Events
+
 	return nil
+}
+
+// clearStores empties every store so a restore replaces the mock's state with
+// the snapshot's rather than merging into it. The caller holds mu.
+func (m *Mock) clearStores() {
+	m.caches.Clear()
+	m.subnetGroups.Clear()
+	m.replicationGroups.Clear()
+	m.parameterGroups.Clear()
+	m.snapshots.Clear()
+	m.users.Clear()
+	m.userGroups.Clear()
+	m.serverless.Clear()
+	m.serverlessSnaps.Clear()
+}
+
+// ensureDefaultUser puts the built-in default user back when the restored state
+// does not carry it, as an empty section does. The caller holds mu.
+func (m *Mock) ensureDefaultUser() {
+	if !m.users.Has(defaultUserID) {
+		m.users.Set(defaultUserID, newUserStore().All()[defaultUserID])
+	}
 }
 
 func (m *Mock) restoreCaches(caches map[string]*cacheDataSnapshot) error {
@@ -159,6 +201,10 @@ func (m *Mock) restoreStores(snap *persistSnapshot) error {
 		{snap.ReplicationGroups, m.replicationGroups.LoadSnapshot},
 		{snap.ParameterGroups, m.parameterGroups.LoadSnapshot},
 		{snap.Snapshots, m.snapshots.LoadSnapshot},
+		{snap.Users, m.users.LoadSnapshot},
+		{snap.UserGroups, m.userGroups.LoadSnapshot},
+		{snap.Serverless, m.serverless.LoadSnapshot},
+		{snap.ServerlessSnaps, m.serverlessSnaps.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -172,4 +218,74 @@ func (m *Mock) restoreStores(snap *persistSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines gives every cache cluster and replication group an empty
+// real server. A serverless cache never has one.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.CacheEngine == nil {
+		return nil
+	}
+
+	return errors.Join(
+		reconcile.Each("cache cluster", m.caches.Keys(), func(name string) error { return m.reconcileCache(ctx, name) }),
+		reconcile.Each("replication group", m.replicationGroups.Keys(), func(id string) error { return m.reconcileGroup(ctx, id) }),
+	)
+}
+
+func (m *Mock) reconcileCache(ctx context.Context, name string) error {
+	cd, ok := m.caches.Get(name)
+	if !ok {
+		return nil
+	}
+
+	info := cd.info
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	kept := m.caches.Update(name, func(cur *cacheData) *cacheData {
+		next := *cur
+		next.info.Endpoint = info.Endpoint
+
+		return &next
+	})
+	m.mu.Unlock()
+
+	return m.dropUnless(ctx, kept, &info)
+}
+
+func (m *Mock) reconcileGroup(ctx context.Context, id string) error {
+	rg, ok := m.replicationGroups.Get(id)
+	if !ok {
+		return nil
+	}
+
+	info := cachedriver.CacheInfo{Name: id, Engine: rg.Engine}
+
+	if err := m.provisionPrimaryEndpoint(ctx, &rg); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	kept := m.replicationGroups.Update(id, func(cur cachedriver.ReplicationGroup) cachedriver.ReplicationGroup {
+		cur.PrimaryAddress, cur.PrimaryPort = rg.PrimaryAddress, rg.PrimaryPort
+		cur.ConfigurationAddress, cur.ConfigurationPort = rg.ConfigurationAddress, rg.ConfigurationPort
+
+		return cur
+	})
+	m.mu.Unlock()
+
+	return m.dropUnless(ctx, kept, &info)
+}
+
+// dropUnless removes the server of a resource that was deleted while the
+// server started: nobody else would.
+func (m *Mock) dropUnless(ctx context.Context, kept bool, info *cachedriver.CacheInfo) error {
+	if kept {
+		return nil
+	}
+
+	return cacheengine.Deprovision(ctx, m.opts.CacheEngine, info)
 }

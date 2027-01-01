@@ -40,6 +40,14 @@ type containerResource struct {
 	// positive value is the default expiry in seconds since last modified.
 	DefaultTTL      *int32           `json:"defaultTtl,omitempty"`
 	UniqueKeyPolicy *uniqueKeyPolicy `json:"uniqueKeyPolicy,omitempty"`
+	// The remaining container settings are kept verbatim so they read back as
+	// sent on create, list and point read.
+	ConflictResolutionPolicy map[string]any   `json:"conflictResolutionPolicy,omitempty"`
+	ComputedProperties       []map[string]any `json:"computedProperties,omitempty"`
+	VectorEmbeddingPolicy    map[string]any   `json:"vectorEmbeddingPolicy,omitempty"`
+	FullTextPolicy           map[string]any   `json:"fullTextPolicy,omitempty"`
+	GeospatialConfig         map[string]any   `json:"geospatialConfig,omitempty"`
+	AnalyticalStorageTTL     *int32           `json:"analyticalStorageTtl,omitempty"`
 }
 
 // uniqueKeyPolicy is the Cosmos UniqueKeyPolicy wire shape: a set of unique
@@ -72,9 +80,4 @@ type documentsList struct {
 	// scalars (SELECT VALUE / aggregates), so it is []any rather than a doc list.
 	Documents []any `json:"Documents"`
 	Count     int   `json:"_count"`
-}
-
-type errorEnvelope struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
 }

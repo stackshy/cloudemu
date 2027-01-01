@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -19,7 +20,7 @@ import (
 // end: CreateRepository(...).Wait() must resolve (not 404, and not a decode
 // error from a missing response @type) and return the created repository.
 func TestGAPICCreateRepositoryWait(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.DriversFrom(cloud)) // full server: exercises real dispatch
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

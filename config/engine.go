@@ -2,27 +2,35 @@ package config
 
 import (
 	"context"
-	"io"
+	"log/slog"
 )
 
-// EngineClosers returns the engines wired into these Options that implement
-// io.Closer, so a provider's Close can cascade teardown to them (stopping any
-// real Docker containers or subprocesses they own). Engines left at their nil
-// default, or that don't implement io.Closer, are skipped, so the result is
-// empty for the in-memory default. Engine Close implementations are idempotent,
-// so an engine wired into more than one slot closing twice is harmless.
-func (o *Options) EngineClosers() []io.Closer {
-	engines := []any{o.DatabaseEngine, o.CacheEngine, o.FunctionEngine, o.ComputeEngine, o.ContainerEngine, o.StorageEngine}
+// EngineResetter is an optional capability of an engine. ResetEngine drops
+// everything the engine holds for the resources it backs (databases, cache
+// servers, deployments, containers) and keeps the engine itself usable, so a
+// reset starts empty without paying for a restart. Serve calls it on the raw
+// engine after a reset; providers never check for it.
+type EngineResetter interface {
+	ResetEngine(ctx context.Context) error
+}
 
-	var closers []io.Closer
+// EngineTeardownFailed logs that an engine could not remove the server behind
+// a deleted resource, with the number of such failures so far. The delete
+// itself succeeded: in the clouds it is accepted before the server is gone, so
+// its caller never sees this failure.
+func (o *Options) EngineTeardownFailed(id string, err error) {
+	slog.Warn("engine teardown failed: the resource is deleted, its server may still run",
+		"id", id, "err", err, "failures", o.teardownFailures.Add(1))
+}
 
-	for _, e := range engines {
-		if c, ok := e.(io.Closer); ok {
-			closers = append(closers, c)
-		}
-	}
-
-	return closers
+// EngineReconciler is an optional capability of a service that holds
+// engine-backed resources. ReconcileEngines backs them again after a restore:
+// databases and caches start empty, functions get their stored code, and
+// running instances and containers start with fresh handles. It returns every
+// failure and changes nothing without an engine. Serve calls it once the
+// restored state is installed; a library caller calls it after persist.Apply.
+type EngineReconciler interface {
+	ReconcileEngines(ctx context.Context) error
 }
 
 // DatabaseEngine optionally backs relational-database instances with a real
@@ -77,6 +85,10 @@ type CacheEngine interface {
 type CacheProvisionRequest struct {
 	CacheID string
 	Engine  string // "redis", "memcached"
+
+	// AuthToken is the password clients have to send. Empty means none. A
+	// Provision of a cache that already runs replaces its password.
+	AuthToken string
 }
 
 // FunctionEngine optionally executes real function code (e.g. a real Python or
@@ -107,7 +119,10 @@ type FunctionEngine interface {
 // FunctionDeployment describes the code and runtime contract a FunctionEngine
 // must be able to execute.
 type FunctionDeployment struct {
-	Name    string            // function name (the Invoke/Remove key)
+	// Name is the Invoke/Remove key: the function name. Under AsyncSettle an
+	// AWS Lambda code update deploys to "<name>.update-<id>" instead, so the
+	// previous deployment keeps serving invocations until the update completes.
+	Name    string
 	Runtime string            // e.g. "python3.12", "nodejs20.x"
 	Handler string            // e.g. "main.handler" (file.function)
 	Code    []byte            // deployment package (a .zip archive)
@@ -127,6 +142,7 @@ type FunctionResult struct {
 	Payload       []byte // the JSON the handler returned
 	Logs          string // stdout/stderr the invocation produced
 	FunctionError string // non-empty if the handler raised; mirrors X-Amz-Function-Error
+	ErrorType     string // the raised exception's type (e.g. "ValueError"), when the runtime reports one
 }
 
 // ComputeEngine optionally backs virtual-machine instances with a real backing
@@ -259,8 +275,10 @@ type StorageEngine interface {
 }
 
 // StorageObject is an object's bytes plus the metadata a backing may persist
-// alongside them. Version is empty for the current (unversioned) object.
+// alongside them. Version is new for every write, so bytes in the store never
+// change.
 type StorageObject struct {
+	Namespace   string
 	Bucket      string
 	Key         string
 	Version     string
@@ -269,9 +287,14 @@ type StorageObject struct {
 	Metadata    map[string]string
 }
 
-// StorageRef identifies one object (or object version) in the store.
+// StorageRef identifies the bytes of one write in the store. Namespace
+// names the service and the account that own the bucket (aws/s3/<account>,
+// azure/blob/<subscription>/<account>, gcp/gcs/<project>,
+// oci/objectstorage/<namespace>): one engine serves every cloud, and two of
+// them can hold a bucket of the same name.
 type StorageRef struct {
-	Bucket  string
-	Key     string
-	Version string
+	Namespace string
+	Bucket    string
+	Key       string
+	Version   string
 }

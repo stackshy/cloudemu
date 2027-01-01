@@ -7,28 +7,26 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
-	providerName    = "Microsoft.Compute"
-	resourceType    = "images"
-	armNameTag      = "cloudemu:azureImageName"
-	rgTag           = "cloudemu:azureRG"
-	subTag          = "cloudemu:azureSub" // the subscription a resource was created in
-	sourceVMTag     = "cloudemu:sourceVM"
-	osTypeTag       = "cloudemu:osType"
-	defaultLocation = "eastus"
+	imageStorageType   = "Standard_LRS"
+	osStateGeneralized = "Generalized"
+	providerName       = "Microsoft.Compute"
+	resourceType       = "images"
+	armNameTag         = "cloudemu:azureImageName"
+	rgTag              = "cloudemu:azureRG"
+	subTag             = "cloudemu:azureSub" // the subscription a resource was created in
+	sourceVMTag        = "cloudemu:sourceVM"
+	osTypeTag          = "cloudemu:osType"
+	snapshotSrcTag     = "cloudemu:sourceSnapshot"
 
-	// vmARMNameTag mirrors the constant in server/azure/virtualmachines so
-	// we can resolve a VM ARM ID to its driver-internal instance ID.
-	vmARMNameTag = "cloudemu:azureName"
-
-	// diskARMNameTag mirrors the constant in server/azure/disks so we can
-	// resolve a source-disk ARM ID to its stored volume when creating a
-	// managed image directly from a disk.
-	diskARMNameTag = "cloudemu:azureDiskName"
+	// osTypeLinux is reported for a captured VM whose OS type is unknown.
+	osTypeLinux = "Linux"
 
 	// defaultOSDiskSizeGB is the OS-disk size we report for a captured image
 	// when the source disk size is unknown (Azure's marketplace default).
@@ -45,7 +43,7 @@ func New(c computedriver.Compute) *Handler {
 	return &Handler{compute: c}
 }
 
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -54,10 +52,15 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.Provider == providerName && rp.ResourceType == resourceType
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -80,16 +83,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 
 		return
 	}
@@ -110,7 +111,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 		name := tagOr(imgs[i].Tags, armNameTag, imgs[i].Name)
 		scope := rp
 		scope.ResourceName = name
-		out = append(out, toImageResponse(&imgs[i], scope, ""))
+		out = append(out, toImageResponse(&imgs[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, imageListResponse{Value: out})
@@ -119,7 +120,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -137,8 +138,8 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	// ARM CreateOrUpdate is idempotent: replace an existing image in place
 	// rather than accumulating a duplicate under the same name.
-	if existing, findErr := findImageByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
-		_ = h.compute.DeregisterImage(r.Context(), existing.ID)
+	if existing, findErr := h.find(r.Context(), rp); findErr == nil {
+		_ = h.compute.DeregisterImage(opdriver.WithoutSlot(r.Context()), existing.ID)
 	}
 
 	img, err := h.compute.CreateImage(r.Context(), cfg)
@@ -147,10 +148,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
+	location := computedriver.ResourceLocationOf(h.compute, req.Location)
 
 	body := toImageResponse(img, rp, location)
 
@@ -160,15 +158,16 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	azurearm.WriteJSON(w, http.StatusOK, body)
 }
 
-// updateTags applies an ARM PATCH (Images - Update / ImageUpdate): resource-level
-// tag PATCH replaces the user tag set wholesale, every other field is preserved,
-// and the full image resource is returned in GET shape. A PATCH on a missing
-// image is a 404. The cloudemu-internal identity tags are always preserved
-// because they are re-asserted from the stored image after the replace.
+// updateTags applies an ARM PATCH (Images - Update / ImageUpdate) and returns
+// the full image resource in GET shape. A PATCH on a missing image is a 404.
+// Tag merging happens atomically in the provider: an omitted tags field (nil)
+// leaves existing user tags untouched, a non-nil map (including {}) replaces
+// user tags wholesale, and cloudemu:-prefixed bookkeeping tags are always
+// preserved.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	img, err := findImageByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	img, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -176,7 +175,7 @@ func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	updater, ok := h.compute.(computedriver.ImageTagUpdater)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "image tag update is not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "image tag update is not supported"))
 		return
 	}
 
@@ -185,42 +184,33 @@ func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	// Resource-level Azure tag PATCH REPLACES the user tag set wholesale, so the
-	// new user tags are only those in the body (a tags:{} body wipes them). The
-	// cloudemu-internal bookkeeping tags are then re-asserted from the stored
-	// image exactly as PUT does: a PATCH must never rewrite the reserved cloudemu:
-	// namespace (image name, resource group, source VM, OS type), because those
-	// keys carry the image's ARM identity and stay immutable across the update.
-	name := tagOr(img.Tags, armNameTag, img.Name)
-	tags := mergeTags(
-		withoutReservedTags(req.Tags),
-		name, tagOr(img.Tags, rgTag, ""), tagOr(img.Tags, subTag, ""),
-		tagOr(img.Tags, sourceVMTag, ""), tagOr(img.Tags, osTypeTag, ""),
-	)
-
-	updated, err := updater.UpdateImageTags(r.Context(), img.ID, tags)
+	// Pass req.Tags straight through to the provider so the read-merge-write
+	// happens atomically in one step: nil leaves existing user tags untouched,
+	// an empty map clears them, and cloudemu:-prefixed bookkeeping tags are
+	// always preserved by UpdateImageTags.
+	updated, err := updater.UpdateImageTags(r.Context(), img.ID, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(updated, rp, req.Location))
+	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(updated, rp, computedriver.ResourceLocationOf(h.compute, req.Location)))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	img, err := findImageByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	img, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(img, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(img, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	img, err := findImageByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	img, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -231,142 +221,70 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeImageAsync(w, r, rp.Subscription, "img-delete-"+rp.ResourceName, nil)
+	writeImageAsync(w, r, nil)
 }
 
-func findImageByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.ImageInfo, error) {
-	imgs, err := c.DescribeImages(ctx, nil)
+// named returns the calls that find a disk, snapshot or image by ARM name.
+func (h *Handler) named() (computedriver.AzureNamedStorage, error) {
+	n, ok := h.compute.(computedriver.AzureNamedStorage)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "images are not supported")
+	}
+
+	return n, nil
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) find(ctx context.Context, rp azurearm.ResourcePath) (*computedriver.ImageInfo, error) {
+	n, err := h.named()
 	if err != nil {
 		return nil, err
 	}
 
-	for i := range imgs {
-		if tagOr(imgs[i].Tags, armNameTag, imgs[i].Name) != name {
-			continue
-		}
-
-		if resourceGroup != "" && tagOr(imgs[i].Tags, rgTag, "") != resourceGroup {
-			continue
-		}
-
-		return &imgs[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "image %s not found", name)
+	return n.FindImage(ctx, rp.ResourceGroup, rp.ResourceName)
 }
 
-// resolveSourceVMID translates an ARM VM resource ID to the driver-internal
-// instance ID by looking up the VM via its ARM-name tag.
-func (h *Handler) resolveSourceVMID(ctx context.Context, src string) (string, error) {
-	if src == "" {
-		return "", cerrors.New(cerrors.InvalidArgument, "sourceVirtualMachine.id is required")
-	}
-
-	idx := strings.LastIndex(src, "/virtualMachines/")
-	if idx < 0 {
-		return src, nil
-	}
-
-	name := src[idx+len("/virtualMachines/"):]
-	if i := strings.Index(name, "/"); i >= 0 {
-		name = name[:i]
-	}
-
-	insts, err := h.compute.DescribeInstances(ctx, nil, nil)
-	if err != nil {
-		return "", err
-	}
-
-	for i := range insts {
-		if tagOr(insts[i].Tags, vmARMNameTag, "") == name {
-			return insts[i].ID, nil
-		}
-	}
-
-	return "", cerrors.Newf(cerrors.NotFound, "source VM %s not found", name)
-}
-
-// buildImageConfig maps an ARM image request to a driver ImageConfig, choosing
-// the VM-capture path when sourceVirtualMachine is set and the disk-source path
-// when only storageProfile.osDisk.managedDisk.id is present.
+// buildImageConfig maps an ARM image request to a driver ImageConfig.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) buildImageConfig(ctx context.Context, rp azurearm.ResourcePath, req *imageRequest) (computedriver.ImageConfig, error) {
-	submittedVM := sourceVMID(req.Properties.SourceVirtualMachine)
-	if submittedVM != "" {
-		driverInstanceID, err := h.resolveSourceVMID(ctx, submittedVM)
-		if err != nil {
-			return computedriver.ImageConfig{}, err
-		}
-
-		return computedriver.ImageConfig{
-			InstanceID: driverInstanceID,
-			Name:       rp.ResourceName,
-			Tags: mergeTags(
-				req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription,
-				submittedVM, h.sourceOSType(ctx, driverInstanceID),
-			),
-		}, nil
-	}
-
-	return h.diskImageConfig(ctx, rp, req)
-}
-
-// diskImageConfig builds the config for a managed image created directly from a
-// source OS disk (no VM capture). It validates the disk exists and captures its
-// size onto the image.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) diskImageConfig(ctx context.Context, rp azurearm.ResourcePath, req *imageRequest) (computedriver.ImageConfig, error) {
-	osDisk := osDiskOf(req.Properties.StorageProfile)
-
-	diskID := managedDiskID(osDisk)
-	if diskID == "" {
-		return computedriver.ImageConfig{}, cerrors.New(cerrors.InvalidArgument,
-			"sourceVirtualMachine.id or storageProfile.osDisk.managedDisk.id is required")
-	}
-
-	vol, err := h.resolveSourceDisk(ctx, diskID, rp.ResourceGroup)
+	named, err := h.named()
 	if err != nil {
 		return computedriver.ImageConfig{}, err
 	}
 
-	return computedriver.ImageConfig{
-		Name:       rp.ResourceName,
-		OSDiskID:   diskID,
-		OSType:     osTypeOr(osDisk.OSType),
-		OSState:    osStateOr(osDisk.OSState),
-		DiskSizeGB: diskSizeOr(vol.Size, osDisk.DiskSizeGB),
-		Tags:       mergeTags(req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription, "", ""),
-	}, nil
-}
-
-// resolveSourceDisk finds the stored volume backing a source-disk ARM ID by its
-// ARM-tagged name, mirroring how disks/handler.go resolves a disk by name.
-func (h *Handler) resolveSourceDisk(ctx context.Context, diskID, resourceGroup string) (*computedriver.VolumeInfo, error) {
-	name := armSegment(diskID, "/disks/")
-	if name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "storageProfile.osDisk.managedDisk.id is malformed")
+	src := computedriver.AzureImageSource{
+		VirtualMachineID: sourceVMID(req.Properties.SourceVirtualMachine),
+		ResourceGroup:    rp.ResourceGroup,
 	}
 
-	vols, err := h.compute.DescribeVolumes(ctx, nil)
+	if d := osDiskOf(req.Properties.StorageProfile); d != nil {
+		src.DiskID = managedDiskID(d)
+		src.OSType, src.OSState, src.DiskSizeGB = d.OSType, d.OSState, d.DiskSizeGB
+
+		if d.Snapshot != nil {
+			src.SnapshotID = d.Snapshot.ID
+		}
+	}
+
+	cfg, err := named.ImageSource(ctx, src)
 	if err != nil {
-		return nil, err
+		return computedriver.ImageConfig{}, err
 	}
 
-	for i := range vols {
-		if tagOr(vols[i].Tags, diskARMNameTag, "") != name {
-			continue
-		}
-
-		if resourceGroup != "" && tagOr(vols[i].Tags, rgTag, "") != resourceGroup {
-			continue
-		}
-
-		return &vols[i], nil
+	var osType string
+	if cfg.InstanceID != "" {
+		osType = h.sourceOSType(ctx, cfg.InstanceID)
 	}
 
-	return nil, cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
+	cfg.Name = rp.ResourceName
+	cfg.Tags = mergeTags(req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription, src.VirtualMachineID, osType)
+
+	if cfg.InstanceID == "" && src.SnapshotID != "" {
+		cfg.Tags[snapshotSrcTag] = src.SnapshotID
+	}
+
+	return cfg, nil
 }
 
 func sourceVMID(r *resourceRef) string {
@@ -393,45 +311,6 @@ func managedDiskID(d *imageRequestOSDisk) string {
 	return d.ManagedDisk.ID
 }
 
-// armSegment extracts the resource name that follows segment in an ARM ID
-// (e.g. the disk name after "/disks/").
-func armSegment(id, segment string) string {
-	idx := strings.LastIndex(id, segment)
-	if idx < 0 {
-		return ""
-	}
-
-	name := id[idx+len(segment):]
-	if i := strings.Index(name, "/"); i >= 0 {
-		name = name[:i]
-	}
-
-	return name
-}
-
-// osStateOr defaults an unspecified image OS state to Generalized, matching the
-// VM-capture default.
-func osStateOr(osState string) string {
-	if osState == "" {
-		return "Generalized"
-	}
-
-	return osState
-}
-
-// diskSizeOr prefers the actual source-disk size, falling back to a
-// client-supplied size and finally the marketplace default.
-func diskSizeOr(actual, requested int) int {
-	switch {
-	case actual > 0:
-		return actual
-	case requested > 0:
-		return requested
-	default:
-		return defaultOSDiskSizeGB
-	}
-}
-
 // sourceOSType returns the guest OS family of the source VM (driver instance
 // id), so the captured image echoes the OS type Azure records on osDisk.
 func (h *Handler) sourceOSType(ctx context.Context, instanceID string) string {
@@ -443,35 +322,8 @@ func (h *Handler) sourceOSType(ctx context.Context, instanceID string) string {
 	return insts[0].OSType
 }
 
-func writeImageAsync(w http.ResponseWriter, r *http.Request, sub, opID string, body any) {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	statusURL := scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/Microsoft.Compute/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-
-	if body != nil {
-		azurearm.WriteJSON(w, http.StatusAccepted, body)
-		return
-	}
-
-	w.WriteHeader(http.StatusAccepted)
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func toImageResponse(img *computedriver.ImageInfo, rp azurearm.ResourcePath, location string) imageResponse {
-	if location == "" {
-		location = defaultLocation
-	}
-
 	name := tagOr(img.Tags, armNameTag, img.Name)
 
 	props := imageResponseProps{
@@ -501,32 +353,32 @@ func toImageResponse(img *computedriver.ImageInfo, rp azurearm.ResourcePath, loc
 // its captured managedDisk and disk size; a VM-captured image keeps its prior
 // tag-derived shape byte-for-byte.
 func osDiskResponse(img *computedriver.ImageInfo) *imageOSDisk {
+	if snap := tagOr(img.Tags, snapshotSrcTag, ""); snap != "" {
+		return &imageOSDisk{
+			OSType:             img.OSType,
+			OSState:            img.OSState,
+			Snapshot:           &resourceRef{ID: snap},
+			DiskSizeGB:         img.DiskSizeGB,
+			StorageAccountType: imageStorageType,
+		}
+	}
+
 	if img.OSDiskID != "" {
 		return &imageOSDisk{
-			OSType:             osTypeOr(img.OSType),
-			OSState:            osStateOr(img.OSState),
+			OSType:             img.OSType,
+			OSState:            img.OSState,
 			ManagedDisk:        &resourceRef{ID: img.OSDiskID},
 			DiskSizeGB:         img.DiskSizeGB,
-			StorageAccountType: "Standard_LRS",
+			StorageAccountType: imageStorageType,
 		}
 	}
 
 	return &imageOSDisk{
-		OSType:             osTypeOr(tagOr(img.Tags, osTypeTag, "")),
-		OSState:            "Generalized",
+		OSType:             tagOr(img.Tags, osTypeTag, osTypeLinux),
+		OSState:            osStateGeneralized,
 		DiskSizeGB:         defaultOSDiskSizeGB,
-		StorageAccountType: "Standard_LRS",
+		StorageAccountType: imageStorageType,
 	}
-}
-
-// osTypeOr defaults an unknown captured-image OS type to Linux, the most common
-// case, so the osDisk always reports a concrete osType.
-func osTypeOr(osType string) string {
-	if osType == "" {
-		return "Linux"
-	}
-
-	return osType
 }
 
 // imgExtraSlots is the headroom for the cloudemu-internal tags mergeTags
@@ -561,27 +413,6 @@ func mergeTags(in map[string]string, name, resourceGroup, subscription, sourceVM
 	return out
 }
 
-// reservedTagPrefix is the namespace of the cloudemu-internal bookkeeping tags
-// (armNameTag, rgTag, sourceVMTag, osTypeTag). A PATCH caller may not set any tag
-// in it: those keys carry the image's ARM identity.
-const reservedTagPrefix = "cloudemu:"
-
-// withoutReservedTags drops any cloudemu:-prefixed key from a PATCH-supplied tag
-// map so a caller cannot rewrite the image's internal bookkeeping tags.
-func withoutReservedTags(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-
-	for k, v := range in {
-		if strings.HasPrefix(k, reservedTagPrefix) {
-			continue
-		}
-
-		out[k] = v
-	}
-
-	return out
-}
-
 func tagOr(m map[string]string, key, fallback string) string {
 	if v, ok := m[key]; ok {
 		return v
@@ -598,7 +429,7 @@ func stripInternalTags(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 
 	for k, v := range in {
-		if k == armNameTag || k == rgTag || k == subTag || k == sourceVMTag || k == osTypeTag {
+		if k == armNameTag || k == rgTag || k == subTag || k == sourceVMTag || k == osTypeTag || k == snapshotSrcTag {
 			continue
 		}
 
@@ -610,4 +441,17 @@ func stripInternalTags(in map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// writeImageAsync answers 202 with the poll URLs of the operation, and body when
+// it is not nil.
+func writeImageAsync(w http.ResponseWriter, r *http.Request, body any) {
+	azurearm.AcceptAsync(w, r)
+
+	if body != nil {
+		azurearm.WriteJSON(w, http.StatusAccepted, body)
+		return
+	}
+
+	w.WriteHeader(http.StatusAccepted)
 }

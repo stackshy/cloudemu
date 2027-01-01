@@ -15,22 +15,17 @@ const (
 	// KindFileSystemState marks an operation rejected because the file system
 	// is not in the "available" lifecycle state (IncorrectFileSystemLifeCycleState).
 	KindFileSystemState = "FileSystemState"
+	// KindValidation marks a request rejected as ValidationException (HTTP 400).
+	KindValidation = "Validation"
+	// KindConflict marks a request rejected as ConflictException (HTTP 409).
+	KindConflict = "Conflict"
 )
 
-// ResourceError tags a canonical cloudemu error with the EFS resource kind it
-// concerns, so the server can emit the right X-Amzn-Errortype (e.g.
-// MountTargetNotFound vs FileSystemNotFound) while GetCode still resolves the
-// HTTP status through Unwrap.
-//
-// ResourceID optionally carries the id of the conflicting resource. Real EFS
-// returns the existing file system's id inside a FileSystemAlreadyExists error
-// so an idempotent CreateFileSystem retry (same CreationToken) can recover it;
-// the wire layer surfaces it as the exception's FileSystemId member.
-type ResourceError struct {
+// ErrorDetails names the EFS resource kind an error concerns, so the server
+// answers MountTargetNotFound and not FileSystemNotFound. ResourceID is the id of
+// the file system a FileSystemAlreadyExists collides with, which a retried
+// CreateFileSystem with the same CreationToken needs.
+type ErrorDetails struct {
 	Kind       string
 	ResourceID string
-	Err        error
 }
-
-func (e *ResourceError) Error() string { return e.Err.Error() }
-func (e *ResourceError) Unwrap() error { return e.Err }

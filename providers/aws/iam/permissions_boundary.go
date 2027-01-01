@@ -17,12 +17,16 @@ func (m *Mock) PutRolePermissionsBoundary(_ context.Context, roleName, boundaryA
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
 
+	rd := stored.Clone()
+
 	rd.permissionsBoundary = boundaryARN
+
+	m.roles.Set(roleName, rd)
 
 	return nil
 }
@@ -33,12 +37,16 @@ func (m *Mock) DeleteRolePermissionsBoundary(_ context.Context, roleName string)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
 
+	rd := stored.Clone()
+
 	rd.permissionsBoundary = ""
+
+	m.roles.Set(roleName, rd)
 
 	return nil
 }
@@ -64,12 +72,16 @@ func (m *Mock) PutUserPermissionsBoundary(_ context.Context, userName, boundaryA
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	ud, ok := m.users.Get(userName)
+	stored, ok := m.users.Get(userName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "user %q not found", userName)
 	}
 
+	ud := stored.Clone()
+
 	ud.permissionsBoundary = boundaryARN
+
+	m.users.Set(userName, ud)
 
 	return nil
 }
@@ -80,12 +92,16 @@ func (m *Mock) DeleteUserPermissionsBoundary(_ context.Context, userName string)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	ud, ok := m.users.Get(userName)
+	stored, ok := m.users.Get(userName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "user %q not found", userName)
 	}
 
+	ud := stored.Clone()
+
 	ud.permissionsBoundary = ""
+
+	m.users.Set(userName, ud)
 
 	return nil
 }

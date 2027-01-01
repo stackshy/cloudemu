@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 func TestMatchesAcceptsBucketGet(t *testing.T) {
@@ -12,7 +14,7 @@ func TestMatchesAcceptsBucketGet(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/my-bucket/key.txt", nil)
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("S3 Matches should accept a standard bucket/key GET")
 	}
 }
@@ -22,7 +24,7 @@ func TestMatchesAcceptsListBucketsRoot(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("S3 Matches should accept bare GET for ListBuckets")
 	}
 }
@@ -33,7 +35,7 @@ func TestMatchesRejectsDynamoDBTarget(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-Amz-Target", "DynamoDB_20120810.PutItem")
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("S3 Matches should reject X-Amz-Target requests")
 	}
 }
@@ -43,7 +45,7 @@ func TestMatchesRejectsActionInQuery(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/?Action=DescribeInstances", nil)
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("S3 Matches should reject Action= (that's EC2 GET)")
 	}
 }
@@ -57,7 +59,7 @@ func TestMatchesRejectsFormEncodedPost(t *testing.T) {
 		strings.NewReader("Action=RunInstances"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
 
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("S3 Matches should reject form-encoded POSTs (that's EC2)")
 	}
 }
@@ -71,7 +73,7 @@ func TestMatchesAcceptsPostWithBinaryBody(t *testing.T) {
 		strings.NewReader("binary"))
 	req.Header.Set("Content-Type", "application/octet-stream")
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("S3 Matches should accept binary POSTs")
 	}
 }

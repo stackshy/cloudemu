@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -29,7 +32,8 @@ func newKMSService(t *testing.T) (*cloudkms.Service, time.Time) {
 	t.Helper()
 
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(base)})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(base)))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -148,8 +152,8 @@ func TestKMSCryptoKeyAutoPrimaryVersionAndRoundTrip(t *testing.T) {
 		t.Fatalf("primary name = %q", ck.Primary.Name)
 	}
 
-	if ck.DestroyScheduledDuration != "86400s" {
-		t.Fatalf("destroyScheduledDuration = %q, want default 86400s", ck.DestroyScheduledDuration)
+	if ck.DestroyScheduledDuration != "2592000s" {
+		t.Fatalf("destroyScheduledDuration = %q, want default 2592000s", ck.DestroyScheduledDuration)
 	}
 
 	// Round-trip the whole resource through Get.
@@ -205,7 +209,8 @@ func TestKMSListVersionsToleratesDoubledV1Prefix(t *testing.T) {
 	// request and assert the handler resolves it (200) rather than 501/404, so a
 	// real `terraform destroy` of a crypto key completes.
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(base)})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(base)))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -534,4 +539,261 @@ func assertAPICode(t *testing.T, err error, want int) {
 	if gerr.Code != want {
 		t.Fatalf("code = %d, want %d (err %v)", gerr.Code, want, err)
 	}
+}
+
+func TestKMSKeyRingIDValidation(t *testing.T) {
+	svc, _ := newKMSService(t)
+
+	invalid := []string{"bad id", "bad.id", "bad/id", "bad$id", strings.Repeat("a", 64)}
+	for _, id := range invalid {
+		_, err := svc.Projects.Locations.KeyRings.
+			Create(testLocationParent, &cloudkms.KeyRing{}).KeyRingId(id).Do()
+		assertAPICode(t, err, http.StatusBadRequest)
+	}
+
+	valid := []string{"a", "Ring_1-b", strings.Repeat("a", 63)}
+	for _, id := range valid {
+		if _, err := svc.Projects.Locations.KeyRings.
+			Create(testLocationParent, &cloudkms.KeyRing{}).KeyRingId(id).Do(); err != nil {
+			t.Fatalf("KeyRings.Create(%q): %v", id, err)
+		}
+	}
+}
+
+func TestKMSCryptoKeyIDValidation(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	invalid := []string{"bad id", "bad.id", strings.Repeat("a", 64)}
+	for _, id := range invalid {
+		_, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+			Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId(id).Do()
+		assertAPICode(t, err, http.StatusBadRequest)
+	}
+
+	if _, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("Key_1-a").Do(); err != nil {
+		t.Fatalf("CryptoKeys.Create valid id: %v", err)
+	}
+}
+
+// cryptoKeyWith returns a valid symmetric key body changed by edit.
+func cryptoKeyWith(edit func(*cloudkms.CryptoKey)) *cloudkms.CryptoKey {
+	ck := &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}
+	edit(ck)
+
+	return ck
+}
+
+func TestKMSCryptoKeyFieldValidation(t *testing.T) {
+	svc, base := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	keys := svc.Projects.Locations.KeyRings.CryptoKeys
+	next := base.Add(48 * time.Hour).Format(time.RFC3339)
+	rotation := func(period, next string) func(*cloudkms.CryptoKey) {
+		return func(ck *cloudkms.CryptoKey) { ck.RotationPeriod, ck.NextRotationTime = period, next }
+	}
+	destroy := func(d string, importOnly bool) func(*cloudkms.CryptoKey) {
+		return func(ck *cloudkms.CryptoKey) { ck.DestroyScheduledDuration, ck.ImportOnly = d, importOnly }
+	}
+	label := func(k, v string) func(*cloudkms.CryptoKey) {
+		return func(ck *cloudkms.CryptoKey) { ck.Labels = map[string]string{k: v} }
+	}
+	signing := func(period, next string) func(*cloudkms.CryptoKey) {
+		return func(ck *cloudkms.CryptoKey) {
+			rotation(period, next)(ck)
+			ck.Purpose = "ASYMMETRIC_SIGN"
+			ck.VersionTemplate = &cloudkms.CryptoKeyVersionTemplate{Algorithm: "EC_SIGN_P256_SHA256"}
+		}
+	}
+
+	manyLabels := map[string]string{}
+	for i := range 65 {
+		manyLabels["k"+strconv.Itoa(i)] = ""
+	}
+
+	invalid := []struct {
+		id, field string
+		edit      func(*cloudkms.CryptoKey)
+	}{
+		{"period-nan", "rotationPeriod", rotation("NaNs", next)},
+		{"period-inf", "rotationPeriod", rotation("Infs", next)},
+		{"period-negative", "rotationPeriod", rotation("-86400s", next)},
+		{"period-short", "rotationPeriod", rotation("86399s", next)},
+		{"period-long", "rotationPeriod", rotation("3153600001s", next)},
+		{"period-overflow", "rotationPeriod", rotation("99999999999999999999s", next)},
+		{"period-signing", "rotationPeriod", signing("86400s", next)},
+		{"next-signing", "nextRotationTime", signing("", next)},
+		{"next-bogus", "nextRotationTime", rotation("86400s", "tomorrow")},
+		{"next-past", "nextRotationTime", rotation("86400s", base.Add(-time.Hour).Format(time.RFC3339))},
+		{"destroy-nan", "destroyScheduledDuration", destroy("NaNs", false)},
+		{"destroy-short", "destroyScheduledDuration", destroy("3600s", false)},
+		{"destroy-long", "destroyScheduledDuration", destroy("10368001s", false)},
+		{"destroy-import-negative", "destroyScheduledDuration", destroy("-1s", true)},
+		{"label-key", "UPPER CASE!", label("UPPER CASE!", "ok")},
+		{"label-key-digit", "1st", label("1st", "ok")},
+		{"label-value", "bad value!", label("env", "bad value!")},
+		{"label-value-long", "env", label("env", strings.Repeat("a", 64))},
+		{"label-count", "64 labels", func(ck *cloudkms.CryptoKey) { ck.Labels = manyLabels }},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.id, func(t *testing.T) {
+			_, err := keys.Create(testKeyRingName, cryptoKeyWith(tc.edit)).CryptoKeyId(tc.id).Do()
+			wantStatus(t, err, "INVALID_ARGUMENT", tc.field)
+		})
+	}
+
+	valid := []struct {
+		id   string
+		edit func(*cloudkms.CryptoKey)
+	}{
+		{"period-min", rotation("86400s", next)},
+		{"period-max", rotation("3153600000s", next)},
+		{"period-fraction", rotation("86400.5s", next)},
+		{"next-only", rotation("", next)},
+		{"destroy-min", destroy("86400s", false)},
+		{"destroy-max", destroy("10368000s", false)},
+		{"destroy-import-zero", destroy("0s", true)},
+		{"label-empty-value", label("env", "")},
+		{"label-international", label("größe", "東京_1-a")},
+	}
+	for _, tc := range valid {
+		t.Run(tc.id, func(t *testing.T) {
+			if _, err := keys.Create(testKeyRingName, cryptoKeyWith(tc.edit)).CryptoKeyId(tc.id).Do(); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+		})
+	}
+}
+
+func TestKMSCryptoKeyPatchValidation(t *testing.T) {
+	svc, base := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	keys := svc.Projects.Locations.KeyRings.CryptoKeys
+	next := base.Add(48 * time.Hour).Format(time.RFC3339)
+	symName, signName := testKeyRingName+"/cryptoKeys/sym", testKeyRingName+"/cryptoKeys/sign"
+
+	for id, body := range map[string]*cloudkms.CryptoKey{
+		"sym": {Purpose: "ENCRYPT_DECRYPT", RotationPeriod: "86400s", NextRotationTime: next, Labels: map[string]string{"env": "dev"}},
+		"sign": {Purpose: "ASYMMETRIC_SIGN",
+			VersionTemplate: &cloudkms.CryptoKeyVersionTemplate{Algorithm: "EC_SIGN_P256_SHA256"}},
+	} {
+		if _, err := keys.Create(testKeyRingName, body).CryptoKeyId(id).Do(); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name, mask, field string
+		body              *cloudkms.CryptoKey
+	}{
+		{symName, "rotationPeriod", "rotationPeriod", &cloudkms.CryptoKey{RotationPeriod: "bogus"}},
+		{symName, "nextRotationTime", "nextRotationTime", &cloudkms.CryptoKey{NextRotationTime: "bogus"}},
+		{symName, "labels", "BAD", &cloudkms.CryptoKey{Labels: map[string]string{"BAD": "x"}}},
+		{signName, "rotationPeriod", "rotationPeriod", &cloudkms.CryptoKey{RotationPeriod: "86400s"}},
+	} {
+		_, err := keys.Patch(tc.name, tc.body).UpdateMask(tc.mask).Do()
+		wantStatus(t, err, "INVALID_ARGUMENT", tc.field)
+	}
+
+	got, err := keys.Get(symName).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.RotationPeriod != "86400s" || got.NextRotationTime != next || got.Labels["env"] != "dev" {
+		t.Fatalf("a refused patch changed the key: %+v", got)
+	}
+
+	// Clearing both fields removes the rotation schedule.
+	got, err = keys.Patch(symName, &cloudkms.CryptoKey{}).UpdateMask("rotationPeriod,nextRotationTime").Do()
+	if err != nil {
+		t.Fatalf("Patch removing the rotation schedule: %v", err)
+	}
+
+	if got.RotationPeriod != "" || got.NextRotationTime != "" {
+		t.Fatalf("rotation schedule still set: %+v", got)
+	}
+}
+
+func TestKMSListVersionsNumericOrder(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	ck, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("many").Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	const versions = 11
+
+	api := svc.Projects.Locations.KeyRings.CryptoKeys.CryptoKeyVersions
+	for range versions - 1 {
+		if _, err = api.Create(ck.Name, &cloudkms.CryptoKeyVersion{}).Do(); err != nil {
+			t.Fatalf("Versions.Create: %v", err)
+		}
+	}
+
+	list, err := api.List(ck.Name).Do()
+	if err != nil {
+		t.Fatalf("Versions.List: %v", err)
+	}
+
+	if len(list.CryptoKeyVersions) != versions {
+		t.Fatalf("got %d versions, want %d", len(list.CryptoKeyVersions), versions)
+	}
+
+	for i, v := range list.CryptoKeyVersions {
+		if want := ck.Name + "/cryptoKeyVersions/" + strconv.Itoa(versions-i); v.Name != want {
+			t.Fatalf("version at index %d = %q, want %q", i, v.Name, want)
+		}
+	}
+}
+
+func TestKMSImportOnlyKeyRefusesGeneratedVersion(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	ck, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT", ImportOnly: true}).
+		CryptoKeyId("imported").SkipInitialVersionCreation(true).Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	api := svc.Projects.Locations.KeyRings.CryptoKeys.CryptoKeyVersions
+
+	_, err = api.Create(ck.Name, &cloudkms.CryptoKeyVersion{}).Do()
+	wantStatus(t, err, "FAILED_PRECONDITION", "importOnly")
+
+	list, err := api.List(ck.Name).Do()
+	if err != nil {
+		t.Fatalf("Versions.List: %v", err)
+	}
+
+	if len(list.CryptoKeyVersions) != 0 {
+		t.Fatalf("a refused create left versions: %+v", list.CryptoKeyVersions)
+	}
+}
+
+func TestKMSUpdatePrimaryVersionRequiresID(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	keys := svc.Projects.Locations.KeyRings.CryptoKeys
+
+	ck, err := keys.Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("k1").Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	_, err = keys.UpdatePrimaryVersion(ck.Name, &cloudkms.UpdateCryptoKeyPrimaryVersionRequest{}).Do()
+	wantStatus(t, err, "INVALID_ARGUMENT", "cryptoKeyVersionId")
+
+	// A version that does not exist stays NOT_FOUND.
+	_, err = keys.UpdatePrimaryVersion(ck.Name, &cloudkms.UpdateCryptoKeyPrimaryVersionRequest{CryptoKeyVersionId: "9"}).Do()
+	assertAPICode(t, err, http.StatusNotFound)
 }

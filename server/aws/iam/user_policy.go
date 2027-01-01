@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 type putUserPolicyResponse struct {
@@ -45,8 +46,8 @@ type listUserPoliciesResponse struct {
 	Metadata responseMetadata       `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) userPolicies() (userPolicyManager, bool) {
-	pm, ok := h.iam.(userPolicyManager)
+func (h *Handler) userPolicies() (iamdriver.UserPolicies, bool) {
+	pm, ok := h.iam.(iamdriver.UserPolicies)
 
 	return pm, ok
 }
@@ -58,8 +59,8 @@ func (h *Handler) putUserPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validPolicyDocument(r.Form.Get("PolicyDocument")) {
-		writeMalformedPolicy(w, "The policy failed legacy parsing")
+	if err := h.checkPolicyDocument(r, iamdriver.InlinePolicyDocument, r.Form.Get("PolicyDocument")); err != nil {
+		writeErr(w, err)
 		return
 	}
 

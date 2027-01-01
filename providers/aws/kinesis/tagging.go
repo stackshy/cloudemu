@@ -3,44 +3,78 @@ package kinesis
 import (
 	"context"
 	"sort"
+	"strings"
 )
 
-// AddTagsToStream adds or overwrites stream tags.
+// maxTagsPerResource is the documented limit of 50 tags per stream or consumer
+// (AddTagsToStream / TagResource API reference).
+const maxTagsPerResource = 50
+
+// consumerARNMarker identifies a stream consumer ARN
+// (arn:aws:kinesis:<region>:<acct>:stream/<name>/consumer/<name>:<ts>).
+const consumerARNMarker = "/consumer/"
+
+// AddTagsToStream adds or overwrites stream tags. The stream must be ACTIVE and
+// may hold at most 50 tags.
 func (m *Mock) AddTagsToStream(_ context.Context, name, arn string, tags map[string]string) error {
 	sd, err := m.resolve(name, arn)
 	if err != nil {
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if gateErr := m.requireActive(cur); gateErr != nil {
+			return gateErr
+		}
 
-	if sd.tags == nil {
-		sd.tags = map[string]string{}
-	}
+		merged, err := mergeTags(cur.tags, tags)
+		if err != nil {
+			return err
+		}
 
-	for k, v := range tags {
-		sd.tags[k] = v
-	}
+		cur.tags = merged
 
-	return nil
+		return nil
+	})
 }
 
-// RemoveTagsFromStream removes stream tags by key.
+// RemoveTagsFromStream removes stream tags by key. The stream must be ACTIVE.
 func (m *Mock) RemoveTagsFromStream(_ context.Context, name, arn string, keys []string) error {
 	sd, err := m.resolve(name, arn)
 	if err != nil {
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	for _, k := range keys {
-		delete(sd.tags, k)
+		for _, k := range keys {
+			delete(cur.tags, k)
+		}
+
+		return nil
+	})
+}
+
+// mergeTags returns existing overlaid with add, rejecting a result that holds
+// more than the 50 tags a resource may carry (LimitExceededException).
+func mergeTags(existing, add map[string]string) (map[string]string, error) {
+	merged := copyTags(existing)
+	if merged == nil {
+		merged = map[string]string{}
 	}
 
-	return nil
+	for k, v := range add {
+		merged[k] = v
+	}
+
+	if len(merged) > maxTagsPerResource {
+		return nil, limitExceeded("a resource can have at most %d tags, got %d", maxTagsPerResource, len(merged))
+	}
+
+	return merged, nil
 }
 
 // ListTagsForStream returns a stream's tags, paginated by tag key.
@@ -51,9 +85,6 @@ func (m *Mock) ListTagsForStream(
 	if err != nil {
 		return nil, false, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	keys := make([]string, 0, len(sd.tags))
 	for k := range sd.tags {
@@ -86,27 +117,110 @@ func (m *Mock) ListTagsForStream(
 	return out, more, nil
 }
 
-// TagResource adds tags addressed by resource ARN (stream ARN).
-func (m *Mock) TagResource(_ context.Context, resourceARN string, tags map[string]string) error {
-	return m.AddTagsToStream(context.Background(), "", resourceARN, tags)
-}
+// resolveTagTarget resolves a stream ARN or a stream consumer ARN to the owning
+// stream and, for a consumer, the consumer name ("" for the stream itself).
+func (m *Mock) resolveTagTarget(resourceARN string) (*streamData, string, error) {
+	if strings.Contains(resourceARN, consumerARNMarker) {
+		return m.findConsumerStream("", "", resourceARN)
+	}
 
-// UntagResource removes tags addressed by resource ARN.
-func (m *Mock) UntagResource(_ context.Context, resourceARN string, keys []string) error {
-	return m.RemoveTagsFromStream(context.Background(), "", resourceARN, keys)
-}
-
-// ListTagsForResource returns tags addressed by resource ARN.
-func (m *Mock) ListTagsForResource(_ context.Context, resourceARN string) (map[string]string, error) {
 	sd, err := m.resolve("", resourceARN)
+
+	return sd, "", err
+}
+
+// tagsOf returns the tag map of the stream (consumer == "") or the named
+// consumer, or an error when that consumer is gone. sd is a copy being edited
+// or a stored value only read.
+func (sd *streamData) tagsOf(consumer string) (map[string]string, error) {
+	if consumer == "" {
+		return sd.tags, nil
+	}
+
+	if _, ok := sd.consumers[consumer]; !ok {
+		return nil, errNotFound("consumer %q not found", consumer)
+	}
+
+	return sd.consumerTags[consumer], nil
+}
+
+// TagResource adds tags addressed by stream ARN or stream consumer ARN. A
+// consumer has no status of its own, so the owning stream must be ACTIVE.
+func (m *Mock) TagResource(_ context.Context, resourceARN string, tags map[string]string) error {
+	sd, consumer, err := m.resolveTagTarget(resourceARN)
+	if err != nil {
+		return err
+	}
+
+	return m.edit(sd, func(cur *streamData) error {
+		if gateErr := m.requireActive(cur); gateErr != nil {
+			return gateErr
+		}
+
+		current, err := cur.tagsOf(consumer)
+		if err != nil {
+			return err
+		}
+
+		merged, err := mergeTags(current, tags)
+		if err != nil {
+			return err
+		}
+
+		if consumer == "" {
+			cur.tags = merged
+
+			return nil
+		}
+
+		if cur.consumerTags == nil {
+			cur.consumerTags = map[string]map[string]string{}
+		}
+
+		cur.consumerTags[consumer] = merged
+
+		return nil
+	})
+}
+
+// UntagResource removes tags addressed by stream ARN or consumer ARN.
+func (m *Mock) UntagResource(_ context.Context, resourceARN string, keys []string) error {
+	sd, consumer, err := m.resolveTagTarget(resourceARN)
+	if err != nil {
+		return err
+	}
+
+	return m.edit(sd, func(cur *streamData) error {
+		if gateErr := m.requireActive(cur); gateErr != nil {
+			return gateErr
+		}
+
+		current, err := cur.tagsOf(consumer)
+		if err != nil {
+			return err
+		}
+
+		for _, k := range keys {
+			delete(current, k)
+		}
+
+		return nil
+	})
+}
+
+// ListTagsForResource returns tags addressed by stream ARN or consumer ARN.
+func (m *Mock) ListTagsForResource(_ context.Context, resourceARN string) (map[string]string, error) {
+	sd, consumer, err := m.resolveTagTarget(resourceARN)
 	if err != nil {
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
+	current, err := sd.tagsOf(consumer)
+	if err != nil {
+		return nil, err
+	}
 
-	return copyTags(sd.tags), nil
+	return copyTags(current), nil
 }
 
 // EnableEnhancedMonitoring turns on shard-level metrics.
@@ -129,13 +243,30 @@ func (m *Mock) setEnhancedMonitoring(name, arn string, metrics []string, enable 
 		return nil, nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	err = m.edit(sd, func(cur *streamData) error {
+		if aerr := m.requireActive(cur); aerr != nil {
+			return aerr
+		}
 
-	before = append([]string(nil), sd.desc.EnhancedMonitoring...)
+		before, after = applyEnhancedMonitoring(cur.desc.EnhancedMonitoring, metrics, enable)
+		cur.desc.EnhancedMonitoring = after
+
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return before, after, nil
+}
+
+// applyEnhancedMonitoring returns the shard-level metrics before and after
+// enabling or disabling metrics on current.
+func applyEnhancedMonitoring(current, metrics []string, enable bool) (before, after []string) {
+	before = append([]string(nil), current...)
 
 	set := map[string]bool{}
-	for _, mm := range sd.desc.EnhancedMonitoring {
+	for _, mm := range current {
 		set[mm] = true
 	}
 
@@ -157,7 +288,6 @@ func (m *Mock) setEnhancedMonitoring(name, arn string, metrics []string, enable 
 	}
 
 	sort.Strings(after)
-	sd.desc.EnhancedMonitoring = after
 
-	return before, after, nil
+	return before, after
 }

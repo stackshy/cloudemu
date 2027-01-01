@@ -17,18 +17,23 @@ func errInUse(format string, args ...any) error {
 	return errors.Newf(errors.FailedPrecondition, format, args...)
 }
 
+// limitExceeded builds a LimitExceededException-tagged error.
+func limitExceeded(format string, args ...any) error {
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExLimitExceeded, format, args...)
+}
+
 // invalidArg builds an InvalidArgumentException-tagged error.
 func invalidArg(format string, args ...any) error {
-	return &driver.APIError{Exception: driver.ExInvalidArgument, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidArgument, format, args...)
 }
 
 // expiredIterator builds an ExpiredIteratorException-tagged error.
 func expiredIterator(format string, args ...any) error {
-	return &driver.APIError{Exception: driver.ExExpiredIterator, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExExpiredIterator, format, args...)
 }
 
 // validationErr builds a ValidationException-tagged error: the request-shape
 // (model constraint) failure real Kinesis reports before the operation runs.
 func validationErr(format string, args ...any) error {
-	return &driver.APIError{Exception: driver.ExValidation, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExValidation, format, args...)
 }

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -31,12 +31,6 @@ const (
 	testRG  = "rg-1"
 	testSub = "sub-1"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newWorkspacesClient(t *testing.T) (*armoperationalinsights.WorkspacesClient, *httptest.Server) {
 	t.Helper()
@@ -67,7 +61,7 @@ func newWorkspacesClient(t *testing.T) (*armoperationalinsights.WorkspacesClient
 		},
 	}
 
-	client, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
@@ -217,5 +211,40 @@ func TestSDKLogAnalyticsErrors(t *testing.T) {
 	var respErr *azcore.ResponseError
 	if !errors.As(err, &respErr) || respErr.StatusCode != 404 {
 		t.Fatalf("Get(missing): got %v, want 404", err)
+	}
+}
+
+func TestSDKLogAnalyticsRetentionBounds(t *testing.T) {
+	client, _ := newWorkspacesClient(t)
+	ctx := context.Background()
+
+	ws := func(days int32) armoperationalinsights.Workspace {
+		return armoperationalinsights.Workspace{
+			Location:   to.Ptr("eastus"),
+			Properties: &armoperationalinsights.WorkspaceProperties{RetentionInDays: to.Ptr(days)},
+		}
+	}
+
+	for _, days := range []int32{5, 29, 731} {
+		_, err := client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(days), nil)
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != 400 || respErr.ErrorCode != "InvalidParameter" {
+			t.Fatalf("create with retention %d: got %v, want 400 InvalidParameter", days, err)
+		}
+	}
+
+	poller, err := client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(30), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(1000), nil)
+	if err == nil {
+		t.Fatal("update to retention 1000 accepted")
 	}
 }

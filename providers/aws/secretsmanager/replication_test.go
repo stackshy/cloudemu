@@ -2,13 +2,14 @@ package secretsmanager
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -201,7 +202,7 @@ func TestReplicationSurvivesSnapshot(t *testing.T) {
 	_, err = m.GetSecretValue(ctx, "s", "")
 	require.NoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := newTestMock()
@@ -215,25 +216,8 @@ func TestReplicationSurvivesSnapshot(t *testing.T) {
 	assert.Equal(t, "eu-west-3", info.ReplicationStatus[0].Region)
 }
 
-func TestRestoreBackfillsPrimaryRegionFromARN(t *testing.T) {
-	m := newTestMock()
-	ctx := context.Background()
-
-	legacy, err := json.Marshal(secretsSnapshot{Secrets: map[string]*secretSnapshot{
-		"old": {Info: driver.SecretInfo{
-			Name: "old", ResourceID: "arn:aws:secretsmanager:eu-central-1:123456789012:secret:old-AbCdEf",
-		}},
-	}})
-	require.NoError(t, err)
-	require.NoError(t, m.Restore(ctx, legacy))
-
-	info, err := m.SecretMetadata(ctx, "old")
-	require.NoError(t, err)
-	assert.Equal(t, "eu-central-1", info.PrimaryRegion)
-}
-
 func TestReplicaRegionNameValidated(t *testing.T) {
-	for _, region := range []string{"not-a-region", "eu-west", "EU-WEST-1", "euwest1", "eu-west-1 "} {
+	for _, region := range []string{"not-a-region", "eu-west", "EU-WEST-1", "euwest1", "eu-west-1 ", "xx-fake-1"} {
 		t.Run(region, func(t *testing.T) {
 			m := newTestMock()
 			ctx := context.Background()
@@ -325,9 +309,7 @@ func TestDeleteAndReplicateAreAtomic(t *testing.T) {
 				"force=%v: both DeleteSecret and ReplicateSecretToRegions succeeded", force)
 
 			if sd, ok := m.secrets.Get("s"); ok {
-				sd.mu.RLock()
 				bad := !sd.deletedAt.IsZero() && len(sd.info.ReplicationStatus) > 0
-				sd.mu.RUnlock()
 				require.False(t, bad, "secret is scheduled for deletion and replicated")
 			}
 		}

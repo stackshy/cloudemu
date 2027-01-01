@@ -1,0 +1,162 @@
+[codes]
+## writeErr NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## writeErr PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottledException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottledException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+
+## writeErr Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidParameterException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterException"
+}
+
+## awsjson.WriteError 400 UnknownOperationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 500 InternalServiceException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServiceException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServiceException"
+}
+

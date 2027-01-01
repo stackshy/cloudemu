@@ -51,7 +51,7 @@ func TestEndpointCreateGetUpdateDeleteAndIPs(t *testing.T) {
 	assert.Equal(t, ep.HostVPCID, got.HostVPCID)
 
 	// Tags stored on create are retrievable by ARN.
-	tags, err := m.ListTagsForResource(ctx, ep.ARN)
+	tags, _, err := m.ListTagsForResource(ctx, ep.ARN, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, []driver.Tag{{Key: "env", Value: "test"}}, tags)
 
@@ -60,7 +60,7 @@ func TestEndpointCreateGetUpdateDeleteAndIPs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), afterAdd.IPAddressCount)
 
-	ips, err := m.ListResolverEndpointIPAddresses(ctx, ep.ID)
+	ips, _, err := m.ListResolverEndpointIPAddresses(ctx, ep.ID, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, ips, 3)
 	assert.NotEmpty(t, ips[0].IPID)
@@ -97,7 +97,7 @@ func TestEndpointErrorPaths(t *testing.T) {
 	_, err = m.AssociateResolverEndpointIPAddress(ctx, "nope", &driver.IPAddress{SubnetID: "s"})
 	assert.True(t, cerrors.IsNotFound(err))
 
-	_, err = m.ListResolverEndpointIPAddresses(ctx, "nope")
+	_, _, err = m.ListResolverEndpointIPAddresses(ctx, "nope", driver.ListOptions{})
 	assert.True(t, cerrors.IsNotFound(err))
 }
 
@@ -113,7 +113,7 @@ func TestEndpointListSortedAndCloneIsolation(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	list, err := m.ListResolverEndpoints(ctx)
+	list, _, err := m.ListResolverEndpoints(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, list, 3)
 
@@ -121,7 +121,7 @@ func TestEndpointListSortedAndCloneIsolation(t *testing.T) {
 	list[0].Name = "MUTATED"
 	list[0].IPAddresses[0].IP = "9.9.9.9"
 
-	reread, err := m.ListResolverEndpoints(ctx)
+	reread, _, err := m.ListResolverEndpoints(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.NotEqual(t, "MUTATED", reread[0].Name)
 	assert.NotEqual(t, "9.9.9.9", reread[0].IPAddresses[0].IP)
@@ -152,7 +152,7 @@ func TestRuleLifecycleAssociationsAndPolicy(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "vpc-1", got.VPCID)
 
-	assocs, err := m.ListResolverRuleAssociations(ctx)
+	assocs, _, err := m.ListResolverRuleAssociations(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, assocs, 1)
 
@@ -219,7 +219,7 @@ func TestQueryLogConfigLifecycleAndAssocCount(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), got.AssociationCount)
 
-	list, err := m.ListResolverQueryLogConfigs(ctx)
+	list, _, err := m.ListResolverQueryLogConfigs(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, int32(2), list[0].AssociationCount)
@@ -267,7 +267,7 @@ func TestResolverConfigLazyDefaultAndUpdate(t *testing.T) {
 	ctx := context.Background()
 
 	// Nothing listed until a VPC is touched.
-	list, err := m.ListResolverConfigs(ctx)
+	list, _, err := m.ListResolverConfigs(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, list)
 
@@ -276,7 +276,7 @@ func TestResolverConfigLazyDefaultAndUpdate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, autodefinedReverseEnabled, got.AutodefinedReverse)
 
-	list, err = m.ListResolverConfigs(ctx)
+	list, _, err = m.ListResolverConfigs(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, list)
 
@@ -284,7 +284,7 @@ func TestResolverConfigLazyDefaultAndUpdate(t *testing.T) {
 	_, err = m.UpdateResolverConfig(ctx, "vpc-1", flagEnable)
 	require.NoError(t, err)
 
-	list, err = m.ListResolverConfigs(ctx)
+	list, _, err = m.ListResolverConfigs(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
 
@@ -311,7 +311,7 @@ func TestDnssecConfigLazyDefaultAndUpdate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dnssecStatusEnabled, upd.ValidationStatus)
 
-	list, err := m.ListResolverDnssecConfigs(ctx)
+	list, _, err := m.ListResolverDnssecConfigs(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
 }
@@ -328,19 +328,19 @@ func TestFirewallDomainOps(t *testing.T) {
 
 	_, err = m.UpdateFirewallDomains(ctx, dl.ID, domainOpAdd, []string{"a.com", "b.com", "a.com"})
 	require.NoError(t, err)
-	domains, err := m.ListFirewallDomains(ctx, dl.ID)
+	domains, _, err := m.ListFirewallDomains(ctx, dl.ID, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"a.com", "b.com"}, domains) // dedup on ADD
 
 	_, err = m.UpdateFirewallDomains(ctx, dl.ID, domainOpRemove, []string{"a.com"})
 	require.NoError(t, err)
-	domains, err = m.ListFirewallDomains(ctx, dl.ID)
+	domains, _, err = m.ListFirewallDomains(ctx, dl.ID, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b.com"}, domains)
 
 	_, err = m.UpdateFirewallDomains(ctx, dl.ID, domainOpReplace, []string{"x.com", "y.com"})
 	require.NoError(t, err)
-	domains, err = m.ListFirewallDomains(ctx, dl.ID)
+	domains, _, err = m.ListFirewallDomains(ctx, dl.ID, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"x.com", "y.com"}, domains)
 
@@ -348,8 +348,9 @@ func TestFirewallDomainOps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), got.DomainCount)
 
-	_, err = m.ImportFirewallDomains(ctx, dl.ID, domainOpReplace, "s3://x")
+	imp, err := m.ImportFirewallDomains(ctx, dl.ID, domainOpReplace, "s3://x/y")
 	require.NoError(t, err)
+	assert.Equal(t, fwStatusImportFailed, imp.Status)
 
 	del, err := m.DeleteFirewallDomainList(ctx, dl.ID)
 	require.NoError(t, err)
@@ -359,7 +360,7 @@ func TestFirewallDomainOps(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(err))
 	_, err = m.UpdateFirewallDomains(ctx, "missing", domainOpAdd, []string{"a"})
 	assert.True(t, cerrors.IsNotFound(err))
-	_, err = m.ListFirewallDomains(ctx, "missing")
+	_, _, err = m.ListFirewallDomains(ctx, "missing", driver.ListOptions{})
 	assert.True(t, cerrors.IsNotFound(err))
 }
 
@@ -382,7 +383,7 @@ func TestFirewallRulesBatchAndCascade(t *testing.T) {
 	assert.Len(t, created, 2)
 
 	// ListFirewallRules is sorted by priority ascending.
-	rules, err := m.ListFirewallRules(ctx, rg.ID)
+	rules, _, err := m.ListFirewallRules(ctx, rg.ID, driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, rules, 2)
 	assert.Equal(t, int32(10), rules[0].Priority)
@@ -413,7 +414,7 @@ func TestFirewallRulesBatchAndCascade(t *testing.T) {
 	// Deleting the group cascades to remaining rules.
 	_, err = m.DeleteFirewallRuleGroup(ctx, rg.ID)
 	require.NoError(t, err)
-	rules, err = m.ListFirewallRules(ctx, rg.ID)
+	rules, _, err = m.ListFirewallRules(ctx, rg.ID, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, rules)
 }
@@ -447,10 +448,17 @@ func TestFirewallAssociationsConfigAndPolicy(t *testing.T) {
 	assert.Equal(t, "assoc2", uAssoc.Name)
 	assert.Equal(t, int32(202), uAssoc.Priority)
 
-	assocs, err := m.ListFirewallRuleGroupAssociations(ctx)
+	assocs, _, err := m.ListFirewallRuleGroupAssociations(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, assocs, 1)
 
+	// Mutation protection is now ENABLED, so removal is refused until it is disabled.
+	_, err = m.DisassociateFirewallRuleGroup(ctx, a.ID)
+	require.Error(t, err)
+	_, err = m.UpdateFirewallRuleGroupAssociation(ctx, &driver.UpdateFirewallRuleGroupAssociationInput{
+		ID: a.ID, MutationProtection: ptr("DISABLED"),
+	})
+	require.NoError(t, err)
 	_, err = m.DisassociateFirewallRuleGroup(ctx, a.ID)
 	require.NoError(t, err)
 	_, err = m.GetFirewallRuleGroupAssociation(ctx, a.ID)
@@ -458,20 +466,20 @@ func TestFirewallAssociationsConfigAndPolicy(t *testing.T) {
 	_, err = m.UpdateFirewallRuleGroupAssociation(ctx, &driver.UpdateFirewallRuleGroupAssociationInput{ID: "missing"})
 	assert.True(t, cerrors.IsNotFound(err))
 
-	// Firewall config lazy default + update, and rule-type enumeration is empty.
+	// Firewall config lazy default + update, and rule-type enumeration is non-empty.
 	fc, err := m.GetFirewallConfig(ctx, "vpc-1")
 	require.NoError(t, err)
 	assert.Equal(t, failOpenDisabled, fc.FirewallFailOpen)
 	ufc, err := m.UpdateFirewallConfig(ctx, "vpc-1", failOpenEnabled)
 	require.NoError(t, err)
 	assert.Equal(t, failOpenEnabled, ufc.FirewallFailOpen)
-	fcs, err := m.ListFirewallConfigs(ctx)
+	fcs, _, err := m.ListFirewallConfigs(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, fcs, 1)
 
-	types, err := m.ListFirewallRuleTypes(ctx)
+	types, _, err := m.ListFirewallRuleTypes(ctx, driver.ListOptions{})
 	require.NoError(t, err)
-	assert.Empty(t, types)
+	assert.NotEmpty(t, types)
 
 	_, err = m.DeleteFirewallRuleGroup(ctx, "missing")
 	assert.True(t, cerrors.IsNotFound(err))
@@ -496,7 +504,7 @@ func TestOutpostResolverLifecycleAndErrors(t *testing.T) {
 	assert.Equal(t, "op", upd.Name)
 	assert.Equal(t, "m5.large", upd.PreferredInstanceType)
 
-	list, err := m.ListOutpostResolvers(ctx)
+	list, _, err := m.ListOutpostResolvers(ctx, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
 
@@ -531,7 +539,7 @@ func TestTaggingMergeAndUntag(t *testing.T) {
 	// Overlapping key overwrites by key.
 	require.NoError(t, m.TagResource(ctx, arn, []driver.Tag{{Key: "a", Value: "9"}}))
 
-	tags, err := m.ListTagsForResource(ctx, arn)
+	tags, _, err := m.ListTagsForResource(ctx, arn, driver.ListOptions{})
 	require.NoError(t, err)
 	got := map[string]string{}
 	for _, tg := range tags {
@@ -540,7 +548,7 @@ func TestTaggingMergeAndUntag(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "9", "b": "2"}, got)
 
 	require.NoError(t, m.UntagResource(ctx, arn, []string{"a"}))
-	tags, err = m.ListTagsForResource(ctx, arn)
+	tags, _, err = m.ListTagsForResource(ctx, arn, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, tags, 1)
 	assert.Equal(t, "b", tags[0].Key)
@@ -548,7 +556,7 @@ func TestTaggingMergeAndUntag(t *testing.T) {
 	// Tagging / listing an ARN that names no live resource is a NotFound.
 	assert.True(t, cerrors.IsNotFound(m.TagResource(ctx, "arn:none", nil)))
 
-	_, err = m.ListTagsForResource(ctx, "arn:none")
+	_, _, err = m.ListTagsForResource(ctx, "arn:none", driver.ListOptions{})
 	assert.True(t, cerrors.IsNotFound(err))
 }
 
@@ -618,7 +626,7 @@ func TestFirewallRuleDuplicateAndAtomicBatch(t *testing.T) {
 	})
 	assert.True(t, cerrors.IsAlreadyExists(err))
 
-	rules, _ := m.ListFirewallRules(ctx, rg.ID)
+	rules, _, _ := m.ListFirewallRules(ctx, rg.ID, driver.ListOptions{})
 	assert.Len(t, rules, 1)
 
 	got, _ := m.GetFirewallRuleGroup(ctx, rg.ID)
@@ -660,7 +668,7 @@ func TestCreatorRequestIDIdempotency(t *testing.T) {
 	second, _ := m.CreateResolverEndpoint(ctx, in)
 	assert.Equal(t, first.ID, second.ID)
 
-	list, _ := m.ListResolverEndpoints(ctx)
+	list, _, _ := m.ListResolverEndpoints(ctx, driver.ListOptions{})
 	assert.Len(t, list, 1)
 }
 

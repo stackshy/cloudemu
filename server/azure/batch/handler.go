@@ -11,13 +11,13 @@
 package batch
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
 )
 
 const (
@@ -35,45 +35,19 @@ const (
 	actionDisableAutoScl = "disableAutoScale"
 )
 
-// Store is the minimal batch backend the handler needs. *batch.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateAccount(
-		ctx context.Context, sub, rg, name, location string, in *batch.AccountInput,
-	) (batch.Account, bool, error)
-	GetAccount(ctx context.Context, sub, rg, name string) (batch.Account, error)
-	DeleteAccount(ctx context.Context, sub, rg, name string) (bool, error)
-	ListAccountsByResourceGroup(ctx context.Context, sub, rg string) ([]batch.Account, error)
-	ListAccountsBySubscription(ctx context.Context, sub string) ([]batch.Account, error)
-	ListKeys(ctx context.Context, sub, rg, name string) (batch.AccountKeys, error)
-	RegenerateKey(ctx context.Context, sub, rg, name, keyName string) (batch.AccountKeys, error)
-	AccountExists(ctx context.Context, sub, rg, name string) bool
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-
-	CreateOrUpdatePool(
-		ctx context.Context, sub, rg, account, name string, in *batch.PoolInput,
-	) (batch.Pool, bool, error)
-	GetPool(ctx context.Context, sub, rg, account, name string) (batch.Pool, error)
-	DeletePool(ctx context.Context, sub, rg, account, name string) (bool, error)
-	ListPoolsByAccount(ctx context.Context, sub, rg, account string) ([]batch.Pool, error)
-	Resize(
-		ctx context.Context, sub, rg, account, name string, targetDedicated, targetLowPriority *int,
-	) (batch.Pool, error)
-	StopResize(ctx context.Context, sub, rg, account, name string) (batch.Pool, error)
-}
-
 // Handler serves Microsoft.Batch/batchAccounts (and nested pools) ARM requests.
 type Handler struct {
-	store Store
+	store driver.Batch
 }
 
 // New returns a batch handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.Batch) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a batch ARM URL. The provider and type are
+// claims reports whether r targets a batch ARM URL. The provider and type are
 // matched case-insensitively.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -83,10 +57,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, accountType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, accountType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -106,12 +85,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveAccount(w, r, &rp)
 }
 
-// PurgeResourceGroup deletes every batch account and pool under sub/rg so a
-// resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // serveAccount routes the top-level account surface.
 func (h *Handler) serveAccount(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceName == "" {
@@ -129,7 +102,7 @@ func (h *Handler) serveAccount(w http.ResponseWriter, r *http.Request, rp *azure
 	case http.MethodDelete:
 		h.deleteAccount(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -165,7 +138,7 @@ func (h *Handler) servePool(w http.ResponseWriter, r *http.Request, rp *azurearm
 	case http.MethodDelete:
 		h.deletePool(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -182,7 +155,7 @@ func (h *Handler) servePoolAction(w http.ResponseWriter, r *http.Request, rp *az
 
 func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -257,12 +230,12 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 
 func (h *Handler) listAccounts(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []batch.Account
+		items []driver.Account
 		err   error
 	)
 
@@ -314,8 +287,8 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 // syncAutoStorageKeys is a no-op action that returns 204 No Content, matching a
 // real successful synchronize on an account whose auto-storage is unset.
 func (h *Handler) syncAutoStorageKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if !h.store.AccountExists(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "batch account "+rp.ResourceName+" not found")
+	if err := h.store.SyncAutoStorageKeys(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -324,7 +297,7 @@ func (h *Handler) syncAutoStorageKeys(w http.ResponseWriter, r *http.Request, rp
 
 func (h *Handler) createPool(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -400,7 +373,7 @@ func (h *Handler) deletePool(w http.ResponseWriter, r *http.Request, rp *azurear
 
 func (h *Handler) listPools(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -460,7 +433,7 @@ func dispatchAction(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, action string, routes []actionRoute,
 ) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -471,7 +444,7 @@ func dispatchAction(
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown action "+action)
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+action))
 }
 
 // writeDeleteStatus writes the idempotent ARM DELETE result: 200 when the

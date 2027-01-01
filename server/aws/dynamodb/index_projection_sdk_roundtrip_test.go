@@ -73,10 +73,10 @@ func TestGSIQueryProjection(t *testing.T) {
 
 	t.Run("KEYS_ONLY returns only table and index keys", func(t *testing.T) {
 		client, _ := newSuiteDDBEnv(t)
-		createGSITable(t, client, "kt", ddbtypes.ProjectionTypeKeysOnly, nil)
-		suiteDDBPut(t, client, "kt", item)
+		createGSITable(t, client, "kt_tbl", ddbtypes.ProjectionTypeKeysOnly, nil)
+		suiteDDBPut(t, client, "kt_tbl", item)
 
-		got := queryByCat(client, "kt")
+		got := queryByCat(client, "kt_tbl")
 		assert.Len(t, got, 3, "only id, sk and cat are projected")
 		assert.Equal(t, "u1", attrS(t, got, "id"))
 		assert.Equal(t, "s1", attrS(t, got, "sk"))
@@ -87,10 +87,10 @@ func TestGSIQueryProjection(t *testing.T) {
 
 	t.Run("INCLUDE returns keys plus the named non-key attributes", func(t *testing.T) {
 		client, _ := newSuiteDDBEnv(t)
-		createGSITable(t, client, "it", ddbtypes.ProjectionTypeInclude, []string{"price", "title"})
-		suiteDDBPut(t, client, "it", item)
+		createGSITable(t, client, "it_tbl", ddbtypes.ProjectionTypeInclude, []string{"price", "title"})
+		suiteDDBPut(t, client, "it_tbl", item)
 
-		got := queryByCat(client, "it")
+		got := queryByCat(client, "it_tbl")
 		assert.Len(t, got, 5, "id, sk, cat, price, title")
 		assert.Equal(t, "42", attrN(t, got, "price"))
 		assert.Equal(t, "Go", attrS(t, got, "title"))
@@ -100,21 +100,21 @@ func TestGSIQueryProjection(t *testing.T) {
 
 	t.Run("ALL returns every attribute", func(t *testing.T) {
 		client, _ := newSuiteDDBEnv(t)
-		createGSITable(t, client, "at", ddbtypes.ProjectionTypeAll, nil)
-		suiteDDBPut(t, client, "at", item)
+		createGSITable(t, client, "at_tbl", ddbtypes.ProjectionTypeAll, nil)
+		suiteDDBPut(t, client, "at_tbl", item)
 
-		got := queryByCat(client, "at")
+		got := queryByCat(client, "at_tbl")
 		assert.Len(t, got, 6, "ALL projects the full item")
 		assert.Equal(t, "secret", attrS(t, got, "notes"))
 	})
 
 	t.Run("ProjectionExpression cannot recover a non-projected attribute", func(t *testing.T) {
 		client, _ := newSuiteDDBEnv(t)
-		createGSITable(t, client, "pt", ddbtypes.ProjectionTypeKeysOnly, nil)
-		suiteDDBPut(t, client, "pt", item)
+		createGSITable(t, client, "pt_tbl", ddbtypes.ProjectionTypeKeysOnly, nil)
+		suiteDDBPut(t, client, "pt_tbl", item)
 
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:                 aws.String("pt"),
+			TableName:                 aws.String("pt_tbl"),
 			IndexName:                 aws.String("by-cat"),
 			KeyConditionExpression:    aws.String("cat = :c"),
 			ProjectionExpression:      aws.String("id, price"),
@@ -132,10 +132,10 @@ func TestGSIQueryProjection(t *testing.T) {
 // round-trip through DescribeTable.
 func TestGSIProjectionRoundTrip(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
-	createGSITable(t, client, "rt", ddbtypes.ProjectionTypeInclude, []string{"price", "title"})
+	createGSITable(t, client, "rt_tbl", ddbtypes.ProjectionTypeInclude, []string{"price", "title"})
 
 	d, err := client.DescribeTable(context.Background(),
-		&dynamodb.DescribeTableInput{TableName: aws.String("rt")})
+		&dynamodb.DescribeTableInput{TableName: aws.String("rt_tbl")})
 	require.NoError(t, err)
 	require.Len(t, d.Table.GlobalSecondaryIndexes, 1)
 
@@ -157,7 +157,7 @@ func TestLSIQueryProjection(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName:   aws.String("lt"),
+		TableName:   aws.String("lt_tbl"),
 		BillingMode: ddbtypes.BillingModePayPerRequest,
 		AttributeDefinitions: []ddbtypes.AttributeDefinition{
 			{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
@@ -179,13 +179,13 @@ func TestLSIQueryProjection(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	suiteDDBPut(t, client, "lt", map[string]ddbtypes.AttributeValue{
+	suiteDDBPut(t, client, "lt_tbl", map[string]ddbtypes.AttributeValue{
 		"id": sAttr("u1"), "sk": sAttr("s1"), "alt": sAttr("a1"), "extra": sAttr("x"),
 	})
 
 	t.Run("no ProjectionExpression defaults to ALL_PROJECTED_ATTRIBUTES", func(t *testing.T) {
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:                 aws.String("lt"),
+			TableName:                 aws.String("lt_tbl"),
 			IndexName:                 aws.String("by-alt"),
 			KeyConditionExpression:    aws.String("id = :i AND alt = :a"),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":i": sAttr("u1"), ":a": sAttr("a1")},
@@ -199,7 +199,7 @@ func TestLSIQueryProjection(t *testing.T) {
 
 	t.Run("ProjectionExpression fetches a non-projected attribute from the base table", func(t *testing.T) {
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:                 aws.String("lt"),
+			TableName:                 aws.String("lt_tbl"),
 			IndexName:                 aws.String("by-alt"),
 			KeyConditionExpression:    aws.String("id = :i AND alt = :a"),
 			ProjectionExpression:      aws.String("id, extra"),

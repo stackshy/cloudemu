@@ -77,6 +77,31 @@ func TestEnforceAuthAdminEndpointsRequireToken(t *testing.T) {
 	}
 }
 
+func TestSeedUnknownFieldLeavesNoBuckets(t *testing.T) {
+	app := enforceAuthApp(t, func(c *Config) { c.AdminToken = "fixed-token" })
+	h := app.handlerFor(app.backends["aws"], app.seedFor("aws"))
+
+	for field, body := range map[string]string{
+		"bucketz": `{"bucketz":[{"name":"demo"}]}`,
+		"objectz": `{"buckets":[{"name":"first-bucket"},{"name":"second-bucket","objectz":[{"key":"a"}]}]}`,
+	} {
+		rec := adminDo(h, http.MethodPost, "/_cloudemu/seed", "fixed-token", body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), field) {
+			t.Fatalf("seed = %d %s, want 400 naming %s", rec.Code, rec.Body.String(), field)
+		}
+	}
+
+	rec := adminDo(h, http.MethodGet, "/_cloudemu/snapshot", "fixed-token", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("snapshot status = %d, want 200", rec.Code)
+	}
+	for _, name := range []string{"demo", "first-bucket", "second-bucket"} {
+		if strings.Contains(rec.Body.String(), name) {
+			t.Errorf("rejected seed created %q", name)
+		}
+	}
+}
+
 func TestEnforceAuthAdminTokenAccepted(t *testing.T) {
 	app := enforceAuthApp(t, func(c *Config) { c.AdminToken = "fixed-token" })
 	h := app.handlerFor(app.backends["aws"], app.seedFor("aws"))

@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	s3prov "github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
@@ -28,8 +30,8 @@ func (l *linked) kb(t *testing.T, docs map[string]string) (kbID, dsID string) {
 
 	kb, err := l.cp.CreateKnowledgeBase(ctx, badriver.KnowledgeBaseConfig{
 		Name: "kb", RoleArn: "arn:aws:iam::123456789012:role/r",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"PINECONE"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"PINECONE","pineconeConfiguration":{"connectionString":"https://x.pinecone.io","credentialsSecretArn":"arn:aws:secretsmanager:us-east-1:123456789012:secret:s-AbCdEf","fieldMapping":{"metadataField":"m","textField":"t"}}}`),
 	})
 	require.NoError(t, err)
 
@@ -316,7 +318,7 @@ func TestRetrievalFeatures(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(err))
 
 	sqlKB, err := l.cp.CreateKnowledgeBase(ctx, badriver.KnowledgeBaseConfig{
-		Name: "sales", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"SQL"}`),
+		Name: "sales", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"SQL","sqlKnowledgeBaseConfiguration":{"type":"REDSHIFT"}}`),
 	})
 	require.NoError(t, err)
 
@@ -791,7 +793,7 @@ func TestExternalS3SourceAndDocTokenSnapshot(t *testing.T) {
 	content, err := l.rt.GetDocumentContent(ctx, kbID, dsID, "doc", "RAW")
 	require.NoError(t, err)
 
-	snap, err := l.rt.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, l.rt, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := New(config.NewOptions(config.WithClock(l.clock)))
@@ -972,9 +974,8 @@ func TestLambdaResponseContract(t *testing.T) {
 	_, err = turn("s2", `{"response":{"functionResponse":{"responseState":"FAILURE","responseBody":{"TEXT":{"body":"card declined"}}}}}`)
 	require.Equal(t, cerrors.Unavailable, cerrors.GetCode(err))
 
-	var re *driver.ResourceError
-	require.ErrorAs(t, err, &re)
-	assert.Equal(t, fn, re.ResourceName)
+	failed, _ := cerrors.DetailOf[driver.ErrorDetails](err)
+	assert.Equal(t, fn, failed.ResourceName)
 	assert.Contains(t, err.Error(), "card declined")
 
 	res, err = turn("s3", `{"response":{"functionResponse":{"responseState":"REPROMPT","responseBody":{"TEXT":{"body":"need order id"}}}}}`)

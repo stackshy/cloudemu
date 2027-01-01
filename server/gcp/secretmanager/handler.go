@@ -5,6 +5,9 @@
 //
 // Coverage (v1 REST):
 //
+// Regional secrets use the same methods under
+// /v1/projects/{p}/locations/{l}/secrets (no replication policy, own namespace).
+//
 //	POST   /v1/projects/{p}/secrets?secretId={id}                 : Create secret
 //	GET    /v1/projects/{p}/secrets/{id}                          : Get secret
 //	PATCH  /v1/projects/{p}/secrets/{id}?updateMask=labels        : Patch secret
@@ -28,24 +31,31 @@
 //
 // The version enable/disable/destroy verbs and secrets.patch each accept an
 // optional "etag" optimistic-concurrency precondition: a non-empty etag that
-// doesn't match the resource's currently stored one is rejected with 412
-// conditionNotMet and the request has no effect; an omitted etag always
-// succeeds.
+// doesn't match the resource's currently stored one is rejected with 400
+// FAILED_PRECONDITION and the request has no effect; an omitted etag always succeeds.
+//
+// locations.list and locations.get are served only for requests that name this
+// API (secretmanager.googleapis.com as Host or path alias).
 package secretmanager
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 const (
-	pathPrefix  = "/v1/projects/"
-	secretsSeg  = "secrets"
-	versionsSeg = "versions"
+	pathPrefix   = "/v1/projects/"
+	secretsSeg   = "secrets"
+	locationsSeg = "locations"
+	projectsSeg  = "projects"
+	versionsSeg  = "versions"
 
 	verbAddVersion = "addVersion"
 	verbAccess     = "access"
@@ -63,9 +73,10 @@ const (
 // Path-tail segment counts after the [projects, {p}, secrets] head: a bare
 // secret, its versions collection, and a specific version.
 const (
-	minSecretCollectionParts = 3 // [projects, {p}, secrets]
-	restVersionsCollection   = 2 // [{id}, versions]
-	restVersionResource      = 3 // [{id}, versions, {v}]
+	minSecretCollectionParts   = 3 // [projects, {p}, secrets]
+	minRegionalCollectionParts = 5 // [projects, {p}, locations, {l}, secrets]
+	restVersionsCollection     = 2 // [{id}, versions]
+	restVersionResource        = 3 // [{id}, versions, {v}]
 )
 
 // Handler serves secretmanager.googleapis.com v1 requests.
@@ -88,11 +99,15 @@ func New(s secretsdriver.Secrets) *Handler {
 }
 
 type route struct {
-	project string
-	secret  string // secret id; empty for the collection
-	version string // version id; empty unless a versions/{v} path
-	listVer bool   // true for the versions collection
-	verb    string // "addVersion" or "access" colon-verb, if any
+	project string // name scope: "{p}" or "{p}/locations/{l}" for regional secrets
+	// ctxProject is the store scope stamped on the request context. Regional
+	// secrets live in a separate namespace from global ones, so it carries the
+	// location ("{p}@{l}"); "@" can never appear in a project id.
+	ctxProject string
+	secret     string // secret id; empty for the collection
+	version    string // version id; empty unless a versions/{v} path
+	listVer    bool   // true for the versions collection
+	verb       string // "addVersion" or "access" colon-verb, if any
 }
 
 // parseRoute extracts the components of a Secret Manager v1 path. The
@@ -102,13 +117,10 @@ func parseRoute(urlPath string) (route, bool) {
 		return route{}, false
 	}
 
-	parts := strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/")
-	if len(parts) < minSecretCollectionParts || parts[0] != "projects" || parts[2] != secretsSeg {
+	rt, rest, ok := parseScope(strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/"))
+	if !ok {
 		return route{}, false
 	}
-
-	rt := route{project: parts[1]}
-	rest := parts[minSecretCollectionParts:]
 
 	if len(rest) == 0 {
 		return rt, true
@@ -133,37 +145,55 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// Matches claims /v1/projects/{p}/secrets[...] paths, disjoint from IAM
+// claims accepts /v1/projects/{p}/secrets[...] paths, disjoint from IAM
 // (serviceAccounts|roles), Artifact Registry (locations/...), and Cloud Asset
 // among the /v1/projects/ family. Registered before Firestore's permissive
 // fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
+	if _, ok := parseLocationPath(r); ok {
+		return true
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
+
 	return ok && rt.project != ""
+}
+
+// Routes declares the global and regional secrets and, shared, the locations.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
+		secretsSeg, locationsSeg+"/{location}/"+secretsSeg),
+		sharedpath.Locations().Choose(sharedpath.SecretManager, h.claims),
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Secret Manager path")
+	if loc, ok := parseLocationPath(r); ok {
+		getOnly(w, r, func() { h.serveLocations(w, r, loc) })
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Secret Manager path"))
+		return
+	}
+
+	r = r.WithContext(scope.WithProject(r.Context(), rt.ctxProject))
 
 	switch {
 	case rt.secret == "":
-		h.serveCollection(w, r, rt)
+		h.serveCollection(w, r, &rt)
 	case rt.listVer || rt.version != "":
-		h.serveVersions(w, r, rt)
+		h.serveVersions(w, r, &rt)
 	default:
-		h.serveSecret(w, r, rt)
+		h.serveSecret(w, r, &rt)
 	}
 }
 
 // serveCollection dispatches /secrets collection requests.
-func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch r.Method {
 	case http.MethodPost:
 		h.createSecret(w, r, rt)
@@ -176,7 +206,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rt rou
 
 // serveSecret dispatches /secrets/{id} resource requests, including the
 // :addVersion custom method.
-func (h *Handler) serveSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) serveSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.verb != "" {
 		h.serveSecretVerb(w, r, rt)
 		return
@@ -195,7 +225,7 @@ func (h *Handler) serveSecret(w http.ResponseWriter, r *http.Request, rt route) 
 }
 
 // serveSecretVerb dispatches the custom :verb methods on a secret resource.
-func (h *Handler) serveSecretVerb(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) serveSecretVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch rt.verb {
 	case verbAddVersion:
 		postOnly(w, r, func() { h.addVersion(w, r, rt) })
@@ -212,7 +242,7 @@ func (h *Handler) serveSecretVerb(w http.ResponseWriter, r *http.Request, rt rou
 
 // serveVersions dispatches /secrets/{id}/versions[...] requests, including
 // the :access custom method.
-func (h *Handler) serveVersions(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) serveVersions(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch {
 	case rt.listVer:
 		getOnly(w, r, func() { h.listVersions(w, r, rt) })
@@ -224,7 +254,7 @@ func (h *Handler) serveVersions(w http.ResponseWriter, r *http.Request, rt route
 }
 
 // serveVersionVerb dispatches the custom :verb methods on a version resource.
-func (h *Handler) serveVersionVerb(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) serveVersionVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch rt.verb {
 	case verbAccess:
 		getOnly(w, r, func() { h.accessVersion(w, r, rt) })
@@ -236,7 +266,7 @@ func (h *Handler) serveVersionVerb(w http.ResponseWriter, r *http.Request, rt ro
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Secret Manager operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Secret Manager operation"))
 }
 
 // getOnly runs fn for GET requests, else replies 400 unsupported.
@@ -257,4 +287,26 @@ func postOnly(w http.ResponseWriter, r *http.Request, fn func()) {
 	}
 
 	writeUnsupported(w)
+}
+
+// parseScope reads the global or regional "secrets" collection prefix and
+// returns the path segments below it.
+func parseScope(parts []string) (route, []string, bool) {
+	if len(parts) >= minSecretCollectionParts && parts[0] == projectsSeg && parts[1] != "" && parts[2] == secretsSeg {
+		return route{project: parts[1], ctxProject: parts[1]}, parts[minSecretCollectionParts:], true
+	}
+
+	if !isRegionalPath(parts) {
+		return route{}, nil, false
+	}
+
+	return route{
+		project:    parts[1] + "/" + locationsSeg + "/" + parts[3],
+		ctxProject: parts[1] + "@" + parts[3],
+	}, parts[minRegionalCollectionParts:], true
+}
+
+func isRegionalPath(parts []string) bool {
+	return len(parts) >= minRegionalCollectionParts && parts[0] == projectsSeg && parts[1] != "" &&
+		parts[2] == locationsSeg && parts[3] != "" && parts[4] == secretsSeg
 }

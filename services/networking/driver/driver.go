@@ -1,7 +1,12 @@
 // Package driver defines the interface for networking service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
 
 // VPCConfig describes a VPC to create.
 type VPCConfig struct {
@@ -11,6 +16,8 @@ type VPCConfig struct {
 	// ("default" or "dedicated"). An AWS concept; empty means "default". Azure and
 	// GCP do not model per-network tenancy and leave it unset.
 	InstanceTenancy string
+	// DefinedTags are the namespaced tags of an OCI VCN.
+	DefinedTags map[string]map[string]string
 }
 
 // VPCInfo describes a VPC.
@@ -19,6 +26,8 @@ type VPCInfo struct {
 	CIDRBlock string
 	State     string
 	Tags      map[string]string
+	// DefinedTags are the namespaced tags of an OCI VCN.
+	DefinedTags map[string]map[string]string
 	// DNS attributes, settable after creation via ModifyVPCAttribute. Real
 	// EC2 defaults DNS support on and DNS hostnames off for a new VPC.
 	EnableDNSSupport   bool
@@ -35,6 +44,9 @@ type VPCInfo struct {
 	// via DescribeVpcs and matched by tools like Terraform's
 	// `data "aws_vpc" "default"`.
 	IsDefault bool
+	// CreatedAt is when the network was created (GCP creationTimestamp).
+	// Providers that don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SubnetConfig describes a subnet to create.
@@ -43,6 +55,8 @@ type SubnetConfig struct {
 	CIDRBlock        string
 	AvailabilityZone string
 	Tags             map[string]string
+	// NetworkSecurityGroupID is the ARM id of the group on the subnet (Azure).
+	NetworkSecurityGroupID string
 }
 
 // SubnetInfo describes a subnet.
@@ -69,6 +83,11 @@ type SubnetInfo struct {
 	// (AWS only). Real EC2 reports this as defaultForAz on DescribeSubnets, and
 	// RunInstances with no SubnetId lands in a subnet where this is true.
 	IsDefault bool
+	// CreatedAt is when the subnet was created (GCP creationTimestamp).
+	// Providers that don't track it leave it zero.
+	CreatedAt time.Time
+	// NetworkSecurityGroupID is the ARM id of the group on the subnet (Azure).
+	NetworkSecurityGroupID string
 }
 
 // SecurityGroupConfig describes a security group to create.
@@ -88,6 +107,9 @@ type SecurityGroupInfo struct {
 	IngressRules []SecurityRule
 	EgressRules  []SecurityRule
 	Tags         map[string]string
+	// CreatedAt is when the group (GCP firewall) was created. Providers that
+	// don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SecurityRule describes a security group rule.
@@ -203,6 +225,9 @@ type NATGatewayConfig struct {
 	SKU                string
 	IdleTimeoutMinutes int
 	Zones              []string
+	// PublicIPIDs are the ARM ids of the public IPs of an Azure NAT gateway,
+	// used instead of AllocationID. The first one is bound.
+	PublicIPIDs []string
 }
 
 // FlowLog represents a VPC flow log configuration.
@@ -429,6 +454,8 @@ type NetworkInterface struct {
 	PrivateIP       string
 	MacAddress      string
 	SourceDestCheck bool
+	// SecurityGroups are the ids of the security groups the interface is in.
+	SecurityGroups []string
 }
 
 // Azure network interface (Microsoft.Network/networkInterfaces) is an
@@ -456,6 +483,9 @@ type AzureIPConfig struct {
 	// backendIPConfigurations by reverse-lookup against this field, so both
 	// sides of the association resolve consistently from one stored reference.
 	LBBackendPoolIDs []string
+	// LBInboundNatRuleIDs are the ARM resource ids of the inbound NAT rules that
+	// forward to this ipConfiguration (properties.loadBalancerInboundNatRules).
+	LBInboundNatRuleIDs []string `json:",omitempty"`
 	// ASGIDs are the ARM resource ids of the application security groups this
 	// ipConfiguration is a member of (properties.applicationSecurityGroups). Kept
 	// verbatim so a NIC GET round-trips the caller's references; empty when none
@@ -489,6 +519,21 @@ type AzureNIC struct {
 	ProvisioningState      string
 	ETag                   string
 	VirtualMachineID       string // set while attached to a VM
+}
+
+// AzureNICHolder is the detail of an AzureReasonNICInUse error: a network
+// interface that is attached to a VM other than the caller, on an attach to a
+// second VM or on a delete.
+type AzureNICHolder struct {
+	ResourceGroup string
+	Name          string
+	VMID          string // ARM id of the VM holding the interface
+}
+
+// AzureNICInUse returns the AzureReasonNICInUse error of an attached interface.
+func AzureNICInUse(h AzureNICHolder) error {
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, AzureReasonNICInUse,
+		"network interface %s is used by existing resource %s", h.Name, h.VMID).WithDetails(h)
 }
 
 // AzureNetworkInterfaces is the Azure-specific network-interface surface,
@@ -532,6 +577,8 @@ type VPCEndpoint struct {
 
 // Networking is the interface that networking provider
 // implementations must satisfy.
+//
+//cloudemu:primary
 type Networking interface {
 	CreateVPC(ctx context.Context, config VPCConfig) (*VPCInfo, error)
 	DeleteVPC(ctx context.Context, id string) error
@@ -705,11 +752,18 @@ type NetworkInterfaceModifier interface {
 	ModifyNetworkInterfaceAttribute(ctx context.Context, id string, update NetworkInterfaceAttributeUpdate) error
 }
 
+// SecurityGroupRuleRevoker is the AWS-specific way to remove rules
+// (ec2:RevokeSecurityGroupIngress and Egress), all of them or none. A rule the
+// group does not have is an error, except for a group in the default VPC, where
+// the known rules are removed and the others returned.
+type SecurityGroupRuleRevoker interface {
+	RevokeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []SecurityRule) (unknown []SecurityRule, err error)
+}
+
 // NetworkInterfaceAttacher is the AWS-specific ENI attach surface
 // (ec2:AttachNetworkInterface), completing the ENI attach/detach lifecycle. It
-// returns the new attachment id. The instance's existence is verified by the
-// wire layer (which holds the compute driver); the networking provider only
-// records the attachment.
+// returns the new attachment id. The provider refuses an instance that does not
+// exist, when it has compute wired in to ask.
 type NetworkInterfaceAttacher interface {
 	AttachNetworkInterface(ctx context.Context, networkInterfaceID, instanceID string, deviceIndex int) (string, error)
 }

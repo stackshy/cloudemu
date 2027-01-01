@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -32,10 +33,7 @@ const (
 var textExtensions = map[string]bool{".txt": true, ".md": true, ".html": true, ".htm": true, ".csv": true, ".json": true}
 
 // ObjectReader is the part of S3 a knowledge-base sync reads.
-type ObjectReader interface {
-	ListObjects(ctx context.Context, bucket string, opts storagedriver.ListOptions) (*storagedriver.ListResult, error)
-	GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
-}
+type ObjectReader = objstore.ReadLister
 
 // SetObjectStore links the mock to S3, so ingestion jobs over S3 data sources
 // index the bucket's objects and S3 documents ingested directly are read.
@@ -69,74 +67,120 @@ type s3Object struct {
 	metadataKey            string
 }
 
-// syncS3 makes the data source's documents match its bucket: it indexes new
-// and changed text objects (with their <key>.metadata.json attributes) and
-// removes documents whose object is gone. ok is false when the data source is
-// not an S3 one the emulator can read. A bucket that can't be listed fails
-// the job and leaves the index as it was. Callers hold mu.
-func (m *Mock) syncS3(ctx context.Context, kbID string, ds *driver.DataSource) (
-	stats driver.IngestionJobStatistics, ok bool, err error,
-) {
+// s3Source is the bucket an ingestion job reads, and the role it reads it as.
+type s3Source struct {
+	bucket   string
+	prefixes []string
+	roleARN  string
+}
+
+// s3SourceOf returns the bucket ds reads, or nil when it is not an S3 source
+// the emulator can read. Callers hold mu.
+func (m *Mock) s3SourceOf(ds *driver.DataSource) *s3Source {
 	var cfg s3SourceConfig
 	if m.objects == nil || json.Unmarshal(ds.DataSourceConfiguration, &cfg) != nil ||
 		cfg.Type != driver.DocumentSourceS3 || cfg.S3Configuration == nil {
-		return stats, false, nil
+		return nil
 	}
 
-	_, bucket, _ := strings.Cut(cfg.S3Configuration.BucketArn, bucketARNMarker)
+	src := &s3Source{prefixes: cfg.S3Configuration.InclusionPrefixes}
+	_, src.bucket, _ = strings.Cut(cfg.S3Configuration.BucketArn, bucketARNMarker)
 
-	access, err := m.roleAccess(ctx, kbID)
+	if kb, ok := m.knowledge.Get(ds.KnowledgeBaseID); ok {
+		src.roleARN = kb.RoleArn
+	}
+
+	return src
+}
+
+// s3Listing is what a job read from its bucket.
+type s3Listing struct {
+	bucket   string
+	sidecars int
+	objects  []s3Content
+}
+
+// s3Content is one document of the bucket: its text and sidecar attributes.
+// denied is an object the role may not read, unread one that is no text the
+// emulator indexes; both count as failed documents.
+type s3Content struct {
+	s3Object
+	denied, unread bool
+	text           string
+	metadata       json.RawMessage
+}
+
+// readS3Source reads the documents of src. A bucket that can't be listed fails
+// the job and leaves the index as it was. S3 and IAM are other services, so
+// callers hold no lock.
+func (m *Mock) readS3Source(ctx context.Context, src *s3Source) (*s3Listing, error) {
+	access, err := m.roleAccess(ctx, src.roleARN)
 	if err != nil {
-		return stats, true, err
+		return nil, err
 	}
 
-	if !access.allows(ctx, "s3:ListBucket", s3ARNPrefix+bucket) {
-		return stats, true, errors.Newf(errors.PermissionDenied,
-			"%s is not authorized to perform: s3:ListBucket on resource: %s%s", access.roleARN, s3ARNPrefix, bucket)
+	if !access.allows(ctx, "s3:ListBucket", s3ARNPrefix+src.bucket) {
+		return nil, errors.Newf(errors.PermissionDenied,
+			"%s is not authorized to perform: s3:ListBucket on resource: %s%s", access.roleARN, s3ARNPrefix, src.bucket)
 	}
 
-	all, err := m.listObjects(ctx, bucket, cfg.S3Configuration.InclusionPrefixes)
+	all, err := m.listObjects(ctx, src.bucket, src.prefixes)
 	if err != nil {
-		return stats, true, err
+		return nil, err
 	}
 
 	objects, sidecars := splitSidecars(all)
-	stats.NumberOfMetadataDocumentsScanned = int64(sidecars)
-	seen := map[string]bool{}
+	out := &s3Listing{bucket: src.bucket, sidecars: sidecars}
 
 	for _, o := range objects {
-		stats.NumberOfDocumentsScanned++
+		c := s3Content{s3Object: o, denied: !access.allows(ctx, "s3:GetObject", s3ARNPrefix+src.bucket+"/"+o.key)}
 
-		if !access.allows(ctx, "s3:GetObject", s3ARNPrefix+bucket+"/"+o.key) {
-			stats.NumberOfDocumentsFailed++
-			seen[documentKey(kbID, ds.ID, driver.DocumentIdentifier{DataSourceType: driver.DocumentSourceS3,
-				S3URI: s3URIPrefix + bucket + "/" + o.key})] = true
-
-			continue
+		if !c.denied {
+			text, ok := m.readText(ctx, src.bucket, o.key, o.contentType)
+			c.text, c.unread = text, !ok
 		}
 
-		seen[m.indexObject(ctx, kbID, ds.ID, bucket, o, &stats)] = true
+		if !c.denied && !c.unread {
+			c.metadata = m.readSidecar(ctx, src.bucket, o.metadataKey)
+		}
+
+		out.objects = append(out.objects, c)
 	}
 
-	stats.NumberOfDocumentsDeleted = m.pruneSynced(kbID, ds.ID, seen)
+	return out, nil
+}
 
-	return stats, true, nil
+// indexListing makes the data source's documents match what the job read: it
+// indexes new and changed text objects (with their <key>.metadata.json
+// attributes) and removes documents whose object is gone. Callers hold mu.
+func (m *Mock) indexListing(kbID, dsID string, found *s3Listing) driver.IngestionJobStatistics {
+	stats := driver.IngestionJobStatistics{
+		NumberOfDocumentsScanned:         int64(len(found.objects)),
+		NumberOfMetadataDocumentsScanned: int64(found.sidecars),
+	}
+	seen := map[string]bool{}
+
+	for i := range found.objects {
+		seen[m.indexObject(kbID, dsID, found.bucket, &found.objects[i], &stats)] = true
+	}
+
+	stats.NumberOfDocumentsDeleted = m.pruneSynced(kbID, dsID, seen)
+
+	return stats
 }
 
 // indexObject indexes one S3 object into the data source when it is new or
 // changed, counts the outcome in stats and returns the document's key.
-func (m *Mock) indexObject(ctx context.Context, kbID, dsID, bucket string, o s3Object, stats *driver.IngestionJobStatistics) string {
+func (m *Mock) indexObject(kbID, dsID, bucket string, o *s3Content, stats *driver.IngestionJobStatistics) string {
 	id := driver.DocumentIdentifier{DataSourceType: driver.DocumentSourceS3, S3URI: s3URIPrefix + bucket + "/" + o.key}
 	key := documentKey(kbID, dsID, id)
 
-	text, ok := m.readText(ctx, bucket, o.key, o.contentType)
-	if !ok {
+	if o.denied || o.unread {
 		stats.NumberOfDocumentsFailed++
 
 		return key
 	}
 
-	metadata := m.readSidecar(ctx, bucket, o.metadataKey)
 	prev, existed := m.documents.Get(key)
 
 	switch {
@@ -144,7 +188,7 @@ func (m *Mock) indexObject(ctx context.Context, kbID, dsID, bucket string, o s3O
 		stats.NumberOfNewDocumentsIndexed++
 	case prev.ETag != o.etag:
 		stats.NumberOfModifiedDocumentsIndexed++
-	case string(prev.Metadata) != string(metadata):
+	case string(prev.Metadata) != string(o.metadata):
 		stats.NumberOfMetadataDocumentsModified++
 	default:
 		return key
@@ -153,7 +197,7 @@ func (m *Mock) indexObject(ctx context.Context, kbID, dsID, bucket string, o s3O
 	m.documents.Set(key, &storedDocument{
 		Detail: driver.DocumentDetail{KnowledgeBaseID: kbID, DataSourceID: dsID, Identifier: id,
 			Status: driver.DocumentIndexed, UpdatedAt: m.now()},
-		Metadata: metadata, Text: text, ETag: o.etag, Synced: true,
+		Metadata: o.metadata, Text: o.text, ETag: o.etag, Synced: true,
 	})
 
 	return key
@@ -185,27 +229,22 @@ type roleAccess struct {
 
 // roleAccess resolves the knowledge base's service role when access is
 // enforced; a role that does not exist fails the job.
-func (m *Mock) roleAccess(ctx context.Context, kbID string) (roleAccess, error) {
+func (m *Mock) roleAccess(ctx context.Context, roleARN string) (roleAccess, error) {
 	if m.roles == nil || !m.opts.EnforceAuth {
 		return roleAccess{}, nil
 	}
 
-	kb, ok := m.knowledge.Get(kbID)
-	if !ok {
-		return roleAccess{}, errors.Newf(errors.NotFound, "knowledge base %q not found", kbID)
-	}
-
-	name := kb.RoleArn
-	if _, rest, found := strings.Cut(kb.RoleArn, roleARNMarker); found {
+	name := roleARN
+	if _, rest, found := strings.Cut(roleARN, roleARNMarker); found {
 		name = path.Base(rest)
 	}
 
 	if _, err := m.roles.GetRole(ctx, name); err != nil {
 		return roleAccess{}, errors.Newf(errors.PermissionDenied,
-			"The knowledge base's service role %s can't be assumed: %s", kb.RoleArn, errors.Message(err))
+			"The knowledge base's service role %s can't be assumed: %s", roleARN, errors.Message(err))
 	}
 
-	return roleAccess{roles: m.roles, roleName: name, roleARN: kb.RoleArn}, nil
+	return roleAccess{roles: m.roles, roleName: name, roleARN: roleARN}, nil
 }
 
 // allows reports whether the role may perform action on resource; with no

@@ -87,7 +87,7 @@ func TestCreateGetListDeleteJob(t *testing.T) {
 		t.Fatalf("duplicate create err = %v, want AlreadyExists", err)
 	}
 
-	got, err := m.GetJob(ctx, "projects/p/locations/l/jobs/batch")
+	got, err := m.GetJob(ctx, "projects/p/locations/us-central1/jobs/batch")
 	if err != nil || got.Name != "batch" {
 		t.Fatalf("GetJob by full name: got=%+v err=%v", got, err)
 	}
@@ -223,6 +223,7 @@ func TestRunJobAggregatesTaskFailuresAcrossCount(t *testing.T) {
 
 	cfg := jobCfg()
 	cfg.TaskCount = 2
+	cfg.MaxRetriesSet = true // no retries, so one engine run per task
 
 	if _, err := m.CreateJob(ctx, cfg); err != nil {
 		t.Fatalf("CreateJob: %v", err)

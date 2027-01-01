@@ -80,11 +80,16 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceArn string) (map[s
 
 func (m *Mock) updateFlowTags(name, arn string, mutate func(map[string]string)) error {
 	ok := m.flows.Update(name, func(f driver.Flow) driver.Flow {
-		if f.Tags == nil {
-			f.Tags = map[string]string{}
+		// Readers copy the stored map outside the store lock, so replace it
+		// instead of changing it in place.
+		tags := copyTags(f.Tags)
+		if tags == nil {
+			tags = map[string]string{}
 		}
 
-		mutate(f.Tags)
+		mutate(tags)
+
+		f.Tags = tags
 
 		return f
 	})
@@ -97,11 +102,16 @@ func (m *Mock) updateFlowTags(name, arn string, mutate func(map[string]string)) 
 
 func (m *Mock) updateProfileTags(name, arn string, mutate func(map[string]string)) error {
 	ok := m.profiles.Update(name, func(p driver.ConnectorProfile) driver.ConnectorProfile {
-		if p.Tags == nil {
-			p.Tags = map[string]string{}
+		// Readers copy the stored map outside the store lock, so replace it
+		// instead of changing it in place.
+		tags := copyTags(p.Tags)
+		if tags == nil {
+			tags = map[string]string{}
 		}
 
-		mutate(p.Tags)
+		mutate(tags)
+
+		p.Tags = tags
 
 		return p
 	})

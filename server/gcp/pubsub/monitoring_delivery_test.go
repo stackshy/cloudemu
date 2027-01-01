@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -20,7 +21,7 @@ import (
 // topic through the server-wired adapter: a pull subscription on that topic
 // receives the incident message.
 func TestMonitoringBreachPublishesToPubSubChannel(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		PubSub:     cloud.PubSub,
 		Monitoring: cloud.CloudMonitoring,
@@ -49,7 +50,9 @@ func TestMonitoringBreachPublishesToPubSubChannel(t *testing.T) {
 
 	doRequest(t, srv, http.MethodPost,
 		"/v3/projects/"+project+"/alertPolicies",
-		`{"displayName":"p","notificationChannels":["`+ch.Name+`"]}`).Body.Close()
+		`{"displayName":"p","combiner":"OR",`+
+			`"conditions":[{"displayName":"c","conditionMatchedLog":{"filter":"severity>=ERROR"}}],`+
+			`"notificationChannels":["`+ch.Name+`"]}`).Body.Close()
 
 	// Breach the (server-created) driver alarm: a "gcp"/"metric" datum above 0.
 	if err := cloud.CloudMonitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{

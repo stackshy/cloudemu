@@ -96,9 +96,9 @@ func TestPlanChangesUpdateMatrix(t *testing.T) {
 	}`
 
 	changes := cfn.PlanChanges(&cfn.ChangePlanInput{
-		Old:           mustTemplate(t, planOld),
-		New:           mustTemplate(t, newBody),
-		Live:          planLive(),
+		Old:  mustTemplate(t, planOld),
+		New:  mustTemplate(t, newBody),
+		Live: planLive(),
 		NewProps: map[string]map[string]any{
 			"Src": {"Name": "src2", "Size": "1"}, "ByRef": {"Name": "src"}, "Fresh": {"Label": "src", "Size": "3"},
 		},

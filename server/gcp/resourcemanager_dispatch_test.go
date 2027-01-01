@@ -37,11 +37,11 @@ func TestResourceManagerDoesNotShadowOtherServices(t *testing.T) {
 	}{
 		{"bucket in created project", http.MethodPost, "/storage/v1/b?project=dispatch-proj", `{"name":"dispatch-bkt"}`, 200, `"dispatch-bkt"`},
 		{"get bucket", http.MethodGet, "/storage/v1/b/dispatch-bkt", "", 200, `"dispatch-bkt"`},
-		{"topic", http.MethodPut, "/v1/projects/dispatch-proj/topics/t1", `{}`, 200, "t1"},
+		{"topic", http.MethodPut, "/v1/projects/dispatch-proj/topics/t1-id", `{}`, 200, "t1-id"},
 		{"function operation stays Cloud Functions", http.MethodGet, "/v1/operations/op-x", "", 404, ""},
 		{"unknown pc operation is Resource Manager 404", http.MethodGet, "/v1/operations/pc.7", "", 404, "pc.7"},
 		{"project reads", http.MethodGet, "/v1/projects/dispatch-proj", "", 200, `"lifecycleState":"ACTIVE"`},
-		{"unknown project reads ACTIVE", http.MethodGet, "/v1/projects/nobody-made-me", "", 200, `"lifecycleState":"ACTIVE"`},
+		{"unknown project is refused", http.MethodGet, "/v1/projects/nobody-made-me", "", 403, "PERMISSION_DENIED"},
 	}
 
 	for _, c := range cases {

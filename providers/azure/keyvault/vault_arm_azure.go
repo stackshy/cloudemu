@@ -1,6 +1,7 @@
 package keyvault
 
 import (
+	"cmp"
 	"context"
 	"sort"
 
@@ -18,6 +19,14 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 		return nil, errors.New(errors.InvalidArgument, "vault name is required")
 	}
 
+	if err := m.checkVaultPut(&cfg); err != nil {
+		return nil, err
+	}
+
+	if cfg.Properties.TenantID == "" {
+		return nil, errors.New(errors.InvalidArgument, "the property 'tenantId' is required in the vault properties")
+	}
+
 	m.expireDeletedVaults()
 
 	recovered, err := m.takeDeletedForCreate(&cfg)
@@ -27,7 +36,7 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 
 	info := &driver.KVVaultInfo{
 		Name:       cfg.Name,
-		Location:   cfg.Location,
+		Location:   cmp.Or(cfg.Location, defaultLocation),
 		Scope:      cfg.Scope,
 		Tags:       copyTags(cfg.Tags),
 		Properties: copyVaultProperties(cfg.Properties),
@@ -40,7 +49,9 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	applyVaultPropertyDefaults(&info.Properties)
 	info.Properties.CreateMode = ""
 
-	m.armVaults.Set(cfg.Name, info)
+	if err := m.putVault(info); err != nil {
+		return nil, err
+	}
 
 	if recovered != nil && cfg.Name != defaultVault {
 		m.vaults.Delete(cfg.Name)
@@ -51,6 +62,59 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	}
 
 	return cloneVaultInfo(info), nil
+}
+
+// putVault stores info as a full replace. The purge protection of a stored
+// vault is compared in the same step as the write.
+func (m *Mock) putVault(info *driver.KVVaultInfo) error {
+	var err error
+
+	found := m.armVaults.Update(info.Name, func(stored *driver.KVVaultInfo) *driver.KVVaultInfo {
+		if err = keepPurgeProtection(&stored.Properties, &info.Properties); err != nil {
+			return stored
+		}
+
+		return info
+	})
+	if !found {
+		m.armVaults.Set(info.Name, info)
+	}
+
+	return err
+}
+
+// keepPurgeProtection carries the purge protection of a stored vault over to
+// its new properties. Once on it stays on: Azure refuses false, and properties
+// that leave it out do not turn it off.
+// https://learn.microsoft.com/en-us/rest/api/keyvault/keyvault/vaults/update
+func keepPurgeProtection(stored, next *driver.KVVaultProperties) error {
+	if stored.EnablePurgeProtection == nil || !*stored.EnablePurgeProtection {
+		return nil
+	}
+
+	if next.EnablePurgeProtection != nil && !*next.EnablePurgeProtection {
+		return errors.NewReason(errors.InvalidArgument, "BadRequest",
+			`The property "enablePurgeProtection" cannot be set to false. `+
+				"Enabling the purge protection for a vault is an irreversible action.")
+	}
+
+	next.EnablePurgeProtection = copyBool(stored.EnablePurgeProtection)
+
+	return nil
+}
+
+// defaultLocation is the region of a vault whose create named none.
+const defaultLocation = "eastus"
+
+// fillRestored gives a vault of an older state the defaults it was saved
+// without.
+func fillRestored(info *driver.KVVaultInfo) *driver.KVVaultInfo {
+	out := cloneVaultInfo(info)
+	out.Location = cmp.Or(out.Location, defaultLocation)
+	out.Properties.SKU.Family = cmp.Or(out.Properties.SKU.Family, "A")
+	out.Properties.SKU.Name = cmp.Or(out.Properties.SKU.Name, "standard")
+
+	return out
 }
 
 // defaultSoftDeleteRetentionDays is the ARM default for softDeleteRetentionInDays
@@ -76,6 +140,8 @@ const defaultSoftDeleteRetentionDays = 90
 func applyVaultPropertyDefaults(p *driver.KVVaultProperties) {
 	enabled := true
 	p.EnableSoftDelete = &enabled
+	p.SKU.Family = cmp.Or(p.SKU.Family, "A")
+	p.SKU.Name = cmp.Or(p.SKU.Name, "standard")
 
 	if p.SoftDeleteRetentionInDays == 0 {
 		p.SoftDeleteRetentionInDays = defaultSoftDeleteRetentionDays
@@ -135,7 +201,10 @@ func (m *Mock) ListVaults(_ context.Context, filter scope.Scope) ([]driver.KVVau
 // certificates move to the deleted-vault set (see vault_deleted_azure.go), where
 // they stay until the vault is recovered or purged. The name stays reserved
 // meanwhile.
-func (m *Mock) DeleteVault(_ context.Context, name string) error {
+func (m *Mock) DeleteVault(ctx context.Context, name string) (err error) {
+	at := m.vaultScope(name)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.KeyVault/vaults", name)
+
 	return m.softDelete(name)
 }
 
@@ -177,12 +246,12 @@ func (m *Mock) softDelete(name string) error {
 	return nil
 }
 
-// PurgeResourceGroup soft-deletes every vault recorded under the resource group, with
+// Purge soft-deletes every vault recorded under the resource group, with
 // its access policies and data-plane contents. It backs the ARM resource-group
 // delete cascade. An unscoped vault is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for name, info := range m.armVaults.All() {
-		if info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			if err := m.softDelete(name); err != nil {
 				return err
 			}

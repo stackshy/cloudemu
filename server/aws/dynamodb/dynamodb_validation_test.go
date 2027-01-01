@@ -54,6 +54,80 @@ func TestDDBCreateTableUnusedAttributeDef(t *testing.T) {
 	assert.Equal(t, "ValidationException", apiErrorCode(t, err))
 }
 
+// TestDDBCreateTableRejectsInvalidNames: DynamoDB table names are 3 to 255
+// characters from [a-zA-Z0-9_.-]; anything else is a ValidationException.
+func TestDDBCreateTableRejectsInvalidNames(t *testing.T) {
+	ctx := context.Background()
+
+	for _, name := range []string{"ab", "bad name", "bad/name", "bad:name", strings.Repeat("a", 256)} {
+		t.Run(name, func(t *testing.T) {
+			client, _ := newSuiteDDBEnv(t)
+
+			_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+				TableName:   aws.String(name),
+				BillingMode: ddbtypes.BillingModePayPerRequest,
+				KeySchema:   []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+				AttributeDefinitions: []ddbtypes.AttributeDefinition{
+					{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+				},
+			})
+
+			assert.Equal(t, "ValidationException", apiErrorCode(t, err))
+		})
+	}
+}
+
+// TestDDBCreateTableAcceptsBoundaryNames: the shortest and longest valid names
+// and every allowed punctuation character are accepted.
+func TestDDBCreateTableAcceptsBoundaryNames(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	for _, name := range []string{"abc", "a_b.c-d", strings.Repeat("a", 255)} {
+		_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+			TableName:   aws.String(name),
+			BillingMode: ddbtypes.BillingModePayPerRequest,
+			KeySchema:   []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+			AttributeDefinitions: []ddbtypes.AttributeDefinition{
+				{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			},
+		})
+
+		require.NoError(t, err, name)
+	}
+}
+
+// TestDDBCreateTableAcceptsTableARN: CreateTable takes the table ARN in place
+// of the name; the table is stored under the name inside the ARN, which is
+// validated like any other name.
+func TestDDBCreateTableAcceptsTableARN(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	create := func(name string) error {
+		_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+			TableName:   aws.String(name),
+			BillingMode: ddbtypes.BillingModePayPerRequest,
+			KeySchema:   []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+			AttributeDefinitions: []ddbtypes.AttributeDefinition{
+				{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			},
+		})
+
+		return err
+	}
+
+	require.NoError(t, create("arn:aws:dynamodb:us-east-1:000000000000:table/arn_tbl"))
+
+	out, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("arn_tbl")})
+	require.NoError(t, err)
+	assert.Equal(t, "arn_tbl", aws.ToString(out.Table.TableName))
+
+	// the name inside the ARN follows the same rules as a plain name
+	err = create("arn:aws:dynamodb:us-east-1:000000000000:table/ab")
+	assert.Equal(t, "ValidationException", apiErrorCode(t, err))
+}
+
 // TestDDBPutItemMissingKey: an item that omits the partition key is rejected.
 func TestDDBPutItemMissingKey(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)

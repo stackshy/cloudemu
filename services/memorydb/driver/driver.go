@@ -7,23 +7,24 @@ package driver
 
 import (
 	"context"
-	"fmt"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// NotFoundError reports that a sibling resource referenced by a cluster
-// operation (its ACL, subnet group, or parameter group) does not exist. Kind is
-// the resource kind ("ACL", "SubnetGroup", "ParameterGroup"); the wire layer
-// maps it to the matching <Kind>NotFoundFault that the AWS SDK deserializes.
-type NotFoundError struct {
-	Kind string
-	Name string
+// NotFound is the error of a resource of kind (such as Cluster or ACL) that an
+// operation refers to and that does not exist.
+func NotFound(kind, name string) error {
+	return cerrors.NewReasonf(cerrors.NotFound, kind+"NotFoundFault", "%s %q not found", kind, name)
 }
 
-// Error implements the error interface.
-func (e *NotFoundError) Error() string {
-	return fmt.Sprintf("%s %q not found", e.Kind, e.Name)
-}
+// MemoryDB faults for a resource that cannot be deleted while it is in use.
+const (
+	FaultSubnetGroupInUse               = "SubnetGroupInUseFault"
+	FaultInvalidACLState                = "InvalidACLStateFault"
+	FaultInvalidParameterGroupState     = "InvalidParameterGroupStateFault"
+	FaultInvalidMultiRegionClusterState = "InvalidMultiRegionClusterStateFault"
+)
 
 // Cluster lifecycle statuses (a representative subset of MemoryDB's).
 const (
@@ -325,9 +326,31 @@ type Event struct {
 	Date       time.Time
 }
 
+// Event source types.
+const (
+	SourceTypeNode           = "node"
+	SourceTypeParameterGroup = "parameter-group"
+	SourceTypeSubnetGroup    = "subnet-group"
+	SourceTypeCluster        = "cluster"
+	SourceTypeUser           = "user"
+	SourceTypeACL            = "acl"
+)
+
+// EventFilter narrows DescribeEvents. Zero values mean "not set". Without
+// StartTime the interval begins DurationMinutes before its end, or one hour
+// before it when that is unset too. Without EndTime it ends now.
+type EventFilter struct {
+	SourceName      string
+	SourceType      string
+	StartTime       time.Time
+	EndTime         time.Time
+	DurationMinutes int
+}
+
 // MemoryDB is the core capability every MemoryDB provider implements.
 //
 //nolint:interfacebloat // MemoryDB genuinely exposes this many control-plane operations.
+//cloudemu:primary
 type MemoryDB interface {
 	// Clusters
 	CreateCluster(ctx context.Context, cfg CreateClusterConfig) (*Cluster, error)
@@ -376,7 +399,7 @@ type MemoryDB interface {
 
 	// Catalogs
 	DescribeEngineVersions(ctx context.Context, engine, version string) ([]EngineVersionInfo, error)
-	DescribeEvents(ctx context.Context) ([]Event, error)
+	DescribeEvents(ctx context.Context, filter EventFilter) ([]Event, error)
 }
 
 // Tag is a resource tag.

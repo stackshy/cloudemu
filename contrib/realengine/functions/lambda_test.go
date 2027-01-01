@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
-	"os/exec"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,11 +13,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/functions"
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
 )
 
 // pythonHandler doubles a number, echoes an env var, and passes through a list,
@@ -47,7 +47,7 @@ const nodeHandler = `exports.handler = async (event) => {
 // output of the uploaded handler actually executing, all against CloudEmu
 // backed by a real subprocess runtime (no Docker, no cloud account).
 func TestLambdaPythonE2E(t *testing.T) {
-	requireBinary(t, "python3")
+	rtest.RequireTool(t, "python3")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -64,7 +64,7 @@ func TestLambdaPythonE2E(t *testing.T) {
 
 // TestLambdaNodeE2E is the same flow for the Node runtime.
 func TestLambdaNodeE2E(t *testing.T) {
-	requireBinary(t, "node")
+	rtest.RequireTool(t, "node")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -81,7 +81,7 @@ func TestLambdaNodeE2E(t *testing.T) {
 // TestLambdaHandlerErrorE2E confirms a handler that raises surfaces through the
 // SDK as a function error (X-Amz-Function-Error), not a transport failure.
 func TestLambdaHandlerErrorE2E(t *testing.T) {
-	requireBinary(t, "python3")
+	rtest.RequireTool(t, "python3")
 
 	client, cleanup := lambdaClient(t)
 	defer cleanup()
@@ -102,16 +102,71 @@ func TestLambdaHandlerErrorE2E(t *testing.T) {
 		t.Fatalf("expected FunctionError to be set, got payload %s", res.Payload)
 	}
 
-	if !bytes.Contains(res.Payload, []byte("boom")) {
-		t.Fatalf("expected error payload to mention 'boom', got %s", res.Payload)
+	var body map[string]string
+	if err := json.Unmarshal(res.Payload, &body); err != nil {
+		t.Fatalf("decode error payload %s: %v", res.Payload, err)
+	}
+
+	// Lambda reports the exception class as errorType and the bare message as
+	// errorMessage.
+	if body["errorType"] != "ValueError" || body["errorMessage"] != "boom" {
+		t.Fatalf("error payload = %v, want errorType ValueError, errorMessage boom", body)
 	}
 }
 
-func requireBinary(t *testing.T, name string) {
-	t.Helper()
+// nodeESMHandler is the nodeHandler logic as an ES module.
+const nodeESMHandler = `export const handler = async (event) => {
+  return {
+    doubled: event.n * 2,
+    greeting: process.env.GREETING || "hi",
+    items: event.items || [],
+  };
+};
+`
 
-	if _, err := exec.LookPath(name); err != nil {
-		t.Skipf("%s not installed; skipping real-execution test", name)
+// TestLambdaNodeESME2E runs a Node handler shipped as an ES module (index.mjs),
+// which Lambda's Node runtimes load alongside CommonJS handlers.
+func TestLambdaNodeESME2E(t *testing.T) {
+	rtest.RequireTool(t, "node")
+
+	client, cleanup := lambdaClient(t)
+	defer cleanup()
+
+	zipCode := zipFile(t, "index.mjs", nodeESMHandler)
+	createFn(t, client, "node-esm-fn", "nodejs20.x", "index.handler", zipCode)
+
+	out := invoke(t, client, "node-esm-fn", `{"n": 5, "items": ["y"]}`)
+	assertHandlerOutput(t, out, 10, "hello", []string{"y"})
+
+	deleteAndAssertGone(t, client, "node-esm-fn")
+}
+
+// TestLambdaNodeErrorTypeE2E confirms a Node handler that throws reports the
+// error's name as errorType.
+func TestLambdaNodeErrorTypeE2E(t *testing.T) {
+	rtest.RequireTool(t, "node")
+
+	client, cleanup := lambdaClient(t)
+	defer cleanup()
+
+	zipCode := zipFile(t, "index.js", "exports.handler = async () => { throw new TypeError('bad input'); };\n")
+	createFn(t, client, "node-err-fn", "nodejs20.x", "index.handler", zipCode)
+
+	res, err := client.Invoke(context.Background(), &lambda.InvokeInput{
+		FunctionName: aws.String("node-err-fn"),
+		Payload:      []byte(`{}`),
+	})
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+
+	var body map[string]string
+	if err := json.Unmarshal(res.Payload, &body); err != nil {
+		t.Fatalf("decode error payload %s: %v", res.Payload, err)
+	}
+
+	if body["errorType"] != "TypeError" || body["errorMessage"] != "bad input" {
+		t.Fatalf("error payload = %v, want errorType TypeError, errorMessage bad input", body)
 	}
 }
 

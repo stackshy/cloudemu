@@ -56,17 +56,17 @@ func (m *Mock) UntagResource(_ context.Context, arn string, keys []string) error
 	return nil
 }
 
-func (m *Mock) ListTagsForResource(_ context.Context, arn string) ([]driver.Tag, error) {
+func (m *Mock) ListTagsForResource(_ context.Context, arn string, o driver.ListOptions) ([]driver.Tag, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.arnExists(arn) {
-		return nil, tagResourceNotFound(arn)
+		return nil, "", tagResourceNotFound(arn)
 	}
 
 	existing, _ := m.tags.Get(arn)
 
-	return copyTags(existing), nil
+	return paginate(copyTags(existing), o, boundsDefault)
 }
 
 // mergeTags overlays incoming tags onto existing ones, overwriting by key and

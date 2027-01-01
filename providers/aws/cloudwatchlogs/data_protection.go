@@ -72,7 +72,15 @@ func (m *Mock) PutDataProtectionPolicy(_ context.Context, id, doc string) (*driv
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	g.dataProtection.Store(&groupPolicy{document: doc, updated: now, policy: p})
+
+	err = m.editGroup(g.info.Name, func(lg *logGroup) error {
+		lg.dataProtection = &groupPolicy{document: doc, updated: now, policy: p}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &driver.DataProtectionPolicy{LogGroupIdentifier: id, Document: doc, LastUpdatedTime: now}, nil
 }
@@ -86,7 +94,7 @@ func (m *Mock) GetDataProtectionPolicy(_ context.Context, id string) (*driver.Da
 	}
 
 	out := &driver.DataProtectionPolicy{LogGroupIdentifier: id}
-	if gp := g.dataProtection.Load(); gp != nil {
+	if gp := g.dataProtection; gp != nil {
 		out.Document, out.LastUpdatedTime = gp.document, gp.updated
 	}
 
@@ -101,11 +109,26 @@ func (m *Mock) DeleteDataProtectionPolicy(_ context.Context, id string) error {
 		return err
 	}
 
-	if g.dataProtection.Swap(nil) == nil {
-		return errors.Newf(errors.NotFound, "No data protection policy found for log group %s", g.info.Name)
+	return m.editGroup(g.info.Name, func(lg *logGroup) error {
+		if lg.dataProtection == nil {
+			return errors.Newf(errors.NotFound, "No data protection policy found for log group %s", lg.info.Name)
+		}
+
+		lg.dataProtection = nil
+
+		return nil
+	})
+}
+
+// editGroup runs fn on a clone of the named log group under the store's
+// lock; the clone replaces the stored group when fn succeeds.
+func (m *Mock) editGroup(name string, fn func(*logGroup) error) error {
+	found, err := m.groups.Mutate(name, func(p **logGroup) error { return fn(*p) })
+	if !found {
+		return errors.Newf(errors.NotFound, "log group %q not found", name)
 	}
 
-	return nil
+	return err
 }
 
 // maskingPolicies are the policies that apply to a group: its own and the
@@ -113,7 +136,7 @@ func (m *Mock) DeleteDataProtectionPolicy(_ context.Context, id string) error {
 func (m *Mock) maskingPolicies(g *logGroup) []*dataprotection.Policy {
 	var out []*dataprotection.Policy
 
-	if gp := g.dataProtection.Load(); gp != nil {
+	if gp := g.dataProtection; gp != nil {
 		out = append(out, gp.policy)
 	}
 

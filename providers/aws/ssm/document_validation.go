@@ -8,6 +8,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 )
 
+// Resource types that can be tagged. An automation is a document type too, and a
+// managed instance is a value of the instance filters.
+const (
+	kindAutomation      = "Automation"
+	kindManagedInstance = "ManagedInstance"
+)
+
 // maxTargetTypeLength is the TargetType length limit.
 const maxTargetTypeLength = 200
 
@@ -19,7 +26,7 @@ var (
 // documentTypes is the botocore DocumentType enum, in model order.
 func documentTypes() []string {
 	return []string{
-		"Command", "Policy", "Automation", "Session", "Package", "ApplicationConfiguration",
+		"Command", "Policy", kindAutomation, "Session", "Package", "ApplicationConfiguration",
 		"ApplicationConfigurationSchema", "DeploymentStrategy", "ChangeCalendar", "Automation.ChangeTemplate",
 		"ProblemAnalysis", "ProblemAnalysisTemplate", "CloudFormation", "ConformancePackTemplate",
 		"QuickSetup", "ManualApprovalPolicy", "AutoApprovalPolicy",

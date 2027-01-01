@@ -1,8 +1,6 @@
 package driver
 
 import (
-	"crypto/md5" //nolint:gosec // SQS MD5 checksums are a wire-protocol field, not a security use.
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -40,7 +38,7 @@ func lambdaSQSRecord(msg *Message, eventSourceARN, region string) map[string]any
 		"body":              msg.Body,
 		"attributes":        msg.SystemAttributes,
 		"messageAttributes": lambdaMessageAttributes(msg.MessageAttributes),
-		"md5OfBody":         md5OfBody(msg.Body),
+		"md5OfBody":         MD5OfBody(msg.Body),
 		"eventSource":       sqsEventSource,
 		"eventSourceARN":    eventSourceARN,
 		"awsRegion":         region,
@@ -69,11 +67,4 @@ func lambdaMessageAttributes(attrs map[string]MessageAttributeValue) map[string]
 	}
 
 	return out
-}
-
-// md5OfBody returns the hex MD5 checksum of a message body, matching the
-// md5OfBody field SQS/Lambda report for a message.
-func md5OfBody(body string) string {
-	sum := md5.Sum([]byte(body)) //nolint:gosec // SQS MD5 checksum, not a security use.
-	return hex.EncodeToString(sum[:])
 }

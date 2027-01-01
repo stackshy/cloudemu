@@ -3,6 +3,7 @@ package ecr_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -162,6 +163,197 @@ func TestSDKECRPullThroughCacheRule(t *testing.T) {
 	if !errors.As(err, &nf) {
 		t.Fatalf("DeletePullThroughCacheRule missing error = %v, want PullThroughCacheRuleNotFoundException", err)
 	}
+}
+
+// TestSDKECRPullThroughCacheRuleCustomRoleAndPrefix proves customRoleArn and
+// upstreamRepositoryPrefix survive Create and Describe, so Terraform's
+// custom_role_arn and upstream_repository_prefix do not drift.
+func TestSDKECRPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
+	client := newECRClient(t)
+	ctx := context.Background()
+
+	const role = "arn:aws:iam::123456789012:role/ptc"
+
+	created, err := client.CreatePullThroughCacheRule(ctx, &awsecr.CreatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix:      aws.String("ecr-public"),
+		UpstreamRegistryUrl:      aws.String("public.ecr.aws"),
+		CustomRoleArn:            aws.String(role),
+		UpstreamRepositoryPrefix: aws.String("library"),
+	})
+	if err != nil {
+		t.Fatalf("CreatePullThroughCacheRule: %v", err)
+	}
+
+	if aws.ToString(created.CustomRoleArn) != role || aws.ToString(created.UpstreamRepositoryPrefix) != "library" {
+		t.Fatalf("CreatePullThroughCacheRule echoed custom role %q, upstream prefix %q",
+			aws.ToString(created.CustomRoleArn), aws.ToString(created.UpstreamRepositoryPrefix))
+	}
+
+	desc, err := client.DescribePullThroughCacheRules(ctx, &awsecr.DescribePullThroughCacheRulesInput{})
+	if err != nil {
+		t.Fatalf("DescribePullThroughCacheRules: %v", err)
+	}
+
+	if len(desc.PullThroughCacheRules) != 1 {
+		t.Fatalf("DescribePullThroughCacheRules = %+v", desc.PullThroughCacheRules)
+	}
+
+	got := desc.PullThroughCacheRules[0]
+	if aws.ToString(got.CustomRoleArn) != role || aws.ToString(got.UpstreamRepositoryPrefix) != "library" {
+		t.Fatalf("DescribePullThroughCacheRules custom role %q, upstream prefix %q",
+			aws.ToString(got.CustomRoleArn), aws.ToString(got.UpstreamRepositoryPrefix))
+	}
+
+	// A credential-only update must keep the stored custom role.
+	credOnly, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CredentialArn:       aws.String("arn:aws:secretsmanager:us-east-1:123456789012:secret:x"),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (credential only): %v", err)
+	}
+
+	if aws.ToString(credOnly.CustomRoleArn) != role {
+		t.Fatalf("UpdatePullThroughCacheRule credential-only cleared custom role, got %q", aws.ToString(credOnly.CustomRoleArn))
+	}
+
+	// An update that names a role must store it.
+	const newRole = "arn:aws:iam::123456789012:role/ptc-2"
+
+	withRole, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CredentialArn:       aws.String("arn:aws:secretsmanager:us-east-1:123456789012:secret:x"),
+		CustomRoleArn:       aws.String(newRole),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (with role): %v", err)
+	}
+
+	if aws.ToString(withRole.CustomRoleArn) != newRole {
+		t.Fatalf("UpdatePullThroughCacheRule did not store custom role, got %q", aws.ToString(withRole.CustomRoleArn))
+	}
+
+	// A role-only update must keep the stored credential.
+	const thirdRole = "arn:aws:iam::123456789012:role/ptc-3"
+
+	roleOnly, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CustomRoleArn:       aws.String(thirdRole),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (role only): %v", err)
+	}
+
+	if aws.ToString(roleOnly.CustomRoleArn) != thirdRole {
+		t.Fatalf("UpdatePullThroughCacheRule role-only did not store custom role, got %q", aws.ToString(roleOnly.CustomRoleArn))
+	}
+
+	if aws.ToString(roleOnly.CredentialArn) != "arn:aws:secretsmanager:us-east-1:123456789012:secret:x" {
+		t.Fatalf("UpdatePullThroughCacheRule role-only cleared credential, got %q", aws.ToString(roleOnly.CredentialArn))
+	}
+
+	if aws.ToString(roleOnly.UpstreamRepositoryPrefix) != "library" {
+		t.Fatalf("UpdatePullThroughCacheRule changed upstream prefix, got %q", aws.ToString(roleOnly.UpstreamRepositoryPrefix))
+	}
+}
+
+// TestSDKECRValidatePullThroughCacheRule proves Validate echoes customRoleArn
+// and upstreamRepositoryPrefix and reports PullThroughCacheRuleNotFound.
+func TestSDKECRValidatePullThroughCacheRule(t *testing.T) {
+	client := newECRClient(t)
+	ctx := context.Background()
+
+	const role = "arn:aws:iam::123456789012:role/ptc"
+
+	if _, err := client.CreatePullThroughCacheRule(ctx, &awsecr.CreatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix:      aws.String("ecr-public"),
+		UpstreamRegistryUrl:      aws.String("public.ecr.aws"),
+		CustomRoleArn:            aws.String(role),
+		UpstreamRepositoryPrefix: aws.String("library"),
+	}); err != nil {
+		t.Fatalf("CreatePullThroughCacheRule: %v", err)
+	}
+
+	validated, err := client.ValidatePullThroughCacheRule(ctx, &awsecr.ValidatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+	})
+	if err != nil {
+		t.Fatalf("ValidatePullThroughCacheRule: %v", err)
+	}
+
+	if !validated.IsValid || aws.ToString(validated.CustomRoleArn) != role ||
+		aws.ToString(validated.UpstreamRepositoryPrefix) != "library" {
+		t.Fatalf("ValidatePullThroughCacheRule = %+v", validated)
+	}
+
+	_, err = client.ValidatePullThroughCacheRule(ctx, &awsecr.ValidatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("missing"),
+	})
+	if err == nil {
+		t.Fatal("ValidatePullThroughCacheRule missing: expected error")
+	}
+
+	var nf *ecrtypes.PullThroughCacheRuleNotFoundException
+	if !errors.As(err, &nf) {
+		t.Fatalf("ValidatePullThroughCacheRule missing error = %v, want PullThroughCacheRuleNotFoundException", err)
+	}
+}
+
+// TestSDKECRPullThroughCacheRuleOmitsUnsetOptionalFields proves Create/Describe
+// leave customRoleArn and upstreamRepositoryPrefix unset when the caller omitted
+// them, matching Terraform's optional non-computed attributes.
+func TestSDKECRPullThroughCacheRuleOmitsUnsetOptionalFields(t *testing.T) {
+	client := newECRClient(t)
+	ctx := context.Background()
+
+	created, err := client.CreatePullThroughCacheRule(ctx, &awsecr.CreatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		UpstreamRegistryUrl: aws.String("public.ecr.aws"),
+	})
+	if err != nil {
+		t.Fatalf("CreatePullThroughCacheRule: %v", err)
+	}
+
+	if created.CustomRoleArn != nil || created.UpstreamRepositoryPrefix != nil {
+		t.Fatalf("CreatePullThroughCacheRule set optional fields: role=%v prefix=%v",
+			created.CustomRoleArn, created.UpstreamRepositoryPrefix)
+	}
+
+	desc, err := client.DescribePullThroughCacheRules(ctx, &awsecr.DescribePullThroughCacheRulesInput{})
+	if err != nil {
+		t.Fatalf("DescribePullThroughCacheRules: %v", err)
+	}
+
+	if len(desc.PullThroughCacheRules) != 1 {
+		t.Fatalf("DescribePullThroughCacheRules = %+v", desc.PullThroughCacheRules)
+	}
+
+	got := desc.PullThroughCacheRules[0]
+	if got.CustomRoleArn != nil || got.UpstreamRepositoryPrefix != nil {
+		t.Fatalf("DescribePullThroughCacheRules set optional fields: role=%v prefix=%v",
+			got.CustomRoleArn, got.UpstreamRepositoryPrefix)
+	}
+}
+
+// TestSDKECRPullThroughCacheRuleRejectsInvalidOptionalFields covers AWS length
+// and pattern constraints on customRoleArn and upstreamRepositoryPrefix.
+func TestSDKECRPullThroughCacheRuleRejectsInvalidOptionalFields(t *testing.T) {
+	client := newECRClient(t)
+	ctx := context.Background()
+
+	_, err := client.CreatePullThroughCacheRule(ctx, &awsecr.CreatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix:      aws.String("ecr-public"),
+		UpstreamRegistryUrl:      aws.String("public.ecr.aws"),
+		UpstreamRepositoryPrefix: aws.String("X"),
+	})
+	requireECRCode(t, err, "InvalidParameterException")
+
+	_, err = client.CreatePullThroughCacheRule(ctx, &awsecr.CreatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		UpstreamRegistryUrl: aws.String("public.ecr.aws"),
+		CustomRoleArn:       aws.String(strings.Repeat("a", 2049)),
+	})
+	requireECRCode(t, err, "InvalidParameterException")
 }
 
 // TestSDKECRRegistryScanningConfiguration exercises the

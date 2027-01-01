@@ -142,31 +142,6 @@ func (h *Handler) listResolvers(w http.ResponseWriter, r *http.Request, apiID, t
 	writeJSON(w, withNext(map[string]any{keyResolvers: resolversToWire(rs)}, next))
 }
 
-// serveFunctions routes /v1/apis/{apiId}/functions/{functionId}/resolvers, the
-// only function-scoped route this handler serves.
-func (h *Handler) serveFunctions(w http.ResponseWriter, r *http.Request, apiID string, rest []string) {
-	if len(rest) != 2 || rest[1] != segResolvers {
-		notFoundPath(w, r.URL.Path)
-
-		return
-	}
-
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
-
-		return
-	}
-
-	rs, next, err := h.as.ListResolversByFunction(r.Context(), apiID, rest[0], pageFromQuery(r))
-	if err != nil {
-		writeErr(w, err)
-
-		return
-	}
-
-	writeJSON(w, withNext(map[string]any{keyResolvers: resolversToWire(rs)}, next))
-}
-
 func resolversToWire(rs []driver.Resolver) []map[string]any {
 	out := make([]map[string]any, 0, len(rs))
 	for i := range rs {
@@ -189,13 +164,13 @@ func resolverToWire(r *driver.Resolver) map[string]any {
 	out["resolverArn"] = r.ResolverArn
 	out["kind"] = r.Kind
 
-	setIf(out, "dataSourceName", r.DataSourceName)
-	setIf(out, "requestMappingTemplate", r.RequestMappingTemplate)
-	setIf(out, "responseMappingTemplate", r.ResponseMappingTemplate)
-	setIf(out, "code", r.Code)
+	setIf(out, keyDataSrc, r.DataSourceName)
+	setIf(out, keyReqTmpl, r.RequestMappingTemplate)
+	setIf(out, keyRespTmpl, r.ResponseMappingTemplate)
+	setIf(out, keyCode, r.Code)
 
 	if r.RuntimeName != "" {
-		out["runtime"] = map[string]string{keyName: r.RuntimeName, "runtimeVersion": r.RuntimeVersion}
+		out[keyRuntime] = runtimeToWire(r.RuntimeName, r.RuntimeVersion)
 	}
 
 	if r.Kind == driver.ResolverPipeline {
@@ -207,6 +182,10 @@ func resolverToWire(r *driver.Resolver) map[string]any {
 	}
 
 	return out
+}
+
+func runtimeToWire(name, version string) map[string]string {
+	return map[string]string{keyName: name, "runtimeVersion": version}
 }
 
 func setIf(m map[string]any, key, val string) {

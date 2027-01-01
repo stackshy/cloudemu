@@ -12,11 +12,13 @@ package scheduler
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -52,11 +54,16 @@ type Mock struct {
 	mu   sync.Mutex
 	jobs *memstore.Store[*driver.Job]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Scheduler mock with the given options.
 func New(opts *config.Options) *Mock {
-	return &Mock{jobs: memstore.New[*driver.Job](), opts: opts}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, jobs: memstore.New[*driver.Job](counted), opts: opts}
 }
 
 // CreateJob stores a new job, ENABLED, with retry/attemptDeadline defaults.
@@ -67,11 +74,23 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
+	if err := validateTargets(&cfg); err != nil {
+		return nil, err
+	}
+
+	if strings.HasSuffix(cfg.Name, "/jobs/") {
+		return nil, gcperr.MissingID("jobs")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.jobs.Has(cfg.Name) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "job %q already exists", cfg.Name)
+	}
+
+	if err := validateSchedule(cfg.Schedule, cfg.TimeZone); err != nil {
+		return nil, err
 	}
 
 	job := jobFromConfig(cfg)
@@ -81,7 +100,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 
 	m.jobs.Set(cfg.Name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
 // GetJob returns a job by its full resource name.
@@ -94,7 +113,7 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
 // ListJobs returns every job under parent (projects/{p}/locations/{l}), in
@@ -110,7 +129,7 @@ func (m *Mock) ListJobs(_ context.Context, parent string) ([]driver.Job, error) 
 
 	for _, j := range all {
 		if strings.HasPrefix(j.Name, prefix) {
-			out = append(out, *cloneJob(j))
+			out = append(out, *m.view(j))
 		}
 	}
 
@@ -121,21 +140,48 @@ func (m *Mock) ListJobs(_ context.Context, parent string) ([]driver.Job, error) 
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the driver interface.
 func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) (*driver.Job, error) {
+	if err := validateMethods(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(cfg.Name)
+	stored, ok := m.jobs.Get(cfg.Name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", cfg.Name)
 	}
 
-	applyMask(job, cfg, mask)
+	// Patch a copy, so a refused patch leaves the stored job unchanged.
+	job := stored.Clone()
+	if err := applyMask(job, jobFromConfig(cfg), mask); err != nil {
+		return nil, err
+	}
+
+	// Only the fields the mask reaches are checked, so a patch of e.g. the
+	// description is not blocked by a job stored before validation existed.
+	if maskHasTarget(mask) {
+		if err := validateTargets(&driver.JobConfig{
+			HTTPTarget:          job.HTTPTarget,
+			PubsubTarget:        job.PubsubTarget,
+			AppEngineHTTPTarget: job.AppEngineHTTPTarget,
+		}); err != nil {
+			return nil, err
+		}
+	}
+
+	if maskHas(mask, pathSchedule) || maskHas(mask, pathTimeZone) {
+		if err := validateSchedule(job.Schedule, job.TimeZone); err != nil {
+			return nil, err
+		}
+	}
+
 	job.UserUpdateTime = m.opts.Clock.Now()
 	applyDefaults(job)
 
 	m.jobs.Set(cfg.Name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
 // DeleteJob removes a job by its full resource name.
@@ -152,34 +198,48 @@ func (m *Mock) DeleteJob(_ context.Context, name string) error {
 	return nil
 }
 
-// PauseJob transitions a job to PAUSED.
+// PauseJob transitions an ENABLED job to PAUSED.
 func (m *Mock) PauseJob(ctx context.Context, name string) (*driver.Job, error) {
-	return m.setState(ctx, name, driver.StatePaused)
+	return m.setState(ctx, name, driver.StateEnabled, driver.StatePaused)
 }
 
-// ResumeJob transitions a job to ENABLED.
+// ResumeJob transitions a PAUSED job to ENABLED.
 func (m *Mock) ResumeJob(ctx context.Context, name string) (*driver.Job, error) {
-	return m.setState(ctx, name, driver.StateEnabled)
+	return m.setState(ctx, name, driver.StatePaused, driver.StateEnabled)
 }
 
-// setState mutates a job's state and returns the updated job.
-func (m *Mock) setState(_ context.Context, name, state string) (*driver.Job, error) {
+// setState moves a job from one state to another and returns the updated job.
+// A job in any other state is a failed precondition, except that resuming an
+// ENABLED job succeeds and changes nothing: Google's reference asks for a PAUSED
+// job, but Terraform's google provider calls resume right after every create.
+func (m *Mock) setState(_ context.Context, name, from, to string) (*driver.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(name)
+	stored, ok := m.jobs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
-	job.State = state
+	if stored.State == driver.StateEnabled && to == driver.StateEnabled {
+		return m.view(stored), nil
+	}
+
+	if stored.State != from {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition, "job %q must be %s to become %s, but it is %s",
+			name, from, to, stored.State)
+	}
+
+	job := stored.Clone()
+	job.State = to
+	job.UserUpdateTime = m.opts.Clock.Now()
 	m.jobs.Set(name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
-// RunJob force-runs a job. Dispatch is out of scope, so it only records the
-// attempt time.
+// RunJob force-runs a job. Dispatch is out of scope, so it records the attempt
+// time and an OK status for the attempt.
 func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -189,10 +249,25 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	job = job.Clone()
+
+	// Firing is out of scope, so the forced attempt is recorded as having
+	// succeeded: an OK google.rpc.Status, which renders as {} on the wire.
 	job.LastAttemptTime = m.opts.Clock.Now()
+	job.Status = &driver.Status{}
 	m.jobs.Set(name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
+}
+
+// view returns a copy of a stored job for the caller, with the output-only
+// scheduleTime computed from the clock: the next time the job's schedule fires.
+// It is derived on read rather than stored, so it always reflects "now".
+func (m *Mock) view(j *driver.Job) *driver.Job {
+	cp := j.Clone()
+	cp.ScheduleTime = nextScheduleTime(cp, m.opts.Clock.Now())
+
+	return cp
 }
 
 // applyDefaults fills the output defaults a real Cloud Scheduler server returns.
@@ -201,6 +276,7 @@ func applyDefaults(j *driver.Job) {
 		j.AttemptDeadline = defaultAttemptDeadline
 	}
 
+	defaultMethods(j)
 	injectSystemHeaders(j)
 
 	// Only fill retry defaults when the job actually carries a retry policy.
@@ -232,12 +308,14 @@ func applyDefaults(j *driver.Job) {
 }
 
 // injectSystemHeaders ensures an HTTP or App Engine target carries the system
-// headers Cloud Scheduler adds (a non-nil headers map with User-Agent, plus
-// Content-Type when a body is present), without overwriting any header the user
-// set. This mirrors the real service and keeps the headers map present for
-// clients that assume it always is.
+// headers Cloud Scheduler adds: a non-nil headers map with User-Agent, plus
+// Content-Type when a body is present and the user set none. This keeps the
+// headers map present for clients that assume it always is. Header names are
+// matched case-insensitively.
 func injectSystemHeaders(j *driver.Job) {
 	if t := j.HTTPTarget; t != nil {
+		// On an HTTP target Cloud Scheduler replaces the user's User-Agent.
+		maps.DeleteFunc(t.Headers, func(name, _ string) bool { return strings.EqualFold(name, headerUserAgent) })
 		t.Headers = systemHeaders(t.Headers, userAgentHTTP, len(t.Body) > 0)
 	}
 
@@ -247,21 +325,32 @@ func injectSystemHeaders(j *driver.Job) {
 }
 
 // systemHeaders returns headers with User-Agent (and Content-Type when hasBody)
-// filled in for any key the caller did not already set.
+// filled in for any header not already set.
 func systemHeaders(headers map[string]string, userAgent string, hasBody bool) map[string]string {
 	if headers == nil {
 		headers = map[string]string{}
 	}
 
-	if _, ok := headers[headerUserAgent]; !ok {
+	if !hasHeader(headers, headerUserAgent) {
 		headers[headerUserAgent] = userAgent
 	}
 
-	if _, ok := headers[headerContentType]; !ok && hasBody {
+	if hasBody && !hasHeader(headers, headerContentType) {
 		headers[headerContentType] = contentTypeOctet
 	}
 
 	return headers
+}
+
+// hasHeader reports whether headers holds name in any letter case.
+func hasHeader(headers map[string]string, name string) bool {
+	for h := range headers {
+		if strings.EqualFold(h, name) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // jobFromConfig materializes a Job from a create config (deep-copying targets).
@@ -273,10 +362,10 @@ func jobFromConfig(cfg driver.JobConfig) *driver.Job {
 		Description:         cfg.Description,
 		Schedule:            cfg.Schedule,
 		TimeZone:            cfg.TimeZone,
-		HTTPTarget:          cloneHTTPTarget(cfg.HTTPTarget),
-		PubsubTarget:        clonePubsubTarget(cfg.PubsubTarget),
-		AppEngineHTTPTarget: cloneAppEngineTarget(cfg.AppEngineHTTPTarget),
-		RetryConfig:         cloneRetryConfig(cfg.RetryConfig),
+		HTTPTarget:          cfg.HTTPTarget.Clone(),
+		PubsubTarget:        cfg.PubsubTarget.Clone(),
+		AppEngineHTTPTarget: cfg.AppEngineHTTPTarget.Clone(),
+		RetryConfig:         cfg.RetryConfig.Clone(),
 		AttemptDeadline:     cfg.AttemptDeadline,
 	}
 }

@@ -3,12 +3,16 @@ package search
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxDPBody = 8 << 20
@@ -22,7 +26,7 @@ var dataPlaneRoots = map[string]bool{
 }
 
 // DataPlaneHandler serves the {service}.search.windows.net data plane. The
-// service scope is derived from the request Host subdomain.
+// service is the one the scope stage read from the host.
 type DataPlaneHandler struct {
 	dp srchdriver.SearchDataPlane
 }
@@ -32,9 +36,9 @@ func NewDataPlane(drv srchdriver.SearchDataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches claims the search data-plane roots. A storage account host is never
+// claims accepts the search data-plane roots. A storage account host is never
 // a Search request, so a blob container named "indexes" stays with storage.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	if azurearm.IsStorageHost(r.Host) {
 		return false
 	}
@@ -42,6 +46,20 @@ func (*DataPlaneHandler) Matches(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) > 0 && dataPlaneRoots[parts[0]]
+}
+
+// Routes declares the data-plane collections. A prefix, not a template,
+// because the SDKs fuse the key into the segment: /indexes('products')/docs.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	roots := slices.Sorted(maps.Keys(dataPlaneRoots))
+	routes := make([]server.Route, 0, len(roots))
+
+	for _, root := range roots {
+		routes = append(routes, server.Route{Service: searchProvider, DataPlane: scope.DataPlaneSearch,
+			Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
+	}
+
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), routes)
 }
 
 func splitPath(p string) []string {
@@ -80,21 +98,22 @@ func expandKeySegment(seg string) []string {
 	return []string{coll, docKey}
 }
 
-// serviceFromHost extracts the service name from {service}.search.windows.net,
-// falling back to "default" for hosts without that suffix (e.g. httptest).
-func serviceFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	if i := strings.Index(host, ".search."); i > 0 {
-		return host[:i]
+// defaultService holds the data of requests whose host names no service.
+const defaultService = "default"
+
+// serviceOf returns the search service r addresses.
+func serviceOf(r *http.Request) string {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		return req.DataPlane.Key
 	}
 
-	return "default"
+	return defaultService
 }
 
 // ServeHTTP routes by the top-level data-plane resource.
 func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path)
-	service := serviceFromHost(r.Host)
+	service := serviceOf(r)
 
 	switch parts[0] {
 	case "indexes":
@@ -112,7 +131,7 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "servicestats":
 		h.serveServiceStats(w, r, service)
 	default:
-		dpErr(w, http.StatusNotFound, "unknown data-plane resource: "+parts[0])
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown data-plane resource: "+parts[0]))
 	}
 }
 
@@ -227,7 +246,7 @@ func (h *DataPlaneHandler) listIndexes(w http.ResponseWriter, r *http.Request, s
 func dpDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDPBody))
 	if err != nil {
-		dpErr(w, http.StatusBadRequest, "failed to read body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "failed to read body"))
 
 		return false
 	}
@@ -237,7 +256,7 @@ func dpDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		dpErr(w, http.StatusBadRequest, "invalid JSON body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON body"))
 
 		return false
 	}
@@ -255,45 +274,12 @@ func dpJSONStatus(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func dpErr(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	// Azure returns error.code as a string identifier, not the numeric HTTP status.
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": codeForStatus(status), "message": msg}})
-}
-
-// codeForStatus maps an HTTP status to the string error-code identifier Azure
-// data-plane clients expect in error.code.
-func codeForStatus(status int) string {
-	switch status {
-	case http.StatusBadRequest:
-		return "BadRequest"
-	case http.StatusNotFound:
-		return "NotFound"
-	case http.StatusMethodNotAllowed:
-		return "MethodNotAllowed"
-	case http.StatusConflict:
-		return "Conflict"
-	default:
-		return "InternalServerError"
-	}
-}
-
 func dpMethodNotAllowed(w http.ResponseWriter) {
-	dpErr(w, http.StatusMethodNotAllowed, "method not allowed")
+	dpCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func dpCErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.IsNotFound(err):
-		dpErr(w, http.StatusNotFound, errors.Message(err))
-	case errors.IsInvalidArgument(err):
-		dpErr(w, http.StatusBadRequest, errors.Message(err))
-	case errors.IsAlreadyExists(err), errors.IsFailedPrecondition(err):
-		dpErr(w, http.StatusConflict, errors.Message(err))
-	default:
-		dpErr(w, http.StatusInternalServerError, errors.Message(err))
-	}
+	azurearm.WriteDataPlaneCErr(w, azurearm.DataPlaneErrors(), err)
 }
 
 func dpDelete(w http.ResponseWriter, err error) {

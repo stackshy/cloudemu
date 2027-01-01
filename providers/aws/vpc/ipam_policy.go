@@ -25,7 +25,7 @@ func (m *Mock) CreateIpamPolicy(_ context.Context, ipamID string, tags map[strin
 	}
 	m.ipamPolicies.Set(id, p)
 
-	out := cloneIpamPolicy(p)
+	out := *p.Clone()
 
 	return &out, nil
 }
@@ -40,11 +40,10 @@ func (m *Mock) DeleteIpamPolicy(_ context.Context, id string) (*driver.IpamPolic
 		return nil, errors.Newf(errors.NotFound, "ipam policy %q not found", id)
 	}
 
-	p.State = ipamStateDeleteComplete
-
 	m.ipamPolicies.Delete(id)
 
-	out := cloneIpamPolicy(p)
+	out := *p.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -62,14 +61,11 @@ func (m *Mock) EnableIpamPolicy(_ context.Context, id, _ string) (string, error)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.ipamPolicies.Get(id)
-	if !ok {
+	if !m.setIpamPolicyEnabled(id, true) {
 		return "", errors.Newf(errors.NotFound, "ipam policy %q not found", id)
 	}
 
-	p.Enabled = true
-
-	return p.ID, nil
+	return id, nil
 }
 
 // DisableIpamPolicy disables a policy.
@@ -77,14 +73,23 @@ func (m *Mock) DisableIpamPolicy(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.ipamPolicies.Get(id)
-	if !ok {
+	if !m.setIpamPolicyEnabled(id, false) {
 		return errors.Newf(errors.NotFound, "ipam policy %q not found", id)
 	}
 
-	p.Enabled = false
-
 	return nil
+}
+
+// setIpamPolicyEnabled stores the enabled flag of a policy; false when the
+// policy does not exist.
+func (m *Mock) setIpamPolicyEnabled(id string, enabled bool) bool {
+	found, _ := m.ipamPolicies.Mutate(id, func(p **driver.IpamPolicy) error {
+		(*p).Enabled = enabled
+
+		return nil
+	})
+
+	return found
 }
 
 // GetEnabledIpamPolicy returns the currently-enabled policy, if any.
@@ -109,17 +114,19 @@ func (m *Mock) ModifyIpamPolicyAllocationRules(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.ipamPolicies.Get(id)
-	if !ok {
+	var out driver.IpamPolicy
+
+	if found, _ := m.ipamPolicies.Mutate(id, func(pp **driver.IpamPolicy) error {
+		p := *pp
+		p.Locale = locale
+		p.ResourceType = resourceType
+		p.AllocationRules = append([]driver.IpamAllocationRule(nil), rules...)
+		out = *p.Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "ipam policy %q not found", id)
 	}
-
-	p.Locale = locale
-	p.ResourceType = resourceType
-
-	p.AllocationRules = append([]driver.IpamAllocationRule(nil), rules...)
-
-	out := cloneIpamPolicy(p)
 
 	return &out, nil
 }
@@ -135,7 +142,7 @@ func (m *Mock) GetIpamPolicyAllocationRules(_ context.Context, id string) (*driv
 		return nil, errors.Newf(errors.NotFound, "ipam policy %q not found", id)
 	}
 
-	out := cloneIpamPolicy(p)
+	out := *p.Clone()
 
 	return &out, nil
 }
@@ -171,10 +178,4 @@ func (*Mock) DisableIpamOrganizationAdminAccount(_ context.Context, accountID st
 	return true, nil
 }
 
-func cloneIpamPolicy(p *driver.IpamPolicy) driver.IpamPolicy {
-	out := *p
-	out.AllocationRules = append([]driver.IpamAllocationRule(nil), p.AllocationRules...)
-	out.Tags = copyTags(p.Tags)
-
-	return out
-}
+func cloneIpamPolicy(x *driver.IpamPolicy) driver.IpamPolicy { return *x.Clone() }

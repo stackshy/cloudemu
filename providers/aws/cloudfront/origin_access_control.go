@@ -76,7 +76,7 @@ func (m *Mock) CreateOriginAccessControl(_ context.Context, cfg *driver.OriginAc
 	id := newDistributionID()
 	oac := driver.OriginAccessControl{
 		ID:     id,
-		ARN:    idgen.AWSARN("cloudfront", "", m.accountID(), arnOACPrefix+id),
+		ARN:    idgen.AWSARN(arnService, "", m.accountID(), arnOACPrefix+id),
 		ETag:   newETag(),
 		Config: *cfg,
 		Seq:    m.nextSeq(),
@@ -192,21 +192,7 @@ func (m *Mock) ListOriginAccessControls(_ context.Context, marker string, maxIte
 
 	sort.Slice(items, func(i, j int) bool { return items[i].Seq < items[j].Seq })
 
-	if marker != "" {
-		for i := range items {
-			if items[i].ID == marker {
-				items = items[i+1:]
-				break
-			}
-		}
-	}
-
-	next := ""
-
-	if len(items) > maxItems {
-		items = items[:maxItems]
-		next = items[maxItems-1].ID
-	}
+	items, next := pageAfterID(items, marker, maxItems, func(o *driver.OriginAccessControl) string { return o.ID })
 
 	return items, next, nil
 }

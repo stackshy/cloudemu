@@ -54,12 +54,20 @@ type Envelope struct {
 	// managed maps a reserved AWS-managed alias (alias/aws/ssm,
 	// alias/aws/secretsmanager, ...) to the key created on demand for it, so
 	// every value under one alias shares a single key.
-	managed map[string]string
+	managed map[string]*managedKey
+}
+
+// managedKey is the key behind one reserved alias. ready is closed when the
+// CreateKey call that makes it returned; id and err are set before that.
+type managedKey struct {
+	ready chan struct{}
+	id    string
+	err   error
 }
 
 // New wraps a KMS backend as an Envelope encryptor.
 func New(k KMS) *Envelope {
-	return &Envelope{kms: k, managed: make(map[string]string)}
+	return &Envelope{kms: k, managed: make(map[string]*managedKey)}
 }
 
 // DescribeKey passes through to KMS so a caller can validate that an explicit
@@ -84,23 +92,67 @@ func (e *Envelope) resolveKeyID(ctx context.Context, keyRef string) (string, err
 		return "", errors.Newf(errors.NotFound, "key %q not found", keyRef)
 	}
 
+	return e.managedKeyID(ctx, alias)
+}
+
+// managedKeyID returns the key behind a reserved alias, and creates it when
+// there is none or KMS no longer has it. KMS is called without mu; a second
+// caller waits for the one that creates the key instead of making another.
+func (e *Envelope) managedKeyID(ctx context.Context, alias string) (string, error) {
+	for {
+		k, create := e.claimManagedKey(alias)
+		if create {
+			md, err := e.kms.CreateKey(ctx, kmsdriver.CreateKeyInput{Description: "cloudemu managed key for " + alias})
+			if err != nil {
+				k.err = err
+				e.dropManagedKey(alias, k)
+			} else {
+				k.id = md.KeyID
+			}
+
+			close(k.ready)
+
+			return k.id, k.err
+		}
+
+		<-k.ready
+
+		if k.err != nil {
+			return "", k.err
+		}
+
+		if _, err := e.kms.DescribeKey(ctx, k.id); err == nil {
+			return k.id, nil
+		}
+
+		e.dropManagedKey(alias, k)
+	}
+}
+
+// claimManagedKey returns the entry of alias; create tells the caller to make
+// its key.
+func (e *Envelope) claimManagedKey(alias string) (key *managedKey, create bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	if id, cached := e.managed[alias]; cached {
-		if _, derr := e.kms.DescribeKey(ctx, id); derr == nil {
-			return id, nil
-		}
+	if k := e.managed[alias]; k != nil {
+		return k, false
 	}
 
-	md, err = e.kms.CreateKey(ctx, kmsdriver.CreateKeyInput{Description: "cloudemu managed key for " + alias})
-	if err != nil {
-		return "", err
+	key = &managedKey{ready: make(chan struct{})}
+	e.managed[alias] = key
+
+	return key, true
+}
+
+// dropManagedKey forgets k, unless another caller replaced it already.
+func (e *Envelope) dropManagedKey(alias string, k *managedKey) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.managed[alias] == k {
+		delete(e.managed, alias)
 	}
-
-	e.managed[alias] = md.KeyID
-
-	return md.KeyID, nil
 }
 
 // Encrypt seals plaintext under the key named by keyRef and returns the envelope

@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
@@ -18,8 +19,8 @@ func TestStartSyncExecutionRejectsStandard(t *testing.T) {
 
 	_, err := m.StartSyncExecution(ctx, driver.StartExecutionInput{StateMachineArn: arn, Name: "s1"})
 
-	var apiErr *driver.APIError
-	if !stderrors.As(err, &apiErr) || apiErr.Exception != driver.ExStateMachineTypeNotSupported {
+	var apiErr *cerrors.Error
+	if !stderrors.As(err, &apiErr) || apiErr.Reason != driver.ExStateMachineTypeNotSupported {
 		t.Fatalf("StartSyncExecution(STANDARD) = %v, want StateMachineTypeNotSupported", err)
 	}
 
@@ -53,8 +54,8 @@ func TestStartSyncExecutionMissingStateMachine(t *testing.T) {
 		StateMachineArn: "arn:aws:states:us-east-1:000000000000:stateMachine:missing",
 	})
 
-	var apiErr *driver.APIError
-	if !stderrors.As(err, &apiErr) || apiErr.Exception != driver.ExStateMachineDoesNotExist {
+	var apiErr *cerrors.Error
+	if !stderrors.As(err, &apiErr) || apiErr.Reason != driver.ExStateMachineDoesNotExist {
 		t.Fatalf("StartSyncExecution(missing) = %v, want StateMachineDoesNotExist", err)
 	}
 }

@@ -2,12 +2,13 @@ package cloudwatchlogs
 
 import (
 	"context"
-	stderrors "errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -159,9 +160,11 @@ func TestInsightsStartQueryValidation(t *testing.T) {
 	in.QueryString = "fields @message | pattern @message"
 	_, err = m.StartQuery(ctx, in)
 
-	var mq *driver.MalformedQueryError
-	require.True(t, stderrors.As(err, &mq), "got %v", err)
-	assert.Equal(t, len("fields @message | "), mq.Start)
+	assert.Equal(t, driver.ReasonMalformedQuery, errors.ReasonOf(err))
+
+	at, ok := errors.DetailOf[driver.QueryCompileError](err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, len("fields @message | "), at.Start)
 }
 
 func TestInsightsConcurrentQueryLimit(t *testing.T) {
@@ -238,7 +241,7 @@ func TestInsightsTimeRangeAndSnapshot(t *testing.T) {
 	require.NoError(t, err)
 
 	// A Running query survives a snapshot and runs on its first poll after.
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored := newTestMock()

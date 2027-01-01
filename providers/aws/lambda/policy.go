@@ -33,6 +33,8 @@ func policyKey(qualifier string) string {
 // published version or alias. AWS stores a separate policy per qualifier. The
 // statements are evaluated by the wire server's Lambda handler, and only under
 // EnforceAuth (see PolicyStatements).
+//
+//nolint:gocritic // hugeParam: stmt mirrors the policyManager interface signature.
 func (m *Mock) AddPermission(_ context.Context, functionName, qualifier string, stmt driver.PermissionStatement) error {
 	if stmt.StatementID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "StatementId is required")
@@ -58,7 +60,7 @@ func (m *Mock) AddPermission(_ context.Context, functionName, qualifier string, 
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	// A qualifier must name a version/alias that exists; a grant on a missing one
@@ -68,23 +70,26 @@ func (m *Mock) AddPermission(_ context.Context, functionName, qualifier string, 
 		return err
 	}
 
-	if fd.policies == nil {
-		fd.policies = make(map[string]map[string]driver.PermissionStatement)
-	}
-
 	key := policyKey(qualifier)
-	if fd.policies[key] == nil {
-		fd.policies[key] = make(map[string]driver.PermissionStatement)
-	}
-
 	if _, exists := fd.policies[key][stmt.StatementID]; exists {
 		return cerrors.Newf(cerrors.AlreadyExists, "statement %s already exists", stmt.StatementID)
 	}
 
-	fd.policies[key][stmt.StatementID] = stmt
-	m.funcs.Set(functionName, fd)
+	_, err := m.funcs.Mutate(functionName, func(fd *funcData) error {
+		if fd.policies == nil {
+			fd.policies = make(map[string]map[string]driver.PermissionStatement)
+		}
 
-	return nil
+		if fd.policies[key] == nil {
+			fd.policies[key] = make(map[string]driver.PermissionStatement)
+		}
+
+		fd.policies[key][stmt.StatementID] = stmt
+
+		return nil
+	})
+
+	return err
 }
 
 // RemovePermission drops a statement from a function's (qualifier-scoped)
@@ -102,7 +107,7 @@ func (m *Mock) RemovePermission(_ context.Context, functionName, qualifier, stat
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
@@ -110,10 +115,13 @@ func (m *Mock) RemovePermission(_ context.Context, functionName, qualifier, stat
 		return cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
 	}
 
-	delete(fd.policies[key], statementID)
-	m.funcs.Set(functionName, fd)
+	_, err := m.funcs.Mutate(functionName, func(fd *funcData) error {
+		delete(fd.policies[key], statementID)
 
-	return nil
+		return nil
+	})
+
+	return err
 }
 
 // GetPolicy returns the function's (qualifier-scoped) resource-based policy as a
@@ -126,7 +134,7 @@ func (m *Mock) GetPolicy(_ context.Context, functionName, qualifier string) (str
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return "", cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return "", m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
@@ -222,7 +230,7 @@ func (m *Mock) PolicyStatements(_ context.Context, functionName, qualifier strin
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return "", nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return "", nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
