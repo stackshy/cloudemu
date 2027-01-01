@@ -298,6 +298,7 @@ func New(opts ...config.Option) *Provider {
 	p.KMS.SetAncestry(p.ResourceManager.Mock.GetAncestry)
 	p.KMS.SetProjects(func(ref string) bool { return p.ResourceManager.Mock.NumberForID(ref) != "" })
 	p.PubSub.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.Eventarc.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.CloudRun.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.CloudLogging.SetProjects(p.ResourceManager.Mock)
 	p.FCM.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
@@ -374,7 +375,8 @@ func (p *Provider) projectMembers() []scope.Purger {
 		p.BackupDR.Mock, p.SecureSourceManager.Mock, p.NetworkConnectivity.Mock, p.Composer.Mock, p.CloudDeploy.Mock,
 		p.Workflows.Mock, p.Scheduler.Mock, p.CloudTasks.Mock, p.BinaryAuthorization.Mock, p.ServiceDirectory.Mock,
 		p.Dataform.Mock, p.APIGateway.Mock, p.DataCatalog.Mock, p.GKEBackup.Mock, p.GKEHub.Mock, p.DataFusion.Mock,
-		p.Filestore.Mock, p.ArtifactRegistry.Mock, p.CloudBilling.Mock, p.ServiceNetworking.Mock, p.ServiceUsage.Mock, p.CloudAsset.Mock, p.ResourceIAM.Mock,
+		p.Filestore.Mock, p.ArtifactRegistry.Mock, p.CloudBilling.Mock, p.ServiceNetworking.Mock, p.ServiceUsage.Mock,
+		p.CloudAsset.Mock, p.ResourceIAM.Mock,
 	}
 }
 

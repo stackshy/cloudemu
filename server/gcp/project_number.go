@@ -1,8 +1,11 @@
 package gcp
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +13,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 )
 
-const projectParam = "project"
+const (
+	projectParam = "project"
+	// maxReferenceBody is the largest body searched for references.
+	maxReferenceBody = 1 << 20
+)
 
 // projectNumbers finds the project a project number names.
 type projectNumbers interface {
@@ -19,8 +26,8 @@ type projectNumbers interface {
 
 // normalizeProjectNumber lets a request name its project by number wherever it
 // may use the ID: where the API names the project in the path, and in the
-// project query parameter. The number is replaced with the ID, which is what
-// every service keys on. A signed URL is left as it is: its signature covers
+// project query parameter, and in the references of a Compute Engine body. The
+// number is replaced with the ID, which is what every service keys on. A signed URL is left as it is: its signature covers
 // the path and the query.
 func normalizeProjectNumber(d *Drivers) server.Normalizer {
 	numbers, ok := d.ResourceManager.(projectNumbers)
@@ -34,19 +41,15 @@ func normalizeProjectNumber(d *Drivers) server.Normalizer {
 		escaped, inPath := byProjectID(numbers, r.URL.EscapedPath())
 		id, inQuery := idOfNumber(numbers, query.Get(projectParam))
 
-		if !inPath && !inQuery {
+		body, inBody := computeBodyByProjectID(numbers, r)
+		if !inPath && !inQuery && !inBody {
 			return r
 		}
 
 		u := *r.URL
 
-		if inPath {
-			path, err := url.PathUnescape(escaped)
-			if err != nil {
-				return r
-			}
-
-			u.Path, u.RawPath = path, escaped
+		if inPath && !setEscapedPath(&u, escaped) {
+			return r
 		}
 
 		if inQuery {
@@ -54,11 +57,33 @@ func normalizeProjectNumber(d *Drivers) server.Normalizer {
 			u.RawQuery = query.Encode()
 		}
 
-		out := r.WithContext(r.Context())
-		out.URL = &u
-
-		return out
+		return rewritten(r, &u, body)
 	}
+}
+
+// rewritten is r with the URL u and, when body is set, that body.
+func rewritten(r *http.Request, u *url.URL, body []byte) *http.Request {
+	out := r.WithContext(r.Context())
+	out.URL = u
+
+	if body != nil {
+		out.Body = io.NopCloser(bytes.NewReader(body))
+		out.ContentLength = int64(len(body))
+	}
+
+	return out
+}
+
+// setEscapedPath sets the path of u from its escaped form.
+func setEscapedPath(u *url.URL, escaped string) bool {
+	path, err := url.PathUnescape(escaped)
+	if err != nil {
+		return false
+	}
+
+	u.Path, u.RawPath = path, escaped
+
+	return true
 }
 
 func idOfNumber(numbers projectNumbers, number string) (string, bool) {
@@ -113,4 +138,57 @@ func byProjectID(numbers projectNumbers, path string) (string, bool) {
 	segs[i] = id
 
 	return strings.Join(segs, "/"), true
+}
+
+// computeReference matches a JSON string that starts as a reference to a
+// Compute Engine resource of a project named by number.
+var computeReference = regexp.MustCompile(`("(?:https?://[^"/]+/compute/(?:v1|beta)/)?projects/)([0-9]+)/`)
+
+// computeBodyByProjectID returns the JSON body of a Compute Engine write with
+// the project numbers in its references replaced by IDs. A reference there can
+// be in one of many fields, and each is looked up by the project's ID. Without a
+// number to replace, it returns nil and the request keeps its body.
+func computeBodyByProjectID(numbers projectNumbers, r *http.Request) ([]byte, bool) {
+	if !hasComputeBody(r) {
+		return nil, false
+	}
+
+	body, err := io.ReadAll(r.Body)
+	// The handler reads the body again, whatever is found here.
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	if err != nil {
+		return nil, false
+	}
+
+	changed := false
+	out := computeReference.ReplaceAllFunc(body, func(match []byte) []byte {
+		parts := computeReference.FindSubmatch(match)
+
+		id, ok := idOfNumber(numbers, string(parts[2]))
+		if !ok {
+			return match
+		}
+
+		changed = true
+
+		return []byte(string(parts[1]) + id + "/")
+	})
+
+	if !changed {
+		return nil, false
+	}
+
+	return out, true
+}
+
+// hasComputeBody reports whether r writes a Compute Engine body worth reading.
+func hasComputeBody(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		return r.Body != nil && strings.HasPrefix(r.URL.Path, "/compute/") &&
+			r.ContentLength > 0 && r.ContentLength <= maxReferenceBody
+	default:
+		return false
+	}
 }

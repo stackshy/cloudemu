@@ -1,0 +1,80 @@
+package gcp_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/compute/v1"
+	"google.golang.org/api/eventarc/v1"
+	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+// TestProjectNumberInReferences names a project by its number in the
+// references inside request bodies.
+func TestProjectNumberInReferences(t *testing.T) {
+	ctx := context.Background()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	number := cloud.ResourceManager.NumberForID("demo")
+	p := "projects/" + number
+
+	svc, err := compute.NewService(ctx, option.WithEndpoint(ts.URL+"/compute/v1/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Networks.Insert(number, &compute.Network{Name: "net1"}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Firewalls.Insert(number, &compute.Firewall{
+		Name: "fw1", Network: p + "/global/networks/net1", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp"}},
+	}).Do(); err != nil {
+		t.Errorf("firewall: %v", err)
+	}
+
+	if _, err := svc.Disks.Insert(number, "us-central1-a", &compute.Disk{Name: "disk1", SizeGb: 10}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Images.Insert(number, &compute.Image{
+		Name: "img1", SourceDisk: ts.URL + "/compute/v1/" + p + "/zones/us-central1-a/disks/disk1",
+	}).Do(); err != nil {
+		t.Errorf("image from a disk: %v", err)
+	}
+
+	resp, err := http.Post(ts.URL+"/v2/projects/demo/locations/us-central1/services?serviceId=svc", "application/json",
+		strings.NewReader(`{"template":{"containers":[{"image":"gcr.io/demo/app"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	events, err := eventarc.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	loc := p + "/locations/us-central1"
+	if _, err := events.Projects.Locations.Channels.Create(loc, &eventarc.Channel{}).ChannelId("chan1").Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := events.Projects.Locations.Triggers.Create(loc, &eventarc.Trigger{
+		Channel:      loc + "/channels/chan1",
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "custom.event"}},
+		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "svc", Region: "us-central1"}},
+	}).TriggerId("trig1").Do(); err != nil {
+		t.Errorf("trigger on a channel: %v", err)
+	}
+}
