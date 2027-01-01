@@ -104,6 +104,22 @@ func decode(t *testing.T, raw []byte) wireResp {
 	return out
 }
 
+// errorCode returns error.code of an ARM error body.
+func errorCode(t *testing.T, raw []byte) string {
+	t.Helper()
+
+	var out struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal error: %v (%s)", err, raw)
+	}
+
+	return out.Error.Code
+}
+
 const createBody = `{
 	"location": "East US",
 	"tags": {"env": "dev"},
@@ -283,7 +299,7 @@ func TestWireRestart(t *testing.T) {
 		t.Helper()
 
 		code, raw := do(t, srv, http.MethodPost, restartPath, "")
-		if code != http.StatusNotFound || !bytes.Contains(raw, []byte(`"code":"ResourceNotFound"`)) {
+		if code != http.StatusNotFound || errorCode(t, raw) != "ResourceNotFound" {
 			t.Errorf("restart %s: %d (%s), want 404 ResourceNotFound", state, code, raw)
 		}
 	}
@@ -314,14 +330,14 @@ func TestWireRestart(t *testing.T) {
 	}
 
 	code, raw = do(t, srv, http.MethodGet, restartPath, "")
-	if code != http.StatusMethodNotAllowed || !bytes.Contains(raw, []byte(`"code":"MethodNotAllowed"`)) {
+	if code != http.StatusMethodNotAllowed || errorCode(t, raw) != "MethodNotAllowed" {
 		t.Errorf("GET restart: %d (%s), want 405 MethodNotAllowed", code, raw)
 	}
 
 	deeper := basePath + "sig1/restart/extra" + apiVer
 
 	code, raw = do(t, srv, http.MethodPost, deeper, "")
-	if code != http.StatusNotFound || !bytes.Contains(raw, []byte(`"code":"InvalidResourceType"`)) {
+	if code != http.StatusNotFound || errorCode(t, raw) != "InvalidResourceType" {
 		t.Errorf("POST restart/extra: %d (%s), want 404 InvalidResourceType", code, raw)
 	}
 
