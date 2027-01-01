@@ -5259,8 +5259,12 @@
             "doc": "ParentCache is GetCacheInScope for a request about a child of the cache."
           },
           {
+            "name": "ReplaceCacheInScope",
+            "doc": "ReplaceCacheInScope replaces the cache's mutable state with cfg when the"
+          },
+          {
             "name": "UpdateCacheInScope",
-            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope."
+            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope, merging"
           }
         ]
       },
