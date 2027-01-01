@@ -113,6 +113,10 @@ func TestWrappedBackendChecksIAMPolicy(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, _ := newWrappedHandler(t)
+			uniform := serveWrapped(h, http.MethodPatch, "/storage/v1/b/wrapped",
+				`{"iamConfiguration":{"uniformBucketLevelAccess":{"enabled":true}}}`, "")
+			require.Equal(t, http.StatusOK, uniform.Code, uniform.Body.String())
+
 			w := serveWrapped(h, http.MethodPut, "/storage/v1/b/wrapped/iam", tc.body, "")
 			assert.Equal(t, tc.status, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), tc.want)

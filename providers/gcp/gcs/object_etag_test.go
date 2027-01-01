@@ -154,6 +154,9 @@ func TestBucketIAMPolicyVersion(t *testing.T) {
 	_, err = m.BucketIAMPolicyAtVersionGCS(ctx, "bkt", nil)
 	require.NoError(t, err)
 
+	uniform := true
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bkt", &uniform, ""))
+
 	out, err = m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", []byte(`{"version":3,`+bindings(","+condition)+`}`))
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `"version":3`)

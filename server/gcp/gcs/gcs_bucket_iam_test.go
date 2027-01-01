@@ -304,6 +304,7 @@ func TestGCSBucketIAMRequestedPolicyVersion(t *testing.T) {
 	g := newRawGCS(t)
 	g.createBucket("iam-plain")
 	g.createBucket("iam-cond")
+	g.enableUniformAccess("iam-cond")
 
 	if status, _, resp := g.do(http.MethodPut, "/storage/v1/b/iam-cond/iam", conditionalPolicy); status != http.StatusOK {
 		t.Fatalf("set conditional policy: %d %s", status, resp)
@@ -352,6 +353,7 @@ func TestGCSBucketIAMRequestedPolicyVersion(t *testing.T) {
 func TestGCSBucketIAMSetMethodAndVersion(t *testing.T) {
 	g := newRawGCS(t)
 	g.createBucket("iam-set")
+	g.enableUniformAccess("iam-set")
 
 	const (
 		path = "/storage/v1/b/iam-set/iam"
@@ -457,5 +459,15 @@ func TestGCSBucketIAMNullPolicy(t *testing.T) {
 	}
 	if _, _, after := g.do(http.MethodGet, path, ""); after != before {
 		t.Errorf("null changed the policy to %s", after)
+	}
+}
+
+func (g *rawGCS) enableUniformAccess(bucket string) {
+	g.t.Helper()
+
+	status, _, resp := g.do(http.MethodPatch, "/storage/v1/b/"+bucket,
+		`{"iamConfiguration":{"uniformBucketLevelAccess":{"enabled":true}}}`)
+	if status != http.StatusOK {
+		g.t.Fatalf("enable uniform access on %s: %d %s", bucket, status, resp)
 	}
 }

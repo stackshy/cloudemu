@@ -1778,6 +1778,11 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 				"conditionNotMet: bucket IAM policy etag mismatch")
 		}
 
+		if !s.ublaEnabled && hasIAMConditions(policyJSON) {
+			return cerrors.New(cerrors.InvalidArgument,
+				"Uniform bucket-level access must be enabled to add IAM Conditions to a bucket.")
+		}
+
 		if blockErr := publicPolicyBlocked(s, policyJSON); blockErr != nil {
 			return blockErr
 		}
