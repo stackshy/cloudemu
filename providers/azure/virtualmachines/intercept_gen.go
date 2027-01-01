@@ -1710,9 +1710,12 @@ func (a *API) PatchVolume(ctx context.Context, id string, patch driver.AzureDisk
 		return a.Mock.PatchVolume(ctx, id, patch)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PatchVolume", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PatchVolume", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"id": id, "patch": patch} },
-		func(ctx context.Context) (*driver.VolumeInfo, error) { return a.Mock.PatchVolume(ctx, id, patch) })
+		func(ctx context.Context) (*driver.VolumeInfo, error) { return a.Mock.PatchVolume(ctx, id, patch) },
+		func(ctx context.Context, out *driver.VolumeInfo) (opdriver.Start, bool) {
+			return a.Mock.patchVolumeOperation(ctx, id, patch, out)
+		})
 }
 
 func (a *API) PowerOff(ctx context.Context, instanceID string) error {

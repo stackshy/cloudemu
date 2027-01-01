@@ -1404,6 +1404,8 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 
 // PatchVolume applies a partial managed-disk update (ARM Disks Update). See
 // driver.AzureDiskPatcher.
+//
+//cloudemu:operation arm
 func (m *Mock) PatchVolume(_ context.Context, id string, patch driver.AzureDiskPatch) (*driver.VolumeInfo, error) {
 	return m.patchVolume(id, &patch, nil)
 }

@@ -237,7 +237,7 @@ func (m *Mock) restoreGenericStores(snap *functionsSnapshot) error {
 		})
 	}
 
-	return m.fillReserved(snap.Plans)
+	return nil
 }
 
 func restoreFunc(fs *funcSnapshot, counted memstore.Option) funcData {

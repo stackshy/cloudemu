@@ -2,9 +2,11 @@ package disks_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -384,4 +386,39 @@ func TestDiskTierGoneAfterSKUChange(t *testing.T) {
 	}
 
 	putDisk(t, ts, "rg-1", "d", body("StandardSSD_LRS", "", "256"))
+}
+
+// TestDiskPatchGivesAnOperationToPoll: a PATCH is answered 202 with the URL of its
+// operation, and that operation ends.
+func TestDiskPatchGivesAnOperationToPoll(t *testing.T) {
+	ts := newDisksServer(t)
+	putDisk(t, ts, "rg-1", "d", `{"location":"eastus","properties":{"diskSizeGB":64,"creationData":{"createOption":"Empty"}}}`)
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+diskPath("rg-1", "d")+wireAPIVersion,
+		strings.NewReader(`{"properties":{"diskSizeGB":128}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	poll := resp.Header.Get("Azure-AsyncOperation")
+	if resp.StatusCode != http.StatusAccepted || poll == "" {
+		t.Fatalf("PATCH = %d, Azure-AsyncOperation %q; want 202 and a URL", resp.StatusCode, poll)
+	}
+
+	got, err := ts.Client().Get(poll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Body.Close()
+
+	var op struct{ Status string }
+	if err := json.NewDecoder(got.Body).Decode(&op); err != nil || got.StatusCode != http.StatusOK || op.Status != "Succeeded" {
+		t.Fatalf("poll = %d, status %q, %v; want 200 Succeeded", got.StatusCode, op.Status, err)
+	}
 }

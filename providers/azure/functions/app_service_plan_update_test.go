@@ -201,10 +201,13 @@ func TestRestorePlanFromBeforeReserved(t *testing.T) {
 		`"Kind":"linux","Capacity":1}}}`
 	planMustNotErr(t, m.Restore(context.Background(), snapshot.Segment{State: []byte(state)}))
 
-	_, err := m.CreateAppServicePlan(context.Background(), driver.AppServicePlan{
-		Name: "p", Subscription: "sub", ResourceGroup: "rg", SKUName: "B1", Kind: "linux", Reserved: true,
-	})
-	planMustNotErr(t, err)
+	// The same PUT as before, without reserved and then with it.
+	for _, reserved := range []bool{false, true} {
+		_, err := m.CreateAppServicePlan(context.Background(), driver.AppServicePlan{
+			Name: "p", Subscription: "sub", ResourceGroup: "rg", SKUName: "B1", Kind: "linux", Reserved: reserved,
+		})
+		planMustNotErr(t, err)
+	}
 }
 
 // TestPatchAppServicePlanWithoutKind: only reserved names the OS of a plan that

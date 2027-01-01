@@ -2,7 +2,6 @@ package functions
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"maps"
@@ -408,42 +407,18 @@ func checkPlanUpdate(cur, next *driver.AppServicePlan) error {
 
 // checkPlanOS refuses a change of the plan's OS: reserved (true for Linux), or a
 // kind that moves between Linux and Windows. A plan without a kind says nothing
-// about its OS.
+// about its OS. A plan of kind linux without reserved may still get it: that is how
+// a snapshot from before reserved was stored holds a Linux plan.
 func checkPlanOS(cur, next *driver.AppServicePlan) error {
 	sameKind := cur.Kind == "" || next.Kind == "" || linuxKind(cur.Kind) == linuxKind(next.Kind)
-	if cur.Reserved == next.Reserved && sameKind {
+	sameReserved := cur.Reserved == next.Reserved || (next.Reserved && linuxKind(cur.Kind))
+
+	if sameReserved && sameKind {
 		return nil
 	}
 
 	return cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonBadRequest,
 		"You cannot change the OS hosting your app at this time. Please recreate your app with the desired OS.")
-}
-
-// fillReserved marks the Linux plans of a snapshot from before a plan had
-// Reserved: only their kind names the OS.
-func (m *Mock) fillReserved(plans json.RawMessage) error {
-	if len(plans) == 0 {
-		return nil
-	}
-
-	var saved map[string]struct{ Reserved *bool }
-	if err := json.Unmarshal(plans, &saved); err != nil {
-		return fmt.Errorf("functions: restore plans: %w", err)
-	}
-
-	for key, s := range saved {
-		if s.Reserved != nil {
-			continue
-		}
-
-		_, _ = m.plans.Mutate(key, func(p **driver.AppServicePlan) error {
-			(*p).Reserved = linuxKind((*p).Kind)
-
-			return nil
-		})
-	}
-
-	return nil
 }
 
 // checkPlanSKUMove rejects an unknown SKU, and a move between the

@@ -179,6 +179,12 @@ func (m *Mock) updateVolumeOperation(
 	return m.acceptedOperation(ctx, "createOrUpdate", out.ID), true
 }
 
+func (m *Mock) patchVolumeOperation(
+	ctx context.Context, _ string, _ driver.AzureDiskPatch, out *driver.VolumeInfo,
+) (opdriver.Start, bool) {
+	return m.acceptedOperation(ctx, "update", out.ID), true
+}
+
 func (m *Mock) deleteVolumeOperation(ctx context.Context, id string) (opdriver.Start, bool) {
 	return m.acceptedOperation(ctx, "delete", id), true
 }
