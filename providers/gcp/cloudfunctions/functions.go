@@ -517,6 +517,26 @@ func (m *Mock) deployUpdate(
 	return code, framework, backed, nil
 }
 
+// applyToEngine brings the engine in line with an update: it removes the
+// deployment of a dropped source and deploys the package otherwise.
+func (m *Mock) applyToEngine(
+	ctx context.Context, name, key string, fd *funcData, info *driver.FunctionInfo, cfg *driver.FunctionConfig, drop bool,
+) (code []byte, framework string, backed bool, err error) {
+	if !drop {
+		return m.deployUpdate(ctx, key, fd, info, cfg)
+	}
+
+	if !fd.engineBacked {
+		return nil, "", false, nil
+	}
+
+	if err := funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
+		return nil, "", false, cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
+	}
+
+	return nil, "", false, nil
+}
+
 // updateFunction writes a deploy of either generation to the portable function.
 //
 //nolint:gocritic // hugeParam: works on its own copy.
@@ -538,24 +558,10 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 	// not be deployed again with the new settings.
 	drop := cfg.DropSource && len(cfg.Code) == 0
 
-	var (
-		code      []byte
-		framework string
-		backed    bool
-	)
-
 	// These external calls happen outside the store lock (they may be slow),
 	// based on the fd snapshot read above; the write-back below is what must be
 	// atomic.
-	switch {
-	case !drop:
-		code, framework, backed, err = m.deployUpdate(ctx, key, &fd, &info, &cfg)
-	case fd.engineBacked:
-		if err = funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
-			err = cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
-		}
-	}
-
+	code, framework, backed, err := m.applyToEngine(ctx, name, key, &fd, &info, &cfg, drop)
 	if err != nil {
 		return nil, err
 	}
