@@ -62,13 +62,13 @@ func Compute(q url.Values) (Params, error) {
 // BigQuery returns the page request of a BigQuery list of n items. A maxResults
 // of 0 means the default of BigQueryPageSize.
 func BigQuery(maxResults uint32, token string, n int) Params {
-	size := uint64(BigQueryPageSize)
+	size := int64(BigQueryPageSize)
 	if maxResults > 0 {
-		size = uint64(maxResults)
+		size = int64(maxResults)
 	}
 
 	// No page is longer than the list, which also keeps the size within an int.
-	return Params{Size: int(min(size, uint64(n))), Token: token}
+	return Params{Size: int(min(size, int64(n))), Token: token}
 }
 
 // Page sorts items by key (keys must be unique) and returns the page p
