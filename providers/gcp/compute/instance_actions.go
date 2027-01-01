@@ -93,7 +93,7 @@ func (m *Mock) RenameInstanceGCP(ctx context.Context, instanceID, current, name 
 			"Invalid value for field 'currentName': '%s'. Must match the instance's current name.", current)
 	}
 
-	if err := m.instanceNameIsFree(ctx, name, inst.Tags[driver.GCPZoneTag]); err != nil {
+	if err := m.instanceNameAvailable(ctx, name, inst.Tags[driver.GCPZoneTag]); err != nil {
 		return err
 	}
 

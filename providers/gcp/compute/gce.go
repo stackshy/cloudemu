@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/seedctx"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -170,6 +171,7 @@ type Mock struct {
 	// disks never get the same one. It is taken before the store locks.
 	deviceNames   sync.Mutex
 	instanceNames sync.Mutex
+	pendingNames  map[instanceName]struct{}
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
 	projectSettings *memstore.Store[*driver.GCPProjectSettings]
@@ -359,19 +361,23 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
-	portableName := cfg.Tags[driver.GCPNameTag] == "" && driver.ValidateGCPResourceName(cfg.Tags[portableNameTag]) == nil
+	portableName := seedctx.InstanceNames(ctx) && cfg.Tags[driver.GCPNameTag] == "" &&
+		driver.ValidateGCPResourceName(cfg.Tags[portableNameTag]) == nil
 	if portableName || cfg.Tags[driver.GCPNameTag] != "" {
-		m.instanceNames.Lock()
-		defer m.instanceNames.Unlock()
-
-		tags, err := m.prepareLaunchNames(ctx, cfg.Tags, count, portableName)
+		tags, release, err := m.reserveLaunchNames(ctx, cfg.Tags, count, portableName)
 		if err != nil {
 			return nil, err
 		}
 
 		cfg.Tags = tags
+
+		defer release()
 	}
 
+	return m.runInstances(ctx, &cfg, count, portableName)
+}
+
+func (m *Mock) runInstances(ctx context.Context, cfg *driver.InstanceConfig, count int, portableName bool) ([]driver.Instance, error) {
 	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)
 	if err != nil {
 		return nil, err
@@ -428,7 +434,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			LaunchTime: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 			LeasedIP:   leased, LeaseHolder: holder,
 		}
-		inst.setNetwork(&cfg, at)
+		inst.setNetwork(cfg, at)
 
 		// Back the instance with a real compute engine when one is configured.
 		// The engine runs the startup-script (carried in cfg.UserData) as the
@@ -436,7 +442,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		// synthetic private IP.
 		if engine := m.opts.ComputeEngine; engine != nil {
 			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
-			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
+			if err := computeengine.Provision(ctx, engine, &di, cfg); err != nil {
 				m.release(ctx, inst.lease())
 				m.rollbackInstances(ctx, created)
 

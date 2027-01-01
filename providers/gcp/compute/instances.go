@@ -13,6 +13,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // tagTrue is a set flag in the tags of an instance.
@@ -107,24 +108,75 @@ func (m *Mock) defaultLaunchZone() string {
 	return "us-central1-a"
 }
 
-func (m *Mock) prepareLaunchNames(ctx context.Context, tags map[string]string, count int, portableName bool) (map[string]string, error) {
-	if !portableName {
-		return tags, m.instanceNameIsFree(ctx, tags[driver.GCPNameTag], tags[driver.GCPZoneTag])
-	}
+type instanceName struct {
+	project, zone, name string
+}
 
-	if tags[driver.GCPZoneTag] == "" {
+func (m *Mock) reserveLaunchNames(
+	ctx context.Context, tags map[string]string, count int, portableName bool,
+) (prepared map[string]string, release func(), err error) {
+	if portableName && tags[driver.GCPZoneTag] == "" {
 		tags = copyTags(tags)
 		tags[driver.GCPZoneTag] = m.defaultLaunchZone()
 	}
 
+	if !portableName && count != 1 {
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "an explicit instance name requires count 1")
+	}
+
+	names := make([]instanceName, 0, count)
+
 	for i := range count {
-		name := batchName(tags[portableNameTag], i)
-		if err := m.instanceNameIsFree(ctx, name, tags[driver.GCPZoneTag]); err != nil {
+		name := tags[driver.GCPNameTag]
+		if portableName {
+			name = batchName(tags[portableNameTag], i)
+		}
+
+		names = append(names, instanceName{project: m.project(ctx), zone: tags[driver.GCPZoneTag], name: name})
+	}
+
+	release, err = m.reserveNames(ctx, names)
+
+	return tags, release, err
+}
+
+func (m *Mock) reserveNames(ctx context.Context, names []instanceName) (func(), error) {
+	m.instanceNames.Lock()
+	defer m.instanceNames.Unlock()
+
+	for _, name := range names {
+		if err := m.instanceNameAvailable(ctx, name.name, name.zone); err != nil {
 			return nil, err
 		}
 	}
 
-	return tags, nil
+	if m.pendingNames == nil {
+		m.pendingNames = make(map[instanceName]struct{})
+	}
+
+	for _, name := range names {
+		m.pendingNames[name] = struct{}{}
+	}
+
+	return func() {
+		m.instanceNames.Lock()
+		defer m.instanceNames.Unlock()
+
+		for _, name := range names {
+			delete(m.pendingNames, name)
+		}
+	}, nil
+}
+
+func (m *Mock) instanceNameAvailable(ctx context.Context, name, zone string) error {
+	for pending := range m.pendingNames {
+		if pending.name == name && inZone(pending.zone, zone) &&
+			(scope.IsAllProjects(ctx) || pending.project == m.project(ctx)) {
+			return m.instanceNameConflict(ctx, name, zone)
+		}
+	}
+
+	return m.instanceNameIsFree(ctx, name, zone)
 }
 
 func launchTags(src map[string]string, project string, portableName bool, index int) map[string]string {
@@ -165,11 +217,15 @@ func (m *Mock) checkInstanceName(ctx context.Context, name, zone string) error {
 
 func (m *Mock) instanceNameIsFree(ctx context.Context, name, zone string) error {
 	if _, err := m.FindInstanceGCP(ctx, name, zone); err == nil {
-		return cerrors.Newf(cerrors.AlreadyExists, "The resource 'projects/%s/zones/%s/instances/%s' already exists",
-			m.project(ctx), zone, name)
+		return m.instanceNameConflict(ctx, name, zone)
 	}
 
 	return nil
+}
+
+func (m *Mock) instanceNameConflict(ctx context.Context, name, zone string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "The resource 'projects/%s/zones/%s/instances/%s' already exists",
+		m.project(ctx), zone, name)
 }
 
 func (m *Mock) checkInstanceFields(ctx context.Context, i *driver.GCPNewInstance) error {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/seedctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -50,7 +51,7 @@ func TestNamedBatchUsesConfiguredZone(t *testing.T) {
 	ctx := t.Context()
 	provider := compute.New(config.NewOptions(config.WithRegion("europe-west1"), config.WithProjectID("seed-project")))
 	cfg := driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", Tags: map[string]string{"Name": "web"}}
-	instances, err := provider.RunInstances(ctx, cfg, 3)
+	instances, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), cfg, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestNativeInstanceTagsPreserved(t *testing.T) {
 	cfg := driver.InstanceConfig{ImageID: "debian-12", Tags: map[string]string{
 		"Name": "label", driver.GCPNameTag: "native", driver.GCPZoneTag: "us-west1-b",
 	}}
-	instances, err := provider.RunInstances(ctx, cfg, 1)
+	instances, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), cfg, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestLongNamedBatch(t *testing.T) {
 	provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
 	name := strings.Repeat("a", 61) + "-2"
 	cfg := driver.InstanceConfig{ImageID: "debian-12", Tags: map[string]string{"Name": name}}
-	instances, err := provider.RunInstances(t.Context(), cfg, 3)
+	instances, err := provider.RunInstances(seedctx.WithInstanceNames(t.Context()), cfg, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +145,10 @@ func TestSeedBatchNameCollision(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
 			provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
-			if _, err := provider.RunInstances(ctx, tt.first, tt.firstSize); err != nil {
+			if _, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), tt.first, tt.firstSize); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := provider.RunInstances(ctx, tt.next, tt.nextSize); !cerrors.IsAlreadyExists(err) {
+			if _, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), tt.next, tt.nextSize); !cerrors.IsAlreadyExists(err) {
 				t.Errorf("overlapping launch = %v, want AlreadyExists", err)
 			}
 			vms, err := provider.DescribeInstances(ctx, nil, nil)
@@ -164,14 +165,14 @@ func TestSeedBatchNameCollision(t *testing.T) {
 func TestSeedNamesScopedToZoneAndProject(t *testing.T) {
 	provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
 	ctx := t.Context()
-	if _, err := provider.RunInstances(ctx, portableSeedConfig("web"), 1); err != nil {
+	if _, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), portableSeedConfig("web"), 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.RunInstances(ctx, nativeSeedConfig("web", "us-central1-b"), 1); err != nil {
+	if _, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), nativeSeedConfig("web", "us-central1-b"), 1); err != nil {
 		t.Fatal(err)
 	}
 	other := scope.WithProject(ctx, "other")
-	if _, err := provider.RunInstances(other, portableSeedConfig("web"), 1); err != nil {
+	if _, err := provider.RunInstances(seedctx.WithInstanceNames(other), portableSeedConfig("web"), 1); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -180,7 +181,7 @@ func TestInvalidPortableNamesStayLabels(t *testing.T) {
 	for _, name := range []string{"Web", "my server", strings.Repeat("a", 64)} {
 		t.Run(name, func(t *testing.T) {
 			provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
-			instances, err := provider.RunInstances(t.Context(), portableSeedConfig(name), 3)
+			instances, err := provider.RunInstances(seedctx.WithInstanceNames(t.Context()), portableSeedConfig(name), 3)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -214,7 +215,7 @@ func TestConcurrentSeedBatches(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			_, err := provider.RunInstances(ctx, portableSeedConfig("web"), 3)
+			_, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), portableSeedConfig("web"), 3)
 			results <- err
 		}()
 	}
@@ -243,7 +244,7 @@ func TestConcurrentSeedBatches(t *testing.T) {
 func TestSeedAndRenameCollision(t *testing.T) {
 	provider := compute.New(config.NewOptions(config.WithProjectID("seed-project")))
 	ctx := t.Context()
-	vms, err := provider.RunInstances(ctx, nativeSeedConfig("original", "us-central1-a"), 1)
+	vms, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), nativeSeedConfig("original", "us-central1-a"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +260,7 @@ func TestSeedAndRenameCollision(t *testing.T) {
 	}()
 	go func() {
 		<-start
-		_, err := provider.RunInstances(ctx, portableSeedConfig("web"), 1)
+		_, err := provider.RunInstances(seedctx.WithInstanceNames(ctx), portableSeedConfig("web"), 1)
 		results <- err
 	}()
 	close(start)
