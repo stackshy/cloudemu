@@ -1,0 +1,180 @@
+package sql
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+)
+
+func TestGetLocationCapabilitiesCatalog(t *testing.T) {
+	var capabilities rdsdriver.LocationCapabilities = newTestMock()
+
+	got, err := capabilities.GetLocationCapabilities(context.Background(), "eastus")
+	requireNoError(t, err)
+
+	assertEqual(t, "eastus", got.Name)
+	assertEqual(t, "Available", got.Status)
+	if len(got.SupportedServerVersions) == 0 {
+		t.Fatal("expected at least one server version capability")
+	}
+
+	version := got.SupportedServerVersions[0]
+	assertEqual(t, "12.0", version.Name)
+	assertEqual(t, "Default", version.Status)
+
+	generalPurpose := requireEdition(t, got, "GeneralPurpose")
+	assertEqual(t, true, generalPurpose.ZoneRedundant)
+
+	objective := requireObjective(t, got, "GeneralPurpose", "GP_Gen5_4")
+	assertEqual(t, "Available", objective.Status)
+	assertEqual(t, "Provisioned", objective.ComputeModel)
+	assertEqual(t, float64(4), objective.PerformanceLevel.Value)
+	assertEqual(t, "VCores", objective.PerformanceLevel.Unit)
+	assertEqual(t, "GP_Gen5", objective.SKU.Name)
+	assertEqual(t, "GeneralPurpose", objective.SKU.Tier)
+	assertEqual(t, "Gen5", objective.SKU.Family)
+	assertEqual(t, 4, objective.SKU.Capacity)
+	assertEqual(t, true, objective.ZoneRedundant)
+
+	for _, capacity := range []int{2, 4, 8, 16, 32} {
+		objective := requireObjective(t, got, "GeneralPurpose", fmt.Sprintf("GP_Gen5_%d", capacity))
+		assertEqual(t, capacity, objective.SKU.Capacity)
+		assertEqual(t, float64(capacity), objective.PerformanceLevel.Value)
+		assertEqual(t, "Provisioned", objective.ComputeModel)
+	}
+
+	for _, capacity := range []int{1, 2, 4, 8, 16, 32} {
+		objective := requireObjective(t, got, "GeneralPurpose", fmt.Sprintf("GP_S_Gen5_%d", capacity))
+		assertEqual(t, capacity, objective.SKU.Capacity)
+		assertEqual(t, "GP_S_Gen5", objective.SKU.Name)
+		assertEqual(t, "Serverless", objective.ComputeModel)
+		assertEqual(t, false, objective.ZoneRedundant)
+	}
+
+	for _, capacity := range []int{2, 4, 8, 16, 32} {
+		bc := requireObjective(t, got, "BusinessCritical", fmt.Sprintf("BC_Gen5_%d", capacity))
+		assertEqual(t, "BusinessCritical", bc.SKU.Tier)
+		assertEqual(t, capacity, bc.SKU.Capacity)
+
+		hs := requireObjective(t, got, "Hyperscale", fmt.Sprintf("HS_Gen5_%d", capacity))
+		assertEqual(t, "Hyperscale", hs.SKU.Tier)
+		assertEqual(t, capacity, hs.SKU.Capacity)
+	}
+}
+
+func TestGetLocationCapabilitiesDTUEditions(t *testing.T) {
+	capabilities := newTestMock()
+	got, err := capabilities.GetLocationCapabilities(context.Background(), "westus2")
+	requireNoError(t, err)
+
+	tests := []struct {
+		edition   string
+		objective string
+		dtu       int
+	}{
+		{edition: "Basic", objective: "Basic", dtu: 5},
+		{edition: "Standard", objective: "S0", dtu: 10},
+		{edition: "Standard", objective: "S12", dtu: 1600},
+		{edition: "Premium", objective: "P1", dtu: 125},
+		{edition: "Premium", objective: "P15", dtu: 4000},
+	}
+
+	for _, tc := range tests {
+		edition := requireEdition(t, got, tc.edition)
+		assertEqual(t, false, edition.ZoneRedundant)
+
+		objective := requireObjective(t, got, tc.edition, tc.objective)
+		assertEqual(t, float64(tc.dtu), objective.PerformanceLevel.Value)
+		assertEqual(t, "DTU", objective.PerformanceLevel.Unit)
+		assertEqual(t, tc.objective, objective.SKU.Name)
+		assertEqual(t, tc.dtu, objective.SKU.Capacity)
+		assertEqual(t, "", objective.SKU.Family)
+	}
+}
+
+func TestGetLocationCapabilitiesReturnsFreshCatalog(t *testing.T) {
+	capabilities := newTestMock()
+	ctx := context.Background()
+
+	first, err := capabilities.GetLocationCapabilities(ctx, "eastus")
+	requireNoError(t, err)
+
+	first.Name = "tampered"
+	first.Status = "Unavailable"
+	first.SupportedServerVersions[0].Status = "tampered"
+	first.SupportedServerVersions[0].SupportedEditions[0].Name = "tampered"
+	first.SupportedServerVersions[0].SupportedEditions[0].
+		SupportedServiceLevelObjectives[0].Name = "tampered"
+
+	second, err := capabilities.GetLocationCapabilities(ctx, "eastus")
+	requireNoError(t, err)
+
+	assertEqual(t, "eastus", second.Name)
+	assertEqual(t, "Available", second.Status)
+	assertEqual(t, "Default", second.SupportedServerVersions[0].Status)
+	assertEqual(t, "Basic", second.SupportedServerVersions[0].SupportedEditions[0].Name)
+	requireObjective(t, second, "Basic", "Basic")
+}
+
+func TestGetLocationCapabilitiesLocationHandling(t *testing.T) {
+	capabilities := newTestMock()
+	ctx := context.Background()
+
+	if _, err := capabilities.GetLocationCapabilities(ctx, ""); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("empty location: got %v, want InvalidArgument", err)
+	}
+
+	got, err := capabilities.GetLocationCapabilities(ctx, "marswest")
+	requireNoError(t, err)
+	assertEqual(t, "marswest", got.Name)
+	requireObjective(t, got, "GeneralPurpose", "GP_Gen5_4")
+}
+
+func requireEdition(
+	t *testing.T, capabilities *rdsdriver.LocationCapability, name string,
+) rdsdriver.EditionCapability {
+	t.Helper()
+
+	for i := range capabilities.SupportedServerVersions {
+		version := &capabilities.SupportedServerVersions[i]
+		for j := range version.SupportedEditions {
+			if version.SupportedEditions[j].Name == name {
+				return version.SupportedEditions[j]
+			}
+		}
+	}
+
+	t.Fatalf("edition %q not found", name)
+
+	return rdsdriver.EditionCapability{}
+}
+
+func requireObjective(
+	t *testing.T, capabilities *rdsdriver.LocationCapability, editionName, objectiveName string,
+) rdsdriver.ServiceObjectiveCapability {
+	t.Helper()
+
+	for i := range capabilities.SupportedServerVersions {
+		version := &capabilities.SupportedServerVersions[i]
+		for j := range version.SupportedEditions {
+			edition := &version.SupportedEditions[j]
+			if edition.Name != editionName {
+				continue
+			}
+
+			for k := range edition.SupportedServiceLevelObjectives {
+				objective := &edition.SupportedServiceLevelObjectives[k]
+				if objective.Name == objectiveName {
+					return *objective
+				}
+			}
+		}
+	}
+
+	t.Fatalf("service objective %q not found in edition %q", objectiveName, editionName)
+
+	return rdsdriver.ServiceObjectiveCapability{}
+}

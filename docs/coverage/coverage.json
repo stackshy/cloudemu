@@ -25093,6 +25093,15 @@
         ]
       },
       {
+        "name": "LocationCapabilities",
+        "doc": "LocationCapabilities is an OPTIONAL capability for discovering the database",
+        "operations": [
+          {
+            "name": "GetLocationCapabilities"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [

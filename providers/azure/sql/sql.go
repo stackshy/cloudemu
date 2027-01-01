@@ -59,8 +59,9 @@ const (
 )
 
 var (
-	_ rdsdriver.RelationalDB    = (*Mock)(nil)
-	_ rdsdriver.DatabaseUpdater = (*Mock)(nil)
+	_ rdsdriver.RelationalDB         = (*Mock)(nil)
+	_ rdsdriver.DatabaseUpdater      = (*Mock)(nil)
+	_ rdsdriver.LocationCapabilities = (*Mock)(nil)
 )
 
 // Mock is the in-memory Azure SQL implementation.
