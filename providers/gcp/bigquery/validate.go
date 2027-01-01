@@ -171,18 +171,8 @@ func checkExpiration(t time.Time) error {
 
 // checkTablePatch validates the fields a patch or update of tbl supplies.
 func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) error {
-	if ref := patch.Reference; ref != nil {
-		if err := checkReference("tableReference.projectId", ref.ProjectID, tbl.ProjectID); err != nil {
-			return err
-		}
-
-		if err := checkReference("tableReference.datasetId", ref.DatasetID, tbl.DatasetID); err != nil {
-			return err
-		}
-
-		if err := checkReference("tableReference.tableId", ref.TableID, tbl.TableID); err != nil {
-			return err
-		}
+	if err := checkTableReference(tbl, patch.Reference); err != nil {
+		return err
 	}
 
 	labels := labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}
@@ -218,6 +208,24 @@ func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) 
 	}
 
 	return nil
+}
+
+// checkTableReference rejects a patch whose tableReference names another table
+// than tbl. A nil ref names none.
+func checkTableReference(tbl *driver.Table, ref *driver.TableReference) error {
+	if ref == nil {
+		return nil
+	}
+
+	if err := checkReference("tableReference.projectId", ref.ProjectID, tbl.ProjectID); err != nil {
+		return err
+	}
+
+	if err := checkReference("tableReference.datasetId", ref.DatasetID, tbl.DatasetID); err != nil {
+		return err
+	}
+
+	return checkReference("tableReference.tableId", ref.TableID, tbl.TableID)
 }
 
 func samePartitioningScheme(old, next *driver.TimePartitioning) bool {
