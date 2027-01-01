@@ -41,6 +41,7 @@ func listPage(objects pagination.Ranger[*gcsObject], opts *driver.ListOptions) (
 	if opts.MatchGlob != "" || opts.IncludeTrailingDelimiter || opts.StartOffset != "" || opts.EndOffset != "" {
 		return listGenerations(objects, opts, func(n pagination.Name[*gcsObject]) []*gcsObject { return []*gcsObject{n.Value} })
 	}
+
 	after, err := pagination.DecodeKey(opts.PageToken)
 	if err != nil {
 		return nil, badPageToken(err)
@@ -271,6 +272,7 @@ func walkFilteredNames[V any](names pagination.Ranger[V], f *listFilter, from st
 	if f.glob != nil {
 		sel.Delimiter = ""
 	}
+
 	lastPrefix := from
 
 	pagination.WalkNames(names, sel, func(n pagination.Name[V]) bool {

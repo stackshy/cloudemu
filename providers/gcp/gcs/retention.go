@@ -51,6 +51,7 @@ func (m *Mock) LockBucketRetentionPolicyIfGCS(_ context.Context, bucket string, 
 	if match == nil {
 		return cerrors.NewReason(cerrors.InvalidArgument, "required", "Required parameter: ifMetagenerationMatch")
 	}
+
 	return m.lockRetention(bucket, driver.GCSPrecondition{IfMetagenerationMatch: match})
 }
 

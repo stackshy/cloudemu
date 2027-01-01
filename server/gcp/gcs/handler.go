@@ -718,6 +718,7 @@ func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name st
 	if err != nil {
 		return err
 	}
+
 	return h.ext.CheckBucketConditionGCS(r.Context(), name, pre)
 }
 
@@ -952,19 +953,16 @@ func (h *Handler) getBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	if h.ext != nil {
-		raw, pErr := h.ext.BucketIAMPolicyAtVersionGCS(r.Context(), name, requested)
-		if pErr == nil {
-			writeRawJSON(w, raw)
-			return
-		}
+	raw, err := h.ext.BucketIAMPolicyAtVersionGCS(r.Context(), name, requested)
+	if err == nil {
+		writeRawJSON(w, raw)
+		return
+	}
 
-		// The bucket was there a moment ago, so NotFound means it was deleted
-		// during this request, which still gets the default policy.
-		if !cerrors.IsNotFound(pErr) {
-			writeErr(w, pErr)
-			return
-		}
+	// Preserve the default response if the bucket disappeared during the read.
+	if !cerrors.IsNotFound(err) {
+		writeErr(w, err)
+		return
 	}
 
 	writeJSON(w, http.StatusOK, defaultIAMPolicy(name))
@@ -1282,7 +1280,7 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		Replace:            r.Method == http.MethodPut,
 	}
 
-	if err := withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
+	if err = withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
@@ -1326,7 +1324,7 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 
 	// The key is optional on a metadata read; with the right one the hashes show.
 	if key := h.customerKeySHA(r); key != "" {
-		if err := h.verifyKey(info.CustomerKeySHA256, key); err != nil {
+		if err = h.verifyKey(info.CustomerKeySHA256, key); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -1354,13 +1352,13 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 		return
 	}
 
-	if err := h.verifyKey(obj.Info.CustomerKeySHA256, h.customerKeySHA(r)); err != nil {
+	if err = h.verifyKey(obj.Info.CustomerKeySHA256, h.customerKeySHA(r)); err != nil {
 		writeReadErr(w, r, err)
 		return
 	}
 
 	// Decompression comes first: GCS ignores a Range header when it transcodes.
-	if servesDecompressed(r, &obj.Info) && writeDecompressed(w, obj, false) {
+	if servesDecompressed(r, &obj.Info) && writeDecompressed(w, &obj.Info, obj.Data, false) {
 		return
 	}
 
@@ -1544,13 +1542,15 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, k
 		writeErr(w, err)
 		return
 	}
+
 	pre, err := objectPrecondition(q)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
 	if err = h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, pre); err != nil {
-		writeReadErr(w, r, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -1601,7 +1601,7 @@ func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key 
 		return
 	}
 
-	if err := h.hideHashesWithoutKey(r, info); err != nil {
+	if err = h.hideHashesWithoutKey(r, info); err != nil {
 		writeReadErr(w, r, err)
 		return
 	}
@@ -1613,8 +1613,8 @@ func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key 
 			writeReadErr(w, r, readErr)
 			return
 		}
-		obj.Info = *info
-		if writeDecompressed(w, obj, true) {
+
+		if writeDecompressed(w, info, obj.Data, true) {
 			return
 		}
 	}

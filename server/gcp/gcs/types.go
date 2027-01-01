@@ -73,7 +73,7 @@ type bucketVersioning struct {
 }
 
 // bucketLifecycle is the part of a lifecycle configuration that the portable
-// driver.LifecycleConfig can express, for drivers without lifecycleRawStore.
+// driver.LifecycleConfig can express, for drivers without GCSLifecycle.
 type bucketLifecycle struct {
 	Rule []lifecycleRule `json:"rule"`
 }

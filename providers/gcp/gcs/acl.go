@@ -73,6 +73,7 @@ func newEntry(entity, role string) aclEntry {
 		if rest := entity[strings.Index(entity, "-")+1:]; strings.Contains(rest, "@") {
 			e.Email = rest
 		}
+
 	case strings.HasPrefix(entity, "domain-"):
 		e.Domain = strings.TrimPrefix(entity, "domain-")
 	case strings.HasPrefix(entity, "project-"):
@@ -290,12 +291,15 @@ func (m *Mock) editObjectACL(
 	if s.ublaEnabled {
 		return ublaACLError(verb, aclScopeObject)
 	}
+
 	apply := func(obj *gcsObject) error {
 		next, err := fn(s, cloneACL(obj.ACL))
 		if err != nil {
 			return err
 		}
+
 		obj.ACL = next
+
 		return nil
 	}
 
@@ -305,10 +309,12 @@ func (m *Mock) editObjectACL(
 			return editArchivedACL(bkt, object, *generation, apply)
 		}
 	}
+
 	found, err := bkt.objects.Mutate(object, func(p **gcsObject) error { return apply(*p) })
 	if !found {
 		return noSuchObject(bucket, object)
 	}
+
 	return err
 }
 
@@ -320,20 +326,25 @@ func editArchivedACL(bkt *bucketMeta, object string, generation int64, apply fun
 			if obj.Generation != generation {
 				continue
 			}
+
 			updated := obj.Clone()
 			if err := apply(updated); err != nil {
 				return err
 			}
+
 			next := slices.Clone(*chain)
 			next[i] = updated
 			*chain = next
+
 			return nil
 		}
+
 		return noSuchObject(bkt.Name, object)
 	})
 	if !found {
 		return noSuchObject(bkt.Name, object)
 	}
+
 	return err
 }
 

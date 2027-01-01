@@ -72,8 +72,10 @@ func (m *Mock) updateExtras(bucket string, patch map[string]json.RawMessage, rep
 				if err != nil {
 					return err
 				}
+
 				v = merged
 			}
+
 			if string(v) == jsonNull {
 				delete(s.extras, k)
 				continue
@@ -222,6 +224,7 @@ func (m *Mock) CheckBucketConditionGCS(_ context.Context, bucket string, pre dri
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", bucket)
 	}
+
 	return checkBucketCondition(bkt.settings.Load(), pre)
 }
 

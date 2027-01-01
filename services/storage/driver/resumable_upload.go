@@ -36,8 +36,7 @@ type ResumableUploads interface {
 	// StartResumableUpload opens a session and returns its ID.
 	StartResumableUpload(ctx context.Context, up *ResumableUpload) (id string, err error)
 	// AppendResumableUpload adds data and returns how many bytes the session holds.
-	// Data whose offset is not the end of what it holds is dropped, so the caller
-	// compares stored with what it sent.
+	// Gaps are ignored. Overlaps contribute only bytes beyond the stored end.
 	AppendResumableUpload(ctx context.Context, id string, offset int64, data []byte) (stored int64, err error)
 	// AppendResumableChunk validates the declared range before storing new bytes.
 	AppendResumableChunk(ctx context.Context, id string, chunk *GCSUploadChunk, data []byte) (*ResumableProgress, error)

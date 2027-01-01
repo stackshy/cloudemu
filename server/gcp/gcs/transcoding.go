@@ -61,15 +61,15 @@ func setDecompressedHeaders(w http.ResponseWriter, info *storagedriver.ObjectInf
 // writeDecompressed answers a download with the decompressed object. It writes
 // nothing and returns false when the data is not gzip, whatever the object's
 // Content-Encoding says; GCS then serves the object as stored.
-func writeDecompressed(w http.ResponseWriter, obj *storagedriver.Object, head bool) bool {
-	zr, err := gzip.NewReader(bytes.NewReader(obj.Data))
+func writeDecompressed(w http.ResponseWriter, info *storagedriver.ObjectInfo, data []byte, head bool) bool {
+	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return false
 	}
 
 	defer zr.Close()
 
-	setDecompressedHeaders(w, &obj.Info)
+	setDecompressedHeaders(w, info)
 	w.WriteHeader(http.StatusOK)
 	if head {
 		return true

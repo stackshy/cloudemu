@@ -114,12 +114,15 @@ func (m *Mock) StartResumableUpload(ctx context.Context, up *driver.ResumableUpl
 	if up == nil {
 		return "", cerrors.New(cerrors.InvalidArgument, "missing resumable upload target")
 	}
+
 	if _, err := m.GetBucketGCS(ctx, up.Bucket); err != nil {
 		return "", err
 	}
+
 	if err := validateNewObject(up.Key, &up.Attrs); err != nil {
 		return "", err
 	}
+
 	id := idgen.GenerateID("resumable-")
 	now := m.opts.Clock.Now()
 	target, _ := memstore.CloneTree(up).(*driver.ResumableUpload)
@@ -146,14 +149,18 @@ func (m *Mock) AppendResumableUpload(ctx context.Context, id string, offset int6
 	if err != nil {
 		return 0, err
 	}
+
 	return progress.Stored, nil
 }
 
 // AppendResumableChunk checks the range against the actual session and
 // appends only the part not held yet. Completion and removal are atomic.
-func (m *Mock) AppendResumableChunk(_ context.Context, id string, chunk *driver.GCSUploadChunk, data []byte) (*driver.ResumableProgress, error) {
+func (m *Mock) AppendResumableChunk(
+	_ context.Context, id string, chunk *driver.GCSUploadChunk, data []byte,
+) (*driver.ResumableProgress, error) {
 	m.resumables.mu.Lock()
 	defer m.resumables.mu.Unlock()
+
 	u, err := m.resumables.getLocked(id, m.opts.Clock.Now())
 	if err != nil {
 		return nil, err
@@ -171,15 +178,18 @@ func (m *Mock) AppendResumableChunk(_ context.Context, id string, chunk *driver.
 			total = start + size
 		}
 	}
+
 	if overlap := held - start; overlap >= 0 && overlap < size {
 		u.body = u.body.Append(data[overlap:])
 	}
+
 	result := &driver.ResumableProgress{Stored: u.body.Len()}
 	if result.Stored == total {
 		delete(m.resumables.sessions, id)
 		result.Target, _ = memstore.CloneTree(u.target).(*driver.ResumableUpload)
 		result.Data = u.body.Bytes()
 	}
+
 	return result, nil
 }
 
@@ -189,21 +199,32 @@ func checkUploadChunk(chunk *driver.GCSUploadChunk, size, held int64) error {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid request. The upload already holds %d byte(s), more than the %d byte(s) of the object in the request body.", held, size)
 		}
+
 		return nil
 	}
+
+	return checkDeclaredRange(chunk, size, held)
+}
+
+func checkDeclaredRange(chunk *driver.GCSUploadChunk, size, held int64) error {
 	if chunk.Start < 0 || chunk.Total < -1 || chunk.Start > math.MaxInt64-size {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid Content-Range %q.", chunk.ContentRange)
 	}
+
 	if !chunk.OpenEnd && chunk.End != chunk.Start+size-1 {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid request. There were %d byte(s) in the request body. "+
 			"There should have been %d byte(s) according to the Content-Range header %q.", size, chunk.End-chunk.Start+1, chunk.ContentRange)
 	}
+
 	if chunk.Total >= 0 && chunk.Start+size > chunk.Total {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid request. The end exceeds the total in Content-Range %q.", chunk.ContentRange)
 	}
+
 	if chunk.Total >= 0 && held > chunk.Total {
-		return cerrors.Newf(cerrors.InvalidArgument, "Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.", held, chunk.ContentRange)
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.", held, chunk.ContentRange)
 	}
+
 	return nil
 }
 

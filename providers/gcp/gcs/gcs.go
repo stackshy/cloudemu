@@ -1705,6 +1705,7 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 			if err := validateStorageClass(storageClass); err != nil {
 				return err
 			}
+
 			s.storageClass = strings.ToUpper(storageClass)
 		}
 
@@ -1752,14 +1753,15 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 		if err != nil {
 			return err
 		}
+
 		currentEtag := bucketIAMPolicyEtag(s.iamPolicy)
 		if expectedEtag != "" && expectedEtag != currentEtag {
 			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
 				"conditionNotMet: bucket IAM policy etag mismatch")
 		}
 
-		if err := publicPolicyBlocked(s, policyJSON); err != nil {
-			return err
+		if blockErr := publicPolicyBlocked(s, policyJSON); blockErr != nil {
+			return blockErr
 		}
 
 		stamped, err := stampIAMPolicy(prepared, bucket, riamdriver.NextEtag(currentEtag))

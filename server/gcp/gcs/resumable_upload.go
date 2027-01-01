@@ -42,16 +42,11 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 	if !ok {
 		return
 	}
+
 	q := r.URL.Query()
 
-	// The `name` query parameter overrides the metadata name when both are
-	// present (GCS Objects: insert contract), and is the sole source when the
-	// init body carries no metadata name.
+	// The query parameter takes precedence over the metadata name.
 	name := firstNonEmpty(q.Get("name"), meta.Name)
-	if name == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "name required for resumable upload"))
-		return
-	}
 
 	attrs := uploadAttrs(&meta)
 	attrs.ContentEncoding = firstNonEmpty(q.Get("contentEncoding"), attrs.ContentEncoding)
@@ -85,12 +80,14 @@ func readResumableMetadata(w http.ResponseWriter, r *http.Request) (uploadMetada
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body: "+err.Error()))
 		return meta, false
 	}
+
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err = json.Unmarshal(raw, &meta); err != nil {
 			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonParseError, err.Error()))
 			return meta, false
 		}
 	}
+
 	return meta, true
 }
 
@@ -134,18 +131,22 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, i
 			writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Content-Range"))
 			return
 		}
+
 		chunk = &storagedriver.GCSUploadChunk{ContentRange: raw, Start: start, End: end, Total: total, OpenEnd: end == rangeOpenEnd}
 	}
+
 	result, err := h.resumable.AppendResumableChunk(r.Context(), id, chunk, data)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
 	up := result.Target
 	if up == nil {
 		writeResumeIncomplete(w, r, result.Stored)
 		return
 	}
+
 	withDeclaredHashes(r, &up.Attrs)
 	h.storeObject(w, r, up.Bucket, up.Key, up.ContentType, result.Data, up.Metadata, &up.Attrs, up.Precondition)
 }

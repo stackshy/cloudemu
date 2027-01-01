@@ -148,11 +148,13 @@ func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget,
 	case http.MethodGet:
 		var raw []byte
 		var err error
+
 		if t.generation != 0 {
 			raw, err = h.acl.GetObjectACLGCS(r.Context(), t.bucket, t.object, entity, t.generation)
 		} else {
 			raw, err = h.acl.GetACLGCS(r.Context(), t.bucket, t.scope, t.object, entity)
 		}
+
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -165,11 +167,13 @@ func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget,
 		h.writeACLEntry(w, r, t, entity, aclModePatch)
 	case http.MethodDelete:
 		var err error
+
 		if t.generation != 0 {
 			err = h.acl.DeleteObjectACLGCS(r.Context(), t.bucket, t.object, entity, t.generation)
 		} else {
 			err = h.acl.DeleteACLGCS(r.Context(), t.bucket, t.scope, t.object, entity)
 		}
+
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -194,11 +198,13 @@ func (h *Handler) writeACLRaw(w http.ResponseWriter, r *http.Request, t aclTarge
 func (h *Handler) listACL(w http.ResponseWriter, r *http.Request, t aclTarget) {
 	var raw []byte
 	var err error
+
 	if t.generation != 0 {
 		raw, err = h.acl.ListObjectACLGCS(r.Context(), t.bucket, t.object, t.generation)
 	} else {
 		raw, err = h.acl.ListACLGCS(r.Context(), t.bucket, t.scope, t.object)
 	}
+
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -251,11 +257,13 @@ func (h *Handler) writeACLEntry(w http.ResponseWriter, r *http.Request, t aclTar
 	}
 
 	var raw []byte
+
 	if t.generation != 0 {
 		raw, err = h.acl.SetObjectACLGCS(r.Context(), t.bucket, t.object, mode, t.generation, in)
 	} else {
 		raw, err = h.acl.SetACLGCS(r.Context(), t.bucket, t.scope, t.object, mode, in)
 	}
+
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -438,6 +446,7 @@ func (h *Handler) serveObjectACL(w http.ResponseWriter, r *http.Request, bucket,
 		writeErr(w, err)
 		return
 	}
+
 	t := aclTarget{bucket: bucket, scope: aclScopeObject, object: object}
 	if generation != nil {
 		t.generation = *generation
