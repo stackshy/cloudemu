@@ -173,7 +173,7 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (
 	}
 
 	kind := strings.ToLower(keyType)
-	if kind != "primary" && kind != "secondary" && kind != "salt" {
+	if kind != keyKindPrimary && kind != keyKindSecondary && kind != keyKindSalt {
 		return driver.WebPubSub{}, cerrors.Newf(cerrors.InvalidArgument,
 			"invalid keyType %q: must be Primary, Secondary, or Salt", keyType)
 	}
@@ -188,8 +188,14 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (
 	return clone(&s), nil
 }
 
+const (
+	keyKindPrimary   = "primary"
+	keyKindSecondary = "secondary"
+	keyKindSalt      = "salt"
+)
+
 func rotateKeys(s *driver.WebPubSub, kind string) error {
-	if kind == "primary" || kind == "salt" {
+	if kind == keyKindPrimary || kind == keyKindSalt {
 		pk, err := randomKey()
 		if err != nil {
 			return err
@@ -198,7 +204,7 @@ func rotateKeys(s *driver.WebPubSub, kind string) error {
 		s.PrimaryKey = pk
 	}
 
-	if kind == "secondary" || kind == "salt" {
+	if kind == keyKindSecondary || kind == keyKindSalt {
 		sk, err := randomKey()
 		if err != nil {
 			return err

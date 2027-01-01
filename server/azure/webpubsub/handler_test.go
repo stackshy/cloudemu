@@ -422,11 +422,11 @@ func TestWireRegenerateKey(t *testing.T) {
 		}
 	}
 
-	// Invalid keyType returns 400 InvalidRequestContent.
+	// Invalid keyType returns 400 InvalidParameter.
 	code, raw = do(t, srv, http.MethodPost, regenPath, `{"keyType":"Bogus"}`)
 	assertARMError("Bogus keyType", code, raw, http.StatusBadRequest, "InvalidParameter")
 
-	// Empty keyType returns 400 InvalidRequestContent.
+	// Empty keyType returns 400 InvalidParameter.
 	code, raw = do(t, srv, http.MethodPost, regenPath, `{}`)
 	assertARMError("empty keyType", code, raw, http.StatusBadRequest, "InvalidParameter")
 

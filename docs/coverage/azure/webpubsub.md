@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for WebPubSub on Azure. In Go, it is the interface `driver.WebPubSubService` of the `webpubsub` service. See also [all Azure services](./README.md).
 
-## Operations (6)
+## Operations (7)
 
 - `CreateOrUpdate`: CreateOrUpdate creates a new webPubSub resource or updates an existing one.
 - `Delete`: Delete removes the resource, reporting whether it existed.

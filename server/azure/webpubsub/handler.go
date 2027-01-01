@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	providerName = "Microsoft.SignalRService"
-	resourceType = "webPubSub"
-	armType      = providerName + "/" + resourceType
+	actionPathDepth = 2
+	providerName    = "Microsoft.SignalRService"
+	resourceType    = "webPubSub"
+	armType         = providerName + "/" + resourceType
 )
 
 // Handler serves Microsoft.SignalRService/webPubSub ARM requests.
@@ -105,7 +106,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
-		if rp.Depth > 2 {
+		if rp.Depth > actionPathDepth {
 			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 			return
 		}
