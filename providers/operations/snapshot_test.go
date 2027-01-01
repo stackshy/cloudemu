@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -85,6 +86,35 @@ func TestSnapshotBytes(t *testing.T) {
 	assertEqual(t, state(t, restored), state(t, m))
 	record(t, restored, testParent, "next")
 	wantState(t, restored)
+}
+
+// TestRestoreKeepsPendingDeadline: an operation saved while in flight stays in
+// flight after a restore, until its deadline.
+func TestRestoreKeepsPendingDeadline(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	m := New(config.NewFakeClock(start), Limits{})
+
+	s := fullStart()
+	s.PendingUntil = start.Add(time.Minute)
+
+	_, err := m.Record(s)
+	requireNoError(t, err)
+
+	clock := config.NewFakeClock(start)
+	restored := New(clock, Limits{})
+	requireNoError(t, restored.Restore(ctx, snapshot.Segment{State: json.RawMessage(state(t, m))}))
+
+	for _, done := range []bool{false, true} {
+		op, err := restored.GetOperation(ctx, s.Name)
+		requireNoError(t, err)
+
+		if op.Done != done {
+			t.Errorf("done = %t at %s, want %t", op.Done, clock.Now(), done)
+		}
+
+		clock.Advance(time.Minute)
+	}
 }
 
 // TestRestoreIgnoresFormatting: a state someone formatted for reading loads,
