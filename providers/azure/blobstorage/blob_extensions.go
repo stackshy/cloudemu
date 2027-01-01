@@ -655,11 +655,18 @@ func (m *Mock) dropSnapshots(ctx context.Context, ctr *containerMeta, blob strin
 	})
 }
 
+// maxAccessPolicies is Azure's limit on the stored access policies of a container.
+const maxAccessPolicies = 5
+
 // SetContainerAccessPolicy sets a container's public access level and stored
 // access policies.
 func (m *Mock) SetContainerAccessPolicy(
 	_ context.Context, container, publicAccess string, policies []driver.SignedIdentifier,
 ) error {
+	if len(policies) > maxAccessPolicies {
+		return cerrors.New(cerrors.InvalidArgument, "a container has at most five stored access policies")
+	}
+
 	return m.mutateContainer(container, func(c *containerMeta) {
 		c.publicAccess, c.accessPolicies = publicAccess, append([]driver.SignedIdentifier(nil), policies...)
 	})

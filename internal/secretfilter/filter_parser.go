@@ -1,4 +1,5 @@
-package secretmanager
+// Package secretfilter evaluates Secret Manager list filters.
+package secretfilter
 
 import (
 	"errors"
@@ -26,7 +27,7 @@ const (
 
 var errFilter = errors.New("invalid list filter expression")
 
-// predicate reports whether a filterItem map matches.
+// predicate reports whether a normalized resource matches.
 type predicate func(map[string]any) bool
 
 type filterParser struct {
@@ -35,8 +36,8 @@ type filterParser struct {
 	depth int
 }
 
-// compileFilter compiles a list filter. An empty filter matches everything.
-func compileFilter(filter string) (predicate, error) {
+// Compile compiles a list filter. An empty filter matches everything.
+func Compile(filter string) (func(map[string]any) bool, error) {
 	if len(filter) > maxFilterLen {
 		return nil, errFilter
 	}
@@ -58,7 +59,7 @@ func compileFilter(filter string) (predicate, error) {
 		return nil, errFilter
 	}
 
-	return match, nil
+	return func(m map[string]any) bool { return match(lowerMap(m)) }, nil
 }
 
 func (p *filterParser) done() bool { return p.pos >= len(p.src) }

@@ -62,6 +62,7 @@ cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
+cmd/cloudemu:TestServeChaos/serve/chaos-one-operation
 cmd/cloudemu:TestServeContainers/aws/container/dependency-errors
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/bad-signature
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/dynamodb-shape

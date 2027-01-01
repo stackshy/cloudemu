@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -63,7 +64,18 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		return
 	}
 
-	locations, err := h.gcp.ListSecretLocations(r.Context())
+	ctx := scope.WithProject(r.Context(), rt.project)
+
+	var (
+		locations []secretsdriver.GCPLocation
+		err       error
+	)
+
+	if filter := r.URL.Query().Get("filter"); filter != "" {
+		locations, err = h.gcp.ListSecretLocationsFiltered(ctx, filter)
+	} else {
+		locations, err = h.gcp.ListSecretLocations(ctx)
+	}
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

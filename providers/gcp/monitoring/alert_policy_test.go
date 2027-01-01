@@ -3,6 +3,7 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -432,4 +434,104 @@ func TestAlertPolicyIncidentSurvivesRestore(t *testing.T) {
 	require.Len(t, closed, 1)
 	assert.Equal(t, opened[0].IncidentID, closed[0].IncidentID)
 	assert.Equal(t, "closed", closed[0].State)
+}
+
+// Legacy alert policies written before stricter filter and duration checks keep
+// their evaluation meaning across snapshot restore instead of being dropped.
+func TestAlertPolicyLegacySnapshotPreserved(t *testing.T) {
+	ctx := context.Background()
+	pt := newPolicyTest(t, "AND", nil, over("60s", aligned("60s", "ALIGN_MEAN", "")))
+
+	seg, err := snapshottest.Take(ctx, pt.m, snapshot.Options{})
+	require.NoError(t, err)
+
+	legacy := strings.ReplaceAll(string(seg.State), ` AND `, ` and `)
+	legacy = strings.ReplaceAll(legacy, `"duration":"60s"`, `"duration":"1m"`)
+	legacy = strings.ReplaceAll(legacy, `"alignmentPeriod":"60s"`, `"alignmentPeriod":"1m"`)
+	legacy = strings.ReplaceAll(legacy, `"combiner":"AND"`, `"combiner":"AND","alertStrategy":{"autoClose":"1h"}`)
+	seg.State = []byte(legacy)
+
+	dst := New(config.NewOptions(config.WithClock(pt.clk), config.WithProjectID(testProject)))
+	dst.SetPubSubPublisher(pt.pub)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	alarm, ok := dst.alarms.Get(lastSegment(pt.name))
+	require.True(t, ok)
+
+	p := dst.policyOf(alarm)
+	require.NotNil(t, p)
+	require.Len(t, p.conditions, 1)
+	assert.Equal(t, time.Hour, p.autoClose)
+	assert.Equal(t, time.Minute, p.conditions[0].duration)
+	require.NotNil(t, p.conditions[0].primary)
+	assert.Equal(t, time.Minute, p.conditions[0].primary.AlignmentPeriod)
+
+	for _, tc := range []struct {
+		in   string
+		want time.Duration
+	}{
+		{"060s", time.Minute},
+		{"01s", time.Second},
+		{"1.0000000001s", time.Second},
+		{"1m", time.Minute},
+	} {
+		got, err := parseStoredDuration(tc.in)
+		require.NoError(t, err, tc.in)
+		assert.Equal(t, tc.want, got, tc.in)
+	}
+
+	// New values are still checked, in an update and in a create.
+	refused := func(err error, contains string) {
+		t.Helper()
+		require.Error(t, err)
+		assert.True(t, cerrors.IsInvalidArgument(err), err)
+		assert.Contains(t, err.Error(), contains)
+	}
+	condition := func(filter, duration string) []any {
+		return []any{map[string]any{
+			"displayName": "c",
+			condThreshold: map[string]any{
+				"filter": filter, "comparison": "COMPARISON_GT", "thresholdValue": 1.0, "duration": duration,
+			},
+		}}
+	}
+
+	const (
+		upper = `metric.type="custom.googleapis.com/app/requests" AND resource.type="global"`
+		lower = `metric.type="custom.googleapis.com/app/requests" and resource.type="global"`
+	)
+
+	for _, tc := range []struct{ filter, duration, contains string }{
+		{upper, "1m", "duration"},
+		{lower, "60s", "parse"},
+	} {
+		_, err = dst.GCPCreate(ctx, driver.GCPAlertPolicies, "projects/"+testProject, "", map[string]any{
+			"displayName": "strict", "combiner": "OR", "conditions": condition(tc.filter, tc.duration),
+		})
+		refused(err, tc.contains)
+
+		_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name,
+			map[string]any{"conditions": condition(tc.filter, tc.duration)}, []string{"conditions"})
+		refused(err, tc.contains)
+	}
+
+	_, err = pt.m.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name,
+		map[string]any{"alertStrategy": map[string]any{"autoClose": "2h"}}, []string{"alert_strategy"})
+	refused(err, "auto_close")
+
+	// An update checks the whole policy, so the stored old forms have to be
+	// sent in the current form with it.
+	rename := map[string]any{"displayName": "renamed"}
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, rename, []string{"display_name"})
+	refused(err, "parse")
+
+	rename["conditions"] = condition(upper, "60s")
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, rename, []string{"display_name", "conditions"})
+	refused(err, "auto_close")
+
+	rename["alertStrategy"] = map[string]any{"autoClose": "3600s"}
+	got, err := dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, rename,
+		[]string{"display_name", "conditions", "alert_strategy"})
+	require.NoError(t, err)
+	assert.Equal(t, "renamed", got["displayName"])
 }

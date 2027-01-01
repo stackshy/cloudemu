@@ -5005,6 +5005,7 @@ services/privatedns/driver.PrivateDNS.CreateOrUpdatePrivateZone(context.Context,
 services/privatedns/driver.PrivateDNS.CreateOrUpdateRecordSet(context.Context, string, string, string, string, RecordSet) (*RecordSet, bool, error)
 services/privatedns/driver.PrivateDNS.CreateOrUpdateVirtualNetworkLink(context.Context, string, string, string, VirtualNetworkLink) (*VirtualNetworkLink, bool, error)
 services/privatedns/driver.PrivateDNS.CreatePrivateZoneIfAbsent(context.Context, string, string, PrivateZone) (*PrivateZone, error)
+services/privatedns/driver.PrivateDNS.CreateRecordSetIfAbsent(context.Context, string, string, string, string, RecordSet) (*RecordSet, error)
 services/privatedns/driver.PrivateDNS.DeletePrivateZone(context.Context, string, string) error
 services/privatedns/driver.PrivateDNS.DeleteRecordSet(context.Context, string, string, string, string) error
 services/privatedns/driver.PrivateDNS.DeleteVirtualNetworkLink(context.Context, string, string, string) error
@@ -5470,9 +5471,11 @@ services/secrets/driver.GCPSecrets.DestroySecretVersion(context.Context, string,
 services/secrets/driver.GCPSecrets.DisableSecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.EnableSecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.GetSecretIAMPolicy(context.Context, string) (*GCPIAMPolicy, error)
+services/secrets/driver.GCPSecrets.GetSecretIAMPolicyVersion(context.Context, string, int) (*GCPIAMPolicy, error)
 services/secrets/driver.GCPSecrets.GetSecretLocation(context.Context, string) (*GCPLocation, error)
 services/secrets/driver.GCPSecrets.GetSecretVersion(context.Context, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.ListSecretLocations(context.Context) ([]GCPLocation, error)
+services/secrets/driver.GCPSecrets.ListSecretLocationsFiltered(context.Context, string) ([]GCPLocation, error)
 services/secrets/driver.GCPSecrets.PatchSecret(context.Context, string, GCPSecretPatch) (*SecretInfo, error)
 services/secrets/driver.GCPSecrets.SetSecretIAMPolicy(context.Context, string, GCPIAMPolicy) (*GCPIAMPolicy, error)
 services/secrets/driver.GCPSecrets.TestSecretIAMPermissions(context.Context, string, []string) ([]string, error)

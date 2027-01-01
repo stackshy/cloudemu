@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,11 +14,21 @@ const (
 	maxICMPValue = 255
 )
 
-// ValidateAWSSecurityRule checks a rule's ports the way EC2 does. TCP and UDP
-// use the 0..65535 range check. For ICMP the ports hold the type and code,
-// each in -1..255. The all-protocols rule and other protocol numbers ignore
-// ports. The AWS provider and the EC2 wire layer both call it.
+// ValidateAWSSecurityRule checks a rule's CIDR ranges and ports the way EC2
+// does. CIDR and IPv6CIDR must be valid prefixes of the matching address
+// family; rules that reference a group or prefix list have no CIDR to check.
+// TCP and UDP use the 0..65535 range check. For ICMP the ports hold the type
+// and code, each in -1..255. The all-protocols rule and other protocol numbers
+// ignore ports. The AWS provider and the EC2 wire layer both call it.
 func ValidateAWSSecurityRule(rule *SecurityRule) error {
+	if err := validateSecurityRuleCIDR(rule.CIDR, "CidrIpv4", false); err != nil {
+		return err
+	}
+
+	if err := validateSecurityRuleCIDR(rule.IPv6CIDR, "CidrIpv6", true); err != nil {
+		return err
+	}
+
 	switch strings.ToLower(rule.Protocol) {
 	case "tcp", "udp", "6", "17":
 		return validatePortRange(rule)
@@ -28,6 +39,25 @@ func ValidateAWSSecurityRule(rule *SecurityRule) error {
 					"Invalid value '%d' for ICMP type or code. Must be between %d and %d.", v, minICMPValue, maxICMPValue)
 			}
 		}
+	}
+
+	return nil
+}
+
+func validateSecurityRuleCIDR(cidr, field string, ipv6 bool) error {
+	if cidr == "" {
+		return nil
+	}
+
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil || prefix.Addr().Is4() == ipv6 {
+		family := "IPv4"
+		if ipv6 {
+			family = "IPv6"
+		}
+
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value '%s' for %s. The value must be a valid %s CIDR.", cidr, field, family)
 	}
 
 	return nil
