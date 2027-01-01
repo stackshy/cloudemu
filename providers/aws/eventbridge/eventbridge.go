@@ -544,15 +544,6 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 	return err
 }
 
-// syncRuleTargets refreshes the rule's Targets list from its target store.
-func syncRuleTargets(bd *busData, ruleName string) {
-	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
-		(*p).rule.Targets = targetsFromStore((*p).targets)
-
-		return nil
-	})
-}
-
 // RemoveTargets removes targets from a rule.
 func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targetIDs []string) error {
 	busName := eventBus
@@ -565,18 +556,24 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		return errors.Newf(errors.NotFound, "event bus %q not found", busName)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	// Deleting under the rules lock keeps the removal out of the middle of a
+	// concurrent PutTargets limit check.
+	found, err := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		rd := *p
+
+		for _, id := range targetIDs {
+			rd.targets.Delete(id)
+		}
+
+		rd.rule.Targets = targetsFromStore(rd.targets)
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "rule %q not found on event bus %q", ruleName, busName)
 	}
 
-	for _, id := range targetIDs {
-		rd.targets.Delete(id)
-	}
-
-	syncRuleTargets(bd, ruleName)
-
-	return nil
+	return err
 }
 
 // ListTargets lists all targets for a rule.
