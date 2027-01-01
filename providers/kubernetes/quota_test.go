@@ -285,7 +285,7 @@ func newCPUPod(name string) *corev1.Pod {
 }
 
 // wantForbidden POSTs obj and fails the test unless it is refused with the 403
-// of an exceeded quota. It returns the message of that Status.
+// of the exceeded quota "q". It returns the message of that Status.
 func wantForbidden(t *testing.T, url string, obj any) string {
 	t.Helper()
 
@@ -303,8 +303,8 @@ func wantForbidden(t *testing.T, url string, obj any) string {
 		t.Errorf("POST %s: got reason %q, want Forbidden", url, status.Reason)
 	}
 
-	if !strings.Contains(status.Message, "exceeded quota: ") {
-		t.Errorf("POST %s: got message %q, want an exceeded quota", url, status.Message)
+	if !strings.Contains(status.Message, "exceeded quota: q,") {
+		t.Errorf("POST %s: got message %q, want it to contain \"exceeded quota: q,\"", url, status.Message)
 	}
 
 	return status.Message
