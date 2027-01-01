@@ -13,25 +13,77 @@ func TestPointInTimeRestoreFromMasterRejected(t *testing.T) {
 	ctx := context.Background()
 	mustServer(t, m, "srv1")
 
-	for _, target := range []string{"restored", masterDatabaseName, "Master"} {
+	master, getErr := m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, getErr)
+
+	cases := []struct {
+		target string
+		source string
+	}{
+		{target: "restored", source: masterDatabaseName},
+		{target: "restored2", source: master.ARN},
+	}
+	for _, tc := range cases {
 		_, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
 			Server:           "srv1",
-			Name:             target,
+			Name:             tc.target,
 			SKUName:          "S0",
 			CreateMode:       createModePITR,
-			SourceDatabaseID: masterDatabaseName,
+			SourceDatabaseID: tc.source,
 		})
 		if !cerrors.IsInvalidArgument(err) {
-			t.Fatalf("PointInTimeRestore from master to %q: got %v, want InvalidArgument", target, err)
+			t.Fatalf("PointInTimeRestore from master to %q: got %v, want InvalidArgument", tc.target, err)
 		}
 		if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonRestoreNotSupportedForSystemDB {
 			t.Fatalf("PointInTimeRestore from master to %q reason = %q, want %q",
-				target, got, rdsdriver.AzureReasonRestoreNotSupportedForSystemDB)
+				tc.target, got, rdsdriver.AzureReasonRestoreNotSupportedForSystemDB)
 		}
 	}
 
 	if _, getErr := m.GetDatabase(ctx, "srv1", "restored"); !cerrors.IsNotFound(getErr) {
 		t.Fatalf("restore target after rejected PointInTimeRestore: got %v, want NotFound", getErr)
+	}
+	if _, getErr := m.GetDatabase(ctx, "srv1", "restored2"); !cerrors.IsNotFound(getErr) {
+		t.Fatalf("second restore target after rejected PointInTimeRestore: got %v, want NotFound", getErr)
+	}
+
+	master, getErr = m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, getErr)
+	assertEqual(t, masterDatabaseSKUName, master.SKUName)
+	assertEqual(t, masterDatabaseSKUTier, master.SKUTier)
+}
+
+func TestPointInTimeRestoreReservedTargetRejected(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv1")
+
+	_, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+		Server:  "srv1",
+		Name:    "appdb",
+		SKUName: "S1",
+	})
+	requireNoError(t, err)
+
+	for _, target := range []string{masterDatabaseName, "Master"} {
+		_, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+			Server:           "srv1",
+			Name:             target,
+			SKUName:          "S0",
+			CreateMode:       createModePITR,
+			SourceDatabaseID: "appdb",
+		})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("PointInTimeRestore to reserved target %q: got %v, want InvalidArgument", target, err)
+		}
+		if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonRestoreIneligibleDatabaseName {
+			t.Fatalf("PointInTimeRestore to reserved target %q reason = %q, want %q",
+				target, got, rdsdriver.AzureReasonRestoreIneligibleDatabaseName)
+		}
+	}
+
+	if _, getErr := m.GetDatabase(ctx, "srv1", "Master"); !cerrors.IsNotFound(getErr) {
+		t.Fatalf("mixed-case master after rejected restore: got %v, want NotFound", getErr)
 	}
 
 	master, getErr := m.GetDatabase(ctx, "srv1", masterDatabaseName)

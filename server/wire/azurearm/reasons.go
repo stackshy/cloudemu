@@ -79,6 +79,7 @@ const (
 	ReasonQueueNameInvalid                                   = "QueueNameInvalid"
 	ReasonQueueNotFound                                      = "QueueNotFound"
 	ReasonRequestEntityTooLarge                              = "RequestEntityTooLarge"
+	ReasonRestoreIneligibleDatabaseName                      = "RestoreIneligibleDatabaseName"
 	ReasonRestoreNotSupportedForSystemDB                     = "RestoreNotSupportedForSystemDb"
 	ReasonSecurityRuleConflict                               = "SecurityRuleConflict"
 	ReasonSecurityRuleInvalidPriority                        = "SecurityRuleInvalidPriority"
@@ -142,6 +143,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonPublicIPAddressCannotBeDeleted,
 			ReasonPublicIPAddressInUse,
 			ReasonQueueNameInvalid,
+			ReasonRestoreIneligibleDatabaseName,
 			ReasonRestoreNotSupportedForSystemDB,
 			ReasonSecurityRuleConflict,
 			ReasonSecurityRuleInvalidPriority,

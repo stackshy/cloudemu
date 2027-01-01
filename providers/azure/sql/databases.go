@@ -103,8 +103,8 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", cfg.Server)
 	}
 
-	// Reject a PITR sourced from the system database before the duplicate-target
-	// path turns a PUT against master into an update.
+	// Reject invalid PITR system-database cases before the duplicate-target path
+	// turns a PUT against master into an update.
 	if err := m.validateSystemDatabasePITR(&cfg); err != nil {
 		return nil, err
 	}
@@ -223,11 +223,19 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
-// validateSystemDatabasePITR rejects PointInTimeRestore requests whose source
-// is the built-in master database. The caller holds m.mu.
+// validateSystemDatabasePITR rejects PointInTimeRestore requests that target
+// or source the built-in master database. The caller holds m.mu.
 func (m *Mock) validateSystemDatabasePITR(cfg *rdsdriver.DatabaseConfig) error {
 	if cfg.CreateMode != createModePITR {
 		return nil
+	}
+
+	if isMasterDatabaseName(cfg.Name) {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreIneligibleDatabaseName,
+			"point-in-time restore target cannot be a system database name "+cfg.Name,
+		)
 	}
 
 	srcServer, srcName, ok := rdsdriver.SourceDatabaseRef(cfg.SourceDatabaseID)

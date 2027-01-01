@@ -65,12 +65,22 @@ func TestSDKAzureSQLPointInTimeRestoreMasterTargetRejected(t *testing.T) {
 	ctx := context.Background()
 	dbs := cf.NewDatabasesClient()
 
-	master, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
-	if err != nil {
-		t.Fatalf("Get master: %v", err)
+	sourcePoller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "appdb", armsql.Database{
+		Location: to.Ptr("eastus"),
+		SKU:      &armsql.SKU{Name: to.Ptr("S1")},
+	}, nil)
+	if err == nil {
+		_, err = sourcePoller.PollUntilDone(ctx, nil)
 	}
-	if master.ID == nil {
-		t.Fatal("master database missing ARM ID")
+	if err != nil {
+		t.Fatalf("Create source database: %v", err)
+	}
+	source, err := dbs.Get(ctx, "rg-1", "srv1", "appdb", nil)
+	if err != nil {
+		t.Fatalf("Get source database: %v", err)
+	}
+	if source.ID == nil {
+		t.Fatal("source database missing ARM ID")
 	}
 
 	poller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "master", armsql.Database{
@@ -78,7 +88,7 @@ func TestSDKAzureSQLPointInTimeRestoreMasterTargetRejected(t *testing.T) {
 		SKU:      &armsql.SKU{Name: to.Ptr("S0")},
 		Properties: &armsql.DatabaseProperties{
 			CreateMode:       to.Ptr(armsql.CreateModePointInTimeRestore),
-			SourceDatabaseID: master.ID,
+			SourceDatabaseID: source.ID,
 		},
 	}, nil)
 	if err == nil {
@@ -95,8 +105,8 @@ func TestSDKAzureSQLPointInTimeRestoreMasterTargetRejected(t *testing.T) {
 	if re.StatusCode != http.StatusBadRequest {
 		t.Errorf("PointInTimeRestore targeting master: status %d, want 400", re.StatusCode)
 	}
-	if re.ErrorCode != "RestoreNotSupportedForSystemDb" {
-		t.Errorf("PointInTimeRestore targeting master: code %q, want RestoreNotSupportedForSystemDb", re.ErrorCode)
+	if re.ErrorCode != "RestoreIneligibleDatabaseName" {
+		t.Errorf("PointInTimeRestore targeting master: code %q, want RestoreIneligibleDatabaseName", re.ErrorCode)
 	}
 
 	unchanged, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
@@ -104,6 +114,33 @@ func TestSDKAzureSQLPointInTimeRestoreMasterTargetRejected(t *testing.T) {
 		t.Fatalf("Get master after rejected restore: %v", err)
 	}
 	assertMasterDefaults(t, unchanged.Database)
+}
+
+func TestSDKAzureSQLOrdinaryMasterUpdateStillAllowed(t *testing.T) {
+	cf := newFactory(t)
+	mustCreateSQLServer(t, cf)
+
+	ctx := context.Background()
+	dbs := cf.NewDatabasesClient()
+
+	poller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "master", armsql.Database{
+		Location: to.Ptr("eastus"),
+		SKU:      &armsql.SKU{Name: to.Ptr("S0")},
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+	if err != nil {
+		t.Fatalf("ordinary master update: %v", err)
+	}
+
+	updated, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
+	if err != nil {
+		t.Fatalf("Get master after update: %v", err)
+	}
+	if updated.SKU == nil || updated.SKU.Name == nil || *updated.SKU.Name != "S0" {
+		t.Fatalf("master SKU after ordinary update = %+v, want S0", updated.SKU)
+	}
 }
 
 func TestSDKAzureSQLCreateReservedMasterCasingRejected(t *testing.T) {

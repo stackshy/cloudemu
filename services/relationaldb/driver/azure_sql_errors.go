@@ -7,6 +7,9 @@ const (
 	// AzureReasonRestoreNotSupportedForSystemDB refuses a point-in-time
 	// restore whose source is a system database such as master.
 	AzureReasonRestoreNotSupportedForSystemDB = "RestoreNotSupportedForSystemDb"
+	// AzureReasonRestoreIneligibleDatabaseName refuses a restore whose target
+	// is a reserved system database name such as master.
+	AzureReasonRestoreIneligibleDatabaseName = "RestoreIneligibleDatabaseName"
 	// AzureReasonCannotUseReservedDatabaseName refuses an operation on a
 	// reserved system database name such as master.
 	AzureReasonCannotUseReservedDatabaseName = "CannotUseReservedDatabaseName"
