@@ -270,6 +270,22 @@ func (a *API) DeleteUser(ctx context.Context, instance string, name string) erro
 		})
 }
 
+func (a *API) DeleteUserAtHost(ctx context.Context, instance string, name string, host string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteUserAtHost(ctx, instance, name, host)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "DeleteUserAtHost", CanFail: true, OpKind: "sqladmin"},
+		func() map[string]any { return map[string]any{"instance": instance, "name": name, "host": host} },
+		func(ctx context.Context) error { return a.Mock.DeleteUserAtHost(ctx, instance, name, host) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteUserAtHostOperation(ctx, instance, name, host)
+		})
+}
+
 func (a *API) DescribeClusterSnapshots(ctx context.Context, arg1 []string, arg2 string) ([]rdsdriver.ClusterSnapshot, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -340,6 +356,22 @@ func (a *API) FailoverInstance(ctx context.Context, id string) error {
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.failoverInstanceOperation(ctx, id) })
 }
 
+func (a *API) FailoverInstanceAtVersion(ctx context.Context, id string, settingsVersion int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FailoverInstanceAtVersion(ctx, id, settingsVersion)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "FailoverInstanceAtVersion", CanFail: true, OpKind: "sqladmin"},
+		func() map[string]any { return map[string]any{"id": id, "settingsVersion": settingsVersion} },
+		func(ctx context.Context) error { return a.Mock.FailoverInstanceAtVersion(ctx, id, settingsVersion) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.failoverInstanceAtVersionOperation(ctx, id, settingsVersion)
+		})
+}
+
 func (a *API) GetDatabase(ctx context.Context, instance string, name string) (*rdsdriver.Database, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -377,6 +409,21 @@ func (a *API) GetUser(ctx context.Context, instance string, name string) (*rdsdr
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "GetUser", CanFail: true},
 		func() map[string]any { return map[string]any{"instance": instance, "name": name} },
 		func(ctx context.Context) (*rdsdriver.User, error) { return a.Mock.GetUser(ctx, instance, name) })
+}
+
+func (a *API) GetUserAtHost(ctx context.Context, instance string, name string, host string) (*rdsdriver.User, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetUserAtHost(ctx, instance, name, host)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudsql", Native: a.native, Operation: "GetUserAtHost", CanFail: true},
+		func() map[string]any { return map[string]any{"instance": instance, "name": name, "host": host} },
+		func(ctx context.Context) (*rdsdriver.User, error) {
+			return a.Mock.GetUserAtHost(ctx, instance, name, host)
+		})
 }
 
 func (a *API) ListDatabases(ctx context.Context, instance string) ([]rdsdriver.Database, error) {

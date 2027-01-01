@@ -46,6 +46,10 @@ func (x Instance) Clone() Instance {
 		}
 		x.PendingModifiedValues = &p1
 	}
+	if x.ServerCaCert != nil {
+		p4 := *x.ServerCaCert
+		x.ServerCaCert = &p4
+	}
 
 	return x
 }
