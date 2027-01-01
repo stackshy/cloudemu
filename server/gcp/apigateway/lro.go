@@ -17,7 +17,8 @@ func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metad
 	// the operation, absent when a Go caller started it.
 	started := apiV1
 	if op.Detail != nil {
-		if err = json.Unmarshal(op.Detail, &started); err != nil {
+		err = json.Unmarshal(op.Detail, &started)
+		if err != nil {
 			return nil, nil, err
 		}
 	}
