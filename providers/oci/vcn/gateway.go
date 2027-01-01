@@ -51,7 +51,8 @@ func (m *Mock) CreateInternetGateway(ctx context.Context, cfg driver.InternetGat
 	return &info, nil
 }
 
-// DeleteInternetGateway deletes an internet gateway once it is detached.
+// DeleteInternetGateway deletes an internet gateway once it is detached and no
+// route rule targets it.
 func (m *Mock) DeleteInternetGateway(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -63,6 +64,10 @@ func (m *Mock) DeleteInternetGateway(_ context.Context, id string) error {
 
 	if igw.State == StateAttached {
 		return cerrors.Newf(cerrors.FailedPrecondition, "internet gateway %q is still attached", id)
+	}
+
+	if err := m.checkNotRouted("internet gateway", id); err != nil {
+		return err
 	}
 
 	m.igws.Delete(id)
@@ -101,7 +106,9 @@ func (m *Mock) AttachInternetGateway(_ context.Context, igwID, vpcID string) err
 	})
 }
 
-// DetachInternetGateway detaches an internet gateway from its VCN.
+// DetachInternetGateway detaches an internet gateway from its VCN. OCI has no
+// detach of its own, it is the first half of a delete, so a route rule that
+// targets the gateway refuses it here already and the gateway stays attached.
 func (m *Mock) DetachInternetGateway(_ context.Context, igwID, vpcID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -110,6 +117,10 @@ func (m *Mock) DetachInternetGateway(_ context.Context, igwID, vpcID string) err
 		if igw.State != StateAttached || igw.VCNID != vpcID {
 			return cerrors.Newf(cerrors.FailedPrecondition,
 				"internet gateway %q is not attached to VCN %q", igwID, vpcID)
+		}
+
+		if err := m.checkNotRouted("internet gateway", igwID); err != nil {
+			return err
 		}
 
 		igw.VCNID = ""
@@ -178,15 +189,20 @@ func (m *Mock) resolveVCN(id string) (vcnID, subnetID string, err error) {
 	return "", "", cerrors.Newf(cerrors.NotFound, "VCN or subnet %q not found", id)
 }
 
-// DeleteNATGateway deletes a NAT gateway.
+// DeleteNATGateway deletes a NAT gateway that no route rule targets.
 func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.natGateways.Delete(id) {
+	if !m.natGateways.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "NAT gateway %q not found", id)
 	}
 
+	if err := m.checkNotRouted("NAT gateway", id); err != nil {
+		return err
+	}
+
+	m.natGateways.Delete(id)
 	m.forget(id)
 
 	return nil
