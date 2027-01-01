@@ -38,6 +38,23 @@ func TestRetypeItemReconstructsNumbers(t *testing.T) {
 	}
 }
 
+// throughJSON returns item as a snapshot restores it.
+func throughJSON(t *testing.T, item map[string]any) map[string]any {
+	t.Helper()
+
+	data, err := json.Marshal(TagItem(item))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	return RetypeItem(decoded)
+}
+
 // TestTagItemSurvivesJSON sends binaries and sets through plain JSON and back,
 // at the top of an item and nested in it.
 func TestTagItemSurvivesJSON(t *testing.T) {
@@ -53,17 +70,32 @@ func TestTagItemSurvivesJSON(t *testing.T) {
 		item[k] = v
 	}
 
-	data, err := json.Marshal(TagItem(item))
-	if err != nil {
-		t.Fatal(err)
+	if got := throughJSON(t, item); !reflect.DeepEqual(got, item) {
+		t.Errorf("item after JSON = %#v, want %#v", got, item)
+	}
+}
+
+// TestTagItemKeepsNilBinary: a nil binary comes back as an empty binary.
+func TestTagItemKeepsNilBinary(t *testing.T) {
+	got := throughJSON(t, map[string]any{"b": []byte(nil), "bs": BinarySet{nil, []byte("x")}})
+
+	if want := map[string]any{"b": []byte{}, "bs": BinarySet{{}, []byte("x")}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("item after JSON = %#v, want %#v", got, want)
+	}
+}
+
+// TestTagItemKeepsMapsThatLookTagged: a map of the user that has the single key
+// of a tag stays that map.
+func TestTagItemKeepsMapsThatLookTagged(t *testing.T) {
+	item := map[string]any{}
+	for tag, v := range map[string]any{
+		NumberJSONTag: "5", binaryJSONTag: "aGk=", stringSetJSONTag: []any{"a"}, numberSetJSONTag: []any{"1"},
+		binarySetJSONTag: []any{"aGk="}, mapJSONTag: map[string]any{mapJSONTag: []byte("x")},
+	} {
+		item[tag] = map[string]any{tag: v}
 	}
 
-	var decoded map[string]any
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := RetypeItem(decoded); !reflect.DeepEqual(got, item) {
+	if got := throughJSON(t, item); !reflect.DeepEqual(got, item) {
 		t.Errorf("item after JSON = %#v, want %#v", got, item)
 	}
 }
