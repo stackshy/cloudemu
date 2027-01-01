@@ -33946,6 +33946,9 @@
         "name": "GetWorkflow"
       },
       {
+        "name": "GetWorkflowRevision"
+      },
+      {
         "name": "ListWorkflowRevisions"
       },
       {

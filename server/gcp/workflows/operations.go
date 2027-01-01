@@ -49,9 +49,25 @@ func (h *Handler) createWorkflow(w http.ResponseWriter, r *http.Request, rt rout
 	writeResourceOperation(w, op, res)
 }
 
-// getWorkflow handles GET .../workflows/{id}.
+// getWorkflow handles GET .../workflows/{id}, optionally at ?revisionId=.
 func (h *Handler) getWorkflow(w http.ResponseWriter, r *http.Request, rt route) {
+	if revisionID := r.URL.Query().Get("revisionId"); revisionID != "" {
+		h.getWorkflowRevision(w, r, rt, revisionID)
+		return
+	}
+
 	res, err := h.db.GetWorkflow(r.Context(), rt.project, rt.location, rt.name)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	writeResource(w, res)
+}
+
+// getWorkflowRevision returns one revision of a workflow at ?revisionId=.
+func (h *Handler) getWorkflowRevision(w http.ResponseWriter, r *http.Request, rt route, revisionID string) {
+	res, err := h.db.GetWorkflowRevision(r.Context(), rt.project, rt.location, rt.name, revisionID)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -104,9 +120,11 @@ func (h *Handler) listWorkflowRevisions(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	page, err := pagination.Paginate(all, r.URL.Query().Get("pageToken"), revisionPageSize(r))
+	page, err := pagination.KeyedPage(all,
+		func(v wdriver.Resource) []string { return []string{v.RevisionID} }, pagination.Descending,
+		r.URL.Query().Get("pageToken"), revisionPageSize(r))
 	if err != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

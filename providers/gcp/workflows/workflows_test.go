@@ -406,6 +406,57 @@ func TestListWorkflowRevisions(t *testing.T) {
 	}
 }
 
+// TestListWorkflowRevisionsUsesCurrentWorkflowWideFields proves old revisions
+// carry the current workflow-wide fields (description, labels, ...) while
+// keeping their own revision-scoped sourceContents and serviceAccount.
+func TestListWorkflowRevisionsUsesCurrentWorkflowWideFields(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if _, _, err := m.CreateWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{
+			"description":    "v1",
+			"sourceContents": "SOURCE-A",
+			"serviceAccount": "sa-a@p.iam.gserviceaccount.com",
+		}),
+	}); err != nil {
+		t.Fatalf("CreateWorkflow: %v", err)
+	}
+
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"sourceContents": "SOURCE-B"}),
+	}, []string{"sourceContents"}); err != nil {
+		t.Fatalf("PatchWorkflow(sourceContents): %v", err)
+	}
+
+	if _, _, err := m.PatchWorkflow(ctx, &wdriver.Config{
+		Project: "p", Location: "us-central1", ID: "wf",
+		Fields: fields(map[string]string{"description": "v2"}),
+	}, []string{"description"}); err != nil {
+		t.Fatalf("PatchWorkflow(description): %v", err)
+	}
+
+	revs := mustListRevisions(t, m, "p", "us-central1", "wf")
+	if len(revs) != 2 {
+		t.Fatalf("revisions = %d, want 2", len(revs))
+	}
+
+	oldest := revs[1]
+	if got := fieldString(t, &oldest, "description"); got != "v2" {
+		t.Fatalf("old revision description = %q, want current v2", got)
+	}
+
+	if got := fieldString(t, &oldest, "sourceContents"); got != "SOURCE-A" {
+		t.Fatalf("old revision sourceContents = %q, want SOURCE-A", got)
+	}
+
+	if got := fieldString(t, &oldest, "serviceAccount"); got != "sa-a@p.iam.gserviceaccount.com" {
+		t.Fatalf("old revision serviceAccount = %q", got)
+	}
+}
+
 // TestListWorkflowRevisionsNotFound proves a missing workflow reports NOT_FOUND
 // rather than an empty revision list.
 func TestListWorkflowRevisionsNotFound(t *testing.T) {

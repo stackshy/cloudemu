@@ -165,6 +165,40 @@ func (m *Mock) GetWorkflow(_ context.Context, project, location, id string) (*wd
 	return &out, nil
 }
 
+// GetWorkflowRevision returns one revision of a workflow, cloned and with the
+// current workflow-wide fields, or NOT_FOUND when the workflow or revision is
+// missing.
+func (m *Mock) GetWorkflowRevision(
+	_ context.Context, project, location, id, revisionID string,
+) (*wdriver.Resource, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := resourceName(project, location, id)
+
+	rec, ok := m.items.Get(key)
+	if !ok {
+		return nil, notFoundErr(project, location, id)
+	}
+
+	if rec.Resource.RevisionID == revisionID {
+		out := rec.Resource.Clone()
+
+		return &out, nil
+	}
+
+	for i := range rec.History {
+		if rec.History[i].RevisionID == revisionID {
+			out := revisionView(&rec.Resource, &rec.History[i])
+
+			return &out, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound,
+		"workflow %q revision %q not found", key, revisionID)
+}
+
 // ListWorkflows returns every workflow in a project+location.
 func (m *Mock) ListWorkflows(_ context.Context, project, location string) ([]wdriver.Resource, error) {
 	m.mu.RLock()
@@ -261,10 +295,42 @@ func (m *Mock) ListWorkflowRevisions(_ context.Context, project, location, id st
 	out = append(out, rec.Resource.Clone())
 
 	for i := len(rec.History) - 1; i >= 0; i-- {
-		out = append(out, rec.History[i].Clone())
+		out = append(out, revisionView(&rec.Resource, &rec.History[i]))
 	}
 
 	return out, nil
+}
+
+// isRevisionField reports whether a workflow body field belongs to a single
+// revision. The other body fields are workflow-wide and read from the current
+// workflow even when an older revision is listed or fetched.
+func isRevisionField(key string) bool {
+	return key == "sourceContents" || key == "serviceAccount"
+}
+
+// revisionView combines an old revision's revision-scoped fields with the
+// current workflow's workflow-wide fields, as real Cloud Workflows does.
+func revisionView(current, old *wdriver.Resource) wdriver.Resource {
+	out := old.Clone()
+	out.Fields = make(map[string]json.RawMessage, len(current.Fields)+len(old.Fields))
+
+	for k, v := range current.Fields {
+		if isRevisionField(k) {
+			continue
+		}
+
+		out.Fields[k] = append(json.RawMessage(nil), v...)
+	}
+
+	for k, v := range old.Fields {
+		if !isRevisionField(k) {
+			continue
+		}
+
+		out.Fields[k] = append(json.RawMessage(nil), v...)
+	}
+
+	return out
 }
 
 // GetOperation returns an operation of this service by name, or a NotFound

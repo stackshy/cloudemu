@@ -6546,5 +6546,7 @@ services/workflows/driver.Workflows.CreateWorkflow(context.Context, *Config) (*R
 services/workflows/driver.Workflows.DeleteWorkflow(context.Context, string, string, string) (*Operation, error)
 services/workflows/driver.Workflows.GetOperation(context.Context, string) (*Operation, error)
 services/workflows/driver.Workflows.GetWorkflow(context.Context, string, string, string) (*Resource, error)
+services/workflows/driver.Workflows.GetWorkflowRevision(context.Context, string, string, string, string) (*Resource, error)
+services/workflows/driver.Workflows.ListWorkflowRevisions(context.Context, string, string, string) ([]Resource, error)
 services/workflows/driver.Workflows.ListWorkflows(context.Context, string, string) ([]Resource, error)
 services/workflows/driver.Workflows.PatchWorkflow(context.Context, *Config, []string) (*Resource, *Operation, error)

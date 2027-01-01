@@ -3,12 +3,14 @@
 
 This page lists what CloudEmu can do for Workflows on GCP. In Go, it is the interface `driver.Workflows` of the `workflows` service. See also [all GCP services](./README.md).
 
-## Operations (7)
+## Operations (8)
 
 - `CreateWorkflow`
 - `DeleteWorkflow`
 - `GetOperation`: GetOperation resolves a (done) long-running operation by name, for a
 - `GetWorkflow`
+- `GetWorkflowRevision`
+- `ListWorkflowRevisions`
 - `ListWorkflows`
 - `PatchWorkflow`
 

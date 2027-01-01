@@ -293,6 +293,62 @@ func TestSDKListRevisions(t *testing.T) {
 	}
 }
 
+// TestSDKGetRevisionByID drives GET with ?revisionId=: it returns that old
+// revision with the current workflow-wide fields, and an unknown id is 404.
+func TestSDKGetRevisionByID(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+	parent := "projects/" + project + "/locations/us-central1"
+	name := parent + "/workflows/byrev"
+
+	if _, err := svc.Projects.Locations.Workflows.Create(parent, &workflows.Workflow{
+		Description:    "v1",
+		SourceContents: "SOURCE-A",
+		ServiceAccount: "sa@mock-project.iam.gserviceaccount.com",
+	}).WorkflowId("byrev").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	base, err := svc.Projects.Locations.Workflows.Get(name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get(base): %v", err)
+	}
+
+	if _, err := svc.Projects.Locations.Workflows.Patch(name, &workflows.Workflow{SourceContents: "SOURCE-B"}).
+		UpdateMask("sourceContents").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch(sourceContents): %v", err)
+	}
+
+	if _, err := svc.Projects.Locations.Workflows.Patch(name, &workflows.Workflow{Description: "v2"}).
+		UpdateMask("description").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch(description): %v", err)
+	}
+
+	old, err := svc.Projects.Locations.Workflows.Get(name).RevisionId(base.RevisionId).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get(revisionId=%s): %v", base.RevisionId, err)
+	}
+
+	if old.RevisionId != base.RevisionId {
+		t.Fatalf("old revisionId = %q, want %q", old.RevisionId, base.RevisionId)
+	}
+
+	if old.SourceContents != "SOURCE-A" {
+		t.Fatalf("old sourceContents = %q, want SOURCE-A", old.SourceContents)
+	}
+
+	if old.Description != "v2" {
+		t.Fatalf("old description = %q, want current workflow-wide v2", old.Description)
+	}
+
+	_, err = svc.Projects.Locations.Workflows.Get(name).RevisionId("000999-zzz").Context(ctx).Do()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != 404 {
+		t.Fatalf("Get(unknown revision) err = %v, want 404", err)
+	}
+}
+
 // TestSharedPollerDoesNotStealSiblingOps guards the shared operations space: a
 // poll for an operation name that was never created 404s (rather than a handler
 // fabricating a done success), which is what keeps composer/scheduler/clouddeploy

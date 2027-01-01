@@ -32,6 +32,9 @@ func TestMatchesNarrowing(t *testing.T) {
 	}{
 		{"workflows collection", "/v1/projects/p/locations/us-central1/workflows", true},
 		{"workflow item", "/v1/projects/p/locations/us-central1/workflows/wf", true},
+		{"workflow revisions verb", "/v1/projects/p/locations/us-central1/workflows/wf:listRevisions", true},
+		{"unknown workflow verb", "/v1/projects/p/locations/us-central1/workflows/wf:run", false},
+		{"empty workflow id before verb", "/v1/projects/p/locations/us-central1/workflows/:listRevisions", false},
 		{"environments space (composer)", "/v1/projects/p/locations/us-central1/environments/e", false},
 		{"deliveryPipelines space (clouddeploy)", "/v1/projects/p/locations/us-central1/deliveryPipelines/dp", false},
 		{"instances space (memorystore/filestore)", "/v1/projects/p/locations/us-central1/instances/i", false},
