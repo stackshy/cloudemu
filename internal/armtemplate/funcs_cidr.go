@@ -119,6 +119,8 @@ func fnCIDRHost(_ *Context, a []any) (any, error) {
 	firstUsable, lastUsable := network, last
 	if p.Addr().Is4() {
 		firstUsable, lastUsable = ipv4UsableRange(network, last, p.Bits())
+	} else if p.Bits() < ipv6Bits {
+		firstUsable = new(big.Int).Add(network, big.NewInt(1))
 	}
 
 	count := new(big.Int).Sub(lastUsable, firstUsable)

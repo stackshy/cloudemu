@@ -437,8 +437,20 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 			"/subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Authorization/locks/l1"},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus')]", []any{"1"}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,1)]", []any{"2", "3"}},
-		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,2)]", []any{"3", "1"}},
 	})
+
+	c := testContext(t)
+	for _, bad := range []string{
+		"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,2)]",
+		"[pickZones('Microsoft.Compute','virtualMachines','eastus',4)]",
+		"[pickZones('Microsoft.Compute','virtualMachines','eastus',0)]",
+		"[pickZones('Microsoft.Compute','virtualMachines','eastus',1,-1)]",
+		"[pickZones('Microsoft.Compute','virtualMachines','eastus',9223372036854775807)]",
+	} {
+		if _, err := c.evalValue(bad); err == nil {
+			t.Errorf("eval %s should fail", bad)
+		}
+	}
 }
 
 func TestListKeysAndListActions(t *testing.T) {
@@ -530,8 +542,12 @@ func TestReferencesFunction(t *testing.T) {
 		t.Fatalf("references: %v", err)
 	}
 
-	if arr, ok := props.([]any); !ok || len(arr) != 2 {
-		t.Fatalf("references len = %#v, want 2", props)
+	wantProps := []any{
+		map[string]any{"endpoint": "https:///subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/sa0"},
+		map[string]any{"endpoint": "https:///subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/sa1"},
+	}
+	if !reflect.DeepEqual(props, wantProps) {
+		t.Fatalf("references = %#v, want %#v", props, wantProps)
 	}
 
 	full, err := s.c.evalValue("[references('stLoop','Full')[1].id]")
@@ -542,15 +558,53 @@ func TestReferencesFunction(t *testing.T) {
 	if _, err := s.c.evalValue("[references('missingLoop')]"); err == nil {
 		t.Error("references for unknown loop should fail")
 	}
+
+	emptyTpl, err := Parse([]byte(`{
+		"$schema":"s","contentVersion":"1.0.0.0",
+		"resources":[
+			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[concat('sa', copyIndex())]","location":"eastus",
+			 "copy":{"name":"zeroLoop","count":0}},
+			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[concat('sb', copyIndex())]","location":"eastus",
+			 "condition":false,"copy":{"name":"skippedLoop","count":2}}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	emptySess, err := emptyTpl.NewSession(&Env{
+		Subscription: testSub, TenantID: "t1", ResourceGroup: "rg1", Location: "eastus",
+		Start: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
+		Reader: func(id, _ string) (map[string]any, error) {
+			return map[string]any{"id": id}, nil
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := emptySess.Plan(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, expr := range []string{"[references('zeroLoop')]", "[references('skippedLoop')]"} {
+		got, err := emptySess.c.evalValue(expr)
+		if err != nil || !reflect.DeepEqual(got, []any{}) {
+			t.Errorf("%s = (%#v, %v), want ([], nil)", expr, got, err)
+		}
+	}
 }
 
 func TestURIStringAndMathFunctions(t *testing.T) {
 	runCases(t, []fnCase{
 		{"[uri('https://a/','b')]", "https://a/b"},
+		{"[uri('http://contoso.org/firstpath/','/myscript.sh')]", "http://contoso.org/firstpath/myscript.sh"},
 		{"[uri('https://a/dir/file','other')]", "https://a/dir/other"},
 		{"[uriComponent('a b/c?d=e&f~g-h_i.j')]", "a%20b%2Fc%3Fd%3De%26f~g-h_i.j"},
 		{"[dataUri('Hello')]", "data:text/plain;charset=utf8;base64,SGVsbG8="},
 		{"[base64ToJson('eyJhIjoxfQ==')]", map[string]any{"a": int64(1)}},
+		{"[base64ToJson(base64('{\"a\":1}  '))]", map[string]any{"a": int64(1)}},
+		{"[buildUri(createObject('scheme','https','host','example.com'))]", "https://example.com/"},
 		{"[buildUri(createObject('scheme','https','host','example.com','port',8443,'path','a/b','query','?k=v','fragment','#sec'))]",
 			"https://example.com:8443/a/b?k=v#sec"},
 		{"[float(3)]", float64(3)},
@@ -562,6 +616,8 @@ func TestURIStringAndMathFunctions(t *testing.T) {
 		"[uri('relative/base','b')]",
 		"[base64ToJson('not-base64!')]",
 		"[base64ToJson('bm90LWpzb24=')]",
+		"[base64ToJson(base64('{\"a\":1} garbage'))]",
+		"[base64ToJson(base64('{\"a\":1}{\"b\":2}'))]",
 		"[buildUri(createObject('scheme','https'))]",
 		"[float('NaN')]",
 		"[float('abc')]",
@@ -576,6 +632,7 @@ func TestCollectionExtensionFunctions(t *testing.T) {
 	runCases(t, []fnCase{
 		{"[intersection(createArray(1,2,3,2),createArray(2,3,4))]", []any{int64(2), int64(3)}},
 		{"[intersection(createObject('a',1,'b',2),createObject('a',1,'b',3,'c',4))]", map[string]any{"a": int64(1)}},
+		{"[intersection(createObject('a',1),createObject('A',1))]", map[string]any{}},
 		{"[flatten(createArray(createArray(1,2),3,createArray(4)))]", []any{int64(1), int64(2), int64(3), int64(4)}},
 		{"[items(createObject('b',2,'a',1))]", []any{
 			map[string]any{"key": "a", "value": int64(1)},
@@ -584,20 +641,20 @@ func TestCollectionExtensionFunctions(t *testing.T) {
 		{"[objectKeys(createObject('b',2,'a',1))]", []any{"a", "b"}},
 		{"[shallowMerge(createArray(createObject('a',1,'b',2),createObject('b',3,'c',4)))]",
 			map[string]any{"a": int64(1), "b": int64(3), "c": int64(4)}},
-		{"[tryGet(variables('obj'),'a','b')]", int64(7)},
-		{"[tryGet(variables('obj'),'a','missing')]", nil},
+		{"[tryGet(tryGet(variables('obj'),'a'),'b')]", int64(7)},
+		{"[tryGet(tryGet(variables('obj'),'a'),'missing')]", nil},
 		{"[tryGet(variables('arr'),1)]", "y"},
 		{"[tryGet(variables('arr'),9)]", nil},
 		{"[indexFromEnd(variables('arr'),1)]", "z"},
 		{"[indexFromEnd(variables('arr'),3)]", "x"},
-		{"[indexFromEnd('abcd',2)]", "c"},
 	})
 
 	c := testContext(t)
 	for _, bad := range []string{
+		"[tryGet(variables('obj'),'a','b')]",
 		"[indexFromEnd(variables('arr'),0)]",
 		"[indexFromEnd(variables('arr'),4)]",
-		"[indexFromEnd('ab',3)]",
+		"[indexFromEnd('abcd',2)]",
 	} {
 		if _, err := c.evalValue(bad); err == nil {
 			t.Errorf("eval %s should fail", bad)
@@ -607,10 +664,20 @@ func TestCollectionExtensionFunctions(t *testing.T) {
 
 func TestDateTimeFunctions(t *testing.T) {
 	runCases(t, []fnCase{
-		{"[dateTimeAdd('2026-01-01T00:00:00Z','P1Y2M3DT4H5M6S')]", "2027-03-04T04:05:06Z"},
+		{"[dateTimeAdd('2026-01-01T00:00:00Z','P1Y2M3DT4H5M6S')]", "2027-03-05T04:05:06Z"},
+		{"[dateTimeAdd('2024-01-01T00:00:00Z','P1Y')]", "2024-12-31T00:00:00Z"},
+		{"[dateTimeAdd('2023-02-01T00:00:00Z','P1M')]", "2023-03-03T00:00:00Z"},
+		{"[dateTimeAdd('2026-01-01T00:00:00+02:00','PT0S')]", "2026-01-01T00:00:00+02:00"},
+		{"[dateTimeAdd('2026-01-01T00:00:00.123Z','PT1S')]", "2026-01-01T00:00:01.123Z"},
 		{"[dateTimeAdd('2026-01-10T00:00:00Z','-P2D')]", "2026-01-08T00:00:00Z"},
 		{"[dateTimeAdd('2026-01-01T00:00:00Z','P1W','yyyy-MM-dd')]", "2026-01-08"},
+		{"[dateTimeAdd('2026-01-01T00:00:00Z','P1D','R')]", "Fri, 02 Jan 2026 00:00:00 GMT"},
+		{"[dateTimeAdd('2026-01-01T00:00:00.250Z','P1D','yyyy-MM-ddTHH:mm:ss.fffZ')]", "2026-01-02T00:00:00.250Z"},
+		{"[dateTimeAdd('2026-01-01T00:00:00Z','PT2628000H')]", "2325-10-21T00:00:00Z"},
+		{"[dateTimeAdd('2026-01-01T00:00:00Z','P109500D')]", "2325-10-21T00:00:00Z"},
+		{"[dateTimeAdd('20260101T000000Z','P1D')]", "20260102T000000Z"},
 		{"[dateTimeToEpoch('1970-01-01T00:01:00Z')]", int64(60)},
+		{"[dateTimeToEpoch(dateTimeAdd(utcNow(),'P1Y'))]", time.Date(2027, 3, 4, 5, 6, 7, 0, time.UTC).Unix()},
 		{"[dateTimeFromEpoch(60)]", "1970-01-01T00:01:00Z"},
 	})
 
@@ -644,7 +711,9 @@ func TestCIDRFunctions(t *testing.T) {
 		{"[cidrSubnet('2001:db8::/48',64,2)]", "2001:db8:0:2::/64"},
 		{"[cidrHost('10.144.0.0/24',0)]", "10.144.0.1"},
 		{"[cidrHost('10.144.0.0/24',253)]", "10.144.0.254"},
-		{"[cidrHost('2001:db8::/64',5)]", "2001:db8::5"},
+		{"[cidrHost('2001:db8::/64',0)]", "2001:db8::1"},
+		{"[cidrHost('2001:db8::/64',5)]", "2001:db8::6"},
+		{"[cidrHost('fdad:3236:5555:3000::/52',0)]", "fdad:3236:5555:3000::1"},
 	})
 
 	c := testContext(t)
@@ -675,14 +744,23 @@ func TestLambdaFunctions(t *testing.T) {
 				"a": []any{map[string]any{"g": "a", "v": int64(1)}, map[string]any{"g": "a", "v": int64(3)}},
 				"b": []any{map[string]any{"g": "b", "v": int64(2)}},
 			}},
+		{"[groupBy(createArray('A','a'),lambda('x',lambdaVariables('x')))]",
+			map[string]any{"A": []any{"A", "a"}}},
 	})
 
 	c := testContext(t)
-	if _, err := c.evalValue("[lambda('x',lambdaVariables('x'))]"); err == nil {
-		t.Error("standalone lambda() should fail")
-	}
-
-	if _, err := c.evalValue("[lambdaVariables('x')]"); err == nil {
-		t.Error("lambdaVariables outside lambda should fail")
+	for _, bad := range []string{
+		"[lambda('x',lambdaVariables('x'))]",
+		"[lambdaVariables('x')]",
+		"[toObject(createArray('a','a'),lambda('x',lambdaVariables('x')))]",
+		"[toObject(createArray('a','A'),lambda('x',lambdaVariables('x')))]",
+		"[toObject(createArray(1),lambda('x',lambdaVariables('x')))]",
+		"[toObject(createArray(true),lambda('x',lambdaVariables('x')))]",
+		"[groupBy(createArray(1),lambda('x',lambdaVariables('x')))]",
+		"[groupBy(createArray(true),lambda('x',lambdaVariables('x')))]",
+	} {
+		if _, err := c.evalValue(bad); err == nil {
+			t.Errorf("eval %s should fail", bad)
+		}
 	}
 }

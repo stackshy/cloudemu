@@ -280,6 +280,7 @@ func fnToObject(c *Context, args []*node) (any, error) {
 	}
 
 	out := make(map[string]any, len(arr))
+	seen := make(map[string]struct{}, len(arr))
 
 	for i, item := range arr {
 		key, val, err := evalToObjectEntry(c, keyFn, valFn, item, int64(i))
@@ -287,6 +288,12 @@ func fnToObject(c *Context, args []*node) (any, error) {
 			return nil, err
 		}
 
+		lower := strings.ToLower(key)
+		if _, dup := seen[lower]; dup {
+			return nil, fnError("toObject", "duplicate key "+Quote(key))
+		}
+
+		seen[lower] = struct{}{}
 		out[key] = val
 	}
 
@@ -317,7 +324,7 @@ func evalToObjectEntry(c *Context, keyFn lambdaExpr, valFn *lambdaExpr, item any
 		return "", nil, err
 	}
 
-	key, ok := scalarStr(kv)
+	key, ok := kv.(string)
 	if !ok {
 		return "", nil, fnError("toObject", "key selector must evaluate to a string")
 	}
@@ -378,6 +385,7 @@ func fnGroupBy(c *Context, args []*node) (any, error) {
 	}
 
 	out := map[string]any{}
+	canonical := map[string]string{}
 
 	for _, item := range arr {
 		kv, err := keyFn.eval(c, item)
@@ -385,9 +393,16 @@ func fnGroupBy(c *Context, args []*node) (any, error) {
 			return nil, err
 		}
 
-		key, ok := scalarStr(kv)
+		key, ok := kv.(string)
 		if !ok {
 			return nil, fnError("groupBy", "key selector must evaluate to a string")
+		}
+
+		lower := strings.ToLower(key)
+		if existingKey, seen := canonical[lower]; seen {
+			key = existingKey
+		} else {
+			canonical[lower] = key
 		}
 
 		existing, _ := out[key].([]any)

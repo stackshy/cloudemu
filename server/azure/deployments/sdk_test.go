@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -44,6 +46,12 @@ func newEnv(t *testing.T, opts ...config.Option) *env {
 	provider := cloudemu.NewAzure(append([]config.Option{config.WithAzureSubscriptions(testSub)}, opts...)...)
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(provider)))
 	t.Cleanup(ts.Close)
+
+	return newEnvWithServer(t, ts)
+}
+
+func newEnvWithServer(t *testing.T, ts *httptest.Server) *env {
+	t.Helper()
 
 	clientOpts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{
@@ -918,11 +926,15 @@ func TestDeployNewTemplateFunctionsAndListKeys(t *testing.T) {
 		t.Errorf("cidr = %v, want 10.10.2.0/24", got)
 	}
 
+	if got := outs["filtered"].(map[string]any)["value"]; !reflect.DeepEqual(got, []any{float64(3), float64(4)}) { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("filtered = %#v, want [3 4]", got)
+	}
+
 	if key, _ := outs["key"].(map[string]any)["value"].(string); key == "" { //nolint:errcheck,forcetypeassert // test
 		t.Errorf("key is empty, outputs = %v", outs["key"])
 	}
 
-	if _, err := e.deploy(t, "references-copy", incremental(`{
+	refRes, err := e.deploy(t, "references-copy", incremental(`{
 	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
 	  "contentVersion": "1.0.0.0",
 	  "resources": [
@@ -939,7 +951,51 @@ func TestDeployNewTemplateFunctionsAndListKeys(t *testing.T) {
 	  "outputs": {
 	    "count": {"type": "int", "value": "[length(references('stCopy'))]"}
 	  }
-	}`, nil)); err != nil {
+	}`, nil))
+	if err != nil {
 		t.Fatalf("deploy references-copy: %v", err)
+	}
+
+	refOuts, ok := refRes.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("references-copy outputs = %T %v", refRes.Properties.Outputs, refRes.Properties.Outputs)
+	}
+
+	if got := refOuts["count"].(map[string]any)["value"]; got != float64(2) { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("references-copy count = %#v, want 2", got)
+	}
+}
+
+func TestDeployerUsesAuthenticatedPrincipal(t *testing.T) {
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))
+	srv := azureserver.New(azureserver.DriversFrom(p))
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := authctx.WithAzurePrincipal(r.Context(), authctx.AzurePrincipal{ObjectID: "oid-123"})
+		srv.ServeHTTP(w, r.WithContext(ctx))
+	})
+
+	ts := httptest.NewTLSServer(wrapped)
+	t.Cleanup(ts.Close)
+
+	e := newEnvWithServer(t, ts)
+	res, err := e.deploy(t, "deployer-oid", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [],
+	  "outputs": {
+	    "oid": {"type": "string", "value": "[deployer().objectId]"}
+	  }
+	}`, nil))
+	if err != nil {
+		t.Fatalf("deploy deployer-oid: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	if got := outs["oid"].(map[string]any)["value"]; got != "oid-123" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("deployer().objectId = %#v, want oid-123", got)
 	}
 }

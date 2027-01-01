@@ -271,7 +271,12 @@ func fnURI(_ *Context, a []any) (any, error) {
 		return nil, fnError("uri", "the base URI must be an absolute URI")
 	}
 
-	rel, err := url.Parse(toStr(a[1]))
+	relRaw := toStr(a[1])
+	if strings.HasSuffix(base.Path, "/") && strings.HasPrefix(relRaw, "/") && !strings.HasPrefix(relRaw, "//") {
+		relRaw = relRaw[1:]
+	}
+
+	rel, err := url.Parse(relRaw)
 	if err != nil {
 		return nil, fnError("uri", "the relative URI is not valid")
 	}
@@ -325,7 +330,7 @@ func fnBuildURI(_ *Context, a []any) (any, error) {
 		return nil, fnError("buildUri", "the object must include 'scheme' and 'host'")
 	}
 
-	u := &url.URL{Scheme: schemeStr, Host: hostStr}
+	u := &url.URL{Scheme: schemeStr, Host: hostStr, Path: "/"}
 	applyOptionalURIParts(u, obj)
 
 	return u.String(), nil

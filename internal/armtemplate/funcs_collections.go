@@ -33,7 +33,7 @@ func addCollections(t map[string]fn) {
 	t["items"] = eager("items", 1, 1, fnItems)
 	t["objectkeys"] = eager("objectKeys", 1, 1, fnObjectKeys)
 	t["shallowmerge"] = eager("shallowMerge", 1, 1, fnShallowMerge)
-	t["tryget"] = eager("tryGet", pair, varargs, fnTryGet)
+	t["tryget"] = eager("tryGet", pair, pair, fnTryGet)
 	t["indexfromend"] = eager("indexFromEnd", pair, pair, fnIndexFromEnd)
 	t["first"] = eager("first", 1, 1, func(_ *Context, a []any) (any, error) { return edge("first", a[0], true) })
 	t["last"] = eager("last", 1, 1, func(_ *Context, a []any) (any, error) { return edge("last", a[0], false) })
@@ -205,7 +205,7 @@ func intersectObjects(a []any) (any, error) {
 
 func allContainPair(objs []map[string]any, key string, want any) bool {
 	for _, m := range objs {
-		got, ok := property(m, key)
+		got, ok := m[key]
 		if !ok || !valuesEqual(got, want) {
 			return false
 		}
@@ -327,18 +327,12 @@ func fnShallowMerge(_ *Context, a []any) (any, error) {
 }
 
 func fnTryGet(_ *Context, a []any) (any, error) {
-	cur := a[0]
-
-	for _, step := range a[1:] {
-		next, ok := stepValue(cur, step)
-		if !ok {
-			return nil, nil //nolint:nilnil // tryGet returns null when path is absent
-		}
-
-		cur = next
+	next, ok := stepValue(a[0], a[1])
+	if !ok {
+		return nil, nil //nolint:nilnil // tryGet returns null when path is absent
 	}
 
-	return cur, nil
+	return next, nil
 }
 
 func stepValue(cur, step any) (any, bool) {
@@ -368,22 +362,14 @@ func fnIndexFromEnd(_ *Context, a []any) (any, error) {
 		return nil, err
 	}
 
-	switch target := a[0].(type) {
-	case []any:
-		if rev < 1 || rev > int64(len(target)) {
-			return nil, fnError("indexFromEnd", "the reverse index is out of range for the array")
-		}
-
-		return target[int64(len(target))-rev], nil
-	case string:
-		if rev < 1 || rev > int64(len(target)) {
-			return nil, fnError("indexFromEnd", "the reverse index is out of range for the string")
-		}
-
-		pos := int64(len(target)) - rev
-
-		return target[pos : pos+1], nil
-	default:
-		return nil, fnError("indexFromEnd", "the first argument must be a string or array")
+	target, ok := a[0].([]any)
+	if !ok {
+		return nil, fnError("indexFromEnd", "the first argument must be an array")
 	}
+
+	if rev < 1 || rev > int64(len(target)) {
+		return nil, fnError("indexFromEnd", "the reverse index is out of range for the array")
+	}
+
+	return target[int64(len(target))-rev], nil
 }

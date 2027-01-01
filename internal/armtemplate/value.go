@@ -3,6 +3,8 @@ package armtemplate
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"reflect"
 	"strconv"
 	"strings"
@@ -17,6 +19,11 @@ func decodeJSON(data []byte) (any, error) {
 	var v any
 	if err := dec.Decode(&v); err != nil {
 		return nil, err //nolint:wrapcheck // surfaced as the JSON syntax error itself
+	}
+
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, invalid("unexpected trailing data after JSON value")
 	}
 
 	return normalize(v), nil

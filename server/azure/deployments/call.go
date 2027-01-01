@@ -29,26 +29,7 @@ func (h *Handler) reader(r *http.Request) template.ReferenceReader {
 	return func(id, apiVersion string) (map[string]any, error) {
 		rec := h.call(r, http.MethodGet, id, apiVersion, nil)
 
-		if rec.Code == http.StatusNotFound {
-			return nil, &template.Error{
-				Code:    template.CodeResourceNotFound,
-				Message: "The Resource '" + id + "' was not found.",
-			}
-		}
-
-		if rec.Code != http.StatusOK {
-			code, msg := errorOf(rec.Code, rec.Body.Bytes())
-			return nil, &template.Error{Code: code, Message: msg}
-		}
-
-		v, err := template.DecodeJSON(rec.Body.Bytes())
-
-		body, _ := v.(map[string]any)
-		if err != nil || body == nil {
-			return nil, &template.Error{Code: template.CodeInvalidTemplate, Message: "the resource '" + id + "' returned an unreadable body"}
-		}
-
-		return body, nil
+		return decodeARMResponse(rec, id, "the resource '"+id+"' returned an unreadable body")
 	}
 }
 
@@ -72,30 +53,31 @@ func (h *Handler) listCaller(r *http.Request) template.ListCaller {
 
 		rec := h.call(r, http.MethodPost, strings.TrimRight(id, "/")+"/"+action, apiVersion, payload)
 
-		if rec.Code == http.StatusNotFound {
-			return nil, &template.Error{
-				Code:    template.CodeResourceNotFound,
-				Message: "The Resource '" + id + "' was not found.",
-			}
-		}
-
-		if rec.Code < http.StatusOK || rec.Code >= http.StatusMultipleChoices {
-			code, msg := errorOf(rec.Code, rec.Body.Bytes())
-			return nil, &template.Error{Code: code, Message: msg}
-		}
-
-		v, err := template.DecodeJSON(rec.Body.Bytes())
-
-		res, _ := v.(map[string]any)
-		if err != nil || res == nil {
-			return nil, &template.Error{
-				Code:    template.CodeInvalidTemplate,
-				Message: "the action '" + action + "' on '" + id + "' returned an unreadable body",
-			}
-		}
-
-		return res, nil
+		return decodeARMResponse(rec, id, "the action '"+action+"' on '"+id+"' returned an unreadable body")
 	}
+}
+
+func decodeARMResponse(rec *httptest.ResponseRecorder, id, unreadableMsg string) (map[string]any, error) {
+	if rec.Code == http.StatusNotFound {
+		return nil, &template.Error{
+			Code:    template.CodeResourceNotFound,
+			Message: "The Resource '" + id + "' was not found.",
+		}
+	}
+
+	if rec.Code < http.StatusOK || rec.Code >= http.StatusMultipleChoices {
+		code, msg := errorOf(rec.Code, rec.Body.Bytes())
+		return nil, &template.Error{Code: code, Message: msg}
+	}
+
+	v, err := template.DecodeJSON(rec.Body.Bytes())
+
+	body, _ := v.(map[string]any)
+	if err != nil || body == nil {
+		return nil, &template.Error{Code: template.CodeInvalidTemplate, Message: unreadableMsg}
+	}
+
+	return body, nil
 }
 
 // apiVersionParam is the query parameter every ARM call carries.

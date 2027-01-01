@@ -48,12 +48,11 @@ func addScope(t map[string]fn) {
 	t["guid"] = eager("guid", 1, varargs, func(_ *Context, a []any) (any, error) { return guidFrom(a), nil })
 	t["newguid"] = eager("newGuid", 0, 0, func(_ *Context, _ []any) (any, error) { return randomGUID(), nil })
 	t["utcnow"] = eager("utcNow", 0, 1, func(c *Context, a []any) (any, error) {
-		layout := "20060102T150405Z"
 		if len(a) == 1 {
-			layout = dotnetLayout(toStr(a[0]))
+			return formatDotNetTime(c.now(), toStr(a[0])), nil
 		}
 
-		return c.now().Format(layout), nil
+		return c.now().Format("20060102T150405Z"), nil
 	})
 }
 
@@ -549,8 +548,8 @@ func fnReferences(c *Context, a []any) (any, error) {
 
 	copyName := toStr(a[0])
 
-	resources := c.copies[strings.ToLower(copyName)]
-	if len(resources) == 0 {
+	resources, exists := c.copies[strings.ToLower(copyName)]
+	if !exists {
 		return nil, &Error{
 			Code:    CodeResourceNotFound,
 			Message: "The resource collection " + Quote(copyName) + " is not defined in the template.",
@@ -604,17 +603,17 @@ func fnPickZones(_ *Context, a []any) (any, error) {
 		offset = o
 	}
 
-	if count < 1 {
-		return nil, fnError("pickZones", "numberOfZones must be at least 1")
+	if count < 1 || count > defaultZoneCount {
+		return nil, fnError("pickZones", "numberOfZones must be between 1 and 3")
 	}
 
-	if offset < 0 {
-		return nil, fnError("pickZones", "offset must not be negative")
+	if offset < 0 || offset > defaultZoneCount-count {
+		return nil, fnError("pickZones", "offset plus numberOfZones exceeds available zones")
 	}
 
 	out := make([]any, count)
 	for i := range count {
-		out[i] = strconv.FormatInt(((offset+i)%defaultZoneCount)+1, 10)
+		out[i] = strconv.FormatInt(offset+i+1, 10)
 	}
 
 	return out, nil
@@ -689,10 +688,4 @@ func randomGUID() string {
 	_, _ = rand.Read(b)
 
 	return guidFrom([]any{hex.EncodeToString(b)})
-}
-
-// dotnetLayout converts the common .NET date-format tokens to a Go layout.
-func dotnetLayout(f string) string {
-	r := strings.NewReplacer("yyyy", "2006", "MM", "01", "dd", "02", "HH", "15", "mm", "04", "ss", "05")
-	return r.Replace(f)
 }
