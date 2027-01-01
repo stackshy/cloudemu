@@ -35,16 +35,28 @@ func NewOperations(ops opdriver.Operations) *OperationsHandler { return &Operati
 
 // claims accepts /v1/operations/{op}, and
 // /v2/projects/{p}/locations/{l}/operations/{op} for an op with the v2 prefix.
-// The other v2 operations are Cloud Run's. The list is the same URL in both
-// APIs: it is claimed unless the client is known to call Cloud Run.
+// The other v2 operations are Cloud Run's. The list is the same URL in several
+// APIs: it is claimed only when claimsList says so.
 func (*OperationsHandler) claims(r *http.Request) bool {
-	if _, ok := operationsParent(r.URL.Path); ok {
-		return r.Method == http.MethodGet && !callsCloudRun(r)
+	if parent, ok := operationsParent(r.URL.Path); ok {
+		return r.Method == http.MethodGet && claimsList(r, parent)
 	}
 
 	_, ok := operationName(r.URL.Path)
 
 	return ok
+}
+
+// claimsList reports whether the operations list of parent is for Cloud
+// Functions: it is hinted for it, or it names no other API. The global location
+// and the other googleapis.com hosts belong to other services.
+func claimsList(r *http.Request, parent string) bool {
+	if sharedpath.Is(r, sharedpath.CloudFunctions) {
+		return true
+	}
+
+	return sharedpath.API(r) == "" && !strings.Contains(r.Host, ".googleapis.com") &&
+		!callsCloudRun(r) && !strings.HasSuffix(parent, "/locations/global")
 }
 
 // operationsParent is the location a v2 operations list path addresses.
@@ -59,7 +71,7 @@ func operationsParent(urlPath string) (string, bool) {
 
 	const parentParts = 4 // projects/{p}/locations/{l}
 
-	return parent, ok && len(parts) == parentParts && parts[0] == "projects" && parts[2] == locationsSeg
+	return parent, ok && len(parts) == parentParts && parts[0] == projectsSeg && parts[2] == locationsSeg
 }
 
 // callsCloudRun reports whether a request on a path both APIs serve is known to
@@ -95,7 +107,7 @@ func operationName(urlPath string) (string, bool) {
 
 	const parentParts = 4 // projects/{p}/locations/{l}
 
-	return name, ok && len(parts) == parentParts && parts[0] == "projects" && parts[2] == locationsSeg &&
+	return name, ok && len(parts) == parentParts && parts[0] == projectsSeg && parts[2] == locationsSeg &&
 		strings.HasPrefix(id, sdrv.FunctionGen2OperationPrefix)
 }
 
@@ -153,9 +165,9 @@ func (h *OperationsHandler) list(w http.ResponseWriter, r *http.Request, parent 
 	all := make([]map[string]any, 0, len(ops))
 
 	for i := range ops {
-		body, err := listedOperation(&ops[i], onlyFunctions)
-		if err != nil {
-			writeErr(w, err)
+		body, renderErr := listedOperation(&ops[i], onlyFunctions)
+		if renderErr != nil {
+			writeErr(w, renderErr)
 			return
 		}
 
@@ -201,7 +213,9 @@ func listedOperation(op *opdriver.Operation, onlyFunctions bool) (map[string]any
 
 	var body map[string]any
 
-	return body, json.Unmarshal(raw, &body)
+	err = json.Unmarshal(raw, &body)
+
+	return body, err
 }
 
 // OperationRenderer renders the messages of a Cloud Functions operation.

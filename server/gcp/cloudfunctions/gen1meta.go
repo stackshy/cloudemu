@@ -12,24 +12,24 @@ import (
 
 // metadata is what a v1 create or patch body says about a function besides the
 // portable fields.
-func (cf *cloudFunction) metadata() sdrv.Gen1Metadata {
+func (f *cloudFunction) metadata() sdrv.Gen1Metadata {
 	m := sdrv.Gen1Metadata{
-		ServiceAccountEmail:        cf.ServiceAccountEmail,
-		IngressSettings:            cf.IngressSettings,
-		DockerRegistry:             cf.DockerRegistry,
-		Description:                cf.Description,
-		SourceRepository:           (*sdrv.Gen1SourceRepository)(cf.SourceRepository),
-		SourceArchiveURL:           cf.SourceArchiveURL,
-		SourceUploadURL:            cf.SourceUploadURL,
-		MaxInstances:               int(cf.MaxInstances),
-		MinInstances:               int(cf.MinInstances),
-		VPCConnector:               cf.VPCConnector,
-		VPCConnectorEgressSettings: cf.VPCConnectorEgressSettings,
+		ServiceAccountEmail:        f.ServiceAccountEmail,
+		IngressSettings:            f.IngressSettings,
+		DockerRegistry:             f.DockerRegistry,
+		Description:                f.Description,
+		SourceRepository:           (*sdrv.Gen1SourceRepository)(f.SourceRepository),
+		SourceArchiveURL:           f.SourceArchiveURL,
+		SourceUploadURL:            f.SourceUploadURL,
+		MaxInstances:               int(f.MaxInstances),
+		MinInstances:               int(f.MinInstances),
+		VPCConnector:               f.VPCConnector,
+		VPCConnectorEgressSettings: f.VPCConnectorEgressSettings,
 		// The portable function keeps whole seconds, the metadata the fraction too.
-		Timeout: cf.Timeout,
+		Timeout: f.Timeout,
 	}
 
-	if et := cf.EventTrigger; et != nil {
+	if et := f.EventTrigger; et != nil {
 		m.EventTrigger = &sdrv.Gen1EventTrigger{
 			EventType: et.EventType, Resource: et.Resource, Service: et.Service,
 		}

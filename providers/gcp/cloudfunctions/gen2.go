@@ -47,7 +47,7 @@ func parseFunctionID(name string) (functionName, error) {
 
 	const nameParts = 6 // projects/{p}/locations/{l}/functions/{f}
 
-	if len(parts) != nameParts || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "functions" {
+	if len(parts) != nameParts || parts[0] != projectsSegment || parts[2] != "locations" || parts[4] != "functions" {
 		return functionName{}, cerrors.Newf(cerrors.InvalidArgument,
 			"function.name: %q is not projects/{project}/locations/{location}/functions/{function}.", name)
 	}
@@ -309,7 +309,7 @@ func (m *Mock) patchedSource(
 
 	changed = !reflect.DeepEqual(orEmpty(cur.BuildConfig).Source, orEmpty(next.BuildConfig).Source)
 	if changed {
-		if err = checkGen2Source(next); err != nil {
+		if err := checkGen2Source(next); err != nil {
 			return nil, false, err
 		}
 	}

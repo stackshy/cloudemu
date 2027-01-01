@@ -98,6 +98,30 @@ func (m *Mock) PrepareGen1Update(
 		return err
 	}
 
+	mask := newUpdateMask(paths)
+	if err := m.checkGen1Patch(ctx, name, cfg, meta, mask); err != nil {
+		return err
+	}
+
+	patch := meta.Clone()
+
+	merged, err := m.mergedGen1(ctx, name, &patch, mask)
+	if err != nil {
+		return err
+	}
+
+	// A patch of the source leaves the function with exactly one.
+	if mask.explicit() && mask.coversSource() {
+		return checkGen1Source(&merged)
+	}
+
+	return nil
+}
+
+// checkGen1Patch reduces a v1 patch to its mask and checks what it writes.
+func (m *Mock) checkGen1Patch(
+	ctx context.Context, name string, cfg *driver.FunctionConfig, meta *driver.Gen1Metadata, mask updateMask,
+) error {
 	// A patch may leave the source as it is, but not set two.
 	if len(gen1Sources(meta)) > 1 {
 		if err := checkGen1Source(meta); err != nil {
@@ -105,7 +129,6 @@ func (m *Mock) PrepareGen1Update(
 		}
 	}
 
-	mask := newUpdateMask(paths)
 	if mask.explicit() {
 		if err := m.maskGen1Patch(ctx, name, cfg, meta, mask); err != nil {
 			return err
@@ -118,24 +141,12 @@ func (m *Mock) PrepareGen1Update(
 		}
 	}
 
-	if err := checkGen1Config(cfg); err != nil {
-		return err
-	}
+	return checkGen1Config(cfg)
+}
 
-	patch := meta.Clone()
-
-	merged, err := m.mergedGen1(ctx, name, &patch, mask)
-	if err != nil {
-		return err
-	}
-
-	// A patch of the source leaves the function with exactly one.
-	if mask.covers(fieldSourceArchive) && mask.explicit() || mask.covers(fieldSourceUpload) && mask.explicit() ||
-		mask.covers(fieldSourceRepository) && mask.explicit() {
-		return checkGen1Source(&merged)
-	}
-
-	return nil
+// coversSource reports whether the mask covers one of the v1 source fields.
+func (u updateMask) coversSource() bool {
+	return u.covers(fieldSourceArchive) || u.covers(fieldSourceUpload) || u.covers(fieldSourceRepository)
 }
 
 // maskGen1Patch reduces a v1 patch to what its mask names. A field outside the

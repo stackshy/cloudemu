@@ -148,6 +148,7 @@ func applyPath(dst, src map[string]any, path string) {
 	value := objectAt(src, parent, false)[leaf]
 	if value == nil {
 		delete(objectAt(dst, parent, false), leaf)
+
 		return
 	}
 

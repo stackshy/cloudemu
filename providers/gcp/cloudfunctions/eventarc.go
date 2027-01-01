@@ -286,19 +286,19 @@ func gen1StorageTriggerMatches(et *driver.Gen1EventTrigger, bucket, eventType st
 
 	parts := strings.Split(et.Resource, "/")
 
-	return len(parts) == resourceParts && parts[0] == "projects" && parts[2] == "buckets" && parts[3] == bucket
+	return len(parts) == resourceParts && parts[0] == projectsSegment && parts[2] == "buckets" && parts[3] == bucket
 }
 
 func gen1StorageEventType(gen2EventType string) (string, bool) {
 	switch gen2EventType {
 	case "google.cloud.storage.object.v1.finalized":
-		return "google.storage.object.finalize", true
+		return eventObjectFinalize, true
 	case "google.cloud.storage.object.v1.deleted":
-		return "google.storage.object.delete", true
+		return eventObjectDelete, true
 	case "google.cloud.storage.object.v1.archived":
-		return "google.storage.object.archive", true
+		return eventObjectArchive, true
 	case "google.cloud.storage.object.v1.metadataUpdated":
-		return "google.storage.object.metadataUpdate", true
+		return eventObjectMetadataUpdate, true
 	default:
 		return "", false
 	}

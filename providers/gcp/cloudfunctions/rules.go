@@ -173,14 +173,25 @@ func validateGen1EventPattern(eventType, resource string) error {
 	return nil
 }
 
+// projectsSegment starts a resource name.
+const projectsSegment = "projects"
+
+// The Cloud Storage event types of a 1st gen trigger.
+const (
+	eventObjectFinalize       = "google.storage.object.finalize"
+	eventObjectDelete         = "google.storage.object.delete"
+	eventObjectArchive        = "google.storage.object.archive"
+	eventObjectMetadataUpdate = "google.storage.object.metadataUpdate"
+)
+
 func gen1ResourcePattern(eventType string) (pattern *regexp.Regexp, format string, ok bool) {
 	switch eventType {
 	case "google.pubsub.topic.publish", "providers/cloud.pubsub/eventTypes/topic.publish":
 		return pubsubTopicPattern, gen1TopicFormat, true
-	case "google.storage.object.finalize",
-		"google.storage.object.delete",
-		"google.storage.object.archive",
-		"google.storage.object.metadataUpdate",
+	case eventObjectFinalize,
+		eventObjectDelete,
+		eventObjectArchive,
+		eventObjectMetadataUpdate,
 		"providers/cloud.storage/eventTypes/object.change":
 		return storageBucketPattern, gen1BucketFormat, true
 	case "providers/cloud.firestore/eventTypes/document.write",

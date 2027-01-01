@@ -46,10 +46,12 @@ func parseDefaultServiceAccountPath(path string) (project, location string, ok b
 	return parts[0], parts[2], true
 }
 
-// Routes declares the one method of Cloud Build that is served.
+// Routes declares the one method of Cloud Build that is served. It is part of
+// the Cloud Functions deploy, so it counts as that API: Cloud Build itself is
+// not served.
 func (*BuildAccountHandler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, []server.Route{{
-		Service: "cloudbuild",
+		Service: serviceLabel,
 		Match:   server.Match{Template: "/v1/projects/{project}/locations/{location}/" + defaultServiceAcctSeg},
 	}})
 }
