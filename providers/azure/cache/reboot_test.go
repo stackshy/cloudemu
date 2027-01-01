@@ -50,7 +50,32 @@ func TestForceRebootCache(t *testing.T) {
 		t.Fatalf("reboot all: %v", err)
 	}
 
-	if _, err = m.Get(ctx, "c1", "k"); !errors.IsNotFound(err) {
-		t.Fatalf("a reboot of every node loses the data: got %v", err)
+	if _, err = m.Get(ctx, "c1", "k"); err != nil {
+		t.Fatalf("a reboot is no flush: %v", err)
+	}
+}
+
+// A Basic cache has one node, so only its reboot loses the data.
+func TestForceRebootBasicCache(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "b1", SKUName: "Basic", Scope: at}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for rebootType, kept := range map[string]bool{"SecondaryNode": true, "PrimaryNode": false, "AllNodes": false} {
+		if err := m.Set(ctx, "b1", "k", []byte("v"), 0); err != nil {
+			t.Fatalf("set: %v", err)
+		}
+
+		if err := m.ForceRebootCache(ctx, "b1", at, rebootType, nil); err != nil {
+			t.Fatalf("%s: %v", rebootType, err)
+		}
+
+		if _, err := m.Get(ctx, "b1", "k"); (err == nil) != kept {
+			t.Errorf("%s: data kept is %v, want %v (%v)", rebootType, err == nil, kept, err)
+		}
 	}
 }
