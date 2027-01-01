@@ -23,7 +23,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `applicationgateway`: Azure [AppGateway](./azure/appgateway.md) (6 operations)
 - `apprunner`: AWS [AppRunner](./aws/apprunner.md) (27 operations)
 - `appsync`: AWS [AppSync](./aws/appsync.md) (49 operations)
-- `aps`: AWS [APS](./aws/aps.md) (21 operations)
+- `aps`: AWS [APS](./aws/aps.md) (44 operations)
 - `armdeployments`: Azure [ARMDeployments](./azure/armdeployments.md) (7 operations)
 - `aro`: Azure [ARO](./azure/aro.md) (8 operations)
 - `athena`: AWS [Athena](./aws/athena.md) (38 operations)

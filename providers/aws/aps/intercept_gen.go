@@ -41,6 +41,21 @@ func (a *API) CreateAlertManagerDefinition(ctx context.Context, workspaceID stri
 		})
 }
 
+func (a *API) CreateAnomalyDetector(ctx context.Context, in *driver.CreateAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateAnomalyDetector(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "CreateAnomalyDetector", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.AnomalyDetector, error) {
+			return a.Mock.CreateAnomalyDetector(ctx, in)
+		})
+}
+
 func (a *API) CreateLoggingConfiguration(ctx context.Context, workspaceID string, logGroupArn string) (*driver.LoggingConfiguration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -53,6 +68,21 @@ func (a *API) CreateLoggingConfiguration(ctx context.Context, workspaceID string
 		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "logGroupArn": logGroupArn} },
 		func(ctx context.Context) (*driver.LoggingConfiguration, error) {
 			return a.Mock.CreateLoggingConfiguration(ctx, workspaceID, logGroupArn)
+		})
+}
+
+func (a *API) CreateQueryLoggingConfiguration(ctx context.Context, in *driver.QueryLoggingConfigurationInput) (*driver.QueryLoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateQueryLoggingConfiguration(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "CreateQueryLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.QueryLoggingConfiguration, error) {
+			return a.Mock.CreateQueryLoggingConfiguration(ctx, in)
 		})
 }
 
@@ -69,6 +99,19 @@ func (a *API) CreateRuleGroupsNamespace(ctx context.Context, in *driver.RuleGrou
 		func(ctx context.Context) (*driver.RuleGroupsNamespace, error) {
 			return a.Mock.CreateRuleGroupsNamespace(ctx, in)
 		})
+}
+
+func (a *API) CreateScraper(ctx context.Context, in *driver.CreateScraperInput) (*driver.Scraper, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateScraper(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "CreateScraper", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Scraper, error) { return a.Mock.CreateScraper(ctx, in) })
 }
 
 func (a *API) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceInput) (*driver.Workspace, error) {
@@ -97,6 +140,19 @@ func (a *API) DeleteAlertManagerDefinition(ctx context.Context, workspaceID stri
 		func(ctx context.Context) error { return a.Mock.DeleteAlertManagerDefinition(ctx, workspaceID) })
 }
 
+func (a *API) DeleteAnomalyDetector(ctx context.Context, workspaceID string, detectorID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteAnomalyDetector(ctx, workspaceID, detectorID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DeleteAnomalyDetector", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "detectorID": detectorID} },
+		func(ctx context.Context) error { return a.Mock.DeleteAnomalyDetector(ctx, workspaceID, detectorID) })
+}
+
 func (a *API) DeleteLoggingConfiguration(ctx context.Context, workspaceID string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -110,6 +166,32 @@ func (a *API) DeleteLoggingConfiguration(ctx context.Context, workspaceID string
 		func(ctx context.Context) error { return a.Mock.DeleteLoggingConfiguration(ctx, workspaceID) })
 }
 
+func (a *API) DeleteQueryLoggingConfiguration(ctx context.Context, workspaceID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteQueryLoggingConfiguration(ctx, workspaceID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DeleteQueryLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID} },
+		func(ctx context.Context) error { return a.Mock.DeleteQueryLoggingConfiguration(ctx, workspaceID) })
+}
+
+func (a *API) DeleteResourcePolicy(ctx context.Context, workspaceID string, revisionID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteResourcePolicy(ctx, workspaceID, revisionID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DeleteResourcePolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "revisionID": revisionID} },
+		func(ctx context.Context) error { return a.Mock.DeleteResourcePolicy(ctx, workspaceID, revisionID) })
+}
+
 func (a *API) DeleteRuleGroupsNamespace(ctx context.Context, workspaceID string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -121,6 +203,32 @@ func (a *API) DeleteRuleGroupsNamespace(ctx context.Context, workspaceID string,
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DeleteRuleGroupsNamespace", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteRuleGroupsNamespace(ctx, workspaceID, name) })
+}
+
+func (a *API) DeleteScraper(ctx context.Context, scraperID string) (*driver.Scraper, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteScraper(ctx, scraperID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DeleteScraper", CanFail: true},
+		func() map[string]any { return map[string]any{"scraperID": scraperID} },
+		func(ctx context.Context) (*driver.Scraper, error) { return a.Mock.DeleteScraper(ctx, scraperID) })
+}
+
+func (a *API) DeleteScraperLoggingConfiguration(ctx context.Context, scraperID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteScraperLoggingConfiguration(ctx, scraperID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DeleteScraperLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"scraperID": scraperID} },
+		func(ctx context.Context) error { return a.Mock.DeleteScraperLoggingConfiguration(ctx, scraperID) })
 }
 
 func (a *API) DeleteWorkspace(ctx context.Context, workspaceID string) error {
@@ -151,6 +259,21 @@ func (a *API) DescribeAlertManagerDefinition(ctx context.Context, workspaceID st
 		})
 }
 
+func (a *API) DescribeAnomalyDetector(ctx context.Context, workspaceID string, detectorID string) (*driver.AnomalyDetector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeAnomalyDetector(ctx, workspaceID, detectorID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DescribeAnomalyDetector", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "detectorID": detectorID} },
+		func(ctx context.Context) (*driver.AnomalyDetector, error) {
+			return a.Mock.DescribeAnomalyDetector(ctx, workspaceID, detectorID)
+		})
+}
+
 func (a *API) DescribeLoggingConfiguration(ctx context.Context, workspaceID string) (*driver.LoggingConfiguration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -163,6 +286,36 @@ func (a *API) DescribeLoggingConfiguration(ctx context.Context, workspaceID stri
 		func() map[string]any { return map[string]any{"workspaceID": workspaceID} },
 		func(ctx context.Context) (*driver.LoggingConfiguration, error) {
 			return a.Mock.DescribeLoggingConfiguration(ctx, workspaceID)
+		})
+}
+
+func (a *API) DescribeQueryLoggingConfiguration(ctx context.Context, workspaceID string) (*driver.QueryLoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeQueryLoggingConfiguration(ctx, workspaceID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DescribeQueryLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID} },
+		func(ctx context.Context) (*driver.QueryLoggingConfiguration, error) {
+			return a.Mock.DescribeQueryLoggingConfiguration(ctx, workspaceID)
+		})
+}
+
+func (a *API) DescribeResourcePolicy(ctx context.Context, workspaceID string) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeResourcePolicy(ctx, workspaceID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DescribeResourcePolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID} },
+		func(ctx context.Context) (*driver.ResourcePolicy, error) {
+			return a.Mock.DescribeResourcePolicy(ctx, workspaceID)
 		})
 }
 
@@ -181,6 +334,34 @@ func (a *API) DescribeRuleGroupsNamespace(ctx context.Context, workspaceID strin
 		})
 }
 
+func (a *API) DescribeScraper(ctx context.Context, scraperID string) (*driver.Scraper, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeScraper(ctx, scraperID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DescribeScraper", CanFail: true},
+		func() map[string]any { return map[string]any{"scraperID": scraperID} },
+		func(ctx context.Context) (*driver.Scraper, error) { return a.Mock.DescribeScraper(ctx, scraperID) })
+}
+
+func (a *API) DescribeScraperLoggingConfiguration(ctx context.Context, scraperID string) (*driver.ScraperLoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeScraperLoggingConfiguration(ctx, scraperID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DescribeScraperLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"scraperID": scraperID} },
+		func(ctx context.Context) (*driver.ScraperLoggingConfiguration, error) {
+			return a.Mock.DescribeScraperLoggingConfiguration(ctx, scraperID)
+		})
+}
+
 func (a *API) DescribeWorkspace(ctx context.Context, workspaceID string) (*driver.Workspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -196,6 +377,49 @@ func (a *API) DescribeWorkspace(ctx context.Context, workspaceID string) (*drive
 		})
 }
 
+func (a *API) DescribeWorkspaceConfiguration(ctx context.Context, workspaceID string) (*driver.WorkspaceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeWorkspaceConfiguration(ctx, workspaceID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "DescribeWorkspaceConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID} },
+		func(ctx context.Context) (*driver.WorkspaceConfiguration, error) {
+			return a.Mock.DescribeWorkspaceConfiguration(ctx, workspaceID)
+		})
+}
+
+func (a *API) GetDefaultScraperConfiguration(ctx context.Context) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDefaultScraperConfiguration(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "GetDefaultScraperConfiguration", CanFail: true},
+		nil,
+		func(ctx context.Context) (string, error) { return a.Mock.GetDefaultScraperConfiguration(ctx) })
+}
+
+func (a *API) ListAnomalyDetectors(ctx context.Context, workspaceID string, alias string, page driver.Page) ([]driver.AnomalyDetector, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAnomalyDetectors(ctx, workspaceID, alias, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "ListAnomalyDetectors", CanFail: true},
+		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "alias": alias, "page": page} },
+		func(ctx context.Context) ([]driver.AnomalyDetector, string, error) {
+			return a.Mock.ListAnomalyDetectors(ctx, workspaceID, alias, page)
+		})
+}
+
 func (a *API) ListRuleGroupsNamespaces(ctx context.Context, workspaceID string, name string, page driver.Page) ([]driver.RuleGroupsNamespace, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -208,6 +432,21 @@ func (a *API) ListRuleGroupsNamespaces(ctx context.Context, workspaceID string, 
 		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "name": name, "page": page} },
 		func(ctx context.Context) ([]driver.RuleGroupsNamespace, string, error) {
 			return a.Mock.ListRuleGroupsNamespaces(ctx, workspaceID, name, page)
+		})
+}
+
+func (a *API) ListScrapers(ctx context.Context, filters map[string][]string, page driver.Page) ([]driver.Scraper, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListScrapers(ctx, filters, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "ListScrapers", CanFail: true},
+		func() map[string]any { return map[string]any{"filters": filters, "page": page} },
+		func(ctx context.Context) ([]driver.Scraper, string, error) {
+			return a.Mock.ListScrapers(ctx, filters, page)
 		})
 }
 
@@ -254,6 +493,32 @@ func (a *API) PutAlertManagerDefinition(ctx context.Context, workspaceID string,
 		func(ctx context.Context) (*driver.AlertManagerDefinition, error) {
 			return a.Mock.PutAlertManagerDefinition(ctx, workspaceID, data)
 		})
+}
+
+func (a *API) PutAnomalyDetector(ctx context.Context, in *driver.PutAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutAnomalyDetector(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "PutAnomalyDetector", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.AnomalyDetector, error) { return a.Mock.PutAnomalyDetector(ctx, in) })
+}
+
+func (a *API) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePolicyInput) (*driver.ResourcePolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutResourcePolicy(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "PutResourcePolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.ResourcePolicy, error) { return a.Mock.PutResourcePolicy(ctx, in) })
 }
 
 func (a *API) PutRuleGroupsNamespace(ctx context.Context, in *driver.RuleGroupsNamespaceInput) (*driver.RuleGroupsNamespace, error) {
@@ -312,6 +577,49 @@ func (a *API) UpdateLoggingConfiguration(ctx context.Context, workspaceID string
 		})
 }
 
+func (a *API) UpdateQueryLoggingConfiguration(ctx context.Context, in *driver.QueryLoggingConfigurationInput) (*driver.QueryLoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateQueryLoggingConfiguration(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "UpdateQueryLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.QueryLoggingConfiguration, error) {
+			return a.Mock.UpdateQueryLoggingConfiguration(ctx, in)
+		})
+}
+
+func (a *API) UpdateScraper(ctx context.Context, in *driver.UpdateScraperInput) (*driver.Scraper, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateScraper(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "UpdateScraper", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Scraper, error) { return a.Mock.UpdateScraper(ctx, in) })
+}
+
+func (a *API) UpdateScraperLoggingConfiguration(ctx context.Context, in *driver.UpdateScraperLoggingConfigurationInput) (*driver.ScraperLoggingConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateScraperLoggingConfiguration(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "UpdateScraperLoggingConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.ScraperLoggingConfiguration, error) {
+			return a.Mock.UpdateScraperLoggingConfiguration(ctx, in)
+		})
+}
+
 func (a *API) UpdateWorkspaceAlias(ctx context.Context, workspaceID string, alias string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -323,4 +631,19 @@ func (a *API) UpdateWorkspaceAlias(ctx context.Context, workspaceID string, alia
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "UpdateWorkspaceAlias", CanFail: true},
 		func() map[string]any { return map[string]any{"workspaceID": workspaceID, "alias": alias} },
 		func(ctx context.Context) error { return a.Mock.UpdateWorkspaceAlias(ctx, workspaceID, alias) })
+}
+
+func (a *API) UpdateWorkspaceConfiguration(ctx context.Context, in *driver.UpdateWorkspaceConfigurationInput) (*driver.WorkspaceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateWorkspaceConfiguration(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aps", Native: a.native, Operation: "UpdateWorkspaceConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.WorkspaceConfiguration, error) {
+			return a.Mock.UpdateWorkspaceConfiguration(ctx, in)
+		})
 }

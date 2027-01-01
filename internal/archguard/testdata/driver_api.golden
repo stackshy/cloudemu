@@ -438,26 +438,49 @@ services/appsync/driver.SchemaAndResolvers.StartSchemaCreation(context.Context, 
 services/appsync/driver.SchemaAndResolvers.UpdateResolver(context.Context, *ResolverInput) (*Resolver, error)
 services/appsync/driver.SchemaAndResolvers.UpdateType(context.Context, *TypeInput) (*Type, error)
 services/aps/driver.APS.CreateAlertManagerDefinition(context.Context, string, string) (*AlertManagerDefinition, error)
+services/aps/driver.APS.CreateAnomalyDetector(context.Context, *CreateAnomalyDetectorInput) (*AnomalyDetector, error)
 services/aps/driver.APS.CreateLoggingConfiguration(context.Context, string, string) (*LoggingConfiguration, error)
+services/aps/driver.APS.CreateQueryLoggingConfiguration(context.Context, *QueryLoggingConfigurationInput) (*QueryLoggingConfiguration, error)
 services/aps/driver.APS.CreateRuleGroupsNamespace(context.Context, *RuleGroupsNamespaceInput) (*RuleGroupsNamespace, error)
+services/aps/driver.APS.CreateScraper(context.Context, *CreateScraperInput) (*Scraper, error)
 services/aps/driver.APS.CreateWorkspace(context.Context, *CreateWorkspaceInput) (*Workspace, error)
 services/aps/driver.APS.DeleteAlertManagerDefinition(context.Context, string) error
+services/aps/driver.APS.DeleteAnomalyDetector(context.Context, string, string) error
 services/aps/driver.APS.DeleteLoggingConfiguration(context.Context, string) error
+services/aps/driver.APS.DeleteQueryLoggingConfiguration(context.Context, string) error
+services/aps/driver.APS.DeleteResourcePolicy(context.Context, string, string) error
 services/aps/driver.APS.DeleteRuleGroupsNamespace(context.Context, string, string) error
+services/aps/driver.APS.DeleteScraper(context.Context, string) (*Scraper, error)
+services/aps/driver.APS.DeleteScraperLoggingConfiguration(context.Context, string) error
 services/aps/driver.APS.DeleteWorkspace(context.Context, string) error
 services/aps/driver.APS.DescribeAlertManagerDefinition(context.Context, string) (*AlertManagerDefinition, error)
+services/aps/driver.APS.DescribeAnomalyDetector(context.Context, string, string) (*AnomalyDetector, error)
 services/aps/driver.APS.DescribeLoggingConfiguration(context.Context, string) (*LoggingConfiguration, error)
+services/aps/driver.APS.DescribeQueryLoggingConfiguration(context.Context, string) (*QueryLoggingConfiguration, error)
+services/aps/driver.APS.DescribeResourcePolicy(context.Context, string) (*ResourcePolicy, error)
 services/aps/driver.APS.DescribeRuleGroupsNamespace(context.Context, string, string) (*RuleGroupsNamespace, error)
+services/aps/driver.APS.DescribeScraper(context.Context, string) (*Scraper, error)
+services/aps/driver.APS.DescribeScraperLoggingConfiguration(context.Context, string) (*ScraperLoggingConfiguration, error)
 services/aps/driver.APS.DescribeWorkspace(context.Context, string) (*Workspace, error)
+services/aps/driver.APS.DescribeWorkspaceConfiguration(context.Context, string) (*WorkspaceConfiguration, error)
+services/aps/driver.APS.GetDefaultScraperConfiguration(context.Context) (string, error)
+services/aps/driver.APS.ListAnomalyDetectors(context.Context, string, string, Page) ([]AnomalyDetector, string, error)
 services/aps/driver.APS.ListRuleGroupsNamespaces(context.Context, string, string, Page) ([]RuleGroupsNamespace, string, error)
+services/aps/driver.APS.ListScrapers(context.Context, map[string][]string, Page) ([]Scraper, string, error)
 services/aps/driver.APS.ListTagsForResource(context.Context, string) (map[string]string, error)
 services/aps/driver.APS.ListWorkspaces(context.Context, string, Page) ([]Workspace, string, error)
 services/aps/driver.APS.PutAlertManagerDefinition(context.Context, string, string) (*AlertManagerDefinition, error)
+services/aps/driver.APS.PutAnomalyDetector(context.Context, *PutAnomalyDetectorInput) (*AnomalyDetector, error)
+services/aps/driver.APS.PutResourcePolicy(context.Context, *PutResourcePolicyInput) (*ResourcePolicy, error)
 services/aps/driver.APS.PutRuleGroupsNamespace(context.Context, *RuleGroupsNamespaceInput) (*RuleGroupsNamespace, error)
 services/aps/driver.APS.TagResource(context.Context, string, map[string]string) error
 services/aps/driver.APS.UntagResource(context.Context, string, []string) error
 services/aps/driver.APS.UpdateLoggingConfiguration(context.Context, string, string) (*LoggingConfiguration, error)
+services/aps/driver.APS.UpdateQueryLoggingConfiguration(context.Context, *QueryLoggingConfigurationInput) (*QueryLoggingConfiguration, error)
+services/aps/driver.APS.UpdateScraper(context.Context, *UpdateScraperInput) (*Scraper, error)
+services/aps/driver.APS.UpdateScraperLoggingConfiguration(context.Context, *UpdateScraperLoggingConfigurationInput) (*ScraperLoggingConfiguration, error)
 services/aps/driver.APS.UpdateWorkspaceAlias(context.Context, string, string) error
+services/aps/driver.APS.UpdateWorkspaceConfiguration(context.Context, *UpdateWorkspaceConfigurationInput) (*WorkspaceConfiguration, error)
 services/armdeployments/driver.Deployments.CancelDeployment(context.Context, string, string, string) error
 services/armdeployments/driver.Deployments.CreateOrUpdateDeployment(context.Context, *Deployment) (bool, error)
 services/armdeployments/driver.Deployments.DeleteDeployment(context.Context, string, string, string) (bool, error)
