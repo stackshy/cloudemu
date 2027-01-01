@@ -396,8 +396,8 @@ func (h *Handler) patched(
 	}
 
 	if ebdriver.EventarcMaskTouches(mask, "destination") {
-		if err := h.validateDestination(ctx, project, next.Destination); err != nil {
-			return nil, err
+		if destErr := h.validateDestination(ctx, project, next.Destination); destErr != nil {
+			return nil, destErr
 		}
 	}
 

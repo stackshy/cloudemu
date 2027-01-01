@@ -360,13 +360,13 @@ func taskSettingsToV1(ann map[string]string, s *driver.TaskSettings, cs []driver
 	setJSON(ann, annBaseImages, baseImages)
 }
 
-func setJSON[V any](ann map[string]string, key string, m map[string]V) {
+func setJSON[V any](ann map[string]string, annKey string, m map[string]V) {
 	if len(m) == 0 {
 		return
 	}
 
 	if b, err := json.Marshal(m); err == nil {
-		ann[key] = string(b)
+		ann[annKey] = string(b)
 	}
 }
 

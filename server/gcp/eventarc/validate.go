@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	wfdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
@@ -19,10 +18,9 @@ type FunctionResolver interface {
 }
 
 // CloudRunResolver is the Cloud Run analog of FunctionResolver.
-// crdriver.CloudRun satisfies this via GetService.
+// crdriver.CloudRun satisfies this via GetTriggerService.
 type CloudRunResolver interface {
-	GetService(ctx context.Context, name string) (*crdriver.Service, error)
-	OwnsService(project, location, id string) bool
+	GetTriggerService(ctx context.Context, project, region, service string) (*crdriver.Service, error)
 }
 
 // WorkflowResolver checks whether a Workflows destination exists.
@@ -32,8 +30,8 @@ type WorkflowResolver interface {
 }
 
 // validateDestination checks that dest of a trigger in project names an
-// existing Cloud Run service, Cloud Function or workflow, as Eventarc does when a trigger is created or
-// updated. A resolver left unwired (a standalone package server without the
+// existing Cloud Run service, Cloud Function or workflow, as Eventarc does when
+// a trigger is created or updated. A resolver left unwired (a standalone package server without the
 // peer service) skips its half of the check.
 func (h *Handler) validateDestination(ctx context.Context, project string, dest *destinationJSON) error {
 	switch {
@@ -52,11 +50,8 @@ func (h *Handler) validateDestination(ctx context.Context, project string, dest 
 			return nil
 		}
 
-		region, service := dest.CloudRun.Region, dest.CloudRun.Service
-
-		// A service made without a region answers a trigger of any region.
-		_, err := h.cloudRun.GetService(ctx, eaprov.CloudRunServiceName(project, region, service))
-		if err != nil && !h.cloudRun.OwnsService(project, region, service) {
+		_, err := h.cloudRun.GetTriggerService(ctx, project, dest.CloudRun.Region, dest.CloudRun.Service)
+		if err != nil {
 			return cerrors.Newf(cerrors.NotFound, "destination cloud run service %q not found", dest.CloudRun.Service)
 		}
 	case dest.Workflow != "":

@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the interface `driver.CloudRun` of the `cloudrun` service. See also [all GCP services](./README.md).
 
-## Operations (37)
+## Operations (38)
 
 - `CancelExecution`: CancelExecution cancels the tasks of the named execution that have not
 - `CancelExecutionWithOptions`: CancelExecutionWithOptions is CancelExecution with an etag precondition
@@ -24,6 +24,7 @@ This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the inter
 - `GetRevision`: GetRevision returns a revision by name (bare revision id or a fully
 - `GetService`: GetService returns a service by name (bare service id or a fully
 - `GetTask`: GetTask returns a task by name (bare task id {execution}-{index} or a
+- `GetTriggerService`: GetTriggerService returns the service an Eventarc destination of project
 - `Invoke`: Invoke executes the named service (bare id or fully qualified name)
 - `JobNameInScope`
 - `ListExecutions`: ListExecutions returns every stored execution of the named job.

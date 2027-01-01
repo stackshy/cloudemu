@@ -309,6 +309,21 @@ func (a *API) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 		func(ctx context.Context) (*driver.Task, error) { return a.Mock.GetTask(ctx, name) })
 }
 
+func (a *API) GetTriggerService(ctx context.Context, project string, region string, service string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTriggerService(ctx, project, region, service)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "GetService", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "region": region, "service": service} },
+		func(ctx context.Context) (*driver.Service, error) {
+			return a.Mock.GetTriggerService(ctx, project, region, service)
+		})
+}
+
 func (a *API) Invoke(ctx context.Context, name string, req driver.InvokeRequest) (*driver.InvokeResponse, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -181,7 +181,7 @@ func knStatus() map[string]any {
 // knListVisible converts the stored resources this endpoint serves and writes
 // them as a v1 list.
 func knListVisible[D, W any](w http.ResponseWriter, r *http.Request, k *knRequest, apiVersion, kind string,
-	list func() ([]D, error), scope func(*D) (project, location string), conv func(*D) W, meta func(*W) *knMeta,
+	list func() ([]D, error), scopeOf func(*D) (project, location string), conv func(*D) W, meta func(*W) *knMeta,
 ) {
 	items, err := list()
 	if err != nil {
@@ -192,7 +192,7 @@ func knListVisible[D, W any](w http.ResponseWriter, r *http.Request, k *knReques
 	out := make([]W, 0, len(items))
 
 	for i := range items {
-		if k.visible(scope(&items[i])) {
+		if k.visible(scopeOf(&items[i])) {
 			out = append(out, conv(&items[i]))
 		}
 	}

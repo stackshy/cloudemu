@@ -180,6 +180,9 @@ type CloudRun interface {
 	// and job those report.
 	ServiceNameInScope(project, location, id string) (string, bool)
 	JobNameInScope(project, location, id string) (string, bool)
+	// GetTriggerService returns the service an Eventarc destination of project
+	// names, by id and region or by full name.
+	GetTriggerService(ctx context.Context, project, region, service string) (*Service, error)
 }
 
 // OperationService is the Service of a Cloud Run operation record.

@@ -6105,6 +6105,10 @@
         "doc": "GetTask returns a task by name (bare task id {execution}-{index} or a"
       },
       {
+        "name": "GetTriggerService",
+        "doc": "GetTriggerService returns the service an Eventarc destination of project"
+      },
+      {
         "name": "Invoke",
         "doc": "Invoke executes the named service (bare id or fully qualified name)"
       },

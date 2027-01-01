@@ -33,6 +33,7 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 
 	m.mu.Lock()
 	svc, key, ok := find(ctx, m, m.services, name)
+
 	if ref := parseRef(name, "", ""); !ok && ref.location != "" {
 		// A trigger names a region; a service made without one answers in all.
 		if svc = m.serviceInScope(ref.project, ref.location, ref.id); svc != nil {
