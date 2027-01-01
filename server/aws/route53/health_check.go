@@ -152,9 +152,6 @@ func (h *Handler) getHealthCheck(w http.ResponseWriter, r *http.Request, id stri
 	wire.WriteXML(w, http.StatusOK, getHealthCheckResponse{Xmlns: xmlns, HealthCheck: toHealthCheckXML(info)})
 }
 
-// listHealthChecks answers ListHealthChecks. Health checks are returned in a
-// stable id order and paginated Route 53 Marker-style: maxitems bounds the page
-// and NextMarker (echoed back as the next marker) resumes at the following id.
 // getHealthCheckCount answers GetHealthCheckCount with the number of health
 // checks in the account.
 func (h *Handler) getHealthCheckCount(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +167,9 @@ func (h *Handler) getHealthCheckCount(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// listHealthChecks answers ListHealthChecks. Health checks are returned in a
+// stable id order and paginated Route 53 Marker-style: maxitems bounds the page
+// and NextMarker (echoed back as the next marker) resumes at the following id.
 func (h *Handler) listHealthChecks(w http.ResponseWriter, r *http.Request) {
 	infos, err := h.dns.ListHealthChecks(r.Context())
 	if err != nil {
