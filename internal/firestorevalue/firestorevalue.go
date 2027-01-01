@@ -32,6 +32,30 @@ const (
 	KeyUpdateTime = "\x00updateTime"
 )
 
+// pathSep separates the project, database, and collection components of a
+// driver table key. NUL cannot appear in any of them, so it cannot collide
+// with real path content.
+const pathSep = "\x00"
+
+// ProjectPrefix is the prefix shared by every database and collection key of a
+// project.
+func ProjectPrefix(project string) string { return project + pathSep }
+
+// DatabaseKey identifies a project's database in provider metadata.
+func DatabaseKey(project, database string) string {
+	return project + pathSep + database
+}
+
+// NamespacePrefix is the prefix scoping collections to one project database.
+func NamespacePrefix(project, database string) string {
+	return project + pathSep + database + pathSep
+}
+
+// CollectionKey is the namespaced driver table key of a Firestore collection.
+func CollectionKey(project, database, collection string) string {
+	return NamespacePrefix(project, database) + collection
+}
+
 // MaxResourceIDBytes is the longest collection or document ID accepted by
 // Firestore.
 const MaxResourceIDBytes = 1500

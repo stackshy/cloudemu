@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -17,7 +18,7 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 
 	containers.DeleteProjectKeys(in.Project, m.admin.databases, m.admin.indexes, m.admin.fields)
 
-	prefix := in.Project + tableSep
+	prefix := firestorevalue.ProjectPrefix(in.Project)
 
 	maps.DeleteFunc(m.collections, func(key string, _ *collectionData) bool { return strings.HasPrefix(key, prefix) })
 	maps.DeleteFunc(m.databases, func(key string, _ bool) bool { return strings.HasPrefix(key, prefix) })

@@ -76,7 +76,9 @@ func TestGCPSeedDatabaseUsesFirestoreNamespaceAndDocumentID(t *testing.T) {
 		t.Fatalf("seed.Apply: %v", err)
 	}
 
-	collection := seedFirestoreProject + "\x00(default)\x00users"
+	collection := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "users",
+	)
 	tables, err := cloud.Firestore.Mock.ListTables(ctx)
 	if err != nil || len(tables) != 1 || tables[0] != collection {
 		t.Fatalf("collections = %q, err %v; want [%q]", tables, err, collection)
@@ -94,10 +96,15 @@ func TestGCPSeedDatabaseUsesFirestoreNamespaceAndDocumentID(t *testing.T) {
 	}
 }
 
-func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
+func TestGCPSeedDatabaseWritesItemsAndContinuesWhenCollectionAlreadyExists(t *testing.T) {
 	ctx := t.Context()
 	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
-	collection := seedFirestoreProject + "\x00(default)\x00users"
+	collection := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "users",
+	)
+	posts := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "posts",
+	)
 
 	if err := cloud.Firestore.Mock.CreateTable(ctx, dbdriver.TableConfig{
 		Name: collection, PartitionKey: firestorevalue.KeyID,
@@ -109,6 +116,10 @@ func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
 		Name:         "users",
 		PartitionKey: "id",
 		Items:        []map[string]any{{"id": "u2", "name": "Grace"}},
+	}, {
+		Name:         "posts",
+		PartitionKey: "id",
+		Items:        []map[string]any{{"id": "p1", "title": "Hello"}},
 	}}}
 	target := seed.Target{Database: newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)}
 
@@ -120,18 +131,23 @@ func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
 	if err != nil || item["name"] != "Grace" {
 		t.Fatalf("GetItem after duplicate create = %#v, err %v", item, err)
 	}
+
+	post, err := cloud.Firestore.Mock.GetItem(ctx, posts, map[string]any{firestorevalue.KeyID: "p1"})
+	if err != nil || post["title"] != "Hello" {
+		t.Fatalf("GetItem from following table = %#v, err %v", post, err)
+	}
 }
 
 func TestGCPSeedDatabasePreservesExistingCreateTime(t *testing.T) {
 	ctx := t.Context()
 	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
 	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
-	collection := seedFirestoreProject + "\x00(default)\x00users"
+	collection := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "users",
+	)
 
-	if err := database.CreateTable(ctx, dbdriver.TableConfig{
-		Name: "users", PartitionKey: "id",
-	}); err != nil {
-		t.Fatalf("CreateTable: %v", err)
+	if err := database.SeedTable(ctx, seed.Table{Name: "users", PartitionKey: "id"}, false); err != nil {
+		t.Fatalf("SeedTable: %v", err)
 	}
 
 	created := time.Date(2020, time.January, 2, 3, 4, 5, 0, time.UTC)
@@ -192,7 +208,9 @@ func TestGCPSeedDatabaseUsesProviderClockAndCommitOrder(t *testing.T) {
 		t.Fatalf("seed.Apply: %v", err)
 	}
 
-	collection := seedFirestoreProject + "\x00(default)\x00users"
+	collection := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "users",
+	)
 	key := map[string]any{firestorevalue.KeyID: "u1"}
 	seeded, err := cloud.Firestore.Mock.GetItem(ctx, collection, key)
 	if err != nil {
@@ -265,15 +283,16 @@ func TestGCPSeedDatabaseRejectsInvalidDocumentIDs(t *testing.T) {
 			if err == nil {
 				t.Fatal("seed.Apply succeeded, want invalid document ID rejection")
 			}
-			if tc.id == "" {
-				if !strings.Contains(err.Error(), "empty partition key") {
-					t.Fatalf("seed.Apply error = %v, want empty partition key rejection", err)
-				}
-			} else if !cerrors.IsInvalidArgument(err) {
+			if !cerrors.IsInvalidArgument(err) {
 				t.Fatalf("seed.Apply error = %v, want InvalidArgument", err)
 			}
+			if tc.id == "" && !strings.Contains(err.Error(), "empty partition key") {
+				t.Fatalf("seed.Apply error = %v, want empty partition key rejection", err)
+			}
 
-			collection := seedFirestoreProject + "\x00(default)\x00users"
+			collection := firestorevalue.CollectionKey(
+				seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "users",
+			)
 			if _, getErr := cloud.Firestore.Mock.GetItem(ctx, collection,
 				map[string]any{firestorevalue.KeyID: tc.id}); !cerrors.IsNotFound(getErr) {
 				t.Fatalf("GetItem error = %v, want NotFound so the invalid ID was not stored", getErr)
@@ -282,51 +301,242 @@ func TestGCPSeedDatabaseRejectsInvalidDocumentIDs(t *testing.T) {
 	}
 }
 
-func TestGCPSeedDatabaseRejectedCreateKeepsPartitionKey(t *testing.T) {
+func TestGCPSeedDatabaseDuplicateCollectionWithoutIgnoreDoesNotWriteItems(t *testing.T) {
 	ctx := t.Context()
 	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
 	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+	collection := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "users",
+	)
 
-	if err := database.CreateTable(ctx, dbdriver.TableConfig{
-		Name: "users", PartitionKey: "id",
-	}); err != nil {
-		t.Fatalf("first CreateTable: %v", err)
+	if err := database.SeedTable(ctx, seed.Table{Name: "users", PartitionKey: "id"}, false); err != nil {
+		t.Fatalf("first SeedTable: %v", err)
 	}
 
-	err := database.CreateTable(ctx, dbdriver.TableConfig{
-		Name: "users", PartitionKey: "slug",
-	})
+	fixtures := seed.Fixtures{Tables: []seed.Table{{
+		Name:         "users",
+		PartitionKey: "id",
+		Items:        []map[string]any{{"id": "u1", "name": "Ada"}},
+	}}}
+
+	err := seed.Apply(ctx, fixtures, seed.Target{Database: database})
 	if !cerrors.IsAlreadyExists(err) {
-		t.Fatalf("duplicate CreateTable error = %v, want AlreadyExists", err)
+		t.Fatalf("duplicate seed error = %v, want AlreadyExists", err)
 	}
 
-	if err := database.PutItem(ctx, "users", map[string]any{"id": "u1", "name": "Ada"}); err != nil {
-		t.Fatalf("PutItem after rejected CreateTable: %v", err)
+	if _, err := cloud.Firestore.Mock.GetItem(ctx, collection,
+		map[string]any{firestorevalue.KeyID: "u1"}); !cerrors.IsNotFound(err) {
+		t.Fatalf("GetItem error = %v, want NotFound because duplicate create wrote no items", err)
 	}
 }
 
-func TestGCPSeedDatabaseRejectsSortKey(t *testing.T) {
+func TestFirestoreSeedDocumentID(t *testing.T) {
+	tests := []struct {
+		name    string
+		table   seed.Table
+		item    map[string]any
+		want    string
+		wantErr bool
+	}{
+		{
+			name:  "decimal float partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": float64(1000000)},
+			want:  "1000000",
+		},
+		{
+			name:  "small decimal float partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": float64(0.0000001)},
+			want:  "0.0000001",
+		},
+		{
+			name:  "string partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": "u1"},
+			want:  "u1",
+		},
+		{
+			name:  "boolean partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": true},
+			want:  "true",
+		},
+		{
+			name:  "integer partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": int64(-12)},
+			want:  "-12",
+		},
+		{
+			name:  "unsigned partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": uint64(42)},
+			want:  "42",
+		},
+		{
+			name:  "float32 partition",
+			table: seed.Table{Name: "users", PartitionKey: "id"},
+			item:  map[string]any{"id": float32(1.25)},
+			want:  "1.25",
+		},
+		{
+			name:  "composite delimiter collision left",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:  map[string]any{"id": "a.b", "version": "c"},
+			want:  "k:a%2Eb.c",
+		},
+		{
+			name:  "composite delimiter collision right",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:  map[string]any{"id": "a", "version": "b.c"},
+			want:  "k:a.b%2Ec",
+		},
+		{
+			name:  "composite percent collision",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:  map[string]any{"id": "a%2Eb", "version": "c"},
+			want:  "k:a%252Eb.c",
+		},
+		{
+			name:  "composite slashes and dots",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:  map[string]any{"id": "a/b", "version": "./.."},
+			want:  "k:a%2Fb.%2E%2F%2E%2E",
+		},
+		{
+			name:  "composite numeric values",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:  map[string]any{"id": float64(1000000), "version": float64(0.0000001)},
+			want:  "k:1000000.0%2E0000001",
+		},
+		{
+			name:  "composite reserved-looking values",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:  map[string]any{"id": "__id__", "version": "__version__"},
+			want:  "k:__id__.__version__",
+		},
+		{
+			name:    "missing partition",
+			table:   seed.Table{Name: "users", PartitionKey: "id"},
+			item:    map[string]any{"name": "Ada"},
+			wantErr: true,
+		},
+		{
+			name:    "nil partition",
+			table:   seed.Table{Name: "users", PartitionKey: "id"},
+			item:    map[string]any{"id": nil},
+			wantErr: true,
+		},
+		{
+			name:    "empty partition",
+			table:   seed.Table{Name: "users", PartitionKey: "id"},
+			item:    map[string]any{"id": ""},
+			wantErr: true,
+		},
+		{
+			name:    "missing sort",
+			table:   seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:    map[string]any{"id": "u1"},
+			wantErr: true,
+		},
+		{
+			name:    "empty sort",
+			table:   seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:    map[string]any{"id": "u1", "version": ""},
+			wantErr: true,
+		},
+		{
+			name:    "unsupported partition type",
+			table:   seed.Table{Name: "users", PartitionKey: "id"},
+			item:    map[string]any{"id": []any{"u1"}},
+			wantErr: true,
+		},
+		{
+			name:    "invalid UTF-8 partition",
+			table:   seed.Table{Name: "users", PartitionKey: "id"},
+			item:    map[string]any{"id": string([]byte{0xff})},
+			wantErr: true,
+		},
+		{
+			name:    "invalid UTF-8 composite partition",
+			table:   seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item:    map[string]any{"id": string([]byte{0xff}), "version": "v1"},
+			wantErr: true,
+		},
+		{
+			name:    "too long partition",
+			table:   seed.Table{Name: "users", PartitionKey: "id"},
+			item:    map[string]any{"id": strings.Repeat("x", firestorevalue.MaxResourceIDBytes+1)},
+			wantErr: true,
+		},
+		{
+			name:  "composite encoding exceeds ID limit",
+			table: seed.Table{Name: "events", PartitionKey: "id", SortKey: "version"},
+			item: map[string]any{
+				"id": strings.Repeat(".", firestorevalue.MaxResourceIDBytes/2+1), "version": "v1",
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := firestoreSeedDocumentID(tc.table, tc.item)
+			if tc.wantErr {
+				if !cerrors.IsInvalidArgument(err) {
+					t.Fatalf("firestoreSeedDocumentID error = %v, want InvalidArgument", err)
+				}
+
+				return
+			}
+			if err != nil {
+				t.Fatalf("firestoreSeedDocumentID: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("firestoreSeedDocumentID = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGCPSeedDatabaseCompositeKeysDoNotCollide(t *testing.T) {
 	ctx := t.Context()
 	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
 	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
 	fixtures := seed.Fixtures{Tables: []seed.Table{{
-		Name:         "users",
+		Name:         "events",
 		PartitionKey: "id",
 		SortKey:      "version",
 		Items: []map[string]any{
-			{"id": "u1", "version": "v1"},
-			{"id": "u1", "version": "v2"},
+			{"id": "a.b", "version": "c", "label": "left"},
+			{"id": "a", "version": "b.c", "label": "right"},
+			{"id": "a%2Eb", "version": "c", "label": "percent"},
+			{"id": "a/b", "version": "./..", "label": "slashes"},
+			{"id": float64(1000000), "version": "v1", "label": "number"},
 		},
 	}}}
 
-	err := seed.Apply(ctx, fixtures, seed.Target{Database: database})
-	if err == nil || !strings.Contains(err.Error(), `sort key "version"`) {
-		t.Fatalf("seed.Apply error = %v, want clear sort-key rejection", err)
+	if err := seed.Apply(ctx, fixtures, seed.Target{Database: database}); err != nil {
+		t.Fatalf("seed.Apply: %v", err)
 	}
 
-	tables, listErr := cloud.Firestore.Mock.ListTables(ctx)
-	if listErr != nil || len(tables) != 0 {
-		t.Fatalf("collections after rejected seed = %q, err %v; want none", tables, listErr)
+	collection := firestorevalue.CollectionKey(
+		seedFirestoreProject, dbdriver.FirestoreDefaultDatabase, "events",
+	)
+	wantIDs := []string{
+		"k:a%2Eb.c",
+		"k:a.b%2Ec",
+		"k:a%252Eb.c",
+		"k:a%2Fb.%2E%2F%2E%2E",
+		"k:1000000.v1",
+	}
+
+	for _, id := range wantIDs {
+		if _, err := cloud.Firestore.Mock.GetItem(ctx, collection,
+			map[string]any{firestorevalue.KeyID: id}); err != nil {
+			t.Fatalf("GetItem(%q): %v", id, err)
+		}
 	}
 }
 

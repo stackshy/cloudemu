@@ -48,7 +48,7 @@ func (m *Mock) commit(commit *driver.FirestoreCommit) (res *driver.FirestoreComm
 		return nil, nil, err
 	}
 
-	err = m.endTransaction(commit, databaseKey(commit.Project, commit.Database))
+	err = m.endTransaction(commit, firestorevalue.DatabaseKey(commit.Project, commit.Database))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -210,7 +210,7 @@ func (m *Mock) newBatch(project, database string, now time.Time) *batch {
 }
 
 func (b *batch) table(collection string) string {
-	return tableName(databaseKey(b.project, b.database), collection)
+	return firestorevalue.CollectionKey(b.project, b.database, collection)
 }
 
 // current is a document as the next write of the batch sees it.
@@ -380,9 +380,6 @@ func validateDocument(doc driver.FirestoreDocument) error {
 
 	return nil
 }
-
-// tableName is the collection's key in the store, databaseKey plus its path.
-func tableName(database, collection string) string { return database + tableSep + collection }
 
 func documentName(project, database string, doc driver.FirestoreDocument) string {
 	return "projects/" + project + "/databases/" + database + "/documents/" + doc.Collection + "/" + doc.ID

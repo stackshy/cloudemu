@@ -20,6 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/seed"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -165,6 +166,60 @@ func TestApplyNilDriver(t *testing.T) {
 	err := seed.Apply(ctx, seed.Fixtures{Buckets: []seed.Bucket{{Name: "b"}}}, seed.Target{})
 	if err == nil {
 		t.Fatal("Apply with buckets but nil Storage returned nil error")
+	}
+}
+
+type recordingTableSeeder struct {
+	dbdriver.Database
+
+	tables         []seed.Table
+	ignoreExisting []bool
+}
+
+func (s *recordingTableSeeder) SeedTable(
+	_ context.Context, table seed.Table, ignoreExisting bool,
+) error {
+	s.tables = append(s.tables, table)
+	s.ignoreExisting = append(s.ignoreExisting, ignoreExisting)
+
+	return nil
+}
+
+func TestApplyDelegatesWholeTablesToTableSeeder(t *testing.T) {
+	ctx := context.Background()
+	database := &recordingTableSeeder{}
+	tables := []seed.Table{
+		{
+			Name:         "users",
+			PartitionKey: "id",
+			Items:        []map[string]any{{"id": "u1"}},
+		},
+		{
+			Name:         "events",
+			PartitionKey: "id",
+			SortKey:      "version",
+			Items:        []map[string]any{{"id": "u1", "version": "v1"}},
+		},
+	}
+
+	if err := seed.Apply(ctx, seed.Fixtures{Tables: tables}, seed.Target{Database: database},
+		seed.IgnoreExisting()); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	if len(database.tables) != len(tables) {
+		t.Fatalf("SeedTable calls = %d, want %d", len(database.tables), len(tables))
+	}
+	for i := range tables {
+		if database.tables[i].Name != tables[i].Name ||
+			database.tables[i].PartitionKey != tables[i].PartitionKey ||
+			database.tables[i].SortKey != tables[i].SortKey ||
+			len(database.tables[i].Items) != len(tables[i].Items) {
+			t.Fatalf("SeedTable table %d = %#v, want %#v", i, database.tables[i], tables[i])
+		}
+		if !database.ignoreExisting[i] {
+			t.Fatalf("SeedTable table %d did not receive ignoreExisting", i)
+		}
 	}
 }
 

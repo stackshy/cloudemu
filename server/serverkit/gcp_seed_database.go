@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"sync"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
+	"github.com/stackshy/cloudemu/v2/seed"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -22,95 +25,202 @@ type firestoreSeedStore interface {
 // fixture tables carry a bare collection name and a user field for their key.
 type gcpSeedDatabase struct {
 	firestoreSeedStore
-	project       string
-	mu            sync.Mutex
-	partitionKeys map[string]string
+	project string
 }
 
-var _ dbdriver.Database = (*gcpSeedDatabase)(nil)
+var (
+	_ dbdriver.Database = (*gcpSeedDatabase)(nil)
+	_ seed.TableSeeder  = (*gcpSeedDatabase)(nil)
+)
 
 func newGCPSeedDatabase(database firestoreSeedStore, project string) *gcpSeedDatabase {
 	return &gcpSeedDatabase{
 		firestoreSeedStore: database,
 		project:            project,
-		partitionKeys:      make(map[string]string),
 	}
 }
 
-func (d *gcpSeedDatabase) tableKey(name string) string {
-	return d.project + "\x00" + dbdriver.FirestoreDefaultDatabase + "\x00" + name
-}
+// SeedTable maps one provider-agnostic fixture table onto a namespaced
+// Firestore collection and commits each document through the provider path.
+func (d *gcpSeedDatabase) SeedTable(ctx context.Context, table seed.Table, ignoreExisting bool) error {
+	collection := firestorevalue.CollectionKey(
+		d.project, dbdriver.FirestoreDefaultDatabase, table.Name,
+	)
+	cfg := dbdriver.TableConfig{Name: collection, PartitionKey: firestorevalue.KeyID}
 
-func (d *gcpSeedDatabase) CreateTable(ctx context.Context, cfg dbdriver.TableConfig) error {
-	if cfg.SortKey != "" {
-		return fmt.Errorf(
-			"firestore seed collection %q cannot use sort key %q: Firestore documents have a single document ID",
-			cfg.Name, cfg.SortKey,
-		)
+	if err := d.firestoreSeedStore.CreateTable(ctx, cfg); err != nil &&
+		(!ignoreExisting || !cerrors.IsAlreadyExists(err)) {
+		return err
 	}
 
-	table := cfg.Name
-	partitionKey := cfg.PartitionKey
-	cfg.Name = d.tableKey(cfg.Name)
-	cfg.PartitionKey = firestorevalue.KeyID
+	for i, item := range table.Items {
+		id, err := firestoreSeedDocumentID(table, item)
+		if err != nil {
+			return err
+		}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	err := d.firestoreSeedStore.CreateTable(ctx, cfg)
-	if err == nil {
-		d.partitionKeys[table] = partitionKey
-	} else if cerrors.IsAlreadyExists(err) {
-		if _, mapped := d.partitionKeys[table]; !mapped {
-			d.partitionKeys[table] = partitionKey
+		_, err = d.firestoreSeedStore.Commit(ctx, dbdriver.FirestoreCommit{
+			Project:  d.project,
+			Database: dbdriver.FirestoreDefaultDatabase,
+			Writes: []dbdriver.FirestoreWrite{{
+				FirestoreDocument: dbdriver.FirestoreDocument{Collection: table.Name, ID: id},
+				Kind:              dbdriver.FirestoreUpdate,
+				Fields:            maps.Clone(item),
+			}},
+		})
+		if err != nil {
+			return fmt.Errorf("firestore seed collection %q item %d: %w", table.Name, i, err)
 		}
 	}
 
-	return err
+	return nil
 }
 
-func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[string]any) error {
-	d.mu.Lock()
-	partitionKey, ok := d.partitionKeys[table]
-	d.mu.Unlock()
-
-	if !ok {
-		return fmt.Errorf("firestore seed collection %q has not been created", table)
-	}
-
-	value, ok := item[partitionKey]
-	if !ok || value == nil {
-		return fmt.Errorf("firestore seed item in collection %q is missing partition key %q", table, partitionKey)
-	}
-
-	id := fmt.Sprint(value)
-	if id == "" {
-		return fmt.Errorf("firestore seed item in collection %q has an empty partition key %q", table, partitionKey)
-	}
-	if err := firestorevalue.ValidateID(id); err != nil {
-		return fmt.Errorf(
-			"firestore seed item in collection %q has invalid partition key %q: %w",
-			table, partitionKey, err,
-		)
-	}
-
-	item = maps.Clone(item)
-	if item == nil {
-		item = make(map[string]any)
-	}
-
-	_, err := d.Commit(ctx, dbdriver.FirestoreCommit{
-		Project:  d.project,
-		Database: dbdriver.FirestoreDefaultDatabase,
-		Writes: []dbdriver.FirestoreWrite{{
-			FirestoreDocument: dbdriver.FirestoreDocument{Collection: table, ID: id},
-			Kind:              dbdriver.FirestoreUpdate,
-			Fields:            item,
-		}},
-	})
+func firestoreSeedDocumentID(table seed.Table, item map[string]any) (string, error) {
+	partition, err := firestoreSeedKey(table, item, table.PartitionKey, "partition")
 	if err != nil {
-		return fmt.Errorf("firestore seed item in collection %q: %w", table, err)
+		return "", err
 	}
 
-	return nil
+	if table.SortKey == "" {
+		if validateErr := firestorevalue.ValidateID(partition); validateErr != nil {
+			return "", cerrors.Newf(cerrors.InvalidArgument,
+				"firestore seed item in collection %q has invalid partition key %q: %s",
+				table.Name, table.PartitionKey, cerrors.Message(validateErr))
+		}
+
+		return partition, nil
+	}
+
+	sort, err := firestoreSeedKey(table, item, table.SortKey, "sort")
+	if err != nil {
+		return "", err
+	}
+
+	id := "k:" + escapeFirestoreSeedKey(partition) + "." + escapeFirestoreSeedKey(sort)
+	if err := firestorevalue.ValidateID(id); err != nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"firestore seed item in collection %q has invalid composite document ID: %s",
+			table.Name, cerrors.Message(err))
+	}
+
+	return id, nil
+}
+
+func firestoreSeedKey(table seed.Table, item map[string]any, key, role string) (string, error) {
+	value, ok := item[key]
+	if !ok || value == nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"firestore seed item in collection %q is missing %s key %q", table.Name, role, key)
+	}
+
+	encoded, err := firestoreSeedScalar(value)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"firestore seed item in collection %q has unsupported %s key %q: %s",
+			table.Name, role, key, cerrors.Message(err))
+	}
+
+	if encoded == "" {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"firestore seed item in collection %q has an empty %s key %q", table.Name, role, key)
+	}
+
+	if !utf8.ValidString(encoded) {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"firestore seed item in collection %q has a %s key %q that is not valid UTF-8",
+			table.Name, role, key)
+	}
+
+	return encoded, nil
+}
+
+func firestoreSeedScalar(value any) (string, error) {
+	switch v := value.(type) {
+	case string:
+		return v, nil
+	case bool:
+		return strconv.FormatBool(v), nil
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32), nil
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64), nil
+	}
+
+	if encoded, ok := firestoreSeedSignedInteger(value); ok {
+		return encoded, nil
+	}
+
+	if encoded, ok := firestoreSeedUnsignedInteger(value); ok {
+		return encoded, nil
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument, "got %T", value)
+}
+
+func firestoreSeedSignedInteger(value any) (string, bool) {
+	switch v := value.(type) {
+	case int:
+		return strconv.FormatInt(int64(v), 10), true
+	case int8:
+		return strconv.FormatInt(int64(v), 10), true
+	case int16:
+		return strconv.FormatInt(int64(v), 10), true
+	case int32:
+		return strconv.FormatInt(int64(v), 10), true
+	case int64:
+		return strconv.FormatInt(v, 10), true
+	default:
+		return "", false
+	}
+}
+
+func firestoreSeedUnsignedInteger(value any) (string, bool) {
+	switch v := value.(type) {
+	case uint:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint8:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint16:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint32:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint64:
+		return strconv.FormatUint(v, 10), true
+	case uintptr:
+		return strconv.FormatUint(uint64(v), 10), true
+	default:
+		return "", false
+	}
+}
+
+func escapeFirestoreSeedKey(value string) string {
+	const hex = "0123456789ABCDEF"
+
+	var out strings.Builder
+
+	out.Grow(len(value))
+
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+
+		if isFirestoreSeedUnreserved(c) {
+			out.WriteByte(c)
+
+			continue
+		}
+
+		out.WriteByte('%')
+		out.WriteByte(hex[c>>4])
+		out.WriteByte(hex[c&0x0f])
+	}
+
+	return out.String()
+}
+
+func isFirestoreSeedUnreserved(c byte) bool {
+	return c == '-' || c == '_' || c == '~' ||
+		(c >= '0' && c <= '9') ||
+		(c >= 'A' && c <= 'Z') ||
+		(c >= 'a' && c <= 'z')
 }
