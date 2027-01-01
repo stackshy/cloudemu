@@ -78,6 +78,12 @@ reviews:
         Look for siblings with the same bug, such as update beside create, or a second list.
         When a pull request adds behavior to one of AWS, Azure and GCP, ask about the other
         two, unless the feature doesn't exist there.
+        Say what breaks for somebody who updates: saved state, a changed error code, status
+        or default, a request that is refused now, a removed Go function or option. Ask the
+        author to name it in the description.
+        What isn't real must be said in the docs. An invented answer that looks real is a bug.
+        File names and paths must work on Windows too: no ":" in a name, and filepath.Join
+        for paths on disk.
         CI already checks formatting and lint. Don't repeat it.
     - path: "{cmd/cloudemu,server/serverkit,server/serveflags,server/admin}/**/*.go"
       instructions: |
@@ -107,6 +113,10 @@ reviews:
         An unsupported request gets a "not implemented" error in the format of its cloud. It
         is never ignored and never ends up in another operation.
         Secrets that the real cloud hides on a read must not be in the answer.
+        The answer must also work for the JavaScript and Python SDKs, the CLI and Terraform:
+        exact field names and types, empty lists, time formats, and URLs that point to the
+        address the client called, not to the real cloud.
+        A new operation has its permission name for --enforce-auth.
     - path: "providers/**/*.go"
       instructions: |
         Rules, defaults and state belong here. A provider knows no HTTP and returns errors
@@ -124,6 +134,17 @@ reviews:
         - An update without a field keeps the old value, if the real cloud does so. Sending
           the same request twice must work, because Terraform does that.
         - Deleting a parent removes or refuses children like the real cloud does.
+        - Two accounts, projects, subscriptions or regions with the same names never read,
+          change or delete each other's resources. Check get, list, update and delete.
+        - An action in the wrong state is refused with the error of the real cloud, such as
+          using a disabled key or stopping what has ended.
+        - When two things are wrong, the error that the real cloud reports first comes first.
+        - A list has a fixed order. The order of a Go map is random, so a page can miss items.
+          A page token still works when something is deleted between two pages.
+        - IDs, times and computed values are the same on every read, or Terraform always sees
+          a change. A block the user left out stays empty if the real cloud leaves it empty.
+        - A long operation ends, and the resource gets ready, so no client waits forever.
+        - After a soft delete: can it be restored or purged, and when is the name free again?
         - Time comes from config.Clock. Background work starts with internal/lifecycle.
         - Some services can have a real engine behind them (a real Postgres or Redis, or the
           function's own code). They import dbengine, cacheengine, funcengine, computeengine,
