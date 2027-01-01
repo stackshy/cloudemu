@@ -628,8 +628,10 @@ func TestLinkToZoneOfTheSameName(t *testing.T) {
 		requireNoError(t, err, "create zone")
 
 		_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, at.group, zone, "l", link)
-		if want := i > 0; (cerrors.ReasonOf(err) == driver.ReasonLinkConflict) != want {
-			t.Errorf("link in %s/%s = %v, refused should be %t", at.sub, at.group, err, want)
+		if i == 0 {
+			requireNoError(t, err, "create first link")
+		} else if cerrors.ReasonOf(err) != driver.ReasonLinkConflict {
+			t.Errorf("link in %s/%s = %v, want %s", at.sub, at.group, err, driver.ReasonLinkConflict)
 		}
 	}
 }

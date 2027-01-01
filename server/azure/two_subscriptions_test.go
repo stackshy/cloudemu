@@ -112,6 +112,10 @@ func (w twin) check(c *casClient, sub, other, who string) {
 		return
 	}
 
+	if id, _ := out["id"].(string); !strings.EqualFold(id, w.path(sub)) {
+		c.t.Errorf("GET %s: id %q", w.path(sub), id)
+	}
+
 	if got := whoTag(out); got != who {
 		c.t.Errorf("GET %s: tag who=%q, want %q", w.path(sub), got, who)
 	}
@@ -131,6 +135,10 @@ func (w twin) check(c *casClient, sub, other, who string) {
 			item, _ := v.(map[string]any)
 			if item["name"] == w.name {
 				found++
+
+				if id, _ := item["id"].(string); !strings.EqualFold(id, w.path(sub)) {
+					c.t.Errorf("list %s: %s has id %q", list, w.name, id)
+				}
 
 				if got := whoTag(item); got != who {
 					c.t.Errorf("list %s: %s has tag who=%q, want %q", list, w.name, got, who)
@@ -221,7 +229,7 @@ func TestSameGroupAndNameInTwoSubscriptions(t *testing.T) {
 		}
 
 		c.wantStatus(http.MethodGet, all[i].path(twinSubB), http.StatusNotFound)
-		c.wantStatus(http.MethodGet, all[i].path(twinSubA), http.StatusOK)
+		all[i].check(c, twinSubA, twinSubB, "a")
 	}
 }
 

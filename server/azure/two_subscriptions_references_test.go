@@ -3,6 +3,7 @@ package azure_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,7 +95,11 @@ func TestLoadBalancerInventoryOfTwoSubscriptions(t *testing.T) {
 	c := newCasClient(t)
 
 	listed := func(sub string) int {
-		_, out := c.do(http.MethodGet, "/subscriptions/"+sub+"/resources", "")
+		code, out := c.do(http.MethodGet, "/subscriptions/"+sub+"/resources", "")
+		if _, ok := out["value"].([]any); code != http.StatusOK || !ok {
+			t.Fatalf("resources of %s = %d %v, want 200 with a list", sub, code, out)
+		}
+
 		n := 0
 
 		for _, v := range asList(out["value"]) {
@@ -196,9 +201,11 @@ func TestLoadBalancerHeldFromAnotherSubscription(t *testing.T) {
 		t.Errorf("the pool does not list its member under the id of subscription b: %s", data)
 	}
 
-	if code, out := c.do(http.MethodDelete, lb, ""); code < http.StatusBadRequest {
-		t.Errorf("DELETE of a load balancer in use = %d %v, want a refusal", code, out)
+	if code, out := c.do(http.MethodDelete, lb, ""); code != http.StatusBadRequest || errorCode(out) != "InUseLoadBalancerCannotBeDeleted" {
+		t.Errorf("DELETE of a load balancer in use = %d %v, want 400 InUseLoadBalancerCannotBeDeleted", code, out)
 	}
+
+	c.wantStatus(http.MethodGet, lb, http.StatusOK)
 }
 
 // TestSearchChildrenOfAnotherSubscription: a search service name is global, so
@@ -220,10 +227,18 @@ func TestSearchChildrenOfAnotherSubscription(t *testing.T) {
 
 	for _, child := range children {
 		list, _, _ := strings.Cut(child[1:], "/")
+		_, before := c.do(http.MethodGet, service(twinSubB)+child, "")
 
-		c.wantStatus(http.MethodGet, service(twinSubA)+child, http.StatusNotFound)
-		c.wantStatus(http.MethodGet, service(twinSubA)+"/"+list, http.StatusNotFound)
-		c.wantStatus(http.MethodDelete, service(twinSubA)+child, http.StatusNotFound)
-		c.wantStatus(http.MethodGet, service(twinSubB)+child, http.StatusOK)
+		for _, call := range [][2]string{{http.MethodGet, child}, {http.MethodGet, "/" + list}, {http.MethodDelete, child}} {
+			if code, out := c.do(call[0], service(twinSubA)+call[1], ""); code != http.StatusNotFound || errorCode(out) == "" {
+				t.Errorf("%s %s in %s = %d %v, want 404 with an error code", call[0], call[1], twinSubA, code, out)
+			}
+		}
+
+		code, after := c.do(http.MethodGet, service(twinSubB)+child, "")
+		if id, _ := after["id"].(string); code != http.StatusOK || !strings.EqualFold(id, service(twinSubB)+child) ||
+			!reflect.DeepEqual(before, after) {
+			t.Errorf("GET %s = %d %v, want %v", child, code, after, before)
+		}
 	}
 }
