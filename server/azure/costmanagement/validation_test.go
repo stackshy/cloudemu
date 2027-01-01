@@ -54,7 +54,25 @@ func TestQueryUsageValidation(t *testing.T) {
 				require.NoError(t, json.NewDecoder(resp.Body).Decode(&envelope))
 				assert.Equal(t, "InvalidParameter", envelope.Error.Code)
 				assert.NotEmpty(t, envelope.Error.Message)
+
+				return
 			}
+
+			var out costQueryResponse
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+
+			names := make([]string, 0, len(out.Properties.Columns))
+			for _, c := range out.Properties.Columns {
+				names = append(names, c.Name)
+			}
+
+			assert.Equal(t, []string{"Cost", "Currency"}, names)
+			require.Len(t, out.Properties.Rows, 1)
+
+			cost, ok := out.Properties.Rows[0][0].(float64)
+			require.True(t, ok, "cost is %T, want number", out.Properties.Rows[0][0])
+			assert.Positive(t, cost)
+			assert.Equal(t, "USD", out.Properties.Rows[0][1])
 		})
 	}
 }
