@@ -147,12 +147,20 @@ func boundaryOf(contentType string) (string, error) {
 // The multipart reader has already stripped the part's MIME headers, so raw is
 // the embedded HTTP request ("POST … HTTP/1.1\r\n<headers>\r\n\r\n<body>").
 func parseInnerRequest(raw []byte) (driver.BatchOp, string, error) {
-	req, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(raw)))
+	br := bufio.NewReader(bytes.NewReader(raw))
+
+	req, err := http.ReadRequest(br)
 	if err != nil {
 		return driver.BatchOp{}, "", fmt.Errorf("malformed inner request: %w", err)
 	}
 
 	bodyBytes, err := io.ReadAll(req.Body)
+	if err == nil && len(bodyBytes) == 0 && req.ContentLength <= 0 {
+		// The Azure JSON batch example puts no Content-Length on a part:
+		// the body runs to the end of the part.
+		bodyBytes, err = io.ReadAll(br)
+		bodyBytes = bytes.TrimRight(bodyBytes, "\r\n")
+	}
 	if err != nil {
 		return driver.BatchOp{}, "", err
 	}
