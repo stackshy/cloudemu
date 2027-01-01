@@ -40,10 +40,6 @@ func (h *Handler) findServer(r *http.Request, rp *azurearm.ResourcePath) (*rdsdr
 		return nil, err
 	}
 
-	if len(clusters) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", rp.ResourceName)
-	}
-
 	return &clusters[0], nil
 }
 

@@ -13,8 +13,10 @@ import (
 
 // Replication roles of a flexible server.
 const (
-	rolePrimary         = "Primary"
-	roleAsyncReplica    = "AsyncReplica"
+	rolePrimary      = "Primary"
+	roleAsyncReplica = "AsyncReplica"
+	// serverIDParts is the segment count of a flexible server resource id.
+	serverIDParts       = 8
 	roleGeoAsyncReplica = "GeoAsyncReplica"
 
 	publicNetworkEnabled  = "Enabled"
@@ -194,6 +196,27 @@ func checkModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 		return invalidReplica("the administrator password of the read replica %q cannot be changed: "+
 			"promote it first, then change the password in a second request", inst.ID)
 	}
+
+	return nil
+}
+
+// resolveReplicaSource turns the ARM resource id of a source server into its
+// name and scope. A plain server name stays as it is.
+func resolveReplicaSource(cfg *rdsdriver.InstanceConfig) error {
+	id := cfg.ReadReplicaSource
+	if !strings.Contains(id, "/") {
+		return nil
+	}
+
+	parts := strings.Split(strings.TrimPrefix(id, "/"), "/")
+	if len(parts) != serverIDParts || !strings.EqualFold(parts[0], "subscriptions") ||
+		!strings.EqualFold(parts[2], "resourceGroups") || !strings.EqualFold(parts[5], armProvider) ||
+		!strings.EqualFold(parts[6], "flexibleServers") || parts[3] == "" || parts[serverIDParts-1] == "" {
+		return invalidReplica("sourceServerResourceId %q is not the resource id of a flexible server.", id)
+	}
+
+	cfg.ReadReplicaSource = parts[serverIDParts-1]
+	cfg.ReadReplicaSourceScope = scope.Scope{Subscription: parts[1], ResourceGroup: parts[3]}
 
 	return nil
 }

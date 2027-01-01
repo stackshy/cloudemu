@@ -5104,6 +5104,8 @@ services/relationaldb/driver.DBProxies.DescribeDBProxyTargetGroups(context.Conte
 services/relationaldb/driver.DBProxies.DescribeDBProxyTargets(context.Context, string, string) ([]ProxyTarget, error)
 services/relationaldb/driver.DBProxies.ModifyDBProxy(context.Context, string, ModifyDBProxyInput) (*DBProxy, error)
 services/relationaldb/driver.DBProxies.RegisterDBProxyTargets(context.Context, string, string, []string, []string) ([]ProxyTarget, error)
+services/relationaldb/driver.DatabaseRetentionPatches.PatchLongTermRetention(context.Context, *LongTermRetentionPolicy) (*LongTermRetentionPolicy, error)
+services/relationaldb/driver.DatabaseRetentionPatches.PatchShortTermRetention(context.Context, *ShortTermRetentionPolicy) (*ShortTermRetentionPolicy, error)
 services/relationaldb/driver.DatabaseRetentionPolicies.GetLongTermRetention(context.Context, string, string) (*LongTermRetentionPolicy, error)
 services/relationaldb/driver.DatabaseRetentionPolicies.GetShortTermRetention(context.Context, string, string) (*ShortTermRetentionPolicy, error)
 services/relationaldb/driver.DatabaseRetentionPolicies.SetLongTermRetention(context.Context, *LongTermRetentionPolicy) (*LongTermRetentionPolicy, error)
@@ -5249,11 +5251,21 @@ services/relationaldb/driver.RelationalDB.StopInstance(context.Context, string) 
 services/relationaldb/driver.ReplicaPromotion.PromoteReplica(context.Context, string) error
 services/relationaldb/driver.ReplicaReplication.StartReplica(context.Context, string) error
 services/relationaldb/driver.ReplicaReplication.StopReplica(context.Context, string) error
+services/relationaldb/driver.ScopedClusters.DeleteClusterInScope(context.Context, string, scope.Scope) error
+services/relationaldb/driver.ScopedClusters.GetClusterInScope(context.Context, string, scope.Scope) (*Cluster, error)
+services/relationaldb/driver.ScopedClusters.ModifyClusterInScope(context.Context, string, scope.Scope, ModifyInstanceInput) (*Cluster, error)
 services/relationaldb/driver.ScopedDelete.DeleteInstanceInScope(context.Context, string, scope.Scope) error
 services/relationaldb/driver.ScopedInstances.GetInstanceInScope(context.Context, string, scope.Scope) (*Instance, error)
 services/relationaldb/driver.ScopedInstances.ModifyInstanceInScope(context.Context, string, ModifyInstanceInput, scope.Scope) (*Instance, error)
+services/relationaldb/driver.ScopedManagedInstances.DeleteManagedInstanceInScope(context.Context, string, scope.Scope) error
+services/relationaldb/driver.ScopedManagedInstances.GetManagedInstanceInScope(context.Context, string, scope.Scope) (*ManagedInstance, error)
+services/relationaldb/driver.ServerAdministrators.DeleteServerAdministrator(context.Context, string, string) error
+services/relationaldb/driver.ServerAdministrators.GetServerAdministrator(context.Context, string, string) (*ServerAdministrator, error)
+services/relationaldb/driver.ServerAdministrators.ListServerAdministrators(context.Context, string) ([]ServerAdministrator, error)
+services/relationaldb/driver.ServerAdministrators.SetServerAdministrator(context.Context, ServerAdministratorConfig) (*ServerAdministrator, error)
 services/relationaldb/driver.ServerConnectionPolicies.GetConnectionPolicy(context.Context, string) (string, error)
 services/relationaldb/driver.ServerConnectionPolicies.SetConnectionPolicy(context.Context, string, string) (string, error)
+services/relationaldb/driver.ServerNameChecker.CheckServerName(context.Context, string, string) (*NameAvailability, error)
 services/relationaldb/driver.SslCerts.CreateSslCert(context.Context, SslCertConfig) (*SslCert, error)
 services/relationaldb/driver.SslCerts.DeleteSslCert(context.Context, string, string) error
 services/relationaldb/driver.SslCerts.GetSslCert(context.Context, string, string) (*SslCert, error)
@@ -5277,6 +5289,11 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
+services/relationaldb/driver.VirtualEndpoints.DeleteVirtualEndpoint(context.Context, string, string) error
+services/relationaldb/driver.VirtualEndpoints.GetVirtualEndpoint(context.Context, string, string) (*VirtualEndpoint, error)
+services/relationaldb/driver.VirtualEndpoints.ListVirtualEndpoints(context.Context, string) ([]VirtualEndpoint, error)
+services/relationaldb/driver.VirtualEndpoints.SetVirtualEndpoint(context.Context, VirtualEndpointConfig) (*VirtualEndpoint, error)
+services/relationaldb/driver.VirtualEndpoints.UpdateVirtualEndpoint(context.Context, VirtualEndpointConfig) (*VirtualEndpoint, error)
 services/relationaldb/driver.VulnerabilityAssessments.GetVulnerabilityAssessment(context.Context, string) (*VulnerabilityAssessment, error)
 services/resourceexplorer2/driver.AccountServices.GetAccountLevelServiceConfiguration(context.Context) (*OrgConfiguration, error)
 services/resourceexplorer2/driver.AccountServices.GetManagedView(context.Context, string) (*View, error)

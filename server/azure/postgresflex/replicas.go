@@ -2,11 +2,8 @@ package postgresflex
 
 import (
 	"cmp"
-	"fmt"
-	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -71,26 +68,10 @@ func text(s *string) string {
 	return *s
 }
 
-// readReplicaSource puts the source server of a replica create in cfg. It
-// writes the wire error and returns false when the id is not that of a flexible
-// server.
-func readReplicaSource(w http.ResponseWriter, body *armServer, cfg *rdsdriver.InstanceConfig) bool {
-	if body.Properties == nil || text(body.Properties.CreateMode) != createModeReplica {
-		return true
+// readReplicaSource puts the source id of a replica create in cfg. The service
+// reads it as an id, so a missing one or a bare server name is refused.
+func readReplicaSource(body *armServer, cfg *rdsdriver.InstanceConfig) {
+	if body.Properties != nil && text(body.Properties.CreateMode) == createModeReplica {
+		cfg.ReadReplicaSource = "/" + strings.TrimPrefix(text(body.Properties.SourceServerResourceID), "/")
 	}
-
-	id := text(body.Properties.SourceServerResourceID)
-
-	source, ok := azurearm.ParsePath(id)
-	if !ok || source.ResourceGroup == "" || source.ResourceName == "" || source.SubResource != "" ||
-		!strings.EqualFold(source.Provider, providerName) || !strings.EqualFold(source.ResourceType, resourceFlexibleServers) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidParameterValue,
-			fmt.Sprintf("sourceServerResourceId %q is not the resource id of a flexible server.", id)))
-
-		return false
-	}
-
-	cfg.ReadReplicaSource, cfg.ReadReplicaSourceScope = source.ResourceName, requestScope(&source)
-
-	return true
 }

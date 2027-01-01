@@ -103,9 +103,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	cfg := instanceFromBody(&body, rp)
 	cfg.ID = rp.ResourceName
 
-	if !readReplicaSource(w, &body, &cfg) {
-		return
-	}
+	readReplicaSource(&body, &cfg)
 
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {

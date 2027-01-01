@@ -197,6 +197,10 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
+	if err := resolveReplicaSource(&cfg); err != nil {
+		return nil, err
+	}
+
 	// Resolve the engine up front: Azure PostgreSQL Flex is always Postgres, and
 	// dbengine matches the family off cfg.Engine (which may arrive empty).
 	if cfg.Engine == "" {
@@ -259,7 +263,7 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "Postgres Flex server %q already exists", cfg.ID)
 	}
 
-	// Checked for new servers only: an older snapshot can hold other names.
+	// Checked for new servers only: a server that exists keeps its name.
 	if !validServerName(cfg.ID) {
 		return rdsdriver.Instance{}, invalidServerName()
 	}

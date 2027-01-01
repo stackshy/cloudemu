@@ -540,7 +540,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Azure SQL server %q already exists", cfg.ID)
 	}
 
-	// Checked for new servers only: an older snapshot can hold other names.
+	// Checked for new servers only: a server that exists keeps its name.
 	if !validServerName(cfg.ID) {
 		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonInvalidServerName, invalidNameMessage)
 	}

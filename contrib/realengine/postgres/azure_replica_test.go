@@ -15,6 +15,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestAzurePostgresFlexReplicaE2E runs a server through read replicas, a taken
