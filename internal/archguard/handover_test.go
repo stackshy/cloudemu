@@ -18,12 +18,12 @@ type rabbitPR struct {
 	author                                                string
 	draft, conflict, queued, red, unreviewed, open, label bool
 	foreign                                               bool     // the CodeRabbit check is of another app
-	assigned                                              string   // a maintainer
+	asked                                                 string   // a maintainer with a review request
 	sentBack                                              string   // when the label was removed
 	rerun                                                 bool     // the red check ran again and passed
 	many                                                  bool     // more checks than one page
 	cut                                                   bool     // more removed labels than one page
-	opinions                                              []string // <login> <state>
+	reviews                                               []string // <login> <state>, the oldest first
 }
 
 func (p rabbitPR) json() map[string]any {
@@ -52,18 +52,23 @@ func (p rabbitPR) json() map[string]any {
 		mergeable = "UNKNOWN"
 	}
 
-	labels, assignees, opinions := nodes(m{"name": "aws"}), nodes(), []any{}
+	labels, requests, reviews, opinions := nodes(m{"name": "aws"}), nodes(m{"requestedReviewer": m{}}), []any{}, []any{}
 	if p.label {
 		labels = nodes(m{"name": "human-review"})
 	}
 
-	if p.assigned != "" {
-		assignees = nodes(m{"login": p.assigned})
+	if p.asked != "" {
+		requests = nodes(m{"requestedReviewer": m{}}, m{"requestedReviewer": m{"login": p.asked}})
 	}
 
-	for _, o := range p.opinions {
+	for _, o := range p.reviews {
 		who, state, _ := strings.Cut(o, " ")
-		opinions = append(opinions, m{"state": state, "author": m{"login": who}})
+		review := m{"state": state, "author": m{"login": who}}
+		reviews = append(reviews, review)
+
+		if state != "COMMENTED" {
+			opinions = append(opinions, review)
+		}
 	}
 
 	thread := func(login string, resolved bool) m {
@@ -93,7 +98,7 @@ func (p rabbitPR) json() map[string]any {
 	return m{
 		"headRefOid": "c1", "timelineItems": removed,
 		"number": p.number, "author": m{"login": p.author}, "isDraft": p.draft, "mergeable": mergeable,
-		"labels": labels, "assignees": assignees, "latestOpinionatedReviews": m{"nodes": opinions}, "reviewThreads": threads,
+		"labels": labels, "reviewRequests": requests, "reviews": m{"nodes": reviews}, "latestOpinionatedReviews": m{"nodes": opinions}, "reviewThreads": threads,
 		"commits": nodes(m{"commit": m{"statusCheckRollup": m{"contexts": checks}}}),
 	}
 }
@@ -106,7 +111,7 @@ func TestHandoverScript(t *testing.T) {
 	const nitin, gajendra, satyam, arunesh = "NitinKumar004", "thzgajendra", "Satyam-Trivedi-ZS", "arunesh-j"
 
 	busy := func(n int, who string) rabbitPR {
-		return rabbitPR{number: n, author: "ada", label: true, assigned: who}
+		return rabbitPR{number: n, author: "ada", label: true, asked: who}
 	}
 
 	for name, tc := range map[string]struct {
@@ -117,29 +122,32 @@ func TestHandoverScript(t *testing.T) {
 		fails string   // a call that fails
 
 	}{
-		"done":            {prs: []rabbitPR{{number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
-		"comments-open":   {prs: []rabbitPR{{number: 7, author: "ada", open: true}}},
-		"not-reviewed":    {prs: []rabbitPR{{number: 7, author: "ada", unreviewed: true}}},
-		"not-by-the-app":  {prs: []rabbitPR{{number: 7, author: "ada", foreign: true}}},
-		"in-merge-queue":  {prs: []rabbitPR{{number: 7, author: "ada", queued: true}}},
-		"red":             {prs: []rabbitPR{{number: 7, author: "ada", red: true}}},
-		"conflict":        {prs: []rabbitPR{{number: 7, author: "ada", conflict: true}}},
-		"red-then-green":  {prs: []rabbitPR{{number: 7, author: "ada", red: true, rerun: true}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
-		"many-checks":     {prs: []rabbitPR{{number: 7, author: "ada", many: true}}},
-		"many-removals":   {prs: []rabbitPR{{number: 7, author: "ada", cut: true}}},
-		"sent-back":       {prs: []rabbitPR{{number: 7, author: "ada", sentBack: "10:30:00"}}},
-		"reviewed-again":  {prs: []rabbitPR{{number: 7, author: "ada", sentBack: "09:30:00"}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
-		"assigned-author": {prs: []rabbitPR{{number: 7, author: nitin, assigned: nitin, label: true}}, want: []string{"#7 of " + nitin + " goes to " + gajendra}, asks: true},
-		"new-commit":      {prs: []rabbitPR{{number: 7, author: "ada"}}, head: "c2"},
-		"call-fails":      {prs: []rabbitPR{{number: 7, author: "ada"}, {number: 8, author: "ada"}}, fails: "pulls/7/requested_reviewers", want: []string{"#7 of ada goes to " + nitin, "#8 of ada goes to " + gajendra}, asks: true},
-		"draft":           {prs: []rabbitPR{{number: 7, author: "ada", draft: true, label: true}}},
-		"handed-over":     {prs: []rabbitPR{busy(7, satyam)}},
-		"label-by-hand":   {prs: []rabbitPR{{number: 7, author: "ada", open: true, red: true, label: true}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
-		"not-your-own":    {prs: []rabbitPR{{number: 7, author: nitin}}, want: []string{"#7 of " + nitin + " goes to " + gajendra}, asks: true},
-		"fewest":          {prs: []rabbitPR{busy(1, nitin), busy(2, gajendra), busy(3, arunesh), {number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + satyam}, asks: true},
-		"who-looked":      {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", opinions: []string{arunesh + " CHANGES_REQUESTED"}}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
-		"who-approved":    {prs: []rabbitPR{{number: 7, author: "ada", opinions: []string{"bob APPROVED", satyam + " APPROVED"}}}, want: []string{"#7 of ada goes to " + satyam}},
-		"next-run":        {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", assigned: arunesh}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
+		"done":           {prs: []rabbitPR{{number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
+		"comments-open":  {prs: []rabbitPR{{number: 7, author: "ada", open: true}}},
+		"not-reviewed":   {prs: []rabbitPR{{number: 7, author: "ada", unreviewed: true}}},
+		"not-by-the-app": {prs: []rabbitPR{{number: 7, author: "ada", foreign: true}}},
+		"in-merge-queue": {prs: []rabbitPR{{number: 7, author: "ada", queued: true}}},
+		"red":            {prs: []rabbitPR{{number: 7, author: "ada", red: true}}},
+		"conflict":       {prs: []rabbitPR{{number: 7, author: "ada", conflict: true}}},
+		"red-then-green": {prs: []rabbitPR{{number: 7, author: "ada", red: true, rerun: true}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
+		"many-checks":    {prs: []rabbitPR{{number: 7, author: "ada", many: true}}},
+		"many-removals":  {prs: []rabbitPR{{number: 7, author: "ada", cut: true}}},
+		"sent-back":      {prs: []rabbitPR{{number: 7, author: "ada", sentBack: "10:30:00"}}},
+		"reviewed-again": {prs: []rabbitPR{{number: 7, author: "ada", sentBack: "09:30:00"}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
+		"author-answers": {prs: []rabbitPR{{number: 7, author: nitin, reviews: []string{nitin + " COMMENTED"}, label: true}}, want: []string{"#7 of " + nitin + " goes to " + gajendra}, asks: true},
+		"new-commit":     {prs: []rabbitPR{{number: 7, author: "ada"}}, head: "c2"},
+		"call-fails":     {prs: []rabbitPR{{number: 7, author: "ada"}, {number: 8, author: "ada"}}, fails: "pulls/7/requested_reviewers", want: []string{"#7 of ada goes to " + nitin, "#8 of ada goes to " + gajendra}, asks: true},
+		"draft":          {prs: []rabbitPR{{number: 7, author: "ada", draft: true, label: true}}},
+		"handed-over":    {prs: []rabbitPR{busy(7, satyam)}},
+		"label-by-hand":  {prs: []rabbitPR{{number: 7, author: "ada", open: true, red: true, label: true}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
+		"not-your-own":   {prs: []rabbitPR{{number: 7, author: nitin}}, want: []string{"#7 of " + nitin + " goes to " + gajendra}, asks: true},
+		"fewest":         {prs: []rabbitPR{busy(1, nitin), busy(2, gajendra), busy(3, arunesh), {number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + satyam}, asks: true},
+		"who-looked":     {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", reviews: []string{arunesh + " CHANGES_REQUESTED"}}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
+		"who-commented":  {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", reviews: []string{arunesh + " COMMENTED"}}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
+		"who-took-over":  {prs: []rabbitPR{{number: 1, author: "ada", label: true, asked: gajendra, reviews: []string{nitin + " CHANGES_REQUESTED"}}, {number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + gajendra}, asks: true},
+		"after-review":   {prs: []rabbitPR{{number: 7, author: "ada", label: true, reviews: []string{satyam + " COMMENTED"}}}},
+		"who-approved":   {prs: []rabbitPR{{number: 7, author: "ada", reviews: []string{"bob APPROVED", satyam + " APPROVED"}}}, want: []string{"#7 of ada goes to " + satyam}},
+		"next-run":       {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", asked: arunesh}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
 		"one-each": {prs: []rabbitPR{{number: 9, author: "ada"}, {number: 8, author: "ada"}, {number: 7, author: "ada"}, {number: 6, author: "ada"}, {number: 5, author: "ada"}},
 			want: []string{"#5 of ada goes to " + nitin, "#6 of ada goes to " + gajendra, "#7 of ada goes to " + satyam, "#8 of ada goes to " + arunesh, "#9 of ada goes to " + nitin}, asks: true},
 	} {
@@ -192,8 +200,6 @@ func TestHandoverScript(t *testing.T) {
 			for _, line := range tc.want {
 				number, rest, _ := strings.Cut(strings.TrimPrefix(line, "#"), " of ")
 				_, who, _ := strings.Cut(rest, " goes to ")
-				want = append(want, "issues/"+number+"/assignees -f assignees[]="+who+" --silent")
-
 				if ask := "pulls/" + number + "/requested_reviewers"; tc.asks {
 					want = append(want, ask+" -f reviewers[]="+who+" --silent")
 
@@ -210,6 +216,21 @@ func TestHandoverScript(t *testing.T) {
 				t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 			}
 		})
+	}
+}
+
+// TestHandoverRunsOnlyOurCode: a workflow after CI may write, also when that CI was
+// of a fork, so it checks out development and runs only our script.
+func TestHandoverRunsOnlyOurCode(t *testing.T) {
+	t.Parallel()
+
+	for _, job := range allWorkflows(t)["handover.yml"].Jobs {
+		for _, st := range job.Steps {
+			ours := strings.HasPrefix(st.Uses, "actions/checkout@") && st.With["ref"] == "development" && st.With["repository"] == nil
+			if !ours && (st.Uses != "" || strings.TrimSpace(st.Run) != handoverScript) {
+				t.Errorf("step %q %v runs %q: want only our script on development", st.Uses, st.With, st.Run)
+			}
+		}
 	}
 }
 
