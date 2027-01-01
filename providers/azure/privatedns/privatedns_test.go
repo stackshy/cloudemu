@@ -125,6 +125,74 @@ func TestCreatePrivateZoneIfAbsent(t *testing.T) {
 	}
 }
 
+// TestCreateRecordSetIfAbsent: of many creates at the same time one succeeds,
+// and its data stays. One of another type does not count, and a zone that is
+// not there is refused.
+func TestCreateRecordSetIfAbsent(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	aRecord := func(i int) map[string]any {
+		return map[string]any{"aRecords": []any{map[string]any{"ipv4Address": "10.0.0." + strconv.Itoa(i)}}}
+	}
+
+	errs := make([]error, 10)
+
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, errs[i] = m.CreateRecordSetIfAbsent(ctx, rg, zone, "A", "www", driver.RecordSet{RecordData: aRecord(i)})
+		}()
+	}
+
+	wg.Wait()
+
+	created, winner := 0, 0
+
+	for i, err := range errs {
+		if err == nil {
+			created++
+			winner = i
+
+			continue
+		}
+
+		if code := cerrors.GetCode(err); code != cerrors.Aborted {
+			t.Errorf("refused create: code = %v, want Aborted", code)
+		}
+	}
+
+	if created != 1 {
+		t.Errorf("created = %d, want 1", created)
+	}
+
+	txt := map[string]any{"txtRecords": []any{map[string]any{"value": []any{"hello"}}}}
+
+	_, err = m.CreateRecordSetIfAbsent(ctx, rg, zone, "TXT", "www", driver.RecordSet{RecordData: txt})
+	requireNoError(t, err, "create a record set of another type")
+
+	for recordType, want := range map[string]map[string]any{"A": aRecord(winner), "TXT": txt} {
+		got, err := m.GetRecordSet(ctx, rg, zone, recordType, "www")
+		requireNoError(t, err, "get the "+recordType+" record set")
+
+		if got.RecordType != recordType || !reflect.DeepEqual(got.RecordData, want) {
+			t.Errorf("stored %s record set = %s %v, want %v", recordType, got.RecordType, got.RecordData, want)
+		}
+	}
+
+	_, err = m.CreateRecordSetIfAbsent(ctx, rg, "other.internal", "A", "www", driver.RecordSet{})
+	if code := cerrors.GetCode(err); code != cerrors.NotFound {
+		t.Errorf("create in a missing zone: code = %v, want NotFound", code)
+	}
+}
+
 // TestZoneCounts proves numberOfVirtualNetworkLinks and
 // numberOfVirtualNetworkLinksWithRegistration are computed from the live links.
 func TestZoneCounts(t *testing.T) {
