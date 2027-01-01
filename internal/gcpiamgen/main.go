@@ -259,6 +259,7 @@ func (c *catalog) addService(service, page string) error {
 	for _, row := range strings.Split(page, "<tr")[1:] {
 		if m := permissionName.FindStringSubmatch(row); m != nil {
 			c.addBasicRoles(m[1], row)
+
 			permissions++
 
 			continue
