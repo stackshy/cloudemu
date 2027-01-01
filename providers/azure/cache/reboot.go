@@ -16,8 +16,10 @@ const (
 	skuBasic            = "Basic"
 )
 
-// ForceRebootCache reboots nodes of a cache. The data is lost when every node
-// restarts at once: AllNodes, or any reboot of a Basic cache, which has one.
+// ForceRebootCache reboots nodes of a cache. A reboot is no flush: a cache with
+// a replica keeps its data, even when both nodes restart. A Basic cache has one
+// node and no replica, so a reboot of its primary loses the data.
+// https://learn.microsoft.com/azure/azure-cache-for-redis/cache-administration
 func (m *Mock) ForceRebootCache(ctx context.Context, name string, in scope.Scope, rebootType string, shardID *int) error {
 	switch rebootType {
 	case rebootAllNodes, rebootPrimaryNode, rebootSecondaryNode:
@@ -36,7 +38,7 @@ func (m *Mock) ForceRebootCache(ctx context.Context, name string, in scope.Scope
 			*shardID, info.ShardCount)
 	}
 
-	if rebootType == rebootAllNodes || strings.HasPrefix(info.NodeType, skuBasic+"_") {
+	if rebootType != rebootSecondaryNode && strings.HasPrefix(info.NodeType, skuBasic+"_") {
 		return m.FlushAll(ctx, name)
 	}
 

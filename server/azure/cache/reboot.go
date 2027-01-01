@@ -6,6 +6,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
+// actionDepth is the depth of an action on a cache: {name}/{action}.
+const actionDepth = 2
+
 // rebootRequest is the body of Redis.ForceReboot. Ports is accepted and unused.
 type rebootRequest struct {
 	RebootType string `json:"rebootType"`

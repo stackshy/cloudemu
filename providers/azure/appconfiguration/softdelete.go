@@ -107,6 +107,9 @@ func (m *Mock) writable(sub, rg, name string, in *driver.Input) (*driver.Configu
 
 	back := *gone
 	back.DeletionDate, back.ScheduledPurgeDate = "", ""
+	// Recovery does not bring managed identities back:
+	// https://learn.microsoft.com/azure/azure-app-configuration/concept-soft-delete
+	back.Identity = nil
 
 	return &back, nil
 }

@@ -21,6 +21,10 @@ func TestUpdateMissingDatabaseCreatesNothing(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
+	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv"}); err != nil {
+		t.Fatalf("create server: %v", err)
+	}
+
 	_, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: "ghost"})
 	if !cerrors.IsNotFound(err) {
 		t.Fatalf("update a missing database: got %v, want NotFound", err)

@@ -42,8 +42,11 @@ func TestWireSoftDelete(t *testing.T) {
 		{"create over it", "PUT", store, body, http.StatusConflict, ""},
 		{"recover", "PUT", store, `{"location":"eastus","sku":{"name":"standard"},"properties":{"createMode":"Recover"}}`, 201, ""},
 		{"delete again", "DELETE", store, "", 200, ""},
+		{"longer purge path", "POST", deleted + "/purge/extra", "", 404, ""},
+		{"still there", "GET", deleted, "", 200, ""},
 		{"purge", "POST", deleted + "/purge", "", 200, ""},
 		{"gone", "GET", deleted, "", 404, ""},
+		{"purge again", "POST", deleted + "/purge", "", 204, ""},
 	} {
 		status, raw := do(t, srv, step.method, step.path+apiVer, step.body)
 		if status != step.status || !strings.Contains(string(raw), step.want) {

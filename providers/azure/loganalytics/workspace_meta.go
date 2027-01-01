@@ -188,12 +188,19 @@ func (m *Mock) withMeta(info *driver.LogGroupInfo) *driver.Workspace {
 
 // DeleteWorkspace deletes a workspace with its metadata and child resources,
 // or returns NotFound.
-func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup, name string) error {
-	if err := m.DeleteLogGroupScoped(ctx, subscription, resourceGroup, name); err != nil {
-		return err
+func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	// Deferred before the lock, so it runs after the unlock.
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.OperationalInsights/workspaces", name)
+
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	key := m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name)
+	if !m.groups.Delete(key) {
+		return cerrors.Newf(cerrors.NotFound, "log group %q not found", name)
 	}
 
-	m.arm.DeleteWorkspace(m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name))
+	m.arm.DeleteWorkspace(key)
 
 	return nil
 }
@@ -223,12 +230,24 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings dr
 	return meta
 }
 
-// cloneMeta returns a copy that shares no map with meta.
+// cloneMeta returns a copy that shares no map or pointer with meta.
 func cloneMeta(meta *driver.WorkspaceMeta) *driver.WorkspaceMeta {
 	out := *meta
 	out.Settings.Features, _ = memstore.CloneTree(meta.Settings.Features).(map[string]any)
+	out.Settings.ForceCmk = clonePtr(meta.Settings.ForceCmk)
+	out.Settings.DailyQuotaGb = clonePtr(meta.Settings.DailyQuotaGb)
 
 	return &out
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+
+	v := *p
+
+	return &v
 }
 
 // Meta returns a workspace's metadata, synthesizing defaults for one created
