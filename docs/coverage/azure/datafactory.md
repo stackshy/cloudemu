@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for DataFactory on Azure. In Go, it is the interface `driver.Factories` of the `datafactory` service. See also [all Azure services](./README.md).
 
-## Operations (11)
+## Operations (12)
 
 - `CreateOrUpdateFactory`: CreateOrUpdateFactory stores the factory as a full replace and reports
 - `CreateOrUpdateLinkedService`: CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory.
@@ -15,6 +15,7 @@ This page lists what CloudEmu can do for DataFactory on Azure. In Go, it is the 
 - `ListFactoriesByResourceGroup`: ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered
 - `ListLinkedServicesByFactory`: ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID.
 - `ListOperations`: ListOperations returns the Microsoft.DataFactory provider operations catalog.
+- `PatchFactory`: PatchFactory applies a PATCH (Factories_Update) with optional
 - `UpdateFactory`: UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and
 
 ## Optional capabilities

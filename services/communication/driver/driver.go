@@ -36,6 +36,9 @@ type CommunicationServices interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Communication, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]Communication, error)
+	// RegenerateKey rotates either the Primary or Secondary access key of an
+	// existing resource and returns the updated resource.
+	RegenerateKey(ctx context.Context, sub, rg, name, keyType string) (Communication, error)
 }
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity

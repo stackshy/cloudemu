@@ -254,8 +254,8 @@ func (m *Mock) CreateOrUpdateLinkedService(_ context.Context, cfg driver.LinkedS
 		return nil, err
 	}
 
-	m.lsMu.Lock()
-	defer m.lsMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	factory, err := m.requireFactoryLocked(cfg.ResourceGroup, cfg.FactoryName)
 	if err != nil {
@@ -295,8 +295,8 @@ func (m *Mock) CreateOrUpdateLinkedService(_ context.Context, cfg driver.LinkedS
 func (m *Mock) GetLinkedService(
 	_ context.Context, resourceGroup, factoryName, name, ifNoneMatch string,
 ) (*driver.LinkedService, bool, error) {
-	m.lsMu.Lock()
-	defer m.lsMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if _, err := m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
 		return nil, false, err
@@ -314,8 +314,8 @@ func (m *Mock) GetLinkedService(
 func (m *Mock) DeleteLinkedService(ctx context.Context, resourceGroup, factoryName, name string) (existed bool, err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, linkedServicesFullType, factoryName, name)
 
-	m.lsMu.Lock()
-	defer m.lsMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if _, err = m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
 		return false, err
@@ -326,8 +326,8 @@ func (m *Mock) DeleteLinkedService(ctx context.Context, resourceGroup, factoryNa
 
 // ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID.
 func (m *Mock) ListLinkedServicesByFactory(_ context.Context, resourceGroup, factoryName string) ([]driver.LinkedService, error) {
-	m.lsMu.Lock()
-	defer m.lsMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if _, err := m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
 		return nil, err

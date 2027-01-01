@@ -51,6 +51,8 @@ providers/azure/databricks DeleteWorkspaceObject | FailedPrecondition | DIRECTOR
 providers/azure/databricks notEmpty | FailedPrecondition |  | 409 Conflict | %s '%s' is not empty.
 providers/azure/datafactory CreateOrUpdateFactory | FailedPrecondition |  | 409 Conflict | cannot change location of existing factory %q from %q to %q
 providers/azure/datafactory CreateOrUpdateLinkedService | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match linked service %q
+providers/azure/datafactory checkFactoryIfMatch | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match factory %q
+providers/azure/datafactory checkFactoryIfMatch | Aborted |  | 412 PreconditionFailed | if-match precondition failed: factory %q does not exist
 providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | dns zone %q already exists
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | record set %q of type %q already exists in zone %q

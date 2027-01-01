@@ -3232,6 +3232,9 @@
       },
       {
         "name": "UpgradeService"
+      },
+      {
+        "name": "UpsertPrivateEndpointConnection"
       }
     ],
     "optionalCapabilities": [
@@ -3322,6 +3325,9 @@
           },
           {
             "name": "UpgradeService"
+          },
+          {
+            "name": "UpsertPrivateEndpointConnection"
           }
         ]
       },
@@ -6939,6 +6945,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey rotates either the Primary or Secondary access key of an"
       }
     ],
     "providers": {
@@ -11499,6 +11509,10 @@
       {
         "name": "ListOperations",
         "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
+      },
+      {
+        "name": "PatchFactory",
+        "doc": "PatchFactory applies a PATCH (Factories_Update) with optional"
       },
       {
         "name": "UpdateFactory",

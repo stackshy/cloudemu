@@ -88,6 +88,13 @@ type Table struct {
 	Items        []map[string]any `json:"items,omitempty"`
 }
 
+// TableSeeder is an optional driver capability for backends whose table
+// layout differs from a bare table name and item key. SeedTable applies one
+// table, including its create and item writes, as a single operation.
+type TableSeeder interface {
+	SeedTable(ctx context.Context, table Table, ignoreExisting bool) error
+}
+
 // Secret is a secret and its value.
 type Secret struct {
 	Name        string `json:"name"`
@@ -447,6 +454,16 @@ func applyBuckets(ctx context.Context, buckets []Bucket, d storagedriver.Bucket,
 }
 
 func applyTables(ctx context.Context, tables []Table, d dbdriver.Database, ignoreExisting bool) error {
+	if seeder, ok := d.(TableSeeder); ok {
+		for _, tb := range tables {
+			if err := seeder.SeedTable(ctx, tb, ignoreExisting); err != nil {
+				return fmt.Errorf("seed table %q: %w", tb.Name, err)
+			}
+		}
+
+		return nil
+	}
+
 	for _, tb := range tables {
 		if err := d.CreateTable(ctx, dbdriver.TableConfig{
 			Name:         tb.Name,

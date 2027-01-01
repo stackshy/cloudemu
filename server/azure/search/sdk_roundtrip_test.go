@@ -433,3 +433,78 @@ func TestSDKSearchServiceAndKeys(t *testing.T) {
 	_, err = services.Delete(ctx, rg, svcN, nil, nil)
 	require.NoError(t, err)
 }
+
+func TestSDKSharedPrivateLinkDeleteAndPECDescription(t *testing.T) {
+	cf := newSearchClientFactory(t)
+	ctx := context.Background()
+
+	poller, err := cf.NewServicesClient().BeginCreateOrUpdate(ctx, rg, svcN, armsearch.Service{
+		Location: to.Ptr("eastus"),
+		SKU:      &armsearch.SKU{Name: to.Ptr(armsearch.SKUNameStandard)},
+	}, nil, nil)
+	require.NoError(t, err)
+	_, err = poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	// Shared private link DELETE returns 204 (both existing and missing).
+	splClient := cf.NewSharedPrivateLinkResourcesClient()
+	splPoller, err := splClient.BeginCreateOrUpdate(ctx, rg, svcN, "blob-link", armsearch.SharedPrivateLinkResource{
+		Properties: &armsearch.SharedPrivateLinkResourceProperties{
+			GroupID:               to.Ptr("blob"),
+			PrivateLinkResourceID: to.Ptr("/subscriptions/" + sub + "/resourceGroups/" + rg + "/providers/Microsoft.Storage/storageAccounts/st1"),
+		},
+	}, nil, nil)
+	require.NoError(t, err)
+	_, err = splPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	delPoller, err := splClient.BeginDelete(ctx, rg, svcN, "blob-link", nil, nil)
+	require.NoError(t, err)
+	_, err = delPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	missingPoller, err := splClient.BeginDelete(ctx, rg, svcN, "blob-link", nil, nil)
+	require.NoError(t, err)
+	_, err = missingPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	_, err = splClient.Get(ctx, rg, svcN, "blob-link", nil, nil)
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusNotFound, respErr.StatusCode)
+
+	// Deleting a shared private link on a missing service must return 404.
+	_, err = splClient.BeginDelete(ctx, rg, "missing-search-svc", "blob", nil, nil)
+	var missingSvcErr *azcore.ResponseError
+	require.ErrorAs(t, err, &missingSvcErr)
+	assert.Equal(t, http.StatusNotFound, missingSvcErr.StatusCode)
+
+	// Private endpoint connection preserves description across update, get, and list.
+	pecClient := cf.NewPrivateEndpointConnectionsClient()
+	const desc = "approved for search app"
+
+	updated, err := pecClient.Update(ctx, rg, svcN, "pec-1", armsearch.PrivateEndpointConnection{
+		Properties: &armsearch.PrivateEndpointConnectionProperties{
+			PrivateLinkServiceConnectionState: &armsearch.PrivateEndpointConnectionPropertiesPrivateLinkServiceConnectionState{
+				Status:      to.Ptr(armsearch.PrivateLinkServiceConnectionStatusApproved),
+				Description: to.Ptr(desc),
+			},
+		},
+	}, nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, updated.Properties)
+	require.NotNil(t, updated.Properties.PrivateLinkServiceConnectionState)
+	require.NotNil(t, updated.Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *updated.Properties.PrivateLinkServiceConnectionState.Description)
+
+	got, err := pecClient.Get(ctx, rg, svcN, "pec-1", nil, nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *got.Properties.PrivateLinkServiceConnectionState.Description)
+
+	page, err := pecClient.NewListByServicePager(rg, svcN, nil, nil).NextPage(ctx)
+	require.NoError(t, err)
+	require.Len(t, page.Value, 1)
+	require.NotNil(t, page.Value[0].Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *page.Value[0].Properties.PrivateLinkServiceConnectionState.Description)
+}
