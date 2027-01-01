@@ -538,6 +538,27 @@ func (m *Mock) server(ctx context.Context, id string) (rdsdriver.Cluster, bool) 
 	return c, true
 }
 
+// otherSubscription refuses a call on a child of a server that another
+// subscription holds. A missing server is answered by the operation itself.
+func (m *Mock) otherSubscription(ctx context.Context, server string) error {
+	c, ok := m.clusters.Get(server)
+	if ok && !visible(ctx, c.Scope) {
+		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", server)
+	}
+
+	return nil
+}
+
+// otherSubscriptionInstance is otherSubscription for a managed instance.
+func (m *Mock) otherSubscriptionInstance(ctx context.Context, name string) error {
+	mi, ok := m.managedInstances.Get(name)
+	if ok && !visible(ctx, mi.Scope) {
+		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
+	}
+
+	return nil
+}
+
 // nameTaken refuses a create of a name that another resource group or
 // subscription holds: it is a host name, so it is taken for everyone.
 func nameTaken(have, want scope.Scope, name string) error {

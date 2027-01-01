@@ -297,8 +297,12 @@ func (m *Mock) transitionManagedInstance(ctx context.Context, name, from, to, ve
 
 // CreateManagedDatabase adds a database to a managed instance.
 func (m *Mock) CreateManagedDatabase(
-	_ context.Context, cfg rdsdriver.ManagedDatabaseConfig,
+	ctx context.Context, cfg rdsdriver.ManagedDatabaseConfig,
 ) (*rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, cfg.Instance); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "managed database name is required")
 	}
@@ -331,7 +335,11 @@ func (m *Mock) CreateManagedDatabase(
 }
 
 // GetManagedDatabase returns a managed database.
-func (m *Mock) GetManagedDatabase(_ context.Context, instance, name string) (*rdsdriver.ManagedDatabase, error) {
+func (m *Mock) GetManagedDatabase(ctx context.Context, instance, name string) (*rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, instance); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -346,7 +354,11 @@ func (m *Mock) GetManagedDatabase(_ context.Context, instance, name string) (*rd
 }
 
 // ListManagedDatabases returns all databases on a managed instance.
-func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdriver.ManagedDatabase, error) {
+func (m *Mock) ListManagedDatabases(ctx context.Context, instance string) ([]rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, instance); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -367,6 +379,10 @@ func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdr
 
 // DeleteManagedDatabase removes a managed database.
 func (m *Mock) DeleteManagedDatabase(ctx context.Context, instance, name string) (err error) {
+	if err = m.otherSubscriptionInstance(ctx, instance); err != nil {
+		return err
+	}
+
 	at := m.managedInstanceScope(instance)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances/databases", instance, name)
 

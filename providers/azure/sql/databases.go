@@ -52,7 +52,11 @@ func (m *Mock) databaseStatus(server, name string) string {
 // General Purpose Gen5 shape a discoverer can price when the request omits them.
 //
 //nolint:gocritic // cfg matches the Databases capability interface signature.
-func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Server == "" || cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server and database name are required")
 	}
@@ -230,7 +234,11 @@ func (m *Mock) applyCopySource(cfg *rdsdriver.DatabaseConfig) error {
 // re-materializes TDE the way a delete+recreate upsert would.
 //
 //nolint:gocritic // cfg matches the DatabaseUpdater capability interface signature.
-func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Server == "" || cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server and database name are required")
 	}
@@ -277,7 +285,11 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 }
 
 // GetDatabase returns a logical database, or NotFound.
-func (m *Mock) GetDatabase(_ context.Context, server, name string) (*rdsdriver.Database, error) {
+func (m *Mock) GetDatabase(ctx context.Context, server, name string) (*rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -294,7 +306,11 @@ func (m *Mock) GetDatabase(_ context.Context, server, name string) (*rdsdriver.D
 }
 
 // ListDatabases returns every logical database on a server.
-func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Database, error) {
+func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -315,6 +331,10 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 
 // DeleteDatabase removes a logical database, or returns NotFound.
 func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
+	if err = m.otherSubscription(ctx, server); err != nil {
+		return err
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/databases", server, name)
 

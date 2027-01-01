@@ -69,11 +69,6 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 
 	switch {
 	case rp.SubResource == subResourceDatabases:
-		if _, err := mi.GetManagedInstance(r.Context(), rp.ResourceName); cerrors.IsNotFound(err) {
-			azurearm.WriteParentNotFound(w, err)
-			return
-		}
-
 		h.serveManagedDatabase(w, r, rp, mi)
 	case rp.SubResource == subMIStart || rp.SubResource == subMIStop || rp.SubResource == subMIFailover:
 		h.serveManagedInstanceAction(w, r, rp, mi)
