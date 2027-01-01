@@ -88,6 +88,23 @@ func (a *API) CreatePrivateZoneIfAbsent(ctx context.Context, rg string, name str
 		})
 }
 
+func (a *API) CreateRecordSetIfAbsent(ctx context.Context, rg string, zone string, recordType string, name string, rs driver.RecordSet) (*driver.RecordSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateRecordSetIfAbsent(ctx, rg, zone, recordType, name, rs)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "privatedns", Native: a.native, Operation: "CreateRecordSetIfAbsent", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "zone": zone, "recordType": recordType, "name": name, "rs": rs}
+		},
+		func(ctx context.Context) (*driver.RecordSet, error) {
+			return a.Mock.CreateRecordSetIfAbsent(ctx, rg, zone, recordType, name, rs)
+		})
+}
+
 func (a *API) DeletePrivateZone(ctx context.Context, rg string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

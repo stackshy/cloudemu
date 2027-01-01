@@ -62,7 +62,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Operations](./operations.md): 2 operations
 - [PostgresFlex](./postgresflex.md): 21 operations
 - [PredefinedTags](./predefinedtags.md): 5 operations
-- [PrivateDNS](./privatedns.md): 16 operations
+- [PrivateDNS](./privatedns.md): 17 operations
 - [Providers](./providers.md): 4 operations
 - [Purview](./purview.md): 6 operations
 - [Queue](./queue.md): 6 operations

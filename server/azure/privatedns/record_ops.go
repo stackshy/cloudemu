@@ -23,6 +23,19 @@ func (h *Handler) createOrUpdateRecord(w http.ResponseWriter, r *http.Request, r
 
 	rs := buildRecord(&body)
 
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		stored, err := h.pdns.CreateRecordSetIfAbsent(
+			r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, rs)
+		if err != nil {
+			writeRecordErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusCreated, toRecordJSON(rp, stored))
+
+		return
+	}
+
 	stored, created, err := h.pdns.CreateOrUpdateRecordSet(
 		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, rs)
 	if err != nil {
