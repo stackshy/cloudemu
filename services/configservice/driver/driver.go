@@ -5,18 +5,18 @@
 // authorizations, remediation, stored queries, retention, and the read-only
 // resource-configuration query surface.
 //
-// Read-only, compliance, and evaluation surfaces (compliance summaries,
-// discovered-resource queries, aggregate queries, SelectResourceConfig) are
-// synthesized from the emulator's own recorded state or return plausible empty
-// results, since the emulator does not run a real Config recording pipeline. These
-// synthesized behaviors are documented per method and in docs/services.md.
+// The recorder records resources of the emulator's other services, and a set of
+// AWS-managed rules is evaluated against what it recorded. Aggregate queries,
+// organization statuses and proactive resource evaluations stay synthesized.
+// docs/coverage/nongoals/configservice.md lists which is which.
 package driver
 
 import "context"
 
 // Config is the interface an AWS Config backend implements. Every method name
 // matches its aws-sdk-go-v2/service/configservice Client operation so the
-// coverage generator can map them one-to-one.
+// coverage generator can map them one-to-one. A second method of an
+// operation says so.
 //
 //nolint:interfacebloat // AWS Config exposes 100+ operations; full-parity emulation requires them all.
 //cloudemu:primary
@@ -60,6 +60,9 @@ type Config interface {
 	GetComplianceDetailsByResource(ctx context.Context, resourceType, resourceID string, page Page) ([]Evaluation, string, error)
 	GetComplianceSummaryByConfigRule(ctx context.Context) (compliant, nonCompliant int32, err error)
 	GetComplianceSummaryByResourceType(ctx context.Context, resourceTypes []string) (compliant, nonCompliant int32, err error)
+	// GetComplianceSummariesByResourceType is GetComplianceSummaryByResourceType
+	// with one summary per given type, or one total when none is given.
+	GetComplianceSummariesByResourceType(ctx context.Context, resourceTypes []string) ([]ComplianceSummary, error)
 
 	// Conformance packs.
 	PutConformancePack(ctx context.Context, pack ConformancePack) (arn string, err error)
@@ -111,6 +114,10 @@ type Config interface {
 		ctx context.Context, aggregatorName string, page Page,
 	) (total int64, counts []ResourceCount, next string, err error)
 	GetAggregateResourceConfig(ctx context.Context, aggregatorName, resourceType, resourceID string) (*ConfigurationItem, error)
+	// CheckAggregateResourceSource refuses a key of another account or Region.
+	// It does not look the resource up, nor check that the aggregator covers the
+	// source: GetAggregateResourceConfig does.
+	CheckAggregateResourceSource(ctx context.Context, aggregatorName string, key *ResourceKey) error
 	BatchGetAggregateResourceConfig(ctx context.Context, aggregatorName string, keys []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
 	ListAggregateDiscoveredResources(ctx context.Context, aggregatorName, resourceType string, page Page) ([]ResourceKey, string, error)
 	SelectAggregateResourceConfig(ctx context.Context, aggregatorName, expression string, page Page) ([]string, string, error)

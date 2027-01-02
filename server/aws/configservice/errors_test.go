@@ -119,6 +119,18 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ResourceInUseException}", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ResourceInUseException", servetest.ErrorGoldenMessage))
 	})
+	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidRecordingGroupException}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRecordingGroupException", servetest.ErrorGoldenMessage))
+	})
+	reason("writeErr APIError{Err=InvalidArgument Exception=ConformancePackTemplateValidationException}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ConformancePackTemplateValidationException", servetest.ErrorGoldenMessage))
+	})
+	reason("writeErr APIError{Err=FailedPrecondition Exception=NoRunningConfigurationRecorderException}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "NoRunningConfigurationRecorderException", servetest.ErrorGoldenMessage))
+	})
+	reason("writeErr APIError{Err=NotFound Exception=NoSuchBucketException}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchBucketException", servetest.ErrorGoldenMessage))
+	})
 	pair("awsjson.WriteError 400 ResourceInUseException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})

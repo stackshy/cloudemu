@@ -16,9 +16,11 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ResourceConcurrentModificationException"},
 	}, Reasons: awsjson.Reasons(map[int][]string{
 		http.StatusBadRequest: {
+			cfgdriver.ExConformancePackTemplateValidation,
 			cfgdriver.ExInvalidExpression,
 			cfgdriver.ExInvalidNextToken,
 			cfgdriver.ExInvalidParameterValue,
+			cfgdriver.ExInvalidRecordingGroup,
 			cfgdriver.ExInvalidResultToken,
 			cfgdriver.ExLastDeliveryChannelDeleteFailed,
 			cfgdriver.ExMaxNumberOfConfigRulesExceeded,
@@ -27,6 +29,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 			cfgdriver.ExMaxNumberOfDeliveryChannelsExceeded,
 			cfgdriver.ExNoAvailableConfigurationRecorder,
 			cfgdriver.ExNoAvailableDeliveryChannel,
+			cfgdriver.ExNoRunningConfigurationRecorder,
 			cfgdriver.ExNoSuchBucket,
 			cfgdriver.ExNoSuchConfigRule,
 			cfgdriver.ExNoSuchConfigurationAggregator,

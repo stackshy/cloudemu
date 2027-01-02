@@ -33,6 +33,7 @@ type configSnapshot struct {
 	StoredQuery json.RawMessage `json:"storedQuery,omitempty"`
 	Retention   json.RawMessage `json:"retention,omitempty"`
 	Resources   json.RawMessage `json:"resources,omitempty"`
+	History     json.RawMessage `json:"history,omitempty"`
 
 	Authorizations []driver.AggregationAuthorization        `json:"authorizations,omitempty"`
 	RemExceptions  map[string][]driver.RemediationException `json:"remExceptions,omitempty"`
@@ -47,6 +48,7 @@ type recorderSnapshot struct {
 // channelSnapshot mirrors channelData.
 type channelSnapshot struct {
 	Ch driver.DeliveryChannel `json:"ch"`
+	ID string                 `json:"id,omitempty"`
 }
 
 // ruleSnapshot mirrors ruleData, including the synthesized evaluations and the
@@ -98,7 +100,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Channels = make(map[string]*channelSnapshot, m.channels.Len())
 
 		for k, cd := range m.channels.All() {
-			snap.Channels[k] = &channelSnapshot{Ch: cd.ch}
+			snap.Channels[k] = &channelSnapshot{Ch: cd.ch, ID: cd.id}
 		}
 	}
 
@@ -148,6 +150,7 @@ func (m *Mock) snapshotGeneric(snap *configSnapshot) error {
 		{&snap.StoredQuery, m.storedQuery.Snapshot},
 		{&snap.Retention, m.retention.Snapshot},
 		{&snap.Resources, m.resources.Snapshot},
+		{&snap.History, m.history.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -206,7 +209,7 @@ func (m *Mock) restorePromoted(snap *configSnapshot) {
 	}
 
 	for k, cs := range snap.Channels {
-		m.channels.Set(k, &channelData{ch: cs.Ch})
+		m.channels.Set(k, &channelData{ch: cs.Ch, id: cs.ID})
 	}
 
 	for k, rs := range snap.Rules {
@@ -237,6 +240,7 @@ func (m *Mock) restoreGeneric(snap *configSnapshot) error {
 		{snap.StoredQuery, m.storedQuery.LoadSnapshot},
 		{snap.Retention, m.retention.LoadSnapshot},
 		{snap.Resources, m.resources.LoadSnapshot},
+		{snap.History, m.history.LoadSnapshot},
 	}
 
 	for _, l := range loads {

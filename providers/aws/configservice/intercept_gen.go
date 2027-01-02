@@ -73,6 +73,19 @@ func (a *API) BatchGetResourceConfig(ctx context.Context, keys []driver.Resource
 		})
 }
 
+func (a *API) CheckAggregateResourceSource(ctx context.Context, aggregatorName string, key *driver.ResourceKey) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckAggregateResourceSource(ctx, aggregatorName, key)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "configservice", Native: a.native, Operation: "CheckAggregateResourceSource", CanFail: true},
+		func() map[string]any { return map[string]any{"aggregatorName": aggregatorName, "key": key} },
+		func(ctx context.Context) error { return a.Mock.CheckAggregateResourceSource(ctx, aggregatorName, key) })
+}
+
 func (a *API) DeleteAggregationAuthorization(ctx context.Context, authAccountID string, authRegion string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -822,6 +835,21 @@ func (a *API) GetComplianceDetailsByResource(ctx context.Context, resourceType s
 		})
 }
 
+func (a *API) GetComplianceSummariesByResourceType(ctx context.Context, resourceTypes []string) ([]driver.ComplianceSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetComplianceSummariesByResourceType(ctx, resourceTypes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "configservice", Native: a.native, Operation: "GetComplianceSummaryByResourceType", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceTypes": resourceTypes} },
+		func(ctx context.Context) ([]driver.ComplianceSummary, error) {
+			return a.Mock.GetComplianceSummariesByResourceType(ctx, resourceTypes)
+		})
+}
+
 func (a *API) GetComplianceSummaryByConfigRule(ctx context.Context) (int32, int32, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1310,17 +1338,17 @@ func (a *API) PutRemediationExceptions(ctx context.Context, ruleName string, exc
 		})
 }
 
-func (a *API) PutResourceConfig(ctx context.Context, item driver.ConfigurationItem) error {
+func (a *API) PutResourceConfig(ctx context.Context, arg1 driver.ConfigurationItem) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.PutResourceConfig(ctx, item)
+		return a.Mock.PutResourceConfig(ctx, arg1)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "configservice", Native: a.native, Operation: "PutResourceConfig", CanFail: true},
-		func() map[string]any { return map[string]any{"item": item} },
-		func(ctx context.Context) error { return a.Mock.PutResourceConfig(ctx, item) })
+		func() map[string]any { return map[string]any{"item": arg1} },
+		func(ctx context.Context) error { return a.Mock.PutResourceConfig(ctx, arg1) })
 }
 
 func (a *API) PutRetentionConfiguration(ctx context.Context, retentionDays int32) (driver.RetentionConfiguration, error) {

@@ -727,6 +727,15 @@ func wirePostBuildServices(o *config.Options, chain *intercept.Chain, p *Provide
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// The AWS Config recorder records the resources the discovery engine lists,
+	// delivers snapshots to S3, notifies EventBridge and SNS, and reads
+	// conformance pack templates from S3.
+	p.Config.SetInventory(configInventory{p}.list)
+	p.Config.SetSnapshotStore(p.S3.Mock)
+	p.Config.SetEventPublisher(p.EventBridge.Mock)
+	p.Config.SetTopicPublisher(p.SNS.Mock)
+	p.Config.SetTemplateFetcher(configTemplateFetcher(p))
+
 	// AWS Backup state changes go to EventBridge, CloudWatch and the SNS topics
 	// of vault notifications.
 	p.Backup.SetEventPublisher(p.EventBridge.Mock)

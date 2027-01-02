@@ -41,6 +41,10 @@ func (x *channelData) Clone() *channelData {
 		c.ch.SnapshotDeliveryProps = &p1
 	}
 	c.ch.Tags = maps.Clone(c.ch.Tags)
+	if c.ch.SnapshotDelivery != nil {
+		p2 := *c.ch.SnapshotDelivery
+		c.ch.SnapshotDelivery = &p2
+	}
 
 	return &c
 }
@@ -54,6 +58,7 @@ func (x *packData) Clone() *packData {
 	c := *x
 	c.pack.InputParameters = maps.Clone(c.pack.InputParameters)
 	c.pack.Tags = maps.Clone(c.pack.Tags)
+	c.pack.Rules = maps.Clone(c.pack.Rules)
 
 	return &c
 }

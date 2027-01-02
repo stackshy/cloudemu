@@ -49,8 +49,8 @@ func cfnReplacementProperties() map[string][]string {
 	return map[string][]string{
 		"AWS::S3::Bucket":             {"BucketName", "ObjectLockEnabled"},
 		"AWS::DynamoDB::Table":        {"TableName", "KeySchema", "LocalSecondaryIndexes"},
-		"AWS::SQS::Queue":             {"QueueName", "FifoQueue"},
-		"AWS::SNS::Topic":             {"TopicName", "FifoTopic"},
+		"AWS::SQS::Queue":             {propQueueName, propFifoQueue},
+		"AWS::SNS::Topic":             {propTopicName, propFifoTopic},
 		"AWS::Lambda::Function":       {"FunctionName", "PackageType"},
 		"AWS::IAM::Role":              {"RoleName", "Path"},
 		"AWS::SecretsManager::Secret": {"Name"},
@@ -64,8 +64,8 @@ func cfnNameProperties() map[string]string {
 	return map[string]string{
 		"AWS::S3::Bucket":             "BucketName",
 		"AWS::DynamoDB::Table":        "TableName",
-		"AWS::SQS::Queue":             "QueueName",
-		"AWS::SNS::Topic":             "TopicName",
+		"AWS::SQS::Queue":             propQueueName,
+		"AWS::SNS::Topic":             propTopicName,
 		"AWS::Lambda::Function":       "FunctionName",
 		"AWS::IAM::Role":              "RoleName",
 		"AWS::SecretsManager::Secret": "Name",
@@ -297,9 +297,9 @@ func dynamoTableConfig(name string, props map[string]any) dbdriver.TableConfig {
 	for _, k := range propList(props, "KeySchema") {
 		m := asMap(k)
 		switch cfn.PropString(m, "KeyType") {
-		case "HASH":
+		case keyTypeHash:
 			cfg.PartitionKey = cfn.PropString(m, "AttributeName")
-		case "RANGE":
+		case keyTypeRange:
 			cfg.SortKey = cfn.PropString(m, "AttributeName")
 		}
 	}
@@ -318,8 +318,8 @@ type sqsQueueProvisioner struct{ sqs mqdriver.MessageQueue }
 
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (p sqsQueueProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
-	fifo := propBool(req.Properties, "FifoQueue")
-	name := cfn.PropString(req.Properties, "QueueName")
+	fifo := propBool(req.Properties, propFifoQueue)
+	name := cfn.PropString(req.Properties, propQueueName)
 
 	if name == "" {
 		name = generatedQueueName(req.StackName, req.LogicalID, fifo)
@@ -347,7 +347,7 @@ func (p sqsQueueProvisioner) Create(ctx context.Context, req cfn.ResourceRequest
 
 	return &cfn.ProvisionedResource{
 		PhysicalID: info.URL,
-		Attributes: map[string]string{"Arn": info.ARN, "QueueName": info.Name, "QueueUrl": info.URL},
+		Attributes: map[string]string{"Arn": info.ARN, propQueueName: info.Name, "QueueUrl": info.URL},
 	}, nil
 }
 
@@ -437,12 +437,12 @@ type snsTopicProvisioner struct{ sns notifdriver.Notification }
 
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (p snsTopicProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
-	name := physicalName(&req, "TopicName", false)
+	name := physicalName(&req, propTopicName, false)
 
 	info, err := p.sns.CreateTopic(ctx, notifdriver.TopicConfig{
 		Name:        name,
 		DisplayName: cfn.PropString(req.Properties, "DisplayName"),
-		FifoTopic:   propBool(req.Properties, "FifoTopic") || strings.HasSuffix(name, ".fifo"),
+		FifoTopic:   propBool(req.Properties, propFifoTopic) || strings.HasSuffix(name, ".fifo"),
 	})
 	if err != nil {
 		return nil, nameTaken(name, err)
@@ -452,7 +452,7 @@ func (p snsTopicProvisioner) Create(ctx context.Context, req cfn.ResourceRequest
 	return &cfn.ProvisionedResource{
 		PhysicalID: info.ResourceID,
 		DeleteID:   info.Name,
-		Attributes: map[string]string{"TopicArn": info.ResourceID, "TopicName": info.Name},
+		Attributes: map[string]string{propTopicArn: info.ResourceID, propTopicName: info.Name},
 	}, nil
 }
 

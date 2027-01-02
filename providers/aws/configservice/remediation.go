@@ -2,6 +2,7 @@ package configservice
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -16,17 +17,33 @@ func (m *Mock) PutRemediationConfigurations(
 		return nil, invalidParameter("RemediationConfigurations must not be empty")
 	}
 
+	// Packs replace their rules and remediations under this lock.
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
 	for i := range cfgs {
 		if cfgs[i].ConfigRuleName == "" {
 			return nil, invalidParameter("ConfigRuleName is required")
 		}
 
-		if !m.rules.Has(cfgs[i].ConfigRuleName) {
+		rd, ok := m.rules.Get(cfgs[i].ConfigRuleName)
+		if !ok {
 			return nil, noSuchConfigRule(cfgs[i].ConfigRuleName)
+		}
+
+		if rd.packOwned() {
+			return nil, invalidParameter("the rule %q belongs to %s, and its remediation cannot be changed",
+				cfgs[i].ConfigRuleName, rd.rule.CreatedBy)
 		}
 
 		if cfgs[i].TargetID == "" {
 			return nil, invalidParameter("TargetId is required for rule %q", cfgs[i].ConfigRuleName)
+		}
+
+		for name, value := range cfgs[i].Parameters {
+			if !json.Valid([]byte(value)) {
+				return nil, invalidParameter("the value of the parameter %q of rule %q is not JSON", name, cfgs[i].ConfigRuleName)
+			}
 		}
 	}
 
@@ -60,8 +77,16 @@ func (m *Mock) DescribeRemediationConfigurations(
 	return out, nil
 }
 
-// DeleteRemediationConfiguration removes remediation for a rule.
+// DeleteRemediationConfiguration removes remediation for a rule, unless a
+// conformance pack deployed it.
 func (m *Mock) DeleteRemediationConfiguration(_ context.Context, ruleName, _ string) error {
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
+	if rd, ok := m.rules.Get(ruleName); ok && rd.packOwned() && m.remediation.Has(ruleName) {
+		return packOwned(ruleName)
+	}
+
 	if !m.remediation.Delete(ruleName) {
 		return noSuchRemediationConfig(ruleName)
 	}
@@ -172,7 +197,8 @@ func (m *Mock) DeleteRemediationExceptions(
 }
 
 // DescribeRemediationExecutionStatus returns per-resource execution status.
-// Synthesized empty (no remediation runs in the emulator).
+// It is always empty: remediation runs an SSM Automation document, which the
+// emulator does not have, so nothing is ever executed.
 func (m *Mock) DescribeRemediationExecutionStatus(
 	_ context.Context, ruleName string, _ []driver.ResourceKey, page driver.Page,
 ) ([]driver.ResourceKey, string, error) {
@@ -183,8 +209,9 @@ func (m *Mock) DescribeRemediationExecutionStatus(
 	return paginate([]driver.ResourceKey{}, page)
 }
 
-// StartRemediationExecution starts remediation for resources. Validates the rule
-// has a remediation configuration; returns the accepted keys.
+// StartRemediationExecution validates the request and that the rule has a
+// remediation configuration, but runs nothing: see
+// DescribeRemediationExecutionStatus.
 func (m *Mock) StartRemediationExecution(
 	_ context.Context, ruleName string, keys []driver.ResourceKey,
 ) ([]driver.ResourceKey, error) {

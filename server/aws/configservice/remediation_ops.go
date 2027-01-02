@@ -135,10 +135,10 @@ func (h *Handler) deleteRemediationExceptions(w http.ResponseWriter, r *http.Req
 		}
 
 		fb := make([]map[string]any, 0, len(failed))
-		for _, k := range failed {
+		for i := range failed {
 			fb = append(fb, map[string]any{
 				"FailureMessage": "not found",
-				"FailedItems":    []resourceKeyJSON{resourceKeyToWire(k)},
+				keyFailedItems:   []resourceKeyJSON{resourceKeyToWire(&failed[i])},
 			})
 		}
 
@@ -161,7 +161,7 @@ func (h *Handler) describeRemediationExecutionStatus(w http.ResponseWriter, r *h
 			return nil, err
 		}
 
-		return map[string]any{"RemediationExecutionStatuses": []struct{}{}, "NextToken": next}, nil
+		return map[string]any{"RemediationExecutionStatuses": []struct{}{}, keyNextToken: next}, nil
 	})
 }
 
@@ -178,11 +178,11 @@ func (h *Handler) startRemediationExecution(w http.ResponseWriter, r *http.Reque
 		}
 
 		fk := make([]resourceKeyJSON, 0, len(failed))
-		for _, k := range failed {
-			fk = append(fk, resourceKeyToWire(k))
+		for i := range failed {
+			fk = append(fk, resourceKeyToWire(&failed[i]))
 		}
 
-		return map[string]any{"FailureMessage": "", "FailedItems": fk}, nil
+		return map[string]any{"FailureMessage": "", keyFailedItems: fk}, nil
 	})
 }
 

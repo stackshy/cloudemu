@@ -8630,6 +8630,10 @@
         "name": "BatchGetResourceConfig"
       },
       {
+        "name": "CheckAggregateResourceSource",
+        "doc": "CheckAggregateResourceSource refuses a key of another account or Region."
+      },
+      {
         "name": "DeleteAggregationAuthorization"
       },
       {
@@ -8783,6 +8787,10 @@
       },
       {
         "name": "GetComplianceDetailsByResource"
+      },
+      {
+        "name": "GetComplianceSummariesByResourceType",
+        "doc": "GetComplianceSummariesByResourceType is GetComplianceSummaryByResourceType"
       },
       {
         "name": "GetComplianceSummaryByConfigRule"

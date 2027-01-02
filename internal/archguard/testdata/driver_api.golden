@@ -1787,6 +1787,7 @@ services/compute/driver.VolumeModifier.ModifyVolume(context.Context, ModifyVolum
 services/configservice/driver.Config.AssociateResourceTypes(context.Context, string, []string) (ConfigurationRecorder, error)
 services/configservice/driver.Config.BatchGetAggregateResourceConfig(context.Context, string, []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
 services/configservice/driver.Config.BatchGetResourceConfig(context.Context, []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
+services/configservice/driver.Config.CheckAggregateResourceSource(context.Context, string, *ResourceKey) error
 services/configservice/driver.Config.DeleteAggregationAuthorization(context.Context, string, string) error
 services/configservice/driver.Config.DeleteConfigRule(context.Context, string) error
 services/configservice/driver.Config.DeleteConfigurationAggregator(context.Context, string) error
@@ -1838,6 +1839,7 @@ services/configservice/driver.Config.GetAggregateDiscoveredResourceCounts(contex
 services/configservice/driver.Config.GetAggregateResourceConfig(context.Context, string, string, string) (*ConfigurationItem, error)
 services/configservice/driver.Config.GetComplianceDetailsByConfigRule(context.Context, string, Page) ([]Evaluation, string, error)
 services/configservice/driver.Config.GetComplianceDetailsByResource(context.Context, string, string, Page) ([]Evaluation, string, error)
+services/configservice/driver.Config.GetComplianceSummariesByResourceType(context.Context, []string) ([]ComplianceSummary, error)
 services/configservice/driver.Config.GetComplianceSummaryByConfigRule(context.Context) (int32, int32, error)
 services/configservice/driver.Config.GetComplianceSummaryByResourceType(context.Context, []string) (int32, int32, error)
 services/configservice/driver.Config.GetConformancePackComplianceDetails(context.Context, string, Page) ([]Evaluation, string, error)

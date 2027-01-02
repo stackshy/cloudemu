@@ -380,6 +380,46 @@ X-Amzn-Errortype: ResourceInUseException
   "__type": "ResourceInUseException"
 }
 
+## writeErr APIError{Err=InvalidArgument Exception=InvalidRecordingGroupException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidRecordingGroupException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidRecordingGroupException"
+}
+
+## writeErr APIError{Err=InvalidArgument Exception=ConformancePackTemplateValidationException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConformancePackTemplateValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConformancePackTemplateValidationException"
+}
+
+## writeErr APIError{Err=FailedPrecondition Exception=NoRunningConfigurationRecorderException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoRunningConfigurationRecorderException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NoRunningConfigurationRecorderException"
+}
+
+## writeErr APIError{Err=NotFound Exception=NoSuchBucketException}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: NoSuchBucketException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "NoSuchBucketException"
+}
+
 [pairs]
 ## awsjson.WriteError 400 ResourceInUseException
 status: 400

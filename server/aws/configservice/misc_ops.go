@@ -201,7 +201,6 @@ func (h *Handler) getConnector(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *pageReq) (any, error) {
 		names, next, err := h.cfg.ListConnectors(ctx, pageFrom(req.NextToken, req.Limit))
@@ -214,7 +213,7 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{"Name": n})
 		}
 
-		return map[string]any{"Connectors": out, "NextToken": next}, nil
+		return map[string]any{"Connectors": out, keyNextToken: next}, nil
 	})
 }
 

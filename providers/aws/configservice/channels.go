@@ -2,7 +2,9 @@ package configservice
 
 import (
 	"context"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -18,7 +20,7 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 	}
 
 	if ch.S3BucketName == "" {
-		return tagged(driver.ExNoSuchBucket, invalidArgCode, "S3BucketName is required")
+		return invalidParameter("S3BucketName is required")
 	}
 
 	// Real Config requires a configuration recorder to exist before a delivery
@@ -27,7 +29,9 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 		return noAvailableConfigurationRecorder()
 	}
 
-	now := m.now()
+	if m.snapshotStore != nil && !m.snapshotStore.BucketExists(ch.S3BucketName) {
+		return noSuchBucket(ch.S3BucketName)
+	}
 
 	// Hold createMu across scan+insert so the single-channel cap holds under
 	// concurrent creates with DIFFERENT names. See Mock.createMu.
@@ -47,7 +51,6 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 			cur.ch.S3KmsKeyArn = ch.S3KmsKeyArn
 			cur.ch.SnsTopicARN = ch.SnsTopicARN
 			cur.ch.SnapshotDeliveryProps = ch.SnapshotDeliveryProps
-			cur.ch.LastStatusChangeTime = now
 
 			return nil
 		})
@@ -56,9 +59,9 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 	}
 
 	ch.Arn = m.arn("delivery-channel/" + ch.Name)
-	ch.LastStatus = "SUCCESS"
-	ch.LastStatusChangeTime = now
-	m.channels.Set(ch.Name, &channelData{ch: ch})
+	ch.LastStatus = ""
+	ch.SnapshotDelivery = nil
+	m.channels.Set(ch.Name, &channelData{ch: ch, id: idgen.UUID()})
 
 	return nil
 }
@@ -70,6 +73,11 @@ func copyChannel(c *driver.DeliveryChannel) driver.DeliveryChannel {
 	if c.SnapshotDeliveryProps != nil {
 		p := *c.SnapshotDeliveryProps
 		out.SnapshotDeliveryProps = &p
+	}
+
+	if c.SnapshotDelivery != nil {
+		d := *c.SnapshotDelivery
+		out.SnapshotDelivery = &d
 	}
 
 	return out
@@ -85,7 +93,15 @@ func (m *Mock) allChannels() []driver.DeliveryChannel {
 			continue
 		}
 
-		out = append(out, copyChannel(&cd.ch))
+		ch := copyChannel(&cd.ch)
+
+		// Without a topic nothing is streamed, whatever an earlier one reported.
+		if ch.SnsTopicARN == "" {
+			ch.LastStatus, ch.LastStatusChangeTime = driver.DeliveryNotApplicable, time.Time{}
+			ch.StreamErrorCode, ch.StreamErrorMessage = "", ""
+		}
+
+		out = append(out, ch)
 	}
 
 	return out
@@ -142,14 +158,4 @@ func (m *Mock) DeleteDeliveryChannel(_ context.Context, name string) error {
 	m.channels.Delete(name)
 
 	return nil
-}
-
-// DeliverConfigSnapshot triggers an on-demand snapshot delivery, returning a
-// synthesized snapshot ID. Requires an existing channel.
-func (m *Mock) DeliverConfigSnapshot(_ context.Context, channelName string) (string, error) {
-	if !m.channels.Has(channelName) {
-		return "", noSuchDeliveryChannel(channelName)
-	}
-
-	return "snapshot-" + m.now().UTC().Format("20060102T150405Z"), nil
 }

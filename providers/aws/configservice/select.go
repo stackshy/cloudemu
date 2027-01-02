@@ -7,55 +7,102 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/configquery"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
 // selectQuery is the minimal parsed form of a SelectResourceConfig /
 // SelectAggregateResourceConfig expression the emulator supports: a projection
-// (either "*" or an explicit list of top-level fields) plus the conditions of an
-// optional WHERE clause.
+// ("*", meaning the scalar fields, or an explicit list of top-level fields) plus
+// the conditions of an optional WHERE clause.
 type selectQuery struct {
-	projectAll bool
-	fields     []string // requested top-level fields when !projectAll
-	where      []condition
+	fields []string // documented names of the projected top-level fields
+	where  []condition
 }
 
-// fieldResourceType is the projectable / filterable resourceType column name.
-const fieldResourceType = "resourcetype"
+// fieldResourceType is the property every WHERE clause has to compare.
+const fieldResourceType = "resourceType"
 
-// selectFieldValue returns the projected value for a supported top-level field,
-// or ok=false if the field is not projectable.
-func selectFieldValue(field string, i *driver.ConfigurationItem) (value any, ok bool) {
-	switch field {
-	case fieldResourceType:
-		return i.ResourceType, true
-	case "resourceid":
-		return i.ResourceID, true
-	case "resourcename":
-		return i.ResourceName, true
-	case "arn":
-		return i.Arn, true
-	case "awsregion":
-		return i.AwsRegion, true
-	case "accountid":
-		return i.AccountID, true
-	case "configuration":
-		return json.RawMessage(orNull(i.Configuration)), true
-	case "configurationitemstatus":
-		return i.ConfigurationState, true
-	case "tags":
-		return i.Tags, true
-	default:
-		return nil, false
+// fieldItemStatus is the one scalar "SELECT *" leaves out.
+const fieldItemStatus = "configurationItemStatus"
+
+// Properties of an item whose names are common words.
+const (
+	fieldArn     = "arn"
+	fieldTags    = "tags"
+	fieldZone    = "availabilityZone"
+	fieldCreated = "resourceCreationTime"
+)
+
+// itemVersion is the version of the configuration item format.
+const itemVersion = "1.3"
+
+// selectRow returns every projectable field of an item under its documented
+// name.
+func selectRow(i *driver.ConfigurationItem) map[string]any {
+	row := map[string]any{
+		"configuration":              json.RawMessage(orNull(i.Configuration)),
+		"supplementaryConfiguration": rawValues(i.SupplementaryConfig),
+		fieldTags:                    i.Tags,
+	}
+
+	for f, v := range selectScalars(i) {
+		if v != "" || (f != fieldZone && f != fieldCreated) {
+			row[f] = v
+		}
+	}
+
+	return row
+}
+
+// selectScalars returns the top-level scalar fields of an item by their
+// documented names. It leaves the documents of the item alone, so a condition on
+// one of these fields does not parse them.
+func selectScalars(i *driver.ConfigurationItem) map[string]string {
+	created := ""
+	if !i.ResourceCreated.IsZero() {
+		created = eventTime(i.ResourceCreated)
+	}
+
+	return map[string]string{
+		"accountId":                    i.AccountID,
+		fieldArn:                       i.Arn,
+		fieldZone:                      i.AvailabilityZone,
+		"awsRegion":                    i.AwsRegion,
+		"configurationItemCaptureTime": eventTime(i.CaptureTime),
+		fieldItemStatus:                i.ConfigurationState,
+		fieldCreated:                   created,
+		"resourceId":                   i.ResourceID,
+		"resourceName":                 i.ResourceName,
+		fieldResourceType:              i.ResourceType,
+		"version":                      itemVersion,
 	}
 }
 
+// orNull returns s when it is JSON, and null when it is empty. A configuration
+// PutResourceConfig supplied as plain text is quoted.
 func orNull(s string) string {
 	if s == "" {
 		return "null"
 	}
 
+	if !json.Valid([]byte(s)) {
+		quoted, _ := json.Marshal(s)
+
+		return string(quoted)
+	}
+
 	return s
+}
+
+// rawValues renders a map whose values are themselves JSON documents.
+func rawValues(in map[string]string) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(in))
+	for k, v := range in {
+		out[k] = json.RawMessage(orNull(v))
+	}
+
+	return out
 }
 
 // invalidExpression returns a typed InvalidExpressionException.
@@ -68,110 +115,29 @@ func invalidExpression(format string, args ...any) error {
 // a WHERE clause the emulator can't model) is a typed InvalidExpressionException
 // rather than silently-wrong rows.
 func parseSelect(expression string) (selectQuery, error) {
-	q := selectQuery{}
-
-	expr := strings.TrimSpace(strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(expression))
-	// Drop a single trailing semicolon if present.
-	expr = strings.TrimSuffix(expr, ";")
-
-	lower := strings.ToLower(expr)
-	if !strings.HasPrefix(lower, "select ") {
-		return q, invalidExpression("expression must start with SELECT")
+	parsed, err := configquery.Parse(expression)
+	if err != nil {
+		return selectQuery{}, invalidExpression("%v", err)
 	}
 
-	rest := strings.TrimSpace(expr[len("select "):])
-	lowerRest := strings.ToLower(rest)
+	q := selectQuery{fields: parsed.Fields}
 
-	// Split off an optional WHERE clause.
-	whereIdx := indexKeyword(lowerRest, "where")
-
-	selectPart := rest
-	wherePart := ""
-
-	if whereIdx >= 0 {
-		selectPart = strings.TrimSpace(rest[:whereIdx])
-		wherePart = strings.TrimSpace(rest[whereIdx+len("where"):])
+	if parsed.Filtered {
+		err = q.parseWhere(parsed.Where)
 	}
 
-	if err := q.parseProjection(selectPart); err != nil {
-		return q, err
-	}
-
-	if whereIdx >= 0 {
-		if err := q.parseWhere(wherePart); err != nil {
-			return q, err
-		}
-	}
-
-	return q, nil
-}
-
-func (q *selectQuery) parseProjection(selectPart string) error {
-	if selectPart == "" {
-		return invalidExpression("SELECT projection is empty")
-	}
-
-	if selectPart == "*" {
-		q.projectAll = true
-
-		return nil
-	}
-
-	for _, f := range strings.Split(selectPart, ",") {
-		field := strings.ToLower(strings.TrimSpace(f))
-		if field == "" {
-			return invalidExpression("empty projected field")
-		}
-
-		if _, ok := selectFieldValue(field, &driver.ConfigurationItem{}); !ok {
-			return invalidExpression("unsupported projected field %q", field)
-		}
-
-		q.fields = append(q.fields, field)
-	}
-
-	return nil
-}
-
-// indexKeyword returns the byte index of a standalone lowercase keyword in s
-// (bounded by spaces), or -1. s must already be lowercased.
-func indexKeyword(s, kw string) int {
-	from := 0
-
-	for {
-		i := strings.Index(s[from:], kw)
-		if i < 0 {
-			return -1
-		}
-
-		abs := from + i
-		beforeOK := abs == 0 || s[abs-1] == ' '
-		afterIdx := abs + len(kw)
-		afterOK := afterIdx >= len(s) || s[afterIdx] == ' '
-
-		if beforeOK && afterOK {
-			return abs
-		}
-
-		from = abs + len(kw)
-	}
+	return q, err
 }
 
 // projectItem renders a single configuration item into the query's projection.
 func (q *selectQuery) projectItem(item *driver.ConfigurationItem) (string, error) {
-	if q.projectAll {
-		if item.Configuration == "" {
-			return "{}", nil
-		}
-
-		return item.Configuration, nil
-	}
-
+	all := selectRow(item)
 	row := make(map[string]any, len(q.fields))
 
 	for _, f := range q.fields {
-		v, _ := selectFieldValue(f, item)
-		row[f] = v
+		if v, ok := all[f]; ok {
+			row[f] = v
+		}
 	}
 
 	b, err := json.Marshal(row)
@@ -193,7 +159,7 @@ const (
 // or matches like.
 type condition struct {
 	path   []string // below configuration; nil for a top-level property
-	field  string   // lower-case top-level property; empty with path
+	field  string   // documented name of a top-level property; empty with path
 	values []string
 	like   string
 }
@@ -353,18 +319,16 @@ func (p *whereParser) list() ([]string, error) {
 // whereProperty resolves the property a condition compares: a top-level scalar
 // or a path below configuration.
 func whereProperty(name string) (condition, error) {
-	lower := strings.ToLower(name)
-
-	if strings.HasPrefix(lower, configurationPrefix) {
+	if strings.HasPrefix(strings.ToLower(name), configurationPrefix) {
 		return condition{path: strings.Split(name[len(configurationPrefix):], ".")}, nil
 	}
 
-	v, ok := selectFieldValue(lower, &driver.ConfigurationItem{})
-	if _, scalar := v.(string); !ok || !scalar {
+	field, ok := configquery.Field(name)
+	if !ok || (field != fieldItemStatus && !slices.Contains(configquery.ScalarFields(), field)) {
 		return condition{}, invalidExpression("unsupported WHERE column %q", name)
 	}
 
-	return condition{field: lower}, nil
+	return condition{field: field}, nil
 }
 
 // validLike checks the wildcard rules of Config: only the last character may be
@@ -393,10 +357,7 @@ func (q *selectQuery) matches(item *driver.ConfigurationItem) bool {
 // array has one per element.
 func (c *condition) actual(item *driver.ConfigurationItem) []string {
 	if c.path == nil {
-		v, _ := selectFieldValue(c.field, item)
-		s, _ := v.(string)
-
-		return []string{s}
+		return []string{selectScalars(item)[c.field]}
 	}
 
 	var doc any

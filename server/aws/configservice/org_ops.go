@@ -224,7 +224,6 @@ type describeOrgPacksResp struct {
 	NextToken                    string        `json:"NextToken,omitempty"`
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (h *Handler) describeOrganizationConformancePacks(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *orgPackNamesReq) (any, error) {
 		packs, next, err := h.cfg.DescribeOrganizationConformancePacks(

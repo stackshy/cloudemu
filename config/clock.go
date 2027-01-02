@@ -99,6 +99,8 @@ const (
 	TickPhaseMonitor
 	// TickPhaseSettle is for services that act on the result of the others.
 	TickPhaseSettle
+	// TickPhaseRecord is for services that record what all others changed.
+	TickPhaseRecord
 )
 
 // TickPhaser is a Tickable that runs in a later phase of the tick than the
