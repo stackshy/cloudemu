@@ -1,7 +1,9 @@
 package cloudfunctions
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 )
@@ -96,7 +98,7 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 	}
 
 	w.Header().Set("Content-Type", contentTypeZip)
-	_, _ = w.Write(archive)
+	_, _ = io.Copy(w, bytes.NewReader(archive))
 }
 
 // versionedArchive reads the source at version, or the current one for "". The

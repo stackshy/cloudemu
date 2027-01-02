@@ -90,22 +90,32 @@ func parseJSONInt(b []byte, bits int, typ reflect.Type) (int64, error) {
 		return v, nil
 	}
 
-	// A big.Rat holds every decimal and exponent form exactly; a float64 would
-	// round before the checks.
-	// The size is bounded first: parsing a huge number or exponent is expensive.
-	if !boundedNumber(n.String()) {
-		return 0, invalid
-	}
-
-	r, ok := new(big.Rat).SetString(n.String())
-	if !ok || !r.IsInt() || !r.Num().IsInt64() {
-		return 0, invalid
-	}
-
-	v := r.Num().Int64()
-	if bits < int64Bits && (v < -1<<(bits-1) || v >= 1<<(bits-1)) {
+	v, ok := exactInt(n.String(), bits)
+	if !ok {
 		return 0, invalid
 	}
 
 	return v, nil
+}
+
+// exactInt reads any notation of an integral value that fits the given size.
+func exactInt(s string, bits int) (int64, bool) {
+	// The size is bounded first: parsing a huge number or exponent is expensive.
+	if !boundedNumber(s) {
+		return 0, false
+	}
+
+	// A big.Rat holds every decimal and exponent form exactly; a float64 would
+	// round before the checks.
+	r, ok := new(big.Rat).SetString(s)
+	if !ok || !r.IsInt() || !r.Num().IsInt64() {
+		return 0, false
+	}
+
+	v := r.Num().Int64()
+	if bits < int64Bits && (v < -1<<(bits-1) || v >= 1<<(bits-1)) {
+		return 0, false
+	}
+
+	return v, true
 }

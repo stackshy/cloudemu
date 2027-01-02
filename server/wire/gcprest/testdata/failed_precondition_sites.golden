@@ -31,6 +31,7 @@ providers/gcp/certificatemanager DeleteCertificateMap | FailedPrecondition |  | 
 providers/gcp/clouddns checkCNAME | FailedPrecondition | CNAMEConflict | table of server/gcp/clouddns | the resource record set at %s would have a CNAME alongside another type
 providers/gcp/clouddns checkDeletionsMatch | FailedPrecondition | conditionNotMet | table of server/gcp/clouddns | the deletion for %s (%s) does not match the existing record set
 providers/gcp/clouddns removeZone | FailedPrecondition | containerNotEmpty | table of server/gcp/clouddns | the managed zone still has user-created record sets and cannot be deleted
+providers/gcp/cloudfunctions Invoke | FailedPrecondition |  | 400 failedPrecondition | function %s was refused by its deploy and awaits removal
 providers/gcp/cloudfunctions ReconcileEngines | FailedPrecondition |  | 400 failedPrecondition | the snapshot has no code to deploy
 providers/gcp/cloudlogging DeleteBucket | FailedPrecondition |  | 400 failedPrecondition | bucket %q cannot be deleted
 providers/gcp/cloudlogging DeleteBucket | FailedPrecondition |  | 400 failedPrecondition | locked bucket %q cannot be deleted
