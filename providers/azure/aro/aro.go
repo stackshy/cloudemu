@@ -25,6 +25,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// OpenShiftVersions are the releases a location offers for installation,
+// newest first. The default version is one of them, so a cluster created
+// without a version reports a listed one.
+var OpenShiftVersions = []string{"4.16.0", "4.15.0", "4.14.0"}
+
 const (
 	// ARMProvider / ResourceType are the ARM namespace and resource the server
 	// handler matches to route requests here.
