@@ -654,7 +654,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		hs = append(hs, crH)
 
 		if d.Operations != nil {
-			hs = append(hs, cloudrunsrv.NewOperations(d.Operations))
+			hs = append(hs, cloudrunsrv.NewOperations(d.Operations, d.CloudRun))
 		}
 	}
 

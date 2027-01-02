@@ -53,7 +53,19 @@ func (m *Mock) cancelExecutionOperation(_ context.Context, _ string, out *driver
 	return m.executionOperation(verbCancel, out)
 }
 
+func (m *Mock) cancelExecutionWithOptionsOperation(
+	_ context.Context, _ string, _ driver.CancelOptions, out *driver.Execution,
+) (opdriver.Start, bool) {
+	return m.executionOperation(verbCancel, out)
+}
+
 func (m *Mock) deleteExecutionOperation(_ context.Context, _ string, out *driver.Execution) (opdriver.Start, bool) {
+	return m.executionOperation(verbDelete, out)
+}
+
+func (m *Mock) deleteExecutionWithOptionsOperation(
+	_ context.Context, _ string, _ driver.DeleteOptions, out *driver.Execution,
+) (opdriver.Start, bool) {
 	return m.executionOperation(verbDelete, out)
 }
 
@@ -76,12 +88,7 @@ func (m *Mock) deleteServiceWithOptionsOperation(
 func (m *Mock) deleteRevisionWithOptionsOperation(
 	_ context.Context, _ string, _ driver.DeleteOptions, out *driver.Revision,
 ) (opdriver.Start, bool) {
-	var project, location string
-	if svc, ok := m.services.Get(out.Service); ok {
-		project, location = svc.Project, svc.Location
-	}
-
-	return m.operation(verbDelete, project, location, "/services/"+out.Service+"/revisions/"+out.Name, out)
+	return m.operation(verbDelete, out.Project, out.Location, "/services/"+out.Service+"/revisions/"+out.Name, out)
 }
 
 func (m *Mock) jobOperation(verb string, job *driver.Job) (opdriver.Start, bool) {
@@ -99,12 +106,7 @@ func (m *Mock) serviceOperation(verb string, cfg *driver.ServiceConfig, svc *dri
 }
 
 func (m *Mock) executionOperation(verb string, exec *driver.Execution) (opdriver.Start, bool) {
-	var project, location string
-	if job, ok := m.jobs.Get(exec.JobName); ok {
-		project, location = job.Project, job.Location
-	}
-
-	return m.operation(verb, project, location, "/jobs/"+exec.JobName+"/executions/"+exec.Name, exec)
+	return m.operation(verb, exec.Project, exec.Location, "/jobs/"+exec.JobName+"/executions/"+exec.Name, exec)
 }
 
 // operation describes the operation that did verb on the resource at path

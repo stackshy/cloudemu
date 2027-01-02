@@ -4,9 +4,11 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 )
@@ -30,8 +32,8 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 
 	m.mu.Lock()
 
-	job, ok := m.jobs.Get(jobName)
-	if !ok || !inRegion(name, job.Location) {
+	job, key, ok := find(ctx, m, m.jobs, name)
+	if !ok {
 		m.mu.Unlock()
 
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", jobName)
@@ -60,18 +62,11 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 		timeout = opts.Timeout
 	}
 
-	now := m.opts.Clock.Now()
-	exec := &driver.Execution{
-		Name:       jobName + "-" + newID(execSuffixBytes),
-		JobName:    jobName,
-		UID:        newID(uidBytes),
-		Generation: 1,
-		CreateTime: now,
-		StartTime:  now,
-		TaskCount:  taskCount,
-		Timeout:    timeout,
-		Containers: cloneContainers(containers),
-	}
+	exec := newExecution(job, m.opts.Clock.Now())
+	exec.TaskCount = taskCount
+	exec.Parallelism = executionParallelism(job.Parallelism, taskCount)
+	exec.Timeout = timeout
+	exec.Containers = cloneContainers(containers)
 
 	if opts.ValidateOnly {
 		m.mu.Unlock()
@@ -79,9 +74,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 		return exec.Clone(), nil
 	}
 
-	maxRetries, project := job.MaxRetries, job.Project
-
-	_, _ = m.jobs.Mutate(jobName, func(p **driver.Job) error {
+	_, _ = m.jobs.Mutate(key, func(p **driver.Job) error {
 		(*p).ExecutionCount++
 
 		return nil
@@ -91,14 +84,16 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 
 	// Run outside the lock: an engine-backed run blocks until the containers
 	// exit (RunToCompletion), and must not hold the store mutex meanwhile.
-	m.runExecution(ctx, exec, project, containers, maxRetries)
+	m.runExecution(ctx, exec, containers)
 
 	m.mu.Lock()
 	exec.CompletionTime = m.opts.Clock.Now()
+	exec.UpdateTime = exec.CompletionTime
+	exec.Etag = executionEtag(exec)
 	nameTasks(exec)
-	m.executions.Set(exec.Name, exec)
+	m.executions.Set(executionKey(exec), exec)
 
-	_, _ = m.jobs.Mutate(jobName, func(p **driver.Job) error {
+	_, _ = m.jobs.Mutate(key, func(p **driver.Job) error {
 		(*p).LatestCreatedExecution = &driver.ExecutionReference{
 			Name:           exec.Name,
 			CreateTime:     exec.CreateTime,
@@ -113,13 +108,47 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	return exec.Clone(), nil
 }
 
+// newExecution returns an execution of job, created at now, with what it takes
+// from the job's template and no run can override.
+func newExecution(job *driver.Job, now time.Time) *driver.Execution {
+	return &driver.Execution{
+		Name:                 job.Name + "-" + newID(execSuffixBytes),
+		JobName:              job.Name,
+		Project:              job.Project,
+		Location:             job.Location,
+		UID:                  idgen.UUID(),
+		Generation:           1,
+		ObservedGeneration:   1,
+		CreateTime:           now,
+		StartTime:            now,
+		UpdateTime:           now,
+		LaunchStage:          job.LaunchStage,
+		MaxRetries:           job.MaxRetries,
+		ServiceAccount:       job.ServiceAccount,
+		ExecutionEnvironment: job.ExecutionEnvironment,
+		VPCAccess:            cloneVPCAccess(job.VPCAccess),
+		Settings:             cloneExecutionSettings(job.ExecutionTemplate),
+		Task:                 cloneTaskSettings(job.Task),
+	}
+}
+
+// executionParallelism is how many of taskCount tasks run at once. A job that
+// sets no parallelism runs as many as possible.
+func executionParallelism(parallelism, taskCount int) int {
+	if parallelism == 0 {
+		return taskCount
+	}
+
+	return min(parallelism, taskCount)
+}
+
 // runExecution drives exec's tasks to a terminal state, via the configured
 // ContainerEngine when one is wired, or synthetically otherwise. Cloud Run runs
 // TaskCount tasks per execution; each task is a real, independent container run
 // (with the per-task CLOUD_RUN_TASK_* env the real service injects), and the
 // execution's counts aggregate the observed per-task outcomes.
 func (m *Mock) runExecution(
-	ctx context.Context, exec *driver.Execution, project string, containers []driver.Container, maxRetries int,
+	ctx context.Context, exec *driver.Execution, containers []driver.Container,
 ) {
 	if m.opts.ContainerEngine == nil {
 		markSynthetic(exec)
@@ -137,7 +166,7 @@ func (m *Mock) runExecution(
 	}
 
 	// Resolved values go only to the engine; the execution keeps the refs.
-	containers, secretErr := m.resolveSecrets(ctx, project, containers)
+	containers, secretErr := m.resolveSecrets(ctx, exec.Project, containers)
 	if secretErr != nil {
 		failExecution(exec, count, secretErr.Error())
 
@@ -152,7 +181,7 @@ func (m *Mock) runExecution(
 	failMsg := ""
 
 	for idx := 0; idx < count; idx++ {
-		task, msg := m.runTaskWithRetries(ctx, exec, containers, idx, maxRetries)
+		task, msg := m.runTaskWithRetries(ctx, exec, containers, idx)
 		tasks = append(tasks, task)
 
 		if task.State == taskSucceeded {
@@ -165,16 +194,16 @@ func (m *Mock) runExecution(
 	aggregateExecution(exec, tasks, succeeded, failMsg)
 }
 
-// runTaskWithRetries re-runs a failed task up to maxRetries times, recording
+// runTaskWithRetries re-runs a failed task up to exec.MaxRetries times, recording
 // how many retries it took, as Cloud Run does.
 func (m *Mock) runTaskWithRetries(
-	ctx context.Context, exec *driver.Execution, containers []driver.Container, taskIndex, maxRetries int,
+	ctx context.Context, exec *driver.Execution, containers []driver.Container, taskIndex int,
 ) (task driver.Task, failMsg string) {
 	for attempt := 0; ; attempt++ {
 		task, failMsg = m.runTask(ctx, exec, containers, taskIndex, attempt)
 		task.Retried = attempt
 
-		if task.State == taskSucceeded || attempt >= maxRetries || ctx.Err() != nil {
+		if task.State == taskSucceeded || attempt >= exec.MaxRetries || ctx.Err() != nil {
 			return task, failMsg
 		}
 	}
@@ -208,7 +237,7 @@ func (m *Mock) runTask(
 		return driver.Task{Index: taskIndex, State: taskSucceeded}, ""
 	}
 
-	m.recordHandle(exec.JobName, handle)
+	m.recordHandle(executionJobKey(exec), handle)
 
 	return m.taskOutcome(ctx, handle, statuses, taskIndex)
 }
@@ -387,12 +416,12 @@ func buildTasks(count int, state string, exitCode int, cstats []driver.Container
 
 // recordHandle appends an engine handle to the job's handle list so DeleteJob
 // can stop the containers later.
-func (m *Mock) recordHandle(jobName, handle string) {
+func (m *Mock) recordHandle(key, handle string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	handles, _ := m.engineHandles.Get(jobName)
-	m.engineHandles.Set(jobName, append(handles, handle))
+	handles, _ := m.engineHandles.Get(key)
+	m.engineHandles.Set(key, append(handles, handle))
 }
 
 // stopHandles tears down each engine-backed workload; best-effort.

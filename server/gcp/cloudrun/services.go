@@ -20,6 +20,8 @@ type serviceResource struct {
 	Annotations           map[string]string     `json:"annotations,omitempty"`
 	CreateTime            string                `json:"createTime,omitempty"`
 	UpdateTime            string                `json:"updateTime,omitempty"`
+	DeleteTime            string                `json:"deleteTime,omitempty"`
+	ExpireTime            string                `json:"expireTime,omitempty"`
 	Ingress               string                `json:"ingress,omitempty"`
 	LaunchStage           string                `json:"launchStage,omitempty"`
 	Template              revisionTemplate      `json:"template"`
@@ -39,10 +41,15 @@ type serviceResource struct {
 	ClientVersion         string                `json:"clientVersion,omitempty"`
 	Scaling               *serviceScaling       `json:"scaling,omitempty"`
 	URLs                  []string              `json:"urls,omitempty"`
+
+	driver.ServiceSettings
 }
 
 type serviceScaling struct {
-	MinInstanceCount int `json:"minInstanceCount,omitempty"`
+	MinInstanceCount    int    `json:"minInstanceCount,omitempty"`
+	MaxInstanceCount    int    `json:"maxInstanceCount,omitempty"`
+	ScalingMode         string `json:"scalingMode,omitempty"`
+	ManualInstanceCount *int   `json:"manualInstanceCount,omitempty"`
 }
 
 // revisionTemplate is Service.template: the spec each new revision is cut from.
@@ -59,11 +66,16 @@ type revisionTemplate struct {
 
 	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
 	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
+
+	driver.RevisionSettings
 }
 
 type revisionScaling struct {
 	MinInstanceCount int `json:"minInstanceCount,omitempty"`
 	MaxInstanceCount int `json:"maxInstanceCount,omitempty"`
+
+	CPUUtilization         *float64 `json:"cpuUtilization,omitempty"`
+	ConcurrencyUtilization *float64 `json:"concurrencyUtilization,omitempty"`
 }
 
 type trafficTarget struct {
@@ -92,6 +104,8 @@ type revisionResource struct {
 	Service              string            `json:"service,omitempty"`
 	CreateTime           string            `json:"createTime,omitempty"`
 	UpdateTime           string            `json:"updateTime,omitempty"`
+	DeleteTime           string            `json:"deleteTime,omitempty"`
+	ExpireTime           string            `json:"expireTime,omitempty"`
 	LaunchStage          string            `json:"launchStage,omitempty"`
 	Scaling              *revisionScaling  `json:"scaling,omitempty"`
 	VPCAccess            *vpcAccess        `json:"vpcAccess,omitempty"`
@@ -103,8 +117,12 @@ type revisionResource struct {
 	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
 	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
 
-	Conditions []condition `json:"conditions,omitempty"`
-	Etag       string      `json:"etag,omitempty"`
+	driver.RevisionSettings
+
+	ObservedGeneration string      `json:"observedGeneration,omitempty"`
+	Conditions         []condition `json:"conditions,omitempty"`
+	LogURI             string      `json:"logUri,omitempty"`
+	Etag               string      `json:"etag,omitempty"`
 }
 
 type listServicesResponse struct {
@@ -121,7 +139,7 @@ type listRevisionsResponse struct {
 func (h *Handler) serveServices(w http.ResponseWriter, r *http.Request, p *crPath) {
 	switch {
 	case p.action != "":
-		h.serveIam(w, r, p, p.serviceName(p.name), h.serviceExists)
+		h.serveIam(w, r, p, p.serviceName(p.name), h.serviceTarget)
 	case p.sub == revisionsSeg && p.subName != "":
 		h.serveRevisionItem(w, r, p)
 	case p.sub == revisionsSeg:
@@ -170,18 +188,13 @@ func (h *Handler) serveRevisionItem(w http.ResponseWriter, r *http.Request, p *c
 
 func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body serviceResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgService, &body) {
 		return
 	}
 
 	name := r.URL.Query().Get("serviceId")
 	if name == "" {
 		name = lastSegment(body.Name)
-	}
-
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "serviceId is required")
-		return
 	}
 
 	cfg := serviceConfigFromWire(name, p.location, &body)
@@ -200,7 +213,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 
 func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body serviceResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgService, &body) {
 		return
 	}
 
@@ -208,6 +221,7 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 	cfg.UpdateMask = maskPaths(r.URL.Query().Get("updateMask"))
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.AllowMissing = boolParam(r, "allowMissing")
+	cfg.ForceNewRevision = boolParam(r, "forceNewRevision")
 	cfg.Project = p.project
 
 	svc, err := h.cr.UpdateService(r.Context(), cfg)
@@ -233,14 +247,8 @@ func deleteOptions(r *http.Request) driver.DeleteOptions {
 	return driver.DeleteOptions{Etag: r.URL.Query().Get("etag"), ValidateOnly: validateOnly(r)}
 }
 
-// inLocation reports whether a resource stored in have belongs to a request for
-// want; "-" spans every location.
-func inLocation(have, want string) bool {
-	return want == "-" || have == "" || have == want
-}
-
 func (h *Handler) getService(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svc, err := h.cr.GetService(r.Context(), p.name)
+	svc, err := h.cr.GetService(r.Context(), p.serviceName(p.name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -250,16 +258,12 @@ func (h *Handler) getService(w http.ResponseWriter, r *http.Request, p *crPath) 
 }
 
 func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svcs, err := h.cr.ListServices(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	location := func(s *driver.Service) string { return s.Location }
-	items, next := pageInLocation(r, p, svcs, location, toServiceResource)
-
-	writeJSON(w, http.StatusOK, listServicesResponse{Services: items, NextPageToken: next})
+	listPaged(h, w, r,
+		func() ([]driver.Service, error) { return h.cr.ListServicesIn(r.Context(), p.project, p.location) },
+		func(s *driver.Service) serviceResource { return toServiceResource(s, p) },
+		func(items []serviceResource, next string) listServicesResponse {
+			return listServicesResponse{Services: items, NextPageToken: next}
+		})
 }
 
 // deleteService inlines the deleted service in the LRO response. Real Cloud
@@ -267,26 +271,32 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 // DeleteServiceOperation.Wait unmarshals the operation response into a Service,
 // erroring on an empty payload.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svc, err := h.cr.DeleteServiceWithOptions(r.Context(), p.name, deleteOptions(r))
+	opts := deleteOptions(r)
+
+	svc, err := h.cr.DeleteServiceWithOptions(r.Context(), p.serviceName(p.name), opts)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
+	h.forgetService(r.Context(), svc, opts.ValidateOnly)
+
 	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
+const wildcardID = "-"
+
 func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, p *crPath) {
-	listPaged(w, r,
-		func() ([]driver.Revision, error) { return h.cr.ListRevisions(r.Context(), p.name) },
-		func(rev *driver.Revision) revisionResource { return toRevisionResource(rev, p) },
+	listPaged(h, w, r,
+		func() ([]driver.Revision, error) { return h.cr.ListRevisions(r.Context(), p.serviceName(p.name)) },
+		func(rev *driver.Revision) revisionResource { return toRevisionResource(rev, p.at(rev.Location)) },
 		func(items []revisionResource, next string) listRevisionsResponse {
 			return listRevisionsResponse{Revisions: items, NextPageToken: next}
 		})
 }
 
 func (h *Handler) getRevision(w http.ResponseWriter, r *http.Request, p *crPath) {
-	rev, err := h.cr.GetRevision(r.Context(), p.subName)
+	rev, err := h.cr.GetRevision(r.Context(), revName(p, p.name, p.subName))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -299,7 +309,7 @@ func (h *Handler) getRevision(w http.ResponseWriter, r *http.Request, p *crPath)
 // real Cloud Run's Revisions.Delete (whose operation resolves to the removed
 // Revision, as the GAPIC DeleteRevisionOperation.Wait expects).
 func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPath) {
-	rev, err := h.cr.DeleteRevisionWithOptions(r.Context(), p.subName, deleteOptions(r))
+	rev, err := h.cr.DeleteRevisionWithOptions(r.Context(), revName(p, p.name, p.subName), deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -311,6 +321,11 @@ func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPa
 // serviceConfigFromWire maps a wire Service body onto a driver.ServiceConfig.
 func serviceConfigFromWire(name, location string, body *serviceResource) driver.ServiceConfig {
 	t := body.Template
+
+	scaling := body.Scaling
+	if scaling == nil {
+		scaling = &serviceScaling{}
+	}
 
 	return driver.ServiceConfig{
 		Name:                 name,
@@ -335,7 +350,12 @@ func serviceConfigFromWire(name, location string, body *serviceResource) driver.
 		CustomAudiences:     body.CustomAudiences,
 		Client:              body.Client,
 		ClientVersion:       body.ClientVersion,
-		MinInstances:        minInstances(body.Scaling),
+		MinInstances:        scaling.MinInstanceCount,
+		MaxInstances:        scaling.MaxInstanceCount,
+		ScalingMode:         scaling.ScalingMode,
+		ManualInstances:     scaling.ManualInstanceCount,
+		Settings:            body.ServiceSettings,
+		Template:            t.RevisionSettings,
 		Labels:              body.Labels,
 		Annotations:         body.Annotations,
 		TemplateLabels:      t.Labels,
@@ -343,27 +363,23 @@ func serviceConfigFromWire(name, location string, body *serviceResource) driver.
 	}
 }
 
-func minInstances(s *serviceScaling) int {
-	if s == nil {
-		return 0
+func wireServiceScaling(s *driver.Service) *serviceScaling {
+	out := serviceScaling{
+		MinInstanceCount: s.MinInstances, MaxInstanceCount: s.MaxInstances,
+		ScalingMode: s.ScalingMode, ManualInstanceCount: s.ManualInstances,
 	}
-
-	return s.MinInstanceCount
-}
-
-func wireServiceScaling(minCount int) *serviceScaling {
-	if minCount == 0 {
+	if out == (serviceScaling{}) {
 		return nil
 	}
 
-	return &serviceScaling{MinInstanceCount: minCount}
+	return &out
 }
 
 // maskPaths splits a FieldMask query value (comma-separated field paths) into a
 // slice, returning nil for an absent or empty mask (a maskless full replace).
 func maskPaths(raw string) []string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || raw == "*" {
+	if raw == "" {
 		return nil
 	}
 
@@ -383,7 +399,10 @@ func toDriverScaling(in *revisionScaling) *driver.ServiceScaling {
 		return nil
 	}
 
-	return &driver.ServiceScaling{MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount}
+	return &driver.ServiceScaling{
+		MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount,
+		CPUUtilization: in.CPUUtilization, ConcurrencyUtilization: in.ConcurrencyUtilization,
+	}
 }
 
 func toWireScaling(in *driver.ServiceScaling) *revisionScaling {
@@ -391,7 +410,10 @@ func toWireScaling(in *driver.ServiceScaling) *revisionScaling {
 		return nil
 	}
 
-	return &revisionScaling{MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount}
+	return &revisionScaling{
+		MinInstanceCount: in.MinInstanceCount, MaxInstanceCount: in.MaxInstanceCount,
+		CPUUtilization: in.CPUUtilization, ConcurrencyUtilization: in.ConcurrencyUtilization,
+	}
 }
 
 func toDriverTraffic(in []trafficTarget) []driver.TrafficTarget {
@@ -435,6 +457,16 @@ func toWireTrafficStatuses(in []driver.TrafficTarget) []trafficTargetStatus {
 	return out
 }
 
+// serviceURLs lists the URLs that serve s: none for the service a validateOnly
+// create describes.
+func serviceURLs(s *driver.Service) []string {
+	if s.URI == "" {
+		return nil
+	}
+
+	return []string{s.URI}
+}
+
 func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 	return serviceResource{
 		Name:                  p.serviceName(s.Name),
@@ -445,6 +477,8 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 		Annotations:           s.Annotations,
 		CreateTime:            formatTime(s.CreateTime),
 		UpdateTime:            formatTime(s.UpdateTime),
+		DeleteTime:            formatTime(s.DeleteTime),
+		ExpireTime:            formatTime(s.ExpireTime),
 		Ingress:               s.Ingress,
 		LaunchStage:           s.LaunchStage,
 		Traffic:               toWireTraffic(s.Traffic),
@@ -461,8 +495,9 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 		CustomAudiences:       s.CustomAudiences,
 		Client:                s.Client,
 		ClientVersion:         s.ClientVersion,
-		Scaling:               wireServiceScaling(s.MinInstances),
-		URLs:                  []string{s.URI},
+		Scaling:               wireServiceScaling(s),
+		URLs:                  serviceURLs(s),
+		ServiceSettings:       s.Settings,
 		Template: revisionTemplate{
 			Revision:             s.Revision,
 			Labels:               s.TemplateLabels,
@@ -476,11 +511,15 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 
 			MaxInstanceRequestConcurrency: s.MaxInstanceRequestConcurrency,
 			SessionAffinity:               s.SessionAffinity,
+			RevisionSettings:              s.Template,
 		},
 	}
 }
 
 func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
+	settings := r.Template
+	settings.HealthCheckDisabled = false // a field of the template only
+
 	return revisionResource{
 		Name:                 revName(p, r.Service, r.Name),
 		Labels:               r.Labels,
@@ -490,6 +529,8 @@ func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
 		Service:              p.serviceName(r.Service),
 		CreateTime:           formatTime(r.CreateTime),
 		UpdateTime:           formatTime(r.UpdateTime),
+		DeleteTime:           formatTime(r.DeleteTime),
+		ExpireTime:           formatTime(r.ExpireTime),
 		LaunchStage:          r.LaunchStage,
 		Scaling:              toWireScaling(r.Scaling),
 		VPCAccess:            toWireVPC(r.VPCAccess),
@@ -500,9 +541,12 @@ func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
 
 		MaxInstanceRequestConcurrency: r.MaxInstanceRequestConcurrency,
 		SessionAffinity:               r.SessionAffinity,
+		RevisionSettings:              settings,
 
-		Conditions: toConditions(r.Conditions),
-		Etag:       r.Etag,
+		ObservedGeneration: strconv.FormatInt(r.ObservedGeneration, 10),
+		Conditions:         toConditions(r.Conditions),
+		LogURI:             r.LogURI,
+		Etag:               r.Etag,
 	}
 }
 
@@ -516,14 +560,20 @@ func revName(p *crPath, service, revision string) string {
 	return p.serviceName(service) + "/revisions/" + revision
 }
 
-func (h *Handler) serviceExists(r *http.Request, name string) error {
-	_, err := h.cr.GetService(r.Context(), name)
+func (h *Handler) serviceTarget(r *http.Request, name string) (string, error) {
+	s, err := h.cr.GetService(r.Context(), name)
+	if err != nil {
+		return "", err
+	}
 
-	return err
+	return serviceIAMKey(s), nil
 }
 
-func (h *Handler) jobExists(r *http.Request, name string) error {
-	_, err := h.cr.GetJob(r.Context(), name)
+func (h *Handler) jobTarget(r *http.Request, name string) (string, error) {
+	j, err := h.cr.GetJob(r.Context(), name)
+	if err != nil {
+		return "", err
+	}
 
-	return err
+	return jobIAMKey(j), nil
 }

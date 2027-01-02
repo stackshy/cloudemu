@@ -3,12 +3,14 @@
 
 This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the interface `driver.CloudRun` of the `cloudrun` service. See also [all GCP services](./README.md).
 
-## Operations (30)
+## Operations (39)
 
 - `CancelExecution`: CancelExecution cancels the tasks of the named execution that have not
+- `CancelExecutionWithOptions`: CancelExecutionWithOptions is CancelExecution with an etag precondition
 - `CreateJob`: CreateJob stores a job spec. It does not run anything; RunJob does.
 - `CreateService`: CreateService stores a service spec and materializes its first Revision,
 - `DeleteExecution`: DeleteExecution removes an execution and returns the removed value.
+- `DeleteExecutionWithOptions`: DeleteExecutionWithOptions is DeleteExecution with an etag precondition
 - `DeleteJob`: DeleteJob removes a job and stops any container workloads its executions
 - `DeleteJobWithOptions`: DeleteJobWithOptions is DeleteJob with an etag precondition and
 - `DeleteRevision`: DeleteRevision removes a single revision of a service.
@@ -22,17 +24,24 @@ This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the inter
 - `GetRevision`: GetRevision returns a revision by name (bare revision id or a fully
 - `GetService`: GetService returns a service by name (bare service id or a fully
 - `GetTask`: GetTask returns a task by name (bare task id {execution}-{index} or a
+- `GetTriggerService`: GetTriggerService returns the service an Eventarc destination of project
 - `Invoke`: Invoke executes the named service (bare id or fully qualified name)
+- `JobNameInScope`
 - `ListExecutions`: ListExecutions returns every stored execution of the named job.
-- `ListJobs`: ListJobs returns every stored job.
+- `ListJobs`: ListJobs returns every stored job, across projects and locations.
+- `ListPageSize`: ListPageSize returns how many items a list call that asks for requested
 - `ListRevisions`: ListRevisions returns every stored revision of the named service.
-- `ListServices`: ListServices returns every stored service.
+- `ListServices`: ListServices returns every stored service, across projects and locations.
+- `ListServicesIn`: ListServicesIn returns the services of one project and location, as the v2
+- `ListTaskExecutions`: ListTaskExecutions returns the executions a "-" wildcard name matches, each
 - `ListTasks`: ListTasks returns the tasks of the named execution.
+- `OperationFilter`: OperationFilter reads the filter of an operations list call.
 - `OwnsJob`: OwnsJob and OwnsService report whether the project and location hold the
 - `OwnsService`
-- `RegisterHandler`: RegisterHandler plugs a Go handler in for the named service (bare id),
+- `RegisterHandler`: RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead
 - `RunJob`: RunJob creates and runs one Execution of the named job, blocking until
 - `RunJobWithOptions`: RunJobWithOptions is RunJob with the per-run overrides (task count,
+- `ServiceNameInScope`: ServiceNameInScope and JobNameInScope are the full names of the service
 - `UpdateJob`: UpdateJob applies an in-place update to an existing job, bumping its
 - `UpdateService`: UpdateService applies an in-place update, materializing a new Revision
 

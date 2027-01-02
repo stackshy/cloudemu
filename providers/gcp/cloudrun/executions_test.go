@@ -2,8 +2,13 @@ package cloudrun
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -36,7 +41,7 @@ func TestCancelExecutionCancelsUnfinishedTasks(t *testing.T) {
 
 	// Simulate an in-flight execution: one task done, one still running.
 	m.mu.Lock()
-	stored, _ := m.executions.Get(exec.Name)
+	stored, _ := m.executions.Get(executionKey(exec))
 	stored.Tasks[1].State = taskRunning
 	stored.SucceededCount, stored.RunningCount = 1, 1
 	m.mu.Unlock()
@@ -68,7 +73,7 @@ func TestTasksAndDeleteExecution(t *testing.T) {
 		t.Fatalf("tasks = %+v err=%v", tasks, err)
 	}
 
-	task, err := m.GetTask(ctx, "projects/p/locations/l/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
+	task, err := m.GetTask(ctx, "projects/mock-project/locations/us-central1/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
 	if err != nil || task.Index != 0 {
 		t.Fatalf("task = %+v err=%v", task, err)
 	}
@@ -171,6 +176,162 @@ func TestValidationRejectsBadInput(t *testing.T) {
 
 	if _, err := m.CreateJob(ctx, driver.JobConfig{Name: "ok-1", Containers: ok}); err != nil {
 		t.Fatalf("valid job: %v", err)
+	}
+}
+
+func TestRunOverrideReplacesEnvSource(t *testing.T) {
+	m := New(config.NewOptions())
+	ctx := context.Background()
+
+	_, err := m.CreateJob(ctx, driver.JobConfig{Name: "j", Containers: []driver.Container{{
+		Image: "i",
+		Env: []driver.EnvVar{
+			{Name: "TOKEN", Value: "lit"}, {Name: "KEEP", Value: "k"}, {Name: "PLAIN", Secret: "old", SecretVersion: "2"},
+		},
+	}}})
+	requireNoError(t, err)
+
+	exec, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{ContainerOverrides: []driver.ContainerOverride{{
+		Env: []driver.EnvVar{{Name: "TOKEN", Secret: "s", SecretVersion: "1"}, {Name: "PLAIN", Value: "v"}},
+	}}})
+	requireNoError(t, err)
+
+	want := []driver.EnvVar{
+		{Name: "TOKEN", Secret: "s", SecretVersion: "1"}, {Name: "KEEP", Value: "k"}, {Name: "PLAIN", Value: "v"},
+	}
+	if got := exec.Containers[0].Env; !slices.Equal(got, want) {
+		t.Fatalf("env = %+v, want %+v", got, want)
+	}
+
+	job, err := m.GetJob(ctx, "j")
+	requireNoError(t, err)
+
+	if got := job.Containers[0].Env[0]; got.Value != "lit" || got.Secret != "" {
+		t.Fatalf("override changed the job: %+v", got)
+	}
+}
+
+func TestExecutionEtagPreconditions(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: "j", Containers: []driver.Container{{Image: "img"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil || exec.Etag == "" {
+		t.Fatalf("execution = %+v err=%v, want an etag", exec, err)
+	}
+
+	m.mu.Lock()
+	stored, _ := m.executions.Get(executionKey(exec))
+	stored.Tasks[0].State = taskRunning
+	m.mu.Unlock()
+	clock.Advance(time.Second)
+
+	_, err = m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: "stale"})
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("cancel with a stale etag = %v, want Aborted", err)
+	}
+
+	got, err := m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: exec.Etag, ValidateOnly: true})
+	if err != nil || got.CancelledCount != 0 || got.Etag != exec.Etag {
+		t.Fatalf("validateOnly cancel = %+v err=%v, want the execution unchanged", got, err)
+	}
+
+	got, err = m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: exec.Etag})
+	if err != nil || got.CancelledCount != 1 || got.Etag == exec.Etag {
+		t.Fatalf("cancel = %+v err=%v, want 1 canceled task and a new etag", got, err)
+	}
+
+	_, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{Etag: exec.Etag})
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("delete with the etag from before the cancel = %v, want Aborted", err)
+	}
+
+	if _, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{ValidateOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{Etag: got.Etag}); err != nil {
+		t.Fatalf("delete with the current etag after a validateOnly delete = %v", err)
+	}
+}
+
+// The etag and the update status of an execution survive a restore, so a
+// precondition read before it still holds.
+func TestRestoreKeepsExecutionStatus(t *testing.T) {
+	m := newMockWithJob(t)
+	ctx := context.Background()
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := New(config.NewOptions())
+	if err = restored.Restore(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := restored.GetExecution(ctx, exec.Name)
+	if err != nil || got.Etag != exec.Etag {
+		t.Fatalf("restored execution = %+v err=%v, want etag %q", got, err, exec.Etag)
+	}
+
+	if !got.UpdateTime.Equal(exec.CompletionTime) || got.ObservedGeneration != 1 || got.Parallelism != exec.TaskCount {
+		t.Fatalf("restored execution = %+v, want the update time, observed generation and parallelism kept", got)
+	}
+}
+
+// TestExecutionStatusFields pins GCP-141: an execution reports its own
+// parallelism, which never exceeds its task count, and when it last changed.
+func TestExecutionStatusFields(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+
+	for _, tt := range []struct{ parallelism, taskCount, override, want int }{
+		{2, 4, 0, 2}, {0, 4, 0, 4}, {5, 3, 0, 3}, {2, 4, 1, 1},
+	} {
+		cfg := driver.JobConfig{
+			Name: "j", Parallelism: tt.parallelism, TaskCount: tt.taskCount, AllowMissing: true,
+			Containers: []driver.Container{{Image: "img"}},
+		}
+		if _, err := m.UpdateJob(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+
+		exec, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{TaskCount: tt.override})
+		if err != nil || exec.Parallelism != tt.want {
+			t.Errorf("parallelism %d of %d tasks (override %d) = %+v err=%v, want %d",
+				tt.parallelism, tt.taskCount, tt.override, exec, err, tt.want)
+		}
+	}
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil || !exec.UpdateTime.Equal(exec.CompletionTime) || exec.ObservedGeneration != exec.Generation {
+		t.Fatalf("execution = %+v err=%v, want an update time and an observed generation", exec, err)
+	}
+
+	m.mu.Lock()
+	stored, _ := m.executions.Get(executionKey(exec))
+	stored.Tasks[0].State = taskRunning
+	m.mu.Unlock()
+	clock.Advance(time.Second)
+
+	got, err := m.CancelExecution(ctx, exec.Name)
+	if err != nil || !got.UpdateTime.Equal(clock.Now()) {
+		t.Fatalf("canceled execution = %+v err=%v, want it updated at %v", got, err, clock.Now())
 	}
 }
 

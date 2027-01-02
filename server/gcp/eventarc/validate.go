@@ -18,9 +18,9 @@ type FunctionResolver interface {
 }
 
 // CloudRunResolver is the Cloud Run analog of FunctionResolver.
-// crdriver.CloudRun satisfies this via GetService.
+// crdriver.CloudRun satisfies this via GetTriggerService.
 type CloudRunResolver interface {
-	GetService(ctx context.Context, name string) (*crdriver.Service, error)
+	GetTriggerService(ctx context.Context, project, region, service string) (*crdriver.Service, error)
 }
 
 // WorkflowResolver checks whether a Workflows destination exists.
@@ -29,11 +29,11 @@ type WorkflowResolver interface {
 	GetWorkflow(ctx context.Context, project, location, id string) (*wfdriver.Resource, error)
 }
 
-// validateDestination checks that dest names an existing Cloud Run service,
-// Cloud Function or workflow, as Eventarc does when a trigger is created or
-// updated. A resolver left unwired (a standalone package server without the
+// validateDestination checks that dest of a trigger in project names an
+// existing Cloud Run service, Cloud Function or workflow, as Eventarc does when
+// a trigger is created or updated. A resolver left unwired (a standalone package server without the
 // peer service) skips its half of the check.
-func (h *Handler) validateDestination(ctx context.Context, dest *destinationJSON) error {
+func (h *Handler) validateDestination(ctx context.Context, project string, dest *destinationJSON) error {
 	switch {
 	case dest.CloudFunction != "":
 		if h.functions == nil {
@@ -50,7 +50,8 @@ func (h *Handler) validateDestination(ctx context.Context, dest *destinationJSON
 			return nil
 		}
 
-		if _, err := h.cloudRun.GetService(ctx, dest.CloudRun.Service); err != nil {
+		_, err := h.cloudRun.GetTriggerService(ctx, project, dest.CloudRun.Region, dest.CloudRun.Service)
+		if err != nil {
 			return cerrors.Newf(cerrors.NotFound, "destination cloud run service %q not found", dest.CloudRun.Service)
 		}
 	case dest.Workflow != "":

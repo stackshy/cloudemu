@@ -61,7 +61,7 @@ server/gcp/cloudasset	debt	G1	G1-def-server-rules	3
 server/gcp/clouddns	debt	G1	G1-def-server-rules	3
 server/gcp/cloudfunctions	debt	G1	G1-def-server-rules	3
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules
-server/gcp/cloudrun	debt	G1	G1-def-server-rules	2
+server/gcp/cloudrun	debt	G1	G1-def-server-rules
 server/gcp/cloudsql	debt	G1	G1-def-server-rules	2
 server/gcp/compute	debt	G1	G1-def-server-rules	9
 server/gcp/eventarc	debt	G1	G1-def-server-rules	3

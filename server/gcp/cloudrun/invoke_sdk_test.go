@@ -244,3 +244,59 @@ func TestServiceInvokeSelfCallTerminatesAtRecursionGuard(t *testing.T) {
 		t.Fatalf("handler ran %d times, want exactly recursionguard.MaxDepth (%d)", got, recursionguard.MaxDepth)
 	}
 }
+
+// TestInvokeTaggedURL pins GCP-151: the URL of a traffic tag reaches the
+// service, and stops doing so once the tag is removed.
+func TestInvokeTaggedURL(t *testing.T) {
+	f := newInvokeFixture(t)
+	ctx := context.Background()
+	uri := f.createService(t, "tagged")
+	name := parent + "/services/tagged"
+
+	setTraffic := func(targets ...*run.GoogleCloudRunV2TrafficTarget) *run.GoogleCloudRunV2Service {
+		t.Helper()
+
+		if _, err := f.run.Projects.Locations.Services.Patch(name, &run.GoogleCloudRunV2Service{Traffic: targets}).
+			UpdateMask("traffic").Context(ctx).Do(); err != nil {
+			t.Fatalf("patch traffic: %v", err)
+		}
+
+		got, err := f.run.Projects.Locations.Services.Get(name).Context(ctx).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return got
+	}
+
+	latest := &run.GoogleCloudRunV2TrafficTarget{Type: "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", Percent: 100}
+	green := &run.GoogleCloudRunV2TrafficTarget{Type: "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", Tag: "green"}
+	tagURI := setTraffic(latest, green).TrafficStatuses[1].Uri
+
+	status := func(target string) int {
+		t.Helper()
+
+		resp := f.invoke(t, target, http.MethodGet, "/", nil, 0)
+		defer resp.Body.Close()
+
+		return resp.StatusCode
+	}
+
+	if got := status(tagURI); got != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", tagURI, got)
+	}
+
+	if got := status(strings.Replace(tagURI, "green---", "blue---", 1)); got != http.StatusNotFound {
+		t.Fatalf("GET an unknown tag = %d, want 404", got)
+	}
+
+	setTraffic(latest)
+
+	if got := status(tagURI); got != http.StatusNotFound {
+		t.Fatalf("GET %s after removing the tag = %d, want 404", tagURI, got)
+	}
+
+	if got := status(uri); got != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", uri, got)
+	}
+}

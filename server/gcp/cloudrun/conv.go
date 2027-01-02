@@ -26,10 +26,14 @@ func jobConfigFromWire(name string, body *jobResource) driver.JobConfig {
 		Timeout:              tt.Timeout,
 		ServiceAccount:       tt.ServiceAccount,
 		ExecutionEnvironment: tt.ExecutionEnvironment,
+		LaunchStage:          body.LaunchStage,
 		VPCAccess:            toDriverVPC(tt.VPCAccess),
 		Containers:           toDriverContainers(tt.Containers),
 		Labels:               body.Labels,
 		Annotations:          body.Annotations,
+		Settings:             body.JobSettings,
+		ExecutionTemplate:    body.Template.ExecutionSettings,
+		Task:                 tt.TaskSettings,
 	}
 }
 
@@ -44,6 +48,16 @@ func toDriverContainers(in []container) []driver.Container {
 			Env:       toDriverEnv(in[i].Env),
 			Ports:     toDriverPorts(in[i].Ports),
 			Resources: toDriverResources(in[i].Resources),
+
+			WorkingDir:      in[i].WorkingDir,
+			VolumeMounts:    in[i].VolumeMounts,
+			StartupProbe:    in[i].StartupProbe,
+			LivenessProbe:   in[i].LivenessProbe,
+			ReadinessProbe:  in[i].ReadinessProbe,
+			DependsOn:       in[i].DependsOn,
+			BaseImageURI:    in[i].BaseImageURI,
+			SandboxLauncher: in[i].SandboxLauncher,
+			SourceCode:      toDriverSource(in[i].SourceCode),
 		})
 	}
 
@@ -56,8 +70,14 @@ func toDriverPorts(in []containerPort) []driver.ContainerPort {
 	}
 
 	out := make([]driver.ContainerPort, 0, len(in))
+
 	for _, p := range in {
-		out = append(out, driver.ContainerPort{Name: p.Name, ContainerPort: p.ContainerPort})
+		port := driver.ContainerPort{Name: p.Name, Unset: p.ContainerPort == nil}
+		if p.ContainerPort != nil {
+			port.ContainerPort = *p.ContainerPort
+		}
+
+		out = append(out, port)
 	}
 
 	return out
@@ -70,7 +90,7 @@ func toWirePorts(in []driver.ContainerPort) []containerPort {
 
 	out := make([]containerPort, 0, len(in))
 	for _, p := range in {
-		out = append(out, containerPort{Name: p.Name, ContainerPort: p.ContainerPort})
+		out = append(out, containerPort{Name: p.Name, ContainerPort: &p.ContainerPort})
 	}
 
 	return out
@@ -124,10 +144,40 @@ func toContainers(in []driver.Container) []container {
 			Env:       toWireEnv(in[i].Env),
 			Ports:     toWirePorts(in[i].Ports),
 			Resources: toWireResources(in[i].Resources),
+
+			WorkingDir:      in[i].WorkingDir,
+			VolumeMounts:    in[i].VolumeMounts,
+			StartupProbe:    in[i].StartupProbe,
+			LivenessProbe:   in[i].LivenessProbe,
+			ReadinessProbe:  in[i].ReadinessProbe,
+			DependsOn:       in[i].DependsOn,
+			BaseImageURI:    in[i].BaseImageURI,
+			SandboxLauncher: in[i].SandboxLauncher,
+			SourceCode:      toWireSource(in[i].SourceCode),
 		})
 	}
 
 	return out
+}
+
+func toDriverSource(in *sourceCode) *driver.SourceCode {
+	if in == nil || in.CloudStorageSource == nil {
+		return nil
+	}
+
+	src := in.CloudStorageSource
+
+	return &driver.SourceCode{Bucket: src.Bucket, Object: src.Object, Generation: int64(src.Generation)}
+}
+
+func toWireSource(in *driver.SourceCode) *sourceCode {
+	if in == nil {
+		return nil
+	}
+
+	return &sourceCode{CloudStorageSource: &cloudStorageSource{
+		Bucket: in.Bucket, Object: in.Object, Generation: quotedInt(in.Generation),
+	}}
 }
 
 func toDriverResources(in *resourceRequirements) *driver.ResourceRequirements {
@@ -208,6 +258,8 @@ func toJobResource(j *driver.Job, p *crPath) jobResource {
 		Generation:         strconv.FormatInt(j.Generation, 10),
 		CreateTime:         formatTime(j.CreateTime),
 		UpdateTime:         formatTime(j.UpdateTime),
+		DeleteTime:         formatTime(j.DeleteTime),
+		ExpireTime:         formatTime(j.ExpireTime),
 		LaunchStage:        j.LaunchStage,
 		ExecutionCount:     j.ExecutionCount,
 		Labels:             j.Labels,
@@ -217,9 +269,11 @@ func toJobResource(j *driver.Job, p *crPath) jobResource {
 		Conditions:         toConditions(j.Conditions),
 		Reconciling:        j.Reconciling,
 		Etag:               j.Etag,
+		JobSettings:        j.Settings,
 		Template: execTemplate{
-			Parallelism: j.Parallelism,
-			TaskCount:   j.TaskCount,
+			ExecutionSettings: j.ExecutionTemplate,
+			Parallelism:       j.Parallelism,
+			TaskCount:         j.TaskCount,
 			Template: taskTemplate{
 				Containers:           toContainers(j.Containers),
 				MaxRetries:           &j.MaxRetries,
@@ -227,6 +281,7 @@ func toJobResource(j *driver.Job, p *crPath) jobResource {
 				ServiceAccount:       j.ServiceAccount,
 				ExecutionEnvironment: j.ExecutionEnvironment,
 				VPCAccess:            toWireVPC(j.VPCAccess),
+				TaskSettings:         j.Task,
 			},
 		},
 		LatestCreatedExecution: toWireExecRef(j.LatestCreatedExecution, p),
@@ -266,21 +321,37 @@ func lastDash(s string) int {
 
 func toExecutionResource(e *driver.Execution, p *crPath) executionResource {
 	return executionResource{
-		Name:           p.jobName(e.JobName) + "/executions/" + e.Name,
-		UID:            e.UID,
-		Generation:     strconv.FormatInt(e.Generation, 10),
-		Job:            p.jobName(e.JobName),
-		CreateTime:     formatTime(e.CreateTime),
-		StartTime:      formatTime(e.StartTime),
-		CompletionTime: formatTime(e.CompletionTime),
-		TaskCount:      e.TaskCount,
-		SucceededCount: e.SucceededCount,
-		FailedCount:    e.FailedCount,
-		RunningCount:   e.RunningCount,
-		CancelledCount: e.CancelledCount,
-		LogURI:         e.LogURI,
-		Template:       taskTemplate{Containers: toContainers(e.Containers), Timeout: e.Timeout},
-		Conditions:     toConditions(e.Conditions),
+		Name:               p.jobName(e.JobName) + "/executions/" + e.Name,
+		UID:                e.UID,
+		Generation:         strconv.FormatInt(e.Generation, 10),
+		ObservedGeneration: strconv.FormatInt(e.ObservedGeneration, 10),
+		Job:                p.jobName(e.JobName),
+		CreateTime:         formatTime(e.CreateTime),
+		StartTime:          formatTime(e.StartTime),
+		CompletionTime:     formatTime(e.CompletionTime),
+		UpdateTime:         formatTime(e.UpdateTime),
+		DeleteTime:         formatTime(e.DeleteTime),
+		ExpireTime:         formatTime(e.ExpireTime),
+		LaunchStage:        e.LaunchStage,
+		Parallelism:        e.Parallelism,
+		TaskCount:          e.TaskCount,
+		SucceededCount:     e.SucceededCount,
+		FailedCount:        e.FailedCount,
+		RunningCount:       e.RunningCount,
+		CancelledCount:     e.CancelledCount,
+		LogURI:             e.LogURI,
+		Conditions:         toConditions(e.Conditions),
+		Etag:               e.Etag,
+		ExecutionSettings:  e.Settings,
+		Template: taskTemplate{
+			Containers:           toContainers(e.Containers),
+			MaxRetries:           &e.MaxRetries,
+			Timeout:              e.Timeout,
+			ServiceAccount:       e.ServiceAccount,
+			ExecutionEnvironment: e.ExecutionEnvironment,
+			VPCAccess:            toWireVPC(e.VPCAccess),
+			TaskSettings:         e.Task,
+		},
 	}
 }
 
@@ -316,17 +387,25 @@ func toTaskResource(t *driver.Task, e *driver.Execution, p *crPath) taskResource
 
 	res := taskResource{
 		Name:               execName + "/tasks/" + t.Name,
-		UID:                e.UID + "-" + strconv.Itoa(t.Index),
+		UID:                t.UID,
 		Generation:         "1",
 		ObservedGeneration: "1",
 		CreateTime:         formatTime(e.CreateTime),
 		ScheduledTime:      formatTime(e.CreateTime),
 		StartTime:          formatTime(e.StartTime),
-		UpdateTime:         formatTime(e.CompletionTime),
+		UpdateTime:         formatTime(e.UpdateTime),
 		Job:                p.jobName(e.JobName),
 		Execution:          execName,
 		Containers:         toContainers(e.Containers),
 		Timeout:            e.Timeout,
+		MaxRetries:         e.MaxRetries,
+		ServiceAccount:     e.ServiceAccount,
+		ExecutionEnv:       e.ExecutionEnvironment,
+		VPCAccess:          toWireVPC(e.VPCAccess),
+		Labels:             e.Settings.Labels,
+		Annotations:        e.Settings.Annotations,
+		Etag:               e.Etag,
+		TaskSettings:       e.Task,
 		Index:              t.Index,
 		Retried:            t.Retried,
 		LogURI:             e.LogURI,

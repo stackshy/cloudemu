@@ -3,6 +3,7 @@ package cloudrun
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -31,7 +32,14 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	id := lastSegment(name)
 
 	m.mu.Lock()
-	svc, ok := m.services.Get(id)
+	svc, key, ok := find(ctx, m, m.services, name)
+
+	if ref := parseRef(name, "", ""); !ok && ref.location != "" {
+		// A trigger names a region; a service made without one answers in all.
+		if svc = m.serviceInScope(ref.project, ref.location, ref.id); svc != nil {
+			key, ok = serviceKey(svc), true
+		}
+	}
 
 	var function string
 	if ok {
@@ -45,7 +53,12 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	}
 
 	m.handlersMu.RLock()
-	h := m.handlers[id]
+
+	h := m.handlers[key]
+	if h == nil {
+		h = m.handlers[id]
+	}
+
 	m.handlersMu.RUnlock()
 
 	if h == nil && function != "" && m.functions != nil {
@@ -92,12 +105,17 @@ func (m *Mock) invokeFunction(ctx context.Context, name string, req *driver.Invo
 	return &driver.InvokeResponse{StatusCode: out.StatusCode, Body: out.Payload}, nil
 }
 
-// RegisterHandler plugs a Go handler in for the named service id, standing in
-// for its container image. Registering nil clears a previously registered
+// RegisterHandler plugs a Go handler in for the named service, standing in for
+// its container image: a bare id covers the service in every project and
+// location, a fully qualified name only that one. Registering nil clears a previously registered
 // handler, reverting the service to the echo stub.
 //
 //cloudemu:nointercept installs a Go handler for library users; no Cloud Run operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
+	if ref := parseRef(name, "", ""); ref.project != "" {
+		name = ref.key()
+	}
+
 	m.handlersMu.Lock()
 	defer m.handlersMu.Unlock()
 
@@ -137,12 +155,24 @@ func (m *Mock) FindServiceByHost(ctx context.Context, host string) (*driver.Serv
 	}
 
 	for i := range services {
-		if uriHost(services[i].URI) == host {
+		if servesHost(&services[i], host) {
 			return &services[i], nil
 		}
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "no Cloud Run service found for host %q", host)
+}
+
+// servesHost reports whether host is that of the service's own URL or of a
+// tagged traffic target's URL.
+func servesHost(svc *driver.Service, host string) bool {
+	if !svc.Settings.DefaultURIDisabled && uriHost(svc.URI) == host {
+		return true
+	}
+
+	return slices.ContainsFunc(svc.TrafficStatuses, func(t driver.TrafficTarget) bool {
+		return t.Tag != "" && uriHost(t.URI) == host
+	})
 }
 
 // uriHost extracts and lower-cases the host of a service's serving URL.

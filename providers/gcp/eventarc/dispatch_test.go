@@ -38,6 +38,10 @@ func (f *fakeFunctionInvoker) count() int {
 	return len(f.calls)
 }
 
+func (*fakeCloudRun) GetTriggerService(context.Context, string, string, string) (*crdriver.Service, error) {
+	return &crdriver.Service{}, nil
+}
+
 // fakeCloudRun records the requests delivered to a service.
 type fakeCloudRun struct {
 	name string

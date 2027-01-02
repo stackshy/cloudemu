@@ -164,7 +164,7 @@ func TestV1CreateRegion(t *testing.T) {
 	)
 
 	for name, host := range map[string]string{"noregion": "", "regional": "europe-west1-run.googleapis.com", "clash": ""} {
-		body := `{"metadata":{"name":"` + name + `"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`
+		body := `{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"` + name + `"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`
 		if code, out := call(t, http.MethodPost, ts.URL+create, host, body); code != http.StatusOK {
 			t.Fatalf("create %s = %d %s", name, code, out)
 		}
@@ -186,6 +186,22 @@ func TestV1CreateRegion(t *testing.T) {
 		}
 	}
 
+	// GCP-150: the policy above went to the service itself, not to the region the
+	// path named, so it goes when the service is deleted.
+	if code, out := call(t, http.MethodDelete, ts.URL+create+"/noregion", "", ""); code != http.StatusOK {
+		t.Fatalf("delete noregion = %d %s", code, out)
+	}
+
+	if code, out := call(t, http.MethodPost, ts.URL+create, "",
+		`{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"noregion"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`); code != http.StatusOK {
+		t.Fatalf("recreate noregion = %d %s", code, out)
+	}
+
+	if code, out := call(t, http.MethodPost, ts.URL+europe+"noregion:getIamPolicy", "", `{}`); code != http.StatusOK ||
+		strings.Contains(out, "allUsers") {
+		t.Errorf("policy of the recreated noregion = %d %s, want an empty one", code, out)
+	}
+
 	// A stated region is exact.
 	code, out := call(t, http.MethodPost,
 		ts.URL+strings.Replace(europe, "europe-west1", "us-east1", 1)+"regional:getIamPolicy", "", `{}`)
@@ -200,5 +216,68 @@ func TestV1CreateRegion(t *testing.T) {
 
 	if code, out := call(t, http.MethodPost, ts.URL+europe+"clash:setIamPolicy", "", policy); code != http.StatusMethodNotAllowed {
 		t.Errorf("collision = %d %s", code, out)
+	}
+}
+
+// TestV1RegionalServices covers one service name in two regions and another
+// project: a regional host addresses its own, and a host without a region sees
+// only its project.
+func TestV1RegionalServices(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
+	t.Cleanup(ts.Close)
+
+	const (
+		services = "/apis/serving.knative.dev/v1/namespaces/demo-project/services"
+		jobs     = "/apis/run.googleapis.com/v1/namespaces/demo-project/jobs"
+		europe   = "europe-west1-run.googleapis.com"
+		central  = "us-central1-run.googleapis.com"
+	)
+
+	for host, image := range map[string]string{europe: "img-eu", central: "img-us"} {
+		spec := `"spec":{"containers":[{"image":"` + image + `"}]}`
+		if code, out := call(t, http.MethodPost, ts.URL+services, host,
+			`{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"web"},"spec":{"template":{`+spec+`}}}`); code != http.StatusOK {
+			t.Fatalf("create service on %s = %d %s", host, code, out)
+		}
+
+		if code, out := call(t, http.MethodPost, ts.URL+jobs, host,
+			`{"metadata":{"name":"batch"},"spec":{"template":{"spec":{"template":{`+spec+`}}}}}`); code != http.StatusOK {
+			t.Fatalf("create job on %s = %d %s", host, code, out)
+		}
+	}
+
+	for host, image := range map[string]string{europe: "img-eu", central: "img-us", "": "img-us"} {
+		for _, path := range []string{services + "/web", jobs + "/batch"} {
+			if code, out := call(t, http.MethodGet, ts.URL+path, host, ""); code != http.StatusOK || !strings.Contains(out, image) {
+				t.Errorf("get %s on %q = %d %s, want %s", path, host, code, out, image)
+			}
+		}
+	}
+
+	if code, out := call(t, http.MethodPost, ts.URL+jobs+"/batch:run", europe, `{}`); code != http.StatusOK ||
+		!strings.Contains(out, "img-eu") {
+		t.Errorf("run = %d %s", code, out)
+	}
+
+	elsewhere := strings.Replace(services, "demo-project", "other", 1)
+	if code, _ := call(t, http.MethodGet, ts.URL+elsewhere+"/web", "", ""); code != http.StatusNotFound {
+		t.Errorf("get in another project = %d, want 404", code)
+	}
+
+	if _, out := call(t, http.MethodGet, ts.URL+elsewhere, "", ""); strings.Contains(out, "web") {
+		t.Errorf("list in another project = %s", out)
+	}
+
+	if code, out := call(t, http.MethodDelete, ts.URL+services+"/web", europe, ""); code != http.StatusOK {
+		t.Fatalf("delete = %d %s", code, out)
+	}
+
+	if code, _ := call(t, http.MethodGet, ts.URL+services+"/web", europe, ""); code != http.StatusNotFound {
+		t.Errorf("get after delete = %d, want 404", code)
+	}
+
+	if code, _ := call(t, http.MethodGet, ts.URL+services+"/web", central, ""); code != http.StatusOK {
+		t.Errorf("other region after delete = %d, want 200", code)
 	}
 }

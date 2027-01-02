@@ -125,6 +125,7 @@ func TestSDKServiceTemplateDefaults(t *testing.T) {
 			svc := newRun(t, nil)
 			in := sdkService()
 			in.Template.Timeout = ""
+			in.Template.Scaling = nil
 
 			if tc.cpu != "" {
 				in.Template.Containers[0].Resources = &run.GoogleCloudRunV2ResourceRequirements{
@@ -141,6 +142,10 @@ func TestSDKServiceTemplateDefaults(t *testing.T) {
 
 			if got.Template.Timeout != "300s" {
 				t.Errorf("timeout = %q, want 300s", got.Template.Timeout)
+			}
+
+			if got.Template.Scaling == nil || got.Template.Scaling.MaxInstanceCount != 100 {
+				t.Errorf("scaling = %+v, want maxInstanceCount=100", got.Template.Scaling)
 			}
 		})
 	}
@@ -181,6 +186,11 @@ func TestSDKServiceValidateOnlyCreate(t *testing.T) {
 		t.Errorf("response concurrency = %d, want 40", got.Template.MaxInstanceRequestConcurrency)
 	}
 
+	// GCP-157: nothing serves traffic yet, so there is no URL to list.
+	if len(got.Urls) != 0 {
+		t.Errorf("urls = %q, want none", got.Urls)
+	}
+
 	list, err := svc.Projects.Locations.Services.List(parent).Do()
 	if err != nil || len(list.Services) != 0 {
 		t.Fatalf("validateOnly create persisted: %v %+v", err, list)
@@ -212,6 +222,10 @@ func TestSDKServiceValidateOnlyPatch(t *testing.T) {
 	}
 
 	got := getWeb(t, svc)
+	if len(resp.Urls) != 1 || resp.Urls[0] != got.Uri || got.Uri == "" {
+		t.Errorf("urls = %q, want the uri %q of the running service", resp.Urls, got.Uri)
+	}
+
 	if got.Generation != 1 || got.Template.MaxInstanceRequestConcurrency != 40 ||
 		got.Template.Containers[0].Image != "gcr.io/demo/web:v1" {
 		t.Errorf("validateOnly patch mutated service: gen=%d conc=%d image=%s",

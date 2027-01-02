@@ -328,6 +328,7 @@ func New(opts ...config.Option) *Provider {
 	p.PubSub.SetFunctionInvoker(p.CloudFunctions.Mock)
 	p.CloudMonitoring.SetPubSubPublisher(p.PubSub.Mock)
 	p.CloudRun.SetSecretSource(p.SecretManager.Mock)
+	p.CloudRun.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.
 	p.CloudRun.SetFunctionInvoker(p.CloudFunctions.Mock)

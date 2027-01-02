@@ -1,5 +1,7 @@
 package cloudrun
 
+import "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+
 // jobResource is the google.cloud.run.v2.Job wire shape (the subset CloudEmu
 // models) returned by Get and inlined in create's Operation response.
 type jobResource struct {
@@ -8,6 +10,8 @@ type jobResource struct {
 	Generation             string              `json:"generation,omitempty"`
 	CreateTime             string              `json:"createTime,omitempty"`
 	UpdateTime             string              `json:"updateTime,omitempty"`
+	DeleteTime             string              `json:"deleteTime,omitempty"`
+	ExpireTime             string              `json:"expireTime,omitempty"`
 	LaunchStage            string              `json:"launchStage,omitempty"`
 	ExecutionCount         int                 `json:"executionCount,omitempty"`
 	Labels                 map[string]string   `json:"labels,omitempty"`
@@ -19,10 +23,14 @@ type jobResource struct {
 	LatestCreatedExecution *executionReference `json:"latestCreatedExecution,omitempty"`
 	Reconciling            bool                `json:"reconciling,omitempty"`
 	Etag                   string              `json:"etag,omitempty"`
+
+	driver.JobSettings
 }
 
 // execTemplate is Job.template: an ExecutionTemplate wrapping a TaskTemplate.
 type execTemplate struct {
+	driver.ExecutionSettings
+
 	Parallelism int          `json:"parallelism,omitempty"`
 	TaskCount   int          `json:"taskCount,omitempty"`
 	Template    taskTemplate `json:"template"`
@@ -36,6 +44,8 @@ type taskTemplate struct {
 	ServiceAccount       string      `json:"serviceAccount,omitempty"`
 	ExecutionEnvironment string      `json:"executionEnvironment,omitempty"`
 	VPCAccess            *vpcAccess  `json:"vpcAccess,omitempty"`
+
+	driver.TaskSettings
 }
 
 type container struct {
@@ -46,6 +56,29 @@ type container struct {
 	Env       []envVar              `json:"env,omitempty"`
 	Ports     []containerPort       `json:"ports,omitempty"`
 	Resources *resourceRequirements `json:"resources,omitempty"`
+
+	WorkingDir      string               `json:"workingDir,omitempty"`
+	VolumeMounts    []driver.VolumeMount `json:"volumeMounts,omitempty"`
+	StartupProbe    *driver.Probe        `json:"startupProbe,omitempty"`
+	LivenessProbe   *driver.Probe        `json:"livenessProbe,omitempty"`
+	ReadinessProbe  *driver.Probe        `json:"readinessProbe,omitempty"`
+	DependsOn       []string             `json:"dependsOn,omitempty"`
+	BaseImageURI    string               `json:"baseImageUri,omitempty"`
+	SandboxLauncher *bool                `json:"sandboxLauncher,omitempty"`
+	SourceCode      *sourceCode          `json:"sourceCode,omitempty"`
+}
+
+// sourceCode is Container.sourceCode. Cloud Run uploads an inlinedSource and
+// returns the object it made; there is no upload here, so only a source that is
+// already in Cloud Storage is kept.
+type sourceCode struct {
+	CloudStorageSource *cloudStorageSource `json:"cloudStorageSource,omitempty"`
+}
+
+type cloudStorageSource struct {
+	Bucket     string    `json:"bucket,omitempty"`
+	Object     string    `json:"object,omitempty"`
+	Generation quotedInt `json:"generation,omitempty"`
 }
 
 // resourceRequirements is Container.resources: cpu/memory limits and CPU
@@ -58,7 +91,7 @@ type resourceRequirements struct {
 
 type containerPort struct {
 	Name          string `json:"name,omitempty"`
-	ContainerPort int    `json:"containerPort,omitempty"`
+	ContainerPort *int   `json:"containerPort,omitempty"`
 }
 
 type envVar struct {
@@ -105,21 +138,30 @@ type executionReference struct {
 // executionResource is the google.cloud.run.v2.Execution wire shape inlined in
 // the :run Operation response and returned by executions.get.
 type executionResource struct {
-	Name           string       `json:"name"`
-	UID            string       `json:"uid,omitempty"`
-	Generation     string       `json:"generation,omitempty"`
-	Job            string       `json:"job,omitempty"`
-	CreateTime     string       `json:"createTime,omitempty"`
-	StartTime      string       `json:"startTime,omitempty"`
-	CompletionTime string       `json:"completionTime,omitempty"`
-	TaskCount      int          `json:"taskCount,omitempty"`
-	SucceededCount int          `json:"succeededCount,omitempty"`
-	FailedCount    int          `json:"failedCount,omitempty"`
-	RunningCount   int          `json:"runningCount,omitempty"`
-	CancelledCount int          `json:"cancelledCount,omitempty"`
-	LogURI         string       `json:"logUri,omitempty"`
-	Template       taskTemplate `json:"template,omitempty"`
-	Conditions     []condition  `json:"conditions,omitempty"`
+	Name               string       `json:"name"`
+	UID                string       `json:"uid,omitempty"`
+	Generation         string       `json:"generation,omitempty"`
+	ObservedGeneration string       `json:"observedGeneration,omitempty"`
+	Job                string       `json:"job,omitempty"`
+	CreateTime         string       `json:"createTime,omitempty"`
+	StartTime          string       `json:"startTime,omitempty"`
+	CompletionTime     string       `json:"completionTime,omitempty"`
+	UpdateTime         string       `json:"updateTime,omitempty"`
+	DeleteTime         string       `json:"deleteTime,omitempty"`
+	ExpireTime         string       `json:"expireTime,omitempty"`
+	LaunchStage        string       `json:"launchStage,omitempty"`
+	Parallelism        int          `json:"parallelism,omitempty"`
+	TaskCount          int          `json:"taskCount,omitempty"`
+	SucceededCount     int          `json:"succeededCount,omitempty"`
+	FailedCount        int          `json:"failedCount,omitempty"`
+	RunningCount       int          `json:"runningCount,omitempty"`
+	CancelledCount     int          `json:"cancelledCount,omitempty"`
+	LogURI             string       `json:"logUri,omitempty"`
+	Template           taskTemplate `json:"template,omitempty"`
+	Conditions         []condition  `json:"conditions,omitempty"`
+	Etag               string       `json:"etag,omitempty"`
+
+	driver.ExecutionSettings
 }
 
 // listJobsResponse is the {jobs: [...]} envelope from jobs.list.
@@ -171,12 +213,19 @@ type taskResource struct {
 	MaxRetries         int                `json:"maxRetries,omitempty"`
 	Timeout            string             `json:"timeout,omitempty"`
 	ServiceAccount     string             `json:"serviceAccount,omitempty"`
+	ExecutionEnv       string             `json:"executionEnvironment,omitempty"`
+	VPCAccess          *vpcAccess         `json:"vpcAccess,omitempty"`
+	Labels             map[string]string  `json:"labels,omitempty"`
+	Annotations        map[string]string  `json:"annotations,omitempty"`
+	Etag               string             `json:"etag,omitempty"`
 	Conditions         []condition        `json:"conditions,omitempty"`
 	ObservedGeneration string             `json:"observedGeneration,omitempty"`
 	Index              int                `json:"index"`
 	Retried            int                `json:"retried"`
 	LastAttemptResult  *taskAttemptResult `json:"lastAttemptResult,omitempty"`
 	LogURI             string             `json:"logUri,omitempty"`
+
+	driver.TaskSettings
 }
 
 type taskAttemptResult struct {

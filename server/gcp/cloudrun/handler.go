@@ -47,6 +47,7 @@
 package cloudrun
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -84,7 +85,6 @@ const (
 	serviceTypeURL     = "type.googleapis.com/google.cloud.run.v2.Service"
 	taskTypeURL        = "type.googleapis.com/google.cloud.run.v2.Task"
 	revisionTypeURL    = "type.googleapis.com/google.cloud.run.v2.Revision"
-	defaultPageSize    = 100
 )
 
 // Handler serves Cloud Run Admin API v2 requests against a CloudRun driver.
@@ -161,8 +161,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, ok := parsePath(r.URL.Path)
-	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
+	if !ok || p.noMethod {
+		writeNoMethod(w, r)
 		return
 	}
 
@@ -193,7 +193,7 @@ func (h *Handler) serveJobAction(w http.ResponseWriter, r *http.Request, p *crPa
 	case actionRun:
 		h.run(w, r, p)
 	case actionGetIamPolicy, actionSetIamPolicy, actionTestIamPerms:
-		h.serveIam(w, r, p, p.jobName(p.name), h.jobExists)
+		h.serveIam(w, r, p, p.jobName(p.name), h.jobTarget)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown method: "+p.action)
 	}
@@ -225,18 +225,13 @@ func (h *Handler) serveJobCollection(w http.ResponseWriter, r *http.Request, p *
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body jobResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgJob, &body) {
 		return
 	}
 
 	name := r.URL.Query().Get("jobId")
 	if name == "" {
 		name = lastSegment(body.Name)
-	}
-
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "jobId is required")
-		return
 	}
 
 	cfg := jobConfigFromWire(name, &body)
@@ -255,12 +250,15 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 
 func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 	var body jobResource
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSON(w, r, msgJob, &body) {
 		return
 	}
 
 	cfg := jobConfigFromWire(p.name, &body)
 	cfg.ValidateOnly = validateOnly(r)
+	cfg.AllowMissing = boolParam(r, "allowMissing")
+	cfg.Location = p.location
+	cfg.Project = p.project
 
 	job, err := h.cr.UpdateJob(r.Context(), cfg)
 	if err != nil {
@@ -272,7 +270,7 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 }
 
 func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.GetJob(r.Context(), p.name)
+	job, err := h.cr.GetJob(r.Context(), p.jobName(p.name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -288,30 +286,32 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next := pageInLocation(r, p, jobs, func(j *driver.Job) string { return j.Location }, toJobResource)
+	jobs = slices.DeleteFunc(jobs, func(j driver.Job) bool {
+		return j.Project != p.project || (p.location != wildcardID && j.Location != p.location)
+	})
+
+	items, next, err := pageConvert(h.cr, r, jobs, func(j *driver.Job) jobResource { return toJobResource(j, p.at(j.Location)) })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
-}
-
-// pageInLocation pages the resources stored in the requested location,
-// addressing each one under its own.
-func pageInLocation[S, W any](
-	r *http.Request, p *crPath, items []S, location func(*S) string, conv func(*S, *crPath) W,
-) (page []W, next string) {
-	items = slices.DeleteFunc(items, func(v S) bool { return !inLocation(location(&v), p.location) })
-
-	return pageConvert(r, items, func(v *S) W { return conv(v, p.at(location(v))) })
 }
 
 // deleteJob inlines the deleted job in the LRO response, matching real Cloud
 // Run's Jobs.Delete (whose operation resolves to the removed Job, as the GAPIC
 // DeleteJobOperation.Wait expects).
 func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.name, deleteOptions(r))
+	opts := deleteOptions(r)
+
+	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.jobName(p.name), opts)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
+
+	h.forgetJob(r.Context(), job, opts.ValidateOnly)
 
 	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
@@ -323,11 +323,11 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 	}
 
 	var body runRequest
-	if !decodeOptionalJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, msgRunJob, &body) {
 		return
 	}
 
-	exec, err := h.cr.RunJobWithOptions(r.Context(), p.name, runOptionsFromWire(&body, validateOnly(r)))
+	exec, err := h.cr.RunJobWithOptions(r.Context(), p.jobName(p.name), runOptionsFromWire(&body, validateOnly(r)))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -376,24 +376,16 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 	}
 
 	var body struct {
-		ValidateOnly bool `json:"validateOnly"`
+		Etag         string `json:"etag"`
+		ValidateOnly bool   `json:"validateOnly"`
 	}
 
-	if !decodeOptionalJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, msgCancelExecution, &body) {
 		return
 	}
 
-	var (
-		exec *driver.Execution
-		err  error
-	)
-
-	if body.ValidateOnly || validateOnly(r) {
-		exec, err = h.cr.GetExecution(r.Context(), p.subName)
-	} else {
-		exec, err = h.cr.CancelExecution(r.Context(), p.subName)
-	}
-
+	exec, err := h.cr.CancelExecutionWithOptions(r.Context(), p.executionName(),
+		driver.CancelOptions{Etag: body.Etag, ValidateOnly: body.ValidateOnly || validateOnly(r)})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -403,17 +395,10 @@ func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p
 }
 
 func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	exec, err := h.cr.DeleteExecutionWithOptions(r.Context(), p.executionName(), deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	if !validateOnly(r) {
-		if exec, err = h.cr.DeleteExecution(r.Context(), p.subName); err != nil {
-			writeErr(w, err)
-			return
-		}
 	}
 
 	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
@@ -425,13 +410,13 @@ func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	t, err := h.cr.GetExecutionTask(r.Context(), p.subName, p.taskName)
+	t, err := h.cr.GetExecutionTask(r.Context(), p.executionName(), p.executionName()+"/tasks/"+p.taskName)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -446,25 +431,66 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if p.location == wildcardID || p.name == wildcardID || p.subName == wildcardID {
+		h.listTasksWildcard(w, r, p)
+		return
+	}
+
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	tasks, err := h.cr.ListTasks(r.Context(), p.subName)
+	tasks, err := h.cr.ListTasks(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	items, next := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+	items, next, err := pageConvert(h.cr, r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
+}
+
+func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *crPath) {
+	execs, err := h.cr.ListTaskExecutions(r.Context(), p.executionName())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	// A task resource takes its timestamps and template from its execution.
+	type taskOf struct {
+		e *driver.Execution
+		i int
+	}
+
+	var all []taskOf
+
+	for i := range execs {
+		for j := range execs[i].Tasks {
+			all = append(all, taskOf{e: &execs[i], i: j})
+		}
+	}
+
+	items, next, err := pageConvert(h.cr, r, all, func(t *taskOf) taskResource {
+		return toTaskResource(&t.e.Tasks[t.i], t.e, p.at(t.e.Location))
+	})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
 }
 
 func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
-	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	exec, err := h.cr.GetExecution(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -474,9 +500,11 @@ func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath
 }
 
 func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPath) {
-	listPaged(w, r,
-		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), p.name) },
-		func(e *driver.Execution) executionResource { return toExecutionResource(e, p) },
+	job := p.jobName(p.name)
+
+	listPaged(h, w, r,
+		func() ([]driver.Execution, error) { return h.cr.ListExecutions(r.Context(), job) },
+		func(e *driver.Execution) executionResource { return toExecutionResource(e, p.at(e.Location)) },
 		func(items []executionResource, next string) listExecutionsResponse {
 			return listExecutionsResponse{Executions: items, NextPageToken: next}
 		})
@@ -494,10 +522,12 @@ type crPath struct {
 	tasks    bool   // .../executions/{e}/tasks
 	taskName string // task id
 	action   string // run | getIamPolicy | setIamPolicy | testIamPermissions
+	noMethod bool   // no API method has this path
 }
 
 // parsePath extracts components from a Cloud Run v2 URL, returning ok=false for
-// any path this handler does not serve.
+// any path this handler does not serve. A path below a Cloud Run collection that
+// the API does not define is this handler's too, with noMethod set.
 func parsePath(path string) (crPath, bool) {
 	if !strings.HasPrefix(path, pathPrefix) {
 		return crPath{}, false
@@ -509,7 +539,6 @@ func parsePath(path string) (crPath, bool) {
 		minParts = 4 // {project}/locations/{location}/{kind}
 		idxScope = 1
 		idxKind  = 3
-		idxName  = 4
 	)
 
 	if len(parts) < minParts || parts[idxScope] != locationsSeg {
@@ -519,18 +548,8 @@ func parsePath(path string) (crPath, bool) {
 	p := crPath{project: parts[0], location: parts[2], kind: parts[idxKind]}
 
 	switch p.kind {
-	case operationsSeg:
-		if len(parts) > idxName+1 {
-			return crPath{}, false
-		}
-
-		if len(parts) > idxName {
-			p.name, p.action, _ = splitColon(parts[idxName])
-		}
-
-		return p, true
-	case jobsSeg, servicesSeg:
-		parseTail(parts, idxName, &p)
+	case operationsSeg, jobsSeg, servicesSeg:
+		p.noMethod = !parseTail(parts[minParts:], &p)
 
 		return p, true
 	default:
@@ -538,51 +557,76 @@ func parsePath(path string) (crPath, bool) {
 	}
 }
 
-// parseTail reads the {name}[:action] and sub-collection segments after
-// .../{jobs|services}.
-func parseTail(parts []string, idxName int, p *crPath) {
-	if len(parts) <= idxName {
-		return // collection
+// parseTail reads the {name}[:action] and sub-collection segments after the
+// kind. It reports whether they spell a path of the API: an extra, empty or
+// misplaced segment does not, so it cannot act on the resource before it.
+func parseTail(tail []string, p *crPath) bool {
+	if len(tail) == 0 {
+		return true // collection
 	}
 
-	if base, action, ok := splitColon(parts[idxName]); ok {
-		p.name = base
-		p.action = action
-
-		return
+	var ok bool
+	if p.name, p.action, ok = splitVerb(tail[0]); !ok {
+		return false
 	}
 
-	p.name = parts[idxName]
-
-	const (
-		idxSub     = 5
-		idxSubName = 6
-	)
-
-	if len(parts) > idxSub {
-		p.sub = parts[idxSub]
+	if len(tail) == 1 {
+		return true
 	}
 
-	if len(parts) > idxSubName {
-		p.subName = parts[idxSubName]
+	p.sub = tail[1]
 
-		if base, op, ok := splitColon(p.subName); ok {
-			p.subName, p.subOp = base, op
-		}
+	const idxSubName = 2
+
+	return p.action == "" && p.sub != "" && p.sub == childSeg(p.kind) && parseChild(tail[idxSubName:], p)
+}
+
+// childSeg is the sub-collection of a kind ("" for none).
+func childSeg(kind string) string {
+	switch kind {
+	case jobsSeg:
+		return executionsSeg
+	case servicesSeg:
+		return revisionsSeg
+	default:
+		return ""
+	}
+}
+
+// parseChild reads the segments after .../executions or .../revisions. Only an
+// execution has verbs and tasks.
+func parseChild(tail []string, p *crPath) bool {
+	if len(tail) == 0 {
+		return true
 	}
 
-	const (
-		idxTasks    = 7
-		idxTaskName = 8
-	)
-
-	if len(parts) > idxTasks && parts[idxTasks] == tasksSeg {
-		p.tasks = true
+	var ok bool
+	if p.subName, p.subOp, ok = splitVerb(tail[0]); !ok {
+		return false
 	}
 
-	if len(parts) > idxTaskName {
-		p.taskName = parts[idxTaskName]
+	if len(tail) == 1 {
+		return p.subOp == "" || p.sub == executionsSeg
 	}
+
+	const taskItem = 3 // {execution}/tasks/{task}
+
+	p.tasks = p.sub == executionsSeg && p.subOp == "" && tail[1] == tasksSeg
+	if len(tail) == taskItem {
+		p.taskName = tail[taskItem-1]
+
+		return p.tasks && p.taskName != ""
+	}
+
+	return p.tasks && len(tail) < taskItem
+}
+
+// splitVerb splits a {name}[:verb] segment. It reports false when the name, or
+// the verb after a colon, is empty.
+func splitVerb(s string) (name, verb string, ok bool) {
+	name, verb, found := splitColon(s)
+
+	return name, verb, name != "" && (!found || verb != "")
 }
 
 func splitColon(s string) (base, action string, ok bool) {
@@ -605,9 +649,7 @@ func lastSegment(name string) string {
 // at returns p addressed to location, for resources listed across regions.
 func (p *crPath) at(location string) *crPath {
 	cp := *p
-	if location != "" {
-		cp.location = location
-	}
+	cp.location = location
 
 	return &cp
 }
@@ -621,21 +663,25 @@ func (p *crPath) jobName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/jobs/" + id
 }
 
+// executionName is the name of the execution the path addresses.
+func (p *crPath) executionName() string { return p.jobName(p.name) + "/executions/" + p.subName }
+
 func (p *crPath) serviceName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/services/" + id
 }
 
 // paginate resolves pageSize / pageToken query params into the bounds of the
 // requested page over a total-length slice, plus the next page token (empty on
-// the last page). Tokens are 1-based start offsets rendered as decimal strings.
-func paginate(total int, r *http.Request) (start, end int, next string) {
-	size := defaultPageSize
-	if v, err := strconv.Atoi(r.URL.Query().Get("pageSize")); err == nil && v > 0 {
-		size = v
+// the last page).
+func paginate(cr pageSizer, total int, r *http.Request) (indices []int, next string, err error) {
+	size, err := pageSize(cr, r)
+	if err != nil {
+		return nil, "", err
 	}
 
-	if v, err := strconv.Atoi(r.URL.Query().Get("pageToken")); err == nil && v > 0 {
-		start = v
+	start, err := pageStart(r)
+	if err != nil {
+		return nil, "", err
 	}
 
 	if start > total {
@@ -643,13 +689,76 @@ func paginate(total int, r *http.Request) (start, end int, next string) {
 	}
 
 	// Compared with what is left, so a huge pageSize cannot overflow.
+	end := total
 	if size < total-start {
 		end = start + size
-
-		return start, end, strconv.Itoa(end)
+		next = encodePageToken(end, r.URL.Path)
 	}
 
-	return start, total, ""
+	indices = make([]int, 0, end-start)
+	for i := start; i < end; i++ {
+		indices = append(indices, i)
+	}
+
+	return indices, next, nil
+}
+
+// pageSizer is the rule for the size of a page.
+type pageSizer interface {
+	ListPageSize(size int) (int, error)
+}
+
+// pageSize reads the pageSize parameter, an int32. An absent one is 0, which
+// asks for the default.
+func pageSize(cr pageSizer, r *http.Request) (int, error) {
+	raw := r.URL.Query().Get("pageSize")
+	if raw == "" {
+		return cr.ListPageSize(0)
+	}
+
+	const decimal, int32Bits = 10, 32
+
+	n, err := strconv.ParseInt(raw, decimal, int32Bits)
+	if err != nil {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value at 'page_size' (TYPE_INT32), %q", raw)
+	}
+
+	return cr.ListPageSize(int(n))
+}
+
+// pageStart reads the start offset from the pageToken parameter.
+func pageStart(r *http.Request) (int, error) {
+	token := r.URL.Query().Get("pageToken")
+	if token == "" {
+		return 0, nil
+	}
+
+	start, ok := decodePageToken(token, r.URL.Path)
+	if !ok {
+		return 0, cerrors.Newf(cerrors.InvalidArgument,
+			"page_token: %q is not a token returned by a previous call that lists this collection.", token)
+	}
+
+	return start, nil
+}
+
+// encodePageToken returns the opaque token for the page of the collection at
+// path that starts at offset. It carries the path because a token is valid only
+// for the list that returned it.
+func encodePageToken(offset int, path string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(offset) + " " + path))
+}
+
+func decodePageToken(token, path string) (offset int, ok bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return 0, false
+	}
+
+	start, listed, _ := strings.Cut(string(raw), " ")
+	offset, err = strconv.Atoi(start)
+
+	return offset, err == nil && offset > 0 && listed == path
 }
 
 // listPaged serves a GET sub-collection endpoint (revisions, executions): it
@@ -657,6 +766,7 @@ func paginate(total int, r *http.Request) (start, end int, next string) {
 // to its wire shape, and writes the envelope built by wrap. list, conv, and wrap
 // are the only parts that vary between endpoints.
 func listPaged[D, W, R any](
+	h *Handler,
 	w http.ResponseWriter,
 	r *http.Request,
 	list func() ([]D, error),
@@ -674,62 +784,63 @@ func listPaged[D, W, R any](
 		return
 	}
 
-	items, next := pageConvert(r, ds, conv)
+	items, next, err := pageConvert(h.cr, r, ds, conv)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	writeJSON(w, http.StatusOK, wrap(items, next))
 }
 
 // pageConvert selects the requested page over items and maps each element to
 // its wire shape, returning the converted page and the next page token.
-func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []W, next string) {
-	start, end, next := paginate(len(items), r)
-	items = items[start:end]
+func pageConvert[S, W any](cr pageSizer, r *http.Request, items []S, conv func(*S) W) (page []W, next string, err error) {
+	idx, next, err := paginate(cr, len(items), r)
+	if err != nil {
+		return nil, "", err
+	}
 
-	page = make([]W, 0, len(items))
-	for i := range items {
+	page = make([]W, 0, len(idx))
+	for _, i := range idx {
 		page = append(page, conv(&items[i]))
 	}
 
-	return page, next
+	return page, next, nil
 }
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+// decodeJSON reads the request body, which holds the API message msg, into v.
+func decodeJSON(w http.ResponseWriter, r *http.Request, msg string, v any) bool {
+	raw, ok := readBody(w, r)
 
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
-	}
-
-	// The GAPIC v2 REST client sends enum fields as integers (protojson
-	// UseEnumNumbers); rewrite them to their canonical names so the body decodes
-	// the same way a string-based client's (Terraform, gcloud) does.
-	raw = normalizeEnumNumbers(raw)
-
-	if err := json.Unmarshal(raw, v); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
-	}
-
-	return true
+	return ok && decodeBody(w, raw, msg, v)
 }
 
 // decodeOptionalJSON is decodeJSON for a request whose body may be empty.
-func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if r.ContentLength == 0 {
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, msg string, v any) bool {
+	raw, ok := readBody(w, r)
+	if ok && strings.TrimSpace(string(raw)) == "" {
 		return true
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	return ok && decodeBody(w, raw, msg, v)
+}
 
-	raw, err := io.ReadAll(r.Body)
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
+		return nil, false
 	}
 
-	if strings.TrimSpace(string(raw)) == "" {
-		return true
+	return raw, true
+}
+
+func decodeBody(w http.ResponseWriter, raw []byte, msg string, v any) bool {
+	raw, err := normalizeBody(raw, msg)
+	if err != nil {
+		writeErr(w, err)
+		return false
 	}
 
 	if err := json.Unmarshal(raw, v); err != nil {
@@ -751,6 +862,11 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{"code": status, "message": msg, "status": reason},
 	})
+}
+
+// writeNoMethod answers a request for a path that no API method has.
+func writeNoMethod(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotFound, "NOT_FOUND", "The requested URL "+r.URL.Path+" was not found on this server.")
 }
 
 // writeErr maps a driver error to its wire envelope. The message is always

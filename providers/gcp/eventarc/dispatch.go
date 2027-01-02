@@ -1,6 +1,7 @@
 package eventarc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -48,6 +50,7 @@ type FunctionInvoker interface {
 // cloudrun.Mock satisfies this via Invoke, so no request leaves the emulator.
 type CloudRunInvoker interface {
 	Invoke(ctx context.Context, name string, req crdriver.InvokeRequest) (*crdriver.InvokeResponse, error)
+	GetTriggerService(ctx context.Context, project, region, service string) (*crdriver.Service, error)
 }
 
 // cloudRunDestination is the Cloud Run subset of a trigger destination.
@@ -122,17 +125,22 @@ func (m *Mock) dispatchEvent(ctx context.Context, bd *busData, event *ebdriver.E
 			continue
 		}
 
-		m.dispatchDestination(dctx, dest, event)
+		m.dispatchDestination(dctx, m.busProject(bd), dest, event)
 	}
 }
 
 // deliverRule delivers event to the rule's destination when it matches,
 // reporting whether the event is done with: delivered, filtered out, or past
 // the recursion limit. Only a destination that fails reports false.
-func (m *Mock) deliverRule(ctx context.Context, rule *ebdriver.Rule, event *ebdriver.Event) bool {
+func (m *Mock) deliverRule(ctx context.Context, bd *busData, rule *ebdriver.Rule, event *ebdriver.Event) bool {
 	dctx, dest := matchRule(ctx, rule, event)
 
-	return dest == nil || m.dispatchDestination(dctx, dest, event)
+	return dest == nil || m.dispatchDestination(dctx, m.busProject(bd), dest, event)
+}
+
+// busProject is the project of the triggers on bd.
+func (m *Mock) busProject(bd *busData) string {
+	return cmp.Or(bd.info.Scope.Project, m.opts.ProjectID)
 }
 
 // matchRule returns the destination rule sends event to and the context to
@@ -166,7 +174,7 @@ func (m *Mock) DeliverToTrigger(ctx context.Context, bus, trigger string, event 
 	m.stamp(event)
 	m.emitMetric(ctx, metricEventCount, 1, map[string]string{metricDimChannel: bus})
 
-	return m.deliverRule(ctx, &rd.rule, event)
+	return m.deliverRule(ctx, bd, &rd.rule, event)
 }
 
 // MatchingTriggers lists the enabled triggers whose eventFilters match event,
@@ -196,15 +204,18 @@ func (m *Mock) stamp(event *ebdriver.Event) {
 	}
 }
 
-// dispatchDestination routes one event to a trigger destination, reporting
-// whether it was accepted. A nil peer, and the GKE and Workflows destinations,
-// which have no runtime to receive the event, count as accepted.
-func (m *Mock) dispatchDestination(ctx context.Context, dest *triggerDestination, event *ebdriver.Event) bool {
+// dispatchDestination routes one event to the destination of a trigger in
+// project, reporting whether it was accepted. A nil peer, and the GKE and
+// Workflows destinations, which have no runtime to receive the event, count as
+// accepted.
+func (m *Mock) dispatchDestination(
+	ctx context.Context, project string, dest *triggerDestination, event *ebdriver.Event,
+) bool {
 	switch {
 	case dest.CloudFunction != "":
 		return m.deliverFunction(ctx, lastSegment(dest.CloudFunction), event)
 	case dest.CloudRun != nil && dest.CloudRun.Service != "":
-		return m.deliverCloudRun(ctx, dest.CloudRun, event)
+		return m.deliverCloudRun(ctx, project, dest.CloudRun, event)
 	case dest.httpURI() != "":
 		return m.deliverHTTP(ctx, httpDelivery(ctx, dest.httpURI(), event))
 	default:
@@ -226,7 +237,20 @@ func (m *Mock) deliverFunction(ctx context.Context, name string, event *ebdriver
 	return err == nil && (out == nil || out.Error == "")
 }
 
-func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, event *ebdriver.Event) bool {
+// CloudRunServiceName is the full name of the Cloud Run service a trigger in
+// project addresses; Eventarc reaches only services of the trigger's project. A
+// destination that names no region keeps the bare id.
+func CloudRunServiceName(project, region, service string) string {
+	if region == "" || strings.Contains(service, "/") {
+		return service
+	}
+
+	return "projects/" + project + "/locations/" + region + "/services/" + service
+}
+
+func (m *Mock) deliverCloudRun(
+	ctx context.Context, project string, dest *cloudRunDestination, event *ebdriver.Event,
+) bool {
 	if m.cloudRun == nil {
 		return true
 	}
@@ -238,11 +262,45 @@ func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, e
 		reqPath = "/"
 	}
 
-	resp, err := m.cloudRun.Invoke(ctx, dest.Service, crdriver.InvokeRequest{
+	name := CloudRunServiceName(project, dest.Region, dest.Service)
+
+	// A trigger reaches only its own project, also by a full or a bare name.
+	// A qualified name that is not a service name is not read as a bare id.
+	switch {
+	case !strings.Contains(name, "/"):
+		ctx = scope.WithProject(ctx, project)
+	case !isServiceName(name) || !strings.HasPrefix(name, "projects/"+project+"/"):
+		return false
+	}
+
+	// Eventarc calls the default URL, so disabling it stops delivery. See
+	// https://cloud.google.com/run/docs/securing/ingress#disable-url.
+	if svc, err := m.cloudRun.GetTriggerService(ctx, project, dest.Region, dest.Service); err != nil || svc.Settings.DefaultURIDisabled {
+		return false
+	}
+
+	resp, err := m.cloudRun.Invoke(ctx, name, crdriver.InvokeRequest{
 		Method: outbound.MethodPost, Path: reqPath, Headers: header, Body: body,
 	})
 
 	return err == nil && resp != nil && outbound.Response{Status: resp.StatusCode}.OK()
+}
+
+// The fixed parts of a resource name.
+const (
+	projectsPart  = "projects"
+	locationsPart = "locations"
+)
+
+// isServiceName reports whether name is
+// projects/{project}/locations/{location}/services/{service}.
+func isServiceName(name string) bool {
+	const nameParts = 6
+
+	p := strings.Split(name, "/")
+
+	return len(p) == nameParts && p[0] == projectsPart && p[2] == locationsPart && p[4] == "services" &&
+		p[1] != "" && p[3] != "" && p[5] != ""
 }
 
 // binaryCloudEvent renders event in the CloudEvents binary content mode Eventarc

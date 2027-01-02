@@ -1,6 +1,6 @@
 {
   "format": "cloudemu-snapshot",
-  "formatVersion": 8,
+  "formatVersion": 9,
   "meta": {
     "createdAt": "2027-01-02T06:51:27Z",
     "providers": [
@@ -38620,600 +38620,756 @@
       },
       "cloudrun": {
         "state": {
-          "jobs": {},
+          "engineHandles": {},
           "executions": {},
-          "services": {
-            "rt-gen2": {
-              "Name": "rt-gen2",
-              "Location": "us-central1",
-              "LocationDefaulted": false,
-              "Project": "cloudemu-local",
-              "Revision": "",
-              "InvokerIAMDisabled": false,
-              "CustomAudiences": null,
-              "Client": "",
-              "ClientVersion": "",
-              "MinInstances": 0,
-              "UID": "f0b217abffcb48c718636e3ec210008a",
-              "Generation": 1,
-              "ObservedGeneration": 1,
-              "CreateTime": "2027-01-02T12:21:25.715632+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.715632+05:30",
-              "LaunchStage": "GA",
-              "Description": "",
-              "Ingress": "INGRESS_TRAFFIC_ALL",
+          "jobs": {},
+          "revisions": {
+            "cloudemu-local/europe-west4/rt-ops-a-00001-75fe": {
+              "Annotations": null,
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "Ready"
+                }
+              ],
               "Containers": [
                 {
-                  "Name": "",
-                  "Image": "us-central1-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-gen2:version_1",
-                  "Command": null,
                   "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
                   "Env": [
                     {
                       "Name": "MODE",
-                      "Value": "live",
                       "Secret": "",
-                      "SecretVersion": ""
+                      "SecretVersion": "",
+                      "Value": "rt"
                     }
                   ],
+                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
+                  "LivenessProbe": null,
+                  "Name": "",
                   "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": null,
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.357914+05:30",
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Etag": "\"do0ixw37l7rk-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Labels": null,
+              "LaunchStage": "GA",
+              "Location": "europe-west4",
+              "LogURI": "https://console.cloud.google.com/logs/viewer?project=cloudemu-local\u0026resource=cloud_run_revision/service_name/rt-ops-a/revision_name/rt-ops-a-00001-75fe\u0026advancedFilter=resource.type%3D%22cloud_run_revision%22%0Aresource.labels.location%3D%22europe-west4%22%0Aresource.labels.service_name%3D%22rt-ops-a%22%0Aresource.labels.revision_name%3D%22rt-ops-a-00001-75fe%22",
+              "MaxInstanceRequestConcurrency": 80,
+              "Name": "rt-ops-a-00001-75fe",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Scaling": {
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
+              },
+              "Service": "rt-ops-a",
+              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Template": {},
+              "Timeout": "120s",
+              "UID": "79a9de6a-33eb-488d-8589-cfa688d00952",
+              "UpdateTime": "2027-01-02T12:21:26.357914+05:30",
+              "VPCAccess": null
+            },
+            "cloudemu-local/europe-west4/rt-ops-b-00001-5b65": {
+              "Annotations": null,
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "Ready"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": [
+                    {
+                      "Name": "MODE",
+                      "Secret": "",
+                      "SecretVersion": "",
+                      "Value": "rt"
+                    }
+                  ],
+                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": null,
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.357627+05:30",
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Etag": "\"do0ixw37f2bc-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Labels": null,
+              "LaunchStage": "GA",
+              "Location": "europe-west4",
+              "LogURI": "https://console.cloud.google.com/logs/viewer?project=cloudemu-local\u0026resource=cloud_run_revision/service_name/rt-ops-b/revision_name/rt-ops-b-00001-5b65\u0026advancedFilter=resource.type%3D%22cloud_run_revision%22%0Aresource.labels.location%3D%22europe-west4%22%0Aresource.labels.service_name%3D%22rt-ops-b%22%0Aresource.labels.revision_name%3D%22rt-ops-b-00001-5b65%22",
+              "MaxInstanceRequestConcurrency": 80,
+              "Name": "rt-ops-b-00001-5b65",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Scaling": {
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
+              },
+              "Service": "rt-ops-b",
+              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Template": {},
+              "Timeout": "120s",
+              "UID": "5986c906-adb6-46af-93c9-3ff51517827a",
+              "UpdateTime": "2027-01-02T12:21:26.357627+05:30",
+              "VPCAccess": null
+            },
+            "cloudemu-local/europe-west4/rt-ops-fn-00001-7874": {
+              "Annotations": null,
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "Ready"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": null,
+                  "Image": "europe-west4-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-ops-fn:version_1",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
                   "Resources": {
+                    "CPUIdle": null,
                     "Limits": {
                       "cpu": "0.1666",
                       "memory": "256M"
                     },
-                    "CPUIdle": null,
                     "StartupCPUBoost": null
-                  }
+                  },
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
                 }
               ],
-              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
-              "Timeout": "60s",
+              "CreateTime": "2027-01-02T12:21:26.358237+05:30",
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Etag": "\"do0ixw37s4zs-1\"",
               "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Labels": null,
+              "LaunchStage": "GA",
+              "Location": "europe-west4",
+              "LogURI": "https://console.cloud.google.com/logs/viewer?project=cloudemu-local\u0026resource=cloud_run_revision/service_name/rt-ops-fn/revision_name/rt-ops-fn-00001-7874\u0026advancedFilter=resource.type%3D%22cloud_run_revision%22%0Aresource.labels.location%3D%22europe-west4%22%0Aresource.labels.service_name%3D%22rt-ops-fn%22%0Aresource.labels.revision_name%3D%22rt-ops-fn-00001-7874%22",
               "MaxInstanceRequestConcurrency": 1,
-              "SessionAffinity": false,
-              "VPCAccess": null,
+              "Name": "rt-ops-fn-00001-7874",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
               "Scaling": {
-                "MinInstanceCount": 0,
-                "MaxInstanceCount": 0
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
               },
+              "Service": "rt-ops-fn",
+              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Template": {},
+              "Timeout": "60s",
+              "UID": "fa54d201-d4b4-41ed-93b0-cd0ed1909122",
+              "UpdateTime": "2027-01-02T12:21:26.358237+05:30",
+              "VPCAccess": null
+            },
+            "cloudemu-local/us-central1/rt-gen2-00001-7b2e": {
+              "Annotations": null,
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "Ready"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": [
+                    {
+                      "Name": "MODE",
+                      "Secret": "",
+                      "SecretVersion": "",
+                      "Value": "live"
+                    }
+                  ],
+                  "Image": "us-central1-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-gen2:version_1",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": {
+                    "CPUIdle": null,
+                    "Limits": {
+                      "cpu": "0.1666",
+                      "memory": "256M"
+                    },
+                    "StartupCPUBoost": null
+                  },
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.366465+05:30",
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Etag": "\"do0ixw3cohrc-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Labels": null,
+              "LaunchStage": "GA",
+              "Location": "us-central1",
+              "LogURI": "https://console.cloud.google.com/logs/viewer?project=cloudemu-local\u0026resource=cloud_run_revision/service_name/rt-gen2/revision_name/rt-gen2-00001-7b2e\u0026advancedFilter=resource.type%3D%22cloud_run_revision%22%0Aresource.labels.location%3D%22us-central1%22%0Aresource.labels.service_name%3D%22rt-gen2%22%0Aresource.labels.revision_name%3D%22rt-gen2-00001-7b2e%22",
+              "MaxInstanceRequestConcurrency": 1,
+              "Name": "rt-gen2-00001-7b2e",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Scaling": {
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
+              },
+              "Service": "rt-gen2",
+              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Template": {},
+              "Timeout": "60s",
+              "UID": "0c86da75-b20c-4566-877f-7c08f9835d7f",
+              "UpdateTime": "2027-01-02T12:21:26.366465+05:30",
+              "VPCAccess": null
+            }
+          },
+          "services": {
+            "cloudemu-local/europe-west4/rt-ops-a": {
+              "Annotations": null,
+              "Client": "",
+              "ClientVersion": "",
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "RoutesReady"
+                },
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "ConfigurationsReady"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": [
+                    {
+                      "Name": "MODE",
+                      "Secret": "",
+                      "SecretVersion": "",
+                      "Value": "rt"
+                    }
+                  ],
+                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": null,
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.357914+05:30",
+              "CustomAudiences": null,
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Description": "rt rt-ops-a",
+              "Etag": "\"do0ixw37l7rk-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
+              "InvokerIAMDisabled": false,
+              "Labels": {
+                "env": "prod"
+              },
+              "LatestCreatedRevision": "rt-ops-a-00001-75fe",
+              "LatestReadyRevision": "rt-ops-a-00001-75fe",
+              "LaunchStage": "GA",
+              "Location": "europe-west4",
+              "LocationDefaulted": false,
+              "ManualInstances": null,
+              "MaxInstanceRequestConcurrency": 80,
+              "MaxInstances": 0,
+              "MinInstances": 0,
+              "Name": "rt-ops-a",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Reconciling": false,
+              "Revision": "",
+              "Scaling": {
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
+              },
+              "ScalingMode": "",
+              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Settings": {},
+              "Template": {},
+              "TemplateAnnotations": null,
+              "TemplateLabels": null,
+              "TerminalCondition": {
+                "Message": "",
+                "Reason": "",
+                "State": "CONDITION_SUCCEEDED",
+                "Type": "Ready"
+              },
+              "Timeout": "120s",
               "Traffic": [
                 {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "",
                   "Percent": 100,
+                  "Revision": "",
                   "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                   "URI": ""
                 }
               ],
               "TrafficStatuses": [
                 {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "rt-gen2-00001-5742",
                   "Percent": 100,
+                  "Revision": "rt-ops-a-00001-75fe",
                   "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                   "URI": ""
                 }
               ],
-              "URI": "https://rt-gen2-f0b217abff.us-central1.run.app",
-              "LatestReadyRevision": "rt-gen2-00001-5742",
-              "LatestCreatedRevision": "rt-gen2-00001-5742",
+              "UID": "e897a38a-f8dc-4b8d-a7f0-0ed84c662369",
+              "URI": "https://rt-ops-a-e897a38af8.europe-west4.run.app",
+              "UpdateTime": "2027-01-02T12:21:26.357914+05:30",
+              "VPCAccess": null
+            },
+            "cloudemu-local/europe-west4/rt-ops-b": {
+              "Annotations": null,
+              "Client": "",
+              "ClientVersion": "",
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "RoutesReady"
+                },
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "ConfigurationsReady"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": [
+                    {
+                      "Name": "MODE",
+                      "Secret": "",
+                      "SecretVersion": "",
+                      "Value": "rt"
+                    }
+                  ],
+                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": null,
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.357627+05:30",
+              "CustomAudiences": null,
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Description": "rt rt-ops-b",
+              "Etag": "\"do0ixw37f2bc-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
+              "InvokerIAMDisabled": false,
+              "Labels": {
+                "env": "prod"
+              },
+              "LatestCreatedRevision": "rt-ops-b-00001-5b65",
+              "LatestReadyRevision": "rt-ops-b-00001-5b65",
+              "LaunchStage": "GA",
+              "Location": "europe-west4",
+              "LocationDefaulted": false,
+              "ManualInstances": null,
+              "MaxInstanceRequestConcurrency": 80,
+              "MaxInstances": 0,
+              "MinInstances": 0,
+              "Name": "rt-ops-b",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Reconciling": false,
+              "Revision": "",
+              "Scaling": {
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
+              },
+              "ScalingMode": "",
+              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Settings": {},
+              "Template": {},
+              "TemplateAnnotations": null,
+              "TemplateLabels": null,
+              "TerminalCondition": {
+                "Message": "",
+                "Reason": "",
+                "State": "CONDITION_SUCCEEDED",
+                "Type": "Ready"
+              },
+              "Timeout": "120s",
+              "Traffic": [
+                {
+                  "Percent": 100,
+                  "Revision": "",
+                  "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
+                  "URI": ""
+                }
+              ],
+              "TrafficStatuses": [
+                {
+                  "Percent": 100,
+                  "Revision": "rt-ops-b-00001-5b65",
+                  "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
+                  "URI": ""
+                }
+              ],
+              "UID": "14090d48-e05f-4a0a-b387-d5dd838088a3",
+              "URI": "https://rt-ops-b-14090d48e0.europe-west4.run.app",
+              "UpdateTime": "2027-01-02T12:21:26.357627+05:30",
+              "VPCAccess": null
+            },
+            "cloudemu-local/europe-west4/rt-ops-fn": {
+              "Annotations": {
+                "cloudfunctions.googleapis.com/function-id": "rt-ops-fn"
+              },
+              "Client": "",
+              "ClientVersion": "",
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "RoutesReady"
+                },
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "ConfigurationsReady"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": null,
+                  "Image": "europe-west4-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-ops-fn:version_1",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": {
+                    "CPUIdle": null,
+                    "Limits": {
+                      "cpu": "0.1666",
+                      "memory": "256M"
+                    },
+                    "StartupCPUBoost": null
+                  },
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.358237+05:30",
+              "CustomAudiences": null,
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Description": "",
+              "Etag": "\"do0ixw37s4zs-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Ingress": "INGRESS_TRAFFIC_ALL",
+              "InvokerIAMDisabled": false,
+              "Labels": {
+                "goog-managed-by": "cloudfunctions"
+              },
+              "LatestCreatedRevision": "rt-ops-fn-00001-7874",
+              "LatestReadyRevision": "rt-ops-fn-00001-7874",
+              "LaunchStage": "GA",
+              "Location": "europe-west4",
+              "LocationDefaulted": false,
+              "ManualInstances": null,
+              "MaxInstanceRequestConcurrency": 1,
+              "MaxInstances": 0,
+              "MinInstances": 0,
+              "Name": "rt-ops-fn",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Reconciling": false,
+              "Revision": "",
+              "Scaling": {
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
+              },
+              "ScalingMode": "",
+              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Settings": {},
+              "Template": {},
+              "TemplateAnnotations": null,
+              "TemplateLabels": null,
+              "TerminalCondition": {
+                "Message": "",
+                "Reason": "",
+                "State": "CONDITION_SUCCEEDED",
+                "Type": "Ready"
+              },
+              "Timeout": "60s",
+              "Traffic": [
+                {
+                  "Percent": 100,
+                  "Revision": "",
+                  "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
+                  "URI": ""
+                }
+              ],
+              "TrafficStatuses": [
+                {
+                  "Percent": 100,
+                  "Revision": "rt-ops-fn-00001-7874",
+                  "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
+                  "URI": ""
+                }
+              ],
+              "UID": "33b937b7-ccc8-4faa-972e-83053eb5aadc",
+              "URI": "https://rt-ops-fn-33b937b7cc.europe-west4.run.app",
+              "UpdateTime": "2027-01-02T12:21:26.358237+05:30",
+              "VPCAccess": null
+            },
+            "cloudemu-local/us-central1/rt-gen2": {
+              "Annotations": {
+                "cloudfunctions.googleapis.com/function-id": "rt-gen2"
+              },
+              "Client": "",
+              "ClientVersion": "",
+              "Conditions": [
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "RoutesReady"
+                },
+                {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "ConfigurationsReady"
+                }
+              ],
+              "Containers": [
+                {
+                  "Args": null,
+                  "BaseImageURI": "",
+                  "Command": null,
+                  "DependsOn": null,
+                  "Env": [
+                    {
+                      "Name": "MODE",
+                      "Secret": "",
+                      "SecretVersion": "",
+                      "Value": "live"
+                    }
+                  ],
+                  "Image": "us-central1-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-gen2:version_1",
+                  "LivenessProbe": null,
+                  "Name": "",
+                  "Ports": null,
+                  "ReadinessProbe": null,
+                  "Resources": {
+                    "CPUIdle": null,
+                    "Limits": {
+                      "cpu": "0.1666",
+                      "memory": "256M"
+                    },
+                    "StartupCPUBoost": null
+                  },
+                  "SandboxLauncher": null,
+                  "SourceCode": null,
+                  "StartupProbe": null,
+                  "VolumeMounts": null,
+                  "WorkingDir": ""
+                }
+              ],
+              "CreateTime": "2027-01-02T12:21:26.366465+05:30",
+              "CustomAudiences": null,
+              "DeleteTime": "0001-01-01T00:00:00Z",
+              "Description": "",
+              "Etag": "\"do0ixw3cohrc-1\"",
+              "ExecutionEnvironment": "",
+              "ExpireTime": "0001-01-01T00:00:00Z",
+              "Generation": 1,
+              "Ingress": "INGRESS_TRAFFIC_ALL",
+              "InvokerIAMDisabled": false,
               "Labels": {
                 "env": "prod",
                 "goog-managed-by": "cloudfunctions"
               },
-              "Annotations": {
-                "cloudfunctions.googleapis.com/function-id": "rt-gen2"
-              },
-              "TemplateLabels": null,
-              "TemplateAnnotations": null,
-              "Conditions": [
-                {
-                  "Type": "RoutesReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                },
-                {
-                  "Type": "ConfigurationsReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "TerminalCondition": {
-                "Type": "Ready",
-                "State": "CONDITION_SUCCEEDED",
-                "Message": "",
-                "Reason": ""
-              },
-              "Etag": "\"do0f5bd2pif4-1\"",
-              "Reconciling": false
-            },
-            "rt-ops-a": {
-              "Name": "rt-ops-a",
-              "Location": "europe-west4",
-              "LocationDefaulted": false,
-              "Project": "cloudemu-local",
-              "Revision": "",
-              "InvokerIAMDisabled": false,
-              "CustomAudiences": null,
-              "Client": "",
-              "ClientVersion": "",
-              "MinInstances": 0,
-              "UID": "6cbf9f316e17d81da27c8b92ad9ae811",
-              "Generation": 1,
-              "ObservedGeneration": 1,
-              "CreateTime": "2027-01-02T12:21:25.70636+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.70636+05:30",
+              "LatestCreatedRevision": "rt-gen2-00001-7b2e",
+              "LatestReadyRevision": "rt-gen2-00001-7b2e",
               "LaunchStage": "GA",
-              "Description": "rt rt-ops-a",
-              "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
-                  "Command": null,
-                  "Args": null,
-                  "Env": [
-                    {
-                      "Name": "MODE",
-                      "Value": "rt",
-                      "Secret": "",
-                      "SecretVersion": ""
-                    }
-                  ],
-                  "Ports": null,
-                  "Resources": null
-                }
-              ],
-              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
-              "Timeout": "120s",
-              "ExecutionEnvironment": "",
-              "MaxInstanceRequestConcurrency": 80,
-              "SessionAffinity": false,
-              "VPCAccess": null,
-              "Scaling": null,
-              "Traffic": [
-                {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "",
-                  "Percent": 100,
-                  "Tag": "",
-                  "URI": ""
-                }
-              ],
-              "TrafficStatuses": [
-                {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "rt-ops-a-00001-5fec",
-                  "Percent": 100,
-                  "Tag": "",
-                  "URI": ""
-                }
-              ],
-              "URI": "https://rt-ops-a-6cbf9f316e.europe-west4.run.app",
-              "LatestReadyRevision": "rt-ops-a-00001-5fec",
-              "LatestCreatedRevision": "rt-ops-a-00001-5fec",
-              "Labels": {
-                "env": "prod"
-              },
-              "Annotations": null,
-              "TemplateLabels": null,
-              "TemplateAnnotations": null,
-              "Conditions": [
-                {
-                  "Type": "RoutesReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                },
-                {
-                  "Type": "ConfigurationsReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "TerminalCondition": {
-                "Type": "Ready",
-                "State": "CONDITION_SUCCEEDED",
-                "Message": "",
-                "Reason": ""
-              },
-              "Etag": "\"do0f5bcx6s3k-1\"",
-              "Reconciling": false
-            },
-            "rt-ops-b": {
-              "Name": "rt-ops-b",
-              "Location": "europe-west4",
+              "Location": "us-central1",
               "LocationDefaulted": false,
-              "Project": "cloudemu-local",
-              "Revision": "",
-              "InvokerIAMDisabled": false,
-              "CustomAudiences": null,
-              "Client": "",
-              "ClientVersion": "",
-              "MinInstances": 0,
-              "UID": "cbf8fc428c82663c599c242bd0056600",
-              "Generation": 1,
-              "ObservedGeneration": 1,
-              "CreateTime": "2027-01-02T12:21:25.706085+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.706085+05:30",
-              "LaunchStage": "GA",
-              "Description": "rt rt-ops-b",
-              "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
-                  "Command": null,
-                  "Args": null,
-                  "Env": [
-                    {
-                      "Name": "MODE",
-                      "Value": "rt",
-                      "Secret": "",
-                      "SecretVersion": ""
-                    }
-                  ],
-                  "Ports": null,
-                  "Resources": null
-                }
-              ],
-              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
-              "Timeout": "120s",
-              "ExecutionEnvironment": "",
-              "MaxInstanceRequestConcurrency": 80,
-              "SessionAffinity": false,
-              "VPCAccess": null,
-              "Scaling": null,
-              "Traffic": [
-                {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "",
-                  "Percent": 100,
-                  "Tag": "",
-                  "URI": ""
-                }
-              ],
-              "TrafficStatuses": [
-                {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "rt-ops-b-00001-e932",
-                  "Percent": 100,
-                  "Tag": "",
-                  "URI": ""
-                }
-              ],
-              "URI": "https://rt-ops-b-cbf8fc428c.europe-west4.run.app",
-              "LatestReadyRevision": "rt-ops-b-00001-e932",
-              "LatestCreatedRevision": "rt-ops-b-00001-e932",
-              "Labels": {
-                "env": "prod"
-              },
-              "Annotations": null,
-              "TemplateLabels": null,
-              "TemplateAnnotations": null,
-              "Conditions": [
-                {
-                  "Type": "RoutesReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                },
-                {
-                  "Type": "ConfigurationsReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "TerminalCondition": {
-                "Type": "Ready",
-                "State": "CONDITION_SUCCEEDED",
-                "Message": "",
-                "Reason": ""
-              },
-              "Etag": "\"do0f5bcx0vwo-1\"",
-              "Reconciling": false
-            },
-            "rt-ops-fn": {
-              "Name": "rt-ops-fn",
-              "Location": "europe-west4",
-              "LocationDefaulted": false,
-              "Project": "cloudemu-local",
-              "Revision": "",
-              "InvokerIAMDisabled": false,
-              "CustomAudiences": null,
-              "Client": "",
-              "ClientVersion": "",
-              "MinInstances": 0,
-              "UID": "58ec220b65b0fd8f2346324e49cf7717",
-              "Generation": 1,
-              "ObservedGeneration": 1,
-              "CreateTime": "2027-01-02T12:21:25.706709+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.706709+05:30",
-              "LaunchStage": "GA",
-              "Description": "",
-              "Ingress": "INGRESS_TRAFFIC_ALL",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "europe-west4-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-ops-fn:version_1",
-                  "Command": null,
-                  "Args": null,
-                  "Env": null,
-                  "Ports": null,
-                  "Resources": {
-                    "Limits": {
-                      "cpu": "0.1666",
-                      "memory": "256M"
-                    },
-                    "CPUIdle": null,
-                    "StartupCPUBoost": null
-                  }
-                }
-              ],
-              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
-              "Timeout": "60s",
-              "ExecutionEnvironment": "",
+              "ManualInstances": null,
               "MaxInstanceRequestConcurrency": 1,
-              "SessionAffinity": false,
-              "VPCAccess": null,
+              "MaxInstances": 0,
+              "MinInstances": 0,
+              "Name": "rt-gen2",
+              "ObservedGeneration": 1,
+              "Project": "cloudemu-local",
+              "Reconciling": false,
+              "Revision": "",
               "Scaling": {
-                "MinInstanceCount": 0,
-                "MaxInstanceCount": 0
+                "CPUUtilization": null,
+                "ConcurrencyUtilization": null,
+                "MaxInstanceCount": 100,
+                "MinInstanceCount": 0
               },
+              "ScalingMode": "",
+              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
+              "SessionAffinity": false,
+              "Settings": {},
+              "Template": {},
+              "TemplateAnnotations": null,
+              "TemplateLabels": null,
+              "TerminalCondition": {
+                "Message": "",
+                "Reason": "",
+                "State": "CONDITION_SUCCEEDED",
+                "Type": "Ready"
+              },
+              "Timeout": "60s",
               "Traffic": [
                 {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "",
                   "Percent": 100,
+                  "Revision": "",
                   "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                   "URI": ""
                 }
               ],
               "TrafficStatuses": [
                 {
-                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                  "Revision": "rt-ops-fn-00001-3be8",
                   "Percent": 100,
+                  "Revision": "rt-gen2-00001-7b2e",
                   "Tag": "",
+                  "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                   "URI": ""
                 }
               ],
-              "URI": "https://rt-ops-fn-58ec220b65.europe-west4.run.app",
-              "LatestReadyRevision": "rt-ops-fn-00001-3be8",
-              "LatestCreatedRevision": "rt-ops-fn-00001-3be8",
-              "Labels": {
-                "goog-managed-by": "cloudfunctions"
-              },
-              "Annotations": {
-                "cloudfunctions.googleapis.com/function-id": "rt-ops-fn"
-              },
-              "TemplateLabels": null,
-              "TemplateAnnotations": null,
-              "Conditions": [
-                {
-                  "Type": "RoutesReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                },
-                {
-                  "Type": "ConfigurationsReady",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "TerminalCondition": {
-                "Type": "Ready",
-                "State": "CONDITION_SUCCEEDED",
-                "Message": "",
-                "Reason": ""
-              },
-              "Etag": "\"do0f5bcxe9e0-1\"",
-              "Reconciling": false
+              "UID": "a6533a1b-9854-4af5-b0b2-988da4c936fa",
+              "URI": "https://rt-gen2-a6533a1b98.us-central1.run.app",
+              "UpdateTime": "2027-01-02T12:21:26.366465+05:30",
+              "VPCAccess": null
             }
-          },
-          "revisions": {
-            "rt-gen2-00001-5742": {
-              "Name": "rt-gen2-00001-5742",
-              "Labels": null,
-              "Annotations": null,
-              "UID": "080c57cae6f11d2b75dfb004bb7f6926",
-              "Generation": 1,
-              "Service": "rt-gen2",
-              "CreateTime": "2027-01-02T12:21:25.715632+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.715632+05:30",
-              "LaunchStage": "GA",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "us-central1-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-gen2:version_1",
-                  "Command": null,
-                  "Args": null,
-                  "Env": [
-                    {
-                      "Name": "MODE",
-                      "Value": "live",
-                      "Secret": "",
-                      "SecretVersion": ""
-                    }
-                  ],
-                  "Ports": null,
-                  "Resources": {
-                    "Limits": {
-                      "cpu": "0.1666",
-                      "memory": "256M"
-                    },
-                    "CPUIdle": null,
-                    "StartupCPUBoost": null
-                  }
-                }
-              ],
-              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
-              "Timeout": "60s",
-              "ExecutionEnvironment": "",
-              "MaxInstanceRequestConcurrency": 1,
-              "SessionAffinity": false,
-              "VPCAccess": null,
-              "Scaling": {
-                "MinInstanceCount": 0,
-                "MaxInstanceCount": 0
-              },
-              "Conditions": [
-                {
-                  "Type": "Ready",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "Etag": "\"do0f5bd2pif4-1\""
-            },
-            "rt-ops-a-00001-5fec": {
-              "Name": "rt-ops-a-00001-5fec",
-              "Labels": null,
-              "Annotations": null,
-              "UID": "ee0182e77a70f0e4a5222cb8ae444d19",
-              "Generation": 1,
-              "Service": "rt-ops-a",
-              "CreateTime": "2027-01-02T12:21:25.70636+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.70636+05:30",
-              "LaunchStage": "GA",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
-                  "Command": null,
-                  "Args": null,
-                  "Env": [
-                    {
-                      "Name": "MODE",
-                      "Value": "rt",
-                      "Secret": "",
-                      "SecretVersion": ""
-                    }
-                  ],
-                  "Ports": null,
-                  "Resources": null
-                }
-              ],
-              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
-              "Timeout": "120s",
-              "ExecutionEnvironment": "",
-              "MaxInstanceRequestConcurrency": 80,
-              "SessionAffinity": false,
-              "VPCAccess": null,
-              "Scaling": null,
-              "Conditions": [
-                {
-                  "Type": "Ready",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "Etag": "\"do0f5bcx6s3k-1\""
-            },
-            "rt-ops-b-00001-e932": {
-              "Name": "rt-ops-b-00001-e932",
-              "Labels": null,
-              "Annotations": null,
-              "UID": "006aa6356631effcdffc7d47f17ec7cc",
-              "Generation": 1,
-              "Service": "rt-ops-b",
-              "CreateTime": "2027-01-02T12:21:25.706085+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.706085+05:30",
-              "LaunchStage": "GA",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "us-docker.pkg.dev/cloudrun/container/hello",
-                  "Command": null,
-                  "Args": null,
-                  "Env": [
-                    {
-                      "Name": "MODE",
-                      "Value": "rt",
-                      "Secret": "",
-                      "SecretVersion": ""
-                    }
-                  ],
-                  "Ports": null,
-                  "Resources": null
-                }
-              ],
-              "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
-              "Timeout": "120s",
-              "ExecutionEnvironment": "",
-              "MaxInstanceRequestConcurrency": 80,
-              "SessionAffinity": false,
-              "VPCAccess": null,
-              "Scaling": null,
-              "Conditions": [
-                {
-                  "Type": "Ready",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "Etag": "\"do0f5bcx0vwo-1\""
-            },
-            "rt-ops-fn-00001-3be8": {
-              "Name": "rt-ops-fn-00001-3be8",
-              "Labels": null,
-              "Annotations": null,
-              "UID": "f3e7880d640421cd82fb14312b9256ee",
-              "Generation": 1,
-              "Service": "rt-ops-fn",
-              "CreateTime": "2027-01-02T12:21:25.706709+05:30",
-              "UpdateTime": "2027-01-02T12:21:25.706709+05:30",
-              "LaunchStage": "GA",
-              "Containers": [
-                {
-                  "Name": "",
-                  "Image": "europe-west4-docker.pkg.dev/cloudemu-local/gcf-artifacts/rt-ops-fn:version_1",
-                  "Command": null,
-                  "Args": null,
-                  "Env": null,
-                  "Ports": null,
-                  "Resources": {
-                    "Limits": {
-                      "cpu": "0.1666",
-                      "memory": "256M"
-                    },
-                    "CPUIdle": null,
-                    "StartupCPUBoost": null
-                  }
-                }
-              ],
-              "ServiceAccount": "cloudemu-local-compute@developer.gserviceaccount.com",
-              "Timeout": "60s",
-              "ExecutionEnvironment": "",
-              "MaxInstanceRequestConcurrency": 1,
-              "SessionAffinity": false,
-              "VPCAccess": null,
-              "Scaling": {
-                "MinInstanceCount": 0,
-                "MaxInstanceCount": 0
-              },
-              "Conditions": [
-                {
-                  "Type": "Ready",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                }
-              ],
-              "Etag": "\"do0f5bcxe9e0-1\""
-            }
-          },
-          "engineHandles": {}
+          }
         }
       },
       "cloudsql": {
@@ -44473,220 +44629,262 @@
               "ended": "2027-01-02T06:51:25.705632Z"
             },
             {
-              "name": "projects/cloudemu-local/locations/europe-west4/operations/operation-1798872685706-00000304",
-              "kind": "lro",
-              "service": "run",
-              "parent": "projects/cloudemu-local/locations/europe-west4",
-              "type": "create",
-              "target": "projects/cloudemu-local/locations/europe-west4/services/rt-ops-b",
+              "created": "2027-01-02T06:51:26.357737Z",
               "done": true,
+              "ended": "2027-01-02T06:51:26.357737Z",
+              "kind": "lro",
+              "name": "projects/cloudemu-local/locations/europe-west4/operations/operation-1798883388357-00000304",
+              "parent": "projects/cloudemu-local/locations/europe-west4",
               "progress": 100,
               "result": {
-                "Name": "rt-ops-b",
-                "Location": "europe-west4",
-                "LocationDefaulted": false,
-                "Project": "cloudemu-local",
-                "Revision": "",
-                "InvokerIAMDisabled": false,
-                "CustomAudiences": null,
+                "Annotations": null,
                 "Client": "",
                 "ClientVersion": "",
-                "MinInstances": 0,
-                "UID": "cbf8fc428c82663c599c242bd0056600",
-                "Generation": 1,
-                "ObservedGeneration": 1,
-                "CreateTime": "2027-01-02T12:21:25.706085+05:30",
-                "UpdateTime": "2027-01-02T12:21:25.706085+05:30",
-                "LaunchStage": "GA",
-                "Description": "rt rt-ops-b",
-                "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
+                "Conditions": [
+                  {
+                    "Message": "",
+                    "Reason": "",
+                    "State": "CONDITION_SUCCEEDED",
+                    "Type": "RoutesReady"
+                  },
+                  {
+                    "Message": "",
+                    "Reason": "",
+                    "State": "CONDITION_SUCCEEDED",
+                    "Type": "ConfigurationsReady"
+                  }
+                ],
                 "Containers": [
                   {
-                    "Name": "",
-                    "Image": "us-docker.pkg.dev/cloudrun/container/hello",
-                    "Command": null,
                     "Args": null,
+                    "BaseImageURI": "",
+                    "Command": null,
+                    "DependsOn": null,
                     "Env": [
                       {
                         "Name": "MODE",
-                        "Value": "rt",
                         "Secret": "",
-                        "SecretVersion": ""
+                        "SecretVersion": "",
+                        "Value": "rt"
                       }
                     ],
+                    "Image": "us-docker.pkg.dev/cloudrun/container/hello",
+                    "LivenessProbe": null,
+                    "Name": "",
                     "Ports": null,
-                    "Resources": null
+                    "ReadinessProbe": null,
+                    "Resources": null,
+                    "SandboxLauncher": null,
+                    "SourceCode": null,
+                    "StartupProbe": null,
+                    "VolumeMounts": null,
+                    "WorkingDir": ""
                   }
                 ],
-                "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
-                "Timeout": "120s",
+                "CreateTime": "2027-01-02T12:21:26.357627+05:30",
+                "CustomAudiences": null,
+                "DeleteTime": "0001-01-01T00:00:00Z",
+                "Description": "rt rt-ops-b",
+                "Etag": "\"do0ixw37f2bc-1\"",
                 "ExecutionEnvironment": "",
+                "ExpireTime": "0001-01-01T00:00:00Z",
+                "Generation": 1,
+                "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
+                "InvokerIAMDisabled": false,
+                "Labels": {
+                  "env": "prod"
+                },
+                "LatestCreatedRevision": "rt-ops-b-00001-5b65",
+                "LatestReadyRevision": "rt-ops-b-00001-5b65",
+                "LaunchStage": "GA",
+                "Location": "europe-west4",
+                "LocationDefaulted": false,
+                "ManualInstances": null,
                 "MaxInstanceRequestConcurrency": 80,
+                "MaxInstances": 0,
+                "MinInstances": 0,
+                "Name": "rt-ops-b",
+                "ObservedGeneration": 1,
+                "Project": "cloudemu-local",
+                "Reconciling": false,
+                "Revision": "",
+                "Scaling": {
+                  "CPUUtilization": null,
+                  "ConcurrencyUtilization": null,
+                  "MaxInstanceCount": 100,
+                  "MinInstanceCount": 0
+                },
+                "ScalingMode": "",
+                "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
                 "SessionAffinity": false,
-                "VPCAccess": null,
-                "Scaling": null,
+                "Settings": {},
+                "Template": {},
+                "TemplateAnnotations": null,
+                "TemplateLabels": null,
+                "TerminalCondition": {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "Ready"
+                },
+                "Timeout": "120s",
                 "Traffic": [
                   {
-                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                    "Revision": "",
                     "Percent": 100,
+                    "Revision": "",
                     "Tag": "",
+                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                     "URI": ""
                   }
                 ],
                 "TrafficStatuses": [
                   {
-                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                    "Revision": "rt-ops-b-00001-e932",
                     "Percent": 100,
+                    "Revision": "rt-ops-b-00001-5b65",
                     "Tag": "",
+                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                     "URI": ""
                   }
                 ],
-                "URI": "https://rt-ops-b-cbf8fc428c.europe-west4.run.app",
-                "LatestReadyRevision": "rt-ops-b-00001-e932",
-                "LatestCreatedRevision": "rt-ops-b-00001-e932",
-                "Labels": {
-                  "env": "prod"
-                },
-                "Annotations": null,
-                "TemplateLabels": null,
-                "TemplateAnnotations": null,
-                "Conditions": [
-                  {
-                    "Type": "RoutesReady",
-                    "State": "CONDITION_SUCCEEDED",
-                    "Message": "",
-                    "Reason": ""
-                  },
-                  {
-                    "Type": "ConfigurationsReady",
-                    "State": "CONDITION_SUCCEEDED",
-                    "Message": "",
-                    "Reason": ""
-                  }
-                ],
-                "TerminalCondition": {
-                  "Type": "Ready",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                },
-                "Etag": "\"do0f5bcx0vwo-1\"",
-                "Reconciling": false
+                "UID": "14090d48-e05f-4a0a-b387-d5dd838088a3",
+                "URI": "https://rt-ops-b-14090d48e0.europe-west4.run.app",
+                "UpdateTime": "2027-01-02T12:21:26.357627+05:30",
+                "VPCAccess": null
               },
               "seq": 34,
-              "created": "2027-01-02T06:51:25.706159Z",
-              "started": "2027-01-02T06:51:25.706159Z",
-              "ended": "2027-01-02T06:51:25.706159Z"
+              "service": "run",
+              "started": "2027-01-02T06:51:26.357737Z",
+              "target": "projects/cloudemu-local/locations/europe-west4/services/rt-ops-b",
+              "type": "create"
             },
             {
-              "name": "projects/cloudemu-local/locations/europe-west4/operations/operation-1798872685706-00000305",
-              "kind": "lro",
-              "service": "run",
-              "parent": "projects/cloudemu-local/locations/europe-west4",
-              "type": "create",
-              "target": "projects/cloudemu-local/locations/europe-west4/services/rt-ops-a",
+              "created": "2027-01-02T06:51:26.357933Z",
               "done": true,
+              "ended": "2027-01-02T06:51:26.357933Z",
+              "kind": "lro",
+              "name": "projects/cloudemu-local/locations/europe-west4/operations/operation-1798883388357-00000305",
+              "parent": "projects/cloudemu-local/locations/europe-west4",
               "progress": 100,
               "result": {
-                "Name": "rt-ops-a",
-                "Location": "europe-west4",
-                "LocationDefaulted": false,
-                "Project": "cloudemu-local",
-                "Revision": "",
-                "InvokerIAMDisabled": false,
-                "CustomAudiences": null,
+                "Annotations": null,
                 "Client": "",
                 "ClientVersion": "",
-                "MinInstances": 0,
-                "UID": "6cbf9f316e17d81da27c8b92ad9ae811",
-                "Generation": 1,
-                "ObservedGeneration": 1,
-                "CreateTime": "2027-01-02T12:21:25.70636+05:30",
-                "UpdateTime": "2027-01-02T12:21:25.70636+05:30",
-                "LaunchStage": "GA",
-                "Description": "rt rt-ops-a",
-                "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
+                "Conditions": [
+                  {
+                    "Message": "",
+                    "Reason": "",
+                    "State": "CONDITION_SUCCEEDED",
+                    "Type": "RoutesReady"
+                  },
+                  {
+                    "Message": "",
+                    "Reason": "",
+                    "State": "CONDITION_SUCCEEDED",
+                    "Type": "ConfigurationsReady"
+                  }
+                ],
                 "Containers": [
                   {
-                    "Name": "",
-                    "Image": "us-docker.pkg.dev/cloudrun/container/hello",
-                    "Command": null,
                     "Args": null,
+                    "BaseImageURI": "",
+                    "Command": null,
+                    "DependsOn": null,
                     "Env": [
                       {
                         "Name": "MODE",
-                        "Value": "rt",
                         "Secret": "",
-                        "SecretVersion": ""
+                        "SecretVersion": "",
+                        "Value": "rt"
                       }
                     ],
+                    "Image": "us-docker.pkg.dev/cloudrun/container/hello",
+                    "LivenessProbe": null,
+                    "Name": "",
                     "Ports": null,
-                    "Resources": null
+                    "ReadinessProbe": null,
+                    "Resources": null,
+                    "SandboxLauncher": null,
+                    "SourceCode": null,
+                    "StartupProbe": null,
+                    "VolumeMounts": null,
+                    "WorkingDir": ""
                   }
                 ],
-                "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
-                "Timeout": "120s",
+                "CreateTime": "2027-01-02T12:21:26.357914+05:30",
+                "CustomAudiences": null,
+                "DeleteTime": "0001-01-01T00:00:00Z",
+                "Description": "rt rt-ops-a",
+                "Etag": "\"do0ixw37l7rk-1\"",
                 "ExecutionEnvironment": "",
+                "ExpireTime": "0001-01-01T00:00:00Z",
+                "Generation": 1,
+                "Ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
+                "InvokerIAMDisabled": false,
+                "Labels": {
+                  "env": "prod"
+                },
+                "LatestCreatedRevision": "rt-ops-a-00001-75fe",
+                "LatestReadyRevision": "rt-ops-a-00001-75fe",
+                "LaunchStage": "GA",
+                "Location": "europe-west4",
+                "LocationDefaulted": false,
+                "ManualInstances": null,
                 "MaxInstanceRequestConcurrency": 80,
+                "MaxInstances": 0,
+                "MinInstances": 0,
+                "Name": "rt-ops-a",
+                "ObservedGeneration": 1,
+                "Project": "cloudemu-local",
+                "Reconciling": false,
+                "Revision": "",
+                "Scaling": {
+                  "CPUUtilization": null,
+                  "ConcurrencyUtilization": null,
+                  "MaxInstanceCount": 100,
+                  "MinInstanceCount": 0
+                },
+                "ScalingMode": "",
+                "ServiceAccount": "rt@cloudemu-local.iam.gserviceaccount.com",
                 "SessionAffinity": false,
-                "VPCAccess": null,
-                "Scaling": null,
+                "Settings": {},
+                "Template": {},
+                "TemplateAnnotations": null,
+                "TemplateLabels": null,
+                "TerminalCondition": {
+                  "Message": "",
+                  "Reason": "",
+                  "State": "CONDITION_SUCCEEDED",
+                  "Type": "Ready"
+                },
+                "Timeout": "120s",
                 "Traffic": [
                   {
-                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                    "Revision": "",
                     "Percent": 100,
+                    "Revision": "",
                     "Tag": "",
+                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                     "URI": ""
                   }
                 ],
                 "TrafficStatuses": [
                   {
-                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
-                    "Revision": "rt-ops-a-00001-5fec",
                     "Percent": 100,
+                    "Revision": "rt-ops-a-00001-75fe",
                     "Tag": "",
+                    "Type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
                     "URI": ""
                   }
                 ],
-                "URI": "https://rt-ops-a-6cbf9f316e.europe-west4.run.app",
-                "LatestReadyRevision": "rt-ops-a-00001-5fec",
-                "LatestCreatedRevision": "rt-ops-a-00001-5fec",
-                "Labels": {
-                  "env": "prod"
-                },
-                "Annotations": null,
-                "TemplateLabels": null,
-                "TemplateAnnotations": null,
-                "Conditions": [
-                  {
-                    "Type": "RoutesReady",
-                    "State": "CONDITION_SUCCEEDED",
-                    "Message": "",
-                    "Reason": ""
-                  },
-                  {
-                    "Type": "ConfigurationsReady",
-                    "State": "CONDITION_SUCCEEDED",
-                    "Message": "",
-                    "Reason": ""
-                  }
-                ],
-                "TerminalCondition": {
-                  "Type": "Ready",
-                  "State": "CONDITION_SUCCEEDED",
-                  "Message": "",
-                  "Reason": ""
-                },
-                "Etag": "\"do0f5bcx6s3k-1\"",
-                "Reconciling": false
+                "UID": "e897a38a-f8dc-4b8d-a7f0-0ed84c662369",
+                "URI": "https://rt-ops-a-e897a38af8.europe-west4.run.app",
+                "UpdateTime": "2027-01-02T12:21:26.357914+05:30",
+                "VPCAccess": null
               },
               "seq": 35,
-              "created": "2027-01-02T06:51:25.70637Z",
-              "started": "2027-01-02T06:51:25.70637Z",
-              "ended": "2027-01-02T06:51:25.70637Z"
+              "service": "run",
+              "started": "2027-01-02T06:51:26.357933Z",
+              "target": "projects/cloudemu-local/locations/europe-west4/services/rt-ops-a",
+              "type": "create"
             },
             {
               "name": "projects/cloudemu-local/locations/europe-west4/operations/cf2-operation-1798872685706-00000306",
@@ -77682,7 +77880,7 @@
   "end": {
     "segments": 220,
     "bodies": 15,
-    "sha256": "25f1920cbc0208c0b0a4558d9988021ea3604e84eaf3ae9843b3962a689bc2fb"
+    "sha256": "894d386eb08d4b27e020a17a62b605c6cf490ce71734482c145226c46a3c39e5"
   }
 }
 

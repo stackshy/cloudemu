@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strconv"
@@ -34,6 +35,8 @@ const (
 	labelJob       = "run.googleapis.com/job"
 	labelExecution = "run.googleapis.com/execution"
 
+	labelRunningState = "run.googleapis.com/runningState"
+
 	execEnvPrefix = "EXECUTION_ENVIRONMENT_"
 	ingressPrefix = "INGRESS_TRAFFIC_"
 	trueValue     = "true"
@@ -41,6 +44,8 @@ const (
 	statusTrue    = "True"
 	statusFalse   = "False"
 	condReadyType = "Ready"
+
+	launchStageGAName = "GA"
 )
 
 // ingressPairs maps v1 ingress annotation values to v2 enum values.
@@ -78,19 +83,34 @@ func takeAnnotation(m map[string]string, key string) string {
 	return v
 }
 
+// copyAnnotations copies m into a map that is never nil.
+func copyAnnotations(m map[string]string) map[string]string {
+	out := maps.Clone(m)
+	if out == nil {
+		out = map[string]string{}
+	}
+
+	return out
+}
+
 func setAnnotation(m map[string]string, key, value string) {
 	if value != "" {
 		m[key] = value
 	}
 }
 
+// setLaunchStage writes the launch stage annotation. GA is the default, which
+// v1 leaves unsaid.
+func setLaunchStage(ann map[string]string, stage string) {
+	if stage != launchStageGAName {
+		setAnnotation(ann, annLaunchStage, stage)
+	}
+}
+
 // serviceConfigFromV1 maps a v1 Service manifest onto the driver config. The
 // annotations v1 uses for typed fields are lifted into those fields.
 func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
-	ann := maps.Clone(body.Metadata.Annotations)
-	if ann == nil {
-		ann = map[string]string{}
-	}
+	ann := copyAnnotations(body.Metadata.Annotations)
 
 	labels := maps.Clone(body.Metadata.Labels)
 	location := labels[labelLocation]
@@ -116,7 +136,14 @@ func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
 		MinInstances:       minCount,
 		Labels:             labels,
 		Traffic:            trafficFromV1(body.Spec.Traffic),
+		KnativeAPI:         true,
+		Unreadable:         unreadableAnnotations(body.Metadata.Annotations, body.Spec.Template.Metadata.Annotations),
+		Manifest: &driver.ServiceManifest{
+			APIVersion: body.APIVersion, Kind: body.Kind, Name: body.Metadata.Name, Namespace: body.Metadata.Namespace,
+		},
 	}
+
+	serviceSettingsFromV1(&cfg, ann)
 
 	if raw := takeAnnotation(ann, annAudiences); raw != "" {
 		_ = json.Unmarshal([]byte(raw), &cfg.CustomAudiences)
@@ -129,10 +156,7 @@ func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
 }
 
 func templateFromV1(cfg *driver.ServiceConfig, t *knRevisionTemplate) {
-	ann := maps.Clone(t.Metadata.Annotations)
-	if ann == nil {
-		ann = map[string]string{}
-	}
+	ann := copyAnnotations(t.Metadata.Annotations)
 
 	cfg.Revision = t.Metadata.Name
 	cfg.TemplateLabels = maps.Clone(t.Metadata.Labels)
@@ -144,6 +168,7 @@ func templateFromV1(cfg *driver.ServiceConfig, t *knRevisionTemplate) {
 	cfg.MaxInstanceRequestConcurrency = t.Spec.ContainerConcurrency
 	cfg.Containers = containersFromV1(t.Spec.Containers)
 	applyCPUAnnotations(cfg.Containers, ann)
+	cfg.Template = revisionSettingsFromV1(ann, &t.Spec, cfg.Containers)
 
 	if t.Spec.TimeoutSeconds != 0 {
 		cfg.Timeout = strconv.FormatInt(int64(t.Spec.TimeoutSeconds), 10) + "s"
@@ -172,12 +197,18 @@ func execEnvFromV1(v string) string {
 	return execEnvPrefix + strings.ToUpper(v)
 }
 
+func execEnvToV1(enum string) string { return strings.ToLower(strings.TrimPrefix(enum, execEnvPrefix)) }
+
 func vpcFromV1(ann map[string]string) *driver.VpcAccess {
 	connector, egress := takeAnnotation(ann, annConnector), takeAnnotation(ann, annEgress)
 	raw := takeAnnotation(ann, annInterfaces)
 
 	if connector == "" && egress == "" && raw == "" {
 		return nil
+	}
+
+	if egress == allValue { // the deprecated name of all-traffic, which gcloud still sends
+		egress = "all-traffic"
 	}
 
 	out := &driver.VpcAccess{Connector: connector, Egress: strings.ToUpper(strings.ReplaceAll(egress, "-", "_"))}
@@ -224,6 +255,8 @@ func containersFromV1(in []knContainer) []driver.Container {
 		c := driver.Container{
 			Name: in[i].Name, Image: in[i].Image, Command: in[i].Command, Args: in[i].Args,
 			Env: envFromV1(in[i].Env), Ports: toDriverPorts(in[i].Ports),
+			WorkingDir: in[i].WorkingDir, VolumeMounts: in[i].VolumeMounts, StartupProbe: in[i].StartupProbe,
+			LivenessProbe: in[i].LivenessProbe, ReadinessProbe: in[i].ReadinessProbe, SandboxLauncher: in[i].SandboxLauncher,
 		}
 		if in[i].Resources != nil {
 			c.Resources = &driver.ResourceRequirements{Limits: in[i].Resources.Limits}
@@ -250,19 +283,21 @@ func envFromV1(in []knEnv) []driver.EnvVar {
 	return out
 }
 
-func containersToV1(in []driver.Container) []knContainer {
+func containersToV1(in []driver.Container, volumes []driver.Volume, aliases map[string]string) []knContainer {
 	out := make([]knContainer, 0, len(in))
 
 	for i := range in {
 		c := knContainer{
 			Name: in[i].Name, Image: in[i].Image, Command: in[i].Command, Args: in[i].Args,
-			Ports: toWirePorts(in[i].Ports),
+			Ports: toWirePorts(in[i].Ports), WorkingDir: in[i].WorkingDir, VolumeMounts: mountsToV1(in[i].VolumeMounts, volumes),
+			StartupProbe: in[i].StartupProbe, LivenessProbe: in[i].LivenessProbe, ReadinessProbe: in[i].ReadinessProbe,
+			SandboxLauncher: in[i].SandboxLauncher,
 		}
 
 		for _, e := range in[i].Env {
 			v := knEnv{Name: e.Name, Value: e.Value}
 			if e.Secret != "" {
-				v.ValueFrom = &knEnvFrom{SecretKeyRef: &knSecretKey{Name: e.Secret, Key: e.SecretVersion}}
+				v.ValueFrom = &knEnvFrom{SecretKeyRef: &knSecretKey{Name: cmp.Or(aliases[e.Secret], e.Secret), Key: e.SecretVersion}}
 			}
 
 			c.Env = append(c.Env, v)
@@ -316,12 +351,9 @@ func trafficToV1(in []driver.TrafficTarget) []knTraffic {
 // templateAnnotationsToV1 rebuilds the v1 revision annotations from the typed
 // template fields.
 func templateAnnotationsToV1(base map[string]string, scaling *driver.ServiceScaling, affinity bool,
-	execEnv string, vpc *driver.VpcAccess, cs []driver.Container,
+	execEnv string, vpc *driver.VpcAccess, cs []driver.Container, settings *driver.RevisionSettings,
 ) map[string]string {
-	out := maps.Clone(base)
-	if out == nil {
-		out = map[string]string{}
-	}
+	out := copyAnnotations(base)
 
 	if scaling != nil {
 		if scaling.MinInstanceCount > 0 {
@@ -337,8 +369,9 @@ func templateAnnotationsToV1(base map[string]string, scaling *driver.ServiceScal
 		out[annAffinity] = trueValue
 	}
 
-	setAnnotation(out, annExecEnv, strings.ToLower(strings.TrimPrefix(execEnv, execEnvPrefix)))
+	setAnnotation(out, annExecEnv, execEnvToV1(execEnv))
 	vpcToV1(out, vpc)
+	revisionSettingsToV1(out, settings, cs)
 
 	if len(cs) > 0 && cs[0].Resources != nil {
 		if v := cs[0].Resources.CPUIdle; v != nil {
@@ -407,15 +440,11 @@ func conditionStatus(state string) string {
 
 func serviceToV1(k *knRequest, s *driver.Service) knService {
 	at := formatTime(s.UpdateTime)
-	ann := maps.Clone(s.Annotations)
-
-	if ann == nil {
-		ann = map[string]string{}
-	}
-
+	ann := copyAnnotations(s.Annotations)
 	ann[annIngress] = ingressToV1(s.Ingress)
 	ann[annIngressStatus] = ann[annIngress]
 	setAnnotation(ann, annDescription, s.Description)
+	setLaunchStage(ann, s.LaunchStage)
 
 	if s.InvokerIAMDisabled {
 		ann[annInvokerOff] = trueValue
@@ -425,11 +454,15 @@ func serviceToV1(k *knRequest, s *driver.Service) knService {
 		ann[annServiceMin] = strconv.Itoa(s.MinInstances)
 	}
 
+	serviceSettingsToV1(ann, s)
+
 	if len(s.CustomAudiences) > 0 {
 		if b, err := json.Marshal(s.CustomAudiences); err == nil {
 			ann[annAudiences] = string(b)
 		}
 	}
+
+	aliases := secretAliases(s.TemplateAnnotations[annSecrets], s.Template.Volumes, s.Containers)
 
 	return knService{
 		APIVersion: servingVersion,
@@ -445,11 +478,12 @@ func serviceToV1(k *knRequest, s *driver.Service) knService {
 				Metadata: knMeta{
 					Name: s.Revision, Labels: s.TemplateLabels,
 					Annotations: templateAnnotationsToV1(s.TemplateAnnotations, s.Scaling, s.SessionAffinity,
-						s.ExecutionEnvironment, s.VPCAccess, s.Containers),
+						s.ExecutionEnvironment, s.VPCAccess, s.Containers, &s.Template),
 				},
 				Spec: knPodSpec{
 					ContainerConcurrency: s.MaxInstanceRequestConcurrency, TimeoutSeconds: timeoutSeconds(s.Timeout),
-					ServiceAccountName: s.ServiceAccount, Containers: containersToV1(s.Containers),
+					ServiceAccountName: s.ServiceAccount, Containers: containersToV1(s.Containers, s.Template.Volumes, aliases),
+					Volumes: volumesToV1(s.Template.Volumes, aliases), NodeSelector: nodeSelectorToV1(s.Template.NodeSelector),
 				},
 			},
 			Traffic: trafficToV1(s.Traffic),
@@ -475,6 +509,8 @@ func serviceStatusToV1(s *driver.Service, at string) knServiceStatus {
 func revisionToV1(k *knRequest, r *driver.Revision, location string) knRevision {
 	at := formatTime(r.UpdateTime)
 
+	aliases := secretAliases(r.Annotations[annSecrets], r.Template.Volumes, r.Containers)
+
 	return knRevision{
 		APIVersion: servingVersion,
 		Kind:       "Revision",
@@ -485,14 +521,16 @@ func revisionToV1(k *knRequest, r *driver.Revision, location string) knRevision 
 			Labels: withLabels(r.Labels, labelService, r.Service, labelConfig, r.Service, labelLocation, location,
 				"serving.knative.dev/configurationGeneration", strconv.FormatInt(r.Generation, 10)),
 			Annotations: templateAnnotationsToV1(r.Annotations, r.Scaling, r.SessionAffinity,
-				r.ExecutionEnvironment, r.VPCAccess, r.Containers),
+				r.ExecutionEnvironment, r.VPCAccess, r.Containers, &r.Template),
 		},
 		Spec: knPodSpec{
 			ContainerConcurrency: r.MaxInstanceRequestConcurrency, TimeoutSeconds: timeoutSeconds(r.Timeout),
-			ServiceAccountName: r.ServiceAccount, Containers: containersToV1(r.Containers),
+			ServiceAccountName: r.ServiceAccount, Containers: containersToV1(r.Containers, r.Template.Volumes, aliases),
+			Volumes: volumesToV1(r.Template.Volumes, aliases), NodeSelector: nodeSelectorToV1(r.Template.NodeSelector),
 		},
 		Status: knRevisionStatus{
 			ObservedGeneration: 1,
+			LogURL:             r.LogURI,
 			Conditions: []knCondition{
 				trueCondition(condReadyType, at), trueCondition("Active", at),
 				trueCondition("ContainerHealthy", at), trueCondition("ResourcesAvailable", at),

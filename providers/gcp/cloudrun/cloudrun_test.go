@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -87,7 +88,7 @@ func TestCreateGetListDeleteJob(t *testing.T) {
 		t.Fatalf("duplicate create err = %v, want AlreadyExists", err)
 	}
 
-	got, err := m.GetJob(ctx, "projects/p/locations/us-central1/jobs/batch")
+	got, err := m.GetJob(ctx, "projects/mock-project/locations/us-central1/jobs/batch")
 	if err != nil || got.Name != "batch" {
 		t.Fatalf("GetJob by full name: got=%+v err=%v", got, err)
 	}
@@ -153,7 +154,7 @@ func TestRunJobWithEngineRunsContainersAndSucceeds(t *testing.T) {
 	}
 
 	// GetExecution returns the finished execution by full name.
-	full := "projects/p/locations/l/jobs/batch/executions/" + exec.Name
+	full := "projects/mock-project/locations/us-central1/jobs/batch/executions/" + exec.Name
 	if got, err := m.GetExecution(ctx, full); err != nil || got.Name != exec.Name {
 		t.Fatalf("GetExecution: got=%+v err=%v", got, err)
 	}
@@ -360,5 +361,53 @@ func TestRunJobUnknownJob(t *testing.T) {
 
 	if _, err := m.RunJob(context.Background(), "ghost"); !cerrors.IsNotFound(err) {
 		t.Fatalf("RunJob unknown err = %v, want NotFound", err)
+	}
+}
+
+// TestCreateWithoutNameGeneratesOne checks the names the Go API generates: valid
+// ids, a different one per create. An update still needs a name.
+func TestCreateWithoutNameGeneratesOne(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+	names := map[string]bool{}
+
+	for range 2 {
+		svcIn, jobIn := svcCfg(), jobCfg()
+		svcIn.Name, jobIn.Name = "", ""
+
+		svc, err := m.CreateService(ctx, svcIn)
+		if err != nil || validateServiceID(svc.Name, nil) != nil {
+			t.Fatalf("CreateService without a name = %+v err=%v", svc, err)
+		}
+
+		job, err := m.CreateJob(ctx, jobIn)
+		if err != nil || validateJobID(job.Name) != nil {
+			t.Fatalf("CreateJob without a name = %+v err=%v", job, err)
+		}
+
+		names[svc.Name], names[job.Name] = true, true
+	}
+
+	if len(names) != 4 {
+		t.Fatalf("generated names = %v, want 4 different ones", names)
+	}
+
+	_, err := m.UpdateService(ctx, driver.ServiceConfig{AllowMissing: true})
+	wantCode(t, err, cerrors.InvalidArgument, "name is required")
+}
+
+// TestDeleteTimesFollowTheClock checks the deletion times a delete reports.
+func TestDeleteTimesFollowTheClock(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	m := New(config.NewOptions(config.WithClock(config.NewFakeClock(now))))
+	ctx := context.Background()
+
+	if _, err := m.CreateService(ctx, svcCfg()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := m.DeleteServiceWithOptions(ctx, "web", driver.DeleteOptions{})
+	if err != nil || !got.DeleteTime.Equal(now) || !got.ExpireTime.Equal(now.Add(30*24*time.Hour)) {
+		t.Fatalf("deleted service = %+v err=%v, want deleteTime %v and expireTime 30 days later", got, err, now)
 	}
 }

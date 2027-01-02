@@ -1,43 +1,28 @@
 package cloudrun
 
-import "encoding/json"
+import "math"
 
+// walkEnums recursively rewrites integer enum values to their canonical names.
 // The Cloud Run v2 GAPIC REST client (cloud.google.com/go/run/apiv2) marshals
 // request bodies with protojson's UseEnumNumbers option, so every enum field
 // (ingress, launchStage, executionEnvironment, vpcAccess.egress, traffic.type,
+// scaling.scalingMode, encryptionKeyRevocationAction, emptyDir.medium,
 // condition.state) arrives on the wire as its integer value rather than its
 // canonical name. Real Cloud Run's protojson-based server accepts both forms;
-// string clients (Terraform's google provider, gcloud) send the names. To match
-// the server for every client, normalizeEnumNumbers rewrites any integer enum
-// value back to its canonical name before the body is decoded, so the driver
-// stores and echoes the same names regardless of which client wrote them.
+// string clients (Terraform's google provider, gcloud) send the names. Rewriting
+// the integers before the body is decoded lets the driver store and echo the
+// same names regardless of which client wrote them.
 //
 // Only fields whose names uniquely identify a Cloud Run enum are rewritten, and
 // only when their value is a JSON number, so genuine numeric fields (ports,
 // task counts, traffic percent, instance counts, generations) are left intact.
-func normalizeEnumNumbers(raw []byte) []byte {
-	var root any
-	if err := json.Unmarshal(raw, &root); err != nil {
-		return raw // let the strict decode surface the parse error
-	}
-
-	walkEnums(root)
-
-	out, err := json.Marshal(root)
-	if err != nil {
-		return raw
-	}
-
-	return out
-}
-
-// walkEnums recursively rewrites integer enum values to their canonical names.
 func walkEnums(v any) {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, val := range t {
 			if n, ok := val.(float64); ok {
-				if name, ok := enumName(k, int(n)); ok {
+				// A fraction is no enum value, so it stays for the decoder to refuse.
+				if name, ok := enumName(k, int(n)); ok && n == math.Trunc(n) {
 					t[k] = name
 				}
 
@@ -55,8 +40,7 @@ func walkEnums(v any) {
 
 // enumName maps a (field, integer) pair to the canonical enum name, returning
 // ok=false when the field is not a known Cloud Run enum (so the value is left
-// untouched). Each table is indexed by the enum's proto integer value (index 0
-// is the UNSPECIFIED default and is never emitted, so it maps to no name) and
+// untouched). Each table is indexed by the enum's proto integer value and
 // mirrors google.cloud.run.v2 / google.api.LaunchStage exactly.
 func enumName(field string, n int) (string, bool) {
 	switch field {
@@ -70,6 +54,12 @@ func enumName(field string, n int) (string, bool) {
 		return byIndex(egressNames(), n)
 	case "type":
 		return byIndex(trafficTypeNames(), n)
+	case "scalingMode":
+		return byIndex(scalingModeNames(), n)
+	case "encryptionKeyRevocationAction":
+		return byIndex(revocationActionNames(), n)
+	case "medium":
+		return byIndex(mediumNames(), n)
 	case "state":
 		return byIndex(conditionStateNames(), n)
 	default:
@@ -78,9 +68,9 @@ func enumName(field string, n int) (string, bool) {
 }
 
 // byIndex resolves an enum's integer value against its ordinal name table,
-// returning ok=false for the unspecified/out-of-range default.
+// returning ok=false for a number the enum does not have.
 func byIndex(names []string, n int) (string, bool) {
-	if n <= 0 || n >= len(names) || names[n] == "" {
+	if n < 0 || n >= len(names) {
 		return "", false
 	}
 
@@ -89,7 +79,7 @@ func byIndex(names []string, n int) (string, bool) {
 
 func ingressNames() []string {
 	return []string{
-		"", // INGRESS_TRAFFIC_UNSPECIFIED
+		"INGRESS_TRAFFIC_UNSPECIFIED",
 		"INGRESS_TRAFFIC_ALL",
 		"INGRESS_TRAFFIC_INTERNAL_ONLY",
 		"INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
@@ -99,7 +89,7 @@ func ingressNames() []string {
 
 func launchStageNames() []string {
 	return []string{
-		"", // LAUNCH_STAGE_UNSPECIFIED
+		"LAUNCH_STAGE_UNSPECIFIED",
 		"EARLY_ACCESS",
 		"ALPHA",
 		"BETA",
@@ -112,7 +102,7 @@ func launchStageNames() []string {
 
 func execEnvNames() []string {
 	return []string{
-		"", // EXECUTION_ENVIRONMENT_UNSPECIFIED
+		"EXECUTION_ENVIRONMENT_UNSPECIFIED",
 		"EXECUTION_ENVIRONMENT_GEN1",
 		"EXECUTION_ENVIRONMENT_GEN2",
 	}
@@ -120,7 +110,7 @@ func execEnvNames() []string {
 
 func egressNames() []string {
 	return []string{
-		"", // VPC_EGRESS_UNSPECIFIED
+		"VPC_EGRESS_UNSPECIFIED",
 		"ALL_TRAFFIC",
 		"PRIVATE_RANGES_ONLY",
 	}
@@ -128,15 +118,34 @@ func egressNames() []string {
 
 func trafficTypeNames() []string {
 	return []string{
-		"", // TRAFFIC_TARGET_ALLOCATION_TYPE_UNSPECIFIED
+		"TRAFFIC_TARGET_ALLOCATION_TYPE_UNSPECIFIED",
 		"TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST",
 		"TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
 	}
 }
 
+func scalingModeNames() []string {
+	return []string{"SCALING_MODE_UNSPECIFIED", "AUTOMATIC", "MANUAL"}
+}
+
+// Values of encryptionKeyRevocationAction, and what v1 calls the second one.
+const (
+	revocationPreventNew = "PREVENT_NEW"
+	revocationShutdown   = "SHUTDOWN"
+	v1RevocationShutdown = "shut-down"
+)
+
+func revocationActionNames() []string {
+	return []string{"ENCRYPTION_KEY_REVOCATION_ACTION_UNSPECIFIED", revocationPreventNew, revocationShutdown}
+}
+
+func mediumNames() []string {
+	return []string{"MEDIUM_UNSPECIFIED", "MEMORY", "DISK"}
+}
+
 func conditionStateNames() []string {
 	return []string{
-		"", // STATE_UNSPECIFIED
+		"STATE_UNSPECIFIED",
 		"CONDITION_PENDING",
 		"CONDITION_RECONCILING",
 		"CONDITION_FAILED",

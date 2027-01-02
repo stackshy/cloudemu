@@ -237,7 +237,7 @@ func TestRunUnknownJobReturns404(t *testing.T) {
 	}
 }
 
-// TestListWithHugePageSize: a page size near the largest integer lists what is
+// TestListWithHugePageSize: a page size near the largest int32 lists what is
 // left after the page token instead of overflowing.
 func TestListWithHugePageSize(t *testing.T) {
 	srv := newServer(t, nil)
@@ -246,8 +246,11 @@ func TestListWithHugePageSize(t *testing.T) {
 		postJSON(t, jobsURL(srv.URL)+"?jobId="+id, jobBody())
 	}
 
-	for token, want := range map[string]int{"": 3, "1": 2, "3": 0} {
-		got, code := getJSON(t, jobsURL(srv.URL)+"?pageSize=9223372036854775807&pageToken="+token)
+	first, _ := getJSON(t, jobsURL(srv.URL)+"?pageSize=1")
+	afterOne, _ := first["nextPageToken"].(string)
+
+	for token, want := range map[string]int{"": 3, afterOne: 2} {
+		got, code := getJSON(t, jobsURL(srv.URL)+"?pageSize=2147483647&pageToken="+token)
 
 		jobs, _ := got["jobs"].([]any)
 		if code != http.StatusOK || len(jobs) != want || got["nextPageToken"] != nil {

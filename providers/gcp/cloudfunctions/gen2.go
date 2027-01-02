@@ -442,21 +442,23 @@ func runServiceID(function string) string {
 	return strings.ReplaceAll(strings.ToLower(function), "_", "-")
 }
 
+// runServiceName is the full name of the Cloud Run service of the function.
+func runServiceName(id functionID) string {
+	return id.parent() + "/services/" + runServiceID(id.function)
+}
+
 // backingService is what Cloud Run holds under a function's service name.
 type backingService struct {
 	// svc is nil when the name is free.
 	svc *rundrv.Service
 	// owned reports the service Cloud Functions deployed for this function.
 	owned bool
-	// elsewhere reports a service of the same name in another region or
-	// project.
-	elsewhere bool
 }
 
 // lookupRun finds the service of the function's name and decides whose it is.
 // Only an owned service is ever updated or deleted.
 func (m *Mock) lookupRun(ctx context.Context, id functionID) (backingService, error) {
-	svc, err := m.run.GetService(ctx, runServiceID(id.function))
+	svc, err := m.run.GetService(ctx, runServiceName(id))
 	if cerrors.IsNotFound(err) {
 		return backingService{}, nil
 	}
@@ -465,20 +467,13 @@ func (m *Mock) lookupRun(ctx context.Context, id functionID) (backingService, er
 		return backingService{}, err
 	}
 
-	here := svc.Location == id.location && (svc.Project == "" || svc.Project == id.project)
-	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == id.function
-
-	return backingService{svc: svc, owned: owned, elsewhere: !here}, nil
+	return backingService{svc: svc, owned: svc.Annotations[rundrv.AnnotationFunctionID] == id.function}, nil
 }
 
 // deployRun creates or redeploys the service of a function and records it on
 // fn. A service the function already owns, left over from an earlier deploy, is
 // adopted. Another owner's service of the same name in the same region fails
 // the deploy untouched. The caller holds the function's deploy key and no lock.
-//
-// Real service names are unique per region, but Cloud Run here keys them by
-// name alone, so a same-named service in another region fails the deploy too:
-// the function must not resolve to it.
 func (m *Mock) deployRun(ctx context.Context, id functionID, fn *driver.Gen2Function) error {
 	if m.run == nil {
 		return nil
@@ -525,7 +520,7 @@ func runNameTaken(id functionID) error {
 
 // deleteRun removes the service of a deleted function. ours is false, and
 // nothing is removed, when the name belongs to a service in the same region
-// that the function does not own.
+// and project that the function does not own.
 func (m *Mock) deleteRun(ctx context.Context, id functionID) (ours bool, err error) {
 	if m.run == nil {
 		return true, nil
@@ -537,15 +532,15 @@ func (m *Mock) deleteRun(ctx context.Context, id functionID) (ours bool, err err
 	}
 
 	if found.owned {
-		return true, m.run.DeleteService(ctx, runServiceID(id.function))
+		return true, m.run.DeleteService(ctx, runServiceName(id))
 	}
 
-	return found.svc == nil || found.elsewhere, nil
+	return found.svc == nil, nil
 }
 
 func bindRun(id functionID, fn *driver.Gen2Function, svc *rundrv.Service) {
 	sc := fn.ServiceConfig
-	sc.Service = id.parent() + "/services/" + svc.Name
+	sc.Service = runServiceName(id)
 	sc.Revision = path.Base(svc.LatestReadyRevision)
 	sc.URI = svc.URI
 	fn.URL = svc.URI

@@ -1,7 +1,9 @@
 package cloudrun_test
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -162,5 +164,149 @@ func TestSuccessConditionOmitsReason(t *testing.T) {
 
 	if _, ok := tc["reason"]; ok {
 		t.Errorf("terminalCondition unexpectedly carries reason = %v", tc["reason"])
+	}
+}
+
+// TestInvalidEnumValuesRejected pins GCP-135: a value outside a documented enum
+// is a 400 that names the field and the value, on create and on patch, and
+// nothing is stored.
+func TestInvalidEnumValuesRejected(t *testing.T) {
+	_, url := newRunWithURL(t)
+	base := url + "/v2/" + parent
+
+	const (
+		image    = `"containers":[{"image":"img"}]`
+		template = `"template":{` + image + `}`
+		jobTmpl  = `"template":{"template":{` + image + `}}`
+	)
+
+	for path, body := range map[string]string{
+		"/services?serviceId=web": `{` + template + `}`,
+		"/jobs?jobId=batch":       `{` + jobTmpl + `}`,
+	} {
+		if code, out := rawCall(t, http.MethodPost, base+path, body); code != http.StatusOK {
+			t.Fatalf("create %s = %d %s", path, code, out)
+		}
+	}
+
+	type badValue struct{ field, body string }
+
+	services := []badValue{
+		{"service.ingress", `{"ingress":"NOPE",` + template + `}`},
+		{"service.launch_stage", `{"launchStage":"NOPE",` + template + `}`},
+		{"service.traffic[0].type", `{"traffic":[{"type":"NOPE","percent":100}],` + template + `}`},
+		{"service.template.execution_environment", `{"template":{"executionEnvironment":"NOPE",` + image + `}}`},
+		{"service.template.vpc_access.egress", `{"template":{"vpcAccess":{"egress":"NOPE"},` + image + `}}`},
+	}
+	jobs := []badValue{
+		{"job.launch_stage", `{"launchStage":"NOPE",` + jobTmpl + `}`},
+		{"job.template.template.execution_environment", `{"template":{"template":{"executionEnvironment":"NOPE",` + image + `}}}`},
+		{"job.template.template.vpc_access.egress", `{"template":{"template":{"vpcAccess":{"egress":"NOPE"},` + image + `}}}`},
+	}
+
+	for _, set := range []struct {
+		create, item string
+		values       []badValue
+	}{
+		{"/services?serviceId=bad", "/services/web", services},
+		{"/jobs?jobId=bad", "/jobs/batch", jobs},
+	} {
+		for _, v := range set.values {
+			for method, path := range map[string]string{http.MethodPost: set.create, http.MethodPatch: set.item} {
+				code, out := rawCall(t, method, base+path, v.body)
+				if code != http.StatusBadRequest || !strings.Contains(out, "Invalid value at '"+v.field+"'") ||
+					!strings.Contains(out, "NOPE") {
+					t.Errorf("%s %s with a bad %s = %d %s", method, path, v.field, code, out)
+				}
+			}
+		}
+	}
+
+	for _, path := range []string{"/services/bad", "/jobs/bad"} {
+		if code, _ := rawCall(t, http.MethodGet, base+path, ""); code != http.StatusNotFound {
+			t.Errorf("GET %s after rejected creates = %d, want 404", path, code)
+		}
+	}
+}
+
+// TestUnspecifiedEnumsMeanUnset covers the UNSPECIFIED value of each enum, by
+// name and by number: it is valid and reads back as the default.
+func TestUnspecifiedEnumsMeanUnset(t *testing.T) {
+	_, url := newRunWithURL(t)
+	base := url + "/v2/" + parent
+
+	for id, body := range map[string]string{
+		"names": `{"ingress":"INGRESS_TRAFFIC_UNSPECIFIED","launchStage":"LAUNCH_STAGE_UNSPECIFIED",` +
+			`"traffic":[{"type":"TRAFFIC_TARGET_ALLOCATION_TYPE_UNSPECIFIED","percent":100}],` +
+			`"template":{"executionEnvironment":"EXECUTION_ENVIRONMENT_UNSPECIFIED",` +
+			`"vpcAccess":{"connector":"c","egress":"VPC_EGRESS_UNSPECIFIED"},"containers":[{"image":"img"}]}}`,
+		"numbers": `{"ingress":0,"launchStage":0,"traffic":[{"type":0,"percent":100}],"template":{"executionEnvironment":0,` +
+			`"vpcAccess":{"connector":"c","egress":0},"containers":[{"image":"img"}]}}`,
+	} {
+		if code, out := rawCall(t, http.MethodPost, base+"/services?serviceId="+id, body); code != http.StatusOK {
+			t.Errorf("create with unspecified %s = %d %s", id, code, out)
+			continue
+		}
+
+		_, out := rawCall(t, http.MethodGet, base+"/services/"+id, "")
+		if strings.Contains(out, "UNSPECIFIED") || !strings.Contains(out, `"ingress":"INGRESS_TRAFFIC_ALL"`) ||
+			!strings.Contains(out, `"launchStage":"GA"`) {
+			t.Errorf("service with unspecified %s = %s, want the defaults", id, out)
+		}
+	}
+}
+
+// TestJobLaunchStageRoundTrips checks that a job keeps the launch stage it was
+// created and patched with.
+func TestJobLaunchStageRoundTrips(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+
+	for _, stage := range []string{"BETA", "ALPHA", ""} {
+		job := jobWith(1, 0, "busybox")
+		job.LaunchStage = stage
+
+		if _, err := jobs.Patch(parent+"/jobs/batch", job).AllowMissing(true).Context(ctx).Do(); err != nil {
+			t.Fatalf("patch with launch stage %q: %v", stage, err)
+		}
+
+		want := stage
+		if want == "" {
+			want = "GA"
+		}
+
+		if got, err := jobs.Get(parent + "/jobs/batch").Context(ctx).Do(); err != nil || got.LaunchStage != want {
+			t.Errorf("launch stage = %+v err=%v, want %s", got, err, want)
+		}
+	}
+}
+
+// TestV1EgressAll covers the deprecated value "all" that gcloud still sends for
+// --vpc-egress=all; it means all-traffic.
+func TestV1EgressAll(t *testing.T) {
+	v2, url := newRunWithURL(t)
+	ctx := context.Background()
+
+	svc := knSpec("img:v1")
+	svc.Spec.Template.Metadata.Annotations["run.googleapis.com/vpc-access-connector"] = "c"
+	svc.Spec.Template.Metadata.Annotations["run.googleapis.com/vpc-access-egress"] = "all"
+
+	if _, err := v1Client(t, url).Namespaces.Services.Create("namespaces/"+project, svc).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := v2.Projects.Locations.Services.Get(parent + "/services/kn").Context(ctx).Do()
+	if err != nil || got.Template.VpcAccess.Egress != "ALL_TRAFFIC" {
+		t.Fatalf("service = %+v err=%v, want egress ALL_TRAFFIC", got, err)
+	}
+}
+
+func TestFractionalEnumIsRefused(t *testing.T) {
+	_, url := newRunWithURL(t)
+	body := `{"ingress":-0.5,"template":{"containers":[{"image":"i"}]}}`
+
+	if code, got := rawCall(t, http.MethodPost, url+"/v2/"+parent+"/services?serviceId=web", body); code != http.StatusBadRequest {
+		t.Fatalf("create = %d %s, want 400", code, got)
 	}
 }

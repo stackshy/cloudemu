@@ -12,8 +12,8 @@ var _ snapshot.Versioned = (*Mock)(nil)
 
 // crSnapshot is the full serialized state of the Cloud Run mock. Every store
 // holds a fully-exported driver value type (Job, Execution, Service, Revision),
-// or, for engineHandles, a plain []string, keyed by resource id, so each
-// round-trips through the generic memstore helper; no promotion is needed. The
+// or, for engineHandles, a plain []string, keyed by project, location and
+// id, so each round-trips through the generic memstore helper; no promotion is needed. The
 // container template a job/service/revision carries (its image reference and
 // command, the deployable "code") lives in those exported fields and survives
 // unchanged. The wired ContainerEngine (m.opts) and the mutex are intentionally
@@ -64,7 +64,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 }
 
 // Restore rebuilds every job, execution, service, and revision under its original
-// id, so parent references (execution->job, revision->service) survive unchanged.
+// project, location and id, so parent references (execution->job, revision->service) survive unchanged.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap crSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {

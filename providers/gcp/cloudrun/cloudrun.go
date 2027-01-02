@@ -11,10 +11,10 @@
 package cloudrun
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,8 +22,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements driver.CloudRun.
@@ -39,7 +41,7 @@ const (
 	taskFailed       = "Failed"
 	defaultTaskCount = 1
 	execSuffixBytes  = 4 // 8 hex chars, matching Cloud Run's execution id suffix
-	uidBytes         = 16
+	generatedIDBytes = 8 // 16 hex chars: random enough to be unique
 )
 
 // Mock is an in-memory Cloud Run Jobs backend.
@@ -49,13 +51,14 @@ type Mock struct {
 	executions *memstore.Store[*driver.Execution]
 	services   *memstore.Store[*driver.Service]
 	revisions  *memstore.Store[*driver.Revision]
-	// engineHandles maps a job id to the ContainerEngine handles its executions
+	// engineHandles maps a job key to the ContainerEngine handles its executions
 	// started. A present, non-empty entry is the engine-backed marker DeleteJob
 	// consults to tear down real containers; an absent entry means the job's
 	// executions were synthetic (no engine wired).
 	engineHandles *memstore.Store[[]string]
-	// handlersMu guards handlers, a Go handler registered per service id
-	// standing in for its container image (see Invoke/RegisterHandler).
+	// handlersMu guards handlers, the Go handlers standing in for container
+	// images, each registered under a bare service id (that id in every project
+	// and location) or a service key (see Invoke/RegisterHandler).
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	opts       *config.Options
@@ -64,6 +67,8 @@ type Mock struct {
 	secrets SecretSource
 	// functions runs function-backed services; nil leaves them on the stub.
 	functions FunctionInvoker
+	// projectNumber looks up a project's number; nil knows none.
+	projectNumber func(project string) string
 	// projectID finds the project a project number names.
 	projectID func(number string) (string, bool)
 
@@ -88,21 +93,45 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
-// CreateJob stores a job spec without running it.
+// CreateJob stores a job spec without running it. A config without a name gets
+// a generated one.
 //
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
-func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
-	name := lastSegment(cfg.Name)
-	if name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
+func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
+	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
+	if ref.id == "" {
+		ref.id = generatedID("job")
 	}
+
+	name := ref.id
 
 	if err := validateJobID(name); err != nil {
 		return nil, err
 	}
 
-	if err := validateJobConfig(&cfg); err != nil {
+	if err := checkJobEnums(&cfg); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.createJobLocked(ref, &cfg)
+}
+
+func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.Job, error) {
+	if err := checkWriteLocation(ref.location); err != nil {
+		return nil, err
+	}
+
+	cfg.Containers = configContainers(cfg.Containers)
+
+	if err := validateJobConfig(cfg); err != nil {
+		return nil, err
+	}
+
+	if err := validateJobMetadata(cfg, &driver.Job{}); err != nil {
 		return nil, err
 	}
 
@@ -111,28 +140,24 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		taskCount = defaultTaskCount
 	}
 
-	applyJobDefaults(&cfg)
+	applyJobDefaults(cfg)
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.jobs.Has(name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", name)
+	if m.jobs.Has(ref.key()) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", ref.id)
 	}
 
 	now := m.opts.Clock.Now()
-	region := cmp.Or(cfg.Location, regionOfName(cfg.Name))
 	job := &driver.Job{
-		Name:                 name,
-		Location:             regionOrDefault(region),
-		LocationDefaulted:    region == "",
-		Project:              cfg.Project,
-		UID:                  newID(uidBytes),
+		Name:                 ref.id,
+		Location:             ref.location,
+		LocationDefaulted:    parseRef(cfg.Name, "", cfg.Location).location == "",
+		Project:              ref.project,
+		UID:                  idgen.UUID(),
 		Generation:           1,
 		ObservedGeneration:   1,
 		CreateTime:           now,
 		UpdateTime:           now,
-		LaunchStage:          launchStageGA,
+		LaunchStage:          orDefault(cfg.LaunchStage, launchStageGA),
 		TaskCount:            taskCount,
 		Parallelism:          cfg.Parallelism,
 		MaxRetries:           cfg.MaxRetries,
@@ -143,13 +168,16 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		Containers:           cloneContainers(cfg.Containers),
 		Labels:               cloneMap(cfg.Labels),
 		Annotations:          cloneMap(cfg.Annotations),
+		Settings:             cloneJobSettings(cfg.Settings),
+		ExecutionTemplate:    cloneExecutionSettings(cfg.ExecutionTemplate),
+		Task:                 cloneTaskSettings(cfg.Task),
 		Conditions:           []driver.Condition{{Type: condReady, State: stateSucceeded}},
 		TerminalCondition:    &driver.Condition{Type: condReady, State: stateSucceeded},
 		Etag:                 newEtag(now, 1),
 	}
 
 	if !cfg.ValidateOnly {
-		m.jobs.Set(name, job)
+		m.jobs.Set(jobKey(job), job)
 	}
 
 	return job.Clone(), nil
@@ -160,22 +188,29 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 //
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
-func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
+func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
-	taskCount := cfg.TaskCount
-	if taskCount <= 0 {
-		taskCount = defaultTaskCount
+	if err := checkJobEnums(&cfg); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(name)
-	if !ok || !inRegion(cfg.Name, job.Location) {
+	job, ok := m.jobs.Get(m.resolve(ctx, m.jobs.Keys(), parseRef(cfg.Name, cfg.Project, cfg.Location)))
+	if !ok {
+		if cfg.AllowMissing {
+			if err := validateJobID(name); err != nil {
+				return nil, err
+			}
+
+			return m.createJobLocked(m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location), &cfg)
+		}
+
 		return nil, notFound("job", name)
 	}
 
@@ -183,19 +218,39 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, err
 	}
 
-	applyJobDefaults(&cfg)
+	return m.updateJobLocked(job, &cfg)
+}
 
-	if err := validateJobConfig(&cfg); err != nil {
+// updateJobLocked applies cfg to a copy of stored, so a rejected or
+// validate-only update persists nothing.
+func (m *Mock) updateJobLocked(stored *driver.Job, cfg *driver.JobConfig) (*driver.Job, error) {
+	applyJobDefaults(cfg)
+	cfg.Containers = configContainers(cfg.Containers)
+
+	if cfg.KnativeAPI {
+		keepJobBeyondV1(cfg, stored)
+	}
+
+	if err := validateJobConfig(cfg); err != nil {
 		return nil, err
 	}
 
-	// Work on a copy so a validate-only update persists nothing.
-	job = job.Clone()
+	if err := validateJobMetadata(cfg, stored); err != nil {
+		return nil, err
+	}
+
+	taskCount := cfg.TaskCount
+	if taskCount <= 0 {
+		taskCount = defaultTaskCount
+	}
+
+	job := stored.Clone()
 
 	now := m.opts.Clock.Now()
 	job.Generation++
 	job.ObservedGeneration = job.Generation
 	job.UpdateTime = now
+	job.LaunchStage = orDefault(cfg.LaunchStage, launchStageGA)
 	job.TaskCount = taskCount
 	job.Parallelism = cfg.Parallelism
 	job.MaxRetries = cfg.MaxRetries
@@ -206,54 +261,78 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job.Containers = cloneContainers(cfg.Containers)
 	job.Labels = cloneMap(cfg.Labels)
 	job.Annotations = cloneMap(cfg.Annotations)
+	job.Settings = cloneJobSettings(cfg.Settings)
+	job.ExecutionTemplate = cloneExecutionSettings(cfg.ExecutionTemplate)
+	job.Task = cloneTaskSettings(cfg.Task)
 	job.Etag = newEtag(now, job.Generation)
 
 	if !cfg.ValidateOnly {
-		m.jobs.Set(name, job)
+		m.jobs.Set(jobKey(job), job)
 	}
 
 	return job.Clone(), nil
 }
 
 // ListExecutions returns every stored execution of the named job.
-func (m *Mock) ListExecutions(_ context.Context, jobName string) ([]driver.Execution, error) {
-	id := lastSegment(jobName)
-
+// A "-" segment in place of the location or job name lists across that scope.
+func (m *Mock) ListExecutions(ctx context.Context, jobName string) ([]driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.jobs.Has(id) {
-		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", id)
-	}
-
-	return collectByParent(m.executions.SortedValues(), id,
-		func(e *driver.Execution) string { return e.JobName }, (*driver.Execution).Clone), nil
+	return m.listExecutionsLocked(ctx, parseRef(jobName, "", ""))
 }
 
-// collectByParent returns clones of every value whose parent id matches.
-func collectByParent[T any](values []*T, parent string, parentOf func(*T) string, clone func(*T) *T) []T {
-	out := make([]T, 0, len(values))
-
-	for _, v := range values {
-		if parentOf(v) == parent {
-			out = append(out, *clone(v))
-		}
-	}
-
-	return out
+func (m *Mock) listExecutionsLocked(ctx context.Context, job resourceRef) ([]driver.Execution, error) {
+	return listChildren(ctx, m, "job", m.jobs, job, m.executions, executionJobKey, (*driver.Execution).Clone)
 }
 
 // GetJob returns a job by id or fully qualified name.
-func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
+func (m *Mock) GetJob(ctx context.Context, name string) (*driver.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(lastSegment(name))
-	if !ok || !inRegion(name, job.Location) {
+	job, _, ok := find(ctx, m, m.jobs, name)
+	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
 
 	return job.Clone(), nil
+}
+
+// ListPageSize returns the page size of a list call, the default for 0.
+//
+//cloudemu:nointercept reads a request parameter; no Cloud Run operation
+func (*Mock) ListPageSize(requested int) (int, error) {
+	if requested < 0 {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "page_size: must not be negative, got %d.", requested)
+	}
+
+	if requested == 0 {
+		return defaultPageSize, nil
+	}
+
+	return requested, nil
+}
+
+// OperationFilter reads the filter of an operations list call. The API supports
+// only done:true and done:false.
+//
+//cloudemu:nointercept reads a request parameter; no Cloud Run operation
+func (*Mock) OperationFilter(filter string) (*bool, error) {
+	var done bool
+
+	switch strings.TrimSpace(filter) {
+	case "":
+		return nil, nil //nolint:nilnil // no filter is a valid result, not a failure.
+	case "done:true":
+		done = true
+	case "done:false":
+	default:
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"filter: %q is not supported; use \"done:true\" or \"done:false\".", filter)
+	}
+
+	return &done, nil
 }
 
 // ListJobs returns every stored job.
@@ -289,8 +368,8 @@ func (m *Mock) DeleteJobWithOptions(
 
 	m.mu.Lock()
 
-	job, ok := m.jobs.Get(id)
-	if !ok || !inRegion(name, job.Location) {
+	job, key, ok := find(ctx, m, m.jobs, name)
+	if !ok {
 		m.mu.Unlock()
 
 		return nil, notFound("job", id)
@@ -310,14 +389,15 @@ func (m *Mock) DeleteJobWithOptions(
 		return removed, nil
 	}
 
-	handles, _ := m.engineHandles.Get(id)
+	removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
+	handles, _ := m.engineHandles.Get(key)
 
-	m.jobs.Delete(id)
-	m.engineHandles.Delete(id)
+	m.jobs.Delete(key)
+	m.engineHandles.Delete(key)
 
-	for _, key := range m.executions.Keys() {
-		if exec, ok := m.executions.Get(key); ok && exec.JobName == id {
-			m.executions.Delete(key)
+	for _, exec := range m.executions.All() {
+		if executionJobKey(exec) == key {
+			m.executions.Delete(executionKey(exec))
 		}
 	}
 
@@ -328,13 +408,25 @@ func (m *Mock) DeleteJobWithOptions(
 	return removed, nil
 }
 
+// deletedRetention is how long after a delete the resource is reported to be gone
+// for good. Cloud Run documents no period; this is the one google.aip.dev/164
+// recommends for soft-deleted resources.
+const deletedRetention = 30 * 24 * time.Hour
+
+// deletionTimes returns the deleteTime and expireTime of a resource deleted now.
+func (m *Mock) deletionTimes() (deleted, expires time.Time) {
+	now := m.opts.Clock.Now()
+
+	return now, now.Add(deletedRetention)
+}
+
 // GetExecution returns an execution by id or fully qualified name.
-func (m *Mock) GetExecution(_ context.Context, name string) (*driver.Execution, error) {
+func (m *Mock) GetExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(lastSegment(name))
-	if !ok {
+	exec, _, ok := find(ctx, m, m.executions, name)
+	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
@@ -361,6 +453,9 @@ func newID(n int) string {
 	return hex.EncodeToString(b)
 }
 
+// generatedID returns a unique id for a service or job created without one.
+func generatedID(kind string) string { return kind + "-" + newID(generatedIDBytes) }
+
 func cloneContainers(in []driver.Container) []driver.Container {
 	if in == nil {
 		return nil
@@ -376,7 +471,35 @@ func cloneContainers(in []driver.Container) []driver.Container {
 			Env:       append([]driver.EnvVar(nil), in[i].Env...),
 			Ports:     append([]driver.ContainerPort(nil), in[i].Ports...),
 			Resources: cloneResources(in[i].Resources),
+
+			WorkingDir:      in[i].WorkingDir,
+			VolumeMounts:    append([]driver.VolumeMount(nil), in[i].VolumeMounts...),
+			StartupProbe:    cloneProbe(in[i].StartupProbe),
+			LivenessProbe:   cloneProbe(in[i].LivenessProbe),
+			ReadinessProbe:  cloneProbe(in[i].ReadinessProbe),
+			DependsOn:       append([]string(nil), in[i].DependsOn...),
+			BaseImageURI:    in[i].BaseImageURI,
+			SandboxLauncher: clonePtr(in[i].SandboxLauncher),
+			SourceCode:      clonePtr(in[i].SourceCode),
 		}
+	}
+
+	return out
+}
+
+// configContainers copies the containers of a config, filling in the port number
+// of a container port that has none and what the probes leave out.
+func configContainers(in []driver.Container) []driver.Container {
+	out := cloneContainers(in)
+
+	for i := range out {
+		for j := range out[i].Ports {
+			if p := &out[i].Ports[j]; p.Unset {
+				p.ContainerPort, p.Unset = defaultPort, false
+			}
+		}
+
+		applyProbeDefaults(&out[i])
 	}
 
 	return out
@@ -437,4 +560,222 @@ func cloneVPCAccess(in *driver.VpcAccess) *driver.VpcAccess {
 // newEtag returns a stable, opaque etag for a resource state.
 func newEtag(t time.Time, generation int64) string {
 	return `"` + strconv.FormatInt(t.UnixNano(), 36) + "-" + strconv.FormatInt(generation, 10) + `"`
+}
+
+// checkWriteLocation refuses to store a resource in the "-" location, which is
+// a wildcard of list calls only.
+func checkWriteLocation(location string) error {
+	if location == wildcardID {
+		return cerrors.New(cerrors.InvalidArgument,
+			`parent: Location must be a valid Google Cloud region, and cannot be the "-" wildcard.`)
+	}
+
+	return nil
+}
+
+// resourceRef addresses a job, execution, service or revision. An empty project
+// or location was left out by the caller.
+type resourceRef struct {
+	project, location, id string
+}
+
+// parseRef reads a bare id or a projects/{p}/locations/{l}/.../{id} name. A
+// name that carries its own scope wins over the given project and location.
+func parseRef(name, project, location string) resourceRef {
+	const projectAt, locationAt, minParts = 1, 3, 5
+
+	parts := strings.Split(name, "/")
+	if len(parts) > minParts && parts[0] == projectsSegment && parts[2] == locationsSegment {
+		project, location = parts[projectAt], parts[locationAt]
+	}
+
+	return resourceRef{project: project, location: location, id: parts[len(parts)-1]}
+}
+
+// key is the store key of a resource: its ids are unique per project and
+// location, as real Cloud Run resource names are.
+func (r resourceRef) key() string { return r.project + "/" + r.location + "/" + r.id }
+
+// newRef is parseRef for a resource about to be created: a missing project is
+// the caller's and a missing location is the default region.
+func (m *Mock) newRef(ctx context.Context, name, project, location string) resourceRef {
+	ref := parseRef(name, project, location)
+	if ref.project == "" {
+		ref.project = scope.ProjectOr(ctx, m.opts.ProjectID)
+	}
+
+	ref.location = regionOrDefault(ref.location)
+
+	return ref
+}
+
+// addresses reports whether r, whose project and location may be empty, names
+// the resource at.
+func (r resourceRef) addresses(at resourceRef) bool {
+	return at.id == r.id && (r.project == "" || at.project == r.project) &&
+		(r.location == "" || at.location == r.location)
+}
+
+// bareIDRank orders the resources a bare id matches: the default project counts
+// more than the default region.
+func (m *Mock) bareIDRank(at resourceRef) int {
+	const projectRank, regionRank = 2, 1
+
+	rank := 0
+	if at.project == m.opts.ProjectID {
+		rank += projectRank
+	}
+
+	if at.location == regionOrDefault("") {
+		rank += regionRank
+	}
+
+	return rank
+}
+
+// resolve finds the key among keys that ref addresses, or the key a new
+// resource of that name would get when there is none. A full name matches
+// exactly. A bare id, from the Go API or a request that names no region,
+// matches within the context's project when it carries one. Among several it
+// prefers the default project, then the default region, then the first by name.
+func (m *Mock) resolve(ctx context.Context, keys []string, ref resourceRef) string {
+	if ref.project == "" {
+		ref.project = scope.ProjectOr(ctx, "")
+	}
+
+	if ref.project != "" && ref.location != "" {
+		return ref.key()
+	}
+
+	slices.Sort(keys)
+
+	best, bestRank := "", -1
+
+	for _, key := range keys {
+		at := splitKey(key)
+		if !ref.addresses(at) {
+			continue
+		}
+
+		if rank := m.bareIDRank(at); rank > bestRank {
+			best, bestRank = key, rank
+		}
+	}
+
+	if best == "" {
+		return m.newRef(ctx, ref.id, ref.project, ref.location).key()
+	}
+
+	return best
+}
+
+// find returns the stored resource name addresses (see resolve) and its key.
+func find[V any](ctx context.Context, m *Mock, store *memstore.Store[V], name string) (v V, key string, ok bool) {
+	key = m.resolve(ctx, store.Keys(), parseRef(name, "", ""))
+	v, ok = store.Get(key)
+
+	return v, key, ok
+}
+
+func splitKey(key string) resourceRef {
+	project, rest, _ := strings.Cut(key, "/")
+	location, id, _ := strings.Cut(rest, "/")
+
+	return resourceRef{project: project, location: location, id: id}
+}
+
+// The keys of a stored resource, and of the parent an execution or revision
+// belongs to.
+func jobKey(j *driver.Job) string { return resourceRef{j.Project, j.Location, j.Name}.key() }
+
+func serviceKey(s *driver.Service) string { return resourceRef{s.Project, s.Location, s.Name}.key() }
+
+func executionKey(e *driver.Execution) string {
+	return resourceRef{e.Project, e.Location, e.Name}.key()
+}
+
+func executionJobKey(e *driver.Execution) string {
+	return resourceRef{e.Project, e.Location, e.JobName}.key()
+}
+
+func revisionKey(r *driver.Revision) string { return resourceRef{r.Project, r.Location, r.Name}.key() }
+
+func revisionServiceKey(r *driver.Revision) string {
+	return resourceRef{r.Project, r.Location, r.Service}.key()
+}
+
+const (
+	wildcardID         = "-"
+	parentKindJobs     = "jobs"
+	parentKindServices = "services"
+	projectsSegment    = "projects"
+	locationsSegment   = "locations"
+)
+
+// parentMatchesName reports whether a full child resource name carries a
+// parent id matching actualParent. Bare ids carry no parent segment, so they
+// match unconditionally.
+func parentMatchesName(name, parentKind, actualParent string) bool {
+	parent := parseParentSegment(name, parentKind)
+
+	return parent == "" || parent == actualParent
+}
+
+// parseParentSegment returns the parent resource id ({job} or {service}) from a
+// full child resource name of shape
+// projects/{p}/locations/{l}/{parentKind}/{parent}/{childKind}/{id}, or "".
+func parseParentSegment(name, parentKind string) string {
+	const (
+		parentKindAt = 4
+		parentIDAt   = 5
+		minParts     = 8
+	)
+
+	parts := strings.Split(name, "/")
+	if len(parts) >= minParts && parts[0] == projectsSegment && parts[2] == locationsSegment && parts[parentKindAt] == parentKind {
+		return parts[parentIDAt]
+	}
+
+	return ""
+}
+
+func segMatches(have, want string) bool {
+	return want == "" || want == wildcardID || have == want
+}
+
+func parentMatches(child, want resourceRef) bool {
+	return segMatches(child.project, want.project) &&
+		segMatches(child.location, want.location) &&
+		segMatches(child.id, want.id)
+}
+
+// listChildren lists copies of the children of the parent want addresses. A "-"
+// for the parent id or location lists across that scope; a named parent that
+// does not exist is NotFound.
+func listChildren[P, C any](
+	ctx context.Context, m *Mock, kind string, parents *memstore.Store[*P], want resourceRef,
+	children *memstore.Store[*C], parentOf func(*C) string, clone func(*C) *C,
+) ([]C, error) {
+	if want.id != wildcardID && want.location != wildcardID {
+		key := m.resolve(ctx, parents.Keys(), want)
+		if !parents.Has(key) {
+			return nil, notFound(kind, want.id)
+		}
+
+		want = splitKey(key)
+	}
+
+	if want.project == "" {
+		want.project = scope.ProjectOr(ctx, "")
+	}
+
+	out := make([]C, 0)
+
+	for _, c := range children.SortedValues() {
+		if parentMatches(splitKey(parentOf(c)), want) {
+			out = append(out, *clone(c))
+		}
+	}
+
+	return out, nil
 }

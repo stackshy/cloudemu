@@ -6042,6 +6042,10 @@
         "doc": "CancelExecution cancels the tasks of the named execution that have not"
       },
       {
+        "name": "CancelExecutionWithOptions",
+        "doc": "CancelExecutionWithOptions is CancelExecution with an etag precondition"
+      },
+      {
         "name": "CreateJob",
         "doc": "CreateJob stores a job spec. It does not run anything; RunJob does."
       },
@@ -6052,6 +6056,10 @@
       {
         "name": "DeleteExecution",
         "doc": "DeleteExecution removes an execution and returns the removed value."
+      },
+      {
+        "name": "DeleteExecutionWithOptions",
+        "doc": "DeleteExecutionWithOptions is DeleteExecution with an etag precondition"
       },
       {
         "name": "DeleteJob",
@@ -6106,8 +6114,15 @@
         "doc": "GetTask returns a task by name (bare task id {execution}-{index} or a"
       },
       {
+        "name": "GetTriggerService",
+        "doc": "GetTriggerService returns the service an Eventarc destination of project"
+      },
+      {
         "name": "Invoke",
         "doc": "Invoke executes the named service (bare id or fully qualified name)"
+      },
+      {
+        "name": "JobNameInScope"
       },
       {
         "name": "ListExecutions",
@@ -6115,7 +6130,11 @@
       },
       {
         "name": "ListJobs",
-        "doc": "ListJobs returns every stored job."
+        "doc": "ListJobs returns every stored job, across projects and locations."
+      },
+      {
+        "name": "ListPageSize",
+        "doc": "ListPageSize returns how many items a list call that asks for requested"
       },
       {
         "name": "ListRevisions",
@@ -6123,11 +6142,23 @@
       },
       {
         "name": "ListServices",
-        "doc": "ListServices returns every stored service."
+        "doc": "ListServices returns every stored service, across projects and locations."
+      },
+      {
+        "name": "ListServicesIn",
+        "doc": "ListServicesIn returns the services of one project and location, as the v2"
+      },
+      {
+        "name": "ListTaskExecutions",
+        "doc": "ListTaskExecutions returns the executions a \"-\" wildcard name matches, each"
       },
       {
         "name": "ListTasks",
         "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
+        "name": "OperationFilter",
+        "doc": "OperationFilter reads the filter of an operations list call."
       },
       {
         "name": "OwnsJob",
@@ -6138,7 +6169,7 @@
       },
       {
         "name": "RegisterHandler",
-        "doc": "RegisterHandler plugs a Go handler in for the named service (bare id),"
+        "doc": "RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead"
       },
       {
         "name": "RunJob",
@@ -6147,6 +6178,10 @@
       {
         "name": "RunJobWithOptions",
         "doc": "RunJobWithOptions is RunJob with the per-run overrides (task count,"
+      },
+      {
+        "name": "ServiceNameInScope",
+        "doc": "ServiceNameInScope and JobNameInScope are the full names of the service"
       },
       {
         "name": "UpdateJob",

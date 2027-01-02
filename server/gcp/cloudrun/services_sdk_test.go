@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/api/googleapi"
 	run "google.golang.org/api/run/v2"
@@ -473,5 +474,318 @@ func TestSDKRevisionDeleteBlockedWhileServingOrLatest(t *testing.T) {
 	gerr = nil
 	if !errors.As(err, &gerr) || gerr.Code != 400 {
 		t.Fatalf("delete new latest/sole revision: got %v, want 400 FAILED_PRECONDITION", err)
+	}
+}
+
+// TestSDKCreateWithoutIDGeneratesOne pins GCP-131: serviceId and jobId are
+// optional, and the server generates a unique id for a create without one.
+func TestSDKCreateWithoutIDGeneratesOne(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	ctx := context.Background()
+	services, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+	seen := map[string]bool{}
+
+	for range 2 {
+		op, err := services.Create(parent, sdkService()).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("create service without an id: %v", err)
+		}
+
+		var s run.GoogleCloudRunV2Service
+		decodeOpResponse(t, op, &s)
+
+		if _, err = services.Get(s.Name).Context(ctx).Do(); err != nil {
+			t.Fatalf("get generated service %q: %v", s.Name, err)
+		}
+
+		if op, err = jobs.Create(parent, sdkJob()).Context(ctx).Do(); err != nil {
+			t.Fatalf("create job without an id: %v", err)
+		}
+
+		var j run.GoogleCloudRunV2Job
+		decodeOpResponse(t, op, &j)
+
+		if _, err = jobs.Get(j.Name).Context(ctx).Do(); err != nil {
+			t.Fatalf("get generated job %q: %v", j.Name, err)
+		}
+
+		seen[s.Name], seen[j.Name] = true, true
+	}
+
+	if len(seen) != 4 {
+		t.Fatalf("generated names = %v, want 4 different ones", seen)
+	}
+
+	unnamed := knSpec("img:v1")
+	unnamed.Metadata.Name = ""
+
+	created, err := v1Client(t, url).Namespaces.Services.Create("namespaces/"+project, unnamed).Context(ctx).Do()
+	if err != nil || created.Metadata.Name == "" {
+		t.Fatalf("v1 create without metadata.name = %+v err=%v, want a generated name", created, err)
+	}
+}
+
+// TestSDKForceNewRevision pins GCP-133: forceNewRevision cuts a revision from an
+// unchanged template; without it an unchanged template cuts none.
+func TestSDKForceNewRevision(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	services := svc.Projects.Locations.Services
+	name := parent + "/services/web"
+
+	if _, err := services.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		what string
+		call *run.ProjectsLocationsServicesPatchCall
+		want int
+	}{
+		{"unchanged", services.Patch(name, sdkService()), 1},
+		{"validateOnly", services.Patch(name, sdkService()).ForceNewRevision(true).ValidateOnly(true), 1},
+		{"forced", services.Patch(name, sdkService()).ForceNewRevision(true), 2},
+		{"forced with a mask", services.Patch(name, &run.GoogleCloudRunV2Service{Description: "d"}).
+			UpdateMask("description").ForceNewRevision(true), 3},
+	} {
+		if _, err := step.call.Context(ctx).Do(); err != nil {
+			t.Fatalf("%s patch: %v", step.what, err)
+		}
+
+		revs, err := services.Revisions.List(name).Context(ctx).Do()
+		if err != nil || len(revs.Revisions) != step.want {
+			t.Fatalf("after %s patch: %d revisions err=%v, want %d", step.what, len(revs.Revisions), err, step.want)
+		}
+	}
+}
+
+// TestSDKDeleteResponseTimes pins GCP-144: the resource a delete returns carries
+// its deletion time and the later time it is gone for good; a read has neither.
+func TestSDKDeleteResponseTimes(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	services, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	if _, err := services.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := services.Get(parent + "/services/web").Context(ctx).Do()
+	if err != nil || first.DeleteTime != "" || first.ExpireTime != "" {
+		t.Fatalf("live service = %+v err=%v, want no deletion times", first, err)
+	}
+
+	if _, err = services.Patch(first.Name, sdkService()).ForceNewRevision(true).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A second template change leaves the first revision deletable.
+	changed := sdkService()
+	changed.Template.Containers[0].Image = "gcr.io/demo/web:v2"
+
+	if _, err = services.Patch(first.Name, changed).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = jobs.Create(parent, sdkJob()).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, op, &exec)
+
+	for _, del := range []struct {
+		name string
+		call func(validateOnly bool) (*run.GoogleLongrunningOperation, error)
+	}{
+		{"revision", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return services.Revisions.Delete(first.LatestReadyRevision).ValidateOnly(v).Context(ctx).Do()
+		}},
+		{"service", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return services.Delete(first.Name).ValidateOnly(v).Context(ctx).Do()
+		}},
+		{"execution", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return jobs.Executions.Delete(exec.Name).ValidateOnly(v).Context(ctx).Do()
+		}},
+		{"job", func(v bool) (*run.GoogleLongrunningOperation, error) {
+			return jobs.Delete(parent + "/jobs/batch").ValidateOnly(v).Context(ctx).Do()
+		}},
+	} {
+		for _, validateOnly := range []bool{true, false} {
+			op, err := del.call(validateOnly)
+			if err != nil {
+				t.Fatalf("delete %s: %v", del.name, err)
+			}
+
+			var got struct{ DeleteTime, ExpireTime time.Time }
+			decodeOpResponse(t, op, &got)
+
+			if validateOnly {
+				if !got.DeleteTime.IsZero() || !got.ExpireTime.IsZero() {
+					t.Errorf("validate-only delete of %s = %+v, want no deletion times", del.name, got)
+				}
+			} else if got.DeleteTime.IsZero() || !got.ExpireTime.After(got.DeleteTime) {
+				t.Errorf("deleted %s = %+v, want a deleteTime and a later expireTime", del.name, got)
+			}
+		}
+	}
+}
+
+// TestSDKRevisionLogURIAndObservedGeneration pins GCP-146: a revision reports the
+// generation it serves and where its logs are.
+func TestSDKRevisionLogURIAndObservedGeneration(t *testing.T) {
+	svc := newRun(t, nil)
+	revisions := svc.Projects.Locations.Services.Revisions
+
+	createWebService(t, svc, sdkService())
+
+	list, err := revisions.List(parent + "/services/web").Do()
+	if err != nil || len(list.Revisions) != 1 {
+		t.Fatalf("revisions = %+v err=%v, want 1", list, err)
+	}
+
+	got, err := revisions.Get(list.Revisions[0].Name).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rev := range []*run.GoogleCloudRunV2Revision{list.Revisions[0], got} {
+		if rev.ObservedGeneration != rev.Generation || rev.ObservedGeneration == 0 {
+			t.Errorf("observedGeneration = %d, want the generation %d", rev.ObservedGeneration, rev.Generation)
+		}
+
+		for _, want := range []string{"https://console.cloud.google.com/logs/", "project=" + project, "/service_name/web/", lastSeg(rev.Name)} {
+			if !strings.Contains(rev.LogUri, want) {
+				t.Errorf("logUri = %q, want it to contain %q", rev.LogUri, want)
+			}
+		}
+	}
+}
+
+// TestSDKIamPolicyGoesWithItsResource pins GCP-150: a service or job recreated
+// under the name of a deleted one starts with no IAM policy, whichever API
+// deleted it. A validateOnly delete keeps the policy.
+func TestSDKIamPolicyGoesWithItsResource(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	services, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	set := &run.GoogleIamV1SetIamPolicyRequest{Policy: &run.GoogleIamV1Policy{
+		Bindings: []*run.GoogleIamV1Binding{{Role: "roles/run.invoker", Members: []string{"allUsers"}}},
+	}}
+
+	kinds := []struct {
+		resource, v1 string
+		create       func() error
+		set          func() error
+		remove       func(validateOnly bool) error
+		bindings     func() (int, error)
+	}{
+		{
+			resource: "service", v1: "/apis/serving.knative.dev/v1/namespaces/" + project + "/services/web",
+			create: func() error { _, err := services.Create(parent, sdkService()).ServiceId("web").Do(); return err },
+			set:    func() error { _, err := services.SetIamPolicy(parent+"/services/web", set).Do(); return err },
+			remove: func(dry bool) error {
+				_, err := services.Delete(parent + "/services/web").ValidateOnly(dry).Do()
+				return err
+			},
+			bindings: func() (int, error) {
+				p, err := services.GetIamPolicy(parent + "/services/web").Do()
+				if err != nil {
+					return 0, err
+				}
+
+				return len(p.Bindings), nil
+			},
+		},
+		{
+			resource: "job", v1: "/apis/run.googleapis.com/v1/namespaces/" + project + "/jobs/batch",
+			create: func() error { _, err := jobs.Create(parent, sdkJob()).JobId("batch").Do(); return err },
+			set:    func() error { _, err := jobs.SetIamPolicy(parent+"/jobs/batch", set).Do(); return err },
+			remove: func(dry bool) error { _, err := jobs.Delete(parent + "/jobs/batch").ValidateOnly(dry).Do(); return err },
+			bindings: func() (int, error) {
+				p, err := jobs.GetIamPolicy(parent + "/jobs/batch").Do()
+				if err != nil {
+					return 0, err
+				}
+
+				return len(p.Bindings), nil
+			},
+		},
+	}
+
+	for _, k := range kinds {
+		removeV1 := func(query string) error {
+			if code, body := rawCall(t, http.MethodDelete, url+k.v1+query, ""); code != http.StatusOK {
+				return errors.New(body)
+			}
+
+			return nil
+		}
+
+		for _, api := range []struct {
+			name        string
+			dry, remove func() error
+		}{
+			{"v2", func() error { return k.remove(true) }, func() error { return k.remove(false) }},
+			{"v1", func() error { return removeV1("?dryRun=all") }, func() error { return removeV1("") }},
+		} {
+			t.Run(k.resource+" deleted by "+api.name, func(t *testing.T) {
+				for _, step := range []func() error{k.create, k.set, api.dry} {
+					if err := step(); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				if n, err := k.bindings(); err != nil || n != 1 {
+					t.Fatalf("bindings after a dry run delete = %d err=%v, want 1", n, err)
+				}
+
+				for _, step := range []func() error{api.remove, k.create} {
+					if err := step(); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				if n, err := k.bindings(); err != nil || n != 0 {
+					t.Errorf("bindings of the recreated %s = %d err=%v, want 0", k.resource, n, err)
+				}
+
+				if err := k.remove(false); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+// TestSDKListServicesRejectsWildcardLocation pins GCP-155: a v2 services list
+// names one region, unlike the v1 list and the lists below a service.
+func TestSDKListServicesRejectsWildcardLocation(t *testing.T) {
+	svc, url := newRunWithURL(t)
+	services := svc.Projects.Locations.Services
+
+	createWebService(t, svc, sdkService())
+
+	_, err := services.List("projects/" + project + "/locations/-").Do()
+	wantInvalidArgument(t, err, `cannot be the "-" wildcard`)
+
+	list, err := services.List(parent).Do()
+	if err != nil || len(list.Services) != 1 {
+		t.Fatalf("list of one region = %+v err=%v, want 1 service", list, err)
+	}
+
+	list, err = services.List("projects/" + project + "/locations/europe-west1").Do()
+	if err != nil || len(list.Services) != 0 {
+		t.Fatalf("list of another region = %+v err=%v, want none", list, err)
+	}
+
+	code, body := call(t, http.MethodGet, url+"/v1/projects/"+project+"/locations/-/services", "run.googleapis.com", "")
+	if code != http.StatusOK || !strings.Contains(body, `"name":"web"`) {
+		t.Errorf("v1 list of every region = %d %s, want web", code, body)
 	}
 }

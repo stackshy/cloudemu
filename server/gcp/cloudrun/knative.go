@@ -1,6 +1,8 @@
 package cloudrun
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // This file routes the Cloud Run Admin API v1 (Knative style), which gcloud
@@ -68,7 +71,10 @@ func parseKnative(r *http.Request) (knRequest, bool) {
 
 	k := knRequest{project: parts[0], kind: parts[1], region: regionOfHost(r.Host)}
 	if len(parts) == maxParts {
-		k.name, k.action, _ = splitColon(parts[2])
+		var ok bool
+		if k.name, k.action, ok = splitVerb(parts[2]); !ok || !hasVerb(k.kind, k.action) {
+			return knRequest{}, false
+		}
 	}
 
 	serving := prefix == servingPrefix
@@ -79,6 +85,21 @@ func parseKnative(r *http.Request) (knRequest, bool) {
 	}
 
 	return k, slices.Contains(known, k.kind)
+}
+
+// hasVerb reports whether resources of kind have the custom method verb. Every
+// kind has "", the plain resource path.
+func hasVerb(kind, verb string) bool {
+	switch verb {
+	case "":
+		return true
+	case actionRun:
+		return kind == kindJobs
+	case actionCancel:
+		return kind == kindExecutions
+	default:
+		return false
+	}
 }
 
 func regionOfHost(host string) string {
@@ -98,25 +119,35 @@ func (k *knRequest) path(location string) *crPath {
 	return &crPath{project: k.project, location: location}
 }
 
-// named is how a resource is named to the driver: a regional endpoint asks for
-// the one of its region, the global one for any.
-func (k *knRequest) named(kind, name string) string {
-	if k.region == "" {
-		return name
-	}
+// labeled is k addressing the location a manifest is labeled with, when the host
+// names no region. A create reads that label, so a replace does too.
+func (k *knRequest) labeled(labels map[string]string) *knRequest {
+	cp := *k
+	cp.region = cmp.Or(k.region, labels[labelLocation])
 
-	return "projects/" + k.project + "/locations/" + k.region + "/" + kind + "/" + name
+	return &cp
 }
 
-// visible reports whether a list of this endpoint shows a resource in location.
-func (k *knRequest) visible(location string) bool {
-	return k.region == "" || location == "" || location == k.region
+// visible reports whether a resource of project in location is served by this
+// endpoint.
+func (k *knRequest) visible(project, location string) bool {
+	return project == k.project && (k.region == "" || location == k.region)
+}
+
+// lookup returns the context and name that find a resource by id: its full name
+// on a regional endpoint, else its bare id within the project.
+func (k *knRequest) lookup(r *http.Request, kind, id string) (ctx context.Context, name string) {
+	if k.region == "" {
+		return scope.WithProject(r.Context(), k.project), id
+	}
+
+	return r.Context(), "projects/" + k.project + "/locations/" + k.region + "/" + kind + "/" + id
 }
 
 func (h *Handler) serveKnative(w http.ResponseWriter, r *http.Request) {
 	k, ok := parseKnative(r)
 	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
+		writeNoMethod(w, r)
 		return
 	}
 
@@ -150,7 +181,7 @@ func knStatus() map[string]any {
 // knListVisible converts the stored resources this endpoint serves and writes
 // them as a v1 list.
 func knListVisible[D, W any](w http.ResponseWriter, r *http.Request, k *knRequest, apiVersion, kind string,
-	list func() ([]D, error), location func(*D) string, conv func(*D) W, meta func(*W) *knMeta,
+	list func() ([]D, error), scopeOf func(*D) (project, location string), conv func(*D) W, meta func(*W) *knMeta,
 ) {
 	items, err := list()
 	if err != nil {
@@ -161,7 +192,7 @@ func knListVisible[D, W any](w http.ResponseWriter, r *http.Request, k *knReques
 	out := make([]W, 0, len(items))
 
 	for i := range items {
-		if k.visible(location(&items[i])) {
+		if k.visible(scopeOf(&items[i])) {
 			out = append(out, conv(&items[i]))
 		}
 	}
@@ -194,15 +225,12 @@ func knList[T any](w http.ResponseWriter, r *http.Request, apiVersion, kind stri
 	})
 }
 
-// matchesSelector evaluates the equality-based "k=v,k2!=v2" selector form.
+// matchesSelector evaluates a label selector: comma-separated terms that must
+// all match.
 func matchesSelector(labels map[string]string, selector string) bool {
-	for _, term := range strings.Split(selector, ",") {
+	for _, term := range selectorTerm.FindAllString(selector, -1) {
 		term = strings.TrimSpace(term)
-		if term == "" {
-			continue
-		}
-
-		if !matchesTerm(labels, term) {
+		if term != "" && !matchesTerm(labels, term) {
 			return false
 		}
 	}
@@ -210,8 +238,25 @@ func matchesSelector(labels map[string]string, selector string) bool {
 	return true
 }
 
-// matchesTerm evaluates one selector term; gcloud writes "k = v" with spaces.
+// selectorTerm is one term of a selector. A comma ends it unless the comma is
+// inside the parentheses of a set.
+var selectorTerm = regexp.MustCompile(`[^,(]+(\([^)]*\))?`)
+
+// setTerm is the set-based selector form: key in (a,b) or key notin (a,b).
+var setTerm = regexp.MustCompile(`^(\S+)\s+(in|notin|notIn)\s*\(([^()]*)\)$`)
+
+// matchesTerm evaluates one selector term: k=v, k!=v, k (exists) or a setTerm.
+// gcloud writes "k = v" with spaces.
 func matchesTerm(labels map[string]string, term string) bool {
+	if m := setTerm.FindStringSubmatch(term); m != nil {
+		value, present := labels[m[1]]
+		listed := present && slices.ContainsFunc(strings.Split(m[3], ","), func(v string) bool {
+			return strings.TrimSpace(v) == value
+		})
+
+		return listed == (m[2] == "in")
+	}
+
 	if k, v, ok := strings.Cut(term, "!="); ok {
 		return labels[strings.TrimSpace(k)] != strings.TrimSpace(v)
 	}
@@ -261,6 +306,9 @@ func (h *Handler) matchesProjectsV1(r *http.Request) bool {
 	return h.holds(&p)
 }
 
+// resourceNameParts is projects/{p}/locations/{l}/{collection}/{id}.
+const resourceNameParts = 6
+
 // holds reports whether p names a Run resource. A service that Dataproc
 // Metastore also holds stays with Metastore, the path's earlier owner.
 func (h *Handler) holds(p *crPath) bool {
@@ -270,6 +318,35 @@ func (h *Handler) holds(p *crPath) bool {
 
 	return h.cr.OwnsService(p.project, p.location, p.name) &&
 		(h.iamRival == nil || !h.iamRival(p.project, p.location, p.name))
+}
+
+// v1ServiceTarget finds the service a v1 IAM call addresses. The provider says
+// which locations a service answers for.
+func (h *Handler) v1ServiceTarget(r *http.Request, name string) (string, error) {
+	if key, ok := h.cr.ServiceNameInScope(nameScope(name)); ok {
+		return key, nil
+	}
+
+	return h.serviceTarget(r, name)
+}
+
+// v1JobTarget is v1ServiceTarget for a job.
+func (h *Handler) v1JobTarget(r *http.Request, name string) (string, error) {
+	if key, ok := h.cr.JobNameInScope(nameScope(name)); ok {
+		return key, nil
+	}
+
+	return h.jobTarget(r, name)
+}
+
+// nameScope splits projects/{p}/locations/{l}/{services|jobs}/{id}.
+func nameScope(name string) (project, location, id string) {
+	parts := strings.Split(name, "/")
+	if len(parts) != resourceNameParts {
+		return "", "", ""
+	}
+
+	return parts[1], parts[3], parts[5]
 }
 
 // parseProjectsV1 parses /v1/projects/{p}/locations[/{l}/{services|jobs}[/{name}[:verb]]].
@@ -335,9 +412,9 @@ func (h *Handler) serveProjectsV1(w http.ResponseWriter, r *http.Request) {
 
 		writeJSON(w, http.StatusOK, map[string]any{"locations": out})
 	case p.action != "" && p.kind == servicesSeg:
-		h.serveIam(w, r, &p, p.serviceName(p.name), h.serviceExists)
+		h.serveIam(w, r, &p, p.serviceName(p.name), h.v1ServiceTarget)
 	case p.action != "":
-		h.serveIam(w, r, &p, p.jobName(p.name), h.jobExists)
+		h.serveIam(w, r, &p, p.jobName(p.name), h.v1JobTarget)
 	case r.Method == http.MethodGet:
 		k := knRequest{project: p.project, region: strings.TrimSuffix(p.location, "-")}
 		h.knListServices(w, r, &k)

@@ -69,7 +69,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body
 		return
 	}
 
-	if err := h.validateDestination(ctx, spec.Destination); err != nil {
+	if err := h.validateDestination(ctx, rt.project, spec.Destination); err != nil {
 		writeCErr(w, err)
 		return
 	}
@@ -359,7 +359,7 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	rule, err := h.patched(r.Context(), existing, &cur, &body, maskFields(r.URL.Query().Get("updateMask")))
+	rule, err := h.patched(r.Context(), rt.project, existing, &cur, &body, maskFields(r.URL.Query().Get("updateMask")))
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -384,7 +384,7 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 // patched returns the rule that results from applying the masked fields of body
 // to the current trigger.
 func (h *Handler) patched(
-	ctx context.Context, existing *ebdriver.Rule, cur, body *triggerJSON, mask []string,
+	ctx context.Context, project string, existing *ebdriver.Rule, cur, body *triggerJSON, mask []string,
 ) (*ebdriver.Rule, error) {
 	if h.rules == nil {
 		return nil, errNoTriggers()
@@ -396,8 +396,8 @@ func (h *Handler) patched(
 	}
 
 	if ebdriver.EventarcMaskTouches(mask, "destination") {
-		if err := h.validateDestination(ctx, next.Destination); err != nil {
-			return nil, err
+		if destErr := h.validateDestination(ctx, project, next.Destination); destErr != nil {
+			return nil, destErr
 		}
 	}
 

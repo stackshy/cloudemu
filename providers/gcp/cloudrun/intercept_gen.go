@@ -43,6 +43,24 @@ func (a *API) CancelExecution(ctx context.Context, name string) (*driver.Executi
 		})
 }
 
+func (a *API) CancelExecutionWithOptions(ctx context.Context, name string, opts driver.CancelOptions) (*driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CancelExecutionWithOptions(ctx, name, opts)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "CancelExecution", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"name": name, "opts": opts} },
+		func(ctx context.Context) (*driver.Execution, error) {
+			return a.Mock.CancelExecutionWithOptions(ctx, name, opts)
+		},
+		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
+			return a.Mock.cancelExecutionWithOptionsOperation(ctx, name, opts, out)
+		})
+}
+
 func (a *API) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -88,6 +106,24 @@ func (a *API) DeleteExecution(ctx context.Context, name string) (*driver.Executi
 		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.DeleteExecution(ctx, name) },
 		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
 			return a.Mock.deleteExecutionOperation(ctx, name, out)
+		})
+}
+
+func (a *API) DeleteExecutionWithOptions(ctx context.Context, name string, opts driver.DeleteOptions) (*driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteExecutionWithOptions(ctx, name, opts)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "DeleteExecution", CanFail: true, OpKind: "lro"},
+		func() map[string]any { return map[string]any{"name": name, "opts": opts} },
+		func(ctx context.Context) (*driver.Execution, error) {
+			return a.Mock.DeleteExecutionWithOptions(ctx, name, opts)
+		},
+		func(ctx context.Context, out *driver.Execution) (opdriver.Start, bool) {
+			return a.Mock.deleteExecutionWithOptionsOperation(ctx, name, opts, out)
 		})
 }
 
@@ -273,6 +309,21 @@ func (a *API) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 		func(ctx context.Context) (*driver.Task, error) { return a.Mock.GetTask(ctx, name) })
 }
 
+func (a *API) GetTriggerService(ctx context.Context, project string, region string, service string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTriggerService(ctx, project, region, service)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "GetService", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "region": region, "service": service} },
+		func(ctx context.Context) (*driver.Service, error) {
+			return a.Mock.GetTriggerService(ctx, project, region, service)
+		})
+}
+
 func (a *API) Invoke(ctx context.Context, name string, req driver.InvokeRequest) (*driver.InvokeResponse, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -336,6 +387,36 @@ func (a *API) ListServices(ctx context.Context) ([]driver.Service, error) {
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "ListServices", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.Service, error) { return a.Mock.ListServices(ctx) })
+}
+
+func (a *API) ListServicesIn(ctx context.Context, project string, location string) ([]driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServicesIn(ctx, project, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "ListServicesIn", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "location": location} },
+		func(ctx context.Context) ([]driver.Service, error) {
+			return a.Mock.ListServicesIn(ctx, project, location)
+		})
+}
+
+func (a *API) ListTaskExecutions(ctx context.Context, executionName string) ([]driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTaskExecutions(ctx, executionName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "ListTasks", CanFail: true},
+		func() map[string]any { return map[string]any{"executionName": executionName} },
+		func(ctx context.Context) ([]driver.Execution, error) {
+			return a.Mock.ListTaskExecutions(ctx, executionName)
+		})
 }
 
 func (a *API) ListTasks(ctx context.Context, executionName string) ([]driver.Task, error) {
