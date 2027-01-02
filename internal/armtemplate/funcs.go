@@ -80,6 +80,9 @@ func buildTable() map[string]fn {
 	addLogic(t)
 	addMath(t)
 	addCollections(t)
+	addDateTime(t)
+	addCIDR(t)
+	addLambda(t)
 
 	return t
 }

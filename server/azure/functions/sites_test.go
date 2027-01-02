@@ -97,7 +97,7 @@ func TestListHostKeys(t *testing.T) {
 		MasterKey    string            `json:"masterKey"`
 		FunctionKeys map[string]string `json:"functionKeys"`
 	}
-	decodeInto(t, doRequest(t, srv, http.MethodPost, sitesURL("keys")+"/host/default/listkeys"+apiVer, ""), &hk)
+	decodeInto(t, doRequest(t, srv, http.MethodPost, sitesURL("keys")+"/host/default/listKeys"+apiVer, ""), &hk)
 
 	if hk.MasterKey == "" {
 		t.Fatalf("masterKey is empty")
@@ -161,7 +161,7 @@ func TestFunctionsCRUD(t *testing.T) {
 		Properties map[string]string `json:"properties"`
 	}
 	decodeInto(t, doRequest(t, srv, http.MethodPost,
-		sitesURL("fns")+"/functions/httpTrigger/listkeys"+apiVer, ""), &fk)
+		sitesURL("fns")+"/functions/httpTrigger/listKeys"+apiVer, ""), &fk)
 
 	if fk.Properties["default"] == "" {
 		t.Fatalf("function default key is empty: %+v", fk.Properties)

@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
@@ -190,17 +191,24 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		group = h.resourceGroupInfo(r, rt)
 	}
 
+	var deployerOID string
+	if p, ok := authctx.AzurePrincipalFrom(r.Context()); ok {
+		deployerOID = p.ObjectID
+	}
+
 	sess, err := tpl.NewSession(&template.Env{
-		Subscription:   rt.sub,
-		TenantID:       h.tenant,
-		ResourceGroup:  group.name(rt),
-		Location:       group.Location,
-		DeploymentName: rt.name,
-		Mode:           props.Mode,
-		Tags:           group.Tags,
-		Reader:         h.reader(r),
-		Providers:      h.providerLookup(),
-		Start:          h.now(),
+		Subscription:     rt.sub,
+		TenantID:         h.tenant,
+		DeployerObjectID: deployerOID,
+		ResourceGroup:    group.name(rt),
+		Location:         group.Location,
+		DeploymentName:   rt.name,
+		Mode:             props.Mode,
+		Tags:             group.Tags,
+		Reader:           h.reader(r),
+		List:             h.listCaller(r),
+		Providers:        h.providerLookup(),
+		Start:            h.now(),
 	}, params)
 	if err != nil {
 		return nil, invalidTemplate(rt, err)
