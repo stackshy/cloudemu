@@ -16313,6 +16313,18 @@
             "name": "AccessKeyDisabled"
           },
           {
+            "name": "CheckPageToken",
+            "doc": "CheckPageToken refuses a page token that another list call returned."
+          },
+          {
+            "name": "CheckParent",
+            "doc": "CheckParent refuses an invalid project or organization parent."
+          },
+          {
+            "name": "CheckTestedPermissions",
+            "doc": "CheckTestedPermissions refuses a permission that testIamPermissions cannot test."
+          },
+          {
             "name": "DeleteRoleAt",
             "doc": "DeleteRoleAt soft-deletes a custom role if it is still at revision rev;"
           },
@@ -16327,12 +16339,28 @@
             "doc": "EnsureSystemManagedKey returns the account's Google-managed key. When it"
           },
           {
+            "name": "ListPageSize",
+            "doc": "ListPageSize returns the page size of a list call that asks for requested items."
+          },
+          {
             "name": "PatchRole",
             "doc": "PatchRole stores doc as a live custom role's definition if the role is"
           },
           {
             "name": "PatchServiceAccount",
             "doc": "PatchServiceAccount merges tags into a service account and bumps its"
+          },
+          {
+            "name": "QueryGrantableRoles",
+            "doc": "QueryGrantableRoles returns the roles that can be granted on the resource"
+          },
+          {
+            "name": "QueryTestablePermissions",
+            "doc": "QueryTestablePermissions returns the permissions that can be tested on the"
+          },
+          {
+            "name": "RoleViewFull",
+            "doc": "RoleViewFull reports whether a RoleView asks for the permissions of each role."
           },
           {
             "name": "SetAccessKeyDisabled"

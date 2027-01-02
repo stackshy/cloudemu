@@ -93,12 +93,15 @@ func TestServiceAccountKeyLimitsAndAlgorithms(t *testing.T) {
 		return svc.Projects.ServiceAccounts.Keys.Create(sa.Name, req).Do()
 	}
 
-	small, err := create(&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_RSA_1024"})
-	if err != nil || small.KeyAlgorithm != "KEY_ALG_RSA_1024" {
-		t.Fatalf("1024 key = %+v, %v", small, err)
+	_, err := create(&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_RSA_1024"})
+	requireAPIError(t, err, http.StatusNotImplemented, "UNIMPLEMENTED")
+
+	key, err := create(&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_RSA_2048"})
+	if err != nil || key.KeyAlgorithm != "KEY_ALG_RSA_2048" {
+		t.Fatalf("2048 key = %+v, %v", key, err)
 	}
 
-	raw, err := base64.StdEncoding.DecodeString(small.PrivateKeyData)
+	raw, err := base64.StdEncoding.DecodeString(key.PrivateKeyData)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +115,6 @@ func TestServiceAccountKeyLimitsAndAlgorithms(t *testing.T) {
 		t.Fatalf("client_id = %q, want %q (%v)", file.ClientID, sa.UniqueId, err)
 	}
 
-	// The label is 1024 as requested, the material is always 2048-bit.
 	block, _ := pem.Decode([]byte(file.PrivateKey))
 	if block == nil || len(block.Headers) != 0 {
 		t.Fatalf("private_key must be a headerless PEM: %q", file.PrivateKey)
@@ -127,7 +129,7 @@ func TestServiceAccountKeyLimitsAndAlgorithms(t *testing.T) {
 		t.Fatalf("key = %T, want a 2048-bit RSA key", parsed)
 	}
 
-	requireKeyAlgorithm(t, svc, small.Name, "KEY_ALG_RSA_1024")
+	requireKeyAlgorithm(t, svc, key.Name, "KEY_ALG_RSA_2048")
 
 	_, err = create(&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_DSA"})
 	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
@@ -170,8 +172,10 @@ func requireKeyAlgorithm(t *testing.T, svc *iamv1.Service, name, want string) {
 	t.Fatalf("list keys = %+v, want %s as %s", list.Keys, name, want)
 }
 
-// TestKeyAlgorithmSurvivesSnapshot pins that the requested algorithm is stored
-// with the key, and that a key without it reads as 2048.
+// TestKeyAlgorithmSurvivesSnapshot pins that the reported algorithm matches the
+// stored key material across snapshot/restore, even when an older snapshot
+// labeled a 2048-bit key as KEY_ALG_RSA_1024, and that a key without headers
+// reads as 2048.
 func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 	ctx := context.Background()
 	serve := func(drv iamdriver.IAM) *iamv1.Service {
@@ -190,13 +194,41 @@ func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 	svc := serve(first.IAM)
 	sa := newSA(t, svc, "alg-sa")
 
-	small, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name,
-		&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_RSA_1024"}).Do()
+	created, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name,
+		&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_RSA_2048"}).Do()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// An imported key carries no algorithm.
+	// Simulate a pre-fix snapshot that stored a 2048-bit key with a 1024 label.
+	rawFile, err := base64.StdEncoding.DecodeString(created.PrivateKeyData)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var file struct {
+		PrivateKey string `json:"private_key"`
+	}
+
+	if err = json.Unmarshal(rawFile, &file); err != nil {
+		t.Fatal(err)
+	}
+
+	block, _ := pem.Decode([]byte(file.PrivateKey))
+	if block == nil {
+		t.Fatal("missing PEM block in created key")
+	}
+
+	mislabeled := string(pem.EncodeToMemory(&pem.Block{
+		Type:    "PRIVATE KEY",
+		Headers: map[string]string{"Key-Algorithm": "KEY_ALG_RSA_1024"},
+		Bytes:   block.Bytes,
+	}))
+	if err = first.IAM.ImportAccessKey(ctx, sa.Email, "mislabeled", mislabeled); err != nil {
+		t.Fatal(err)
+	}
+
+	// A key from an older snapshot carries no algorithm.
 	if err = first.IAM.ImportAccessKey(ctx, sa.Email, "oldkey", "secret"); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +244,8 @@ func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 	}
 
 	svc = serve(second.IAM)
-	requireKeyAlgorithm(t, svc, small.Name, "KEY_ALG_RSA_1024")
+	requireKeyAlgorithm(t, svc, created.Name, "KEY_ALG_RSA_2048")
+	requireKeyAlgorithm(t, svc, sa.Name+"/keys/mislabeled", "KEY_ALG_RSA_2048")
 	requireKeyAlgorithm(t, svc, sa.Name+"/keys/oldkey", "KEY_ALG_RSA_2048")
 }
 
@@ -323,5 +356,27 @@ func TestIAMStateSurvivesRestore(t *testing.T) {
 	name := "projects/" + testProject + "/serviceAccounts/" + gone.UniqueId
 	if _, err = svc.Projects.ServiceAccounts.Undelete(name, &iamv1.UndeleteServiceAccountRequest{}).Do(); err != nil {
 		t.Fatalf("tombstone lost: %v", err)
+	}
+}
+
+// TestKeyReadsOmitPrivateKeyType: privateKeyType is only provided in
+// keys.create responses, not by keys.get or keys.list.
+func TestKeyReadsOmitPrivateKeyType(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "keytype-sa")
+
+	created, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do()
+	if err != nil || created.PrivateKeyType != "TYPE_GOOGLE_CREDENTIALS_FILE" {
+		t.Fatalf("create: privateKeyType %q, %v", created.PrivateKeyType, err)
+	}
+
+	got, err := svc.Projects.ServiceAccounts.Keys.Get(created.Name).Do()
+	if err != nil || got.PrivateKeyType != "" || got.KeyAlgorithm != "KEY_ALG_RSA_2048" {
+		t.Errorf("get: %+v, %v; want no privateKeyType", got, err)
+	}
+
+	list, err := svc.Projects.ServiceAccounts.Keys.List(sa.Name).Do()
+	if err != nil || len(list.Keys) != 1 || list.Keys[0].PrivateKeyType != "" {
+		t.Errorf("list: %+v, %v; want one key without privateKeyType", list, err)
 	}
 }

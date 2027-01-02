@@ -44,7 +44,7 @@ func TestFilterFields(t *testing.T) {
 }
 
 func TestFilterFieldsRejectsMalformed(t *testing.T) {
-	for _, expr := range []string{",", "a,", "a(", "a(b", "a//b", "/a", "a()", "(b)"} {
+	for _, expr := range []string{",", "a,", "a(", "a(b", "a//b", "/a", "a()", "(b)", "a)", "a),b", "a(b))", "a)(b)"} {
 		if _, err := FilterFields(map[string]any{"a": 1}, expr); !errors.Is(err, ErrInvalidFields) {
 			t.Errorf("%q: err = %v, want ErrInvalidFields", expr, err)
 		}

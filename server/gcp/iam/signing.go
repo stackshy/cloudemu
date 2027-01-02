@@ -22,6 +22,8 @@ func (h *Handler) signBlob(w http.ResponseWriter, r *http.Request, email string)
 	var body struct {
 		Payload     string `json:"payload"`
 		BytesToSign string `json:"bytesToSign"`
+		// Delegates is accepted and not checked: cloudemu has no caller identity.
+		Delegates []string `json:"delegates"`
 	}
 
 	if !decodeJSONBody(w, r, &body) {
@@ -61,6 +63,8 @@ func (h *Handler) signBlob(w http.ResponseWriter, r *http.Request, email string)
 func (h *Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
 	var body struct {
 		Payload string `json:"payload"`
+		// Delegates is accepted and not checked: cloudemu has no caller identity.
+		Delegates []string `json:"delegates"`
 	}
 
 	if !decodeJSONBody(w, r, &body) {

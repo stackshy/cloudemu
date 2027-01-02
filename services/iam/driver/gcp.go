@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 )
 
 // GCPRevisionTag is the service account tag that holds its update revision,
@@ -38,9 +39,31 @@ type SigningKey struct {
 	Disabled       bool
 }
 
+// GCPList names a paginated IAM list method.
+type GCPList string
+
+// The paginated IAM list methods.
+const (
+	GCPListServiceAccounts      GCPList = "serviceAccounts.list"
+	GCPListRoles                GCPList = "roles.list"
+	GCPQueryGrantableRoles      GCPList = "roles.queryGrantableRoles"
+	GCPQueryTestablePermissions GCPList = "permissions.queryTestablePermissions"
+)
+
+// GCPOrgScopePrefix marks the role scope of an organization, "organizations:{number}".
+// A scope without it is a project. A project ID never starts with it.
+const GCPOrgScopePrefix = "organizations:"
+
+// GCPGrantableRoles are the roles that can be granted on a resource.
+type GCPGrantableRoles struct {
+	Predefined []string // names, such as "roles/viewer"
+	Scope      string   // the role scope that holds Custom
+	Custom     []RoleInfo
+}
+
 // GCPExtras is an optional capability for GCP-only IAM operations.
-// It covers in-place update, disable, undelete and the soft-deleted state,
-// which the portable interface has no place for. providers/gcp/iam implements
+// It covers in-place update, disable, undelete, the soft-deleted state and the
+// rules of the IAM v1 requests, which the portable interface has no place for. providers/gcp/iam implements
 // it and the GCP wire handler type-asserts for it.
 type GCPExtras interface {
 	UpdateUser(ctx context.Context, name string, tags map[string]string) (*UserInfo, error)
@@ -79,6 +102,27 @@ type GCPExtras interface {
 	// has none, the given candidate becomes that key, so concurrent first uses
 	// agree on one key.
 	EnsureSystemManagedKey(ctx context.Context, userName, accessKeyID, secretAccessKey string) (*AccessKeyInfo, error)
+
+	// CheckParent refuses an invalid project or organization parent.
+	// A valid one is "projects/{ID or number}" or "organizations/{number}".
+	CheckParent(ctx context.Context, parent string) error
+	// CheckTestedPermissions refuses a permission that testIamPermissions cannot test.
+	CheckTestedPermissions(ctx context.Context, permissions []string) error
+	// RoleViewFull reports whether a RoleView asks for the permissions of each role.
+	// An empty view is BASIC.
+	RoleViewFull(ctx context.Context, view string) (bool, error)
+	// ListPageSize returns the page size of a list call that asks for requested items.
+	// 0 means the default of list, and a size above its limit is lowered to it.
+	ListPageSize(ctx context.Context, list GCPList, requested int) (int, error)
+	// CheckPageToken refuses a page token that another list call returned.
+	// issuedFor and current identify a list and its arguments.
+	CheckPageToken(ctx context.Context, token, issuedFor, current string) error
+	// QueryGrantableRoles returns the roles that can be granted on the resource
+	// of a full resource name.
+	QueryGrantableRoles(ctx context.Context, fullResourceName string) (*GCPGrantableRoles, error)
+	// QueryTestablePermissions returns the permissions that can be tested on the
+	// resource of a full resource name, sorted by name.
+	QueryTestablePermissions(ctx context.Context, fullResourceName string) ([]gcproles.Permission, error)
 }
 
 // ReasonStaleRevision is a change made against a revision of a custom role that is

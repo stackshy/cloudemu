@@ -3220,12 +3220,19 @@ services/iam/driver.GCPCredentialRules.FindAccessKeyGCP(context.Context, string,
 services/iam/driver.GCPCredentialRules.NewKeyAlgorithmGCP(context.Context, string, string) (string, error)
 services/iam/driver.GCPCredentialRules.TokenLifetimeGCP(context.Context, string, string, []string) (time.Duration, error)
 services/iam/driver.GCPExtras.AccessKeyDisabled(string) bool
+services/iam/driver.GCPExtras.CheckPageToken(context.Context, string, string, string) error
+services/iam/driver.GCPExtras.CheckParent(context.Context, string) error
+services/iam/driver.GCPExtras.CheckTestedPermissions(context.Context, []string) error
 services/iam/driver.GCPExtras.DeleteRoleAt(context.Context, string, int) error
 services/iam/driver.GCPExtras.DeletedRole(context.Context, string) (*RoleInfo, bool)
 services/iam/driver.GCPExtras.DeletedRoles(context.Context) []RoleInfo
 services/iam/driver.GCPExtras.EnsureSystemManagedKey(context.Context, string, string, string) (*AccessKeyInfo, error)
+services/iam/driver.GCPExtras.ListPageSize(context.Context, GCPList, int) (int, error)
 services/iam/driver.GCPExtras.PatchRole(context.Context, string, int, string) (*RoleInfo, error)
 services/iam/driver.GCPExtras.PatchServiceAccount(context.Context, string, map[string]string) (*UserInfo, error)
+services/iam/driver.GCPExtras.QueryGrantableRoles(context.Context, string) (*GCPGrantableRoles, error)
+services/iam/driver.GCPExtras.QueryTestablePermissions(context.Context, string) ([]gcproles.Permission, error)
+services/iam/driver.GCPExtras.RoleViewFull(context.Context, string) (bool, error)
 services/iam/driver.GCPExtras.SetAccessKeyDisabled(context.Context, string, string, bool) error
 services/iam/driver.GCPExtras.SetUserDisabled(context.Context, string, bool) error
 services/iam/driver.GCPExtras.UndeleteRole(context.Context, string) (*RoleInfo, error)
