@@ -11670,6 +11670,10 @@
         "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
       },
       {
+        "name": "CreateOrUpdatePipeline",
+        "doc": "CreateOrUpdatePipeline creates or replaces a pipeline under an existing factory."
+      },
+      {
         "name": "DeleteDataset",
         "doc": "DeleteDataset removes a dataset and reports whether it existed."
       },
@@ -11682,6 +11686,10 @@
         "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
       },
       {
+        "name": "DeletePipeline",
+        "doc": "DeletePipeline removes a pipeline and reports whether it existed."
+      },
+      {
         "name": "GetDataset",
         "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
       },
@@ -11692,6 +11700,10 @@
       {
         "name": "GetLinkedService",
         "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+      },
+      {
+        "name": "GetPipeline",
+        "doc": "GetPipeline returns one pipeline and reports whether If-None-Match matched."
       },
       {
         "name": "ListDatasetsByFactory",
@@ -11712,6 +11724,10 @@
       {
         "name": "ListOperations",
         "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
+      },
+      {
+        "name": "ListPipelinesByFactory",
+        "doc": "ListPipelinesByFactory lists the pipelines of a factory, ordered by ID."
       },
       {
         "name": "PatchFactory",
@@ -11764,6 +11780,28 @@
           {
             "name": "ListLinkedServicesByFactory",
             "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+          }
+        ]
+      },
+      {
+        "name": "Pipelines",
+        "doc": "Pipelines manages the pipelines of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdatePipeline",
+            "doc": "CreateOrUpdatePipeline creates or replaces a pipeline under an existing factory."
+          },
+          {
+            "name": "DeletePipeline",
+            "doc": "DeletePipeline removes a pipeline and reports whether it existed."
+          },
+          {
+            "name": "GetPipeline",
+            "doc": "GetPipeline returns one pipeline and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListPipelinesByFactory",
+            "doc": "ListPipelinesByFactory lists the pipelines of a factory, ordered by ID."
           }
         ]
       }

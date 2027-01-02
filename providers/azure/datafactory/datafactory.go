@@ -55,6 +55,8 @@ type Mock struct {
 	linkedServiceETagSeq *memstore.Cell[uint64]
 	datasets             *memstore.Store[driver.Dataset]
 	datasetETagSeq       *memstore.Cell[uint64]
+	pipelines            *memstore.Store[driver.Pipeline]
+	pipelineETagSeq      *memstore.Cell[uint64]
 	opts                 *config.Options
 
 	writes *memstore.Counter // of the whole state, for Generation
@@ -73,6 +75,8 @@ func New(opts *config.Options) *Mock {
 		linkedServiceETagSeq: memstore.NewCell[uint64](0, counted),
 		datasets:             memstore.New[driver.Dataset](counted),
 		datasetETagSeq:       memstore.NewCell[uint64](0, counted),
+		pipelines:            memstore.New[driver.Pipeline](counted),
+		pipelineETagSeq:      memstore.NewCell[uint64](0, counted),
 		opts:                 opts,
 	}
 }
@@ -287,7 +291,8 @@ func (m *Mock) PatchFactory(ctx context.Context, resourceGroup, name string, upd
 	return cloneFactory(f), nil
 }
 
-// DeleteFactory deletes a factory and cascades to its child datasets and linked services.
+// DeleteFactory deletes a factory and cascades to its child pipelines, datasets and
+// linked services.
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	sub := m.sub(ctx, resourceGroup, name)
 	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.DataFactory/factories", name)
@@ -303,12 +308,18 @@ func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (e
 	}
 
 	m.factories.Delete(k)
+	cascadedPL := m.deletePipelinesLocked(sub, resourceGroup, name)
 	cascadedDS := m.deleteDatasetsLocked(sub, resourceGroup, name)
 	cascadedLS := m.deleteLinkedServicesLocked(sub, resourceGroup, name)
 
 	m.mu.Unlock()
 
 	var nilErr error
+	for _, plName := range cascadedPL {
+		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
+			pipelinesFullType, factory.Name, plName)
+	}
+
 	for _, dsName := range cascadedDS {
 		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
 			datasetsFullType, factory.Name, dsName)

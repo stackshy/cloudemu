@@ -22,6 +22,8 @@ type dfSnapshot struct {
 	LinkedServiceETagSeq uint64          `json:"linkedServiceETagSeq,omitempty"`
 	Datasets             json.RawMessage `json:"datasets,omitempty"`
 	DatasetETagSeq       uint64          `json:"datasetETagSeq,omitempty"`
+	Pipelines            json.RawMessage `json:"pipelines,omitempty"`
+	PipelineETagSeq      uint64          `json:"pipelineETagSeq,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -36,6 +38,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	seq := m.etagSeq.Load()
 	lsSeq := m.linkedServiceETagSeq.Load()
 	dsSeq := m.datasetETagSeq.Load()
+	plSeq := m.pipelineETagSeq.Load()
 
 	f, err := m.factories.Snapshot()
 	if err != nil {
@@ -52,6 +55,11 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, fmt.Errorf("azure data factory: snapshot datasets: %w", err)
 	}
 
+	pl, err := m.pipelines.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("azure data factory: snapshot pipelines: %w", err)
+	}
+
 	return snapshot.Encoded(dfSnapshot{
 		Factories:            f,
 		ETagSeq:              seq,
@@ -59,6 +67,8 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		LinkedServiceETagSeq: lsSeq,
 		Datasets:             ds,
 		DatasetETagSeq:       dsSeq,
+		Pipelines:            pl,
+		PipelineETagSeq:      plSeq,
 	})
 }
 
@@ -105,6 +115,18 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	_ = m.datasetETagSeq.Mutate(func(v *uint64) error {
 		*v = snap.DatasetETagSeq
+
+		return nil
+	})
+
+	if len(snap.Pipelines) > 0 {
+		if err := m.pipelines.LoadSnapshot(snap.Pipelines); err != nil {
+			return fmt.Errorf("azure data factory: restore pipelines: %w", err)
+		}
+	}
+
+	_ = m.pipelineETagSeq.Mutate(func(v *uint64) error {
+		*v = snap.PipelineETagSeq
 
 		return nil
 	})

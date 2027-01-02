@@ -69,6 +69,19 @@ func (a *API) CreateOrUpdateLinkedService(ctx context.Context, cfg driver.Linked
 		})
 }
 
+func (a *API) CreateOrUpdatePipeline(ctx context.Context, cfg driver.PipelineConfig) (*driver.Pipeline, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdatePipeline(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "CreateOrUpdatePipeline", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.Pipeline, error) { return a.Mock.CreateOrUpdatePipeline(ctx, cfg) })
+}
+
 func (a *API) DeleteDataset(ctx context.Context, resourceGroup string, factoryName string, name string) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -116,6 +129,23 @@ func (a *API) DeleteLinkedService(ctx context.Context, resourceGroup string, fac
 		})
 }
 
+func (a *API) DeletePipeline(ctx context.Context, resourceGroup string, factoryName string, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeletePipeline(ctx, resourceGroup, factoryName, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "DeletePipeline", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "factoryName": factoryName, "name": name}
+		},
+		func(ctx context.Context) (bool, error) {
+			return a.Mock.DeletePipeline(ctx, resourceGroup, factoryName, name)
+		})
+}
+
 func (a *API) GetDataset(ctx context.Context, resourceGroup string, factoryName string, name string, ifNoneMatch string) (*driver.Dataset, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -160,6 +190,23 @@ func (a *API) GetLinkedService(ctx context.Context, resourceGroup string, factor
 		},
 		func(ctx context.Context) (*driver.LinkedService, bool, error) {
 			return a.Mock.GetLinkedService(ctx, resourceGroup, factoryName, name, ifNoneMatch)
+		})
+}
+
+func (a *API) GetPipeline(ctx context.Context, resourceGroup string, factoryName string, name string, ifNoneMatch string) (*driver.Pipeline, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPipeline(ctx, resourceGroup, factoryName, name, ifNoneMatch)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "GetPipeline", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "factoryName": factoryName, "name": name, "ifNoneMatch": ifNoneMatch}
+		},
+		func(ctx context.Context) (*driver.Pipeline, bool, error) {
+			return a.Mock.GetPipeline(ctx, resourceGroup, factoryName, name, ifNoneMatch)
 		})
 }
 
@@ -236,6 +283,23 @@ func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "ListOperations", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.Operation, error) { return a.Mock.ListOperations(ctx) })
+}
+
+func (a *API) ListPipelinesByFactory(ctx context.Context, resourceGroup string, factoryName string) ([]driver.Pipeline, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListPipelinesByFactory(ctx, resourceGroup, factoryName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "ListPipelinesByFactory", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "factoryName": factoryName}
+		},
+		func(ctx context.Context) ([]driver.Pipeline, error) {
+			return a.Mock.ListPipelinesByFactory(ctx, resourceGroup, factoryName)
+		})
 }
 
 func (a *API) PatchFactory(ctx context.Context, resourceGroup string, name string, upd driver.FactoryUpdate) (*driver.Factory, error) {

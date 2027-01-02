@@ -3,22 +3,26 @@
 
 This page lists what CloudEmu can do for DataFactory on Azure. In Go, it is the interface `driver.Factories` of the `datafactory` service. See also [all Azure services](./README.md).
 
-## Operations (16)
+## Operations (20)
 
 - `CreateOrUpdateDataset`: CreateOrUpdateDataset creates or replaces a dataset under an existing factory.
 - `CreateOrUpdateFactory`: CreateOrUpdateFactory stores the factory as a full replace and reports
 - `CreateOrUpdateLinkedService`: CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory.
+- `CreateOrUpdatePipeline`: CreateOrUpdatePipeline creates or replaces a pipeline under an existing factory.
 - `DeleteDataset`: DeleteDataset removes a dataset and reports whether it existed.
 - `DeleteFactory`: DeleteFactory removes the factory, returning NotFound if it does not exist.
 - `DeleteLinkedService`: DeleteLinkedService removes a linked service and reports whether it existed.
+- `DeletePipeline`: DeletePipeline removes a pipeline and reports whether it existed.
 - `GetDataset`: GetDataset returns one dataset and reports whether If-None-Match matched.
 - `GetFactory`: GetFactory returns the factory identified by (resourceGroup, name), or
 - `GetLinkedService`: GetLinkedService returns one linked service and reports whether If-None-Match matched.
+- `GetPipeline`: GetPipeline returns one pipeline and reports whether If-None-Match matched.
 - `ListDatasetsByFactory`: ListDatasetsByFactory lists the datasets of a factory, ordered by ID.
 - `ListFactories`: ListFactories returns every factory in the subscription, ordered by ID.
 - `ListFactoriesByResourceGroup`: ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered
 - `ListLinkedServicesByFactory`: ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID.
 - `ListOperations`: ListOperations returns the Microsoft.DataFactory provider operations catalog.
+- `ListPipelinesByFactory`: ListPipelinesByFactory lists the pipelines of a factory, ordered by ID.
 - `PatchFactory`: PatchFactory applies a PATCH (Factories_Update) with optional
 - `UpdateFactory`: UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and
 
@@ -43,6 +47,15 @@ LinkedServices manages the linked services of a Data Factory.
 - `DeleteLinkedService`: DeleteLinkedService removes a linked service and reports whether it existed.
 - `GetLinkedService`: GetLinkedService returns one linked service and reports whether If-None-Match matched.
 - `ListLinkedServicesByFactory`: ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID.
+
+### Pipelines
+
+Pipelines manages the pipelines of a Data Factory.
+
+- `CreateOrUpdatePipeline`: CreateOrUpdatePipeline creates or replaces a pipeline under an existing factory.
+- `DeletePipeline`: DeletePipeline removes a pipeline and reports whether it existed.
+- `GetPipeline`: GetPipeline returns one pipeline and reports whether If-None-Match matched.
+- `ListPipelinesByFactory`: ListPipelinesByFactory lists the pipelines of a factory, ordered by ID.
 
 ## Not in scope
 
