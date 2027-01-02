@@ -276,3 +276,23 @@ func TestSDKAzureCacheScaleUpdatePreservesProperties(t *testing.T) {
 		t.Errorf("scale-only PATCH wiped enableNonSslPort: %v", props.EnableNonSSLPort)
 	}
 }
+
+// TestSDKAzureCacheDefaultRedisConfiguration checks that a cache made without
+// settings still has a redisConfiguration: az redis update and azurerm read it
+// without a check.
+func TestSDKAzureCacheDefaultRedisConfiguration(t *testing.T) {
+	client := newRedisClient(t)
+
+	createCache(t, client, "plain-cache")
+
+	got, err := client.Get(context.Background(), testRG, "plain-cache", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	cfg := got.Properties.RedisConfiguration
+	if cfg == nil || cfg.Maxclients == nil || *cfg.Maxclients != "1000" ||
+		cfg.MaxmemoryReserved == nil || *cfg.MaxmemoryReserved != "50" {
+		t.Errorf("redisConfiguration = %+v, want the defaults of Standard C1", cfg)
+	}
+}

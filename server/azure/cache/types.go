@@ -51,8 +51,10 @@ type redisProperties struct {
 
 	// RedisConfiguration is the arbitrary Redis settings map (maxmemory-policy,
 	// maxmemory-reserved, and unmodeled passthrough keys). Decoded from the
-	// request and echoed back verbatim so IaC converges.
-	RedisConfiguration map[string]string `json:"redisConfiguration,omitempty"`
+	// request and echoed back verbatim so IaC converges. It has no omitempty:
+	// real Azure always returns the object, and az and azurerm read it without
+	// a check.
+	RedisConfiguration map[string]string `json:"redisConfiguration"`
 
 	// EnableNonSSLPort is the enableNonSslPort flag; a pointer so an unset value
 	// is omitted rather than emitted as a spurious false.
@@ -149,6 +151,11 @@ func toRedisJSON(rp *azurearm.ResourcePath, info *cachedriver.CacheInfo) redisJS
 		rg = rp.ResourceGroup
 	}
 
+	redisConfig := info.RedisConfiguration
+	if redisConfig == nil {
+		redisConfig = map[string]string{}
+	}
+
 	return redisJSON{
 		ID:       azurearm.BuildResourceID(sub, rg, providerName, typeRedis, info.Name),
 		Name:     info.Name,
@@ -166,7 +173,7 @@ func toRedisJSON(rp *azurearm.ResourcePath, info *cachedriver.CacheInfo) redisJS
 			SSLPort:             sslPort,
 			ShardCount:          info.ShardCount,
 			ReplicasPerPrimary:  info.ReplicasPerPrimary,
-			RedisConfiguration:  info.RedisConfiguration,
+			RedisConfiguration:  redisConfig,
 			EnableNonSSLPort:    info.EnableNonSSLPort,
 			MinimumTLSVersion:   info.MinimumTLSVersion,
 			PublicNetworkAccess: info.PublicNetworkAccess,

@@ -14,12 +14,12 @@
 201
 == the cache
 200 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/c1","name":"c1","type":"Microsoft.Cache/redis","location":"eastus","properties":{"provisioningState":"Succeeded","redisVersion":"6.0","sku":{"name":"Standard","family":"C","capacity":1},"hostName":"c1.redis.cache.windows.net","sslPort":6380,"port":6379,"enableNonSslPort":false,"publicNetworkAccess":"Enabled"}}
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/c1","name":"c1","type":"Microsoft.Cache/redis","location":"eastus","properties":{"provisioningState":"Succeeded","redisVersion":"6.0","sku":{"name":"Standard","family":"C","capacity":1},"hostName":"c1.redis.cache.windows.net","sslPort":6380,"port":6379,"redisConfiguration":{"maxclients":"1000","maxfragmentationmemory-reserved":"50","maxmemory-delta":"50","maxmemory-reserved":"50"},"enableNonSslPort":false,"publicNetworkAccess":"Enabled"}}
 == setup a premium cache
 201
 == the premium cache
 200 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/p1","name":"p1","type":"Microsoft.Cache/redis","location":"westus","properties":{"provisioningState":"Succeeded","redisVersion":"7","sku":{"name":"Premium","family":"P","capacity":1},"hostName":"p1.redis.cache.windows.net","sslPort":6380,"port":6379,"shardCount":2,"enableNonSslPort":false,"publicNetworkAccess":"Enabled"}}
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/p1","name":"p1","type":"Microsoft.Cache/redis","location":"westus","properties":{"provisioningState":"Succeeded","redisVersion":"7","sku":{"name":"Premium","family":"P","capacity":1},"hostName":"p1.redis.cache.windows.net","sslPort":6380,"port":6379,"shardCount":2,"redisConfiguration":{"maxclients":"7500","maxfragmentationmemory-reserved":"200","maxmemory-delta":"200","maxmemory-reserved":"200"},"enableNonSslPort":false,"publicNetworkAccess":"Enabled"}}
 == a missing cache
 404 application/json
 {"error":{"code":"ResourceNotFound","message":"cache \"ghost\" not found"}}
