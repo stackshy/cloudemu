@@ -1,8 +1,12 @@
 package memorystore
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -93,6 +97,10 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *
 // decodeVerb reads the request body of a custom method. It writes the error
 // response itself when the body does not decode.
 func decodeVerb(w http.ResponseWriter, r *http.Request, verb string) (instanceVerb, bool) {
+	// An empty body is an empty request message: the provider checks what the
+	// verb needs.
+	emptyBodyAsObject(r)
+
 	switch verb {
 	case upgradeVerb:
 		var req upgradeRequest
@@ -135,4 +143,16 @@ func decodeVerb(w http.ResponseWriter, r *http.Request, verb string) (instanceVe
 			return ops.ImportCache(ctx, name, req.InputConfig.GCSSource.URI)
 		}, ok
 	}
+}
+
+// emptyBodyAsObject gives a request without a body the empty JSON object. A body
+// that cannot be read is left for the decoder to report.
+func emptyBodyAsObject(r *http.Request) {
+	in := bufio.NewReader(r.Body)
+	if _, err := in.Peek(1); errors.Is(err, io.EOF) {
+		r.Body = io.NopCloser(strings.NewReader("{}"))
+		return
+	}
+
+	r.Body = io.NopCloser(in)
 }

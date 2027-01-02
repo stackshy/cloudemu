@@ -5,8 +5,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"hash/fnv"
 	"maps"
+	"net/netip"
 	"path"
 	"strconv"
 	"sync"
@@ -36,29 +36,6 @@ const (
 	stateUpdating = "UPDATING"
 )
 
-// privateHostIP derives a deterministic private IPv4 in the 10/8 block for a
-// Memorystore instance's exposed Redis endpoint. Real Memorystore hands clients
-// a private IP from the reserved /29 range (never a public hostname); the octets
-// are derived from the instance name so Get/List report a stable address. Host
-// is placed at the .3 offset of a /29 block, mirroring GCP's allocation.
-func privateHostIP(name string) string {
-	return privateBlock(name) + ".3"
-}
-
-// privateBlock is the 10.x.y prefix derived from an instance name.
-func privateBlock(name string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(name))
-	sum := h.Sum32()
-
-	const octetMask = 0xFF
-
-	second := (sum >> 16) & octetMask
-	third := (sum >> 8) & octetMask
-
-	return fmt.Sprintf("10.%d.%d", second, third)
-}
-
 // Compile-time check that Mock implements driver.Cache.
 var _ driver.Cache = (*Mock)(nil)
 
@@ -79,6 +56,9 @@ type Mock struct {
 	// it reads.
 	mu sync.RWMutex
 
+	// caches is keyed by full resource name, or by short id for a cache created
+	// under one. See find.
+
 	// engineOps holds an instance while its real Redis is removed,
 	// so no engine call runs under mu.
 	engineOps idempotency.Keys
@@ -92,12 +72,14 @@ type Mock struct {
 	// inactive window → historical synchronous behavior). The Set has its own lock.
 	instSettle *settle.Set
 
-	// creating holds the names of creates in flight. Guarded by mu.
-	creating map[string]struct{}
+	// creating holds the creates in flight by name, with the addresses each one
+	// claimed. Guarded by mu.
+	creating map[string]pendingCreate
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 	storage    objectStore
+	networking networkReader
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -134,7 +116,7 @@ func New(opts *config.Options) *Mock {
 		writes:     writes,
 		caches:     memstore.New[*cacheData](counted),
 		instSettle: settle.NewSet(),
-		creating:   map[string]struct{}{},
+		creating:   map[string]pendingCreate{},
 		opts:       opts,
 	}
 }
@@ -146,16 +128,93 @@ func (m *Mock) settleStatus(selfLink, final string) string {
 	return m.instSettle.State(selfLink, m.opts.Clock.Now(), final)
 }
 
+// find returns the cache a name addresses and its store key. An instance id is
+// unique per project and location, so an instance created through the API is
+// keyed by its full resource name. A portable caller may use a short id: a full
+// name also finds a cache stored under its short id when the project and
+// location do not contradict it, and a short id finds the one instance that has
+// it. The caller holds mu.
+func (m *Mock) find(name string) (string, *cacheData, error) {
+	if cd, ok := m.caches.Get(name); ok {
+		return name, cd, nil
+	}
+
+	if id, parent := splitName(name); parent != "" {
+		if cd, ok := m.caches.Get(id); ok && inParent(&cd.info, parent) {
+			return id, cd, nil
+		}
+
+		return "", nil, errors.Newf(errors.NotFound, "instance %s not found", name)
+	}
+
+	var matches []string
+
+	for _, key := range m.caches.Keys() {
+		if id, parent := splitName(key); parent != "" && id == name {
+			matches = append(matches, key)
+		}
+	}
+
+	switch len(matches) {
+	case 0:
+		return "", nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	case 1:
+		cd, _ := m.caches.Get(matches[0])
+
+		return matches[0], cd, nil
+	default:
+		return "", nil, errors.Newf(errors.FailedPrecondition,
+			"cache name %q matches %d instances: use the full resource name", name, len(matches))
+	}
+}
+
+// dataCache is find for the data plane, which does not hold mu.
+func (m *Mock) dataCache(name string) (*cacheData, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.instanceCache(name)
+}
+
+// pendingCreate is a create that has not stored its instance yet. info holds
+// the project and location it asked for.
+type pendingCreate struct {
+	info      driver.CacheInfo
+	addresses addressClaim
+}
+
+// creatingName applies the same aliases as find to the creates in flight. The
+// caller holds mu.
+func (m *Mock) creatingName(name string) bool {
+	if _, ok := m.creating[name]; ok {
+		return true
+	}
+
+	if id, parent := splitName(name); parent != "" {
+		pending, ok := m.creating[id]
+
+		return ok && inParent(&pending.info, parent)
+	}
+
+	for key := range m.creating {
+		if id, parent := splitName(key); parent != "" && id == name {
+			return true
+		}
+	}
+
+	return false
+}
+
 // reserve claims a name for a create in flight.
-func (m *Mock) reserve(name string) error {
+func (m *Mock) reserve(cfg *driver.CacheConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, busy := m.creating[name]; busy || m.caches.Has(name) {
-		return errors.Newf(errors.AlreadyExists, "cache %q already exists", name)
+	if _, _, err := m.find(cfg.Name); !errors.IsNotFound(err) || m.creatingName(cfg.Name) {
+		return errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
 	}
 
-	m.creating[name] = struct{}{}
+	m.creating[cfg.Name] = pendingCreate{info: driver.CacheInfo{Scope: cfg.Scope, Tags: maps.Clone(cfg.Tags)}}
 
 	return nil
 }
@@ -167,6 +226,29 @@ func (m *Mock) unreserve(name string) {
 	delete(m.creating, name)
 }
 
+// instanceKind resolves the engine, tier and version for a create.
+func instanceKind(cfg *driver.CacheConfig) (engine, tier, version string, err error) {
+	engine, tier, version = cfg.Engine, cfg.NodeType, cfg.EngineVersion
+
+	if engine == "" {
+		engine = engineRedis
+	}
+
+	if tier == "" {
+		if cfg.RequireRedisTier {
+			return "", "", "", errors.Newf(errors.InvalidArgument, "tier is required: must be %s or %s", tierBasic, tierStandardHA)
+		}
+
+		tier = tierBasic
+	}
+
+	if version == "" && engine == engineRedis {
+		version = defaultRedisVersion
+	}
+
+	return engine, tier, version, validateInstance(tier, version, engine)
+}
+
 // CreateCache creates a new Memorystore instance.
 //
 //cloudemu:operation lro
@@ -175,30 +257,20 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
 
+	if err := checkInstanceID(cfg.Name); err != nil {
+		return nil, err
+	}
+
 	// Hold the name while the engine starts so a concurrent create of the same
 	// name fails before it provisions anything.
-	if err := m.reserve(cfg.Name); err != nil {
+	if err := m.reserve(&cfg); err != nil {
 		return nil, err
 	}
 
 	defer m.unreserve(cfg.Name)
 
-	engine := cfg.Engine
-	if engine == "" {
-		engine = engineRedis
-	}
-
-	tier := cfg.NodeType
-	if tier == "" {
-		tier = tierBasic
-	}
-
-	version := cfg.EngineVersion
-	if version == "" && engine == engineRedis {
-		version = defaultRedisVersion
-	}
-
-	if err := validateInstance(tier, version, engine); err != nil {
+	engine, tier, version, err := instanceKind(&cfg)
+	if err != nil {
 		return nil, err
 	}
 
@@ -213,16 +285,37 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		if spec, err = resolveSpec(cfg.Redis, nil, tier, version, m.opts.Clock.Now()); err != nil {
 			return nil, err
 		}
-
-		allocateSecondaryRange(spec, cfg.Name)
 	}
 
-	selfLink := idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
-	endpoint := fmt.Sprintf("%s:%d", privateHostIP(cfg.Name), defaultRedisPort)
+	// A library caller may name the network in the reserved tags.
+	if spec != nil {
+		spec.AuthorizedNetwork = cmp.Or(spec.AuthorizedNetwork, cfg.Tags[driver.RedisNetworkTag])
+		spec.ConnectMode = cmp.Or(spec.ConnectMode, cfg.Tags[driver.RedisConnectModeTag])
+	}
 
 	tags := make(map[string]string, len(cfg.Tags))
-	for k, v := range cfg.Tags {
-		tags[k] = v
+	maps.Copy(tags, cfg.Tags)
+
+	err = checkRequest(spec, tags, tier)
+	if err != nil {
+		return nil, err
+	}
+
+	host, err := m.assignAddresses(ctx, cfg.Name, cfg.Scope.Project, spec)
+	if err != nil {
+		return nil, err
+	}
+
+	selfLink := cfg.Name
+	if _, parent := splitName(cfg.Name); parent == "" {
+		selfLink = idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
+	}
+
+	endpoint := fmt.Sprintf("%s:%d", host, redisPort(spec))
+
+	serverCAs, err := serverCACerts(spec, m.opts.Clock.Now())
+	if err != nil {
+		return nil, err
 	}
 
 	info := driver.CacheInfo{
@@ -238,6 +331,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 		MaintenancePolicy: policy,
 		Redis:             spec,
+		ServerCACerts:     serverCAs,
 	}
 
 	setAuth(&info, cfg.AuthEnabled)
@@ -277,13 +371,18 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
-	info, err := m.storedInfo(name)
+	m.mu.Lock()
+
+	key, cd, err := m.find(name)
 	if err != nil {
+		m.mu.Unlock()
+
 		return err
 	}
 
-	m.mu.Lock()
-	m.caches.Delete(id)
+	info := cd.info
+
+	m.caches.Delete(key)
 	m.instSettle.Clear(info.Name)
 	m.mu.Unlock()
 
@@ -329,8 +428,13 @@ func (m *Mock) view(cd *cacheData) *driver.CacheInfo {
 		result.info.Tags = make(map[string]string)
 	}
 
-	result.info.AuthorizedNetwork = cmp.Or(result.info.Tags[driver.RedisNetworkTag], defaultNetwork)
-	result.info.ConnectMode = cmp.Or(result.info.Tags[driver.RedisConnectModeTag], defaultConnectMode)
+	spec := result.info.Redis
+	if spec == nil {
+		spec = &driver.RedisSpec{}
+	}
+
+	result.info.AuthorizedNetwork = cmp.Or(spec.AuthorizedNetwork, defaultNetwork)
+	result.info.ConnectMode = cmp.Or(spec.ConnectMode, defaultConnectMode)
 
 	return &result.info
 }
@@ -354,6 +458,38 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 	return caches, nil
 }
 
+// updateSubnets lists the subnet ranges of the network of an instance whose
+// update names a secondary range, which has to stay clear of them.
+func (m *Mock) updateSubnets(ctx context.Context, cfg *driver.CacheConfig) ([]netip.Prefix, error) {
+	if cfg.Redis == nil || cfg.Redis.SecondaryIPRange == "" {
+		return nil, nil
+	}
+
+	info, err := m.GetCache(ctx, cfg.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.subnetRanges(ctx, m.instanceNetwork(cfg.Name, info.Scope.Project, info.Redis))
+}
+
+// updatedSpec is the Redis spec an instance has after an update. The caller holds
+// mu and passes the subnet ranges of the instance's network.
+func (m *Mock) updatedSpec(
+	key string, info *driver.CacheInfo, req *driver.RedisSpec, subnets []netip.Prefix,
+) (*driver.RedisSpec, error) {
+	if info.Engine != engineRedis || (req == nil && info.Redis != nil) {
+		return info.Redis, nil
+	}
+
+	spec, err := resolveSpec(req, info.Redis, info.NodeType, effectiveVersion(info), m.opts.Clock.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	return spec, m.changeSecondaryRange(key, info, spec, subnets)
+}
+
 // UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
@@ -366,7 +502,12 @@ func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
-	out, err := m.updateInstance(&cfg)
+	subnets, err := m.updateSubnets(ctx, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.updateInstance(&cfg, subnets)
 	if err != nil || cfg.AuthEnabled == nil {
 		return out, err
 	}
@@ -384,11 +525,13 @@ func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	return out, nil
 }
 
-func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) updateInstance(
+	cfg *driver.CacheConfig, subnets []netip.Prefix,
+) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.instanceCache(cfg.Name)
+	key, cd, err := m.find(cfg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +542,12 @@ func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error
 			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
 	}
 
-	spec, err := m.updatedSpec(cfg, &cd.info)
+	err = checkLabels(cfg.Tags, cd.info.Tags)
+	if err != nil {
+		return nil, err
+	}
+
+	spec, err := m.updatedSpec(key, &cd.info, cfg.Redis, subnets)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +574,7 @@ func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error
 	}
 
 	setAuth(&cd.info, cfg.AuthEnabled)
-	m.store(cfg.Name, cd)
+	m.caches.Set(key, cd)
 
 	// Under AsyncSettle an updated instance briefly reports UPDATING before
 	// settling back to READY, matching real Memorystore (instances.patch →
@@ -436,28 +584,11 @@ func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error
 	return m.view(cd), nil
 }
 
-// updatedSpec is the Redis part of a cache after an update.
-func (m *Mock) updatedSpec(cfg *driver.CacheConfig, info *driver.CacheInfo) (*driver.RedisSpec, error) {
-	if info.Engine != engineRedis || (cfg.Redis == nil && info.Redis != nil) {
-		return info.Redis, nil
-	}
-
-	spec, err := resolveSpec(cfg.Redis, info.Redis, info.NodeType, effectiveVersion(info), m.opts.Clock.Now())
-	if err != nil {
-		return nil, err
-	}
-
-	id, _ := splitName(cfg.Name)
-	allocateSecondaryRange(spec, id)
-
-	return spec, nil
-}
-
 // Set stores a value in the cache with an optional TTL.
 func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	data := make([]byte, len(value))
@@ -481,9 +612,9 @@ func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl
 
 // Get retrieves a value from the cache.
 func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return nil, err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -531,9 +662,9 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 
 // Delete removes a value from the cache.
 func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	if !cd.items.Delete(key) {
@@ -547,9 +678,9 @@ func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 
 // Keys returns all keys matching the given pattern in the cache.
 func (m *Mock) Keys(_ context.Context, cacheName, pattern string) ([]string, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now()
@@ -583,9 +714,9 @@ func (m *Mock) Keys(_ context.Context, cacheName, pattern string) ([]string, err
 
 // FlushAll removes all items from the cache.
 func (m *Mock) FlushAll(_ context.Context, cacheName string) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	cd.items.Clear()
@@ -595,9 +726,9 @@ func (m *Mock) FlushAll(_ context.Context, cacheName string) error {
 
 // Expire sets a TTL on an existing key.
 func (m *Mock) Expire(_ context.Context, cacheName, key string, ttl time.Duration) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -614,9 +745,9 @@ func (m *Mock) Expire(_ context.Context, cacheName, key string, ttl time.Duratio
 
 // GetTTL returns the remaining TTL for a key. Returns -1 if the key has no TTL.
 func (m *Mock) GetTTL(_ context.Context, cacheName, key string) (time.Duration, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return 0, err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -633,9 +764,9 @@ func (m *Mock) GetTTL(_ context.Context, cacheName, key string) (time.Duration, 
 
 // Persist removes the TTL from a key, making it persistent.
 func (m *Mock) Persist(_ context.Context, cacheName, key string) error {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return err
 	}
 
 	item, ok := cd.items.Get(key)
@@ -657,9 +788,9 @@ func (m *Mock) Incr(ctx context.Context, cacheName, key string) (int64, error) {
 
 // IncrBy atomically increments the integer value of a key by delta.
 func (m *Mock) IncrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return 0, err
 	}
 
 	newVal, err := applyDelta(cd, key, delta, m.opts.Clock.Now())
@@ -679,9 +810,9 @@ func (m *Mock) Decr(ctx context.Context, cacheName, key string) (int64, error) {
 
 // DecrBy atomically decrements the integer value of a key by delta.
 func (m *Mock) DecrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
-	cd, ok := m.caches.Get(cacheName)
-	if !ok {
-		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
+	cd, err := m.dataCache(cacheName)
+	if err != nil {
+		return 0, err
 	}
 
 	newVal, err := applyDelta(cd, key, -delta, m.opts.Clock.Now())

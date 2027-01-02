@@ -287,3 +287,18 @@ func TestKeyedPage(t *testing.T) {
 	_, err = KeyedPage(items, itemPos, Ascending, EncodeToken(1), 1)
 	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }
+
+func TestParseSize(t *testing.T) {
+	for raw, want := range map[string]int{"": 0, "0": 0, "25": 25} {
+		n, err := ParseSize(raw)
+		if err != nil || n != want {
+			t.Errorf("ParseSize(%q) = %d, %v, want %d", raw, n, err, want)
+		}
+	}
+
+	for _, raw := range []string{"-1", "abc", "1.5", "99999999999"} {
+		if _, err := ParseSize(raw); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("ParseSize(%q): %v, want InvalidArgument", raw, err)
+		}
+	}
+}

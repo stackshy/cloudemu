@@ -976,6 +976,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		msH := memorystoresrv.New(d.Memorystore)
 		msH.SetSharedPath()
 		hs = append(hs, msH)
+
+		if d.Operations != nil {
+			msOps := memorystoresrv.NewOperations(d.Operations)
+			msOps.SetSharedPath()
+			hs = append(hs, msOps)
+		}
 	}
 
 	// All eight methods are synchronous (no LRO).

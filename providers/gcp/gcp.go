@@ -292,6 +292,7 @@ func New(opts ...config.Option) *Provider {
 	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetStorage(p.GCS.Mock)
+	p.Memorystore.SetNetworking(p.VPC.Mock)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.CloudLogging.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.GCS.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -510,6 +511,54 @@ func TestIncrPreservesTTL(t *testing.T) {
 	ttl, err := m.GetTTL(ctx, "c1", "counter")
 	require.NoError(t, err)
 	assert.True(t, ttl > 0)
+}
+
+func TestCacheNameScoping(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+
+	const (
+		central = "projects/p1/locations/us-central1/instances/c"
+		east    = "projects/p1/locations/us-east1/instances/c"
+	)
+
+	createTestCache(t, m, central)
+	require.NoError(t, m.Set(ctx, "c", "k", []byte("central"), 0), "a short name addresses the only match")
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c"})
+	assert.True(t, errors.IsAlreadyExists(err), "short name of an existing instance: %v", err)
+
+	createTestCache(t, m, east)
+
+	_, err = m.GetCache(ctx, "c")
+	assert.True(t, errors.IsFailedPrecondition(err), "ambiguous short name: %v", err)
+
+	_, err = m.Get(ctx, east, "k")
+	assert.True(t, errors.IsNotFound(err), "data must not leak between regions: %v", err)
+
+	require.NoError(t, m.DeleteCache(ctx, central))
+
+	info, err := m.GetCache(ctx, "c")
+	require.NoError(t, err)
+	assert.Equal(t, east, info.Name)
+}
+
+func TestShortNameCacheVisibleByResourceName(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c", Scope: scope.Scope{Project: "p1"}})
+	require.NoError(t, err)
+
+	_, err = m.GetCache(ctx, "projects/p1/locations/us-east1/instances/c")
+	require.NoError(t, err)
+
+	_, err = m.CreateCache(ctx, driver.CacheConfig{Name: "projects/p1/locations/us-east1/instances/c"})
+	assert.True(t, errors.IsAlreadyExists(err), "%v", err)
+
+	_, err = m.GetCache(ctx, "projects/p2/locations/us-east1/instances/c")
+	assert.True(t, errors.IsNotFound(err), "%v", err)
+	createTestCache(t, m, "projects/p2/locations/us-east1/instances/c")
 }
 
 // The network and the connect mode have a default, which an update that replaces

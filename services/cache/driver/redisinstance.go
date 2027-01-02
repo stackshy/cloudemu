@@ -23,6 +23,37 @@ type RedisSpec struct {
 
 	// Persistence is the RDB snapshot setting; nil means disabled.
 	Persistence *RedisPersistence
+
+	// ReservedIPRange is the range the instance's addresses come from: a CIDR, or
+	// with PRIVATE_SERVICE_ACCESS the name of an allocated range. The backend
+	// picks a free block when it is empty. Fixed at create.
+	ReservedIPRange string
+
+	// AuthorizedNetwork is the VPC network the instance is attached to, as a name
+	// or a resource path; empty means "default". Fixed at create.
+	AuthorizedNetwork string
+
+	// ConnectMode is DIRECT_PEERING or PRIVATE_SERVICE_ACCESS; empty means
+	// DIRECT_PEERING. Fixed at create.
+	ConnectMode string
+
+	// TransitEncryptionMode is SERVER_AUTHENTICATION for an instance that serves
+	// TLS; DISABLED or empty means it does not. Fixed at create.
+	TransitEncryptionMode string
+
+	// CustomerManagedKey is the KMS key that encrypts the instance at rest, empty
+	// with a Google managed key. Fixed at create.
+	CustomerManagedKey string
+}
+
+// RedisServerCA is a CA certificate that signs the server certificate of a GCP
+// Memorystore for Redis instance with in-transit encryption.
+type RedisServerCA struct {
+	SerialNumber    string
+	Cert            string // PEM
+	CreateTime      string // RFC 3339
+	ExpireTime      string // RFC 3339
+	SHA1Fingerprint string
 }
 
 // RedisPersistence is a GCP Memorystore for Redis persistence config.
@@ -80,4 +111,20 @@ type RedisInstanceOps interface {
 
 	// AuthString returns the AUTH string, empty when AUTH is disabled.
 	AuthString(ctx context.Context, name string) (string, error)
+}
+
+// RedisLocation is a region Memorystore for Redis is offered in.
+type RedisLocation struct {
+	ID    string
+	Zones []string
+}
+
+// RedisLocations is an OPTIONAL capability, discovered by type assertion, for
+// the locations of GCP Memorystore for Redis. Other clouds do not implement it.
+type RedisLocations interface {
+	// ListRedisLocations returns the locations, ordered by id.
+	ListRedisLocations(ctx context.Context) ([]RedisLocation, error)
+
+	// GetRedisLocation returns the location named id, or NotFound.
+	GetRedisLocation(ctx context.Context, id string) (*RedisLocation, error)
 }

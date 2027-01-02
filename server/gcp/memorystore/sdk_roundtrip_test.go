@@ -3,7 +3,10 @@ package memorystore_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/googleapi"
@@ -17,13 +20,14 @@ import (
 
 const (
 	testProject  = "demo"
+	otherProject = "other"
 	testLocation = "us-central1"
 )
 
 func newRedisService(t *testing.T) *redis.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, otherProject))
 	srv := gcpserver.New(gcpserver.Drivers{
 		Memorystore: cloud.Memorystore,
 		Operations:  cloud.Operations,
@@ -172,4 +176,119 @@ func TestSDKMemorystoreNotFound(t *testing.T) {
 	if !errors.As(err, &gerr) || gerr.Code != 404 {
 		t.Fatalf("Get(missing): got %v, want 404", err)
 	}
+}
+
+// TestSDKMemorystoreRequestRules checks, through Google's client, what create,
+// patch, list and failover refuse and what they keep.
+func TestSDKMemorystoreRequestRules(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	create := func(id string, in *redis.Instance) error {
+		_, err := instances.Create(parent(), in).InstanceId(id).Context(ctx).Do()
+		return err
+	}
+	basic := func() *redis.Instance { return &redis.Instance{Tier: "BASIC", MemorySizeGb: 1} }
+
+	assertHTTPCode(t, create("Bad_ID", basic()), http.StatusBadRequest)
+
+	for _, change := range []func(*redis.Instance){
+		func(in *redis.Instance) { in.ConnectMode = "VPN" },
+		func(in *redis.Instance) { in.TransitEncryptionMode = "TLS" },
+		func(in *redis.Instance) { in.LocationId = "europe-west1-b" },
+		func(in *redis.Instance) { in.AlternativeLocationId = "us-central1-b" },
+		func(in *redis.Instance) { in.Labels = map[string]string{"Env": "x"} },
+		func(in *redis.Instance) { in.CustomerManagedKey = "my-key" },
+	} {
+		in := basic()
+		change(in)
+		assertHTTPCode(t, create("refused", in), http.StatusBadRequest)
+	}
+
+	const key = "projects/demo/locations/us-central1/keyRings/r/cryptoKeys/k"
+
+	in := basic()
+	in.CustomerManagedKey, in.DisplayName = key, "one"
+
+	if err := create("kept", in); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	name := parent() + "/instances/kept"
+
+	_, err := instances.Patch(name, &redis.Instance{MemorySizeGb: 2}).Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+
+	_, err = instances.Patch(name, &redis.Instance{Labels: map[string]string{"a": "B"}}).
+		UpdateMask("labels").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+
+	if _, err = instances.Patch(name, &redis.Instance{}).UpdateMask("displayName").Context(ctx).Do(); err != nil {
+		t.Fatalf("clear displayName: %v", err)
+	}
+
+	got, err := instances.Get(name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.DisplayName != "" || got.CustomerManagedKey != key || got.MemorySizeGb != 1 {
+		t.Errorf("got displayName %q, key %q, memory %d", got.DisplayName, got.CustomerManagedKey, got.MemorySizeGb)
+	}
+
+	_, err = instances.List(parent()).PageSize(-1).Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+}
+
+// TestRawMemorystoreBodiesAndParameters checks requests Google's client cannot
+// send: unknown and proto-named fields, a non-numeric pageSize and a custom
+// method without a body.
+func TestRawMemorystoreBodiesAndParameters(t *testing.T) {
+	svc := newRedisService(t)
+	instances := strings.TrimSuffix(svc.BasePath, "/") + "/v1/" + parent() + "/instances"
+
+	send := func(method, url, body string, want int, says string) {
+		t.Helper()
+
+		req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		got, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if resp.StatusCode != want || !strings.Contains(string(got), says) {
+			t.Errorf("%s %s: got %d %s, want %d with %q", method, url, resp.StatusCode, got, want, says)
+		}
+	}
+
+	send(http.MethodPost, instances+"?instanceId=a", `{"tier":"BASIC","memorySizeGb":1,"bogus":1}`,
+		http.StatusBadRequest, "Cannot find field")
+	send(http.MethodPost, instances+"?instanceId=a",
+		`{"tier":"BASIC","persistence_config":{"persistence_mode":"RDB","bogus":1}}`,
+		http.StatusBadRequest, "Cannot find field")
+	send(http.MethodPost, instances+"?instanceId=ha",
+		`{"tier":"STANDARD_HA","memory_size_gb":5,"labels":{"a_b":"c_d"}}`, http.StatusOK, `"memorySizeGb":5`)
+	send(http.MethodPost, instances+"?instanceId=dup",
+		`{"tier":"BASIC","memorySizeGb":1,"displayName":"old","display_name":"new"}`,
+		http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodPatch, instances+"/ha?updateMask=displayName",
+		`{"display_name":"new","displayName":"old"}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodPatch, instances+"/ha?updateMask=displayName",
+		`{"displayName":"x","persistence_config":{"persistenceMode":"RDB","persistence_mode":"RDB"}}`,
+		http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodPost, instances+"?instanceId=no-tier", `{"memorySizeGb":1}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodGet, instances+"/ha", "", http.StatusOK, `"a_b":"c_d"`)
+	send(http.MethodGet, instances+"?pageSize=abc", "", http.StatusBadRequest, "invalid pageSize")
+	send(http.MethodPost, instances+"/ha:failover", "", http.StatusOK, `"done":true`)
 }

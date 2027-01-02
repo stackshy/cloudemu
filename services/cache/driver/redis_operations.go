@@ -13,4 +13,9 @@ const RedisLocationTag = "cloudemu:gcpLocation"
 const (
 	RedisNetworkTag     = "cloudemu:gcpAuthorizedNetwork"
 	RedisConnectModeTag = "cloudemu:gcpConnectMode"
+
+	// RedisZoneTag and RedisAlternativeZoneTag keep locationId and
+	// alternativeLocationId.
+	RedisZoneTag            = "cloudemu:gcpLocationId"
+	RedisAlternativeZoneTag = "cloudemu:gcpAlternativeLocationId"
 )

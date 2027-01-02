@@ -24,6 +24,7 @@ type persistenceJSON struct {
 	PersistenceMode      string `json:"persistenceMode,omitempty"`
 	RdbSnapshotPeriod    string `json:"rdbSnapshotPeriod,omitempty"`
 	RdbSnapshotStartTime string `json:"rdbSnapshotStartTime,omitempty"`
+	RdbNextSnapshotTime  string `json:"rdbNextSnapshotTime,omitempty"` // output only
 }
 
 func fromPersistenceJSON(in *persistenceJSON) *cachedriver.RedisPersistence {
@@ -72,6 +73,12 @@ func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
 		RedisConfigs:     maps.Clone(body.RedisConfigs),
 		SecondaryIPRange: body.SecondaryIPRange,
 		Persistence:      fromPersistenceJSON(body.PersistenceConfig),
+
+		ReservedIPRange:       body.ReservedIPRng,
+		AuthorizedNetwork:     body.AuthorizedNetwork,
+		ConnectMode:           body.ConnectMode,
+		TransitEncryptionMode: body.TransitEncryption,
+		CustomerManagedKey:    body.CustomerManagedKey,
 	}
 }
 

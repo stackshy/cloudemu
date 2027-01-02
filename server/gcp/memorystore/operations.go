@@ -4,12 +4,10 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -26,7 +24,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	var body instanceJSON
-	if !gcpenum.DecodeJSON(w, r, &body, instanceEnums) {
+	if !decodeInstance(w, r, &body) {
 		return
 	}
 
@@ -34,14 +32,15 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 	tags[locationTag] = rt.location
 
 	info, err := h.cache.CreateCache(r.Context(), cachedriver.CacheConfig{
-		Name:          instanceID,
-		Engine:        engineRedis,
-		NodeType:      body.Tier,
-		EngineVersion: body.RedisVersion,
-		AuthEnabled:   &body.AuthEnabled,
-		Redis:         createSpec(&body),
-		Tags:          tags,
-		Scope:         scope.Scope{Project: rt.project},
+		Name:             instanceResourceName(rt.project, rt.location, instanceID),
+		Engine:           engineRedis,
+		NodeType:         body.Tier,
+		RequireRedisTier: true,
+		EngineVersion:    body.RedisVersion,
+		AuthEnabled:      &body.AuthEnabled,
+		Redis:            createSpec(&body),
+		Tags:             tags,
+		Scope:            scope.Scope{Project: rt.project},
 
 		MaintenancePolicy: fromPolicyJSON(body.MaintenancePolicy),
 	})
@@ -76,14 +75,20 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	q := r.URL.Query()
+
+	size, err := pagination.ParseSize(q.Get("pageSize"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	filter := q.Get("filter")
 
 	out := make([]instanceJSON, 0, len(infos))
 	for i := range infos {
 		// List is per-location: a specific location returns only that region's
 		// instances, while the "-" wildcard aggregates every region (each reported
-		// under its actual location). CacheInfo.Name carries the driver's own
-		// resource id; the short instance id (the map key) is its trailing segment.
+		// under its actual location).
 		loc := resolveLocation(rt.location, infos[i].Tags)
 		if rt.location != allLocations && rt.location != loc {
 			continue
@@ -99,7 +104,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 
 	page, perr := pagination.KeyedPage(out,
 		func(v instanceJSON) []string { return []string{v.Name} }, pagination.Ascending,
-		q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
+		q.Get("pageToken"), size)
 	if perr != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
@@ -109,21 +114,6 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 		Instances:     page.Items,
 		NextPageToken: page.NextPageToken,
 	})
-}
-
-// atoiOr parses s as a non-negative int, returning def when s is empty or
-// invalid.
-func atoiOr(s string, def int) int {
-	if s == "" {
-		return def
-	}
-
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 0 {
-		return def
-	}
-
-	return n
 }
 
 // matchesFilter applies a single AIP-160 equality term (e.g. "labels.env=prod")
@@ -199,7 +189,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	var body instanceJSON
-	if !gcpenum.DecodeJSON(w, r, &body, instanceEnums) {
+	if !decodeInstance(w, r, &body) {
 		return
 	}
 
@@ -216,17 +206,9 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	// Without a mask the body may carry the whole instance; only a tier that
-	// differs counts as a change.
-	nodeType := ""
-	if mask == nil && body.Tier != "" {
-		nodeType = body.Tier
-	}
-
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
 		Name:        rt.fullName(),
 		Engine:      engineRedis,
-		NodeType:    nodeType,
 		AuthEnabled: patchedAuth(&body, mask),
 		Redis:       patchedSpec(&body, existing, mask),
 		Tags:        instanceTags(&body, existing.Tags, mask, true),

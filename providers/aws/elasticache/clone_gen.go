@@ -40,6 +40,7 @@ func (x *cacheData) Clone() *cacheData {
 		}
 		c.info.Redis = &p3
 	}
+	c.info.ServerCACerts = slices.Clone(c.info.ServerCACerts)
 
 	return &c
 }

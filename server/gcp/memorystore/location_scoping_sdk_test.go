@@ -3,9 +3,18 @@ package memorystore_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	redis "google.golang.org/api/redis/v1"
 )
 
@@ -23,9 +32,6 @@ func TestSDKLocationScoping(t *testing.T) {
 	loc := func(region string) string { return "projects/" + project + "/locations/" + region }
 	name := func(region, id string) string { return loc(region) + "/instances/" + id }
 
-	// Two instances with the same short id in different regions must coexist? The
-	// shared store keys on the id, so use distinct ids per region to model a
-	// realistic multi-region deployment.
 	create := func(region, id string) {
 		t.Helper()
 
@@ -89,6 +95,60 @@ func TestSDKLocationScoping(t *testing.T) {
 	}
 }
 
+// TestSDKSameInstanceIDPerLocationAndProject guards that an instance id only has
+// to be unique within a project and location: the same id in another region or
+// project is a separate instance.
+func TestSDKSameInstanceIDPerLocationAndProject(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	parents := []string{
+		"projects/demo/locations/us-central1",
+		"projects/demo/locations/europe-west1",
+		"projects/" + otherProject + "/locations/us-central1",
+	}
+
+	for i, p := range parents {
+		if _, err := instances.Create(p, &redis.Instance{Tier: "BASIC", MemorySizeGb: int64(i + 1)}).
+			InstanceId("same").Context(ctx).Do(); err != nil {
+			t.Fatalf("Create in %s: %v", p, err)
+		}
+	}
+
+	_, err := instances.Create(parents[0], &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("same").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusConflict)
+
+	if _, err := instances.Patch(parents[1]+"/instances/same", &redis.Instance{MemorySizeGb: 9}).
+		UpdateMask("memorySizeGb").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	if _, err := instances.Delete(parents[2] + "/instances/same").Context(ctx).Do(); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	for i, want := range []int64{1, 9} {
+		name := parents[i] + "/instances/same"
+
+		got, err := instances.Get(name).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("Get %s: %v", name, err)
+		}
+
+		if got.Name != name || got.MemorySizeGb != want {
+			t.Errorf("got %s with %d GB, want %s with %d GB", got.Name, got.MemorySizeGb, name, want)
+		}
+	}
+
+	_, err = instances.Get(parents[2] + "/instances/same").Context(ctx).Do()
+	assertNotFound(t, err, "Get after delete")
+	assertListNames(t, svc, "projects/demo/locations/-", []string{
+		parents[1] + "/instances/same", parents[0] + "/instances/same",
+	})
+}
+
 // TestSDKReservedLabelCannotOverrideScoping guards that user-supplied labels
 // carrying the reserved cloudemu: prefix can never set or overwrite the internal
 // tags that scope an instance. A PATCH (or create) of a cloudemu:gcpLocation
@@ -134,10 +194,10 @@ func TestSDKReservedLabelCannotOverrideScoping(t *testing.T) {
 		t.Errorf("reserved label leaked into GET labels: %v", got.Labels)
 	}
 
-	// PATCH (no updateMask → merge) a reserved label plus an ordinary one.
+	// PATCH the labels with a reserved one among ordinary ones.
 	if _, err = svc.Projects.Locations.Instances.Patch(name("us-central1", "guarded"), &redis.Instance{
-		Labels: map[string]string{"cloudemu:gcpLocation": "us-west1", "env": "prod"},
-	}).Context(ctx).Do(); err != nil {
+		Labels: map[string]string{"cloudemu:gcpLocation": "us-west1", "env": "prod", "team": "core"},
+	}).UpdateMask("labels").Context(ctx).Do(); err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
 
@@ -201,6 +261,94 @@ func assertListNames(t *testing.T, svc *redis.Service, parent string, want []str
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("List(%s)[%d]: got %q want %q (full %v)", parent, i, got[i], want[i], got)
+		}
+	}
+}
+
+// TestSDKMemorystoreLocationsAndOperations covers the calls behind gcloud redis
+// regions describe, zones list and operations list on a server that GKE shares.
+func TestSDKMemorystoreLocationsAndOperations(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
+		Memorystore: cloud.Memorystore, GKE: cloud.GKE, CloudFunctions: cloud.CloudFunctions,
+		Operations: cloud.Operations,
+	}))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+
+	svc, err := redis.NewService(ctx,
+		option.WithEndpoint(ts.URL+"/redis.googleapis.com/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("redis.NewService: %v", err)
+	}
+
+	parent := "projects/" + testProject + "/locations/us-central1"
+
+	_, err = svc.Projects.Locations.Instances.Create(parent, &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("ops").Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	ops, err := svc.Projects.Locations.Operations.List(parent).Do()
+	if err != nil {
+		t.Fatalf("Operations.List: %v", err)
+	}
+
+	if len(ops.Operations) != 1 || !strings.HasPrefix(ops.Operations[0].Name, parent+"/operations/") ||
+		!ops.Operations[0].Done || !strings.Contains(string(ops.Operations[0].Metadata), "create") {
+		t.Fatalf("Operations.List = %+v", ops.Operations)
+	}
+
+	loc, err := svc.Projects.Locations.Get(parent).Do()
+	if err != nil {
+		t.Fatalf("Locations.Get: %v", err)
+	}
+
+	if loc.LocationId != "us-central1" || !strings.Contains(string(loc.Metadata), "us-central1-a") {
+		t.Fatalf("Locations.Get = %+v, metadata %s", loc, loc.Metadata)
+	}
+
+	list, err := svc.Projects.Locations.List("projects/" + testProject).Do()
+	if err != nil {
+		t.Fatalf("Locations.List: %v", err)
+	}
+
+	if len(list.Locations) == 0 || !strings.Contains(string(list.Locations[0].Metadata), "availableZones") {
+		t.Fatalf("Locations.List = %+v", list.Locations)
+	}
+
+	_, err = svc.Projects.Locations.Get("projects/" + testProject + "/locations/mars-north1").Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
+		t.Fatalf("Locations.Get of an unknown region: %v, want 404", err)
+	}
+
+	// gcloud redis sends its command in User-Agent without a host hint.
+	for _, tc := range []struct{ path, ua, want string }{
+		{parent + "/operations", "google-cloud-sdk command/gcloud.redis.operations.list", parent + "/operations/"},
+		{"projects/" + testProject + "/locations", "google-cloud-sdk command/gcloud.redis.zones.list", "availableZones"},
+		{parent, "google-cloud-sdk command/gcloud.redis.regions.describe", "us-central1-a"},
+	} {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/"+tc.path, http.NoBody)
+		if reqErr != nil {
+			t.Fatalf("NewRequest(%s): %v", tc.path, reqErr)
+		}
+
+		req.Header.Set("User-Agent", tc.ua)
+
+		resp, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatalf("GET %s: %v", tc.path, doErr)
+		}
+
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if readErr != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), tc.want) {
+			t.Fatalf("GET %s (%s): status=%d err=%v body=%s, want %q", tc.path, tc.ua, resp.StatusCode, readErr, body, tc.want)
 		}
 	}
 }

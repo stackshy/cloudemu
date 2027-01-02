@@ -155,8 +155,8 @@ func (*Handler) claims(r *http.Request) bool {
 	)
 
 	if isLocationsList(parts) {
-		// Cloud Run shares this path: it gets hinted requests and gcloud run.
-		return sharedpath.API(r) == "" && !strings.Contains(r.UserAgent(), "gcloud.run.")
+		// Cloud Run and Memorystore share this path: they get hinted requests and their gcloud commands.
+		return sharedpath.API(r) == "" && !strings.Contains(r.UserAgent(), "gcloud.run.") && !strings.Contains(r.UserAgent(), "gcloud.redis.")
 	}
 
 	if len(parts) <= idxType {

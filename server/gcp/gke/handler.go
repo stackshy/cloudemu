@@ -140,6 +140,11 @@ func (h *Handler) claims(r *http.Request) bool {
 			return h.gke.HasOperation(r.Context(), p.name)
 		}
 
+		// A list addressed to redis is Memorystore's.
+		if sharedpath.Is(r, sharedpath.Redis) || strings.Contains(r.UserAgent(), "gcloud.redis.") {
+			return false
+		}
+
 		// Unnamed collection GET (operations.list) stays with GKE on /v1. Every
 		// /v1beta1 service serves the same locations/{l}/operations path, so GKE
 		// claims it there only when the request is addressed to container.

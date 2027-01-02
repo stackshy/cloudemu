@@ -12,6 +12,8 @@
 //	DELETE /v1/projects/{p}/locations/{l}/instances/{i}             : Delete (LRO)
 //	POST   .../instances/{i}:upgrade|failover|export|import|rescheduleMaintenance (LRO)
 //	GET    .../instances/{i}/authString                             : GetAuthString
+//	GET    /v1/projects/{p}/locations[/{l}]                         : Locations
+//	GET    /v1/projects/{p}/locations/{l}/operations                : ListOperations
 //
 // Mutating ops return a google.longrunning.Operation with done=true so SDK
 // pollers terminate on the first response. The operation's `response` carries
@@ -162,11 +164,17 @@ func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(instancesSeg).Choose(sharedpath.Redis, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.Redis, h.claims),
+		sharedpath.Locations().Choose(sharedpath.Redis, h.claimsLocations),
 	})
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if project, location, ok := parseLocationsPath(r.URL.Path); ok {
+		h.serveLocations(w, r, project, location)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Memorystore path"))

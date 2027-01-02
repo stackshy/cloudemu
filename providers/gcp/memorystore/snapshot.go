@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
@@ -13,6 +16,12 @@ import (
 )
 
 var _ snapshot.Versioned = (*Mock)(nil)
+
+// Tags earlier builds kept these settings in.
+const (
+	reservedRangeTag     = "cloudemu:gcpReservedIpRange"
+	transitEncryptionTag = "cloudemu:gcpTransitEncryptionMode"
+)
 
 // memorystoreSnapshot is the full serialized state of the GCP Memorystore mock:
 // every cache instance keyed by name, each carrying its metadata and its stored
@@ -54,7 +63,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	return snapshot.Encoded(snap)
 }
 
-// Restore rebuilds every cache under its original name with its items intact.
+// Restore rebuilds every cache under its name with its items intact.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap memorystoreSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
@@ -65,6 +74,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	defer m.mu.Unlock()
 
 	for name, cs := range snap.Caches {
+		if err := migrateSettings(&cs.Info, m.opts.Clock.Now()); err != nil {
+			return fmt.Errorf("memorystore: restore %s: %w", name, err)
+		}
+
 		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem](memstore.WithCounter(m.writes))}
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {
@@ -78,6 +91,41 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
+// migrateSettings moves the network and TLS settings that earlier builds kept in
+// tags into the spec, and completes an instance with in-transit encryption that
+// was saved before it had a certificate authority.
+func migrateSettings(info *driver.CacheInfo, now time.Time) error {
+	if info.Redis == nil {
+		return nil
+	}
+
+	move := func(tag string, field *string) {
+		if *field == "" {
+			*field = info.Tags[tag]
+		}
+
+		delete(info.Tags, tag)
+	}
+
+	move(reservedRangeTag, &info.Redis.ReservedIPRange)
+	move(driver.RedisNetworkTag, &info.Redis.AuthorizedNetwork)
+	move(driver.RedisConnectModeTag, &info.Redis.ConnectMode)
+	move(transitEncryptionTag, &info.Redis.TransitEncryptionMode)
+
+	if !servesTLS(info.Redis) || len(info.ServerCACerts) > 0 {
+		return nil
+	}
+
+	if host, ok := strings.CutSuffix(info.Endpoint, ":"+strconv.Itoa(defaultRedisPort)); ok {
+		info.Endpoint = host + ":" + strconv.Itoa(tlsRedisPort)
+	}
+
+	certs, err := serverCACerts(info.Redis, now)
+	info.ServerCACerts = certs
+
+	return err
+}
+
 // ReconcileEngines gives every instance an empty real Redis.
 func (m *Mock) ReconcileEngines(ctx context.Context) error {
 	if m.opts.CacheEngine == nil {
@@ -85,7 +133,9 @@ func (m *Mock) ReconcileEngines(ctx context.Context) error {
 	}
 
 	return reconcile.Each("instance", m.caches.Keys(), func(name string) error {
-		release := m.engineOps.HoldKeys(ctx, name)
+		id, _ := splitName(name)
+
+		release := m.engineOps.HoldKeys(ctx, id)
 		defer release()
 
 		info, err := m.storedInfo(name)

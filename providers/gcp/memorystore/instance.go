@@ -200,30 +200,14 @@ func inParent(info *driver.CacheInfo, parent string) bool {
 	return (owner == "" || owner == project) && (home == "" || home == location)
 }
 
-// instanceCache returns the cache an operation names, by id or by full name.
-// Instances are stored by id, so a full name of another project or location
-// names none. The transient states under AsyncSettle do not block it: the
+// instanceCache returns the cache an operation names, by id or by full name,
+// see find. The transient states under AsyncSettle do not block it: the
 // operation that started them was already reported done, so a client is
 // entitled to act on the instance. The caller holds mu.
 func (m *Mock) instanceCache(name string) (*cacheData, error) {
-	id, parent := splitName(name)
+	_, cd, err := m.find(name)
 
-	cd, ok := m.caches.Get(id)
-	if parent == "" && !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
-	}
-
-	if parent != "" && (!ok || !inParent(&cd.info, parent)) {
-		return nil, errors.Newf(errors.NotFound, "instance %s not found", name)
-	}
-
-	return cd, nil
-}
-
-// store puts back the changed cache an operation names. The caller holds mu.
-func (m *Mock) store(name string, cd *cacheData) {
-	id, _ := splitName(name)
-	m.caches.Set(id, cd)
+	return cd, err
 }
 
 // UpgradeRedisVersion moves an instance to a newer Redis version.
@@ -233,7 +217,7 @@ func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*dr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.instanceCache(name)
+	key, cd, err := m.find(name)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +235,7 @@ func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*dr
 
 	cd = cd.Clone()
 	cd.info.EngineVersion = version
-	m.store(name, cd)
+	m.caches.Set(key, cd)
 	m.beginTransition(cd, stateUpdating)
 
 	return m.view(cd), nil
@@ -270,7 +254,7 @@ func (m *Mock) FailoverCache(_ context.Context, name, dataProtectionMode string)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.instanceCache(name)
+	key, cd, err := m.find(name)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +265,7 @@ func (m *Mock) FailoverCache(_ context.Context, name, dataProtectionMode string)
 
 	cd = cd.Clone()
 	cd.info.FailedOver = !cd.info.FailedOver
-	m.store(name, cd)
+	m.caches.Set(key, cd)
 	m.beginTransition(cd, stateFailingOver)
 
 	return m.view(cd), nil

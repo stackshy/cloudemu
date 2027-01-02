@@ -63,6 +63,10 @@ type instanceJSON struct {
 	SecondaryIPRange   string            `json:"secondaryIpRange,omitempty"`
 	MaintenanceVersion string            `json:"maintenanceVersion,omitempty"`
 
+	ServerCACerts []tlsCertificateJSON `json:"serverCaCerts,omitempty"`
+
+	CustomerManagedKey string `json:"customerManagedKey,omitempty"`
+
 	PersistenceConfig *persistenceJSON `json:"persistenceConfig,omitempty"`
 
 	MaintenancePolicy *maintenancePolicyJSON `json:"maintenancePolicy,omitempty"`
@@ -90,11 +94,8 @@ func resolveLocation(fallback string, tags map[string]string) string {
 	return fallback
 }
 
-// shortInstanceID recovers the driver's map key (the short instance id) from a
-// CacheInfo.Name. The Memorystore driver stamps info.Name as
-// "projects/{p}/instances/{id}" (its own resource id, without a location
-// segment) but keys the store on the bare {id}; that trailing segment is the
-// key. Names without a "/" are returned unchanged.
+// shortInstanceID is the instance id in a CacheInfo.Name: its last segment.
+// Names without a "/" are returned unchanged.
 func shortInstanceID(name string) string {
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		return name[i+1:]
@@ -124,9 +125,9 @@ func hostAndPort(endpoint string) (string, int64) {
 }
 
 // toInstanceJSON converts a driver CacheInfo into its redis/v1 Instance shape.
-// The wire `name` must be the full locations-scoped resource path, which the
-// driver's CacheInfo.Name (which lacks the location segment) does not carry, so
-// it is rebuilt from the request scope and the short instance id.
+// The wire `name` must be the full locations-scoped resource path. CacheInfo.Name
+// lacks the location when a portable caller created the cache, so it is rebuilt
+// from the request scope and the short instance id.
 func toInstanceJSON(project, location, instanceID string, info *cachedriver.CacheInfo) instanceJSON {
 	host, port := hostAndPort(info.Endpoint)
 
@@ -152,13 +153,13 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		LocationID:         zone,
 		AlternativeZone:    standby,
 		CurrentLocationID:  currentZone(zone, standby, info),
-		ReservedIPRng:      info.Tags[reservedIPTag],
+		ReservedIPRng:      spec.ReservedIPRange,
 		AuthorizedNetwork:  networkName(project, info.AuthorizedNetwork),
 		ConnectMode:        info.ConnectMode,
 		PersistenceIAMID:   persistenceIAMIdentity(project),
 		RedisConfigs:       spec.RedisConfigs,
 		AuthEnabled:        info.AuthTokenEnabled,
-		TransitEncryption:  info.Tags[transitEncryptionTag],
+		TransitEncryption:  spec.TransitEncryptionMode,
 		ReplicaCount:       int64(spec.ReplicaCount),
 		ReadReplicasMode:   spec.ReadReplicasMode,
 		Nodes:              instanceNodes(zone, standby, spec.ReplicaCount),
@@ -166,6 +167,8 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		PersistenceConfig:  toPersistenceJSON(spec.Persistence),
 		MaintenanceVersion: info.Tags[maintenanceVersionTag],
 		MaintenancePolicy:  toPolicyJSON(info.MaintenancePolicy),
+		ServerCACerts:      toServerCACerts(info.ServerCACerts),
+		CustomerManagedKey: spec.CustomerManagedKey,
 	}
 
 	// The read endpoint is provided only when read replicas are enabled (matching
@@ -246,12 +249,8 @@ func readReplicaHost(host string) string {
 // they round-trip through the cache's tags.
 const (
 	displayNameTag        = "cloudemu:gcpDisplayName"
-	reservedIPTag         = "cloudemu:gcpReservedIpRange"
-	authorizedNetworkTag  = cachedriver.RedisNetworkTag
-	connectModeTag        = cachedriver.RedisConnectModeTag
-	locationIDTag         = "cloudemu:gcpLocationId"
-	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
-	transitEncryptionTag  = "cloudemu:gcpTransitEncryptionMode"
+	locationIDTag         = cachedriver.RedisZoneTag
+	alternativeZoneTag    = cachedriver.RedisAlternativeZoneTag
 	maintenanceVersionTag = "cloudemu:gcpMaintenanceVersion"
 	// locationTag records the region (the path's location segment) the instance was
 	// created in, so Get/List scope by location and reconstruct the resource name
@@ -418,8 +417,13 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 			continue
 		}
 
-		if mask.has(f.field) && f.value != "" {
+		switch {
+		case !mask.has(f.field):
+		case f.value != "":
 			out[f.tag] = f.value
+		case patch && f.field == fieldDisplayName:
+			// A display name named in the mask and left empty is cleared.
+			delete(out, f.tag)
 		}
 	}
 }
@@ -427,12 +431,8 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 func stringTagFields(body *instanceJSON) []stringTagField {
 	return []stringTagField{
 		{fieldDisplayName, displayNameTag, body.DisplayName, true},
-		{"reservedIpRange", reservedIPTag, body.ReservedIPRng, false},
-		{"authorizedNetwork", authorizedNetworkTag, body.AuthorizedNetwork, false},
-		{fieldConnectMode, connectModeTag, body.ConnectMode, false},
 		{"locationId", locationIDTag, body.LocationID, false},
 		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone, false},
-		{fieldTransitEncryption, transitEncryptionTag, body.TransitEncryption, false},
 		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion, true},
 	}
 }
