@@ -3,13 +3,22 @@ package cloudfunctions
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // paramVersionID is the query parameter of a download URL made for a version.
 const paramVersionID = "versionId"
+
+// paramSourceSHA256 names the archive a versioned download URL was made for. A
+// direct Go update changes the source without a new version.
+const paramSourceSHA256 = "sourceSha256"
 
 // generateDownloadURLV2 serves the v2 functions:generateDownloadUrl. The URL
 // points back at this server's downloadSource action, as the upload URL does at
@@ -25,7 +34,7 @@ func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	writeDownloadURL(w, r, p.fullName(), 0)
+	writeDownloadURL(w, r, p.fullName(), url.Values{})
 }
 
 // generateDownloadURL serves the v1 functions:generateDownloadUrl, which knows
@@ -50,8 +59,9 @@ func (h *Handler) generateDownloadURL(w http.ResponseWriter, r *http.Request, p 
 		_, err = h.fn.GetFunction(r.Context(), name)
 	}
 
+	query := url.Values{}
 	if err == nil && req.VersionID != 0 {
-		err = h.checkRevision(r.Context(), name, strconv.FormatInt(int64(req.VersionID), 10))
+		query, err = h.versionQuery(r.Context(), name, strconv.FormatInt(int64(req.VersionID), 10))
 	}
 
 	if err != nil {
@@ -59,7 +69,29 @@ func (h *Handler) generateDownloadURL(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	writeDownloadURL(w, r, p.fullName(), int64(req.VersionID))
+	writeDownloadURL(w, r, name, query)
+}
+
+// versionQuery is the query of a URL made for a version: the version and the
+// digest of the archive the function has now.
+func (h *Handler) versionQuery(ctx context.Context, name, version string) (url.Values, error) {
+	if err := h.checkRevision(ctx, name, version); err != nil {
+		return nil, err
+	}
+
+	archive, err := h.gcp.FunctionSource(ctx, name, version)
+	// A function without an archive gets a URL that never serves a later one.
+	if err != nil && !cerrors.IsNotFound(err) {
+		return nil, err
+	}
+
+	return url.Values{paramVersionID: {version}, paramSourceSHA256: {digest(archive)}}, nil
+}
+
+func digest(b []byte) string {
+	sum := sha256.Sum256(b)
+
+	return hex.EncodeToString(sum[:])
 }
 
 // checkRevision checks that version is the one the function is at.
@@ -73,11 +105,11 @@ func (h *Handler) checkRevision(ctx context.Context, name, version string) error
 }
 
 // writeDownloadURL answers with the URL of the source of name. A URL made for a
-// version serves that version only.
-func writeDownloadURL(w http.ResponseWriter, r *http.Request, name string, version int64) {
+// version serves that version only, with the archive it had then.
+func writeDownloadURL(w http.ResponseWriter, r *http.Request, name string, query url.Values) {
 	downloadURL := requestScheme(r) + "://" + r.Host + "/v1/" + name + ":" + actionDownloadSource
-	if version != 0 {
-		downloadURL += "?" + paramVersionID + "=" + strconv.FormatInt(version, 10)
+	if len(query) > 0 {
+		downloadURL += "?" + query.Encode()
 	}
 
 	writeJSON(w, http.StatusOK, downloadURLResponse{DownloadURL: downloadURL})
@@ -91,7 +123,13 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 		return
 	}
 
-	archive, err := h.versionedArchive(r.Context(), p, r.URL.Query().Get(paramVersionID))
+	query := r.URL.Query()
+
+	archive, err := h.versionedArchive(r.Context(), p, query.Get(paramVersionID))
+	if want := query.Get(paramSourceSHA256); err == nil && want != "" && want != digest(archive) {
+		err = cerrors.Newf(cerrors.NotFound, "the source of function %s has changed since this URL was made", p.fullName())
+	}
+
 	if err != nil {
 		writeErr(w, err)
 		return

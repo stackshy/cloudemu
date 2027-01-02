@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -416,6 +417,42 @@ func TestDownloadURLKeepsItsVersion(t *testing.T) {
 
 	if code, body := send(t, http.MethodGet, out.DownloadUrl, ""); code != http.StatusNotFound {
 		t.Errorf("old URL = %d %q, want 404", code, body)
+	}
+}
+
+// TestDownloadURLKeepsItsSource: a direct Go update changes the source without
+// a new version, and a URL saved before it does not serve the new one.
+func TestDownloadURLKeepsItsSource(t *testing.T) {
+	ts, _, cloud := newArchiveServer(t)
+	ctx := context.Background()
+
+	if err := cloud.GCS.CreateBucket(ctx, "src"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	putSource(t, cloud, "first")
+
+	if code := createFromArchive(t, ts, "gen1", "h", "gs://src/fn.zip"); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	out, err := v1Client(t, ts.URL).Projects.Locations.Functions.GenerateDownloadUrl(
+		functionName("gen1"), &cloudfunctions.GenerateDownloadUrlRequest{VersionId: 1}).Do()
+	if err != nil {
+		t.Fatalf("GenerateDownloadUrl: %v", err)
+	}
+
+	if code, body := send(t, http.MethodGet, out.DownloadUrl, ""); code != http.StatusOK || body != "first" {
+		t.Fatalf("new URL = %d %q, want 200 first", code, body)
+	}
+
+	if _, err := cloud.CloudFunctions.UpdateFunction(ctx, "projects/p1/locations/us-central1/functions/gen1",
+		sdrv.FunctionConfig{Code: []byte("second")}); err != nil {
+		t.Fatalf("UpdateFunction: %v", err)
+	}
+
+	if code, body := send(t, http.MethodGet, out.DownloadUrl, ""); code != http.StatusNotFound {
+		t.Errorf("saved URL = %d %q, want 404", code, body)
 	}
 }
 
