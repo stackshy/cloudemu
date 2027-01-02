@@ -36,6 +36,7 @@ func TestCronJob_NamedSchedulesFire(t *testing.T) {
 		"0 0 ? * SAT":       time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
 		"0 9 2 1 *":         time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC),
 		"0 0 ?/1 * SUN":     time.Date(2026, 1, 4, 0, 0, 0, 0, time.UTC),
+		"@every 72h":        time.Date(2026, 1, 4, 0, 0, 30, 0, time.UTC),
 	}
 
 	for schedule, want := range tests {
@@ -119,6 +120,8 @@ func TestCronJob_InvalidScheduleIsRefused(t *testing.T) {
 		{name: "out-of-range", schedule: "99 * * * *", want: `Invalid value: "99 * * * *": cron minute: value 99 out of range [0,59]`},
 		{name: "macro", schedule: "@daily"},
 		{name: "names", schedule: "0 9 * * MON-FRI"},
+		{name: "every", schedule: "@every 1h30m"},
+		{name: "every-word", schedule: "@every day", want: `Invalid value: "@every day": cron: invalid @every duration "day"`},
 	}
 
 	for _, tc := range tests {
