@@ -413,7 +413,7 @@ func TestSDKFilterRank(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []int32{-1, 500} {
+	for _, bad := range []int32{0, -1, 500} {
 		_, err = c.CreateFilter(ctx, &awsgd.CreateFilterInput{
 			DetectorId: det.DetectorId, Name: name, Rank: aws.Int32(bad), FindingCriteria: criteria,
 		})

@@ -66,9 +66,9 @@ func (m *Mock) CreateFilter(_ context.Context, in driver.CreateFilterInput) (nam
 		return "", badRequest("action %q is invalid", action)
 	}
 
-	rank := in.Rank
-	if rank == 0 {
-		rank = minFilterRank
+	rank := int32(minFilterRank)
+	if in.Rank != nil {
+		rank = *in.Rank
 	}
 
 	if !validFilterRank(rank) {

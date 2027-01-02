@@ -203,23 +203,25 @@ func TestCreateFilterRank(t *testing.T) {
 	id := mustDetector(t, m)
 	crit := json.RawMessage(`{"Criterion":{"severity":{"Gte":4}}}`)
 
+	rankPtr := func(v int32) *int32 { return &v }
+
 	for _, tc := range []struct {
 		name string
-		rank int32
+		rank *int32
 		want int32
 	}{
-		{name: "default", rank: 0, want: 1},
-		{name: "min", rank: 1, want: 1},
-		{name: "max", rank: 100, want: 100},
+		{name: "default", rank: nil, want: 1},
+		{name: "min", rank: rankPtr(1), want: 1},
+		{name: "max", rank: rankPtr(100), want: 100},
 	} {
 		if _, err := m.CreateFilter(ctx, driver.CreateFilterInput{
 			DetectorID: id, Name: tc.name, Rank: tc.rank, FindingCriteria: crit,
 		}); err != nil {
-			t.Fatalf("CreateFilter(%s, rank %d): %v", tc.name, tc.rank, err)
+			t.Fatalf("CreateFilter(%s): %v", tc.name, err)
 		}
 
 		if f, err := m.GetFilter(ctx, id, tc.name); err != nil || f.Rank != tc.want {
-			t.Fatalf("CreateFilter(%s, rank %d): filter = %+v, err = %v, want rank %d", tc.name, tc.rank, f, err, tc.want)
+			t.Fatalf("CreateFilter(%s): filter = %+v, err = %v, want rank %d", tc.name, f, err, tc.want)
 		}
 	}
 
@@ -227,11 +229,12 @@ func TestCreateFilterRank(t *testing.T) {
 		name string
 		rank int32
 	}{
+		{name: "zero", rank: 0},
 		{name: "negative", rank: -1},
 		{name: "over-max", rank: 101},
 	} {
 		_, err := m.CreateFilter(ctx, driver.CreateFilterInput{
-			DetectorID: id, Name: tc.name, Rank: tc.rank, FindingCriteria: crit,
+			DetectorID: id, Name: tc.name, Rank: rankPtr(tc.rank), FindingCriteria: crit,
 		})
 		if !isException(err, driver.ExBadRequest) {
 			t.Fatalf("CreateFilter(%s, rank %d) = %v, want BadRequestException", tc.name, tc.rank, err)
@@ -354,8 +357,9 @@ func TestFilterCRUDAndDuplicate(t *testing.T) {
 
 	crit := json.RawMessage(`{"Criterion":{"severity":{"Eq":["8"]}}}`)
 
+	rankOne := int32(1)
 	name, err := m.CreateFilter(ctx, driver.CreateFilterInput{
-		DetectorID: id, Name: "f1", Action: "ARCHIVE", Rank: 1, FindingCriteria: crit,
+		DetectorID: id, Name: "f1", Action: "ARCHIVE", Rank: &rankOne, FindingCriteria: crit,
 	})
 	if err != nil || name != "f1" {
 		t.Fatalf("CreateFilter: %v name=%s", err, name)
