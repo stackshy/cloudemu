@@ -62,4 +62,4 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [VPC](./vpc.md): 57 operations
 - [VPCAccess](./vpcaccess.md): 6 operations
 - [VertexAI](./vertexai.md): 131 operations
-- [Workflows](./workflows.md): 6 operations
+- [Workflows](./workflows.md): 8 operations

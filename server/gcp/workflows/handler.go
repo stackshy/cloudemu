@@ -42,7 +42,8 @@ const (
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 	itemParts        = 2 // [resource, {name}]
 
-	workflowTypeURL = "type.googleapis.com/google.cloud.workflows.v1.Workflow"
+	workflowTypeURL   = "type.googleapis.com/google.cloud.workflows.v1.Workflow"
+	verbListRevisions = "listRevisions"
 )
 
 // Handler serves workflows.googleapis.com v1 requests against a Workflows
@@ -58,8 +59,8 @@ func New(db wdriver.Workflows) *Handler { return &Handler{db: db} }
 type route struct {
 	project  string
 	location string
-	resource string // "workflows"
 	name     string // resource id; empty for the collection
+	verb     string // colon custom method on a workflow, e.g. listRevisions
 }
 
 // parseRoute extracts the components of a Cloud Workflows v1 path. It
@@ -79,12 +80,40 @@ func parseRoute(urlPath string) (route, bool) {
 		return route{}, false
 	}
 
-	rt := route{project: parts[1], location: parts[3], resource: rest[0]}
+	rt := route{project: parts[1], location: parts[3]}
+
 	if len(rest) == itemParts {
-		rt.name = rest[1]
+		name, verb, ok := parseItemSegment(rest[0], rest[1])
+		if !ok {
+			return route{}, false
+		}
+
+		rt.name = name
+		rt.verb = verb
 	}
 
 	return rt, true
+}
+
+// parseItemSegment splits an item path segment into its resource id and optional
+// colon verb. Only workflow items may carry a verb, and listRevisions is the
+// only verb this handler recognizes; unknown verbs and empty ids are rejected.
+func parseItemSegment(resource, segment string) (id, verb string, ok bool) {
+	if resource != workflowsColl {
+		return segment, "", true
+	}
+
+	cutName, cutVerb, found := strings.Cut(segment, ":")
+
+	if cutName == "" {
+		return "", "", false
+	}
+
+	if found && cutVerb != verbListRevisions {
+		return "", "", false
+	}
+
+	return cutName, cutVerb, true
 }
 
 // knownResource reports whether seg is a resource collection this handler
@@ -120,6 +149,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if rt.verb != "" {
+		h.serveVerb(w, r, rt)
+		return
+	}
+
 	if rt.name == "" {
 		h.serveCollection(w, r, rt)
 		return
@@ -152,6 +186,16 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt route) {
 	default:
 		writeMethodNotAllowed(w)
 	}
+}
+
+// serveVerb dispatches a colon custom method on a workflow item.
+func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt route) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	h.listWorkflowRevisions(w, r, rt)
 }
 
 // resourceName builds the full resource name for a workflow.

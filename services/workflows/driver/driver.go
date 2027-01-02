@@ -76,7 +76,9 @@ type Operation struct {
 type Workflows interface {
 	CreateWorkflow(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetWorkflow(ctx context.Context, project, location, id string) (*Resource, error)
+	GetWorkflowRevision(ctx context.Context, project, location, id, revisionID string) (*Resource, error)
 	ListWorkflows(ctx context.Context, project, location string) ([]Resource, error)
+	ListWorkflowRevisions(ctx context.Context, project, location, id string) ([]Resource, error)
 	PatchWorkflow(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	DeleteWorkflow(ctx context.Context, project, location, id string) (*Operation, error)
 

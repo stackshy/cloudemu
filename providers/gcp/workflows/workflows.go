@@ -42,12 +42,19 @@ const (
 	revisionSuffixLen = 3
 )
 
+// workflowRecord is one stored workflow plus its superseded revisions.
+// History is oldest-first; Resource is always the current (latest) revision.
+type workflowRecord struct {
+	wdriver.Resource
+	History []wdriver.Resource
+}
+
 // Mock is the in-memory Cloud Workflows control-plane implementation. The single
 // resource collection is keyed by its full GCP resource name.
 type Mock struct {
 	mu sync.RWMutex
 
-	items *memstore.Store[wdriver.Resource]
+	items *memstore.Store[workflowRecord]
 
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
@@ -64,7 +71,7 @@ func New(opts *config.Options, ops opdriver.Store) *Mock {
 
 	return &Mock{
 		writes: writes,
-		items:  memstore.New[wdriver.Resource](counted),
+		items:  memstore.New[workflowRecord](counted),
 		opts:   opts,
 		ops:    ops,
 	}
@@ -131,7 +138,7 @@ func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.
 		Fields:             cfg.Fields,
 	}
 	res.RevisionID = mintRevisionID(res.Revision, revisionSignature(res.Fields))
-	m.items.Set(key, res.Clone())
+	m.items.Set(key, workflowRecord{Resource: res.Clone()})
 
 	out := res.Clone()
 
@@ -153,9 +160,43 @@ func (m *Mock) GetWorkflow(_ context.Context, project, location, id string) (*wd
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := r.Clone()
+	out := r.Resource.Clone()
 
 	return &out, nil
+}
+
+// GetWorkflowRevision returns one revision of a workflow, cloned and with the
+// current workflow-wide fields, or NOT_FOUND when the workflow or revision is
+// missing.
+func (m *Mock) GetWorkflowRevision(
+	_ context.Context, project, location, id, revisionID string,
+) (*wdriver.Resource, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := resourceName(project, location, id)
+
+	rec, ok := m.items.Get(key)
+	if !ok {
+		return nil, notFoundErr(project, location, id)
+	}
+
+	if rec.Resource.RevisionID == revisionID {
+		out := rec.Resource.Clone()
+
+		return &out, nil
+	}
+
+	for i := range rec.History {
+		if rec.History[i].RevisionID == revisionID {
+			out := revisionView(&rec.Resource, &rec.History[i])
+
+			return &out, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound,
+		"workflow %q revision %q not found", key, revisionID)
 }
 
 // ListWorkflows returns every workflow in a project+location.
@@ -170,7 +211,7 @@ func (m *Mock) ListWorkflows(_ context.Context, project, location string) ([]wdr
 	for i := range all {
 		key := resourceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, all[i].Clone())
+			out = append(out, all[i].Resource.Clone())
 		}
 	}
 
@@ -189,25 +230,28 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 
 	key := resourceName(cfg.Project, cfg.Location, cfg.ID)
 
-	r, ok := m.items.Get(key)
+	rec, ok := m.items.Get(key)
 	if !ok {
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r := rec.Resource.Clone()
+	prev := rec.Resource.Clone() // snapshot of the revision being replaced
 	oldSig := revisionSignature(r.Fields)
-	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 
 	now := m.opts.Clock.Now().UTC()
 	r.UpdateTime = now
 
 	if revisionSignature(r.Fields) != oldSig {
+		rec.History = append(rec.History, prev)
 		r.Revision++
 		r.RevisionID = mintRevisionID(r.Revision, revisionSignature(r.Fields))
 		r.RevisionCreateTime = now
 	}
 
-	m.items.Set(key, r)
+	rec.Resource = r
+	m.items.Set(key, rec)
 
 	out := r.Clone()
 
@@ -232,6 +276,62 @@ func (m *Mock) DeleteWorkflow(_ context.Context, project, location, id string) (
 	m.items.Delete(key)
 
 	return m.newOp(project, location, "delete", key, nil)
+}
+
+// ListWorkflowRevisions returns the workflow's revisions, current first and
+// then superseded revisions newest-first, each cloned.
+func (m *Mock) ListWorkflowRevisions(_ context.Context, project, location, id string) ([]wdriver.Resource, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := resourceName(project, location, id)
+
+	rec, ok := m.items.Get(key)
+	if !ok {
+		return nil, notFoundErr(project, location, id)
+	}
+
+	out := make([]wdriver.Resource, 0, len(rec.History)+1)
+	out = append(out, rec.Resource.Clone())
+
+	for i := len(rec.History) - 1; i >= 0; i-- {
+		out = append(out, revisionView(&rec.Resource, &rec.History[i]))
+	}
+
+	return out, nil
+}
+
+// isRevisionField reports whether a workflow body field belongs to a single
+// revision. The other body fields are workflow-wide and read from the current
+// workflow even when an older revision is listed or fetched.
+func isRevisionField(key string) bool {
+	return key == "sourceContents" || key == "serviceAccount" || key == "userEnvVars"
+}
+
+// revisionView combines an old revision's revision-scoped fields with the
+// current workflow's workflow-wide fields, as real Cloud Workflows does.
+func revisionView(current, old *wdriver.Resource) wdriver.Resource {
+	out := old.Clone()
+	out.UpdateTime = current.UpdateTime
+	out.Fields = make(map[string]json.RawMessage, len(current.Fields)+len(old.Fields))
+
+	for k, v := range current.Fields {
+		if isRevisionField(k) {
+			continue
+		}
+
+		out.Fields[k] = append(json.RawMessage(nil), v...)
+	}
+
+	for k, v := range old.Fields {
+		if !isRevisionField(k) {
+			continue
+		}
+
+		out.Fields[k] = append(json.RawMessage(nil), v...)
+	}
+
+	return out
 }
 
 // GetOperation returns an operation of this service by name, or a NotFound
