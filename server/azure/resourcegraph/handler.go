@@ -147,6 +147,14 @@ func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 		page = []row{}
 	}
 
+	if err := checkFacetColumns(rows, req.Facets); err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
+			"Query is invalid. Please refer to the documentation "+
+				"for the Azure Resource Graph service and fix the error before retrying. "+err.Error()))
+
+		return
+	}
+
 	// Facets are counted over the whole matched set, not the page.
 	facets := computeFacets(matched, req.Facets)
 

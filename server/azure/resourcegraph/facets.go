@@ -81,6 +81,33 @@ func facetResult(rows []row, req facetRequest) map[string]any {
 	}
 }
 
+// checkFacetColumns rejects a facet over a column that no row carries and the
+// renderer never emits. Such a facet would count every row under one empty
+// value, a wrong answer where Resource Graph reports an error. rows is the whole
+// set before filtering, so a known column with no matches still answers.
+func checkFacetColumns(rows []row, reqs []facetRequest) error {
+	known := map[string]bool{}
+
+	for _, name := range tableColumns {
+		known[strings.ToLower(name)] = true
+	}
+
+	for _, r := range rows {
+		for k := range r {
+			known[strings.ToLower(k)] = true
+		}
+	}
+
+	for _, req := range reqs {
+		head := strings.Split(req.Expression, ".")[0]
+		if !known[strings.ToLower(head)] {
+			return invalid("facet column '%s' is not a known column", head)
+		}
+	}
+
+	return nil
+}
+
 // Response keys used by facet and table results.
 const (
 	keyTotalRecords = "totalRecords"
@@ -109,15 +136,32 @@ func tableResult(rows []row) map[string]any {
 		}
 	}
 
-	cols := make([]map[string]string, 0, len(tableColumns))
-	names := make([]string, 0, len(tableColumns))
+	names := make([]string, 0, len(present))
+	fixed := map[string]bool{}
 
 	for _, name := range tableColumns {
-		if !present[name] {
-			continue
-		}
+		fixed[name] = true
 
-		names = append(names, name)
+		if present[name] {
+			names = append(names, name)
+		}
+	}
+
+	// A projected alias or a summarized count is not one of the fixed columns.
+	// It follows them, in name order, instead of being dropped.
+	var extra []string
+
+	for name := range present {
+		if !fixed[name] {
+			extra = append(extra, name)
+		}
+	}
+
+	sort.Strings(extra)
+	names = append(names, extra...)
+
+	cols := make([]map[string]string, 0, len(names))
+	for _, name := range names {
 		cols = append(cols, map[string]string{colName: name, "type": "string"})
 	}
 
