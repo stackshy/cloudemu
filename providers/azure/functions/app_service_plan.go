@@ -101,6 +101,19 @@ func (m *Mock) CreateAppServicePlan(_ context.Context, p driver.AppServicePlan) 
 		return nil, cerrors.New(cerrors.InvalidArgument, "app service plan name is required")
 	}
 
+	if len(p.Name) > maxPlanName {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"app service plan name %q is not valid: 1 to 60 characters", p.Name)
+	}
+
+	if p.SKUName != "" && !knownPlanSKU(p.SKUName) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "sku name %q is not valid", p.SKUName)
+	}
+
+	if p.Capacity < 0 || p.Capacity > 100 {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "sku capacity %d is not valid", p.Capacity)
+	}
+
 	if p.ID == "" {
 		p.ID = fmt.Sprintf(
 			"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Web/serverfarms/%s", p.Name)
@@ -258,3 +271,19 @@ func (m *Mock) ListAppServicePlans(_ context.Context, subscription, resourceGrou
 
 	return out, nil
 }
+
+// knownPlanSKU reports whether name is an App Service plan SKU.
+func knownPlanSKU(name string) bool {
+	switch strings.ToUpper(name) {
+	case "F1", "D1", "B1", "B2", "B3", "S1", "S2", "S3",
+		"P1", "P2", "P3", "P1V2", "P2V2", "P3V2",
+		"P0V3", "P1V3", "P2V3", "P3V3", "P1MV3", "P2MV3", "P3MV3", "P4MV3", "P5MV3",
+		"I1", "I2", "I3", "I1V2", "I2V2", "I3V2", "I4V2", "I5V2", "I6V2",
+		"Y1", "EP1", "EP2", "EP3", "WS1", "WS2", "WS3":
+		return true
+	}
+
+	return false
+}
+
+const maxPlanName = 60
