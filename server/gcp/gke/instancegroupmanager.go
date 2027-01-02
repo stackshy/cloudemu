@@ -165,6 +165,7 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 		}
 
 		h.removeNodePoolMIG(ctx, p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
+
 		if err := h.syncNodePoolMIG(ctx, p.project, &pools[i]); err != nil {
 			return err
 		}
