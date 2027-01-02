@@ -994,6 +994,7 @@ func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *cr
 	req.FunctionName = name
 
 	if err := h.requests.CheckNewFunction(r.Context(), &sdrv.LambdaFunction{
+		Name:        name,
 		PackageType: req.PackageType, Runtime: req.Runtime, Handler: req.Handler, Role: req.Role,
 		Environment: envVariables(req.Environment), Architectures: req.Architectures,
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),

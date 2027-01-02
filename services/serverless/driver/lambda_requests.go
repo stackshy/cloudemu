@@ -25,6 +25,7 @@ type LambdaRequests interface {
 // LambdaFunction holds the fields of a Lambda function that have rules of
 // their own.
 type LambdaFunction struct {
+	Name             string
 	PackageType      string
 	Runtime          string
 	Handler          string

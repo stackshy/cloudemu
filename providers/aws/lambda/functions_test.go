@@ -12,6 +12,7 @@ func TestCheckNewFunction(t *testing.T) {
 	m := newTestMock()
 
 	for name, change := range map[string]func(*driver.LambdaFunction){
+		"'functionName'":          func(f *driver.LambdaFunction) { f.Name = "bad name" },
 		"'role'":                  func(f *driver.LambdaFunction) { f.Role = "bad" },
 		"'environment.variables'": func(f *driver.LambdaFunction) { f.Environment = map[string]string{"1": "v"} },
 		"Runtime is required":     func(f *driver.LambdaFunction) { f.Runtime = "" },
@@ -19,7 +20,7 @@ func TestCheckNewFunction(t *testing.T) {
 		"'architectures'":         func(f *driver.LambdaFunction) { f.Architectures = []string{"arm64", "mips"} },
 		"must be >= 512":          func(f *driver.LambdaFunction) { f.EphemeralStorage = &driver.EphemeralStorage{Size: 511} },
 	} {
-		f := driver.LambdaFunction{Runtime: "python3.12", Handler: "i.h", Role: "arn:aws:iam::123456789012:role/r"}
+		f := driver.LambdaFunction{Name: "valid-name", Runtime: "python3.12", Handler: "i.h", Role: "arn:aws:iam::123456789012:role/r"}
 		change(&f)
 
 		if err := m.CheckNewFunction(t.Context(), &f); !cerrors.IsInvalidArgument(err) || !strings.Contains(err.Error(), name) {
@@ -27,8 +28,25 @@ func TestCheckNewFunction(t *testing.T) {
 		}
 	}
 
-	if err := m.CheckNewFunction(t.Context(), &driver.LambdaFunction{PackageType: "Image"}); err != nil {
+	if err := m.CheckNewFunction(t.Context(), &driver.LambdaFunction{Name: "valid-name", PackageType: "Image"}); err != nil {
 		t.Errorf("an image needs no runtime: %v", err)
+	}
+}
+
+func TestCreateFunctionNameValidation(t *testing.T) {
+	m := newTestMock()
+
+	for _, name := range []string{"", "bad name", "bad.name", strings.Repeat("x", 65)} {
+		_, err := m.CreateFunction(t.Context(), driver.FunctionConfig{Name: name, Runtime: "python3.12", Handler: "i.h"})
+		if !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != reasonValidation {
+			t.Errorf("CreateFunction(%q) = %v, want ValidationException", name, err)
+		}
+	}
+
+	if _, err := m.CreateFunction(t.Context(), driver.FunctionConfig{
+		Name: strings.Repeat("x", 64), Runtime: "python3.12", Handler: "i.h",
+	}); err != nil {
+		t.Fatalf("64-character name rejected: %v", err)
 	}
 }
 

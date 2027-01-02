@@ -424,6 +424,10 @@ func New(opts *config.Options) *Mock {
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	if err := checkFunctionName(cfg.Name); err != nil {
+		return nil, err
+	}
+
 	// AWS applies documented create-time defaults when the client omits these:
 	// MemorySize -> 128 MB, Timeout -> 3 s. Terraform/CDK read these back and see
 	// a perpetual diff if the response reports 0.
