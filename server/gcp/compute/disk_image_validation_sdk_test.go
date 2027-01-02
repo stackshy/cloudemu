@@ -177,6 +177,20 @@ func TestGCEDiskSizeRange(t *testing.T) {
 	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances", instanceWithDiskSize("10"))
 }
 
+func TestGCEInsertLocalSSD(t *testing.T) {
+	ts := reviewServer(t)
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances", `{
+		"name":"scratch-vm","machineType":"n2-standard-4","disks":[
+			{"boot":true,"initializeParams":{"diskSizeGb":"10"}},
+			{"type":"SCRATCH","initializeParams":{"diskName":"scratch","diskType":"zones/us-central1-a/diskTypes/local-ssd","diskSizeGb":"750"}}
+		]}`)
+
+	disk := expectCode(t, ts, 200, http.MethodGet, zonesBase+"/disks/scratch", "")
+	if disk["sizeGb"] != "750" || !strings.HasSuffix(fmt.Sprint(disk["type"]), "/local-ssd") {
+		t.Fatalf("want a 750 GB local SSD, got %v", disk)
+	}
+}
+
 func instanceWithDiskSize(size string) string {
 	return `{"name":"sized","machineType":"e2-micro","disks":[{"boot":true,"initializeParams":{"diskSizeGb":"` + size + `"}}]}`
 }

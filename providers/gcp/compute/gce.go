@@ -399,7 +399,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 // checkLaunch checks the machine type and the labels of new instances. A machine
 // type in Compute Engine's form must exist; a portable name is taken as it is.
 func (m *Mock) checkLaunch(ctx context.Context, cfg *driver.InstanceConfig) error {
-	if computeEngineMachineName(cfg.InstanceType) {
+	if computeEngineMachineName(lastSegment(cfg.InstanceType)) {
 		if err := m.CheckMachineTypeGCP(ctx, cfg.Tags[driver.GCPZoneTag], cfg.InstanceType); err != nil {
 			return err
 		}
@@ -993,8 +993,11 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 		volType = diskTypeStandard
 	}
 
-	if err := checkDiskSize("resource.sizeGb", volType, cfg.Size); err != nil {
-		return nil, err
+	// As in checkInitialDiskSize, a local SSD's size depends on the machine.
+	if volType != "local-ssd" {
+		if err := checkDiskSize("resource.sizeGb", volType, cfg.Size); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {

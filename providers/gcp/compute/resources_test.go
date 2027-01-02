@@ -46,6 +46,10 @@ func TestGoAPIRefusesBadValues(t *testing.T) {
 			_, err := m.RunInstances(ctx, driver.InstanceConfig{InstanceType: "n2-custom-3-1024"}, 1)
 			return err
 		},
+		"machine type path": func(m *Mock) error {
+			_, err := m.RunInstances(ctx, driver.InstanceConfig{InstanceType: "zones/us-central1-a/machineTypes/n2-custom-3-1024"}, 1)
+			return err
+		},
 		"disk size 0": func(m *Mock) error {
 			_, err := m.CreateVolume(ctx, driver.VolumeConfig{})
 			return err
