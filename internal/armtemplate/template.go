@@ -324,7 +324,7 @@ func (s *Session) Outputs() (map[string]Output, error) {
 			}
 		}
 
-		v, err := s.c.evalValue(def["value"])
+		v, err := s.outputValue(name, def)
 		if err != nil {
 			return nil, err
 		}
@@ -334,4 +334,22 @@ func (s *Session) Outputs() (map[string]Output, error) {
 	}
 
 	return out, nil
+}
+
+// outputValue evaluates the value of the output name. An output with a copy
+// loop is an array with one item for each iteration.
+func (s *Session) outputValue(name string, def map[string]any) (any, error) {
+	raw, isCopy := def[keyCopy]
+	if !isCopy {
+		return s.c.evalValue(def["value"])
+	}
+
+	loop, _ := raw.(map[string]any)
+
+	input, hasInput := loop["input"]
+	if !hasInput {
+		return nil, invalid("The template output '" + name + "' must have a copy object with a count and an input.")
+	}
+
+	return s.c.evalCopy("", loop["count"], input)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -909,5 +910,88 @@ func TestDeployProvidersFunction(t *testing.T) {
       "outputs": {"x": {"type": "string", "value": "[providers('Microsoft.Nope','things').apiVersions[0]]"}}
     }`, nil)); err == nil {
 		t.Error("providers() for an unknown namespace should fail the deployment")
+	}
+}
+
+const copyAndSecureOutputsTemplate = `{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {"password": {"type": "securestring"}},
+  "resources": [],
+  "outputs": {
+    "names": {"type": "array", "copy": {"count": 2, "input": "[concat('sa', copyIndex())]"}},
+    "password": {"type": "securestring", "value": "[parameters('password')]"},
+    "login": {"type": "secureObject", "value": {"user": "u", "password": "[parameters('password')]"}},
+    "nothing": {"type": "string", "value": "[null()]"}
+  }
+}`
+
+// TestCopyAndSecureOutputs: an output with a copy loop is an array, and a secure
+// output is returned with its type only.
+func TestCopyAndSecureOutputs(t *testing.T) {
+	e := newEnv(t)
+
+	res, err := e.deploy(t, "outputs", incremental(copyAndSecureOutputsTemplate, map[string]any{"password": "topsecret"}))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	got, err := e.deps.Get(e.ctx, testRG, "outputs", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := e.deps.NewListByResourceGroupPager(testRG, nil).NextPage(e.ctx)
+	if err != nil || len(page.Value) != 1 {
+		t.Fatalf("list = %+v, %v, want one deployment", page.Value, err)
+	}
+
+	want := map[string]any{
+		"names":    map[string]any{"type": "Array", "value": []any{"sa0", "sa1"}},
+		"password": map[string]any{"type": "SecureString"},
+		"login":    map[string]any{"type": "SecureObject"},
+		"nothing":  map[string]any{"type": "String", "value": nil},
+	}
+
+	for from, outputs := range map[string]any{
+		"put": res.Properties.Outputs, "get": got.Properties.Outputs, "list": page.Value[0].Properties.Outputs,
+	} {
+		if !reflect.DeepEqual(outputs, want) {
+			t.Errorf("%s: outputs = %v, want %v", from, outputs, want)
+		}
+	}
+}
+
+// TestParentCannotReadASecureOutput: reference() of a nested deployment returns
+// its outputs as a GET does, so a secure one has no value to read.
+func TestParentCannotReadASecureOutput(t *testing.T) {
+	e := newEnv(t)
+
+	parent := func(output string) string {
+		return `{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "resources": [{"type": "Microsoft.Resources/deployments", "apiVersion": "2022-09-01", "name": "child", "properties": {
+    "mode": "Incremental", "expressionEvaluationOptions": {"scope": "inner"}, "template": {
+      "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+      "contentVersion": "1.0.0.0",
+      "resources": [],
+      "outputs": {"plain": {"type": "string", "value": "v"}, "secret": {"type": "securestring", "value": "topsecret"}}}}}],
+  "outputs": {"o": {"type": "string", "value": "[reference('child').outputs.` + output + `.value]"}}
+}`
+	}
+
+	res, err := e.deploy(t, "plain", incremental(parent("plain"), nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	if o := res.Properties.Outputs; !reflect.DeepEqual(o, map[string]any{"o": map[string]any{"type": "String", "value": "v"}}) {
+		t.Errorf("outputs = %v, want the child's plain output", o)
+	}
+
+	_, err = e.deploy(t, "secret", incremental(parent("secret"), nil))
+	if err == nil || !strings.Contains(err.Error(), "DeploymentOutputEvaluationFailed") || strings.Contains(err.Error(), "topsecret") {
+		t.Errorf("deploy = %v, want DeploymentOutputEvaluationFailed without the value", err)
 	}
 }

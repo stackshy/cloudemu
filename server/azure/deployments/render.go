@@ -48,9 +48,10 @@ type paramBody struct {
 	Value *any   `json:"value,omitempty"`
 }
 
+// outputBody is one template output. A secure output has no value.
 type outputBody struct {
 	Type  string `json:"type"`
-	Value any    `json:"value"`
+	Value *any   `json:"value,omitempty"`
 }
 
 type idBody struct {
@@ -141,14 +142,8 @@ func render(d *driver.Deployment) resourceBody {
 		CorrelationID:     d.CorrelationID,
 		Providers:         renderProviders(d.Operations),
 		Dependencies:      renderDependencies(d.Dependencies),
+		Outputs:           renderOutputs(d.Outputs),
 		OutputResources:   renderIDs(d.OutputResources),
-	}
-
-	if len(d.Outputs) > 0 {
-		props.Outputs = make(map[string]outputBody, len(d.Outputs))
-		for name, o := range d.Outputs {
-			props.Outputs[name] = outputBody{Type: o.Type, Value: o.Value}
-		}
 	}
 
 	if d.ErrorCode != "" {
@@ -184,6 +179,25 @@ func renderParameters(params map[string]driver.Parameter) map[string]paramBody {
 
 		if !p.Secure {
 			v := p.Value
+			b.Value = &v
+		}
+
+		out[name] = b
+	}
+
+	return out
+}
+
+// renderOutputs reports each template output. As for a parameter, a secure
+// value is never echoed.
+func renderOutputs(outputs map[string]driver.Output) map[string]outputBody {
+	out := make(map[string]outputBody, len(outputs))
+
+	for name, o := range outputs {
+		b := outputBody{Type: o.Type}
+
+		if !o.Secure() {
+			v := o.Value
 			b.Value = &v
 		}
 

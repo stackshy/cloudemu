@@ -1,6 +1,7 @@
 package armtemplate
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -458,8 +459,10 @@ func (c *Context) copyCount(raw any) (int, error) {
 		return 0, err
 	}
 
+	f, isFloat := v.(float64)
 	n, err := toInt("copy", v)
-	if err != nil {
+
+	if err != nil || (isFloat && f != math.Trunc(f)) { // toInt drops a fraction
 		return 0, invalid("the copy count must be an integer")
 	}
 
