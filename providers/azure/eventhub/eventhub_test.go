@@ -109,7 +109,7 @@ func TestNamespaceLifecycle(t *testing.T) {
 	ns, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{
 		Location: "East US", Tags: map[string]string{"a": "b"}, SKU: &driver.SKU{Name: "Premium"},
 		Settings: driver.NamespaceSettings{
-			IsAutoInflateEnabled: ptr(true), MaximumThroughputUnits: ptr[int32](8), ZoneRedundant: ptr(true), DisableLocalAuth: ptr(true),
+			IsAutoInflateEnabled: ptr(false), MaximumThroughputUnits: ptr[int32](0), ZoneRedundant: ptr(true), DisableLocalAuth: ptr(true),
 		},
 	})
 	requireNoError(t, err)
@@ -117,7 +117,7 @@ func TestNamespaceLifecycle(t *testing.T) {
 	want.Tags = map[string]string{"a": "b"}
 	want.SKU = driver.SKU{Name: "Premium", Tier: "Premium", Capacity: ptr[int32](1)}
 	want.Settings = driver.NamespaceSettings{
-		IsAutoInflateEnabled: ptr(true), MaximumThroughputUnits: ptr[int32](8), KafkaEnabled: ptr(false),
+		IsAutoInflateEnabled: ptr(false), MaximumThroughputUnits: ptr[int32](0), KafkaEnabled: ptr(false),
 		ZoneRedundant: ptr(true), DisableLocalAuth: ptr(true),
 	}
 	assertEqual(t, "namespace after a full update", ns, want)
@@ -316,13 +316,13 @@ func TestConsumerGroupLifecycle(t *testing.T) {
 	requireNoError(t, err)
 	clk.Advance(time.Second)
 
-	got, err := m.CreateOrUpdateConsumerGroup(ctx, hub, "workers", "b")
+	got, err := m.CreateOrUpdateConsumerGroup(ctx, hub, "WORKERS", "b")
 	requireNoError(t, err)
 
 	want := &driver.ConsumerGroup{Name: "workers", UserMetadata: "b", CreatedAt: start, UpdatedAt: start.Add(time.Second)}
 	assertEqual(t, "consumer group", got, want)
 
-	got, err = m.GetConsumerGroup(ctx, hub, "workers")
+	got, err = m.GetConsumerGroup(ctx, hub, "Workers")
 	requireNoError(t, err)
 	assertEqual(t, "consumer group read back", got, want)
 
@@ -337,7 +337,7 @@ func TestConsumerGroupLifecycle(t *testing.T) {
 	assertCode(t, "delete $Default", err, cerrors.InvalidArgument)
 
 	for _, want := range []bool{true, false} {
-		existed, err := m.DeleteConsumerGroup(ctx, hub, "workers")
+		existed, err := m.DeleteConsumerGroup(ctx, hub, "Workers")
 		requireNoError(t, err)
 		assertEqual(t, "existed", existed, want)
 	}
@@ -548,4 +548,120 @@ func TestConcurrentCreates(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "creates that report a new namespace", created, 1)
 	assertEqual(t, "event hubs", len(hubs), n)
+}
+
+func TestBasicHubAndConsumerGroupLimits(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	_, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{SKU: &driver.SKU{Name: "Basic"}})
+	requireNoError(t, err)
+
+	_, err = m.CreateOrUpdateEventHub(ctx, nsRef, hub.Name, driver.HubInput{})
+	requireNoError(t, err)
+
+	for i := 1; i < 10; i++ {
+		_, err = m.CreateOrUpdateEventHub(ctx, nsRef, "h"+strconv.Itoa(i), driver.HubInput{})
+		requireNoError(t, err)
+	}
+
+	_, err = m.CreateOrUpdateEventHub(ctx, nsRef, "extra", driver.HubInput{})
+	assertCode(t, "eleventh hub", err, cerrors.InvalidArgument)
+
+	// At the limit, replacing an existing resource still works.
+	updated, err := m.CreateOrUpdateEventHub(ctx, nsRef, "H1", driver.HubInput{PartitionCount: ptr[int64](2)})
+	requireNoError(t, err)
+	assertEqual(t, "original hub name", updated.Name, "h1")
+
+	read, err := m.GetEventHub(ctx, nsRef, "H1")
+	requireNoError(t, err)
+	assertEqual(t, "updated partitions", read.PartitionCount, int64(2))
+
+	_, err = m.CreateOrUpdateEventHub(ctx, nsRef, hub.Name, driver.HubInput{})
+	requireNoError(t, err)
+	_, err = m.CreateOrUpdateConsumerGroup(ctx, hub, defaultConsumerGroup, "updated")
+	requireNoError(t, err)
+	_, err = m.CreateOrUpdateConsumerGroup(ctx, hub, "extra", "")
+	assertCode(t, "second consumer group", err, cerrors.InvalidArgument)
+
+	groups, err := m.ListConsumerGroups(ctx, hub)
+	requireNoError(t, err)
+	assertEqual(t, "consumer groups", len(groups), 1)
+
+	hubs, err := m.ListEventHubs(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "hubs", len(hubs), 10)
+}
+
+func TestNamespaceAutoInflateLimits(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	basic := &driver.SKU{Name: "Basic"}
+	settings := driver.NamespaceSettings{IsAutoInflateEnabled: ptr(true), MaximumThroughputUnits: ptr[int32](40)}
+
+	before, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{Settings: settings})
+	requireNoError(t, err)
+
+	// Changing only the tier must take the stored auto-inflate setting into account.
+	_, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{Tags: map[string]string{"update": "rejected"}, SKU: basic})
+	assertCode(t, "tier change", err, cerrors.InvalidArgument)
+
+	_, _, err = m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{SKU: basic, Settings: settings})
+	assertCode(t, "Basic auto-inflate", err, cerrors.InvalidArgument)
+
+	for _, units := range []int32{-1, 41} {
+		in := driver.NamespaceInput{Settings: driver.NamespaceSettings{MaximumThroughputUnits: ptr(units)}}
+		_, _, err = m.CreateOrUpdateNamespace(ctx, nsRef, in)
+		assertCode(t, "PUT outside throughput range", err, cerrors.InvalidArgument)
+		_, err = m.UpdateNamespace(ctx, nsRef, in)
+		assertCode(t, "PATCH outside throughput range", err, cerrors.InvalidArgument)
+	}
+
+	after, err := m.GetNamespace(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "namespace after rejected writes", after, before)
+
+	_, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{
+		SKU: basic, Settings: driver.NamespaceSettings{IsAutoInflateEnabled: ptr(false), MaximumThroughputUnits: ptr[int32](0)},
+	})
+	requireNoError(t, err)
+
+	_, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{Settings: driver.NamespaceSettings{IsAutoInflateEnabled: ptr(true)}})
+	assertCode(t, "enable auto-inflate on Basic", err, cerrors.InvalidArgument)
+}
+
+func TestBasicTierRejectsDowngradeWithExistingLimits(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	_, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{})
+	requireNoError(t, err)
+
+	for i := 0; i < maxHubsBasic+1; i++ {
+		_, err = m.CreateOrUpdateEventHub(ctx, nsRef, "h"+strconv.Itoa(i), driver.HubInput{})
+		requireNoError(t, err)
+	}
+
+	_, _, err = m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{SKU: &driver.SKU{Name: "Basic"}})
+	assertCode(t, "downgrade with too many hubs", err, cerrors.InvalidArgument)
+
+	ns, err := m.GetNamespace(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "tier after rejected downgrade", ns.SKU.Tier, "Standard")
+}
+
+func TestConsumerGroupUpdateIgnoresCase(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	_, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{SKU: &driver.SKU{Name: "Basic"}})
+	requireNoError(t, err)
+	_, err = m.CreateOrUpdateEventHub(ctx, nsRef, hub.Name, driver.HubInput{})
+	requireNoError(t, err)
+
+	got, err := m.CreateOrUpdateConsumerGroup(ctx, hub, "$default", "updated")
+	requireNoError(t, err)
+	assertEqual(t, "updated default name", got.Name, "$Default")
+	assertEqual(t, "default metadata", got.UserMetadata, "updated")
+
+	groups, err := m.ListConsumerGroups(ctx, hub)
+	requireNoError(t, err)
+	assertEqual(t, "case-insensitive group count", len(groups), 1)
 }

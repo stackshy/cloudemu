@@ -33,6 +33,7 @@ const (
 	minPartitionCount      = 1
 	maxPartitionCount      = 32
 	minRetentionDays       = 1
+	maxHubsBasic           = 10
 	maxRetentionDaysBasic  = 1
 	maxRetentionDaysStdSKU = 7
 	// maxAllocablePartitions is the most partitions any tier allows, that of a
@@ -65,6 +66,19 @@ type hubData struct {
 	Rules          map[string]ruleData             `json:"rules"`
 }
 
+// storedName keeps the spelling of an existing resource, including in restored snapshots.
+func storedName[T any](entries map[string]T, name string) string {
+	if _, ok := entries[name]; !ok {
+		for key := range entries {
+			if equal(key, name) {
+				return key
+			}
+		}
+	}
+
+	return name
+}
+
 // CreateOrUpdateEventHub creates or replaces an event hub.
 func (m *Mock) CreateOrUpdateEventHub(
 	_ context.Context, ref driver.NamespaceRef, name string, in driver.HubInput,
@@ -78,8 +92,12 @@ func (m *Mock) CreateOrUpdateEventHub(
 			return err
 		}
 
-		hub, ok := ns.Hubs[name]
+		hub, ok := ns.Hubs[storedName(ns.Hubs, name)]
 		if !ok {
+			if equal(ns.Namespace.SKU.Tier, "Basic") && len(ns.Hubs) >= maxHubsBasic {
+				return cerrors.New(cerrors.InvalidArgument, "A Basic namespace supports at most 10 event hubs.")
+			}
+
 			hub = &hubData{
 				Hub: driver.Hub{Name: name, Status: statusActive, CreatedAt: now},
 				ConsumerGroups: map[string]driver.ConsumerGroup{
@@ -112,7 +130,7 @@ func (m *Mock) GetEventHub(_ context.Context, ref driver.NamespaceRef, name stri
 		return nil, err
 	}
 
-	hub, ok := ns.Hubs[name]
+	hub, ok := ns.Hubs[storedName(ns.Hubs, name)]
 	if !ok {
 		return nil, hubNotFound(name)
 	}
@@ -130,8 +148,9 @@ func (m *Mock) DeleteEventHub(ctx context.Context, ref driver.NamespaceRef, name
 	existed := false
 
 	err = m.mutateNamespace(ref, func(ns *namespaceData) error {
-		_, existed = ns.Hubs[name]
-		delete(ns.Hubs, name)
+		key := storedName(ns.Hubs, name)
+		_, existed = ns.Hubs[key]
+		delete(ns.Hubs, key)
 
 		return nil
 	})
@@ -162,7 +181,7 @@ func (m *Mock) hub(ref driver.HubRef) (*hubData, error) {
 		return nil, hubNotFound(ref.Name)
 	}
 
-	hub, ok := ns.Hubs[ref.Name]
+	hub, ok := ns.Hubs[storedName(ns.Hubs, ref.Name)]
 	if !ok {
 		return nil, hubNotFound(ref.Name)
 	}
@@ -171,18 +190,18 @@ func (m *Mock) hub(ref driver.HubRef) (*hubData, error) {
 }
 
 // mutateHub edits an event hub atomically; the edit is dropped when fn fails.
-func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData) error) error {
+func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData, string) error) error {
 	found := false
 
 	err := m.mutateNamespace(ref.Namespace, func(ns *namespaceData) error {
-		hub, ok := ns.Hubs[ref.Name]
+		hub, ok := ns.Hubs[storedName(ns.Hubs, ref.Name)]
 		if !ok {
 			return nil
 		}
 
 		found = true
 
-		return fn(hub)
+		return fn(hub, ns.Namespace.SKU.Tier)
 	})
 
 	if !found {

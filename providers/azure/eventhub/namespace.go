@@ -16,6 +16,8 @@ const (
 	defaultLocation = "eastus"
 	defaultSKU      = "Standard"
 	defaultCapacity = 1
+	// https://learn.microsoft.com/azure/event-hubs/event-hubs-quotas
+	maxThroughputUnits = 40
 	// hostSuffix is the DNS suffix of a namespace's AMQP and Kafka endpoint.
 	hostSuffix = ".servicebus.windows.net"
 )
@@ -45,6 +47,10 @@ func (d *namespaceData) in(ref driver.NamespaceRef) bool {
 func (m *Mock) CreateOrUpdateNamespace(
 	_ context.Context, ref driver.NamespaceRef, in driver.NamespaceInput,
 ) (*driver.Namespace, bool, error) {
+	if err := validateAutoInflate(skuOf(in.SKU).Tier, in.Settings); err != nil {
+		return nil, false, err
+	}
+
 	key := namespaceKey(ref.Name)
 	now := m.opts.Clock.Now().UTC()
 
@@ -57,6 +63,10 @@ func (m *Mock) CreateOrUpdateNamespace(
 		}
 
 		if err := checkLocationChange((*d).Namespace.Location, in.Location); err != nil {
+			return err
+		}
+
+		if err := validateTierLimits(skuOf(in.SKU).Tier, (*d).Hubs); err != nil {
 			return err
 		}
 
@@ -153,6 +163,36 @@ func skuOf(in *driver.SKU) driver.SKU {
 	return out
 }
 
+func validateAutoInflate(tier string, settings driver.NamespaceSettings) error {
+	if enabled := settings.IsAutoInflateEnabled; enabled != nil && *enabled && !equal(tier, defaultSKU) {
+		return cerrors.New(cerrors.InvalidArgument, "Auto-inflate is supported only on the Standard tier.")
+	}
+
+	if units := settings.MaximumThroughputUnits; units != nil && (*units < 0 || *units > maxThroughputUnits) {
+		return cerrors.Newf(cerrors.InvalidArgument, "maximumThroughputUnits must be between 0 and %d.", maxThroughputUnits)
+	}
+
+	return nil
+}
+
+func validateTierLimits(tier string, hubs map[string]*hubData) error {
+	if !equal(tier, "Basic") {
+		return nil
+	}
+
+	if len(hubs) > maxHubsBasic {
+		return cerrors.New(cerrors.InvalidArgument, "A Basic namespace supports at most 10 event hubs.")
+	}
+
+	for _, hub := range hubs {
+		if len(hub.ConsumerGroups) > 1 {
+			return cerrors.New(cerrors.InvalidArgument, "A Basic event hub supports only one consumer group.")
+		}
+	}
+
+	return nil
+}
+
 // UpdateNamespace changes only the fields the input sets.
 func (m *Mock) UpdateNamespace(
 	_ context.Context, ref driver.NamespaceRef, in driver.NamespaceInput,
@@ -160,7 +200,8 @@ func (m *Mock) UpdateNamespace(
 	var out driver.Namespace
 
 	err := m.mutateNamespace(ref, func(d *namespaceData) error {
-		ns := &d.Namespace
+		// Validate the merged tier and settings before committing any part of the patch.
+		ns := d.Namespace
 
 		if err := checkLocationChange(ns.Location, in.Location); err != nil {
 			return err
@@ -176,7 +217,16 @@ func (m *Mock) UpdateNamespace(
 
 		mergeSettings(&ns.Settings, in.Settings.Clone())
 
+		if err := validateAutoInflate(ns.SKU.Tier, ns.Settings); err != nil {
+			return err
+		}
+
+		if err := validateTierLimits(ns.SKU.Tier, d.Hubs); err != nil {
+			return err
+		}
+
 		ns.UpdatedAt = m.opts.Clock.Now().UTC()
+		d.Namespace = ns
 		out = ns.Clone()
 
 		return nil
