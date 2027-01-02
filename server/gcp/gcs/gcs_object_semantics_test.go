@@ -2,11 +2,14 @@ package gcs_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5" //nolint:gosec // verifying the GCS md5Hash content digest, not a security primitive
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
@@ -471,5 +474,147 @@ func TestGCSObjectStorageClass(t *testing.T) {
 
 	if a.StorageClass != "NEARLINE" {
 		t.Errorf("StorageClass = %q, want NEARLINE (bucket default)", a.StorageClass)
+	}
+}
+
+// TestObjectStorageClassValidation checks that every write that names a storage
+// class rejects one GCS does not have, without storing an object.
+func TestObjectStorageClassValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("classes")
+	g.upload("classes", "src", "data")
+
+	const objects = "/storage/v1/b/classes/o/"
+
+	insert := func(class string) error {
+		w := g.client.Bucket("classes").Object("dst").NewWriter(context.Background())
+		w.StorageClass = class
+
+		if _, err := w.Write([]byte("data")); err != nil {
+			return err
+		}
+
+		return w.Close()
+	}
+
+	var apiErr *googleapi.Error
+	if err := insert("NOT_A_CLASS"); !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest {
+		t.Errorf("insert: got %v, want 400", err)
+	} else if apiErr.Message != "Invalid storage class: 'NOT_A_CLASS'" {
+		t.Errorf("insert message: %q", apiErr.Message)
+	}
+
+	for name, req := range map[string][2]string{
+		"rewrite":         {objects + "src/rewriteTo/b/classes/o/dst", `{"storageClass":"NOT_A_CLASS"}`},
+		"chunked rewrite": {objects + "src/rewriteTo/b/classes/o/dst?maxBytesRewrittenPerCall=1048576", `{"storageClass":"NOT_A_CLASS"}`},
+		"copy":            {objects + "src/copyTo/b/classes/o/dst", `{"storageClass":"NOT_A_CLASS"}`},
+		"compose": {
+			objects + "dst/compose", `{"sourceObjects":[{"name":"src"}],"destination":{"storageClass":"NOT_A_CLASS"}}`,
+		},
+	} {
+		if status, _, body := g.do(http.MethodPost, req[0], req[1]); status != http.StatusBadRequest {
+			t.Errorf("%s: got %d %s, want 400", name, status, body)
+		}
+	}
+
+	if status, _, _ := g.do(http.MethodGet, objects+"dst", ""); status != http.StatusNotFound {
+		t.Errorf("a rejected write stored the object: %d", status)
+	}
+
+	for _, class := range []string{
+		"", "STANDARD", "NEARLINE", "COLDLINE", "ARCHIVE", "RAPID", "MULTI_REGIONAL", "REGIONAL", "DURABLE_REDUCED_AVAILABILITY",
+	} {
+		if err := insert(class); err != nil {
+			t.Errorf("insert with class %q: %v", class, err)
+		}
+	}
+}
+
+// TestObjectNameValidation checks that every write that creates an object
+// rejects a name GCS does not allow, without storing an object.
+func TestObjectNameValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("names")
+	g.upload("names", "src", "data")
+
+	const (
+		objects = "/storage/v1/b/names/o/"
+		uploads = "/upload/storage/v1/b/names/o?uploadType=media&name="
+	)
+
+	for name, escaped := range map[string]string{
+		"empty":           "",
+		"dot":             "%2E",
+		"dot dot":         "%2E%2E",
+		"line feed":       "a%0Ab",
+		"carriage return": "a%0Db",
+		"invalid UTF-8":   "a%FF",
+		"acme challenge":  ".well-known%2Facme-challenge%2Ftoken",
+		"1025 bytes":      strings.Repeat("a", 1025),
+	} {
+		for op, req := range map[string][2]string{
+			"copy":            {objects + "src/copyTo/b/names/o/" + escaped, ""},
+			"rewrite":         {objects + "src/rewriteTo/b/names/o/" + escaped, ""},
+			"chunked rewrite": {objects + "src/rewriteTo/b/names/o/" + escaped + "?maxBytesRewrittenPerCall=1048576", ""},
+			"compose":         {objects + escaped + "/compose", `{"sourceObjects":[{"name":"src"}]}`},
+			"insert":          {uploads + escaped, "data"},
+		} {
+			status, _, body := g.do(http.MethodPost, req[0], req[1])
+			if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalid"`) {
+				t.Errorf("%s with %s name: got %d %s, want 400 invalid", op, name, status, body)
+			}
+		}
+	}
+
+	if _, _, body := g.do(http.MethodGet, "/storage/v1/b/names/o", ""); strings.Count(body, `"kind":"storage#object"`) != 1 {
+		t.Errorf("a rejected write stored an object: %s", body)
+	}
+
+	for _, escaped := range []string{"...", ".hidden", "a%2F..%2Fb", "dir%2F", "%C3%A9", ".well-known%2Fother", strings.Repeat("a", 1024)} {
+		if status, _, body := g.do(http.MethodPost, objects+"src/copyTo/b/names/o/"+escaped, ""); status != http.StatusOK {
+			t.Errorf("copy to %q: %d %s", escaped, status, body)
+		}
+	}
+}
+
+// TestGCSObjectLinksAreEncodedAndUsable reads an object through the links its
+// resource carries, for names with characters a URL gives another meaning.
+func TestGCSObjectLinksAreEncodedAndUsable(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("link-bucket")
+
+	names := map[string]string{
+		"plain.txt":          "plain.txt",
+		"sub dir/file#1.txt": "sub%20dir%2Ffile%231.txt",
+		"foo??bar":           "foo%3F%3Fbar",
+		"100%+a&b=c@d.txt":   "100%25%2Ba%26b%3Dc%40d.txt",
+		"héllo.txt":          "h%C3%A9llo.txt",
+	}
+
+	for name, encoded := range names {
+		writeGCSObject(t, t.Context(), g.client.Bucket("link-bucket"), name, []byte("data of "+name))
+
+		status, _, body := g.do(http.MethodGet, "/storage/v1/b/link-bucket/o/"+encoded, "")
+		if status != http.StatusOK {
+			t.Fatalf("get %q: %d %s", name, status, body)
+		}
+
+		var res struct{ Generation, SelfLink, MediaLink string }
+		if err := json.Unmarshal([]byte(body), &res); err != nil {
+			t.Fatal(err)
+		}
+
+		if want := g.url + "/storage/v1/b/link-bucket/o/" + encoded; res.SelfLink != want {
+			t.Errorf("selfLink = %q, want %q", res.SelfLink, want)
+		}
+
+		want := g.url + "/download/storage/v1/b/link-bucket/o/" + encoded + "?generation=" + res.Generation + "&alt=media"
+		if res.MediaLink != want {
+			t.Errorf("mediaLink = %q, want %q", res.MediaLink, want)
+		}
+
+		if status, _, data := g.do(http.MethodGet, strings.TrimPrefix(res.MediaLink, g.url), ""); data != "data of "+name {
+			t.Errorf("reading the mediaLink of %q: %d %q", name, status, data)
+		}
 	}
 }

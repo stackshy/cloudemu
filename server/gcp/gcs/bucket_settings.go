@@ -17,7 +17,7 @@ const (
 	etagMetagenerationTag = 0x08
 )
 
-// verbatimSettings are the bucket fields stored and returned as sent.
+// verbatimSettings are the bucket fields stored and returned as raw JSON.
 func verbatimSettings(res *bucketResource) map[string]*json.RawMessage {
 	return map[string]*json.RawMessage{
 		"website":    &res.Website,
@@ -74,12 +74,18 @@ func (h *Handler) withBucketSettings(ctx context.Context, name string, res *buck
 func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) error {
 	ctx := r.Context()
 
+	if err := h.applyCreateAttrs(ctx, body); err != nil {
+		return err
+	}
+
 	if err := h.applyIAMConfig(ctx, body.Name, body.IamConfiguration); err != nil {
 		return err
 	}
 
-	if err := h.applyRetention(ctx, body.Name, body.RetentionPolicy); err != nil {
-		return err
+	if h.retention != nil {
+		if err := h.applyRetention(ctx, body.Name, body.RetentionPolicy, h.retention.SetInitialRetentionPolicyGCS); err != nil {
+			return err
+		}
 	}
 
 	if queryBool(r.URL.Query(), "enableObjectRetention") && h.settings != nil {
@@ -98,6 +104,21 @@ func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) err
 	}
 
 	return h.applyBucketACLs(r, body.Name, body)
+}
+
+// applyCreateAttrs sets the location, storage class and labels of a new bucket.
+func (h *Handler) applyCreateAttrs(ctx context.Context, body *bucketResource) error {
+	if h.ext != nil {
+		if err := h.ext.SetBucketAttrsGCS(ctx, body.Name, body.Location, body.StorageClass); err != nil {
+			return err
+		}
+	}
+
+	if len(body.Labels) == 0 {
+		return nil
+	}
+
+	return h.bucket.PutBucketTagging(ctx, body.Name, body.Labels)
 }
 
 // applyBucketSettings applies softDeletePolicy, defaultEventBasedHold and the
@@ -139,9 +160,11 @@ func (h *Handler) applyVerbatimSettings(
 	for key := range verbatimSettings(body) {
 		if v, ok := sent[key]; ok {
 			patch[key] = v
-		} else if replace {
-			patch[key] = json.RawMessage("null")
 		}
+	}
+
+	if replace {
+		return h.settings.ReplaceBucketExtrasGCS(ctx, name, patch)
 	}
 
 	return h.settings.SetBucketExtrasGCS(ctx, name, patch)
@@ -182,10 +205,6 @@ func applyExplicitNulls(method string, raw []byte, body *bucketResource) {
 
 	if isNull("versioning") {
 		body.Versioning = &bucketVersioning{}
-	}
-
-	if isNull("lifecycle") {
-		body.Lifecycle = &bucketLifecycle{}
 	}
 
 	if isNull("cors") {

@@ -3,6 +3,8 @@ package gcs
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -15,17 +17,29 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
-// lifecycleRawStore mirrors the server-side capability the GCS wire handler
-// type-asserts for; declaring it here gives a compile-time guarantee the Mock
-// keeps the exact signatures the handler needs.
-var _ interface {
-	SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) error
-	GetLifecycleGCS(ctx context.Context, bucket string) ([]byte, bool, error)
-} = (*Mock)(nil)
+var _ driver.GCSLifecycle = (*Mock)(nil)
 
 const (
-	actionDelete   = "Delete"
-	actionSetClass = "SetStorageClass"
+	actionDelete         = "Delete"
+	actionSetClass       = "SetStorageClass"
+	actionAbortMultipart = "AbortIncompleteMultipartUpload"
+
+	conditionAge                     = "age"
+	conditionMatchesPrefix           = "matchesPrefix"
+	conditionMatchesSuffix           = "matchesSuffix"
+	conditionCreatedBefore           = "createdBefore"
+	conditionCustomTimeBefore        = "customTimeBefore"
+	conditionDaysSinceCustomTime     = "daysSinceCustomTime"
+	conditionDaysSinceNoncurrentTime = "daysSinceNoncurrentTime"
+	conditionNoncurrentTimeBefore    = "noncurrentTimeBefore"
+	conditionNumNewerVersions        = "numNewerVersions"
+	conditionSizeAboveBytes          = "sizeAboveBytes"
+	conditionSizeBelowBytes          = "sizeBelowBytes"
+
+	// maxLifecycleSizeBytes is the largest sizeAboveBytes and sizeBelowBytes, 5 TiB.
+	maxLifecycleSizeBytes = 5 << 40
+	// maxLifecyclePrefixes is the most prefixes and suffixes of all rules together.
+	maxLifecyclePrefixes = 1000
 )
 
 // gcsLifecycleDoc mirrors the GCS JSON lifecycle object ({"rule":[...]}) so the
@@ -57,13 +71,281 @@ type gcsLifecycleCondition struct {
 	NumNewerVersions        *int     `json:"numNewerVersions,omitempty"`
 	MatchesPrefix           []string `json:"matchesPrefix,omitempty"`
 	MatchesSuffix           []string `json:"matchesSuffix,omitempty"`
+
+	SizeAboveBytes *jsonInt64 `json:"sizeAboveBytes,omitempty"`
+	SizeBelowBytes *jsonInt64 `json:"sizeBelowBytes,omitempty"`
 }
 
-// SetLifecycleGCS stores the bucket's lifecycle configuration verbatim (doc is
+// jsonInt64 is an int64 of the JSON API: written as a string, read from a string
+// or a number.
+type jsonInt64 int64
+
+// MarshalJSON writes n as a JSON string.
+func (n jsonInt64) MarshalJSON() ([]byte, error) {
+	return json.Marshal(strconv.FormatInt(int64(n), 10))
+}
+
+// UnmarshalJSON reads n from a JSON string or number.
+func (n *jsonInt64) UnmarshalJSON(raw []byte) error {
+	var num json.Number
+	if err := json.Unmarshal(raw, &num); err != nil {
+		return err
+	}
+
+	v, err := num.Int64()
+	if err != nil {
+		return err
+	}
+
+	*n = jsonInt64(v)
+
+	return nil
+}
+
+// lifecycleConditionField names a condition and tells whether a rule sets it.
+type lifecycleConditionField struct {
+	name string
+	set  bool
+}
+
+// fields lists every condition GCS has.
+func (c *gcsLifecycleCondition) fields() []lifecycleConditionField {
+	return []lifecycleConditionField{
+		{conditionAge, c.Age != nil},
+		{conditionCreatedBefore, c.CreatedBefore != ""},
+		{conditionCustomTimeBefore, c.CustomTimeBefore != ""},
+		{conditionDaysSinceCustomTime, c.DaysSinceCustomTime != nil},
+		{conditionDaysSinceNoncurrentTime, c.DaysSinceNoncurrentTime != nil},
+		{"isLive", c.IsLive != nil},
+		{conditionMatchesPrefix, len(c.MatchesPrefix) > 0},
+		{"matchesStorageClass", len(c.MatchesStorageClass) > 0},
+		{conditionMatchesSuffix, len(c.MatchesSuffix) > 0},
+		{conditionNoncurrentTimeBefore, c.NoncurrentTimeBefore != ""},
+		{conditionNumNewerVersions, c.NumNewerVersions != nil},
+		{conditionSizeAboveBytes, c.SizeAboveBytes != nil},
+		{conditionSizeBelowBytes, c.SizeBelowBytes != nil},
+	}
+}
+
+// parseLifecycle decodes and checks a lifecycle configuration by the rules of
+// https://cloud.google.com/storage/docs/lifecycle.
+func parseLifecycle(raw []byte) (*gcsLifecycleDoc, error) {
+	if err := checkConditionNames(raw); err != nil {
+		return nil, err
+	}
+
+	var doc gcsLifecycleDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid lifecycle configuration: %v", err)
+	}
+
+	prefixes := 0
+
+	for i := range doc.Rule {
+		rule := &doc.Rule[i]
+
+		if err := checkLifecycleRule(rule); err != nil {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid lifecycle rule[%d]: %s", i, cerrors.Message(err))
+		}
+
+		prefixes += len(rule.Condition.MatchesPrefix) + len(rule.Condition.MatchesSuffix)
+	}
+
+	if prefixes > maxLifecyclePrefixes {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid lifecycle configuration: the rules have %d prefixes and suffixes, more than the limit of %d.",
+			prefixes, maxLifecyclePrefixes)
+	}
+
+	return &doc, nil
+}
+
+// checkConditionNames refuses a condition that does not exist, which decoding
+// into gcsLifecycleCondition would drop.
+func checkConditionNames(raw []byte) error {
+	var doc struct {
+		Rule []struct {
+			Condition map[string]json.RawMessage `json:"condition"`
+		} `json:"rule"`
+	}
+
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid lifecycle configuration: %v", err)
+	}
+
+	known := (&gcsLifecycleCondition{}).fields()
+
+	for i, rule := range doc.Rule {
+		for _, name := range slices.Sorted(maps.Keys(rule.Condition)) {
+			if !slices.Contains(known, lifecycleConditionField{name: name}) {
+				return cerrors.Newf(cerrors.InvalidArgument, "Invalid lifecycle rule[%d]: unknown condition '%s'.", i, name)
+			}
+		}
+	}
+
+	return nil
+}
+
+func checkLifecycleRule(rule *gcsLifecycleRule) error {
+	if err := checkLifecycleAction(&rule.Action); err != nil {
+		return err
+	}
+
+	found := false
+
+	for _, f := range rule.Condition.fields() {
+		if !f.set {
+			continue
+		}
+
+		found = true
+
+		if rule.Action.Type == actionAbortMultipart && !allowedForAbort(f.name) {
+			return cerrors.Newf(cerrors.InvalidArgument, "condition '%s' cannot be used with action %s, only %s, %s and %s can.",
+				f.name, actionAbortMultipart, conditionAge, conditionMatchesPrefix, conditionMatchesSuffix)
+		}
+	}
+
+	if !found {
+		return cerrors.New(cerrors.InvalidArgument, "at least one condition is required.")
+	}
+
+	return checkConditionValues(&rule.Condition)
+}
+
+func checkLifecycleAction(action *gcsLifecycleAction) error {
+	switch action.Type {
+	case actionDelete, actionAbortMultipart:
+		return nil
+	case actionSetClass:
+		if action.StorageClass == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "action %s requires a storageClass.", actionSetClass)
+		}
+
+		return validateStorageClass(action.StorageClass)
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "unknown action type '%s', must be %s, %s or %s.",
+			action.Type, actionDelete, actionSetClass, actionAbortMultipart)
+	}
+}
+
+func allowedForAbort(condition string) bool {
+	return condition == conditionAge || condition == conditionMatchesPrefix || condition == conditionMatchesSuffix
+}
+
+func checkConditionValues(c *gcsLifecycleCondition) error {
+	if err := checkConditionNumbers(c); err != nil {
+		return err
+	}
+
+	for _, f := range [][2]string{
+		{conditionCreatedBefore, c.CreatedBefore},
+		{conditionCustomTimeBefore, c.CustomTimeBefore},
+		{conditionNoncurrentTimeBefore, c.NoncurrentTimeBefore},
+	} {
+		if _, err := time.Parse(time.DateOnly, f[1]); f[1] != "" && err != nil {
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid value '%s' for %s: must be a date in the format YYYY-MM-DD.",
+				f[1], f[0])
+		}
+	}
+
+	for _, class := range c.MatchesStorageClass {
+		if !isMatchableStorageClass(class) {
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid storage class '%s' in matchesStorageClass.", class)
+		}
+	}
+
+	if err := checkUnique(conditionMatchesPrefix, c.MatchesPrefix); err != nil {
+		return err
+	}
+
+	return checkUnique(conditionMatchesSuffix, c.MatchesSuffix)
+}
+
+// checkConditionNumbers checks the day and version counts, 32-bit integers, and
+// the sizes. None can be negative.
+func checkConditionNumbers(c *gcsLifecycleCondition) error {
+	for _, f := range []struct {
+		name  string
+		value *int
+	}{
+		{conditionAge, c.Age},
+		{conditionDaysSinceCustomTime, c.DaysSinceCustomTime},
+		{conditionDaysSinceNoncurrentTime, c.DaysSinceNoncurrentTime},
+		{conditionNumNewerVersions, c.NumNewerVersions},
+	} {
+		if f.value == nil {
+			continue
+		}
+
+		if err := checkRange(f.name, int64(*f.value), math.MaxInt32); err != nil {
+			return err
+		}
+	}
+
+	if c.SizeAboveBytes != nil {
+		if err := checkRange(conditionSizeAboveBytes, int64(*c.SizeAboveBytes), maxLifecycleSizeBytes); err != nil {
+			return err
+		}
+	}
+
+	if c.SizeBelowBytes != nil {
+		return checkRange(conditionSizeBelowBytes, int64(*c.SizeBelowBytes), maxLifecycleSizeBytes)
+	}
+
+	return nil
+}
+
+func checkRange(name string, value, most int64) error {
+	if value < 0 || value > most {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid value '%d' for %s: must be from 0 to %d.", value, name, most)
+	}
+
+	return nil
+}
+
+// checkUnique refuses a prefix or suffix that is used twice in one condition.
+func checkUnique(name string, values []string) error {
+	seen := make(map[string]struct{})
+
+	for _, v := range values {
+		if _, dup := seen[v]; dup {
+			return cerrors.Newf(cerrors.InvalidArgument, "'%s' is used twice in %s.", v, name)
+		}
+
+		seen[v] = struct{}{}
+	}
+
+	return nil
+}
+
+// isMatchableStorageClass reports whether matchesStorageClass can name class.
+func isMatchableStorageClass(class string) bool {
+	return class != "" && validateStorageClass(class) == nil
+}
+
+// ValidateLifecycleGCS checks a lifecycle configuration without storing it.
+func (*Mock) ValidateLifecycleGCS(_ context.Context, doc []byte) error {
+	_, err := parseLifecycle(doc)
+
+	return err
+}
+
+// SetLifecycleGCS checks and stores the bucket's lifecycle configuration (doc is
 // GCS JSON, {"rule":[...]}), preserving every condition. It also derives the
-// portable age-only subset so GetLifecycleConfig stays coherent.
+// portable age-only subset so GetLifecycleConfig stays coherent. An invalid
+// configuration leaves the stored one in place.
 func (m *Mock) SetLifecycleGCS(_ context.Context, bucket string, doc []byte) error {
-	raw := append([]byte(nil), doc...)
+	parsed, err := parseLifecycle(doc)
+	if err != nil {
+		return err
+	}
+
+	raw, err := json.Marshal(parsed)
+	if err != nil {
+		return cerrors.Newf(cerrors.Internal, "encode lifecycle configuration: %v", err)
+	}
+
 	derived := deriveLifecycleConfig(raw)
 
 	return m.editSettings(bucket, func(s *bucketSettings) error {
@@ -302,14 +584,23 @@ func matchesNoncurrent(obj *gcsObject, c *gcsLifecycleCondition, newer int, now 
 }
 
 // commonConditionsMatch checks the conditions shared by live and noncurrent
-// objects: age, createdBefore, matchesStorageClass, matchesPrefix, matchesSuffix.
+// objects: age, createdBefore, matchesStorageClass, matchesPrefix, matchesSuffix,
+// sizeAboveBytes, sizeBelowBytes.
 func commonConditionsMatch(obj *gcsObject, c *gcsLifecycleCondition, now time.Time) bool {
 	created, err := time.Parse(gcsTimeFormat, obj.Created)
 	if err != nil {
 		return false
 	}
 
-	return ageConditionsMatch(created, c, now) && classAndNameMatch(obj, c)
+	return ageConditionsMatch(created, c, now) && classAndNameMatch(obj, c) && sizeMatches(obj.Size, c)
+}
+
+func sizeMatches(size int64, c *gcsLifecycleCondition) bool {
+	if c.SizeAboveBytes != nil && size <= int64(*c.SizeAboveBytes) {
+		return false
+	}
+
+	return c.SizeBelowBytes == nil || size < int64(*c.SizeBelowBytes)
 }
 
 func ageConditionsMatch(created time.Time, c *gcsLifecycleCondition, now time.Time) bool {

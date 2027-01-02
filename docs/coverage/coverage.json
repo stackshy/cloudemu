@@ -31517,16 +31517,29 @@
             "name": "DeleteACLGCS"
           },
           {
+            "name": "DeleteObjectACLGCS"
+          },
+          {
             "name": "GetACLGCS"
           },
           {
+            "name": "GetObjectACLGCS",
+            "doc": "Object ACL methods target a specific generation."
+          },
+          {
             "name": "ListACLGCS"
+          },
+          {
+            "name": "ListObjectACLGCS"
           },
           {
             "name": "ReplaceACLGCS"
           },
           {
             "name": "SetACLGCS"
+          },
+          {
+            "name": "SetObjectACLGCS"
           },
           {
             "name": "ValidatePredefinedACLGCS"
@@ -31556,10 +31569,23 @@
             "name": "ObjectRetentionEnabledGCS"
           },
           {
+            "name": "ReplaceBucketExtrasGCS"
+          },
+          {
             "name": "SetBucketDefaultHoldGCS"
           },
           {
             "name": "SetBucketExtrasGCS"
+          },
+          {
+            "name": "ValidateEncryptionGCS"
+          },
+          {
+            "name": "ValidateLocationGCS",
+            "doc": "ValidateLocationGCS checks the location of a new bucket before it is"
+          },
+          {
+            "name": "ValidateStorageClassGCS"
           }
         ]
       },
@@ -31583,6 +31609,10 @@
           {
             "name": "BucketIAMPolicy",
             "doc": "BucketIAMPolicy returns the bucket's IAM policy document verbatim"
+          },
+          {
+            "name": "BucketIAMPolicyAtVersionGCS",
+            "doc": "BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a"
           },
           {
             "name": "CheckBucketConditionGCS",
@@ -31623,6 +31653,10 @@
           {
             "name": "GetObjectGCS",
             "doc": "GetObjectGCS returns an object's bytes+info, selecting a specific"
+          },
+          {
+            "name": "HeadMediaGCS",
+            "doc": "HeadMediaGCS selects the generation for a direct media HEAD request."
           },
           {
             "name": "HeadObjectGCS",
@@ -31705,6 +31739,9 @@
           },
           {
             "name": "SetLifecycleGCS"
+          },
+          {
+            "name": "ValidateLifecycleGCS"
           }
         ]
       },
@@ -31719,7 +31756,15 @@
             "name": "LockBucketRetentionPolicyGCS"
           },
           {
+            "name": "LockBucketRetentionPolicyIfGCS",
+            "doc": "LockBucketRetentionPolicyIfGCS requires the current bucket metageneration."
+          },
+          {
             "name": "SetBucketRetentionPolicyGCS"
+          },
+          {
+            "name": "SetInitialRetentionPolicyGCS",
+            "doc": "SetInitialRetentionPolicyGCS sets the policy of a bucket being created,"
           }
         ]
       },
@@ -32233,6 +32278,10 @@
         "name": "ResumableUploads",
         "doc": "ResumableUploads holds objects sent in several requests over a session.",
         "operations": [
+          {
+            "name": "AppendResumableChunk",
+            "doc": "AppendResumableChunk validates the declared range before storing new bytes."
+          },
           {
             "name": "AppendResumableUpload",
             "doc": "AppendResumableUpload adds data and returns how many bytes the session holds."
