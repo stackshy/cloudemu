@@ -93,7 +93,9 @@ func TestEntityNameValidationHTTP(t *testing.T) {
 	// Valid names including $Default rule must return 200.
 	goodPaths := []string{
 		"/queues/orders.v1-a_b",
+		"/queues/orders~us~west",
 		"/topics/events.v1-a_b",
+		"/topics/events~billing",
 		"/topics/valid-topic/subscriptions/sub.v1-a_b",
 		"/topics/valid-topic/subscriptions/valid-sub/rules/$Default",
 		"/topics/valid-topic/subscriptions/valid-sub/rules/rule.v1-a_b",
@@ -174,7 +176,7 @@ func TestAtomEntityNameRules(t *testing.T) {
 	put("/valid-topic/subscriptions/valid-sub", subEntryXML, http.StatusCreated)
 	put("/nested/queue.1_2-3", queueEntryXML, http.StatusCreated)
 
-	for _, bad := range []string{"t%23x", "bad%20na%2Ame", "-bad", "bad."} {
+	for _, bad := range []string{"t%23x", "bad%20na%2Ame", "-bad", "bad.", "orders~us"} {
 		put("/"+bad, queueEntryXML, http.StatusBadRequest)
 		put("/"+bad, topicEntryXML, http.StatusBadRequest)
 		put("/valid-topic/subscriptions/"+bad, subEntryXML, http.StatusBadRequest)

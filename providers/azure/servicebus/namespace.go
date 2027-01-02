@@ -367,7 +367,7 @@ func isASCIIAlnum(c rune) bool { return isASCIILetter(c) || (c >= '0' && c <= '9
 // validEntityName checks Azure Service Bus entity naming rules:
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules#microsoftservicebus
 func validEntityName(name string, maxLen int, allowSlash bool) bool {
-	if len(name) == 0 || len(name) > maxLen {
+	if name == "" || len(name) > maxLen {
 		return false
 	}
 

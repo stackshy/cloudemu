@@ -20,9 +20,7 @@ func (m *Mock) putQueueInState(
 	settings.AuthorizationRules = nil
 	rec, existed := st.Queues[name]
 
-	if err := cmp.Or(
-		checkNewEntityName(existed, entityKindQueue, name), checkQueueTier(st, &settings), checkQueueLimits(&settings, rec),
-	); err != nil {
+	if err := cmp.Or(checkQueueTier(st, &settings), checkQueueLimits(&settings, rec)); err != nil {
 		return nil, err
 	}
 
@@ -73,13 +71,22 @@ const (
 	entityKindTopic = "topic"
 )
 
-// checkNewEntityName lets an entity restored from an older snapshot keep its name.
-func checkNewEntityName(existed bool, kind, name string) error {
-	if existed || validQueueOrTopicName(name) {
+func checkEntityName(kind, name string) error {
+	if validQueueOrTopicName(name) {
 		return nil
 	}
 
 	return badRequest("The %s name '%s' is invalid. %s", kind, name, invalidQueueTopicNameMsg)
+}
+
+// checkARMEntityName also accepts "~", which ARM uses for "/" in a name. See "Entity names with forward slashes" in
+// https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-resource-manager-exceptions
+func checkARMEntityName(kind, name string) error {
+	if validQueueOrTopicName(strings.ReplaceAll(name, "~", "/")) {
+		return nil
+	}
+
+	return checkEntityName(kind, name)
 }
 
 func checkEntityCreateConflict(st *namespaceState, kind, name string) error {
@@ -106,7 +113,7 @@ func createNamespaceEntity[T any](
 	var out T
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if err := checkEntityCreateConflict(st, kind, name); err != nil {
+		if err := cmp.Or(checkEntityName(kind, name), checkEntityCreateConflict(st, kind, name)); err != nil {
 			return err
 		}
 
@@ -160,9 +167,7 @@ func (m *Mock) putTopicInState(
 	settings.AuthorizationRules = nil
 	rec, existed := st.Topics[name]
 
-	if err := cmp.Or(
-		checkNewEntityName(existed, entityKindTopic, name), checkTopicTier(st, &settings), checkTopicLimits(&settings, rec),
-	); err != nil {
+	if err := cmp.Or(checkTopicTier(st, &settings), checkTopicLimits(&settings, rec)); err != nil {
 		return nil, err
 	}
 
@@ -398,6 +403,10 @@ func (m *Mock) DeleteNamespaceEntity(ctx context.Context, ns driver.AzureNamespa
 func (m *Mock) putSubscriptionInTopic(
 	ctx context.Context, st *namespaceState, t *topicRecord, topic, name string, in *driver.AzureSubscriptionSettings,
 ) (*driver.AzureSubscription, error) {
+	if !validSubscriptionName(name) {
+		return nil, badRequest("The subscription name '%s' is invalid. %s", name, invalidSubRuleNameMsg)
+	}
+
 	settings := in.Clone()
 	defaultRule := settings.DefaultRule
 	initRuleName := cmp.Or(settings.DefaultRuleName, defaultRuleName)
@@ -406,10 +415,6 @@ func (m *Mock) putSubscriptionInTopic(
 	rec, existed := t.Subs[name]
 
 	if !existed {
-		if !validSubscriptionName(name) {
-			return nil, badRequest("The subscription name '%s' is invalid. %s", name, invalidSubRuleNameMsg)
-		}
-
 		if err := validateNewSubscriptionDefaultRule(initRuleName, defaultRule); err != nil {
 			return nil, err
 		}

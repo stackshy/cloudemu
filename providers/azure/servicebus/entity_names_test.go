@@ -58,6 +58,26 @@ func TestEntityNameValidation(t *testing.T) {
 		assert.True(t, cerrors.IsInvalidArgument(err), "create topic %q: got %v, want InvalidArgument", name, err)
 	}
 
+	// ARM writes "~" for "/", and the Atom API knows no such name.
+	for _, name := range []string{"orders~us~west", "a~b/c"} {
+		_, err := m.CreateNamespaceQueue(ctx, testNS, name, &driver.AzureQueueSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "create queue %q: got %v, want InvalidArgument", name, err)
+
+		_, err = m.CreateTopic(ctx, topicNS, name, &driver.AzureTopicSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "create topic %q: got %v, want InvalidArgument", name, err)
+
+		_, err = m.PutNamespaceQueue(ctx, testNS, name, &driver.AzureQueueSettings{})
+		assert.NoError(t, err, "queue %q should be accepted", name)
+
+		_, err = m.PutTopic(ctx, topicNS, name, &driver.AzureTopicSettings{})
+		assert.NoError(t, err, "topic %q should be accepted", name)
+	}
+
+	for _, name := range []string{"~lead", "trail~"} {
+		_, err := m.PutNamespaceQueue(ctx, testNS, name, &driver.AzureQueueSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "queue %q: got %v, want InvalidArgument", name, err)
+	}
+
 	validSub := []string{"s", "sub.v1-a_b", strings.Repeat("s", maxSubscriptionRuleName)}
 	invalidSub := []string{
 		"", "t#x", "bad na*me", "a/b", "-lead", "trail-", ".lead", "trail.",

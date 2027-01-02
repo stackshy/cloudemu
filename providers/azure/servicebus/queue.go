@@ -87,6 +87,10 @@ func (m *Mock) PutNamespaceQueue(
 	var out *driver.AzureQueue
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if err := checkARMEntityName(entityKindQueue, name); err != nil {
+			return err
+		}
+
 		if _, exists := st.Queues[name]; !exists && hasKeyFold(st.Topics, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
