@@ -19,6 +19,8 @@ const (
 	// skuPremium is the only classic tier that can be deployed across
 	// availability zones.
 	skuPremium = "Premium"
+	// virtualNetworkNone is the default network type for a service.
+	virtualNetworkNone = "None"
 )
 
 // serviceNamePattern is Azure's service-name rule: starts with a letter, then
@@ -64,7 +66,7 @@ func canonicalSKU(name string) string {
 
 // validateCreate rejects a create/replace request with missing or malformed
 // required fields: the path identity, location, the SKU block, the zones and
-// the two publisher properties.
+// the service properties.
 func validateCreate(sub, rg, name, location string, in *driver.ServiceInput) error {
 	switch {
 	case sub == "":
@@ -95,7 +97,7 @@ func validateCreate(sub, rg, name, location string, in *driver.ServiceInput) err
 		return err
 	}
 
-	return validatePublisher(in.Properties)
+	return validateServiceProperties(in.Properties)
 }
 
 // validateName enforces Azure's service-name rule (1-50 characters, starts with
@@ -156,12 +158,13 @@ func validateZones(skuName string, zones []string) error {
 		"availability zones are supported only in the Premium tier, not %s", canonicalSKU(skuName))
 }
 
-// validatePublisher requires non-empty properties.publisherEmail and
-// properties.publisherName.
-func validatePublisher(props json.RawMessage) error {
+// validateServiceProperties requires non-empty publisher fields and a known
+// virtualNetworkType when one is provided.
+func validateServiceProperties(props json.RawMessage) error {
 	var p struct {
-		PublisherEmail string `json:"publisherEmail"`
-		PublisherName  string `json:"publisherName"`
+		PublisherEmail     string  `json:"publisherEmail"`
+		PublisherName      string  `json:"publisherName"`
+		VirtualNetworkType *string `json:"virtualNetworkType"`
 	}
 
 	if len(props) > 0 {
@@ -175,9 +178,18 @@ func validatePublisher(props json.RawMessage) error {
 		return invalid("properties.publisherEmail is required")
 	case strings.TrimSpace(p.PublisherName) == "":
 		return invalid("properties.publisherName is required")
-	default:
-		return nil
 	}
+
+	if p.VirtualNetworkType != nil {
+		switch *p.VirtualNetworkType {
+		case virtualNetworkNone, "External", "Internal":
+		default:
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid properties.virtualNetworkType %q: expected None, External or Internal",
+				*p.VirtualNetworkType)
+		}
+	}
+
+	return nil
 }
 
 // restoreRequested reports whether the request body sets properties.restore,

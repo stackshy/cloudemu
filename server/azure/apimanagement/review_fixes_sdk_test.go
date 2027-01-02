@@ -151,6 +151,23 @@ func TestSDKCapacityCeilingsAndZones(t *testing.T) {
 	}
 }
 
+// TestInvalidVirtualNetworkType exercises the ARM PUT and PATCH paths from #2664.
+func TestInvalidVirtualNetworkType(t *testing.T) {
+	f := newFixture(t)
+	url := f.serviceURL(rgName, svcName) + apiVersion
+	putBody := `{"location":"eastus","sku":{"name":"Developer","capacity":1},` +
+		`"properties":{"publisherEmail":"a@b.test","publisherName":"Contoso","virtualNetworkType":"Bogus"}}`
+
+	if code, body, _ := f.do(t, http.MethodPut, url, putBody, nil); code != http.StatusBadRequest {
+		t.Fatalf("PUT unknown virtualNetworkType = %d %s, want 400", code, body)
+	}
+
+	f.create(t, rgName, svcName, developerService())
+	if code, body, _ := f.do(t, http.MethodPatch, url, `{"properties":{"virtualNetworkType":"Bogus"}}`, nil); code != http.StatusBadRequest {
+		t.Fatalf("PATCH unknown virtualNetworkType = %d %s, want 400", code, body)
+	}
+}
+
 // TestSDKServiceNameIsGlobal: the service name is a global *.azure-api.net
 // label, so a second service of that name in another group or another
 // subscription is 409, and checkNameAvailability reports it. On b0ebd3d3 both

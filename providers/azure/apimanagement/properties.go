@@ -37,7 +37,7 @@ const (
 // leaves them unset. A caller-supplied value always wins.
 func defaultProperties() map[string]any {
 	return map[string]any{
-		"virtualNetworkType":      "None",
+		"virtualNetworkType":      virtualNetworkNone,
 		"publicNetworkAccess":     "Enabled",
 		"notificationSenderEmail": notificationSenderDefault,
 		"disableGateway":          false,
