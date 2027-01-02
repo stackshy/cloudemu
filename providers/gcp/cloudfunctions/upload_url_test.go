@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 func openUpload(t *testing.T, m *Mock, code string) string {
@@ -150,5 +151,19 @@ func TestUploadURLConcurrent(t *testing.T) {
 
 	if n != 1 {
 		t.Errorf("%d callers got the upload, want 1", n)
+	}
+}
+
+// TestObjectStoreNeedsTheCheckedWrite: a wrapper with only the unchecked
+// PutObject could write an upload into the bucket of another project.
+func TestObjectStoreNeedsTheCheckedWrite(t *testing.T) {
+	type unchecked interface {
+		GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
+		CreateBucket(ctx context.Context, name string) error
+		PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error
+	}
+
+	if _, ok := any(struct{ unchecked }{}).(ObjectStore); ok {
+		t.Error("a store without PutObjectInProject is accepted as an ObjectStore")
 	}
 }

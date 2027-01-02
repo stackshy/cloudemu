@@ -206,24 +206,12 @@ func (m *Mock) storeUpload(ctx context.Context, project, token string, code []by
 
 	// Another project may hold the bucket name, also one that took it just now,
 	// so the write itself checks the owner.
-	if store, ok := m.objects.(projectWriter); ok {
-		return true, store.PutObjectInProject(ctx, project, target.Bucket, target.Object, code, "application/zip", nil)
-	}
-
-	return true, m.objects.PutObject(ctx, target.Bucket, target.Object, code, "application/zip", nil)
+	return true, m.objects.PutObjectInProject(ctx, project, target.Bucket, target.Object, code, "application/zip", nil)
 }
 
 // bucketOwner is an ObjectStore that knows the project of a bucket.
 type bucketOwner interface {
 	BucketProject(ctx context.Context, name string) (string, error)
-}
-
-// projectWriter is an ObjectStore that writes into a bucket only when the
-// project owns it.
-type projectWriter interface {
-	PutObjectInProject(
-		ctx context.Context, project, bucket, key string, data []byte, contentType string, metadata map[string]string,
-	) error
 }
 
 // TakeUpload implements driver.SourceUploads.

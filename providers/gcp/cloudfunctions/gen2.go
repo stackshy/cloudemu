@@ -658,6 +658,11 @@ type ObjectStore interface {
 	GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
 	CreateBucket(ctx context.Context, name string) error
 	PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error
+	// PutObjectInProject writes only into a bucket the project owns. Uploads use
+	// it, so a store without it cannot be wired.
+	PutObjectInProject(
+		ctx context.Context, project, bucket, key string, data []byte, contentType string, metadata map[string]string,
+	) error
 }
 
 // generationStore is an ObjectStore that can read one generation of an object.
