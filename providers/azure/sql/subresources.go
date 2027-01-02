@@ -254,6 +254,56 @@ func (m *Mock) DeleteVNetRule(ctx context.Context, server, name string) (err err
 
 // ---- Elastic pools ----
 
+// Azure SQL elastic pool sizing synthesized when a create omits it, so a read
+// round-trips like real Azure SQL and `az sql elastic-pool create`/`show` do not
+// crash on a missing maxSizeBytes or perDatabaseSettings. The REST reference
+// shows 5242880000 in the General Purpose sample; the documentation states no
+// separate default for it. Per-database capacity follows the pool SKU, and the
+// minimum is 0, which Azure documents as both valid and the default.
+const (
+	samplePoolMaxSizeBytes = int64(5242880000)
+	defaultPoolMaxCapacity = 1.0
+	basicPoolMaxCapacity   = 5.0
+)
+
+// withElasticPoolDefaults fills the pool sizing a create left unset with the
+// values real Azure answers with, so a pool made without maxSizeBytes still
+// reports a size and a per-database capacity range. Mutating cfg in place keeps
+// CreateElasticPool's branch count low.
+func withElasticPoolDefaults(cfg *rdsdriver.ElasticPoolConfig) {
+	if cfg.MaxSizeBytes == 0 {
+		cfg.MaxSizeBytes = samplePoolMaxSizeBytes
+	}
+
+	// minCapacity is left alone: 0 is the documented default and a value the
+	// caller may have asked for.
+	if cfg.MaxCapacity != 0 {
+		return
+	}
+
+	cfg.MaxCapacity = defaultPoolMaxCapacity
+
+	if cfg.SKUCapacity > 0 {
+		cfg.MaxCapacity = float64(cfg.SKUCapacity)
+
+		if isBasicPool(cfg) && cfg.MaxCapacity > basicPoolMaxCapacity {
+			cfg.MaxCapacity = basicPoolMaxCapacity
+		}
+	}
+
+	if cfg.MaxCapacity < cfg.MinCapacity {
+		// A per-database maximum below the pool's own minimum is not a state
+		// Azure accepts: keep the range consistent instead.
+		cfg.MaxCapacity = cfg.MinCapacity
+	}
+}
+
+// isBasicPool reports whether the pool's SKU is the Basic tier, whose
+// per-database maximum stops at 5.
+func isBasicPool(cfg *rdsdriver.ElasticPoolConfig) bool {
+	return cfg.SKUTier == "Basic" || cfg.SKUName == "Basic"
+}
+
 // CreateElasticPool creates or replaces an elastic pool.
 //
 //nolint:gocritic // cfg matches the ElasticPools capability interface signature.
@@ -265,6 +315,8 @@ func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolC
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "elastic pool name is required")
 	}
+
+	withElasticPoolDefaults(&cfg)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

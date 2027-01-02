@@ -289,7 +289,9 @@ type armElasticPoolCfg struct {
 }
 
 type armPerDatabaseSeters struct {
-	MinCapacity float64 `json:"minCapacity,omitempty"`
+	// minCapacity is written even when it is 0: 0 is a valid minimum and the
+	// documented default, so a client that asked for it must see it.
+	MinCapacity float64 `json:"minCapacity"`
 	MaxCapacity float64 `json:"maxCapacity,omitempty"`
 }
 
