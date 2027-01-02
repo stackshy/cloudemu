@@ -22,7 +22,16 @@ func (m *Mock) CreateOrUpdateConsumerGroup(
 	var out driver.ConsumerGroup
 
 	err := m.mutateHub(ref, func(hub *hubData, tier string) error {
-		cg, ok := hub.ConsumerGroups[name]
+		key := name
+		cg, ok := hub.ConsumerGroups[key]
+		if !ok {
+			for existingName, existing := range hub.ConsumerGroups {
+				if equal(existingName, name) {
+					key, cg, ok = existingName, existing, true
+					break
+				}
+			}
+		}
 		if !ok {
 			if equal(tier, "Basic") && len(hub.ConsumerGroups) > 0 {
 				return cerrors.New(cerrors.InvalidArgument, "A Basic event hub supports only one consumer group.")
@@ -33,7 +42,7 @@ func (m *Mock) CreateOrUpdateConsumerGroup(
 
 		cg.UserMetadata = userMetadata
 		cg.UpdatedAt = now
-		hub.ConsumerGroups[name] = cg
+		hub.ConsumerGroups[key] = cg
 		out = cg
 
 		return nil

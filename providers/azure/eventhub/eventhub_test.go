@@ -591,3 +591,40 @@ func TestNamespaceAutoInflateLimits(t *testing.T) {
 	_, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{Settings: driver.NamespaceSettings{IsAutoInflateEnabled: ptr(true)}})
 	assertCode(t, "enable auto-inflate on Basic", err, cerrors.InvalidArgument)
 }
+
+func TestBasicTierRejectsDowngradeWithExistingLimits(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	_, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{})
+	requireNoError(t, err)
+
+	for i := 0; i < maxHubsBasic+1; i++ {
+		_, err = m.CreateOrUpdateEventHub(ctx, nsRef, "h"+strconv.Itoa(i), driver.HubInput{})
+		requireNoError(t, err)
+	}
+
+	_, err = m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{SKU: &driver.SKU{Name: "Basic"}})
+	assertCode(t, "downgrade with too many hubs", err, cerrors.InvalidArgument)
+
+	ns, err := m.GetNamespace(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "tier after rejected downgrade", ns.SKU.Tier, "Standard")
+}
+
+func TestConsumerGroupUpdateIgnoresCase(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	_, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{SKU: &driver.SKU{Name: "Basic"}})
+	requireNoError(t, err)
+	_, err = m.CreateOrUpdateEventHub(ctx, nsRef, hub.Name, driver.HubInput{})
+	requireNoError(t, err)
+
+	got, err := m.CreateOrUpdateConsumerGroup(ctx, hub, "$default", "updated")
+	requireNoError(t, err)
+	assertEqual(t, "updated default name", got.Name, "$Default")
+	assertEqual(t, "default metadata", got.UserMetadata, "updated")
+
+	groups, err := m.ListConsumerGroups(ctx, hub)
+	requireNoError(t, err)
+	assertEqual(t, "case-insensitive group count", len(groups), 1)
+}

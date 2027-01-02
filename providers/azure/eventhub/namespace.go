@@ -60,6 +60,10 @@ func (m *Mock) CreateOrUpdateNamespace(
 				"Namespace name '"+ref.Name+"' is not available. The specified name is already in use.")
 		}
 
+		if err := validateTierLimits(skuOf(in.SKU).Tier, (*d).Hubs); err != nil {
+			return err
+		}
+
 		(*d).replace(in, now)
 		out = (*d).Namespace.Clone()
 
@@ -156,6 +160,24 @@ func validateAutoInflate(tier string, settings driver.NamespaceSettings) error {
 	return nil
 }
 
+func validateTierLimits(tier string, hubs map[string]*hubData) error {
+	if !equal(tier, "Basic") {
+		return nil
+	}
+
+	if len(hubs) > maxHubsBasic {
+		return cerrors.New(cerrors.InvalidArgument, "A Basic namespace supports at most 10 event hubs.")
+	}
+
+	for _, hub := range hubs {
+		if len(hub.ConsumerGroups) > 1 {
+			return cerrors.New(cerrors.InvalidArgument, "A Basic event hub supports only one consumer group.")
+		}
+	}
+
+	return nil
+}
+
 // UpdateNamespace changes only the fields the input sets.
 func (m *Mock) UpdateNamespace(
 	_ context.Context, ref driver.NamespaceRef, in driver.NamespaceInput,
@@ -181,6 +203,9 @@ func (m *Mock) UpdateNamespace(
 		mergeSettings(&ns.Settings, in.Settings.Clone())
 
 		if err := validateAutoInflate(ns.SKU.Tier, ns.Settings); err != nil {
+			return err
+		}
+		if err := validateTierLimits(ns.SKU.Tier, d.Hubs); err != nil {
 			return err
 		}
 
