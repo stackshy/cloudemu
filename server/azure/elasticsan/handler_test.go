@@ -20,16 +20,16 @@ const (
 )
 
 type wireResp struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Type     string            `json:"type"`
-	Location string            `json:"location"`
-	Tags     map[string]string `json:"tags"`
-	Sku      *struct {
-		Name string `json:"name"`
-		Tier string `json:"tier"`
-	} `json:"sku"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	Type       string            `json:"type"`
+	Location   string            `json:"location"`
+	Tags       map[string]string `json:"tags"`
 	Properties struct {
+		Sku *struct {
+			Name string `json:"name"`
+			Tier string `json:"tier"`
+		} `json:"sku"`
 		BaseSizeTiB         int64    `json:"baseSizeTiB"`
 		ExtendedSizeTiB     int64    `json:"extendedCapacitySizeTiB"`
 		AvailabilityZones   []string `json:"availabilityZones"`
@@ -92,8 +92,8 @@ func decode(t *testing.T, raw []byte) wireResp {
 const createBody = `{
 	"location": "East US",
 	"tags": {"env": "dev"},
-	"sku": {"name": "Premium_LRS", "tier": "Premium"},
 	"properties": {
+		"sku": {"name": "Premium_LRS", "tier": "Premium"},
 		"baseSizeTiB": 1,
 		"availabilityZones": ["1"]
 	}
@@ -127,8 +127,8 @@ func TestWireCreateAndComputedFields(t *testing.T) {
 			got.Properties.TotalVolumeSizeGiB, got.Properties.VolumeGroupCount)
 	}
 
-	if got.Sku == nil || got.Sku.Name != "Premium_LRS" || got.Sku.Tier != "Premium" {
-		t.Errorf("sku = %+v", got.Sku)
+	if got.Properties.Sku == nil || got.Properties.Sku.Name != "Premium_LRS" || got.Properties.Sku.Tier != "Premium" {
+		t.Errorf("properties.sku = %+v", got.Properties.Sku)
 	}
 
 	if len(got.Properties.AvailabilityZones) != 1 || got.Properties.AvailabilityZones[0] != "1" {
@@ -174,8 +174,8 @@ func TestWirePatchRecomputesTotals(t *testing.T) {
 	}
 
 	// PATCH merged: sku and zones preserved, tags replaced.
-	if got.Sku == nil || got.Sku.Name != "Premium_LRS" {
-		t.Errorf("sku after patch = %+v, want Premium_LRS", got.Sku)
+	if got.Properties.Sku == nil || got.Properties.Sku.Name != "Premium_LRS" {
+		t.Errorf("properties.sku after patch = %+v, want Premium_LRS", got.Properties.Sku)
 	}
 
 	if len(got.Properties.AvailabilityZones) != 1 {

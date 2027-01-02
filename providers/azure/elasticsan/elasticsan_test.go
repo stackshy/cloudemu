@@ -172,6 +172,24 @@ func TestLocationImmutableOnUpdate(t *testing.T) {
 	}
 }
 
+func TestUpdatePreservesSkuWhenNameIsOmitted(t *testing.T) {
+	m := newMock()
+	createStd(t, m)
+
+	// A PATCH sku without a name (tier only, or an empty object) names no sku,
+	// so the stored one is kept rather than cleared.
+	patch := &driver.Input{Sku: &driver.Sku{Tier: "Premium"}}
+
+	s, isNew, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "san1", "East US", patch)
+	if err != nil || isNew {
+		t.Fatalf("update: err=%v isNew=%v", err, isNew)
+	}
+
+	if s.Sku == nil || s.Sku.Name != "Premium_LRS" {
+		t.Errorf("sku after patch = %+v, want Premium_LRS preserved", s.Sku)
+	}
+}
+
 func TestCreateRequiresSkuAndBaseSize(t *testing.T) {
 	m := newMock()
 

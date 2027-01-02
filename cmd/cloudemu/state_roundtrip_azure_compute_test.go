@@ -723,9 +723,12 @@ func azElasticSANParts(rg string) []azPart {
 		azResource("san", azGroupID(rg)+"/providers/Microsoft.ElasticSan/elasticSans/rt-san", "2024-05-01",
 			armresources.GenericResource{
 				Location: to.Ptr(azLocation), Tags: azTags("san"),
-				SKU: &armresources.SKU{Name: to.Ptr("Premium_LRS"), Tier: to.Ptr("Premium")},
 				Properties: map[string]any{
-					"baseSizeTiB": 3, "extendedCapacitySizeTiB": 2, "availabilityZones": []any{"2"}, "publicNetworkAccess": "Disabled",
+					"sku":                     map[string]any{"name": "Premium_LRS", "tier": "Premium"},
+					"baseSizeTiB":             3,
+					"extendedCapacitySizeTiB": 2,
+					"availabilityZones":       []any{"2"},
+					"publicNetworkAccess":     "Disabled",
 				},
 			}),
 	}
