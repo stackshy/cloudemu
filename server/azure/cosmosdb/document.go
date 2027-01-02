@@ -79,6 +79,13 @@ func (h *Handler) readDocument(w http.ResponseWriter, r *http.Request, coll stri
 		return
 	}
 
+	if etag, ok := item["_etag"].(string); ok && etag != "" && r.Header.Get("If-None-Match") == etag {
+		w.Header().Set("ETag", etag)
+		w.WriteHeader(http.StatusNotModified)
+
+		return
+	}
+
 	writeDocument(w, http.StatusOK, item, newDocLocation(coll, cfg))
 }
 
