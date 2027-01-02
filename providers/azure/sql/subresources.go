@@ -290,6 +290,7 @@ func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolC
 		MaxCapacity:  cfg.MaxCapacity,
 		State:        "Ready",
 		ARN:          m.childARN(cfg.Server, "elasticPools", cfg.Name),
+		Tags:         copyTags(cfg.Tags),
 	}
 
 	m.elasticPools.Set(subKey(cfg.Server, cfg.Name), pool)
@@ -297,6 +298,7 @@ func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolC
 	m.emitElasticPoolMetrics(ctx, cfg.Server, cfg.Name)
 
 	out := pool
+	out.Tags = copyTags(pool.Tags)
 
 	return &out, nil
 }
@@ -338,13 +340,23 @@ func (m *Mock) GetElasticPool(ctx context.Context, server, name string) (*rdsdri
 	}
 
 	out := pool
+	out.Tags = copyTags(pool.Tags)
 
 	return &out, nil
 }
 
 // ListElasticPools returns all elastic pools on a server.
 func (m *Mock) ListElasticPools(ctx context.Context, server string) ([]rdsdriver.ElasticPool, error) {
-	return childrenOf(ctx, m, m.elasticPools, server, func(v *rdsdriver.ElasticPool) string { return v.Server })
+	pools, err := childrenOf(ctx, m, m.elasticPools, server, func(v *rdsdriver.ElasticPool) string { return v.Server })
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range pools {
+		pools[i].Tags = copyTags(pools[i].Tags)
+	}
+
+	return pools, nil
 }
 
 // DeleteElasticPool removes an elastic pool. Like real Azure it refuses to
@@ -455,9 +467,14 @@ func (m *Mock) UpdateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolC
 		pool.MaxCapacity = cfg.MaxCapacity
 	}
 
+	if cfg.Tags != nil {
+		pool.Tags = copyTags(cfg.Tags)
+	}
+
 	m.elasticPools.Set(key, pool)
 
 	out := pool
+	out.Tags = copyTags(pool.Tags)
 
 	return &out, nil
 }
@@ -495,6 +512,7 @@ func (m *Mock) CreateFailoverGroup(
 		Databases:          cloneStrings(cfg.Databases),
 		ReplicationRole:    rolePrimary,
 		ARN:                m.childARN(cfg.Server, "failoverGroups", cfg.Name),
+		Tags:               copyTags(cfg.Tags),
 	}
 
 	m.failoverGroups.Set(subKey(cfg.Server, cfg.Name), fg)
@@ -605,6 +623,7 @@ func (m *Mock) FailoverFailoverGroup(ctx context.Context, server, name string) (
 func copyFailoverGroup(fg rdsdriver.FailoverGroup) *rdsdriver.FailoverGroup {
 	fg.PartnerServers = cloneStrings(fg.PartnerServers)
 	fg.Databases = cloneStrings(fg.Databases)
+	fg.Tags = copyTags(fg.Tags)
 
 	return &fg
 }
@@ -649,6 +668,10 @@ func (m *Mock) UpdateFailoverGroup(
 		fg.Databases = cloneStrings(cfg.Databases)
 	} else {
 		fg.Databases = cloneStrings(fg.Databases)
+	}
+
+	if cfg.Tags != nil {
+		fg.Tags = copyTags(cfg.Tags)
 	}
 
 	m.failoverGroups.Set(key, fg)

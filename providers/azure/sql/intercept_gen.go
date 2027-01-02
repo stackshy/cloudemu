@@ -1009,6 +1009,21 @@ func (a *API) UpdateFailoverGroup(ctx context.Context, cfg rdsdriver.FailoverGro
 		})
 }
 
+func (a *API) UpdateManagedDatabase(ctx context.Context, cfg rdsdriver.ManagedDatabaseConfig) (*rdsdriver.ManagedDatabase, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateManagedDatabase(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "UpdateManagedDatabase", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*rdsdriver.ManagedDatabase, error) {
+			return a.Mock.UpdateManagedDatabase(ctx, cfg)
+		})
+}
+
 func (a *API) UpdateManagedInstance(ctx context.Context, cfg rdsdriver.ManagedInstanceConfig) (*rdsdriver.ManagedInstance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

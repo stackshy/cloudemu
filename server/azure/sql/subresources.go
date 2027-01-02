@@ -279,6 +279,7 @@ type armElasticPool struct {
 	Type       string             `json:"type,omitempty"`
 	Location   string             `json:"location,omitempty"`
 	SKU        *armSKU            `json:"sku,omitempty"`
+	Tags       map[string]string  `json:"tags,omitempty"`
 	Properties *armElasticPoolCfg `json:"properties,omitempty"`
 }
 
@@ -334,7 +335,12 @@ func (*Handler) writeElasticPool(
 		return
 	}
 
-	cfg := rdsdriver.ElasticPoolConfig{Server: rp.ResourceName, Name: rp.SubResourceName, Location: body.Location}
+	cfg := rdsdriver.ElasticPoolConfig{
+		Server:   rp.ResourceName,
+		Name:     rp.SubResourceName,
+		Location: body.Location,
+		Tags:     body.Tags,
+	}
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
 		cfg.SKUTier = body.SKU.Tier
@@ -405,6 +411,7 @@ func toARMElasticPool(ep *rdsdriver.ElasticPool, rp *azurearm.ResourcePath) armE
 		Type:     providerName + "/" + resourceServers + "/" + subElasticPools,
 		Location: ep.Location,
 		SKU:      &armSKU{Name: ep.SKUName, Tier: ep.SKUTier, Capacity: ep.SKUCapacity},
+		Tags:     ep.Tags,
 		Properties: &armElasticPoolCfg{
 			MaxSizeBytes:       ep.MaxSizeBytes,
 			State:              ep.State,
@@ -419,6 +426,7 @@ type armFailoverGroup struct {
 	ID         string               `json:"id,omitempty"`
 	Name       string               `json:"name,omitempty"`
 	Type       string               `json:"type,omitempty"`
+	Tags       map[string]string    `json:"tags,omitempty"`
 	Properties *armFailoverGroupCfg `json:"properties,omitempty"`
 }
 
@@ -488,7 +496,11 @@ func (*Handler) writeFailoverGroup(
 		return
 	}
 
-	cfg := rdsdriver.FailoverGroupConfig{Server: rp.ResourceName, Name: rp.SubResourceName}
+	cfg := rdsdriver.FailoverGroupConfig{
+		Server: rp.ResourceName,
+		Name:   rp.SubResourceName,
+		Tags:   body.Tags,
+	}
 	if body.Properties != nil {
 		cfg.Databases = body.Properties.Databases
 
@@ -584,6 +596,7 @@ func toARMFailoverGroup(fg *rdsdriver.FailoverGroup, rp *azurearm.ResourcePath) 
 		ID:   childID(rp, subFailoverGroups, fg.Name),
 		Name: fg.Name,
 		Type: providerName + "/" + resourceServers + "/" + subFailoverGroups,
+		Tags: fg.Tags,
 		Properties: &armFailoverGroupCfg{
 			ReadWriteEndpoint: &armRWEndpoint{
 				FailoverPolicy:                         fg.FailoverPolicy,

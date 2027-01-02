@@ -325,11 +325,48 @@ func (m *Mock) CreateManagedDatabase(
 		Collation: orDefault(cfg.Collation, "SQL_Latin1_General_CP1_CI_AS"),
 		Status:    "Online",
 		ARN:       m.mdbARN(cfg.Instance, cfg.Name),
+		Tags:      copyTags(cfg.Tags),
 	}
 
 	m.managedDatabases.Set(key, mdb)
 
 	out := mdb
+	out.Tags = copyTags(mdb.Tags)
+
+	return &out, nil
+}
+
+// UpdateManagedDatabase applies the non-zero fields of cfg to an existing
+// managed database (PATCH merge semantics).
+func (m *Mock) UpdateManagedDatabase(
+	ctx context.Context, cfg rdsdriver.ManagedDatabaseConfig,
+) (*rdsdriver.ManagedDatabase, error) {
+	if err := m.otherSubscriptionInstance(ctx, cfg.Instance); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := subKey(cfg.Instance, cfg.Name)
+
+	mdb, ok := m.managedDatabases.Get(key)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "managed database %q not found", cfg.Name)
+	}
+
+	if cfg.Collation != "" {
+		mdb.Collation = cfg.Collation
+	}
+
+	if cfg.Tags != nil {
+		mdb.Tags = copyTags(cfg.Tags)
+	}
+
+	m.managedDatabases.Set(key, mdb)
+
+	out := mdb
+	out.Tags = copyTags(mdb.Tags)
 
 	return &out, nil
 }
@@ -349,6 +386,7 @@ func (m *Mock) GetManagedDatabase(ctx context.Context, instance, name string) (*
 	}
 
 	out := mdb
+	out.Tags = copyTags(mdb.Tags)
 
 	return &out, nil
 }
@@ -370,6 +408,7 @@ func (m *Mock) ListManagedDatabases(ctx context.Context, instance string) ([]rds
 
 	for _, mdb := range m.managedDatabases.SortedValues() {
 		if mdb.Instance == instance {
+			mdb.Tags = copyTags(mdb.Tags)
 			out = append(out, mdb)
 		}
 	}

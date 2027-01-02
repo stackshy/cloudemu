@@ -5215,6 +5215,7 @@ services/relationaldb/driver.ManagedInstances.ListManagedDatabases(context.Conte
 services/relationaldb/driver.ManagedInstances.ListManagedInstances(context.Context) ([]ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.StartManagedInstance(context.Context, string) error
 services/relationaldb/driver.ManagedInstances.StopManagedInstance(context.Context, string) error
+services/relationaldb/driver.ManagedInstances.UpdateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.UpdateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.Metadata.DescribeDBEngineVersions(context.Context, string, string) ([]DBEngineVersion, error)
 services/relationaldb/driver.Metadata.DescribeOrderableDBInstanceOptions(context.Context, string, string) ([]OrderableDBInstanceOption, error)
