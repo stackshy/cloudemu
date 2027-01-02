@@ -232,9 +232,9 @@ func parseBody(raw []byte) ([]byte, error) {
 
 	for proto, name := range map[string]string{
 		"backup_minimum_enforced_retention_duration": "backupMinimumEnforcedRetentionDuration",
-		"backup_retention_inheritance":               "backupRetentionInheritance",
+		"backup_retention_inheritance":               filterInheritance,
 		"effective_time":                             "effectiveTime",
-		"access_restriction":                         "accessRestriction",
+		"access_restriction":                         filterAccess,
 		"encryption_config":                          "encryptionConfig",
 		"create_time":                                "createTime",
 		"update_time":                                "updateTime",
