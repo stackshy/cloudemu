@@ -156,3 +156,28 @@ func TestSDKEntityNameRules(t *testing.T) {
 		t.Fatalf("PUT $Default rule failed: %v", err)
 	}
 }
+
+// TestAtomEntityNameRules checks that the Atom administration API applies the
+// same name rules as ARM.
+func TestAtomEntityNameRules(t *testing.T) {
+	ts := newAtomServer(t)
+	put := func(path, body string, want int) {
+		t.Helper()
+
+		resp, out := atomDo(t, ts, atomHost, http.MethodPut, path+"?api-version=2021-05", body, nil, want)
+		if want == http.StatusBadRequest {
+			assertAtomXMLError(t, resp, out, want)
+		}
+	}
+
+	put("/valid-topic", topicEntryXML, http.StatusCreated)
+	put("/valid-topic/subscriptions/valid-sub", subEntryXML, http.StatusCreated)
+	put("/nested/queue.1_2-3", queueEntryXML, http.StatusCreated)
+
+	for _, bad := range []string{"t%23x", "bad%20na%2Ame", "-bad", "bad."} {
+		put("/"+bad, queueEntryXML, http.StatusBadRequest)
+		put("/"+bad, topicEntryXML, http.StatusBadRequest)
+		put("/valid-topic/subscriptions/"+bad, subEntryXML, http.StatusBadRequest)
+		put("/valid-topic/subscriptions/valid-sub/rules/"+bad, ruleEntryXML, http.StatusBadRequest)
+	}
+}

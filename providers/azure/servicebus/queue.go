@@ -84,10 +84,6 @@ func (m *Mock) queue(ctx context.Context, st *namespaceState, name string, rec *
 func (m *Mock) PutNamespaceQueue(
 	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureQueueSettings,
 ) (*driver.AzureQueue, error) {
-	if !validQueueOrTopicName(name) {
-		return nil, badRequest("The queue name '%s' is invalid. %s", name, invalidQueueTopicNameMsg)
-	}
-
 	var out *driver.AzureQueue
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {

@@ -74,10 +74,6 @@ func (m *Mock) editTopic(ns driver.AzureNamespaceRef, topic string, fn func(ns *
 func (m *Mock) PutSubscription(
 	ctx context.Context, ns driver.AzureNamespaceRef, topic, name string, in *driver.AzureSubscriptionSettings,
 ) (*driver.AzureSubscription, error) {
-	if !validSubscriptionName(name) {
-		return nil, badRequest("The subscription name '%s' is invalid. %s", name, invalidSubRuleNameMsg)
-	}
-
 	var out *driver.AzureSubscription
 
 	err := m.editTopic(ns, topic, func(st *namespaceState, t *topicRecord) error {

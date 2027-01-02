@@ -50,6 +50,12 @@ func TestEntityNameValidation(t *testing.T) {
 
 		_, err = m.PutTopic(ctx, topicNS, name, &driver.AzureTopicSettings{})
 		assert.True(t, cerrors.IsInvalidArgument(err), "topic %q: got %v, want InvalidArgument", name, err)
+
+		_, err = m.CreateNamespaceQueue(ctx, testNS, name, &driver.AzureQueueSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "create queue %q: got %v, want InvalidArgument", name, err)
+
+		_, err = m.CreateTopic(ctx, topicNS, name, &driver.AzureTopicSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "create topic %q: got %v, want InvalidArgument", name, err)
 	}
 
 	validSub := []string{"s", "sub.v1-a_b", strings.Repeat("s", maxSubscriptionRuleName)}
@@ -66,6 +72,9 @@ func TestEntityNameValidation(t *testing.T) {
 	for _, name := range invalidSub {
 		_, err := m.PutSubscription(ctx, testNS, "valid-topic", name, &driver.AzureSubscriptionSettings{})
 		assert.True(t, cerrors.IsInvalidArgument(err), "subscription %q: got %v, want InvalidArgument", name, err)
+
+		_, err = m.CreateSubscription(ctx, testNS, "valid-topic", name, &driver.AzureSubscriptionSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "create subscription %q: got %v, want InvalidArgument", name, err)
 	}
 
 	validRule := []string{"r", "$Default", "rule.v1-a_b", strings.Repeat("r", maxSubscriptionRuleName)}
@@ -82,5 +91,8 @@ func TestEntityNameValidation(t *testing.T) {
 	for _, name := range invalidRule {
 		_, err := m.PutRule(ctx, subRef, name, &driver.AzureRuleSettings{})
 		assert.True(t, cerrors.IsInvalidArgument(err), "rule %q: got %v, want InvalidArgument", name, err)
+
+		_, err = m.CreateRule(ctx, subRef, name, &driver.AzureRuleSettings{})
+		assert.True(t, cerrors.IsInvalidArgument(err), "create rule %q: got %v, want InvalidArgument", name, err)
 	}
 }
