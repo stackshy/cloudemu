@@ -3,6 +3,7 @@ package vpc_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -139,6 +140,268 @@ func TestSDKFirewallPatchKeepsInsertDescription(t *testing.T) {
 
 	if got := getFw(t, ctx, client, "fw-keep"); got.GetDescription() != "kept" || got.GetPriority() != 10 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSDKFirewallNetworkImmutable(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := t.Context()
+	nets := newNetClient(t, ts.URL, ts.Client())
+	fws := newFwClient(t, ts.URL, ts.Client())
+	insertNet(t, ctx, nets, "one")
+	insertNet(t, ctx, nets, "two")
+
+	rule := &computepb.Firewall{
+		Name:    ptrStr("rule"),
+		Network: ptrStr("global/networks/one"),
+		Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp")}},
+	}
+	op, err := fws.Insert(ctx, &computepb.InsertFirewallRequest{Project: testProject, FirewallResource: rule})
+	waitFwOp(t, ctx, op, err)
+
+	original := getFw(t, ctx, fws, "rule").GetNetwork()
+	patch := &computepb.PatchFirewallRequest{Project: testProject, Firewall: "rule", FirewallResource: rule}
+	rule.Description = ptrStr("changed")
+
+	for _, ref := range []string{"projects/" + testProject + "/global/networks/two", "projects/other/global/networks/one"} {
+		rule.Network = ptrStr(ref)
+		_, err = fws.Patch(ctx, patch)
+		if err == nil || !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), ref) {
+			t.Fatalf("patch network %q: %v, want 400 naming network", ref, err)
+		}
+	}
+
+	_, err = fws.Update(ctx, &computepb.UpdateFirewallRequest{Project: testProject, Firewall: "rule", FirewallResource: rule})
+	if err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("replace network: %v, want 400", err)
+	}
+
+	if got := getFw(t, ctx, fws, "rule"); got.GetNetwork() != original || got.GetDescription() != "" {
+		t.Fatalf("rejected write changed rule: %v", got)
+	}
+
+	rule.Network = ptrStr(original)
+	op, err = fws.Patch(ctx, patch)
+	waitFwOp(t, ctx, op, err)
+
+	if got := getFw(t, ctx, fws, "rule"); got.GetDescription() != "changed" || got.GetNetwork() != original {
+		t.Fatalf("patch with same network: %v", got)
+	}
+
+	st, body := rawCall(t, ts, "DELETE", "global/networks/one", "")
+	wantCode(t, "delete attached network", st, 400, body)
+	st, body = rawCall(t, ts, "DELETE", "global/networks/two", "")
+	wantCode(t, "delete unused network", st, 200, body)
+}
+
+// TestFirewallWriteValidation (GCP-123): the direction of a rule is fixed at
+// insert, priority is 0..65535 and every range is a CIDR range. A rejected
+// write names the field and leaves the rule as it was.
+func TestFirewallWriteValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	const rule = `"network":"global/networks/n1","allowed":[{"IPProtocol":"tcp","ports":["80"]}]`
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"in","sourceRanges":["10.0.0.0/8"],`+rule+`}`)
+	wantCode(t, "seed ingress rule", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"out","direction":"EGRESS",`+rule+`}`)
+	wantCode(t, "seed egress rule", st, 200, b)
+
+	bad := []struct{ fields, message string }{
+		{`"direction":"BOGUS"`, "'resource.direction': 'BOGUS'"},
+		{`"priority":70000`, "'resource.priority': '70000'"},
+		{`"priority":-1`, "'resource.priority': '-1'"},
+		{`"sourceRanges":["10.0.0.0/8","not-a-cidr"]`, "'resource.sourceRanges[1]': 'not-a-cidr'"},
+		{`"destinationRanges":["10.0.0.0/33"]`, "'resource.destinationRanges[0]': '10.0.0.0/33'"},
+	}
+
+	writes := []struct{ method, path, name string }{
+		{"PATCH", "global/firewalls/in", "in"},
+		{"PUT", "global/firewalls/in", "in"},
+		{"POST", "global/firewalls", "new"},
+	}
+
+	reject := func(method, path, name, fields, message string) {
+		t.Helper()
+
+		st, b := rawCall(t, ts, method, path, `{"name":"`+name+`",`+rule+`,`+fields+`}`)
+		wantCode(t, method+" "+fields, st, 400, b)
+
+		if !strings.Contains(errMessage(b), message) {
+			t.Errorf("%s %s: message %q, want it to contain %q", method, fields, errMessage(b), message)
+		}
+	}
+
+	for _, w := range writes {
+		for _, c := range bad {
+			reject(w.method, w.path, w.name, c.fields, c.message)
+		}
+	}
+
+	reject("PATCH", "global/firewalls/in", "in", `"direction":"EGRESS"`, "'resource.direction': 'EGRESS'")
+	reject("PUT", "global/firewalls/out", "out", `"direction":"INGRESS"`, "'resource.direction': 'INGRESS'")
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/in", "")
+	wantCode(t, "get", st, 200, b)
+
+	if b["direction"] != "INGRESS" || b["priority"] != float64(1000) || len(b["sourceRanges"].([]any)) != 1 {
+		t.Fatalf("rejected writes changed the rule: %v", b)
+	}
+
+	for _, fields := range []string{
+		`"direction":"INGRESS","priority":0,"sourceRanges":["0.0.0.0/0"]`,
+		`"priority":65535,"sourceRanges":["2001:db8::/32"]`,
+		`"sourceRanges":["192.0.2.1/32"]`,
+	} {
+		st, b = rawCall(t, ts, "PATCH", "global/firewalls/in", `{`+fields+`}`)
+		wantCode(t, "valid patch "+fields, st, 200, b)
+	}
+
+	// A PUT that omits direction cannot turn an egress rule into an ingress one.
+	st, b = rawCall(t, ts, "PUT", "global/firewalls/out", `{"name":"out",`+rule+`}`)
+	wantCode(t, "put without direction", st, 200, b)
+
+	if _, b = rawCall(t, ts, "GET", "global/firewalls/out", ""); b["direction"] != "EGRESS" {
+		t.Fatalf("direction after PUT without one = %v, want EGRESS", b["direction"])
+	}
+}
+
+// TestFirewallPatchNullClearsField (GCP-124): firewalls.patch is a JSON merge
+// patch, so a null field goes back to its unset value and an omitted one stays.
+func TestFirewallPatchNullClearsField(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"fw","network":"global/networks/n1","description":"keepme",
+		"priority":7,"allowed":[{"IPProtocol":"icmp"}],"sourceRanges":["10.0.0.0/8"],"destinationRanges":["10.1.0.0/16"],
+		"sourceTags":["s"],"targetTags":["t"],"logConfig":{"enable":true},"disabled":true}`)
+	wantCode(t, "seed rule", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "global/firewalls", `{"name":"sa","network":"global/networks/n1",
+		"allowed":[{"IPProtocol":"icmp"}],"sourceServiceAccounts":["a@b.c"],"targetServiceAccounts":["d@e.f"]}`)
+	wantCode(t, "seed service account rule", st, 200, b)
+
+	st, b = rawCall(t, ts, "PATCH", "global/firewalls/sa", `{"sourceServiceAccounts":null,"targetServiceAccounts":null}`)
+	wantCode(t, "clear service accounts", st, 200, b)
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/sa", "")
+	wantCode(t, "get service account rule", st, 200, b)
+
+	for _, field := range []string{"sourceServiceAccounts", "targetServiceAccounts"} {
+		if v, ok := b[field]; ok {
+			t.Errorf("%s after null = %v, want none", field, v)
+		}
+	}
+
+	patch := func(body string) map[string]any {
+		t.Helper()
+
+		st, b := rawCall(t, ts, "PATCH", "global/firewalls/fw", body)
+		wantCode(t, "patch "+body, st, 200, b)
+
+		st, b = rawCall(t, ts, "GET", "global/firewalls/fw", "")
+		wantCode(t, "get", st, 200, b)
+
+		return b
+	}
+
+	b = patch(`{"description":null}`)
+	if d, ok := b["description"]; ok {
+		t.Fatalf("description after null = %v, want none", d)
+	}
+
+	if b["priority"] != float64(7) || b["disabled"] != true || b["sourceRanges"] == nil {
+		t.Fatalf("null description changed omitted fields: %v", b)
+	}
+
+	cleared := []string{"destinationRanges", "sourceTags", "targetTags",
+		"sourceServiceAccounts", "targetServiceAccounts", "logConfig", "disabled"}
+
+	b = patch(`{"priority":null,"` + strings.Join(cleared, `":null,"`) + `":null,"sourceRanges":null}`)
+	// An ingress rule with no source left is open to every address.
+	if got := fmt.Sprint(b["sourceRanges"]); got != "[0.0.0.0/0]" {
+		t.Errorf("sourceRanges after null = %s, want [0.0.0.0/0]", got)
+	}
+
+	if b["priority"] != float64(1000) {
+		t.Errorf("priority after null = %v, want the default 1000", b["priority"])
+	}
+
+	for _, field := range cleared {
+		if v, ok := b[field]; ok {
+			t.Errorf("%s after null = %v, want none", field, v)
+		}
+	}
+
+	// The action of a rule cannot be changed, in either form of write.
+	deny := `"allowed":null,"denied":[{"IPProtocol":"tcp"}]`
+	for _, method := range []string{"PATCH", "PUT"} {
+		st, refused := rawCall(t, ts, method, "global/firewalls/fw", `{`+deny+`}`)
+		wantCode(t, method+" to deny", st, 400, refused)
+	}
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/fw", "")
+	wantCode(t, "get after refused action change", st, 200, b)
+
+	if b["allowed"] == nil || b["denied"] != nil {
+		t.Errorf("allowed=%v denied=%v, want the rule unchanged", b["allowed"], b["denied"])
+	}
+
+	st, b = rawCall(t, ts, "PATCH", "global/firewalls/fw", `{"allowed":null}`)
+	wantCode(t, "patch that leaves no rules", st, 400, b)
+}
+
+// TestFirewallPortValidation (GCP-112): every port of an allowed or denied entry
+// is a port number or an ascending range of them, on every verb that writes a
+// rule. Source ranges on an egress rule and destination ranges on an ingress
+// rule are valid.
+func TestFirewallPortValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`)
+	wantCode(t, "seed network", st, 200, b)
+
+	rule := func(name, kind, ports string) string {
+		return `{"name":"` + name + `","network":"global/networks/n1","` + kind +
+			`":[{"IPProtocol":"icmp"},{"IPProtocol":"tcp","ports":["22",` + ports + `]}]}`
+	}
+
+	for _, kind := range []string{"allowed", "denied"} {
+		st, b = rawCall(t, ts, "POST", "global/firewalls", rule(kind, kind, `"80"`))
+		wantCode(t, "seed "+kind, st, 200, b)
+
+		for _, port := range []string{"99999", "65536", "-1", "http", "", "90-80", "80-65536", "80-90-100", "80-"} {
+			want := "'resource." + kind + "[1].ports[1]': '" + port + "'"
+
+			for _, w := range []struct{ method, path, name string }{
+				{"POST", "global/firewalls", "new"},
+				{"PATCH", "global/firewalls/" + kind, kind},
+				{"PUT", "global/firewalls/" + kind, kind},
+			} {
+				st, b = rawCall(t, ts, w.method, w.path, rule(w.name, kind, `"`+port+`"`))
+				if st != 400 || !strings.Contains(errMessage(b), want) {
+					t.Errorf("%s %s %q: status %d message %q, want 400 naming %s", w.method, kind, port, st, errMessage(b), want)
+				}
+			}
+		}
+	}
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/new", "")
+	wantCode(t, "get a rejected rule", st, 404, b)
+
+	for i, body := range []string{
+		rule("ok0", "allowed", `"0","65535","0-65535","12345-12349"`),
+		`{"name":"ok1","network":"global/networks/n1","direction":"EGRESS","sourceRanges":["10.0.0.0/8"],"allowed":[{"IPProtocol":"all"}]}`,
+		`{"name":"ok2","network":"global/networks/n1","destinationRanges":["10.0.0.0/8"],"allowed":[{"IPProtocol":"all"}]}`,
+	} {
+		st, b = rawCall(t, ts, "POST", "global/firewalls", body)
+		wantCode(t, "valid rule "+string(rune('0'+i)), st, 200, b)
 	}
 }
 

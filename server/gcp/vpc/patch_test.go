@@ -397,3 +397,138 @@ func TestSDKFirewallExplicitPriorityZero(t *testing.T) {
 		t.Errorf("priority 0 lost after patch: got %d", got2.GetPriority())
 	}
 }
+
+func TestSDKNetworkPatchFwOrderAndClearDescription(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := t.Context()
+
+	client := newNetClient(t, ts.URL, ts.Client())
+
+	st, body := rawCall(t, ts, "POST", "global/networks",
+		`{"name":"net-bad-ord","autoCreateSubnetworks":false,"networkFirewallPolicyEnforcementOrder":"INVALID"}`)
+	wantCode(t, "insert invalid order", st, 400, body)
+
+	st, body = rawCall(t, ts, "POST", "global/networks",
+		`{"name":"net-p-ord","autoCreateSubnetworks":false,"description":"initial"}`)
+	wantCode(t, "insert network", st, 200, body)
+
+	st, body = rawCall(t, ts, "PATCH", "global/networks/net-p-ord",
+		`{"networkFirewallPolicyEnforcementOrder":"INVALID"}`)
+	wantCode(t, "patch invalid order", st, 400, body)
+
+	st, body = rawCall(t, ts, "PATCH", "global/networks/net-p-ord",
+		`{"networkFirewallPolicyEnforcementOrder":"BEFORE_CLASSIC_FIREWALL"}`)
+	wantCode(t, "patch order", st, 200, body)
+
+	got, err := client.Get(ctx, &computepb.GetNetworkRequest{Project: testProject, Network: "net-p-ord"})
+	if err != nil {
+		t.Fatalf("Get after order patch: %v", err)
+	}
+
+	if got.GetNetworkFirewallPolicyEnforcementOrder() != "BEFORE_CLASSIC_FIREWALL" {
+		t.Errorf("order=%q want BEFORE_CLASSIC_FIREWALL", got.GetNetworkFirewallPolicyEnforcementOrder())
+	}
+
+	if got.GetDescription() != "initial" {
+		t.Errorf("description=%q want initial", got.GetDescription())
+	}
+
+	st, body = rawCall(t, ts, "PATCH", "global/networks/net-p-ord", `{"description":""}`)
+	wantCode(t, "clear description", st, 200, body)
+
+	got, err = client.Get(ctx, &computepb.GetNetworkRequest{Project: testProject, Network: "net-p-ord"})
+	if err != nil {
+		t.Fatalf("Get after clear desc: %v", err)
+	}
+
+	if got.GetDescription() != "" {
+		t.Errorf("description=%q want empty", got.GetDescription())
+	}
+
+	if got.GetNetworkFirewallPolicyEnforcementOrder() != "BEFORE_CLASSIC_FIREWALL" {
+		t.Errorf("order after clear desc=%q want BEFORE_CLASSIC_FIREWALL", got.GetNetworkFirewallPolicyEnforcementOrder())
+	}
+
+	st, body = rawCall(t, ts, "PATCH", "global/networks/net-p-ord",
+		`{"networkFirewallPolicyEnforcementOrder":"AFTER_CLASSIC_FIREWALL"}`)
+	wantCode(t, "restore order", st, 200, body)
+
+	got, err = client.Get(ctx, &computepb.GetNetworkRequest{Project: testProject, Network: "net-p-ord"})
+	if err != nil {
+		t.Fatalf("Get after restore order: %v", err)
+	}
+
+	if got.GetNetworkFirewallPolicyEnforcementOrder() != "AFTER_CLASSIC_FIREWALL" {
+		t.Errorf("order=%q want AFTER_CLASSIC_FIREWALL", got.GetNetworkFirewallPolicyEnforcementOrder())
+	}
+}
+
+func TestSDKSubnetworkPatchClearSecondaryRanges(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, body := rawCall(t, ts, "POST", "global/networks", `{"name":"n-sec","autoCreateSubnetworks":false}`)
+	wantCode(t, "insert network", st, 200, body)
+
+	st, body = rawCall(t, ts, "POST", "regions/"+testRegion+"/subnetworks",
+		`{"name":"s-sec","network":"global/networks/n-sec","ipCidrRange":"10.246.0.0/24",`+
+			`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"10.247.0.0/20"}]}`)
+	wantCode(t, "insert subnet", st, 200, body)
+
+	_, got := rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
+	fp, _ := got["fingerprint"].(string)
+
+	// Patching another field without secondaryIpRanges keeps existing ranges.
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-sec",
+		`{"fingerprint":"`+fp+`","description":"keep-sec"}`)
+	wantCode(t, "patch description", st, 200, body)
+
+	_, got = rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
+	if ranges, _ := got["secondaryIpRanges"].([]any); len(ranges) != 1 {
+		t.Fatalf("secondaryIpRanges after desc patch = %v, want 1 range kept", ranges)
+	}
+
+	fp, _ = got["fingerprint"].(string)
+
+	// Passing secondaryIpRanges: [] clears all secondary IP ranges.
+	st, body = rawCall(t, ts, "PATCH", "regions/"+testRegion+"/subnetworks/s-sec",
+		`{"fingerprint":"`+fp+`","secondaryIpRanges":[]}`)
+	wantCode(t, "clear secondary ranges", st, 200, body)
+
+	_, got = rawCall(t, ts, "GET", "regions/"+testRegion+"/subnetworks/s-sec", "")
+	if ranges, _ := got["secondaryIpRanges"].([]any); len(ranges) != 0 {
+		t.Fatalf("secondaryIpRanges after clear = %v, want empty", ranges)
+	}
+}
+
+// TestPatchNullClearsNetworkAndSubnetFields: a null in a merge patch clears the
+// field, as an empty value does.
+func TestPatchNullClearsNetworkAndSubnetFields(t *testing.T) {
+	ts := newGCPNetServer(t)
+	call := func(method, path, body string) map[string]any {
+		t.Helper()
+
+		st, b := rawCall(t, ts, method, path, body)
+		wantCode(t, method+" "+path, st, http.StatusOK, b)
+
+		return b
+	}
+
+	const sub = "regions/us-central1/subnetworks/s"
+
+	call("POST", "global/networks", `{"name":"n","description":"d","autoCreateSubnetworks":false}`)
+	call("POST", "regions/us-central1/subnetworks", `{"name":"s","network":"global/networks/n",`+
+		`"ipCidrRange":"10.0.0.0/24","secondaryIpRanges":[{"rangeName":"a","ipCidrRange":"10.1.0.0/24"}]}`)
+
+	call("PATCH", "global/networks/n", `{"description":null}`)
+
+	if got := call("GET", "global/networks/n", "")["description"]; got != nil {
+		t.Errorf("description = %v, want it cleared", got)
+	}
+
+	fingerprint, _ := call("GET", sub, "")["fingerprint"].(string)
+	call("PATCH", sub, `{"fingerprint":"`+fingerprint+`","secondaryIpRanges":null}`)
+
+	if got := call("GET", sub, "")["secondaryIpRanges"]; got != nil {
+		t.Errorf("secondaryIpRanges = %v, want none", got)
+	}
+}

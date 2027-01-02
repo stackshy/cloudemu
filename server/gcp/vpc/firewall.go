@@ -1,7 +1,9 @@
 package vpc
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -125,6 +127,7 @@ func firewallConfig(req *firewallRequest) *netdriver.GCPFirewallConfig {
 		TargetServiceAccounts: req.TargetServiceAccounts,
 		LogConfig:             (*netdriver.GCPFirewallLogConfig)(req.LogConfig),
 		Disabled:              req.Disabled,
+		ClearFields:           slices.Sorted(maps.Keys(req.nulls)),
 	}
 }
 

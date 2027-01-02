@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
@@ -376,6 +377,53 @@ func TestSDKNetworkFirewallPolicyEnforcementOrderDefault(t *testing.T) {
 	if got.GetNetworkFirewallPolicyEnforcementOrder() != "AFTER_CLASSIC_FIREWALL" {
 		t.Errorf("networkFirewallPolicyEnforcementOrder=%q want AFTER_CLASSIC_FIREWALL",
 			got.GetNetworkFirewallPolicyEnforcementOrder())
+	}
+}
+
+// TestSDKFirewallDefaultsToDefaultNetwork verifies that firewalls.insert
+// without network attaches the rule to global/networks/default, and returns 404
+// (without creating a phantom VPC or picking another network) once that network
+// is gone.
+func TestSDKFirewallDefaultsToDefaultNetwork(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := t.Context()
+
+	netClient := newNetClient(t, ts.URL, ts.Client())
+	fwClient := newFwClient(t, ts.URL, ts.Client())
+	rule := func(name string) *computepb.InsertFirewallRequest {
+		return &computepb.InsertFirewallRequest{
+			Project: testProject,
+			FirewallResource: &computepb.Firewall{
+				Name:    ptrStr(name),
+				Allowed: []*computepb.Allowed{{IPProtocol: ptrStr("tcp"), Ports: []string{"22"}}},
+			},
+		}
+	}
+
+	op, err := fwClient.Insert(ctx, rule("fw-default"))
+	waitFwOp(t, ctx, op, err)
+
+	got := getFw(t, ctx, fwClient, "fw-default")
+	wantSuffix := "/compute/v1/projects/" + testProject + "/global/networks/default"
+
+	if !strings.HasSuffix(got.GetNetwork(), wantSuffix) {
+		t.Fatalf("firewall network = %q, want suffix %q", got.GetNetwork(), wantSuffix)
+	}
+
+	st, body := rawCall(t, ts, "DELETE", "global/firewalls/fw-default", "")
+	wantCode(t, "delete the rule", st, 200, body)
+	deleteDefaultNetwork(t, ts)
+	insertNet(t, ctx, netClient, "other")
+
+	if _, err = fwClient.Insert(ctx, rule("fw-no-net")); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("insert without default network: err = %v, want 404", err)
+	}
+
+	st, body = rawCall(t, ts, "GET", "global/networks", "")
+	wantCode(t, "list networks after 404", st, 200, body)
+
+	if items, _ := body["items"].([]any); len(items) != 1 {
+		t.Fatalf("networks.list after 404 = %v, want only %q", items, "other")
 	}
 }
 

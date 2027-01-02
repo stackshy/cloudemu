@@ -1939,11 +1939,11 @@ func TestGCPPeeringRangeReservations(t *testing.T) {
 		prefix                int
 		want                  string
 	}{
-		{"skips the subnetwork range", "test-project", "", 16, "10.1.0.0"},
-		{"skips the first range", "test-project", "", 16, "10.2.0.0"},
-		{"pinned address kept", "test-project", "10.9.0.0", 16, "10.9.0.0"},
-		{"skips a pinned range", "test-project", "", 20, "10.3.0.0"},
-		{"other projects do not block", "other", "", 16, "10.0.0.0"},
+		{"skips-the-subnetwork-range", "test-project", "", 16, "10.1.0.0"},
+		{"skips-the-first-range", "test-project", "", 16, "10.2.0.0"},
+		{"pinned-address-kept", "test-project", "10.9.0.0", 16, "10.9.0.0"},
+		{"skips-a-pinned-range", "test-project", "", 20, "10.3.0.0"},
+		{"other-projects-do-not-block", "other", "", 16, "10.0.0.0"},
 	}
 
 	for _, s := range steps {
@@ -1982,4 +1982,34 @@ func TestConcurrentGCPPeeringRangesDistinct(t *testing.T) {
 
 		seen[ip] = true
 	}
+}
+
+// TestPeeringValuesAndNetworkInUse: AddGCPPeering checks the values of a
+// peering and fills the update strategy, and a network with a peering of its own
+// cannot be deleted.
+func TestPeeringValuesAndNetworkInUse(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	n1 := namedNetwork(t, m, "n1")
+	n2 := namedNetwork(t, m, "n2")
+
+	for want, p := range map[string]*driver.GCPNetworkPeering{
+		"networkPeering.name":           {Name: "Bad", Network: "n2"},
+		"networkPeering.stackType":      {Name: "p", Network: "n2", StackType: "IPV6_ONLY"},
+		"networkPeering.updateStrategy": {Name: "p", Network: "n2", UpdateStrategy: "FAST"},
+	} {
+		wantRefusal(t, m.AddGCPPeering(ctx, "test-project", "n1", p), want)
+	}
+
+	requireNoError(t, m.AddGCPPeering(ctx, "test-project", "n1", peeringTo("p", "n2")))
+
+	if got := peeringNamed(t, m, "n1", "p").UpdateStrategy; got != "INDEPENDENT" {
+		t.Errorf("updateStrategy = %q, want INDEPENDENT", got)
+	}
+
+	wantRefusal(t, m.UpdateGCPPeering(ctx, "test-project", "n1",
+		&driver.GCPNetworkPeering{Name: "p", UpdateStrategy: "FAST"}), "networkPeering.updateStrategy")
+
+	wantRefusal(t, m.DeleteVPC(ctx, n1), "is already being used by 'projects/test-project/global/networks/n1/peerings/p'")
+	requireNoError(t, m.DeleteVPC(ctx, n2)) // only the other network still has the peering
 }

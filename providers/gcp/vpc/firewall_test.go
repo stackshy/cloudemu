@@ -142,12 +142,12 @@ func TestFirewallPatchAndUpdate(t *testing.T) {
 		t.Errorf("patch: %+v", got)
 	}
 
-	got, err = m.UpdateGCPFirewall(ctx, "fw", &driver.GCPFirewallConfig{Denied: allowTCP()})
+	got, err = m.UpdateGCPFirewall(ctx, "fw", &driver.GCPFirewallConfig{Allowed: allowTCP()})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got.Description != "" || got.Priority != 1000 || len(got.Allowed) != 0 || len(got.Denied) != 1 || got.LogConfig != nil ||
+	if got.Description != "" || got.Priority != 1000 || len(got.Allowed) != 1 || len(got.Allowed[0].Ports) != 0 || got.LogConfig != nil ||
 		len(got.TargetTags) != 0 || got.NetworkID != netID || got.ID != first.ID || !got.CreatedAt.Equal(first.CreatedAt) {
 		t.Errorf("update: %+v", got)
 	}
@@ -241,5 +241,60 @@ func TestFirewallRacesNetworkDelete(t *testing.T) {
 		if (insErr == nil) == (delErr == nil) {
 			t.Fatalf("insert: %v, network delete: %v; want exactly one to succeed", insErr, delErr)
 		}
+	}
+}
+
+// TestFirewallRangesPortsAndFixedFields covers what InsertGCPFirewall and the
+// writes of a stored rule refuse.
+func TestFirewallRangesPortsAndFixedFields(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newFirewallMock(t)
+
+	insert := func(name string, source []string, ports ...string) error {
+		_, err := m.InsertGCPFirewall(ctx, &driver.GCPFirewallConfig{
+			Name: name, Network: "global/networks/net", Allowed: allowTCP(ports...), SourceRanges: source,
+		})
+
+		return err
+	}
+
+	// A single address is a range of one; a range with host bits is not.
+	for name, ip := range map[string]string{"ip": "203.0.113.7", "ip6": "2001:db8::1"} {
+		if err := insert(name, []string{ip}, "22", "80-90"); err != nil {
+			t.Fatalf("bare address %s: %v", ip, err)
+		}
+	}
+
+	wantRefusal(t, insert("mixed", []string{"203.0.113.7", "2001:db8::1"}), "IPv4 or IPv6 ranges, but not both")
+
+	_, err := m.InsertGCPFirewall(ctx, &driver.GCPFirewallConfig{
+		Name: "both", Network: "global/networks/net", Allowed: allowTCP(),
+		SourceTags: []string{"t"}, TargetServiceAccounts: []string{"a@b.c"},
+	})
+	wantRefusal(t, err, "Network tags and service accounts cannot be used")
+
+	_, err = m.PatchGCPFirewall(ctx, "ip", &driver.GCPFirewallConfig{Denied: allowTCP(), ClearFields: []string{"allowed"}})
+	wantRefusal(t, err, "The action of a firewall rule cannot be changed.")
+
+	wantRefusal(t, insert("host", []string{"127.0.0.1/24"}, "22"), "Must be a valid IPV4 CIDR address range.")
+	wantRefusal(t, insert("word", []string{"x"}, "22"), "resource.sourceRanges[0]': 'x'. Must be a CIDR range.")
+	wantRefusal(t, insert("port", nil, "90-80"), "resource.allowed[0].ports[0]")
+
+	namedNetwork(t, m, "other")
+
+	_, err = m.PatchGCPFirewall(ctx, "ip", &driver.GCPFirewallConfig{Network: "global/networks/other"})
+	wantRefusal(t, err, "The network of a firewall rule cannot be changed.")
+
+	_, err = m.UpdateGCPFirewall(ctx, "ip", &driver.GCPFirewallConfig{Direction: "EGRESS", Allowed: allowTCP("22")})
+	wantRefusal(t, err, "The direction of a firewall rule cannot be changed.")
+
+	f, err := m.PatchGCPFirewall(ctx, "ip", &driver.GCPFirewallConfig{Priority: ptr(5), Description: ptr("d")})
+	requireNoError(t, err)
+
+	f, err = m.PatchGCPFirewall(ctx, "ip", &driver.GCPFirewallConfig{ClearFields: []string{"priority", "description", "network"}})
+	requireNoError(t, err)
+
+	if f.Priority != 1000 || f.Description != "" || f.Network != "net" {
+		t.Errorf("after null fields: %+v", f)
 	}
 }

@@ -2,6 +2,7 @@ package vpc_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -181,5 +182,67 @@ func TestSDKDeleteEmptySubnetSucceeds(t *testing.T) {
 
 	if err := op.Wait(ctx); err != nil {
 		t.Fatalf("Delete wait: %v", err)
+	}
+}
+
+// TestDeleteSubnetInUseByNATRejected covers every way a Cloud NAT gateway names
+// a subnetwork, and that a gateway on another subnetwork, on another region's
+// subnetwork of the same name, or on all subnetworks does not block the delete.
+func TestDeleteSubnetInUseByNATRejected(t *testing.T) {
+	const (
+		subnets = "regions/" + testRegion + "/subnetworks"
+		routers = "regions/" + testRegion + "/routers"
+		ref     = "projects/" + testProject + "/" + subnets + "/s1"
+	)
+
+	cases := []struct {
+		name, nat string
+		blocked   bool
+	}{
+		{"source subnetwork", `"sourceSubnetworkIpRangesToNat":"LIST_OF_SUBNETWORKS",` +
+			`"subnetworks":[{"name":"` + ref + `","sourceIpRangesToNat":["ALL_IP_RANGES"]}]`, true},
+		{"full URL", `"sourceSubnetworkIpRangesToNat":"LIST_OF_SUBNETWORKS",` +
+			`"subnetworks":[{"name":"https://www.googleapis.com/compute/v1/` + ref + `"}]`, true},
+		{"NAT64 subnetwork", `"sourceSubnetworkIpRangesToNat64":"LIST_OF_IPV6_SUBNETWORKS",` +
+			`"nat64Subnetworks":[{"name":"` + ref + `"}]`, true},
+		{"Private NAT range", `"type":"PRIVATE","rules":[{"ruleNumber":1,"action":{"sourceNatActiveRanges":["` + ref + `"]}}]`, true},
+		{"other subnetwork", `"subnetworks":[{"name":"` + ref + `0"}]`, false},
+		{"other region", `"subnetworks":[{"name":"projects/` + testProject + `/regions/us-east1/subnetworks/s1"}]`, false},
+		{"other project", `"subnetworks":[{"name":"projects/other/` + subnets + `/s1"}]`, false},
+		{"all subnetworks", `"sourceSubnetworkIpRangesToNat":"ALL_SUBNETWORKS_ALL_IP_RANGES"`, false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ts := newGCPNetServer(t)
+
+			for _, s := range []struct{ path, body string }{
+				{"global/networks", `{"name":"n1","autoCreateSubnetworks":false}`},
+				{subnets, `{"name":"s1","network":"global/networks/n1","ipCidrRange":"10.81.0.0/24"}`},
+				{routers, `{"name":"r1","network":"global/networks/n1","nats":[{"name":"nat1",` + c.nat + `}]}`},
+			} {
+				st, b := rawCall(t, ts, "POST", s.path, s.body)
+				wantCode(t, "insert "+s.path, st, 200, b)
+			}
+
+			st, b := rawCall(t, ts, "DELETE", subnets+"/s1", "")
+			if !c.blocked {
+				wantCode(t, "delete", st, 200, b)
+				return
+			}
+
+			wantCode(t, "delete in use", st, 400, b)
+
+			if raw, _ := json.Marshal(b); !strings.Contains(string(raw), "resourceInUseByAnotherResource") ||
+				!strings.Contains(errMessage(b), routers+"/r1'") {
+				t.Errorf("error = %s, want resourceInUseByAnotherResource naming the router", raw)
+			}
+
+			st, b = rawCall(t, ts, "PATCH", routers+"/r1", `{"nats":[]}`)
+			wantCode(t, "remove the NAT", st, 200, b)
+
+			st, b = rawCall(t, ts, "DELETE", subnets+"/s1", "")
+			wantCode(t, "delete once released", st, 200, b)
+		})
 	}
 }

@@ -44,6 +44,9 @@ type GCPFirewallConfig struct {
 	TargetServiceAccounts []string
 	Disabled              *bool
 	LogConfig             *GCPFirewallLogConfig
+	// ClearFields names, as the REST body does, the fields a patch sets to null.
+	// They go back to their defaults.
+	ClearFields []string
 }
 
 // GCPFirewall is a VPC firewall rule. The lower its Priority, the earlier it

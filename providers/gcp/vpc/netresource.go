@@ -250,17 +250,34 @@ func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body j
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
 
-	if key.Collection == driver.GCPColRouters {
+	var prior map[string]any
+
+	if r, ok := m.netResources.Get(netStoreKey(key)); ok {
+		prior, _ = decodeObject(r.Body)
+	}
+
+	switch key.Collection {
+	case driver.GCPColRouters:
+		if refused := checkRouterPut(key, prior, obj); refused != nil {
+			return refused
+		}
+
+		if missing := m.checkStoredRouterNetwork(key, prior, obj); missing != nil {
+			return missing
+		}
+
 		fillNATTimeouts(obj)
+	case driver.GCPColRoutes:
+		if refused := prepareRoute(key, obj); refused != nil {
+			return refused
+		}
 	}
 
 	obj[fieldCreated] = m.nowStamp()
 
-	if prior, ok := m.netResources.Get(netStoreKey(key)); ok {
-		if p, perr := decodeObject(prior.Body); perr == nil {
-			if ts, isStr := p[fieldCreated].(string); isStr && ts != "" {
-				obj[fieldCreated] = ts
-			}
+	if p := prior; p != nil {
+		if ts, isStr := p[fieldCreated].(string); isStr && ts != "" {
+			obj[fieldCreated] = ts
 		}
 	}
 
@@ -582,6 +599,12 @@ func (m *Mock) GCPNetworkUser(_ context.Context, networkPath string) string {
 
 	if name == "" {
 		return "" // the GCP API did not name the network
+	}
+
+	if v, ok := m.findNetwork(project, name); ok {
+		if user := m.peeringUser(v.ID); user != "" {
+			return user
+		}
 	}
 
 	if user := m.routeUser(project, name); user != "" {

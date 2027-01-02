@@ -3,6 +3,7 @@ package vpc
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -43,7 +44,9 @@ type subnetData struct {
 	Tags             map[string]string
 	// Leases are the subnetwork's IPs held by instances, addresses and
 	// forwarding rules, keyed by IP.
-	Leases    map[string]subnetLease `json:",omitempty"`
+	Leases map[string]subnetLease `json:",omitempty"`
+	// FlowLogs is the subnetwork's VPC flow log settings, as JSON.
+	FlowLogs  json.RawMessage `json:",omitempty"`
 	CreatedAt time.Time
 }
 
@@ -175,6 +178,10 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 //
 //cloudemu:operation compute
 func (m *Mock) DeleteVPC(ctx context.Context, id string) error {
+	// Held so that no peering is added between the check and the delete.
+	m.peeringMu.Lock()
+	defer m.peeringMu.Unlock()
+
 	m.firewallMu.Lock()
 	defer m.firewallMu.Unlock()
 
@@ -222,6 +229,10 @@ func (m *Mock) networkInUse(id, user string) error {
 // networkDependency reports the first resource other than a subnetwork that
 // blocks deleting the network, or ("", false) when none remains.
 func (m *Mock) networkDependency(ctx context.Context, id string) (string, bool) {
+	if user := m.peeringUser(id); user != "" {
+		return user, true
+	}
+
 	for _, sg := range m.securityGroups.All() {
 		if sg.VPCID == id {
 			return "firewall " + sg.ID, true
@@ -275,6 +286,11 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 	id := idgen.GCPID(project, "subnetworks", idgen.GenerateID("subnet-"))
 	tags := stampProject(cfg.Tags, project)
 
+	// Held so that no peering and no other range lands between the check and
+	// the write.
+	m.peeringMu.Lock()
+	defer m.peeringMu.Unlock()
+
 	s := &subnetData{
 		ID:               id,
 		VPCID:            cfg.VPCID,
@@ -282,8 +298,14 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 		AvailabilityZone: cfg.AvailabilityZone,
 		State:            "READY",
 		Tags:             tags,
+		FlowLogs:         slices.Clone(cfg.GCPLogConfig),
 		CreatedAt:        m.opts.Clock.Now().UTC(),
 	}
+
+	if err := m.checkNewSubnet(ctx, s); err != nil {
+		return nil, err
+	}
+
 	m.subnets.Set(id, s)
 
 	info := toSubnetInfo(s)
@@ -292,13 +314,30 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 }
 
 // DeleteSubnet deletes the subnetwork with the given ID. A subnetwork that
-// still leases an IP to a resource is refused, as GCP does.
+// still leases an IP to a resource, or that a Cloud NAT gateway names, is
+// refused, as GCP does.
 //
 //cloudemu:operation compute
 func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 	var inUse error
 
+	// Held so that no router changes between the check and the delete.
+	m.netMu.Lock()
+	defer m.netMu.Unlock()
+
+	router := ""
+	if s, ok := m.subnets.Get(id); ok {
+		router = m.natRouterOfSubnet(s)
+	}
+
 	if !m.subnets.UpdateOrDelete(id, func(s *subnetData) (*subnetData, bool) {
+		if len(s.Leases) == 0 && router != "" {
+			inUse = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
+				"The subnetwork resource '%s' is already being used by '%s'", m.subnetPath(s), router)
+
+			return s, true
+		}
+
 		if len(s.Leases) > 0 {
 			inUse = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
 				"The subnetwork resource '%s' is already being used by '%s'", m.subnetPath(s), s.leaseHolder())
@@ -661,6 +700,7 @@ func toSubnetInfo(s *subnetData) driver.SubnetInfo {
 		AvailabilityZone: s.AvailabilityZone,
 		State:            s.State,
 		Tags:             copyTags(s.Tags),
+		GCPLogConfig:     slices.Clone(s.FlowLogs),
 		CreatedAt:        s.CreatedAt,
 	}
 }

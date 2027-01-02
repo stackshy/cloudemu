@@ -2,6 +2,7 @@ package gcp_test
 
 import (
 	"context"
+	"fmt"
 
 	"google.golang.org/api/compute/v1"
 	"google.golang.org/api/option"
@@ -103,6 +104,20 @@ func badSubnetworks() []refusal {
 			return s.Subnetworks.Patch(refusedProject, refusedRegion, "refused-subnet", sub).Do()
 		})
 	}
+	// patchCurrent sends the fingerprint a caller has just read, so the answer
+	// comes from the check the case names.
+	patchCurrent := func(sub *compute.Subnetwork) func(context.Context, option.ClientOption) error {
+		return networkCall(func(s *compute.Service) (any, error) {
+			cur, err := s.Subnetworks.Get(refusedProject, refusedRegion, "refused-subnet").Do()
+			if err != nil {
+				return nil, fmt.Errorf("read the fingerprint: %w", err)
+			}
+
+			sub.Fingerprint = cur.Fingerprint
+
+			return s.Subnetworks.Patch(refusedProject, refusedRegion, "refused-subnet", sub).Do()
+		})
+	}
 	expand := func(cidr string) func(context.Context, option.ClientOption) error {
 		return networkCall(func(s *compute.Service) (any, error) {
 			return s.Subnetworks.ExpandIpCidrRange(refusedProject, refusedRegion, "refused-subnet",
@@ -141,8 +156,9 @@ func badSubnetworks() []refusal {
 			Name: "s", IpCidrRange: "10.0.0.0/24", SecondaryIpRanges: secondary("a", "10.20.0.0/24"),
 		})},
 		{"subnetwork patch fingerprint", patch(&compute.Subnetwork{Fingerprint: "stale"})},
-		{"subnetwork patch role", patch(&compute.Subnetwork{Role: "BAD"})},
-		{"subnetwork patch secondary range", patch(&compute.Subnetwork{SecondaryIpRanges: secondary("a", "10.30.0.0/24")})},
+		{"subnetwork patch without a fingerprint", patch(&compute.Subnetwork{Description: "d"})},
+		{"subnetwork patch role", patchCurrent(&compute.Subnetwork{Role: "BAD"})},
+		{"subnetwork patch secondary range", patchCurrent(&compute.Subnetwork{SecondaryIpRanges: secondary("a", "10.30.0.0/24")})},
 		{"subnetwork expand without a range", expand("")},
 		{"subnetwork expand range", expand("10.10.0.1/16")},
 		{"subnetwork expand text", expand("wide")},

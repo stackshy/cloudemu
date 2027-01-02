@@ -65,6 +65,10 @@ func (m *Mock) InsertGCPAddress(ctx context.Context, addr driver.GCPAddress) err
 		return addressExists(addr.Name)
 	}
 
+	if refused := checkNewAddress(&addr, obj); refused != nil {
+		return refused
+	}
+
 	if needsPeeringRange(obj) {
 		m.rangeMu.Lock()
 		defer m.rangeMu.Unlock()

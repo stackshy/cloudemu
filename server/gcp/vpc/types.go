@@ -8,6 +8,9 @@ import (
 
 // GCP Compute Engine networking REST shapes.
 
+// jsonNull is the raw form of a field that a body sets to null.
+const jsonNull = "null"
+
 // networkRoutingConfig is GCP's routingConfig block; only routingMode
 // (REGIONAL|GLOBAL) is modeled.
 type networkRoutingConfig struct {
@@ -22,7 +25,7 @@ const defaultFwPolicyOrder = "AFTER_CLASSIC_FIREWALL"
 
 type networkRequest struct {
 	Name                                  string                `json:"name"`
-	Description                           string                `json:"description,omitempty"`
+	Description                           *string               `json:"description,omitempty"`
 	IPv4Range                             string                `json:"IPv4Range,omitempty"`
 	AutoCreateSubnetworks                 *bool                 `json:"autoCreateSubnetworks,omitempty"`
 	RoutingConfig                         *networkRoutingConfig `json:"routingConfig,omitempty"`
@@ -69,6 +72,9 @@ type subnetworkRequest struct {
 	PrivateIPGoogleAccess *bool            `json:"privateIpGoogleAccess,omitempty"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
 	Role                  string           `json:"role,omitempty"`
+	EnableFlowLogs        *bool            `json:"enableFlowLogs,omitempty"`
+	// LogConfig stays raw so a patch can tell an omitted setting from a null one.
+	LogConfig json.RawMessage `json:"logConfig,omitempty"`
 	// Fingerprint is the concurrency token a caller echoes back on patch; GCP
 	// rejects a patch whose fingerprint no longer matches the live resource.
 	Fingerprint string `json:"fingerprint,omitempty"`
@@ -89,6 +95,8 @@ type subnetworkResponse struct {
 	PrivateIPGoogleAccess bool             `json:"privateIpGoogleAccess"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
 	Role                  string           `json:"role,omitempty"`
+	EnableFlowLogs        *bool            `json:"enableFlowLogs,omitempty"`
+	LogConfig             *subnetLogConfig `json:"logConfig,omitempty"`
 	Fingerprint           string           `json:"fingerprint,omitempty"`
 	CreationTimestamp     string           `json:"creationTimestamp,omitempty"`
 }
@@ -175,6 +183,74 @@ type firewallRequest struct {
 	TargetServiceAccounts []string           `json:"targetServiceAccounts,omitempty"`
 	LogConfig             *firewallLogConfig `json:"logConfig,omitempty"`
 	Disabled              *bool              `json:"disabled,omitempty"`
+	// nulls holds the names of the fields the body sets to null, which a merge
+	// patch clears. The typed fields cannot tell null from absent.
+	nulls map[string]bool
+}
+
+// UnmarshalJSON decodes a firewall body and records its null fields.
+func (f *firewallRequest) UnmarshalJSON(b []byte) error {
+	type plain firewallRequest
+
+	if err := json.Unmarshal(b, (*plain)(f)); err != nil {
+		return err
+	}
+
+	nulls, err := nullFields(b)
+	f.nulls = nulls
+
+	return err
+}
+
+// nullFields returns the names of the fields a body sets to null.
+func nullFields(b []byte) (map[string]bool, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+
+	nulls := map[string]bool{}
+
+	for name, raw := range fields {
+		if string(raw) == jsonNull {
+			nulls[name] = true
+		}
+	}
+
+	return nulls, nil
+}
+
+// UnmarshalJSON reads a null description as an empty one, which clears it.
+func (n *networkRequest) UnmarshalJSON(b []byte) error {
+	type plain networkRequest
+
+	if err := json.Unmarshal(b, (*plain)(n)); err != nil {
+		return err
+	}
+
+	nulls, err := nullFields(b)
+	if nulls["description"] {
+		n.Description = new(string)
+	}
+
+	return err
+}
+
+// UnmarshalJSON reads null secondaryIpRanges as an empty list, which removes
+// them.
+func (s *subnetworkRequest) UnmarshalJSON(b []byte) error {
+	type plain subnetworkRequest
+
+	if err := json.Unmarshal(b, (*plain)(s)); err != nil {
+		return err
+	}
+
+	nulls, err := nullFields(b)
+	if nulls["secondaryIpRanges"] {
+		s.SecondaryIPRanges = []secondaryRange{}
+	}
+
+	return err
 }
 
 type firewallRule struct {
@@ -216,4 +292,13 @@ type firewallListResponse struct {
 	Items         []firewallResponse `json:"items"`
 	SelfLink      string             `json:"selfLink"`
 	NextPageToken string             `json:"nextPageToken,omitempty"`
+}
+
+// derefStr returns the string p points to, or "" when it is nil.
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+
+	return *p
 }

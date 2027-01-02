@@ -102,6 +102,7 @@ func (x *subnetData) Clone() *subnetData {
 		v2.Users = slices.Clone(v2.Users)
 		c.Leases[k1] = v2
 	}
+	c.FlowLogs = slices.Clone(c.FlowLogs)
 
 	return &c
 }

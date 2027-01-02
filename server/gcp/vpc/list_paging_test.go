@@ -3,6 +3,7 @@ package vpc_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
@@ -232,5 +234,46 @@ func TestVPCAddressAggregatedPagingAndLabelFilter(t *testing.T) {
 		url.QueryEscape("(name = ad-a) OR (name = ad-b) addressType = EXTERNAL"), "")
 	if strings.Join(external, ",") != "ad-a,ad-b" {
 		t.Errorf("addresses compound filter returned %v, want [ad-a ad-b]", external)
+	}
+}
+
+// TestSDKNetworksListOrderBy pins that networks.list sorts by orderBy and
+// refuses a field it cannot sort by.
+func TestSDKNetworksListOrderBy(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := context.Background()
+
+	netClient, _ := newNetAndSubnetClients(t, ctx, ts, "ord-a")
+	newNetAndSubnetClients(t, ctx, ts, "ord-b")
+
+	list := func(orderBy string) (names []string, err error) {
+		it := netClient.List(ctx, &computepb.ListNetworksRequest{
+			Project: testProject, OrderBy: proto.String(orderBy), MaxResults: proto.Uint32(1),
+			Filter: proto.String("name = ord-*"),
+		})
+
+		for {
+			n, err := it.Next()
+			if errors.Is(err, iterator.Done) {
+				return names, nil
+			}
+
+			if err != nil {
+				return nil, err
+			}
+
+			names = append(names, n.GetName())
+		}
+	}
+
+	for orderBy, want := range map[string]string{"name": "ord-a,ord-b", "name desc": "ord-b,ord-a"} {
+		if names, err := list(orderBy); err != nil || strings.Join(names, ",") != want {
+			t.Errorf("orderBy=%q: %v err %v, want %s", orderBy, names, err, want)
+		}
+	}
+
+	var apiErr *googleapi.Error
+	if _, err := list("nonexistentField"); !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest {
+		t.Errorf("orderBy=nonexistentField: err = %v, want 400", err)
 	}
 }

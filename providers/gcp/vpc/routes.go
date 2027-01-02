@@ -13,7 +13,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-const maxRoutePriority = 65535
+const (
+	maxRoutePriority       = 65535
+	defaultRoutePriority   = 1000
+	defaultInternetGateway = "default-internet-gateway"
+	routeTypeStatic        = "STATIC"
+)
 
 // instanceLister is the part of Compute Engine that routes are checked against.
 type instanceLister interface {
@@ -74,9 +79,48 @@ func (m *Mock) CheckNewRouteGCP(ctx context.Context, project string, body json.R
 	}, "route")
 }
 
+// prepareRoute checks a route about to be stored and sets the priority and
+// routeType a caller leaves out.
+func prepareRoute(key driver.GCPNetKey, obj map[string]any) error {
+	if err := checkNewName(key.Name); err != nil {
+		return err
+	}
+
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return cerrors.New(cerrors.InvalidArgument, "malformed route body")
+	}
+
+	var b routeBody
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return cerrors.New(cerrors.InvalidArgument, "malformed route body")
+	}
+
+	if err := checkRouteFields(&b); err != nil {
+		return err
+	}
+
+	if b.Network == "" {
+		return missingField("resource.network")
+	}
+
+	if b.Priority == nil {
+		obj["priority"] = defaultRoutePriority
+	}
+
+	obj["routeType"] = routeTypeStatic
+
+	return nil
+}
+
 func checkRouteFields(b *routeBody) error {
 	if _, _, err := net.ParseCIDR(b.DestRange); err != nil {
 		return invalidField("resource.destRange", b.DestRange, "Invalid IPv4 or IPv6 range.")
+	}
+
+	if _, ok := parseCIDR(b.DestRange); !ok {
+		return invalidField("resource.destRange", b.DestRange,
+			"Must be an IPv4 or IPv6 CIDR range that starts at its network address.")
 	}
 
 	if b.Priority != nil && (*b.Priority < 0 || *b.Priority > maxRoutePriority) {
@@ -98,6 +142,11 @@ func checkRouteFields(b *routeBody) error {
 
 	if b.NextHopIP != "" && net.ParseIP(b.NextHopIP) == nil {
 		return invalidField("resource.nextHopIp", b.NextHopIP, "Invalid IP address.")
+	}
+
+	if b.NextHopGateway != "" && !isInternetGatewayRef(b.NextHopGateway) {
+		return invalidField("resource.nextHopGateway", b.NextHopGateway,
+			"The only supported gateway is "+defaultInternetGateway+".")
 	}
 
 	return nil
@@ -189,4 +238,12 @@ func (m *Mock) checkNetNameFree(key driver.GCPNetKey, kind string) error {
 	}
 
 	return nil
+}
+
+// isInternetGatewayRef reports whether ref names the default internet gateway,
+// by bare name or by partial or full URL.
+func isInternetGatewayRef(ref string) bool {
+	const partial = "global/gateways/" + defaultInternetGateway
+
+	return ref == defaultInternetGateway || ref == partial || strings.HasSuffix(ref, "/"+partial)
 }

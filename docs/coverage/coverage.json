@@ -22582,6 +22582,10 @@
             "name": "NewSubnetworkGCP"
           },
           {
+            "name": "PatchNetworkTagsGCP",
+            "doc": "PatchNetworkTagsGCP sets and removes tags of the network with driver id in"
+          },
+          {
             "name": "SwitchToCustomModeGCP",
             "doc": "SwitchToCustomModeGCP makes an auto mode network a custom mode one. Its"
           }

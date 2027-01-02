@@ -4572,6 +4572,7 @@ services/networking/driver.GCPNetworks.FindNetworkGCP(context.Context, string) (
 services/networking/driver.GCPNetworks.FindSubnetworkGCP(context.Context, string, string) (*SubnetInfo, error)
 services/networking/driver.GCPNetworks.NewNetworkGCP(context.Context, *GCPNewNetwork) (*VPCConfig, error)
 services/networking/driver.GCPNetworks.NewSubnetworkGCP(context.Context, *GCPNewSubnetwork) (*SubnetConfig, error)
+services/networking/driver.GCPNetworks.PatchNetworkTagsGCP(context.Context, string, map[string]string, []string) error
 services/networking/driver.GCPNetworks.SwitchToCustomModeGCP(context.Context, string) error
 services/networking/driver.GCPPeerings.AddGCPPeering(context.Context, string, string, *GCPNetworkPeering) error
 services/networking/driver.GCPPeerings.ListGCPPeerings(context.Context, string, string) ([]GCPNetworkPeering, error)

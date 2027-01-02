@@ -1311,6 +1311,22 @@ func (a *API) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnetP
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.patchGCPSubnetOperation(ctx, id, p) })
 }
 
+func (a *API) PatchNetworkTagsGCP(ctx context.Context, id string, set map[string]string, remove []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchNetworkTagsGCP(ctx, id, set, remove)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateVPCTags", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"id": id, "set": set, "remove": remove} },
+		func(ctx context.Context) error { return a.Mock.PatchNetworkTagsGCP(ctx, id, set, remove) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.patchNetworkTagsGCPOperation(ctx, id, set, remove)
+		})
+}
+
 func (a *API) PutGCPNetResource(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

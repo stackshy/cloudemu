@@ -123,10 +123,9 @@ func TestNewAddressGCPFillsDefaults(t *testing.T) {
 	}
 
 	for body, want := range map[string]bool{
-		`{"addressType":"INTERNAL"}`:                                true,
-		`{"addressType":"INTERNAL","address":"10.0.0.9"}`:           false,
-		`{"addressType":"INTERNAL","subnetwork":"s"}`:               false,
-		`{"purpose":"VPC_PEERING","network":"n","prefixLength":16}`: false,
+		`{"addressType":"INTERNAL"}`:                      true,
+		`{"addressType":"INTERNAL","address":"10.0.0.9"}`: false,
+		`{"addressType":"INTERNAL","subnetwork":"s"}`:     false,
 	} {
 		_, needsIP, err := m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: "us-central1", Name: "b", Body: json.RawMessage(body)})
 		requireNoError(t, err)
@@ -134,6 +133,15 @@ func TestNewAddressGCPFillsDefaults(t *testing.T) {
 		if needsIP != want {
 			t.Errorf("needsIP of %s = %v, want %v", body, needsIP, want)
 		}
+	}
+
+	// A VPC_PEERING range is global.
+	_, needsIP, err = m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: driver.GCPScopeGlobal, Name: "b",
+		Body: json.RawMessage(`{"purpose":"VPC_PEERING","network":"n","prefixLength":16}`)})
+	requireNoError(t, err)
+
+	if needsIP {
+		t.Error("needsIP of a peering range = true, want false")
 	}
 
 	for want, body := range map[string]string{
@@ -190,5 +198,81 @@ func TestCheckNewRouteAndRouterGCP(t *testing.T) {
 
 	if s := string(stored.Body); !strings.Contains(s, `"udpIdleTimeoutSec":60`) || !strings.Contains(s, `"tcpEstablishedIdleTimeoutSec":1200`) {
 		t.Errorf("router = %s, want the sent timeout and the default of the others", s)
+	}
+}
+
+func TestNewNetworkGCPRefusesLegacyAndUnknownOrder(t *testing.T) {
+	m := newTestMock()
+
+	_, err := m.NewNetworkGCP(t.Context(), &driver.GCPNewNetwork{Name: "n", IPv4Range: "10.0.0.0/8"})
+	wantRefusal(t, err, "Legacy networks can no longer be created")
+
+	first := driver.GCPNetworkSettings{FirewallPolicyOrder: "FIRST"}
+	_, err = m.NewNetworkGCP(t.Context(), &driver.GCPNewNetwork{Name: "n", GCPNetworkSettings: first})
+	wantRefusal(t, err, "resource.networkFirewallPolicyEnforcementOrder")
+
+	v := newGCPNetwork(t, m, &driver.GCPNewNetwork{Name: "n"})
+	wantRefusal(t, m.CheckNetworkPatchGCP(t.Context(), v.ID, &first), "resource.networkFirewallPolicyEnforcementOrder")
+}
+
+// TestNetworkSettingsForGoCallers: the settings of an insert are stored without
+// a handler adding them.
+func TestNetworkSettingsForGoCallers(t *testing.T) {
+	v := newGCPNetwork(t, newTestMock(), &driver.GCPNewNetwork{
+		Name: "n",
+		GCPNetworkSettings: driver.GCPNetworkSettings{
+			MTU: 1500, RoutingMode: "GLOBAL", FirewallPolicyOrder: "BEFORE_CLASSIC_FIREWALL",
+		},
+	})
+
+	for key, want := range map[string]string{
+		driver.GCPNetworkMTUTag: "1500", driver.GCPNetworkRoutingModeTag: "GLOBAL",
+		driver.GCPNetworkFwOrderTag: "BEFORE_CLASSIC_FIREWALL",
+	} {
+		if got := v.Tags[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+// TestRouterNetworkProject: a router's network is looked up in the project the
+// reference names.
+func TestRouterNetworkProject(t *testing.T) {
+	m := newTestMock()
+	namedNetwork(t, m, "net")
+
+	check := func(network string) error {
+		key := driver.GCPNetKey{Collection: driver.GCPColRouters, Project: m.project(t.Context()), Scope: "us-central1", Name: "r"}
+
+		return m.CheckNewRouterGCP(t.Context(), key, []byte(`{"network":"`+network+`"}`))
+	}
+
+	requireNoError(t, check("projects/test-project/global/networks/net"))
+	wantRefusal(t, check("projects/other/global/networks/net"), "not found")
+}
+
+// TestPeeringCommonPeerOverlap: two networks with overlapping ranges cannot both
+// peer with a third one, whichever side adds the peering last.
+func TestPeeringCommonPeerOverlap(t *testing.T) {
+	for _, hubLast := range []bool{true, false} {
+		m := newTestMock()
+		namedNetwork(t, m, "hub", "10.1.0.0/24")
+		namedNetwork(t, m, "a", "10.2.0.0/24")
+		namedNetwork(t, m, "b", "10.2.0.0/24")
+
+		add := func(from, to string) error {
+			return m.AddGCPPeering(t.Context(), "test-project", from, &driver.GCPNetworkPeering{Name: "to-" + to, Network: to})
+		}
+
+		requireNoError(t, add("hub", "a"))
+		requireNoError(t, add("a", "hub"))
+
+		first, last := "hub", "b"
+		if hubLast {
+			first, last = "b", "hub"
+		}
+
+		requireNoError(t, add(first, last))
+		wantRefusal(t, add(last, first), "in an active peer (a)")
 	}
 }

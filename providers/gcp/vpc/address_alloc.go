@@ -408,6 +408,64 @@ const (
 	fieldPurpose     = "purpose"
 )
 
+const (
+	networkTierStandard = "STANDARD"
+
+	purposePassthroughGroup0 = "PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP0"
+	purposePassthroughGroup1 = "PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP1"
+)
+
+// checkNewAddress checks the name and fields of a new address, for an insert and
+// for what fills it in.
+func checkNewAddress(addr *driver.GCPAddress, obj map[string]any) error {
+	if err := checkNewName(addr.Name); err != nil {
+		return err
+	}
+
+	if err := checkAddressFields(obj); err != nil {
+		return err
+	}
+
+	return checkAddressScope(addr.Scope == driver.GCPScopeGlobal, obj)
+}
+
+// checkAddressScope rejects a networkTier or purpose the address cannot have
+// in its scope. Only a regional external address has a choice of tier: global
+// and internal addresses are always PREMIUM.
+func checkAddressScope(global bool, body map[string]any) error {
+	if str(body, fieldNetworkTier) == networkTierStandard {
+		if global {
+			return invalidField("resource.networkTier", networkTierStandard, "Global addresses must use PREMIUM.")
+		}
+
+		if str(body, fieldAddressType) == addressTypeInternal {
+			return invalidField("resource.networkTier", networkTierStandard, "Internal addresses must use PREMIUM.")
+		}
+	}
+
+	purpose := str(body, fieldPurpose)
+
+	switch {
+	case purpose == "" || global == globalPurpose(purpose):
+		return nil
+	case global:
+		return invalidField("resource.purpose", purpose, "This purpose is only valid for regional addresses.")
+	default:
+		return invalidField("resource.purpose", purpose, "This purpose is only valid for global addresses.")
+	}
+}
+
+// globalPurpose reports whether a purpose belongs to global addresses. Every
+// other purpose belongs to regional ones.
+func globalPurpose(purpose string) bool {
+	switch purpose {
+	case purposeVPCPeering, purposePSC, purposePassthroughGroup0, purposePassthroughGroup1:
+		return true
+	}
+
+	return false
+}
+
 // addressValues are the values of the enum fields of an address, in the order
 // they are checked.
 func addressValues() []struct {
@@ -419,12 +477,11 @@ func addressValues() []struct {
 		allowed []string
 	}{
 		{fieldAddressType, []string{addressTypeInternal, addressTypeExternal}},
-		{fieldNetworkTier, []string{defaultNetworkTier, "STANDARD"}},
+		{fieldNetworkTier, []string{defaultNetworkTier, networkTierStandard}},
 		{"ipVersion", []string{"IPV4", "IPV6"}},
 		{fieldPurpose, []string{
 			"GCE_ENDPOINT", "DNS_RESOLVER", purposeVPCPeering, "NAT_AUTO", "IPSEC_INTERCONNECT", purposeSharedVIP,
-			"PRIVATE_SERVICE_CONNECT", "PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP0",
-			"PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP1",
+			purposePSC, purposePassthroughGroup0, purposePassthroughGroup1,
 		}},
 	}
 }
@@ -440,11 +497,7 @@ func (m *Mock) NewAddressGCP(_ context.Context, addr *driver.GCPAddress) (body j
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "address body must be a JSON object")
 	}
 
-	if refused := checkNewName(addr.Name); refused != nil {
-		return nil, false, refused
-	}
-
-	if refused := checkAddressFields(obj); refused != nil {
+	if refused := checkNewAddress(addr, obj); refused != nil {
 		return nil, false, refused
 	}
 
@@ -455,6 +508,10 @@ func (m *Mock) NewAddressGCP(_ context.Context, addr *driver.GCPAddress) (body j
 }
 
 func checkAddressFields(obj map[string]any) error {
+	if ip := str(obj, fieldAddress); ip != "" && net.ParseIP(ip) == nil {
+		return invalidField("resource.address", ip, "Must be a valid IPv4 or IPv6 address.")
+	}
+
 	for _, e := range addressValues() {
 		if v := str(obj, e.field); v != "" && !slices.Contains(e.allowed, v) {
 			return invalidField("resource."+e.field, v, "Not a valid value for this field.")

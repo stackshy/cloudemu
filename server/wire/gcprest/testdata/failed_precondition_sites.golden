@@ -168,13 +168,15 @@ providers/gcp/vpc DeleteGCPNetResource | FailedPrecondition | resourceInUseByAno
 providers/gcp/vpc DeleteInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is still attached
 providers/gcp/vpc DeleteNetworkACL | FailedPrecondition |  | 400 failedPrecondition | cannot delete default firewall policy %q
 providers/gcp/vpc DeleteSubnet | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The subnetwork resource '%s' is already being used by '%s'
+providers/gcp/vpc DeleteSubnet | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The subnetwork resource '%s' is already being used by '%s'
 providers/gcp/vpc DetachInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is not attached to VPC %q
-providers/gcp/vpc PatchGCPSubnet | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Precondition Failed
 providers/gcp/vpc ReleaseAddress | FailedPrecondition |  | 400 failedPrecondition | address %q is still associated
 providers/gcp/vpc SetGCPAddressLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
 providers/gcp/vpc SetGCPNetResourceLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
 providers/gcp/vpc ValidateRestored | FailedPrecondition |  | 400 failedPrecondition | subnet IPs leased to a resource that does not exist: %s
 providers/gcp/vpc checkFingerprint | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
+providers/gcp/vpc checkGeneration | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.
+providers/gcp/vpc checkGeneration | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Precondition Failed
 providers/gcp/vpc networkInUse | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource '%s' is already being used by '%s'
 providers/gcp/vpc releaseAddress | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The address resource '%s' is already being used by '%s'
 providers/gcp/vpc settlePeering | FailedPrecondition |  | 400 failedPrecondition | peering %q is in state %q, expected %q
@@ -184,8 +186,8 @@ server/gcp/eventarc deleteTrigger | Aborted |  | 409 aborted | etag mismatch for
 server/gcp/eventarc patchTrigger | Aborted |  | 409 aborted | etag mismatch for '%s'
 server/gcp/loadbalancer var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | stale fingerprint
 server/gcp/loadbalancer writeConditionNotMet | Aborted | conditionNotMet | 412 conditionNotMet | ...
-server/gcp/vpc checkSubnetPatch | Aborted | conditionNotMet | 412 conditionNotMet | Precondition Failed
 server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | ...
+server/gcp/vpc patchSubnetwork | Aborted | conditionNotMet | 412 conditionNotMet | Precondition Failed
 services/backupdr/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current backup vault etag
 services/iam/driver StaleRevision | Aborted | staleRevision | 409 aborted | role %s was modified since it was read
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is disabled

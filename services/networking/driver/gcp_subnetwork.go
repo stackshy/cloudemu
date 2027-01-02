@@ -1,6 +1,9 @@
 package driver
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // GCPSubnetGenerationTag is the internal tag holding a GCP subnetwork's change
 // counter. Every PatchGCPSubnet moves it up by one, so the fingerprint derived
@@ -17,6 +20,25 @@ type GCPSubnetPatch struct {
 	CIDRBlock  string
 	SetTags    map[string]string
 	RemoveTags []string
+	// Request, set by subnetworks.patch, holds what that call checks beyond
+	// the change itself.
+	Request *GCPSubnetPatchRequest
+}
+
+// GCPSubnetPatchRequest is what a subnetworks.patch request carries besides the
+// tags to change.
+type GCPSubnetPatchRequest struct {
+	// RequireGeneration refuses a change without IfGeneration, as the call
+	// refuses a request without a fingerprint.
+	RequireGeneration bool
+	// Purpose and StackType are the values sent. They are checked and not
+	// stored.
+	Purpose   string
+	StackType string
+	// EnableFlowLogs and LogConfig are merged over the stored flow log
+	// settings. A null LogConfig clears them.
+	EnableFlowLogs *bool
+	LogConfig      json.RawMessage
 }
 
 // GCPSubnetPatcher changes a GCP subnetwork in one step.

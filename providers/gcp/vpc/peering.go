@@ -164,7 +164,10 @@ const (
 
 	peeringActive       = "ACTIVE"
 	peeringInactive     = "INACTIVE"
-	defaultPeeringStack = "IPV4_ONLY"
+	defaultPeeringStack = stackIPv4Only
+
+	updateStrategyIndependent = "INDEPENDENT"
+	updateStrategyUnspecified = "UNSPECIFIED"
 )
 
 // storedPeering is one entry of a network's peerings tag. Its fields are
@@ -215,6 +218,14 @@ func (m *Mock) ListGCPPeerings(_ context.Context, project, network string) ([]dr
 //
 //cloudemu:operation compute
 func (m *Mock) AddGCPPeering(_ context.Context, project, network string, p *driver.GCPNetworkPeering) error {
+	if err := checkPeeringFields(p); err != nil {
+		return err
+	}
+
+	if p.Name != "" && !validRFC1035(p.Name) {
+		return invalidField("networkPeering.name", p.Name, "Must be a match of regex '"+nameRegex+"'")
+	}
+
 	return m.changePeerings(project, network, p.Name, func(v *vpcData, existing []storedPeering, _ int) ([]storedPeering, error) {
 		if err := m.checkNewPeering(project, v, p, existing); err != nil {
 			return nil, err
@@ -241,6 +252,10 @@ func (m *Mock) RemoveGCPPeering(_ context.Context, project, network, name string
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateGCPPeering(_ context.Context, project, network string, p *driver.GCPNetworkPeering) error {
+	if err := checkPeeringFields(p); err != nil {
+		return err
+	}
+
 	return m.changePeerings(project, network, p.Name, func(_ *vpcData, existing []storedPeering, idx int) ([]storedPeering, error) {
 		if idx < 0 {
 			return nil, peeringNotFound(p.Name)
@@ -346,7 +361,46 @@ func (m *Mock) checkNewPeering(project string, self *vpcData, p *driver.GCPNetwo
 		return nil
 	}
 
-	return checkNoOverlap(m.networkRanges(project, self.ID), m.networkRanges(peerProj, peer.ID))
+	return m.checkPeeringRanges(project, self, peerProj, peer)
+}
+
+// checkPeeringRanges refuses a peering that would bring overlapping subnet
+// ranges together once ACTIVE.
+func (m *Mock) checkPeeringRanges(project string, self *vpcData, peerProj string, peer *vpcData) error {
+	mine, theirs := m.networkRanges(project, self.ID), m.networkRanges(peerProj, peer.ID)
+	if err := checkNoOverlap(mine, theirs); err != nil {
+		return err
+	}
+
+	// A network may not see the same range through two of its peers either
+	// (https://cloud.google.com/vpc/docs/vpc-peering#limitations).
+	if err := m.checkCommonPeer(self, peer.ID, theirs, "peer", "local"); err != nil {
+		return err
+	}
+
+	return m.checkCommonPeer(peer, self.ID, mine, "local", "peer")
+}
+
+// checkCommonPeer refuses ranges, those of the side network, that overlap a
+// network actively peered with hub, the of network, other than skip.
+func (m *Mock) checkCommonPeer(hub *vpcData, skip string, ranges []*net.IPNet, side, of string) error {
+	for _, other := range m.activePeers(hub) {
+		if other.data.ID == skip {
+			continue
+		}
+
+		for _, a := range ranges {
+			for _, b := range m.networkRanges(m.ownerOf(other.data.Tags), other.data.ID) {
+				if a.Contains(b.IP) || b.Contains(a.IP) {
+					return cerrors.Newf(cerrors.InvalidArgument,
+						"An IP range in the %s network (%s) overlaps with an IP range (%s) in an active peer (%s) of the %s network.",
+						side, a, b, other.data.Tags[NetworkNameTag], of)
+				}
+			}
+		}
+	}
+
+	return nil
 }
 
 // checkNoOverlap returns InvalidArgument when a range of one network overlaps
@@ -416,6 +470,10 @@ func newPeering(p *driver.GCPNetworkPeering, project string) storedPeering {
 		out.StackType = defaultPeeringStack
 	}
 
+	if out.UpdateStrategy == "" || out.UpdateStrategy == updateStrategyUnspecified {
+		out.UpdateStrategy = updateStrategyIndependent
+	}
+
 	return out
 }
 
@@ -446,7 +504,7 @@ func mergePeeringUpdate(dst *storedPeering, src *driver.GCPNetworkPeering) {
 		dst.StackType = src.StackType
 	}
 
-	if src.UpdateStrategy != "" {
+	if src.UpdateStrategy != "" && src.UpdateStrategy != updateStrategyUnspecified {
 		dst.UpdateStrategy = src.UpdateStrategy
 	}
 }
@@ -504,4 +562,65 @@ func networkNotFound(name string) error {
 
 func peeringNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "peering %s not found", name)
+}
+
+// checkPeeringFields rejects a stackType or updateStrategy that the compute API
+// does not define.
+func checkPeeringFields(p *driver.GCPNetworkPeering) error {
+	switch p.StackType {
+	case "", stackIPv4Only, stackDual:
+	default:
+		return invalidField("networkPeering.stackType", p.StackType, "Must be IPV4_ONLY or IPV4_IPV6.")
+	}
+
+	switch p.UpdateStrategy {
+	case "", updateStrategyUnspecified, updateStrategyIndependent, "CONSENSUS":
+		return nil
+	}
+
+	return invalidField("networkPeering.updateStrategy", p.UpdateStrategy, "Must be INDEPENDENT or CONSENSUS.")
+}
+
+// peerNetwork is a network at the other end of an active peering.
+type peerNetwork struct {
+	data *vpcData
+	path string
+}
+
+// activePeers returns the networks that v has an ACTIVE peering with.
+func (m *Mock) activePeers(v *vpcData) []peerNetwork {
+	project, name := m.ownerOf(v.Tags), v.Tags[NetworkNameTag]
+
+	var out []peerNetwork
+
+	peerings := peeringsOf(v.Tags)
+
+	for i := range peerings {
+		peerProj, peerName := peerOf(peerings[i].Network, project)
+
+		peer, ok := m.findNetwork(peerProj, peerName)
+		if !ok || !peersBack(peer, name, project, peerProj) {
+			continue
+		}
+
+		out = append(out, peerNetwork{data: peer, path: peerings[i].Network})
+	}
+
+	return out
+}
+
+// peeringUser returns the path of the first peering the network with driver id
+// has, or "". A peering that only the other network still has does not count.
+func (m *Mock) peeringUser(id string) string {
+	v, ok := m.vpcs.Get(id)
+	if !ok {
+		return ""
+	}
+
+	peerings := peeringsOf(v.Tags)
+	if len(peerings) == 0 {
+		return ""
+	}
+
+	return "projects/" + m.ownerOf(v.Tags) + "/global/networks/" + v.Tags[NetworkNameTag] + "/peerings/" + peerings[0].Name
 }

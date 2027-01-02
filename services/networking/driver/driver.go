@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -57,6 +58,9 @@ type SubnetConfig struct {
 	Tags             map[string]string
 	// NetworkSecurityGroupID is the ARM id of the group on the subnet (Azure).
 	NetworkSecurityGroupID string
+	// GCPLogConfig is the VPC flow log settings of a GCP subnetwork, the JSON of
+	// its logConfig block.
+	GCPLogConfig json.RawMessage
 }
 
 // SubnetInfo describes a subnet.
@@ -88,6 +92,8 @@ type SubnetInfo struct {
 	CreatedAt time.Time
 	// NetworkSecurityGroupID is the ARM id of the group on the subnet (Azure).
 	NetworkSecurityGroupID string
+	// GCPLogConfig is the VPC flow log settings of a GCP subnetwork, as JSON.
+	GCPLogConfig json.RawMessage
 }
 
 // SecurityGroupConfig describes a security group to create.

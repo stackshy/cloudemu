@@ -70,6 +70,11 @@ func (m *Mock) NewNetworkGCP(ctx context.Context, n *driver.GCPNewNetwork) (*dri
 		return nil, err
 	}
 
+	if n.IPv4Range != "" {
+		return nil, invalidField("resource.IPv4Range", n.IPv4Range,
+			"Legacy networks can no longer be created. Set autoCreateSubnetworks to create a VPC network.")
+	}
+
 	if err := checkNetworkSettings(&n.GCPNetworkSettings); err != nil {
 		return nil, err
 	}
@@ -84,13 +89,42 @@ func (m *Mock) NewNetworkGCP(ctx context.Context, n *driver.GCPNewNetwork) (*dri
 	}
 
 	cfg.Tags[NetworkNameTag] = n.Name
-
-	if n.IPv4Range != "" {
-		cfg.CIDRBlock = n.IPv4Range
-		cfg.Tags[driver.GCPLegacyNetworkTag] = tagTrue
-	}
+	setNetworkSettingTags(cfg.Tags, &n.GCPNetworkSettings)
 
 	return &cfg, nil
+}
+
+// setNetworkSettingTags puts the settings s carries into tags.
+func setNetworkSettingTags(tags map[string]string, s *driver.GCPNetworkSettings) {
+	if s.RoutingMode != "" {
+		tags[driver.GCPNetworkRoutingModeTag] = s.RoutingMode
+	}
+
+	if s.MTU != 0 {
+		tags[driver.GCPNetworkMTUTag] = strconv.Itoa(int(s.MTU))
+	}
+
+	if s.FirewallPolicyOrder != "" {
+		tags[driver.GCPNetworkFwOrderTag] = s.FirewallPolicyOrder
+	}
+}
+
+// PatchNetworkTagsGCP implements driver.GCPNetworks. A network patch that sets
+// and removes fields is one change, recorded as the update it is.
+//
+//cloudemu:name UpdateVPCTags
+//cloudemu:operation compute
+func (m *Mock) PatchNetworkTagsGCP(_ context.Context, id string, set map[string]string, remove []string) error {
+	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
+		next := *v
+		next.Tags = removeTagMapKeys(mergeTagMap(v.Tags, set), remove)
+
+		return &next
+	}) {
+		return cerrors.Newf(cerrors.NotFound, "network %q not found", id)
+	}
+
+	return nil
 }
 
 func checkNetworkSettings(s *driver.GCPNetworkSettings) error {
@@ -100,10 +134,17 @@ func checkNetworkSettings(s *driver.GCPNetworkSettings) error {
 
 	switch s.RoutingMode {
 	case "", "REGIONAL", "GLOBAL":
+	default:
+		return invalidField("resource.routingConfig.routingMode", s.RoutingMode, "Must be REGIONAL or GLOBAL.")
+	}
+
+	switch s.FirewallPolicyOrder {
+	case "", "AFTER_CLASSIC_FIREWALL", "BEFORE_CLASSIC_FIREWALL":
 		return nil
 	}
 
-	return invalidField("resource.routingConfig.routingMode", s.RoutingMode, "Must be REGIONAL or GLOBAL.")
+	return invalidField("resource.networkFirewallPolicyEnforcementOrder", s.FirewallPolicyOrder,
+		"Must be BEFORE_CLASSIC_FIREWALL or AFTER_CLASSIC_FIREWALL.")
 }
 
 // CheckNetworkPatchGCP implements driver.GCPNetworks.

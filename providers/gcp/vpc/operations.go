@@ -153,6 +153,10 @@ func (m *Mock) removeVPCTagsOperation(ctx context.Context, id string, _ []string
 	return m.networkOperation(ctx, id, "patch")
 }
 
+func (m *Mock) patchNetworkTagsGCPOperation(ctx context.Context, id string, _ map[string]string, _ []string) (opdriver.Start, bool) {
+	return m.networkOperation(ctx, id, "patch")
+}
+
 func (m *Mock) createSubnetOperation(ctx context.Context, _ driver.SubnetConfig, out *driver.SubnetInfo) (opdriver.Start, bool) {
 	return m.subnetOperation(ctx, out.ID, "insert")
 }

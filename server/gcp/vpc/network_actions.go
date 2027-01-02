@@ -128,7 +128,14 @@ type exchangedPeeringRoute struct {
 	NextHopRegion string `json:"nextHopRegion,omitempty"`
 	Priority      int    `json:"priority"`
 	Imported      bool   `json:"imported"`
+	// peering names the peering the route is exchanged over. The API does not
+	// return it, but it tells equal ranges of different peers apart.
+	peering string
 }
+
+// pageKey orders routes by destRange. Subnet ranges are unique within a
+// network, so the range and the peering name identify a route.
+func (e *exchangedPeeringRoute) pageKey() string { return e.DestRange + " " + e.peering }
 
 type exchangedPeeringRoutesList struct {
 	Kind          string                  `json:"kind"`
@@ -163,7 +170,7 @@ func (h *Handler) listPeeringRoutes(w http.ResponseWriter, r *http.Request, rp g
 	host := hostOf(r)
 	items := h.exchangedRoutes(r.Context(), v, rp.Project, host, direction, r.URL.Query().Get("peeringName"))
 
-	page, next, ok := gcplist.FilterPage(w, r, items, func(e exchangedPeeringRoute) string { return e.DestRange })
+	page, next, ok := gcplist.FilterPage(w, r, items, func(e exchangedPeeringRoute) string { return e.pageKey() })
 	if !ok {
 		return
 	}
@@ -192,13 +199,13 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 		}
 
 		if direction == directionOutgoing {
-			items = append(items, h.subnetPeeringRoutes(ctx, v.ID, false)...)
+			items = append(items, h.subnetPeeringRoutes(ctx, v.ID, p.Name, false)...)
 			continue
 		}
 
 		peerCtx := scope.WithProject(ctx, refProject(p.Network, project))
 		if peer, err := h.gce.FindNetworkGCP(peerCtx, lastSegment(p.Network)); err == nil {
-			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, true)...)
+			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, p.Name, true)...)
 		}
 	}
 
@@ -206,8 +213,8 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 }
 
 // subnetPeeringRoutes lists the ranges of a network's subnetworks as exchanged
-// subnet routes.
-func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, imported bool) []exchangedPeeringRoute {
+// subnet routes of the named peering.
+func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID, peering string, imported bool) []exchangedPeeringRoute {
 	subnets, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return nil
@@ -232,7 +239,7 @@ func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, importe
 
 		for _, cidr := range ranges {
 			out = append(out, exchangedPeeringRoute{
-				DestRange: cidr, Type: peeringRouteSubnet, NextHopRegion: subnets[i].AvailabilityZone, Imported: imported,
+				DestRange: cidr, Type: peeringRouteSubnet, NextHopRegion: subnets[i].AvailabilityZone, Imported: imported, peering: peering,
 			})
 		}
 	}

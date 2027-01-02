@@ -2,10 +2,13 @@ package vpc_test
 
 import (
 	"context"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
+	computev1 "google.golang.org/api/compute/v1"
 	"google.golang.org/api/iterator"
 )
 
@@ -308,5 +311,94 @@ func TestPeeringAddressAlignedRange(t *testing.T) {
 		}
 
 		seen[addr] = true
+	}
+}
+
+// TestNetworkDeleteBlockedByPeering (GCP-100): a network cannot be deleted
+// while it has a peering. The peering the other network keeps to it does not
+// block the delete.
+func TestNetworkDeleteBlockedByPeering(t *testing.T) {
+	ctx := context.Background()
+	svc := newComputeV1(t)
+
+	insertCustomNet(ctx, t, svc, "pd-a")
+	insertCustomNet(ctx, t, svc, "pd-b")
+
+	if err := addPeeringTo(ctx, svc, "pd-a", "p1", "pd-b", false); err != nil {
+		t.Fatalf("addPeering p1: %v", err)
+	}
+
+	if err := addPeeringTo(ctx, svc, "pd-b", "p2", "pd-a", false); err != nil {
+		t.Fatalf("addPeering p2: %v", err)
+	}
+
+	_, err := svc.Networks.Delete(testProject, "pd-a").Context(ctx).Do()
+	wantStatus(t, "delete peered network", err, http.StatusBadRequest)
+
+	if !strings.Contains(err.Error(), "resourceInUseByAnotherResource") || !strings.Contains(err.Error(), "p1") {
+		t.Errorf("error = %v, want resourceInUseByAnotherResource naming p1", err)
+	}
+
+	wantPeering(ctx, t, svc, "pd-a", "p1", "ACTIVE")
+
+	if _, err := svc.Networks.RemovePeering(testProject, "pd-a", &computev1.NetworksRemovePeeringRequest{
+		Name: "p1",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("removePeering p1: %v", err)
+	}
+
+	if _, err := svc.Networks.Delete(testProject, "pd-a").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete after removePeering: %v", err)
+	}
+
+	wantPeering(ctx, t, svc, "pd-b", "p2", "INACTIVE")
+}
+
+// TestListPeeringRoutesPagesDuplicateRanges (GCP-125): every peering exports the
+// same ranges, and one-item pages must still return every route once.
+func TestListPeeringRoutesPagesDuplicateRanges(t *testing.T) {
+	ctx := context.Background()
+	svc := newComputeV1(t)
+
+	insertCustomNet(ctx, t, svc, "hub", "10.1.0.0/24")
+
+	for spoke, cidr := range map[string]string{"sa": "10.254.0.0/24", "sb": "10.254.1.0/24"} {
+		insertCustomNet(ctx, t, svc, spoke, cidr)
+
+		if err := addPeeringTo(ctx, svc, "hub", "to-"+spoke, spoke, false); err != nil {
+			t.Fatalf("addPeering hub to %s: %v", spoke, err)
+		}
+
+		if err := addPeeringTo(ctx, svc, spoke, "to-hub", "hub", false); err != nil {
+			t.Fatalf("addPeering %s to hub: %v", spoke, err)
+		}
+	}
+
+	for direction, want := range map[string][]string{
+		"INCOMING": {"10.254.0.0/24", "10.254.1.0/24"}, "OUTGOING": {"10.1.0.0/24", "10.1.0.0/24"},
+	} {
+		var got []string
+
+		err := svc.Networks.ListPeeringRoutes(testProject, "hub").Direction(direction).MaxResults(1).
+			Pages(ctx, func(page *computev1.ExchangedPeeringRoutesList) error {
+				if len(page.Items) != 1 {
+					t.Errorf("%s: page has %d routes, want 1", direction, len(page.Items))
+				}
+
+				for _, r := range page.Items {
+					got = append(got, r.DestRange)
+				}
+
+				return nil
+			})
+		if err != nil {
+			t.Fatalf("%s: %v", direction, err)
+		}
+
+		slices.Sort(got)
+
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: routes = %v, want %v", direction, got, want)
+		}
 	}
 }

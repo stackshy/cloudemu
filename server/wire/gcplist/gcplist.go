@@ -31,12 +31,18 @@ var (
 type Params struct {
 	Size  int
 	Token string
+	Order Order
 }
 
-// Compute reads the Compute Engine maxResults / pageToken query parameters.
-// An absent or zero maxResults means the default of 500.
+// Compute reads the Compute Engine maxResults, pageToken and orderBy query
+// parameters. An absent or zero maxResults means the default of 500.
 func Compute(q url.Values) (Params, error) {
-	p := Params{Size: ComputeMaxResults, Token: q.Get("pageToken")}
+	order, err := parseOrder(q.Get("orderBy"))
+	if err != nil {
+		return Params{}, err
+	}
+
+	p := Params{Size: ComputeMaxResults, Token: q.Get("pageToken"), Order: order}
 
 	raw := q.Get("maxResults")
 	if raw == "" {
@@ -55,43 +61,64 @@ func Compute(q url.Values) (Params, error) {
 	return p, nil
 }
 
-// Page sorts items by key (keys must be unique) and returns the page p
-// selects plus the token for the next page, which is empty on the last page.
-// The page is never nil, so an empty list encodes as []. Only a token that
-// does not decode is rejected.
+// Page sorts items by p.Order, or by key (keys must be unique) when it is
+// unset, and returns the page p selects plus the token for the next page, which
+// is empty on the last page. The page is never nil, so an empty list encodes as
+// []. A token is rejected when it does not decode or was issued for another
+// order.
 func Page[T any](items []T, key func(T) string, p Params) (page []T, next string, err error) {
-	sort.SliceStable(items, func(i, j int) bool { return key(items[i]) < key(items[j]) })
+	sorted := make([]keyed[T], len(items))
+	for i, it := range items {
+		sorted[i] = keyed[T]{key: p.Order.sortKey(it, key(it)), item: it}
+	}
+
+	before := func(a, b string) bool { return a < b }
+	if p.Order.descending() {
+		before = func(a, b string) bool { return a > b }
+	}
+
+	sort.SliceStable(sorted, func(i, j int) bool { return before(sorted[i].key, sorted[j].key) })
 
 	start := 0
 
 	if p.Token != "" {
-		after, ok := decodeToken(p.Token)
+		after, ok := decodeToken(p.Token, p.Order)
 		if !ok {
 			return nil, "", ErrInvalidPageToken
 		}
 
-		start = sort.Search(len(items), func(i int) bool { return key(items[i]) > after })
+		start = sort.Search(len(sorted), func(i int) bool { return before(after, sorted[i].key) })
 	}
 
-	end := min(start+p.Size, len(items))
+	end := min(start+p.Size, len(sorted))
 
 	page = make([]T, 0, end-start)
-	page = append(page, items[start:end]...)
+	for _, k := range sorted[start:end] {
+		page = append(page, k.item)
+	}
 
-	if end < len(items) && end > start {
-		next = base64.RawURLEncoding.EncodeToString([]byte(tokenPrefix + key(items[end-1])))
+	if end < len(sorted) && end > start {
+		next = encodeToken(sorted[end-1].key, p.Order)
 	}
 
 	return page, next, nil
 }
 
-func decodeToken(token string) (string, bool) {
+// keyed is an item with the key it sorts by.
+type keyed[T any] struct {
+	key  string
+	item T
+}
+
+func encodeToken(after string, order Order) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(string(order) + tokenPrefix + after))
+}
+
+func decodeToken(token string, order Order) (string, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
 		return "", false
 	}
 
-	after, ok := strings.CutPrefix(string(raw), tokenPrefix)
-
-	return after, ok
+	return strings.CutPrefix(string(raw), string(order)+tokenPrefix)
 }

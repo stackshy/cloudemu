@@ -60,11 +60,11 @@ const (
 	autoSubnetTag       = netdriver.GCPAutoModeTag
 	legacyNetTag        = netdriver.GCPLegacyNetworkTag
 	netDescTag          = netdriver.GCPNetworkDescriptionTag
-	netRoutingModeTag   = "cloudemu:gcpNetRoutingMode"
-	netMtuTag           = "cloudemu:gcpNetMtu"
-	netFwOrderTag       = "cloudemu:gcpNetFwOrder"
+	netRoutingModeTag   = netdriver.GCPNetworkRoutingModeTag
+	netMtuTag           = netdriver.GCPNetworkMTUTag
+	netFwOrderTag       = netdriver.GCPNetworkFwOrderTag
 	subnetPurposeTag    = netdriver.GCPSubnetPurposeTag
-	subnetStackTag      = "cloudemu:gcpSubnetStack"
+	subnetStackTag      = netdriver.GCPSubnetStackTag
 	subnetPGATag        = "cloudemu:gcpSubnetPGA"
 	subnetDescTag       = "cloudemu:gcpSubnetDesc"
 	subnetSecondaryTag  = netdriver.GCPSubnetSecondaryTag
@@ -274,7 +274,7 @@ func (h *Handler) routeNetworks(w http.ResponseWriter, r *http.Request, rp gcpre
 	switch r.Method {
 	case http.MethodGet:
 		h.getNetwork(w, r, rp)
-	case http.MethodPatch, http.MethodPut:
+	case http.MethodPatch:
 		h.patchNetwork(w, r, rp)
 	case http.MethodDelete:
 		h.deleteNetwork(w, r, rp)
@@ -429,7 +429,9 @@ func (h *Handler) insertNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 }
 
 func networkSettings(req *networkRequest) netdriver.GCPNetworkSettings {
-	s := netdriver.GCPNetworkSettings{MTU: req.Mtu, AutoMode: req.AutoCreateSubnetworks}
+	s := netdriver.GCPNetworkSettings{
+		MTU: req.Mtu, AutoMode: req.AutoCreateSubnetworks, FirewallPolicyOrder: req.NetworkFirewallPolicyEnforcementOrder,
+	}
 	if req.RoutingConfig != nil {
 		s.RoutingMode = req.RoutingConfig.RoutingMode
 	}
@@ -438,7 +440,7 @@ func networkSettings(req *networkRequest) netdriver.GCPNetworkSettings {
 }
 
 // networkTags holds the fields of a network insert that the portable driver has
-// no place for; a read puts them back.
+// no place for; a read puts them back. The provider adds the settings.
 func networkTags(req *networkRequest) map[string]string {
 	tags := map[string]string{}
 
@@ -446,20 +448,8 @@ func networkTags(req *networkRequest) map[string]string {
 		tags[autoSubnetTag] = trueValue
 	}
 
-	if req.Description != "" {
-		tags[netDescTag] = req.Description
-	}
-
-	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
-		tags[netRoutingModeTag] = req.RoutingConfig.RoutingMode
-	}
-
-	if req.Mtu > 0 {
-		tags[netMtuTag] = strconv.Itoa(int(req.Mtu))
-	}
-
-	if req.NetworkFirewallPolicyEnforcementOrder != "" {
-		tags[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
+	if desc := derefStr(req.Description); desc != "" {
+		tags[netDescTag] = desc
 	}
 
 	return tags
@@ -572,7 +562,8 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if err := h.net.UpdateVPCTags(r.Context(), v.ID, networkPatchTags(&req)); err != nil {
+	set, remove := networkPatchTags(&req)
+	if err := h.writeNetworkTags(r.Context(), v.ID, set, remove); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -580,24 +571,52 @@ func (h *Handler) patchNetwork(w http.ResponseWriter, r *http.Request, rp gcpres
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
-// networkPatchTags translates the mutable fields a network patch carries into
-// the tags that store them.
-func networkPatchTags(req *networkRequest) map[string]string {
-	tags := map[string]string{}
+// writeNetworkTags sets and removes a network's tags.
+func (h *Handler) writeNetworkTags(ctx context.Context, id string, set map[string]string, remove []string) error {
+	if len(set) > 0 && len(remove) > 0 {
+		return h.gce.PatchNetworkTagsGCP(ctx, id, set, remove)
+	}
 
-	if req.Description != "" {
-		tags[netDescTag] = req.Description
+	if len(set) > 0 {
+		if err := h.net.UpdateVPCTags(ctx, id, set); err != nil {
+			return err
+		}
+	}
+
+	if len(remove) > 0 {
+		return h.net.RemoveVPCTags(ctx, id, remove)
+	}
+
+	return nil
+}
+
+// networkPatchTags translates the mutable fields a network patch carries into
+// the tags to set and the tag keys to remove (an empty description removes
+// netDescTag).
+func networkPatchTags(req *networkRequest) (set map[string]string, remove []string) {
+	set = map[string]string{}
+
+	if req.Description != nil {
+		if *req.Description == "" {
+			remove = append(remove, netDescTag)
+		} else {
+			set[netDescTag] = *req.Description
+		}
 	}
 
 	if req.RoutingConfig != nil && req.RoutingConfig.RoutingMode != "" {
-		tags[netRoutingModeTag] = req.RoutingConfig.RoutingMode
+		set[netRoutingModeTag] = req.RoutingConfig.RoutingMode
 	}
 
 	if req.Mtu > 0 {
-		tags[netMtuTag] = strconv.Itoa(int(req.Mtu))
+		set[netMtuTag] = strconv.Itoa(int(req.Mtu))
 	}
 
-	return tags
+	if req.NetworkFirewallPolicyEnforcementOrder != "" {
+		set[netFwOrderTag] = req.NetworkFirewallPolicyEnforcementOrder
+	}
+
+	return set, remove
 }
 
 // Subnetwork operations.
@@ -618,6 +637,7 @@ func (h *Handler) insertSubnetwork(w http.ResponseWriter, r *http.Request, rp gc
 	cfg, err := h.gce.NewSubnetworkGCP(r.Context(), &netdriver.GCPNewSubnetwork{
 		Name: req.Name, Region: rp.ScopeName, Network: req.Network, IPCIDRRange: req.IPCIDRRange,
 		Role: req.Role, Purpose: req.Purpose, Secondary: req.SecondaryIPRanges, Tags: subnetTags(&req),
+		StackType: req.StackType, EnableFlowLogs: req.EnableFlowLogs, LogConfig: req.LogConfig,
 	})
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -748,38 +768,35 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	if !h.checkSubnetPatch(w, r, s, &req) {
+	if req.Fingerprint != "" && !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet, "Precondition Failed"))
 		return
 	}
 
-	// The provider applies the patch only while the subnetwork is still at
-	// the generation it was checked against.
-	gen := subnetGeneration(s.Tags)
+	// The provider checks the patch and applies it only while the subnetwork is
+	// still at the generation the fingerprint was read from.
 	set, remove := subnetPatchTags(&req)
+	patch := netdriver.GCPSubnetPatch{SetTags: set, RemoveTags: remove, Request: &netdriver.GCPSubnetPatchRequest{
+		RequireGeneration: true, Purpose: req.Purpose, StackType: req.StackType,
+		EnableFlowLogs: req.EnableFlowLogs, LogConfig: req.LogConfig,
+	}}
 
-	if err := h.patchSubnet(r.Context(), s.ID, netdriver.GCPSubnetPatch{IfGeneration: &gen, SetTags: set, RemoveTags: remove}); err != nil {
+	if req.Fingerprint != "" {
+		gen := subnetGeneration(s.Tags)
+		patch.IfGeneration = &gen
+
+		if err := h.gce.CheckSubnetworkPatchGCP(r.Context(), s.ID, req.Role, req.SecondaryIPRanges); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	}
+
+	if err := h.patchSubnet(r.Context(), s.ID, patch); err != nil {
 		writeNetError(w, err)
 		return
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// checkSubnetPatch validates a subnetwork patch against the live resource: the
-// fingerprint must be current (412 otherwise), the role valid for the purpose,
-// and any new secondary ranges free of overlap.
-func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
-	if req.Fingerprint != "" && !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet, "Precondition Failed"))
-		return false
-	}
-
-	if err := h.gce.CheckSubnetworkPatchGCP(r.Context(), s.ID, req.Role, req.SecondaryIPRanges); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
 }
 
 // errSubnetPatchUnsupported is returned when the networking driver cannot
@@ -844,8 +861,10 @@ func subnetPatchTags(req *subnetworkRequest) (set map[string]string, remove []st
 		}
 	}
 
-	if len(req.SecondaryIPRanges) > 0 {
-		if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
+	if req.SecondaryIPRanges != nil {
+		if len(req.SecondaryIPRanges) == 0 {
+			remove = append(remove, subnetSecondaryTag)
+		} else if b, err := json.Marshal(req.SecondaryIPRanges); err == nil {
 			set[subnetSecondaryTag] = string(b)
 		}
 	}
@@ -1100,6 +1119,11 @@ func toSubnetworkResponse(info *netdriver.SubnetInfo, rp gcprest.ResourcePath, h
 		Fingerprint:           subnetFingerprint(info),
 		Role:                  subnetRole(info.Tags),
 		CreationTimestamp:     createdStamp(info.CreatedAt),
+	}
+
+	if c := storedLogConfig(info.GCPLogConfig); c != nil {
+		resp.LogConfig = c
+		resp.EnableFlowLogs = c.Enable
 	}
 
 	if s := info.Tags[subnetSecondaryTag]; s != "" {
