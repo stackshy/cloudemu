@@ -60,3 +60,57 @@ func TestRunInstancesClientTokenIdempotent(t *testing.T) {
 		t.Fatalf("account holds %d instances, want 1 (no double-provisioning)", total)
 	}
 }
+
+func TestTerminateInstancesIdempotent(t *testing.T) {
+	ctx := context.Background()
+	c := newEC2Client(t)
+
+	run, err := c.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId:      aws.String("ami-123"),
+		InstanceType: ec2types.InstanceTypeT2Micro,
+		MinCount:     aws.Int32(1),
+		MaxCount:     aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatalf("RunInstances: %v", err)
+	}
+
+	id := aws.ToString(run.Instances[0].InstanceId)
+
+	if _, err := c.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
+		InstanceIds: []string{id},
+	}); err != nil {
+		t.Fatalf("TerminateInstances (first): %v", err)
+	}
+
+	desc, err := c.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+		InstanceIds: []string{id},
+	})
+	if err != nil {
+		t.Fatalf("DescribeInstances: %v", err)
+	}
+
+	if got := desc.Reservations[0].Instances[0].State.Name; got != ec2types.InstanceStateNameTerminated {
+		t.Fatalf("instance state after first terminate = %q, want %q", got, ec2types.InstanceStateNameTerminated)
+	}
+
+	resp, err := c.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
+		InstanceIds: []string{id},
+	})
+	if err != nil {
+		t.Fatalf("TerminateInstances (repeat): %v", err)
+	}
+
+	if len(resp.TerminatingInstances) != 1 {
+		t.Fatalf("TerminatingInstances len = %d, want 1", len(resp.TerminatingInstances))
+	}
+
+	change := resp.TerminatingInstances[0]
+	if got := change.PreviousState.Name; got != ec2types.InstanceStateNameTerminated {
+		t.Fatalf("PreviousState.Name = %q, want %q", got, ec2types.InstanceStateNameTerminated)
+	}
+
+	if got := change.CurrentState.Name; got != ec2types.InstanceStateNameTerminated {
+		t.Fatalf("CurrentState.Name = %q, want %q", got, ec2types.InstanceStateNameTerminated)
+	}
+}

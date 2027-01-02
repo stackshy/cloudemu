@@ -273,9 +273,13 @@ func TestTerminateInstances(t *testing.T) {
 		assertEqual(t, driver.StateTerminated, result[0].State)
 	})
 
-	t.Run("cannot terminate terminated", func(t *testing.T) {
+	t.Run("idempotent on terminated", func(t *testing.T) {
 		err := m.TerminateInstances(ctx, []string{id})
-		assertError(t, err, true)
+		requireNoError(t, err)
+
+		result, err := m.DescribeInstances(ctx, []string{id}, nil)
+		requireNoError(t, err)
+		assertEqual(t, driver.StateTerminated, result[0].State)
 	})
 }
 
