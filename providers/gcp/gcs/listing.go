@@ -3,6 +3,7 @@ package gcs
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +23,8 @@ func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListO
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	opts.IncludeACLs = listsACLs(bkt, &opts)
 
 	res, err := listPage(bkt.objects, &opts)
 	if err != nil {
@@ -52,7 +55,7 @@ func listPage(objects pagination.Ranger[*gcsObject], opts *driver.ListOptions) (
 	res := &driver.ListResult{CommonPrefixes: page.Prefixes}
 
 	for _, obj := range page.Items {
-		res.Objects = append(res.Objects, toInfo(obj))
+		res.Objects = append(res.Objects, listedInfo(obj, opts.IncludeACLs))
 	}
 
 	if page.Next != "" {
@@ -61,6 +64,24 @@ func listPage(objects pagination.Ranger[*gcsObject], opts *driver.ListOptions) (
 	}
 
 	return res, nil
+}
+
+// listsACLs reports whether a listing of bkt carries ACLs: asked for, and not
+// switched off by uniform bucket-level access.
+func listsACLs(bkt *bucketMeta, opts *driver.ListOptions) bool {
+	return opts.IncludeACLs && !bkt.settings.Load().ublaEnabled
+}
+
+// listedInfo describes one listed revision, with its own ACL when withACL is
+// set.
+func listedInfo(o *gcsObject, withACL bool) driver.ObjectInfo {
+	info := toInfo(o)
+	if withACL {
+		// A slice of string fields cannot fail to encode.
+		info.ACLJSON, _ = json.Marshal(cloneACL(o.ACL))
+	}
+
+	return info
 }
 
 func pageLimit(opts *driver.ListOptions) int {
@@ -86,6 +107,8 @@ func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driv
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	opts.IncludeACLs = listsACLs(bkt, &opts)
 
 	unlock := m.lockWrites(bkt.Name)
 	defer unlock()
@@ -119,7 +142,10 @@ func (m *Mock) ListSoftDeletedGCS(ctx context.Context, bucket string, opts *driv
 
 	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 
-	return listGenerations(bkt.softDeleted, opts, func(n pagination.Name[[]*gcsObject]) []*gcsObject {
+	listed := *opts
+	listed.IncludeACLs = listsACLs(bkt, opts)
+
+	return listGenerations(bkt.softDeleted, &listed, func(n pagination.Name[[]*gcsObject]) []*gcsObject {
 		return slices.Clone(n.Value)
 	})
 }
@@ -176,7 +202,7 @@ func listGenerations[V any](
 				return false
 			}
 
-			res.Objects = append(res.Objects, toInfo(o))
+			res.Objects = append(res.Objects, listedInfo(o, opts.IncludeACLs))
 		}
 
 		return true

@@ -36,6 +36,8 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 		IncludeTrailingDelimiter: queryBool(q, "includeTrailingDelimiter"),
 	}
 
+	opts.IncludeACLs = h.wantsObjectACL(r)
+
 	if queryBool(q, "softDeleted") {
 		h.listSoftDeleted(w, r, bucket, &opts)
 		return
@@ -62,7 +64,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 
 	for i := range result.Objects {
 		item := toObjectResourceFromInfo(&result.Objects[i], bucket, r)
-		if err := h.addObjectACL(r, &item); err != nil {
+		if err := h.addListedACL(r, &result.Objects[i], &item); err != nil {
 			writeErr(w, err)
 			return
 		}

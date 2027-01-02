@@ -841,6 +841,10 @@ type ObjectInfo struct {
 	// generation and increments on each metadata-only update. Zero for
 	// non-GCS providers.
 	Metageneration int64
+	// ACLJSON is the object's ACL entries as a JSON array. Cloud Storage
+	// listings set it when ListOptions.IncludeACLs is true; a bucket with
+	// uniform bucket-level access has none.
+	ACLJSON []byte
 	// MD5 is the base64-encoded MD5 digest of the object bytes (GCS md5Hash).
 	// Empty for providers that don't compute it.
 	MD5 string
@@ -924,6 +928,9 @@ type ListOptions struct {
 	EndOffset                string
 	MatchGlob                string
 	IncludeTrailingDelimiter bool
+	// IncludeACLs asks a Cloud Storage listing to fill ObjectInfo.ACLJSON, so
+	// that every ACL belongs to the revision that was listed.
+	IncludeACLs bool
 }
 
 // ListResult is the result of a list operation.

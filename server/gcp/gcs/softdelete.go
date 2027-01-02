@@ -30,7 +30,7 @@ func (h *Handler) listSoftDeleted(w http.ResponseWriter, r *http.Request, bucket
 
 	for i := range result.Objects {
 		item := toObjectResource(&result.Objects[i], bucket, r)
-		if err := h.addObjectACL(r, &item); err != nil {
+		if err := h.addListedACL(r, &result.Objects[i], &item); err != nil {
 			writeErr(w, err)
 			return
 		}

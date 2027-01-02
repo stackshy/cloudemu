@@ -363,32 +363,39 @@ func (h *Handler) withBucketACLs(r *http.Request, res *bucketResource) {
 // the generation the resource describes. A write that has already happened
 // answers without the ACL rather than fail.
 func (h *Handler) withObjectACL(r *http.Request, res *objectResource) {
-	_ = h.addObjectACL(r, res)
-}
-
-// addObjectACL is withObjectACL for reads that report a failed lookup. The ACL
-// is left out under uniform bucket-level access, which has none to show, and
-// for a generation removed since it was listed.
-func (h *Handler) addObjectACL(r *http.Request, res *objectResource) error {
-	if h.acl == nil || r.URL.Query().Get("projection") != projectionFull {
-		return nil
+	if !h.wantsObjectACL(r) {
+		return
 	}
 
 	gen, err := strconv.ParseInt(res.Generation, 10, 64)
 	if err != nil {
-		return nil
+		return
 	}
 
 	raw, err := h.acl.ListObjectACLGCS(r.Context(), res.Bucket, res.Name, gen)
 	if err != nil {
-		if cerrors.IsNotFound(err) || h.uniformAccess(r.Context(), res.Bucket) {
-			return nil
-		}
-
-		return err
+		return
 	}
 
-	res.ACL, err = h.decodeACLList(raw, r, aclTarget{bucket: res.Bucket, scope: aclScopeObject, object: res.Name, generation: gen})
+	res.ACL, _ = h.decodeACLList(raw, r, aclTarget{bucket: res.Bucket, scope: aclScopeObject, object: res.Name, generation: gen})
+}
+
+// wantsObjectACL reports whether the request asks for object ACLs and the
+// backend has them.
+func (h *Handler) wantsObjectACL(r *http.Request) bool {
+	return h.acl != nil && r.URL.Query().Get("projection") == projectionFull
+}
+
+// addListedACL adds the ACL a listing returned with the object, if any.
+func (h *Handler) addListedACL(r *http.Request, info *storagedriver.ObjectInfo, res *objectResource) error {
+	if info.ACLJSON == nil {
+		return nil
+	}
+
+	var err error
+
+	res.ACL, err = h.decodeACLList(info.ACLJSON, r,
+		aclTarget{bucket: res.Bucket, scope: aclScopeObject, object: res.Name, generation: info.Generation})
 
 	return err
 }

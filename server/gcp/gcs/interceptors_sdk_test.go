@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/storage"
 	"github.com/stretchr/testify/require"
@@ -17,8 +18,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	gcsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/gcs"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -180,9 +183,10 @@ func TestGCSResumableOperationNames(t *testing.T) {
 	require.Equal(t, 2, rec.CallCountFor("storage", takeOp))
 }
 
-// TestGCSListingReportsACLFailure: a full-projection listing fails when an ACL
-// lookup does, and still omits ACLs under uniform bucket-level access.
-func TestGCSListingReportsACLFailure(t *testing.T) {
+// TestGCSListingCarriesACLs: a full-projection listing gets the ACLs from the
+// listing call itself, so there is no second lookup that could fail, and leaves
+// them out under uniform bucket-level access.
+func TestGCSListingCarriesACLs(t *testing.T) {
 	ctx := context.Background()
 	inj := inject.NewInjector()
 	backend := cloudemu.NewGCP(config.WithInterceptors(inj)).GCS
@@ -191,11 +195,11 @@ func TestGCSListingReportsACLFailure(t *testing.T) {
 
 	h := gcs.New(backend)
 	list := "/storage/v1/b/acls/o?projection=full"
-	injected := errors.New("injected")
-	inj.Set(inject.Rule{Native: "gcs", Operation: "ListACLGCS"}, injected, inject.NewCountdown(1))
+	inj.Set(inject.Rule{Native: "gcs", Operation: "ListACLGCS"}, errors.New("injected"), inject.Always{})
 
 	w := serveWrapped(h, http.MethodGet, list, "", "")
-	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"acl"`)
 
 	on := true
 	require.NoError(t, backend.SetBucketIAMConfigGCS(ctx, "acls", &on, ""))
@@ -203,6 +207,78 @@ func TestGCSListingReportsACLFailure(t *testing.T) {
 	w = serveWrapped(h, http.MethodGet, list, "", "")
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.NotContains(t, w.Body.String(), `"acl"`)
+}
+
+// removeAfterList is a backend that runs remove once a listing has selected its
+// page, as a concurrent request could.
+type removeAfterList struct {
+	*gcsprovider.API
+
+	remove func()
+}
+
+func (b *removeAfterList) ListObjects(ctx context.Context, bucket string,
+	opts storagedriver.ListOptions) (*storagedriver.ListResult, error) {
+	res, err := b.API.ListObjects(ctx, bucket, opts)
+	b.remove()
+
+	return res, err
+}
+
+func (b *removeAfterList) ListSoftDeletedGCS(ctx context.Context, bucket string,
+	opts *storagedriver.ListOptions) (*storagedriver.ListResult, error) {
+	res, err := b.API.ListSoftDeletedGCS(ctx, bucket, opts)
+	b.remove()
+
+	return res, err
+}
+
+// TestGCSListingKeepsACLOfRemovedGeneration: a generation removed right after
+// the page was selected is still listed with its ACL.
+func TestGCSListingKeepsACLOfRemovedGeneration(t *testing.T) {
+	ctx := context.Background()
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	backend := cloudemu.NewGCP(config.WithClock(clock)).GCS
+
+	for bucket, softDelete := range map[string]int64{"live": 0, "soft": 7 * 24 * 60 * 60} {
+		require.NoError(t, backend.CreateBucket(ctx, bucket))
+		require.NoError(t, backend.SetBucketSoftDeletePolicyGCS(ctx, bucket, softDelete))
+		require.NoError(t, backend.PutObject(ctx, bucket, "k", []byte("x"), "", nil))
+	}
+
+	require.NoError(t, backend.DeleteObject(ctx, "soft", "k"))
+
+	tests := []struct {
+		name, target string
+		remove       func()
+	}{
+		{
+			name:   "live",
+			target: "/storage/v1/b/live/o?projection=full",
+			remove: func() { require.NoError(t, backend.DeleteObject(ctx, "live", "k")) },
+		},
+		{
+			name:   "soft-deleted",
+			target: "/storage/v1/b/soft/o?projection=full&softDeleted=true",
+			remove: func() {
+				clock.Advance(8 * 24 * time.Hour)
+
+				_, err := backend.ListSoftDeletedGCS(ctx, "soft", &storagedriver.ListOptions{})
+				require.NoError(t, err)
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := gcs.New(&removeAfterList{API: backend, remove: tc.remove})
+
+			w := serveWrapped(h, http.MethodGet, tc.target, "", "")
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), `"name":"k"`)
+			assert.Contains(t, w.Body.String(), `"acl"`)
+		})
+	}
 }
 
 // TestGCSBucketCreateAndPatchState: a rejected location leaves no bucket even
