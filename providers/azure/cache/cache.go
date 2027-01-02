@@ -29,8 +29,9 @@ import (
 
 // What a cache gets when its request names none.
 const (
-	defaultLocation     = "eastus"
-	defaultRedisVersion = "6.0"
+	defaultLocation      = "eastus"
+	defaultRedisVersion  = "6.0"
+	defaultResourceGroup = "default"
 )
 
 // The metrics of a data-plane command.
@@ -172,8 +173,11 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		publicNetworkAccess = defaultPublicNetworkAccess
 	}
 
+	arn := m.cacheResourceID(&cfg.Scope, cfg.Name)
+
 	info := driver.CacheInfo{
 		Name:                cfg.Name,
+		ARN:                 arn,
 		Scope:               cfg.Scope,
 		Location:            cmp.Or(cfg.Location, defaultLocation),
 		NodeType:            nodeType,
@@ -192,7 +196,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		PublicNetworkAccess: publicNetworkAccess,
 		RedisVersion:        cmp.Or(cfg.RedisVersion, defaultRedisVersion),
 		Zones:               slices.Clone(cfg.Zones),
-		Identity:            azureidentity.Resolve(cfg.Identity, cacheResourceID(&cfg.Scope, cfg.Name)),
+		Identity:            azureidentity.Resolve(cfg.Identity, arn),
 		PrimaryKey:          generateAccessKey(),
 		SecondaryKey:        generateAccessKey(),
 	}
@@ -283,7 +287,7 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
-	result := withDefaults(cd.info)
+	result := m.withDefaults(cd.info)
 
 	return &result, nil
 }
@@ -291,9 +295,10 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 // withDefaults fills what a cache of an older saved state lacks.
 //
 //nolint:gocritic // hugeParam: a copy of the stored record is what the caller gets
-func withDefaults(info driver.CacheInfo) driver.CacheInfo {
+func (m *Mock) withDefaults(info driver.CacheInfo) driver.CacheInfo {
 	info.Location = cmp.Or(info.Location, defaultLocation)
 	info.RedisVersion = cmp.Or(info.RedisVersion, defaultRedisVersion)
+	info.ARN = cmp.Or(info.ARN, m.cacheResourceID(&info.Scope, info.Name))
 
 	return info
 }
@@ -308,7 +313,7 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 			continue
 		}
 
-		info := withDefaults(cd.info)
+		info := m.withDefaults(cd.info)
 		caches = append(caches, info)
 	}
 
@@ -327,8 +332,8 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	// plane survives the update).
 	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
 		updated := *cd
-		applyCacheConfig(&updated.info, &cfg)
-		result = withDefaults(updated.info)
+		m.applyCacheConfig(&updated.info, &cfg)
+		result = m.withDefaults(updated.info)
 
 		return &updated
 	})
@@ -360,7 +365,7 @@ func cloneCacheInfo(info *driver.CacheInfo) driver.CacheInfo {
 // stored value. That is the whole difference between a PUT and a PATCH here. An
 // omitted identity is the exception: like real Azure, a PUT without one leaves
 // the stored managed identity in place rather than removing it.
-func replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+func (m *Mock) replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	info.NodeType = cmp.Or(requestedNodeType(cfg), "Standard_C1")
 	info.SKUFamily = cfg.SKUFamily
 	info.SKUCapacity = cfg.SKUCapacity
@@ -383,11 +388,12 @@ func replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	info.Tags = maps.Clone(cfg.Tags)
 
 	if cfg.Identity != nil {
-		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
+		info.Identity = m.resolveIdentity(info, cfg.Identity)
 	}
 
 	if !cfg.Scope.IsZero() {
 		info.Scope = cfg.Scope
+		info.ARN = m.cacheResourceID(&info.Scope, info.Name)
 	}
 }
 
@@ -397,15 +403,31 @@ const (
 	keySecondary = "Secondary"
 )
 
-// cacheResourceID is the ARM id of the cache name in scope s.
-func cacheResourceID(s *scope.Scope, name string) string {
-	return idgen.AzureID(s.Subscription, s.ResourceGroup, "Microsoft.Cache", "redis", name)
+// cacheResourceID is the ARM id of the cache name in scope s, falling back to
+// the mock's default subscription and resource group when s omits them.
+func (m *Mock) cacheResourceID(s *scope.Scope, name string) string {
+	sub := cmp.Or(s.Subscription, m.opts.AccountID)
+	rg := cmp.Or(s.ResourceGroup, defaultResourceGroup)
+
+	return idgen.AzureID(sub, rg, "Microsoft.Cache", "redis", name)
+}
+
+// resolveIdentity resolves a new identity for a stored cache. A system-assigned
+// principal stays the same while the identity stays enabled.
+func (m *Mock) resolveIdentity(info *driver.CacheInfo, requested *azureidentity.Identity) *azureidentity.Identity {
+	out := azureidentity.Resolve(requested, m.cacheResourceID(&info.Scope, info.Name))
+
+	if old := info.Identity; out != nil && out.PrincipalID != "" && old != nil && old.PrincipalID != "" {
+		out.PrincipalID, out.TenantID = old.PrincipalID, old.TenantID
+	}
+
+	return out
 }
 
 // applyCacheConfig applies the supplied mutable fields of cfg to info.
-func applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+func (m *Mock) applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	applyCacheSizing(info, cfg)
-	applyCacheSettings(info, cfg)
+	m.applyCacheSettings(info, cfg)
 }
 
 // applyCacheSizing applies the node type, SKU and clustering fields.
@@ -433,7 +455,7 @@ func applyCacheSizing(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 }
 
 // applyCacheSettings applies the Redis settings, tags and scope.
-func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+func (m *Mock) applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	// Nil/empty means "not supplied" on a partial update: a tags-only or
 	// scale-only PATCH must not wipe redisConfiguration/enableNonSslPort/etc.
 	if cfg.RedisConfiguration != nil {
@@ -453,7 +475,7 @@ func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	}
 
 	if cfg.Identity != nil {
-		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
+		info.Identity = m.resolveIdentity(info, cfg.Identity)
 	}
 
 	if cfg.PublicNetworkAccess != "" {
@@ -470,6 +492,7 @@ func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 
 	if !cfg.Scope.IsZero() {
 		info.Scope = cfg.Scope
+		info.ARN = m.cacheResourceID(&info.Scope, info.Name)
 	}
 }
 
