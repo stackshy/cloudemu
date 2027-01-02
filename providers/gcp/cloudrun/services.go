@@ -46,6 +46,10 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, err
 	}
 
+	if err := checkReadable(cfg.Unreadable); err != nil {
+		return nil, err
+	}
+
 	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
 		return nil, err
 	}
@@ -172,6 +176,10 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	// The target is chosen once, so the manifest is checked against the project
 	// of the very service the update writes.
 	ref := m.updateTarget(ctx, parseRef(cfg.Name, cfg.Project, cfg.Location))
+
+	if err := checkReadable(cfg.Unreadable); err != nil {
+		return nil, err
+	}
 
 	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
 		return nil, err

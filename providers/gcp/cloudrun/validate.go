@@ -253,6 +253,10 @@ func validateContainers(path string, cs []driver.Container) error {
 const maxTaskCount = 10000
 
 func validateJobConfig(cfg *driver.JobConfig) error {
+	if err := checkReadable(cfg.Unreadable); err != nil {
+		return err
+	}
+
 	if cfg.TaskCount < 0 {
 		return cerrors.Newf(cerrors.InvalidArgument, "template.taskCount: must not be negative, got %d.", cfg.TaskCount)
 	}

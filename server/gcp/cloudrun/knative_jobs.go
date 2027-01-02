@@ -22,6 +22,7 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 	ann := copyAnnotations(body.Metadata.Annotations)
 
 	delete(ann, annCreator)
+	launchStage := takeAnnotation(ann, annLaunchStage)
 
 	spec := &body.Spec.Template.Spec
 	task := &spec.Template.Spec
@@ -29,7 +30,8 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 		Name: body.Metadata.Name, Location: location, Project: k.project, Labels: labels, Annotations: ann,
 		TaskCount: spec.TaskCount, Parallelism: spec.Parallelism,
 		ServiceAccount: task.ServiceAccountName, Containers: containersFromV1(task.Containers),
-		KnativeAPI: true,
+		KnativeAPI: true, LaunchStage: launchStage,
+		Unreadable: unreadableAnnotations(body.Metadata.Annotations, body.Spec.Template.Metadata.Annotations),
 		Settings:   driver.JobSettings{BinaryAuthorization: binAuthzFromV1(ann)},
 	}
 
@@ -57,6 +59,7 @@ func jobToV1(k *knRequest, j *driver.Job) knJob {
 	at := formatTime(j.UpdateTime)
 	ann := copyAnnotations(j.Annotations)
 	binAuthzToV1(ann, j.Settings.BinaryAuthorization)
+	setLaunchStage(ann, j.LaunchStage)
 
 	aliases := secretAliases(j.ExecutionTemplate.Annotations[annSecrets], j.Task.Volumes, j.Containers)
 	out := knJob{

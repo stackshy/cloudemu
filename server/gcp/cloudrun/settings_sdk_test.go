@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -436,4 +437,74 @@ func TestExecutionReportsItsTemplate(t *testing.T) {
 
 	got, _ = getJSON(t, v1+"/tasks/"+lastSeg(name)+"-0")
 	wantFields(t, "v1 task", map[string]any{"metadata": metadata, "spec": spec}, got)
+}
+
+// A v1 replace keeps the launch stage a v2 create set.
+func TestV1ReplaceKeepsLaunchStage(t *testing.T) {
+	_, url := newRunWithURL(t)
+
+	for _, tt := range []struct{ kind, idParam, v1, body string }{
+		{"services", "serviceId", "/apis/serving.knative.dev/v1/namespaces/" + project + "/services",
+			`{"launchStage":"BETA","template":{"containers":[{"image":"i"}]}}`},
+		{"jobs", "jobId", "/apis/run.googleapis.com/v1/namespaces/" + project + "/jobs",
+			`{"launchStage":"BETA","template":{"template":{"containers":[{"image":"i"}]}}}`},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			v2 := url + "/v2/" + parent + "/" + tt.kind
+			if code, body := rawCall(t, http.MethodPost, v2+"?"+tt.idParam+"=staged", tt.body); code != http.StatusOK {
+				t.Fatalf("create = %d %s", code, body)
+			}
+
+			_, read := rawCall(t, http.MethodGet, url+tt.v1+"/staged", "")
+			if code, body := rawCall(t, http.MethodPut, url+tt.v1+"/staged", read); code != http.StatusOK {
+				t.Fatalf("replace = %d %s", code, body)
+			}
+
+			got, _ := getJSON(t, v2+"/staged")
+			wantFields(t, "after a v1 replace", parseJSON(t, `{"launchStage":"BETA"}`), got)
+		})
+	}
+}
+
+// A v1 annotation that cannot be read is refused, and what is stored stays.
+func TestV1MalformedAnnotationRefused(t *testing.T) {
+	_, url := newRunWithURL(t)
+	services := url + "/apis/serving.knative.dev/v1/namespaces/" + project + "/services"
+
+	manifest := func(key, value string, template bool) string {
+		ann := `{"annotations":{"` + key + `":` + strconv.Quote(value) + `}}`
+		meta, tmpl := `{"name":"web","annotations":{"run.googleapis.com/maxScale":"7"}}`, `{}`
+
+		if template {
+			tmpl = ann
+		} else if key != "" {
+			meta = `{"name":"web","annotations":{"` + key + `":` + strconv.Quote(value) + `}}`
+		}
+
+		return `{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":` + meta +
+			`,"spec":{"template":{"metadata":` + tmpl + `,"spec":{"containers":[{"image":"i"}]}}}}`
+	}
+
+	if code, body := rawCall(t, http.MethodPost, services, manifest("", "", false)); code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, body)
+	}
+
+	for _, tt := range []struct {
+		key      string
+		template bool
+	}{
+		{"run.googleapis.com/maxScale", false},
+		{"run.googleapis.com/manualInstanceCount", false},
+		{"run.googleapis.com/encryption-key-shutdown-hours", true},
+		{"run.googleapis.com/container-dependencies", true},
+		{"run.googleapis.com/base-images", true},
+	} {
+		code, body := rawCall(t, http.MethodPut, services+"/web", manifest(tt.key, "abc", tt.template))
+		if code != http.StatusBadRequest || !strings.Contains(body, "INVALID_ARGUMENT") || !strings.Contains(body, tt.key) {
+			t.Errorf("%s: replace = %d %s, want 400 naming it", tt.key, code, body)
+		}
+	}
+
+	got, _ := getJSON(t, url+"/v2/"+parent+"/services/web")
+	wantFields(t, "stored", parseJSON(t, `{"scaling":{"maxInstanceCount":7}}`), got)
 }

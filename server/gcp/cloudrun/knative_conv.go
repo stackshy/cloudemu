@@ -44,6 +44,8 @@ const (
 	statusTrue    = "True"
 	statusFalse   = "False"
 	condReadyType = "Ready"
+
+	launchStageGAName = "GA"
 )
 
 // ingressPairs maps v1 ingress annotation values to v2 enum values.
@@ -97,6 +99,14 @@ func setAnnotation(m map[string]string, key, value string) {
 	}
 }
 
+// setLaunchStage writes the launch stage annotation. GA is the default, which
+// v1 leaves unsaid.
+func setLaunchStage(ann map[string]string, stage string) {
+	if stage != launchStageGAName {
+		setAnnotation(ann, annLaunchStage, stage)
+	}
+}
+
 // serviceConfigFromV1 maps a v1 Service manifest onto the driver config. The
 // annotations v1 uses for typed fields are lifted into those fields.
 func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
@@ -127,6 +137,7 @@ func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
 		Labels:             labels,
 		Traffic:            trafficFromV1(body.Spec.Traffic),
 		KnativeAPI:         true,
+		Unreadable:         unreadableAnnotations(body.Metadata.Annotations, body.Spec.Template.Metadata.Annotations),
 		Manifest: &driver.ServiceManifest{
 			APIVersion: body.APIVersion, Kind: body.Kind, Name: body.Metadata.Name, Namespace: body.Metadata.Namespace,
 		},
@@ -433,6 +444,7 @@ func serviceToV1(k *knRequest, s *driver.Service) knService {
 	ann[annIngress] = ingressToV1(s.Ingress)
 	ann[annIngressStatus] = ann[annIngress]
 	setAnnotation(ann, annDescription, s.Description)
+	setLaunchStage(ann, s.LaunchStage)
 
 	if s.InvokerIAMDisabled {
 		ann[annInvokerOff] = trueValue

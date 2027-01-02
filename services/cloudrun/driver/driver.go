@@ -248,6 +248,9 @@ type JobConfig struct {
 	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
 	// use the system namespaces the v2 API rejects.
 	KnativeAPI bool
+	// Unreadable lists the v1 annotations whose value could not be read into
+	// its field. A write that has any is refused.
+	Unreadable []UnreadableValue
 	// ValidateOnly validates the request and returns the defaulted job
 	// without persisting anything.
 	ValidateOnly bool
@@ -506,6 +509,9 @@ type ServiceConfig struct {
 	// KnativeAPI marks a v1 (Knative) request, whose labels and annotations may
 	// use the system namespaces the v2 API rejects.
 	KnativeAPI bool
+	// Unreadable lists the v1 annotations whose value could not be read into
+	// its field. A write that has any is refused.
+	Unreadable []UnreadableValue
 	// Manifest is what a v1 (Knative) manifest says about itself; nil for a v2
 	// request.
 	Manifest *ServiceManifest
@@ -515,6 +521,14 @@ type ServiceConfig struct {
 	// FunctionDeploy marks a deploy by Cloud Functions, whose own operation
 	// covers it: the call leaves no Cloud Run operation.
 	FunctionDeploy bool
+}
+
+// UnreadableValue is a value of a request that does not have the form its field
+// takes: Field holds Value, where Want names the form.
+type UnreadableValue struct {
+	Field string
+	Value string
+	Want  string
 }
 
 // ServiceManifest holds the fields of a v1 service manifest that must agree with

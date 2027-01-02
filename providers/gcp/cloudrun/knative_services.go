@@ -1,7 +1,9 @@
 package cloudrun
 
 import (
+	"maps"
 	"slices"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -44,6 +46,18 @@ func (m *Mock) checkManifest(manifest *driver.ServiceManifest, project, name str
 	}
 
 	return nil
+}
+
+// checkReadable refuses a v1 write with a value that could not be read, which
+// would otherwise clear the stored setting.
+func checkReadable(unreadable []driver.UnreadableValue) error {
+	if len(unreadable) == 0 {
+		return nil
+	}
+
+	u := unreadable[0]
+
+	return cerrors.Newf(cerrors.InvalidArgument, "%s: Invalid value %q; it must be %s.", u.Field, u.Value, u.Want)
 }
 
 // sameProject reports whether a and b, each a project ID or number, name one
@@ -117,12 +131,48 @@ func keepCloudSQL(volumes *[]driver.Volume, cs []driver.Container, oldVolumes []
 	}
 
 	injected := cloudSQLVolumeNames(*volumes)
+	freeCloudSQLNames(*volumes, oldVolumes, oldCS)
 	*volumes = keepCloudSQLVolumes(*volumes, oldVolumes)
 
 	// cloudSQLInstances found instances above, so there is a stored SQL volume.
 	first := oldVolumes[slices.IndexFunc(oldVolumes, isCloudSQL)].Name
 
 	keepCloudSQLMounts(cs, oldCS, injected, cloudSQLVolumeNames(oldVolumes), first)
+}
+
+// freeCloudSQLNames renames each stored Cloud SQL volume, and its mounts, whose
+// name the request gives to a volume of another kind.
+func freeCloudSQLNames(volumes, oldVolumes []driver.Volume, oldCS []driver.Container) {
+	requested := map[string]bool{}
+
+	for _, v := range volumes {
+		if !isCloudSQL(v) {
+			requested[v.Name] = true
+		}
+	}
+
+	taken := maps.Clone(requested)
+	for _, v := range oldVolumes {
+		taken[v.Name] = true
+	}
+
+	for i := range oldVolumes {
+		name := oldVolumes[i].Name
+		if !isCloudSQL(oldVolumes[i]) || !requested[name] {
+			continue
+		}
+
+		free := name + "-sql"
+		for n := 2; taken[free]; n++ {
+			free = name + "-sql-" + strconv.Itoa(n)
+		}
+
+		oldVolumes[i].Name, taken[free] = free, true
+
+		for j := range oldCS {
+			renameMounts(oldCS[j].VolumeMounts, func(vm driver.VolumeMount) bool { return vm.Name == name }, free)
+		}
+	}
 }
 
 // keepCloudSQLVolumes is the requested volumes with the stored Cloud SQL ones in

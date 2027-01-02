@@ -573,3 +573,66 @@ func TestBinaryAuthorizationMaskSwitchesTheChoice(t *testing.T) {
 		}
 	}
 }
+
+// A v1 replace that gives the stored Cloud SQL volume's name to another volume
+// keeps both, for services and jobs.
+func TestV1ReplaceRenamesCollidingCloudSQLVolume(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	sql := &driver.CloudSQLInstance{Instances: []string{"p:r:i"}}
+	container := func(mounts ...driver.VolumeMount) []driver.Container {
+		return []driver.Container{{Name: "app", Image: "i", VolumeMounts: mounts}}
+	}
+	stored := driver.TaskSettings{Volumes: []driver.Volume{{Name: "db", CloudSQLInstance: sql}}}
+	requested := driver.TaskSettings{Volumes: []driver.Volume{
+		{Name: "db", EmptyDir: &driver.EmptyDirVolumeSource{Medium: "MEMORY"}},
+		{Name: "cloudsql", CloudSQLInstance: sql},
+	}}
+	before := container(driver.VolumeMount{Name: "db", MountPath: cloudSQLMountPath})
+	after := func() []driver.Container {
+		return container(driver.VolumeMount{Name: "db", MountPath: "/scratch"},
+			driver.VolumeMount{Name: "cloudsql", MountPath: cloudSQLMountPath})
+	}
+	want := container(driver.VolumeMount{Name: "db", MountPath: "/scratch"},
+		driver.VolumeMount{Name: "db-sql", MountPath: cloudSQLMountPath})[0].VolumeMounts
+
+	svc := driver.ServiceConfig{Name: "web", Template: driver.RevisionSettings{TaskSettings: stored}, Containers: before}
+	_, err := m.CreateService(ctx, svc)
+	requireNoError(t, err)
+
+	svc.KnativeAPI, svc.Template.TaskSettings, svc.Containers = true, requested, after()
+	updated, err := m.UpdateService(ctx, svc)
+	requireNoError(t, err)
+
+	job := driver.JobConfig{Name: "j", Task: stored, Containers: before}
+	_, err = m.CreateJob(ctx, job)
+	requireNoError(t, err)
+
+	job.KnativeAPI, job.Task, job.Containers = true, requested, after()
+	replaced, err := m.UpdateJob(ctx, job)
+	requireNoError(t, err)
+
+	for _, got := range [][]driver.Container{updated.Containers, replaced.Containers} {
+		if !reflect.DeepEqual(got[0].VolumeMounts, want) {
+			t.Errorf("mounts = %+v, want %+v", got[0].VolumeMounts, want)
+		}
+	}
+}
+
+// A write with a value that could not be read is refused, and stores nothing.
+func TestUnreadableValueRefused(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	bad := []driver.UnreadableValue{{Field: "f", Value: "abc", Want: "an integer"}}
+
+	_, err := m.CreateService(ctx, driver.ServiceConfig{
+		Name: "web", Containers: []driver.Container{{Image: "i"}}, Unreadable: bad,
+	})
+	wantCode(t, err, cerrors.InvalidArgument, "f: Invalid value")
+
+	_, err = m.CreateJob(ctx, driver.JobConfig{Name: "j", Containers: []driver.Container{{Image: "i"}}, Unreadable: bad})
+	wantCode(t, err, cerrors.InvalidArgument, "f: Invalid value")
+
+	_, err = m.GetService(ctx, "web")
+	wantCode(t, err, cerrors.NotFound, "web")
+}
