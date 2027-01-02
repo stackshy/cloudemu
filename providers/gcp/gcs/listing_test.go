@@ -176,6 +176,23 @@ func TestFilteredListingResumesAtTrailingDelimiter(t *testing.T) {
 	}
 }
 
+// TestGlobListingKeepsNameEqualToPrefix: a delimiter inside the prefix does not
+// hide an object, with or without matchGlob.
+func TestGlobListingKeepsNameEqualToPrefix(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	require.NoError(t, m.CreateBucket(ctx, "filtered"))
+	require.NoError(t, m.PutObject(ctx, "filtered", "dir/", nil, "", nil))
+
+	for _, glob := range []string{"", "**"} {
+		res, err := m.ListObjects(ctx, "filtered", driver.ListOptions{Prefix: "dir/", Delimiter: "/", MatchGlob: glob})
+		require.NoError(t, err)
+		require.Len(t, res.Objects, 1, "glob %q", glob)
+		assert.Equal(t, "dir/", res.Objects[0].Key)
+		assert.Empty(t, res.CommonPrefixes)
+	}
+}
+
 // TestGlobSlashInBracketInsideBraces: a bracket expression cannot bring '/'
 // into a brace expansion, and outside braces it still matches it.
 func TestGlobSlashInBracketInsideBraces(t *testing.T) {

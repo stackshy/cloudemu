@@ -336,7 +336,9 @@ func (f *listFilter) name(key string, last *string, emit func(string) bool) (mor
 			return false, false
 		}
 
-		if strings.HasSuffix(key, f.opts.Delimiter) && !f.trailingIncluded(key) {
+		// A delimiter that is part of the prefix does not count.
+		rest := strings.TrimPrefix(key, f.opts.Prefix)
+		if strings.HasSuffix(rest, f.opts.Delimiter) && !f.trailingIncluded(key) {
 			return true, false
 		}
 	}
