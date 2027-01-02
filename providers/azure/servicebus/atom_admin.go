@@ -18,6 +18,7 @@ func (m *Mock) putQueueInState(
 	settings := in.Clone()
 	incomingAuth := settings.AuthorizationRules
 	settings.AuthorizationRules = nil
+	name = entityKey(st.Queues, name)
 	rec, existed := st.Queues[name]
 
 	if err := cmp.Or(checkQueueTier(st, &settings), checkQueueLimits(&settings, rec)); err != nil {
@@ -145,7 +146,7 @@ func (m *Mock) UpdateNamespaceQueue(
 	var out *driver.AzureQueue
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if _, exists := st.Queues[name]; !exists {
+		if !hasKeyFold(st.Queues, name) {
 			return cerrors.Newf(cerrors.NotFound, "queue not found: %s", name)
 		}
 
@@ -165,6 +166,7 @@ func (m *Mock) putTopicInState(
 	settings := in.Clone()
 	incomingAuth := settings.AuthorizationRules
 	settings.AuthorizationRules = nil
+	name = entityKey(st.Topics, name)
 	rec, existed := st.Topics[name]
 
 	if err := cmp.Or(checkTopicTier(st, &settings), checkTopicLimits(&settings, rec)); err != nil {
@@ -223,7 +225,7 @@ func (m *Mock) UpdateTopic(
 	var out *driver.AzureTopic
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if _, exists := st.Topics[name]; !exists {
+		if !hasKeyFold(st.Topics, name) {
 			return topicNotFound(name)
 		}
 
@@ -246,12 +248,12 @@ func (m *Mock) GetNamespaceEntity(ctx context.Context, ns driver.AzureNamespaceR
 	}
 
 	if name != "" {
-		if q, ok := st.Queues[name]; ok {
-			return &driver.AzureAtomEntity{Queue: m.queue(ctx, st, name, q)}, nil
+		if key := entityKey(st.Queues, name); st.Queues[key] != nil {
+			return &driver.AzureAtomEntity{Queue: m.queue(ctx, st, key, st.Queues[key])}, nil
 		}
 
-		if t, ok := st.Topics[name]; ok {
-			return &driver.AzureAtomEntity{Topic: t.topic(st, name)}, nil
+		if key := entityKey(st.Topics, name); st.Topics[key] != nil {
+			return &driver.AzureAtomEntity{Topic: st.Topics[key].topic(st, key)}, nil
 		}
 	}
 
@@ -372,7 +374,9 @@ func (m *Mock) DeleteNamespaceEntity(ctx context.Context, ns driver.AzureNamespa
 	var deletedType string
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		if rec, ok := st.Queues[name]; ok {
+		if key := entityKey(st.Queues, name); st.Queues[key] != nil {
+			name = key
+			rec := st.Queues[key]
 			delete(st.Queues, name)
 			m.deleteStores(ctx, rec.URL, rec.DeadLetterURL)
 
@@ -381,7 +385,9 @@ func (m *Mock) DeleteNamespaceEntity(ctx context.Context, ns driver.AzureNamespa
 			return nil
 		}
 
-		if rec, ok := st.Topics[name]; ok {
+		if key := entityKey(st.Topics, name); st.Topics[key] != nil {
+			name = key
+			rec := st.Topics[key]
 			delete(st.Topics, name)
 			m.deleteStores(ctx, rec.storeURLs()...)
 
@@ -412,6 +418,7 @@ func (m *Mock) putSubscriptionInTopic(
 	initRuleName := cmp.Or(settings.DefaultRuleName, defaultRuleName)
 	settings.DefaultRule = nil
 	settings.DefaultRuleName = ""
+	topic, name = entityKey(st.Topics, topic), entityKey(t.Subs, name)
 	rec, existed := t.Subs[name]
 
 	if !existed {
@@ -457,7 +464,7 @@ func (m *Mock) putSubscriptionInTopic(
 
 	rec.Settings, rec.UpdatedAt = settings, now
 
-	return m.subscription(ctx, name, rec), nil
+	return m.subscription(ctx, topic, name, rec), nil
 }
 
 func validateNewSubscriptionDefaultRule(name string, defaultRule *driver.AzureRuleSettings) error {
@@ -480,7 +487,7 @@ func (m *Mock) CreateSubscription(
 	var out *driver.AzureSubscription
 
 	err := m.editTopic(ns, topic, func(st *namespaceState, t *topicRecord) error {
-		if _, exists := t.Subs[name]; exists {
+		if hasKeyFold(t.Subs, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "subscription already exists: %s", name)
 		}
 
@@ -502,7 +509,7 @@ func (m *Mock) UpdateSubscription(
 	var out *driver.AzureSubscription
 
 	err := m.editTopic(ns, topic, func(st *namespaceState, t *topicRecord) error {
-		if _, exists := t.Subs[name]; !exists {
+		if !hasKeyFold(t.Subs, name) {
 			return subscriptionNotFound(name)
 		}
 
@@ -522,6 +529,8 @@ func (m *Mock) DeleteNamespaceSubscription(ctx context.Context, ns driver.AzureN
 	var deleted bool
 
 	err := m.editTopic(ns, topic, func(_ *namespaceState, t *topicRecord) error {
+		name = entityKey(t.Subs, name)
+
 		rec, ok := t.Subs[name]
 		if !ok {
 			return subscriptionNotFound(name)
@@ -561,7 +570,7 @@ func (m *Mock) CreateRule(
 	var conflict error
 
 	err := m.editSubscription(sub, func(rec *subscriptionRecord) {
-		if _, exists := rec.Rules[name]; exists {
+		if hasKeyFold(rec.Rules, name) {
 			conflict = cerrors.Newf(cerrors.AlreadyExists, "rule already exists: %s", name)
 			return
 		}
@@ -576,7 +585,7 @@ func (m *Mock) CreateRule(
 		return nil, conflict
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
 }
 
 // UpdateRule updates an existing filter rule on a subscription, failing with
@@ -597,6 +606,8 @@ func (m *Mock) UpdateRule(
 	var missing error
 
 	err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		name = entityKey(rec.Rules, name)
+
 		if _, exists := rec.Rules[name]; !exists {
 			missing = cerrors.Newf(cerrors.NotFound, "rule not found: %s", name)
 			return
@@ -612,7 +623,7 @@ func (m *Mock) UpdateRule(
 		return nil, missing
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
 }
 
 // DeleteNamespaceRule deletes the filter rule named name on sub, returning
@@ -624,6 +635,8 @@ func (m *Mock) DeleteNamespaceRule(ctx context.Context, sub *driver.AzureSubscri
 	)
 
 	err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		name = entityKey(rec.Rules, name)
+
 		if _, exists := rec.Rules[name]; !exists {
 			missing = cerrors.Newf(cerrors.NotFound, "rule not found: %s", name)
 			return

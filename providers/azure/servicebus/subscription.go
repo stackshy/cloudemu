@@ -24,9 +24,9 @@ type subscriptionRecord struct {
 	UpdatedAt     time.Time
 }
 
-func (m *Mock) subscription(ctx context.Context, name string, rec *subscriptionRecord) *driver.AzureSubscription {
+func (m *Mock) subscription(ctx context.Context, topic, name string, rec *subscriptionRecord) *driver.AzureSubscription {
 	return &driver.AzureSubscription{
-		Name: name, URL: rec.URL, DeadLetterURL: rec.DeadLetterURL, Settings: rec.Settings.Clone(),
+		Name: name, Topic: topic, URL: rec.URL, DeadLetterURL: rec.DeadLetterURL, Settings: rec.Settings.Clone(),
 		Counts: m.entityCounts(ctx, rec.URL, rec.DeadLetterURL), CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt,
 	}
 }
@@ -39,7 +39,7 @@ func (m *Mock) getTopicRecord(ns driver.AzureNamespaceRef, topic string) (*topic
 		return nil, topicNotFound(topic)
 	}
 
-	rec, ok := st.Topics[topic]
+	rec, ok := st.Topics[entityKey(st.Topics, topic)]
 	if !ok {
 		return nil, topicNotFound(topic)
 	}
@@ -53,7 +53,7 @@ func (m *Mock) editTopic(ns driver.AzureNamespaceRef, topic string, fn func(ns *
 	found := false
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		rec, ok := st.Topics[topic]
+		rec, ok := st.Topics[entityKey(st.Topics, topic)]
 		if !ok {
 			return topicNotFound(topic)
 		}
@@ -91,12 +91,21 @@ func (m *Mock) PutSubscription(
 func (m *Mock) GetSubscription(
 	ctx context.Context, ns driver.AzureNamespaceRef, topic, name string,
 ) (*driver.AzureSubscription, error) {
-	rec, err := m.getSubscriptionRecord(&driver.AzureSubscriptionRef{Namespace: ns, Topic: topic, Name: name})
+	t, err := m.getTopicRecord(ns, topic)
 	if err != nil {
-		return nil, err
+		return nil, subscriptionNotFound(name)
 	}
 
-	return m.subscription(ctx, name, rec), nil
+	name = entityKey(t.Subs, name)
+
+	rec, ok := t.Subs[name]
+	if !ok {
+		return nil, subscriptionNotFound(name)
+	}
+
+	topic, _ = m.storedNames(ns, topic, "")
+
+	return m.subscription(ctx, topic, name, rec), nil
 }
 
 // getSubscriptionRecord returns the stored subscription, or subscription not
@@ -107,7 +116,7 @@ func (m *Mock) getSubscriptionRecord(sub *driver.AzureSubscriptionRef) (*subscri
 		return nil, subscriptionNotFound(sub.Name)
 	}
 
-	rec, ok := t.Subs[sub.Name]
+	rec, ok := t.Subs[entityKey(t.Subs, sub.Name)]
 	if !ok {
 		return nil, subscriptionNotFound(sub.Name)
 	}
@@ -126,9 +135,11 @@ func (m *Mock) ListSubscriptions(ctx context.Context, ns driver.AzureNamespaceRe
 		return nil, err
 	}
 
+	topic, _ = m.storedNames(ns, topic, "")
+
 	out := make([]driver.AzureSubscription, 0, len(t.Subs))
 	for _, name := range slices.Sorted(maps.Keys(t.Subs)) {
-		out = append(out, *m.subscription(ctx, name, t.Subs[name]))
+		out = append(out, *m.subscription(ctx, topic, name, t.Subs[name]))
 	}
 
 	return out, nil
@@ -140,6 +151,8 @@ func (m *Mock) DeleteSubscription(ctx context.Context, ns driver.AzureNamespaceR
 		ns.Name, topic, name)
 
 	err = m.editTopic(ns, topic, func(_ *namespaceState, t *topicRecord) error {
+		name = entityKey(t.Subs, name)
+
 		rec, ok := t.Subs[name]
 		if !ok {
 			return nil

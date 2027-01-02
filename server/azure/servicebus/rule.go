@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -52,6 +53,8 @@ func (h *Handler) serveRule(w http.ResponseWriter, r *http.Request, sp sbPath, t
 }
 
 func toRuleResource(sp sbPath, topic, sub string, rule *mqdriver.AzureRule) ruleResource {
+	topic, sub = cmp.Or(rule.Topic, topic), cmp.Or(rule.Subscription, sub)
+
 	return ruleResource{
 		ID:         nsIDPrefix(sp) + "/topics/" + topic + "/subscriptions/" + sub + "/rules/" + rule.Name,
 		Name:       rule.Name,

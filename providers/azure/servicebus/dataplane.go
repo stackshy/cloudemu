@@ -46,7 +46,7 @@ func (m *Mock) searchNamespaces(name string) []*namespaceState {
 // and read-only.
 func (m *Mock) findTopic(namespace, topic string) (*topicRecord, bool) {
 	for _, ns := range m.searchNamespaces(namespace) {
-		if t, ok := ns.Topics[topic]; ok {
+		if t, ok := ns.Topics[entityKey(ns.Topics, topic)]; ok {
 			return t, true
 		}
 	}
@@ -59,7 +59,7 @@ func (m *Mock) findTopic(namespace, topic string) (*topicRecord, bool) {
 //cloudemu:nointercept a routing lookup on the data plane; no Azure operation
 func (m *Mock) ResolveQueue(namespace, queue string) (driver.AzureEntityEndpoint, bool) {
 	for _, ns := range m.searchNamespaces(namespace) {
-		if q, ok := ns.Queues[queue]; ok {
+		if q, ok := ns.Queues[entityKey(ns.Queues, queue)]; ok {
 			return driver.AzureEntityEndpoint{
 				URL:              q.URL,
 				DeadLetterURL:    q.DeadLetterURL,
@@ -95,7 +95,7 @@ func (m *Mock) ResolveSubscription(namespace, topic, subscription string) (drive
 		return driver.AzureEntityEndpoint{}, false
 	}
 
-	s, ok := t.Subs[subscription]
+	s, ok := t.Subs[entityKey(t.Subs, subscription)]
 	if !ok {
 		return driver.AzureEntityEndpoint{}, false
 	}

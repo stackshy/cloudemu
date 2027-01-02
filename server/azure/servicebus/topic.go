@@ -37,6 +37,7 @@ func (h *Handler) serveSubtree(w http.ResponseWriter, r *http.Request, sp sbPath
 		h.authRuleDispatch(w, r, segs[3:], &authTarget{
 			scope:    mqdriver.AzureAuthorizationScope{Namespace: sp.ref(), Topic: segs[1]},
 			idPrefix: nsIDPrefix(sp) + "/topics/" + segs[1],
+			nsPrefix: nsIDPrefix(sp),
 			typeStr:  providerName + "/Namespaces/Topics/AuthorizationRules",
 		})
 

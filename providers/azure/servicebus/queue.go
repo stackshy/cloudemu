@@ -91,7 +91,7 @@ func (m *Mock) PutNamespaceQueue(
 			return err
 		}
 
-		if _, exists := st.Queues[name]; !exists && hasKeyFold(st.Topics, name) {
+		if !hasKeyFold(st.Queues, name) && hasKeyFold(st.Topics, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
@@ -111,6 +111,8 @@ func (m *Mock) GetNamespaceQueue(ctx context.Context, ns driver.AzureNamespaceRe
 	if err != nil {
 		return nil, err
 	}
+
+	name = entityKey(st.Queues, name)
 
 	rec, ok := st.Queues[name]
 	if !ok {
@@ -140,6 +142,8 @@ func (m *Mock) DeleteNamespaceQueue(ctx context.Context, ns driver.AzureNamespac
 	defer m.Extensions().Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup, "Microsoft.ServiceBus/namespaces/queues", ns.Name, name)
 
 	err = m.editNamespace(ns, func(st *namespaceState) error {
+		name = entityKey(st.Queues, name)
+
 		rec, ok := st.Queues[name]
 		if !ok {
 			return nil
@@ -243,16 +247,6 @@ func snapshotQueueAttrs(qd *queueData) map[string]int {
 	}
 
 	return attrs
-}
-
-func hasKeyFold[V any](m map[string]V, name string) bool {
-	for k := range m {
-		if strings.EqualFold(k, name) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // boolToInt encodes a bool as 0/1 for the int-only SetQueueAttributes map.

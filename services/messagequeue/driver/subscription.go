@@ -26,9 +26,11 @@ type AzureSubscriptionSettings struct {
 }
 
 // AzureSubscription is a subscription of a Service Bus topic. URL and
-// DeadLetterURL address its messages in the MessageQueue methods.
+// DeadLetterURL address its messages in the MessageQueue methods. Topic is the
+// name of its topic as it was created, whatever casing the caller used.
 type AzureSubscription struct {
 	Name          string
+	Topic         string
 	URL           string
 	DeadLetterURL string
 	Settings      AzureSubscriptionSettings

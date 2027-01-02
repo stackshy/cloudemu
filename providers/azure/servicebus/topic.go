@@ -56,7 +56,7 @@ func (m *Mock) PutTopic(
 			return err
 		}
 
-		if _, exists := st.Topics[name]; !exists && hasKeyFold(st.Queues, name) {
+		if !hasKeyFold(st.Topics, name) && hasKeyFold(st.Queues, name) {
 			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
@@ -126,6 +126,8 @@ func (m *Mock) GetTopic(_ context.Context, ns driver.AzureNamespaceRef, name str
 		return nil, err
 	}
 
+	name = entityKey(st.Topics, name)
+
 	rec, ok := st.Topics[name]
 	if !ok {
 		return nil, topicNotFound(name)
@@ -154,6 +156,8 @@ func (m *Mock) DeleteTopic(ctx context.Context, ns driver.AzureNamespaceRef, nam
 	defer m.Extensions().Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup, "Microsoft.ServiceBus/namespaces/topics", ns.Name, name)
 
 	err = m.editNamespace(ns, func(st *namespaceState) error {
+		name = entityKey(st.Topics, name)
+
 		rec, ok := st.Topics[name]
 		if !ok {
 			return nil

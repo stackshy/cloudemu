@@ -29,6 +29,7 @@ func (h *Handler) serveQueue(w http.ResponseWriter, r *http.Request, sp sbPath) 
 			h.authRuleDispatch(w, r, sp.segs[3:], &authTarget{
 				scope:    mqdriver.AzureAuthorizationScope{Namespace: sp.ref(), Queue: name},
 				idPrefix: nsIDPrefix(sp) + "/queues/" + name,
+				nsPrefix: nsIDPrefix(sp),
 				typeStr:  providerName + "/Namespaces/Queues/AuthorizationRules",
 			})
 

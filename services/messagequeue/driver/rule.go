@@ -40,10 +40,13 @@ type AzureRuleSettings struct {
 }
 
 // AzureRule is a filter rule of a topic subscription. A message is delivered
-// when any rule matches it.
+// when any rule matches it. Topic and Subscription are the names of its parents
+// as they were created, whatever casing the caller used.
 type AzureRule struct {
-	Name     string
-	Settings AzureRuleSettings
+	Name         string
+	Topic        string
+	Subscription string
+	Settings     AzureRuleSettings
 }
 
 // AzureSubscriptionRules is the optional Service Bus subscription rule surface.

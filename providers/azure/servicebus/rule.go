@@ -41,18 +41,29 @@ func (m *Mock) PutRule(
 
 	rule := normalizeRule(in)
 
-	if err := m.editSubscription(sub, func(rec *subscriptionRecord) { rec.Rules[name] = rule }); err != nil {
+	if err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		name = entityKey(rec.Rules, name)
+		rec.Rules[name] = rule
+	}); err != nil {
 		return nil, err
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
+}
+
+// rule returns a rule of sub with the names of its topic and subscription as
+// they were created.
+func (m *Mock) rule(sub *driver.AzureSubscriptionRef, name string, settings *driver.AzureRuleSettings) *driver.AzureRule {
+	topic, subscription := m.storedNames(sub.Namespace, sub.Topic, sub.Name)
+
+	return &driver.AzureRule{Name: name, Topic: topic, Subscription: subscription, Settings: *settings.Clone()}
 }
 
 // editSubscription is editNamespace for a subscription. A missing parent reads
 // as a missing subscription.
 func (m *Mock) editSubscription(sub *driver.AzureSubscriptionRef, fn func(rec *subscriptionRecord)) error {
 	err := m.editTopic(sub.Namespace, sub.Topic, func(_ *namespaceState, t *topicRecord) error {
-		rec, ok := t.Subs[sub.Name]
+		rec, ok := t.Subs[entityKey(t.Subs, sub.Name)]
 		if !ok {
 			return subscriptionNotFound(sub.Name)
 		}
@@ -75,12 +86,14 @@ func (m *Mock) GetRule(_ context.Context, sub *driver.AzureSubscriptionRef, name
 		return nil, err
 	}
 
+	name = entityKey(rec.Rules, name)
+
 	rule, ok := rec.Rules[name]
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "rule not found: %s", name)
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
 }
 
 // ListRules lists the rules of a subscription by name.
@@ -92,7 +105,7 @@ func (m *Mock) ListRules(_ context.Context, sub *driver.AzureSubscriptionRef) ([
 
 	out := make([]driver.AzureRule, 0, len(rec.Rules))
 	for _, name := range slices.Sorted(maps.Keys(rec.Rules)) {
-		out = append(out, driver.AzureRule{Name: name, Settings: *rec.Rules[name].Clone()})
+		out = append(out, *m.rule(sub, name, rec.Rules[name]))
 	}
 
 	return out, nil
@@ -105,6 +118,7 @@ func (m *Mock) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef,
 		sub.Namespace.Name, sub.Topic, sub.Name, name)
 
 	err = m.editSubscription(sub, func(rec *subscriptionRecord) {
+		name = entityKey(rec.Rules, name)
 		_, existed = rec.Rules[name]
 		delete(rec.Rules, name)
 	})

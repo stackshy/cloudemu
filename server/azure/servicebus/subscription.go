@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -56,7 +57,7 @@ func toSubResource(sp sbPath, topic string, s *mqdriver.AzureSubscription) subsc
 	total, details := toCounts(s.Counts)
 
 	return subscriptionResource{
-		ID:   nsIDPrefix(sp) + "/topics/" + topic + "/subscriptions/" + s.Name,
+		ID:   nsIDPrefix(sp) + "/topics/" + cmp.Or(s.Topic, topic) + "/subscriptions/" + s.Name,
 		Name: s.Name,
 		Type: providerName + "/Namespaces/Topics/Subscriptions",
 		Properties: subscriptionProperties{
