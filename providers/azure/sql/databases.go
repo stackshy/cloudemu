@@ -169,8 +169,9 @@ func withDatabaseDefaults(cfg *rdsdriver.DatabaseConfig) {
 // deriveDatabaseSKU fills the tier, vCore capacity, and service objective name
 // implied by the database's SKU name and capacity, so a create/update stores,
 // reads back, and reports to Resource Graph what real Azure derives. For vCore
-// SKUs given without a trailing core count (e.g. "GP_Gen5" with capacity 4),
-// the service objective name carries the core count ("GP_Gen5_4").
+// SKUs, only the service objective name carries the core count: "GP_Gen5_4" and
+// "GP_Gen5" with capacity 4 both become the SKU "GP_Gen5" with capacity 4 and
+// the objective "GP_Gen5_4".
 func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	tier, family, capacity := rdsdriver.ParseAzureSQLSKU(cfg.SKUName)
 
@@ -183,6 +184,10 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	}
 
 	cfg.ServiceObjectiveName = cfg.SKUName
+	if capacity != 0 && family != "" {
+		cfg.SKUName = cfg.SKUName[:strings.LastIndex(cfg.SKUName, "_")]
+	}
+
 	if capacity == 0 && family == "" && isVCoreTier(tier) && strings.Contains(cfg.SKUName, "_") && cfg.SKUCapacity > 0 {
 		cfg.ServiceObjectiveName = cfg.SKUName + "_" + strconv.Itoa(cfg.SKUCapacity)
 	}

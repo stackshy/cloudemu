@@ -80,8 +80,8 @@ func TestSDKAzureSQLDatabaseCostFields(t *testing.T) {
 		t.Fatalf("DB create poll: %v", err)
 	}
 
-	if createResp.SKU == nil || createResp.SKU.Name == nil || *createResp.SKU.Name != "GP_Gen5_4" {
-		t.Fatalf("create: sku.name = %v, want GP_Gen5_4", createResp.SKU)
+	if createResp.SKU == nil || createResp.SKU.Name == nil || *createResp.SKU.Name != "GP_Gen5" {
+		t.Fatalf("create: sku.name = %v, want GP_Gen5", createResp.SKU)
 	}
 
 	got, err := dbs.Get(ctx, "rg-1", "srv1", "appdb", nil)
@@ -89,8 +89,8 @@ func TestSDKAzureSQLDatabaseCostFields(t *testing.T) {
 		t.Fatalf("DB Get: %v", err)
 	}
 
-	if got.SKU == nil || got.SKU.Name == nil || *got.SKU.Name != "GP_Gen5_4" {
-		t.Fatalf("get: sku.name = %v, want GP_Gen5_4", got.SKU)
+	if got.SKU == nil || got.SKU.Name == nil || *got.SKU.Name != "GP_Gen5" {
+		t.Fatalf("get: sku.name = %v, want GP_Gen5", got.SKU)
 	}
 
 	if got.SKU.Tier == nil || *got.SKU.Tier != "GeneralPurpose" {
@@ -98,8 +98,8 @@ func TestSDKAzureSQLDatabaseCostFields(t *testing.T) {
 	}
 
 	if got.Properties == nil || got.Properties.CurrentSKU == nil ||
-		got.Properties.CurrentSKU.Name == nil || *got.Properties.CurrentSKU.Name != "GP_Gen5_4" {
-		t.Fatalf("get: properties.currentSku.name = %v, want GP_Gen5_4", got.Properties)
+		got.Properties.CurrentSKU.Name == nil || *got.Properties.CurrentSKU.Name != "GP_Gen5" {
+		t.Fatalf("get: properties.currentSku.name = %v, want GP_Gen5", got.Properties)
 	}
 
 	if got.Properties.ZoneRedundant == nil || !*got.Properties.ZoneRedundant {

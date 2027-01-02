@@ -15,14 +15,16 @@ func TestCreateDatabaseDerivesTierFromSKUName(t *testing.T) {
 	tests := []struct {
 		name         string
 		sku          string
+		wantSKU      string
 		wantTier     string
 		wantCapacity int
 	}{
-		{name: "dtu standard", sku: "S0", wantTier: "Standard"},
-		{name: "dtu basic", sku: "Basic", wantTier: "Basic"},
-		{name: "dtu premium", sku: "P2", wantTier: "Premium"},
-		{name: "vcore general purpose", sku: "GP_Gen5_4", wantTier: "GeneralPurpose", wantCapacity: 4},
-		{name: "vcore business critical", sku: "BC_Gen5_8", wantTier: "BusinessCritical", wantCapacity: 8},
+		{name: "dtu standard", sku: "S0", wantSKU: "S0", wantTier: "Standard"},
+		{name: "dtu basic", sku: "Basic", wantSKU: "Basic", wantTier: "Basic"},
+		{name: "dtu premium", sku: "P2", wantSKU: "P2", wantTier: "Premium"},
+		{name: "vcore general purpose", sku: "GP_Gen5_4", wantSKU: "GP_Gen5", wantTier: "GeneralPurpose", wantCapacity: 4},
+		{name: "vcore business critical", sku: "BC_Gen5_8", wantSKU: "BC_Gen5", wantTier: "BusinessCritical", wantCapacity: 8},
+		{name: "vcore serverless", sku: "GP_S_Gen5_2", wantSKU: "GP_S_Gen5", wantTier: "GeneralPurpose", wantCapacity: 2},
 	}
 
 	for _, tc := range tests {
@@ -34,9 +36,10 @@ func TestCreateDatabaseDerivesTierFromSKUName(t *testing.T) {
 			db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "db1", SKUName: tc.sku})
 			requireNoError(t, err)
 
-			assertEqual(t, tc.sku, db.SKUName)
+			assertEqual(t, tc.wantSKU, db.SKUName)
 			assertEqual(t, tc.wantTier, db.SKUTier)
 			assertEqual(t, tc.wantCapacity, db.SKUCapacity)
+			assertEqual(t, tc.sku, db.ServiceObjectiveName)
 		})
 	}
 }
@@ -119,4 +122,27 @@ func TestUpdateDatabaseRedeivesTierOnResize(t *testing.T) {
 	got, err := m.GetDatabase(ctx, "srv1", "db1")
 	requireNoError(t, err)
 	assertEqual(t, "Premium", got.SKUTier)
+}
+
+// TestUpdateDatabaseResizesVCores verifies both ways to change the core count.
+func TestUpdateDatabaseResizesVCores(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv1")
+
+	_, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "db1", SKUName: "GP_Gen5_2"})
+	requireNoError(t, err)
+
+	for _, cfg := range []rdsdriver.DatabaseConfig{
+		{SKUName: "GP_Gen5_8", SKUCapacity: 2},
+		{SKUName: "GP_Gen5", SKUCapacity: 8},
+	} {
+		cfg.Server, cfg.Name = "srv1", "db1"
+
+		upd, err := m.UpdateDatabase(ctx, cfg)
+		requireNoError(t, err)
+		assertEqual(t, "GP_Gen5", upd.SKUName)
+		assertEqual(t, 8, upd.SKUCapacity)
+		assertEqual(t, "GP_Gen5_8", upd.ServiceObjectiveName)
+	}
 }
