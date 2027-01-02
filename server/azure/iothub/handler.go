@@ -13,11 +13,13 @@
 package iothub
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
@@ -175,11 +177,12 @@ func (h *Handler) createHub(w http.ResponseWriter, r *http.Request, rp *azurearm
 	}
 
 	in := hubInputFromRequest(&req)
+	in.IfMatch = strings.Join(r.Header.Values("If-Match"), ", ")
 
 	hub, created, err := h.store.CreateOrUpdateHub(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.Location, &in)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -208,11 +211,12 @@ func (h *Handler) updateHub(w http.ResponseWriter, r *http.Request, rp *azurearm
 	}
 
 	in := hubInputFromRequest(&req)
+	in.IfMatch = strings.Join(r.Header.Values("If-Match"), ", ")
 
 	hub, _, err := h.store.CreateOrUpdateHub(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, existing.Location, &in)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -297,6 +301,18 @@ func (h *Handler) getKeysForKeyName(w http.ResponseWriter, r *http.Request, rp *
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toPolicyWire(&p))
+}
+
+// writeErr maps a hub store error onto the ARM error envelope. A changed
+// location is Azure's InvalidResourceLocation; everything else takes the shared
+// cerrors mapping.
+func writeErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, driver.ErrLocationMismatch) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 // writeDeleteStatus writes the idempotent ARM DELETE result: 200 when the

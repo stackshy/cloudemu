@@ -3,6 +3,7 @@ package iothub_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -149,8 +150,12 @@ func TestUpdatePreservesComputedAndReplacesTags(t *testing.T) {
 		t.Fatalf("update: err=%v isNew=%v", err, isNew)
 	}
 
-	if updated.Etag != orig.Etag || updated.HostName != orig.HostName {
-		t.Errorf("computed fields changed on update")
+	if updated.Etag == "" || updated.Etag == orig.Etag {
+		t.Errorf("etag did not rotate on update: before=%q after=%q", orig.Etag, updated.Etag)
+	}
+
+	if updated.HostName != orig.HostName {
+		t.Errorf("hostName changed on update: before=%q after=%q", orig.HostName, updated.HostName)
 	}
 
 	if _, ok := updated.Tags["env"]; ok {
@@ -432,5 +437,104 @@ func TestCheckNameAvailability(t *testing.T) {
 
 	if _, err := m.CheckNameAvailability(ctx, ""); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("no name: err = %v, want InvalidArgument", err)
+	}
+}
+
+func TestCreateOrUpdateRefusesLocationChange(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	orig := createHub(t, m)
+
+	_, _, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "hub1", "eastus", &driver.HubInput{
+		Tags: map[string]string{"env": "prod"},
+	})
+	if !errors.Is(err, driver.ErrLocationMismatch) || !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("location change: got err=%v, want ErrLocationMismatch", err)
+	}
+
+	got, err := m.GetHub(ctx, "sub", "rg", "hub1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Location != orig.Location || got.Etag != orig.Etag || got.Tags["env"] != "dev" {
+		t.Errorf("refused location change mutated hub: %+v", got)
+	}
+
+	// Same location with a different Azure spelling is allowed.
+	same, isNew, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "hub1", "westus", &driver.HubInput{
+		Tags: map[string]string{"env": "stage"},
+	})
+	if err != nil || isNew {
+		t.Fatalf("same location (westus vs West US): err=%v isNew=%v", err, isNew)
+	}
+
+	if same.Etag == orig.Etag || same.Location != orig.Location {
+		t.Errorf("same-location update: etag=%q (orig=%q) loc=%q", same.Etag, orig.Etag, same.Location)
+	}
+}
+
+func TestCreateOrUpdateIfMatch(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	// Conditional PUT on a missing hub fails with Aborted (412).
+	for _, hdr := range []string{`"etag"`, "*"} {
+		if _, _, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "missing", "eastus", &driver.HubInput{
+			IfMatch: hdr,
+		}); cerrors.GetCode(err) != cerrors.Aborted {
+			t.Errorf("missing hub with If-Match %s: got err=%v, want Aborted", hdr, err)
+		}
+	}
+
+	orig := createHub(t, m)
+
+	// Stale and weak etags fail without mutating the hub.
+	for _, bad := range []string{`"stale"`, `W/"` + orig.Etag + `"`} {
+		_, _, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "hub1", "West US", &driver.HubInput{
+			IfMatch: bad,
+			Tags:    map[string]string{"env": "bad"},
+		})
+		if cerrors.GetCode(err) != cerrors.Aborted {
+			t.Errorf("If-Match %s: got err=%v, want Aborted", bad, err)
+		}
+	}
+
+	got, _ := m.GetHub(ctx, "sub", "rg", "hub1")
+	if got.Etag != orig.Etag || got.Tags["env"] != "dev" {
+		t.Errorf("failed If-Match mutated hub: %+v", got)
+	}
+
+	// Matching quoted etag (including in a comma-separated list) succeeds and rotates etag.
+	u1, _, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "hub1", "West US", &driver.HubInput{
+		IfMatch: `"other", "` + orig.Etag + `"`,
+		Tags:    map[string]string{"env": "v2"},
+	})
+	if err != nil {
+		t.Fatalf("matching If-Match list: %v", err)
+	}
+
+	if u1.Etag == "" || u1.Etag == orig.Etag {
+		t.Errorf("etag did not rotate on matching If-Match: %q -> %q", orig.Etag, u1.Etag)
+	}
+
+	// Previous etag is now stale.
+	if _, _, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "hub1", "West US", &driver.HubInput{
+		IfMatch: `"` + orig.Etag + `"`,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Errorf("reused old etag: got err=%v, want Aborted", err)
+	}
+
+	// Wildcard "*" matches an existing hub and rotates etag again.
+	u2, _, err := m.CreateOrUpdateHub(ctx, "sub", "rg", "hub1", "West US", &driver.HubInput{
+		IfMatch: "*",
+		Tags:    map[string]string{"env": "v3"},
+	})
+	if err != nil {
+		t.Fatalf("If-Match *: %v", err)
+	}
+
+	if u2.Etag == "" || u2.Etag == u1.Etag || u2.Etag == orig.Etag {
+		t.Errorf("etag did not rotate uniquely on *: %q -> %q -> %q", orig.Etag, u1.Etag, u2.Etag)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -39,6 +40,9 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeChildErr", func(w http.ResponseWriter, r *http.Request, err error) { writeChildErr(w, err) })
+	add(servetest.ErrorSectionReasons, "writeErr iothub.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, driver.ErrLocationMismatch)
+	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
