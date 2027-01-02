@@ -482,3 +482,48 @@ func TestUpdateContainerGroupTagsClearAndKeep(t *testing.T) {
 		t.Fatalf("get after clear tags = %v, want empty", got.Tags)
 	}
 }
+
+// TestGroupNamesIgnoreCase checks that a group is found in any letter case and
+// keeps the spelling it was created with, also after a second PUT.
+func TestGroupNamesIgnoreCase(t *testing.T) {
+	m := New(config.NewOptions())
+	ctx := context.Background()
+
+	if _, err := m.CreateContainerGroup(ctx, sampleConfig()); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	upper := sampleConfig()
+	upper.Name = "CG1"
+	upper.Scope = scope.Scope{Subscription: "SUB1", ResourceGroup: "RG1"}
+	upper.Tags = map[string]string{"env": "dev"}
+
+	replaced, err := m.CreateContainerGroup(ctx, upper)
+	if err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+
+	got, err := m.GetContainerGroup(ctx, "SUB1", "RG1", "CG1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	for _, g := range []*driver.ContainerGroup{replaced, got} {
+		if g.Name != "cg1" || g.Scope != sampleConfig().Scope || g.Tags["env"] != "dev" {
+			t.Errorf("group = %q in %+v with tags %v, want cg1 in %+v with the new tags", g.Name, g.Scope, g.Tags, sampleConfig().Scope)
+		}
+	}
+
+	all, err := m.ListContainerGroups(ctx, scope.Scope{})
+	if err != nil || len(all) != 1 {
+		t.Fatalf("list = %d groups, %v, want 1", len(all), err)
+	}
+
+	if err := m.StopContainerGroup(ctx, testSub, testRG, "Cg1"); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+
+	if err := m.DeleteContainerGroup(ctx, testSub, "Rg1", "CG1"); err != nil {
+		t.Errorf("delete: %v", err)
+	}
+}

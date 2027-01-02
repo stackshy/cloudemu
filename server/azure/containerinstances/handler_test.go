@@ -181,6 +181,32 @@ func TestContainerGroupsIsolatedAcrossResourceGroups(t *testing.T) {
 	doReq(t, srv.URL, http.MethodGet, groupURLInRG(otherRG, "shared")+apiVer, nil, http.StatusOK)
 }
 
+// TestContainerGroupNamesIgnoreCase reads and replaces a group in another letter
+// case of its resource group and name.
+func TestContainerGroupNamesIgnoreCase(t *testing.T) {
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
+	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
+	t.Cleanup(srv.Close)
+	ensureRG(t, srv.URL, subID, rgName)
+
+	doReq(t, srv.URL, http.MethodPut, groupURL("cg1")+apiVer, strings.NewReader(createBody), http.StatusCreated)
+
+	upper := groupURLInRG(strings.ToUpper(rgName), "CG1") + apiVer
+	got := doReq(t, srv.URL, http.MethodGet, upper, nil, http.StatusOK)
+	put := doReq(t, srv.URL, http.MethodPut, upper, strings.NewReader(createBody), http.StatusOK)
+
+	for _, body := range [][]byte{got, put} {
+		var g struct{ ID, Name string }
+		if err := json.Unmarshal(body, &g); err != nil {
+			t.Fatal(err)
+		}
+
+		if g.ID != groupURL("cg1") || g.Name != "cg1" {
+			t.Errorf("group = %q %q, want it as created", g.ID, g.Name)
+		}
+	}
+}
+
 func TestNilEngineStaysSynthetic(t *testing.T) {
 	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))

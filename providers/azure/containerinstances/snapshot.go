@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -58,8 +61,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return fmt.Errorf("containerinstances: parse snapshot: %w", err)
 	}
 
-	for key, gs := range snap.Groups {
-		m.groups.Set(key, &groupData{group: gs.Group, engineBacked: gs.EngineBacked})
+	// An older saved state has the keys in the case of the request.
+	for _, key := range slices.Sorted(maps.Keys(snap.Groups)) {
+		gs := snap.Groups[key]
+		m.groups.Set(strings.ToLower(key), &groupData{group: gs.Group, engineBacked: gs.EngineBacked})
 	}
 
 	return nil
