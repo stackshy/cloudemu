@@ -84,6 +84,9 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 		return
 	}
 
+	// The ids of the answer have the name the cache was created with.
+	rp.ResourceName = info.Name
+
 	if rp.SubResource == subPatchSchedules {
 		servePatchSchedule(w, r, rp, children, info)
 		return

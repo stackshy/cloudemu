@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
@@ -89,6 +90,10 @@ type Mock struct {
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 
+	// engineOps holds a cache while it is created or deleted, so two calls for
+	// one name do not overlap.
+	engineOps idempotency.Keys
+
 	writes *memstore.Counter // of the whole state, for Generation
 }
 
@@ -131,6 +136,11 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
+// cacheKey is the store key of a cache. Azure ignores the letter case of its name.
+func cacheKey(name string) string {
+	return strings.ToLower(name)
+}
+
 // CreateCache creates a new Azure Cache for Redis instance.
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
@@ -141,7 +151,10 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, err
 	}
 
-	if m.caches.Has(cfg.Name) {
+	release := m.engineOps.HoldKeys(ctx, cacheKey(cfg.Name))
+	defer release()
+
+	if m.caches.Has(cacheKey(cfg.Name)) {
 		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
 	}
 
@@ -212,7 +225,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		items: memstore.New[cacheItem](memstore.WithCounter(m.writes)),
 	}
 
-	m.caches.Set(cfg.Name, cd)
+	m.caches.Set(cacheKey(cfg.Name), cd)
 
 	result := info
 
@@ -248,7 +261,10 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) (err error) {
 	at := m.scopeOf(name)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis", name)
 
-	cd, ok := m.caches.Get(name)
+	release := m.engineOps.HoldKeys(ctx, cacheKey(name))
+	defer release()
+
+	cd, ok := m.caches.Get(cacheKey(name))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
@@ -258,7 +274,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) (err error) {
 		return err
 	}
 
-	m.caches.Delete(name)
+	m.caches.Delete(cacheKey(name))
 
 	return nil
 }
@@ -282,7 +298,7 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 
 // GetCache retrieves information about an Azure Cache for Redis instance.
 func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(name)
+	cd, ok := m.caches.Get(cacheKey(name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
@@ -330,7 +346,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	// GetCache snapshots cd.info without a lock, and a Get-then-Set would lose
 	// a concurrent child write. The items store pointer is preserved (data
 	// plane survives the update).
-	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
+	ok := m.caches.Update(cacheKey(cfg.Name), func(cd *cacheData) *cacheData {
 		updated := *cd
 		m.applyCacheConfig(&updated.info, &cfg)
 		result = m.withDefaults(updated.info)
@@ -498,7 +514,7 @@ func (m *Mock) applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfi
 
 // ListCacheKeys returns the cache's current primary and secondary access keys.
 func (m *Mock) ListCacheKeys(_ context.Context, name string) (primary, secondary string, err error) {
-	cd, ok := m.caches.Get(name)
+	cd, ok := m.caches.Get(cacheKey(name))
 	if !ok {
 		return "", "", errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
@@ -524,7 +540,7 @@ func (m *Mock) RegenerateCacheKey(_ context.Context, name, keyType string) (prim
 	// Mutate a copy and swap it in under the store lock, never the shared
 	// stored pointer: GetCache snapshots cd.info without a lock, and a
 	// Get-then-Set would drop a concurrent child write.
-	ok := m.caches.Update(name, func(cd *cacheData) *cacheData {
+	ok := m.caches.Update(cacheKey(name), func(cd *cacheData) *cacheData {
 		updated := *cd
 
 		if keyType == keySecondary {
@@ -569,7 +585,7 @@ func generateAccessKey() string {
 
 // Set stores a value in the cache with an optional TTL.
 func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -586,21 +602,21 @@ func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl
 
 	cd.items.Set(key, item)
 
-	m.emitMetric(ctx, cacheName, map[string]float64{"SetCommands": 1, metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{"SetCommands": 1, metricCommandsProcessed: 1})
 
 	return nil
 }
 
 // Get retrieves a value from the cache.
 func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
 
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitMetric(ctx, cacheName, map[string]float64{
+		m.emitMetric(ctx, cd.info.Name, map[string]float64{
 			metricCacheMisses: 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 		})
 
@@ -611,7 +627,7 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
 
-		m.emitMetric(ctx, cacheName, map[string]float64{
+		m.emitMetric(ctx, cd.info.Name, map[string]float64{
 			metricCacheMisses: 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 		})
 
@@ -631,7 +647,7 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 		result.ExpiresAt = item.ExpiresAt
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{
 		"CacheHits": 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 	})
 
@@ -640,7 +656,7 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 
 // Delete removes a value from the cache.
 func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -649,14 +665,14 @@ func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{metricCommandsProcessed: 1})
 
 	return nil
 }
 
 // Keys returns all keys matching the given pattern in the cache.
 func (m *Mock) Keys(_ context.Context, cacheName, pattern string) ([]string, error) {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -692,7 +708,7 @@ func (m *Mock) Keys(_ context.Context, cacheName, pattern string) ([]string, err
 
 // FlushAll removes all items from the cache.
 func (m *Mock) FlushAll(_ context.Context, cacheName string) error {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -704,7 +720,7 @@ func (m *Mock) FlushAll(_ context.Context, cacheName string) error {
 
 // Expire sets a TTL on an existing key.
 func (m *Mock) Expire(_ context.Context, cacheName, key string, ttl time.Duration) error {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -723,7 +739,7 @@ func (m *Mock) Expire(_ context.Context, cacheName, key string, ttl time.Duratio
 
 // GetTTL returns the remaining TTL for a key. Returns -1 if the key has no TTL.
 func (m *Mock) GetTTL(_ context.Context, cacheName, key string) (time.Duration, error) {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -742,7 +758,7 @@ func (m *Mock) GetTTL(_ context.Context, cacheName, key string) (time.Duration, 
 
 // Persist removes the TTL from a key, making it persistent.
 func (m *Mock) Persist(_ context.Context, cacheName, key string) error {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -766,7 +782,7 @@ func (m *Mock) Incr(ctx context.Context, cacheName, key string) (int64, error) {
 
 // IncrBy atomically increments the integer value of a key by delta.
 func (m *Mock) IncrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -776,7 +792,7 @@ func (m *Mock) IncrBy(ctx context.Context, cacheName, key string, delta int64) (
 		return 0, err
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{metricCommandsProcessed: 1})
 
 	return newVal, nil
 }
@@ -788,7 +804,7 @@ func (m *Mock) Decr(ctx context.Context, cacheName, key string) (int64, error) {
 
 // DecrBy atomically decrements the integer value of a key by delta.
 func (m *Mock) DecrBy(ctx context.Context, cacheName, key string, delta int64) (int64, error) {
-	cd, ok := m.caches.Get(cacheName)
+	cd, ok := m.caches.Get(cacheKey(cacheName))
 	if !ok {
 		return 0, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
@@ -798,7 +814,7 @@ func (m *Mock) DecrBy(ctx context.Context, cacheName, key string, delta int64) (
 		return 0, err
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{metricCommandsProcessed: 1})
 
 	return newVal, nil
 }
