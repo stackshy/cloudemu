@@ -209,7 +209,7 @@ func applyInput(s *driver.ElasticSan, in *driver.Input) {
 		s.Tags = maps.Clone(in.Tags)
 	}
 
-	if in.Sku != nil {
+	if in.Sku != nil && in.Sku.Name != "" {
 		s.Sku = resolveSku(in.Sku)
 	}
 
