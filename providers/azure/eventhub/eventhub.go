@@ -337,24 +337,19 @@ func withChildMaps(d *namespaceData) *namespaceData {
 
 // validHubName reports whether name follows the event hub naming rules.
 func validHubName(name string) bool {
-	if name == "" {
+	if name == "" || !alnum(rune(name[0])) || !alnum(rune(name[len(name)-1])) {
 		return false
 	}
 
-	for i, c := range name {
-		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-		if i == 0 || i == len(name)-1 {
-			if !alnum {
-				return false
-			}
-
-			continue
-		}
-
-		if !alnum && c != '.' && c != '-' && c != '_' {
+	for _, c := range name {
+		if !alnum(c) && c != '.' && c != '-' && c != '_' {
 			return false
 		}
 	}
 
 	return true
+}
+
+func alnum(c rune) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
