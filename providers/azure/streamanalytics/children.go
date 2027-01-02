@@ -38,7 +38,7 @@ func childKey(sub, rg, job, kind, name string) string {
 func (m *Mock) CreateOrUpdateChild(
 	_ context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
 ) (driver.Child, bool, error) {
-	if err := validateChild(sub, rg, job, kind, name); err != nil {
+	if err := validateChild(sub, rg, job, kind); err != nil {
 		return driver.Child{}, false, err
 	}
 
@@ -67,7 +67,7 @@ func (m *Mock) CreateOrUpdateChild(
 		c.Properties = existing.Properties
 	}
 
-	if err := driver.ValidateDefinition(kind, c.Properties); err != nil {
+	if err := driver.ValidateDefinition(kind, name, c.Properties); err != nil {
 		return driver.Child{}, false, err
 	}
 
@@ -149,7 +149,7 @@ func (m *Mock) TestChild(_ context.Context, sub, rg, job, kind, name string) (st
 	}
 
 	// An older saved state can hold a definition that is refused today.
-	if driver.ValidateDefinition(kind, c.Properties) != nil {
+	if driver.ValidateDefinition(kind, name, c.Properties) != nil {
 		return TestFailed, nil
 	}
 
@@ -228,7 +228,7 @@ func childNoun(kind string) string {
 
 // validateChild rejects a child create/update with missing required fields or an
 // unknown kind.
-func validateChild(sub, rg, job, kind, name string) error {
+func validateChild(sub, rg, job, kind string) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -236,9 +236,6 @@ func validateChild(sub, rg, job, kind, name string) error {
 		return cerrors.New(cerrors.InvalidArgument, "resource group is required")
 	case job == "":
 		return cerrors.New(cerrors.InvalidArgument, "job name is required")
-	case name == "":
-		// Only a child embedded in a job body can lack its name.
-		return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", kind)
 	case !isKnownKind(kind):
 		return cerrors.Newf(cerrors.InvalidArgument, "unknown child kind %q", kind)
 	default:

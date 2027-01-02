@@ -350,10 +350,6 @@ func embeddedChildren(props *jobPropertiesRequest) []embeddedChild {
 // sent without properties keeps the ones it has.
 func (h *Handler) checkEmbeddedChildren(ctx context.Context, rp *azurearm.ResourcePath, children []embeddedChild) error {
 	for _, c := range children {
-		if c.body.Name == "" {
-			return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", c.kind)
-		}
-
 		properties := c.body.Properties
 
 		if properties == nil {
@@ -365,7 +361,7 @@ func (h *Handler) checkEmbeddedChildren(ctx context.Context, rp *azurearm.Resour
 			properties = stored.Properties
 		}
 
-		if err := driver.ValidateDefinition(c.kind, properties); err != nil {
+		if err := driver.ValidateDefinition(c.kind, c.body.Name, properties); err != nil {
 			return err
 		}
 	}

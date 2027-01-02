@@ -52,9 +52,15 @@ func jobResourceID(sub, rg, job string) string {
 		"/providers/" + ProviderNamespace + "/" + JobType + "/" + job
 }
 
-// ValidateDefinition rejects an input or output without the properties Azure
-// requires: a datasource with a type, and for an input also its own type.
-func ValidateDefinition(kind string, properties json.RawMessage) error {
+// ValidateDefinition rejects a child without a name, and an input or output
+// without the properties Azure requires: a datasource with a type, and for an
+// input also its own type.
+func ValidateDefinition(kind, name string, properties json.RawMessage) error {
+	if name == "" {
+		// Only a child embedded in a job body can lack its name.
+		return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", kind)
+	}
+
 	if kind != KindInputs && kind != KindOutputs {
 		return nil
 	}
