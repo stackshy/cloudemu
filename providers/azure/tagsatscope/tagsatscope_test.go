@@ -392,3 +392,40 @@ func TestApplyToResourceDropsKeysOnMergingResource(t *testing.T) {
 		t.Fatalf("tags after refused Replace = %v, want map[C:4]", res.tags)
 	}
 }
+
+// failingRewrite refuses the first write that follows a clear.
+type failingRewrite struct {
+	mergingResource
+	cleared, refused bool
+	err              error
+}
+
+func (r *failingRewrite) SetTags(ctx context.Context, tags map[string]string) error {
+	if r.cleared && !r.refused {
+		r.refused = true
+		return r.err
+	}
+
+	r.cleared = r.cleared || len(tags) == 0
+
+	return r.mergingResource.SetTags(ctx, tags)
+}
+
+// TestApplyToResourceRestoresTagsWhenRewriteFails checks that a failure between
+// the clear and the rewrite leaves the old tags.
+func TestApplyToResourceRestoresTagsWhenRewriteFails(t *testing.T) {
+	old := map[string]string{"a": "1", "b": "2"}
+	res := &failingRewrite{
+		mergingResource: mergingResource{tags: maps.Clone(old)},
+		err:             cerrors.New(cerrors.Unavailable, "injected"),
+	}
+
+	_, err := New().ApplyToResource(context.Background(), "s/rg/res", driver.OpDelete, map[string]string{"a": "1"}, res)
+	if !errors.Is(err, res.err) {
+		t.Fatalf("error = %v, want %v", err, res.err)
+	}
+
+	if !maps.Equal(res.tags, old) {
+		t.Fatalf("tags = %v, want %v", res.tags, old)
+	}
+}

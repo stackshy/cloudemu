@@ -7,6 +7,7 @@ package tagsatscope
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -184,7 +185,8 @@ func (m *Mock) ApplyToResource(
 	}
 
 	if err := res.SetTags(ctx, maps.Clone(next)); err != nil {
-		return nil, err
+		// The resource has no tags now, so writing the old set restores it.
+		return nil, errors.Join(err, res.SetTags(ctx, current))
 	}
 
 	return next, nil
