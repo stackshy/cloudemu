@@ -17,6 +17,10 @@ const (
 	// reachable input/output/function in the emulator, which never fails a probe.
 	TestSucceeded = "TestSucceeded"
 
+	// TestFailed is the ResourceTestStatus of an input or output whose
+	// definition is broken.
+	TestFailed = "TestFailed"
+
 	// streamingUnitsField is the transformation property the scale action tunes.
 	streamingUnitsField = "streamingUnits"
 )
@@ -34,7 +38,7 @@ func childKey(sub, rg, job, kind, name string) string {
 func (m *Mock) CreateOrUpdateChild(
 	_ context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
 ) (driver.Child, bool, error) {
-	if err := validateChild(sub, rg, job, kind, name); err != nil {
+	if err := validateChild(sub, rg, job, kind); err != nil {
 		return driver.Child{}, false, err
 	}
 
@@ -61,6 +65,10 @@ func (m *Mock) CreateOrUpdateChild(
 		c.Properties = append(json.RawMessage(nil), properties...)
 	} else if existed {
 		c.Properties = existing.Properties
+	}
+
+	if err := driver.ValidateDefinition(kind, name, c.Properties); err != nil {
+		return driver.Child{}, false, err
 	}
 
 	m.children.Set(k, &c)
@@ -129,14 +137,20 @@ func (m *Mock) JobChildren(_ context.Context, sub, rg, job string) ([]driver.Chi
 }
 
 // TestChild reports the datasource test status for a child. The emulator has no
-// live datasource to probe, so a stored child always tests successfully; a
-// missing child is a NotFound.
+// live datasource to probe, so a stored child with a valid definition always
+// tests successfully; a missing child is a NotFound.
 func (m *Mock) TestChild(_ context.Context, sub, rg, job, kind, name string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.children.Has(childKey(sub, rg, job, kind, name)) {
+	c, ok := m.children.Get(childKey(sub, rg, job, kind, name))
+	if !ok {
 		return "", cerrors.Newf(cerrors.NotFound, "%s %q not found", childNoun(kind), name)
+	}
+
+	// An older saved state can hold a definition that is refused today.
+	if driver.ValidateDefinition(kind, name, c.Properties) != nil {
+		return TestFailed, nil
 	}
 
 	return TestSucceeded, nil
@@ -214,7 +228,7 @@ func childNoun(kind string) string {
 
 // validateChild rejects a child create/update with missing required fields or an
 // unknown kind.
-func validateChild(sub, rg, job, kind, name string) error {
+func validateChild(sub, rg, job, kind string) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -222,9 +236,6 @@ func validateChild(sub, rg, job, kind, name string) error {
 		return cerrors.New(cerrors.InvalidArgument, "resource group is required")
 	case job == "":
 		return cerrors.New(cerrors.InvalidArgument, "job name is required")
-	case name == "":
-		// Only a child embedded in a job body can lack its name.
-		return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", kind)
 	case !isKnownKind(kind):
 		return cerrors.Newf(cerrors.InvalidArgument, "unknown child kind %q", kind)
 	default:

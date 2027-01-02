@@ -1,6 +1,8 @@
 package streamanalytics
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -87,8 +89,9 @@ func (h *Handler) createChild(w http.ResponseWriter, r *http.Request, rp *azurea
 // updateChild applies an ARM PATCH to a child, preserving everything the body
 // did not name. A PATCH on a missing child is a 404.
 func (h *Handler) updateChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
-	if _, err := h.store.GetChild(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName); err != nil {
+	current, err := h.store.GetChild(
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName)
+	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -98,14 +101,61 @@ func (h *Handler) updateChild(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
+	merged, err := overlayProperties(current.Properties, req.Properties)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	c, _, err := h.store.CreateOrUpdateChild(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName, req.Properties)
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName, merged)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toChildResponse(&c))
+}
+
+// overlayProperties merges a PATCH into the stored properties. Azure keeps every
+// property the PATCH leaves out or sets to null. An object that gets another
+// type (a datasource that moves from a blob to an event hub) loses its old
+// properties, because they belong to the old type.
+func overlayProperties(stored, patch json.RawMessage) (json.RawMessage, error) {
+	if isUnset(patch) {
+		return stored, nil
+	}
+
+	var changes, out map[string]json.RawMessage
+	if json.Unmarshal(patch, &changes) != nil {
+		return patch, nil // not an object: nothing to merge
+	}
+
+	if json.Unmarshal(stored, &out) != nil || out == nil {
+		out = map[string]json.RawMessage{}
+	}
+
+	if t := changes["type"]; !isUnset(t) && !bytes.Equal(t, out["type"]) {
+		delete(out, "properties")
+	}
+
+	for k, v := range changes {
+		merged, err := overlayProperties(out[k], v)
+		if err != nil {
+			return nil, err
+		}
+
+		if merged != nil {
+			out[k] = merged
+		}
+	}
+
+	return json.Marshal(out)
+}
+
+// isUnset reports whether a property is left out or null.
+func isUnset(raw json.RawMessage) bool {
+	return len(raw) == 0 || string(raw) == "null"
 }
 
 func (h *Handler) getChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {

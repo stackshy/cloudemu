@@ -2,6 +2,9 @@ package driver
 
 import (
 	"encoding/json"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 const (
@@ -47,4 +50,43 @@ func (c *Child) ARMType() string {
 func jobResourceID(sub, rg, job string) string {
 	return "/subscriptions/" + sub + "/resourceGroups/" + rg +
 		"/providers/" + ProviderNamespace + "/" + JobType + "/" + job
+}
+
+// ValidateDefinition rejects a child without a name, and an input or output
+// without the properties Azure requires: a datasource with a type, and for an
+// input also its own type.
+func ValidateDefinition(kind, name string, properties json.RawMessage) error {
+	if name == "" {
+		// Only a child embedded in a job body can lack its name.
+		return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", kind)
+	}
+
+	if kind != KindInputs && kind != KindOutputs {
+		return nil
+	}
+
+	noun := strings.TrimSuffix(kind, "s")
+
+	var p struct {
+		Type       string `json:"type"`
+		Datasource struct {
+			Type string `json:"type"`
+		} `json:"datasource"`
+	}
+
+	if len(properties) > 0 {
+		if err := json.Unmarshal(properties, &p); err != nil {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s properties are not valid: %v", noun, err)
+		}
+	}
+
+	if kind == KindInputs && !strings.EqualFold(p.Type, "Stream") && !strings.EqualFold(p.Type, "Reference") {
+		return cerrors.Newf(cerrors.InvalidArgument, "input type must be Stream or Reference, not %q", p.Type)
+	}
+
+	if p.Datasource.Type == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "%s requires a datasource with a type", noun)
+	}
+
+	return nil
 }

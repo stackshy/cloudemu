@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -228,7 +229,7 @@ func TestInputTestAction(t *testing.T) {
 	createJob(t, srv)
 
 	code, _ := do(t, srv, http.MethodPut, jobBase+"job1/inputs/in1"+apiVer,
-		`{"properties":{"type":"Stream"}}`)
+		`{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`)
 	if code != http.StatusCreated {
 		t.Fatalf("create input = %d", code)
 	}
@@ -248,7 +249,7 @@ func TestDeleteChildThenJob(t *testing.T) {
 	createJob(t, srv)
 
 	if code, _ := do(t, srv, http.MethodPut, jobBase+"job1/inputs/in1"+apiVer,
-		`{"properties":{"type":"Stream"}}`); code != http.StatusCreated {
+		`{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`); code != http.StatusCreated {
 		t.Fatalf("create input")
 	}
 
@@ -272,7 +273,7 @@ func TestDeleteChildThenJob(t *testing.T) {
 func TestChildUnderMissingJobParentNotFound(t *testing.T) {
 	srv := newServer(t)
 
-	code, _ := do(t, srv, http.MethodPut, jobBase+"ghost/inputs/in1"+apiVer, `{"properties":{"type":"Stream"}}`)
+	code, _ := do(t, srv, http.MethodPut, jobBase+"ghost/inputs/in1"+apiVer, `{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`)
 	if code != http.StatusNotFound {
 		t.Errorf("child under missing job status = %d, want 404", code)
 	}
@@ -286,7 +287,7 @@ func TestCreateCompleteJobMaterializesChildren(t *testing.T) {
 		"properties": {
 			"sku": {"name": "Standard"},
 			"transformation": {"name": "t1", "properties": {"streamingUnits": 1, "query": "SELECT 1"}},
-			"inputs": [{"name": "in1", "properties": {"type": "Stream"}}],
+			"inputs": [{"name": "in1", "properties": {"type": "Stream", "datasource": {"type": "Microsoft.Storage/Blob"}}}],
 			"outputs": [{"name": "out1", "properties": {"datasource": {"type": "Microsoft.Storage/Blob"}}}]
 		}
 	}`
@@ -321,5 +322,109 @@ func TestListJobs(t *testing.T) {
 
 	if len(out.Value) != 1 {
 		t.Errorf("list count = %d, want 1", len(out.Value))
+	}
+}
+
+func TestBrokenInputIsBadRequest(t *testing.T) {
+	srv := newServer(t)
+	createJob(t, srv)
+
+	for path, message := range map[string]string{
+		"job1/inputs/c1":  `input type must be Stream or Reference, not ""`,
+		"job1/outputs/c1": "output requires a datasource with a type",
+	} {
+		code, raw := do(t, srv, http.MethodPut, jobBase+path+apiVer, `{}`)
+		armErr, _ := decode(t, raw)["error"].(map[string]any)
+
+		if code != http.StatusBadRequest || armErr["code"] != "InvalidParameter" || armErr["message"] != message {
+			t.Errorf("PUT %s without properties = %d %s, want 400 InvalidParameter %q", path, code, raw, message)
+		}
+
+		if code, _ := do(t, srv, http.MethodGet, jobBase+path+apiVer, ""); code != http.StatusNotFound {
+			t.Errorf("GET %s after the refusal = %d, want 404", path, code)
+		}
+	}
+}
+
+// A job with one broken child is refused as a whole.
+func TestRefusedJobChangesNothing(t *testing.T) {
+	srv := newServer(t)
+
+	const good = `{"name":"good","properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`
+
+	job := func(tag, inputs string) string {
+		return `{"location":"West US","tags":{"v":"` + tag + `"},"properties":{"sku":{"name":"Standard"},"inputs":[` + inputs + `]}}`
+	}
+
+	for _, broken := range []string{`{"name":"bad"}`, `{"properties":{}}`} {
+		if code, raw := do(t, srv, http.MethodPut, jobBase+"new"+apiVer, job("1", good+","+broken)); code != http.StatusBadRequest {
+			t.Errorf("PUT of a new job with %s = %d, want 400: %s", broken, code, raw)
+		}
+
+		if code, _ := do(t, srv, http.MethodGet, jobBase+"new"+apiVer, ""); code != http.StatusNotFound {
+			t.Errorf("the refused job was created: GET = %d, want 404", code)
+		}
+	}
+
+	if code, raw := do(t, srv, http.MethodPut, jobBase+"old"+apiVer, job("1", good)); code != http.StatusCreated {
+		t.Fatalf("create job = %d, %s", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodPut, jobBase+"old"+apiVer, job("2", `{"name":"bad"}`)); code != http.StatusBadRequest {
+		t.Errorf("PUT of an existing job with a broken input = %d, want 400: %s", code, raw)
+	}
+
+	_, raw := do(t, srv, http.MethodGet, jobBase+"old"+apiVer, "")
+	if tags, _ := decode(t, raw)["tags"].(map[string]any); tags["v"] != "1" {
+		t.Errorf("tags after a refused PUT = %v, want v=1", tags)
+	}
+
+	// An input that exists may be sent without its properties.
+	if code, raw := do(t, srv, http.MethodPut, jobBase+"old"+apiVer, job("3", `{"name":"good"}`)); code != http.StatusOK {
+		t.Errorf("PUT with the name of an existing input = %d, want 200: %s", code, raw)
+	}
+}
+
+// A PATCH keeps what it leaves out or sets to null, also inside the datasource.
+func TestPatchInputKeepsOtherProperties(t *testing.T) {
+	const stored = `{"type":"Stream","serialization":{"type":"Json"},` +
+		`"datasource":{"type":"Microsoft.Storage/Blob","properties":{"container":"old","pathPattern":"p"}}}`
+
+	for name, tc := range map[string]struct{ patch, want string }{
+		"nested": {
+			`{"datasource":{"properties":{"container":"new"}}}`,
+			`{"type":"Stream","serialization":{"type":"Json"},` +
+				`"datasource":{"type":"Microsoft.Storage/Blob","properties":{"container":"new","pathPattern":"p"}}}`,
+		},
+		"null":          {`{"type":null,"datasource":{"properties":{"container":null}}}`, stored},
+		"no properties": {`null`, stored},
+		"other type": {
+			`{"datasource":{"type":"Microsoft.EventHub/EventHub","properties":{"eventHubName":"eh"}}}`,
+			`{"type":"Stream","serialization":{"type":"Json"},` +
+				`"datasource":{"type":"Microsoft.EventHub/EventHub","properties":{"eventHubName":"eh"}}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newServer(t)
+			createJob(t, srv)
+
+			in1 := jobBase + "job1/inputs/in1" + apiVer
+
+			if code, raw := do(t, srv, http.MethodPut, in1, `{"properties":`+stored+`}`); code != http.StatusCreated {
+				t.Fatalf("create input = %d, %s", code, raw)
+			}
+
+			if code, raw := do(t, srv, http.MethodPatch, in1, `{"properties":`+tc.patch+`}`); code != http.StatusOK {
+				t.Fatalf("patch input = %d, %s", code, raw)
+			}
+
+			_, raw := do(t, srv, http.MethodGet, in1, "")
+			got := props(decode(t, raw))
+			delete(got, "etag")
+
+			if want := decode(t, []byte(tc.want)); !reflect.DeepEqual(got, want) {
+				t.Errorf("properties after PATCH = %v, want %v", got, want)
+			}
+		})
 	}
 }
