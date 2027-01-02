@@ -464,7 +464,7 @@ func (m *Mock) putSubscriptionInTopic(
 
 	rec.Settings, rec.UpdatedAt = settings, now
 
-	return m.subscription(ctx, name, rec), nil
+	return m.subscription(ctx, topic, name, rec), nil
 }
 
 func validateNewSubscriptionDefaultRule(name string, defaultRule *driver.AzureRuleSettings) error {
@@ -585,7 +585,7 @@ func (m *Mock) CreateRule(
 		return nil, conflict
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
 }
 
 // UpdateRule updates an existing filter rule on a subscription, failing with
@@ -623,7 +623,7 @@ func (m *Mock) UpdateRule(
 		return nil, missing
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
 }
 
 // DeleteNamespaceRule deletes the filter rule named name on sub, returning

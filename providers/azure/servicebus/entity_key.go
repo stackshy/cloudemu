@@ -1,6 +1,10 @@
 package servicebus
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
 
 // entityKey returns the key under which m stores the entity called name, or
 // name itself when m holds no such entity. Azure compares the names of queues,
@@ -31,4 +35,37 @@ func hasKeyFold[V any](m map[string]V, name string) bool {
 	_, ok := m[entityKey(m, name)]
 
 	return ok
+}
+
+// storedNames returns the names of a topic and of one of its subscriptions as
+// they were created, so that the ids of their children use them too. A name
+// that is not found comes back as given.
+func (m *Mock) storedNames(ns driver.AzureNamespaceRef, topic, sub string) (storedTopic, storedSub string) {
+	st, err := m.getNamespace(ns)
+	if err != nil {
+		return topic, sub
+	}
+
+	topic = entityKey(st.Topics, topic)
+	if t, ok := st.Topics[topic]; ok && sub != "" {
+		sub = entityKey(t.Subs, sub)
+	}
+
+	return topic, sub
+}
+
+// scopeNames returns the queue and topic names of an authorization rule scope
+// as they were created.
+func (ns *namespaceState) scopeNames(scope *driver.AzureAuthorizationScope) (queue, topic string) {
+	queue, topic = scope.Queue, scope.Topic
+
+	if queue != "" {
+		queue = entityKey(ns.Queues, queue)
+	}
+
+	if topic != "" {
+		topic = entityKey(ns.Topics, topic)
+	}
+
+	return queue, topic
 }

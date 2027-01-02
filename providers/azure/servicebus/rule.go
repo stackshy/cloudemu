@@ -48,7 +48,15 @@ func (m *Mock) PutRule(
 		return nil, err
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
+}
+
+// rule returns a rule of sub with the names of its topic and subscription as
+// they were created.
+func (m *Mock) rule(sub *driver.AzureSubscriptionRef, name string, settings *driver.AzureRuleSettings) *driver.AzureRule {
+	topic, subscription := m.storedNames(sub.Namespace, sub.Topic, sub.Name)
+
+	return &driver.AzureRule{Name: name, Topic: topic, Subscription: subscription, Settings: *settings.Clone()}
 }
 
 // editSubscription is editNamespace for a subscription. A missing parent reads
@@ -85,7 +93,7 @@ func (m *Mock) GetRule(_ context.Context, sub *driver.AzureSubscriptionRef, name
 		return nil, cerrors.Newf(cerrors.NotFound, "rule not found: %s", name)
 	}
 
-	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+	return m.rule(sub, name, rule), nil
 }
 
 // ListRules lists the rules of a subscription by name.
@@ -97,7 +105,7 @@ func (m *Mock) ListRules(_ context.Context, sub *driver.AzureSubscriptionRef) ([
 
 	out := make([]driver.AzureRule, 0, len(rec.Rules))
 	for _, name := range slices.Sorted(maps.Keys(rec.Rules)) {
-		out = append(out, driver.AzureRule{Name: name, Settings: *rec.Rules[name].Clone()})
+		out = append(out, *m.rule(sub, name, rec.Rules[name]))
 	}
 
 	return out, nil

@@ -58,6 +58,14 @@ func generateKey() string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
+// scopedRule is rule with the queue or topic of scope as it was created.
+func (r *authRuleRecord) scopedRule(ns *namespaceState, scope *driver.AzureAuthorizationScope, name string) *driver.AzureAuthorizationRule {
+	out := r.rule(ns, name)
+	out.Queue, out.Topic = ns.scopeNames(scope)
+
+	return out
+}
+
 func (r *authRuleRecord) rule(ns *namespaceState, name string) *driver.AzureAuthorizationRule {
 	return &driver.AzureAuthorizationRule{
 		Name:         name,
@@ -178,7 +186,7 @@ func (m *Mock) PutAuthorizationRule(
 
 		rec.Rights = normRights
 		rec.UpdatedAt = now
-		out = rec.rule(ns, name)
+		out = rec.scopedRule(ns, scope, name)
 
 		return nil
 	})
@@ -200,7 +208,7 @@ func (m *Mock) GetAuthorizationRule(
 		return nil, authRuleNotFound(name)
 	}
 
-	return rec.rule(ns, name), nil
+	return rec.scopedRule(ns, scope, name), nil
 }
 
 // ListAuthorizationRules lists the rules of a namespace, queue or topic by
@@ -215,7 +223,7 @@ func (m *Mock) ListAuthorizationRules(
 
 	out := make([]driver.AzureAuthorizationRule, 0, len(rules))
 	for _, name := range slices.Sorted(maps.Keys(rules)) {
-		out = append(out, *rules[name].rule(ns, name))
+		out = append(out, *rules[name].scopedRule(ns, scope, name))
 	}
 
 	return out, nil
@@ -267,7 +275,7 @@ func (m *Mock) RegenerateAuthorizationKey(
 		}
 
 		rec.UpdatedAt = now
-		out = rec.rule(ns, name)
+		out = rec.scopedRule(ns, scope, name)
 
 		return nil
 	})

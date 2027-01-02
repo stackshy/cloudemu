@@ -53,6 +53,7 @@ func TestEntityNamesIgnoreCase(t *testing.T) {
 	sub, err := m.GetSubscription(ctx, testNS, "events", "ALL")
 	require.NoError(t, err)
 	assert.Equal(t, "All", sub.Name)
+	assert.Equal(t, "Events", sub.Topic, "the topic as it was created")
 
 	ref := &driver.AzureSubscriptionRef{Namespace: testNS, Topic: "eVeNtS", Name: "all"}
 	_, err = m.PutRule(ctx, ref, "OnlyEU", &driver.AzureRuleSettings{SQLFilter: &driver.AzureSQLExpression{Expression: "1=1"}})
@@ -61,6 +62,8 @@ func TestEntityNamesIgnoreCase(t *testing.T) {
 	rule, err := m.GetRule(ctx, ref, "onlyeu")
 	require.NoError(t, err)
 	assert.Equal(t, "OnlyEU", rule.Name)
+	assert.Equal(t, "Events", rule.Topic, "the topic as it was created")
+	assert.Equal(t, "All", rule.Subscription, "the subscription as it was created")
 
 	rule, err = m.PutRule(ctx, ref, "ONLYEU", &driver.AzureRuleSettings{SQLFilter: &driver.AzureSQLExpression{Expression: "2=2"}})
 	require.NoError(t, err)
@@ -69,6 +72,11 @@ func TestEntityNamesIgnoreCase(t *testing.T) {
 	rules, err := m.ListRules(ctx, ref)
 	require.NoError(t, err)
 	assert.Len(t, rules, 2, "$Default and OnlyEU")
+
+	authScope := &driver.AzureAuthorizationScope{Namespace: testNS, Queue: "ORDERS"}
+	authRule, err := m.PutAuthorizationRule(ctx, authScope, "send", []string{"Send"})
+	require.NoError(t, err)
+	assert.Equal(t, "Orders", authRule.Queue, "the queue as it was created")
 
 	existed, err := m.DeleteRule(ctx, ref, "onlyEU")
 	require.NoError(t, err)

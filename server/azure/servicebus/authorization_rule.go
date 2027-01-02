@@ -10,10 +10,12 @@ import (
 
 // authTarget is what a set of authorization rules belongs to, at namespace,
 // queue or topic scope. It carries the ARM id prefix and resource type so one
-// set of handlers serves every scope.
+// set of handlers serves every scope. nsPrefix is the id of the namespace, under
+// which a queue or topic rule takes the entity name the provider stored.
 type authTarget struct {
 	scope    mqdriver.AzureAuthorizationScope
 	idPrefix string
+	nsPrefix string
 	typeStr  string
 }
 
@@ -110,8 +112,17 @@ func (h *Handler) regenerateKeys(w http.ResponseWriter, r *http.Request, tgt *au
 }
 
 func toAuthRuleResource(tgt *authTarget, rule *mqdriver.AzureAuthorizationRule) authRuleResource {
+	prefix := tgt.idPrefix
+
+	switch {
+	case rule.Queue != "" && tgt.nsPrefix != "":
+		prefix = tgt.nsPrefix + "/queues/" + rule.Queue
+	case rule.Topic != "" && tgt.nsPrefix != "":
+		prefix = tgt.nsPrefix + "/topics/" + rule.Topic
+	}
+
 	return authRuleResource{
-		ID:         tgt.idPrefix + "/authorizationRules/" + rule.Name,
+		ID:         prefix + "/authorizationRules/" + rule.Name,
 		Name:       rule.Name,
 		Type:       tgt.typeStr,
 		Location:   rule.Location,

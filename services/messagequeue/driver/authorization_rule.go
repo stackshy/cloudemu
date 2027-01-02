@@ -14,9 +14,12 @@ type AzureAuthorizationScope struct {
 }
 
 // AzureAuthorizationRule is a shared access policy with its two keys. Location
-// is that of its namespace.
+// is that of its namespace. Queue or Topic names the entity of a rule scoped to
+// one, as it was created, whatever casing the caller used.
 type AzureAuthorizationRule struct {
 	Name         string
+	Queue        string
+	Topic        string
 	Location     string
 	Rights       []string
 	PrimaryKey   string
