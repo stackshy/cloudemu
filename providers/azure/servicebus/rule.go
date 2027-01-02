@@ -31,6 +31,10 @@ const (
 func (m *Mock) PutRule(
 	_ context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings,
 ) (*driver.AzureRule, error) {
+	if !validRuleName(name) {
+		return nil, badRequest("The rule name '%s' is invalid. %s", name, invalidSubRuleNameMsg)
+	}
+
 	if err := checkRuleLimits(in); err != nil {
 		return nil, err
 	}

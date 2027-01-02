@@ -47,6 +47,10 @@ func topicNotFound(name string) error {
 func (m *Mock) PutTopic(
 	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
 ) (*driver.AzureTopic, error) {
+	if !validQueueOrTopicName(name) {
+		return nil, badRequest("The topic name '%s' is invalid. %s", name, invalidQueueTopicNameMsg)
+	}
+
 	var out *driver.AzureTopic
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {

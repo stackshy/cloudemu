@@ -37,8 +37,17 @@ const invalidNamespaceMsg = "The specified service namespace is invalid. The nam
 	"and not end with -sb or -mgmt."
 
 const (
-	minNamespaceName = 6
-	maxNamespaceName = 50
+	minNamespaceName        = 6
+	maxNamespaceName        = 50
+	maxQueueTopicName       = 260
+	maxSubscriptionRuleName = 50
+)
+
+const (
+	invalidQueueTopicNameMsg = "The name must be 1 to 260 characters long, contain only alphanumerics, periods, " +
+		"hyphens, underscores, and slashes, and start and end with an alphanumeric."
+	invalidSubRuleNameMsg = "The name must be 1 to 50 characters long, contain only alphanumerics, periods, " +
+		"hyphens, and underscores, and start and end with an alphanumeric."
 )
 
 // namespaceState is a stored namespace with everything it owns, except the
@@ -352,6 +361,40 @@ func validNamespaceName(name string) bool {
 }
 
 func isASCIILetter(c rune) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+func isASCIIAlnum(c rune) bool { return isASCIILetter(c) || (c >= '0' && c <= '9') }
+
+// validEntityName checks Azure Service Bus entity naming rules:
+// https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules#microsoftservicebus
+func validEntityName(name string, maxLen int, allowSlash bool) bool {
+	if len(name) == 0 || len(name) > maxLen {
+		return false
+	}
+
+	if !isASCIIAlnum(rune(name[0])) || !isASCIIAlnum(rune(name[len(name)-1])) {
+		return false
+	}
+
+	return !strings.ContainsFunc(name, func(c rune) bool {
+		if isASCIIAlnum(c) || c == '.' || c == '-' || c == '_' {
+			return false
+		}
+
+		return !allowSlash || c != '/'
+	})
+}
+
+func validQueueOrTopicName(name string) bool {
+	return validEntityName(name, maxQueueTopicName, true)
+}
+
+func validSubscriptionName(name string) bool {
+	return validEntityName(name, maxSubscriptionRuleName, false)
+}
+
+func validRuleName(name string) bool {
+	return name == defaultRuleName || validEntityName(name, maxSubscriptionRuleName, false)
+}
 
 // mergeSettings overlays the fields set in patch onto s.
 func mergeSettings(s driver.AzureNamespaceSettings, patch *driver.AzureNamespaceSettings) driver.AzureNamespaceSettings {
