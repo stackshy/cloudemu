@@ -16,7 +16,7 @@ func TestUpdateWorkspace(t *testing.T) {
 	m := New(config.NewOptions())
 	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
 	input := func() *driver.WorkspaceConfig {
-		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws", Scope: at}}
+		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws-one", Scope: at}}
 	}
 
 	_, err := m.UpdateWorkspace(ctx, input())
@@ -54,6 +54,35 @@ func TestUpdateWorkspace(t *testing.T) {
 		t.Fatalf("retention of 5 days: got %v, want InvalidArgument", err)
 	}
 
+	badQuota := -5.0
+
+	for _, tc := range []struct {
+		name string
+		edit func(*driver.WorkspaceConfig)
+	}{
+		{"daily cap below -1", func(c *driver.WorkspaceConfig) { c.Settings.DailyQuotaGb = &badQuota }},
+		{"bad query access", func(c *driver.WorkspaceConfig) { c.Settings.QueryAccess = "Maybe" }},
+		{"bad ingestion access", func(c *driver.WorkspaceConfig) { c.Settings.IngestionAccess = "Maybe" }},
+	} {
+		patchBad := input()
+		tc.edit(patchBad)
+
+		if _, err = m.UpdateWorkspace(ctx, patchBad); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("patch %s: got %v, want InvalidArgument", tc.name, err)
+		}
+	}
+
+	unchanged, err := m.GetWorkspace(ctx, "sub", "rg", "ws-one")
+	if err != nil {
+		t.Fatalf("get after invalid patches: %v", err)
+	}
+
+	if unchanged.RetentionDays != 90 || unchanged.Tags["a"] != "1" || unchanged.Meta.Location != "westeurope" ||
+		unchanged.Meta.Settings.QueryAccess != "Disabled" || unchanged.Meta.Settings.IngestionAccess != "" ||
+		unchanged.Meta.Settings.DailyQuotaGb != nil || unchanged.Meta.Settings.Features["x"] != true {
+		t.Fatalf("invalid patch mutated stored workspace: %+v", unchanged)
+	}
+
 	tags := input()
 	tags.Tags = map[string]string{}
 
@@ -69,7 +98,7 @@ func TestUpdateWorkspaceConcurrent(t *testing.T) {
 	m := New(config.NewOptions())
 	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
 	input := func(s driver.WorkspaceSettings) *driver.WorkspaceConfig {
-		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws", Scope: at}, Settings: s}
+		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws-one", Scope: at}, Location: "eastus", Settings: s}
 	}
 
 	for range 100 {
@@ -89,7 +118,7 @@ func TestUpdateWorkspaceConcurrent(t *testing.T) {
 
 		wg.Wait()
 
-		got, err := m.GetWorkspace(ctx, "sub", "rg", "ws")
+		got, err := m.GetWorkspace(ctx, "sub", "rg", "ws-one")
 		if err != nil {
 			t.Fatalf("get: %v", err)
 		}

@@ -14,7 +14,7 @@ func TestSDKListOrderingDeterministic(t *testing.T) {
 	ctx := context.Background()
 
 	// Create workspaces deliberately out of alphabetical order.
-	for _, name := range []string{"zeta", "alpha", "mid", "beta", "omega"} {
+	for _, name := range []string{"zeta", "alpha", "middle", "beta", "omega"} {
 		poller, err := client.BeginCreateOrUpdate(ctx, testRG, name, armoperationalinsights.Workspace{
 			Location: to.Ptr("eastus"),
 		}, nil)

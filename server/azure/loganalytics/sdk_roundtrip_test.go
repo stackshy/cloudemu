@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -35,7 +37,8 @@ const (
 func newWorkspacesClient(t *testing.T) (*armoperationalinsights.WorkspacesClient, *httptest.Server) {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 	srv := azureserver.New(azureserver.Drivers{LogAnalytics: cloudP.LogAnalytics})
 
 	ts := httptest.NewTLSServer(srv)
@@ -246,5 +249,204 @@ func TestSDKLogAnalyticsRetentionBounds(t *testing.T) {
 	_, err = client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(1000), nil)
 	if err == nil {
 		t.Fatal("update to retention 1000 accepted")
+	}
+}
+
+func TestSDKLogAnalyticsValidation(t *testing.T) {
+	client, _ := newWorkspacesClient(t)
+	ctx := context.Background()
+
+	poller, err := client.BeginCreateOrUpdate(ctx, testRG, "val-ws", armoperationalinsights.Workspace{
+		Location: to.Ptr("eastus"),
+		Properties: &armoperationalinsights.WorkspaceProperties{
+			SKU:             &armoperationalinsights.WorkspaceSKU{Name: to.Ptr(armoperationalinsights.WorkspaceSKUNameEnumPerGB2018)},
+			RetentionInDays: to.Ptr(int32(30)),
+		},
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+
+	if err != nil {
+		t.Fatalf("create val-ws: %v", err)
+	}
+
+	checkWorkspaceRejections(t, client)
+	checkWorkspacePatchRejections(t, client)
+	checkWorkspaceUnchangedAndEquivalentLocation(t, client)
+}
+
+func checkWorkspaceRejections(t *testing.T, client *armoperationalinsights.WorkspacesClient) {
+	t.Helper()
+
+	ctx := context.Background()
+	badSKU := armoperationalinsights.WorkspaceSKUNameEnum("Banana")
+	badAccess := armoperationalinsights.PublicNetworkAccessType("Maybe")
+
+	cases := []struct {
+		label string
+		name  string
+		body  armoperationalinsights.Workspace
+		code  int
+		errC  string
+	}{
+		{
+			label: "name too short",
+			name:  "abc",
+			body:  armoperationalinsights.Workspace{Location: to.Ptr("eastus")},
+			code:  http.StatusBadRequest,
+			errC:  "InvalidParameter",
+		},
+		{
+			label: "name too long",
+			name:  strings.Repeat("a", 64),
+			body:  armoperationalinsights.Workspace{Location: to.Ptr("eastus")},
+			code:  http.StatusBadRequest,
+			errC:  "InvalidParameter",
+		},
+		{
+			label: "location change",
+			name:  "val-ws",
+			body:  armoperationalinsights.Workspace{Location: to.Ptr("westus")},
+			code:  http.StatusConflict,
+			errC:  "Conflict",
+		},
+		{
+			label: "invalid SKU",
+			name:  "val-ws",
+			body: armoperationalinsights.Workspace{
+				Location:   to.Ptr("eastus"),
+				Properties: &armoperationalinsights.WorkspaceProperties{SKU: &armoperationalinsights.WorkspaceSKU{Name: &badSKU}},
+			},
+			code: http.StatusBadRequest,
+			errC: "InvalidParameter",
+		},
+		{
+			label: "daily quota below -1",
+			name:  "val-ws",
+			body: armoperationalinsights.Workspace{
+				Location:   to.Ptr("eastus"),
+				Properties: &armoperationalinsights.WorkspaceProperties{WorkspaceCapping: &armoperationalinsights.WorkspaceCapping{DailyQuotaGb: to.Ptr(-5.0)}},
+			},
+			code: http.StatusBadRequest,
+			errC: "InvalidParameter",
+		},
+		{
+			label: "invalid ingestion access",
+			name:  "val-ws",
+			body: armoperationalinsights.Workspace{
+				Location:   to.Ptr("eastus"),
+				Properties: &armoperationalinsights.WorkspaceProperties{PublicNetworkAccessForIngestion: &badAccess},
+			},
+			code: http.StatusBadRequest,
+			errC: "InvalidParameter",
+		},
+		{
+			label: "invalid query access",
+			name:  "val-ws",
+			body: armoperationalinsights.Workspace{
+				Location:   to.Ptr("eastus"),
+				Properties: &armoperationalinsights.WorkspaceProperties{PublicNetworkAccessForQuery: &badAccess},
+			},
+			code: http.StatusBadRequest,
+			errC: "InvalidParameter",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := client.BeginCreateOrUpdate(ctx, testRG, tc.name, tc.body, nil)
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != tc.code || respErr.ErrorCode != tc.errC {
+			t.Errorf("%s: got %v, want %d %s", tc.label, err, tc.code, tc.errC)
+		}
+	}
+}
+
+func checkWorkspacePatchRejections(t *testing.T, client *armoperationalinsights.WorkspacesClient) {
+	t.Helper()
+
+	ctx := context.Background()
+	badSKU := armoperationalinsights.WorkspaceSKUNameEnum("Banana")
+	badAccess := armoperationalinsights.PublicNetworkAccessType("Maybe")
+
+	cases := []struct {
+		label string
+		patch armoperationalinsights.WorkspacePatch
+	}{
+		{
+			label: "patch invalid SKU",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{SKU: &armoperationalinsights.WorkspaceSKU{Name: &badSKU}},
+			},
+		},
+		{
+			label: "patch daily quota below -1",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{WorkspaceCapping: &armoperationalinsights.WorkspaceCapping{DailyQuotaGb: to.Ptr(-5.0)}},
+			},
+		},
+		{
+			label: "patch invalid ingestion access",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{PublicNetworkAccessForIngestion: &badAccess},
+			},
+		},
+		{
+			label: "patch invalid query access",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{PublicNetworkAccessForQuery: &badAccess},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := client.Update(ctx, testRG, "val-ws", tc.patch, nil)
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidParameter" {
+			t.Errorf("%s: got %v, want 400 InvalidParameter", tc.label, err)
+		}
+	}
+}
+
+func checkWorkspaceUnchangedAndEquivalentLocation(t *testing.T, client *armoperationalinsights.WorkspacesClient) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	got, err := client.Get(ctx, testRG, "val-ws", nil)
+	if err != nil {
+		t.Fatalf("get after rejections: %v", err)
+	}
+
+	if got.Location == nil || *got.Location != "eastus" ||
+		got.Properties == nil || got.Properties.SKU == nil || got.Properties.SKU.Name == nil ||
+		*got.Properties.SKU.Name != armoperationalinsights.WorkspaceSKUNameEnumPerGB2018 ||
+		got.Properties.WorkspaceCapping == nil || got.Properties.WorkspaceCapping.DailyQuotaGb == nil ||
+		*got.Properties.WorkspaceCapping.DailyQuotaGb != -1 ||
+		got.Properties.PublicNetworkAccessForIngestion == nil || *got.Properties.PublicNetworkAccessForIngestion != armoperationalinsights.PublicNetworkAccessTypeEnabled ||
+		got.Properties.PublicNetworkAccessForQuery == nil || *got.Properties.PublicNetworkAccessForQuery != armoperationalinsights.PublicNetworkAccessTypeEnabled {
+		t.Fatalf("stored workspace mutated after rejected updates: loc=%v props=%+v", got.Location, got.Properties)
+	}
+
+	poller, err := client.BeginCreateOrUpdate(ctx, testRG, "val-ws", armoperationalinsights.Workspace{
+		Location: to.Ptr("East US"),
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+
+	if err != nil {
+		t.Fatalf("equivalent location update failed: %v", err)
+	}
+
+	got, err = client.Get(ctx, testRG, "val-ws", nil)
+	if err != nil {
+		t.Fatalf("get after equivalent location update: %v", err)
+	}
+
+	if got.Location == nil || *got.Location != "eastus" {
+		t.Fatalf("location after equivalent update = %v, want eastus", got.Location)
 	}
 }

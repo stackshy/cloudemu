@@ -24,16 +24,19 @@ func putWorkspace(t *testing.T, m *Mock, cfg *driver.WorkspaceConfig) (*driver.W
 }
 
 func workspaceConfig(resourceGroup, name string) *driver.WorkspaceConfig {
-	return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{
-		Name: name, Scope: scope.Scope{Subscription: "s", ResourceGroup: resourceGroup},
-	}}
+	return &driver.WorkspaceConfig{
+		LogGroupConfig: driver.LogGroupConfig{
+			Name: name, Scope: scope.Scope{Subscription: "s", ResourceGroup: resourceGroup},
+		},
+		Location: "eastus",
+	}
 }
 
 func TestCreateOrUpdateWorkspace(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
 
-	cfg := workspaceConfig("rg", "ws")
+	cfg := workspaceConfig("rg", "ws-one")
 	cfg.Location, cfg.SKU, cfg.RetentionDays = "westus2", "Free", 7
 	cfg.Settings.Features = map[string]any{"disableLocalAuth": true}
 
@@ -43,14 +46,17 @@ func TestCreateOrUpdateWorkspace(t *testing.T) {
 	}
 
 	// The SKU the update leaves out is the stored one, so its retention rule applies.
-	bad := workspaceConfig("rg", "ws")
+	bad := workspaceConfig("rg", "ws-one")
+	bad.Location = ""
 	bad.RetentionDays = 30
 
 	if _, _, err := m.CreateOrUpdateWorkspace(ctx, bad); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("30 days on the Free tier = %v, want InvalidArgument", err)
 	}
 
-	second, created := putWorkspace(t, m, workspaceConfig("rg", "ws"))
+	upd := workspaceConfig("rg", "ws-one")
+	upd.Location = ""
+	second, created := putWorkspace(t, m, upd)
 	if created || second.Meta.CustomerID != first.Meta.CustomerID || second.Meta.SKU != "Free" || second.RetentionDays != 7 {
 		t.Fatalf("update = %+v created %v, want the ids, SKU and retention kept", second, created)
 	}
@@ -64,14 +70,14 @@ func TestWorkspaceIsACopy(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
 
-	cfg := workspaceConfig("rg", "ws")
+	cfg := workspaceConfig("rg", "ws-one")
 	cfg.Settings.Features = map[string]any{"k": "v"}
 	ws, _ := putWorkspace(t, m, cfg)
 
 	cfg.Settings.Features["k"] = "request"
 	ws.Meta.Settings.Features["k"] = "answer"
 
-	got, err := m.GetWorkspace(ctx, "s", "rg", "ws")
+	got, err := m.GetWorkspace(ctx, "s", "rg", "ws-one")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,45 +92,45 @@ func TestWorkspaceChildren(t *testing.T) {
 	m := New(config.NewOptions())
 
 	child := &driver.ChildResource{Kind: kindSearches, Name: "q2", Properties: map[string]any{"query": "x"}}
-	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws", child); !cerrors.IsNotFound(err) {
+	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws-one", child); !cerrors.IsNotFound(err) {
 		t.Fatalf("child of a missing workspace = %v, want NotFound", err)
 	}
 
-	putWorkspace(t, m, workspaceConfig("rg", "ws"))
+	putWorkspace(t, m, workspaceConfig("rg", "ws-one"))
 
 	for _, name := range []string{"q2", "q1"} {
 		child.Name = name
-		if _, err := m.PutWorkspaceChild(ctx, "S", "RG", "ws", child); err != nil {
+		if _, err := m.PutWorkspaceChild(ctx, "S", "RG", "ws-one", child); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	child.Properties["query"] = "changed"
 
-	got, err := m.GetWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1")
+	got, err := m.GetWorkspaceChild(ctx, "s", "rg", "ws-one", kindSearches, "q1")
 	if err != nil || got.Properties["query"] != "x" {
 		t.Fatalf("child = %+v %v, want the stored query", got, err)
 	}
 
-	list, err := m.ListWorkspaceChildren(ctx, "s", "rg", "ws", kindSearches)
+	list, err := m.ListWorkspaceChildren(ctx, "s", "rg", "ws-one", kindSearches)
 	if err != nil || len(list) != 2 || list[0].Name != "q1" {
 		t.Fatalf("children = %+v %v, want q1 and q2", list, err)
 	}
 
-	if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1"); err != nil || !existed {
+	if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws-one", kindSearches, "q1"); err != nil || !existed {
 		t.Fatalf("delete = %v %v, want the child deleted", existed, err)
 	}
 
-	_, err = m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1")
+	_, err = m.DeleteWorkspaceChild(ctx, "s", "rg", "ws-one", kindSearches, "q1")
 	if !cerrors.IsNotFound(err) || cerrors.Message(err) != "savedSearches q1 not found" {
 		t.Fatalf("second delete = %v, want NotFound", err)
 	}
 
-	if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws", kindTables, "none"); err != nil || existed {
+	if existed, err := m.DeleteWorkspaceChild(ctx, "s", "rg", "ws-one", kindTables, "none"); err != nil || existed {
 		t.Fatalf("delete of a missing table = %v %v, want no error", existed, err)
 	}
 
-	if _, err := m.GetWorkspaceChild(ctx, "s", "rg", "ws", kindSearches, "q1"); !cerrors.IsNotFound(err) {
+	if _, err := m.GetWorkspaceChild(ctx, "s", "rg", "ws-one", kindSearches, "q1"); !cerrors.IsNotFound(err) {
 		t.Fatalf("deleted child = %v, want NotFound", err)
 	}
 }
@@ -133,14 +139,14 @@ func TestPurgeResourceGroupDropsWorkspaces(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
 
-	putWorkspace(t, m, workspaceConfig("rg", "ws"))
-	putWorkspace(t, m, workspaceConfig("other", "ws"))
+	putWorkspace(t, m, workspaceConfig("rg", "ws-one"))
+	putWorkspace(t, m, workspaceConfig("other", "ws-one"))
 
 	if _, err := m.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "FunctionAppLogs"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws", &driver.ChildResource{Kind: kindSearches, Name: "q"}); err != nil {
+	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws-one", &driver.ChildResource{Kind: kindSearches, Name: "q"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,9 +160,9 @@ func TestPurgeResourceGroupDropsWorkspaces(t *testing.T) {
 	}
 
 	// A workspace created again under the name starts without the old children.
-	putWorkspace(t, m, workspaceConfig("rg", "ws"))
+	putWorkspace(t, m, workspaceConfig("rg", "ws-one"))
 
-	if list, err := m.ListWorkspaceChildren(ctx, "s", "rg", "ws", kindSearches); err != nil || len(list) != 0 {
+	if list, err := m.ListWorkspaceChildren(ctx, "s", "rg", "ws-one", kindSearches); err != nil || len(list) != 0 {
 		t.Fatalf("children after purge = %+v %v, want none", list, err)
 	}
 

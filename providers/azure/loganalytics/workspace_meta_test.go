@@ -2,6 +2,7 @@ package loganalytics
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -25,6 +26,9 @@ func TestValidateWorkspaceRetention(t *testing.T) {
 		{"PerGB2018", 731, false},
 		{"Free", 7, true},
 		{"free", 30, false},
+		{"CapacityReservation", 30, true},
+		{"Banana", 30, false},
+		{"Banana", 0, false},
 	}
 
 	for _, tc := range cases {
@@ -36,6 +40,85 @@ func TestValidateWorkspaceRetention(t *testing.T) {
 		if !tc.ok && !cerrors.IsInvalidArgument(err) {
 			t.Errorf("ValidateWorkspace(%q, %d) = %v, want InvalidArgument", tc.sku, tc.retention, err)
 		}
+	}
+}
+
+func TestCreateOrUpdateWorkspaceValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	badQuota := -5.0
+	uncapped := -1.0
+	zeroQuota := 0.0
+
+	base := func(name, location string) *driver.WorkspaceConfig {
+		cfg := workspaceConfig("rg", name)
+		cfg.Location = location
+
+		return cfg
+	}
+
+	for _, name := range []string{"bad_name_!", "-lead", "trail-", "ab", "abc", "", strings.Repeat("a", 64)} {
+		if _, _, err := m.CreateOrUpdateWorkspace(ctx, base(name, "eastus")); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("name %q = %v, want InvalidArgument", name, err)
+		}
+	}
+
+	for _, name := range []string{"abcd", strings.Repeat("a", 63)} {
+		if _, _, err := m.CreateOrUpdateWorkspace(ctx, base(name, "eastus")); err != nil {
+			t.Errorf("valid boundary name len=%d = %v, want nil", len(name), err)
+		}
+	}
+
+	if _, _, err := m.CreateOrUpdateWorkspace(ctx, base("ws-one", "")); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("missing location = %v, want InvalidArgument", err)
+	}
+
+	ws, created := putWorkspace(t, m, base("ws-one", "eastus"))
+	if !created || ws.Meta.Location != "eastus" {
+		t.Fatalf("create = %+v created %v", ws, created)
+	}
+
+	if _, _, err := m.CreateOrUpdateWorkspace(ctx, base("ws-one", "westus")); !cerrors.IsFailedPrecondition(err) {
+		t.Errorf("location change = %v, want FailedPrecondition", err)
+	}
+
+	if _, _, err := m.CreateOrUpdateWorkspace(ctx, base("ws-one", "East US")); err != nil {
+		t.Errorf("same normalized location = %v, want nil", err)
+	}
+
+	badCases := []struct {
+		name string
+		edit func(*driver.WorkspaceConfig)
+	}{
+		{"unknown SKU", func(c *driver.WorkspaceConfig) { c.SKU = "Banana" }},
+		{"daily cap below -1", func(c *driver.WorkspaceConfig) { c.Settings.DailyQuotaGb = &badQuota }},
+		{"bad query access", func(c *driver.WorkspaceConfig) { c.Settings.QueryAccess = "Maybe" }},
+		{"bad ingestion access", func(c *driver.WorkspaceConfig) { c.Settings.IngestionAccess = "Maybe" }},
+	}
+
+	for _, tc := range badCases {
+		cfg := base("ws-one", "eastus")
+		tc.edit(cfg)
+
+		if _, _, err := m.CreateOrUpdateWorkspace(ctx, cfg); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s = %v, want InvalidArgument", tc.name, err)
+		}
+	}
+
+	for _, q := range []float64{uncapped, zeroQuota} {
+		cfg := base("ws-one", "eastus")
+		cfg.Settings.DailyQuotaGb = &q
+		cfg.Settings.IngestionAccess = "Disabled"
+		cfg.Settings.QueryAccess = "Enabled"
+
+		if _, _, err := m.CreateOrUpdateWorkspace(ctx, cfg); err != nil {
+			t.Errorf("valid update (quota=%v) = %v, want nil", q, err)
+		}
+	}
+
+	meta := m.arm.UpsertMeta("s/rg/ws-one", ws.ResourceID, "westus", "", driver.WorkspaceSettings{})
+	if meta.Location != "eastus" {
+		t.Errorf("UpsertMeta overwrote location: got %q, want eastus", meta.Location)
 	}
 }
 
