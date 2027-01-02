@@ -374,6 +374,85 @@ func TestSDKFilterActions(t *testing.T) {
 	checkFilter(gdtypes.FilterActionArchive, "updated")
 }
 
+func TestSDKFilterRank(t *testing.T) {
+	ctx := context.Background()
+	c := newGDClient(t)
+
+	det, err := c.CreateDetector(ctx, &awsgd.CreateDetectorInput{Enable: aws.Bool(true)})
+	if err != nil {
+		t.Fatalf("CreateDetector: %v", err)
+	}
+
+	checkBadRequest := func(op string, err error) {
+		t.Helper()
+
+		var apiErr smithy.APIError
+		var response interface{ HTTPStatusCode() int }
+
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "BadRequestException" ||
+			!errors.As(err, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
+			t.Fatalf("%s: got %v, want HTTP 400 BadRequestException", op, err)
+		}
+	}
+
+	name := aws.String("ranked")
+	criteria := &gdtypes.FindingCriteria{
+		Criterion: map[string]gdtypes.Condition{"severity": {Gte: aws.Int32(4)}},
+	}
+
+	checkRank := func(want int32) {
+		t.Helper()
+
+		got, err := c.GetFilter(ctx, &awsgd.GetFilterInput{DetectorId: det.DetectorId, FilterName: name})
+		if err != nil {
+			t.Fatalf("GetFilter: %v", err)
+		}
+
+		if aws.ToInt32(got.Rank) != want {
+			t.Fatalf("GetFilter rank = %d, want %d", aws.ToInt32(got.Rank), want)
+		}
+	}
+
+	for _, bad := range []int32{-1, 500} {
+		_, err = c.CreateFilter(ctx, &awsgd.CreateFilterInput{
+			DetectorId: det.DetectorId, Name: name, Rank: aws.Int32(bad), FindingCriteria: criteria,
+		})
+		checkBadRequest("CreateFilter", err)
+	}
+
+	if _, err := c.CreateFilter(ctx, &awsgd.CreateFilterInput{
+		DetectorId: det.DetectorId, Name: name, FindingCriteria: criteria,
+	}); err != nil {
+		t.Fatalf("CreateFilter without rank: %v", err)
+	}
+
+	checkRank(1)
+
+	if _, err := c.UpdateFilter(ctx, &awsgd.UpdateFilterInput{
+		DetectorId: det.DetectorId, FilterName: name, Rank: aws.Int32(42),
+	}); err != nil {
+		t.Fatalf("UpdateFilter rank=42: %v", err)
+	}
+
+	checkRank(42)
+
+	if _, err := c.UpdateFilter(ctx, &awsgd.UpdateFilterInput{
+		DetectorId: det.DetectorId, FilterName: name, Description: aws.String("updated"),
+	}); err != nil {
+		t.Fatalf("UpdateFilter without rank: %v", err)
+	}
+
+	checkRank(42)
+
+	for _, bad := range []int32{0, -1, 101} {
+		_, err = c.UpdateFilter(ctx, &awsgd.UpdateFilterInput{
+			DetectorId: det.DetectorId, FilterName: name, Rank: aws.Int32(bad),
+		})
+		checkBadRequest("UpdateFilter", err)
+		checkRank(42)
+	}
+}
+
 func TestSDKMembersLifecycle(t *testing.T) {
 	ctx := context.Background()
 	c := newGDClient(t)
