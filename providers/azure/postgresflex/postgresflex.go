@@ -52,8 +52,9 @@ const (
 )
 
 var (
-	_ rdsdriver.RelationalDB = (*Mock)(nil)
-	_ rdsdriver.ScopedDelete = (*Mock)(nil)
+	_ rdsdriver.RelationalDB                     = (*Mock)(nil)
+	_ rdsdriver.ScopedDelete                     = (*Mock)(nil)
+	_ rdsdriver.PostgresFlexLocationCapabilities = (*Mock)(nil)
 )
 
 // Mock is the in-memory Azure Postgres Flex implementation.
