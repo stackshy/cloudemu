@@ -92,9 +92,11 @@ func (m *Mock) CreateOrUpdateEventHub(
 
 		hub.Hub.PartitionCount = valueOr(in.PartitionCount, defaultPartitionCount)
 		hub.Hub.MessageRetentionInDays = valueOr(in.MessageRetentionInDays, defaultRetentionDays)
+
 		if in.Status != nil {
 			hub.Hub.Status = *in.Status
 		}
+
 		hub.Hub.PartitionIDs = partitionIDs(hub.Hub.PartitionCount)
 		hub.Hub.UpdatedAt = now
 		out = hub.Hub.Clone()
