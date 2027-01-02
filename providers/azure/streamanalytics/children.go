@@ -51,7 +51,7 @@ func (m *Mock) CreateOrUpdateChild(
 	if (kind == "inputs" || kind == "outputs") &&
 		(parent.JobState == JobStateRunning || parent.JobState == JobStateDegraded) {
 		if _, existed := m.children.Get(childKey(sub, rg, job, kind, name)); existed {
-			return driver.Child{}, false, cerrors.Newf(cerrors.FailedPrecondition,
+			return driver.Child{}, false, cerrors.Newf(cerrors.InvalidArgument,
 				"streaming job %q is running: stop the job before updating its %s", job, kind)
 		}
 	}
