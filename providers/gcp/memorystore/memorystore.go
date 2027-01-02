@@ -226,9 +226,7 @@ func (m *Mock) unreserve(name string) {
 	delete(m.creating, name)
 }
 
-// instanceKind resolves the engine, tier and version a create asks for. The API
-// requires a tier, so a request with Redis settings has to name one; a portable
-// request without them gets BASIC.
+// instanceKind resolves the engine, tier and version for a create.
 func instanceKind(cfg *driver.CacheConfig) (engine, tier, version string, err error) {
 	engine, tier, version = cfg.Engine, cfg.NodeType, cfg.EngineVersion
 
@@ -237,7 +235,7 @@ func instanceKind(cfg *driver.CacheConfig) (engine, tier, version string, err er
 	}
 
 	if tier == "" {
-		if cfg.Redis != nil {
+		if cfg.RequireRedisTier {
 			return "", "", "", errors.Newf(errors.InvalidArgument, "tier is required: must be %s or %s", tierBasic, tierStandardHA)
 		}
 

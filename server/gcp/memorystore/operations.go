@@ -32,14 +32,15 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 	tags[locationTag] = rt.location
 
 	info, err := h.cache.CreateCache(r.Context(), cachedriver.CacheConfig{
-		Name:          instanceResourceName(rt.project, rt.location, instanceID),
-		Engine:        engineRedis,
-		NodeType:      body.Tier,
-		EngineVersion: body.RedisVersion,
-		AuthEnabled:   &body.AuthEnabled,
-		Redis:         createSpec(&body),
-		Tags:          tags,
-		Scope:         scope.Scope{Project: rt.project},
+		Name:             instanceResourceName(rt.project, rt.location, instanceID),
+		Engine:           engineRedis,
+		NodeType:         body.Tier,
+		RequireRedisTier: true,
+		EngineVersion:    body.RedisVersion,
+		AuthEnabled:      &body.AuthEnabled,
+		Redis:            createSpec(&body),
+		Tags:             tags,
+		Scope:            scope.Scope{Project: rt.project},
 
 		MaintenancePolicy: fromPolicyJSON(body.MaintenancePolicy),
 	})

@@ -388,3 +388,10 @@ func TestInstanceByFullName(t *testing.T) {
 	_, err = m.GetCache(ctx, "c")
 	assert.True(t, errors.IsNotFound(err), "%v", err)
 }
+
+func TestCreateDefaultsTierWithRedisSpec(t *testing.T) {
+	m, _ := newTestMock()
+	info, err := m.CreateCache(t.Context(), driver.CacheConfig{Name: "c", Redis: &driver.RedisSpec{MemorySizeGB: 1}})
+	require.NoError(t, err)
+	assert.Equal(t, tierBasic, info.NodeType)
+}

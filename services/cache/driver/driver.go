@@ -260,10 +260,13 @@ type CacheConfig struct {
 	// it unchanged and an empty value removes it. GCP-only.
 	MaintenancePolicy *RedisMaintenancePolicy
 
-	// Redis sets the GCP Memorystore sizing and replica settings. On update it
-	// is the whole desired value; nil leaves the stored value unchanged. A
-	// create that sets it must also name the tier in NodeType. GCP-only.
+	// Redis sets GCP Memorystore instance settings. On update it is the
+	// whole desired value. Nil leaves the stored value unchanged.
 	Redis *RedisSpec
+
+	// RequireRedisTier makes GCP Memorystore creates require NodeType.
+	// Otherwise an empty NodeType defaults to BASIC.
+	RequireRedisTier bool
 }
 
 // ModifyCacheConfig carries the mutable fields of an AWS ElastiCache

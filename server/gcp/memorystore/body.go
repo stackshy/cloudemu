@@ -3,6 +3,7 @@ package memorystore
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -10,6 +11,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
+
+var errDuplicateField = errors.New("json: a field is given under both of its names")
 
 // ignoredFields are the fields of redis/v1 Instance that cloudemu takes in a
 // request and does not use.
@@ -37,10 +40,7 @@ func decodeInstance(w http.ResponseWriter, r *http.Request, v *instanceJSON) boo
 		ignoredFields
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(camelNames(body)))
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(&req); err != nil {
+	if err := decodeStrict(body, &req); err != nil {
 		msg := err.Error()
 		if name, unknown := strings.CutPrefix(msg, "json: unknown field "); unknown {
 			msg = "Invalid JSON payload received. Unknown name " + name + ": Cannot find field."
@@ -56,46 +56,78 @@ func decodeInstance(w http.ResponseWriter, r *http.Request, v *instanceJSON) boo
 	return true
 }
 
-// camelNames renames the proto field names in body to their JSON names. The keys
-// of the map fields are data and stay. A body that is not an object is returned
-// as it is, for the decoder to report.
-func camelNames(body []byte) []byte {
+// decodeStrict decodes body into v. It refuses an unknown field and a field that
+// is given under both of its names.
+func decodeStrict(body []byte, v any) error {
+	body, ok := camelNames(body)
+	if !ok {
+		return errDuplicateField
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+
+	return dec.Decode(v)
+}
+
+// camelNames rejects duplicate aliases and leaves malformed input to the decoder.
+func camelNames(body []byte) ([]byte, bool) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 
 	var root map[string]any
 	if err := dec.Decode(&root); err != nil {
-		return body
+		return body, true
 	}
 
-	out, err := json.Marshal(renameKeys(root))
+	normalized, ok := renameKeys(root)
+	if !ok {
+		return nil, false
+	}
+
+	out, err := json.Marshal(normalized)
 	if err != nil {
-		return body
+		return body, true
 	}
 
-	return out
+	return out, true
 }
 
-func renameKeys(v any) any {
+func isMapField(name string) bool {
+	return name == "labels" || name == fieldRedisConfigs || name == "tags"
+}
+
+func renameKeys(v any) (any, bool) {
 	switch t := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 
 		for key, value := range t {
 			name := jsonFieldName(key)
-			if name != "labels" && name != fieldRedisConfigs && name != "tags" {
-				value = renameKeys(value)
+			if _, exists := out[name]; exists {
+				return nil, false
+			}
+
+			// Map keys are user data.
+			if !isMapField(name) {
+				var ok bool
+				if value, ok = renameKeys(value); !ok {
+					return nil, false
+				}
 			}
 
 			out[name] = value
 		}
 
-		return out
+		return out, true
 	case []any:
 		for i := range t {
-			t[i] = renameKeys(t[i])
+			var ok bool
+			if t[i], ok = renameKeys(t[i]); !ok {
+				return nil, false
+			}
 		}
 	}
 
-	return v
+	return v, true
 }

@@ -120,3 +120,25 @@ func TestRestoreSettingsTags(t *testing.T) {
 	assert.Len(t, info.ServerCACerts, 1)
 	assert.Equal(t, map[string]string{"env": "dev"}, info.Tags)
 }
+
+func TestRestorePrefersRedisSpec(t *testing.T) {
+	ctx := t.Context()
+	src, _ := newTestMock()
+	created, err := src.CreateCache(ctx, driver.CacheConfig{
+		Name: "c", NodeType: tierBasic,
+		Redis: &driver.RedisSpec{MemorySizeGB: 1, AuthorizedNetwork: "new-vpc"},
+		Tags:  map[string]string{driver.RedisNetworkTag: "old-vpc"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "new-vpc", created.Redis.AuthorizedNetwork)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+	dst, _ := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	info, err := dst.GetCache(ctx, "c")
+	require.NoError(t, err)
+	assert.Equal(t, "new-vpc", info.Redis.AuthorizedNetwork)
+	assert.NotContains(t, info.Tags, driver.RedisNetworkTag)
+}

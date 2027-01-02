@@ -279,6 +279,15 @@ func TestRawMemorystoreBodiesAndParameters(t *testing.T) {
 		http.StatusBadRequest, "Cannot find field")
 	send(http.MethodPost, instances+"?instanceId=ha",
 		`{"tier":"STANDARD_HA","memory_size_gb":5,"labels":{"a_b":"c_d"}}`, http.StatusOK, `"memorySizeGb":5`)
+	send(http.MethodPost, instances+"?instanceId=dup",
+		`{"tier":"BASIC","memorySizeGb":1,"displayName":"old","display_name":"new"}`,
+		http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodPatch, instances+"/ha?updateMask=displayName",
+		`{"display_name":"new","displayName":"old"}`, http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodPatch, instances+"/ha?updateMask=displayName",
+		`{"displayName":"x","persistence_config":{"persistenceMode":"RDB","persistence_mode":"RDB"}}`,
+		http.StatusBadRequest, "INVALID_ARGUMENT")
+	send(http.MethodPost, instances+"?instanceId=no-tier", `{"memorySizeGb":1}`, http.StatusBadRequest, "INVALID_ARGUMENT")
 	send(http.MethodGet, instances+"/ha", "", http.StatusOK, `"a_b":"c_d"`)
 	send(http.MethodGet, instances+"?pageSize=abc", "", http.StatusBadRequest, "invalid pageSize")
 	send(http.MethodPost, instances+"/ha:failover", "", http.StatusOK, `"done":true`)

@@ -100,11 +100,11 @@ func migrateSettings(info *driver.CacheInfo, now time.Time) error {
 	}
 
 	move := func(tag string, field *string) {
-		if v, ok := info.Tags[tag]; ok {
-			*field = v
-
-			delete(info.Tags, tag)
+		if *field == "" {
+			*field = info.Tags[tag]
 		}
+
+		delete(info.Tags, tag)
 	}
 
 	move(reservedRangeTag, &info.Redis.ReservedIPRange)
