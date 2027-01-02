@@ -2,7 +2,6 @@
 package eventarc
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -261,10 +260,6 @@ func (m *Mock) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTr
 	state := cfg.Rule.State
 	if state == "" {
 		state = defaultTriggerState
-	}
-
-	if err := m.checkRunDestination(ctx, cmp.Or(cfg.Ref.Project, m.busProject(bd)), cfg.Targets, nil); err != nil {
-		return nil, err
 	}
 
 	rd := &ruleData{

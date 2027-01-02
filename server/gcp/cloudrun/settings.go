@@ -31,7 +31,7 @@ const (
 	annMesh          = "run.googleapis.com/mesh"
 	annDependencies  = "run.googleapis.com/container-dependencies"
 	annCloudSQL      = "run.googleapis.com/cloudsql-instances"
-	annSecrets       = "run.googleapis.com/secrets"
+	annSecrets       = "run.googleapis.com/secrets" //nolint:gosec // G101: an annotation name, not a credential.
 	annBaseImages    = "run.googleapis.com/base-images"
 	keyAccelerator   = "run.googleapis.com/accelerator" // of a node selector
 
@@ -202,9 +202,10 @@ func secretAliases(volumes []driver.Volume) map[string]string {
 }
 
 func secretAnnotation(volumes []driver.Volume) string {
-	var defs []string
+	aliases := secretAliases(volumes)
+	defs := make([]string, 0, len(aliases))
 
-	for path, alias := range secretAliases(volumes) {
+	for path, alias := range aliases {
 		defs = append(defs, alias+":"+path)
 	}
 
