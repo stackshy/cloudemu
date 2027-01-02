@@ -69,6 +69,21 @@ func (a *API) GetDataset(ctx context.Context, project string, datasetID string) 
 		func(ctx context.Context) (*driver.Dataset, error) { return a.Mock.GetDataset(ctx, project, datasetID) })
 }
 
+func (a *API) GetDatasetView(ctx context.Context, project string, datasetID string, view string) (*driver.Dataset, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDatasetView(ctx, project, datasetID, view)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "GetDataset", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "datasetID": datasetID, "view": view} },
+		func(ctx context.Context) (*driver.Dataset, error) {
+			return a.Mock.GetDatasetView(ctx, project, datasetID, view)
+		})
+}
+
 func (a *API) GetTable(ctx context.Context, project string, datasetID string, tableID string) (*driver.Table, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -83,6 +98,23 @@ func (a *API) GetTable(ctx context.Context, project string, datasetID string, ta
 		},
 		func(ctx context.Context) (*driver.Table, error) {
 			return a.Mock.GetTable(ctx, project, datasetID, tableID)
+		})
+}
+
+func (a *API) GetTableView(ctx context.Context, project string, datasetID string, tableID string, view string) (*driver.Table, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTableView(ctx, project, datasetID, tableID, view)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "GetTable", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"project": project, "datasetID": datasetID, "tableID": tableID, "view": view}
+		},
+		func(ctx context.Context) (*driver.Table, error) {
+			return a.Mock.GetTableView(ctx, project, datasetID, tableID, view)
 		})
 }
 

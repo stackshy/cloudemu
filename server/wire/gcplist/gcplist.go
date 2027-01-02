@@ -18,6 +18,10 @@ import (
 // (https://cloud.google.com/compute/docs/reference/rest/v1/instances/list).
 const ComputeMaxResults = 500
 
+// BigQueryPageSize is the page size of a BigQuery list without maxResults. A
+// larger maxResults is allowed (https://cloud.google.com/bigquery/docs/paging-results).
+const BigQueryPageSize = 10000
+
 const tokenPrefix = "after:"
 
 var (
@@ -53,6 +57,18 @@ func Compute(q url.Values) (Params, error) {
 	}
 
 	return p, nil
+}
+
+// BigQuery returns the page request of a BigQuery list of n items. A maxResults
+// of 0 means the default of BigQueryPageSize.
+func BigQuery(maxResults uint32, token string, n int) Params {
+	size := int64(BigQueryPageSize)
+	if maxResults > 0 {
+		size = int64(maxResults)
+	}
+
+	// No page is longer than the list, which also keeps the size within an int.
+	return Params{Size: int(min(size, int64(n))), Token: token}
 }
 
 // Page sorts items by key (keys must be unique) and returns the page p

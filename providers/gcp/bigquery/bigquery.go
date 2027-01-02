@@ -8,7 +8,9 @@ package bigquery
 import (
 	"context"
 	"maps"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -21,6 +23,17 @@ import (
 // defaultLocation is the BigQuery dataset location used when a create request
 // omits one, matching real BigQuery's default multi-region.
 const defaultLocation = "US"
+
+// creatorEmail is recorded as a dataset's creator when the call carries no
+// creator email, as when authentication is off.
+const creatorEmail = "cloudemu@example.com"
+
+// Legacy dataset roles, the form BigQuery stores and returns.
+const (
+	roleOwner  = "OWNER"
+	roleWriter = "WRITER"
+	roleReader = "READER"
+)
 
 // Compile-time check that Mock implements the BigQuery driver.
 var _ driver.BigQuery = (*Mock)(nil)
@@ -63,10 +76,16 @@ func newEtag() string {
 	return idgen.GenerateID("etag-")
 }
 
-// checkEtag refuses an edit based on an etag that is not the current one. No
-// etag, or "*", means the edit does not depend on one.
-func checkEtag(want, current string) error {
-	if want == "" || want == "*" || want == current {
+// checkEtag refuses an edit based on an etag precondition that is not the
+// current one. A non-empty ifMatch takes precedence over the body etag; the
+// single wildcard "*" matches any current etag. When ifMatch is empty, no body
+// etag or "*" also matches any current etag.
+func checkEtag(current, etag string, ifMatch []string) error {
+	if len(ifMatch) == 0 {
+		if etag == "" || etag == "*" || etag == current {
+			return nil
+		}
+	} else if (len(ifMatch) == 1 && ifMatch[0] == "*") || slices.Contains(ifMatch, current) {
 		return nil
 	}
 
@@ -80,17 +99,25 @@ func dsKey(project, datasetID string) string {
 
 // InsertDataset creates a dataset under project.
 func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Dataset) (*driver.Dataset, error) {
-	if ds == nil || ds.DatasetID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "datasetReference.datasetId is required")
+	if err := checkNewDataset(project, ds); err != nil {
+		return nil, err
 	}
 
 	now := m.now()
 	stored := ds.Clone()
 	stored.ProjectID = project
-	stored.Location = firstNonEmpty(ds.Location, defaultLocation)
+	stored.Location = firstNonEmpty(canonicalLocation(ds.Location), defaultLocation)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
+
+	if len(stored.Access) == 0 {
+		stored.Access = defaultAccess(ds.CreatorEmail)
+	} else {
+		normalizeAccessRoles(stored.Access)
+	}
+
+	stored.CreatorEmail = ""
 
 	entry := &datasetEntry{info: *stored.Clone(), tables: memstore.New[*driver.Table](memstore.WithCounter(m.writes))}
 
@@ -101,6 +128,34 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 	return stored, nil
 }
 
+// normalizeAccessRoles applies the three legacy mappings in the Dataset
+// access[].role reference to a provider-owned access list.
+func normalizeAccessRoles(access []driver.AccessEntry) {
+	for i := range access {
+		switch access[i].Role {
+		case "roles/bigquery.dataOwner":
+			access[i].Role = roleOwner
+		case "roles/bigquery.dataEditor":
+			access[i].Role = roleWriter
+		case "roles/bigquery.dataViewer":
+			access[i].Role = roleReader
+		}
+	}
+}
+
+// defaultAccess is the access list BigQuery gives a dataset created without one.
+// Its user entry names the creator.
+func defaultAccess(email string) []driver.AccessEntry {
+	creator := firstNonEmpty(email, creatorEmail)
+
+	return []driver.AccessEntry{
+		{Role: roleWriter, SpecialGroup: "projectWriters"},
+		{Role: roleOwner, SpecialGroup: "projectOwners"},
+		{Role: roleOwner, UserByEmail: creator},
+		{Role: roleReader, SpecialGroup: "projectReaders"},
+	}
+}
+
 // GetDataset returns the dataset, or NotFound.
 func (m *Mock) GetDataset(_ context.Context, project, datasetID string) (*driver.Dataset, error) {
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))
@@ -109,6 +164,31 @@ func (m *Mock) GetDataset(_ context.Context, project, datasetID string) (*driver
 	}
 
 	return entry.info.Clone(), nil
+}
+
+// GetDatasetView returns the part of the dataset that view selects.
+//
+//cloudemu:name GetDataset
+func (m *Mock) GetDatasetView(ctx context.Context, project, datasetID, view string) (*driver.Dataset, error) {
+	ds, err := m.GetDataset(ctx, project, datasetID)
+	if err != nil {
+		return nil, err
+	}
+
+	switch view {
+	case "", driver.DatasetViewUnspecified, driver.DatasetViewBasic, driver.DatasetViewBasicReplica, driver.DatasetViewFull:
+	case driver.DatasetViewMetadata:
+		ds.Access = nil
+	case driver.DatasetViewACL:
+		ds = &driver.Dataset{
+			ProjectID: ds.ProjectID, DatasetID: ds.DatasetID, Etag: ds.Etag, Access: ds.Access,
+			CreationTime: ds.CreationTime, LastModifiedTime: ds.LastModifiedTime,
+		}
+	default:
+		return nil, invalidValue("datasetView", view)
+	}
+
+	return ds, nil
 }
 
 // ListDatasets returns every dataset in project ordered by datasetId.
@@ -153,7 +233,11 @@ func (m *Mock) applyDataset(
 	found, err := m.datasets.Mutate(dsKey(project, datasetID), func(p **datasetEntry) error {
 		info := &(*p).info
 
-		if err := checkEtag(patch.Etag, info.Etag); err != nil {
+		if err := checkEtag(info.Etag, patch.Etag, patch.IfMatch); err != nil {
+			return err
+		}
+
+		if err := checkDatasetPatch(info, patch, replace); err != nil {
 			return err
 		}
 
@@ -190,23 +274,34 @@ func (m *Mock) DeleteDataset(_ context.Context, project, datasetID string, delet
 	return nil
 }
 
+// checkLocationUnchanged rejects a request that would move the dataset: its
+// location is fixed at creation. An omitted or empty location keeps it.
+func checkLocationUnchanged(info *driver.Dataset, location *string) error {
+	if location == nil || *location == "" || strings.EqualFold(*location, info.Location) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for location: %s. Dataset %s:%s is in location %s, which cannot be changed after creation",
+		*location, info.ProjectID, info.DatasetID, info.Location)
+}
+
 // applyDatasetFields mutates info per patch. In replace mode an omitted
 // (nil/unset) field is cleared; in merge mode an omitted field is left intact.
+// The location is immutable, so neither mode touches it, and the access list
+// changes only when the request supplies one: a replace that omits it must not
+// leave the dataset without an owner.
 func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replace bool) {
 	applyString(&info.FriendlyName, patch.FriendlyName, replace)
 	applyString(&info.Description, patch.Description, replace)
 	applyInt64(&info.DefaultTableExpirationMs, patch.DefaultTableExpirationMs, replace)
+	applyInt64(&info.DefaultPartitionExpirationMs, patch.DefaultPartitionExpirationMs, replace)
 
-	// Location is immutable in BigQuery: honor an explicit value but never
-	// clear it on a replace.
-	if patch.Location != nil && *patch.Location != "" {
-		info.Location = *patch.Location
-	}
+	info.Labels = mergeLabels(info.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 
-	info.Labels = mergeLabels(info.Labels, patch.Labels, patch.LabelsSet, replace)
-
-	if patch.AccessSet || replace {
+	if patch.AccessSet || patch.Access != nil {
 		info.Access = (&driver.Dataset{Access: patch.Access}).Clone().Access
+		normalizeAccessRoles(info.Access)
 	}
 }
 
@@ -231,15 +326,27 @@ func applyInt64(dst, src *int64, replace bool) {
 	}
 }
 
+// labelsPatch is the labels part of a dataset or table patch.
+type labelsPatch struct {
+	values  map[string]string
+	removed []string
+	set     bool
+}
+
 // mergeLabels applies a labels patch: replace swaps the whole map; merge
-// overlays supplied keys (a nil value deletes that key) onto the existing map.
-func mergeLabels(existing, patch map[string]string, set, replace bool) map[string]string {
+// overlays the supplied values on the existing map and deletes the removed
+// keys, or every key when the request sent null for the labels object.
+func mergeLabels(existing map[string]string, patch labelsPatch, replace bool) map[string]string {
 	if replace {
-		return maps.Clone(patch)
+		return maps.Clone(patch.values)
 	}
 
-	if !set {
+	if !patch.set {
 		return existing
+	}
+
+	if patch.values == nil && patch.removed == nil {
+		return nil
 	}
 
 	out := maps.Clone(existing)
@@ -247,8 +354,12 @@ func mergeLabels(existing, patch map[string]string, set, replace bool) map[strin
 		out = map[string]string{}
 	}
 
-	for k, v := range patch {
+	for k, v := range patch.values {
 		out[k] = v
+	}
+
+	for _, k := range patch.removed {
+		delete(out, k)
 	}
 
 	if len(out) == 0 {

@@ -32,6 +32,37 @@ func TestHostLabel(t *testing.T) {
 	}
 }
 
+func TestNamed(t *testing.T) {
+	cases := []struct {
+		host, aliasHost, want string
+	}{
+		{"alloydb.googleapis.com:443", "", AlloyDB},
+		{"redis.localhost:4569", "", Redis},
+		{"BigQuery.googleapis.com", "", "bigquery"},
+		{"cloudfunctions.mtls.googleapis.com:443", "", "cloudfunctions"},
+		{"us-east4-bigquery.googleapis.com", "", "bigquery"},
+		{"bigquery.us-east4.rep.googleapis.com", "", "bigquery"},
+		{"localhost:4569", "", ""},
+		{"gcp.localhost:4569", "", ""},
+		{"alloydb.example.com", "", ""},
+		{"localhost:4569", "cloudfunctions.googleapis.com", "cloudfunctions"},
+		{"localhost:4569", "redis.googleapis.com", Redis},
+		{"redis.googleapis.com", "cloudfunctions.googleapis.com", "cloudfunctions"},
+	}
+
+	for _, tc := range cases {
+		in := httptest.NewRequest(http.MethodGet, "/$discovery/rest", nil)
+		in.Host = tc.host
+
+		if tc.aliasHost != "" {
+			in = in.WithContext(WithHost(in.Context(), tc.aliasHost))
+		}
+
+		if got := Named(in); got != tc.want {
+			t.Errorf("Named(host %q, alias %q) = %q, want %q", tc.host, tc.aliasHost, got, tc.want)
+		}
+	}
+}
 func TestYieldAndIs(t *testing.T) {
 	hinted := func(host string) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, "/v1/projects/p/locations/l/instances", nil)

@@ -3,12 +3,14 @@
 
 This page lists what CloudEmu can do for BigQuery on GCP. In Go, it is the interface `driver.BigQuery` of the `bigquery` service. See also [all GCP services](./README.md).
 
-## Operations (12)
+## Operations (14)
 
 - `DeleteDataset`: DeleteDataset removes the dataset. When deleteContents is false and the
 - `DeleteTable`: DeleteTable removes the table, or NotFound.
 - `GetDataset`: GetDataset returns the dataset, or NotFound.
+- `GetDatasetView`: GetDatasetView is GetDataset limited to a view: DatasetViewMetadata leaves
 - `GetTable`: GetTable returns the table, or NotFound.
+- `GetTableView`: GetTableView is GetTable limited to a view: TableViewBasic leaves out the
 - `InsertDataset`: InsertDataset creates a dataset under project. It returns AlreadyExists
 - `InsertTable`: InsertTable creates a table under project/datasetID. It returns
 - `ListDatasets`: ListDatasets returns every dataset in project, ordered by datasetId.

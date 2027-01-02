@@ -243,7 +243,7 @@ func bigqueryCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 			FriendlyName:     "rt", Description: "kept", Location: "EU", DefaultTableExpirationMs: 7200000,
 			Labels: map[string]string{"env": "prod"},
 			Access: []*bigquery.DatasetAccess{
-				{Role: "OWNER", SpecialGroup: "projectOwners"}, {Role: "READER", UserByEmail: "reader@example.com"},
+				{Role: "OWNER", SpecialGroup: "projectOwners"}, {Role: "roles/bigquery.dataViewer", UserByEmail: "reader@example.com"},
 			},
 		}).Context(ctx).Do),
 		gcpDo(svc.Tables.Insert(gcpProject, dataset, &bigquery.Table{
@@ -271,6 +271,7 @@ func bigqueryCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 func bigqueryWant() servetest.Observed {
 	return servetest.Observed{
 		"dataset.access.0.specialGroup":              `"projectOwners"`,
+		"dataset.access.1.role":                      `"READER"`,
 		"dataset.access.1.userByEmail":               `"reader@example.com"`,
 		"dataset.defaultTableExpirationMs":           `"7200000"`,
 		"dataset.description":                        `"kept"`,

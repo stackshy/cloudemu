@@ -2,6 +2,9 @@ package bigquery
 
 import (
 	"context"
+	"math"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -85,6 +88,20 @@ func TestTableSchemaValidation(t *testing.T) {
 
 		return ctx, m
 	}
+
+	t.Run("foreign_without_definition", func(t *testing.T) {
+		ctx, m := setup(t)
+		fields := append(baseFields(), driver.Field{Name: "external", Type: "FOREIGN"})
+		_, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t2", Schema: fields})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("insert FOREIGN = %v, want InvalidArgument", err)
+		}
+
+		_, err = m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: fields})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("append FOREIGN = %v, want InvalidArgument", err)
+		}
+	})
 
 	t.Run("create_unknown_field_type", func(t *testing.T) {
 		ctx := context.Background()
@@ -272,6 +289,46 @@ func TestUpdateDatasetReplacesLabels(t *testing.T) {
 	}
 }
 
+func TestDatasetAccessPresence(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	owners := []driver.AccessEntry{{Role: "OWNER", UserByEmail: "owner@example.com"}}
+	readers := []driver.AccessEntry{{Role: "READER", SpecialGroup: "projectReaders"}}
+
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		patch   driver.DatasetPatch
+		want    []driver.AccessEntry
+	}{
+		{"update", true, driver.DatasetPatch{Access: []driver.AccessEntry{
+			{Role: "roles/bigquery.dataOwner", UserByEmail: "owner@example.com"},
+		}}, owners},
+		{"patch", false, driver.DatasetPatch{Access: []driver.AccessEntry{
+			{Role: "roles/bigquery.dataViewer", SpecialGroup: "projectReaders"},
+		}}, readers},
+		{"omitted", true, driver.DatasetPatch{}, readers},
+		{"clear", false, driver.DatasetPatch{AccessSet: true}, nil},
+	} {
+		edit := m.PatchDataset
+		if tc.replace {
+			edit = m.UpdateDataset
+		}
+
+		_, err := edit(ctx, testProject, "ds1", &tc.patch)
+		requireNoError(t, err)
+
+		got, err := m.GetDataset(ctx, testProject, "ds1")
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got.Access, tc.want) {
+			t.Errorf("%s: access = %+v, want %+v", tc.name, got.Access, tc.want)
+		}
+	}
+}
+
 func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -421,15 +478,69 @@ func TestInsertTableViewImpliesType(t *testing.T) {
 	}
 }
 
+func TestDefaultAccessNamesCreator(t *testing.T) {
+	const sa = "sa@proj-1.iam.gserviceaccount.com"
+
+	for _, tc := range []struct{ name, id, sent, want string }{
+		{"service account", "sa", sa, sa},
+		{"no email", "none", "", creatorEmail},
+	} {
+		m := newMock(t)
+		_, err := m.InsertDataset(context.Background(), testProject,
+			&driver.Dataset{DatasetID: tc.id, CreatorEmail: tc.sent})
+		requireNoError(t, err)
+
+		got, err := m.GetDataset(context.Background(), testProject, tc.id)
+		requireNoError(t, err)
+
+		want := driver.AccessEntry{Role: roleOwner, UserByEmail: tc.want}
+		if !slices.ContainsFunc(got.Access, func(e driver.AccessEntry) bool { return reflect.DeepEqual(e, want) }) {
+			t.Errorf("%s: access = %+v, want %+v", tc.name, got.Access, want)
+		}
+
+		if got.CreatorEmail != "" {
+			t.Errorf("%s: stored creator email = %q, want none", tc.name, got.CreatorEmail)
+		}
+	}
+}
+
+func TestInsertTableIgnoresType(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	for _, tc := range []struct {
+		id, sent, want string
+		view           *driver.ViewDefinition
+	}{
+		{"mv", "MATERIALIZED_VIEW", tableTypeTable, nil},
+		{"bogus", "FROBNICATE", tableTypeTable, nil},
+		{"view", tableTypeTable, tableTypeView, &driver.ViewDefinition{Query: "SELECT 1"}},
+	} {
+		created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: tc.id, Type: tc.sent, View: tc.view})
+		requireNoError(t, err)
+
+		if created.Type != tc.want {
+			t.Errorf("%s: type = %q, want %q", tc.id, created.Type, tc.want)
+		}
+	}
+}
+
 func TestSnapshotRoundTrip(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1", Labels: map[string]string{"k": "v"}})
+	const partitionLifetime = 86400000
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
+		DatasetID: "ds1", Labels: map[string]string{"k": "v"}, DefaultPartitionExpirationMs: partitionLifetime,
+	})
 	requireNoError(t, err)
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{
-		TableID: "t1",
-		Schema:  []driver.Field{{Name: "c", Type: "STRING", Mode: "NULLABLE"}},
+		TableID:          "t1",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+		Schema:           []driver.Field{{Name: "c", Type: "STRING", Mode: "NULLABLE"}},
 	})
 	requireNoError(t, err)
 
@@ -449,8 +560,150 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	tbl, err := restored.GetTable(ctx, testProject, "ds1", "t1")
 	requireNoError(t, err)
 
+	if ds.DefaultPartitionExpirationMs != partitionLifetime || tbl.TimePartitioning == nil ||
+		tbl.TimePartitioning.ExpirationMs != partitionLifetime {
+		t.Fatalf("partition expiration lost after restore: dataset=%d, table=%+v", ds.DefaultPartitionExpirationMs, tbl.TimePartitioning)
+	}
+
 	if len(tbl.Schema) != 1 || tbl.Schema[0].Name != "c" {
 		t.Fatalf("table schema lost after restore: %+v", tbl)
+	}
+}
+
+// TestViewUseLegacySQL covers the dialect of a view: a plain bool that is taken
+// as it is, unless UseLegacySQLOmitted says that the request left it out.
+func TestViewUseLegacySQL(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	wantView := func(tbl *driver.Table, err error, query string, legacy bool) {
+		t.Helper()
+		requireNoError(t, err)
+
+		if want := (driver.ViewDefinition{Query: query, UseLegacySQL: legacy}); *tbl.View != want {
+			t.Fatalf("view = %+v, want %+v", *tbl.View, want)
+		}
+	}
+
+	insert := func(id string, view driver.ViewDefinition) (*driver.Table, error) {
+		return m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: id, View: &view})
+	}
+
+	tbl, err := insert("std", driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: false})
+	wantView(tbl, err, "SELECT 1", false)
+
+	tbl, err = insert("legacy", driver.ViewDefinition{Query: "SELECT 1", UseLegacySQL: true})
+	wantView(tbl, err, "SELECT 1", true)
+
+	tbl, err = insert("omitted", driver.ViewDefinition{Query: "SELECT 1", UseLegacySQLOmitted: true})
+	wantView(tbl, err, "SELECT 1", true)
+
+	// Changing a returned view must not reach the stored one.
+	tbl.View.UseLegacySQL = false
+	tbl, err = m.GetTable(ctx, testProject, "ds1", "omitted")
+	wantView(tbl, err, "SELECT 1", true)
+
+	omitted := &driver.TablePatch{View: &driver.ViewDefinition{Query: "SELECT 2", UseLegacySQLOmitted: true}}
+	explicit := &driver.TablePatch{View: &driver.ViewDefinition{UseLegacySQL: false}}
+
+	for id, legacy := range map[string]bool{"std": false, "legacy": true} {
+		tbl, err = m.PatchTable(ctx, testProject, "ds1", id, omitted)
+		wantView(tbl, err, "SELECT 2", legacy)
+
+		tbl, err = m.PatchTable(ctx, testProject, "ds1", id, explicit)
+		wantView(tbl, err, "SELECT 2", false)
+
+		clearQuery := &driver.TablePatch{View: &driver.ViewDefinition{UseLegacySQL: true}, ViewQueryNull: true}
+		if _, err := m.PatchTable(ctx, testProject, "ds1", id, clearQuery); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("remove view query = %v, want InvalidArgument", err)
+		}
+
+		tbl, err = m.GetTable(ctx, testProject, "ds1", id)
+		wantView(tbl, err, "SELECT 2", false)
+
+		tbl, err = m.UpdateTable(ctx, testProject, "ds1", id, omitted)
+		wantView(tbl, err, "SELECT 2", true)
+	}
+}
+
+func TestGetDatasetView(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	full, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1", Description: "d"})
+	requireNoError(t, err)
+
+	metadata := *full
+	metadata.Access = nil
+
+	acl := driver.Dataset{
+		ProjectID: testProject, DatasetID: "ds1", Etag: full.Etag, Access: full.Access,
+		CreationTime: full.CreationTime, LastModifiedTime: full.LastModifiedTime,
+	}
+
+	for view, want := range map[string]*driver.Dataset{
+		"":                             full,
+		driver.DatasetViewUnspecified:  full,
+		driver.DatasetViewBasic:        full,
+		driver.DatasetViewBasicReplica: full,
+		driver.DatasetViewFull:         full,
+		driver.DatasetViewMetadata:     &metadata,
+		driver.DatasetViewACL:          &acl,
+	} {
+		got, err := m.GetDatasetView(ctx, testProject, "ds1", view)
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("view %q = %+v, want %+v", view, got, want)
+		}
+	}
+
+	if _, err := m.GetDatasetView(ctx, testProject, "ds1", "SOME"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("unknown view = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetDatasetView(ctx, testProject, "absent", "SOME"); !cerrors.IsNotFound(err) {
+		t.Errorf("absent dataset = %v, want NotFound", err)
+	}
+}
+
+func TestGetTableView(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	full, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1", NumRows: 2, NumBytes: 16})
+	requireNoError(t, err)
+
+	basic := *full
+	basic.NumRows, basic.NumBytes, basic.LastModifiedTime = 0, 0, time.Time{}
+
+	for view, want := range map[string]*driver.Table{
+		"":                           full,
+		driver.TableViewUnspecified:  full,
+		driver.TableViewStorageStats: full,
+		driver.TableViewFull:         full,
+		driver.TableViewBasic:        &basic,
+	} {
+		got, err := m.GetTableView(ctx, testProject, "ds1", "t1", view)
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("view %q = %+v, want %+v", view, got, want)
+		}
+	}
+
+	if _, err := m.GetTableView(ctx, testProject, "ds1", "t1", "SOME"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("unknown view = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetTableView(ctx, testProject, "ds1", "absent", "SOME"); !cerrors.IsNotFound(err) {
+		t.Errorf("absent table = %v, want NotFound", err)
 	}
 }
 
@@ -478,6 +731,359 @@ func TestTableModeDefaults(t *testing.T) {
 
 	if schema[0].Fields[0].Mode != "" {
 		t.Error("the caller's schema changed")
+	}
+}
+
+// TestPatchTimePartitioningMerge keeps omitted timePartitioning fields on PATCH
+// and checks the merged spec.
+func TestPatchTimePartitioningMerge(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "p1",
+		TimePartitioning: &driver.TimePartitioning{Type: "HOUR", Field: "ts"},
+	})
+	requireNoError(t, err)
+
+	patched, err := m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioning: &driver.TimePartitioning{ExpirationMs: 432000000},
+	})
+	requireNoError(t, err)
+
+	want := driver.TimePartitioning{Type: "HOUR", Field: "ts", ExpirationMs: 432000000}
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("timePartitioning = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
+	// An omitted expirationMs keeps the existing one on PATCH.
+	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioning: &driver.TimePartitioning{Type: "HOUR"},
+	})
+	requireNoError(t, err)
+
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("timePartitioning = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
+	// Negative expiration on PATCH is still rejected and leaves the table unchanged.
+	if _, err := m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioning: &driver.TimePartitioning{ExpirationMs: -1},
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("negative expirationMs = %v, want InvalidArgument", err)
+	}
+
+	// Explicitly setting expirationMs to 0 on PATCH clears it.
+	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioning:       &driver.TimePartitioning{},
+		PartitionExpirationSet: true,
+	})
+	requireNoError(t, err)
+
+	want.ExpirationMs = 0
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("after clearing expiration = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
+	// A PATCH without a spec, which is what null decodes to, keeps the scheme.
+	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{})
+	requireNoError(t, err)
+
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("after an empty patch = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
+	// PUT replaces timePartitioning rather than merging, so missing type fails.
+	if _, err := m.UpdateTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioning: &driver.TimePartitioning{ExpirationMs: 432000000},
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PUT without type = %v, want InvalidArgument", err)
+	}
+}
+
+func TestTablePartitioningSchemeImmutable(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds"})
+	requireNoError(t, err)
+
+	before, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{
+		TableID:          "events",
+		TimePartitioning: &driver.TimePartitioning{Type: "HOUR", Field: "ts", ExpirationMs: 86400000},
+	})
+	requireNoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		spec    *driver.TimePartitioning
+	}{
+		{"patch type", false, &driver.TimePartitioning{Type: "DAY"}},
+		{"patch field", false, &driver.TimePartitioning{Field: "other"}},
+		{"put type", true, &driver.TimePartitioning{Type: "DAY", Field: "ts"}},
+		{"put field", true, &driver.TimePartitioning{Type: "HOUR", Field: "other"}},
+		{"put without partitioning", true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			write := m.PatchTable
+			if tc.replace {
+				write = m.UpdateTable
+			}
+
+			_, err := write(ctx, testProject, "ds", "events", &driver.TablePatch{TimePartitioning: tc.spec})
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("change scheme = %v, want InvalidArgument", err)
+			}
+
+			after, err := m.GetTable(ctx, testProject, "ds", "events")
+			requireNoError(t, err)
+
+			if !reflect.DeepEqual(after, before) {
+				t.Fatalf("table changed after rejection: %+v, want %+v", after, before)
+			}
+		})
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "plain"})
+	requireNoError(t, err)
+
+	_, err = m.PatchTable(ctx, testProject, "ds", "plain", &driver.TablePatch{
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("add partitioning = %v, want InvalidArgument", err)
+	}
+}
+
+func TestDefaultTableExpirationOverflow(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	ds, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
+		DatasetID: "ds",
+	})
+	requireNoError(t, err)
+
+	last := time.Date(9999, time.December, 31, 23, 59, 59, 999000000, time.UTC)
+	maxLifetime := last.UnixMilli() - ds.CreationTime.UnixMilli()
+
+	for _, lifetime := range []int64{math.MaxInt64, math.MaxInt64 - ds.CreationTime.UnixMilli(), maxLifetime + 1} {
+		_, err = m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{DefaultTableExpirationMs: &lifetime})
+		requireNoError(t, err)
+
+		_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("lifetime %d = %v, want InvalidArgument", lifetime, err)
+		}
+
+		if _, err := m.GetTable(ctx, testProject, "ds", "t"); !cerrors.IsNotFound(err) {
+			t.Fatalf("read after rejected insert = %v, want NotFound", err)
+		}
+
+		_, err = snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
+	}
+
+	_, err = m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{DefaultTableExpirationMs: &maxLifetime})
+	requireNoError(t, err)
+
+	tbl, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := newMock(t)
+	requireNoError(t, restored.Restore(ctx, data))
+
+	got, err := restored.GetTable(ctx, testProject, "ds", "t")
+	requireNoError(t, err)
+
+	if !tbl.ExpirationTime.Equal(last) || !got.ExpirationTime.Equal(last) {
+		t.Fatalf("expiration before and after restore = %v, %v, want %v", tbl.ExpirationTime, got.ExpirationTime, last)
+	}
+}
+
+// TestExplicitExpirationPastSnapshotYear rejects an expiration that a snapshot
+// cannot encode, on insert, patch and update.
+func TestExplicitExpirationPastSnapshotYear(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds"})
+	requireNoError(t, err)
+
+	want, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	tooLate := time.UnixMilli(math.MaxInt64)
+	patch := &driver.TablePatch{ExpirationTime: &tooLate}
+
+	for name, write := range map[string]func() error{
+		"insert": func() error {
+			_, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "late", ExpirationTime: tooLate})
+			return err
+		},
+		"patch": func() error {
+			_, err := m.PatchTable(ctx, testProject, "ds", "t", patch)
+			return err
+		},
+		"update": func() error {
+			_, err := m.UpdateTable(ctx, testProject, "ds", "t", patch)
+			return err
+		},
+	} {
+		if err := write(); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("%s = %v, want InvalidArgument", name, err)
+		}
+
+		_, err = snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
+	}
+
+	if _, err := m.GetTable(ctx, testProject, "ds", "late"); !cerrors.IsNotFound(err) {
+		t.Fatalf("read after rejected insert = %v, want NotFound", err)
+	}
+
+	got, err := m.GetTable(ctx, testProject, "ds", "t")
+	requireNoError(t, err)
+
+	if !got.ExpirationTime.IsZero() || got.Etag != want.Etag {
+		t.Fatalf("table changed by a rejected write: %+v", got)
+	}
+}
+
+func TestViewRequiresQuery(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds"})
+	requireNoError(t, err)
+
+	empty := &driver.ViewDefinition{UseLegacySQL: true}
+
+	if _, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "v", View: empty}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("insert view without query = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.GetTable(ctx, testProject, "ds", "v"); !cerrors.IsNotFound(err) {
+		t.Fatalf("read after rejected insert = %v, want NotFound", err)
+	}
+
+	view, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "v", View: &driver.ViewDefinition{Query: "SELECT 1"}})
+	requireNoError(t, err)
+
+	plain, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	patch := &driver.TablePatch{View: empty}
+
+	if _, err := m.UpdateTable(ctx, testProject, "ds", "v", patch); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("update view without query = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.PatchTable(ctx, testProject, "ds", "t", patch); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("patch view without query onto a table = %v, want InvalidArgument", err)
+	}
+
+	for _, want := range []*driver.Table{view, plain} {
+		got, err := m.GetTable(ctx, testProject, "ds", want.TableID)
+		requireNoError(t, err)
+
+		if got.Etag != want.Etag || got.Type != want.Type {
+			t.Fatalf("%s changed by a rejected write: %+v", want.TableID, got)
+		}
+	}
+}
+
+// TestDefaultPartitionExpirationOverridesTable ensures defaultPartitionExpirationMs
+// propagates to partitioned tables and suppresses defaultTableExpirationMs.
+func TestDefaultPartitionExpirationOverridesTable(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	ds, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
+		DatasetID:                    "ds1",
+		DefaultTableExpirationMs:     7200000,
+		DefaultPartitionExpirationMs: 86400000,
+	})
+	requireNoError(t, err)
+
+	if ds.DefaultPartitionExpirationMs != 86400000 {
+		t.Fatalf("defaultPartitionExpirationMs = %d, want 86400000", ds.DefaultPartitionExpirationMs)
+	}
+
+	// Non-partitioned table gets defaultTableExpirationMs.
+	plain, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "plain"})
+	requireNoError(t, err)
+
+	if want := plain.CreationTime.Add(7200000 * time.Millisecond); !plain.ExpirationTime.Equal(want) {
+		t.Fatalf("plain expirationTime = %v, want %v", plain.ExpirationTime, want)
+	}
+
+	// Partitioned table ignores defaultTableExpirationMs and inherits defaultPartitionExpirationMs.
+	part, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "part",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+	})
+	requireNoError(t, err)
+
+	if !part.ExpirationTime.IsZero() {
+		t.Fatalf("partitioned table expirationTime = %v, want zero", part.ExpirationTime)
+	}
+
+	if part.TimePartitioning == nil || part.TimePartitioning.ExpirationMs != 86400000 {
+		t.Fatalf("partitioned table timePartitioning = %+v, want expirationMs=86400000", part.TimePartitioning)
+	}
+
+	// Explicit timePartitioning.expirationMs overrides the default, still no table expiration.
+	explicit, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "explicit",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY", ExpirationMs: 172800000},
+	})
+	requireNoError(t, err)
+
+	if !explicit.ExpirationTime.IsZero() || explicit.TimePartitioning.ExpirationMs != 172800000 {
+		t.Fatalf("explicit table = exp:%v tp:%+v, want zero exp and 172800000", explicit.ExpirationTime, explicit.TimePartitioning)
+	}
+
+	// Clearing defaultPartitionExpirationMs lets new partitioned tables inherit defaultTableExpirationMs again.
+	var zero int64
+	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{DefaultPartitionExpirationMs: &zero})
+	requireNoError(t, err)
+
+	after, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "after",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+	})
+	requireNoError(t, err)
+
+	if want := after.CreationTime.Add(7200000 * time.Millisecond); !after.ExpirationTime.Equal(want) {
+		t.Fatalf("after expirationTime = %v, want %v", after.ExpirationTime, want)
+	}
+
+	if after.TimePartitioning.ExpirationMs != 0 {
+		t.Fatalf("after timePartitioning.expirationMs = %d, want 0", after.TimePartitioning.ExpirationMs)
+	}
+}
+
+// TestIfMatchWildcardOnProvider checks that IfMatch ["*"] matches any etag directly
+// in the provider, not only in the HTTP handler.
+func TestIfMatchWildcardOnProvider(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	if _, err := m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{
+		IfMatch: []string{"*"},
+		Etag:    "stale",
+	}); err != nil {
+		t.Fatalf("IfMatch * on dataset = %v, want nil", err)
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"})
+	requireNoError(t, err)
+
+	if _, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{
+		IfMatch: []string{"*"},
+		Etag:    "stale",
+	}); err != nil {
+		t.Fatalf("IfMatch * on table = %v, want nil", err)
 	}
 }
 
@@ -513,5 +1119,31 @@ func TestTableSchemaChangeRejectsMiddleInsertion(t *testing.T) {
 	appended := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "b", Type: "STRING"}, {Name: "x", Type: "STRING"}}
 	if err := validateSchemaChange(old, appended); err != nil {
 		t.Fatalf("append rejected: %v", err)
+	}
+}
+
+func TestPatchRemovesLabels(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	labels := map[string]string{"team": "data", "env": "test"}
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds", Labels: labels})
+	requireNoError(t, err)
+	_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t", Labels: labels})
+	requireNoError(t, err)
+
+	for _, tc := range []struct {
+		remove []string
+		want   map[string]string
+	}{
+		{[]string{"env"}, map[string]string{"team": "data"}},
+		{nil, nil},
+	} {
+		ds, err := m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{LabelsSet: true, LabelsRemoved: tc.remove})
+		requireNoError(t, err)
+		tbl, err := m.PatchTable(ctx, testProject, "ds", "t", &driver.TablePatch{LabelsSet: true, LabelsRemoved: tc.remove})
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(ds.Labels, tc.want) || !reflect.DeepEqual(tbl.Labels, tc.want) {
+			t.Fatalf("dataset labels = %v, table labels = %v, want %v", ds.Labels, tbl.Labels, tc.want)
+		}
 	}
 }

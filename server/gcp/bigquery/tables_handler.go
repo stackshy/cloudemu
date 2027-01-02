@@ -1,6 +1,7 @@
 package bigquery
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -36,33 +37,53 @@ func (h *Handler) insertTable(w http.ResponseWriter, r *http.Request, rt route) 
 
 // getTable handles GET /datasets/{d}/tables/{t}.
 func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, rt route) {
-	tbl, err := h.bq.GetTable(r.Context(), rt.project, rt.dataset, rt.table)
+	view := r.URL.Query().Get("view")
+
+	tbl, err := h.bq.GetTableView(r.Context(), rt.project, rt.dataset, rt.table, view)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, tableToWire(reqHost(r), tbl))
+	out := tableToWire(reqHost(r), tbl)
+
+	// A zero count reads as an empty table, so a view without the counts omits them.
+	if view == driver.TableViewBasic {
+		out.NumRows, out.NumBytes = "", ""
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
 // listTables handles GET /datasets/{d}/tables.
 func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, rt route) {
+	params, ok := decodePageParams(w, r.URL.Query())
+	if !ok {
+		return
+	}
+
 	tables, err := h.bq.ListTables(r.Context(), rt.project, rt.dataset)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	items := make([]tableListEntry, 0, len(tables))
-	for _, t := range tables {
+	page, next, ok := pageOf(w, tables, func(t *driver.Table) string { return t.TableID }, params)
+	if !ok {
+		return
+	}
+
+	items := make([]tableListEntry, 0, len(page))
+	for _, t := range page {
 		items = append(items, tableListItem(t))
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, tableList{
-		Kind:       kindTableList,
-		Etag:       "cloudemu",
-		Tables:     items,
-		TotalItems: len(items),
+		Kind:          kindTableList,
+		Etag:          listEtag,
+		NextPageToken: next,
+		Tables:        items,
+		TotalItems:    len(tables),
 	})
 }
 
@@ -78,7 +99,7 @@ func (h *Handler) patchTable(w http.ResponseWriter, r *http.Request, rt route, r
 		return
 	}
 
-	patch.Etag = expectedEtag(r, patch.Etag)
+	patch.IfMatch = ifMatch(r)
 
 	var (
 		tbl *driver.Table
@@ -133,8 +154,7 @@ func tableListItem(t *driver.Table) tableListEntry {
 	}
 
 	if t.View != nil {
-		useLegacy := t.View.UseLegacySQL
-		e.View = &wireView{Query: t.View.Query, UseLegacySQL: &useLegacy}
+		e.View = viewToWire(t.View)
 	}
 
 	return e
@@ -150,6 +170,8 @@ func tableFromWire(wt *wireTable) *driver.Table {
 	}
 
 	if wt.TableReference != nil {
+		tbl.ProjectID = wt.TableReference.ProjectID
+		tbl.DatasetID = wt.TableReference.DatasetID
 		tbl.TableID = wt.TableReference.TableID
 	}
 
@@ -177,20 +199,25 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 		return nil, false
 	}
 
-	keys := presentKeys(body)
-	patch := &driver.TablePatch{Etag: wt.Etag, Labels: wt.Labels, LabelsSet: keys["labels"]}
+	keys := patchFields(body)
+	labels, removed := labelsFromBody(body)
+	patch := &driver.TablePatch{Etag: wt.Etag, Labels: labels, LabelsSet: keys["labels"] != nil, LabelsRemoved: removed}
 
-	if keys["friendlyName"] {
+	if ref := wt.TableReference; ref != nil {
+		patch.Reference = &driver.TableReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID, TableID: ref.TableID}
+	}
+
+	if keys["friendlyName"] != nil {
 		v := wt.FriendlyName
 		patch.FriendlyName = &v
 	}
 
-	if keys["description"] {
+	if keys["description"] != nil {
 		v := wt.Description
 		patch.Description = &v
 	}
 
-	if keys["schema"] {
+	if keys["schema"] != nil {
 		patch.SchemaSet = true
 		if wt.Schema != nil {
 			patch.Schema = fieldsFromWire(wt.Schema.Fields)
@@ -204,23 +231,30 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 
 // tablePatchSubResources fills the partitioning, clustering, view, and
 // expiration fields of a table patch from the supplied keys.
-func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[string]bool) {
-	if keys["timePartitioning"] {
+func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[string]json.RawMessage) {
+	if keys["timePartitioning"] != nil {
 		patch.TimePartitioning = timePartitioningFromWire(wt.TimePartitioning)
+		fields := patchFields(keys["timePartitioning"])
+		patch.PartitionTypeSet = fields["type"] != nil
+		patch.PartitionFieldSet = fields["field"] != nil
+		patch.PartitionExpirationSet = fields["expirationMs"] != nil
 	}
 
-	if keys["clustering"] {
+	if keys["clustering"] != nil {
 		patch.ClusteringSet = true
 		if wt.Clustering != nil {
 			patch.Clustering = wt.Clustering.Fields
 		}
 	}
 
-	if keys["view"] {
+	if keys["view"] != nil {
+		patch.ViewSet = true
 		patch.View = viewFromWire(wt.View)
+		_, sent := patchFields(keys["view"])["query"]
+		patch.ViewQueryNull = sent && patch.View != nil && patch.View.Query == ""
 	}
 
-	if keys["expirationTime"] {
+	if keys["expirationTime"] != nil {
 		t := millisToTime(int64(wt.ExpirationTime))
 		patch.ExpirationTime = &t
 	}
@@ -245,10 +279,10 @@ func viewFromWire(v *wireView) *driver.ViewDefinition {
 		return nil
 	}
 
-	out := &driver.ViewDefinition{Query: v.Query}
+	view := &driver.ViewDefinition{Query: v.Query, UseLegacySQLOmitted: v.UseLegacySQL == nil}
 	if v.UseLegacySQL != nil {
-		out.UseLegacySQL = *v.UseLegacySQL
+		view.UseLegacySQL = *v.UseLegacySQL
 	}
 
-	return out
+	return view
 }

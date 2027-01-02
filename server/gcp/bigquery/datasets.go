@@ -2,7 +2,9 @@ package bigquery
 
 import (
 	"net/http"
+	"slices"
 
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
@@ -25,6 +27,12 @@ func (h *Handler) insertDataset(w http.ResponseWriter, r *http.Request, rt route
 		ds.DatasetID = wd.DatasetReference.DatasetID
 	}
 
+	// The admin token has no email, and with authentication off there is no
+	// principal, so both leave this empty.
+	if p, ok := authctx.GCPPrincipalFrom(r.Context()); ok {
+		ds.CreatorEmail = p.Email
+	}
+
 	created, err := h.bq.InsertDataset(r.Context(), rt.project, ds)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -36,7 +44,7 @@ func (h *Handler) insertDataset(w http.ResponseWriter, r *http.Request, rt route
 
 // getDataset handles GET /datasets/{d}.
 func (h *Handler) getDataset(w http.ResponseWriter, r *http.Request, rt route) {
-	ds, err := h.bq.GetDataset(r.Context(), rt.project, rt.dataset)
+	ds, err := h.bq.GetDatasetView(r.Context(), rt.project, rt.dataset, r.URL.Query().Get("datasetView"))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -47,15 +55,27 @@ func (h *Handler) getDataset(w http.ResponseWriter, r *http.Request, rt route) {
 
 // listDatasets handles GET /datasets.
 func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route) {
+	params, ok := decodeDatasetListParams(w, r.URL.Query())
+	if !ok {
+		return
+	}
+
 	datasets, err := h.bq.ListDatasets(r.Context(), rt.project)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	items := make([]datasetListEntry, 0, len(datasets))
+	datasets = slices.DeleteFunc(datasets, func(ds *driver.Dataset) bool { return !params.selects(ds) })
 
-	for _, ds := range datasets {
+	page, next, ok := pageOf(w, datasets, func(ds *driver.Dataset) string { return ds.DatasetID }, params.pageParams)
+	if !ok {
+		return
+	}
+
+	items := make([]datasetListEntry, 0, len(page))
+
+	for _, ds := range page {
 		items = append(items, datasetListEntry{
 			Kind:             kindDataset,
 			ID:               datasetIDStr(ds.ProjectID, ds.DatasetID),
@@ -67,9 +87,10 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route)
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, datasetList{
-		Kind:     kindDatasetList,
-		Etag:     "cloudemu",
-		Datasets: items,
+		Kind:          kindDatasetList,
+		Etag:          listEtag,
+		NextPageToken: next,
+		Datasets:      items,
 	})
 }
 
@@ -85,7 +106,7 @@ func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, rt route,
 		return
 	}
 
-	patch.Etag = expectedEtag(r, patch.Etag)
+	patch.IfMatch = ifMatch(r)
 
 	var (
 		ds  *driver.Dataset
@@ -132,10 +153,12 @@ func datasetFromWire(wd *wireDataset) *driver.Dataset {
 	}
 
 	if wd.DatasetReference != nil {
+		ds.ProjectID = wd.DatasetReference.ProjectID
 		ds.DatasetID = wd.DatasetReference.DatasetID
 	}
 
 	ds.DefaultTableExpirationMs = int64(wd.DefaultTableExpirationMs)
+	ds.DefaultPartitionExpirationMs = int64(wd.DefaultPartitionExpirationMs)
 
 	return ds
 }

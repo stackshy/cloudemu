@@ -12,8 +12,9 @@
 //     http://localhost:4569/alloydb.googleapis.com/v1/projects/... The
 //     server strips that segment before routing and records the host.
 //
-// Only labels in a fixed set are honored, so an unknown label never makes a
-// handler yield.
+// API honors only the labels in a fixed set, so an unknown label never makes a
+// handler yield. Named also reports the googleapis hosts outside that set, for a
+// path that every API serves.
 package sharedpath
 
 import (
@@ -54,9 +55,14 @@ const (
 	googleapisSuffix = ".googleapis.com"
 	localhostSuffix  = ".localhost"
 	mtlsSuffix       = ".mtls"
+	regionalSuffix   = ".rep" // <api>.<region>.rep.googleapis.com
 )
 
-type ctxKey struct{}
+// ctxKey holds the known label of the path alias, hostKey its host as sent.
+type (
+	ctxKey  struct{}
+	hostKey struct{}
+)
 
 // API returns the hinted label: the one WithHost recorded from the path alias,
 // else the one in the Host header. It returns "" when neither names a known
@@ -67,6 +73,34 @@ func API(r *http.Request) string {
 	}
 
 	return hostLabel(r.Host)
+}
+
+// Named returns the API of the googleapis host that the path alias, else the
+// Host header, names, also when it is not a known label. It returns "" when
+// neither names one; an unknown <name>.localhost is a name of this machine.
+func Named(r *http.Request) string {
+	host, ok := r.Context().Value(hostKey{}).(string)
+	if !ok {
+		host = r.Host
+	}
+
+	if label := hostLabel(host); label != "" {
+		return label
+	}
+
+	name, ok := strings.CutSuffix(hostName(host), googleapisSuffix)
+	if !ok {
+		return ""
+	}
+
+	name = strings.TrimSuffix(name, mtlsSuffix)
+
+	if regional, ok := strings.CutSuffix(name, regionalSuffix); ok {
+		name, _, _ = strings.Cut(regional, ".")
+	}
+
+	// <region>-<api>, as in hostLabel.
+	return name[strings.LastIndexByte(name, '-')+1:]
 }
 
 // Is reports whether the request is hinted for mine.
@@ -91,9 +125,11 @@ func Yield(r *http.Request, mine string, group ...string) bool {
 	return false
 }
 
-// WithHost returns ctx with the label of host as the hint, which wins over the
-// Host header. A host whose label is not known leaves ctx as it is.
+// WithHost returns ctx with host and its label (when known) as the hint, which
+// wins over the Host header.
 func WithHost(ctx context.Context, host string) context.Context {
+	ctx = context.WithValue(ctx, hostKey{}, host)
+
 	if label := hostLabel(host); label != "" {
 		return context.WithValue(ctx, ctxKey{}, label)
 	}
@@ -101,14 +137,19 @@ func WithHost(ctx context.Context, host string) context.Context {
 	return ctx
 }
 
-// hostLabel maps a host (with or without port) to a known label, or "".
-func hostLabel(host string) string {
+// hostName returns host in lower case, without its port.
+func hostName(host string) string {
 	h, _, err := net.SplitHostPort(host)
 	if err != nil {
 		h = host
 	}
 
-	h = strings.ToLower(h)
+	return strings.ToLower(h)
+}
+
+// hostLabel maps a host (with or without port) to a known label, or "".
+func hostLabel(host string) string {
+	h := hostName(host)
 
 	switch {
 	case strings.HasSuffix(h, googleapisSuffix):

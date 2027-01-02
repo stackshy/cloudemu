@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const jsonNull = "null"
+
 // int64Wire is a BigQuery int64 wire field. BigQuery emits int64 values as
 // quoted decimal STRINGS, but clients (the Terraform google provider included)
 // send them as bare JSON NUMBERS on write, so it marshals to a string and
@@ -21,7 +23,7 @@ func (v int64Wire) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON accepts a JSON number or a quoted decimal string.
 func (v *int64Wire) UnmarshalJSON(b []byte) error {
 	s := strings.Trim(string(b), `"`)
-	if s == "" || s == "null" {
+	if s == "" || s == jsonNull {
 		*v = 0
 		return nil
 	}
@@ -85,19 +87,20 @@ type wireAccess struct {
 
 // wireDataset is the datasets resource wire shape.
 type wireDataset struct {
-	Kind                     string            `json:"kind,omitempty"`
-	Etag                     string            `json:"etag,omitempty"`
-	ID                       string            `json:"id,omitempty"`
-	SelfLink                 string            `json:"selfLink,omitempty"`
-	DatasetReference         *wireDatasetRef   `json:"datasetReference,omitempty"`
-	FriendlyName             string            `json:"friendlyName,omitempty"`
-	Description              string            `json:"description,omitempty"`
-	DefaultTableExpirationMs int64Wire         `json:"defaultTableExpirationMs,omitempty"`
-	Labels                   map[string]string `json:"labels,omitempty"`
-	Access                   []wireAccess      `json:"access,omitempty"`
-	Location                 string            `json:"location,omitempty"`
-	CreationTime             string            `json:"creationTime,omitempty"`
-	LastModifiedTime         string            `json:"lastModifiedTime,omitempty"`
+	Kind                         string            `json:"kind,omitempty"`
+	Etag                         string            `json:"etag,omitempty"`
+	ID                           string            `json:"id,omitempty"`
+	SelfLink                     string            `json:"selfLink,omitempty"`
+	DatasetReference             *wireDatasetRef   `json:"datasetReference,omitempty"`
+	FriendlyName                 string            `json:"friendlyName,omitempty"`
+	Description                  string            `json:"description,omitempty"`
+	DefaultTableExpirationMs     int64Wire         `json:"defaultTableExpirationMs,omitempty"`
+	DefaultPartitionExpirationMs int64Wire         `json:"defaultPartitionExpirationMs,omitempty"`
+	Labels                       map[string]string `json:"labels,omitempty"`
+	Access                       []wireAccess      `json:"access,omitempty"`
+	Location                     string            `json:"location,omitempty"`
+	CreationTime                 string            `json:"creationTime,omitempty"`
+	LastModifiedTime             string            `json:"lastModifiedTime,omitempty"`
 }
 
 // wireField is one schema column, recursive for RECORD/STRUCT nesting.

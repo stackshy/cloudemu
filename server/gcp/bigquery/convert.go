@@ -49,14 +49,15 @@ func datasetToWire(host string, ds *driver.Dataset) wireDataset {
 			ProjectID: ds.ProjectID,
 			DatasetID: ds.DatasetID,
 		},
-		FriendlyName:             ds.FriendlyName,
-		Description:              ds.Description,
-		Labels:                   ds.Labels,
-		Access:                   accessToWire(ds.Access),
-		Location:                 ds.Location,
-		CreationTime:             epochMillis(ds.CreationTime),
-		LastModifiedTime:         epochMillis(ds.LastModifiedTime),
-		DefaultTableExpirationMs: int64Wire(ds.DefaultTableExpirationMs),
+		FriendlyName:                 ds.FriendlyName,
+		Description:                  ds.Description,
+		Labels:                       ds.Labels,
+		Access:                       accessToWire(ds.Access),
+		Location:                     ds.Location,
+		CreationTime:                 epochMillis(ds.CreationTime),
+		LastModifiedTime:             epochMillis(ds.LastModifiedTime),
+		DefaultTableExpirationMs:     int64Wire(ds.DefaultTableExpirationMs),
+		DefaultPartitionExpirationMs: int64Wire(ds.DefaultPartitionExpirationMs),
 	}
 
 	return out
@@ -232,11 +233,16 @@ func tableToWire(host string, t *driver.Table) wireTable {
 	}
 
 	if t.View != nil {
-		useLegacy := t.View.UseLegacySQL
-		out.View = &wireView{Query: t.View.Query, UseLegacySQL: &useLegacy}
+		out.View = viewToWire(t.View)
 	}
 
 	return out
+}
+
+func viewToWire(v *driver.ViewDefinition) *wireView {
+	legacy := v.UseLegacySQL
+
+	return &wireView{Query: v.Query, UseLegacySQL: &legacy}
 }
 
 func timePartitioningToWire(tp *driver.TimePartitioning) *wireTimePartitioning {

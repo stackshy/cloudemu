@@ -21,17 +21,13 @@ const (
 
 // InsertTable creates a table under project/datasetID.
 func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *driver.Table) (*driver.Table, error) {
-	if tbl == nil || tbl.TableID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "tableReference.tableId is required")
+	if err := checkNewTable(project, datasetID, tbl); err != nil {
+		return nil, err
 	}
 
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))
 	if !ok {
 		return nil, notFoundDataset(project, datasetID)
-	}
-
-	if err := validateSchema(tbl.Schema); err != nil {
-		return nil, err
 	}
 
 	now := m.now()
@@ -40,9 +36,26 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	stored.DatasetID = datasetID
 	defaultModes(stored.Schema)
 	stored.Type = tableType(tbl)
+	stored.View = mergeView(nil, tbl.View, true)
+	upperEnums(stored.Schema)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
+
+	if stored.TimePartitioning != nil && entry.info.DefaultPartitionExpirationMs > 0 {
+		if stored.TimePartitioning.ExpirationMs == 0 {
+			stored.TimePartitioning.ExpirationMs = entry.info.DefaultPartitionExpirationMs
+		}
+	} else if lifetime := entry.info.DefaultTableExpirationMs; stored.ExpirationTime.IsZero() && lifetime > 0 {
+		// Check before adding the lifetime so even the largest int64 cannot
+		// wrap the deadline.
+		limit := time.Date(maxSnapshotYear+1, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+		if now.UnixMilli() >= limit-lifetime {
+			return nil, invalidf("Invalid value for defaultTableExpirationMs: %d. The table expiration exceeds year %d", lifetime, maxSnapshotYear)
+		}
+
+		stored.ExpirationTime = time.UnixMilli(now.UnixMilli() + lifetime).UTC()
+	}
 
 	if !entry.tables.SetIfAbsent(tbl.TableID, stored) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "table %s:%s.%s already exists", project, datasetID, tbl.TableID)
@@ -145,6 +158,26 @@ func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (
 	return tbl.Clone(), nil
 }
 
+// GetTableView returns the part of the table that view selects.
+//
+//cloudemu:name GetTable
+func (m *Mock) GetTableView(ctx context.Context, project, datasetID, tableID, view string) (*driver.Table, error) {
+	tbl, err := m.GetTable(ctx, project, datasetID, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	switch view {
+	case "", driver.TableViewUnspecified, driver.TableViewStorageStats, driver.TableViewFull:
+	case driver.TableViewBasic:
+		tbl.NumRows, tbl.NumBytes, tbl.LastModifiedTime = 0, 0, time.Time{}
+	default:
+		return nil, invalidValue("view", view)
+	}
+
+	return tbl, nil
+}
+
 // ListTables returns every table in the dataset ordered by tableId.
 func (m *Mock) ListTables(_ context.Context, project, datasetID string) ([]*driver.Table, error) {
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))
@@ -193,7 +226,12 @@ func (m *Mock) applyTable(
 
 	found, err := entry.tables.Mutate(tableID, func(p **driver.Table) error {
 		tbl := *p
-		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
+
+		if err := checkEtag(tbl.Etag, patch.Etag, patch.IfMatch); err != nil {
+			return err
+		}
+
+		if err := checkTablePatch(tbl, patch, replace); err != nil {
 			return err
 		}
 
@@ -236,11 +274,12 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 	if patch.SchemaSet {
 		tbl.Schema = (&driver.Table{Schema: patch.Schema}).Clone().Schema
 		defaultModes(tbl.Schema)
+		upperEnums(tbl.Schema)
 	} else if replace {
 		tbl.Schema = nil
 	}
 
-	tbl.Labels = mergeLabels(tbl.Labels, patch.Labels, patch.LabelsSet, replace)
+	tbl.Labels = mergeLabels(tbl.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 
 	applyTableSubResources(tbl, patch, replace)
 }
@@ -248,12 +287,7 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 // applyTableSubResources applies the partitioning, clustering, view, and
 // expiration fields of a table patch.
 func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace bool) {
-	if patch.TimePartitioning != nil {
-		tp := *patch.TimePartitioning
-		tbl.TimePartitioning = &tp
-	} else if replace {
-		tbl.TimePartitioning = nil
-	}
+	tbl.TimePartitioning = mergeTimePartitioning(tbl.TimePartitioning, patch, replace)
 
 	if patch.ClusteringSet {
 		tbl.Clustering = slices.Clone(patch.Clustering)
@@ -262,9 +296,8 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 
 	if patch.View != nil {
-		v := *patch.View
-		tbl.View = &v
-	} else if replace {
+		tbl.View = mergeView(tbl.View, patch.View, replace)
+	} else if tbl.View != nil && (patch.ViewSet || replace) {
 		tbl.View = nil
 	}
 
@@ -275,13 +308,76 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 }
 
-// tableType resolves a table's type: an explicit non-empty type wins, else a
-// view definition implies VIEW, otherwise TABLE.
-func tableType(tbl *driver.Table) string {
-	if tbl.Type != "" {
-		return tbl.Type
+// mergeTimePartitioning preserves omitted fields on PATCH, and PUT replaces the
+// entire specification. BigQuery cannot change the partitioning scheme of a
+// table in place, so a PATCH with null leaves it as it is.
+func mergeTimePartitioning(existing *driver.TimePartitioning, patch *driver.TablePatch, replace bool) *driver.TimePartitioning {
+	if patch.TimePartitioning == nil {
+		if replace {
+			return nil
+		}
+
+		return existing
 	}
 
+	out := *patch.TimePartitioning
+	if existing == nil || replace {
+		return &out
+	}
+
+	if !patch.PartitionTypeSet {
+		out.Type = firstNonEmpty(out.Type, existing.Type)
+	}
+
+	if !patch.PartitionFieldSet {
+		out.Field = firstNonEmpty(out.Field, existing.Field)
+	}
+
+	if !patch.PartitionExpirationSet {
+		out.ExpirationMs = cmp.Or(out.ExpirationMs, existing.ExpirationMs)
+	}
+
+	return &out
+}
+
+// mergeView returns the view a table has after it is given v. A replace, or the
+// first view of a table, takes v as it is; a merge keeps the fields v omits.
+// Views use legacy SQL unless told otherwise.
+func mergeView(existing, v *driver.ViewDefinition, replace bool) *driver.ViewDefinition {
+	if v == nil {
+		return nil
+	}
+
+	out := *v
+
+	if existing != nil && !replace {
+		out.Query = firstNonEmpty(v.Query, existing.Query)
+
+		if out.UseLegacySQLOmitted {
+			out.UseLegacySQL, out.UseLegacySQLOmitted = existing.UseLegacySQL, false
+		}
+	}
+
+	if out.UseLegacySQLOmitted {
+		out.UseLegacySQL, out.UseLegacySQLOmitted = true, false
+	}
+
+	return &out
+}
+
+// upperEnums writes every type and mode of a schema in upper case, the form
+// BigQuery returns whatever case the request used.
+func upperEnums(fields []driver.Field) {
+	for i := range fields {
+		fields[i].Type = strings.ToUpper(strings.TrimSpace(fields[i].Type))
+		fields[i].Mode = strings.ToUpper(fields[i].Mode)
+		upperEnums(fields[i].Fields)
+	}
+}
+
+// tableType resolves a table's type from its definition: VIEW with a view,
+// otherwise TABLE. The field is output only, so a supplied value is ignored.
+func tableType(tbl *driver.Table) string {
 	if tbl.View != nil {
 		return tableTypeView
 	}
@@ -359,35 +455,16 @@ func canonicalFieldMode(mode string) string {
 	return upper
 }
 
-func validateSchema(fields []driver.Field) error {
-	for _, field := range fields {
-		if field.Type != "" && !isValidFieldType(field.Type) {
-			return cerrors.Newf(cerrors.InvalidArgument, "unknown field type %q", field.Type)
-		}
-
-		if err := validateSchema(field.Fields); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
+// validateSchemaChange compares a validated schema with the stored one.
 func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
-	if err := validateSchema(newSchema); err != nil {
-		return err
+	// Only adding REQUIRED to an existing schema is forbidden.
+	if len(oldSchema) == 0 {
+		return nil
 	}
 
 	newByName := make(map[string]driver.Field, len(newSchema))
 	for _, field := range newSchema {
 		newByName[strings.ToLower(field.Name)] = field
-	}
-
-	// First schema on a schemaless table may include REQUIRED columns;
-	// validateSchema above still applies. Only adding REQUIRED to an
-	// existing schema is rejected below.
-	if len(oldSchema) == 0 {
-		return nil
 	}
 
 	if err := checkRemovedFields(oldSchema, newByName); err != nil {

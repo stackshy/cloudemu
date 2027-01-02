@@ -8,16 +8,22 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	provbq "github.com/stackshy/cloudemu/v2/providers/gcp/bigquery"
 	srvbq "github.com/stackshy/cloudemu/v2/server/gcp/bigquery"
 )
 
+// testClock is the fixed clock of the test fixtures.
+func testClock() *config.FakeClock {
+	return config.NewFakeClock(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+}
+
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	h := srvbq.New(provbq.New(config.NewOptions()))
+	h := srvbq.New(provbq.New(config.NewOptions(config.WithClock(testClock()))))
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 

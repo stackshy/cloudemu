@@ -113,3 +113,23 @@ func TestPageSurvivesChangesBetweenPages(t *testing.T) {
 		}
 	}
 }
+
+func TestBigQuery(t *testing.T) {
+	const large = BigQueryPageSize + 1
+
+	for _, tc := range []struct {
+		maxResults uint32
+		n, want    int
+	}{
+		{0, large, BigQueryPageSize},
+		{0, 3, 3},
+		{2, large, 2},
+		{BigQueryPageSize + 1, large, large},
+		{1<<32 - 1, 3, 3},
+		{5, 0, 0},
+	} {
+		if got := BigQuery(tc.maxResults, "t", tc.n); got.Size != tc.want || got.Token != "t" {
+			t.Errorf("BigQuery(%d, t, %d) = %+v, want size %d", tc.maxResults, tc.n, got, tc.want)
+		}
+	}
+}

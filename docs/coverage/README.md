@@ -38,7 +38,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `bedrock`: AWS [Bedrock](./aws/bedrock.md) (65 operations)
 - `bedrockagent`: AWS [BedrockAgent](./aws/bedrockagent.md) (32 operations)
 - `bedrockagentruntime`: AWS [BedrockAgentRuntime](./aws/bedrockagentruntime.md) (3 operations)
-- `bigquery`: GCP [BigQuery](./gcp/bigquery.md) (12 operations)
+- `bigquery`: GCP [BigQuery](./gcp/bigquery.md) (14 operations)
 - `bigtable`: GCP [Bigtable](./gcp/bigtable.md) (38 operations)
 - `binaryauthorization`: GCP [BinaryAuthorization](./gcp/binaryauthorization.md) (10 operations)
 - `cache`: AWS [ElastiCache](./aws/elasticache.md), Azure [Cache](./azure/cache.md), GCP [Memorystore](./gcp/memorystore.md) (17 operations)

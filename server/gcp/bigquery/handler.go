@@ -8,6 +8,7 @@
 //
 // Coverage (v2 REST, all synchronous: BigQuery metadata has no LRO):
 //
+//	GET    /$discovery/rest?version=v2                             : Discovery document
 //	POST   /bigquery/v2/projects/{p}/datasets                       : Insert dataset
 //	GET    /bigquery/v2/projects/{p}/datasets/{d}                   : Get dataset
 //	GET    /bigquery/v2/projects/{p}/datasets                       : List datasets
@@ -130,15 +131,31 @@ func (*Handler) claims(r *http.Request) bool {
 	return ok && rt.project != ""
 }
 
-// Routes declares the datasets and everything below them.
+// Routes declares the datasets, tables and Discovery document endpoints.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("bigquery", h.claims,
+	routes := sharedpath.Routes("bigquery", h.claims,
 		pathPrefix+"{project}/"+segDatasets+"/**",
-	))
+	)
+	routes = append(routes, server.Route{
+		Service: "bigquery",
+		Match: server.Match{
+			Methods:  []string{http.MethodGet},
+			Template: discoveryPath,
+			Query:    map[string]string{"version": discoveryVersion},
+		},
+		Owns: isDiscovery,
+	})
+
+	return server.WithCodec(gcprest.OnePlatform, routes)
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isDiscovery(r) {
+		serveDiscovery(w, r)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized BigQuery path"))

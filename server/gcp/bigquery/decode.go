@@ -1,7 +1,6 @@
 package bigquery
 
 import (
-	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -45,30 +44,88 @@ func decodeJSON(w http.ResponseWriter, body []byte, v any) bool {
 	return true
 }
 
-// presentKeys returns the set of top-level JSON keys in body, so patch/update
-// can tell an omitted field from one sent empty.
-func presentKeys(body []byte) map[string]bool {
-	out := map[string]bool{}
-	if len(body) == 0 {
-		return out
+// patchFields keeps JSON null distinct from an absent key, including inside
+// timePartitioning. The body has already been decoded into the wire type.
+func patchFields(body []byte) map[string]json.RawMessage {
+	var fields map[string]json.RawMessage
+	if len(body) == 0 || json.Unmarshal(body, &fields) != nil {
+		return nil
 	}
 
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(body, &raw) != nil {
-		return out
-	}
-
-	for k := range raw {
-		out[k] = true
-	}
-
-	return out
+	return fields
 }
 
-// expectedEtag returns the etag an edit is based on: the If-Match header, which
-// clients send with or without quotes, or else the etag in the body.
-func expectedEtag(r *http.Request, bodyEtag string) string {
-	return cmp.Or(strings.Trim(r.Header.Get("If-Match"), `"`), bodyEtag)
+// ifMatch returns the etags of the If-Match header, without quotes, because
+// BigQuery clients send the etag bare. It is nil when the header is absent. A
+// bare "*" is returned as ["*"] so the provider applies the wildcard rule. A
+// quoted "*" or a weak etag (W/"...") keeps its formatting, so it matches no
+// strong etag.
+func ifMatch(r *http.Request) []string {
+	header := strings.TrimSpace(strings.Join(r.Header.Values("If-Match"), ","))
+	if header == "" {
+		return nil
+	}
+
+	var etags []string
+
+	for _, tag := range splitEtags(header) {
+		if inner, ok := strings.CutPrefix(tag, `"`); ok {
+			if value, closed := strings.CutSuffix(inner, `"`); closed && value != "*" {
+				tag = value
+			}
+		}
+
+		etags = append(etags, tag)
+	}
+
+	return etags
+}
+
+// splitEtags splits an etag list at its commas, except those inside a quoted
+// etag, where a comma is an ordinary character.
+func splitEtags(list string) []string {
+	var tags []string
+
+	start, quoted := 0, false
+
+	for i := range len(list) {
+		switch {
+		case list[i] == '"':
+			quoted = !quoted
+		case list[i] == ',' && !quoted:
+			tags = append(tags, strings.TrimSpace(list[start:i]))
+			start = i + 1
+		}
+	}
+
+	return append(tags, strings.TrimSpace(list[start:]))
+}
+
+// labelsFromBody splits the labels object of a PATCH/PUT body into the values
+// to store and the keys sent as null, which BigQuery deletes. Both are nil when
+// the body omits labels or sends null for the whole object. The caller has
+// already decoded body, so a malformed one cannot reach here.
+func labelsFromBody(body []byte) (values map[string]string, removed []string) {
+	var raw struct {
+		Labels map[string]*string `json:"labels"`
+	}
+
+	if len(body) == 0 || json.Unmarshal(body, &raw) != nil || raw.Labels == nil {
+		return nil, nil
+	}
+
+	values = map[string]string{}
+
+	for k, v := range raw.Labels {
+		if v == nil {
+			removed = append(removed, k)
+			continue
+		}
+
+		values[k] = *v
+	}
+
+	return values, removed
 }
 
 // datasetPatchFromBody builds a DatasetPatch from a PATCH/PUT body, using the
@@ -80,30 +137,40 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 		return nil, false
 	}
 
-	keys := presentKeys(body)
-	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: wd.Labels, LabelsSet: keys["labels"]}
+	keys := patchFields(body)
+	labels, removed := labelsFromBody(body)
+	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: labels, LabelsSet: keys["labels"] != nil, LabelsRemoved: removed}
 
-	if keys["friendlyName"] {
+	if ref := wd.DatasetReference; ref != nil {
+		patch.Reference = &driver.DatasetReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID}
+	}
+
+	if keys["friendlyName"] != nil {
 		v := wd.FriendlyName
 		patch.FriendlyName = &v
 	}
 
-	if keys["description"] {
+	if keys["description"] != nil {
 		v := wd.Description
 		patch.Description = &v
 	}
 
-	if keys["defaultTableExpirationMs"] {
+	if keys["defaultTableExpirationMs"] != nil {
 		v := int64(wd.DefaultTableExpirationMs)
 		patch.DefaultTableExpirationMs = &v
 	}
 
-	if keys["location"] {
+	if keys["defaultPartitionExpirationMs"] != nil {
+		v := int64(wd.DefaultPartitionExpirationMs)
+		patch.DefaultPartitionExpirationMs = &v
+	}
+
+	if keys["location"] != nil {
 		v := wd.Location
 		patch.Location = &v
 	}
 
-	if keys["access"] {
+	if keys["access"] != nil {
 		patch.Access = accessFromWire(wd.Access)
 		patch.AccessSet = true
 	}
@@ -113,9 +180,10 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 
 // datasetList is the datasets.list response envelope.
 type datasetList struct {
-	Kind     string             `json:"kind"`
-	Etag     string             `json:"etag,omitempty"`
-	Datasets []datasetListEntry `json:"datasets,omitempty"`
+	Kind          string             `json:"kind"`
+	Etag          string             `json:"etag,omitempty"`
+	NextPageToken string             `json:"nextPageToken,omitempty"`
+	Datasets      []datasetListEntry `json:"datasets,omitempty"`
 }
 
 // datasetListEntry is one datasets.list item (a projection of the resource).
@@ -130,9 +198,10 @@ type datasetListEntry struct {
 
 // tableList is the tables.list response envelope.
 type tableList struct {
-	Kind   string           `json:"kind"`
-	Etag   string           `json:"etag,omitempty"`
-	Tables []tableListEntry `json:"tables,omitempty"`
+	Kind          string           `json:"kind"`
+	Etag          string           `json:"etag,omitempty"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
+	Tables        []tableListEntry `json:"tables,omitempty"`
 	// TotalItems is the number of tables in the dataset.
 	TotalItems int `json:"totalItems"`
 }
