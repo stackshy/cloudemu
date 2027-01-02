@@ -539,7 +539,7 @@ func TestGen2FailedPatchChangesNothing(t *testing.T) {
 		requireNoError(t, getErr)
 		assertEqual(t, before.Etag, svc.Etag)
 
-		code, getErr := m.FunctionSource(ctx, testName)
+		code, getErr := m.FunctionSource(ctx, testName, "")
 		requireNoError(t, getErr)
 		assertEqual(t, "good", string(code))
 
@@ -783,7 +783,7 @@ func TestGen1BumpSourceFollowsMask(t *testing.T) {
 
 			meta, err := m.Gen1Metadata(ctx, testName)
 			requireNoError(t, err)
-			_, sourceErr := m.FunctionSource(ctx, testName)
+			_, sourceErr := m.FunctionSource(ctx, testName, "")
 
 			if tc.replaced {
 				assertEqual(t, "", meta.SourceArchiveURL)
@@ -848,11 +848,12 @@ func TestGen1ConcurrentPatchesKeepEveryField(t *testing.T) {
 // TestGen1HoldFunction lets one patch of a function run at a time.
 func TestGen1HoldFunction(t *testing.T) {
 	m := New(config.NewOptions())
-	release := m.HoldGen1Function(t.Context(), testName)
+	_, release := m.HoldGen1Function(t.Context(), testName)
 	held := make(chan struct{})
 
 	go func() {
-		defer m.HoldGen1Function(context.Background(), testName)()
+		_, free := m.HoldGen1Function(context.Background(), testName)
+		defer free()
 
 		close(held)
 	}()
@@ -1188,7 +1189,7 @@ func TestPatchToRepositoryDoesNotRedeployTheArchive(t *testing.T) {
 		requireNoError(t, err)
 		requireNoError(t, m.BumpGen1Metadata(ctx, testName, meta, mask))
 
-		_, err = m.FunctionSource(ctx, testName)
+		_, err = m.FunctionSource(ctx, testName, "")
 		assertCode(t, cerrors.NotFound, err)
 	})
 
@@ -1212,7 +1213,7 @@ func TestPatchToRepositoryDoesNotRedeployTheArchive(t *testing.T) {
 		}}, []string{"buildConfig.runtime", "buildConfig.source"})
 		requireNoError(t, err)
 
-		_, err = m.FunctionSource(ctx, testName)
+		_, err = m.FunctionSource(ctx, testName, "")
 		assertCode(t, cerrors.NotFound, err)
 	})
 }
@@ -1284,4 +1285,207 @@ func TestGen2FailedCreateCleanup(t *testing.T) {
 
 	_, err = m.CreateGen2Function(ctx, testName, in)
 	requireNoError(t, err)
+}
+
+// mustWait runs call in a write scope and fails the test unless call parks, that
+// is, waits for a hold. The returned channel closes when call returned.
+func mustWait(t *testing.T, call func(ctx context.Context)) <-chan struct{} {
+	t.Helper()
+
+	gate := snapshot.NewGate(config.RealClock{})
+	ctx, exit := gate.EnterContext(t.Context(), "write")
+	done := make(chan struct{})
+
+	go func() {
+		defer exit()
+		defer close(done)
+
+		call(ctx)
+	}()
+
+	// A pause ends once no scope runs: the call waits or is over.
+	resume, err := gate.Pause(t.Context(), time.Minute)
+	requireNoError(t, err)
+	defer resume()
+
+	select {
+	case <-done:
+		t.Fatal("the call did not wait")
+	default:
+	}
+
+	return done
+}
+
+// TestRefusedPatchLeftoverIsRemovedByDelete: a patch that Cloud Run refuses and
+// whose deployment the engine cannot take back leaves a leftover, which is not
+// invoked, survives a restore and goes with the delete.
+func TestRefusedPatchLeftoverIsRemovedByDelete(t *testing.T) {
+	ctx := t.Context()
+	engine := &pythonEngine{fakeEngine: newFakeEngine()}
+	opts := config.NewOptions(config.WithFunctionEngine(engine))
+	run := cloudrun.New(opts)
+	objects := gcs.New(opts)
+	m := New(opts)
+	m.SetRun(run)
+	m.SetObjects(objects)
+	requireNoError(t, objects.CreateBucket(ctx, "sources"))
+	requireNoError(t, objects.PutObject(ctx, "sources", "fn.zip", []byte("zip"), "application/zip", nil))
+
+	in := gen2Input()
+	in.BuildConfig.Runtime = "python312"
+	in.BuildConfig.Source = &driver.Gen2Source{RepoSource: &driver.Gen2RepoSource{RepoName: "r", BranchName: "m"}}
+	_, err := m.CreateGen2Function(ctx, testName, in)
+	requireNoError(t, err)
+	takeServiceName(t, run)
+
+	engine.stuck = true
+	_, err = m.UpdateGen2Function(ctx, testName,
+		driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{Source: bucketZip("fn.zip")}}, nil)
+	assertCode(t, cerrors.Internal, err)
+
+	out, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: testName, Payload: []byte("ping")})
+	requireNoError(t, err)
+	assertEqual(t, "ping", string(out.Payload))
+	assertEqual(t, 0, len(engine.invoked))
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := New(opts)
+	restored.SetRun(run)
+	requireNoError(t, restored.Restore(ctx, seg))
+
+	_, err = restored.DeleteGen2Function(ctx, testName)
+	assertCode(t, cerrors.Internal, err)
+
+	engine.stuck = false
+	_, err = restored.DeleteGen2Function(ctx, testName)
+	requireNoError(t, err)
+	assertEqual(t, 1, len(engine.removed))
+}
+
+// TestDirectMetadataWritesWaitForAPatch: a metadata write from Go does not land
+// between the calls of a REST patch, so a patch that passed its check is stored.
+func TestDirectMetadataWritesWaitForAPatch(t *testing.T) {
+	for name, write := range map[string]func(ctx context.Context, m *Mock) error{
+		"put": func(ctx context.Context, m *Mock) error {
+			return m.PutGen1Metadata(ctx, testName, driver.Gen1Metadata{MaxInstances: 2})
+		},
+		"bump": func(ctx context.Context, m *Mock) error {
+			return m.BumpGen1Metadata(ctx, testName, driver.Gen1Metadata{MaxInstances: 2}, []string{"maxInstances"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			m := New(config.NewOptions())
+			_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: testName, Runtime: "go126", Code: []byte("zip")})
+			requireNoError(t, err)
+
+			held, release := m.HoldGen1Function(ctx, testName)
+
+			patch, meta := driver.FunctionConfig{}, repoPatch()
+			meta.MinInstances = 5
+			mask := []string{"minInstances", "sourceRepository"}
+			requireNoError(t, m.PrepareGen1Update(held, testName, &patch, &meta, mask))
+			_, err = m.UpdateFunction(held, testName, patch)
+			requireNoError(t, err)
+
+			var writeErr error
+
+			done := mustWait(t, func(ctx context.Context) { writeErr = write(ctx, m) })
+
+			requireNoError(t, m.BumpGen1Metadata(held, testName, meta, mask))
+			release()
+			<-done
+
+			// The write came after the patch, so it saw what the patch stored.
+			if name == "bump" {
+				assertCode(t, cerrors.InvalidArgument, writeErr)
+			} else {
+				requireNoError(t, writeErr)
+			}
+		})
+	}
+}
+
+// TestFunctionSourceWaitsForADirectUpdate: the archive is not read while an
+// update from Go is deploying another one.
+func TestFunctionSourceWaitsForADirectUpdate(t *testing.T) {
+	ctx := t.Context()
+	engine := &heldEngine{fakeEngine: newFakeEngine(), entered: make(chan struct{}), let: make(chan struct{})}
+	m := newEngineMock(engine)
+	cfg := engineFuncConfig()
+	cfg.Name = testName
+
+	_, err := m.CreateFunction(ctx, cfg)
+	requireNoError(t, err)
+
+	updated := make(chan error, 1)
+
+	go func() {
+		_, updateErr := m.UpdateFunction(ctx, testName, driver.FunctionConfig{Code: []byte("next"), Framework: "http"})
+		updated <- updateErr
+	}()
+
+	<-engine.entered
+
+	var (
+		got     []byte
+		readErr error
+	)
+
+	done := mustWait(t, func(ctx context.Context) { got, readErr = m.FunctionSource(ctx, testName, "1") })
+
+	close(engine.let)
+	<-done
+
+	requireNoError(t, readErr)
+	assertEqual(t, "next", string(got))
+	requireNoError(t, <-updated)
+}
+
+// recreatingStore gives the upload bucket to another project just before the
+// upload is written.
+type recreatingStore struct {
+	*gcs.Mock
+	recreate func()
+}
+
+func (s *recreatingStore) BucketProject(ctx context.Context, name string) (string, error) {
+	owner, err := s.Mock.BucketProject(ctx, name)
+	s.recreate()
+
+	return owner, err
+}
+
+func (s *recreatingStore) PutObjectInProject(
+	ctx context.Context, project, bucket, key string, data []byte, contentType string, metadata map[string]string,
+) error {
+	s.recreate()
+
+	return s.Mock.PutObjectInProject(ctx, project, bucket, key, data, contentType, metadata)
+}
+
+// TestUploadToARecreatedBucket: a bucket that another project took after the
+// upload found it gets no object.
+func TestUploadToARecreatedBucket(t *testing.T) {
+	ctx := t.Context()
+	objects := gcs.New(config.NewOptions())
+	m := New(config.NewOptions())
+
+	token, source, err := m.GenerateGen2UploadURL(ctx, "p1")
+	requireNoError(t, err)
+	requireNoError(t, objects.CreateBucket(scope.WithProject(ctx, "p1"), source.Bucket))
+
+	m.SetObjects(&recreatingStore{Mock: objects, recreate: func() {
+		requireNoError(t, objects.DeleteBucket(ctx, source.Bucket))
+		requireNoError(t, objects.CreateBucket(scope.WithProject(ctx, "other"), source.Bucket))
+	}})
+
+	assertCode(t, cerrors.PermissionDenied, m.PutUpload(ctx, token, []byte("zip")))
+
+	if _, err = objects.GetObject(ctx, source.Bucket, source.Object); !cerrors.IsNotFound(err) {
+		t.Errorf("object in the other project's bucket: %v, want NotFound", err)
+	}
 }

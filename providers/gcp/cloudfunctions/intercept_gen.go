@@ -210,17 +210,17 @@ func (a *API) DeleteLayerVersion(ctx context.Context, name string, version int) 
 		func(ctx context.Context) error { return a.Mock.DeleteLayerVersion(ctx, name, version) })
 }
 
-func (a *API) FunctionSource(ctx context.Context, name string) ([]byte, error) {
+func (a *API) FunctionSource(ctx context.Context, name string, version string) ([]byte, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.FunctionSource(ctx, name)
+		return a.Mock.FunctionSource(ctx, name, version)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "FunctionSource", CanFail: true},
-		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) ([]byte, error) { return a.Mock.FunctionSource(ctx, name) })
+		func() map[string]any { return map[string]any{"name": name, "version": version} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.FunctionSource(ctx, name, version) })
 }
 
 func (a *API) Gen1Metadata(ctx context.Context, name string) (*driver.Gen1Metadata, error) {

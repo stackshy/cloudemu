@@ -12,7 +12,7 @@ import (
 //
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: the metadata is a value like every other driver input.
-func (m *Mock) PutGen1Metadata(_ context.Context, name string, meta driver.Gen1Metadata) error {
+func (m *Mock) PutGen1Metadata(ctx context.Context, name string, meta driver.Gen1Metadata) error {
 	id, err := parseFunctionID(name)
 	if err != nil {
 		return err
@@ -21,6 +21,9 @@ func (m *Mock) PutGen1Metadata(_ context.Context, name string, meta driver.Gen1M
 	if err := checkGen1Deploy(&meta); err != nil {
 		return err
 	}
+
+	release := m.holdGen1Write(ctx, name, id.function)
+	defer release()
 
 	stored := meta.Clone()
 	stored.Timeout = canonicalTimeout(stored.Timeout)
@@ -42,13 +45,14 @@ func (m *Mock) BumpGen1Metadata(ctx context.Context, name string, meta driver.Ge
 
 	patch := meta.Clone()
 
+	// No other write of the metadata runs between the check and the writes.
+	release := m.holdGen1Write(ctx, name, id.function)
+	defer release()
+
 	// A refused patch writes nothing, not even the metadata of a first version.
 	if _, err = m.mergedGen1(ctx, name, &patch, newUpdateMask(mask)); err != nil {
 		return err
 	}
-
-	release := m.deploys.HoldKeys(ctx, id.function)
-	defer release()
 
 	// The archive of the previous source is not the one of a repository source.
 	// It goes first, so a failed cleanup leaves the metadata as it was.
@@ -120,11 +124,42 @@ func mergeAndCheckGen1(stored, patch *driver.Gen1Metadata, mask updateMask) (dri
 }
 
 // HoldGen1Function implements driver.GCPFunctions. A patch is checked, deployed
-// and recorded in three calls; holding the function makes them one step.
+// and recorded in three calls; holding the function makes them one step. The
+// calls of that patch take the returned context; every other write of the
+// function's metadata waits.
 //
 //cloudemu:nointercept serializes the patches of one function; no Cloud Functions operation
-func (m *Mock) HoldGen1Function(ctx context.Context, name string) (release func()) {
-	return m.gen1Patches.HoldKeys(ctx, name)
+func (m *Mock) HoldGen1Function(ctx context.Context, name string) (held context.Context, release func()) {
+	release = m.gen1Patches.HoldKeys(ctx, name)
+
+	return context.WithValue(ctx, gen1Hold{mock: m, name: name}, true), release
+}
+
+// gen1Hold marks the context of the caller that holds a function.
+type gen1Hold struct {
+	mock *Mock
+	name string
+}
+
+// holdGen1 holds the function unless ctx already does.
+func (m *Mock) holdGen1(ctx context.Context, name string) (held context.Context, release func()) {
+	if ctx.Value(gen1Hold{mock: m, name: name}) != nil {
+		return ctx, func() {}
+	}
+
+	return m.HoldGen1Function(ctx, name)
+}
+
+// holdGen1Write holds the function against patches and deploys, in the order a
+// patch takes the two.
+func (m *Mock) holdGen1Write(ctx context.Context, name, function string) (release func()) {
+	_, patches := m.holdGen1(ctx, name)
+	deploys := m.deploys.HoldKeys(ctx, function)
+
+	return func() {
+		deploys()
+		patches()
+	}
 }
 
 // PrepareGen1Update implements driver.GCPFunctions.

@@ -101,28 +101,13 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 	_, _ = io.Copy(w, bytes.NewReader(archive))
 }
 
-// versionedArchive reads the source at version, or the current one for "". The
-// function is held only for the read, not while the response is written.
+// versionedArchive returns the archive the backend keeps with the function, the
+// source of its last deploy, at version or the current one for "". The backend
+// returns a copy, so nothing is held while the response is written.
 func (h *Handler) versionedArchive(ctx context.Context, p v2Path, version string) ([]byte, error) {
-	// No patch runs between the version check and the read.
-	release := h.gcp.HoldGen1Function(ctx, p.fullName())
-	defer release()
-
-	if version != "" {
-		if err := h.checkRevision(ctx, p.fullName(), version); err != nil {
-			return nil, err
-		}
-	}
-
-	return h.sourceArchive(ctx, p)
-}
-
-// sourceArchive returns the archive the backend keeps with the function: the
-// source of its last deploy.
-func (h *Handler) sourceArchive(ctx context.Context, p v2Path) ([]byte, error) {
 	if _, err := h.functionForV2(ctx, p); err != nil {
 		return nil, err
 	}
 
-	return h.gcp.FunctionSource(ctx, p.fullName())
+	return h.gcp.FunctionSource(ctx, p.fullName(), version)
 }

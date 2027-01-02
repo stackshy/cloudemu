@@ -114,12 +114,12 @@ func TestSnapshotFunctionSource(t *testing.T) {
 			t.Fatalf("update: %v", err)
 		}
 
-		if got, err := src.FunctionSource(ctx, "fn1"); err != nil || string(got) != step.want {
+		if got, err := src.FunctionSource(ctx, "fn1", ""); err != nil || string(got) != step.want {
 			t.Fatalf("source after update %q = %q, %v, want %q", step.code, got, err, step.want)
 		}
 	}
 
-	got, _ := src.FunctionSource(ctx, "fn1")
+	got, _ := src.FunctionSource(ctx, "fn1", "")
 	got[0] = 'X'
 
 	for assets, want := range map[bool]string{true: "two", false: ""} {
@@ -133,19 +133,19 @@ func TestSnapshotFunctionSource(t *testing.T) {
 			t.Fatalf("restore: %v", err)
 		}
 
-		restored, err := dst.FunctionSource(ctx, "fn1")
+		restored, err := dst.FunctionSource(ctx, "fn1", "")
 		if string(restored) != want || cerrors.IsNotFound(err) != (want == "") {
 			t.Errorf("assets %v: source = %q, %v, want %q", assets, restored, err, want)
 		}
 	}
 
-	if _, err := src.FunctionSource(ctx, "none"); !cerrors.IsNotFound(err) {
+	if _, err := src.FunctionSource(ctx, "none", ""); !cerrors.IsNotFound(err) {
 		t.Errorf("source of a missing function: %v, want NotFound", err)
 	}
 
 	src.dropSource(t.Context(), "fn1")
 
-	if _, err := src.FunctionSource(ctx, "fn1"); !cerrors.IsNotFound(err) {
+	if _, err := src.FunctionSource(ctx, "fn1", ""); !cerrors.IsNotFound(err) {
 		t.Errorf("source after a drop: %v, want NotFound", err)
 	}
 }

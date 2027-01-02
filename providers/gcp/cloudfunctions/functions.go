@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -61,6 +62,9 @@ type funcData struct {
 	info         driver.FunctionInfo
 	engineBacked bool // real code deployed to the configured FunctionEngine
 	refused      bool // its create was refused and it could not be removed
+	// cleanupPending says that the engine still holds a deployment the function
+	// no longer has, which could not be removed. It is not invoked.
+	cleanupPending bool
 	// code and framework are the deployed package, kept to deploy it again
 	// after a restore.
 	code        memstore.Body
@@ -70,6 +74,9 @@ type funcData struct {
 	aliases     *memstore.Store[*aliasData] //clonegen:share
 	concurrency *driver.ConcurrencyConfig
 }
+
+// inEngine reports whether the engine may hold a deployment of the function.
+func (fd *funcData) inEngine() bool { return fd.engineBacked || fd.cleanupPending }
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
 type Mock struct {
@@ -296,7 +303,7 @@ func (m *Mock) deleteFunction(ctx context.Context, name string) error {
 		return err
 	}
 
-	if fd.engineBacked {
+	if fd.inEngine() {
 		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
 			return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
 		}
@@ -347,8 +354,26 @@ func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo
 
 // FunctionSource implements driver.GCPFunctions. It returns a copy of the
 // deployment package the function was last deployed with. A function deployed
-// without one has none to return.
-func (m *Mock) FunctionSource(_ context.Context, name string) ([]byte, error) {
+// without one has none to return. With a version, the function must be at it.
+// No deploy or patch runs between that check and the read.
+func (m *Mock) FunctionSource(ctx context.Context, name, version string) ([]byte, error) {
+	_, release := m.holdGen1(ctx, name)
+	defer release()
+
+	shared := m.deploys.ShareKey(ctx, functionID(name))
+	defer shared()
+
+	if version != "" {
+		meta, err := m.Gen1Metadata(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+
+		if err := m.CheckFunctionRevision(name, version, strconv.FormatInt(meta.Version, 10)); err != nil {
+			return nil, err
+		}
+	}
+
 	_, fd, err := m.lookup(name)
 	if err != nil {
 		return nil, err
@@ -396,7 +421,16 @@ func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData) erro
 			return nil
 		}
 
-		return funcengine.Remove(ctx, m.opts.FunctionEngine, key)
+		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
+			m.funcs.Update(key, func(cur funcData) funcData {
+				cur.cleanupPending = true
+				return cur
+			})
+
+			return err
+		}
+
+		return nil
 	}
 
 	if old.code.Len() == 0 || sameDeployment(&now, old) {
@@ -430,14 +464,14 @@ func (m *Mock) dropSource(ctx context.Context, name string) error {
 		return nil // deleted meanwhile
 	}
 
-	if fd.engineBacked {
+	if fd.inEngine() {
 		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
 			return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
 		}
 	}
 
 	m.funcs.Update(key, func(cur funcData) funcData {
-		cur.code, cur.framework, cur.engineBacked = memstore.Body{}, "", false
+		cur.code, cur.framework, cur.engineBacked, cur.cleanupPending = memstore.Body{}, "", false, false
 		return cur
 	})
 
@@ -526,7 +560,7 @@ func (m *Mock) applyToEngine(
 		return m.deployUpdate(ctx, key, fd, info, cfg)
 	}
 
-	if !fd.engineBacked {
+	if !fd.inEngine() {
 		return nil, "", false, nil
 	}
 
@@ -580,11 +614,13 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 		cur.info.LastModified = info.LastModified
 
 		if drop {
-			cur.code, cur.framework, cur.engineBacked = memstore.Body{}, "", false
+			cur.code, cur.framework, cur.engineBacked, cur.cleanupPending = memstore.Body{}, "", false, false
 		}
 
 		if deployed {
 			cur.engineBacked = backed
+			// A deploy the engine took replaces the leftover.
+			cur.cleanupPending = cur.cleanupPending && !backed
 			cur.code, cur.framework = memstore.NewBody(code), framework
 		}
 

@@ -450,7 +450,8 @@ func TestDownloadDoesNotHoldTheFunctionWhileWriting(t *testing.T) {
 		held := make(chan struct{})
 
 		go func() {
-			cloud.CloudFunctions.HoldGen1Function(context.Background(), "projects/p1/locations/us-central1/functions/gen1")()
+			_, release := cloud.CloudFunctions.HoldGen1Function(context.Background(), "projects/p1/locations/us-central1/functions/gen1")
+			release()
 			close(held)
 		}()
 

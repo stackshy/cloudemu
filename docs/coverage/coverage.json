@@ -29372,7 +29372,7 @@
           },
           {
             "name": "FunctionSource",
-            "doc": "FunctionSource returns the deployment package of a function."
+            "doc": "FunctionSource returns the deployment package of a function. A version"
           },
           {
             "name": "Gen1Metadata",
@@ -29391,7 +29391,7 @@
           },
           {
             "name": "HoldGen1Function",
-            "doc": "HoldGen1Function holds the function for one patch until release is called,"
+            "doc": "HoldGen1Function holds the function for one patch until release is called."
           },
           {
             "name": "ListGen1Metadata",

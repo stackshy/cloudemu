@@ -34,9 +34,10 @@ type GCPFunctions interface {
 	// PutGen1Metadata is the last step of a 1st gen create. It fills in what the
 	// caller left unset.
 	PutGen1Metadata(ctx context.Context, name string, meta Gen1Metadata) error
-	// HoldGen1Function holds the function for one patch until release is called,
-	// so the check, the deploy and the metadata of two patches never mix.
-	HoldGen1Function(ctx context.Context, name string) (release func())
+	// HoldGen1Function holds the function for one patch until release.
+	// The calls of that patch take the returned context; other writes of the
+	// function's 1st gen metadata wait.
+	HoldGen1Function(ctx context.Context, name string) (held context.Context, release func())
 	// BumpGen1Metadata is the last step of a 1st gen update: it merges meta
 	// under mask and starts the next version with a build of its own.
 	BumpGen1Metadata(ctx context.Context, name string, meta Gen1Metadata, mask []string) error
@@ -78,8 +79,9 @@ type GCPFunctions interface {
 	// FunctionOrderDescending validates one orderBy term of a v2 list and returns
 	// its direction. scalar reports that the field can be ordered by.
 	FunctionOrderDescending(field, direction string, scalar bool) (bool, error)
-	// FunctionSource returns the deployment package of a function.
-	FunctionSource(ctx context.Context, name string) ([]byte, error)
+	// FunctionSource returns the deployment package of a function at a version.
+	// A version other than "" must be the one the function is at.
+	FunctionSource(ctx context.Context, name, version string) ([]byte, error)
 	// GenerateGen2UploadURL mints an upload token for a v2 deploy and returns
 	// where in Cloud Storage the upload goes.
 	GenerateGen2UploadURL(ctx context.Context, project string) (token string, source Gen2StorageSource, err error)

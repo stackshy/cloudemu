@@ -641,8 +641,10 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	cfg := body.config(p.fullName())
 	meta := body.metadata()
 
-	release := h.gcp.HoldGen1Function(r.Context(), p.fullName())
+	held, release := h.gcp.HoldGen1Function(r.Context(), p.fullName())
 	defer release()
+
+	r = r.WithContext(held)
 
 	// The provider turns the patch into the values to write and checks them
 	// before anything is written.
