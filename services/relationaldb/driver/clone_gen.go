@@ -27,6 +27,10 @@ func (x Cluster) Clone() Cluster {
 	if x.Identity != nil {
 		x.Identity = x.Identity.Clone()
 	}
+	if x.AzureADAdministrator != nil {
+		p3 := *x.AzureADAdministrator
+		x.AzureADAdministrator = &p3
+	}
 
 	return x
 }
