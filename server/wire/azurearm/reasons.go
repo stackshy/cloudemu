@@ -49,6 +49,7 @@ const (
 	ReasonInvalidResourceReference                           = "InvalidResourceReference"
 	ReasonInvalidResourceType                                = "InvalidResourceType"
 	ReasonInvalidSkuName                                     = "InvalidSkuName"
+	ReasonInvalidTransparentDataEncryptionUpdateRequest      = "InvalidTransparentDataEncryptionUpdateRequest"
 	ReasonInvalidValuesForRequestParameters                  = "InvalidValuesForRequestParameters"
 	ReasonJobExecutionNotFound                               = "JobExecutionNotFound"
 	ReasonKeyNotFound                                        = "KeyNotFound"
@@ -125,6 +126,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidResourceGroupName,
 			ReasonInvalidResourceReference,
 			ReasonInvalidSkuName,
+			ReasonInvalidTransparentDataEncryptionUpdateRequest,
 			ReasonInvalidValuesForRequestParameters,
 			ReasonLocationNotAvailableForResourceGroup,
 			ReasonLocationNotAvailableForResourceType,

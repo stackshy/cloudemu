@@ -7,6 +7,8 @@ import (
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
+const reasonInvalidTDEUpdate = "InvalidTransparentDataEncryptionUpdateRequest"
+
 // SetTransparentDataEncryption sets the TDE state of a logical database,
 // implementing the relationaldb TransparentDataEncryptions optional capability.
 // It is the create-or-update for the transparentDataEncryption/current
@@ -33,7 +35,8 @@ func (m *Mock) SetTransparentDataEncryption(
 	}
 
 	if state != rdsdriver.TDEStateEnabled && state != rdsdriver.TDEStateDisabled {
-		return nil, invalidSQLParameter("invalid transparent data encryption state: " + state)
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidTDEUpdate,
+			"invalid transparent data encryption state: "+state)
 	}
 
 	rec := rdsdriver.TransparentDataEncryption{Server: cfg.Server, Database: cfg.Database, State: state}

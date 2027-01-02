@@ -230,27 +230,32 @@ func TestCreateDatabaseRejectsInvalidConfig(t *testing.T) {
 	requireNoError(t, err)
 
 	tests := []struct {
-		slug string
-		cfg  rdsdriver.DatabaseConfig
+		slug       string
+		cfg        rdsdriver.DatabaseConfig
+		wantReason string
 	}{
-		{"bogus-sku", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}},
-		{"standard-too-high", rdsdriver.DatabaseConfig{SKUName: "S13"}},
-		{"premium-too-high", rdsdriver.DatabaseConfig{SKUName: "P16"}},
-		{"leading-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "S00"}},
-		{"vcore-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5_0"}},
-		{"invalid create mode", rdsdriver.DatabaseConfig{CreateMode: "Bogus"}},
-		{"invalid read scale", rdsdriver.DatabaseConfig{ReadScale: "maybe"}},
+		{"bogus-sku", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}, reasonInvalidSKUName},
+		{"standard-too-high", rdsdriver.DatabaseConfig{SKUName: "S13"}, reasonInvalidSKUName},
+		{"premium-too-high", rdsdriver.DatabaseConfig{SKUName: "P16"}, reasonInvalidSKUName},
+		{"leading-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "S00"}, reasonInvalidSKUName},
+		{"vcore-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5_0"}, reasonInvalidSKUName},
+		{"vcore-without-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5"}, reasonInvalidSKUName},
+		{"invalid create mode", rdsdriver.DatabaseConfig{CreateMode: "Bogus"}, reasonInvalidParameterValue},
+		{"invalid read scale", rdsdriver.DatabaseConfig{ReadScale: "maybe"}, reasonInvalidParameterValue},
 		{
 			"system assigned identity",
 			rdsdriver.DatabaseConfig{Identity: &azureidentity.Identity{Type: "SystemAssigned"}},
+			reasonInvalidParameterValue,
 		},
 		{
 			"combined identity without space",
 			rdsdriver.DatabaseConfig{Identity: &azureidentity.Identity{Type: "SystemAssigned,UserAssigned"}},
+			reasonInvalidParameterValue,
 		},
 		{
 			"combined identity with space",
 			rdsdriver.DatabaseConfig{Identity: &azureidentity.Identity{Type: "SystemAssigned, UserAssigned"}},
+			reasonInvalidParameterValue,
 		},
 	}
 
@@ -263,7 +268,7 @@ func TestCreateDatabaseRejectsInvalidConfig(t *testing.T) {
 			if _, err := m.CreateDatabase(ctx, cfg); err == nil {
 				t.Fatal("CreateDatabase: expected an error")
 			} else {
-				requireValidationError(t, err, reasonInvalidParameterValue)
+				requireValidationError(t, err, tt.wantReason)
 			}
 
 			if _, err := m.GetDatabase(ctx, cfg.Server, cfg.Name); cerrors.GetCode(err) != cerrors.NotFound {
@@ -282,28 +287,37 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 	const uai = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uai1"
 
 	tests := []struct {
-		name     string
-		sku      string
-		wantSKU  string
-		read     string
-		wantRead string
-		identity *azureidentity.Identity
+		name         string
+		sku          string
+		capacity     int
+		wantSKU      string
+		wantCapacity int
+		read         string
+		wantRead     string
+		identity     *azureidentity.Identity
 	}{
-		{"default", "", "GP_Gen5_2", "", "Disabled", nil},
-		{"basic", "Basic", "Basic", "Disabled", "Disabled", nil},
-		{"standard minimum", "S0", "S0", "Enabled", "Enabled", nil},
-		{"standard maximum", "S12", "S12", "Disabled", "Disabled", nil},
-		{"premium minimum", "P1", "P1", "Enabled", "Enabled", nil},
-		{"premium maximum", "P15", "P15", "Disabled", "Disabled", nil},
-		{"general purpose", "GP_Gen5_2", "GP_Gen5_2", "Enabled", "Enabled", nil},
-		{"business critical", "BC_Gen5_4", "BC_Gen5_4", "Disabled", "Disabled", nil},
-		{"serverless hyperscale", "HS_S_Gen5_2", "HS_S_Gen5_2", "Enabled", "Enabled", nil},
-		{"fsv2 family", "GP_Fsv2_8", "GP_Fsv2_8", "Disabled", "Disabled", nil},
-		{"identity None", "S0", "S0", "Disabled", "Disabled", &azureidentity.Identity{Type: "None"}},
+		{"default", "", 0, "GP_Gen5_2", 2, "", "Disabled", nil},
+		{"basic", "Basic", 0, "Basic", 0, "Disabled", "Disabled", nil},
+		{"standard minimum", "S0", 0, "S0", 0, "Enabled", "Enabled", nil},
+		{"standard maximum", "S12", 0, "S12", 0, "Disabled", "Disabled", nil},
+		{"premium minimum", "P1", 0, "P1", 0, "Enabled", "Enabled", nil},
+		{"premium maximum", "P15", 0, "P15", 0, "Disabled", "Disabled", nil},
+		{"general purpose", "GP_Gen5_2", 0, "GP_Gen5_2", 2, "Enabled", "Enabled", nil},
+		{"general purpose split capacity", "GP_Gen5", 2, "GP_Gen5", 2, "Enabled", "Enabled", nil},
+		{"serverless split capacity", "GP_S_Gen5", 4, "GP_S_Gen5", 4, "Disabled", "Disabled", nil},
+		{"elastic pool objective", "ElasticPool", 0, "ElasticPool", 0, "Disabled", "Disabled", nil},
+		{"free offer", "Free", 0, "Free", 0, "Disabled", "Disabled", nil},
+		{"data warehouse", "DW100c", 0, "DW100c", 0, "Disabled", "Disabled", nil},
+		{"business critical", "BC_Gen5_4", 0, "BC_Gen5_4", 4, "Disabled", "Disabled", nil},
+		{"serverless hyperscale", "HS_S_Gen5_2", 0, "HS_S_Gen5_2", 2, "Enabled", "Enabled", nil},
+		{"fsv2 family", "GP_Fsv2_8", 0, "GP_Fsv2_8", 8, "Disabled", "Disabled", nil},
+		{"identity None", "S0", 0, "S0", 0, "Disabled", "Disabled", &azureidentity.Identity{Type: "None"}},
 		{
 			"identity UserAssigned",
 			"S0",
+			0,
 			"S0",
+			0,
 			"Disabled",
 			"Disabled",
 			&azureidentity.Identity{Type: "UserAssigned", UserAssigned: map[string]*azureidentity.UserAssigned{uai: {}}},
@@ -313,16 +327,65 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
-				Server:    "srv",
-				Name:      "db-" + tt.name,
-				SKUName:   tt.sku,
-				ReadScale: tt.read,
-				Identity:  tt.identity,
+				Server:      "srv",
+				Name:        "db-" + tt.name,
+				SKUName:     tt.sku,
+				SKUCapacity: tt.capacity,
+				ReadScale:   tt.read,
+				Identity:    tt.identity,
 			})
 			requireNoError(t, err)
 
 			assertEqual(t, tt.wantSKU, db.SKUName)
+			assertEqual(t, tt.wantCapacity, db.SKUCapacity)
 			assertEqual(t, tt.wantRead, db.ReadScale)
+		})
+	}
+}
+
+func TestUpdateDatabaseAcceptsValidSKUForms(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, err := m.CreateCluster(ctx, validServerConfig("srv"))
+	requireNoError(t, err)
+
+	tests := []struct {
+		name         string
+		sku          string
+		capacity     int
+		wantCapacity int
+	}{
+		{"elastic pool objective", "ElasticPool", 0, 0},
+		{"free offer", "Free", 0, 0},
+		{"data warehouse", "DW100c", 0, 0},
+		{"general purpose split capacity", "GP_Gen5", 2, 2},
+		{"serverless split capacity", "GP_S_Gen5", 4, 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := "db-" + tt.name
+			_, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+				Server:  "srv",
+				Name:    name,
+				SKUName: "GP_Gen5_4",
+			})
+			requireNoError(t, err)
+
+			updated, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{
+				Server:      "srv",
+				Name:        name,
+				SKUName:     tt.sku,
+				SKUCapacity: tt.capacity,
+			})
+			requireNoError(t, err)
+			assertEqual(t, tt.sku, updated.SKUName)
+			assertEqual(t, tt.wantCapacity, updated.SKUCapacity)
+
+			got, err := m.GetDatabase(ctx, "srv", name)
+			requireNoError(t, err)
+			assertEqual(t, tt.sku, got.SKUName)
+			assertEqual(t, tt.wantCapacity, got.SKUCapacity)
 		})
 	}
 }
@@ -389,15 +452,18 @@ func TestUpdateDatabaseRejectsInvalidConfigWithoutMutation(t *testing.T) {
 	requireNoError(t, err)
 
 	tests := []struct {
-		name  string
-		input rdsdriver.DatabaseConfig
+		name       string
+		input      rdsdriver.DatabaseConfig
+		wantReason string
 	}{
-		{"invalid SKU", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}},
-		{"invalid create mode", rdsdriver.DatabaseConfig{CreateMode: "Bogus"}},
-		{"invalid read scale", rdsdriver.DatabaseConfig{ReadScale: "maybe"}},
+		{"invalid SKU", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}, reasonInvalidSKUName},
+		{"vcore without capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5"}, reasonInvalidSKUName},
+		{"invalid create mode", rdsdriver.DatabaseConfig{CreateMode: "Bogus"}, reasonInvalidParameterValue},
+		{"invalid read scale", rdsdriver.DatabaseConfig{ReadScale: "maybe"}, reasonInvalidParameterValue},
 		{
 			"invalid identity",
 			rdsdriver.DatabaseConfig{Identity: &azureidentity.Identity{Type: "SystemAssigned"}},
+			reasonInvalidParameterValue,
 		},
 	}
 
@@ -410,7 +476,7 @@ func TestUpdateDatabaseRejectsInvalidConfigWithoutMutation(t *testing.T) {
 			if _, err := m.UpdateDatabase(ctx, cfg); err == nil {
 				t.Fatal("UpdateDatabase: expected an error")
 			} else {
-				requireValidationError(t, err, reasonInvalidParameterValue)
+				requireValidationError(t, err, tt.wantReason)
 			}
 
 			got, err := m.GetDatabase(ctx, "srv", "appdb")
@@ -458,7 +524,7 @@ func TestTransparentDataEncryptionValidation(t *testing.T) {
 		Database: "appdb",
 		State:    "Banana",
 	})
-	requireValidationError(t, err, reasonInvalidParameterValue)
+	requireValidationError(t, err, reasonInvalidTDEUpdate)
 
 	got, err := m.GetTransparentDataEncryption(ctx, "srv", "appdb")
 	requireNoError(t, err)

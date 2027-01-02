@@ -209,10 +209,12 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 	tests := []struct {
 		name     string
 		database armsql.Database
+		wantCode string
 	}{
 		{
 			"invalid SKU",
 			armsql.Database{Location: to.Ptr("eastus"), SKU: &armsql.SKU{Name: to.Ptr("Bogus_9")}},
+			"InvalidSkuName",
 		},
 		{
 			"invalid create mode",
@@ -220,6 +222,7 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 				Location:   to.Ptr("eastus"),
 				Properties: &armsql.DatabaseProperties{CreateMode: to.Ptr(armsql.CreateMode("Bogus"))},
 			},
+			"InvalidParameterValue",
 		},
 		{
 			"invalid read scale",
@@ -227,6 +230,7 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 				Location:   to.Ptr("eastus"),
 				Properties: &armsql.DatabaseProperties{ReadScale: to.Ptr(armsql.DatabaseReadScale("maybe"))},
 			},
+			"InvalidParameterValue",
 		},
 		{
 			"invalid identity type",
@@ -234,6 +238,7 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 				Location: to.Ptr("eastus"),
 				Identity: &armsql.DatabaseIdentity{Type: to.Ptr(armsql.DatabaseIdentityType("SystemAssigned"))},
 			},
+			"InvalidParameterValue",
 		},
 	}
 
@@ -244,7 +249,7 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 				_, err = poller.PollUntilDone(ctx, nil)
 			}
 
-			requireSDKError(t, err, "InvalidParameterValue")
+			requireSDKError(t, err, tt.wantCode)
 		})
 	}
 
@@ -287,6 +292,142 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 			nil,
 		)
 
-		requireSDKError(t, err, "InvalidParameterValue")
+		requireSDKError(t, err, "InvalidTransparentDataEncryptionUpdateRequest")
+	})
+}
+
+// TestSDKAzureSQLDatabaseAcceptedSKUForms covers service objectives whose
+// capacity is not embedded in sku.name. ElasticPool databases belong to a
+// valid elastic pool, while split-capacity vCore names carry capacity in the
+// separate sku.capacity field.
+func TestSDKAzureSQLDatabaseAcceptedSKUForms(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+	mustCreateSQLServer(t, cf)
+
+	ep := cf.NewElasticPoolsClient()
+	createPool(ctx, t, ep, "pool1", &armsql.SKU{
+		Name:     to.Ptr("GP_Gen5"),
+		Capacity: to.Ptr(int32(4)),
+	})
+
+	dbs := cf.NewDatabasesClient()
+
+	t.Run("elastic pool objective on create and PATCH", func(t *testing.T) {
+		poller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "pooled", armsql.Database{
+			Location: to.Ptr("eastus"),
+			SKU:      &armsql.SKU{Name: to.Ptr("ElasticPool")},
+			Properties: &armsql.DatabaseProperties{
+				ElasticPoolID: to.Ptr("pool1"),
+			},
+		}, nil)
+		if err != nil {
+			t.Fatalf("BeginCreateOrUpdate pooled: %v", err)
+		}
+
+		if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+			t.Fatalf("PollUntilDone pooled create: %v", err)
+		}
+
+		created, err := dbs.Get(ctx, "rg-1", "srv1", "pooled", nil)
+		if err != nil {
+			t.Fatalf("Get pooled: %v", err)
+		}
+
+		if created.Database.SKU == nil || created.Database.SKU.Name == nil ||
+			*created.Database.SKU.Name != "ElasticPool" {
+			t.Fatalf("created sku.name = %v, want ElasticPool", created.Database.SKU)
+		}
+
+		if created.Database.Properties == nil || created.Database.Properties.ElasticPoolID == nil ||
+			*created.Database.Properties.ElasticPoolID != "pool1" {
+			t.Fatalf("created elasticPoolId = %v, want pool1", created.Database.Properties)
+		}
+
+		updatePoller, err := dbs.BeginUpdate(ctx, "rg-1", "srv1", "pooled", armsql.DatabaseUpdate{
+			SKU: &armsql.SKU{Name: to.Ptr("ElasticPool")},
+			Properties: &armsql.DatabaseUpdateProperties{
+				ElasticPoolID: to.Ptr("pool1"),
+			},
+		}, nil)
+		if err != nil {
+			t.Fatalf("BeginUpdate pooled: %v", err)
+		}
+
+		if _, err := updatePoller.PollUntilDone(ctx, nil); err != nil {
+			t.Fatalf("PollUntilDone pooled update: %v", err)
+		}
+
+		updated, err := dbs.Get(ctx, "rg-1", "srv1", "pooled", nil)
+		if err != nil {
+			t.Fatalf("Get updated pooled: %v", err)
+		}
+
+		if updated.Database.SKU == nil || updated.Database.SKU.Name == nil ||
+			*updated.Database.SKU.Name != "ElasticPool" {
+			t.Fatalf("updated sku.name = %v, want ElasticPool", updated.Database.SKU)
+		}
+
+		if updated.Database.Properties == nil || updated.Database.Properties.ElasticPoolID == nil ||
+			*updated.Database.Properties.ElasticPoolID != "pool1" {
+			t.Fatalf("updated elasticPoolId = %v, want pool1", updated.Database.Properties)
+		}
+	})
+
+	t.Run("split capacity vCore on create and PATCH", func(t *testing.T) {
+		createDB(ctx, t, dbs, "srv1", "split-vcore", &armsql.SKU{
+			Name:     to.Ptr("GP_Gen5"),
+			Capacity: to.Ptr(int32(2)),
+		})
+
+		created, err := dbs.Get(ctx, "rg-1", "srv1", "split-vcore", nil)
+		if err != nil {
+			t.Fatalf("Get split-vcore: %v", err)
+		}
+
+		if created.Database.SKU == nil || created.Database.SKU.Name == nil ||
+			*created.Database.SKU.Name != "GP_Gen5" {
+			t.Fatalf("created sku.name = %v, want GP_Gen5", created.Database.SKU)
+		}
+
+		if created.Database.SKU.Capacity == nil || *created.Database.SKU.Capacity != 2 {
+			t.Fatalf("created sku.capacity = %v, want 2", created.Database.SKU)
+		}
+
+		if created.Database.SKU.Tier == nil || *created.Database.SKU.Tier != "GeneralPurpose" {
+			t.Fatalf("created sku.tier = %v, want GeneralPurpose", created.Database.SKU)
+		}
+
+		poller, err := dbs.BeginUpdate(ctx, "rg-1", "srv1", "split-vcore", armsql.DatabaseUpdate{
+			SKU: &armsql.SKU{
+				Name:     to.Ptr("BC_Gen5"),
+				Capacity: to.Ptr(int32(4)),
+			},
+		}, nil)
+		if err != nil {
+			t.Fatalf("BeginUpdate split-vcore: %v", err)
+		}
+
+		if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+			t.Fatalf("PollUntilDone split-vcore: %v", err)
+		}
+
+		updated, err := dbs.Get(ctx, "rg-1", "srv1", "split-vcore", nil)
+		if err != nil {
+			t.Fatalf("Get updated split-vcore: %v", err)
+		}
+
+		if updated.Database.SKU == nil || updated.Database.SKU.Name == nil ||
+			*updated.Database.SKU.Name != "BC_Gen5" {
+			t.Fatalf("updated sku.name = %v, want BC_Gen5", updated.Database.SKU)
+		}
+
+		if updated.Database.SKU.Capacity == nil || *updated.Database.SKU.Capacity != 4 {
+			t.Fatalf("updated sku.capacity = %v, want 4", updated.Database.SKU)
+		}
+
+		if updated.Database.SKU.Tier == nil || *updated.Database.SKU.Tier != "BusinessCritical" {
+			t.Fatalf("updated sku.tier = %v, want BusinessCritical", updated.Database.SKU)
+		}
 	})
 }

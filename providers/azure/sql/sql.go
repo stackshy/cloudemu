@@ -1035,11 +1035,26 @@ func (*Mock) RestoreClusterFromSnapshot(
 const (
 	reasonInvalidParameterValue  = "InvalidParameterValue"
 	reasonInvalidPrimaryIdentity = "InvalidPrimaryIdentityId"
+	reasonInvalidSKUName         = "InvalidSkuName"
 
-	enumNone     = "None"
-	enumEnabled  = "Enabled"
-	enumDisabled = "Disabled"
-	skuBasic     = "Basic"
+	enumNone      = "None"
+	enumEnabled   = "Enabled"
+	enumDisabled  = "Disabled"
+	skuBasic      = "Basic"
+	skuElastic    = "ElasticPool"
+	skuFree       = "Free"
+	skuPrefixGP   = "GP"
+	skuPrefixBC   = "BC"
+	skuPrefixHS   = "HS"
+	skuPrefixDW   = "DW"
+	dtuStandard   = "S"
+	dtuPremium    = "P"
+	serverlessTag = "S"
+
+	vCoreFamilyNameParts = 2
+	vCoreEmbeddedParts   = 3
+	maxStandardDTU       = 12
+	maxPremiumDTU        = 15
 )
 
 // validateServerCreate enforces the fields Azure requires only for a fresh
@@ -1103,8 +1118,8 @@ func validRestrictOutboundNetworkAccess(value string) bool {
 // fills defaults, while update preserves the stored value.
 func validateDatabaseConfig(cfg *rdsdriver.DatabaseConfig) error {
 	switch {
-	case !validDatabaseSKU(cfg.SKUName):
-		return invalidSQLParameter("invalid sku.name: " + cfg.SKUName)
+	case !validDatabaseSKU(cfg.SKUName, cfg.SKUCapacity):
+		return invalidSKUName(cfg.SKUName)
 	case !validCreateMode(cfg.CreateMode):
 		return invalidSQLParameter("invalid createMode: " + cfg.CreateMode)
 	case cfg.ReadScale != "" && cfg.ReadScale != enumEnabled && cfg.ReadScale != enumDisabled:
@@ -1114,27 +1129,88 @@ func validateDatabaseConfig(cfg *rdsdriver.DatabaseConfig) error {
 	}
 }
 
-// validDatabaseSKU recognizes the standalone database service objectives:
-// Basic, the Standard/Premium DTU series, and vCore GeneralPurpose,
-// BusinessCritical, and Hyperscale names carrying a positive capacity.
-func validDatabaseSKU(name string) bool {
-	if name == "" || name == skuBasic {
+// validDatabaseSKU recognizes the Azure SQL database service objectives the
+// mock accepts: the DTU Basic/Standard/Premium series, the elastic-pool
+// objective, the free offer, vCore names carrying a positive capacity either
+// embedded or supplied separately, and the DWU names.
+func validDatabaseSKU(name string, capacity int) bool {
+	switch name {
+	case "", skuBasic, skuElastic, skuFree:
 		return true
 	}
 
 	switch {
-	case strings.HasPrefix(name, "S"):
-		capacity, ok := parseSKUCapacity(name[1:])
-
-		return ok && capacity <= 12
-	case strings.HasPrefix(name, "P"):
-		capacity, ok := parseSKUCapacity(name[1:])
-
-		return ok && capacity >= 1 && capacity <= 15
+	case strings.HasPrefix(name, dtuStandard):
+		return validDTUCapacity(name[1:], 0, maxStandardDTU)
+	case strings.HasPrefix(name, dtuPremium):
+		return validDTUCapacity(name[1:], 1, maxPremiumDTU)
+	case strings.HasPrefix(name, skuPrefixDW):
+		return validDataWarehouseSKU(name[len(skuPrefixDW):])
 	default:
-		tier, family, capacity := rdsdriver.ParseAzureSQLSKU(name)
+		return validVCoreSKU(name, capacity)
+	}
+}
 
-		return tier != "" && family != "" && capacity > 0
+func validDTUCapacity(digits string, minimum, maximum int) bool {
+	capacity, ok := parseSKUCapacity(digits)
+
+	return ok && capacity >= minimum && capacity <= maximum
+}
+
+// validDataWarehouseSKU accepts the dedicated SQL pool DWU names: a positive
+// capacity with or without the gen2 "c" suffix (DW100, DW100c, DW1000c).
+func validDataWarehouseSKU(digits string) bool {
+	capacity, ok := parseSKUCapacity(strings.TrimSuffix(digits, "c"))
+
+	return ok && capacity > 0
+}
+
+// validVCoreSKU accepts GP_Gen5_2-style names that embed the capacity and the
+// split GP_Gen5 / GP_S_Gen5-style names that supply it in sku.capacity.
+func validVCoreSKU(name string, capacity int) bool {
+	parts := strings.Split(name, "_")
+	if len(parts) < vCoreFamilyNameParts || !validVCorePrefix(parts[0]) {
+		return false
+	}
+
+	last := parts[len(parts)-1]
+	if isDigits(last) {
+		return validEmbeddedCapacity(parts, last)
+	}
+
+	return capacity > 0 && isFamilyOnlyVCore(parts)
+}
+
+func validVCorePrefix(prefix string) bool {
+	return prefix == skuPrefixGP || prefix == skuPrefixBC || prefix == skuPrefixHS
+}
+
+func validEmbeddedCapacity(parts []string, digits string) bool {
+	capacity, ok := parseSKUCapacity(digits)
+
+	return ok && capacity > 0 && len(parts) >= vCoreEmbeddedParts &&
+		parts[len(parts)-2] != "" && parts[len(parts)-2] != serverlessTag
+}
+
+func isFamilyOnlyVCore(parts []string) bool {
+	last := parts[len(parts)-1]
+	if last == "" {
+		return false
+	}
+
+	if len(parts) == vCoreFamilyNameParts {
+		return true
+	}
+
+	if len(parts) != vCoreEmbeddedParts || parts[1] != serverlessTag {
+		return false
+	}
+
+	switch parts[0] {
+	case skuPrefixGP, skuPrefixHS:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -1210,6 +1286,10 @@ func validPrimaryUserAssignedIdentity(identity *azureidentity.Identity, primary 
 
 func invalidSQLParameter(message string) error {
 	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, message)
+}
+
+func invalidSKUName(name string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidSKUName, "invalid sku.name: "+name)
 }
 
 func splitInstanceKey(id string) (server, database string) {
