@@ -99,7 +99,10 @@ func (m *Mock) ListScheduleGroups(_ context.Context, f driver.GroupFilter) (grou
 		}
 	}
 
-	start, end, next := paginate(len(matched), f.Page)
+	start, end, next, err := paginate(len(matched), f.Page)
+	if err != nil {
+		return nil, "", err
+	}
 
 	out := make([]driver.ScheduleGroup, 0, end-start)
 	for i := start; i < end; i++ {
