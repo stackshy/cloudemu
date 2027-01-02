@@ -162,6 +162,13 @@ func (*Handler) deleteDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
 	if err := db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
+		// Azure answers 204 for a resource that is already gone.
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -272,6 +279,13 @@ func (*Handler) deleteFirewallRule(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, fw rdsdriver.FirewallRules,
 ) {
 	if err := fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
+		// Azure answers 204 for a resource that is already gone.
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 		return
 	}

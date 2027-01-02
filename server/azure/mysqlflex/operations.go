@@ -210,6 +210,14 @@ func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	if err != nil {
+		// Azure answers 204 for a resource that is already gone, so a cleanup
+		// script that deletes twice succeeds.
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 		return
 	}
