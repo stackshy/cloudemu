@@ -101,6 +101,7 @@ func checkLabels(field string, labels map[string]string) error {
 // its instance (initializeParams) starts at minInitialDiskGb.
 const (
 	diskTypeStandard    = "pd-standard"
+	diskTypeLocalSSD    = "local-ssd"
 	minPersistentDiskGb = 1
 	minInitialDiskGb    = 10
 )
@@ -162,7 +163,7 @@ func checkInitialDiskSize(diskType, raw string) error {
 	}
 
 	// Local SSD sizes depend on the machine type and are not checked.
-	if diskType == "local-ssd" {
+	if diskType == diskTypeLocalSSD {
 		return nil
 	}
 

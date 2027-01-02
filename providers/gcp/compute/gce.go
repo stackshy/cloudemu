@@ -994,7 +994,7 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 	}
 
 	// As in checkInitialDiskSize, a local SSD's size depends on the machine.
-	if volType != "local-ssd" {
+	if volType != diskTypeLocalSSD {
 		if err := checkDiskSize("resource.sizeGb", volType, cfg.Size); err != nil {
 			return nil, err
 		}
