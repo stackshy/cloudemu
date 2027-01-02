@@ -480,6 +480,12 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 // object completes the delete, with the same teardown as an immediate delete
 // (cascade, onDelete and quota). Callers hold s.mu.
 func (s *ClusterState) storeChangedLocked(st *registryStore, req *Request, cur, next *unstructured.Unstructured) (*Result, error) {
+	if st.def.group == apiGroupApps && st.def.plural == controllerRevisions {
+		if err := validateRevisionData(cur, next); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := newFinalizersError(st.def.group, st.def.kind, cur, next); err != nil {
 		return nil, err
 	}
@@ -804,6 +810,16 @@ func (s *ClusterState) patchRegistryObject(
 ) (*unstructured.Unstructured, error) {
 	if req.PatchType == contentTypeApplyPatch {
 		return s.serverSideApply(req, st.def.apiVersion(), cur)
+	}
+
+	if req.PatchType == contentTypeStrategicMerge && st.def.apiVersion() == apiVersionAppsV1 &&
+		(st.def.kind == kindStatefulSet || st.def.kind == kindDaemonSet) {
+		current, err := json.Marshal(cur.Object)
+		if err != nil {
+			return nil, badRequest("marshal current workload: " + err.Error())
+		}
+
+		return patchWorkload(req, current, st.def.kind)
 	}
 
 	return applyUnstructuredPatch(req, cur)

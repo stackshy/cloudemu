@@ -559,7 +559,7 @@ func (s *ClusterState) refanDaemonSetsLocked() {
 	sort.Strings(keys)
 
 	for _, k := range keys {
-		reconcileDaemonSet(s, store.items[k])
+		reconcileDaemonSetPlacement(s, store.items[k])
 	}
 }
 

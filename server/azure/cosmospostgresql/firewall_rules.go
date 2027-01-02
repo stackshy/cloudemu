@@ -53,12 +53,7 @@ func (h *Handler) getFirewallRule(w http.ResponseWriter, r *http.Request, rp *az
 }
 
 func (h *Handler) deleteFirewallRule(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.db.DeleteFirewallRule(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	writeDeleteResult(w, h.db.DeleteFirewallRule(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName))
 }
 
 func (h *Handler) listFirewallRules(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

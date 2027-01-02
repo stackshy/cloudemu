@@ -22,16 +22,8 @@ func (m *Mock) CreateOrUpdateConsumerGroup(
 	var out driver.ConsumerGroup
 
 	err := m.mutateHub(ref, func(hub *hubData, tier string) error {
-		key := name
+		key := storedName(hub.ConsumerGroups, name)
 		cg, ok := hub.ConsumerGroups[key]
-		if !ok {
-			for existingName, existing := range hub.ConsumerGroups {
-				if equal(existingName, name) {
-					key, cg, ok = existingName, existing, true
-					break
-				}
-			}
-		}
 		if !ok {
 			if equal(tier, "Basic") && len(hub.ConsumerGroups) > 0 {
 				return cerrors.New(cerrors.InvalidArgument, "A Basic event hub supports only one consumer group.")
@@ -61,7 +53,7 @@ func (m *Mock) GetConsumerGroup(_ context.Context, ref driver.HubRef, name strin
 		return nil, err
 	}
 
-	cg, ok := hub.ConsumerGroups[name]
+	cg, ok := hub.ConsumerGroups[storedName(hub.ConsumerGroups, name)]
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, "consumer group not found: "+name)
 	}
@@ -82,8 +74,9 @@ func (m *Mock) DeleteConsumerGroup(ctx context.Context, ref driver.HubRef, name 
 			return cerrors.New(cerrors.InvalidArgument, "The default consumer group '$Default' cannot be deleted.")
 		}
 
-		_, existed = hub.ConsumerGroups[name]
-		delete(hub.ConsumerGroups, name)
+		key := storedName(hub.ConsumerGroups, name)
+		_, existed = hub.ConsumerGroups[key]
+		delete(hub.ConsumerGroups, key)
 
 		return nil
 	})

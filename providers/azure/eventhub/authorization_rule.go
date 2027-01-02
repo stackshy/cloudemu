@@ -171,7 +171,7 @@ func (d *namespaceData) rulesOf(hub string) (map[string]ruleData, error) {
 		return d.Rules, nil
 	}
 
-	h, ok := d.Hubs[hub]
+	h, ok := d.Hubs[storedName(d.Hubs, hub)]
 	if !ok {
 		return nil, ownerNotFound()
 	}

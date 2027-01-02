@@ -1,6 +1,7 @@
 package eventhub
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"strings"
@@ -12,10 +13,11 @@ import (
 )
 
 const (
-	defaultLocation    = "eastus"
-	defaultSKU         = "Standard"
-	defaultCapacity    = 1
-	maxThroughputUnits = 20
+	defaultLocation = "eastus"
+	defaultSKU      = "Standard"
+	defaultCapacity = 1
+	// https://learn.microsoft.com/azure/event-hubs/event-hubs-quotas
+	maxThroughputUnits = 40
 	// hostSuffix is the DNS suffix of a namespace's AMQP and Kafka endpoint.
 	hostSuffix = ".servicebus.windows.net"
 )
@@ -60,6 +62,10 @@ func (m *Mock) CreateOrUpdateNamespace(
 				"Namespace name '"+ref.Name+"' is not available. The specified name is already in use.")
 		}
 
+		if err := checkLocationChange((*d).Namespace.Location, in.Location); err != nil {
+			return err
+		}
+
 		if err := validateTierLimits(skuOf(in.SKU).Tier, (*d).Hubs); err != nil {
 			return err
 		}
@@ -83,6 +89,7 @@ func (m *Mock) CreateOrUpdateNamespace(
 		// Another create or delete of the name can land in between; then the
 		// next round sees it.
 		fresh := newNamespace(ref, now)
+		fresh.Namespace.Location = cmp.Or(in.Location, defaultLocation)
 		fresh.replace(in, now)
 
 		if out = fresh.Namespace.Clone(); m.namespaces.SetIfAbsent(key, fresh) {
@@ -108,24 +115,32 @@ func newNamespace(ref driver.NamespaceRef, now time.Time) *namespaceData {
 	}
 }
 
-// replace sets every settable field, a missing one to its default.
+// replace sets every field a write can change, a missing one to its default.
 func (d *namespaceData) replace(in driver.NamespaceInput, now time.Time) {
 	ns := &d.Namespace
-	ns.Location = in.Location
 	ns.Tags = maps.Clone(in.Tags)
 	ns.SKU = skuOf(in.SKU)
 	ns.Settings = in.Settings.Clone()
 	ns.UpdatedAt = now
-
-	if ns.Location == "" {
-		ns.Location = defaultLocation
-	}
 
 	// Azure reports 0 while auto-inflate is off; azurerm dereferences the
 	// field on every read.
 	if ns.Settings.MaximumThroughputUnits == nil {
 		ns.Settings.MaximumThroughputUnits = new(int32)
 	}
+}
+
+// checkLocationChange rejects moving an existing namespace: ARM sets a location
+// only at create. "East US" and "eastus" are one location.
+// https://github.com/Azure/azure-rest-api-specs/blob/main/specification/common-types/resource-management/v3/types.json
+func checkLocationChange(from, to string) error {
+	norm := func(l string) string { return strings.ToLower(strings.ReplaceAll(l, " ", "")) }
+	if to == "" || norm(from) == norm(to) {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, "InvalidResourceLocation",
+		"The provided location '%s' is not the same as the existing resource location '%s'.", to, from)
 }
 
 // skuOf fills in what a request leaves out. Azure always reports a tier and a
@@ -154,7 +169,7 @@ func validateAutoInflate(tier string, settings driver.NamespaceSettings) error {
 	}
 
 	if units := settings.MaximumThroughputUnits; units != nil && (*units < 0 || *units > maxThroughputUnits) {
-		return cerrors.New(cerrors.InvalidArgument, "maximumThroughputUnits must be between 0 and 20.")
+		return cerrors.Newf(cerrors.InvalidArgument, "maximumThroughputUnits must be between 0 and %d.", maxThroughputUnits)
 	}
 
 	return nil
@@ -188,8 +203,8 @@ func (m *Mock) UpdateNamespace(
 		// Validate the merged tier and settings before committing any part of the patch.
 		ns := d.Namespace
 
-		if in.Location != "" {
-			ns.Location = in.Location
+		if err := checkLocationChange(ns.Location, in.Location); err != nil {
+			return err
 		}
 
 		if in.Tags != nil {
@@ -205,6 +220,7 @@ func (m *Mock) UpdateNamespace(
 		if err := validateAutoInflate(ns.SKU.Tier, ns.Settings); err != nil {
 			return err
 		}
+
 		if err := validateTierLimits(ns.SKU.Tier, d.Hubs); err != nil {
 			return err
 		}

@@ -130,7 +130,18 @@ func TestACIContainerGroupE2E(t *testing.T) {
 		t.Fatalf("marker %q not found in container logs: %v", marker, logs.Content)
 	}
 
-	// 4. Delete the group: the real container is torn down and no leak remains.
+	// 4. Azure ignores the letter case of the resource group and the name, and
+	//    answers them as they were created.
+	got, err := groupsClient.Get(ctx, strings.ToUpper(rg), strings.ToUpper(group), nil)
+	if err != nil {
+		t.Fatalf("Get in upper case: %v", err)
+	}
+
+	if *got.Name != group || !strings.Contains(*got.ID, "/resourceGroups/"+rg+"/") {
+		t.Errorf("Get in upper case = %s %s, want %s in %s", *got.Name, *got.ID, group, rg)
+	}
+
+	// 5. Delete the group: the real container is torn down and no leak remains.
 	delPoller, err := groupsClient.BeginDelete(ctx, rg, group, nil)
 	if err != nil {
 		t.Fatalf("BeginDelete: %v", err)

@@ -3,6 +3,7 @@ package armtemplate
 import (
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -44,6 +45,15 @@ func addStrings(t map[string]fn) {
 
 		return string(b), nil
 	})
+	t["base64tojson"] = eager("base64ToJson", 1, 1, fnBase64ToJSON)
+	t["uri"] = eager("uri", pair, pair, fnURI)
+	t["uricomponent"] = eager("uriComponent", 1, 1, func(_ *Context, a []any) (any, error) {
+		return encodeURIComponent(toStr(a[0])), nil
+	})
+	t["datauri"] = eager("dataUri", 1, 1, func(_ *Context, a []any) (any, error) {
+		return "data:text/plain;charset=utf8;base64," + base64.StdEncoding.EncodeToString([]byte(toStr(a[0]))), nil
+	})
+	t["builduri"] = eager("buildUri", 1, 1, fnBuildURI)
 	t["json"] = eager("json", 1, 1, func(_ *Context, a []any) (any, error) {
 		v, err := decodeJSON([]byte(toStr(a[0])))
 		if err != nil {
@@ -239,4 +249,122 @@ func fnPadLeft(_ *Context, a []any) (any, error) {
 	}
 
 	return s, nil
+}
+
+func fnBase64ToJSON(_ *Context, a []any) (any, error) {
+	b, err := base64.StdEncoding.DecodeString(toStr(a[0]))
+	if err != nil {
+		return nil, fnError("base64ToJson", "the value is not valid base64")
+	}
+
+	v, err := decodeJSON(b)
+	if err != nil {
+		return nil, fnError("base64ToJson", "the decoded value is not valid JSON")
+	}
+
+	return v, nil
+}
+
+func fnURI(_ *Context, a []any) (any, error) {
+	base, err := url.Parse(toStr(a[0]))
+	if err != nil || !base.IsAbs() || base.Scheme == "" {
+		return nil, fnError("uri", "the base URI must be an absolute URI")
+	}
+
+	rel, err := url.Parse(toStr(a[1]))
+	if err != nil {
+		return nil, fnError("uri", "the relative URI is not valid")
+	}
+
+	if strings.HasSuffix(base.Path, "/") && rel.Scheme == "" && rel.Host == "" && strings.HasPrefix(rel.EscapedPath(), "/") {
+		rel.Path = "." + rel.Path
+		if rel.RawPath != "" {
+			rel.RawPath = "." + rel.RawPath
+		}
+	}
+
+	return base.ResolveReference(rel).String(), nil
+}
+
+func encodeURIComponent(s string) string {
+	const (
+		hexDigits = "0123456789ABCDEF"
+		nibble    = 4
+		lowMask   = 0x0F
+	)
+
+	var b strings.Builder
+
+	for i := range len(s) {
+		c := s[i]
+		if isUnreservedURIByte(c) {
+			b.WriteByte(c)
+			continue
+		}
+
+		b.WriteByte('%')
+		b.WriteByte(hexDigits[c>>nibble])
+		b.WriteByte(hexDigits[c&lowMask])
+	}
+
+	return b.String()
+}
+
+func isUnreservedURIByte(c byte) bool {
+	return (c >= 'A' && c <= 'Z') ||
+		(c >= 'a' && c <= 'z') ||
+		(c >= '0' && c <= '9') ||
+		c == '-' || c == '_' || c == '.' || c == '~'
+}
+
+func fnBuildURI(_ *Context, a []any) (any, error) {
+	obj, ok := a[0].(map[string]any)
+	if !ok {
+		return nil, fnError("buildUri", "the argument must be an object")
+	}
+
+	scheme, _ := property(obj, "scheme")
+	host, _ := property(obj, "host")
+	schemeStr := toStr(scheme)
+	hostStr := toStr(host)
+
+	if schemeStr == "" || hostStr == "" {
+		return nil, fnError("buildUri", "the object must include 'scheme' and 'host'")
+	}
+
+	u := &url.URL{Scheme: schemeStr, Host: hostStr, Path: "/"}
+	applyOptionalURIParts(u, obj)
+
+	return u.String(), nil
+}
+
+func applyOptionalURIParts(u *url.URL, obj map[string]any) {
+	if port := nonEmptyProp(obj, "port"); port != "" {
+		u.Host += ":" + port
+	}
+
+	if path := nonEmptyProp(obj, "path"); path != "" {
+		if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+
+		u.Path = path
+	}
+
+	if query := nonEmptyProp(obj, "query"); query != "" {
+		u.RawQuery = strings.TrimPrefix(query, "?")
+	}
+
+	if frag := nonEmptyProp(obj, "fragment"); frag != "" {
+		u.Fragment = strings.TrimPrefix(frag, "#")
+	}
+}
+
+func nonEmptyProp(obj map[string]any, key string) string {
+	v, found := property(obj, key)
+	if !found || v == nil {
+		return ""
+	}
+
+	return toStr(v)
 }

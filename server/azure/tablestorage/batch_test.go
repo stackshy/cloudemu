@@ -247,3 +247,37 @@ func TestBatchDeleteWithoutIfMatchRejected(t *testing.T) {
 		t.Errorf("entity removed by rejected batch: %v", err)
 	}
 }
+
+// A change-set part without Content-Length, as in the Azure JSON batch
+// example, inserts its entity: the body runs to the next boundary.
+func TestBatchPartWithoutContentLength(t *testing.T) {
+	client, ts := newTableClient(t, "nums")
+
+	body := "--b1\r\nContent-Type: multipart/mixed; boundary=c1\r\n\r\n" +
+		"--c1\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n" +
+		"POST https://acct1.table.core.windows.net/nums HTTP/1.1\r\n" +
+		"Content-Type: application/json\r\n\r\n" +
+		"{\"PartitionKey\":\"t\",\"RowKey\":\"1\"}\r\n--c1--\r\n--b1--\r\n"
+
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/$batch", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "multipart/mixed; boundary=b1")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	out, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		t.Fatalf("batch status = %d: %s", resp.StatusCode, out)
+	}
+
+	if _, err := client.GetEntity(context.Background(), "t", "1", nil); err != nil {
+		t.Errorf("entity after batch: %v (%s)", err, out)
+	}
+}

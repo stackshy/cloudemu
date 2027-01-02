@@ -245,35 +245,47 @@ func (c *Context) eval(n *node) (any, error) {
 	case nodeNumber:
 		return n.num, nil
 	case nodeCall:
-		f, ok := lookupFunc(n.str)
-		if !ok {
-			return nil, invalid("The template function '" + n.str + "' is not valid. Please see https://aka.ms/arm-functions for usage details.")
-		}
-
-		return f(c, n.args)
+		return c.evalCall(n)
 	case nodeProperty:
-		base, err := c.eval(n.base)
-		if err != nil {
-			return nil, err
-		}
-
-		obj, ok := base.(map[string]any)
-		if !ok {
-			return nil, invalid("property '" + n.str + "' cannot be read from a value that is not an object")
-		}
-
-		v, found := property(obj, n.str)
-		if !found {
-			return nil, invalid("The language expression property '" + n.str + "' doesn't exist, available properties are '" +
-				strings.Join(keysOf(obj), ", ") + "'.")
-		}
-
-		return v, nil
+		return c.evalProperty(n)
 	case nodeIndex:
 		return c.evalIndex(n)
 	}
 
 	return nil, invalid("unsupported expression")
+}
+
+func (c *Context) evalCall(n *node) (any, error) {
+	f, ok := lookupFunc(n.str)
+	if ok {
+		return f(c, n.args)
+	}
+
+	if isListFunc(n.str) {
+		return evalListFunc(c, n.str, n.args)
+	}
+
+	return nil, invalid("The template function '" + n.str + "' is not valid. Please see https://aka.ms/arm-functions for usage details.")
+}
+
+func (c *Context) evalProperty(n *node) (any, error) {
+	base, err := c.eval(n.base)
+	if err != nil {
+		return nil, err
+	}
+
+	obj, ok := base.(map[string]any)
+	if !ok {
+		return nil, invalid("property '" + n.str + "' cannot be read from a value that is not an object")
+	}
+
+	v, found := property(obj, n.str)
+	if !found {
+		return nil, invalid("The language expression property '" + n.str + "' doesn't exist, available properties are '" +
+			strings.Join(keysOf(obj), ", ") + "'.")
+	}
+
+	return v, nil
 }
 
 func (c *Context) evalIndex(n *node) (any, error) {

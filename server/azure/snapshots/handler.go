@@ -108,6 +108,9 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 
 		name := tagOr(snaps[i].Tags, armNameTag, snaps[i].ID)
 		scope := rp
+		// A subscription-wide list has no resource group in its path, so the id
+		// takes the group the resource is in.
+		scope.ResourceGroup = tagOr(snaps[i].Tags, rgTag, rp.ResourceGroup)
 		scope.ResourceName = name
 		out = append(out, toSnapshotResponse(&snaps[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}

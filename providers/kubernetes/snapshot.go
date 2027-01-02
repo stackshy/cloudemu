@@ -321,6 +321,15 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 // materializes its CR store(s) via the same crdResourceDefs path reconcileCRD
 // uses, and only then are all stores (built-in + reconstructed CR stores) filled.
 func restoreRegistryStores(st *ClusterState, stores map[string]registryStoreSnapshot) {
+	// The saved registry replaces the seed just like the typed stores.
+	// Discard unsaved bootstrap objects, including revisions whose owner
+	// references point to the temporary kube-proxy UID.
+	for key, store := range st.reg.stores {
+		if _, present := stores[key]; !present {
+			clear(store.items)
+		}
+	}
+
 	crdKey := regKey(apiGroupExtensions, "v1", "customresourcedefinitions")
 
 	if crdSnap, ok := stores[crdKey]; ok {

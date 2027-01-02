@@ -309,3 +309,124 @@ func TestPurgeTree(t *testing.T) {
 		}
 	}
 }
+
+// mergingResource models a resource whose non-empty PATCH merges tags and whose
+// empty non-nil PATCH clears them.
+type mergingResource struct {
+	mu     sync.Mutex
+	tags   map[string]string
+	setErr error
+}
+
+func (r *mergingResource) Tags(context.Context) (map[string]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return maps.Clone(r.tags), nil
+}
+
+func (r *mergingResource) SetTags(_ context.Context, tags map[string]string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.setErr != nil {
+		return r.setErr
+	}
+
+	if len(tags) == 0 {
+		r.tags = map[string]string{}
+		return nil
+	}
+
+	if r.tags == nil {
+		r.tags = map[string]string{}
+	}
+
+	maps.Copy(r.tags, tags)
+
+	return nil
+}
+
+// TestApplyToResourceDropsKeysOnMergingResource checks that Delete, Replace and
+// case-folding Merge drop stale keys on a merging resource, while a refused
+// write never clears existing tags.
+func TestApplyToResourceDropsKeysOnMergingResource(t *testing.T) {
+	ctx := context.Background()
+	m := New()
+	res := &mergingResource{tags: map[string]string{"a": "1", "b": "2"}}
+
+	got, err := m.ApplyToResource(ctx, "s/rg/res", driver.OpDelete, map[string]string{"a": "1"}, res)
+	if err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if !maps.Equal(got, map[string]string{"b": "2"}) || !maps.Equal(res.tags, map[string]string{"b": "2"}) {
+		t.Fatalf("after Delete: got %v, stored %v; want map[b:2]", got, res.tags)
+	}
+
+	got, err = m.ApplyToResource(ctx, "s/rg/res", driver.OpReplace, map[string]string{"c": "3"}, res)
+	if err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+
+	if !maps.Equal(got, map[string]string{"c": "3"}) || !maps.Equal(res.tags, map[string]string{"c": "3"}) {
+		t.Fatalf("after Replace: got %v, stored %v; want map[c:3]", got, res.tags)
+	}
+
+	got, err = m.ApplyToResource(ctx, "s/rg/res", driver.OpMerge, map[string]string{"C": "4"}, res)
+	if err != nil {
+		t.Fatalf("Merge case-fold: %v", err)
+	}
+
+	if !maps.Equal(got, map[string]string{"C": "4"}) || !maps.Equal(res.tags, map[string]string{"C": "4"}) {
+		t.Fatalf("after case-fold Merge: got %v, stored %v; want map[C:4]", got, res.tags)
+	}
+
+	// A write refused by validation or a lock must leave stored tags intact.
+	res.setErr = cerrors.New(cerrors.InvalidArgument, "bad tag")
+	if _, err := m.ApplyToResource(ctx, "s/rg/res", driver.OpReplace, map[string]string{"x": "1"}, res); !errors.Is(err, res.setErr) {
+		t.Fatalf("refused Replace error = %v, want %v", err, res.setErr)
+	}
+
+	if !maps.Equal(res.tags, map[string]string{"C": "4"}) {
+		t.Fatalf("tags after refused Replace = %v, want map[C:4]", res.tags)
+	}
+}
+
+// failingRewrite refuses the first write that follows a clear.
+type failingRewrite struct {
+	mergingResource
+	cleared, refused bool
+	err              error
+}
+
+func (r *failingRewrite) SetTags(ctx context.Context, tags map[string]string) error {
+	if r.cleared && !r.refused {
+		r.refused = true
+		return r.err
+	}
+
+	r.cleared = r.cleared || len(tags) == 0
+
+	return r.mergingResource.SetTags(ctx, tags)
+}
+
+// TestApplyToResourceRestoresTagsWhenRewriteFails checks that a failure between
+// the clear and the rewrite leaves the old tags.
+func TestApplyToResourceRestoresTagsWhenRewriteFails(t *testing.T) {
+	old := map[string]string{"a": "1", "b": "2"}
+	res := &failingRewrite{
+		mergingResource: mergingResource{tags: maps.Clone(old)},
+		err:             cerrors.New(cerrors.Unavailable, "injected"),
+	}
+
+	_, err := New().ApplyToResource(context.Background(), "s/rg/res", driver.OpDelete, map[string]string{"a": "1"}, res)
+	// The restore worked, so the resource's error comes back as it is.
+	if err != res.err { //nolint:errorlint // the error must not be wrapped
+		t.Fatalf("error = %v, want %v", err, res.err)
+	}
+
+	if !maps.Equal(res.tags, old) {
+		t.Fatalf("tags = %v, want %v", res.tags, old)
+	}
+}

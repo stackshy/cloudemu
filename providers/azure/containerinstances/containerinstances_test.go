@@ -431,3 +431,99 @@ func TestCreateWithoutLocation(t *testing.T) {
 		t.Errorf("location = %q, want eastus", group.Location)
 	}
 }
+
+func TestUpdateContainerGroupTagsClearAndKeep(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+
+	cfg := sampleConfig()
+	cfg.Tags = map[string]string{"env": "prod", "team": "core"}
+
+	if _, err := m.CreateContainerGroup(ctx, cfg); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Nil tags leaves existing tags unchanged.
+	kept, err := m.UpdateContainerGroupTags(ctx, testSub, testRG, "cg1", nil)
+	if err != nil {
+		t.Fatalf("update nil tags: %v", err)
+	}
+
+	if len(kept.Tags) != 2 || kept.Tags["env"] != "prod" || kept.Tags["team"] != "core" {
+		t.Fatalf("nil tags = %v, want env=prod team=core", kept.Tags)
+	}
+
+	// Non-empty tags merges into existing tags.
+	merged, err := m.UpdateContainerGroupTags(ctx, testSub, testRG, "cg1", map[string]string{"cost": "eng"})
+	if err != nil {
+		t.Fatalf("update merge tags: %v", err)
+	}
+
+	if len(merged.Tags) != 3 || merged.Tags["env"] != "prod" || merged.Tags["cost"] != "eng" {
+		t.Fatalf("merged tags = %v, want env=prod team=core cost=eng", merged.Tags)
+	}
+
+	// Empty non-nil map clears all tags.
+	cleared, err := m.UpdateContainerGroupTags(ctx, testSub, testRG, "cg1", map[string]string{})
+	if err != nil {
+		t.Fatalf("update empty tags: %v", err)
+	}
+
+	if len(cleared.Tags) != 0 {
+		t.Fatalf("cleared tags = %v, want empty", cleared.Tags)
+	}
+
+	got, err := m.GetContainerGroup(ctx, testSub, testRG, "cg1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if len(got.Tags) != 0 {
+		t.Fatalf("get after clear tags = %v, want empty", got.Tags)
+	}
+}
+
+// TestGroupNamesIgnoreCase checks that a group is found in any letter case and
+// keeps the spelling it was created with, also after a second PUT.
+func TestGroupNamesIgnoreCase(t *testing.T) {
+	m := New(config.NewOptions())
+	ctx := context.Background()
+
+	if _, err := m.CreateContainerGroup(ctx, sampleConfig()); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	upper := sampleConfig()
+	upper.Name = "CG1"
+	upper.Scope = scope.Scope{Subscription: "SUB1", ResourceGroup: "RG1"}
+	upper.Tags = map[string]string{"env": "dev"}
+
+	replaced, err := m.CreateContainerGroup(ctx, upper)
+	if err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+
+	got, err := m.GetContainerGroup(ctx, "SUB1", "RG1", "CG1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	for _, g := range []*driver.ContainerGroup{replaced, got} {
+		if g.Name != "cg1" || g.Scope != sampleConfig().Scope || g.Tags["env"] != "dev" {
+			t.Errorf("group = %q in %+v with tags %v, want cg1 in %+v with the new tags", g.Name, g.Scope, g.Tags, sampleConfig().Scope)
+		}
+	}
+
+	all, err := m.ListContainerGroups(ctx, scope.Scope{})
+	if err != nil || len(all) != 1 {
+		t.Fatalf("list = %d groups, %v, want 1", len(all), err)
+	}
+
+	if err := m.StopContainerGroup(ctx, testSub, testRG, "Cg1"); err != nil {
+		t.Errorf("stop: %v", err)
+	}
+
+	if err := m.DeleteContainerGroup(ctx, testSub, "Rg1", "CG1"); err != nil {
+		t.Errorf("delete: %v", err)
+	}
+}
