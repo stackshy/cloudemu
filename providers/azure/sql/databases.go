@@ -226,7 +226,7 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 // validateSystemDatabaseUpdate refuses compute, storage, or elastic-pool
 // changes to the server-managed master database. Azure rejects those updates
 // as CannotUseReservedDatabaseName while leaving tag-only updates unspecified.
-func validateSystemDatabaseUpdate(db rdsdriver.Database, cfg rdsdriver.DatabaseConfig) error {
+func validateSystemDatabaseUpdate(db *rdsdriver.Database, cfg *rdsdriver.DatabaseConfig) error {
 	if db.Kind != masterDatabaseKind {
 		return nil
 	}
@@ -367,7 +367,7 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 	var updated rdsdriver.Database
 
 	found, err := m.databases.Mutate(dbKey(cfg.Server, cfg.Name), func(db *rdsdriver.Database) error {
-		if err := validateSystemDatabaseUpdate(*db, cfg); err != nil {
+		if err := validateSystemDatabaseUpdate(db, &cfg); err != nil {
 			return err
 		}
 
