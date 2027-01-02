@@ -71,7 +71,7 @@ func (m *Mock) hasUnmanagedGroup(project, scope, name string) bool {
 // RegisterGCPManagedInstanceGroup records a managed instance group without a
 // claim first. A group being deleted stays retiring and is refused with Aborted.
 //
-//cloudemu:nointercept a step of the GKE call that changes the node pool
+//cloudemu:nointercept a step of the GKE or Compute Engine call that stores the manager
 func (m *Mock) RegisterGCPManagedInstanceGroup(project, scope, name string) error {
 	m.groupMu.Lock()
 	defer m.groupMu.Unlock()

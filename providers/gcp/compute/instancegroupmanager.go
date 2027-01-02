@@ -191,40 +191,46 @@ func (m *Mock) claimInstanceGroup(igm *driver.GCPInstanceGroupManager) error {
 	return m.instanceGroups.ClaimGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name)
 }
 
-// storeInstanceGroupManager stores a MIG whose name is claimed. When a template
+// storeInstanceGroupManager stores a MIG whose name was claimed. When a template
 // was deleted since the claim, it gives the name back.
 func (m *Mock) storeInstanceGroupManager(igm *driver.GCPInstanceGroupManager) error {
-	err := m.storeIfTemplatesExist(igm)
-	if err == nil {
-		// Backend services can use the group from here on.
-		m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, true)
+	m.groupNames.Lock()
+	defer m.groupNames.Unlock()
 
-		return nil
+	key := migKey(igm.Project, igm.Scope(), igm.Name)
+
+	if err := m.storeIfTemplatesExist(igm); err != nil {
+		if !m.migs.Has(key) {
+			m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, false)
+		}
+
+		return err
 	}
 
-	if !m.migs.Has(migKey(igm.Project, igm.Scope(), igm.Name)) {
-		m.freeInstanceGroup(igm.Project, igm.Scope(), igm.Name)
+	// Backend services can use the group from here on.
+	err := m.useInstanceGroup(igm.Project, igm.Scope(), igm.Name)
+	if err != nil {
+		m.migs.Delete(key)
 	}
 
 	return err
 }
 
-// freeInstanceGroup frees the name of a MIG that is gone. No lock covers both
-// services, so it takes the name back when an upsert stored the MIG meanwhile.
-func (m *Mock) freeInstanceGroup(project, location, name string) {
-	m.setInstanceGroup(project, location, name, false)
-	m.keepInstanceGroup(project, location, name)
-}
-
-// keepInstanceGroup registers the name of a stored MIG that lost it.
-func (m *Mock) keepInstanceGroup(project, location, name string) {
-	if m.instanceGroups == nil || !m.migs.Has(migKey(project, location, name)) ||
-		m.instanceGroups.HasGCPManagedInstanceGroup(project, location, name) {
-		return
+// useInstanceGroup makes the claimed name of a stored MIG usable. An upsert and
+// a delete since the claim free the name, so it is registered again then, which
+// fails when an unmanaged group took it. The caller holds m.groupNames.
+func (m *Mock) useInstanceGroup(project, location, name string) error {
+	if m.instanceGroups == nil {
+		return nil
 	}
 
-	// A refusal means the name went to another group meanwhile.
-	_ = m.instanceGroups.RegisterGCPManagedInstanceGroup(project, location, name)
+	if !m.instanceGroups.HasGCPManagedInstanceGroup(project, location, name) {
+		return m.instanceGroups.RegisterGCPManagedInstanceGroup(project, location, name)
+	}
+
+	m.setInstanceGroup(project, location, name, true)
+
+	return nil
 }
 
 // storeIfTemplatesExist checks the templates and stores the MIG in one step
@@ -261,6 +267,9 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 
 	igm.Project = m.orDefault(igm.Project)
 
+	m.groupNames.Lock()
+	defer m.groupNames.Unlock()
+
 	if existing, ok := m.migs.Get(migKey(igm.Project, igm.Zone, igm.Name)); ok && existing.CreatedAt != "" {
 		igm.CreatedAt = existing.CreatedAt
 	}
@@ -276,9 +285,6 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 	}
 
 	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
-
-	// A delete may have freed the name between the two steps.
-	m.keepInstanceGroup(igm.Project, igm.Zone, igm.Name)
 
 	return nil
 }
@@ -341,10 +347,13 @@ func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager)
 func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
 	project = m.orDefault(project)
 
+	m.groupNames.Lock()
+	defer m.groupNames.Unlock()
+
 	// Only the caller that removed the MIG frees its name: a create for the same
 	// name may hold the claim now.
 	if m.migs.Delete(migKey(project, zone, name)) {
-		m.freeInstanceGroup(project, zone, name)
+		m.setInstanceGroup(project, zone, name, false)
 	}
 
 	return nil
@@ -360,6 +369,9 @@ func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(_ context.Context, project, l
 	key := migKey(project, location, name)
 	missing := cerrors.Newf(cerrors.NotFound, "The resource 'instanceGroupManagers/%s' was not found", name)
 
+	m.groupNames.Lock()
+	defer m.groupNames.Unlock()
+
 	if !m.migs.Has(key) {
 		return missing
 	}
@@ -372,11 +384,8 @@ func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(_ context.Context, project, l
 		}
 	}
 
-	if !m.migs.Delete(key) {
-		return missing
-	}
-
-	m.freeInstanceGroup(project, location, name)
+	m.migs.Delete(key)
+	m.setInstanceGroup(project, location, name, false)
 
 	return nil
 }

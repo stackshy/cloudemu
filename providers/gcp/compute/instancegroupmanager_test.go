@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"testing"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -155,12 +156,13 @@ func TestInstanceGroupManagerSharesGroupNames(t *testing.T) {
 
 // claimHook runs afterClaim once a managed group has claimed its name, between
 // the claim and the store of its manager, afterRegister between the two steps of
-// an upsert, and beforeFree once before a name is freed.
+// an upsert, and beforeFree and afterFree once around the free of a name.
 type claimHook struct {
 	*loadbalancer.Mock
 	afterClaim    func()
 	afterRegister func()
 	beforeFree    func()
+	afterFree     func()
 }
 
 func (h *claimHook) RegisterGCPManagedInstanceGroup(project, scope, name string) error {
@@ -180,24 +182,68 @@ func (h *claimHook) SetGCPManagedInstanceGroup(project, scope, name string, exis
 	}
 
 	h.Mock.SetGCPManagedInstanceGroup(project, scope, name, exists)
+
+	if run := h.afterFree; !exists && run != nil {
+		h.afterFree = nil
+		run()
+	}
 }
 
-// A delete that runs during an upsert must not leave a MIG without its name.
+// racing starts call while another call is half done. It gives a call that
+// nothing holds back the time to finish inside that window. done must have room
+// for the result.
+func racing(done chan error, call func() error) {
+	go func() { done <- call() }()
+
+	select {
+	case err := <-done:
+		done <- err
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A MIG is stored exactly while its name is registered, whatever runs during an
+// upsert or a delete.
 func TestInstanceGroupManagerUpsertAndDeleteKeepTheName(t *testing.T) {
 	const zone = "us-central1-a"
 
 	ctx := context.Background()
 	pool := driver.GCPInstanceGroupManager{Name: "pool", Zone: zone, TargetSize: 1}
 
-	for name, run := range map[string]func(*testing.T, *Mock, *claimHook){
-		"delete between register and store": func(t *testing.T, m *Mock, hook *claimHook) {
-			hook.afterRegister = func() { require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool")) }
+	for name, tc := range map[string]struct {
+		run    func(*testing.T, *Mock, *claimHook, chan error)
+		stored bool
+	}{
+		"delete during an upsert": {run: func(t *testing.T, m *Mock, hook *claimHook, done chan error) {
+			hook.afterRegister = func() {
+				racing(done, func() error { return m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool") })
+			}
 			require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool))
-		},
-		"upsert between the removal and the free": func(t *testing.T, m *Mock, hook *claimHook) {
-			hook.beforeFree = func() { require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool)) }
+			require.NoError(t, <-done)
+		}},
+		"upsert between the removal and the free": {stored: true, run: func(t *testing.T, m *Mock, hook *claimHook, done chan error) {
+			hook.beforeFree = func() {
+				racing(done, func() error { return m.UpsertInstanceGroupManagerGCP(ctx, pool) })
+			}
 			require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool"))
-		},
+			require.NoError(t, <-done)
+		}},
+		"unmanaged group takes the freed name before the upsert": {run: func(t *testing.T, m *Mock, hook *claimHook, done chan error) {
+			hook.beforeFree = func() {
+				racing(done, func() error { return m.UpsertInstanceGroupManagerGCP(ctx, pool) })
+			}
+			hook.afterFree = func() {
+				require.NoError(t, hook.PutGCPResource(ctx, lbdriver.GCPResource{
+					Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: "pool",
+				}))
+			}
+			require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool"))
+
+			// The upsert may win the name or lose it, but never stores a MIG without it.
+			if err := <-done; err != nil {
+				assert.True(t, cerrors.IsAlreadyExists(err), "upsert: %v", err)
+			}
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newTestMock()
@@ -206,13 +252,40 @@ func TestInstanceGroupManagerUpsertAndDeleteKeepTheName(t *testing.T) {
 			m.SetInstanceGroups(hook)
 			require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool))
 
-			run(t, m, hook)
+			tc.run(t, m, hook, make(chan error, 1))
 
 			_, err := m.GetInstanceGroupManagerGCP(ctx, "", zone, "pool")
-			require.NoError(t, err)
+			assert.Equal(t, tc.stored, err == nil, "manager: %v", err)
+			assert.Equal(t, err == nil, lb.HasGCPManagedInstanceGroup(m.orDefault(""), zone, "pool"), "registered name")
 			require.NoError(t, m.ValidateRestored(ctx))
 		})
 	}
+}
+
+// A create whose name an unmanaged group took since its claim stores no MIG.
+func TestInstanceGroupManagerCreateThatLostItsName(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	hook := &claimHook{Mock: lb}
+	m.SetInstanceGroups(hook)
+
+	web := driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1}
+	hook.afterClaim = func() {
+		require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, web))
+		require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web"))
+		require.NoError(t, lb.PutGCPResource(ctx, lbdriver.GCPResource{
+			Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: "web",
+		}))
+	}
+
+	err := m.CreateInstanceGroupManagerGCP(ctx, web)
+	assert.True(t, cerrors.IsAlreadyExists(err), "create: %v", err)
+
+	_, err = m.GetInstanceGroupManagerGCP(ctx, "", zone, "web")
+	assert.True(t, cerrors.IsNotFound(err), "manager: %v", err)
 }
 
 func TestInstanceGroupManagerUpsertRefusesRetiringGroup(t *testing.T) {

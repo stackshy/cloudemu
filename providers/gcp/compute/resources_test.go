@@ -1,6 +1,8 @@
 package compute
 
 import (
+	"context"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -226,4 +228,40 @@ func TestLocationAndDefaultRules(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, driver.GCPImageSourceTypeRaw, public.SourceType)
 	assert.Equal(t, "X86_64", public.Architecture)
+}
+
+// An incremental label write counts the labels already stored, and a refused one
+// changes nothing.
+func TestLabelWritesCountStoredLabels(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	full := map[string]string{}
+	for i := range driver.GCPMaxLabels {
+		full[fmt.Sprintf("k%d", i)] = "v"
+	}
+
+	img, err := m.CreateImage(ctx, driver.ImageConfig{Name: "img", Tags: full})
+	require.NoError(t, err)
+
+	extra := map[string]string{"extra": "v"}
+
+	for name, write := range map[string]func() error{
+		"patch":     func() error { return m.PatchImageGCP(ctx, img.ID, &driver.GCPImagePatch{Labels: extra}) },
+		"setLabels": func() error { return m.SetImageLabelsGCP(ctx, img.ID, extra, nil) },
+	} {
+		assert.True(t, cerrors.IsInvalidArgument(write()), name)
+	}
+
+	images, err := m.DescribeImages(ctx, []string{img.ID})
+	require.NoError(t, err)
+	require.Len(t, images, 1)
+	assert.NotContains(t, images[0].Tags, "extra")
+
+	// Replacing a label at the limit is no new label.
+	require.NoError(t, m.SetImageLabelsGCP(ctx, img.ID, extra, []string{"k0"}))
+
+	vms, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img", InstanceType: "e2-medium", Tags: full}, 1)
+	require.NoError(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(m.SetInstanceLabelsGCP(ctx, vms[0].ID, extra, nil)), "instance")
 }

@@ -171,6 +171,11 @@ type Mock struct {
 	// reference templates, so a template in use is never deleted and a MIG
 	// never names a deleted template. It is taken before the store locks.
 	templateUse sync.Mutex
+
+	// groupNames keeps a MIG stored exactly while its instance group name is
+	// registered: every change of either holds it. It is taken before
+	// templateUse.
+	groupNames sync.Mutex
 	// deviceNames serializes the attaches that take a default device name, so two
 	// disks never get the same one. It is taken before the store locks.
 	deviceNames   sync.Mutex
@@ -825,19 +830,20 @@ func (m *Mock) MutateInstanceGCP(ctx context.Context, instanceID string, set map
 		return err
 	}
 
-	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
-		inst.Tags = mergeTags(inst.Tags, set, remove)
+	return m.editInstance(instanceID, func(inst *instanceData) error {
+		tags := mergeTags(inst.Tags, set, remove)
+		if err := checkMergedLabels(fieldLabels, set, tags); err != nil {
+			return err
+		}
+
+		inst.Tags = tags
 
 		if machineType != "" {
 			inst.InstanceType = machineType
 		}
 
-		return inst
-	}) {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) DescribeInstances(
@@ -949,12 +955,17 @@ func (m *Mock) ModifyInstance(ctx context.Context, instanceID string, input driv
 			return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 		}
 
+		tags := mergeTags(inst.Tags, input.Tags, nil)
+		if err := checkMergedLabels(fieldLabels, input.Tags, tags); err != nil {
+			return err
+		}
+
 		if input.InstanceType != "" {
 			inst.InstanceType = input.InstanceType
 		}
 
 		if len(input.Tags) > 0 {
-			inst.Tags = mergeTags(inst.Tags, input.Tags, nil)
+			inst.Tags = tags
 		}
 
 		return nil
@@ -1296,17 +1307,25 @@ func setStoreLabels[T any](
 	store *memstore.Store[*T], id string, tagsPtr func(*T) *map[string]string,
 	set map[string]string, remove []string, kind string,
 ) error {
-	if !store.Update(id, func(old *T) *T {
-		clone := *old
+	found, err := store.Mutate(id, func(p **T) error {
+		clone := **p
 		tp := tagsPtr(&clone)
-		*tp = mergeTags(*tp, set, remove)
+		tags := mergeTags(*tp, set, remove)
 
-		return &clone
-	}) {
+		if err := checkMergedLabels(fieldLabels, set, tags); err != nil {
+			return err
+		}
+
+		*tp = tags
+		*p = &clone
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, id)
 	}
 
-	return nil
+	return err
 }
 
 // mergeTags returns a NEW map: a copy of src with set entries written and remove

@@ -35,12 +35,37 @@ var (
 // checkTagLabels checks the labels among the tags of the portable API. Internal
 // tags and the "Name" tag, which names a resource there, are no labels.
 func checkTagLabels(field string, tags map[string]string) error {
+	return checkLabels(field, userLabels(tags))
+}
+
+// userLabels returns the labels among tags.
+func userLabels(tags map[string]string) map[string]string {
 	labels := maps.Clone(tags)
 	maps.DeleteFunc(labels, func(k, _ string) bool {
 		return k == portableNameTag || strings.HasPrefix(k, internalTagPrefix)
 	})
 
-	return checkLabels(field, labels)
+	return labels
+}
+
+// checkMergedLabels rejects a write of set that would leave a resource with more
+// labels than it can have. tags are its tags after the write. A write that sets
+// no label passes.
+func checkMergedLabels(field string, set, tags map[string]string) error {
+	if len(userLabels(set)) == 0 {
+		return nil
+	}
+
+	return checkLabelCount(field, len(userLabels(tags)))
+}
+
+func checkLabelCount(field string, n int) error {
+	if n <= driver.GCPMaxLabels {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field '%s': %d labels. A resource can have at most %d labels", field, n, driver.GCPMaxLabels)
 }
 
 // checkLabels checks a label map of a request: the number and the format of
@@ -48,9 +73,8 @@ func checkTagLabels(field string, tags map[string]string) error {
 func checkLabels(field string, labels map[string]string) error {
 	keys := slices.Sorted(maps.Keys(labels))
 
-	if len(keys) > driver.GCPMaxLabels {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field '%s': %d labels. A resource can have at most %d labels", field, len(keys), driver.GCPMaxLabels)
+	if err := checkLabelCount(field, len(keys)); err != nil {
+		return err
 	}
 
 	for _, k := range keys {
