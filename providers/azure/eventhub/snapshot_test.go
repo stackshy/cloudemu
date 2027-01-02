@@ -93,3 +93,89 @@ func TestRestoreWithoutChildMaps(t *testing.T) {
 		t.Error("restore of broken state succeeded, want an error")
 	}
 }
+
+// Old snapshots used the original spelling for child map keys. Restoring one
+// must keep its resource names and allow every child to be addressed by case.
+func TestRestoreLegacyNameCasing(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	seg := snapshot.Segment{State: json.RawMessage(`{"orders-ns":{
+		"namespace":{"subscription":"sub","resourceGroup":"rg","name":"orders-ns","sku":{"name":"Standard","tier":"Standard"}},
+		"hubs":{"MixedHub":{"hub":{"name":"MixedHub"},
+			"consumerGroups":{"$Default":{"name":"$Default"},"MixedGroup":{"name":"MixedGroup","userMetadata":"old"}},
+			"rules":{"MixedRule":{"rule":{"name":"MixedRule","rights":["Send"]},"primaryKey":"sample-primary"}}}},
+		"rules":{"RootManageSharedAccessKey":{"rule":{"name":"RootManageSharedAccessKey","rights":["Manage"]}}}}}`)}
+	requireNoError(t, m.Restore(ctx, seg))
+
+	h, err := m.GetEventHub(ctx, nsRef, "MIXEDHUB")
+	requireNoError(t, err)
+	assertEqual(t, "restored hub", h.Name, "MixedHub")
+
+	hubRef := driver.HubRef{Namespace: nsRef, Name: "mixedhub"}
+	group, err := m.GetConsumerGroup(ctx, hubRef, "MIXEDGROUP")
+	requireNoError(t, err)
+	assertEqual(t, "restored metadata", group.UserMetadata, "old")
+
+	root, err := m.GetAuthorizationRule(ctx, driver.RuleOwner{Namespace: nsRef}, "rootmanagesharedaccesskey")
+	requireNoError(t, err)
+	assertEqual(t, "restored root rule", root.Name, rootRuleName)
+
+	owner := driver.RuleOwner{Namespace: nsRef, Hub: "MIXEDHUB"}
+	rule, err := m.GetAuthorizationRule(ctx, owner, "mixedrule")
+	requireNoError(t, err)
+	assertEqual(t, "restored rule spelling", rule.Name, "MixedRule")
+	keys, err := m.ListKeys(ctx, owner, "mixedrule")
+	requireNoError(t, err)
+	assertEqual(t, "restored key", keys.PrimaryKey, "sample-primary")
+
+	updated, err := m.CreateOrUpdateConsumerGroup(ctx, hubRef, "mixedgroup", "new")
+	requireNoError(t, err)
+	assertEqual(t, "updated group spelling", updated.Name, "MixedGroup")
+
+	hubs, err := m.ListEventHubs(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "no extra hubs", len(hubs), 1)
+	groups, err := m.ListConsumerGroups(ctx, hubRef)
+	requireNoError(t, err)
+	assertEqual(t, "no extra groups", len(groups), 2)
+
+	roundTrip, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+	dst, _ := newMock()
+	requireNoError(t, dst.Restore(ctx, roundTrip))
+
+	group, err = dst.GetConsumerGroup(ctx, hubRef, "MIXEDGROUP")
+	requireNoError(t, err)
+	assertEqual(t, "round trip group", group, updated)
+
+	existed, err := dst.DeleteAuthorizationRule(ctx, owner, "MIXEDRULE")
+	requireNoError(t, err)
+	assertEqual(t, "deleted restored rule", existed, true)
+}
+
+// Earlier versions could save two resources with names differing only in case.
+// Reject ambiguous legacy state instead of silently discarding a resource.
+func TestRestoreRejectsCaseCollisions(t *testing.T) {
+	ctx := context.Background()
+
+	for _, children := range []string{
+		`"hubs":{"Hub":{"hub":{"name":"Hub"}},"hub":{"hub":{"name":"hub"}}}`,
+		`"rules":{"Rule":{"rule":{"name":"Rule"}},"rule":{"rule":{"name":"rule"}}}`,
+		`"hubs":{"hub":{"hub":{"name":"hub"},"consumerGroups":{"Group":{"name":"Group"},"group":{"name":"group"}}}}`,
+		`"hubs":{"hub":{"hub":{"name":"hub"},"rules":{"Rule":{"rule":{"name":"Rule"}},"rule":{"rule":{"name":"rule"}}}}}`,
+	} {
+		m, _ := newHub(t)
+
+		before, err := snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
+		err = m.Restore(ctx, snapshot.Segment{State: json.RawMessage(`{"orders-ns":{` + children + `}}`)})
+		if err == nil {
+			t.Errorf("restore succeeded with a case collision: %s", children)
+			continue
+		}
+
+		after, err := snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
+		assertEqual(t, "state after rejected restore", after.State, before.State)
+	}
+}

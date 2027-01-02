@@ -520,3 +520,140 @@ func TestConcurrentCreates(t *testing.T) {
 	assertEqual(t, "creates that report a new namespace", created, 1)
 	assertEqual(t, "event hubs", len(hubs), n)
 }
+
+// Event Hub ARM names compare without case, but their original spelling is
+// kept in the stored resources, including when a PUT updates an existing one.
+func TestEventHubNameCasing(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newHub(t)
+
+	created, err := m.CreateOrUpdateEventHub(ctx, nsRef, "MixedHub", driver.HubInput{})
+	requireNoError(t, err)
+	clk.Advance(time.Second)
+
+	got, err := m.GetEventHub(ctx, nsRef, "MIXEDHUB")
+	requireNoError(t, err)
+	assertEqual(t, "alternate-case GET", got, created)
+
+	updated, err := m.CreateOrUpdateEventHub(ctx, nsRef, "mixedhub", driver.HubInput{PartitionCount: ptr[int64](2)})
+	requireNoError(t, err)
+	assertEqual(t, "original spelling", updated.Name, "MixedHub")
+	assertEqual(t, "created time", updated.CreatedAt, created.CreatedAt)
+	assertEqual(t, "updated partitions", updated.PartitionCount, int64(2))
+
+	list, err := m.ListEventHubs(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "number of hubs", len(list), 2)
+
+	existed, err := m.DeleteEventHub(ctx, nsRef, "mIxEdHuB")
+	requireNoError(t, err)
+	assertEqual(t, "deleted", existed, true)
+
+	_, err = m.GetEventHub(ctx, nsRef, "MixedHub")
+	assertCode(t, "deleted original", err, cerrors.NotFound)
+}
+
+func TestConsumerGroupNameCasing(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newHub(t)
+	alias := driver.HubRef{Namespace: nsRef, Name: "ORDERS"}
+
+	created, err := m.CreateOrUpdateConsumerGroup(ctx, alias, "MixedGroup", "first")
+	requireNoError(t, err)
+	clk.Advance(time.Second)
+
+	got, err := m.GetConsumerGroup(ctx, hub, "MIXEDGROUP")
+	requireNoError(t, err)
+	assertEqual(t, "alternate-case GET", got, created)
+
+	updated, err := m.CreateOrUpdateConsumerGroup(ctx, alias, "mixedgroup", "second")
+	requireNoError(t, err)
+	assertEqual(t, "original spelling", updated.Name, "MixedGroup")
+	assertEqual(t, "created time", updated.CreatedAt, created.CreatedAt)
+	assertEqual(t, "updated metadata", updated.UserMetadata, "second")
+
+	builtin, err := m.GetConsumerGroup(ctx, alias, "$default")
+	requireNoError(t, err)
+	assertEqual(t, "default group spelling", builtin.Name, "$Default")
+
+	_, err = m.CreateOrUpdateConsumerGroup(ctx, alias, "$DEFAULT", "metadata")
+	requireNoError(t, err)
+
+	groups, err := m.ListConsumerGroups(ctx, alias)
+	requireNoError(t, err)
+	assertEqual(t, "no duplicate groups", len(groups), 2)
+
+	_, err = m.DeleteConsumerGroup(ctx, alias, "$DEFAULT")
+	assertCode(t, "delete default with different case", err, cerrors.InvalidArgument)
+
+	existed, err := m.DeleteConsumerGroup(ctx, alias, "mIxEdGrOuP")
+	requireNoError(t, err)
+	assertEqual(t, "deleted", existed, true)
+
+	_, err = m.GetConsumerGroup(ctx, hub, "MixedGroup")
+	assertCode(t, "deleted original", err, cerrors.NotFound)
+}
+
+func TestAuthorizationRuleNameCasing(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newHub(t)
+	nsOwner := driver.RuleOwner{Namespace: nsRef}
+
+	root, err := m.GetAuthorizationRule(ctx, nsOwner, "rootmanagesharedaccesskey")
+	requireNoError(t, err)
+	assertEqual(t, "root rule spelling", root.Name, rootRuleName)
+
+	for _, tc := range []struct {
+		name, alternateHub, canonicalHub string
+	}{
+		{"namespace", "", ""},
+		{"hub", "ORDERS", "orders"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			owner := driver.RuleOwner{Namespace: nsRef, Hub: tc.canonicalHub}
+			alias := driver.RuleOwner{Namespace: nsRef, Hub: tc.alternateHub}
+
+			created, err := m.CreateOrUpdateAuthorizationRule(ctx, owner, "MixedRule", []string{"Listen"})
+			requireNoError(t, err)
+			keys, err := m.ListKeys(ctx, owner, "MixedRule")
+			requireNoError(t, err)
+
+			got, err := m.GetAuthorizationRule(ctx, alias, "MIXEDRULE")
+			requireNoError(t, err)
+			assertEqual(t, "alternate-case GET", got, created)
+
+			updated, err := m.CreateOrUpdateAuthorizationRule(ctx, alias, "mixedrule", []string{"Send"})
+			requireNoError(t, err)
+			assertEqual(t, "original spelling", updated.Name, "MixedRule")
+			assertEqual(t, "updated rights", updated.Rights, []string{"Send"})
+
+			aliasKeys, err := m.ListKeys(ctx, alias, "MIXEDRULE")
+			requireNoError(t, err)
+			if !reflect.DeepEqual(aliasKeys, keys) {
+				t.Fatal("keys or connection strings changed after an alternate-case PUT")
+			}
+
+			regen, err := m.RegenerateKeys(ctx, alias, "mixedrule", "SecondaryKey", "")
+			requireNoError(t, err)
+			if regen.PrimaryKey != keys.PrimaryKey || regen.SecondaryKey == keys.SecondaryKey {
+				t.Fatal("regeneration did not update only the requested key")
+			}
+			assertEqual(t, "canonical key name", regen.KeyName, "MixedRule")
+
+			list, err := m.ListAuthorizationRules(ctx, alias)
+			requireNoError(t, err)
+			want := 1
+			if tc.canonicalHub == "" {
+				want++
+			}
+			assertEqual(t, "no duplicate rules", len(list), want)
+
+			existed, err := m.DeleteAuthorizationRule(ctx, alias, "mIxEdRuLe")
+			requireNoError(t, err)
+			assertEqual(t, "deleted", existed, true)
+
+			_, err = m.GetAuthorizationRule(ctx, owner, "MixedRule")
+			assertCode(t, "deleted original", err, cerrors.NotFound)
+		})
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -78,16 +79,16 @@ func (m *Mock) CreateOrUpdateEventHub(
 			return err
 		}
 
-		hub, ok := ns.Hubs[name]
+		hub, ok := ns.Hubs[entityKey(name)]
 		if !ok {
 			hub = &hubData{
 				Hub: driver.Hub{Name: name, Status: statusActive, CreatedAt: now},
 				ConsumerGroups: map[string]driver.ConsumerGroup{
-					defaultConsumerGroup: {Name: defaultConsumerGroup, CreatedAt: now, UpdatedAt: now},
+					entityKey(defaultConsumerGroup): {Name: defaultConsumerGroup, CreatedAt: now, UpdatedAt: now},
 				},
 				Rules: map[string]ruleData{},
 			}
-			ns.Hubs[name] = hub
+			ns.Hubs[entityKey(name)] = hub
 		}
 
 		hub.Hub.PartitionCount = valueOr(in.PartitionCount, defaultPartitionCount)
@@ -112,7 +113,7 @@ func (m *Mock) GetEventHub(_ context.Context, ref driver.NamespaceRef, name stri
 		return nil, err
 	}
 
-	hub, ok := ns.Hubs[name]
+	hub, ok := ns.Hubs[entityKey(name)]
 	if !ok {
 		return nil, hubNotFound(name)
 	}
@@ -130,8 +131,8 @@ func (m *Mock) DeleteEventHub(ctx context.Context, ref driver.NamespaceRef, name
 	existed := false
 
 	err = m.mutateNamespace(ref, func(ns *namespaceData) error {
-		_, existed = ns.Hubs[name]
-		delete(ns.Hubs, name)
+		_, existed = ns.Hubs[entityKey(name)]
+		delete(ns.Hubs, entityKey(name))
 
 		return nil
 	})
@@ -162,7 +163,7 @@ func (m *Mock) hub(ref driver.HubRef) (*hubData, error) {
 		return nil, hubNotFound(ref.Name)
 	}
 
-	hub, ok := ns.Hubs[ref.Name]
+	hub, ok := ns.Hubs[entityKey(ref.Name)]
 	if !ok {
 		return nil, hubNotFound(ref.Name)
 	}
@@ -175,7 +176,7 @@ func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData) error) error {
 	found := false
 
 	err := m.mutateNamespace(ref.Namespace, func(ns *namespaceData) error {
-		hub, ok := ns.Hubs[ref.Name]
+		hub, ok := ns.Hubs[entityKey(ref.Name)]
 		if !ok {
 			return nil
 		}
@@ -289,43 +290,79 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	return snapshot.Encoded(json.RawMessage(data))
 }
 
-// Restore loads the saved namespaces under their names.
+// entityKey identifies a child resource independently of its display name.
+func entityKey(name string) string { return strings.ToLower(name) }
+
+// Restore loads saved namespaces, migrating legacy child map keys before
+// applying the state. The stored resource names and keys are not changed.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	if len(seg.State) == 0 {
 		return nil
 	}
 
-	if err := m.namespaces.LoadSnapshot(seg.State); err != nil {
+	var items map[string]*namespaceData
+	if err := seg.Decode(&items); err != nil {
 		return fmt.Errorf("eventhub: restore namespaces: %w", err)
 	}
 
-	for _, key := range m.namespaces.Keys() {
-		m.namespaces.Update(key, withChildMaps)
+	for key, ns := range items {
+		if err := normalizeChildMaps(ns); err != nil {
+			return fmt.Errorf("eventhub: restore namespace %s: %w", key, err)
+		}
+	}
+
+	for key, ns := range items {
+		m.namespaces.Set(key, ns)
 	}
 
 	return nil
 }
 
-// withChildMaps allocates the child maps a snapshot leaves out, so a restored
-// namespace takes new children.
-func withChildMaps(d *namespaceData) *namespaceData {
-	if d.Hubs == nil {
-		d.Hubs = map[string]*hubData{}
+// normalizeChildMaps also allocates maps omitted by older snapshots.
+func normalizeChildMaps(ns *namespaceData) error {
+	if ns == nil {
+		return cerrors.New(cerrors.InvalidArgument, "missing namespace data")
 	}
 
-	if d.Rules == nil {
-		d.Rules = map[string]ruleData{}
+	var err error
+	if ns.Hubs, err = normalizeNameKeys(ns.Hubs); err != nil {
+		return err
 	}
 
-	for _, hub := range d.Hubs {
-		if hub.ConsumerGroups == nil {
-			hub.ConsumerGroups = map[string]driver.ConsumerGroup{}
+	if ns.Rules, err = normalizeNameKeys(ns.Rules); err != nil {
+		return err
+	}
+
+	for _, hub := range ns.Hubs {
+		if hub == nil {
+			return cerrors.New(cerrors.InvalidArgument, "missing event hub data")
 		}
 
-		if hub.Rules == nil {
-			hub.Rules = map[string]ruleData{}
+		if hub.ConsumerGroups, err = normalizeNameKeys(hub.ConsumerGroups); err != nil {
+			return err
+		}
+
+		if hub.Rules, err = normalizeNameKeys(hub.Rules); err != nil {
+			return err
 		}
 	}
 
-	return d
+	return nil
+}
+
+// normalizeNameKeys rejects ambiguous old snapshots rather than dropping one
+// of two resources that differ only in spelling.
+func normalizeNameKeys[T any](items map[string]T) (map[string]T, error) {
+	out := make(map[string]T, len(items))
+
+	for name, item := range items {
+		key := entityKey(name)
+		if _, ok := out[key]; ok {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "conflicting case-insensitive resource name: %s", name)
+		}
+
+		out[key] = item
+	}
+
+	return out, nil
 }

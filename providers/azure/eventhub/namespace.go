@@ -95,7 +95,7 @@ func newNamespace(ref driver.NamespaceRef, now time.Time) *namespaceData {
 			CreatedAt:          now,
 		},
 		Hubs:  map[string]*hubData{},
-		Rules: map[string]ruleData{rootRuleName: newRule(rootRuleName, []string{"Listen", "Send", "Manage"})},
+		Rules: map[string]ruleData{entityKey(rootRuleName): newRule(rootRuleName, []string{"Listen", "Send", "Manage"})},
 	}
 }
 
