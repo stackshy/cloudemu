@@ -19,6 +19,9 @@ const (
 	pathResources        = "/providers/Microsoft.ResourceGraph/resources"
 	pathResourcesHistory = "/providers/Microsoft.ResourceGraph/resourcesHistory"
 	pathOperations       = "/providers/Microsoft.ResourceGraph/operations"
+
+	// resultFormatTable asks for the table result shape (columns and rows).
+	resultFormatTable = "table"
 )
 
 // Handler serves Azure Resource Graph ARM-JSON requests.
@@ -74,13 +77,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type queryRequest struct {
-	Subscriptions []string `json:"subscriptions"`
-	Query         string   `json:"query"`
-	Options       struct {
-		Top       int    `json:"$top"`
-		Skip      int    `json:"$skip"`
-		SkipToken string `json:"$skipToken"`
-	} `json:"options"`
+	Subscriptions []string       `json:"subscriptions"`
+	Query         string         `json:"query"`
+	Facets        []facetRequest `json:"facets"`
+	Options       queryOptions   `json:"options"`
+}
+
+type queryOptions struct {
+	Top          int    `json:"$top"`
+	Skip         int    `json:"$skip"`
+	SkipToken    string `json:"$skipToken"`
+	ResultFormat string `json:"resultFormat"`
 }
 
 func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
@@ -134,21 +141,33 @@ func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 	// exist beyond the current page.
 	matched := query.run(rows)
 	skip := effectiveSkip(req.Options.Skip, req.Options.SkipToken)
-	data := pageResults(matched, req.Options.Top, skip)
+	page := pageResults(matched, req.Options.Top, skip)
 
-	if data == nil {
-		data = []row{}
+	if page == nil {
+		page = []row{}
+	}
+
+	// Facets are counted over the whole matched set, not the page.
+	facets, err := computeFacets(matched, req.Facets)
+	if err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, err.Error()))
+		return
+	}
+
+	var data any = page
+	if req.Options.ResultFormat == resultFormatTable {
+		data = tableResult(page, query.cols)
 	}
 
 	resp := map[string]any{
 		"totalRecords":    len(matched),
-		"count":           len(data),
+		kwCount:           len(page),
 		"data":            data,
-		"facets":          []any{},
+		"facets":          facets,
 		"resultTruncated": "false",
 	}
 
-	if next := skip + len(data); next < len(matched) {
+	if next := skip + len(page); next < len(matched) {
 		resp["$skipToken"] = encodeSkipToken(next)
 	}
 
