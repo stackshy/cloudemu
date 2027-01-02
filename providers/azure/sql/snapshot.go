@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Versioned = (*Mock)(nil)
@@ -118,6 +119,22 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("sql: restore store: %w", err)
 		}
+	}
+
+	// Older snapshots predate the separate service objective field.
+	databases := m.databases.SortedValues()
+	for i := range databases {
+		db := &databases[i]
+		if db.ServiceObjectiveName != "" {
+			continue
+		}
+
+		cfg := rdsdriver.DatabaseConfig{SKUName: db.SKUName, SKUTier: db.SKUTier, SKUCapacity: db.SKUCapacity}
+		deriveDatabaseSKU(&cfg)
+		db.ServiceObjectiveName = cfg.ServiceObjectiveName
+		db.SKUTier = cfg.SKUTier
+		db.SKUCapacity = cfg.SKUCapacity
+		m.databases.Set(dbKey(db.Server, db.Name), *db)
 	}
 
 	return nil

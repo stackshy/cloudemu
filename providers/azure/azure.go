@@ -647,6 +647,8 @@ type sqlDiscovery struct {
 func (d sqlDiscovery) DiscoverDatabases(
 	ctx context.Context,
 ) ([]resourcediscovery.DiscoveredDatabase, error) {
+	const tierKey = "tier"
+
 	clusters, err := d.sql.DescribeClusters(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -676,8 +678,9 @@ func (d sqlDiscovery) DiscoverDatabases(
 					SKU:     db.SKUName,
 					SKUTier: db.SKUTier,
 					Properties: nonEmptyProps(map[string]any{
-						"zoneRedundant": db.ZoneRedundant,
-						"currentSku":    map[string]any{"name": db.SKUName, "tier": db.SKUTier},
+						"zoneRedundant":               db.ZoneRedundant,
+						"currentServiceObjectiveName": db.ServiceObjectiveName,
+						"currentSku":                  map[string]any{"name": db.SKUName, tierKey: db.SKUTier, "capacity": db.SKUCapacity},
 					}),
 				},
 			})
@@ -712,7 +715,7 @@ func (d sqlDiscovery) DiscoverDatabases(
 				Properties: nonEmptyProps(map[string]any{
 					"vCores":             mis[i].VCores,
 					"storageSizeInGB":    mis[i].StorageGB,
-					"tier":               mis[i].SKUTier,
+					tierKey:              mis[i].SKUTier,
 					"licenseType":        mis[i].LicenseType,
 					"storageAccountType": mis[i].StorageAccountType,
 				}),

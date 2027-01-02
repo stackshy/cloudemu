@@ -55,3 +55,25 @@ func TestSnapshotRoundTripSQL(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, rdsdriver.TDEStateEnabled, tde.State)
 }
+
+func TestRestoreLegacyDatabaseObjective(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+	mustServer(t, src, "srv1")
+	src.databases.Set(dbKey("srv1", "app"), rdsdriver.Database{
+		Server: "srv1", Name: "app", SKUName: "GP_Gen5", SKUCapacity: 4,
+	})
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	db, err := dst.GetDatabase(ctx, "srv1", "app")
+	requireNoError(t, err)
+	assertEqual(t, "GP_Gen5_4", db.ServiceObjectiveName)
+	rows, err := dst.ListDatabases(ctx, "srv1")
+	requireNoError(t, err)
+	assertEqual(t, 1, len(rows))
+	assertEqual(t, "GP_Gen5_4", rows[0].ServiceObjectiveName)
+}
