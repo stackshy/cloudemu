@@ -23,6 +23,12 @@ type GCPCatalog interface {
 	PublicImageFromFamilyGCP(ctx context.Context, project, family string) (*GCPPublicImage, error)
 }
 
+// GCPZonalMachineTypes extends GCPCatalog with a zone-aware lookup.
+type GCPZonalMachineTypes interface {
+	// GetZonalMachineTypeGCP checks the zone before looking up the machine type.
+	GetZonalMachineTypeGCP(ctx context.Context, zone, name string) (*GCPMachineType, error)
+}
+
 // GCPAutoscaler is an autoscaler of a managed instance group.
 type GCPAutoscaler struct {
 	Name string

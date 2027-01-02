@@ -7664,6 +7664,16 @@
         ]
       },
       {
+        "name": "GCPAccessConfigDeletion",
+        "doc": "GCPAccessConfigDeletion extends GCPInstanceSettings with deletion by interface.",
+        "operations": [
+          {
+            "name": "DeleteInterfaceAccessConfigGCP",
+            "doc": "DeleteInterfaceAccessConfigGCP removes the config and returns the instance ID for the operation."
+          }
+        ]
+      },
+      {
         "name": "GCPCatalog",
         "doc": "GCPCatalog is what Google Cloud offers, which no caller can change. A name it",
         "operations": [
@@ -7974,6 +7984,16 @@
           {
             "name": "NormalizeSchedulingGCP",
             "doc": "NormalizeSchedulingGCP checks a scheduling block and fills its defaults;"
+          }
+        ]
+      },
+      {
+        "name": "GCPZonalMachineTypes",
+        "doc": "GCPZonalMachineTypes extends GCPCatalog with a zone-aware lookup.",
+        "operations": [
+          {
+            "name": "GetZonalMachineTypeGCP",
+            "doc": "GetZonalMachineTypeGCP checks the zone before looking up the machine type."
           }
         ]
       },

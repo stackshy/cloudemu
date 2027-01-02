@@ -176,6 +176,32 @@ func TestNormalizeSchedulingGCP(t *testing.T) {
 	}
 }
 
+func TestDeleteInterfaceAccessConfigGCP(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	id := newVM(t, m, &driver.GCPNewInstance{
+		Name: "vm", AccessConfigs: []driver.GCPAccessConfig{{Name: "external"}},
+	})
+
+	_, err := m.DeleteInterfaceAccessConfigGCP(ctx, testZone, "vm", "nic99", "external")
+	require.True(t, cerrors.IsInvalidArgument(err))
+	require.ErrorContains(t, err, "nic99")
+
+	inst, err := m.FindInstanceGCP(ctx, "vm", testZone)
+	require.NoError(t, err)
+	configs := driver.GCPAccessConfigsOf(inst.Tags)
+	require.Len(t, configs, 1)
+	assert.Equal(t, "external", configs[0].Name)
+
+	gotID, err := m.DeleteInterfaceAccessConfigGCP(ctx, testZone, "vm", "nic0", "external")
+	require.NoError(t, err)
+	assert.Equal(t, id, gotID)
+
+	inst, err = m.FindInstanceGCP(ctx, "vm", testZone)
+	require.NoError(t, err)
+	assert.Empty(t, driver.GCPAccessConfigsOf(inst.Tags))
+}
+
 func TestInstanceSettingsGCP(t *testing.T) {
 	m := newTestMock()
 	ctx := t.Context()

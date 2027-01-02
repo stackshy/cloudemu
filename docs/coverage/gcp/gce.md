@@ -53,6 +53,12 @@ ConsoleReader is an optional capability a Compute implementation may provide
 
 - `GetConsoleOutput`
 
+### GCPAccessConfigDeletion
+
+GCPAccessConfigDeletion extends GCPInstanceSettings with deletion by interface.
+
+- `DeleteInterfaceAccessConfigGCP`: DeleteInterfaceAccessConfigGCP removes the config and returns the instance ID for the operation.
+
 ### GCPCatalog
 
 GCPCatalog is what Google Cloud offers, which no caller can change. A name it
@@ -170,6 +176,12 @@ GCPResources finds Compute Engine resources by name and checks new ones. A
 - `NewInstanceGCP`
 - `NewSnapshotGCP`
 - `NormalizeSchedulingGCP`: NormalizeSchedulingGCP checks a scheduling block and fills its defaults;
+
+### GCPZonalMachineTypes
+
+GCPZonalMachineTypes extends GCPCatalog with a zone-aware lookup.
+
+- `GetZonalMachineTypeGCP`: GetZonalMachineTypeGCP checks the zone before looking up the machine type.
 
 ### InstanceResolver
 

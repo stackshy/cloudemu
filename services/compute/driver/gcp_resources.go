@@ -74,6 +74,12 @@ type GCPInstanceSettings interface {
 	SetDeletionProtectionGCP(ctx context.Context, instanceID string, enabled *bool) error
 }
 
+// GCPAccessConfigDeletion extends GCPInstanceSettings with deletion by interface.
+type GCPAccessConfigDeletion interface {
+	// DeleteInterfaceAccessConfigGCP removes the config and returns the instance ID for the operation.
+	DeleteInterfaceAccessConfigGCP(ctx context.Context, zone, instance, networkInterface, name string) (string, error)
+}
+
 // GCPNewDisk is a disks.insert request. Type and the sources are names, paths
 // or URLs.
 type GCPNewDisk struct {

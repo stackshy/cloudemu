@@ -44,6 +44,17 @@ func (*Mock) GetMachineTypeGCP(_ context.Context, name string) (*driver.GCPMachi
 	return &mt, nil
 }
 
+// GetZonalMachineTypeGCP implements driver.GCPZonalMachineTypes.
+//
+//cloudemu:name GetMachineTypeGCP
+func (m *Mock) GetZonalMachineTypeGCP(ctx context.Context, zone, name string) (*driver.GCPMachineType, error) {
+	if err := m.checkZone(ctx, zone); err != nil {
+		return nil, err
+	}
+
+	return m.GetMachineTypeGCP(ctx, name)
+}
+
 // ListMachineTypesGCP implements driver.GCPCatalog.
 func (m *Mock) ListMachineTypesGCP(ctx context.Context, zone string) ([]driver.GCPMachineType, error) {
 	if err := m.checkZone(ctx, zone); err != nil {

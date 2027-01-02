@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -50,17 +51,26 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if !h.checkZone(w, r, rp.ScopeName) {
-		return
-	}
-
-	spec, err := h.gce.GetMachineTypeGCP(r.Context(), rp.ResourceName)
+	spec, err := h.machineType(r.Context(), rp.ScopeName, rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(spec, rp, hostFromRequest(r)))
+}
+
+func (h *Handler) machineType(ctx context.Context, zone, name string) (*computedriver.GCPMachineType, error) {
+	if catalog, ok := h.gce.(computedriver.GCPZonalMachineTypes); ok {
+		return catalog.GetZonalMachineTypeGCP(ctx, zone, name)
+	}
+
+	// Drivers without zonal lookup expose the zone and type separately.
+	if _, err := h.gce.GetZoneGCP(ctx, zone); err != nil {
+		return nil, err
+	}
+
+	return h.gce.GetMachineTypeGCP(ctx, name)
 }
 
 //nolint:gocritic // rp is a request-scoped value

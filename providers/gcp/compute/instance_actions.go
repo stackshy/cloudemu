@@ -262,6 +262,27 @@ func (m *Mock) UpdateAccessConfigGCP(_ context.Context, instanceID string, ac *d
 	})
 }
 
+// DeleteInterfaceAccessConfigGCP implements driver.GCPAccessConfigDeletion.
+//
+//cloudemu:operation compute
+//cloudemu:name DeleteAccessConfigGCP
+func (m *Mock) DeleteInterfaceAccessConfigGCP(ctx context.Context, zone, instance, networkInterface, name string) (string, error) {
+	inst, err := m.FindInstanceGCP(ctx, instance, zone)
+	if err != nil {
+		return "", err
+	}
+
+	if err = checkInterfaceName(networkInterface); err != nil {
+		return "", err
+	}
+
+	if err = m.DeleteAccessConfigGCP(ctx, inst.ID, name); err != nil {
+		return "", err
+	}
+
+	return inst.ID, nil
+}
+
 // DeleteAccessConfigGCP takes an external IP from an instance.
 //
 //cloudemu:operation compute

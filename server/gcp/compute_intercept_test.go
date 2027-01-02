@@ -119,7 +119,10 @@ func TestComputeEngineKeepsOperationNames(t *testing.T) {
 		Disks: []*compute.AttachedDisk{{Boot: true, InitializeParams: &compute.AttachedDiskInitializeParams{
 			SourceImage: "projects/debian-cloud/global/images/family/debian-12",
 		}}},
-		NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/default"}},
+		NetworkInterfaces: []*compute.NetworkInterface{{
+			Network:       "global/networks/default",
+			AccessConfigs: []*compute.AccessConfig{{Name: "External NAT"}},
+		}},
 	}).Context(t.Context()).Do(); err != nil {
 		t.Fatal(err)
 	}
@@ -198,12 +201,33 @@ func TestComputeEngineKeepsOperationNames(t *testing.T) {
 		}
 	}
 
-	// deleteAccessConfig removes what it names, so it is only made to fail.
-	engine.Apply(chaos.ProbabilisticFailure("compute", "DeleteAccessConfigGCP", errors.New("boom"), 1, time.Hour))
+	// These checks belong to the operation. Separate driver calls would
+	// trigger the faults before the lookup or deletion reaches Compute.
+	for _, check := range []string{"GetZoneGCP", "CheckNetworkInterfaceGCP", "FindInstanceGCP"} {
+		engine.Apply(chaos.ProbabilisticFailure("compute", check, errors.New("separate lookup"), 1, time.Hour))
+	}
+
+	machine, err := svc.MachineTypes.Get(project, zone, "e2-small").Context(t.Context()).Do()
+	if err != nil || machine.Name != "e2-small" {
+		t.Fatalf("machineTypes.get returned %v, %v", machine, err)
+	}
+
+	fault := engine.Apply(chaos.ProbabilisticFailure("compute", "DeleteAccessConfigGCP", errors.New("boom"), 1, time.Hour))
 
 	if _, err := svc.Instances.DeleteAccessConfig(project, zone, "vm", "External NAT", "nic0").Context(t.Context()).Do(); err == nil {
 		t.Error("DeleteAccessConfigGCP succeeded under a certain fault")
 	} else if !strings.Contains(err.Error(), "boom") {
 		t.Errorf("deleteAccessConfig: %v, want the injected fault", err)
+	}
+
+	fault.Stop()
+
+	op, err := svc.Instances.DeleteAccessConfig(project, zone, "vm", "External NAT", "nic0").Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if op.TargetId == 0 || !strings.HasSuffix(op.TargetLink, "/zones/"+zone+"/instances/vm") {
+		t.Errorf("deleteAccessConfig target = %q (%d), want vm and its ID", op.TargetLink, op.TargetId)
 	}
 }

@@ -337,6 +337,26 @@ func (a *API) DeleteInstanceTemplateGCP(ctx context.Context, project string, reg
 		})
 }
 
+func (a *API) DeleteInterfaceAccessConfigGCP(ctx context.Context, zone string, instance string, networkInterface string, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteInterfaceAccessConfigGCP(ctx, zone, instance, networkInterface, name)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteAccessConfigGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any {
+			return map[string]any{"zone": zone, "instance": instance, "networkInterface": networkInterface, "name": name}
+		},
+		func(ctx context.Context) (string, error) {
+			return a.Mock.DeleteInterfaceAccessConfigGCP(ctx, zone, instance, networkInterface, name)
+		},
+		func(ctx context.Context, out string) (opdriver.Start, bool) {
+			return a.Mock.deleteInterfaceAccessConfigGCPOperation(ctx, zone, instance, networkInterface, name, out)
+		})
+}
+
 func (a *API) DeleteKeyPair(ctx context.Context, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -781,6 +801,21 @@ func (a *API) GetSerialPortOutputGCP(ctx context.Context, instanceID string, por
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetConsoleOutput", CanFail: true},
 		func() map[string]any { return map[string]any{"instanceID": instanceID, "port": port} },
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GetSerialPortOutputGCP(ctx, instanceID, port) })
+}
+
+func (a *API) GetZonalMachineTypeGCP(ctx context.Context, zone string, name string) (*driver.GCPMachineType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetZonalMachineTypeGCP(ctx, zone, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetMachineTypeGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"zone": zone, "name": name} },
+		func(ctx context.Context) (*driver.GCPMachineType, error) {
+			return a.Mock.GetZonalMachineTypeGCP(ctx, zone, name)
+		})
 }
 
 func (a *API) GetZoneGCP(ctx context.Context, name string) (*driver.GCPZone, error) {

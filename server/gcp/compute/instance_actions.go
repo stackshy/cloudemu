@@ -202,18 +202,29 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	query := r.URL.Query()
+	iface, name := query.Get("networkInterface"), query.Get("accessConfig")
+
+	if driver, ok := h.gce.(computedriver.GCPAccessConfigDeletion); ok {
+		_, err := driver.DeleteInterfaceAccessConfigGCP(r.Context(), rp.ScopeName, rp.ResourceName, iface, name)
+		h.finishInstanceOp(w, r, err)
+
+		return
+	}
+
+	// Drivers without interface-aware deletion expose separate checks.
 	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if err = h.gce.CheckNetworkInterfaceGCP(r.Context(), r.URL.Query().Get("networkInterface")); err != nil {
+	if err = h.gce.CheckNetworkInterfaceGCP(r.Context(), iface); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.finishInstanceOp(w, r, h.gce.DeleteAccessConfigGCP(r.Context(), inst.ID, r.URL.Query().Get("accessConfig")))
+	h.finishInstanceOp(w, r, h.gce.DeleteAccessConfigGCP(r.Context(), inst.ID, name))
 }
 
 // setDeletionProtection handles POST .../instances/{name}/

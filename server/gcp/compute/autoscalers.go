@@ -56,13 +56,3 @@ func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, 
 		SelfLink:      gcprest.SelfLink(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName, resourceAutoscalers, ""),
 	})
 }
-
-// checkZone writes the driver's error when zone is not a zone.
-func (h *Handler) checkZone(w http.ResponseWriter, r *http.Request, zone string) bool {
-	if _, err := h.gce.GetZoneGCP(r.Context(), zone); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
-}
