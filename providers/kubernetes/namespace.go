@@ -1,8 +1,11 @@
 package kubernetes
 
 import (
+	"slices"
 	"sort"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -237,7 +240,19 @@ func (s *ClusterState) patchNamespace(req *Request, name string) (*Result, error
 	return &Result{Object: patched.DeepCopy()}, nil
 }
 
+// systemNamespaces are the namespaces the NamespaceLifecycle admission
+// controller refuses to delete.
+var systemNamespaces = []string{"default", "kube-system", "kube-public"}
+
 func (s *ClusterState) deleteNamespace(req *Request, name string) (*Result, error) {
+	// As in Kubernetes, the system namespaces may not be deleted: 403
+	// Forbidden, before anything is looked up or changed.
+	if slices.Contains(systemNamespaces, name) {
+		return nil, cerrors.NewReason(cerrors.PermissionDenied,
+			string(metav1.StatusReasonForbidden),
+			"this namespace may not be deleted")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
