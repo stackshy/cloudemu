@@ -110,6 +110,9 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 
 		name := tagOr(imgs[i].Tags, armNameTag, imgs[i].Name)
 		scope := rp
+		// A subscription-wide list has no resource group in its path, so the id
+		// takes the group the resource is in.
+		scope.ResourceGroup = tagOr(imgs[i].Tags, rgTag, rp.ResourceGroup)
 		scope.ResourceName = name
 		out = append(out, toImageResponse(&imgs[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}
