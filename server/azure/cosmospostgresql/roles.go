@@ -51,12 +51,7 @@ func (h *Handler) getRole(w http.ResponseWriter, r *http.Request, rp *azurearm.R
 }
 
 func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.db.DeleteRole(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	writeDeleteResult(w, h.db.DeleteRole(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName))
 }
 
 func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

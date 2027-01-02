@@ -219,3 +219,16 @@ func armListOf[D any, W any](items []D, conv func(*D) W) armList[W] {
 func writeMethodNotAllowed(w http.ResponseWriter) {
 	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
+
+// writeDeleteResult answers a delete. ARM DELETE is idempotent: a missing
+// resource is the caller's desired end state, so a NotFound from the driver
+// still returns 204. Cleanup retries and delete-then-delete must not fail on
+// the second pass.
+func writeDeleteResult(w http.ResponseWriter, err error) {
+	if err != nil && !cerrors.IsNotFound(err) {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
