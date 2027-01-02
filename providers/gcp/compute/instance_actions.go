@@ -272,11 +272,11 @@ func (m *Mock) DeleteInterfaceAccessConfigGCP(ctx context.Context, zone, instanc
 		return "", err
 	}
 
-	if err = checkInterfaceName(networkInterface); err != nil {
+	if err := checkInterfaceName(networkInterface); err != nil {
 		return "", err
 	}
 
-	if err = m.DeleteAccessConfigGCP(ctx, inst.ID, name); err != nil {
+	if err := m.DeleteAccessConfigGCP(ctx, inst.ID, name); err != nil {
 		return "", err
 	}
 
