@@ -130,7 +130,8 @@ func (m *Mock) userRoutes(ctx context.Context, sub *subnetData) (routes []driver
 	}
 
 	for _, rt := range m.routeTables.SortedValues() {
-		if rt.Tags[armRouteTableNameTag] != ref.Name || !strings.EqualFold(rt.Tags[armRouteTableRGTag], ref.ResourceGroup) {
+		if rt.Tags[armRouteTableNameTag] != ref.Name || !strings.EqualFold(rt.Tags[armRouteTableRGTag], ref.ResourceGroup) ||
+			!m.reaches(ref.Subscription, rt.Subscription) {
 			continue
 		}
 

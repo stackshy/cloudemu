@@ -25,6 +25,16 @@ type CosmosContainerSettings struct {
 	UniqueKeys [][]string `json:"uniqueKeys,omitempty"`
 	// IndexingPolicy is kept verbatim so it reads back as written.
 	IndexingPolicy map[string]any `json:"indexingPolicy,omitempty"`
+	// ConflictResolutionPolicy, ComputedProperties, VectorEmbeddingPolicy,
+	// FullTextPolicy and GeospatialConfig are kept verbatim so they read back
+	// as sent.
+	ConflictResolutionPolicy map[string]any   `json:"conflictResolutionPolicy,omitempty"`
+	ComputedProperties       []map[string]any `json:"computedProperties,omitempty"`
+	VectorEmbeddingPolicy    map[string]any   `json:"vectorEmbeddingPolicy,omitempty"`
+	FullTextPolicy           map[string]any   `json:"fullTextPolicy,omitempty"`
+	GeospatialConfig         map[string]any   `json:"geospatialConfig,omitempty"`
+	// AnalyticalStorageTTL is the analytical store TTL (-1 keeps items forever).
+	AnalyticalStorageTTL *int32 `json:"analyticalStorageTtl,omitempty"`
 }
 
 // CosmosMongoCollectionSettings holds the Mongo API collection properties the

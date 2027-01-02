@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -16,8 +17,8 @@ import (
 
 const actionWait = "wait"
 
-// OperationsHandler serves the operations collection of a location: get, list
-// and :wait. It reads the records the provider keeps.
+// OperationsHandler serves the operations collection of a location: get, list,
+// delete and :wait. It reads the records the provider keeps.
 type OperationsHandler struct {
 	ops opdriver.Operations
 }
@@ -50,9 +51,40 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p.name != "" && p.action == "" && r.Method == http.MethodGet,
 		p.name != "" && p.action == actionWait && r.Method == http.MethodPost:
 		h.get(w, r, &p)
+	case p.name != "" && p.action == "" && r.Method == http.MethodDelete:
+		h.delete(w, r, &p)
+	case p.name != "" && p.action == actionCancel && r.Method == http.MethodPost:
+		h.cancelNotFound(w, r, &p)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 	}
+}
+
+func (h *OperationsHandler) delete(w http.ResponseWriter, r *http.Request, p *crPath) {
+	name := p.parent() + "/operations/" + p.name
+	ctx := opdriver.WithMutationScope(r.Context(), opdriver.MutationScope{Owner: driver.OperationService})
+
+	if err := h.ops.DeleteOperation(ctx, name); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+func (h *OperationsHandler) cancelNotFound(w http.ResponseWriter, r *http.Request, p *crPath) {
+	name := p.parent() + "/operations/" + p.name
+	ctx := opdriver.WithMutationScope(r.Context(), opdriver.MutationScope{
+		Owner:       driver.OperationService,
+		Unsupported: []string{driver.OperationService},
+	})
+
+	if _, err := h.ops.CancelOperation(ctx, name); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (h *OperationsHandler) get(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -112,6 +144,9 @@ func renderOperation(op *opdriver.Operation) (map[string]any, error) {
 // OperationRenderer renders the messages of a Cloud Run operation. Both are the
 // resource the operation worked on.
 type OperationRenderer struct{}
+
+// MissingMethods keeps the shared location endpoint from bypassing v2 restrictions.
+func (OperationRenderer) MissingMethods() lro.Missing { return lro.NoCancel }
 
 // RenderOperationResult implements gcprest.ResultRenderer. The collection in
 // the target's name says which driver type the record's Result is.

@@ -2,6 +2,7 @@ package signalr_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -263,5 +264,36 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	if got.HostName != created.HostName || got.PrimaryKey != created.PrimaryKey ||
 		got.ExternalIP != created.ExternalIP {
 		t.Errorf("computed fields not preserved across snapshot/restore")
+	}
+}
+
+func TestRestart(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if err := m.Restart(ctx, "sub", "rg", "sig1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart missing: err = %v, want NotFound", err)
+	}
+
+	before, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Restart(ctx, "sub", "rg", "sig1"); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+
+	after, err := m.Get(ctx, "sub", "rg", "sig1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("restart changed the resource:\n before: %+v\n after:  %+v", before, after)
+	}
+
+	if err := m.Restart(ctx, "sub", "other", "sig1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart in another resource group: err = %v, want NotFound", err)
 	}
 }

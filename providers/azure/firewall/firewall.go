@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the Azure Firewall store.
@@ -27,6 +28,8 @@ type Mock struct {
 	policies  *memstore.Store[driver.FirewallPolicy]
 	groups    *memstore.Store[driver.RuleCollectionGroup]
 	opts      *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -42,6 +45,8 @@ func New(opts *config.Options) *Mock {
 		policies:  memstore.New[driver.FirewallPolicy](counted),
 		groups:    memstore.New[driver.RuleCollectionGroup](counted),
 		opts:      opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 
@@ -49,8 +54,13 @@ func New(opts *config.Options) *Mock {
 // the key is lower-cased to resolve differently-cased GET/DELETE requests to the
 // same resource and keep a re-PUT an in-place update rather than a duplicate.
 // Only the map key is normalized; the stored body preserves the original casing.
-func key(rg, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(name)
+func key(sub, rg, name string) string {
+	return scope.ARMKey(sub, strings.ToLower(rg)+"/"+strings.ToLower(name))
+}
+
+// sub is the subscription of the call about (rg, name), see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, rg, name string) string {
+	return scope.SubscriptionHolding(ctx, m.firewalls, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(name))
 }
 
 // CreateOrUpdateAzureFirewall stores fw as a full replace and reports whether it
@@ -58,19 +68,21 @@ func key(rg, name string) string {
 //
 //nolint:gocritic,dupl // hugeParam: value copied defensively; firewall/policy CRUD are structurally parallel over distinct types.
 func (m *Mock) CreateOrUpdateAzureFirewall(
-	_ context.Context, rg, name string, fw driver.AzureFirewall,
+	ctx context.Context, rg, name string, fw driver.AzureFirewall,
 ) (*driver.AzureFirewall, bool, error) {
+	sub := m.sub(ctx, rg, name)
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "azure firewall name is required")
 	}
 
-	_, existed := m.firewalls.Get(key(rg, name))
+	_, existed := m.firewalls.Get(key(sub, rg, name))
 
 	stored := cloneFirewall(fw)
 	stored.Name = name
 	stored.ResourceGroup = rg
+	stored.Subscription = sub
 
-	m.firewalls.Set(key(rg, name), stored)
+	m.firewalls.Set(key(sub, rg, name), stored)
 
 	out := cloneFirewall(stored)
 
@@ -78,8 +90,9 @@ func (m *Mock) CreateOrUpdateAzureFirewall(
 }
 
 // GetAzureFirewall returns the stored firewall.
-func (m *Mock) GetAzureFirewall(_ context.Context, rg, name string) (*driver.AzureFirewall, error) {
-	fw, ok := m.firewalls.Get(key(rg, name))
+func (m *Mock) GetAzureFirewall(ctx context.Context, rg, name string) (*driver.AzureFirewall, error) {
+	sub := m.sub(ctx, rg, name)
+	fw, ok := m.firewalls.Get(key(sub, rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "azure firewall %q not found", name)
 	}
@@ -91,9 +104,10 @@ func (m *Mock) GetAzureFirewall(_ context.Context, rg, name string) (*driver.Azu
 
 // DeleteAzureFirewall removes the stored firewall.
 func (m *Mock) DeleteAzureFirewall(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/azureFirewalls", name)
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/azureFirewalls", name)
 
-	if !m.firewalls.Delete(key(rg, name)) {
+	if !m.firewalls.Delete(key(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "azure firewall %q not found", name)
 	}
 
@@ -102,13 +116,13 @@ func (m *Mock) DeleteAzureFirewall(ctx context.Context, rg, name string) (err er
 
 // ListAzureFirewalls returns the firewalls in rg, or all when rg is empty
 // (subscription-wide list).
-func (m *Mock) ListAzureFirewalls(_ context.Context, rg string) ([]driver.AzureFirewall, error) {
+func (m *Mock) ListAzureFirewalls(ctx context.Context, rg string) ([]driver.AzureFirewall, error) {
 	all := m.firewalls.SortedValues()
 
 	out := make([]driver.AzureFirewall, 0, len(all))
 
 	for i := range all {
-		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) {
+		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) || !scope.Lists(ctx, all[i].Subscription) {
 			continue
 		}
 
@@ -123,19 +137,21 @@ func (m *Mock) ListAzureFirewalls(_ context.Context, rg string) ([]driver.AzureF
 //
 //nolint:gocritic,dupl // hugeParam: value copied defensively; firewall/policy CRUD are structurally parallel over distinct types.
 func (m *Mock) CreateOrUpdateFirewallPolicy(
-	_ context.Context, rg, name string, pol driver.FirewallPolicy,
+	ctx context.Context, rg, name string, pol driver.FirewallPolicy,
 ) (*driver.FirewallPolicy, bool, error) {
+	sub := m.policySub(ctx, rg, name)
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "firewall policy name is required")
 	}
 
-	_, existed := m.policies.Get(key(rg, name))
+	_, existed := m.policies.Get(key(sub, rg, name))
 
 	stored := clonePolicy(pol)
 	stored.Name = name
 	stored.ResourceGroup = rg
+	stored.Subscription = sub
 
-	m.policies.Set(key(rg, name), stored)
+	m.policies.Set(key(sub, rg, name), stored)
 
 	out := clonePolicy(stored)
 
@@ -143,8 +159,9 @@ func (m *Mock) CreateOrUpdateFirewallPolicy(
 }
 
 // GetFirewallPolicy returns the stored policy.
-func (m *Mock) GetFirewallPolicy(_ context.Context, rg, name string) (*driver.FirewallPolicy, error) {
-	pol, ok := m.policies.Get(key(rg, name))
+func (m *Mock) GetFirewallPolicy(ctx context.Context, rg, name string) (*driver.FirewallPolicy, error) {
+	sub := m.policySub(ctx, rg, name)
+	pol, ok := m.policies.Get(key(sub, rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", name)
 	}
@@ -156,29 +173,38 @@ func (m *Mock) GetFirewallPolicy(_ context.Context, rg, name string) (*driver.Fi
 
 // DeleteFirewallPolicy removes the stored policy.
 func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies", name)
+	sub := m.policySub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/firewallPolicies", name)
 
-	if user := m.firewallUsing(rg, name); user != "" {
+	if user := m.firewallUsing(sub, rg, name); user != "" {
 		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonPolicyInUse,
 			"Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.", name, user)
 	}
 
-	if !m.policies.Delete(key(rg, name)) {
+	if !m.policies.Delete(key(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", name)
 	}
 
-	m.dropGroups(rg, name)
+	m.dropGroups(sub, rg, name)
 
 	return nil
 }
 
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
+
 // firewallUsing returns the name of a firewall that points at the policy, or "".
-func (m *Mock) firewallUsing(rg, policy string) string {
-	want := strings.ToLower("/resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy)
+func (m *Mock) firewallUsing(sub, rg, policy string) string {
+	want := "resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy
 
 	all := m.firewalls.SortedValues()
 	for i := range all {
-		if strings.HasSuffix(strings.ToLower(all[i].FirewallPolicyID), want) {
+		rest, _ := strings.CutPrefix(strings.ToLower(all[i].FirewallPolicyID), "/subscriptions/")
+
+		named, local, _ := strings.Cut(rest, "/")
+		if strings.EqualFold(local, want) &&
+			strings.EqualFold(scope.Means(named, all[i].Subscription, m.opts.AccountID, m.subscriptionExists), sub) {
 			return all[i].Name
 		}
 	}
@@ -188,13 +214,13 @@ func (m *Mock) firewallUsing(rg, policy string) string {
 
 // ListFirewallPolicies returns the policies in rg, or all when rg is empty
 // (subscription-wide list).
-func (m *Mock) ListFirewallPolicies(_ context.Context, rg string) ([]driver.FirewallPolicy, error) {
+func (m *Mock) ListFirewallPolicies(ctx context.Context, rg string) ([]driver.FirewallPolicy, error) {
 	all := m.policies.SortedValues()
 
 	out := make([]driver.FirewallPolicy, 0, len(all))
 
 	for i := range all {
-		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) {
+		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) || !scope.Lists(ctx, all[i].Subscription) {
 			continue
 		}
 

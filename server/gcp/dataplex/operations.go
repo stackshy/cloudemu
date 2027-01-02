@@ -174,7 +174,11 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: emptyResponse,
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

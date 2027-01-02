@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"cmp"
 	"context"
 	"path"
 	"slices"
@@ -274,4 +275,14 @@ func resourceScope(id string) string {
 	}
 
 	return id[idx+1:]
+}
+
+// defaultResourceRegion is the region of a resource that names none.
+const defaultResourceRegion = "eastus"
+
+// ResourceLocation returns requested, or the default region when it is empty.
+//
+//cloudemu:nointercept reads no state, so there is nothing to record or fail
+func (*Mock) ResourceLocation(requested string) string {
+	return cmp.Or(requested, defaultResourceRegion)
 }

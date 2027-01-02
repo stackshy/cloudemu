@@ -2,9 +2,10 @@
 // (Microsoft.DevCenter/devcenters). Real armdevcenter DevCentersClient requests
 // hit this handler the same way they hit management.azure.com.
 //
-// Real Azure runs CreateOrUpdate/Update/Delete as long-running operations; the
-// emulator completes them synchronously (sync-200/201) with
-// provisioningState=Succeeded, so there is no LRO plumbing to wire.
+// Real Azure runs CreateOrUpdate/Update/Delete as long-running operations. The
+// emulator finishes them at once: writes answer sync-200/201 with
+// provisioningState=Succeeded, a delete 202 with the poll URL of the finished
+// operation.
 package devcenter
 
 import (
@@ -148,20 +149,12 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The armdevcenter client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	azurearm.WriteAsyncDelete(w, r)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

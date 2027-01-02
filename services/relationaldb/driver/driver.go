@@ -2328,4 +2328,19 @@ type AlloyDB interface {
 	// Managed Kafka, by them.
 	OwnsCluster(id string) bool
 	HasClusters() bool
+
+	// SupportedDatabaseFlags lists the flags an instance can set.
+	SupportedDatabaseFlags(ctx context.Context) ([]AlloyDBDatabaseFlag, error)
+}
+
+// AlloyDBDatabaseFlag describes one database flag. AllowedValues belongs to a
+// STRING flag, Min and Max to an INTEGER one.
+type AlloyDBDatabaseFlag struct {
+	Name              string
+	ValueType         string
+	RequiresDBRestart bool
+	AllowedValues     []string
+	Min, Max          int64
+	// DBVersions are the database versions that have the flag.
+	DBVersions []string
 }

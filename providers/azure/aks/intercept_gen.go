@@ -212,6 +212,21 @@ func (a *API) ListClustersByResourceGroup(ctx context.Context, rg string) ([]dri
 		})
 }
 
+func (a *API) ListKubernetesVersions(ctx context.Context, arg1 string) ([]driver.KubernetesVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListKubernetesVersions(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aks", Native: a.native, Operation: "ListKubernetesVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1} },
+		func(ctx context.Context) ([]driver.KubernetesVersion, error) {
+			return a.Mock.ListKubernetesVersions(ctx, arg1)
+		})
+}
+
 func (a *API) ListMaintenanceConfigs(ctx context.Context, rg string, cluster string) ([]driver.MaintenanceConfig, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -135,6 +135,10 @@ func diskSizeGb(requested, sourceGb int, hasSource bool, diskType string) (int, 
 // returns a context that looks there.
 func (m *Mock) refScope(ctx context.Context, ref string) (scoped context.Context, project string) {
 	project = scope.FromPath(ref)
+	if id, ok := m.idOfProject(project); ok {
+		project = id
+	}
+
 	if project == "" {
 		project = m.project(ctx)
 	}

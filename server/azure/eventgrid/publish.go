@@ -131,7 +131,7 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, ok := readPublishBody(w, r)
+	body, ok := readPublishBody(w, r, p.bus)
 	if !ok {
 		return
 	}
@@ -150,20 +150,20 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// readPublishBody reads at most maxPublishBytes. A larger batch is answered 413,
-// as Event Grid does for a batch over 1 MB.
-func readPublishBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+// readPublishBody reads a published batch. It reads one byte over
+// maxPublishBytes at most, so the backend can refuse a batch that is too large.
+func readPublishBody(w http.ResponseWriter, r *http.Request, bus any) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxPublishBytes+1))
 	if err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "could not read the request body"))
 		return nil, false
 	}
 
-	if len(body) > maxPublishBytes {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonRequestEntityTooLarge,
-			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded."))
-
-		return nil, false
+	if batches, ok := bus.(ebdriver.EventGridBatches); ok {
+		if err := batches.CheckBatchSize(len(body)); err != nil {
+			azurearm.WriteCErr(w, err)
+			return nil, false
+		}
 	}
 
 	return body, true

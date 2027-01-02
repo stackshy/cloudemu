@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -35,10 +36,18 @@ type authRuleRecord struct {
 	Rights       []string
 	PrimaryKey   string
 	SecondaryKey string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
-func newAuthRule(rights ...string) *authRuleRecord {
-	return &authRuleRecord{Rights: rights, PrimaryKey: generateKey(), SecondaryKey: generateKey()}
+func newAuthRule(now time.Time, rights ...string) *authRuleRecord {
+	return &authRuleRecord{
+		Rights:       rights,
+		PrimaryKey:   generateKey(),
+		SecondaryKey: generateKey(),
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
 }
 
 // generateKey returns a base64-encoded random SAS key.
@@ -51,8 +60,27 @@ func generateKey() string {
 
 func (r *authRuleRecord) rule(ns *namespaceState, name string) *driver.AzureAuthorizationRule {
 	return &driver.AzureAuthorizationRule{
-		Name: name, Location: ns.Location, Rights: slices.Clone(r.Rights), PrimaryKey: r.PrimaryKey, SecondaryKey: r.SecondaryKey,
+		Name:         name,
+		Location:     ns.Location,
+		Rights:       slices.Clone(r.Rights),
+		PrimaryKey:   r.PrimaryKey,
+		SecondaryKey: r.SecondaryKey,
+		CreatedAt:    r.CreatedAt,
+		UpdatedAt:    r.UpdatedAt,
 	}
+}
+
+func sortedAuthRules(ns *namespaceState, rules map[string]*authRuleRecord) []driver.AzureAuthorizationRule {
+	if len(rules) == 0 {
+		return nil
+	}
+
+	out := make([]driver.AzureAuthorizationRule, 0, len(rules))
+	for _, name := range slices.Sorted(maps.Keys(rules)) {
+		out = append(out, *rules[name].rule(ns, name))
+	}
+
+	return out
 }
 
 // authRules returns the rule set scope names, or an error when the queue or
@@ -124,24 +152,32 @@ func (m *Mock) editAuthRules(
 func (m *Mock) PutAuthorizationRule(
 	_ context.Context, scope *driver.AzureAuthorizationScope, name string, rights []string,
 ) (*driver.AzureAuthorizationRule, error) {
-	if err := checkRights(rights); err != nil {
+	normRights, err := normalizeRights(rights)
+	if err != nil {
 		return nil, err
 	}
 
+	now := m.opts.Clock.Now().UTC()
+
 	var out *driver.AzureAuthorizationRule
 
-	err := m.editAuthRules(scope, func(ns *namespaceState, rules map[string]*authRuleRecord) error {
+	err = m.editAuthRules(scope, func(ns *namespaceState, rules map[string]*authRuleRecord) error {
 		rec, ok := rules[name]
 		if !ok {
 			if len(rules) >= maxAuthRulesPerScope {
 				return badRequest("the maximum number of authorization rules has been reached")
 			}
 
-			rec = newAuthRule()
+			rec = newAuthRule(now)
 			rules[name] = rec
 		}
 
-		rec.Rights = slices.Clone(rights)
+		if rec.CreatedAt.IsZero() {
+			rec.CreatedAt = now
+		}
+
+		rec.Rights = normRights
+		rec.UpdatedAt = now
 		out = rec.rule(ns, name)
 
 		return nil
@@ -214,6 +250,8 @@ func (m *Mock) RegenerateAuthorizationKey(
 		key = generateKey()
 	}
 
+	now := m.opts.Clock.Now().UTC()
+
 	var out *driver.AzureAuthorizationRule
 
 	err := m.editAuthRules(scope, func(ns *namespaceState, rules map[string]*authRuleRecord) error {
@@ -228,6 +266,7 @@ func (m *Mock) RegenerateAuthorizationKey(
 			rec.PrimaryKey = key
 		}
 
+		rec.UpdatedAt = now
 		out = rec.rule(ns, name)
 
 		return nil
@@ -236,27 +275,104 @@ func (m *Mock) RegenerateAuthorizationKey(
 	return out, err
 }
 
-// checkRights mirrors Service Bus: rights is a non-empty subset of
+// normalizeRights mirrors Service Bus: rights is a non-empty subset of
 // Listen/Send/Manage, and Manage requires both Listen and Send.
-func checkRights(rights []string) error {
+func normalizeRights(rights []string) ([]string, error) {
 	if len(rights) == 0 {
-		return badRequest("at least one access right is required")
+		return nil, badRequest("at least one access right is required")
 	}
 
 	have := map[string]bool{}
+	out := make([]string, 0, len(rights))
 
 	for _, r := range rights {
 		right, ok := canonical(r, "", rightListen, rightSend, rightManage)
 		if !ok || right == "" {
-			return badRequest("invalid access right: %s", r)
+			return nil, badRequest("invalid access right: %s", r)
 		}
 
 		have[right] = true
+
+		out = append(out, right)
 	}
 
 	if have[rightManage] && (!have[rightListen] || !have[rightSend]) {
-		return badRequest("Manage right requires Listen and Send rights")
+		return nil, badRequest("Manage right requires Listen and Send rights")
 	}
 
-	return nil
+	return out, nil
+}
+
+func buildEntityAuthRules(
+	existing map[string]*authRuleRecord, incoming []driver.AzureAuthorizationRule, now time.Time,
+) (map[string]*authRuleRecord, error) {
+	if incoming == nil {
+		return nil, nil
+	}
+
+	if len(incoming) > maxAuthRulesPerScope {
+		return nil, badRequest("the maximum number of authorization rules has been reached")
+	}
+
+	out := make(map[string]*authRuleRecord, len(incoming))
+	seen := make(map[string]struct{}, len(incoming))
+
+	for i := range incoming {
+		in := &incoming[i]
+		if in.Name == "" {
+			return nil, badRequest("authorization rule name is required")
+		}
+
+		fold := strings.ToLower(in.Name)
+		if _, dup := seen[fold]; dup {
+			return nil, badRequest("duplicate authorization rule name: %s", in.Name)
+		}
+
+		seen[fold] = struct{}{}
+
+		rights, err := normalizeRights(in.Rights)
+		if err != nil {
+			return nil, err
+		}
+
+		out[in.Name] = buildAuthRuleRecord(existing[in.Name], in, rights, now)
+	}
+
+	return out, nil
+}
+
+func buildAuthRuleRecord(
+	prev *authRuleRecord, in *driver.AzureAuthorizationRule, rights []string, now time.Time,
+) *authRuleRecord {
+	rec := &authRuleRecord{
+		Rights:       rights,
+		PrimaryKey:   in.PrimaryKey,
+		SecondaryKey: in.SecondaryKey,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if prev != nil {
+		if !prev.CreatedAt.IsZero() {
+			rec.CreatedAt = prev.CreatedAt
+		}
+
+		if rec.PrimaryKey == "" {
+			rec.PrimaryKey = prev.PrimaryKey
+		}
+
+		if rec.SecondaryKey == "" {
+			rec.SecondaryKey = prev.SecondaryKey
+		}
+	}
+
+	if rec.PrimaryKey == "" {
+		rec.PrimaryKey = generateKey()
+	}
+
+	if rec.SecondaryKey == "" {
+		rec.SecondaryKey = generateKey()
+	}
+
+	return rec
 }

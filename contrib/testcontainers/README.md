@@ -31,7 +31,7 @@ func TestMyApp(t *testing.T) {
 }
 ```
 
-The port is a free one, so ask for the address each time. For the other clouds there are `AzureEndpoint`, `GCPEndpoint` and `KubernetesEndpoint`. `Seed` takes a `seed.Fixtures` or anything that becomes the [same JSON](../../docs/server.md#load-test-data).
+The port is a free one, so ask for the address each time. For the other clouds there are `AzureEndpoint`, `GCPEndpoint`, `KubernetesEndpoint` and `OCIEndpoint`. OCI is off by default, so start the container with `testcontainers.WithCmd("serve", "--host", "0.0.0.0", "--providers", "aws,azure,gcp,oci")`. `WithCmd` replaces the whole command, so put `cloudemu.WithEnforceAuth` after it. `Seed` takes a `seed.Fixtures` or anything that becomes the [same JSON](../../docs/server.md#load-test-data).
 
 `AzureEndpoint` and `KubernetesEndpoint` are `https`. Azure has a self-signed certificate: [how to trust it](../../docs/connect.md#the-azure-certificate). For Kubernetes, see [below](#kubernetes).
 

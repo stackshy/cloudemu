@@ -35,7 +35,7 @@ func (m *Mock) requireDatabase(server, database string) error {
 // SetShortTermRetention stores a database's short-term retention policy.
 // retentionDays must be 1-35 and diffBackupIntervalInHours 12 or 24.
 func (m *Mock) SetShortTermRetention(
-	_ context.Context, in *rdsdriver.ShortTermRetentionPolicy,
+	ctx context.Context, in *rdsdriver.ShortTermRetentionPolicy,
 ) (*rdsdriver.ShortTermRetentionPolicy, error) {
 	p := *in
 
@@ -57,6 +57,10 @@ func (m *Mock) SetShortTermRetention(
 			"diffBackupIntervalInHours %d is invalid: it must be 12 or 24", p.DiffBackupIntervalInHours)
 	}
 
+	if err := m.otherSubscription(ctx, p.Server); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -71,8 +75,12 @@ func (m *Mock) SetShortTermRetention(
 
 // GetShortTermRetention returns a database's policy, or the default.
 func (m *Mock) GetShortTermRetention(
-	_ context.Context, server, database string,
+	ctx context.Context, server, database string,
 ) (*rdsdriver.ShortTermRetentionPolicy, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -92,7 +100,7 @@ func (m *Mock) GetShortTermRetention(
 // SetLongTermRetention stores a database's long-term retention policy; the
 // ISO-8601 durations are kept verbatim and empty ones default to PT0S.
 func (m *Mock) SetLongTermRetention(
-	_ context.Context, in *rdsdriver.LongTermRetentionPolicy,
+	ctx context.Context, in *rdsdriver.LongTermRetentionPolicy,
 ) (*rdsdriver.LongTermRetentionPolicy, error) {
 	p := *in
 
@@ -104,6 +112,10 @@ func (m *Mock) SetLongTermRetention(
 
 	if p.WeekOfYear == 0 {
 		p.WeekOfYear = 1
+	}
+
+	if err := m.otherSubscription(ctx, p.Server); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -120,8 +132,12 @@ func (m *Mock) SetLongTermRetention(
 
 // GetLongTermRetention returns a database's policy, or the default.
 func (m *Mock) GetLongTermRetention(
-	_ context.Context, server, database string,
+	ctx context.Context, server, database string,
 ) (*rdsdriver.LongTermRetentionPolicy, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -140,7 +156,11 @@ func (m *Mock) GetLongTermRetention(
 
 // SetConnectionPolicy stores a server's connection type: Default, Proxy or
 // Redirect (case-insensitive, stored in canonical case).
-func (m *Mock) SetConnectionPolicy(_ context.Context, server, connectionType string) (string, error) {
+func (m *Mock) SetConnectionPolicy(ctx context.Context, server, connectionType string) (string, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return "", err
+	}
+
 	canonical := ""
 
 	for _, v := range []string{defaultConnectionPolicy, "Proxy", "Redirect"} {
@@ -167,7 +187,11 @@ func (m *Mock) SetConnectionPolicy(_ context.Context, server, connectionType str
 }
 
 // GetConnectionPolicy returns a server's connection type, or Default.
-func (m *Mock) GetConnectionPolicy(_ context.Context, server string) (string, error) {
+func (m *Mock) GetConnectionPolicy(ctx context.Context, server string) (string, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

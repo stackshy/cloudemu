@@ -82,7 +82,7 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	rt.resource = rest[0]
-	if rt.resource != environmentsSeg {
+	if rt.resource != environmentsSeg && rt.resource != imageVersionsSeg {
 		return route{}, false
 	}
 
@@ -108,7 +108,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the environments.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, environmentsSeg),
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims, environmentsSeg, imageVersionsSeg),
 		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
 	))
 }
@@ -124,6 +124,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch rt.resource {
 	case environmentsSeg:
 		h.serveEnvironments(w, r, rt)
+	case imageVersionsSeg:
+		h.serveImageVersions(w, r, rt)
 	default:
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
 	}

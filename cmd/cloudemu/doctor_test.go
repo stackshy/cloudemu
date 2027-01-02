@@ -4,12 +4,15 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
+	"maps"
 	"net"
 	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/serveflags"
 )
 
 // TestCheckPortFree probes a port the test itself binds (expect in use) and an
@@ -129,6 +132,56 @@ func TestWriteDoctorReportAllClear(t *testing.T) {
 	}
 }
 
+// portChecksFor returns the checks of `cloudemu doctor` with args.
+func portChecksFor(t *testing.T, args ...string) []portCheck {
+	t.Helper()
+
+	var c serveflags.CommonConfig
+
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	serveflags.RegisterCommon(fs, &c, func(string) string { return "" })
+
+	if err := fs.Parse(args); err != nil {
+		t.Fatalf("parse %q: %v", args, err)
+	}
+
+	got, err := portChecks(&c)
+	if err != nil {
+		t.Fatalf("portChecks %q: %v", args, err)
+	}
+
+	return got
+}
+
+// TestPortChecksFollowServeFlags: required follows the providers that serve
+// would start, spelled as serve accepts them.
+func TestPortChecksFollowServeFlags(t *testing.T) {
+	got := map[string]portCheck{}
+	for _, p := range portChecksFor(t, "--providers", "AWS, oci", "--k8s-port", "", "--oci-port", "5571", "--gcp-grpc-port", "5572") {
+		got[p.label] = p
+	}
+
+	want := map[string]portCheck{
+		"AWS":      {"AWS", "4566", true},
+		"Azure":    {"Azure", "4568", false},
+		"GCP":      {"GCP", "4569", false},
+		"OCI":      {"OCI", "5571", true},
+		"GCP gRPC": {"GCP gRPC", "5572", true},
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("checks = %+v, want %+v", got, want)
+	}
+
+	if err := runDoctor([]string{"--providers", "awss"}); !errors.Is(err, serveflags.ErrUnknownProvider) {
+		t.Fatalf("unknown provider: %v, want ErrUnknownProvider", err)
+	}
+
+	// Parsing stops at "false", so the port after it would not be checked.
+	if err := runDoctor([]string{"--quiet", "false", "--oci-port", "5571"}); err == nil || !strings.Contains(err.Error(), "false") {
+		t.Fatalf("trailing argument: %v, want an error that names it", err)
+	}
+}
+
 // TestDefaultPortChecks confirms the doctor reads the real serve defaults, so it
 // can never drift from what `cloudemu serve` binds.
 func TestDefaultPortChecks(t *testing.T) {
@@ -136,16 +189,16 @@ func TestDefaultPortChecks(t *testing.T) {
 		port     string
 		required bool
 	}{
-		"AWS":          {"4566", true},
-		"Azure":        {"4568", true},
-		"GCP":          {"4569", true},
-		"Kubernetes":   {"4570", true},
-		"OCI (opt-in)": {"4571", false},
+		"AWS":        {"4566", true},
+		"Azure":      {"4568", true},
+		"GCP":        {"4569", true},
+		"Kubernetes": {"4570", true},
+		"OCI":        {"4571", false},
 	}
 
-	got := defaultPortChecks()
+	got := portChecksFor(t)
 	if len(got) != len(want) {
-		t.Fatalf("defaultPortChecks() returned %d entries, want %d", len(got), len(want))
+		t.Fatalf("portChecks returned %d entries, want %d", len(got), len(want))
 	}
 
 	for _, p := range got {
@@ -177,7 +230,7 @@ func cliDoctor(t *testing.T, inst *servetest.Instance) error {
 
 	free := true
 
-	for _, p := range defaultPortChecks() {
+	for _, p := range portChecksFor(t) {
 		if p.required && !checkPortFree(net.JoinHostPort("127.0.0.1", p.port)) {
 			free = false
 		}
@@ -194,7 +247,7 @@ func cliDoctor(t *testing.T, inst *servetest.Instance) error {
 
 	// The default AWS port, held for the second run. If something already
 	// holds it, it is blocked all the same.
-	aws := defaultPortChecks()[0]
+	aws := portChecksFor(t)[0]
 
 	if ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", aws.port)); err == nil {
 		defer ln.Close()

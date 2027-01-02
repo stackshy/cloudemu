@@ -47,6 +47,7 @@ type VertexAI interface {
 	featureStoreAPI
 	vectorSearchAPI
 	metadataAPI
+	settingsAPI
 	operationsAPI
 }
 

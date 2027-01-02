@@ -20,7 +20,7 @@ const testProject = "demo"
 func newLoggingService(t *testing.T) *logging.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b"))
 
 	return newLoggingServiceFor(t, gcpserver.Drivers{CloudLogging: cloud.CloudLogging, Operations: cloud.Operations})
 }

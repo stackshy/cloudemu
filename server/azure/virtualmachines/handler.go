@@ -155,7 +155,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rp.ResourceType == resourceTypeSKUs {
-		serveSKUs(w, r)
+		h.serveSKUs(w, r)
 		return
 	}
 
@@ -203,6 +203,8 @@ func (h *Handler) serveLocation(w http.ResponseWriter, r *http.Request, rp azure
 	switch strings.ToLower(rp.SubResource) {
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
+	case "runcommands":
+		h.serveRunCommands(w, r, &rp)
 	case "publishers":
 		h.serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
 	default:

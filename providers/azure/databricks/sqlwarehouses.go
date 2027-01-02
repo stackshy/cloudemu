@@ -18,7 +18,47 @@ const (
 	defaultAutoStopMins = 120
 	defaultClusterSize  = "X-Small"
 	defaultNumClusters  = 1
+	maxWarehouseName    = 100
 )
+
+// isClusterSize reports whether size is a size the Warehouses API offers.
+func isClusterSize(size string) bool {
+	switch size {
+	case "2X-Small", defaultClusterSize, "Small", "Medium", "Large",
+		"X-Large", "2X-Large", "3X-Large", "4X-Large", "5X-Large":
+		return true
+	default:
+		return false
+	}
+}
+
+// checkWarehouse checks the name and size a create or edit asks for. id is the
+// warehouse being edited, empty on create. An empty field is not checked.
+func (m *Mock) checkWarehouse(ws workspaceKey, id string, e *driver.SQLWarehouseEdit) error {
+	if e.ClusterSize != "" && !isClusterSize(e.ClusterSize) {
+		return errors.Newf(errors.InvalidArgument, "%s is not a valid cluster_size", e.ClusterSize)
+	}
+
+	if len([]rune(e.Name)) > maxWarehouseName {
+		return errors.Newf(errors.InvalidArgument, "name must be at most %d characters", maxWarehouseName)
+	}
+
+	if e.Name == "" {
+		return nil
+	}
+
+	taken := false
+
+	rangeWorkspace(m.warehouses, ws, func(_ string, w sqlWarehouse) {
+		taken = taken || (w.Name == e.Name && w.ID != id)
+	})
+
+	if taken {
+		return errors.Newf(errors.AlreadyExists, "a warehouse named %s already exists", e.Name)
+	}
+
+	return nil
+}
 
 type sqlWarehouse struct {
 	driver.SQLWarehouse
@@ -37,6 +77,13 @@ func (m *Mock) CreateSQLWarehouse(
 
 	if strings.TrimSpace(cfg.Name) == "" {
 		return nil, errors.New(errors.InvalidArgument, "name is required")
+	}
+
+	m.warehouseNameMu.Lock()
+	defer m.warehouseNameMu.Unlock()
+
+	if err := m.checkWarehouse(ws, "", &cfg.SQLWarehouseEdit); err != nil {
+		return nil, err
 	}
 
 	w := sqlWarehouse{driver.SQLWarehouse{
@@ -119,7 +166,40 @@ func (m *Mock) ListSQLWarehouses(_ context.Context, workspaceID string) ([]drive
 
 // EditSQLWarehouse changes the settings that edit gives.
 func (m *Mock) EditSQLWarehouse(_ context.Context, workspaceID, id string, edit driver.SQLWarehouseEdit) error {
-	return m.changeWarehouse(workspaceID, id, func(w *sqlWarehouse) { w.edit(&edit) })
+	ws, done, err := m.openWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	m.warehouseNameMu.Lock()
+	defer m.warehouseNameMu.Unlock()
+
+	cur, ok := m.warehouses.Get(ws.key(id))
+	if !ok {
+		return errNoSuchWarehouse(id)
+	}
+
+	// A warehouse keeps the name it has, even one another warehouse shares.
+	check := edit
+	if check.Name == cur.Name {
+		check.Name = ""
+	}
+
+	if err = m.checkWarehouse(ws, id, &check); err != nil { //nolint:gocritic // := would shadow err
+		return err
+	}
+
+	found, err := m.warehouses.Mutate(ws.key(id), func(w *sqlWarehouse) error {
+		w.edit(&edit)
+
+		return nil
+	})
+	if !found {
+		return errNoSuchWarehouse(id)
+	}
+
+	return err
 }
 
 // StartSQLWarehouse makes a warehouse run at once.

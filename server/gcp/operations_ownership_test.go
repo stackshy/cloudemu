@@ -71,18 +71,12 @@ func opName(t *testing.T, body string) string {
 }
 
 // TestFullServerRealOperationsStillResolveAfterFix guards the fix's main
-// regression risk: closing the fake-success hole must not break polling a
-// REAL operation. artifactregistry and memorystore are a representative
-// subset of the four operations-minting handlers. They share the identical
-// doneOperation -> h.ops.Register mechanism eventarc and alloydb use (see
-// server/gcp/{eventarc,alloydb} which the standalone Matches-gating tests in
-// each package cover directly).
+// regression risk: real operations must remain available to their owners.
 func TestFullServerRealOperationsStillResolveAfterFix(t *testing.T) {
 	ts := fullServer(t)
 
-	// artifactregistry: create, poll (done), cancel (no-op success on an
-	// already-done op, matching real GCP), then delete (removes the record so
-	// a later poll 404s).
+	// artifactregistry: create, poll (done), cancel (accepted on an already-done
+	// op, matching real GCP). Its API has no operations.delete.
 	_, createBody := do(t, ts, http.MethodPost,
 		"/v1/projects/demo/locations/us/repositories?repositoryId=r1", `{"format":"MAVEN"}`)
 	arOp := "/v1/" + opName(t, createBody)
@@ -95,23 +89,116 @@ func TestFullServerRealOperationsStillResolveAfterFix(t *testing.T) {
 		t.Fatalf("AR op cancel: code=%d body=%s (want 200)", code, body)
 	}
 
-	if code, body := do(t, ts, http.MethodDelete, arOp, ""); code != http.StatusOK {
-		t.Fatalf("AR op delete: code=%d body=%s (want 200)", code, body)
+	// A v2 Cloud Run delete cannot remove another service's operation.
+	if code, body := do(t, ts, http.MethodDelete, "/v2/"+opName(t, createBody), ""); code != http.StatusNotFound {
+		t.Fatalf("Cloud Run delete of AR operation = %d %s, want 404", code, body)
 	}
 
-	if code, _ := do(t, ts, http.MethodGet, arOp, ""); code != http.StatusNotFound {
-		t.Fatalf("AR op GET after delete: code=%d (want 404)", code)
+	if code, body := do(t, ts, http.MethodGet, arOp, ""); code != http.StatusOK {
+		t.Fatalf("AR operation after Cloud Run delete = %d %s, want 200", code, body)
 	}
 
-	// memorystore: create and poll (done). Only Get is exercised on this one
-	// (cancel/delete already proven end to end above via artifactregistry;
-	// the shared lro handler applies identically to every registered name).
+	// memorystore: create, poll (done), then delete (removes the record so a
+	// later poll 404s).
 	_, msBody := do(t, ts, http.MethodPost,
 		"/v1/projects/demo/locations/us/instances?instanceId=cache1", `{}`)
 	msOp := "/v1/" + opName(t, msBody)
 
 	if code, body := do(t, ts, http.MethodGet, msOp, ""); code != http.StatusOK || !strings.Contains(body, `"done":true`) {
 		t.Fatalf("Memorystore op GET: code=%d body=%s (want 200 done:true)", code, body)
+	}
+
+	if code, body := do(t, ts, http.MethodDelete, msOp, ""); code != http.StatusOK {
+		t.Fatalf("Memorystore op delete: code=%d body=%s (want 200)", code, body)
+	}
+
+	if code, _ := do(t, ts, http.MethodGet, msOp, ""); code != http.StatusNotFound {
+		t.Fatalf("Memorystore op GET after delete: code=%d (want 404)", code)
+	}
+}
+
+// TestOperationMethodsPerService: a service's API may lack operations.cancel or
+// operations.delete. Such a call is an unknown method (404) and leaves the
+// operation alone; the methods the API has still work.
+func TestOperationMethodsPerService(t *testing.T) {
+	const loc = "/v1/projects/demo/locations/us-central1/"
+
+	tests := []struct {
+		name           string
+		path           string
+		body           string
+		opPrefix       string
+		cancel, delete bool
+	}{
+		{name: "workflows", path: loc + "workflows?workflowId=w", body: `{"sourceContents":"main:\n  steps: []\n"}`, delete: true},
+		{name: "composer", path: loc + "environments", delete: true,
+			body: `{"name":"projects/demo/locations/us-central1/environments/e1"}`},
+		{name: "artifactregistry", path: loc + "repositories?repositoryId=r", body: `{"format":"DOCKER"}`, cancel: true},
+		{name: "vpcaccess", path: loc + "connectors?connectorId=conn1",
+			body: `{"network":"default","ipCidrRange":"10.8.0.0/28","minInstances":2,"maxInstances":3}`},
+		{name: "cloudrun", path: "/v2/projects/demo/locations/us-central1/services?serviceId=s1", opPrefix: "/v2/", delete: true,
+			body: `{"template":{"containers":[{"image":"gcr.io/demo/app"}]}}`},
+		{name: "cloudfunctions", path: "/v2/projects/demo/locations/us-central1/functions?functionId=f1", opPrefix: "/v2/",
+			body: `{"environment":"GEN_2","buildConfig":{"runtime":"go126","entryPoint":"F",` +
+				`"source":{"storageSource":{"bucket":"b","object":"o"}}}}`},
+		{name: "datastream", path: loc + "connectionProfiles?connectionProfileId=c", cancel: true, delete: true,
+			body: `{"displayName":"p","gcsProfile":{"bucket":"b"}}`},
+		{name: "memorystore", path: loc + "instances?instanceId=cache1", body: `{}`, cancel: true, delete: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := fullServer(t)
+
+			_, created := do(t, ts, http.MethodPost, tc.path, tc.body)
+
+			opPrefix := tc.opPrefix
+			if opPrefix == "" {
+				opPrefix = "/v1/"
+			}
+
+			op := opPrefix + opName(t, created)
+
+			check := func(verb, method, path string, served bool) {
+				t.Helper()
+
+				code, body := do(t, ts, method, path, "")
+				if served && (code != http.StatusOK || strings.TrimSpace(body) != "{}") {
+					t.Errorf("%s = %d %s, want 200 {}", verb, code, body)
+				}
+
+				if !served && (code != http.StatusNotFound || !strings.Contains(body, `"message":"Method not found."`) ||
+					!strings.Contains(body, `"status":"NOT_FOUND"`)) {
+					t.Errorf("%s = %d %s, want 404 Method not found.", verb, code, body)
+				}
+			}
+
+			check("cancel", http.MethodPost, op+":cancel", tc.cancel)
+			if opPrefix == "/v2/" {
+				shared := "/v1/" + opName(t, created)
+				check("shared cancel", http.MethodPost, shared+":cancel", false)
+				if !tc.delete {
+					check("shared delete", http.MethodDelete, shared, false)
+				}
+			}
+
+			if tc.name == "cloudrun" {
+				if code, body := do(t, ts, http.MethodDelete, op+"/extra", ""); code == http.StatusOK {
+					t.Fatalf("unexpected success deleting an invalid path: %s", body)
+				}
+			}
+
+			check("delete", http.MethodDelete, op, tc.delete)
+
+			want := http.StatusOK
+			if tc.delete {
+				want = http.StatusNotFound
+			}
+
+			if code, body := do(t, ts, http.MethodGet, op, ""); code != want {
+				t.Errorf("get after delete = %d %s, want %d", code, body, want)
+			}
+		})
 	}
 }
 

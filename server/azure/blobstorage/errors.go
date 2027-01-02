@@ -14,6 +14,7 @@ import (
 func errorTable() wire.Table[azurestorage.Entry] {
 	reasons := azurestorage.Reasons(map[int][]string{
 		http.StatusBadRequest: {
+			storagedriver.BlobReasonInvalidBlobOrBlock,
 			storagedriver.BlobReasonInvalidBlockList,
 			storagedriver.BlobReasonInvalidHeaderValue,
 			storagedriver.BlobReasonInvalidOperation,

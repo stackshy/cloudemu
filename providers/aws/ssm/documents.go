@@ -30,7 +30,7 @@ var (
 	docNamePattern     = regexp.MustCompile(`^[a-zA-Z0-9_\-.]{3,128}$`)
 	versionNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_\-.]{1,128}$`)
 	docVersionPattern  = regexp.MustCompile(`^([$]LATEST|[$]DEFAULT|[1-9]\d*)$`)
-	docARNPattern      = regexp.MustCompile(`^arn:aws[a-z-]*:ssm:[^:]*:[^:]*:document/(.+)$`)
+	docARNPattern      = regexp.MustCompile(`^arn:aws[a-z-]*:ssm:[^:]*:([^:]*):document/(.+)$`)
 )
 
 // docVersion is one immutable version of a document.
@@ -80,10 +80,13 @@ func validDocumentName(name string) error {
 	return nil
 }
 
-// documentName accepts a plain name or a document ARN.
-func documentName(ref string) string {
-	if m := docARNPattern.FindStringSubmatch(ref); m != nil {
-		return m[1]
+// documentName accepts a plain name or a document ARN of this account, or one
+// with no account, as AWS-owned documents have. The ARN of another account's
+// document stays whole and matches nothing: no document is shared into this
+// account.
+func (m *Mock) documentName(ref string) string {
+	if parts := docARNPattern.FindStringSubmatch(ref); len(parts) > 0 && (parts[1] == "" || parts[1] == m.opts.AccountID) {
+		return parts[2]
 	}
 
 	return ref
@@ -100,7 +103,7 @@ func defaultFormat(f string) string {
 // lookupDocument finds a customer document or an AWS-owned one. The caller
 // holds docMu.
 func (m *Mock) lookupDocument(name string) (*document, error) {
-	name = documentName(name)
+	name = m.documentName(name)
 	if d, ok := m.documents.Get(name); ok {
 		return d, nil
 	}
@@ -114,7 +117,7 @@ func (m *Mock) lookupDocument(name string) (*document, error) {
 
 // ownedDocument finds a customer document, rejecting AWS-owned ones.
 func (m *Mock) ownedDocument(name string) (*document, error) {
-	name = documentName(name)
+	name = m.documentName(name)
 	if _, ok := m.catalog[name]; ok {
 		return nil, awsOwnedErr(name)
 	}

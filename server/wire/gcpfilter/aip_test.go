@@ -50,3 +50,23 @@ func TestAIPFilter(t *testing.T) {
 		t.Fatalf("Compile became case-insensitive: %v", err)
 	}
 }
+
+func TestAIPLabelKeysKeepUnderscores(t *testing.T) {
+	item := map[string]any{"settings": map[string]any{"userLabels": map[string]string{"costcenter": "a1"}}}
+
+	for expr, want := range map[string]bool{
+		"settings.userLabels.costcenter:a1":  true,
+		"settings.user_labels.costcenter:a1": true,
+		"settings.userLabels.cost_center:a1": false,
+		"settings.userLabels.cost_center:*":  false,
+	} {
+		f, err := CompileAIP(expr)
+		if err != nil {
+			t.Fatalf("%s: %v", expr, err)
+		}
+
+		if got := f.Match(item); got != want {
+			t.Errorf("%s = %v, want %v", expr, got, want)
+		}
+	}
+}

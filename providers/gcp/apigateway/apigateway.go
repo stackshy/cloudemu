@@ -95,10 +95,20 @@ func notFoundErr(kind, name string) error {
 // it. res is the resource as the call left it, nil after a delete. The caller
 // holds the write lock.
 func (m *Mock) newOp(
-	project, location, opType, target string, res *agdriver.Resource,
+	ctx context.Context, project, location, opType, target string, res *agdriver.Resource,
 ) (*agdriver.Operation, error) {
-	rec, err := operations.RecordResult(m.ops,
-		operations.LocationStart(m.opts.Clock, agdriver.OperationService, project, location, opType, target), res)
+	start := operations.LocationStart(m.opts.Clock, agdriver.OperationService, project, location, opType, target)
+
+	if version := agdriver.APIVersionFrom(ctx); version != "" {
+		raw, err := json.Marshal(version)
+		if err != nil {
+			return nil, err
+		}
+
+		start.Detail = raw
+	}
+
+	rec, err := operations.RecordResult(m.ops, start, res)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +118,15 @@ func (m *Mock) newOp(
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) (*agdriver.Operation, error) {
-	op := &agdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	op := &agdriver.Operation{
+		Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created,
+	}
+	if rec.Detail != nil {
+		if err := json.Unmarshal(rec.Detail, &op.APIVersion); err != nil {
+			return nil, err
+		}
+	}
+
 	if rec.Result == nil {
 		return op, nil
 	}
@@ -183,7 +201,7 @@ func (m *Mock) keyOf(s *memstore.Store[agdriver.Resource], r *agdriver.Resource)
 // mask is left untouched. An empty mask replaces every field present in the
 // request body.
 func (m *Mock) patchIn(
-	s *memstore.Store[agdriver.Resource], kind, key string, cfg *agdriver.Config, mask []string,
+	ctx context.Context, s *memstore.Store[agdriver.Resource], kind, key string, cfg *agdriver.Config, mask []string,
 ) (*agdriver.Resource, *agdriver.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -200,7 +218,7 @@ func (m *Mock) patchIn(
 
 	out := r.Clone()
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	op, err := m.newOp(ctx, cfg.Project, cfg.Location, "update", key, &out)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -209,9 +227,9 @@ func (m *Mock) patchIn(
 }
 
 // delFrom removes a resource by key and returns the completed LRO.
-func (m *Mock) delFrom(s *memstore.Store[agdriver.Resource], kind, project, location, key string) (
-	*agdriver.Operation, error,
-) {
+func (m *Mock) delFrom(
+	ctx context.Context, s *memstore.Store[agdriver.Resource], kind, project, location, key string,
+) (*agdriver.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -221,11 +239,11 @@ func (m *Mock) delFrom(s *memstore.Store[agdriver.Resource], kind, project, loca
 
 	s.Delete(key)
 
-	return m.newOp(project, location, "delete", key, nil)
+	return m.newOp(ctx, project, location, "delete", key, nil)
 }
 
 // CreateAPI provisions a new api.
-func (m *Mock) CreateAPI(_ context.Context, cfg *agdriver.Config) (*agdriver.Resource, *agdriver.Operation, error) {
+func (m *Mock) CreateAPI(ctx context.Context, cfg *agdriver.Config) (*agdriver.Resource, *agdriver.Operation, error) {
 	if err := requireIDLocation(cfg, "apiId"); err != nil {
 		return nil, nil, err
 	}
@@ -242,7 +260,7 @@ func (m *Mock) CreateAPI(_ context.Context, cfg *agdriver.Config) (*agdriver.Res
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID, Fields: cfg.Fields,
 	})
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	op, err := m.newOp(ctx, cfg.Project, cfg.Location, "create", key, &out)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -261,15 +279,15 @@ func (m *Mock) ListAPIs(_ context.Context, project, location string) ([]agdriver
 }
 
 // PatchAPI applies a masked update to an api.
-func (m *Mock) PatchAPI(_ context.Context, cfg *agdriver.Config, mask []string) (
+func (m *Mock) PatchAPI(ctx context.Context, cfg *agdriver.Config, mask []string) (
 	*agdriver.Resource, *agdriver.Operation, error,
 ) {
-	return m.patchIn(m.apis, "api", apiName(cfg.Project, cfg.Location, cfg.ID), cfg, mask)
+	return m.patchIn(ctx, m.apis, "api", apiName(cfg.Project, cfg.Location, cfg.ID), cfg, mask)
 }
 
 // DeleteAPI removes an api and cascades to its api configs. The cascade prefix
 // is trailing-slash-bounded so deleting api "a1" never touches "a10"'s configs.
-func (m *Mock) DeleteAPI(_ context.Context, project, location, id string) (*agdriver.Operation, error) {
+func (m *Mock) DeleteAPI(ctx context.Context, project, location, id string) (*agdriver.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -281,11 +299,11 @@ func (m *Mock) DeleteAPI(_ context.Context, project, location, id string) (*agdr
 	m.apis.Delete(key)
 	deletePrefixed(m.configs, key+"/"+configsColl+"/")
 
-	return m.newOp(project, location, "delete", key, nil)
+	return m.newOp(ctx, project, location, "delete", key, nil)
 }
 
 // CreateAPIConfig provisions a new api config under an existing api.
-func (m *Mock) CreateAPIConfig(_ context.Context, cfg *agdriver.Config) (
+func (m *Mock) CreateAPIConfig(ctx context.Context, cfg *agdriver.Config) (
 	*agdriver.Resource, *agdriver.Operation, error,
 ) {
 	if err := requireIDLocation(cfg, "apiConfigId"); err != nil {
@@ -313,7 +331,7 @@ func (m *Mock) CreateAPIConfig(_ context.Context, cfg *agdriver.Config) (
 		Project: cfg.Project, Location: cfg.Location, API: cfg.API, ID: cfg.ID, Fields: cfg.Fields,
 	})
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	op, err := m.newOp(ctx, cfg.Project, cfg.Location, "create", key, &out)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -332,21 +350,21 @@ func (m *Mock) ListAPIConfigs(_ context.Context, project, location, api string) 
 }
 
 // PatchAPIConfig applies a masked update to an api config.
-func (m *Mock) PatchAPIConfig(_ context.Context, cfg *agdriver.Config, mask []string) (
+func (m *Mock) PatchAPIConfig(ctx context.Context, cfg *agdriver.Config, mask []string) (
 	*agdriver.Resource, *agdriver.Operation, error,
 ) {
-	return m.patchIn(m.configs, "apiConfig", configName(cfg.Project, cfg.Location, cfg.API, cfg.ID), cfg, mask)
+	return m.patchIn(ctx, m.configs, "apiConfig", configName(cfg.Project, cfg.Location, cfg.API, cfg.ID), cfg, mask)
 }
 
 // DeleteAPIConfig removes a single api config.
-func (m *Mock) DeleteAPIConfig(_ context.Context, project, location, api, id string) (*agdriver.Operation, error) {
-	return m.delFrom(m.configs, "apiConfig", project, location, configName(project, location, api, id))
+func (m *Mock) DeleteAPIConfig(ctx context.Context, project, location, api, id string) (*agdriver.Operation, error) {
+	return m.delFrom(ctx, m.configs, "apiConfig", project, location, configName(project, location, api, id))
 }
 
 // CreateGateway provisions a new gateway. When the body references an apiConfig,
 // the referenced config must exist, matching real API Gateway (a NOT_FOUND
 // otherwise).
-func (m *Mock) CreateGateway(_ context.Context, cfg *agdriver.Config) (
+func (m *Mock) CreateGateway(ctx context.Context, cfg *agdriver.Config) (
 	*agdriver.Resource, *agdriver.Operation, error,
 ) {
 	if err := requireIDLocation(cfg, "gatewayId"); err != nil {
@@ -369,7 +387,7 @@ func (m *Mock) CreateGateway(_ context.Context, cfg *agdriver.Config) (
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID, Fields: cfg.Fields,
 	})
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	op, err := m.newOp(ctx, cfg.Project, cfg.Location, "create", key, &out)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -389,7 +407,7 @@ func (m *Mock) ListGateways(_ context.Context, project, location string) ([]agdr
 
 // PatchGateway applies a masked update to a gateway. A masked apiConfig change
 // is validated against the configs store.
-func (m *Mock) PatchGateway(_ context.Context, cfg *agdriver.Config, mask []string) (
+func (m *Mock) PatchGateway(ctx context.Context, cfg *agdriver.Config, mask []string) (
 	*agdriver.Resource, *agdriver.Operation, error,
 ) {
 	m.mu.Lock()
@@ -415,7 +433,7 @@ func (m *Mock) PatchGateway(_ context.Context, cfg *agdriver.Config, mask []stri
 
 	out := r.Clone()
 
-	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	op, err := m.newOp(ctx, cfg.Project, cfg.Location, "update", key, &out)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -424,8 +442,8 @@ func (m *Mock) PatchGateway(_ context.Context, cfg *agdriver.Config, mask []stri
 }
 
 // DeleteGateway removes a single gateway.
-func (m *Mock) DeleteGateway(_ context.Context, project, location, id string) (*agdriver.Operation, error) {
-	return m.delFrom(m.gateways, "gateway", project, location, gatewayName(project, location, id))
+func (m *Mock) DeleteGateway(ctx context.Context, project, location, id string) (*agdriver.Operation, error) {
+	return m.delFrom(ctx, m.gateways, "gateway", project, location, gatewayName(project, location, id))
 }
 
 // checkAPIConfigRef rejects a gateway body whose apiConfig references a config

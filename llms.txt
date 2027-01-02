@@ -1,6 +1,6 @@
 # cloudemu
 
-> cloudemu is a local emulator of the AWS, Azure, Google Cloud (GCP) and OCI cloud APIs, with Kubernetes clusters you can deploy to. You run it as a server and point any app, SDK, CLI or Terraform at it, in any language. It has 230+ services and 4,400+ operations: 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services. It needs no account, no network and no bill.
+> cloudemu is a local emulator of the AWS, Azure, Google Cloud (GCP) and OCI cloud APIs, with Kubernetes clusters you can deploy to. You run it as a server and point any app, SDK, CLI or Terraform at it, in any language. It has 230+ services and 4,500+ operations: 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services. It needs no account, no network and no bill.
 
 To make an app use cloudemu, start the server and change only the SDK endpoint, through env vars or config. Do not mock the SDK clients, do not import the cloudemu Go module into the app and do not add a `_test.go` file for it. Then run the app as it normally runs.
 

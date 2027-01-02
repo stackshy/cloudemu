@@ -108,3 +108,216 @@ func TestRestoreFillsDefaultsOfOlderState(t *testing.T) {
 		t.Errorf("restored cache = %+v %v, want location and version filled", info, err)
 	}
 }
+
+// TestCacheReplaceResetsOmittedSettings is #2593 item AZ-289: a PUT carries the
+// whole desired state, so a setting the request leaves out goes back to its
+// create-time default, while a PATCH keeps merging.
+func TestCacheReplaceResetsOmittedSettings(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	enabled := true
+
+	created, err := m.CreateCache(ctx, driver.CacheConfig{
+		Name:                "c1",
+		Scope:               homeGroup,
+		Location:            "eastus",
+		SKUName:             "Standard",
+		SKUFamily:           "C",
+		SKUCapacity:         1,
+		Tags:                map[string]string{"a": "1"},
+		Zones:               []string{"1"},
+		EnableNonSSLPort:    &enabled,
+		MinimumTLSVersion:   "1.2",
+		PublicNetworkAccess: "Disabled",
+		RedisConfiguration:  map[string]string{"maxmemory-policy": "noeviction"},
+	})
+	if err != nil {
+		t.Fatalf("CreateCache: %v", err)
+	}
+
+	// A PUT that names only the location and the SKU: everything else returns to
+	// the create-time default.
+	replaced, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{
+		Name:        "c1",
+		Scope:       homeGroup,
+		Location:    "eastus",
+		SKUName:     "Standard",
+		SKUFamily:   "C",
+		SKUCapacity: 1,
+	})
+	if err != nil {
+		t.Fatalf("ReplaceCacheInScope: %v", err)
+	}
+
+	if len(replaced.Tags) != 0 {
+		t.Errorf("tags = %v, want none after a PUT without tags", replaced.Tags)
+	}
+
+	if len(replaced.Zones) != 0 {
+		t.Errorf("zones = %v, want none after a PUT without zones", replaced.Zones)
+	}
+
+	if replaced.RedisConfiguration != nil {
+		t.Errorf("redisConfiguration = %v, want none after a PUT without it", replaced.RedisConfiguration)
+	}
+
+	if replaced.EnableNonSSLPort == nil || *replaced.EnableNonSSLPort {
+		t.Errorf("enableNonSslPort = %v, want the default false", replaced.EnableNonSSLPort)
+	}
+
+	if replaced.MinimumTLSVersion != "" {
+		t.Errorf("minimumTlsVersion = %q, want the default", replaced.MinimumTLSVersion)
+	}
+
+	if replaced.PublicNetworkAccess != "Enabled" {
+		t.Errorf("publicNetworkAccess = %q, want the default Enabled", replaced.PublicNetworkAccess)
+	}
+
+	// What only a create sets survives the PUT.
+	if replaced.Endpoint != created.Endpoint {
+		t.Errorf("endpoint = %q, want the create-time %q", replaced.Endpoint, created.Endpoint)
+	}
+
+	if replaced.PrimaryKey != created.PrimaryKey || replaced.SecondaryKey != created.SecondaryKey {
+		t.Error("access keys changed on a PUT, want the create-time keys")
+	}
+
+	if replaced.CreatedAt != created.CreatedAt {
+		t.Errorf("createdAt = %q, want the create-time %q", replaced.CreatedAt, created.CreatedAt)
+	}
+
+	if replaced.Location != "eastus" {
+		t.Errorf("location = %q, want eastus", replaced.Location)
+	}
+
+	// A PATCH keeps merging: the fields it supplies change, and a setting it
+	// leaves out keeps the value the cache already had.
+	if _, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{
+		Name:                "c1",
+		Scope:               homeGroup,
+		PublicNetworkAccess: "Disabled",
+		MinimumTLSVersion:   "1.2",
+	}); err != nil {
+		t.Fatalf("ReplaceCacheInScope with settings: %v", err)
+	}
+
+	patched, err := m.UpdateCacheInScope(ctx, driver.CacheConfig{
+		Name:  "c1",
+		Scope: homeGroup,
+		Tags:  map[string]string{"b": "2"},
+		Zones: []string{"2"},
+	})
+	if err != nil {
+		t.Fatalf("UpdateCacheInScope: %v", err)
+	}
+
+	if patched.Tags["b"] != "2" {
+		t.Errorf("tags = %v, want b=2 applied by the PATCH", patched.Tags)
+	}
+
+	if len(patched.Zones) != 1 || patched.Zones[0] != "2" {
+		t.Errorf("zones = %v, want [2] applied by the PATCH", patched.Zones)
+	}
+
+	if patched.PublicNetworkAccess != "Disabled" || patched.MinimumTLSVersion != "1.2" {
+		t.Errorf("publicNetworkAccess = %q, minimumTlsVersion = %q, want the values the PATCH left alone",
+			patched.PublicNetworkAccess, patched.MinimumTLSVersion)
+	}
+}
+
+// TestCacheReplaceRefusesLocationChange is the second half of #2593 AZ-289: a
+// cache's location is set at create, so a PUT naming another one is refused.
+func TestCacheReplaceRefusesLocationChange(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	mustCreate(t, m, "c1")
+
+	_, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup, Location: "westus"})
+	if !errors.IsInvalidArgument(err) || errors.ReasonOf(err) != "InvalidParameterValue" ||
+		errors.Message(err) != "location can only be set at create" {
+		t.Fatalf("err = %v, want InvalidParameterValue %q", err, "location can only be set at create")
+	}
+
+	// The same region in another spelling is the same region, not a change.
+	if _, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup, Location: "East US"}); err != nil {
+		t.Fatalf("a PUT naming East US for a cache in eastus: %v", err)
+	}
+
+	// The stored location is unchanged.
+	info, err := m.GetCacheInScope(ctx, "c1", homeGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.Location != "eastus" {
+		t.Errorf("location = %q, want eastus", info.Location)
+	}
+}
+
+// TestCacheReplaceIsScoped: a replace of a cache in another resource group is
+// NotFound, like every other scoped call.
+func TestCacheReplaceIsScoped(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{Name: "c1", Scope: otherGroup})
+	if !errors.IsNotFound(err) || errors.Message(err) != "cache c1 not found in resource group other" {
+		t.Fatalf("err = %v, want NotFound in the other group", err)
+	}
+}
+
+// TestCacheReplaceResultIsACopy: the value a replace hands back does not alias
+// stored state, so a caller editing it cannot change the cache.
+func TestCacheReplaceResultIsACopy(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	enabled := true
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup}); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{
+		Name:               "c1",
+		Scope:              homeGroup,
+		Tags:               map[string]string{"a": "1"},
+		Zones:              []string{"1"},
+		RedisConfiguration: map[string]string{"maxmemory-policy": "noeviction"},
+		EnableNonSSLPort:   &enabled,
+	})
+	if err != nil {
+		t.Fatalf("ReplaceCacheInScope: %v", err)
+	}
+
+	result.Tags["edited"] = "yes"
+	result.Zones[0] = "9"
+	result.RedisConfiguration["maxmemory-policy"] = "allkeys-lru"
+	*result.EnableNonSSLPort = false
+
+	info, err := m.GetCacheInScope(ctx, "c1", homeGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := info.Tags["edited"]; ok {
+		t.Error("editing the returned tags changed the stored cache")
+	}
+
+	if len(info.Zones) != 1 || info.Zones[0] != "1" {
+		t.Errorf("stored zones = %v, want [1]", info.Zones)
+	}
+
+	if info.RedisConfiguration["maxmemory-policy"] != "noeviction" {
+		t.Errorf("stored redisConfiguration = %v, want maxmemory-policy=noeviction", info.RedisConfiguration)
+	}
+
+	if info.EnableNonSSLPort == nil || !*info.EnableNonSSLPort {
+		t.Errorf("stored enableNonSslPort = %v, want true", info.EnableNonSSLPort)
+	}
+}

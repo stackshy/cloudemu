@@ -36,6 +36,9 @@ type WebPubSubService interface {
 	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (WebPubSub, bool, error)
 	// Get returns the resource, or a NotFound error.
 	Get(ctx context.Context, sub, rg, name string) (WebPubSub, error)
+	// Restart restarts an existing resource, or returns NotFound if it is missing.
+	// The emulator runs no workloads, so the stored resource is left unchanged.
+	Restart(ctx context.Context, sub, rg, name string) error
 	// Delete removes the resource, reporting whether it existed.
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
 	// ListByResourceGroup returns every resource in the group, sorted by name.

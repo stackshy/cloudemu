@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -30,7 +31,7 @@ func invalid(format string, args ...any) error {
 
 // newQueueName is the full name of the queue cfg creates. The name a client
 // sends must be under the parent it creates the queue in.
-func newQueueName(cfg *driver.QueueConfig) (string, error) {
+func (m *Mock) newQueueName(cfg *driver.QueueConfig) (string, error) {
 	id := cfg.Name[strings.LastIndex(cfg.Name, "/")+1:]
 	if id == "" {
 		return "", gcperr.Invalid("queue name is required")
@@ -40,7 +41,7 @@ func newQueueName(cfg *driver.QueueConfig) (string, error) {
 
 	if cfg.Parent != "" {
 		name = cfg.Parent + "/queues/" + id
-		if strings.Contains(cfg.Name, "/") && cfg.Name != name {
+		if strings.Contains(cfg.Name, "/") && cfg.Name != name && scope.ByProjectID(cfg.Name, m.projectID) != name {
 			return "", invalid("Queue name %s must be under the parent %s", cfg.Name, cfg.Parent)
 		}
 	}

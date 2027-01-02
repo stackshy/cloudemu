@@ -99,6 +99,21 @@ func (a *API) ListEnvironments(ctx context.Context, project string, location str
 		})
 }
 
+func (a *API) ListImageVersions(ctx context.Context, arg1 string, arg2 string) ([]cdriver.ImageVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListImageVersions(ctx, arg1, arg2)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "composer", Native: a.native, Operation: "ListImageVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1, "arg2": arg2} },
+		func(ctx context.Context) ([]cdriver.ImageVersion, error) {
+			return a.Mock.ListImageVersions(ctx, arg1, arg2)
+		})
+}
+
 func (a *API) UpdateEnvironment(ctx context.Context, project string, location string, id string, desired *cdriver.EnvironmentConfig, labels map[string]string, mask []string) (*cdriver.Environment, *cdriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -267,6 +267,14 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 
 	restoreRegistryStores(st, cs.Registry)
 
+	if quotas := st.reg.getStore("", apiVersionV1, "resourcequotas"); quotas != nil {
+		for _, quota := range quotas.items {
+			if _, found, err := unstructured.NestedStringMap(quota.Object, "spec", "hard"); err == nil && found {
+				reconcileResourceQuota(st, quota)
+			}
+		}
+	}
+
 	// eventIndex is derived state: rebuild it from the restored Event store
 	// rather than serializing it, so it can never drift from the events it
 	// indexes (the dedup key is a pure function of fields stored on each Event).

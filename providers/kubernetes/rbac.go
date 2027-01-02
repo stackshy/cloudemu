@@ -45,7 +45,7 @@ const wildcardAll = "*"
 // discovery.go's groupResourcesFrom.
 func authorizationResources() []APIResource {
 	return []APIResource{
-		{resourceSubjectAccessReviews, "subjectaccessreview", kindSubjectAccessReview, false, []string{"create"}, nil},
+		{resourceSubjectAccessReviews, "subjectaccessreview", kindSubjectAccessReview, false, []string{"create"}, nil, nil},
 	}
 }
 

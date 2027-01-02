@@ -34,7 +34,7 @@
 
 <p align="center"><img src="docs/assets/readme/hero.svg" alt="Your code calls one local cloudemu container instead of the real cloud. cloudemu answers from in-memory AWS, Azure, Google Cloud, OCI and Kubernetes." width="860"></p>
 
-<p align="center"><b>230+ services, 4,400+ operations</b><br><sub>Use any SDK in any language. In production, unset one env var and the same code talks to the real cloud.</sub></p>
+<p align="center"><b>230+ services, 4,500+ operations</b><br><sub>Use any SDK in any language. In production, unset one env var and the same code talks to the real cloud.</sub></p>
 
 <p align="center"><img src="docs/assets/readme/works-with.svg" alt="Works with AWS, Azure, Google Cloud, OCI, Kubernetes, Terraform, OpenTofu and Docker." width="760"></p>
 

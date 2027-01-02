@@ -435,12 +435,12 @@ func TestRoundTripFlagValue(t *testing.T) {
 }
 
 func TestRoundTripSnapshotSegments(t *testing.T) {
-	before := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"a"},"idCounter":4,` +
+	before := `{"format":"cloudemu-snapshot","formatVersion":8,"meta":{"name":"a"},"idCounter":4,` +
 		`"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
 		`"aws":{"iam":{"state":{"roles":[]}}},` +
 		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
 		`"gcp":{"gcs":{"state":{}}}},"end":{"sha256":"a"}}`
-	after := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"b"},"idCounter":9,` +
+	after := `{"format":"cloudemu-snapshot","formatVersion":8,"meta":{"name":"b"},"idCounter":9,` +
 		`"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
 		`"aws":{"iam":{"state":{"roles":[]}}},` +
 		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +

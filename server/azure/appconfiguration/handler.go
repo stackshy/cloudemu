@@ -47,18 +47,23 @@ func (*Handler) claims(r *http.Request) bool {
 	}
 
 	return strings.EqualFold(rp.Provider, providerName) &&
-		strings.EqualFold(rp.ResourceType, resourceType)
+		(strings.EqualFold(rp.ResourceType, resourceType) || isSubscriptionPath(&rp))
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceType)
+	return server.ARMRoutes(providerName, h.claims, resourceType, typeCheckName, typeDeletedStores, typeLocations)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if isSubscriptionPath(&rp) {
+		h.serveSubscription(w, r, &rp)
 		return
 	}
 
@@ -266,6 +271,7 @@ func applyProperties(in *driver.Input, p *propertiesRequest) {
 		return
 	}
 
+	in.CreateMode = p.CreateMode
 	in.DisableLocalAuth = p.DisableLocalAuth
 	in.EnablePurgeProtection = p.EnablePurgeProtection
 	in.PublicNetworkAccess = p.PublicNetworkAccess

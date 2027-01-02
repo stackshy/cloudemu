@@ -41,6 +41,8 @@ type APIResource struct {
 	Namespaced bool
 	Verbs      []string
 	Short      []string
+	// Categories are the groups of resources it is in, such as "all".
+	Categories []string
 }
 
 // discovery reads the live registry, so a CRD created at runtime surfaces its
@@ -229,10 +231,14 @@ func rwVerbs() []string {
 	return append(namespaceVerbs(), "deletecollection")
 }
 
+// categoryAll is the category that `kubectl get all` lists.
+const categoryAll = "all"
+
 // Kind names repeated across the discovery lists.
 const (
 	kindNamespace     = "Namespace"
 	singularNamespace = "namespace"
+	kindScale         = "Scale"
 )
 
 // namespaceVerbs is rwVerbs without deletecollection, which namespaces lack.
@@ -247,18 +253,18 @@ func coreResourcesFrom(defs []*resourceDef) []APIResource {
 
 	res := make([]APIResource, 0, typedCoreKinds+len(reg))
 	res = append(res,
-		APIResource{namespacesSegment, singularNamespace, kindNamespace, false, namespaceVerbs(), []string{"ns"}},
-		APIResource{resourceConfigMaps, "configmap", kindConfigMap, true, rwVerbs(), []string{"cm"}},
-		APIResource{resourcePods, "pod", kindPod, true, rwVerbs(), []string{"po"}},
-		APIResource{resourcePodsEviction, "", "Eviction", true, []string{verbCreate}, nil},
-		APIResource{resourceSecrets, "secret", kindSecret, true, rwVerbs(), nil},
-		APIResource{resourceServiceAccounts, "serviceaccount", kindServiceAccount, true, rwVerbs(), []string{"sa"}},
-		APIResource{resourceServices, "service", kindService, true, rwVerbs(), []string{"svc"}},
+		APIResource{namespacesSegment, singularNamespace, kindNamespace, false, namespaceVerbs(), []string{"ns"}, nil},
+		APIResource{resourceConfigMaps, "configmap", kindConfigMap, true, rwVerbs(), []string{"cm"}, nil},
+		APIResource{resourcePods, "pod", kindPod, true, rwVerbs(), []string{"po"}, []string{categoryAll}},
+		APIResource{resourcePodsEviction, "", "Eviction", true, []string{verbCreate}, nil, nil},
+		APIResource{resourceSecrets, "secret", kindSecret, true, rwVerbs(), nil, nil},
+		APIResource{resourceServiceAccounts, "serviceaccount", kindServiceAccount, true, rwVerbs(), []string{"sa"}, nil},
+		APIResource{resourceServices, "service", kindService, true, rwVerbs(), []string{"svc"}, []string{categoryAll}},
 		// Endpoints are managed by the emulator (auto-created per Service and torn
 		// down with it), so only the read verbs doEndpoints implements are
 		// advertised: promising create/update/delete would have kubectl and
 		// client-go issue writes that 405.
-		APIResource{resourceEndpoints, "endpoints", kindEndpoints, true, []string{VerbGet, VerbList, VerbWatch}, []string{"ep"}},
+		APIResource{resourceEndpoints, "endpoints", kindEndpoints, true, []string{VerbGet, VerbList, VerbWatch}, []string{"ep"}, nil},
 	)
 
 	return append(res, reg...)
@@ -276,17 +282,20 @@ func registryAPIResourcesFrom(defs []*resourceDef, group, ver string) []APIResou
 			continue
 		}
 
-		out = append(out, APIResource{d.plural, strings.ToLower(d.kind), d.kind, d.namespaced, rwVerbs(), registryShortNames[d.plural]})
+		out = append(out, APIResource{
+			d.plural, strings.ToLower(d.kind), d.kind, d.namespaced, rwVerbs(), registryShortNames[d.plural],
+			slices.Clone(d.categories),
+		})
 
 		if d.hasStatus {
 			out = append(out, APIResource{
-				d.plural + "/status", "", d.kind, d.namespaced, subresourceVerbs(), nil,
+				d.plural + "/status", "", d.kind, d.namespaced, subresourceVerbs(), nil, nil,
 			})
 		}
 
 		if d.hasScale {
 			out = append(out, APIResource{
-				d.plural + "/scale", "", "Scale", d.namespaced, subresourceVerbs(), nil,
+				d.plural + "/scale", "", kindScale, d.namespaced, subresourceVerbs(), nil, nil,
 			})
 		}
 	}
@@ -333,7 +342,7 @@ func policyResources() []APIResource {
 	// promised them.
 	return []APIResource{
 		{resourcePDBs, pdbSingular, kindPDB, true,
-			strings.Fields("get list create update delete deletecollection"), []string{"pdb"}},
+			strings.Fields("get list create update delete deletecollection"), []string{"pdb"}, nil},
 	}
 }
 
@@ -344,9 +353,9 @@ func appsResourcesFrom(defs []*resourceDef) []APIResource {
 
 	res := make([]APIResource, 0, typedAppsEntries+len(reg))
 	res = append(res,
-		APIResource{resourceDeployments, "deployment", hpaTargetKindDeployment, true, rwVerbs(), []string{"deploy"}},
-		APIResource{"deployments/status", "", hpaTargetKindDeployment, true, subresourceVerbs(), nil},
-		APIResource{"deployments/scale", "", "Scale", true, subresourceVerbs(), nil},
+		APIResource{resourceDeployments, "deployment", hpaTargetKindDeployment, true, rwVerbs(), []string{"deploy"}, []string{categoryAll}},
+		APIResource{"deployments/status", "", hpaTargetKindDeployment, true, subresourceVerbs(), nil, nil},
+		APIResource{"deployments/scale", "", kindScale, true, subresourceVerbs(), nil, nil},
 	)
 
 	return append(res, reg...)

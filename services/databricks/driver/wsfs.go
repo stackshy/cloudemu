@@ -47,3 +47,9 @@ type WorkspaceObject struct {
 	Language string // of a notebook
 	ID       int64
 }
+
+// WorkspaceExportFormats knows the format a workspace export is in.
+type WorkspaceExportFormats interface {
+	// ExportFormat returns requested, or SOURCE when it is empty.
+	ExportFormat(requested string) string
+}
