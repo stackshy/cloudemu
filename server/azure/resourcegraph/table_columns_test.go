@@ -1,5 +1,5 @@
 // Table results keep the columns a query projects or summarizes, and a facet
-// over a column that does not exist is an error rather than a wrong count.
+// over a column that does not exist is a FacetError rather than a wrong count.
 
 package resourcegraph_test
 
@@ -101,10 +101,17 @@ func TestResourceGraph_TableKeepsSummarizedCountColumn(t *testing.T) {
 func TestResourceGraph_FacetOverUnknownColumnIsAnError(t *testing.T) {
 	ts := newResourceGraphServer(t)
 
-	res, _ := postResourceGraph(t, ts,
+	res, resp := postResourceGraph(t, ts,
 		`{"query":"Resources","facets":[{"expression":"nosuchcolumn"}]}`)
 
-	assert.Equal(t, http.StatusBadRequest, res.StatusCode, "a facet over an unknown column must fail")
+	require.Equal(t, http.StatusOK, res.StatusCode, "Resource Graph answers a facet error inside facets")
+
+	facets := resp["facets"].([]any)
+	require.Len(t, facets, 1)
+
+	facet := facets[0].(map[string]any)
+	assert.Equal(t, "FacetError", facet["resultType"])
+	assert.NotContains(t, facet, "data", "no fabricated null group")
 }
 
 func TestResourceGraph_FacetOverKnownColumnWithoutMatchesStillAnswers(t *testing.T) {

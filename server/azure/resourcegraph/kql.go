@@ -33,6 +33,9 @@ type row = map[string]any
 type kqlQuery struct {
 	table string
 	ops   []func([]row) []row
+	// cols is the output column order of the last project, count or summarize,
+	// or nil when the query has none.
+	cols []string
 }
 
 const (
@@ -71,12 +74,18 @@ func parseKQL(query string) (*kqlQuery, error) {
 	q := &kqlQuery{table: table}
 
 	for !p.done() {
+		p.outCols = nil
+
 		op, err := p.operator()
 		if err != nil {
 			return nil, err
 		}
 
 		q.ops = append(q.ops, op)
+
+		if p.outCols != nil {
+			q.cols = p.outCols
+		}
 
 		if !p.accept("|") && !p.done() {
 			return nil, invalid("unexpected '%s'", p.peek().text)
@@ -206,6 +215,8 @@ func symLen(s string) int {
 type kqlParser struct {
 	toks []token
 	pos  int
+	// outCols is set by an operator that changes the output columns.
+	outCols []string
 }
 
 // table reads the leading table name: an identifier standing alone before the
@@ -274,6 +285,8 @@ func (p *kqlParser) operator() (func([]row) []row, error) {
 	case "order", "sort":
 		return p.order()
 	case kwCount:
+		p.outCols = []string{"Count"}
+
 		return countRows("Count"), nil
 	case "summarize":
 		return p.summarize()
@@ -295,6 +308,8 @@ func (p *kqlParser) summarize() (func([]row) []row, error) {
 	if !p.accept(kwCount) || !p.accept("(") || !p.accept(")") {
 		return nil, invalid("only 'summarize count()' is supported")
 	}
+
+	p.outCols = []string{"count_"}
 
 	return countRows("count_"), nil
 }
@@ -366,6 +381,11 @@ func (p *kqlParser) project() (func([]row) []row, error) {
 		if !p.accept(",") {
 			break
 		}
+	}
+
+	p.outCols = make([]string, 0, len(cols))
+	for _, c := range cols {
+		p.outCols = append(p.outCols, c.name)
 	}
 
 	return func(rows []row) []row {
