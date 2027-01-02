@@ -44,7 +44,7 @@ go test ./...
 golangci-lint run --timeout=9m ./...
 ```
 
-You need [golangci-lint](https://golangci-lint.run/welcome/install/) version 2. If about 20 Firestore tests fail, your Go is newer than 1.25. Set `GOEXPERIMENT=nojsonv2` and run them again.
+You need [golangci-lint](https://golangci-lint.run/welcome/install/) version 2.
 
 If you changed an interface in `services/`, also run `go generate ./...` and commit what it writes. Don't edit those files by hand.
 
