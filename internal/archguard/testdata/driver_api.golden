@@ -491,6 +491,7 @@ services/armdeployments/driver.Deployments.WhatIf(context.Context, *WhatIfInput)
 services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
 services/armdeployments/driver.Rules.DeploymentLocation(string, string, string) (string, error)
 services/armdeployments/driver.Rules.DeploymentMode(string, string) (string, error)
+services/armdeployments/driver.TemplateHasher.CalculateTemplateHash(context.Context, json.RawMessage) (*TemplateHashResult, error)
 services/aro/driver.ARO.CreateOrUpdateCluster(context.Context, ClusterInput) (*OpenShiftCluster, error)
 services/aro/driver.ARO.Credentials(context.Context, string, string, string) (*Credentials, error)
 services/aro/driver.ARO.DeleteCluster(context.Context, string, string, string) error
