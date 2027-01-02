@@ -62,8 +62,10 @@ func TestCreateDatabaseDefaultsSKU(t *testing.T) {
 	db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "db1"})
 	requireNoError(t, err)
 
-	assertEqual(t, "GP_Gen5_2", db.SKUName)
+	assertEqual(t, "GP_Gen5", db.SKUName)
 	assertEqual(t, "GeneralPurpose", db.SKUTier)
+	assertEqual(t, 2, db.SKUCapacity)
+	assertEqual(t, "GP_Gen5_2", db.ServiceObjectiveName)
 }
 
 func TestDatabaseGetListRoundTrip(t *testing.T) {

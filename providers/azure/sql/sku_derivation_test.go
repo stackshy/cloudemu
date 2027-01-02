@@ -41,8 +41,8 @@ func TestCreateDatabaseDerivesTierFromSKUName(t *testing.T) {
 	}
 }
 
-// TestCreateDatabaseDefaultSKUCapacity verifies the no-SKU default (GP_Gen5_2)
-// carries the vCore capacity the name encodes, not a bare zero.
+// TestCreateDatabaseDefaultSKUCapacity verifies the no-SKU default reports
+// SKU name GP_Gen5 with capacity 2 and service objective GP_Gen5_2.
 func TestCreateDatabaseDefaultSKUCapacity(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -51,9 +51,51 @@ func TestCreateDatabaseDefaultSKUCapacity(t *testing.T) {
 	db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "db1"})
 	requireNoError(t, err)
 
-	assertEqual(t, "GP_Gen5_2", db.SKUName)
+	assertEqual(t, "GP_Gen5", db.SKUName)
 	assertEqual(t, "GeneralPurpose", db.SKUTier)
 	assertEqual(t, 2, db.SKUCapacity)
+	assertEqual(t, "GP_Gen5_2", db.ServiceObjectiveName)
+}
+
+// TestCreateDatabaseVCoreServiceObjective verifies a vCore database created
+// with a family SKU name and explicit capacity derives a service objective name
+// that includes the core count (e.g. GP_Gen5 + capacity 4 -> GP_Gen5_4), while
+// keeping SKUName as GP_Gen5.
+func TestCreateDatabaseVCoreServiceObjective(t *testing.T) {
+	tests := []struct {
+		name          string
+		sku           string
+		capacity      int
+		wantTier      string
+		wantObjective string
+	}{
+		{name: "gp gen5 4", sku: "GP_Gen5", capacity: 4, wantTier: "GeneralPurpose", wantObjective: "GP_Gen5_4"},
+		{name: "bc gen5 2", sku: "BC_Gen5", capacity: 2, wantTier: "BusinessCritical", wantObjective: "BC_Gen5_2"},
+		{name: "gp serverless 2", sku: "GP_S_Gen5", capacity: 2, wantTier: "GeneralPurpose", wantObjective: "GP_S_Gen5_2"},
+		{name: "hs gen5 8", sku: "HS_Gen5", capacity: 8, wantTier: "Hyperscale", wantObjective: "HS_Gen5_8"},
+		{name: "dtu s0 with capacity", sku: "S0", capacity: 10, wantTier: "Standard", wantObjective: "S0"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestMock()
+			ctx := context.Background()
+			mustServer(t, m, "srv1")
+
+			db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+				Server:      "srv1",
+				Name:        "db1",
+				SKUName:     tc.sku,
+				SKUCapacity: tc.capacity,
+			})
+			requireNoError(t, err)
+
+			assertEqual(t, tc.sku, db.SKUName)
+			assertEqual(t, tc.wantTier, db.SKUTier)
+			assertEqual(t, tc.capacity, db.SKUCapacity)
+			assertEqual(t, tc.wantObjective, db.ServiceObjectiveName)
+		})
+	}
 }
 
 // TestUpdateDatabaseRedeivesTierOnResize verifies a PATCH that changes the SKU
