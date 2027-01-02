@@ -161,6 +161,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	in := clusterInputFromRequest(&req)
+	in.Mode = driver.ClusterReplace
 
 	c, created, err := h.store.CreateOrUpdateCluster(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.Location, &in)
@@ -193,7 +194,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	in := clusterInputFromRequest(&req)
-	in.Patch = true
+	in.Mode = driver.ClusterPatch
 
 	loc := existing.Location
 	if req.Location != "" {

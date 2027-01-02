@@ -408,4 +408,15 @@ func TestWireClusterPutReplacesAndRejectsLocationChange(t *testing.T) {
 	if code != http.StatusConflict {
 		t.Fatalf("PATCH different location = %d (%s), want 409", code, raw)
 	}
+
+	errResp.Error.Code = ""
+	if err := json.Unmarshal(raw, &errResp); err != nil || errResp.Error.Code != "InvalidResourceLocation" {
+		t.Fatalf("unexpected PATCH error: %s (%v)", raw, err)
+	}
+
+	code, raw = do(t, srv, http.MethodGet, path, "")
+	var stored clusterWire
+	if code != http.StatusOK || json.Unmarshal(raw, &stored) != nil || stored.Location != "West US" || len(stored.Tags) != 0 {
+		t.Fatalf("after rejected PATCH: %d %s", code, raw)
+	}
 }

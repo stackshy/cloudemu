@@ -116,8 +116,8 @@ func databaseKey(sub, rg, cluster, name string) string {
 // is immutable in real Azure: updating an existing cluster with a different
 // location returns a FailedPrecondition error with reason
 // InvalidResourceLocation, while keeping the stored spelling when the same
-// location is sent in another casing. A PUT (in.Patch == false) replaces mutable
-// fields on an existing cluster; a PATCH (in.Patch == true) merges only supplied
+// location is sent in another casing. A PUT replaces mutable
+// fields on an existing cluster; a PATCH merges only supplied
 // fields. It returns the stored cluster and whether it was newly created.
 func (m *Mock) CreateOrUpdateCluster(
 	_ context.Context, sub, rg, name, location string, in *driver.ClusterInput,
@@ -138,7 +138,11 @@ func (m *Mock) CreateOrUpdateCluster(
 	existing, existed := m.clusters.Get(k)
 	created := !existed
 
-	if (created || !in.Patch) && !hasSkuName(in) {
+	if created && in.Mode == driver.ClusterPatch {
+		return driver.Cluster{}, false, cerrors.Newf(cerrors.NotFound, "redisEnterprise cluster %q not found", name)
+	}
+
+	if (created || in.Mode == driver.ClusterReplace) && !hasSkuName(in) {
 		return driver.Cluster{}, false, cerrors.New(cerrors.InvalidArgument, "sku.name is required")
 	}
 
@@ -149,7 +153,7 @@ func (m *Mock) CreateOrUpdateCluster(
 
 	applyClusterInput(&c, in)
 
-	if !in.Patch || in.Identity != nil {
+	if in.Mode == driver.ClusterReplace || in.Identity != nil {
 		c.Identity = m.resolveIdentity(in.Identity, sub, rg, name)
 	}
 
@@ -290,11 +294,11 @@ func (m *Mock) filterClusters(pred func(*driver.Cluster) bool) []driver.Cluster 
 }
 
 // applyClusterInput applies the mutable request fields onto c, leaving the
-// immutable location and computed fields untouched. On PUT (!in.Patch), omitted
-// fields clear tags/zones and reset minimumTlsVersion to its default. On PATCH
-// (in.Patch), nil fields preserve the stored values.
+// immutable location and computed fields untouched. On PUT, omitted
+// fields clear tags/zones and reset minimumTlsVersion to its default. On PATCH,
+// nil fields preserve the stored values.
 func applyClusterInput(c *driver.Cluster, in *driver.ClusterInput) {
-	if !in.Patch {
+	if in.Mode == driver.ClusterReplace {
 		replaceClusterInput(c, in)
 		return
 	}

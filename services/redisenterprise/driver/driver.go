@@ -35,9 +35,9 @@ type RedisEnterprise interface {
 	// Location is immutable in real Azure: updating an existing cluster with a
 	// different location returns a FailedPrecondition error with reason
 	// ReasonInvalidResourceLocation, while keeping the stored spelling when the
-	// same location is sent in another casing. A PUT (Patch false) replaces the
+	// same location is sent in another casing. A PUT (ClusterReplace) replaces the
 	// mutable fields of an existing cluster, dropping omitted tags, zones,
-	// identity and non-default settings; a PATCH (Patch true) merges only the
+	// identity and non-default settings; a PATCH (ClusterPatch) merges only the
 	// fields supplied. It returns the stored cluster and whether it was newly
 	// created.
 	CreateOrUpdateCluster(
@@ -156,17 +156,26 @@ func (d *Database) ARMID() string {
 		"/" + DatabaseType + "/" + d.Name
 }
 
+// ClusterWriteMode distinguishes ARM writes from partial Go upserts.
+type ClusterWriteMode uint8
+
+const (
+	// ClusterMerge preserves omitted fields and allows creation for existing Go callers.
+	ClusterMerge ClusterWriteMode = iota
+	// ClusterReplace implements PUT, resetting omitted fields.
+	ClusterReplace
+	// ClusterPatch merges supplied fields only on an existing cluster.
+	ClusterPatch
+)
+
 // ClusterInput carries the mutable fields of a cluster create/update request.
-// When Patch is false (PUT), omitted fields clear or reset to defaults on an
-// existing cluster. When Patch is true (PATCH), nil pointer/slice/map fields
-// preserve the stored values so only named fields are overlaid.
 type ClusterInput struct {
 	Tags              map[string]string
 	Sku               *Sku
 	Zones             []string
 	Identity          *Identity
 	MinimumTLSVersion *string
-	Patch             bool
+	Mode              ClusterWriteMode
 }
 
 // DatabaseInput carries the mutable fields of a database create/update request.

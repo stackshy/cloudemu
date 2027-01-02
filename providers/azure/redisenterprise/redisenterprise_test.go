@@ -98,8 +98,8 @@ func TestClusterPatchMergesAndLocationImmutable(t *testing.T) {
 
 	// PATCH-style: only tags supplied; sku and zones preserved.
 	patch := &driver.ClusterInput{
-		Tags:  map[string]string{"env": "prod"},
-		Patch: true,
+		Tags: map[string]string{"env": "prod"},
+		Mode: driver.ClusterPatch,
 	}
 
 	c, isNew, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "West US", patch)
@@ -162,7 +162,7 @@ func TestClusterPutReplacesAndRejectsLocationChange(t *testing.T) {
 	// PUT with same location in different casing/spelling replaces tags, zones,
 	// identity, and settings while preserving stored location spelling and computed fields.
 	replaced, isNew, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "westus", &driver.ClusterInput{
-		Sku: &driver.Sku{Name: "Balanced_B10"},
+		Mode: driver.ClusterReplace, Sku: &driver.Sku{Name: "Balanced_B10"},
 	})
 	if err != nil || isNew {
 		t.Fatalf("PUT replace: err=%v isNew=%v", err, isNew)
@@ -242,10 +242,8 @@ func TestPatchOmittingIdentityPreservesIt(t *testing.T) {
 	}
 
 	// A tags-only update (no identity block) must keep the identity.
-	patch := standardCluster()
-	patch.Identity = nil
+	patch := &driver.ClusterInput{}
 	patch.Tags = map[string]string{"env": "prod"}
-	patch.Patch = true
 
 	updated, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "West US", patch)
 	if err != nil {
@@ -465,5 +463,20 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if d.PrimaryKey != created.PrimaryKey {
 		t.Errorf("restored database lost key: %q vs %q", d.PrimaryKey, created.PrimaryKey)
+	}
+}
+
+func TestClusterPatchRequiresExistingCluster(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	in := standardCluster()
+	in.Mode = driver.ClusterPatch
+
+	if _, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "westus", in); !cerrors.IsNotFound(err) || created {
+		t.Fatalf("missing PATCH: created=%v err=%v", created, err)
+	}
+
+	if _, err := m.GetCluster(ctx, "sub", "rg", "cache1"); !cerrors.IsNotFound(err) {
+		t.Fatalf("cluster persisted after failed PATCH: %v", err)
 	}
 }
