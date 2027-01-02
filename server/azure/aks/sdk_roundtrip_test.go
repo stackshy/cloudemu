@@ -2,6 +2,7 @@ package aks_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +52,17 @@ func newSDKClients(t *testing.T) (
 	*armcontainerservice.AgentPoolsClient,
 	*armcontainerservice.MaintenanceConfigurationsClient,
 ) {
+	_, clusters, pools, maintenance := newSDKTestEnvironment(t)
+
+	return clusters, pools, maintenance
+}
+
+func newSDKTestEnvironment(t *testing.T) (
+	*httptest.Server,
+	*armcontainerservice.ManagedClustersClient,
+	*armcontainerservice.AgentPoolsClient,
+	*armcontainerservice.MaintenanceConfigurationsClient,
+) {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
@@ -83,7 +95,7 @@ func newSDKClients(t *testing.T) (
 		t.Fatal(err)
 	}
 
-	return cf.NewManagedClustersClient(), cf.NewAgentPoolsClient(), cf.NewMaintenanceConfigurationsClient()
+	return ts, cf.NewManagedClustersClient(), cf.NewAgentPoolsClient(), cf.NewMaintenanceConfigurationsClient()
 }
 
 func TestSDKAKSManagedClusterLifecycle(t *testing.T) {
@@ -304,6 +316,72 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 		t.Fatalf("got name %q, want default", *created.MaintenanceConfiguration.Name)
 	}
 
+	_, err = mc.CreateOrUpdate(ctx, "rg-1", "k8s-1", "invalid", armcontainerservice.MaintenanceConfiguration{
+		Properties: &armcontainerservice.MaintenanceConfigurationProperties{
+			TimeInWeek: []*armcontainerservice.TimeInWeek{{
+				Day: to.Ptr(armcontainerservice.WeekDay("Funday")),
+			}},
+		},
+	}, nil)
+
+	var responseErr *azcore.ResponseError
+	if !errors.As(err, &responseErr) ||
+		responseErr.StatusCode != http.StatusBadRequest ||
+		responseErr.ErrorCode != "InvalidParameter" {
+		t.Fatalf("MaintenanceConfig invalid day: err = %v, want HTTP 400 InvalidParameter", err)
+	}
+
+	invalidWindows := []struct {
+		name   string
+		window *armcontainerservice.MaintenanceWindow
+	}{
+		{
+			name: "invalid-weekly",
+			window: &armcontainerservice.MaintenanceWindow{
+				DurationHours: to.Ptr[int32](4),
+				StartTime:     to.Ptr("02:00"),
+				Schedule: &armcontainerservice.Schedule{
+					Weekly: &armcontainerservice.WeeklySchedule{
+						DayOfWeek:     to.Ptr(armcontainerservice.WeekDay("Funday")),
+						IntervalWeeks: to.Ptr[int32](1),
+					},
+				},
+			},
+		},
+		{
+			name: "invalid-relative-monthly",
+			window: &armcontainerservice.MaintenanceWindow{
+				DurationHours: to.Ptr[int32](4),
+				StartTime:     to.Ptr("02:00"),
+				Schedule: &armcontainerservice.Schedule{
+					RelativeMonthly: &armcontainerservice.RelativeMonthlySchedule{
+						DayOfWeek:      to.Ptr(armcontainerservice.WeekDay("Funday")),
+						IntervalMonths: to.Ptr[int32](1),
+						WeekIndex:      to.Ptr(armcontainerservice.TypeFirst),
+					},
+				},
+			},
+		},
+	}
+
+	for _, tt := range invalidWindows {
+		_, err = mc.CreateOrUpdate(ctx, "rg-1", "k8s-1", tt.name, armcontainerservice.MaintenanceConfiguration{
+			Properties: &armcontainerservice.MaintenanceConfigurationProperties{
+				MaintenanceWindow: tt.window,
+			},
+		}, nil)
+
+		if !errors.As(err, &responseErr) ||
+			responseErr.StatusCode != http.StatusBadRequest ||
+			responseErr.ErrorCode != "InvalidParameter" {
+			t.Fatalf(
+				"MaintenanceConfig %s: err = %v, want HTTP 400 InvalidParameter",
+				tt.name,
+				err,
+			)
+		}
+	}
+
 	if _, err := mc.Get(ctx, "rg-1", "k8s-1", "default", nil); err != nil {
 		t.Fatalf("MaintenanceConfig Get: %v", err)
 	}
@@ -325,6 +403,59 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 
 	if _, err := mc.Get(ctx, "rg-1", "k8s-1", "default", nil); err == nil {
 		t.Fatal("expected NotFound after maintenance config delete")
+	}
+
+	if _, err := mc.Delete(ctx, "rg-1", "k8s-1", "missing", nil); err != nil {
+		t.Fatalf("MaintenanceConfig Delete missing: %v", err)
+	}
+}
+
+func TestSDKAKSMaintenanceConfigDeleteStatus(t *testing.T) {
+	ts, clusters, _, mc := newSDKTestEnvironment(t)
+	ctx := context.Background()
+
+	poller, err := clusters.BeginCreateOrUpdate(ctx, "rg-1", "k8s-1", armcontainerservice.ManagedCluster{
+		Location: to.Ptr("eastus"),
+	}, nil)
+	if err != nil {
+		t.Fatalf("Cluster BeginCreateOrUpdate: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("Cluster PollUntilDone: %v", err)
+	}
+
+	if _, err := mc.CreateOrUpdate(ctx, "rg-1", "k8s-1", "default", armcontainerservice.MaintenanceConfiguration{
+		Properties: &armcontainerservice.MaintenanceConfigurationProperties{},
+	}, nil); err != nil {
+		t.Fatalf("MaintenanceConfig CreateOrUpdate: %v", err)
+	}
+
+	url := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/" +
+		"Microsoft.ContainerService/managedClusters/k8s-1/maintenanceConfigurations/default?api-version=2025-02-01"
+
+	deleteConfig := func() int {
+		t.Helper()
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, url, nil)
+		if err != nil {
+			t.Fatalf("MaintenanceConfig DELETE request: %v", err)
+		}
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("MaintenanceConfig DELETE: %v", err)
+		}
+		defer resp.Body.Close()
+
+		return resp.StatusCode
+	}
+
+	if got := deleteConfig(); got != http.StatusOK {
+		t.Fatalf("existing maintenance config DELETE status = %d, want %d", got, http.StatusOK)
+	}
+	if got := deleteConfig(); got != http.StatusNoContent {
+		t.Fatalf("missing maintenance config DELETE status = %d, want %d", got, http.StatusNoContent)
 	}
 }
 

@@ -992,6 +992,10 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 		return nil, cerrors.New(cerrors.InvalidArgument, "maintenance config name is required")
 	}
 
+	if err := validateMaintenanceConfig(props); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1020,6 +1024,111 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 	out := mc
 
 	return &out, nil
+}
+
+func validateMaintenanceConfig(props map[string]any) error {
+	if err := validateMaintenanceTimeInWeek(props["timeInWeek"]); err != nil {
+		return err
+	}
+
+	return validateMaintenanceWindow(props["maintenanceWindow"])
+}
+
+func validateMaintenanceTimeInWeek(raw any) error {
+	if raw == nil {
+		return nil
+	}
+
+	switch entries := raw.(type) {
+	case []any:
+		for _, rawEntry := range entries {
+			entry, isObject := rawEntry.(map[string]any)
+			if !isObject {
+				return cerrors.New(cerrors.InvalidArgument, "timeInWeek entries must be objects")
+			}
+
+			if err := validateMaintenanceTimeEntry(entry); err != nil {
+				return err
+			}
+		}
+	case []map[string]any:
+		for _, entry := range entries {
+			if err := validateMaintenanceTimeEntry(entry); err != nil {
+				return err
+			}
+		}
+	default:
+		return cerrors.New(cerrors.InvalidArgument, "timeInWeek must be an array")
+	}
+
+	return nil
+}
+
+func validateMaintenanceTimeEntry(entry map[string]any) error {
+	return validateMaintenanceDay(entry["day"], "day")
+}
+
+func validateMaintenanceWindow(raw any) error {
+	if raw == nil {
+		return nil
+	}
+
+	window, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	schedule, ok := maintenanceObject(window, "schedule")
+	if !ok {
+		return nil
+	}
+
+	for _, kind := range []string{"weekly", "relativeMonthly"} {
+		subSchedule, ok := maintenanceObject(schedule, kind)
+		if !ok {
+			continue
+		}
+
+		if err := validateMaintenanceDay(subSchedule["dayOfWeek"], kind+".dayOfWeek"); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func maintenanceObject(parent map[string]any, key string) (map[string]any, bool) {
+	raw, ok := parent[key]
+	if !ok || raw == nil {
+		return nil, false
+	}
+
+	object, ok := raw.(map[string]any)
+
+	return object, ok
+}
+
+func validateMaintenanceDay(rawDay any, field string) error {
+	if rawDay == nil {
+		return nil
+	}
+
+	day, ok := rawDay.(string)
+	if !ok || !validMaintenanceDay(day) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"maintenance configuration %s %v must be Sunday through Saturday", field, rawDay)
+	}
+
+	return nil
+}
+
+func validMaintenanceDay(day string) bool {
+	switch day {
+	case "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday":
+		return true
+	default:
+		return false
+	}
 }
 
 // GetMaintenanceConfig returns a maintenance config by name.
