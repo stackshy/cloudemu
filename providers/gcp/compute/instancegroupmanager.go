@@ -402,18 +402,19 @@ func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager)
 
 // DeleteNodeGroupGCP removes a node pool's MIG and its instance group even when
 // a backend service uses it, as GKE does with the groups of a deleted pool. A
-// missing group is a no-op.
+// missing group or a group created outside GKE is a no-op.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
 func (m *Mock) DeleteNodeGroupGCP(ctx context.Context, project, zone, name string) error {
 	project = m.orDefault(project)
 
-	release := m.groupNames.HoldKeys(ctx, migKey(project, zone, name))
+	key := migKey(project, zone, name)
+	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 
 	// Only the caller that removed the MIG frees its name: a create for the same
 	// name may hold the claim now.
-	if m.migs.Delete(migKey(project, zone, name)) {
+	if group, ok := m.migs.Get(key); ok && group.NodePool && m.migs.Delete(key) {
 		m.setInstanceGroup(project, zone, name, false)
 	}
 

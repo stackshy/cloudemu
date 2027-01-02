@@ -120,7 +120,7 @@ func TestInstanceGroupManagerSharesGroupNames(t *testing.T) {
 	src := newTestMock()
 	srcLB := loadbalancer.New(src.opts)
 	src.SetInstanceGroups(srcLB)
-	require.NoError(t, src.CreateInstanceGroupManagerGCP(ctx, web))
+	require.NoError(t, src.UpsertInstanceGroupManagerGCP(ctx, web))
 
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
@@ -408,6 +408,23 @@ func TestNodePoolUpsertKeepsAnotherCallersGroup(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 3, got.TargetSize)
 	assert.False(t, got.NodePool, "a caller cannot mark its group as a node pool's")
+}
+
+func TestNodeGroupCleanupKeepsComputeReplacement(t *testing.T) {
+	ctx, m := t.Context(), newTestMock()
+	lb := loadbalancer.New(m.opts)
+	m.SetInstanceGroups(lb)
+
+	group := driver.GCPInstanceGroupManager{Name: "pool", Zone: testZone}
+	require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, group))
+	require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", testZone, group.Name))
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, group))
+
+	require.NoError(t, m.DeleteNodeGroupGCP(ctx, "", testZone, group.Name))
+	got, err := m.GetInstanceGroupManagerGCP(ctx, "", testZone, group.Name)
+	require.NoError(t, err)
+	assert.False(t, got.NodePool)
+	assert.True(t, lb.HasGCPManagedInstanceGroup(m.opts.ProjectID, testZone, group.Name))
 }
 
 func TestManagedInstanceGroupUpdateAndHealth(t *testing.T) {
