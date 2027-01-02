@@ -249,7 +249,8 @@ func TestDeleteVaultCascade(t *testing.T) {
 	createVault(t, srv)
 
 	if code, _ := do(t, srv, http.MethodPut,
-		vaultBase+"vault1/backupPolicies/pol1"+apiVer, `{"properties":{}}`); code != http.StatusCreated {
+		vaultBase+"vault1/backupPolicies/pol1"+apiVer,
+		`{"properties":{"backupManagementType":"AzureIaasVM"}}`); code != http.StatusCreated {
 		t.Fatalf("seed policy status = %d", code)
 	}
 

@@ -35,6 +35,11 @@ func (m *Mock) CreateOrUpdatePolicy(
 		return driver.BackupPolicy{}, false, cerrors.Newf(cerrors.NotFound, "recovery services vault %q not found", vault)
 	}
 
+	if !hasBackupManagementType(properties) {
+		return driver.BackupPolicy{}, false,
+			cerrors.New(cerrors.InvalidArgument, "backupManagementType is required")
+	}
+
 	k := policyKey(sub, rg, vault, name)
 
 	existing, existed := m.policies.Get(k)
@@ -213,6 +218,8 @@ func defaultStorageConfigProps() json.RawMessage {
 }
 
 // validatePolicy rejects a policy create/update with missing required fields.
+// A policy is told apart by its backupManagementType, which Azure requires:
+// an empty properties object is refused.
 func validatePolicy(sub, rg, vault, name string) error {
 	switch {
 	case sub == "":
@@ -226,6 +233,16 @@ func validatePolicy(sub, rg, vault, name string) error {
 	default:
 		return nil
 	}
+}
+
+// hasBackupManagementType reports whether properties carries a non-empty
+// backupManagementType.
+func hasBackupManagementType(properties json.RawMessage) bool {
+	var props struct {
+		BackupManagementType string `json:"backupManagementType"`
+	}
+
+	return json.Unmarshal(properties, &props) == nil && props.BackupManagementType != ""
 }
 
 // clonePolicy deep-copies a stored policy so callers never alias the store.
