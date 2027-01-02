@@ -152,3 +152,78 @@ func TestCascadeDeleteServerRemovesLogicalDatabases(t *testing.T) {
 		t.Fatalf("re-created database inherited stale ElasticPoolID: %q", db.ElasticPoolID)
 	}
 }
+
+// TestCreateElasticPoolFillsSKUDefaults verifies a pool created without
+// maxSizeBytes or perDatabaseSettings carries the defaults real Azure returns
+// for a General Purpose pool, so `az sql elastic-pool create` and `show` no
+// longer crash on the missing properties (AZ-254).
+func TestCreateElasticPoolFillsSKUDefaults(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv")
+
+	pool, err := m.CreateElasticPool(ctx, rdsdriver.ElasticPoolConfig{
+		Server:      "srv",
+		Name:        "pool1",
+		SKUName:     "GP_Gen5",
+		SKUTier:     "GeneralPurpose",
+		SKUCapacity: 2,
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, int64(5242880000), pool.MaxSizeBytes)
+	assertEqual(t, 0.25, pool.MinCapacity)
+	assertEqual(t, 1.0, pool.MaxCapacity)
+
+	// The defaults are stored, so a later read returns them too.
+	got, err := m.GetElasticPool(ctx, "srv", "pool1")
+	requireNoError(t, err)
+
+	assertEqual(t, int64(5242880000), got.MaxSizeBytes)
+	assertEqual(t, 0.25, got.MinCapacity)
+	assertEqual(t, 1.0, got.MaxCapacity)
+}
+
+// TestCreateElasticPoolKeepsExplicitSizing verifies the defaults never overwrite
+// a size or per-database capacity the request supplied.
+func TestCreateElasticPoolKeepsExplicitSizing(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv")
+
+	pool, err := m.CreateElasticPool(ctx, rdsdriver.ElasticPoolConfig{
+		Server:       "srv",
+		Name:         "pool1",
+		SKUName:      "GP_Gen5",
+		SKUCapacity:  2,
+		MaxSizeBytes: 1073741824,
+		MinCapacity:  0.5,
+		MaxCapacity:  2,
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, int64(1073741824), pool.MaxSizeBytes)
+	assertEqual(t, 0.5, pool.MinCapacity)
+	assertEqual(t, 2.0, pool.MaxCapacity)
+}
+
+// TestCreateElasticPoolMaxCapacityFollowsMinimum verifies an omitted maximum
+// never comes back below a minimum the request supplied: Azure does not accept a
+// per-database range whose maximum is under its own minimum.
+func TestCreateElasticPoolMaxCapacityFollowsMinimum(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv")
+
+	pool, err := m.CreateElasticPool(ctx, rdsdriver.ElasticPoolConfig{
+		Server:      "srv",
+		Name:        "pool1",
+		SKUName:     "GP_Gen5",
+		SKUCapacity: 2,
+		MinCapacity: 2,
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, 2.0, pool.MinCapacity)
+	assertEqual(t, 2.0, pool.MaxCapacity)
+}
