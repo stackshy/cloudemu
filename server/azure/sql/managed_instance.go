@@ -340,6 +340,13 @@ func (h *Handler) serveManagedDatabase(
 		return
 	}
 
+	// A child of a database, such as a retention policy, is not served. Handling
+	// it as the database would change the database.
+	if rp.SubResourceAction != "" || rp.Rest != "" {
+		writeUnsupported(w, "databases")
+		return
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		h.putManagedDatabase(w, r, rp, mi)

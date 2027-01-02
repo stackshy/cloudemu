@@ -581,3 +581,47 @@ func verifyGenericTagsAtScope(t *testing.T, tc *armresources.TagsClient, scope s
 
 	assertSDKTags(t, "after delete", after.Properties.Tags, map[string]string{})
 }
+
+// A request to a child of a managed database that is not served fails, and does
+// not touch the database.
+func TestSDKAzureSQLManagedDatabaseChildIsNotTheDatabase(t *testing.T) {
+	cf := newFactory(t)
+	mustCreateManagedInstance(t, cf)
+
+	ctx := context.Background()
+	mdc := cf.NewManagedDatabasesClient()
+
+	p, err := mdc.BeginCreateOrUpdate(ctx, "rg-1", "mi1", "md1", armsql.ManagedDatabase{
+		Location: to.Ptr("eastus"),
+		Tags:     map[string]*string{"keep": to.Ptr("yes")},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreateOrUpdate: %v", err)
+	}
+
+	if _, err := p.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("PollUntilDone: %v", err)
+	}
+
+	policies := cf.NewManagedBackupShortTermRetentionPoliciesClient()
+	policy := armsql.ManagedBackupShortTermRetentionPolicy{
+		Properties: &armsql.ManagedBackupShortTermRetentionPolicyProperties{RetentionDays: to.Ptr[int32](7)},
+	}
+
+	if _, err := policies.BeginCreateOrUpdate(ctx, "rg-1", "mi1", "md1",
+		armsql.ManagedShortTermRetentionPolicyNameDefault, policy, nil); err == nil {
+		t.Error("PUT of a retention policy succeeded, want an error")
+	}
+
+	if _, err := policies.BeginUpdate(ctx, "rg-1", "mi1", "md1",
+		armsql.ManagedShortTermRetentionPolicyNameDefault, policy, nil); err == nil {
+		t.Error("PATCH of a retention policy succeeded, want an error")
+	}
+
+	got, err := mdc.Get(ctx, "rg-1", "mi1", "md1", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	assertSDKTags(t, "after child requests", got.Tags, map[string]string{"keep": "yes"})
+}
