@@ -14,7 +14,9 @@ func TestParseAzureSQLSKU(t *testing.T) {
 		{name: "vcore general purpose larger", sku: "GP_Gen5_8", wantTier: "GeneralPurpose", wantFamily: "Gen5", wantCapacity: 8},
 		{name: "vcore serverless", sku: "GP_S_Gen5_2", wantTier: "GeneralPurpose", wantFamily: "Gen5", wantCapacity: 2},
 		{name: "vcore business critical", sku: "BC_Gen5_4", wantTier: "BusinessCritical", wantFamily: "Gen5", wantCapacity: 4},
+		{name: "vcore business critical M series", sku: "BC_M_8", wantTier: "BusinessCritical", wantFamily: "M", wantCapacity: 8},
 		{name: "vcore hyperscale", sku: "HS_Gen5_2", wantTier: "Hyperscale", wantFamily: "Gen5", wantCapacity: 2},
+		{name: "vcore hyperscale 8IM", sku: "HS_8IM_24", wantTier: "Hyperscale", wantFamily: "8IM", wantCapacity: 24},
 		{name: "vcore hyperscale PRMS", sku: "HS_PRMS_2", wantTier: "Hyperscale", wantFamily: "PRMS", wantCapacity: 2},
 		{name: "vcore hyperscale MOPRMS", sku: "HS_MOPRMS_2", wantTier: "Hyperscale", wantFamily: "MOPRMS", wantCapacity: 2},
 		{name: "vcore fsv2 family", sku: "GP_Fsv2_8", wantTier: "GeneralPurpose", wantFamily: "Fsv2", wantCapacity: 8},
@@ -37,6 +39,8 @@ func TestParseAzureSQLSKU(t *testing.T) {
 		{name: "empty", sku: ""},
 		{name: "unrecognized pool sku", sku: "StandardPool"},
 		{name: "bare vcore prefix", sku: "GP", wantTier: "GeneralPurpose"},
+		{name: "lowercase vcore", sku: "gp_gen5_2", wantTier: "GeneralPurpose", wantFamily: "Gen5", wantCapacity: 2},
+		{name: "lowercase dtu", sku: "s0", wantTier: "Standard"},
 	}
 
 	for _, tc := range tests {

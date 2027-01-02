@@ -184,6 +184,7 @@ func dbCfgFromBody(body *armDatabase, rp *azurearm.ResourcePath) rdsdriver.Datab
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
 		cfg.SKUTier = body.SKU.Tier
+		cfg.SKUFamily = body.SKU.Family
 		cfg.SKUCapacity = body.SKU.Capacity
 	}
 
@@ -323,11 +324,19 @@ func (h *Handler) writeDatabaseNotFound(
 // mergeDatabaseFields to keep that function's cyclomatic complexity down.
 func mergeDatabaseSKUAndProps(merged *rdsdriver.Database, cfg *rdsdriver.DatabaseConfig) {
 	if cfg.SKUName != "" {
+		if merged.SKUName != cfg.SKUName && cfg.SKUFamily == "" {
+			merged.SKUFamily = ""
+		}
+
 		merged.SKUName = cfg.SKUName
 	}
 
 	if cfg.SKUTier != "" {
 		merged.SKUTier = cfg.SKUTier
+	}
+
+	if cfg.SKUFamily != "" {
+		merged.SKUFamily = cfg.SKUFamily
 	}
 
 	if cfg.SKUCapacity != 0 {
@@ -427,6 +436,7 @@ func replaceDatabase(
 		Tags:                    merged.Tags,
 		SKUName:                 merged.SKUName,
 		SKUTier:                 merged.SKUTier,
+		SKUFamily:               merged.SKUFamily,
 		SKUCapacity:             merged.SKUCapacity,
 		ZoneRedundant:           merged.ZoneRedundant,
 		ElasticPoolID:           merged.ElasticPoolID,

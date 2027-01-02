@@ -1075,11 +1075,11 @@ const (
 	enumNone      = "None"
 	enumEnabled   = "Enabled"
 	enumDisabled  = "Disabled"
-	skuBasic      = "Basic"
-	skuStandard   = "Standard"
-	skuPremium    = "Premium"
-	skuElastic    = "ElasticPool"
-	skuFree       = "Free"
+	skuBasic      = "BASIC"
+	skuStandard   = "STANDARD"
+	skuPremium    = "PREMIUM"
+	skuElastic    = "ELASTICPOOL"
+	skuFree       = "FREE"
 	skuPrefixGP   = "GP"
 	skuPrefixBC   = "BC"
 	skuPrefixHS   = "HS"
@@ -1106,6 +1106,9 @@ const (
 	vCoreServerlessEmbeddedParts = 4
 	vCoreFamilyFsv2              = "Fsv2"
 	vCoreFamilyDC                = "DC"
+	vCoreFamilyGen4              = "Gen4"
+	vCoreFamilyM                 = "M"
+	vCoreFamily8IM               = "8IM"
 	vCoreFamilyPRMS              = "PRMS"
 	vCoreFamilyMOPRMS            = "MOPRMS"
 )
@@ -1263,7 +1266,7 @@ func validRestrictOutboundNetworkAccess(value string) bool {
 // fills defaults, while update preserves the stored value.
 func validateDatabaseConfig(cfg *rdsdriver.DatabaseConfig) error {
 	switch {
-	case !validDatabaseSKU(cfg.SKUName, cfg.SKUCapacity):
+	case !validDatabaseSKU(cfg.SKUName, cfg.SKUFamily, cfg.SKUCapacity):
 		return invalidSKUName(cfg.SKUName)
 	case !validCreateMode(cfg.CreateMode):
 		return invalidSQLParameter("invalid createMode: " + cfg.CreateMode)
@@ -1277,20 +1280,23 @@ func validateDatabaseConfig(cfg *rdsdriver.DatabaseConfig) error {
 // validDatabaseSKU recognizes the Azure SQL database service objectives the
 // mock accepts: the DTU Basic/Standard/Premium series, the elastic-pool
 // objective, the free offer, vCore names carrying a positive capacity either
-// embedded or supplied separately, and the DWU names.
-func validDatabaseSKU(name string, capacity int) bool {
-	switch name {
+// embedded or supplied separately (including tier-only GP/BC/HS with separate
+// family and capacity), and the DWU names. Matching is case-insensitive.
+func validDatabaseSKU(name, family string, capacity int) bool {
+	normalized := strings.ToUpper(name)
+
+	switch normalized {
 	case "", skuBasic, skuStandard, skuPremium, skuElastic, skuFree,
 		skuS0, skuS1, skuS2, skuS3, skuS4, skuS6, skuS7, skuS9, skuS12,
 		skuP1, skuP2, skuP4, skuP6, skuP11, skuP15:
 		return true
 	}
 
-	if strings.HasPrefix(name, skuPrefixDW) {
-		return validDataWarehouseSKU(name[len(skuPrefixDW):])
+	if strings.HasPrefix(normalized, skuPrefixDW) {
+		return validDataWarehouseSKU(normalized[len(skuPrefixDW):])
 	}
 
-	return validVCoreSKU(name, capacity)
+	return validVCoreSKU(normalized, family, capacity)
 }
 
 // validDataWarehouseSKU accepts only the documented Gen2 DWU service
@@ -1298,36 +1304,72 @@ func validDatabaseSKU(name string, capacity int) bool {
 // suffix such as DW100.
 func validDataWarehouseSKU(suffix string) bool {
 	switch suffix {
-	case "100c", "200c", "300c", "400c", "500c",
-		"1000c", "1500c", "2000c", "2500c", "3000c",
-		"5000c", "6000c", "7500c", "10000c", "15000c", "30000c":
+	case "100C", "200C", "300C", "400C", "500C",
+		"1000C", "1500C", "2000C", "2500C", "3000C",
+		"5000C", "6000C", "7500C", "10000C", "15000C", "30000C":
 		return true
 	default:
 		return false
 	}
 }
 
-// validVCoreSKU accepts the exact split GP_Gen5 / GP_S_Gen5 forms, which
-// carry capacity in sku.capacity, and embedded GP_Gen5_2 / GP_S_Gen5_2
-// forms. The tier, optional serverless marker, and hardware family must be a
-// supported Azure SQL combination.
-func validVCoreSKU(name string, capacity int) bool {
+// validVCoreSKU accepts the exact split GP_Gen5 / GP_S_Gen5 forms, which carry
+// capacity in sku.capacity; the tier-only GP/BC/HS form with separate family
+// and capacity; and embedded GP_Gen5_2 / GP_S_Gen5_2 forms. The tier, optional
+// serverless marker, and hardware family must be a supported Azure SQL
+// combination. name is already uppercased by the caller.
+func validVCoreSKU(name, family string, capacity int) bool {
 	parts := strings.Split(name, "_")
 
 	switch len(parts) {
+	case 1:
+		return validVCoreForm(parts[0], family, "", capacity, false)
 	case vCoreFamilyNameParts:
-		return capacity > 0 && validVCoreFamily(parts[0], parts[1], false)
+		return validVCoreForm(parts[0], parts[1], "", capacity, false)
 	case vCoreEmbeddedParts:
 		if parts[1] == serverlessTag {
-			return capacity > 0 && validVCoreFamily(parts[0], parts[2], true)
+			return validVCoreForm(parts[0], parts[2], "", capacity, true)
 		}
 
-		return validEmbeddedCapacity(parts[2]) && validVCoreFamily(parts[0], parts[1], false)
+		return validVCoreForm(parts[0], parts[1], parts[2], 0, false)
 	case vCoreServerlessEmbeddedParts:
-		return parts[1] == serverlessTag && validEmbeddedCapacity(parts[3]) &&
-			validVCoreFamily(parts[0], parts[2], true)
+		return parts[1] == serverlessTag && validVCoreForm(parts[0], parts[2], parts[3], 0, true)
 	default:
 		return false
+	}
+}
+
+func validVCoreForm(prefix, family, embedded string, capacity int, serverless bool) bool {
+	if embedded != "" {
+		return validEmbeddedCapacity(embedded) &&
+			validVCoreFamily(prefix, canonicalVCoreFamily(family), serverless)
+	}
+
+	return capacity > 0 && validVCoreFamily(prefix, canonicalVCoreFamily(family), serverless)
+}
+
+// canonicalVCoreFamily maps any casing of a hardware family segment to the
+// canonical spelling used by validVCoreFamily.
+func canonicalVCoreFamily(family string) string {
+	switch strings.ToUpper(family) {
+	case "GEN4":
+		return vCoreFamilyGen4
+	case "GEN5":
+		return capabilityFamilyGen5
+	case "FSV2":
+		return vCoreFamilyFsv2
+	case "DC":
+		return vCoreFamilyDC
+	case "M":
+		return vCoreFamilyM
+	case "8IM":
+		return vCoreFamily8IM
+	case "PRMS":
+		return vCoreFamilyPRMS
+	case "MOPRMS":
+		return vCoreFamilyMOPRMS
+	default:
+		return family
 	}
 }
 
@@ -1341,7 +1383,7 @@ func validVCoreFamily(prefix, family string, serverless bool) bool {
 	switch prefix {
 	case skuPrefixGP:
 		switch family {
-		case capabilityFamilyGen5:
+		case capabilityFamilyGen5, vCoreFamilyGen4:
 			return true
 		case vCoreFamilyFsv2:
 			return !serverless
@@ -1352,14 +1394,14 @@ func validVCoreFamily(prefix, family string, serverless bool) bool {
 		}
 	case skuPrefixBC:
 		switch family {
-		case capabilityFamilyGen5, vCoreFamilyFsv2, vCoreFamilyDC:
+		case capabilityFamilyGen5, vCoreFamilyGen4, vCoreFamilyFsv2, vCoreFamilyDC, vCoreFamilyM:
 			return !serverless
 		default:
 			return false
 		}
 	case skuPrefixHS:
 		switch family {
-		case capabilityFamilyGen5:
+		case capabilityFamilyGen5, vCoreFamilyGen4, vCoreFamily8IM:
 			return true
 		case vCoreFamilyDC, vCoreFamilyPRMS, vCoreFamilyMOPRMS:
 			return !serverless

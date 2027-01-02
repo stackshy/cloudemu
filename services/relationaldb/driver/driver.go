@@ -1044,11 +1044,13 @@ type DatabaseConfig struct {
 	// "location"); Tags are the ARM resource tags. Both round-trip on read.
 	Location string
 	Tags     map[string]string
-	// SKUName / SKUTier are the database compute SKU (e.g. "GP_Gen5_2" /
-	// "GeneralPurpose") and ZoneRedundant is the HA flag: cost inputs a
-	// discoverer reads from an Azure SQL database's sku / properties.
-	SKUName string
-	SKUTier string
+	// SKUName / SKUTier / SKUFamily are the database compute SKU (e.g.
+	// "GP_Gen5_2" / "GeneralPurpose" / "Gen5") and ZoneRedundant is the HA
+	// flag: cost inputs a discoverer reads from an Azure SQL database's
+	// sku / properties.
+	SKUName   string
+	SKUTier   string
+	SKUFamily string
 	// SKUCapacity is the vCore/DTU count on an Azure SQL database SKU
 	// (sku.capacity). Optional: zero means unset, so a request that omits it
 	// carries no capacity. Only the Azure SQL provider populates it.
@@ -1092,10 +1094,12 @@ type Database struct {
 	// "location"); Tags are the ARM resource tags. Both echoed on read.
 	Location string
 	Tags     map[string]string
-	// SKUName / SKUTier / ZoneRedundant are echoed on read for cost discovery
-	// (Azure SQL database sku.name + properties.currentSku / zoneRedundant).
-	SKUName string
-	SKUTier string
+	// SKUName / SKUTier / SKUFamily / ZoneRedundant are echoed on read for cost
+	// discovery (Azure SQL database sku.name/family + properties.currentSku /
+	// zoneRedundant).
+	SKUName   string
+	SKUTier   string
+	SKUFamily string
 	// SKUCapacity echoes the vCore/DTU count on read (sku.capacity /
 	// properties.currentSku.capacity); zero when unset. Azure SQL only.
 	SKUCapacity   int
@@ -1453,12 +1457,14 @@ func SourceDatabaseRef(id string) (server, database string, ok bool) {
 // ParseAzureSQLSKU derives the tier, hardware family and vCore/DTU capacity that
 // real Azure SQL reports for a database service-objective (SKU) name, so a create
 // that supplies only the name reads back the full sku object real Azure fills in.
-// The service-objective name is authoritative: Azure ignores a mismatched
-// tier/capacity in the request and returns the values the name implies.
+// Matching is case-insensitive. The service-objective name is authoritative:
+// Azure ignores a mismatched tier/capacity in the request and returns the values
+// the name implies.
 //
 //   - vCore names encode tier_[S_]family_capacity: "GP_Gen5_2" → GeneralPurpose,
 //     Gen5, 2; "GP_S_Gen5_2" (serverless) → GeneralPurpose, Gen5, 2;
-//     "BC_Gen5_4" → BusinessCritical, Gen5, 4; "HS_Gen5_2" → Hyperscale, Gen5, 2.
+//     "BC_Gen5_4" → BusinessCritical, Gen5, 4; "HS_Gen5_2" → Hyperscale, Gen5, 2;
+//     "BC_M_8" → BusinessCritical, M, 8; "HS_8IM_24" → Hyperscale, 8IM, 24.
 //   - DTU names encode only the tier: the documented Standard and Premium
 //     service objectives map to their tier, and "Basic" → Basic (their fixed
 //     DTU capacity is not encoded in the name and is left to the caller).
@@ -1473,7 +1479,8 @@ func ParseAzureSQLSKU(name string) (tier, family string, capacity int) {
 		return "", "", 0
 	}
 
-	parts := strings.Split(name, "_")
+	normalized := strings.ToUpper(name)
+	parts := strings.Split(normalized, "_")
 
 	switch parts[0] {
 	case "GP":
@@ -1486,10 +1493,46 @@ func ParseAzureSQLSKU(name string) (tier, family string, capacity int) {
 
 	if tier != "" {
 		family, capacity = vCoreFamilyCapacity(parts)
-		return tier, family, capacity
+		return tier, canonicalAzureSQLFamily(family), capacity
 	}
 
-	return dtuTier(name), "", 0
+	return dtuTier(normalized), "", 0
+}
+
+const (
+	azureSQLFamilyGen4   = "Gen4"
+	azureSQLFamilyGen5   = "Gen5"
+	azureSQLFamilyFsv2   = "Fsv2"
+	azureSQLFamilyM      = "M"
+	azureSQLFamily8IM    = "8IM"
+	azureSQLFamilyDC     = "DC"
+	azureSQLFamilyPRMS   = "PRMS"
+	azureSQLFamilyMOPRMS = "MOPRMS"
+)
+
+// canonicalAzureSQLFamily maps an uppercased family segment back to the mixed
+// case Azure reports, while preserving already-canonical or unknown values.
+func canonicalAzureSQLFamily(family string) string {
+	switch family {
+	case "GEN4":
+		return azureSQLFamilyGen4
+	case "GEN5":
+		return azureSQLFamilyGen5
+	case "FSV2":
+		return azureSQLFamilyFsv2
+	case azureSQLFamilyM:
+		return azureSQLFamilyM
+	case azureSQLFamily8IM:
+		return azureSQLFamily8IM
+	case azureSQLFamilyDC:
+		return azureSQLFamilyDC
+	case azureSQLFamilyPRMS:
+		return azureSQLFamilyPRMS
+	case azureSQLFamilyMOPRMS:
+		return azureSQLFamilyMOPRMS
+	default:
+		return family
+	}
 }
 
 const vCorePartsWithFamily = 2
@@ -1528,11 +1571,11 @@ func dtuTier(name string) string {
 	)
 
 	switch name {
-	case basic:
+	case "BASIC":
 		return basic
-	case standard, "S0", "S1", "S2", "S3", "S4", "S6", "S7", "S9", "S12":
+	case "STANDARD", "S0", "S1", "S2", "S3", "S4", "S6", "S7", "S9", "S12":
 		return standard
-	case premium, "P1", "P2", "P4", "P6", "P11", "P15":
+	case "PREMIUM", "P1", "P2", "P4", "P6", "P11", "P15":
 		return premium
 	default:
 		return ""

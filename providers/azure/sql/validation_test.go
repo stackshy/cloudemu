@@ -608,6 +608,12 @@ func TestCreateDatabaseRejectsInvalidConfig(t *testing.T) {
 		{"vcore-extra-segment", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5_Bogus_2"}, reasonInvalidSKUName},
 		{"vcore-serverless-business-critical", rdsdriver.DatabaseConfig{SKUName: "BC_S_Gen5_2"}, reasonInvalidSKUName},
 		{"vcore-serverless-fsv2", rdsdriver.DatabaseConfig{SKUName: "GP_S_Fsv2_2"}, reasonInvalidSKUName},
+		{"tier-only-vcore-missing-family", rdsdriver.DatabaseConfig{SKUName: "GP", SKUCapacity: 2}, reasonInvalidSKUName},
+		{"tier-only-vcore-missing-capacity", rdsdriver.DatabaseConfig{SKUName: "GP", SKUFamily: "Gen5"}, reasonInvalidSKUName},
+		{"tier-only-vcore-invalid-family", rdsdriver.DatabaseConfig{SKUName: "BC", SKUFamily: "Bogus", SKUCapacity: 2}, reasonInvalidSKUName},
+		{"gp-m-family", rdsdriver.DatabaseConfig{SKUName: "GP_M_8"}, reasonInvalidSKUName},
+		{"business-critical-serverless-m", rdsdriver.DatabaseConfig{SKUName: "BC_S_M_8"}, reasonInvalidSKUName},
+		{"lowercase-standard-gap", rdsdriver.DatabaseConfig{SKUName: "s5"}, reasonInvalidSKUName},
 		{"data-warehouse-arbitrary-capacity", rdsdriver.DatabaseConfig{SKUName: "DW1c"}, reasonInvalidSKUName},
 		{"data-warehouse-unsupported-capacity", rdsdriver.DatabaseConfig{SKUName: "DW101c"}, reasonInvalidSKUName},
 		{"data-warehouse-without-suffix", rdsdriver.DatabaseConfig{SKUName: "DW100"}, reasonInvalidSKUName},
@@ -748,6 +754,84 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 			assertEqual(t, tt.wantRead, db.ReadScale)
 		})
 	}
+}
+
+func TestDatabaseAcceptsExpandedSKUForms(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, err := m.CreateCluster(ctx, validServerConfig("srv"))
+	requireNoError(t, err)
+
+	tests := []struct {
+		name         string
+		sku          string
+		family       string
+		capacity     int
+		wantSKU      string
+		wantTier     string
+		wantFamily   string
+		wantCapacity int
+	}{
+		{"business critical M series", "BC_M_8", "", 0, "BC_M_8", "BusinessCritical", "M", 8},
+		{"hyperscale 8IM", "HS_8IM_24", "", 0, "HS_8IM_24", "Hyperscale", "8IM", 24},
+		{"tier-only general purpose", "GP", "Gen5", 2, "GP", "GeneralPurpose", "Gen5", 2},
+		{"tier-only business critical", "BC", "Gen5", 2, "BC", "BusinessCritical", "Gen5", 2},
+		{"tier-only lowercase family", "BC", "gen5", 2, "BC", "BusinessCritical", "Gen5", 2},
+		{"tier-only Gen4 sample", "BC", "Gen4", 2, "BC", "BusinessCritical", "Gen4", 2},
+		{"lowercase embedded vcore", "gp_gen5_2", "", 0, "gp_gen5_2", "GeneralPurpose", "Gen5", 2},
+		{"lowercase DTU", "s0", "", 0, "s0", "Standard", "", 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+				Server:      "srv",
+				Name:        "db-" + tt.name,
+				SKUName:     tt.sku,
+				SKUFamily:   tt.family,
+				SKUCapacity: tt.capacity,
+			})
+			requireNoError(t, err)
+
+			assertEqual(t, tt.wantSKU, db.SKUName)
+			assertEqual(t, tt.wantTier, db.SKUTier)
+			assertEqual(t, tt.wantFamily, db.SKUFamily)
+			assertEqual(t, tt.wantCapacity, db.SKUCapacity)
+
+			got, err := m.GetDatabase(ctx, "srv", db.Name)
+			requireNoError(t, err)
+			assertEqual(t, tt.wantFamily, got.SKUFamily)
+		})
+	}
+}
+
+func TestUpdateDatabaseAcceptsTierOnlyVCoreSKU(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, err := m.CreateCluster(ctx, validServerConfig("srv"))
+	requireNoError(t, err)
+
+	if _, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+		Server:  "srv",
+		Name:    "db1",
+		SKUName: "GP_Gen5_2",
+	}); err != nil {
+		t.Fatalf("CreateDatabase: %v", err)
+	}
+
+	updated, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{
+		Server:      "srv",
+		Name:        "db1",
+		SKUName:     "BC",
+		SKUFamily:   "Gen5",
+		SKUCapacity: 4,
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, "BC", updated.SKUName)
+	assertEqual(t, "BusinessCritical", updated.SKUTier)
+	assertEqual(t, "Gen5", updated.SKUFamily)
+	assertEqual(t, 4, updated.SKUCapacity)
 }
 
 func TestDatabaseAcceptsDocumentedDataWarehouseSKUs(t *testing.T) {

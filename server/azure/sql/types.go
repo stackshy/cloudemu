@@ -167,13 +167,15 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabas
 	}
 }
 
-// databaseSKU builds the ARM sku object for a database. The stored tier and
-// capacity are name-authoritative (set on create/update by the provider); the
-// hardware family (Gen5, Fsv2, …) is not stored, so it is derived from the sku
-// name here: real Azure reports family for vCore databases and omits it for the
-// DTU model.
+// databaseSKU builds the ARM sku object for a database. The provider stores the
+// resolved tier, family, and capacity on create/update; legacy snapshots without
+// a stored family fall back to deriving it from the sku name. Real Azure reports
+// family for vCore databases and omits it for the DTU model.
 func databaseSKU(db *rdsdriver.Database) *armSKU {
 	_, family, _ := rdsdriver.ParseAzureSQLSKU(db.SKUName)
+	if db.SKUFamily != "" {
+		family = db.SKUFamily
+	}
 
 	return &armSKU{
 		Name:     db.SKUName,

@@ -588,4 +588,115 @@ func TestSDKAzureSQLDatabaseAcceptedSKUForms(t *testing.T) {
 			t.Fatalf("created sku.capacity = %v, want 2", created.Database.SKU)
 		}
 	})
+
+	t.Run("business critical M series on create", func(t *testing.T) {
+		createDB(ctx, t, dbs, "srv1", "bc-m-series", &armsql.SKU{Name: to.Ptr("BC_M_8")})
+
+		created, err := dbs.Get(ctx, "rg-1", "srv1", "bc-m-series", nil)
+		if err != nil {
+			t.Fatalf("Get bc-m-series: %v", err)
+		}
+
+		if created.Database.SKU == nil || created.Database.SKU.Name == nil ||
+			*created.Database.SKU.Name != "BC_M_8" {
+			t.Fatalf("created sku.name = %v, want BC_M_8", created.Database.SKU)
+		}
+
+		assertSKU(t, created.Database.SKU, "BusinessCritical", "M", 8)
+	})
+
+	t.Run("tier-only vCore with separate family on create and PATCH", func(t *testing.T) {
+		createDB(ctx, t, dbs, "srv1", "tier-only-vcore", &armsql.SKU{
+			Name:     to.Ptr("GP"),
+			Family:   to.Ptr("Gen5"),
+			Capacity: to.Ptr(int32(2)),
+		})
+
+		created, err := dbs.Get(ctx, "rg-1", "srv1", "tier-only-vcore", nil)
+		if err != nil {
+			t.Fatalf("Get tier-only-vcore: %v", err)
+		}
+
+		if created.Database.SKU == nil || created.Database.SKU.Name == nil ||
+			*created.Database.SKU.Name != "GP" {
+			t.Fatalf("created sku.name = %v, want GP", created.Database.SKU)
+		}
+
+		assertSKU(t, created.Database.SKU, "GeneralPurpose", "Gen5", 2)
+
+		poller, err := dbs.BeginUpdate(ctx, "rg-1", "srv1", "tier-only-vcore", armsql.DatabaseUpdate{
+			SKU: &armsql.SKU{
+				Name:     to.Ptr("BC"),
+				Family:   to.Ptr("Gen5"),
+				Capacity: to.Ptr(int32(4)),
+			},
+		}, nil)
+		if err != nil {
+			t.Fatalf("BeginUpdate tier-only-vcore: %v", err)
+		}
+
+		if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+			t.Fatalf("PollUntilDone tier-only-vcore: %v", err)
+		}
+
+		updated, err := dbs.Get(ctx, "rg-1", "srv1", "tier-only-vcore", nil)
+		if err != nil {
+			t.Fatalf("Get updated tier-only-vcore: %v", err)
+		}
+
+		if updated.Database.SKU == nil || updated.Database.SKU.Name == nil ||
+			*updated.Database.SKU.Name != "BC" {
+			t.Fatalf("updated sku.name = %v, want BC", updated.Database.SKU)
+		}
+
+		assertSKU(t, updated.Database.SKU, "BusinessCritical", "Gen5", 4)
+	})
+
+	t.Run("case-insensitive and 8IM objectives on create", func(t *testing.T) {
+		tests := []struct {
+			dbName       string
+			sku          string
+			wantTier     string
+			wantFamily   string
+			wantCapacity int32
+		}{
+			{"lowercase-vcore", "gp_gen5_2", "GeneralPurpose", "Gen5", 2},
+			{"lowercase-dtu", "s0", "Standard", "", 0},
+			{"lowercase-bc-m", "bc_m_8", "BusinessCritical", "M", 8},
+			{"hyperscale-8im", "HS_8IM_24", "Hyperscale", "8IM", 24},
+			{"lowercase-hs-8im", "hs_8im_24", "Hyperscale", "8IM", 24},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.dbName, func(t *testing.T) {
+				createDB(ctx, t, dbs, "srv1", tc.dbName, &armsql.SKU{Name: to.Ptr(tc.sku)})
+
+				created, err := dbs.Get(ctx, "rg-1", "srv1", tc.dbName, nil)
+				if err != nil {
+					t.Fatalf("Get %s: %v", tc.dbName, err)
+				}
+
+				if created.Database.SKU == nil || created.Database.SKU.Name == nil ||
+					*created.Database.SKU.Name != tc.sku {
+					t.Fatalf("sku.name = %v, want %s", created.Database.SKU, tc.sku)
+				}
+
+				if tc.wantFamily == "" {
+					if created.Database.SKU.Tier == nil || *created.Database.SKU.Tier != tc.wantTier {
+						t.Fatalf("sku.tier = %v, want %s", created.Database.SKU.Tier, tc.wantTier)
+					}
+
+					if created.Database.SKU.Family != nil {
+						t.Fatalf("sku.family = %v, want unset", *created.Database.SKU.Family)
+					}
+
+					if created.Database.SKU.Capacity != nil {
+						t.Fatalf("sku.capacity = %v, want unset", *created.Database.SKU.Capacity)
+					}
+				} else {
+					assertSKU(t, created.Database.SKU, tc.wantTier, tc.wantFamily, tc.wantCapacity)
+				}
+			})
+		}
+	})
 }
