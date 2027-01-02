@@ -47,15 +47,15 @@ func (m *Mock) CreateOrUpdateAuthorizationRule(
 ) (*driver.AuthorizationRule, error) {
 	var out driver.AuthorizationRule
 
-	err := m.mutateRules(owner, func(rules map[string]ruleData) error {
-		rule, ok := rules[name]
+	err := m.mutateRules(owner, func(rules map[string]ruleData, _ driver.RuleOwner) error {
+		rule, ok := rules[entityKey(name)]
 		if ok {
 			rule.Rule.Rights = slices.Clone(rights)
 		} else {
 			rule = newRule(name, rights)
 		}
 
-		rules[name] = rule
+		rules[entityKey(name)] = rule
 		out = rule.Rule.Clone()
 
 		return nil
@@ -71,7 +71,7 @@ func (m *Mock) CreateOrUpdateAuthorizationRule(
 func (m *Mock) GetAuthorizationRule(
 	_ context.Context, owner driver.RuleOwner, name string,
 ) (*driver.AuthorizationRule, error) {
-	rule, err := m.rule(owner, name)
+	rule, _, err := m.rule(owner, name)
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +87,9 @@ func (m *Mock) DeleteAuthorizationRule(ctx context.Context, owner driver.RuleOwn
 
 	existed := false
 
-	err = m.mutateRules(owner, func(rules map[string]ruleData) error {
-		_, existed = rules[name]
-		delete(rules, name)
+	err = m.mutateRules(owner, func(rules map[string]ruleData, _ driver.RuleOwner) error {
+		_, existed = rules[entityKey(name)]
+		delete(rules, entityKey(name))
 
 		return nil
 	})
@@ -100,7 +100,7 @@ func (m *Mock) DeleteAuthorizationRule(ctx context.Context, owner driver.RuleOwn
 // ListAuthorizationRules returns the rules of a namespace or event hub,
 // ordered by name.
 func (m *Mock) ListAuthorizationRules(_ context.Context, owner driver.RuleOwner) ([]driver.AuthorizationRule, error) {
-	rules, err := m.rules(owner)
+	rules, _, err := m.rules(owner)
 	if err != nil {
 		return nil, err
 	}
@@ -115,12 +115,12 @@ func (m *Mock) ListAuthorizationRules(_ context.Context, owner driver.RuleOwner)
 
 // ListKeys returns the keys and connection strings of a rule.
 func (m *Mock) ListKeys(_ context.Context, owner driver.RuleOwner, name string) (*driver.AccessKeys, error) {
-	rule, err := m.rule(owner, name)
+	rule, canonical, err := m.rule(owner, name)
 	if err != nil {
 		return nil, err
 	}
 
-	return accessKeys(owner, rule), nil
+	return accessKeys(canonical, rule), nil
 }
 
 // RegenerateKeys replaces one key of a rule.
@@ -133,8 +133,8 @@ func (m *Mock) RegenerateKeys(
 
 	var out *driver.AccessKeys
 
-	err := m.mutateRules(owner, func(rules map[string]ruleData) error {
-		rule, ok := rules[name]
+	err := m.mutateRules(owner, func(rules map[string]ruleData, canonical driver.RuleOwner) error {
+		rule, ok := rules[entityKey(name)]
 		if !ok {
 			return ruleNotFound(name)
 		}
@@ -145,8 +145,8 @@ func (m *Mock) RegenerateKeys(
 			rule.PrimaryKey = key
 		}
 
-		rules[name] = rule
-		out = accessKeys(owner, rule)
+		rules[entityKey(name)] = rule
+		out = accessKeys(canonical, rule)
 
 		return nil
 	})
@@ -154,59 +154,62 @@ func (m *Mock) RegenerateKeys(
 	return out, err
 }
 
-// rules returns the stored rules of owner. The map is shared and read-only.
-func (m *Mock) rules(owner driver.RuleOwner) (map[string]ruleData, error) {
+// rules returns the stored rules and their owner with its original spelling.
+// The map is shared and read-only.
+func (m *Mock) rules(owner driver.RuleOwner) (map[string]ruleData, driver.RuleOwner, error) {
 	ns, err := m.namespace(owner.Namespace)
 	if err != nil {
-		return nil, ownerNotFound()
+		return nil, owner, ownerNotFound()
 	}
 
-	return ns.rulesOf(owner.Hub)
+	return ns.rulesOf(owner)
 }
 
-// rulesOf returns the rules of the event hub hub, or of the namespace when
-// hub is empty.
-func (d *namespaceData) rulesOf(hub string) (map[string]ruleData, error) {
-	if hub == "" {
-		return d.Rules, nil
+// rulesOf resolves the owner and its rules from the same namespace record.
+func (d *namespaceData) rulesOf(owner driver.RuleOwner) (map[string]ruleData, driver.RuleOwner, error) {
+	owner.Namespace.Name = d.Namespace.Name
+	if owner.Hub == "" {
+		return d.Rules, owner, nil
 	}
 
-	h, ok := d.Hubs[hub]
+	h, ok := d.Hubs[entityKey(owner.Hub)]
 	if !ok {
-		return nil, ownerNotFound()
+		return nil, owner, ownerNotFound()
 	}
 
-	return h.Rules, nil
+	owner.Hub = h.Hub.Name
+
+	return h.Rules, owner, nil
 }
 
-func (m *Mock) rule(owner driver.RuleOwner, name string) (ruleData, error) {
-	rules, err := m.rules(owner)
+func (m *Mock) rule(owner driver.RuleOwner, name string) (ruleData, driver.RuleOwner, error) {
+	rules, canonical, err := m.rules(owner)
 	if err != nil {
-		return ruleData{}, err
+		return ruleData{}, canonical, err
 	}
 
-	rule, ok := rules[name]
+	rule, ok := rules[entityKey(name)]
 	if !ok {
-		return ruleData{}, ruleNotFound(name)
+		return ruleData{}, canonical, ruleNotFound(name)
 	}
 
-	return rule, nil
+	return rule, canonical, nil
 }
 
 // mutateRules edits the rules of owner atomically; the edit is dropped when fn
 // fails.
-func (m *Mock) mutateRules(owner driver.RuleOwner, fn func(map[string]ruleData) error) error {
+func (m *Mock) mutateRules(owner driver.RuleOwner, fn func(map[string]ruleData, driver.RuleOwner) error) error {
 	found := false
 
 	err := m.mutateNamespace(owner.Namespace, func(ns *namespaceData) error {
 		found = true
 
-		rules, err := ns.rulesOf(owner.Hub)
+		rules, canonical, err := ns.rulesOf(owner)
 		if err != nil {
 			return err
 		}
 
-		return fn(rules)
+		return fn(rules, canonical)
 	})
 
 	if !found {
