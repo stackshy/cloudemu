@@ -200,12 +200,14 @@ func (m *Mock) storeUpload(ctx context.Context, project, token string, code []by
 	switch {
 	case cerrors.IsInvalidArgument(err):
 		return false, nil
-	case cerrors.IsAlreadyExists(err):
-		if owned := m.checkUploadBucket(ctx, project, target.Bucket); owned != nil {
-			return false, owned
-		}
-	case err != nil:
+	case err != nil && !cerrors.IsAlreadyExists(err):
 		return false, err
+	}
+
+	// Another project may hold the bucket name, also one that took it just now,
+	// so the write itself checks the owner.
+	if store, ok := m.objects.(projectWriter); ok {
+		return true, store.PutObjectInProject(ctx, project, target.Bucket, target.Object, code, "application/zip", nil)
 	}
 
 	return true, m.objects.PutObject(ctx, target.Bucket, target.Object, code, "application/zip", nil)
@@ -216,24 +218,12 @@ type bucketOwner interface {
 	BucketProject(ctx context.Context, name string) (string, error)
 }
 
-// checkUploadBucket refuses the upload bucket of a project when another project
-// holds its name.
-func (m *Mock) checkUploadBucket(ctx context.Context, project, bucket string) error {
-	store, ok := m.objects.(bucketOwner)
-	if !ok {
-		return nil
-	}
-
-	owner, err := store.BucketProject(ctx, bucket)
-	if err != nil {
-		return err
-	}
-
-	if owner != "" && owner != project {
-		return cerrors.Newf(cerrors.PermissionDenied, "bucket %s belongs to another project", bucket)
-	}
-
-	return nil
+// projectWriter is an ObjectStore that writes into a bucket only when the
+// project owns it.
+type projectWriter interface {
+	PutObjectInProject(
+		ctx context.Context, project, bucket, key string, data []byte, contentType string, metadata map[string]string,
+	) error
 }
 
 // TakeUpload implements driver.SourceUploads.

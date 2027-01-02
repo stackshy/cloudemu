@@ -461,6 +461,29 @@ func (m *Mock) PutObject(ctx context.Context, bucket, key string, data []byte, c
 	return err
 }
 
+// PutObjectInProject is PutObject into a bucket of project. The owner is checked
+// on the bucket that takes the write, so one recreated by another project in the
+// meantime gets nothing.
+//
+//cloudemu:name PutObject
+func (m *Mock) PutObjectInProject(
+	ctx context.Context, project, bucket, key string, data []byte, contentType string, metadata map[string]string,
+) error {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	if bkt.Project != "" && bkt.Project != project {
+		return cerrors.Newf(cerrors.PermissionDenied, "bucket %s belongs to another project", bucket)
+	}
+
+	w := objectWrite{data: data, contentType: contentType, metadata: metadata}
+	_, err := m.storeIn(ctx, bkt, bucket, key, &w)
+
+	return err
+}
+
 // putObject is the shared write path behind PutObject and PutObjectGCS. It
 // evaluates any preconditions, archives the current generation when versioning
 // is enabled, mints a fresh generation, and returns the stored object's info. A
@@ -492,7 +515,14 @@ func (m *Mock) storeObject(
 		return nil, err
 	}
 
-	info, changes, err := m.writeObject(ctx, bkt, key, &w)
+	return m.storeIn(ctx, bkt, bucket, key, &w)
+}
+
+// storeIn writes one object generation into bkt, the bucket named bucket.
+func (m *Mock) storeIn(
+	ctx context.Context, bkt *bucketMeta, bucket, key string, w *objectWrite,
+) (*driver.ObjectInfo, error) {
+	info, changes, err := m.writeObject(ctx, bkt, key, w)
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +531,7 @@ func (m *Mock) storeObject(
 
 	dims := map[string]string{dimBucketName: bucket}
 	m.emitMetric(ctx, "api/request_count", 1, dims)
-	m.emitMetric(ctx, "network/received_bytes_count", float64(len(data)), dims)
+	m.emitMetric(ctx, "network/received_bytes_count", float64(len(w.data)), dims)
 
 	return info, nil
 }
