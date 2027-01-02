@@ -796,5 +796,15 @@ func (s *ClusterState) patchRegistryObject(
 		return s.serverSideApply(req, st.def.apiVersion(), cur)
 	}
 
+	if req.PatchType == contentTypeStrategicMerge && st.def.apiVersion() == apiVersionAppsV1 &&
+		(st.def.kind == kindStatefulSet || st.def.kind == kindDaemonSet) {
+		current, err := json.Marshal(cur.Object)
+		if err != nil {
+			return nil, badRequest("marshal current workload: " + err.Error())
+		}
+
+		return patchWorkload(req, current, st.def.kind)
+	}
+
 	return applyUnstructuredPatch(req, cur)
 }
