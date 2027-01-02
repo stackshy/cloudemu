@@ -92,10 +92,11 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 		t.Fatalf("get: %v", err)
 	}
 
-	// A tag-only PATCH must not move any computed field.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &driver.Input{
-		Tags: map[string]string{"env": "prod"},
-	})
+	// A full PUT with new tags must not move any computed field.
+	in := standardInput()
+	in.Tags = map[string]string{"env": "prod"}
+
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", in)
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -118,7 +119,7 @@ func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 		t.Errorf("outboundIPs drifted: %v vs %v", created.OutboundIPs, updated.OutboundIPs)
 	}
 
-	// PATCH replaced tags and preserved identity (omitted).
+	// The PUT replaced the tags and the identity ids were minted the same.
 	if updated.Tags["env"] != "prod" || len(updated.Tags) != 1 {
 		t.Errorf("tags not replaced: %v", updated.Tags)
 	}
@@ -134,7 +135,7 @@ func TestPatchMergesToggles(t *testing.T) {
 	createStd(t, m)
 
 	// PATCH only apiKey → other toggles preserved.
-	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &driver.Input{
+	updated, err := m.Update(ctx, "sub", "rg", "graf1", &driver.Input{
 		APIKey: ptr("Enabled"),
 	})
 	if err != nil {
@@ -147,6 +148,102 @@ func TestPatchMergesToggles(t *testing.T) {
 
 	if updated.PublicNetworkAccess != "Enabled" || updated.DeterministicOutboundIP != "Enabled" {
 		t.Errorf("preserved toggles wrong: pna=%q det=%q", updated.PublicNetworkAccess, updated.DeterministicOutboundIP)
+	}
+
+	if updated.GrafanaMajorVersion != "10" {
+		t.Errorf("major version drifted: %q", updated.GrafanaMajorVersion)
+	}
+}
+
+func TestSecondPutResetsOmittedSettings(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	workspaceID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Monitor/accounts/amw1"
+	ids := []string{workspaceID}
+
+	first, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "eastus", &driver.Input{
+		Tags:                map[string]string{"a": "b"},
+		Identity:            &driver.Identity{Type: "SystemAssigned"},
+		Sku:                 &driver.Sku{Name: "Standard"},
+		PublicNetworkAccess: ptr("Disabled"),
+		ZoneRedundancy:      ptr("Enabled"),
+		APIKey:              ptr("Enabled"),
+		DeterministicOutIP:  ptr("Enabled"),
+		GrafanaMajorVersion: ptr("11"),
+		MonitorWorkspaceIDs: &ids,
+	})
+	if err != nil || !isNew {
+		t.Fatalf("create: err=%v isNew=%v", err, isNew)
+	}
+
+	// ARM PUT replaces the whole resource: settings left out go back to their
+	// defaults and the api key falls back to Disabled.
+	replaced, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "eastus", &driver.Input{
+		Sku: &driver.Sku{Name: "Standard"},
+	})
+	if err != nil || isNew {
+		t.Fatalf("second put: err=%v isNew=%v", err, isNew)
+	}
+
+	if replaced.APIKey != "Disabled" {
+		t.Errorf("apiKey = %q, want Disabled", replaced.APIKey)
+	}
+
+	if replaced.ZoneRedundancy != "Disabled" {
+		t.Errorf("zoneRedundancy = %q, want Disabled", replaced.ZoneRedundancy)
+	}
+
+	if replaced.PublicNetworkAccess != "Enabled" {
+		t.Errorf("publicNetworkAccess = %q, want Enabled", replaced.PublicNetworkAccess)
+	}
+
+	if replaced.DeterministicOutboundIP != "Disabled" || len(replaced.OutboundIPs) != 0 {
+		t.Errorf("deterministicOutboundIP = %q outboundIPs = %v, want Disabled and empty",
+			replaced.DeterministicOutboundIP, replaced.OutboundIPs)
+	}
+
+	if len(replaced.Tags) != 0 {
+		t.Errorf("tags = %v, want cleared", replaced.Tags)
+	}
+
+	if replaced.Identity != nil {
+		t.Errorf("identity = %+v, want nil", replaced.Identity)
+	}
+
+	if len(replaced.MonitorWorkspaceIDs) != 0 {
+		t.Errorf("monitor workspace ids = %v, want cleared", replaced.MonitorWorkspaceIDs)
+	}
+
+	if replaced.GrafanaMajorVersion != "10" {
+		t.Errorf("grafanaMajorVersion = %q, want default 10", replaced.GrafanaMajorVersion)
+	}
+
+	if replaced.Endpoint != first.Endpoint || replaced.Location != "eastus" {
+		t.Errorf("immutable fields drifted: endpoint %q vs %q, location %q",
+			replaced.Endpoint, first.Endpoint, replaced.Location)
+	}
+}
+
+func TestPutAppliesSuppliedTogglesAndDefaultsRest(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	createStd(t, m)
+
+	// A PUT with only apiKey set → the other toggles reset to their defaults.
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "graf1", "West US", &driver.Input{
+		APIKey: ptr("Enabled"),
+	})
+	if err != nil {
+		t.Fatalf("put: %v", err)
+	}
+
+	if updated.APIKey != "Enabled" {
+		t.Errorf("apiKey = %q, want Enabled", updated.APIKey)
+	}
+
+	if updated.PublicNetworkAccess != "Enabled" || updated.DeterministicOutboundIP != "Disabled" {
+		t.Errorf("omitted toggles wrong: pna=%q det=%q", updated.PublicNetworkAccess, updated.DeterministicOutboundIP)
 	}
 
 	if updated.GrafanaMajorVersion != "10" {
@@ -220,6 +317,13 @@ func TestExplicitNoneClearsIdentity(t *testing.T) {
 
 func TestGetNotFound(t *testing.T) {
 	_, err := newMock().Get(context.Background(), "sub", "rg", "missing")
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("err = %v, want NotFound", err)
+	}
+}
+
+func TestUpdateMissingIsNotFound(t *testing.T) {
+	_, err := newMock().Update(context.Background(), "sub", "rg", "missing", &driver.Input{})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("err = %v, want NotFound", err)
 	}
