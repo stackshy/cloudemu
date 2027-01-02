@@ -2,6 +2,8 @@ package driver
 
 import (
 	"encoding/json"
+	"hash/fnv"
+	"strconv"
 	"time"
 )
 
@@ -140,6 +142,22 @@ type UpdateNodePoolInput struct {
 	NodeImage     json.RawMessage
 	NetworkConfig map[string]json.RawMessage
 	Extra         map[string]json.RawMessage
+}
+
+// InstanceGroupName is the name of the managed instance group that runs a node
+// pool's nodes in each of its zones. Real GKE names it
+// "gke-<cluster>-<pool>-<hash>-grp"; the hash here comes from the pool's
+// identity, so a pool always maps to the same group.
+func InstanceGroupName(location, cluster, pool string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(location + "/" + cluster + "/" + pool))
+
+	return "gke-" + cluster + "-" + pool + "-" + strconv.FormatUint(uint64(h.Sum32()), 16) + "-grp"
+}
+
+// BaseInstanceName starts the names of the pool's nodes.
+func (np *NodePool) BaseInstanceName() string {
+	return "gke-" + np.ClusterName + "-" + np.Name
 }
 
 // Zones returns the zones the pool runs in: its own locations, or the

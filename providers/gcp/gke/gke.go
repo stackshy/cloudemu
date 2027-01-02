@@ -120,6 +120,8 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+	// nodeGroups is where a new node pool gets its managed instance groups.
+	nodeGroups NodeGroups
 
 	// k8sAPI is the shared in-memory Kubernetes data-plane server. When set,
 	// CreateCluster registers a fresh ClusterState with api and Endpoint()
@@ -368,7 +370,7 @@ func (m *Mock) CreateCluster(ctx context.Context, input *gkedriver.CreateCluster
 
 	defer m.syncNodes(input.Location, input.Name)
 
-	cluster, err := m.addCluster(input, now, settleDur)
+	cluster, err := m.addCluster(ctx, input, now, settleDur)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -385,7 +387,9 @@ func (m *Mock) CreateCluster(ctx context.Context, input *gkedriver.CreateCluster
 }
 
 // addCluster builds and saves the cluster of input with its node pools.
-func (m *Mock) addCluster(input *gkedriver.CreateClusterInput, now time.Time, settleDur time.Duration) (*gkedriver.Cluster, error) {
+func (m *Mock) addCluster(
+	ctx context.Context, input *gkedriver.CreateClusterInput, now time.Time, settleDur time.Duration,
+) (*gkedriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -413,6 +417,10 @@ func (m *Mock) addCluster(input *gkedriver.CreateClusterInput, now time.Time, se
 
 	built, err := buildPools(pools, &cluster, now)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := m.createNodeGroups(ctx, built); err != nil {
 		return nil, err
 	}
 
@@ -1105,7 +1113,7 @@ func (m *Mock) updateCluster(location, name string, fn func(*gkedriver.Cluster) 
 
 // CreateNodePool registers a new node pool inside an existing cluster.
 func (m *Mock) CreateNodePool(
-	_ context.Context, location, clusterName string, spec *gkedriver.NodePoolSpec,
+	ctx context.Context, location, clusterName string, spec *gkedriver.NodePoolSpec,
 ) (*gkedriver.NodePool, *gkedriver.Operation, error) {
 	if spec.Name == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "node pool name is required")
@@ -1119,7 +1127,7 @@ func (m *Mock) CreateNodePool(
 
 	defer m.syncNodes(location, clusterName)
 
-	np, err := m.addNodePool(location, clusterName, spec, now, settleDur)
+	np, err := m.addNodePool(ctx, location, clusterName, spec, now, settleDur)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1135,7 +1143,7 @@ func (m *Mock) CreateNodePool(
 
 // addNodePool builds and saves the node pool of spec.
 func (m *Mock) addNodePool(
-	location, clusterName string, spec *gkedriver.NodePoolSpec, now time.Time, settleDur time.Duration,
+	ctx context.Context, location, clusterName string, spec *gkedriver.NodePoolSpec, now time.Time, settleDur time.Duration,
 ) (*gkedriver.NodePool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1172,6 +1180,10 @@ func (m *Mock) addNodePool(
 
 	np := nodePoolFromSpec(&poolSpec, clusterName, location, cluster.Locations, now)
 	if err := checkClusterTotal(cluster.Autopilot, m.poolsWithLocked(location, clusterName, &np, nil)); err != nil {
+		return nil, err
+	}
+
+	if err := m.createNodeGroups(ctx, []gkedriver.NodePool{np}); err != nil {
 		return nil, err
 	}
 

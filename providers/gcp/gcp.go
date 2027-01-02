@@ -283,6 +283,8 @@ func New(opts ...config.Option) *Provider {
 	// services that share the instance group names.
 	p.GCE.SetInstanceGroups(p.LB.Mock)
 	p.LB.SetInstanceGroupManagers(p.GCE.Mock)
+	// A new GKE node pool gets its managed instance groups in Compute Engine.
+	p.GKE.SetNodeGroups(p.GCE.Mock)
 	p.VPC.SetLeaseHolders(p.GCE.Mock, p.LB.Mock)
 	p.VPC.SetInstances(p.GCE.Mock)
 	p.GCS.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())

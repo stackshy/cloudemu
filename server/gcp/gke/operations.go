@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -55,16 +56,9 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.NodePools = append(in.NodePools, nodePoolSpecFromWire(&body.Cluster.NodePools[i]))
 	}
 
-	_, op, err := h.gke.CreateCluster(r.Context(), &in)
+	// The project is where the provider puts the pools' instance groups.
+	_, op, err := h.gke.CreateCluster(scope.WithProject(r.Context(), p.project), &in)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	// Register a backing MIG for every node pool the cluster materialized (the
-	// default pool plus any caller-specified pools), so their node counts read
-	// back through compute instanceGroupManagers.
-	if err := h.reconcileClusterMIGs(r.Context(), p.project, p.location, body.Cluster.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -491,13 +485,8 @@ func (h *Handler) createNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 
 	spec := nodePoolSpecFromWire(body.NodePool)
 
-	np, op, err := h.gke.CreateNodePool(r.Context(), p.location, p.name, &spec)
+	_, op, err := h.gke.CreateNodePool(scope.WithProject(r.Context(), p.project), p.location, p.name, &spec)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.syncNodePoolMIG(r.Context(), p.project, np); err != nil {
 		writeErr(w, err)
 		return
 	}

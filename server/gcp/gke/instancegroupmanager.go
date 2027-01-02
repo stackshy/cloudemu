@@ -2,9 +2,7 @@ package gke
 
 import (
 	"context"
-	"hash/fnv"
 	"net/http"
-	"strconv"
 
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
@@ -30,16 +28,6 @@ type InstanceGroupManagerRegistrar interface {
 // MIG's targetSize current.
 func (h *Handler) SetInstanceGroupManagers(reg InstanceGroupManagerRegistrar) { h.migs = reg }
 
-// migName derives the stable backing-MIG name for a node pool. Real GKE names
-// it "gke-<cluster>-<pool>-<hash>-grp"; the emulator uses a deterministic hash of
-// the pool's identity so the same pool always maps to the same MIG across reads.
-func migName(location, cluster, pool string) string {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(location + "/" + cluster + "/" + pool))
-
-	return "gke-" + cluster + "-" + pool + "-" + strconv.FormatUint(uint64(h.Sum32()), 16) + "-grp"
-}
-
 // syncNodePoolMIG upserts the node pool's backing MIG in each zone the pool runs
 // in, every one with targetSize equal to the pool's node count (GKE's node count
 // is per zone). A no-op when no compute registrar is wired. project is the
@@ -49,7 +37,7 @@ func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedr
 		return nil
 	}
 
-	name := migName(np.Location, np.ClusterName, np.Name)
+	name := gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)
 
 	for _, zone := range np.Zones() {
 		err := h.migs.UpsertInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
@@ -57,7 +45,7 @@ func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedr
 			Name:             name,
 			Zone:             zone,
 			TargetSize:       int(np.NodeCount),
-			BaseInstanceName: "gke-" + np.ClusterName + "-" + np.Name,
+			BaseInstanceName: np.BaseInstanceName(),
 		})
 		if err != nil {
 			return err
@@ -75,30 +63,8 @@ func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones [
 	}
 
 	for _, zone := range zones {
-		_ = h.migs.DeleteInstanceGroupManagerGCP(ctx, project, zone, migName(location, cluster, pool))
+		_ = h.migs.DeleteInstanceGroupManagerGCP(ctx, project, zone, gkedriver.InstanceGroupName(location, cluster, pool))
 	}
-}
-
-// reconcileClusterMIGs upserts a backing MIG for every node pool in a cluster.
-// Used after cluster creation, which materializes the default (and any
-// caller-specified) node pools in one call.
-func (h *Handler) reconcileClusterMIGs(ctx context.Context, project, location, cluster string) error {
-	if h.migs == nil {
-		return nil
-	}
-
-	pools, err := h.gke.ListNodePools(ctx, location, cluster)
-	if err != nil {
-		return err
-	}
-
-	for i := range pools {
-		if err := h.syncNodePoolMIG(ctx, project, &pools[i]); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // removeClusterMIGs deletes the backing MIGs of every node pool in a cluster.
@@ -150,6 +116,9 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 		return err
 	}
 
+	// A pool that cannot be synced does not keep the old zones of the others.
+	var failed error
+
 	for i := range pools {
 		now := map[string]bool{}
 		for _, z := range pools[i].Zones() {
@@ -166,12 +135,12 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 
 		h.removeNodePoolMIG(ctx, p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
 
-		if err := h.syncNodePoolMIG(ctx, p.project, &pools[i]); err != nil {
-			return err
+		if err := h.syncNodePoolMIG(ctx, p.project, &pools[i]); err != nil && failed == nil {
+			failed = err
 		}
 	}
 
-	return nil
+	return failed
 }
 
 // instanceGroupUrls returns the node pool's instanceGroupUrls, one per zone,
@@ -186,7 +155,7 @@ func (h *Handler) instanceGroupUrls(host, project string, np *gkedriver.NodePool
 		return nil
 	}
 
-	name := migName(np.Location, np.ClusterName, np.Name)
+	name := gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)
 	zones := np.Zones()
 	out := make([]string, 0, len(zones))
 

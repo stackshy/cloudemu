@@ -15,7 +15,9 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -163,8 +165,105 @@ func TestSDKGKENodePoolFailsWhenItsGroupNameIsTaken(t *testing.T) {
 	}
 
 	var apiErr *googleapi.Error
-	if err := create(); !errors.As(err, &apiErr) || apiErr.Code != http.StatusConflict {
-		t.Fatalf("create node pool over an unmanaged group: %v, want 409", err)
+	if err := create(); !errors.As(err, &apiErr) || apiErr.Code != http.StatusConflict || !strings.Contains(apiErr.Message, name) {
+		t.Fatalf("create node pool over an unmanaged group: %v, want 409 that names %s", err, name)
+	}
+
+	// The refused create stored no pool, so the same create works once the name
+	// is free.
+	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.Get(pool).Context(ctx).Do(); !errors.As(err, &apiErr) ||
+		apiErr.Code != http.StatusNotFound {
+		t.Fatalf("get the refused node pool: %v, want 404", err)
+	}
+
+	if err := cloud.LB.DeleteGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, zone, name); err != nil {
+		t.Fatalf("delete unmanaged group: %v", err)
+	}
+
+	if err := create(); err != nil {
+		t.Fatalf("create node pool again: %v", err)
+	}
+}
+
+// A create through the Go API is refused like one over REST, and a cluster whose
+// second pool cannot get its instance group leaves no cluster and no group.
+func TestGKECreateStoresNothingWhenAGroupNameIsTaken(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ctx := context.Background()
+
+	const loc, zone = "us-central1-a", "us-central1-a"
+
+	taken := gkedriver.InstanceGroupName(loc, "c", "second")
+	if err := cloud.LB.PutGCPResource(ctx, lbdriver.GCPResource{
+		Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: taken,
+	}); err != nil {
+		t.Fatalf("put unmanaged group: %v", err)
+	}
+
+	_, _, err := cloud.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{
+		Name: "c", Location: loc, NodePools: []gkedriver.NodePoolSpec{{Name: "first"}, {Name: "second"}},
+	})
+	if !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("create cluster: %v, want AlreadyExists", err)
+	}
+
+	if _, err := cloud.GKE.GetCluster(ctx, loc, "c"); !cerrors.IsNotFound(err) {
+		t.Fatalf("get the refused cluster: %v, want NotFound", err)
+	}
+
+	first := gkedriver.InstanceGroupName(loc, "c", "first")
+	if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, "", zone, first); !cerrors.IsNotFound(err) {
+		t.Fatalf("group of the first pool: %v, want NotFound", err)
+	}
+}
+
+// A pool that cannot be synced after a location change does not keep the old
+// zones of the pools after it.
+func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	srv := gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations})
+
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	project, loc := "mock-project", "us-central1"
+
+	const oldZone, newZone = "us-central1-a", "us-central1-b"
+
+	gkeSvc, err := container.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("container.NewService: %v", err)
+	}
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.Create(parent(project, loc), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{
+			Name: "c", Locations: []string{oldZone},
+			NodePools: []*container.NodePool{{Name: "apool", InitialNodeCount: 1}, {Name: "bpool", InitialNodeCount: 1}},
+		},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	if err := cloud.LB.PutGCPResource(ctx, lbdriver.GCPResource{
+		Collection: lbdriver.GCPInstanceGroupCollection, Scope: newZone,
+		Name: gkedriver.InstanceGroupName(loc, "c", "apool"),
+	}); err != nil {
+		t.Fatalf("put unmanaged group: %v", err)
+	}
+
+	_, err = gkeSvc.Projects.Locations.Clusters.Update(clusterName(project, loc, "c"), &container.UpdateClusterRequest{
+		Update: &container.ClusterUpdate{DesiredLocations: []string{newZone}},
+	}).Context(ctx).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusConflict {
+		t.Fatalf("update locations: %v, want 409", err)
+	}
+
+	second := gkedriver.InstanceGroupName(loc, "c", "bpool")
+	if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, oldZone, second); !cerrors.IsNotFound(err) {
+		t.Fatalf("old group of the second pool: %v, want NotFound", err)
 	}
 }
 
