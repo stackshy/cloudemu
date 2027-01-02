@@ -39,9 +39,24 @@ func (m *Mock) ListObjectDetails(
 
 // listPage reads one page of a bucket's objects under mu, which guards their
 // fields.
+// checkDelimiter refuses a delimiter OCI does not support: only '/' is a
+// supported delimiter character at this time.
+func checkDelimiter(opts *driver.ListOptions) error {
+	if opts.Delimiter != "" && opts.Delimiter != "/" {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"only '/' is a supported delimiter character, got %q", opts.Delimiter)
+	}
+
+	return nil
+}
+
 func listPage[T any](
 	m *Mock, bucket string, opts *driver.ListOptions, project func(*objectData) T,
 ) (items []T, prefixes []string, next string, err error) {
+	if err := checkDelimiter(opts); err != nil {
+		return nil, nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -90,6 +105,10 @@ const positionSeparator = "@"
 func (m *Mock) ListObjectVersions(
 	_ context.Context, bucket string, opts driver.ListOptions,
 ) (*driver.VersionListResult, error) {
+	if err := checkDelimiter(&opts); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

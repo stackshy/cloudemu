@@ -180,3 +180,39 @@ func chainOfBucket(t *testing.T, m *Mock, bucket, name string) []*objectVersion 
 
 	return chainOf(bkt, name)
 }
+
+// TestListingDelimiter: OCI supports only '/' as a delimiter, so '-' is
+// refused by both listings, while '/' and no delimiter work as before.
+func TestListingDelimiter(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	require.NoError(t, m.CreateBucket(ctx, "logs"))
+
+	for _, k := range []string{"app-1.log", "app-2.log", "db-1.log", "dir/a.log"} {
+		require.NoError(t, m.PutObject(ctx, "logs", k, []byte("x"), "text/plain", nil))
+	}
+
+	_, err := m.ListObjects(ctx, "logs", driver.ListOptions{Delimiter: "-"})
+	require.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	_, _, _, err = m.ListObjectDetails(ctx, "logs", driver.ListOptions{Delimiter: "-"})
+	require.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	_, err = m.ListObjectVersions(ctx, "logs", driver.ListOptions{Delimiter: "-"})
+	require.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	res, err := m.ListObjects(ctx, "logs", driver.ListOptions{Delimiter: "/"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"dir/"}, res.CommonPrefixes)
+	require.Len(t, res.Objects, 3)
+
+	res, err = m.ListObjects(ctx, "logs", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Empty(t, res.CommonPrefixes)
+	require.Len(t, res.Objects, 4)
+
+	versions, err := m.ListObjectVersions(ctx, "logs", driver.ListOptions{Delimiter: "/"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"dir/"}, versions.CommonPrefixes)
+}
