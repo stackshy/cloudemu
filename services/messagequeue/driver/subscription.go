@@ -20,6 +20,9 @@ type AzureSubscriptionSettings struct {
 	EnableBatchedOperations    *bool
 	ForwardTo                  string
 	ForwardDeadLetteredTo      string
+	UserMetadata               string
+	DefaultRuleName            string
+	DefaultRule                *AzureRuleSettings
 }
 
 // AzureSubscription is a subscription of a Service Bus topic. URL and

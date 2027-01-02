@@ -12,6 +12,22 @@ var _ driver.AzureEntityResolver = (*Mock)(nil)
 //cloudemu:nointercept a routing lookup on the data plane; no Azure operation
 func (m *Mock) HasNamespace(name string) bool { return m.namespaces.Has(namespaceKey(name)) }
 
+// ResolveNamespace returns the ARM reference of the namespace named name.
+//
+//cloudemu:nointercept a routing lookup on the data plane; no Azure operation
+func (m *Mock) ResolveNamespace(name string) (driver.AzureNamespaceRef, error) {
+	ns, ok := m.namespaces.Get(namespaceKey(name))
+	if !ok {
+		return driver.AzureNamespaceRef{}, cerrors.New(cerrors.NotFound, "The specified service namespace could not be found.")
+	}
+
+	return driver.AzureNamespaceRef{
+		Subscription:  ns.Subscription,
+		ResourceGroup: ns.ResourceGroup,
+		Name:          ns.Name,
+	}, nil
+}
+
 // searchNamespaces returns the namespace of that name, or all of them by name
 // when it is empty, so a bare entity name still resolves.
 func (m *Mock) searchNamespaces(name string) []*namespaceState {
