@@ -144,7 +144,7 @@ func checkDestination(dest *ebdriver.EventarcDestination) error {
 	}
 
 	parts := strings.Split(dest.Workflow, "/")
-	if len(parts) != triggerNameParts || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "workflows" {
+	if len(parts) != triggerNameParts || parts[0] != "projects" || parts[2] != locationsPart || parts[4] != "workflows" {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"destination.workflow must be projects/{project}/locations/{location}/workflows/{workflow}, got %q", dest.Workflow)
 	}
