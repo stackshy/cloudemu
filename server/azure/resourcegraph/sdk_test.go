@@ -228,6 +228,7 @@ func TestSDKResourceGraph_FlexServerFields(t *testing.T) {
 
 	_, err := cloudP.PostgresFlex.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID: "pg-flex-1", InstanceClass: "Standard_D2ds_v5", AllocatedStorage: 128, MultiAZ: true,
+		SKUTier: "GeneralPurpose", MasterUsername: "pgadm",
 	})
 	require.NoError(t, err)
 

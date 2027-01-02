@@ -148,6 +148,11 @@ type InstanceConfig struct {
 	// when HA is enabled. Both drive the HA (2x) cost a discoverer prices on.
 	HighAvailabilityMode    string
 	StandbyAvailabilityZone string
+	// PasswordAuth is the Azure Flexible Server authConfig.passwordAuth value
+	// ("Enabled"/"Disabled"). "Disabled" selects Microsoft Entra-only
+	// authentication, so a new server may omit administratorLogin. Empty for
+	// other engines and when the request omits authConfig.
+	PasswordAuth string
 	// ElasticPoolID is the Azure SQL elastic pool a database belongs to (the
 	// pool's ARM resource ID); empty for standalone databases and non-Azure
 	// engines.
@@ -254,9 +259,13 @@ type Instance struct {
 	// Server HA configuration on read; empty for engines with no HA concept.
 	HighAvailabilityMode    string
 	StandbyAvailabilityZone string
-	ElasticPoolID           string
-	CreatedAt               time.Time
-	Tags                    map[string]string
+	// PasswordAuth echoes the Azure Flexible Server authConfig.passwordAuth
+	// value ("Enabled"/"Disabled"); empty for engines with no such concept or
+	// when the server was created without authConfig.
+	PasswordAuth  string
+	ElasticPoolID string
+	CreatedAt     time.Time
+	Tags          map[string]string
 	// ReadReplicaSource is the identifier of the primary this instance
 	// replicates from; empty for a primary. ReadReplicaTargets lists the
 	// replica identifiers reading from this instance.
@@ -362,6 +371,10 @@ type ModifyInstanceInput struct {
 	// enabled; it is cleared automatically when HA is disabled.
 	HighAvailabilityMode    string
 	StandbyAvailabilityZone string
+	// PasswordAuth updates the Azure Flexible Server authConfig.passwordAuth
+	// value ("Enabled"/"Disabled"); empty means "no change". Other engines
+	// ignore it.
+	PasswordAuth string
 	// NodeType / NumberOfNodes / ClusterType are Redshift resize inputs on
 	// ModifyCluster (empty / zero means "no change"); RDS/Aurora ignore them.
 	// ClusterType is "single-node" | "multi-node"; single-node forces one node.

@@ -13,7 +13,7 @@ func TestSnapshotRoundTripPostgresFlex(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	if _, err := src.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+	if _, err := src.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", MasterUsername: "pgadm"}); err != nil {
 		t.Fatalf("create instance: %v", err)
 	}
 

@@ -63,7 +63,7 @@ func TestCreateServerUsesEngine(t *testing.T) {
 func TestCreateServerNoEngineIsSynthetic(t *testing.T) {
 	m := New(config.NewOptions())
 
-	inst, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "pgflex2"})
+	inst, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "pgflex2", MasterUsername: "pgadm"})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestCreateInstanceReleasesLockDuringProvision(t *testing.T) {
 	created := make(chan error, 1)
 
 	go func() {
-		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pgflex1"})
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pgflex1", MasterUsername: "pgadm"})
 		created <- err
 	}()
 

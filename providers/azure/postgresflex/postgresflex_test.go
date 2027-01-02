@@ -30,7 +30,7 @@ func TestCreateInstance(t *testing.T) {
 		{
 			name: "default Postgres",
 			cfg: rdsdriver.InstanceConfig{
-				ID: "srv1",
+				ID: "srv1", MasterUsername: "pgadm",
 			},
 		},
 		{
@@ -38,6 +38,7 @@ func TestCreateInstance(t *testing.T) {
 			cfg: rdsdriver.InstanceConfig{
 				ID:               "srv2",
 				Engine:           "Postgres",
+				MasterUsername:   "pgadm",
 				EngineVersion:    "15",
 				InstanceClass:    "Standard_D2s_v3",
 				AllocatedStorage: 128,
@@ -78,10 +79,10 @@ func TestDuplicateCreate(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "dup"})
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "dup", MasterUsername: "pgadm"})
 	requireNoError(t, err)
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "dup"}); err == nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "dup", MasterUsername: "pgadm"}); err == nil {
 		t.Fatal("expected AlreadyExists on duplicate create")
 	}
 }
@@ -90,7 +91,7 @@ func TestInstanceLifecycle(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"})
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", MasterUsername: "pgadm"})
 	requireNoError(t, err)
 
 	requireNoError(t, m.StopInstance(ctx, "srv"))
@@ -120,7 +121,7 @@ func TestModifyInstance(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"})
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", MasterUsername: "pgadm"})
 	requireNoError(t, err)
 
 	updated, err := m.ModifyInstance(ctx, "srv", rdsdriver.ModifyInstanceInput{
@@ -141,10 +142,10 @@ func TestDescribeAll(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "a"})
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "a", MasterUsername: "pgadm"})
 	requireNoError(t, err)
 
-	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "b"})
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "b", MasterUsername: "pgadm"})
 	requireNoError(t, err)
 
 	all, err := m.DescribeInstances(ctx, nil)
@@ -158,6 +159,7 @@ func TestSnapshotAndRestore(t *testing.T) {
 
 	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID:               "src",
+		MasterUsername:   "pgadm",
 		EngineVersion:    "15",
 		AllocatedStorage: 100,
 	})
@@ -294,7 +296,7 @@ func TestDatabaseDefaultsAndCascade(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", MasterUsername: "pgadm"}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 
@@ -429,7 +431,7 @@ func TestSetConfigurationValidatesParameter(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", MasterUsername: "pgadm"}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 
@@ -487,7 +489,7 @@ func TestSubResourceCRUDCoverage(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", MasterUsername: "pgadm"}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 

@@ -44,8 +44,16 @@ type armServerProps struct {
 	Backup                     *armBackup           `json:"backup,omitempty"`
 	AvailabilityZone           string               `json:"availabilityZone,omitempty"`
 	HighAvailability           *armHighAvailability `json:"highAvailability,omitempty"`
+	AuthConfig                 *armAuthConfig       `json:"authConfig,omitempty"`
 	CreateMode                 string               `json:"createMode,omitempty"`
 	SourceServerResourceID     string               `json:"sourceServerResourceId,omitempty"`
+}
+
+// armAuthConfig mirrors properties.authConfig on a PostgreSQL Flexible Server.
+// Only passwordAuth is read; other fields such as activeDirectoryAuth are left
+// to the generic unmodeled-property echo.
+type armAuthConfig struct {
+	PasswordAuth string `json:"passwordAuth,omitempty"`
 }
 
 // armHighAvailability mirrors properties.highAvailability on a PostgreSQL

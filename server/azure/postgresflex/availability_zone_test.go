@@ -19,7 +19,9 @@ func TestSDKPostgresFlexZoneAndLocationRoundTrip(t *testing.T) {
 	poller, err := servers.BeginCreate(ctx, "rg-1", "zsrv", armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),
 		Properties: &armpostgresqlflexibleservers.ServerProperties{
-			AvailabilityZone: to.Ptr("2"),
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+			AvailabilityZone:           to.Ptr("2"),
 		},
 	}, nil)
 	if err != nil {
@@ -56,7 +58,9 @@ func TestSDKPostgresFlexRePutAppliesUpdate(t *testing.T) {
 		Location: to.Ptr("eastus"),
 		SKU:      &armpostgresqlflexibleservers.SKU{Name: to.Ptr("Standard_B1ms")},
 		Properties: &armpostgresqlflexibleservers.ServerProperties{
-			Storage: &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(64))},
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+			Storage:                    &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(64))},
 		},
 	}, nil)
 	if err != nil {
@@ -71,7 +75,9 @@ func TestSDKPostgresFlexRePutAppliesUpdate(t *testing.T) {
 		Location: to.Ptr("eastus"),
 		SKU:      &armpostgresqlflexibleservers.SKU{Name: to.Ptr("Standard_D2s_v3")},
 		Properties: &armpostgresqlflexibleservers.ServerProperties{
-			Storage: &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(128))},
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+			Storage:                    &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(128))},
 		},
 	}, nil)
 	if err != nil {

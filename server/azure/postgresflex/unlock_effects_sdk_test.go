@@ -36,7 +36,13 @@ func TestUnlockEffectsSDK(t *testing.T) {
 	client, err := armpostgresqlflexibleservers.NewServersClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	poller, err := client.BeginCreate(ctx, "rg-1", "srv1", armpostgresqlflexibleservers.Server{Location: to.Ptr("eastus")}, nil)
+	poller, err := client.BeginCreate(ctx, "rg-1", "srv1", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
+	}, nil)
 	require.NoError(t, err)
 
 	_, err = poller.PollUntilDone(ctx, nil)

@@ -24,6 +24,10 @@ func mustCreateServer(t *testing.T, opts *arm.ClientOptions) {
 
 	poller, err := servers.BeginCreate(ctx, "rg-1", "srv1", armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("BeginCreate: %v", err)

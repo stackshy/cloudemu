@@ -66,11 +66,22 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 		cfg.EngineVersion = body.Properties.Version
 		cfg.AvailabilityZone = body.Properties.AvailabilityZone
 
-		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
+		// A replica, geo restore and revive-dropped server inherit the source's
+		// credentials, so they may omit administratorLogin.
+		switch body.Properties.CreateMode {
+		case "Replica", "GeoRestore", "ReviveDropped":
+			cfg.MasterInstanceName = body.Properties.SourceServerResourceID
+		}
+
+		if auth := body.Properties.AuthConfig; auth != nil {
+			cfg.PasswordAuth = auth.PasswordAuth
+		}
+
+		if body.Properties.Storage != nil {
 			cfg.AllocatedStorage = body.Properties.Storage.StorageSizeGB
 		}
 
-		if b := body.Properties.Backup; b != nil && b.BackupRetentionDays > 0 {
+		if b := body.Properties.Backup; b != nil {
 			cfg.BackupRetentionPeriod = b.BackupRetentionDays
 		}
 
@@ -145,11 +156,15 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 	if body.Properties != nil {
 		input.EngineVersion = body.Properties.Version
 
-		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
+		if auth := body.Properties.AuthConfig; auth != nil {
+			input.PasswordAuth = auth.PasswordAuth
+		}
+
+		if body.Properties.Storage != nil {
 			input.AllocatedStorage = body.Properties.Storage.StorageSizeGB
 		}
 
-		if b := body.Properties.Backup; b != nil && b.BackupRetentionDays > 0 {
+		if b := body.Properties.Backup; b != nil {
 			input.BackupRetentionPeriod = b.BackupRetentionDays
 		}
 
