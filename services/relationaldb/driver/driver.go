@@ -1334,6 +1334,7 @@ type ElasticPoolConfig struct {
 	MaxSizeBytes int64
 	MinCapacity  float64
 	MaxCapacity  float64
+	Tags         map[string]string
 }
 
 // ElasticPool is a shared-resource pool that databases on a server draw from.
@@ -1351,6 +1352,7 @@ type ElasticPool struct {
 	MaxCapacity  float64
 	State        string
 	ARN          string
+	Tags         map[string]string
 }
 
 // ElasticPools is an OPTIONAL Azure SQL capability, discovered by type assertion.
@@ -1515,6 +1517,7 @@ type FailoverGroupConfig struct {
 	GracePeriodMinutes int32
 	PartnerServers     []string
 	Databases          []string
+	Tags               map[string]string
 }
 
 // FailoverGroup groups databases that fail over together to a partner server.
@@ -1527,6 +1530,7 @@ type FailoverGroup struct {
 	Databases          []string
 	ReplicationRole    string
 	ARN                string
+	Tags               map[string]string
 }
 
 // FailoverGroups is an OPTIONAL Azure SQL capability, discovered by type
@@ -1614,6 +1618,7 @@ type ManagedDatabaseConfig struct {
 	Instance  string
 	Name      string
 	Collation string
+	Tags      map[string]string
 }
 
 // ManagedDatabase is a database hosted on a managed instance.
@@ -1623,6 +1628,7 @@ type ManagedDatabase struct {
 	Collation string
 	Status    string
 	ARN       string
+	Tags      map[string]string
 }
 
 // ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed
@@ -1638,6 +1644,7 @@ type ManagedInstances interface {
 	FailoverManagedInstance(ctx context.Context, name string) error
 
 	CreateManagedDatabase(ctx context.Context, cfg ManagedDatabaseConfig) (*ManagedDatabase, error)
+	UpdateManagedDatabase(ctx context.Context, cfg ManagedDatabaseConfig) (*ManagedDatabase, error)
 	GetManagedDatabase(ctx context.Context, instance, name string) (*ManagedDatabase, error)
 	ListManagedDatabases(ctx context.Context, instance string) ([]ManagedDatabase, error)
 	DeleteManagedDatabase(ctx context.Context, instance, name string) error

@@ -44,6 +44,7 @@ type armManagedDatabase struct {
 	ID         string                 `json:"id,omitempty"`
 	Name       string                 `json:"name,omitempty"`
 	Type       string                 `json:"type,omitempty"`
+	Tags       map[string]string      `json:"tags,omitempty"`
 	Properties *armManagedDatabaseCfg `json:"properties,omitempty"`
 }
 
@@ -339,9 +340,18 @@ func (h *Handler) serveManagedDatabase(
 		return
 	}
 
+	// A child of a database, such as a retention policy, is not served. Handling
+	// it as the database would change the database.
+	if rp.SubResourceAction != "" || rp.Rest != "" {
+		writeUnsupported(w, "databases")
+		return
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		h.putManagedDatabase(w, r, rp, mi)
+	case http.MethodPatch:
+		h.patchManagedDatabase(w, r, rp, mi)
 	case http.MethodGet:
 		out, err := mi.GetManagedDatabase(r.Context(), rp.ResourceName, rp.SubResourceName)
 		if err != nil {
@@ -362,6 +372,19 @@ func (h *Handler) serveManagedDatabase(
 	}
 }
 
+func mdbCfgFromBody(body *armManagedDatabase, rp *azurearm.ResourcePath) rdsdriver.ManagedDatabaseConfig {
+	cfg := rdsdriver.ManagedDatabaseConfig{
+		Instance: rp.ResourceName,
+		Name:     rp.SubResourceName,
+		Tags:     body.Tags,
+	}
+	if body.Properties != nil {
+		cfg.Collation = body.Properties.Collation
+	}
+
+	return cfg
+}
+
 func (*Handler) putManagedDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances,
 ) {
@@ -370,20 +393,42 @@ func (*Handler) putManagedDatabase(
 		return
 	}
 
-	cfg := rdsdriver.ManagedDatabaseConfig{Instance: rp.ResourceName, Name: rp.SubResourceName}
-	if body.Properties != nil {
-		cfg.Collation = body.Properties.Collation
-	}
+	cfg := mdbCfgFromBody(&body, rp)
 
 	out, err := mi.CreateManagedDatabase(r.Context(), cfg)
 	if err != nil {
-		existing, getErr := mi.GetManagedDatabase(r.Context(), rp.ResourceName, rp.SubResourceName)
-		if getErr != nil {
+		if !cerrors.IsAlreadyExists(err) {
 			azurearm.WriteCErr(w, err)
 			return
 		}
 
-		out = existing
+		// PUT replaces the resource's tags; an omitted tags field clears them.
+		if cfg.Tags == nil {
+			cfg.Tags = map[string]string{}
+		}
+
+		out, err = mi.UpdateManagedDatabase(r.Context(), cfg)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toARMManagedDatabase(out, rp))
+}
+
+func (*Handler) patchManagedDatabase(
+	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances,
+) {
+	var body armManagedDatabase
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	out, err := mi.UpdateManagedDatabase(r.Context(), mdbCfgFromBody(&body, rp))
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toARMManagedDatabase(out, rp))
@@ -394,6 +439,7 @@ func toARMManagedDatabase(mdb *rdsdriver.ManagedDatabase, rp *azurearm.ResourceP
 		ID:         managedInstanceID(rp) + "/databases/" + mdb.Name,
 		Name:       mdb.Name,
 		Type:       providerName + "/" + resourceManagedInstances + "/databases",
+		Tags:       mdb.Tags,
 		Properties: &armManagedDatabaseCfg{Collation: mdb.Collation, Status: mdb.Status},
 	}
 }

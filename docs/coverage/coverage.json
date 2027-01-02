@@ -25484,6 +25484,9 @@
             "name": "StopManagedInstance"
           },
           {
+            "name": "UpdateManagedDatabase"
+          },
+          {
             "name": "UpdateManagedInstance"
           }
         ]
