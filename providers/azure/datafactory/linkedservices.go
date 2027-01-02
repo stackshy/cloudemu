@@ -385,6 +385,10 @@ func (m *Mock) DeleteLinkedService(ctx context.Context, resourceGroup, factoryNa
 				"the document cannot be deleted since it is referenced by dataset %q", dsName)
 		}
 
+		if by := m.pipelineReferencingLocked(sub, resourceGroup, factoryName, linkedServiceRefType, ls.Name); by != "" {
+			return false, referencedByPipelineError(by)
+		}
+
 		return m.linkedServices.Delete(k), nil
 	}
 

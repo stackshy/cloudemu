@@ -181,6 +181,8 @@ func (m *Mock) GetDataset(
 }
 
 // DeleteDataset removes a dataset and reports whether it existed.
+//
+//nolint:dupl // same child delete as the other resources, distinct store.
 func (m *Mock) DeleteDataset(ctx context.Context, resourceGroup, factoryName, name string) (existed bool, err error) {
 	sub := m.sub(ctx, resourceGroup, factoryName)
 	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, datasetsFullType, factoryName, name)
@@ -190,6 +192,10 @@ func (m *Mock) DeleteDataset(ctx context.Context, resourceGroup, factoryName, na
 
 	if _, err = m.requireFactoryLocked(sub, resourceGroup, factoryName); err != nil {
 		return false, err
+	}
+
+	if by := m.pipelineReferencingLocked(sub, resourceGroup, factoryName, datasetRefType, name); by != "" {
+		return false, referencedByPipelineError(by)
 	}
 
 	return m.datasets.Delete(datasetKey(sub, resourceGroup, factoryName, name)), nil

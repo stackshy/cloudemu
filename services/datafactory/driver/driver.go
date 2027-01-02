@@ -152,4 +152,5 @@ type Factories interface {
 	ListOperations(ctx context.Context) ([]Operation, error)
 	LinkedServices
 	Datasets
+	Pipelines
 }

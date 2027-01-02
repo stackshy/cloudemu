@@ -1,3 +1,4 @@
+//nolint:dupl // same child CRUD shape as the other child resources, distinct driver calls.
 package datafactory
 
 import (

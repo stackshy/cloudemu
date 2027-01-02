@@ -2441,6 +2441,7 @@ services/datafactory/driver.Datasets.GetDataset(context.Context, string, string,
 services/datafactory/driver.Datasets.ListDatasetsByFactory(context.Context, string, string) ([]Dataset, error)
 services/datafactory/driver.Factories embeds Datasets
 services/datafactory/driver.Factories embeds LinkedServices
+services/datafactory/driver.Factories embeds Pipelines
 services/datafactory/driver.Factories.CreateOrUpdateFactory(context.Context, FactoryConfig) (*Factory, bool, error)
 services/datafactory/driver.Factories.DeleteFactory(context.Context, string, string) error
 services/datafactory/driver.Factories.GetFactory(context.Context, string, string) (*Factory, error)
@@ -2453,6 +2454,10 @@ services/datafactory/driver.LinkedServices.CreateOrUpdateLinkedService(context.C
 services/datafactory/driver.LinkedServices.DeleteLinkedService(context.Context, string, string, string) (bool, error)
 services/datafactory/driver.LinkedServices.GetLinkedService(context.Context, string, string, string, string) (*LinkedService, bool, error)
 services/datafactory/driver.LinkedServices.ListLinkedServicesByFactory(context.Context, string, string) ([]LinkedService, error)
+services/datafactory/driver.Pipelines.CreateOrUpdatePipeline(context.Context, PipelineConfig) (*Pipeline, error)
+services/datafactory/driver.Pipelines.DeletePipeline(context.Context, string, string, string) (bool, error)
+services/datafactory/driver.Pipelines.GetPipeline(context.Context, string, string, string, string) (*Pipeline, bool, error)
+services/datafactory/driver.Pipelines.ListPipelinesByFactory(context.Context, string, string) ([]Pipeline, error)
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
 services/dataform/driver.Dataform.GetConfig(context.Context, string, string) (*Config, error)

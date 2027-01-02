@@ -18,7 +18,7 @@ type subResourceJSON struct {
 	Name       string         `json:"name,omitempty"`
 	Type       string         `json:"type,omitempty"`
 	ETag       string         `json:"etag,omitempty"`
-	Properties map[string]any `json:"properties,omitempty"`
+	Properties map[string]any `json:"properties"`
 }
 
 type subResourceListResult struct {
