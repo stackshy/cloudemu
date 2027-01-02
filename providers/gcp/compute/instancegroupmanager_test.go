@@ -8,6 +8,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -512,4 +514,38 @@ func TestInstanceGroupManagerEditRetriesAfterTemplateReplacement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "new", got.InstanceTemplate)
 	assert.Equal(t, "vm", got.BaseInstanceName)
+}
+
+func TestBundleRestoresManagedGroupNames(t *testing.T) {
+	ctx := t.Context()
+	src := newTestMock()
+	srcLB := loadbalancer.New(src.opts)
+	// The two services saved their state independently, without a registration.
+	require.NoError(t, src.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: testZone}))
+
+	for _, conflict := range []bool{false, true} {
+		if conflict {
+			require.NoError(t, srcLB.PutGCPResource(ctx, lbdriver.GCPResource{
+				Collection: lbdriver.GCPInstanceGroupCollection, Scope: testZone, Name: "web",
+			}))
+		}
+		bundle, err := persisttest.Save(ctx, persist.Services{"gce": src, "lb": srcLB}, persist.Options{})
+		require.NoError(t, err)
+
+		dst := newTestMock()
+		lb := loadbalancer.New(dst.opts)
+		dst.SetInstanceGroups(lb)
+		lb.SetInstanceGroupManagers(dst)
+		err = persisttest.Load(ctx, persist.Services{"gce": dst, "lb": lb}, bundle)
+		if conflict {
+			require.Error(t, err)
+			assert.True(t, cerrors.IsAlreadyExists(err), "restore: %v", err)
+			continue
+		}
+		require.NoError(t, err)
+		require.NoError(t, dst.ValidateRestored(ctx))
+		_, err = lb.GetGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, testZone, "web")
+		require.NoError(t, err)
+		require.NoError(t, dst.DeleteInstanceGroupManagerGCP(ctx, "", testZone, "web"))
+	}
 }
