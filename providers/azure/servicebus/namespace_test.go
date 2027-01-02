@@ -283,6 +283,35 @@ func TestNamespaceRejectsBadInput(t *testing.T) {
 	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }
 
+func TestNamespaceKeepsItsLocation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, _, err := m.PutNamespace(ctx, testNS, &driver.AzureNamespaceInput{Location: "westus"})
+	require.NoError(t, err)
+
+	moved := &driver.AzureNamespaceInput{Location: "eastus", Tags: map[string]string{"a": "1"}}
+	_, _, err = m.PutNamespace(ctx, testNS, moved)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "PUT: %v", err)
+	_, err = m.UpdateNamespace(ctx, testNS, moved)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "PATCH: %v", err)
+
+	ns, err := m.GetNamespace(ctx, testNS)
+	require.NoError(t, err)
+	assert.Equal(t, "westus", ns.Location)
+	assert.Empty(t, ns.Tags)
+
+	for _, same := range []string{"", "West US"} {
+		ns, _, err = m.PutNamespace(ctx, testNS, &driver.AzureNamespaceInput{Location: same})
+		require.NoError(t, err, "PUT with location %q", same)
+		assert.Equal(t, "westus", ns.Location)
+
+		ns, err = m.UpdateNamespace(ctx, testNS, &driver.AzureNamespaceInput{Location: same})
+		require.NoError(t, err, "PATCH with location %q", same)
+		assert.Equal(t, "westus", ns.Location)
+	}
+}
+
 // TestNamespaceDeletesDropMessageStores checks every delete above a queue or a
 // subscription also drops its message stores.
 func TestNamespaceDeletesDropMessageStores(t *testing.T) {

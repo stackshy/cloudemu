@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -150,11 +151,6 @@ func (m *Mock) PutNamespace(
 	key := namespaceKey(ref.Name)
 
 	put := func(st *namespaceState) {
-		st.Location = in.Location
-		if st.Location == "" {
-			st.Location = defaultLocation
-		}
-
 		st.Tags = maps.Clone(in.Tags)
 		st.SKU, st.Settings, st.UpdatedAt = sku, settings, now
 		ns = st.namespace()
@@ -165,6 +161,10 @@ func (m *Mock) PutNamespace(
 			if !(*st).inScope(ref) {
 				return cerrors.Newf(cerrors.AlreadyExists,
 					"Namespace name '%s' is not available. The specified name is already in use.", ref.Name)
+			}
+
+			if err := checkLocationChange((*st).Location, in.Location); err != nil {
+				return err
 			}
 
 			if err := checkSKUChange((*st).SKU.Name, sku.Name); err != nil {
@@ -180,7 +180,8 @@ func (m *Mock) PutNamespace(
 		}
 
 		st := &namespaceState{
-			Name: ref.Name, Subscription: ref.Subscription, ResourceGroup: ref.ResourceGroup, CreatedAt: now,
+			Name: ref.Name, Subscription: ref.Subscription, ResourceGroup: ref.ResourceGroup,
+			Location: cmp.Or(in.Location, defaultLocation), CreatedAt: now,
 			Queues: map[string]*queueRecord{}, Topics: map[string]*topicRecord{},
 			AuthRules: map[string]*authRuleRecord{defaultRootRuleName: newAuthRule(now, rightListen, rightSend, rightManage)},
 		}
@@ -205,6 +206,10 @@ func (m *Mock) UpdateNamespace(
 			sku = &ns.SKU
 		}
 
+		if err := checkLocationChange(ns.Location, in.Location); err != nil {
+			return err
+		}
+
 		newSKU, settings, err := resolveNamespace(sku, mergeSettings(ns.Settings, &in.Settings))
 		if err != nil {
 			return err
@@ -212,10 +217,6 @@ func (m *Mock) UpdateNamespace(
 
 		if err := checkSKUChange(ns.SKU.Name, newSKU.Name); err != nil {
 			return err
-		}
-
-		if in.Location != "" {
-			ns.Location = in.Location
 		}
 
 		if in.Tags != nil {
@@ -458,6 +459,19 @@ func resolveSKU(in *driver.AzureNamespaceSKU) (driver.AzureNamespaceSKU, error) 
 	out.Capacity = &units
 
 	return out, nil
+}
+
+// checkLocationChange rejects moving an existing namespace: ARM sets a location
+// only at create. "East US" and "eastus" are one location.
+// https://github.com/Azure/azure-rest-api-specs/blob/main/specification/common-types/resource-management/v3/types.json
+func checkLocationChange(from, to string) error {
+	norm := func(l string) string { return strings.ToLower(strings.ReplaceAll(l, " ", "")) }
+	if to == "" || norm(from) == norm(to) {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, "InvalidResourceLocation",
+		"The provided location '%s' is not the same as the existing resource location '%s'.", to, from)
 }
 
 // checkSKUChange rejects moving an existing namespace into or out of Premium,
