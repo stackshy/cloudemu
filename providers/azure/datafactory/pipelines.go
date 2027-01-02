@@ -65,47 +65,50 @@ func jsonView(props map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-func validatePipelineConfig(cfg *driver.PipelineConfig) ([]resourceRef, error) {
+// validatePipelineConfig returns the properties as decoded JSON, which is what
+// gets stored, and the resources they reference.
+func validatePipelineConfig(cfg *driver.PipelineConfig) (map[string]any, []resourceRef, error) {
 	if cfg.ResourceGroup == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "resource group is required")
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "resource group is required")
 	}
 
 	if cfg.FactoryName == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "factory name is required")
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "factory name is required")
 	}
 
 	if err := validateChildResourceName("pipeline", cfg.Name); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if cfg.Properties == nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, "pipeline properties are required")
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "pipeline properties are required")
 	}
 
 	props, err := jsonView(cfg.Properties)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	if err := validateActivities(props["activities"]); err != nil {
-		return nil, err
+	// Only top-level names are checked for uniqueness.
+	if err := validateActivities(props["activities"], map[string]bool{}); err != nil {
+		return nil, nil, err
 	}
 
-	return collectRefs(props, nil), nil
+	return props, collectRefs(props, nil), nil
 }
 
-// validateActivities checks that each activity has a type and a unique name.
-func validateActivities(raw any) error {
+// validateActivities checks that each activity, nested ones included, has a
+// name and a type. A non-nil seen also requires the names of this list to be
+// unique.
+func validateActivities(raw any, seen map[string]bool) error {
 	if raw == nil {
 		return nil
 	}
 
 	activities, ok := raw.([]any)
 	if !ok {
-		return cerrors.New(cerrors.InvalidArgument, "pipeline properties.activities must be an array")
+		return cerrors.New(cerrors.InvalidArgument, "pipeline activities must be an array")
 	}
-
-	seen := make(map[string]bool, len(activities))
 
 	for _, a := range activities {
 		activity, ok := a.(map[string]any)
@@ -120,11 +123,39 @@ func validateActivities(raw any) error {
 			return cerrors.New(cerrors.InvalidArgument, "each pipeline activity needs a name and a type")
 		}
 
-		if seen[strings.ToLower(name)] {
-			return cerrors.Newf(cerrors.InvalidArgument, "duplicate pipeline activity name %q", name)
+		if seen != nil {
+			if seen[strings.ToLower(name)] {
+				return cerrors.Newf(cerrors.InvalidArgument, "duplicate pipeline activity name %q", name)
+			}
+
+			seen[strings.ToLower(name)] = true
 		}
 
-		seen[strings.ToLower(name)] = true
+		if err := validateNestedActivities(activity["typeProperties"]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateNestedActivities checks the activity lists of a control activity:
+// ForEach, Until, IfCondition and Switch.
+func validateNestedActivities(raw any) error {
+	typeProps, _ := raw.(map[string]any)
+
+	for _, field := range []string{"activities", "ifTrueActivities", "ifFalseActivities", "defaultActivities"} {
+		if err := validateActivities(typeProps[field], nil); err != nil {
+			return err
+		}
+	}
+
+	cases, _ := typeProps["cases"].([]any)
+	for _, c := range cases {
+		branch, _ := c.(map[string]any)
+		if err := validateActivities(branch["activities"], nil); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -196,12 +227,7 @@ func (m *Mock) pipelineReferencingLocked(sub, resourceGroup, factoryName, kind, 
 			continue
 		}
 
-		props, err := jsonView(all[i].Properties)
-		if err != nil {
-			continue
-		}
-
-		for _, ref := range collectRefs(props, nil) {
+		for _, ref := range collectRefs(all[i].Properties, nil) {
 			if ref.kind == kind && strings.EqualFold(ref.name, name) {
 				return all[i].Name
 			}
@@ -234,7 +260,7 @@ func cloneMaskedPipeline(p *driver.Pipeline) *driver.Pipeline {
 //
 //nolint:gocritic // hugeParam: cfg matches the driver interface signature; copied once on entry.
 func (m *Mock) CreateOrUpdatePipeline(ctx context.Context, cfg driver.PipelineConfig) (*driver.Pipeline, error) {
-	refs, err := validatePipelineConfig(&cfg)
+	props, refs, err := validatePipelineConfig(&cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +297,7 @@ func (m *Mock) CreateOrUpdatePipeline(ctx context.Context, cfg driver.PipelineCo
 		FactoryName:   factory.Name,
 		Subscription:  factory.Subscription,
 		ResourceGroup: factory.ResourceGroup,
-		Properties:    cloneAnyMap(cfg.Properties),
+		Properties:    props,
 		ETag:          nextPipelineETag(k, existing.ETag, m.nextPipelineETagSeq()),
 	}
 

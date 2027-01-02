@@ -16,13 +16,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
-func pipelineStatus(err error) int {
+// pipelineError returns the HTTP status and ARM error code of err.
+func pipelineError(err error) (status int, code string) {
 	var respErr *azcore.ResponseError
 	if errors.As(err, &respErr) {
-		return respErr.StatusCode
+		return respErr.StatusCode, respErr.ErrorCode
 	}
 
-	return 0
+	return 0, ""
 }
 
 func TestSDKPipelines(t *testing.T) {
@@ -73,7 +74,8 @@ func TestSDKPipelines(t *testing.T) {
 	}
 
 	stale := &armdatafactory.PipelinesClientCreateOrUpdateOptions{IfMatch: to.Ptr(`"stale"`)}
-	if _, err := client.CreateOrUpdate(ctx, "rg1", "adf1", "pl1", wait, stale); pipelineStatus(err) != http.StatusPreconditionFailed {
+	_, err = client.CreateOrUpdate(ctx, "rg1", "adf1", "pl1", wait, stale)
+	if status, code := pipelineError(err); status != http.StatusPreconditionFailed || code != "PreconditionFailed" {
 		t.Fatalf("stale If-Match: %v", err)
 	}
 
@@ -99,7 +101,8 @@ func TestSDKPipelines(t *testing.T) {
 		t.Fatalf("Delete: %v", err)
 	}
 
-	if _, err := client.Get(ctx, "rg1", "adf1", "pl1", nil); pipelineStatus(err) != http.StatusNotFound {
+	_, err = client.Get(ctx, "rg1", "adf1", "pl1", nil)
+	if status, code := pipelineError(err); status != http.StatusNotFound || code != "ResourceNotFound" {
 		t.Fatalf("Get after delete: %v", err)
 	}
 }

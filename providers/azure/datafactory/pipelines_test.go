@@ -2,6 +2,8 @@ package datafactory
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -58,7 +60,18 @@ func TestPipelineValidation(t *testing.T) {
 		}},
 		"missing nested pipeline": {"activities": []any{
 			activity("a", map[string]any{"activities": []any{
-				map[string]any{"pipeline": ref("PipelineReference", "nope")},
+				activity("b", map[string]any{"pipeline": ref("PipelineReference", "nope")}),
+			}}),
+		}},
+		"nested activity no name": {"activities": []any{
+			activity("loop", map[string]any{"activities": []any{map[string]any{"type": "Wait"}}}),
+		}},
+		"nested activity no type": {"activities": []any{
+			activity("if", map[string]any{"ifFalseActivities": []any{map[string]any{"name": "a"}}}),
+		}},
+		"switch case activity no type": {"activities": []any{
+			activity("switch", map[string]any{"cases": []any{
+				map[string]any{"activities": []any{map[string]any{"name": "a"}}},
 			}}),
 		}},
 		"typed Go maps": {"activities": []map[string]any{
@@ -82,6 +95,35 @@ func TestPipelineValidation(t *testing.T) {
 		if _, err := putPipeline(m, "pl", props); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// The stored pipeline is a JSON copy, so it neither shares memory with the
+// caller's values nor hides a secret inside raw bytes.
+func TestPipelineStoresDecodedJSON(t *testing.T) {
+	m := newPipelineMock(t)
+	holder := struct{ Tags []string }{Tags: []string{"before"}}
+
+	if _, err := putPipeline(m, "pl", map[string]any{
+		"holder": holder,
+		"secret": json.RawMessage(`{"type":"SecureString","value":"hunter2"}`),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	holder.Tags[0] = "after"
+
+	got, _, err := m.GetPipeline(context.Background(), "rg1", "adf1", "pl", "")
+	if err != nil {
+		t.Fatalf("GetPipeline: %v", err)
+	}
+
+	want := map[string]any{
+		"holder": map[string]any{"Tags": []any{"before"}},
+		"secret": map[string]any{"type": "SecureString", "value": secureStringMask},
+	}
+	if !reflect.DeepEqual(got.Properties, want) {
+		t.Errorf("properties = %#v, want %#v", got.Properties, want)
 	}
 }
 
