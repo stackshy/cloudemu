@@ -95,6 +95,11 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in driver
 	existing, existed := m.store.Get(k)
 	created := !existed
 
+	if existed && !strings.EqualFold(existing.Location, in.Location) {
+		return driver.LoadTest{}, false, cerrors.Newf(cerrors.InvalidArgument,
+			"location %q cannot be changed to %q", existing.Location, in.Location)
+	}
+
 	lt := driver.LoadTest{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
 	if existed {
 		lt = *existing
@@ -246,6 +251,9 @@ func validate(sub, rg, name string, in driver.Input) error {
 		return cerrors.New(cerrors.InvalidArgument, "load test name is required")
 	case in.Location == "":
 		return cerrors.New(cerrors.InvalidArgument, "location is required")
+	case len(name) > 64 || strings.ContainsAny(name, " <>*&@:?+/\\,;=.|[]\""):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"load test name %q is not valid: 1 to 64 characters without spaces or <>*&@:?+/\\,;=.|[]\"", name)
 	default:
 		return nil
 	}
