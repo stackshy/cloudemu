@@ -32,6 +32,7 @@ import (
 	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Cluster and node pool status values (real GKE clusterStatus / nodePoolStatus
@@ -427,7 +428,7 @@ func (m *Mock) addCluster(
 		return nil, err
 	}
 
-	built, err := buildPools(pools, &cluster, now)
+	built, err := buildPools(pools, &cluster, scope.ProjectOr(ctx, m.opts.ProjectID), now)
 	if err != nil {
 		return nil, err
 	}
@@ -489,10 +490,12 @@ func (m *Mock) storePoolsLocked(cluster *gkedriver.Cluster, pools []gkedriver.No
 
 // buildPools turns the specs into the new cluster's pools and checks that they
 // fit in one cluster.
-func buildPools(specs []gkedriver.NodePoolSpec, c *gkedriver.Cluster, now time.Time) ([]gkedriver.NodePool, error) {
+func buildPools(specs []gkedriver.NodePoolSpec, c *gkedriver.Cluster, project string, now time.Time) ([]gkedriver.NodePool, error) {
 	out := make([]gkedriver.NodePool, 0, len(specs))
 	for i := range specs {
-		out = append(out, nodePoolFromSpec(&specs[i], c.Name, c.Location, c.Locations, now))
+		np := nodePoolFromSpec(&specs[i], c.Name, c.Location, c.Locations, now)
+		np.GroupProject = project
+		out = append(out, np)
 	}
 
 	return out, checkClusterTotal(c.Autopilot, out)
@@ -1203,6 +1206,8 @@ func (m *Mock) addNodePool(
 			return nil, err
 		}
 
+		planned.GroupProject = scope.ProjectOr(ctx, m.opts.ProjectID)
+
 		undo, err := m.createNodeGroups(ctx, []gkedriver.NodePool{planned})
 		if err != nil {
 			return nil, err
@@ -1210,7 +1215,7 @@ func (m *Mock) addNodePool(
 
 		// A change of the cluster's groups sees the pool, or runs before it is stored.
 		stored := m.holdGroupSync(ctx, location, clusterName)
-		out, err := m.storeNodePool(location, clusterName, spec, planned.Zones(), now, settleDur)
+		out, err := m.storeNodePool(location, clusterName, spec, &planned, now, settleDur)
 
 		stored()
 
@@ -1226,22 +1231,23 @@ func (m *Mock) addNodePool(
 	}
 }
 
-// storeNodePool saves the node pool of spec if its zones are still zones. It
+// storeNodePool saves the node pool of spec if its zones still match the plan. It
 // returns neither a pool nor an error when the zones changed.
 func (m *Mock) storeNodePool(
-	location, clusterName string, spec *gkedriver.NodePoolSpec, zones []string, now time.Time, settleDur time.Duration,
+	location, clusterName string, spec *gkedriver.NodePoolSpec, planned *gkedriver.NodePool, now time.Time, settleDur time.Duration,
 ) (*gkedriver.NodePool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	cluster, np, err := m.newNodePoolLocked(location, clusterName, spec, now)
-	if err != nil || !slices.Equal(np.Zones(), zones) {
+	if err != nil || !slices.Equal(np.Zones(), planned.Zones()) {
 		return nil, err
 	}
 
 	cKey := clusterKey(location, clusterName)
 	npKey := nodePoolKey(location, clusterName, spec.Name)
 
+	np.GroupProject = planned.GroupProject
 	m.nodePools.Set(npKey, np)
 	m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
 

@@ -18,13 +18,15 @@ const (
 
 // NodePool is the in-memory representation of a GKE node pool.
 type NodePool struct {
-	Name        string
-	ClusterName string
-	Location    string
-	NodeCount   int64
-	MachineType string
-	DiskSizeGB  int64
-	OauthScopes []string
+	// GroupProject is the Compute project chosen when this pool was created.
+	GroupProject string `json:"groupProject,omitempty"`
+	Name         string
+	ClusterName  string
+	Location     string
+	NodeCount    int64
+	MachineType  string
+	DiskSizeGB   int64
+	OauthScopes  []string
 	// ImageType/Tags/Metadata/ServiceAccount/Labels round-trip the remaining
 	// node_config fields the Terraform google provider reads back. ImageType and
 	// ServiceAccount are computed (default COS_CONTAINERD / "default") so a bare

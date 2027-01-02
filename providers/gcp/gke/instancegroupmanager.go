@@ -6,14 +6,11 @@ import (
 
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // NodeGroups is the Compute Engine side of a node pool: the managed instance
 // groups that run its nodes, one in each of its zones.
 type NodeGroups interface {
-	// HasNodeGroupGCP reports whether a group a node pool made is stored.
-	HasNodeGroupGCP(project, zone, name string) bool
 	SwapNodeGroupGCP(ctx context.Context, group *computedriver.GCPInstanceGroupManager) (func(), error)
 	DeleteNodeGroupGCP(ctx context.Context, project, zone, name string) error
 }
@@ -45,8 +42,6 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 		return func() {}, nil
 	}
 
-	project := scope.ProjectOr(ctx, m.opts.ProjectID)
-
 	var changes []func()
 
 	undo := func() {
@@ -61,7 +56,7 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 
 		for _, zone := range np.Zones() {
 			revert, err := groups.SwapNodeGroupGCP(ctx, &computedriver.GCPInstanceGroupManager{
-				Project:          project,
+				Project:          np.GroupProject,
 				Name:             name,
 				Zone:             zone,
 				TargetSize:       int(np.NodeCount),
@@ -100,13 +95,10 @@ func (m *Mock) removeNodeGroups(ctx context.Context, np *gkedriver.NodePool, zon
 		return
 	}
 
-	project := scope.ProjectOr(ctx, m.opts.ProjectID)
 	name := gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)
 
 	for _, zone := range zones {
-		if groups.HasNodeGroupGCP(project, zone, name) {
-			_ = groups.DeleteNodeGroupGCP(ctx, project, zone, name)
-		}
+		_ = groups.DeleteNodeGroupGCP(ctx, np.GroupProject, zone, name)
 	}
 }
 
