@@ -67,18 +67,11 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	if rp.Provider != providerName {
-		return false
+	if rp.Provider == providerName && rp.ResourceType == resourceFlexibleServers {
+		return true
 	}
 
-	switch rp.ResourceType {
-	case resourceFlexibleServers:
-		return true
-	case resourceLocations:
-		return isLocationCapabilitiesPath(&rp)
-	default:
-		return false
-	}
+	return isLocationCapabilitiesPath(&rp)
 }
 
 // Routes declares the ARM resource types the handler serves.

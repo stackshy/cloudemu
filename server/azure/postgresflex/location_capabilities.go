@@ -2,6 +2,7 @@ package postgresflex
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -102,11 +103,11 @@ type armPostgresFlexVcore struct {
 }
 
 func isLocationCapabilitiesPath(rp *azurearm.ResourcePath) bool {
-	return rp.Provider == providerName &&
+	return strings.EqualFold(rp.Provider, providerName) &&
 		rp.ResourceGroup == "" &&
-		rp.ResourceType == resourceLocations &&
+		strings.EqualFold(rp.ResourceType, resourceLocations) &&
 		rp.ResourceName != "" &&
-		rp.SubResource == subCapabilities &&
+		strings.EqualFold(rp.SubResource, subCapabilities) &&
 		rp.SubResourceName == "" &&
 		rp.SubResourceAction == "" &&
 		rp.Rest == ""

@@ -55,6 +55,11 @@ func TestClaimsLocationCapabilities(t *testing.T) {
 			want:   true,
 		},
 		{
+			name:   "case-insensitive capabilities path",
+			target: "/subscriptions/sub-1/providers/microsoft.dbforpostgresql/LOCATIONS/eastus/CAPABILITIES",
+			want:   true,
+		},
+		{
 			name:   "existing server route",
 			target: "/subscriptions/sub-1/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv1",
 			want:   true,
@@ -236,6 +241,27 @@ func TestServeLocationCapabilities(t *testing.T) {
 		capability.SupportedServerVersions[0].Name != "16" ||
 		len(capability.SupportedServerVersions[0].SupportedVersionsToUpgrade) != 1 {
 		t.Fatalf("modern versions = %+v", capability.SupportedServerVersions)
+	}
+}
+
+func TestServeLocationCapabilitiesCaseInsensitivePath(t *testing.T) {
+	driver := &locationCapabilitiesDriver{}
+	handler := New(driver)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/subscriptions/sub-1/providers/microsoft.dbforpostgresql/LOCATIONS/eastus/CAPABILITIES",
+		nil,
+	)
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if driver.requestedLocation != "eastus" {
+		t.Fatalf("requested location = %q, want eastus", driver.requestedLocation)
 	}
 }
 
