@@ -35,9 +35,11 @@ const (
 	ReasonCannotVerifyCopySource                  = "CannotVerifyCopySource"
 	ReasonCommandsInBatchActOnDifferentPartitions = "CommandsInBatchActOnDifferentPartitions"
 	ReasonContainerNotFound                       = "ContainerNotFound"
+	ReasonEmptyMetadataKey                        = "EmptyMetadataKey"
 	ReasonInvalidBlockList                        = "InvalidBlockList"
 	ReasonInvalidDuplicateRow                     = "InvalidDuplicateRow"
 	ReasonInvalidHeaderValue                      = "InvalidHeaderValue"
+	ReasonInvalidMetadata                         = "InvalidMetadata"
 	ReasonInvalidPageRange                        = "InvalidPageRange"
 	ReasonInvalidQueryParameterValue              = "InvalidQueryParameterValue"
 	ReasonInvalidRange                            = "InvalidRange"
@@ -87,9 +89,11 @@ func Errors() wire.Table[Entry] {
 	}, Reasons: Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			ReasonCommandsInBatchActOnDifferentPartitions,
+			ReasonEmptyMetadataKey,
 			ReasonInvalidBlockList,
 			ReasonInvalidDuplicateRow,
 			ReasonInvalidHeaderValue,
+			ReasonInvalidMetadata,
 			ReasonInvalidQueryParameterValue,
 			ReasonInvalidResourceName,
 			ReasonInvalidURI,

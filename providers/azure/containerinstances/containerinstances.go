@@ -207,9 +207,9 @@ func (m *Mock) restartOnFailure(
 	return handle, statuses, nil
 }
 
-// UpdateContainerGroupTags merges tags into an existing group and returns it,
-// leaving the running workload untouched (ARM "Container Groups - Update" is a
-// PATCH that updates a group's tags).
+// UpdateContainerGroupTags updates an existing group's tags and returns it,
+// leaving the running workload untouched. Nil tags keep the stored set, an
+// empty non-nil map clears it, and non-empty tags merge into it.
 func (m *Mock) UpdateContainerGroupTags(
 	_ context.Context, subscription, resourceGroup, name string, tags map[string]string,
 ) (*driver.ContainerGroup, error) {
@@ -225,13 +225,22 @@ func (m *Mock) UpdateContainerGroupTags(
 
 	data := stored.Clone()
 
-	merged := make(map[string]string, len(data.group.Tags)+len(tags))
-	maps.Copy(merged, data.group.Tags)
-	maps.Copy(merged, tags)
+	var nextTags map[string]string
+
+	switch {
+	case tags == nil:
+		nextTags = data.group.Tags
+	case len(tags) == 0:
+		nextTags = map[string]string{}
+	default:
+		nextTags = make(map[string]string, len(data.group.Tags)+len(tags))
+		maps.Copy(nextTags, data.group.Tags)
+		maps.Copy(nextTags, tags)
+	}
 
 	// A stored group is never changed in place: readers may hold it.
 	next := *data
-	next.group.Tags = merged
+	next.group.Tags = nextTags
 
 	m.groups.Set(key, &next)
 

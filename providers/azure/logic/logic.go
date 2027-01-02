@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"sort"
@@ -91,8 +92,9 @@ func key(sub, rg, name string) string {
 
 // CreateOrUpdate creates a new workflow or replaces an existing one. The
 // computed fields (accessEndpoint, provisioningState, createdTime) are minted at
-// create and preserved on update; location is immutable and kept on update. It
-// returns the stored workflow and whether it was newly created.
+// create and preserved on update. Location is immutable: another location than
+// the stored one is ErrLocationMismatch. It returns the stored workflow and
+// whether it was newly created.
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.Workflow, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
 		return driver.Workflow{}, false, err
@@ -117,6 +119,10 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 		CreatedTime:       now,
 	}
 	if existed {
+		if driver.RegionSegment(in.Location) != driver.RegionSegment(existing.Location) {
+			return driver.Workflow{}, false, locationMismatch(rg, name, existing.Location, in.Location)
+		}
+
 		wf = clone(existing)
 	}
 
@@ -447,6 +453,15 @@ func canonicalState(state string) string {
 func notFound(rg, name string) error {
 	return cerrors.Newf(cerrors.NotFound,
 		"The Resource 'Microsoft.Logic/workflows/%s' under resource group '%s' was not found.", name, rg)
+}
+
+// locationMismatch builds the error for a PUT that names another location than
+// the one the workflow was created in, worded as ARM's message.
+func locationMismatch(rg, name, current, requested string) error {
+	return errors.Join(driver.ErrLocationMismatch, cerrors.Newf(cerrors.AlreadyExists,
+		"The resource '%s' already exists in location '%s' in resource group '%s'. "+
+			"A resource with the same name cannot be created in location '%s'. Please select a new resource name.",
+		name, current, rg, requested))
 }
 
 // cloneRaw copies an opaque JSON value. A JSON null is treated as absent.

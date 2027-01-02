@@ -22,6 +22,13 @@ func applyPatch(current any, patch map[string]any, out any) error {
 
 	mergePatch(doc, patch)
 
+	// An explicit empty tags object clears all tags rather than merging nothing.
+	if rawTags, ok := patch["tags"]; ok {
+		if tags, isMap := rawTags.(map[string]any); isMap && len(tags) == 0 {
+			doc["tags"] = map[string]any{}
+		}
+	}
+
 	raw, err = json.Marshal(doc)
 	if err != nil {
 		return err

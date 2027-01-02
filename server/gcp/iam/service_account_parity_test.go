@@ -1180,3 +1180,39 @@ func TestDriverDisabledSigningKey(t *testing.T) {
 		t.Fatalf("disabled key publication = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A driver with only the portable interface, such as a logging wrapper, still
+// answers testIamPermissions.
+func TestTestIamPermissionsWithPortableDriver(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	h := gcpserver.New(gcpserver.Drivers{IAM: struct{ iamdriver.IAM }{cloud.IAM}})
+
+	const account = "portable-sa@" + testProject + ".iam.gserviceaccount.com"
+
+	base := "/v1/projects/" + testProject + "/serviceAccounts"
+	if code, out := call(h, http.MethodPost, base, `{"accountId":"portable-sa"}`); code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, out)
+	}
+
+	code, out := call(h, http.MethodPost, base+"/"+account+":testIamPermissions",
+		`{"permissions":["iam.serviceAccounts.get"]}`)
+	if code != http.StatusOK || !strings.Contains(out, "iam.serviceAccounts.get") {
+		t.Fatalf("testIamPermissions = %d %s, want 200 with the permission", code, out)
+	}
+}
+
+// keys:upload is not implemented. It must not create a key.
+func TestUnknownKeyCollectionMethodCreatesNothing(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "collection-sa")
+
+	code, out := iamCall(t, svc, http.MethodPost, "/v1/"+sa.Name+"/keys:upload", `{}`, "")
+	if code != http.StatusNotImplemented {
+		t.Errorf("keys:upload = %d %v, want 501", code, out)
+	}
+
+	keys, err := svc.Projects.ServiceAccounts.Keys.List(sa.Name).Do()
+	if err != nil || len(keys.Keys) != 0 {
+		t.Fatalf("keys = %+v, %v, want none", keys, err)
+	}
+}

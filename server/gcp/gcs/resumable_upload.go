@@ -32,25 +32,24 @@ const (
 // and insert-time metadata from the POST (JSON body and/or query + upload
 // headers) and returns 200 with a Location header giving the session URI the
 // client PUTs chunks to.
-func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket string) {
+func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket string, pre storagedriver.GCSPrecondition) {
 	if h.resumable == nil {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "resumable uploads not supported"))
 		return
 	}
 
-	meta := h.readResumableMetadata(r)
-	q := r.URL.Query()
-
-	// The `name` query parameter overrides the metadata name when both are
-	// present (GCS Objects: insert contract), and is the sole source when the
-	// init body carries no metadata name.
-	name := firstNonEmpty(q.Get("name"), meta.Name)
-	if name == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "name required for resumable upload"))
+	meta, ok := readResumableMetadata(w, r)
+	if !ok {
 		return
 	}
 
+	q := r.URL.Query()
+
+	// The query parameter takes precedence over the metadata name.
+	name := firstNonEmpty(q.Get("name"), meta.Name)
+
 	attrs := uploadAttrs(&meta)
+	attrs.ContentEncoding = firstNonEmpty(q.Get("contentEncoding"), attrs.ContentEncoding)
 	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
@@ -62,7 +61,7 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 		ContentType:  firstNonEmpty(meta.ContentType, r.Header.Get("X-Upload-Content-Type")),
 		Metadata:     meta.Metadata,
 		Attrs:        *objectACLAttrs(attrs, q.Get("predefinedAcl"), meta.ACL),
-		Precondition: parsePrecondition(q),
+		Precondition: pre,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -73,25 +72,24 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 	w.WriteHeader(http.StatusOK)
 }
 
-// readResumableMetadata parses the optional JSON object metadata carried in
-// the resumable init POST body. A missing or unparseable body yields a zero
-// value (name/content-type then come from the query and upload headers).
-func (*Handler) readResumableMetadata(r *http.Request) uploadMetadata {
-	if r.Body == nil {
-		return uploadMetadata{}
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPutBodyBytes))
-	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
-		return uploadMetadata{}
-	}
-
+// readResumableMetadata decodes optional JSON without discarding malformed bodies.
+func readResumableMetadata(w http.ResponseWriter, r *http.Request) (uploadMetadata, bool) {
 	var meta uploadMetadata
-	if uErr := json.Unmarshal(raw, &meta); uErr != nil {
-		return uploadMetadata{}
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
+	if err != nil {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body: "+err.Error()))
+		return meta, false
 	}
 
-	return meta
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err = json.Unmarshal(raw, &meta); err != nil {
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonParseError, err.Error()))
+			return meta, false
+		}
+	}
+
+	return meta, true
 }
 
 // resumeUpload serves a request to a session URI: DELETE cancels the session,
@@ -122,36 +120,50 @@ func (h *Handler) resumeUpload(w http.ResponseWriter, r *http.Request, id string
 func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, id string) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read chunk body"))
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read chunk body: "+err.Error()))
 		return
 	}
 
-	// A given end is ignored: finality is decided by the stored length
-	// reaching the declared total, never by a chunk claiming to carry the last
-	// byte (which could arrive after a gap and truncate the object).
-	start, end, total, ok := parseContentRange(r.Header.Get("Content-Range"))
-	if !ok {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Content-Range"))
-		return
+	var chunk *storagedriver.GCSUploadChunk
+
+	if r.Header.Values("Content-Range") != nil {
+		raw := r.Header.Get("Content-Range")
+
+		start, end, total, ok := parseContentRange(raw)
+		if !ok {
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Content-Range"))
+			return
+		}
+
+		// Ranged uploads have separate append and take operations so callers can
+		// record and inject failures at either step.
+		chunk = &storagedriver.GCSUploadChunk{
+			ContentRange: raw, Start: start, End: end, Total: total, OpenEnd: end == rangeOpenEnd, DeferTake: true,
+		}
 	}
 
-	stored, err := h.resumable.AppendResumableUpload(r.Context(), id, start, data)
+	result, err := h.resumable.AppendResumableChunk(r.Context(), id, chunk, data)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	// "N-*" streams the rest of the object, so the end of the body is its end.
-	if end == rangeOpenEnd && total == rangeTotalUnknown && stored == start+int64(len(data)) {
-		total = stored
-	}
-
-	if total == rangeTotalUnknown || stored < total {
-		writeResumeIncomplete(w, r, stored)
+	if !result.Complete {
+		writeResumeIncomplete(w, r, result.Stored)
 		return
 	}
 
-	h.commitResumable(w, r, id)
+	up, body := result.Target, result.Data
+	if up == nil {
+		up, body, err = h.resumable.TakeResumableUpload(r.Context(), id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
+	withDeclaredHashes(r, &up.Attrs)
+	h.storeObject(w, r, up.Bucket, up.Key, up.ContentType, body, up.Metadata, &up.Attrs, up.Precondition)
 }
 
 // writeResumeIncomplete signals the client that the bytes so far are stored and
@@ -172,19 +184,6 @@ func writeResumeIncomplete(w http.ResponseWriter, r *http.Request, buffered int6
 	}
 
 	w.WriteHeader(statusResumeIncomplete)
-}
-
-// commitResumable closes the session and writes its bytes through the normal
-// object-write path.
-func (h *Handler) commitResumable(w http.ResponseWriter, r *http.Request, id string) {
-	up, data, err := h.resumable.TakeResumableUpload(r.Context(), id)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	withDeclaredHashes(r, &up.Attrs)
-	h.storeObject(w, r, up.Bucket, up.Key, up.ContentType, data, up.Metadata, &up.Attrs, up.Precondition)
 }
 
 // parseContentRange parses a resumable-upload Content-Range: "bytes start-end/

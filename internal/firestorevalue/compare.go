@@ -24,12 +24,22 @@ const (
 	rankReference
 	rankGeoPoint
 	rankArray
+	rankVector
 	rankMap
+)
+
+// A map holding VectorTypeKey with the value VectorTypeName is a vector, the
+// one use of a reserved field name a client may store. Its elements are under
+// vectorElementsKey.
+const (
+	VectorTypeKey     = "__type__"
+	VectorTypeName    = "__vector__"
+	vectorElementsKey = "value"
 )
 
 // Compare orders two stored field values as Firestore does: first by type
 // (null, boolean, number, timestamp, string, bytes, reference, geo point,
-// array, map), then by value. NaN sorts before every other number, a timestamp
+// array, vector, map), then by value. NaN sorts before every other number, a timestamp
 // by its instant, arrays and maps element by element. A Go value of another
 // type compares as the string it is written as on the wire.
 func Compare(a, b any) int {
@@ -66,6 +76,8 @@ func compareComposite(place int, a, b any) int {
 		return cmp.Or(cmp.Compare(pa.Latitude, pb.Latitude), cmp.Compare(pa.Longitude, pb.Longitude))
 	case rankArray:
 		return slices.CompareFunc(a.([]any), b.([]any), Compare) //nolint:forcetypeassert // rank checked the type
+	case rankVector:
+		return compareVectors(a.(map[string]any), b.(map[string]any)) //nolint:forcetypeassert // rank checked the type
 	case rankMap:
 		return compareMaps(a.(map[string]any), b.(map[string]any)) //nolint:forcetypeassert // rank checked the type
 	default:
@@ -119,6 +131,10 @@ func rankTyped(v any) (place int, val any) {
 	case []any:
 		return rankArray, x
 	case map[string]any:
+		if x[VectorTypeKey] == VectorTypeName {
+			return rankVector, x
+		}
+
 		return rankMap, x
 	default:
 		return rankString, fmt.Sprintf("%v", x)
@@ -184,4 +200,30 @@ func compareMaps(a, b map[string]any) int {
 	}
 
 	return cmp.Compare(len(ka), len(kb))
+}
+
+// compareVectors compares by dimension, then element by element.
+func compareVectors(a, b map[string]any) int {
+	av, _ := a[vectorElementsKey].([]any)
+	bv, _ := b[vectorElementsKey].([]any)
+
+	return cmp.Or(cmp.Compare(len(av), len(bv)), slices.CompareFunc(av, bv, Compare))
+}
+
+// SameType reports whether a and b are of one type in Firestore's value type
+// order, where integers, doubles and NaN are all numbers. A range filter only
+// matches values of the type of its operand.
+func SameType(a, b any) bool {
+	ra, _ := rank(a)
+	rb, _ := rank(b)
+
+	if ra == rankNaN {
+		ra = rankNumber
+	}
+
+	if rb == rankNaN {
+		rb = rankNumber
+	}
+
+	return ra == rb
 }

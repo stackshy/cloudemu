@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,6 +14,7 @@ import (
 
 var (
 	_ driver.AzureSubnetRules      = (*Mock)(nil)
+	_ driver.AzureVNetPuts         = (*Mock)(nil)
 	_ driver.AzureIPAvailabilities = (*Mock)(nil)
 )
 
@@ -229,8 +231,7 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 		}
 
 		if m.overlapsSibling(candidate, vpcID, name) {
-			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeNetcfgSubnetRangesOverlap,
-				"Subnet '%s' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.", name)
+			return subnetOverlaps(name)
 		}
 	}
 
@@ -303,10 +304,73 @@ func reservedAddressRanges() []string {
 	}
 }
 
+// AzureRangesAfterPut implements driver.AzureVNetPuts.
+func (m *Mock) AzureRangesAfterPut(ctx context.Context, put *driver.AzureVNetPut) (*driver.AzureVNetRanges, error) {
+	space := put.AddressPrefixes
+
+	var stored []driver.AzureSubnetRange
+
+	// A network that does not exist yet has no address space and no subnets.
+	if existing, err := m.FindAzureVNet(ctx, put.ResourceGroup, put.Name); err == nil {
+		stored = m.storedRanges(existing.ID)
+
+		if vnet, ok := m.vpcs.Get(existing.ID); ok && len(space) == 0 {
+			space = m.addressSpace(ctx, vnet)
+		}
+	}
+
+	return &driver.AzureVNetRanges{AddressPrefixes: space, Subnets: subnetsAfterPut(put.Subnets, stored)}, nil
+}
+
+// storedRanges lists the subnets the virtual network has.
+func (m *Mock) storedRanges(vnetID string) []driver.AzureSubnetRange {
+	var stored []driver.AzureSubnetRange
+
+	for _, subnet := range m.subnets.SortedValues() {
+		if subnet.VPCID == vnetID {
+			stored = append(stored, driver.AzureSubnetRange{Name: subnet.Tags[armSubnetNameTag], CIDR: subnet.CIDRBlock, Stored: true})
+		}
+	}
+
+	return stored
+}
+
+// subnetsAfterPut lists the ranges a virtual network PUT leaves the network with:
+// those of its subnets, or the stored ones when it has none. A subnet without a
+// prefix is listed with the one it has stored, or with an empty one.
+func subnetsAfterPut(subnets []driver.AzureVNetPutSubnet, stored []driver.AzureSubnetRange) []driver.AzureSubnetRange {
+	if subnets == nil {
+		return stored
+	}
+
+	var ranges []driver.AzureSubnetRange
+
+	for _, subnet := range subnets {
+		prefixes := subnet.Prefixes
+
+		if len(prefixes) == 0 && subnet.Name != "" {
+			at := slices.IndexFunc(stored, func(s driver.AzureSubnetRange) bool { return s.Name == subnet.Name })
+			if at >= 0 {
+				ranges = append(ranges, stored[at])
+				continue
+			}
+
+			prefixes = []string{""}
+		}
+
+		for _, prefix := range prefixes {
+			ranges = append(ranges, driver.AzureSubnetRange{Name: subnet.Name, CIDR: prefix})
+		}
+	}
+
+	return ranges
+}
+
 // CheckSubnetsInSpace refuses an address space that is not valid or leaves out
-// a subnet, and a subnet prefix that is not valid. It runs before a virtual
-// network PUT stores anything. A stored subnet is held to the space only, so
-// one saved before a rule existed does not block an update that leaves it alone.
+// a subnet, and a subnet prefix that is not valid or overlaps another subnet. It
+// runs before a virtual network PUT stores anything. A stored subnet is held to
+// the space only, so one saved before a rule existed does not block an update
+// that leaves it alone.
 func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
 	if err := checkAddressSpace(vnetName, space); err != nil {
 		return err
@@ -329,7 +393,32 @@ func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []str
 			subnet.Name, vnetName)
 	}
 
+	return checkSubnetsApart(subnets)
+}
+
+// checkSubnetsApart refuses a subnet that overlaps a stored one or one listed
+// before it.
+func checkSubnetsApart(subnets []driver.AzureSubnetRange) error {
+	for i, subnet := range subnets {
+		if subnet.Stored {
+			continue
+		}
+
+		for j, other := range subnets {
+			if other.Name == subnet.Name || (j > i && !other.Stored) || !cidrsOverlap(subnet.CIDR, other.CIDR) {
+				continue
+			}
+
+			return subnetOverlaps(subnet.Name)
+		}
+	}
+
 	return nil
+}
+
+func subnetOverlaps(name string) error {
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeNetcfgSubnetRangesOverlap,
+		"Subnet '%s' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.", name)
 }
 
 // overlapsSibling reports whether candidate overlaps a subnet of the virtual

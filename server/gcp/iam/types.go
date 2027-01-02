@@ -54,13 +54,13 @@ type listServiceAccountsResponse struct {
 // carries name + path + permissions doc; everything else is reconstructed
 // from the request payload.
 type role struct {
-	Name                string   `json:"name"`
-	Title               string   `json:"title,omitempty"`
-	Description         string   `json:"description,omitempty"`
-	IncludedPermissions []string `json:"includedPermissions,omitempty"`
-	Stage               string   `json:"stage,omitempty"`
-	Etag                string   `json:"etag,omitempty"`
-	Deleted             bool     `json:"deleted,omitempty"`
+	Name                string    `json:"name"`
+	Title               string    `json:"title,omitempty"`
+	Description         string    `json:"description,omitempty"`
+	IncludedPermissions []string  `json:"includedPermissions,omitempty"`
+	Stage               roleStage `json:"stage,omitempty"`
+	Etag                string    `json:"etag,omitempty"`
+	Deleted             bool      `json:"deleted,omitempty"`
 }
 
 // createRoleRequest is the POST body for Roles.Create.
@@ -120,6 +120,52 @@ type gcpErrorBody struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Status  string `json:"status,omitempty"`
+	Details []any  `json:"details,omitempty"`
+}
+
+// The google.rpc details of an IAM error. https://google.aip.dev/193
+const (
+	resourceInfoType = "type.googleapis.com/google.rpc.ResourceInfo"
+
+	errorInfoType   = "type.googleapis.com/google.rpc.ErrorInfo"
+	errorInfoDomain = "iam.googleapis.com"
+
+	reasonPermissionDenied = "IAM_PERMISSION_DENIED"
+	reasonAlreadyExists    = "ALREADY_EXISTS"
+)
+
+// resourceInfo names the resource of an error. Google answers an existing
+// service account with it.
+// https://github.com/hashicorp/terraform-provider-google/issues/19112
+type resourceInfo struct {
+	Type         string `json:"@type"`
+	ResourceName string `json:"resourceName"`
+}
+
+// serviceAccountExists is the detail of the 409 for a service account.
+func serviceAccountExists(name string) resourceInfo {
+	return resourceInfo{Type: resourceInfoType, ResourceName: name}
+}
+
+// roleExists is the detail of the 409 for a custom role.
+func roleExists(name string) errorInfo {
+	return newErrorInfo(reasonAlreadyExists, map[string]string{"resource": name})
+}
+
+type errorInfo struct {
+	Type     string            `json:"@type"`
+	Reason   string            `json:"reason"`
+	Domain   string            `json:"domain"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+func newErrorInfo(reason string, metadata map[string]string) errorInfo {
+	return errorInfo{Type: errorInfoType, Reason: reason, Domain: errorInfoDomain, Metadata: metadata}
+}
+
+// permissionDeniedInfo is the detail of the 403 for a missing permission.
+func permissionDeniedInfo(permission string) errorInfo {
+	return newErrorInfo(reasonPermissionDenied, map[string]string{"permission": permission})
 }
 
 // writeJSON writes v as a 200 OK JSON response. The IAM handler always
@@ -130,11 +176,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, statusStr, msg string) {
+// writeError writes the error envelope. details are google.rpc detail messages.
+func writeError(w http.ResponseWriter, status int, statusStr, msg string, details ...any) {
 	wire.NoteError(w, statusStr, msg)
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(gcpError{
-		Error: gcpErrorBody{Code: status, Message: msg, Status: statusStr},
+		Error: gcpErrorBody{Code: status, Message: msg, Status: statusStr, Details: details},
 	})
 }

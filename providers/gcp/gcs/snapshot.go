@@ -272,7 +272,7 @@ func restoreBucket(seg *snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, erro
 		lifecycle: bs.Lifecycle, gcsLifecycleRaw: bs.LifecycleRaw, policy: bs.Policy, corsConfig: bs.CORS,
 		encryption: bs.Encryption, tags: bs.Tags,
 		location: bs.Location, storageClass: bs.StorageClass,
-		metageneration: bs.Metageneration, updated: bs.Updated, iamPolicy: bs.IAMPolicy,
+		metageneration: max(bs.Metageneration, 1), updated: bs.Updated, iamPolicy: bs.IAMPolicy,
 		ublaEnabled: bs.UBLAEnabled, ublaLockedTime: bs.UBLALockedTime,
 		publicAccessPrevention: bs.PublicAccessPrevention,
 		retentionPeriod:        bs.RetentionPeriod,

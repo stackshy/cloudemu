@@ -1,10 +1,23 @@
 package cosmossql
 
 import (
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
+)
+
+const (
+	fnIsDefined     = "IS_DEFINED"
+	fnIsNull        = "IS_NULL"
+	fnStartsWith    = "STARTSWITH"
+	fnContains      = "CONTAINS"
+	fnArrayContains = "ARRAY_CONTAINS"
+	fnArrayLength   = "ARRAY_LENGTH"
+	fnConcat        = "CONCAT"
+
+	pairArgs   = 2
+	tripleArgs = 3
 )
 
 func (p *parser) parseProjection() (Projection, error) {
@@ -13,29 +26,18 @@ func (p *parser) parseProjection() (Projection, error) {
 		return Projection{Kind: ProjStar}, nil
 	}
 
-	value := p.accept("VALUE")
-
-	agg, isAgg, err := p.tryAggregate()
-	if err != nil {
-		return Projection{}, err
-	}
-
-	if isAgg {
-		return Projection{Kind: ProjAggregate, Aggregate: agg, Bare: !value}, nil
-	}
-
-	if value {
-		segs, verr := p.parseSegments()
-		if verr != nil {
-			return Projection{}, verr
+	if p.accept("VALUE") {
+		e, err := p.parseValueExpr()
+		if err != nil {
+			return Projection{}, err
 		}
 
-		return Projection{Kind: ProjValue, ValuePath: segs}, nil
+		return Projection{Kind: ProjValue, ValueExpr: e, ValuePath: simplePath(e)}, nil
 	}
 
-	fields, ferr := p.parseFieldList()
-	if ferr != nil {
-		return Projection{}, ferr
+	fields, err := p.parseFieldList()
+	if err != nil {
+		return Projection{}, err
 	}
 
 	return Projection{Kind: ProjFields, Fields: fields}, nil
@@ -45,12 +47,12 @@ func (p *parser) parseFieldList() ([]ProjField, error) {
 	var fields []ProjField
 
 	for {
-		segs, err := p.parseSegments()
+		e, err := p.parseValueExpr()
 		if err != nil {
 			return nil, err
 		}
 
-		field := ProjField{Path: segs}
+		field := ProjField{Expr: e, Path: simplePath(e)}
 
 		if p.accept("AS") {
 			if p.peek().kind != tIdent {
@@ -70,146 +72,423 @@ func (p *parser) parseFieldList() ([]ProjField, error) {
 	}
 }
 
-// tryAggregate parses an aggregate call (COUNT/SUM/AVG/MIN/MAX) when the cursor
-// is on one; ok is false (without consuming) otherwise.
-func (p *parser) tryAggregate() (*Aggregate, bool, error) {
-	t := p.peek()
-	if t.kind != tIdent || !isAggregate(t.text) || p.toks[p.pos+1].kind != tLParen {
-		return nil, false, nil
+func (p *parser) parseValueExpr() (Expr, error) {
+	return p.parseAddExpr()
+}
+
+func (p *parser) parseAddExpr() (Expr, error) {
+	left, err := p.parseMulExpr()
+	if err != nil {
+		return nil, err
 	}
 
-	fn := strings.ToUpper(p.next().text)
-	p.next() // '('
+	return p.parseAddTail(left)
+}
 
-	agg := &Aggregate{Func: fn}
+func (p *parser) parseAddTail(left Expr) (Expr, error) {
+	for p.peek().kind == tPlus || p.peek().kind == tMinus {
+		op := p.next().text
 
-	// COUNT(1) / COUNT(*) take no path; the others aggregate a property.
-	if fn == "COUNT" && (p.peek().kind == tStar || p.peek().kind == tNumber) {
-		p.next()
-	} else {
-		segs, err := p.parseSegments()
-		if err != nil {
-			return nil, false, err
+		right, rerr := p.parseMulExpr()
+		if rerr != nil {
+			return nil, rerr
 		}
 
-		agg.Path = segs
+		left = &BinaryExpr{Op: op, Left: left, Right: right}
+	}
+
+	return left, nil
+}
+
+func (p *parser) parseMulExpr() (Expr, error) {
+	left, err := p.parseUnaryExpr()
+	if err != nil {
+		return nil, err
+	}
+
+	return p.parseMulTail(left)
+}
+
+func (p *parser) parseMulTail(left Expr) (Expr, error) {
+	for p.peek().kind == tStar || p.peek().kind == tSlash || p.peek().kind == tPercent {
+		op := p.next().text
+
+		right, rerr := p.parseUnaryExpr()
+		if rerr != nil {
+			return nil, rerr
+		}
+
+		left = &BinaryExpr{Op: op, Left: left, Right: right}
+	}
+
+	return left, nil
+}
+
+func (p *parser) parseUnaryExpr() (Expr, error) {
+	if p.peek().kind == tMinus || p.peek().kind == tPlus {
+		op := p.next().text
+
+		operand, err := p.parseUnaryExpr()
+		if err != nil {
+			return nil, err
+		}
+
+		return &UnaryExpr{Op: op, Operand: operand}, nil
+	}
+
+	return p.parseAtomExpr()
+}
+
+func (p *parser) parseAtomExpr() (Expr, error) {
+	t := p.peek()
+
+	//nolint:exhaustive // default reports an unexpected token.
+	switch t.kind {
+	case tLParen:
+		return p.parseParenValue()
+	case tLBracket:
+		return p.parseArrayLiteral()
+	case tLBrace:
+		return p.parseObjectLiteral()
+	case tParam:
+		return p.parseParamExpr()
+	case tString:
+		p.next()
+		return &LiteralExpr{Value: t.text}, nil
+	case tNumber:
+		return p.parseNumberExpr()
+	case tIdent:
+		return p.parseIdentExpr()
+	default:
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "expected an operand but found %q", t.text)
+	}
+}
+
+func (p *parser) parseParenValue() (Expr, error) {
+	p.next() // '('
+
+	e, err := p.parseValueExpr()
+	if err != nil {
+		return nil, err
 	}
 
 	if err := p.expectKind(tRParen, "')'"); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 
-	return agg, true, nil
+	return e, nil
 }
 
-func (p *parser) stripProjection(proj Projection) Projection {
+func (p *parser) parseArrayLiteral() (Expr, error) {
+	p.next() // '['
+
+	var items []Expr
+
+	if p.peek().kind == tRBracket {
+		p.next()
+		return &ArrayLiteralExpr{Items: items}, nil
+	}
+
+	for {
+		e, err := p.parseValueExpr()
+		if err != nil {
+			return nil, err
+		}
+
+		items = append(items, e)
+
+		if p.peek().kind != tComma {
+			break
+		}
+
+		p.next()
+	}
+
+	if err := p.expectKind(tRBracket, "']'"); err != nil {
+		return nil, err
+	}
+
+	return &ArrayLiteralExpr{Items: items}, nil
+}
+
+func (p *parser) parseObjectLiteral() (Expr, error) {
+	p.next() // '{'
+
+	var fields []ObjectField
+
+	if p.peek().kind == tRBrace {
+		p.next()
+		return &ObjectLiteralExpr{Fields: fields}, nil
+	}
+
+	for {
+		kt := p.peek()
+		if kt.kind != tString && kt.kind != tIdent {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "expected object key but found %q", kt.text)
+		}
+
+		p.next()
+
+		if err := p.expectKind(tColon, "':'"); err != nil {
+			return nil, err
+		}
+
+		val, err := p.parseValueExpr()
+		if err != nil {
+			return nil, err
+		}
+
+		fields = append(fields, ObjectField{Key: kt.text, Value: val})
+
+		if p.peek().kind != tComma {
+			break
+		}
+
+		p.next()
+	}
+
+	if err := p.expectKind(tRBrace, "'}'"); err != nil {
+		return nil, err
+	}
+
+	return &ObjectLiteralExpr{Fields: fields}, nil
+}
+
+func (p *parser) parseParamExpr() (Expr, error) {
+	t := p.next()
+
+	v, ok := p.params[t.text]
+	if !ok {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "no value supplied for parameter %q", t.text)
+	}
+
+	return &LiteralExpr{Value: v}, nil
+}
+
+func (p *parser) parseNumberExpr() (Expr, error) {
+	t := p.next()
+
+	f, err := strconv.ParseFloat(t.text, 64)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid number literal %q", t.text)
+	}
+
+	return &LiteralExpr{Value: f}, nil
+}
+
+func (p *parser) parseIdentExpr() (Expr, error) {
+	upper := strings.ToUpper(p.peek().text)
+
+	switch upper {
+	case "TRUE":
+		p.next()
+		return &LiteralExpr{Value: true}, nil
+	case "FALSE":
+		p.next()
+		return &LiteralExpr{Value: false}, nil
+	case "NULL":
+		p.next()
+		return &LiteralExpr{Value: nil}, nil
+	}
+
+	if p.peekAt(1).kind == tLParen {
+		return p.parseCallExpr(upper)
+	}
+
+	parts, err := p.parsePathParts()
+	if err != nil {
+		return nil, err
+	}
+
+	path := &PathExpr{Parts: parts}
+	p.paths = append(p.paths, pathUse{scope: p.scope, path: path})
+
+	return path, nil
+}
+
+func (p *parser) parseCallExpr(upper string) (Expr, error) {
+	p.next() // name
+	p.next() // '('
+
+	if upper == "EXISTS" {
+		return p.finishExists()
+	}
+
+	if isAggregate(upper) {
+		return p.finishAggregate(upper)
+	}
+
+	return p.finishFuncCall(upper)
+}
+
+func (p *parser) finishAggregate(fn string) (Expr, error) {
+	agg := &AggregateExpr{Func: fn}
+
+	if fn == aggCount && (p.peek().kind == tStar || (p.peek().kind == tNumber && p.peekAt(1).kind == tRParen)) {
+		p.next()
+
+		agg.Star = true
+	} else {
+		arg, err := p.parseValueExpr()
+		if err != nil {
+			return nil, err
+		}
+
+		agg.Arg = arg
+	}
+
+	if err := p.expectKind(tRParen, "')'"); err != nil {
+		return nil, err
+	}
+
+	return agg, nil
+}
+
+func (p *parser) finishFuncCall(fn string) (Expr, error) {
+	var args []Expr
+
+	if p.peek().kind != tRParen {
+		for {
+			arg, err := p.parseValueExpr()
+			if err != nil {
+				return nil, err
+			}
+
+			args = append(args, arg)
+
+			if p.peek().kind != tComma {
+				break
+			}
+
+			p.next()
+		}
+	}
+
+	if err := p.expectKind(tRParen, "')'"); err != nil {
+		return nil, err
+	}
+
+	if err := checkFuncArity(fn, len(args)); err != nil {
+		return nil, err
+	}
+
+	return &FuncCallExpr{Name: fn, Args: args}, nil
+}
+
+func checkFuncArity(fn string, n int) error {
+	switch fn {
+	case fnIsDefined, fnIsNull, fnArrayLength:
+		if n != 1 {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s expects 1 argument, got %d", fn, n)
+		}
+	case fnStartsWith, fnContains:
+		if n != pairArgs {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s expects 2 arguments, got %d", fn, n)
+		}
+	case fnArrayContains:
+		if n != pairArgs && n != tripleArgs {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s expects 2 or 3 arguments, got %d", fn, n)
+		}
+	case fnConcat:
+		if n < pairArgs {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s expects at least 2 arguments, got %d", fn, n)
+		}
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported function %q", fn)
+	}
+
+	return nil
+}
+
+func (p *parser) parsePathParts() ([]PathStep, error) {
+	if p.peek().kind != tIdent {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "expected a property path but found %q", p.peek().text)
+	}
+
+	parts := []PathStep{{Name: p.next().text}}
+
+	for {
+		//nolint:exhaustive // only '.' and '[' continue a path.
+		switch p.peek().kind {
+		case tDot:
+			p.next()
+
+			if p.peek().kind != tIdent {
+				return nil, cerrors.Newf(cerrors.InvalidArgument, "expected a property name but found %q", p.peek().text)
+			}
+
+			parts = append(parts, PathStep{Name: p.next().text})
+		case tLBracket:
+			part, err := p.parseBracket()
+			if err != nil {
+				return nil, err
+			}
+
+			parts = append(parts, part)
+		default:
+			return parts, nil
+		}
+	}
+}
+
+func (p *parser) parseBracket() (PathStep, error) {
+	p.next() // '['
+
+	t := p.peek()
+
+	var part PathStep
+
+	//nolint:exhaustive // default reports an unexpected token.
+	switch t.kind {
+	case tString:
+		p.next()
+
+		part = PathStep{Name: t.text}
+	case tNumber:
+		p.next()
+
+		idx, err := strconv.Atoi(t.text)
+		if err != nil {
+			return part, cerrors.Newf(cerrors.InvalidArgument, "invalid array index %q", t.text)
+		}
+
+		part = PathStep{Index: idx, IsIndex: true}
+	default:
+		return part, cerrors.Newf(cerrors.InvalidArgument, "expected a property or index but found %q", t.text)
+	}
+
+	if err := p.expectKind(tRBracket, "']'"); err != nil {
+		return part, err
+	}
+
+	return part, nil
+}
+
+func (p *parser) stripProjection(proj *Projection) {
 	switch proj.Kind {
 	case ProjFields:
 		for i := range proj.Fields {
-			proj.Fields[i].Path = p.strip(proj.Fields[i].Path)
+			if proj.Fields[i].Path != nil {
+				proj.Fields[i].Path = p.strip(proj.Fields[i].Path)
+			}
 		}
 	case ProjValue:
-		proj.ValuePath = p.strip(proj.ValuePath)
+		if proj.ValuePath != nil {
+			proj.ValuePath = p.strip(proj.ValuePath)
+		}
 	case ProjAggregate:
 		if proj.Aggregate.Path != nil {
 			proj.Aggregate.Path = p.strip(proj.Aggregate.Path)
 		}
 	case ProjStar:
 	}
-
-	return proj
 }
 
-// tryBoolFunc parses a boolean SQL function (STARTSWITH/CONTAINS/IS_DEFINED/
-// IS_NULL/ARRAY_CONTAINS) into a node; ok is false (without consuming) when the
-// cursor is not on such a call.
-func (p *parser) tryBoolFunc() (expr.Node, bool, error) {
-	t := p.peek()
-	if t.kind != tIdent || !isBoolFunc(t.text) || p.toks[p.pos+1].kind != tLParen {
-		return nil, false, nil
-	}
-
-	fn := strings.ToUpper(p.next().text)
-	p.next() // '('
-
-	node, err := p.finishBoolFunc(fn)
-
-	return node, true, err
-}
-
-const fnIsDefined = "IS_DEFINED"
-
-func (p *parser) finishBoolFunc(fn string) (expr.Node, error) {
-	if fn == fnIsDefined || fn == "IS_NULL" {
-		return p.finishUnaryFunc(fn)
-	}
-
-	path, arg, err := p.parsePathAndArg()
-	if err != nil {
-		return nil, err
-	}
-
-	switch fn {
-	case "STARTSWITH":
-		return &expr.BeginsWith{Path: path, Prefix: arg}, nil
-	case "CONTAINS":
-		return &expr.Contains{Path: path, Operand: arg}, nil
-	default: // ARRAY_CONTAINS: gate on the field being an array (see isArray).
-		return &expr.And{Left: isArray(path), Right: &expr.Contains{Path: path, Operand: arg}}, nil
-	}
-}
-
-func (p *parser) finishUnaryFunc(fn string) (expr.Node, error) {
-	path, err := p.parsePathOperand()
-	if err != nil {
-		return nil, err
-	}
-
-	if rerr := p.expectKind(tRParen, "')'"); rerr != nil {
-		return nil, rerr
-	}
-
-	if fn == fnIsDefined {
-		return &expr.AttrExists{Path: path}, nil
-	}
-
-	return &expr.Comparison{Op: "=", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
-}
-
-func (p *parser) parsePathAndArg() (*expr.PathOperand, expr.Operand, error) {
-	path, err := p.parsePathOperand()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if cerr := p.expectKind(tComma, "','"); cerr != nil {
-		return nil, nil, cerr
-	}
-
-	arg, aerr := p.parseOperand()
-	if aerr != nil {
-		return nil, nil, aerr
-	}
-
-	if rerr := p.expectKind(tRParen, "')'"); rerr != nil {
-		return nil, nil, rerr
-	}
-
-	return path, arg, nil
-}
-
-// isArray is true when path resolves to a list ("L" is expr.dynamoType's code
-// for a native []any), gating ARRAY_CONTAINS off the substring match that the
-// shared Contains node does on strings.
-func isArray(path *expr.PathOperand) expr.Node {
-	return &expr.AttrType{Path: path, Type: &expr.ValueOperand{Value: "L"}}
-}
-
-//nolint:gochecknoglobals // static keyword sets
+//nolint:gochecknoglobals // immutable keyword sets.
 var (
-	aggregateFuncs = map[string]bool{"COUNT": true, "SUM": true, "AVG": true, "MIN": true, "MAX": true}
+	aggregateFuncs = map[string]bool{aggCount: true, aggSum: true, aggAvg: true, aggMin: true, aggMax: true}
 	boolFuncs      = map[string]bool{
-		"STARTSWITH": true, "CONTAINS": true, "IS_DEFINED": true, "IS_NULL": true, "ARRAY_CONTAINS": true,
+		fnStartsWith: true, fnContains: true, fnIsDefined: true, fnIsNull: true, fnArrayContains: true,
 	}
 )
 

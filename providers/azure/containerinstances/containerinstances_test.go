@@ -458,3 +458,54 @@ func TestCreateWithoutLocation(t *testing.T) {
 		t.Errorf("location = %q, want eastus", group.Location)
 	}
 }
+
+func TestUpdateContainerGroupTagsClearAndKeep(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+
+	cfg := sampleConfig()
+	cfg.Tags = map[string]string{"env": "prod", "team": "core"}
+
+	if _, err := m.CreateContainerGroup(ctx, cfg); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Nil tags leaves existing tags unchanged.
+	kept, err := m.UpdateContainerGroupTags(ctx, testSub, testRG, "cg1", nil)
+	if err != nil {
+		t.Fatalf("update nil tags: %v", err)
+	}
+
+	if len(kept.Tags) != 2 || kept.Tags["env"] != "prod" || kept.Tags["team"] != "core" {
+		t.Fatalf("nil tags = %v, want env=prod team=core", kept.Tags)
+	}
+
+	// Non-empty tags merges into existing tags.
+	merged, err := m.UpdateContainerGroupTags(ctx, testSub, testRG, "cg1", map[string]string{"cost": "eng"})
+	if err != nil {
+		t.Fatalf("update merge tags: %v", err)
+	}
+
+	if len(merged.Tags) != 3 || merged.Tags["env"] != "prod" || merged.Tags["cost"] != "eng" {
+		t.Fatalf("merged tags = %v, want env=prod team=core cost=eng", merged.Tags)
+	}
+
+	// Empty non-nil map clears all tags.
+	cleared, err := m.UpdateContainerGroupTags(ctx, testSub, testRG, "cg1", map[string]string{})
+	if err != nil {
+		t.Fatalf("update empty tags: %v", err)
+	}
+
+	if len(cleared.Tags) != 0 {
+		t.Fatalf("cleared tags = %v, want empty", cleared.Tags)
+	}
+
+	got, err := m.GetContainerGroup(ctx, testSub, testRG, "cg1")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if len(got.Tags) != 0 {
+		t.Fatalf("get after clear tags = %v, want empty", got.Tags)
+	}
+}

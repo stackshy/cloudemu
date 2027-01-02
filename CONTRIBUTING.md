@@ -29,6 +29,24 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
 
+## Social Winter of Code 2027
+
+CloudEmu takes part in [Social Winter of Code](https://www.swoc.in/projects). Pull requests merged from 1 January to 30 March 2027 can earn you points.
+
+1. Register with the program first. Without that, your pull requests don't count.
+2. Follow the steps above, and write "I take part in SWoC 2027" in your pull request.
+3. A maintainer adds the label `SWoC27` and one for the size:
+
+   | Label | Points | For example |
+   |---|---|---|
+   | `Easy` | 20 | A small fix, a test or better docs |
+   | `Medium` | 30 | A bug fix or one new operation, with tests |
+   | `Hard` | 40 | A new feature or several operations, with tests |
+
+The maintainer who reviews your pull request picks the size. The review is the same as for everyone else, and one good pull request is better than five quick ones.
+
+If your points are missing after the merge, check the pull request with the [SWoC validator](https://www.swoc.in/validator). If a label is missing, tell us in a comment.
+
 ## Find your way around
 
 [How CloudEmu works](docs/architecture.md) explains the parts and the rules on one page. It also takes you through [adding an operation](docs/architecture.md#add-an-operation), file by file.

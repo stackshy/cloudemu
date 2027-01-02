@@ -295,16 +295,24 @@ func (m *Mock) DeliverExternal(ctx context.Context, name, body string) error {
 	return err
 }
 
+func checkQueueConfig(cfg *driver.QueueConfig) error {
+	if cfg.Name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "queue name is required")
+	}
+
+	if cfg.FIFO && !strings.HasSuffix(cfg.Name, ".fifo") {
+		return cerrors.New(cerrors.InvalidArgument, "FIFO queue name must end with .fifo")
+	}
+
+	return checkMetadataNames(cfg.Metadata)
+}
+
 // CreateQueue creates a new Service Bus queue.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
-	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "queue name is required")
-	}
-
-	if cfg.FIFO && !strings.HasSuffix(cfg.Name, ".fifo") {
-		return nil, cerrors.New(cerrors.InvalidArgument, "FIFO queue name must end with .fifo")
+	if err := checkQueueConfig(&cfg); err != nil {
+		return nil, err
 	}
 
 	url := fmt.Sprintf("https://%s.servicebus.windows.net/%s", m.opts.AccountID, cfg.Name)

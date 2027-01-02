@@ -61,6 +61,13 @@ func WriteRESTError(w http.ResponseWriter, e Entry, msg string, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// WriteRESTMessage writes the answer errs holds for err as {"Message": ...}, the
+// body of an endpoint that AWS puts in front of a data plane.
+func WriteRESTMessage(w http.ResponseWriter, errs wire.Table[Entry], err error) {
+	msg := cerrors.Message(err)
+	WriteRESTError(w, errs.Resolve(err), msg, map[string]string{"Message": msg})
+}
+
 // WriteRESTCErr writes the answer errs holds for err with the message alone.
 func WriteRESTCErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
 	WriteRESTError(w, errs.Resolve(err), cerrors.Message(err), nil)

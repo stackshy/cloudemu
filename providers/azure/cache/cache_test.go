@@ -532,3 +532,38 @@ func TestCreateCacheKeepsExplicitProperties(t *testing.T) {
 	assert.True(t, *info.EnableNonSSLPort)
 	assert.Equal(t, "Disabled", info.PublicNetworkAccess)
 }
+
+func TestCreateCacheSetsARN(t *testing.T) {
+	ctx := context.Background()
+	opts := config.NewOptions(
+		config.WithClock(config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))),
+		config.WithRegion("eastus"),
+		config.WithAccountID("sub-default"),
+	)
+	m := New(opts)
+
+	scoped, err := m.CreateCache(ctx, driver.CacheConfig{
+		Name:  "redis12345",
+		Scope: scope.Scope{Subscription: "sub-1", ResourceGroup: "rg1"},
+	})
+	require.NoError(t, err)
+
+	wantScoped := "/subscriptions/sub-1/resourceGroups/rg1/providers/Microsoft.Cache/redis/redis12345"
+	assert.Equal(t, wantScoped, scoped.ARN)
+
+	got, err := m.GetCache(ctx, "redis12345")
+	require.NoError(t, err)
+	assert.Equal(t, wantScoped, got.ARN)
+
+	unscoped, err := m.CreateCache(ctx, driver.CacheConfig{Name: "plain"})
+	require.NoError(t, err)
+
+	wantUnscoped := "/subscriptions/sub-default/resourceGroups/default/providers/Microsoft.Cache/redis/plain"
+	assert.Equal(t, wantUnscoped, unscoped.ARN)
+
+	listed, err := m.ListCaches(ctx, scope.Scope{})
+	require.NoError(t, err)
+	require.Len(t, listed, 2)
+	assert.Equal(t, wantUnscoped, listed[0].ARN)
+	assert.Equal(t, wantScoped, listed[1].ARN)
+}

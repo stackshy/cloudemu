@@ -115,6 +115,9 @@ type Filter struct {
 	// ParentPrefix also matches records whose parent is under parent + "/", so
 	// "projects/p" covers "projects/p/zones/z" but not "projects/p2".
 	ParentPrefix bool
+	// OmitSucceeded leaves out the operations that finished without an error
+	// and were not canceled.
+	OmitSucceeded bool
 }
 
 // Operations is the read side, the only one a handler holds.

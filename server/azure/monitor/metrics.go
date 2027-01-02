@@ -291,11 +291,16 @@ func (h *MetricsHandler) listMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 // metricEntry builds one Metric object with a single timeseries whose datapoints
-// carry each requested aggregation.
+// carry each requested aggregation. When no datapoints fall in the queried
+// window, the unit is taken from the metric's platform definition if available,
+// falling back to Count.
 func (h *MetricsHandler) metricEntry(
 	ctx context.Context, resourceID, uri, namespace, name string, aggs []string, win queryWindow,
 ) map[string]any {
 	data, unit := h.timeseriesData(ctx, resourceID, namespace, name, aggs, win)
+	if len(data) == 0 {
+		unit = h.definitionUnit(ctx, namespace, name)
+	}
 
 	return map[string]any{
 		fieldID:      "/" + uri + metricsSuffix + "/" + name,

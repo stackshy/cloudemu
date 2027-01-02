@@ -56,6 +56,11 @@ func (m FieldMask) add(item string) error {
 		}
 	}
 
+	// A ")" left in the path closes nothing.
+	if strings.ContainsRune(path, ')') {
+		return ErrInvalidFields
+	}
+
 	segs := strings.Split(path, "/")
 
 	node := m

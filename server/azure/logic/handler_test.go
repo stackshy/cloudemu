@@ -131,6 +131,24 @@ func TestWireCreateGetReplace(t *testing.T) {
 	}
 }
 
+func TestWireReplaceInAnotherLocationIs409(t *testing.T) {
+	srv, _ := newServer(t)
+	path := basePath + "wf1" + apiVer
+
+	if status, _, raw := do(t, srv, http.MethodPut, path, `{"location":"eastus"}`); status != http.StatusCreated {
+		t.Fatalf("create: %d %s", status, raw)
+	}
+
+	status, resp, raw := do(t, srv, http.MethodPut, path, `{"location":"westus"}`)
+	if status != http.StatusConflict || resp.Error == nil || resp.Error.Code != "InvalidResourceLocation" {
+		t.Fatalf("replace in another location: %d %s, want 409 InvalidResourceLocation", status, raw)
+	}
+
+	if status, resp, raw = do(t, srv, http.MethodPut, path, `{"location":"East US"}`); status != http.StatusOK || resp.Location != "eastus" {
+		t.Errorf("replace in the same location, spelled differently: %d %s", status, raw)
+	}
+}
+
 func TestWirePatchMergesTagsAndProperties(t *testing.T) {
 	srv, fc := newServer(t)
 	path := basePath + "wf1" + apiVer

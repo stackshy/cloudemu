@@ -60,12 +60,16 @@ func appsRegistryDefs() []*resourceDef {
 			categories: []string{categoryAll},
 		},
 		{
-			group: apiGroupApps, version: "v1", kind: "StatefulSet", listKind: "StatefulSetList",
+			group: apiGroupApps, version: "v1", kind: kindStatefulSet, listKind: "StatefulSetList",
 			plural: "statefulsets", namespaced: true, hasStatus: true, hasScale: true, reconcile: reconcileStatefulSet,
 			categories: []string{categoryAll},
 		},
 		{
-			group: apiGroupApps, version: "v1", kind: "DaemonSet", listKind: "DaemonSetList",
+			group: apiGroupApps, version: apiVersionV1, kind: kindControllerRevision, listKind: "ControllerRevisionList",
+			plural: controllerRevisions, namespaced: true,
+		},
+		{
+			group: apiGroupApps, version: "v1", kind: kindDaemonSet, listKind: "DaemonSetList",
 			plural: "daemonsets", namespaced: true, hasStatus: true, reconcile: reconcileDaemonSet,
 			categories: []string{categoryAll},
 		},
@@ -83,7 +87,7 @@ func batchRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupBatch, version: "v1", kind: "CronJob", listKind: "CronJobList",
 			plural: "cronjobs", namespaced: true, hasStatus: true,
-			prepareCreate: prepareCronJob, validateUpdate: prepareCronJob,
+			validateCreate: validateCronJob, validateUpdate: validateCronJob,
 			categories: []string{categoryAll},
 		},
 	}
@@ -183,6 +187,7 @@ func coreRegistryDefs() []*resourceDef {
 		{
 			group: "", version: "v1", kind: "LimitRange", listKind: "LimitRangeList",
 			plural: "limitranges", namespaced: true,
+			reconcile: reconcileLimitRange,
 		},
 	}
 }

@@ -48,6 +48,13 @@ type In struct {
 	List    []Operand
 }
 
+// Match tests the value at Path with Test, for a provider whose values compare
+// by other rules than DynamoDB's. A missing path does not match.
+type Match struct {
+	Path *PathOperand
+	Test func(v any) bool
+}
+
 // AttrExists is attribute_exists(path): true when the path resolves.
 type AttrExists struct {
 	Path *PathOperand
@@ -84,6 +91,7 @@ func (*Not) isNode()           {}
 func (*Comparison) isNode()    {}
 func (*Between) isNode()       {}
 func (*In) isNode()            {}
+func (*Match) isNode()         {}
 func (*AttrExists) isNode()    {}
 func (*AttrNotExists) isNode() {}
 func (*AttrType) isNode()      {}

@@ -31,6 +31,10 @@ const (
 func (m *Mock) PutRule(
 	_ context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings,
 ) (*driver.AzureRule, error) {
+	if err := checkRuleName(name); err != nil {
+		return nil, err
+	}
+
 	if err := checkRuleLimits(in); err != nil {
 		return nil, err
 	}
@@ -131,12 +135,28 @@ func normalizeRule(in *driver.AzureRuleSettings) *driver.AzureRuleSettings {
 		out.CorrelationFilter = nil
 	}
 
+	if out.FilterType == filterTypeCorrelation && out.CorrelationFilter == nil {
+		out.CorrelationFilter = &driver.AzureCorrelationFilter{}
+	}
+
 	return out
+}
+
+func checkRuleName(name string) error {
+	if !validRuleName(name) {
+		return badRequest("The rule name '%s' is invalid. %s", name, invalidSubRuleNameMsg)
+	}
+
+	return nil
 }
 
 // checkRuleLimits enforces the SQL filter and action length quota.
 // https://learn.microsoft.com/azure/service-bus-messaging/service-bus-quotas
 func checkRuleLimits(s *driver.AzureRuleSettings) error {
+	if s.FilterType != "" && s.FilterType != filterTypeSQL && s.FilterType != filterTypeCorrelation {
+		return cerrors.Newf(cerrors.Unimplemented, "unsupported rule filter type: %s", s.FilterType)
+	}
+
 	if (s.SQLFilter != nil && len(s.SQLFilter.Expression) > maxSQLExpression) ||
 		(s.Action != nil && len(s.Action.Expression) > maxSQLExpression) {
 		return badRequest("The SQL expression is longer than the maximum of %d characters.", maxSQLExpression)

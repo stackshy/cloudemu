@@ -7,8 +7,11 @@ import (
 	"hash/fnv"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch/searchcluster"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -47,7 +50,28 @@ func snapshotConfig(c driver.DomainConfig) driver.DomainConfig {
 	return out
 }
 
-// CreateDomain provisions a domain that is immediately Active with an endpoint.
+// Cluster configuration of a domain whose request leaves it out. AWS does not
+// document these values; they are the defaults of the Terraform AWS provider.
+const (
+	defaultInstanceType  = "m3.medium.search"
+	defaultInstanceCount = 1
+)
+
+// withClusterDefaults fills the data node type and count a request omitted.
+func withClusterDefaults(c driver.ClusterConfig) driver.ClusterConfig {
+	if c.InstanceType == "" {
+		c.InstanceType = defaultInstanceType
+	}
+
+	if c.InstanceCount == 0 {
+		c.InstanceCount = defaultInstanceCount
+	}
+
+	return c
+}
+
+// CreateDomain provisions a domain. It is Active with an endpoint at once,
+// unless AsyncSettle opens a Creating window.
 //
 //nolint:gocritic // hugeParam: signature is fixed by the driver.OpenSearch interface (by-value input).
 func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*driver.DomainStatus, error) {
@@ -65,7 +89,7 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 	}
 
 	now := m.now()
-	cfg := copyClusterConfig(in.ClusterConfig)
+	cfg := withClusterDefaults(in.ClusterConfig)
 	settleZoneCount(&cfg)
 
 	raw := fillDefaultOptionBlocks(copyRaw(in.RawOptions))
@@ -117,14 +141,15 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 		},
 		tags:     copyTags(in.Tags),
 		dataSrcs: map[string]driver.DataSource{},
+		readyAt:  m.settleUntil(domainCreateSettle),
 	}
 
 	// Claim the name atomically; a losing racer sees the duplicate exception.
-	if !m.domains.SetIfAbsent(in.DomainName, dd) {
+	if !m.claimDomain(in.DomainName, dd) {
 		return nil, alreadyExists("Domain already exists: %s", in.DomainName)
 	}
 
-	out := snapshotStatus(status)
+	out := observedStatus(dd, now)
 
 	return &out, nil
 }
@@ -256,7 +281,7 @@ func (m *Mock) DescribeDomain(_ context.Context, name string) (*driver.DomainSta
 		return nil, err
 	}
 
-	out := snapshotStatus(dd.status)
+	out := observedStatus(dd, m.now())
 
 	return &out, nil
 }
@@ -267,12 +292,12 @@ func (m *Mock) DescribeDomains(_ context.Context, names []string) ([]driver.Doma
 	out := make([]driver.DomainStatus, 0, len(names))
 
 	for _, name := range names {
-		dd, ok := m.domains.Get(name)
+		dd, ok := m.lookup(name)
 		if !ok {
 			continue
 		}
 
-		out = append(out, snapshotStatus(dd.status))
+		out = append(out, observedStatus(dd, m.now()))
 	}
 
 	return out, nil
@@ -305,6 +330,10 @@ func (m *Mock) UpdateDomainConfig(_ context.Context, in driver.UpdateDomainConfi
 	)
 
 	err = m.editDomain(dd, func(dd *domainData) error {
+		if cerr := changeable(dd); cerr != nil {
+			return cerr
+		}
+
 		next := snapshotConfig(dd.config)
 		applyConfigPatch(&next, in)
 		next.UpdatedAt = m.now()
@@ -475,22 +504,37 @@ func reflectConfigOnStatus(s *driver.DomainStatus, cfg *driver.DomainConfig) {
 	s.RawOptions = copyRaw(cfg.RawOptions)
 }
 
-// DeleteDomain removes a domain and returns its final (Deleted) status.
-// Package associations referencing it are released.
+// DeleteDomain deletes a domain with its indexes and everything that refers to
+// it, and returns its Deleting status. Under AsyncSettle the domain stays
+// visible in that state until its delete window ends; deleting it again then
+// changes nothing.
 func (m *Mock) DeleteDomain(_ context.Context, name string) (*driver.DomainStatus, error) {
 	dd, err := m.getDomain(name)
 	if err != nil {
 		return nil, err
 	}
 
-	final := snapshotStatus(dd.status)
-	final.Deleted = true
-	final.Processing = true
-	final.DomainProcessingStatus = driver.ProcessingDeleting
+	now := m.now()
 
-	m.domains.Delete(name)
-	m.releaseDomainAssociations(name)
-	m.cascadeDeleteDomainRefs(name)
+	var final driver.DomainStatus
+
+	err = m.editDomain(dd, func(dd *domainData) error {
+		if !dd.status.Deleted {
+			dd.status.Deleted = true
+			dd.status.Processing = true
+			dd.status.DomainProcessingStatus = driver.ProcessingDeleting
+			dd.deleteAt = m.settleUntil(domainDeleteSettle)
+		}
+
+		final = observedStatus(dd, now)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	m.reapIfGone(name, now)
 
 	return &final, nil
 }
@@ -545,7 +589,7 @@ func (m *Mock) ListDomainNames(_ context.Context, engineType string) ([]driver.D
 	out := make([]driver.DomainInfo, 0, len(names))
 
 	for _, name := range names {
-		dd, ok := m.domains.Get(name)
+		dd, ok := m.lookup(name)
 		if !ok {
 			continue
 		}
@@ -599,26 +643,68 @@ func (m *Mock) DescribeDomainChangeProgress(_ context.Context, name, changeID st
 	}, nil
 }
 
-// DescribeDomainHealth returns a synthesized healthy status for the domain.
+// DescribeDomainHealth reports the health of the domain's cluster. A domain
+// that is still being created has none yet.
 func (m *Mock) DescribeDomainHealth(_ context.Context, name string) (map[string]json.RawMessage, error) {
-	if _, err := m.getDomain(name); err != nil {
+	dd, err := m.getDomain(name)
+	if err != nil {
 		return nil, err
 	}
 
-	return map[string]json.RawMessage{
-		"DomainState":                  rawString("Active"),
-		"ClusterHealth":                rawString("Green"),
-		"DataNodeCount":                rawString("1"),
-		"DedicatedMaster":              json.RawMessage("false"),
-		"MasterEligibleNodeCount":      rawString("0"),
-		"WarmNodeCount":                rawString("0"),
-		"MasterNode":                   rawString("Available"),
-		"AvailabilityZoneCount":        rawString("1"),
-		"ActiveAvailabilityZoneCount":  rawString("1"),
+	cfg := &dd.status.ClusterConfig
+	profile := m.profileOf(dd)
+	zones := max(int(cfg.AvailabilityZoneCount), 1)
+
+	out := map[string]json.RawMessage{
+		"DataNodeCount":                rawCount(profile.DataNodes),
+		"DedicatedMaster":              marshalJSON(cfg.DedicatedMasterEnabled),
+		"MasterEligibleNodeCount":      rawCount(masterEligible(profile)),
+		"WarmNodeCount":                rawCount(warmNodes(cfg)),
+		"AvailabilityZoneCount":        rawCount(zones),
+		"ActiveAvailabilityZoneCount":  rawCount(zones),
 		"StandByAvailabilityZoneCount": rawString("0"),
-		"TotalShards":                  rawString("0"),
-		"TotalUnAssignedShards":        rawString("0"),
-	}, nil
+	}
+
+	if domainStateAt(dd, m.now()) == driver.ProcessingCreating {
+		out["DomainState"] = rawString("Processing")
+		out["ClusterHealth"] = rawString("NotAvailable")
+		out["MasterNode"] = rawString("UnAvailable")
+		out["TotalShards"] = rawString("NotAvailable")
+		out["TotalUnAssignedShards"] = rawString("NotAvailable")
+
+		return out, nil
+	}
+
+	c, err := m.clusterOf(dd)
+	if err != nil {
+		return nil, err
+	}
+
+	h, err := c.Health(driver.ClusterHealthInput{})
+	if err != nil {
+		return nil, err
+	}
+
+	out["DomainState"] = rawString("Active")
+	if dd.status.Processing {
+		out["DomainState"] = rawString("Processing")
+	}
+
+	out["ClusterHealth"] = rawString(clusterHealthName(h.Status))
+	out["MasterNode"] = rawString("Available")
+	out["TotalShards"] = rawCount(h.ActiveShards + h.UnassignedShards)
+	out["TotalUnAssignedShards"] = rawCount(h.UnassignedShards)
+
+	return out, nil
+}
+
+// clusterHealthName is the DomainHealth form of a cluster status.
+func clusterHealthName(status string) string {
+	if status == driver.HealthYellow {
+		return "Yellow"
+	}
+
+	return "Green"
 }
 
 // DescribeDomainNodes returns a synthesized single-node topology.
@@ -631,7 +717,7 @@ func (m *Mock) DescribeDomainNodes(_ context.Context, name string) ([]map[string
 	instanceType := dd.status.ClusterConfig.InstanceType
 
 	if instanceType == "" {
-		instanceType = "t3.small.search"
+		instanceType = defaultInstanceType
 	}
 
 	return []map[string]json.RawMessage{{
@@ -685,4 +771,115 @@ func (m *Mock) CancelDomainConfigChange(_ context.Context, name string, _ bool) 
 	}
 
 	return []map[string]json.RawMessage{}, nil
+}
+
+// Settle windows of a domain under config.Options.AsyncSettle. Real domains
+// take many minutes; the emulator keeps the transitions short so a polling
+// client sees them. With AsyncSettle off every transition is immediate.
+const (
+	domainCreateSettle = settle.DefaultClusterSettle // Creating -> Active
+	domainDeleteSettle = settle.DefaultClusterSettle // Deleting -> removed
+)
+
+// settleUntil returns when a window of the given default length opened now
+// closes, or the zero time when AsyncSettle is off.
+func (m *Mock) settleUntil(d time.Duration) time.Time {
+	dur := m.opts.SettleDuration(d)
+	if dur <= 0 {
+		return time.Time{}
+	}
+
+	return m.now().Add(dur)
+}
+
+// domainStateAt returns the domain's DomainProcessingStatus at t.
+func domainStateAt(dd *domainData, t time.Time) string {
+	if !dd.status.Deleted && t.Before(dd.readyAt) {
+		return driver.ProcessingCreating
+	}
+
+	return dd.status.DomainProcessingStatus
+}
+
+// changeable rejects a change to a domain that is being deleted.
+func changeable(dd *domainData) error {
+	if dd.status.Deleted {
+		return validation("Domain is still being deleted: %s", dd.status.DomainName)
+	}
+
+	return nil
+}
+
+// observedStatus returns a deep copy of the domain's status as a client sees
+// it at t: a domain has no endpoint until its Creating window ends.
+func observedStatus(dd *domainData, t time.Time) driver.DomainStatus {
+	out := snapshotStatus(dd.status)
+
+	if t.Before(dd.readyAt) {
+		out.Processing = true
+		out.DomainProcessingStatus = domainStateAt(dd, t)
+		out.Endpoint, out.Endpoints = "", nil
+	}
+
+	return out
+}
+
+// goneAt reports whether a deleted domain's window has ended at t.
+func goneAt(dd *domainData, t time.Time) bool {
+	return dd.status.Deleted && !t.Before(dd.deleteAt)
+}
+
+// lookup returns a stored domain, first removing it when its Deleting window
+// has ended.
+func (m *Mock) lookup(name string) (*domainData, bool) {
+	dd, ok := m.domains.Get(name)
+	if !ok {
+		return nil, false
+	}
+
+	if now := m.now(); goneAt(dd, now) {
+		m.reapIfGone(name, now)
+
+		return nil, false
+	}
+
+	return dd, true
+}
+
+// claimDomain stores a new domain with an empty cluster under its name and
+// reports false when the name is taken. A domain that has finished deleting
+// frees it.
+func (m *Mock) claimDomain(name string, dd *domainData) bool {
+	m.reapIfGone(name, m.now())
+
+	m.lifeMu.Lock()
+	defer m.lifeMu.Unlock()
+
+	if !m.domains.SetIfAbsent(name, dd) {
+		return false
+	}
+
+	m.clusters[name] = searchcluster.New(m.opts.Clock)
+
+	return true
+}
+
+// reapIfGone removes a domain whose Deleting window has ended at t, with its
+// cluster and the package associations, VPC endpoints and connections that
+// refer to it. It reports whether it removed the domain.
+func (m *Mock) reapIfGone(name string, t time.Time) bool {
+	m.lifeMu.Lock()
+	defer m.lifeMu.Unlock()
+
+	// Another caller may have removed it, and a new domain may hold the name.
+	if dd, ok := m.domains.Get(name); !ok || !goneAt(dd, t) {
+		return false
+	}
+
+	m.releaseDomainAssociations(name)
+	m.cascadeDeleteDomainRefs(name)
+	m.domains.Delete(name)
+	delete(m.clusters, name)
+
+	return true
 }

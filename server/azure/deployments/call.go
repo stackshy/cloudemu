@@ -36,20 +36,48 @@ func (h *Handler) reader(r *http.Request) template.ReferenceReader {
 			}
 		}
 
-		if rec.Code != http.StatusOK {
-			code, msg := errorOf(rec.Code, rec.Body.Bytes())
-			return nil, &template.Error{Code: code, Message: msg}
-		}
-
-		v, err := template.DecodeJSON(rec.Body.Bytes())
-
-		body, _ := v.(map[string]any)
-		if err != nil || body == nil {
-			return nil, &template.Error{Code: template.CodeInvalidTemplate, Message: "the resource '" + id + "' returned an unreadable body"}
-		}
-
-		return body, nil
+		return decodeARMResponse(rec, "the resource '"+id+"' returned an unreadable body")
 	}
+}
+
+// listCaller builds the template's listKeys()/list*() resolver: a POST of the
+// named action on the deployed resource through the ARM router.
+func (h *Handler) listCaller(r *http.Request) template.ListCaller {
+	return func(id, action, apiVersion string, body map[string]any) (map[string]any, error) {
+		var payload []byte
+
+		if body != nil {
+			var err error
+
+			payload, err = json.Marshal(body)
+			if err != nil {
+				return nil, &template.Error{
+					Code:    template.CodeInvalidTemplate,
+					Message: "the body for '" + action + "' could not be encoded: " + err.Error(),
+				}
+			}
+		}
+
+		rec := h.call(r, http.MethodPost, strings.TrimRight(id, "/")+"/"+action, apiVersion, payload)
+
+		return decodeARMResponse(rec, "the action '"+action+"' on '"+id+"' returned an unreadable body")
+	}
+}
+
+func decodeARMResponse(rec *httptest.ResponseRecorder, unreadableMsg string) (map[string]any, error) {
+	if rec.Code < http.StatusOK || rec.Code >= http.StatusMultipleChoices {
+		code, msg := errorOf(rec.Code, rec.Body.Bytes())
+		return nil, &template.Error{Code: code, Message: msg}
+	}
+
+	v, err := template.DecodeJSON(rec.Body.Bytes())
+
+	body, _ := v.(map[string]any)
+	if err != nil || body == nil {
+		return nil, &template.Error{Code: template.CodeInvalidTemplate, Message: unreadableMsg}
+	}
+
+	return body, nil
 }
 
 // apiVersionParam is the query parameter every ARM call carries.

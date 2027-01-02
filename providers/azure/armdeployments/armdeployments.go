@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	_ driver.Deployments = (*Mock)(nil)
-	_ driver.History     = (*Mock)(nil)
-	_ driver.Rules       = (*Mock)(nil)
+	_ driver.Deployments    = (*Mock)(nil)
+	_ driver.History        = (*Mock)(nil)
+	_ driver.Rules          = (*Mock)(nil)
+	_ driver.TemplateHasher = (*Mock)(nil)
 )
 
 // Mock is the deployment store, keyed case-insensitively by (subscription,

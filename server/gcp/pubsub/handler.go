@@ -9,7 +9,7 @@
 //	             topics.subscriptions.list, topics.snapshots.list
 //	subscriptions create/get/list/delete, pull/acknowledge/modifyAckDeadline/
 //	             modifyPushConfig/seek, getIamPolicy/setIamPolicy/testIamPermissions
-//	snapshots    create/get/list/delete
+//	snapshots    create/get/list/patch/delete
 //
 // The provider holds the topics with their message logs, the schemas, the
 // subscriptions with their cursors and the snapshots. The delivery to push
@@ -19,6 +19,7 @@ package pubsub
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -229,14 +230,40 @@ func shortName(full string) string {
 	return full
 }
 
-func pageSize(r *http.Request) int {
-	if v := r.URL.Query().Get("pageSize"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
+// pageSizeOrErr reads the int32 ?pageSize. Absent and 0 both mean the default
+// size. It writes the error and reports false for any other bad value.
+func pageSizeOrErr(w http.ResponseWriter, r *http.Request) (int, bool) {
+	v := r.URL.Query().Get("pageSize")
+	if v == "" {
+		return 0, true
 	}
 
-	return 0
+	n, err := parsePageSize(v)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, err.Error())
+		return 0, false
+	}
+
+	return n, true
+}
+
+// pageSizeError says why the text of a page size cannot be decoded.
+type pageSizeError string
+
+func (e pageSizeError) Error() string { return string(e) }
+
+// parsePageSize decodes the text of a page size.
+func parsePageSize(v string) (int, error) {
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		return 0, pageSizeError(fmt.Sprintf("Invalid value at 'page_size' (TYPE_INT32), %q", v))
+	}
+
+	if n < 0 {
+		return 0, pageSizeError(fmt.Sprintf("page_size must not be negative, got %d", n))
+	}
+
+	return int(n), nil
 }
 
 func encodeData(raw string) string {

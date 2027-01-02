@@ -342,6 +342,8 @@ func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
 		"smaller than /29": {to.Ptr("10.5.0.0/30"), "InvalidParameter"},
 		"host bits":        {to.Ptr("10.5.0.5/24"), "InvalidCIDRNotation"},
 		"no prefix":        {nil, "InvalidParameter"},
+		"overlapping":      {to.Ptr("10.5.1.128/25"), "NetcfgSubnetRangesOverlap"},
+		"outside":          {to.Ptr("10.9.0.0/24"), "NetcfgSubnetRangeOutsideVnet"},
 	} {
 		subnets := map[string]*string{"good": to.Ptr("10.5.1.0/24"), "bad": bad.cidr}
 
@@ -355,10 +357,68 @@ func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
 		wantExisting(what, "old")
 	}
 
+	// A stored subnet named without a prefix is checked with the one it has.
+	wantRefused("overlapping a stored subnet", put("existing", "new", space,
+		map[string]*string{"kept": nil, "bad": to.Ptr("10.5.9.128/25")}), 400, "NetcfgSubnetRangesOverlap")
+	wantRefused("leaving out a stored subnet", put("existing", "new",
+		&armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.6.0.0/16")}},
+		map[string]*string{"kept": nil}), 400, "NetcfgSubnetRangeOutsideVnet")
+	wantExisting("stored subnet without a prefix", "old")
+
 	// A stored subnet named without a prefix keeps the one it has.
 	if err := put("existing", "new", space, map[string]*string{"kept": nil}); err != nil {
 		t.Fatalf("stored subnet without a prefix: %v", err)
 	}
 
 	wantExisting("after", "new")
+}
+
+// A virtual network PUT without an address space keeps the whole space the
+// network has, and its subnets are held to that space.
+func TestSDKVNetPutWithoutAddressSpaceKeepsIt(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put := func(space *armnetwork.AddressSpace, cidr string) error {
+		_, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", "two-ranges", armnetwork.VirtualNetwork{
+			Location: to.Ptr("eastus"),
+			Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+				AddressSpace: space,
+				Subnets: []*armnetwork.Subnet{
+					{Name: to.Ptr("s"), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr(cidr)}},
+				},
+			},
+		}, nil)
+
+		return err
+	}
+
+	space := &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.5.0.0/16"), to.Ptr("10.6.0.0/16")}}
+	if err := put(space, "10.5.1.0/24"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := put(nil, "10.6.1.0/24"); err != nil {
+		t.Fatalf("subnet in the second range: %v", err)
+	}
+
+	got, err := vnets.Get(ctx, "rg-1", "two-ranges", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prefixes := got.Properties.AddressSpace.AddressPrefixes
+	if len(prefixes) != 2 || *prefixes[0] != "10.5.0.0/16" || *prefixes[1] != "10.6.0.0/16" {
+		t.Fatalf("got %d address prefixes, want both ranges kept", len(prefixes))
+	}
+
+	subnets := got.Properties.Subnets
+	if len(subnets) != 1 || *subnets[0].Name != "s" || *subnets[0].Properties.AddressPrefix != "10.6.1.0/24" {
+		t.Fatalf("got %d subnets, want only s, moved to 10.6.1.0/24", len(subnets))
+	}
 }

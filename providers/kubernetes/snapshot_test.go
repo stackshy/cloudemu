@@ -497,3 +497,22 @@ func TestRestoreKeepsProjects(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreDiscardsUnsavedBootstrapRevisions(t *testing.T) {
+	api := NewAPIServer()
+	_, cluster := api.RegisterCluster()
+	state := cluster.snapshot()
+	key := regKey(apiGroupApps, apiVersionV1, controllerRevisions)
+	delete(state.Registry, key)
+	restored, err := api.restoreClusterLocked(&state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored.refanDaemonSetsLocked()
+	if got := len(restored.reg.storeForKey(key).items); got != 0 {
+		t.Fatalf("retained %d revisions from fresh cluster", got)
+	}
+	if restored.rv != state.RV {
+		t.Fatalf("resourceVersion changed on restore: %d, want %d", restored.rv, state.RV)
+	}
+}
