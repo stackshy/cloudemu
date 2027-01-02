@@ -149,8 +149,10 @@ func (m *Mock) withGroupsResynced(
 	defer release()
 
 	before := map[string][]string{}
-	for _, np := range m.poolsOf(location, cluster) {
-		before[np.Name] = np.Zones()
+	stored := m.poolsOf(location, cluster)
+
+	for i := range stored {
+		before[stored[i].Name] = stored[i].Zones()
 	}
 
 	op, err := change()

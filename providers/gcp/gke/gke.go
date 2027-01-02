@@ -1528,6 +1528,7 @@ func (m *Mock) removeNodePool(location, clusterName, name string) (gkedriver.Nod
 	defer m.mu.Unlock()
 
 	npKey := nodePoolKey(location, clusterName, name)
+
 	np, ok := m.nodePools.Get(npKey)
 	if !ok {
 		return np, cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
