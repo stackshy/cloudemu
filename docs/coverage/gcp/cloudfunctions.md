@@ -49,12 +49,12 @@ GCPFunctions is an optional capability only GCP Cloud Functions has: the
 - `DeleteGen1Metadata`: DeleteGen1Metadata is the last step of a 1st gen delete. A function
 - `DeleteGen2Function`: DeleteGen2Function removes a function and its Cloud Run service, and
 - `FunctionOrderDescending`: FunctionOrderDescending validates one orderBy term of a v2 list and returns
-- `FunctionSource`: FunctionSource returns the deployment package of a function. A version
+- `FunctionSource`: FunctionSource returns the deployment package of a function at a version.
 - `Gen1Metadata`: Gen1Metadata returns the metadata of a function. One created through the
 - `GenerateGen2UploadURL`: GenerateGen2UploadURL mints an upload token for a v2 deploy and returns
 - `GetDefaultServiceAccount`: GetDefaultServiceAccount returns the resource name of the service account
 - `GetGen2Function`
-- `HoldGen1Function`: HoldGen1Function holds the function for one patch until release is called.
+- `HoldGen1Function`: HoldGen1Function holds the function for one patch until release.
 - `ListGen1Metadata`: ListGen1Metadata returns the stored metadata, ordered by name.
 - `ListGen2Functions`: ListGen2Functions returns every 2nd gen function, ordered by name.
 - `ListRuntimes`: ListRuntimes lists the language runtimes of both generations.
