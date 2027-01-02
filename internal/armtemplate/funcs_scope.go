@@ -623,7 +623,9 @@ func zonalLocation(loc string) bool {
 		"germanywestcentral", "israelcentral", "italynorth", "japaneast", "koreacentral",
 		"mexicocentral", "northeurope", "norwayeast", "polandcentral", "qatarcentral",
 		"southafricanorth", "southeastasia", "spaincentral", "swedencentral", "switzerlandnorth",
-		"uaenorth", "uksouth", "westeurope", "eastasia", "newzealandnorth", "indonesiacentral":
+		"uaenorth", "uksouth", "westeurope", "eastasia", "newzealandnorth", "indonesiacentral",
+		"austriaeast", "belgiumcentral", "chilecentral", "denmarkeast", "indiasouthcentral",
+		"japanwest", "malaysiawest", "taiwannorth":
 		return true
 	}
 
@@ -634,7 +636,9 @@ func zonalResourceType(ns, rt string) bool {
 	switch ns + "/" + rt {
 	case "microsoft.compute/virtualmachines", "microsoft.compute/virtualmachinescalesets",
 		"microsoft.compute/disks", "microsoft.network/publicipaddresses", "microsoft.network/loadbalancers",
-		"microsoft.network/applicationgateways", "microsoft.containerservice/managedclusters":
+		"microsoft.network/applicationgateways", "microsoft.network/natgateways",
+		"microsoft.network/publicipprefixes", "microsoft.storage/storageaccounts",
+		"microsoft.containerservice/managedclusters":
 		return true
 	}
 

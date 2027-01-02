@@ -442,6 +442,9 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 		{"[toObject(createArray('a','b'),lambda('x',lambdaVariables('x')),lambda('x','i',lambdaVariables('i')))]", map[string]any{"a": int64(0), "b": int64(1)}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus')]", []any{"1"}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,1)]", []any{"2", "3"}},
+		{"[pickZones('Microsoft.Storage','storageAccounts','eastus')]", []any{"1"}},
+		{"[pickZones('Microsoft.Network','natGateways','japanwest')]", []any{"1"}},
+		{"[pickZones('Microsoft.Network','publicIPPrefixes','Austria East')]", []any{"1"}},
 		{"[pickZones('Microsoft.Cdn','profiles','westus2')]", []any{}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','westus')]", []any{}},
 	})
