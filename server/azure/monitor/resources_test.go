@@ -413,3 +413,40 @@ func TestInsightsDeleteMissingIsNoContent(t *testing.T) {
 		}
 	}
 }
+
+// TestScheduledQueryRuleLocation verifies AZ-415 over HTTP: missing location
+// returns 400 LocationRequired, and changing location on PUT returns 409
+// InvalidResourceLocation.
+func TestScheduledQueryRuleLocation(t *testing.T) {
+	ts, _ := newMonitorServer(t)
+
+	const url = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Insights/scheduledQueryRules/q1" +
+		"?api-version=2023-03-15-preview"
+
+	const props = `"properties":{"severity":3,"enabled":true,` +
+		`"scopes":["/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"],` +
+		`"evaluationFrequency":"PT5M","windowSize":"PT5M",` +
+		`"criteria":{"allOf":[{"query":"Heartbeat","timeAggregation":"Count","operator":"GreaterThan","threshold":1}]}}`
+
+	code, body := doJSON(t, ts, http.MethodPut, url, `{`+props+`}`)
+	errObj, _ := body["error"].(map[string]any)
+	if code != http.StatusBadRequest || errObj["code"] != "LocationRequired" {
+		t.Fatalf("PUT without location = %d %v, want 400 LocationRequired", code, body)
+	}
+
+	code, body = doJSON(t, ts, http.MethodPut, url, `{"location":"eastus",`+props+`}`)
+	if code != http.StatusCreated || body["location"] != "eastus" {
+		t.Fatalf("PUT create = %d %v, want 201 eastus", code, body)
+	}
+
+	code, body = doJSON(t, ts, http.MethodPut, url, `{"location":"westus",`+props+`}`)
+	errObj, _ = body["error"].(map[string]any)
+	if code != http.StatusConflict || errObj["code"] != "InvalidResourceLocation" {
+		t.Fatalf("PUT move location = %d %v, want 409 InvalidResourceLocation", code, body)
+	}
+
+	code, body = doJSON(t, ts, http.MethodPut, url, `{"location":"eastus",`+props+`}`)
+	if code != http.StatusOK || body["location"] != "eastus" {
+		t.Fatalf("PUT same location = %d %v, want 200 eastus", code, body)
+	}
+}

@@ -459,3 +459,74 @@ func TestResourceWithoutLocationIsGlobal(t *testing.T) {
 		t.Errorf("restored = %+v, want location and properties filled", old)
 	}
 }
+
+func TestScheduledQueryRuleLocation(t *testing.T) {
+	m := New(config.NewOptions())
+	rule := func(location string) *driver.Resource {
+		r := res(driver.TypeScheduledQueryRules, "q1", map[string]any{
+			"scopes":   []any{ws},
+			"criteria": map[string]any{"allOf": []any{map[string]any{"query": "Heartbeat"}}},
+		})
+		r.Location = location
+
+		return r
+	}
+
+	// Missing or blank location must be rejected with LocationRequired on create.
+	for _, loc := range []string{"", "   "} {
+		_, _, err := m.CreateOrUpdateResource(t.Context(), rule(loc), "2023-03-15-preview")
+		wantBadRequest(t, err, "LocationRequired", "location")
+	}
+
+	// Valid create keeps the requested location.
+	created, isNew, err := m.CreateOrUpdateResource(t.Context(), rule("eastus"), "2023-03-15-preview")
+	if err != nil || !isNew || created.Location != "eastus" {
+		t.Fatalf("create = %+v created=%v err=%v, want eastus", created, isNew, err)
+	}
+
+	// Updating with the same region (case/space-insensitive) succeeds.
+	same, isNew, err := m.CreateOrUpdateResource(t.Context(), rule("East US"), "2023-03-15-preview")
+	if err != nil || isNew || same.Location != "East US" {
+		t.Fatalf("update same region = %+v created=%v err=%v", same, isNew, err)
+	}
+
+	// Updating with missing location is rejected.
+	_, _, err = m.CreateOrUpdateResource(t.Context(), rule(""), "2023-03-15-preview")
+	wantBadRequest(t, err, "LocationRequired", "location")
+
+	// Moving to another region via PUT is rejected with InvalidResourceLocation.
+	_, _, err = m.CreateOrUpdateResource(t.Context(), rule("westus"), "2023-03-15-preview")
+	if err == nil || !cerrors.IsFailedPrecondition(err) || cerrors.ReasonOf(err) != "InvalidResourceLocation" {
+		t.Fatalf("PUT move location err = %v, want FailedPrecondition/InvalidResourceLocation", err)
+	}
+
+	// Stored location must remain unchanged after rejected move.
+	got, err := m.GetResource(t.Context(), ref(driver.TypeScheduledQueryRules, "q1"))
+	if err != nil || got.Location != "East US" {
+		t.Fatalf("stored after rejected PUT = %+v err=%v, want East US", got, err)
+	}
+
+	// Moving via PATCH is also rejected with InvalidResourceLocation.
+	_, err = m.UpdateResource(t.Context(), ref(driver.TypeScheduledQueryRules, "q1"),
+		&driver.ResourceUpdate{Location: "westus"}, "2023-03-15-preview")
+	if err == nil || !cerrors.IsFailedPrecondition(err) || cerrors.ReasonOf(err) != "InvalidResourceLocation" {
+		t.Fatalf("PATCH move location err = %v, want FailedPrecondition/InvalidResourceLocation", err)
+	}
+
+	// PATCH without location preserves the existing location.
+	patched, err := m.UpdateResource(t.Context(), ref(driver.TypeScheduledQueryRules, "q1"),
+		&driver.ResourceUpdate{Properties: map[string]any{"description": "updated"}}, "2023-03-15-preview")
+	if err != nil || patched.Location != "East US" {
+		t.Fatalf("PATCH without location = %+v err=%v, want East US", patched, err)
+	}
+
+	// Restore of a legacy scheduled query rule snapshot without location leaves it empty.
+	seg := snapshot.Segment{State: []byte(`{"resources":{"legacy":{"Type":"scheduledQueryRules","Name":"old"}}}`)}
+	if err := m.Restore(t.Context(), seg); err != nil {
+		t.Fatal(err)
+	}
+
+	if old, _ := m.resources.Get("legacy"); old.Location != "" || old.Properties == nil {
+		t.Errorf("restored scheduledQueryRule = %+v, want empty location and non-nil properties", old)
+	}
+}

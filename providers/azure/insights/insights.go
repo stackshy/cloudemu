@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/insights/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 var _ driver.Insights = (*Mock)(nil)
@@ -172,13 +173,37 @@ func (m *Mock) save(
 }
 
 // fillDefaults gives res the location and the empty properties it has when the
-// request names none.
+// request names none. Scheduled query rules require an explicit region.
 func fillDefaults(res *driver.Resource) {
-	res.Location = cmp.Or(res.Location, "global")
+	if !strings.EqualFold(res.Type, driver.TypeScheduledQueryRules) {
+		res.Location = cmp.Or(res.Location, "global")
+	}
 
 	if res.Properties == nil {
 		res.Properties = map[string]any{}
 	}
+}
+
+// checkLocation requires a location on a scheduled query rule and refuses
+// moving an existing rule to a different region.
+func checkLocation(res, existing *driver.Resource) error {
+	if !strings.EqualFold(res.Type, driver.TypeScheduledQueryRules) {
+		return nil
+	}
+
+	if strings.TrimSpace(res.Location) == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, "LocationRequired",
+			"The location property is required for this definition.")
+	}
+
+	if existing != nil && existing.Location != "" &&
+		subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(res.Location) {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, "InvalidResourceLocation",
+			"The resource '%s' already exists in location '%s'. A resource with the same name cannot be created in location '%s'.",
+			res.Name, existing.Location, res.Location)
+	}
+
+	return nil
 }
 
 func (m *Mock) put(
@@ -202,6 +227,10 @@ func (m *Mock) put(
 	}
 
 	fillDefaults(res)
+
+	if err := checkLocation(res, existing); err != nil {
+		return nil, nil, err
+	}
 
 	if err := validate(res); err != nil {
 		return nil, nil, err

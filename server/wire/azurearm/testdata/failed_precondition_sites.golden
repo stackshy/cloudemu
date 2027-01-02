@@ -69,6 +69,7 @@ providers/azure/iam DeletePolicyVersion | FailedPrecondition |  | table of serve
 providers/azure/iam DeleteRoleDefinition | FailedPrecondition | RoleDefinitionHasAssignments | table of server/azure/iam | There are existing role assignments referencing role.
 providers/azure/iam PutRoleAssignment | FailedPrecondition |  | table of server/azure/iam | Tenant ID, application ID, principal ID, and scope are not allowed to be updated.
 providers/azure/iam builtInReadOnly | FailedPrecondition | RoleDefinitionUpdateConflict | table of server/azure/iam | the role definition %s is a built-in role and cannot be %s
+providers/azure/insights checkLocation | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The resource '%s' already exists in location '%s'. A resource with the same name cannot be created in location '%s'.
 providers/azure/insights remove | FailedPrecondition |  | 409 Conflict | action group %q is in use by %s and cannot be deleted
 providers/azure/keyvault PurgeDeletedVault | FailedPrecondition |  | table of server/azure/keyvault | Vault %q has purge protection enabled and cannot be purged until %s.
 providers/azure/keyvault checkVaultPut | FailedPrecondition | Conflict | table of server/azure/keyvault | vault %s already exists in another resource group
