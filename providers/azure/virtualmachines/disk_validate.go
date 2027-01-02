@@ -7,16 +7,21 @@ import (
 )
 
 const (
-	skuStandardLRS = "Standard_LRS"
-	skuPremiumLRS  = "Premium_LRS"
+	skuStandardLRS    = "Standard_LRS"
+	skuStandardSSDLRS = "StandardSSD_LRS"
+	skuStandardSSDZRS = "StandardSSD_ZRS"
+	skuPremiumLRS     = "Premium_LRS"
+	skuPremiumZRS     = "Premium_ZRS"
+	skuPremiumV2LRS   = "PremiumV2_LRS"
+	skuUltraSSDLRS    = "UltraSSD_LRS"
 )
 
 // validDiskSKUs are the managed-disk sku names Microsoft.Compute/disks accepts.
 //
 //nolint:gochecknoglobals // static lookup table
 var validDiskSKUs = []string{
-	skuStandardLRS, skuPremiumLRS, "StandardSSD_LRS", "UltraSSD_LRS",
-	"Premium_ZRS", "StandardSSD_ZRS", "PremiumV2_LRS",
+	skuStandardLRS, skuPremiumLRS, skuStandardSSDLRS, skuUltraSSDLRS,
+	skuPremiumZRS, skuStandardSSDZRS, skuPremiumV2LRS,
 }
 
 // canonicalDiskSKU returns the canonical-case sku name for name (real ARM

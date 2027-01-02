@@ -24,6 +24,22 @@ type diskRequestProps struct {
 	Tier              string        `json:"tier"`
 }
 
+// diskUpdateRequest is the PATCH body (armcompute.DiskUpdate). Every field is
+// optional; pointers and a nil map distinguish "omitted" from a zero value, so
+// an omitted field leaves the disk unchanged while "tags":{} clears the tags.
+type diskUpdateRequest struct {
+	SKU        *diskSKU                `json:"sku"`
+	Tags       map[string]string       `json:"tags"`
+	Properties *diskUpdateRequestProps `json:"properties"`
+}
+
+type diskUpdateRequestProps struct {
+	DiskSizeGB        *int    `json:"diskSizeGB"`
+	DiskIOPSReadWrite *int    `json:"diskIOPSReadWrite"`
+	DiskMBpsReadWrite *int    `json:"diskMBpsReadWrite"`
+	Tier              *string `json:"tier"`
+}
+
 type creationData struct {
 	CreateOption     string `json:"createOption,omitempty"`
 	SourceURI        string `json:"sourceUri,omitempty"`
@@ -59,9 +75,11 @@ type diskResponseProps struct {
 	CreationData      *creationData `json:"creationData,omitempty"`
 	DiskIOPSReadWrite int           `json:"diskIOPSReadWrite,omitempty"`
 	DiskMBpsReadWrite int           `json:"diskMBpsReadWrite,omitempty"`
-	Tier              string        `json:"tier,omitempty"`
-	TimeCreated       string        `json:"timeCreated,omitempty"`
-	UniqueID          string        `json:"uniqueId,omitempty"`
+	// Tier is null on a disk without one: left out, the tier a PUT repeats from
+	// before a change of the sku would be echoed back as if it were stored.
+	Tier        *string `json:"tier"`
+	TimeCreated string  `json:"timeCreated,omitempty"`
+	UniqueID    string  `json:"uniqueId,omitempty"`
 }
 
 type diskListResponse struct {

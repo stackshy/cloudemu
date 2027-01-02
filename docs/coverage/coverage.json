@@ -7359,6 +7359,16 @@
         ]
       },
       {
+        "name": "AzureDiskPatcher",
+        "doc": "AzureDiskPatcher is an optional Azure-only capability for a partial managed",
+        "operations": [
+          {
+            "name": "PatchVolume",
+            "doc": "PatchVolume applies patch to the volume id and returns the stored"
+          }
+        ]
+      },
+      {
         "name": "AzureDiskUpdater",
         "doc": "AzureDiskUpdater is an optional Azure-only capability for an in-place managed",
         "operations": [
@@ -12104,6 +12114,9 @@
       },
       {
         "name": "RevokeAccess"
+      },
+      {
+        "name": "Update"
       }
     ],
     "providers": {
@@ -29276,6 +29289,10 @@
           {
             "name": "ListAppServicePlans",
             "doc": "ListAppServicePlans returns a resource group's plans, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "PatchAppServicePlan",
+            "doc": "PatchAppServicePlan changes what patch sets and returns the plan, or NotFound."
           }
         ]
       },

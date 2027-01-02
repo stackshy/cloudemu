@@ -45,6 +45,7 @@ AppServicePlans is an optional capability: Azure App Service plans.
 - `DeleteAppServicePlan`: DeleteAppServicePlan deletes a plan that no site uses.
 - `GetAppServicePlan`: GetAppServicePlan returns one plan, or NotFound.
 - `ListAppServicePlans`: ListAppServicePlans returns a resource group's plans, or a subscription's when resourceGroup is empty.
+- `PatchAppServicePlan`: PatchAppServicePlan changes what patch sets and returns the plan, or NotFound.
 
 ### FunctionApps
 

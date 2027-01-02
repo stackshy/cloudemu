@@ -626,6 +626,23 @@ func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.F
 		})
 }
 
+func (a *API) PatchAppServicePlan(ctx context.Context, subscription string, resourceGroup string, name string, patch driver.AppServicePlanPatch) (*driver.AppServicePlan, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchAppServicePlan(ctx, subscription, resourceGroup, name, patch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "PatchAppServicePlan", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "patch": patch}
+		},
+		func(ctx context.Context) (*driver.AppServicePlan, error) {
+			return a.Mock.PatchAppServicePlan(ctx, subscription, resourceGroup, name, patch)
+		})
+}
+
 func (a *API) PatchSiteMeta(ctx context.Context, subscription string, resourceGroup string, name string, patch driver.SiteMetaPatch) (*driver.SiteMeta, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

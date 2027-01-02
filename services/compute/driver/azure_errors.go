@@ -16,4 +16,8 @@ const (
 	AzureReasonNotFound = "NotFound"
 	// AzureReasonConflictingUserInput refuses to attach a disk another VM owns.
 	AzureReasonConflictingUserInput = "ConflictingUserInput"
+	// AzureReasonResizeWhileActiveSAS refuses to resize a disk with an active SAS.
+	AzureReasonResizeWhileActiveSAS = "ChangeDiskSizeWhileActiveSasNotAllowed"
+	// AzureReasonInvalidResizeForLargeDisks refuses to grow an attached disk past 4 TiB.
+	AzureReasonInvalidResizeForLargeDisks = "InvalidResizeForLargeDisks"
 )

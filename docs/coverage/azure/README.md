@@ -31,7 +31,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Deployments](./deployments.md): 11 operations
 - [DevCenter](./devcenter.md): 5 operations
 - [DigitalTwins](./digitaltwins.md): 5 operations
-- [Disks](./disks.md): 7 operations
+- [Disks](./disks.md): 8 operations
 - [ElasticSan](./elasticsan.md): 5 operations
 - [EventGrid](./eventgrid.md): 16 operations
 - [EventHub](./eventhub.md): 22 operations

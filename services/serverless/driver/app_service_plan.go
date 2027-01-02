@@ -12,6 +12,9 @@ type AppServicePlans interface {
 	CreateAppServicePlan(ctx context.Context, p AppServicePlan) (*AppServicePlan, error)
 	// GetAppServicePlan returns one plan, or NotFound.
 	GetAppServicePlan(ctx context.Context, subscription, resourceGroup, name string) (*AppServicePlan, error)
+	// PatchAppServicePlan changes what patch sets and returns the plan, or NotFound.
+	// A change of the OS is InvalidArgument with AzureReasonBadRequest.
+	PatchAppServicePlan(ctx context.Context, subscription, resourceGroup, name string, patch AppServicePlanPatch) (*AppServicePlan, error)
 	// DeleteAppServicePlan deletes a plan that no site uses.
 	DeleteAppServicePlan(ctx context.Context, subscription, resourceGroup, name string) error
 	// ListAppServicePlans returns a resource group's plans, or a subscription's when resourceGroup is empty.
@@ -37,4 +40,30 @@ type AppServicePlan struct {
 	Kind          string // app / functionapp / linux
 	Capacity      int
 	Tags          map[string]string
+
+	// Plan properties a caller can change after create (armappservice
+	// PlanProperties / PlanPatchResourceProperties).
+	Reserved                  bool // true for a Linux plan
+	PerSiteScaling            bool
+	ZoneRedundant             bool
+	MaximumElasticWorkerCount int // Elastic Premium burst ceiling
 }
+
+// AppServicePlanPatch is a partial App Service plan update (ARM PATCH
+// .../serverfarms/{name}). A nil field leaves the stored value untouched; a
+// non-nil Tags map replaces the plan's tags wholesale.
+type AppServicePlanPatch struct {
+	Kind                      *string
+	SKUName                   *string
+	SKUTier                   *string
+	Capacity                  *int
+	Tags                      map[string]string
+	Reserved                  *bool
+	PerSiteScaling            *bool
+	ZoneRedundant             *bool
+	MaximumElasticWorkerCount *int
+}
+
+// AzureReasonBadRequest is the ARM code of a refused change of a plan's OS.
+// https://github.com/Azure/bicep/issues/5724
+const AzureReasonBadRequest = "BadRequest"

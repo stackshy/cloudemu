@@ -4,6 +4,8 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"maps"
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -74,6 +76,16 @@ func deriveSKUTier(skuName string) string {
 	return tierStandard
 }
 
+// canonicalSKUTier is the tier of a SKU when tier is empty or differs from it only
+// in case (the Azure CLI sends "STANDARD"), and tier as sent otherwise.
+func canonicalSKUTier(skuName, tier string) string {
+	if want := deriveSKUTier(skuName); tier == "" || strings.EqualFold(tier, want) {
+		return want
+	}
+
+	return tier
+}
+
 // premiumTier resolves the three Premium generations (legacy P#, P#v2, P#v3).
 func premiumTier(name string) string {
 	switch {
@@ -114,21 +126,44 @@ func (m *Mock) CreateAppServicePlan(_ context.Context, p driver.AppServicePlan) 
 		p.SKUName = "Y1"
 	}
 
-	if p.SKUTier == "" {
-		p.SKUTier = deriveSKUTier(p.SKUName)
-	}
+	p.SKUTier = canonicalSKUTier(p.SKUName, p.SKUTier)
 
 	if p.Capacity == 0 {
 		p.Capacity = 1
 	}
 
-	stored := p
+	if p.Capacity < 0 {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid sku.capacity %d: it must be at least 1.", p.Capacity)
+	}
 
-	m.plans.Set(planKey(p.Subscription, p.ResourceGroup, p.Name), &stored)
+	return m.putAppServicePlan(&p)
+}
 
-	out := stored
+// putAppServicePlan stores p, creating the plan or replacing an existing one.
+// A replacement (an ARM re-PUT) is subject to the same checks as a PATCH, in one
+// step with the write: in particular it cannot flip the plan's OS.
+func (m *Mock) putAppServicePlan(p *driver.AppServicePlan) (*driver.AppServicePlan, error) {
+	key := planKey(p.Subscription, p.ResourceGroup, p.Name)
 
-	return &out, nil
+	for {
+		found, err := m.plans.Mutate(key, func(cur **driver.AppServicePlan) error {
+			if err := checkPlanUpdate(*cur, p); err != nil {
+				return err
+			}
+
+			*cur = p.Clone()
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		// Created by someone else in between: replace it instead.
+		if found || m.plans.SetIfAbsent(key, p.Clone()) {
+			return p.Clone(), nil
+		}
+	}
 }
 
 // GetAppServicePlan returns one App Service plan scoped to the given
@@ -139,9 +174,7 @@ func (m *Mock) GetAppServicePlan(_ context.Context, subscription, resourceGroup,
 		return nil, cerrors.Newf(cerrors.NotFound, "app service plan %s not found", name)
 	}
 
-	out := *p
-
-	return &out, nil
+	return p.Clone(), nil
 }
 
 // DeleteAppServicePlan removes one App Service plan scoped to the given
@@ -253,8 +286,191 @@ func (m *Mock) ListAppServicePlans(_ context.Context, subscription, resourceGrou
 			continue
 		}
 
-		out = append(out, *p)
+		out = append(out, *p.Clone())
 	}
 
 	return out, nil
+}
+
+// PatchAppServicePlan applies a partial update to one App Service plan scoped
+// to the given subscription and resource group, returning the stored result or
+// NotFound. The read-modify-write and the checks in checkPlanUpdate (no OS
+// change, a known SKU in the same plan family, a matching tier, a capacity in
+// range) run under the store lock. A SKU name change re-derives the tier.
+func (m *Mock) PatchAppServicePlan(
+	_ context.Context, subscription, resourceGroup, name string, patch driver.AppServicePlanPatch,
+) (*driver.AppServicePlan, error) {
+	var out *driver.AppServicePlan
+
+	found, err := m.plans.Mutate(planKey(subscription, resourceGroup, name), func(p **driver.AppServicePlan) error {
+		next := (*p).Clone()
+		applyPlanPatch(next, &patch)
+
+		if err := checkPlanUpdate(*p, next); err != nil {
+			return err
+		}
+
+		*p = next
+		out = next.Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "app service plan %s not found", name)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+func applyPlanPatch(p *driver.AppServicePlan, patch *driver.AppServicePlanPatch) {
+	if patch.Kind != nil && *patch.Kind != "" {
+		p.Kind = *patch.Kind
+	}
+
+	setIf(&p.Capacity, patch.Capacity)
+	setIf(&p.Reserved, patch.Reserved)
+	setIf(&p.PerSiteScaling, patch.PerSiteScaling)
+	setIf(&p.ZoneRedundant, patch.ZoneRedundant)
+	setIf(&p.MaximumElasticWorkerCount, patch.MaximumElasticWorkerCount)
+
+	if patch.SKUName != nil && *patch.SKUName != "" && !strings.EqualFold(*patch.SKUName, p.SKUName) {
+		p.SKUName = *patch.SKUName
+		p.SKUTier = deriveSKUTier(p.SKUName)
+	}
+
+	if patch.SKUTier != nil && *patch.SKUTier != "" {
+		p.SKUTier = canonicalSKUTier(p.SKUName, *patch.SKUTier)
+	}
+
+	if patch.Tags != nil {
+		p.Tags = maps.Clone(patch.Tags)
+	}
+}
+
+// setIf assigns *src to *dst when src is non-nil.
+func setIf[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
+// knownPlanSKU matches the App Service plan SKU names a plan can be moved to
+// and whose tier deriveSKUTier maps correctly: Free, Shared, Basic, Standard,
+// Premium (v1/v2/v3), Isolated (v1/v2), Consumption, Elastic Premium and
+// Workflow Standard.
+var knownPlanSKU = regexp.MustCompile(
+	`^(F1|D1|B[1-3]|S[1-3]|P[1-3]|P[1-3]V2|P[0-3]V3|I[1-3]|I[1-6]V2|Y1|EP[1-3]|WS[1-3])$`)
+
+// maxPlanCapacity is the largest sku.capacity (instance count) of a dedicated
+// tier, from the App Service limits (Azure subscription and service limits):
+// Free and Shared 1, Basic 3, Standard 10, Premium 30, Isolated 100. Other
+// tiers are not capped here.
+var maxPlanCapacity = map[string]int{ //nolint:gochecknoglobals // lookup table
+	tierFree: 1, tierShared: 1, tierBasic: 3, tierStandard: 10,
+	tierPremium: 30, tierPremiumV2: 30, tierPremiumV3: 30,
+	tierIsolated: 100, tierIsolatedV2: 100,
+}
+
+// checkPlanUpdate validates replacing plan cur with next (a PATCH or a
+// re-PUT). Only what changes is checked, so a plan created with an unusual
+// SKU can still be re-PUT unchanged.
+func checkPlanUpdate(cur, next *driver.AppServicePlan) error {
+	if err := checkPlanOS(cur, next); err != nil {
+		return err
+	}
+
+	skuChanged := !strings.EqualFold(cur.SKUName, next.SKUName)
+
+	if skuChanged {
+		if err := checkPlanSKUMove(cur, next); err != nil {
+			return err
+		}
+	}
+
+	if skuChanged || !strings.EqualFold(cur.SKUTier, next.SKUTier) {
+		if want := deriveSKUTier(next.SKUName); !strings.EqualFold(next.SKUTier, want) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"The sku tier '%s' does not match sku name '%s' (tier '%s').", next.SKUTier, next.SKUName, want)
+		}
+	}
+
+	if skuChanged || cur.Capacity != next.Capacity {
+		return checkPlanCapacity(next)
+	}
+
+	return nil
+}
+
+// checkPlanOS refuses a change of the plan's OS: reserved (true for Linux), or a
+// kind that moves between Linux and Windows. A plan without a kind says nothing
+// about its OS. A plan of kind linux without reserved may still get it: that is how
+// a snapshot from before reserved was stored holds a Linux plan.
+func checkPlanOS(cur, next *driver.AppServicePlan) error {
+	sameKind := cur.Kind == "" || next.Kind == "" || linuxKind(cur.Kind) == linuxKind(next.Kind)
+	sameReserved := cur.Reserved == next.Reserved || (next.Reserved && linuxKind(cur.Kind))
+
+	if sameReserved && sameKind {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonBadRequest,
+		"You cannot change the OS hosting your app at this time. Please recreate your app with the desired OS.")
+}
+
+// checkPlanSKUMove rejects an unknown SKU, and a move between the
+// Consumption, Elastic Premium, Workflow Standard and dedicated families: a
+// plan's hosting model is fixed at create.
+func checkPlanSKUMove(cur, next *driver.AppServicePlan) error {
+	if !knownPlanSKU.MatchString(strings.ToUpper(next.SKUName)) {
+		return cerrors.Newf(cerrors.InvalidArgument, "The pricing tier '%s' is not allowed for this App Service plan.",
+			next.SKUName)
+	}
+
+	from, to := planFamily(cur.SKUTier), planFamily(deriveSKUTier(next.SKUName))
+	if from != to {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Cannot change the App Service plan from %s (%s) to %s (%s). Create a new plan instead.",
+			cur.SKUName, cur.SKUTier, next.SKUName, deriveSKUTier(next.SKUName))
+	}
+
+	return nil
+}
+
+// checkPlanCapacity rejects an instance count below 1 or above the tier's
+// maximum.
+func checkPlanCapacity(p *driver.AppServicePlan) error {
+	if p.Capacity < 1 {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid sku.capacity %d: it must be at least 1.", p.Capacity)
+	}
+
+	if limit, ok := maxPlanCapacity[p.SKUTier]; ok && p.Capacity > limit {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid sku.capacity %d: the %s tier allows at most %d instances.", p.Capacity, p.SKUTier, limit)
+	}
+
+	return nil
+}
+
+// planFamily groups plan tiers by hosting model.
+func planFamily(tier string) string {
+	switch {
+	case strings.EqualFold(tier, tierDynamic):
+		return tierDynamic
+	case strings.EqualFold(tier, tierElasticPremium):
+		return tierElasticPremium
+	case strings.EqualFold(tier, tierWorkflowStandard):
+		return tierWorkflowStandard
+	default:
+		return "Dedicated"
+	}
+}
+
+// linuxKind reports whether a plan kind names a Linux plan ("linux",
+// "functionapp,linux", ...).
+func linuxKind(kind string) bool {
+	return strings.Contains(strings.ToLower(kind), "linux")
 }

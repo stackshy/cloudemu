@@ -105,6 +105,12 @@ AzureDiskEncryptionSets is an optional Azure-only capability for disk
 - `ListDiskEncryptionSets`: ListDiskEncryptionSets lists the sets of a subscription, narrowed to one
 - `PutDiskEncryptionSet`: PutDiskEncryptionSet creates or replaces the set and resolves its
 
+### AzureDiskPatcher
+
+AzureDiskPatcher is an optional Azure-only capability for a partial managed
+
+- `PatchVolume`: PatchVolume applies patch to the volume id and returns the stored
+
 ### AzureDiskUpdater
 
 AzureDiskUpdater is an optional Azure-only capability for an in-place managed

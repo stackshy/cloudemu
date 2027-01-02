@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Disks on Azure. Only Azure has this service (`disks`), so it has no Go interface shared with other clouds. See also [all Azure services](./README.md).
 
-## Operations (7)
+## Operations (8)
 
 - `CreateOrUpdate`
 - `Delete`
@@ -12,6 +12,7 @@ This page lists what CloudEmu can do for Disks on Azure. Only Azure has this ser
 - `List`
 - `ListByResourceGroup`
 - `RevokeAccess`
+- `Update`
 
 ## Not in scope
 

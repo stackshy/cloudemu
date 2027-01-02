@@ -79,7 +79,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `deployments`: Azure [Deployments](./azure/deployments.md) (11 operations)
 - `devcenter`: Azure [DevCenter](./azure/devcenter.md) (5 operations)
 - `digitaltwins`: Azure [DigitalTwins](./azure/digitaltwins.md) (5 operations)
-- `disks`: Azure [Disks](./azure/disks.md) (7 operations)
+- `disks`: Azure [Disks](./azure/disks.md) (8 operations)
 - `dns`: AWS [Route53](./aws/route53.md), Azure [DNS](./azure/dns.md), GCP [CloudDNS](./gcp/clouddns.md) (16 operations)
 - `ecs`: AWS [ECS](./aws/ecs.md) (41 operations)
 - `efs`: AWS [EFS](./aws/efs.md) (28 operations)

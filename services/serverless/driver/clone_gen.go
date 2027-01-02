@@ -9,6 +9,18 @@ import (
 )
 
 // Clone returns a deep copy of x.
+func (x *AppServicePlan) Clone() *AppServicePlan {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.Tags = maps.Clone(c.Tags)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *EventSourceMappingInfo) Clone() *EventSourceMappingInfo {
 	if x == nil {
 		return nil

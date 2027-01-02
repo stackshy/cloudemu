@@ -1507,6 +1507,7 @@ services/compute/driver.AzureDiskEncryptionSets.DeleteDiskEncryptionSet(context.
 services/compute/driver.AzureDiskEncryptionSets.GetDiskEncryptionSet(context.Context, string, string, string) (*AzureDiskEncryptionSet, error)
 services/compute/driver.AzureDiskEncryptionSets.ListDiskEncryptionSets(context.Context, string, string) ([]AzureDiskEncryptionSet, error)
 services/compute/driver.AzureDiskEncryptionSets.PutDiskEncryptionSet(context.Context, AzureDiskEncryptionSet) (*AzureDiskEncryptionSet, error)
+services/compute/driver.AzureDiskPatcher.PatchVolume(context.Context, string, AzureDiskPatch) (*VolumeInfo, error)
 services/compute/driver.AzureDiskUpdater.UpdateVolume(context.Context, string, VolumeConfig) (*VolumeInfo, error)
 services/compute/driver.AzureGalleries.DeleteGallery(context.Context, string, string, string) error
 services/compute/driver.AzureGalleries.DeleteGalleryImage(context.Context, string, string, string, string) error
@@ -5739,6 +5740,7 @@ services/serverless/driver.AppServicePlans.CreateAppServicePlan(context.Context,
 services/serverless/driver.AppServicePlans.DeleteAppServicePlan(context.Context, string, string, string) error
 services/serverless/driver.AppServicePlans.GetAppServicePlan(context.Context, string, string, string) (*AppServicePlan, error)
 services/serverless/driver.AppServicePlans.ListAppServicePlans(context.Context, string, string) ([]AppServicePlan, error)
+services/serverless/driver.AppServicePlans.PatchAppServicePlan(context.Context, string, string, string, AppServicePlanPatch) (*AppServicePlan, error)
 services/serverless/driver.FunctionApps.CheckSiteName(string) error
 services/serverless/driver.FunctionApps.CheckSiteOwner(context.Context, string, string, string) error
 services/serverless/driver.FunctionApps.CreateSiteFunction(context.Context, string, SiteFunction) (*SiteFunction, bool, error)

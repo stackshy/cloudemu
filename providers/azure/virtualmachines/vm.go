@@ -41,6 +41,7 @@ var (
 	_ driver.ConsoleReader           = (*Mock)(nil)
 	_ driver.AzureVMController       = (*Mock)(nil)
 	_ driver.AzureDiskUpdater        = (*Mock)(nil)
+	_ driver.AzureDiskPatcher        = (*Mock)(nil)
 	_ driver.KeyPairGenerator        = (*Mock)(nil)
 	_ driver.AzureDiskAccessor       = (*Mock)(nil)
 	_ driver.AzureSSHKeyUpdater      = (*Mock)(nil)
@@ -1391,7 +1392,9 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 // uniqueId and timeCreated stay stable and an attached disk is not duplicated,
 // while updating the mutable cost fields from cfg. A non-zero Size, non-empty
 // VolumeType/Tier are applied; IOPS/Throughput and Tags are replaced from cfg
-// (PUT is a full resource replacement).
+// (PUT is a full resource replacement). The same Azure rules as PatchVolume
+// apply (a re-PUT cannot shrink a disk), and the merge runs under the store
+// lock with copy-on-write.
 //
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
@@ -1400,60 +1403,32 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 		return nil, err
 	}
 
-	var result *driver.VolumeInfo
-
-	found, err := m.volumes.Mutate(id, func(p **driver.VolumeInfo) error {
-		if err := applyVolumeUpdate(*p, &cfg); err != nil {
-			return err
-		}
-
-		result = (*p).Clone()
-
-		return nil
-	})
-	if !found {
-		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	return result, nil
-}
-
-// applyVolumeUpdate lays a disk PUT over an existing disk.
-func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
-	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
-		return err
-	}
-
-	volType, err := canonicalDiskSKU(cfg.VolumeType)
-	if err != nil {
-		return err
-	}
+	patch := driver.AzureDiskPatch{IOPS: &cfg.IOPS, Throughput: &cfg.Throughput}
 
 	if cfg.Size != 0 {
-		vol.Size = cfg.Size
+		patch.Size = &cfg.Size
 	}
 
-	if volType != "" {
-		vol.VolumeType = volType
+	if cfg.VolumeType != "" {
+		patch.VolumeType = &cfg.VolumeType
 	}
 
 	if cfg.Tier != "" {
-		vol.Tier = cfg.Tier
+		patch.Tier = &cfg.Tier
 	}
 
-	if cfg.Location != "" {
-		vol.Location = cfg.Location
-	}
+	return m.patchVolume(id, &patch, func(v *driver.VolumeInfo) {
+		v.Location = cmp.Or(cfg.Location, v.Location)
+		v.Tags = copyTags(cfg.Tags)
+	})
+}
 
-	vol.IOPS = cfg.IOPS
-	vol.Throughput = cfg.Throughput
-	vol.Tags = copyTags(cfg.Tags)
-
-	return nil
+// PatchVolume applies a partial managed-disk update (ARM Disks Update). See
+// driver.AzureDiskPatcher.
+//
+//cloudemu:operation arm
+func (m *Mock) PatchVolume(_ context.Context, id string, patch driver.AzureDiskPatch) (*driver.VolumeInfo, error) {
+	return m.patchVolume(id, &patch, nil)
 }
 
 //cloudemu:operation arm

@@ -13,6 +13,7 @@ const (
 	ReasonAccountNameInvalid                                 = "AccountNameInvalid"
 	ReasonBadRequest                                         = "BadRequest"
 	ReasonCannotDeleteResource                               = "CannotDeleteResource"
+	ReasonChangeDiskSizeWhileActiveSasNotAllowed             = "ChangeDiskSizeWhileActiveSasNotAllowed"
 	ReasonConflict                                           = "Conflict"
 	ReasonConflictError                                      = "ConflictError"
 	ReasonConflictingUserInput                               = "ConflictingUserInput"
@@ -41,6 +42,7 @@ const (
 	ReasonInvalidRequest                                     = "InvalidRequest"
 	ReasonInvalidRequestBody                                 = "InvalidRequestBody"
 	ReasonInvalidRequestContent                              = "InvalidRequestContent"
+	ReasonInvalidResizeForLargeDisks                         = "InvalidResizeForLargeDisks"
 	ReasonInvalidResourceGroupLocation                       = "InvalidResourceGroupLocation"
 	ReasonInvalidResourceGroupName                           = "InvalidResourceGroupName"
 	ReasonInvalidResourceLocation                            = "InvalidResourceLocation"
@@ -176,10 +178,12 @@ func providerReasons() wire.Table[Entry] {
 		},
 		http.StatusConflict: {
 			ReasonCannotDeleteResource,
+			ReasonChangeDiskSizeWhileActiveSasNotAllowed,
 			ReasonConflict,
 			ReasonConflictError,
 			ReasonConflictingUserInput,
 			ReasonDeploymentCannotBeCancelled,
+			ReasonInvalidResizeForLargeDisks,
 			ReasonInvalidResourceGroupLocation,
 			ReasonInvalidResourceLocation,
 			ReasonManagedEnvironmentHasContainerApps,

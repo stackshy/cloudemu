@@ -492,7 +492,6 @@ providers/azure/eventgrid/snapshot.go	drift	-	predates the rule; docs/architectu
 providers/azure/firewall/snapshot.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/frontdoor/snapshot.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/functions/aliases.go	drift	-	predates the rule; docs/architecture.md brings it in line
-providers/azure/functions/app_service_plan.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/functions/blob_trigger.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/functions/concurrency.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/functions/cosmos_trigger.go	drift	-	predates the rule; docs/architecture.md brings it in line

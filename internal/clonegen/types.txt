@@ -470,6 +470,7 @@ github.com/stackshy/cloudemu/v2/services/secrets/driver.*GCPRotation
 github.com/stackshy/cloudemu/v2/services/secrets/driver.*KVCertificateIssuer
 github.com/stackshy/cloudemu/v2/services/secrets/driver.SecretInfo
 github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver.Resource
+github.com/stackshy/cloudemu/v2/services/serverless/driver.*AppServicePlan
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*EventSourceMappingInfo
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*LayerVersion
 github.com/stackshy/cloudemu/v2/services/serverless/driver.*SiteFunction
