@@ -164,6 +164,79 @@ func TestCreateValidation(t *testing.T) {
 	}
 }
 
+func TestVirtualNetworkTypeValidation(t *testing.T) {
+	cases := map[string]struct {
+		value string
+		want  string
+	}{
+		"none":     {`"None"`, "None"},
+		"external": {`"External"`, "External"},
+		"internal": {`"Internal"`, "Internal"},
+		"null":     {"null", "None"},
+		"unknown":  {`"Bogus"`, ""},
+		"empty":    {`""`, ""},
+		"number":   {"1", ""},
+	}
+
+	for label, tc := range cases {
+		t.Run(label, func(t *testing.T) {
+			m, _ := newMock()
+			ctx := context.Background()
+			in := devInput()
+			in.Properties = json.RawMessage(`{"publisherEmail":"a@b.test","publisherName":"Contoso","virtualNetworkType":` +
+				tc.value + `}`)
+
+			got, created, err := m.CreateOrUpdateService(ctx, sub, rg, "create-vnet", "eastus", in)
+			if tc.want == "" {
+				if !cerrors.IsInvalidArgument(err) {
+					t.Fatalf("PUT: err = %v, want InvalidArgument", err)
+				}
+				if _, err := m.GetService(ctx, sub, rg, "create-vnet"); !cerrors.IsNotFound(err) {
+					t.Fatalf("rejected PUT persisted a service: %v", err)
+				}
+			} else {
+				if err != nil || !created {
+					t.Fatalf("PUT: err=%v created=%v", err, created)
+				}
+				assertVirtualNetworkType(t, got, tc.want)
+			}
+
+			before := create(t, m, "patch-vnet")
+			got, err = m.UpdateService(ctx, sub, rg, "patch-vnet", &driver.ServiceInput{
+				Properties: json.RawMessage(`{"virtualNetworkType":` + tc.value + `}`),
+			})
+			if tc.want == "" {
+				if !cerrors.IsInvalidArgument(err) {
+					t.Fatalf("PATCH: err = %v, want InvalidArgument", err)
+				}
+				got, err = m.GetService(ctx, sub, rg, "patch-vnet")
+				if err != nil || got.Etag != before.Etag || string(got.Properties) != string(before.Properties) {
+					t.Fatalf("rejected PATCH changed stored service: %+v, err=%v", got, err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("PATCH: %v", err)
+				}
+				assertVirtualNetworkType(t, got, tc.want)
+			}
+		})
+	}
+}
+
+func assertVirtualNetworkType(t *testing.T, s driver.Service, want string) {
+	t.Helper()
+
+	var props struct {
+		VirtualNetworkType string `json:"virtualNetworkType"`
+	}
+	if err := json.Unmarshal(s.Properties, &props); err != nil {
+		t.Fatalf("decode properties: %v", err)
+	}
+	if props.VirtualNetworkType != want {
+		t.Errorf("virtualNetworkType = %q, want %q", props.VirtualNetworkType, want)
+	}
+}
+
 func TestConsumptionZeroCapacityAccepted(t *testing.T) {
 	m, _ := newMock()
 	in := devInput()

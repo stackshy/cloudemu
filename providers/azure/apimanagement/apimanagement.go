@@ -231,8 +231,9 @@ func (m *Mock) nameTakenLocked(name string) error {
 // UpdateService applies an ARM PATCH: tags and zones are replaced wholesale
 // when supplied, sku/identity are re-resolved only when supplied, and the
 // properties block is merged key-by-key onto the stored block. The merged
-// result is re-validated, so a PATCH cannot blank the publisher fields or leave
-// an invalid SKU/capacity/zones combination. A PATCH on a missing service is a
+// result is re-validated, so a PATCH cannot blank the publisher fields, set an
+// unknown virtualNetworkType or leave an invalid SKU/capacity/zones combination.
+// A PATCH on a missing service is a
 // NotFound.
 //
 //cloudemu:operation arm
@@ -262,7 +263,7 @@ func (m *Mock) UpdateService(_ context.Context, sub, rg, name string, in *driver
 		return driver.Service{}, err
 	}
 
-	if err := validatePublisher(s.Properties); err != nil {
+	if err := validateServiceProperties(s.Properties); err != nil {
 		return driver.Service{}, err
 	}
 
