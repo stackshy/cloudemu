@@ -20545,11 +20545,14 @@
           },
           {
             "name": "DeleteSchemaRevision",
-            "doc": "DeleteSchemaRevision deletes one revision and returns the current one. The"
+            "doc": "DeleteSchemaRevision deletes one revision (named by schema@revisionId or"
           },
           {
             "name": "GetSchema",
             "doc": "GetSchema returns the current revision, or the one a name such as"
+          },
+          {
+            "name": "GetSchemaIAMPolicy"
           },
           {
             "name": "ListSchemaRevisions",
@@ -20563,8 +20566,16 @@
             "doc": "RollbackSchema adds a revision that copies an earlier one."
           },
           {
+            "name": "SetSchemaIAMPolicy",
+            "doc": "SetSchemaIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
             "name": "ValidateSchema",
             "doc": "ValidateSchema reports why a definition is not acceptable."
+          },
+          {
+            "name": "ValidateSchemaMessage",
+            "doc": "ValidateSchemaMessage reports whether msg conforms to a named or inline schema."
           }
         ]
       },
@@ -20607,6 +20618,10 @@
           {
             "name": "SetSnapshotIAMPolicy",
             "doc": "SetSnapshotIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
+            "name": "UpdateSnapshot",
+            "doc": "UpdateSnapshot applies the named fields of snap (labels and expireTime)."
           }
         ]
       },
