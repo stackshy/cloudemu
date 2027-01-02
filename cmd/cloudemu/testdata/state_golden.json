@@ -1,6 +1,6 @@
 {
   "format": "cloudemu-snapshot",
-  "formatVersion": 8,
+  "formatVersion": 9,
   "meta": {
     "createdAt": "2027-01-01T08:45:36Z",
     "providers": [
@@ -38387,7 +38387,7 @@
           "jobs": {},
           "executions": {},
           "services": {
-            "rt-gen2": {
+            "cloudemu-local/us-central1/rt-gen2": {
               "Name": "rt-gen2",
               "Location": "us-central1",
               "LocationDefaulted": false,
@@ -38494,7 +38494,7 @@
               "Etag": "\"dnzmy63cyf6w-1\"",
               "Reconciling": false
             },
-            "rt-op-canceled": {
+            "cloudemu-local/us-central1/rt-op-canceled": {
               "Name": "rt-op-canceled",
               "Location": "us-central1",
               "LocationDefaulted": false,
@@ -38588,7 +38588,7 @@
               "Etag": "\"dnzmy638e3ao-1\"",
               "Reconciling": false
             },
-            "rt-op-deleted": {
+            "cloudemu-local/us-central1/rt-op-deleted": {
               "Name": "rt-op-deleted",
               "Location": "us-central1",
               "LocationDefaulted": false,
@@ -38682,7 +38682,7 @@
               "Etag": "\"dnzmy638hoxc-1\"",
               "Reconciling": false
             },
-            "rt-ops-a": {
+            "cloudemu-local/europe-west4/rt-ops-a": {
               "Name": "rt-ops-a",
               "Location": "europe-west4",
               "LocationDefaulted": false,
@@ -38776,7 +38776,7 @@
               "Etag": "\"dnzmy637xke0-1\"",
               "Reconciling": false
             },
-            "rt-ops-b": {
+            "cloudemu-local/europe-west4/rt-ops-b": {
               "Name": "rt-ops-b",
               "Location": "europe-west4",
               "LocationDefaulted": false,
@@ -38870,7 +38870,7 @@
               "Etag": "\"dnzmy637rs20-1\"",
               "Reconciling": false
             },
-            "rt-ops-fn": {
+            "cloudemu-local/europe-west4/rt-ops-fn": {
               "Name": "rt-ops-fn",
               "Location": "europe-west4",
               "LocationDefaulted": false,
@@ -38971,13 +38971,15 @@
             }
           },
           "revisions": {
-            "rt-gen2-00001-e6e8": {
+            "cloudemu-local/us-central1/rt-gen2-00001-e6e8": {
               "Name": "rt-gen2-00001-e6e8",
               "Labels": null,
               "Annotations": null,
               "UID": "25ddd6fc259e1ae6656c40e26533585a",
               "Generation": 1,
               "Service": "rt-gen2",
+              "Project": "cloudemu-local",
+              "Location": "us-central1",
               "CreateTime": "2027-01-01T14:15:34.617713+05:30",
               "UpdateTime": "2027-01-01T14:15:34.617713+05:30",
               "LaunchStage": "GA",
@@ -39026,13 +39028,15 @@
               ],
               "Etag": "\"dnzmy63cyf6w-1\""
             },
-            "rt-op-canceled-00001-aafa": {
+            "cloudemu-local/us-central1/rt-op-canceled-00001-aafa": {
               "Name": "rt-op-canceled-00001-aafa",
               "Labels": null,
               "Annotations": null,
               "UID": "9bfb4219abfc071e8ab5fae5b29161f7",
               "Generation": 1,
               "Service": "rt-op-canceled",
+              "Project": "cloudemu-local",
+              "Location": "us-central1",
               "CreateTime": "2027-01-01T14:15:34.610046+05:30",
               "UpdateTime": "2027-01-01T14:15:34.610046+05:30",
               "LaunchStage": "GA",
@@ -39071,13 +39075,15 @@
               ],
               "Etag": "\"dnzmy638e3ao-1\""
             },
-            "rt-op-deleted-00001-5726": {
+            "cloudemu-local/us-central1/rt-op-deleted-00001-5726": {
               "Name": "rt-op-deleted-00001-5726",
               "Labels": null,
               "Annotations": null,
               "UID": "45fb019fab4a0bdc8a3c70a110fa70b6",
               "Generation": 1,
               "Service": "rt-op-deleted",
+              "Project": "cloudemu-local",
+              "Location": "us-central1",
               "CreateTime": "2027-01-01T14:15:34.610214+05:30",
               "UpdateTime": "2027-01-01T14:15:34.610214+05:30",
               "LaunchStage": "GA",
@@ -39116,13 +39122,15 @@
               ],
               "Etag": "\"dnzmy638hoxc-1\""
             },
-            "rt-ops-a-00001-eb57": {
+            "cloudemu-local/europe-west4/rt-ops-a-00001-eb57": {
               "Name": "rt-ops-a-00001-eb57",
               "Labels": null,
               "Annotations": null,
               "UID": "933492cdd8197be3662c1d6eddcafcb5",
               "Generation": 1,
               "Service": "rt-ops-a",
+              "Project": "cloudemu-local",
+              "Location": "europe-west4",
               "CreateTime": "2027-01-01T14:15:34.609275+05:30",
               "UpdateTime": "2027-01-01T14:15:34.609275+05:30",
               "LaunchStage": "GA",
@@ -39161,13 +39169,15 @@
               ],
               "Etag": "\"dnzmy637xke0-1\""
             },
-            "rt-ops-b-00001-9eb0": {
+            "cloudemu-local/europe-west4/rt-ops-b-00001-9eb0": {
               "Name": "rt-ops-b-00001-9eb0",
               "Labels": null,
               "Annotations": null,
               "UID": "1d8c39d2103f75be6085768a7d4da503",
               "Generation": 1,
               "Service": "rt-ops-b",
+              "Project": "cloudemu-local",
+              "Location": "europe-west4",
               "CreateTime": "2027-01-01T14:15:34.609005+05:30",
               "UpdateTime": "2027-01-01T14:15:34.609005+05:30",
               "LaunchStage": "GA",
@@ -39206,13 +39216,15 @@
               ],
               "Etag": "\"dnzmy637rs20-1\""
             },
-            "rt-ops-fn-00001-348e": {
+            "cloudemu-local/europe-west4/rt-ops-fn-00001-348e": {
               "Name": "rt-ops-fn-00001-348e",
               "Labels": null,
               "Annotations": null,
               "UID": "f2135d1a3ec91dca2c3295c9dbb7e10d",
               "Generation": 1,
               "Service": "rt-ops-fn",
+              "Project": "cloudemu-local",
+              "Location": "europe-west4",
               "CreateTime": "2027-01-01T14:15:34.609558+05:30",
               "UpdateTime": "2027-01-01T14:15:34.609558+05:30",
               "LaunchStage": "GA",
@@ -77730,7 +77742,7 @@
   "end": {
     "segments": 220,
     "bodies": 15,
-    "sha256": "c8b95ac24121bc46255714e2681ed9c1e7b39c49e9e0a239992a634ab6001fad"
+    "sha256": "f4140fa60c887d24859d57ed173012bcf14a5080bbc487c12034108cd0cf0e3f"
   }
 }
 

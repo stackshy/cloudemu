@@ -28,7 +28,7 @@ import (
 // version (TestGuardFormatBump).
 const (
 	Format        = "cloudemu-snapshot"
-	FormatVersion = 8
+	FormatVersion = 9
 )
 
 var (

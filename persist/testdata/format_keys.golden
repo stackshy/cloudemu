@@ -1,4 +1,4 @@
-formatVersion: 8
+formatVersion: 9
 / object
 /bodies object
 /bodies/* string
@@ -10331,8 +10331,10 @@ formatVersion: 8
 /providers/gcp/cloudrun/state/revisions/*/Generation number
 /providers/gcp/cloudrun/state/revisions/*/Labels null
 /providers/gcp/cloudrun/state/revisions/*/LaunchStage string
+/providers/gcp/cloudrun/state/revisions/*/Location string
 /providers/gcp/cloudrun/state/revisions/*/MaxInstanceRequestConcurrency number
 /providers/gcp/cloudrun/state/revisions/*/Name string
+/providers/gcp/cloudrun/state/revisions/*/Project string
 /providers/gcp/cloudrun/state/revisions/*/Scaling null
 /providers/gcp/cloudrun/state/revisions/*/Scaling object
 /providers/gcp/cloudrun/state/revisions/*/Scaling/MaxInstanceCount number
