@@ -1078,6 +1078,19 @@ func (a *API) ListObjects(ctx context.Context, bucket string, opts driver.ListOp
 		func(ctx context.Context) (*driver.ListResult, error) { return a.Mock.ListObjects(ctx, bucket, opts) })
 }
 
+func (a *API) ListOperations(ctx context.Context) ([]driver.AzureOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOperations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListOperations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.AzureOperation, error) { return a.Mock.ListOperations(ctx) })
+}
+
 func (a *API) ListParts(ctx context.Context, bucket string, arg2 string, uploadID string) ([]driver.UploadPart, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

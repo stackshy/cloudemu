@@ -144,6 +144,12 @@ AzureLeases is an OPTIONAL Azure-specific capability, discovered by type
 - `ReleaseContainerLease`
 - `RenewContainerLease`
 
+### AzureOperations
+
+AzureOperations exposes the Microsoft.Storage provider operations catalog.
+
+- `ListOperations`: ListOperations returns the Microsoft.Storage provider operations catalog.
+
 ### AzurePageBlob
 
 AzurePageBlob is an OPTIONAL Azure-specific capability, discovered by type

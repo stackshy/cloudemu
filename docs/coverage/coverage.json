@@ -31457,6 +31457,16 @@
         ]
       },
       {
+        "name": "AzureOperations",
+        "doc": "AzureOperations exposes the Microsoft.Storage provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Storage provider operations catalog."
+          }
+        ]
+      },
+      {
         "name": "AzurePageBlob",
         "doc": "AzurePageBlob is an OPTIONAL Azure-specific capability, discovered by type",
         "operations": [

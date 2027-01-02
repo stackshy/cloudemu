@@ -13,6 +13,7 @@
 //
 // Coverage:
 //
+//	GET    /providers/Microsoft.Storage/operations : list provider operations
 //	PUT    .../providers/Microsoft.Storage/storageAccounts/{name} : create/update
 //	GET    .../providers/Microsoft.Storage/storageAccounts/{name} : get
 //	PATCH  .../providers/Microsoft.Storage/storageAccounts/{name} : partial update
@@ -53,6 +54,8 @@ const (
 	providerName        = "Microsoft.Storage"
 	resourceType        = "storageAccounts"
 	checkNameActionType = "checkNameAvailability"
+	operationsType      = "operations"
+	operationsPath      = "providers/" + providerName + "/" + operationsType
 	defaultLocation     = "eastus"
 
 	skuStandardPrefix = "Standard"
@@ -139,11 +142,13 @@ func New(b storagedriver.Bucket) *Handler {
 	return h
 }
 
-// claims accepts the ARM management path for storage accounts plus the
-// subscription-scoped checkNameAvailability action. It never claims the blob
-// data-plane path (blob.core.windows.net-style URLs never start with
-// /subscriptions/), so blob routing is undisturbed.
+// claims accepts storage account resources, name availability checks and
+// the provider operations catalog. It leaves blob data-plane URLs alone.
 func (*Handler) claims(r *http.Request) bool {
+	if isOperationsPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -159,11 +164,17 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceType, checkNameActionType)
+	return server.ARMRoutes(providerName, h.claims, resourceType, checkNameActionType, operationsType)
 }
 
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
