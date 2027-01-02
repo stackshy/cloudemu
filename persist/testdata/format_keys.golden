@@ -12732,11 +12732,9 @@ formatVersion: 9
 /providers/gcp/pubsub/state/schemas/*/revisions/[]/createTime string
 /providers/gcp/pubsub/state/schemas/*/revisions/[]/definition string
 /providers/gcp/pubsub/state/schemas/*/revisions/[]/id string
-/providers/gcp/pubsub/state/schemas/*/revisions/[]/seq number
 /providers/gcp/pubsub/state/schemas/*/revisions/[]/type string
 /providers/gcp/pubsub/state/snapshots object
 /providers/gcp/pubsub/state/snapshots/* object
-/providers/gcp/pubsub/state/snapshots/*/createTime string
 /providers/gcp/pubsub/state/snapshots/*/expireTime string
 /providers/gcp/pubsub/state/snapshots/*/labels object
 /providers/gcp/pubsub/state/snapshots/*/labels/env string
