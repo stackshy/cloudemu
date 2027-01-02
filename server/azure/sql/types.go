@@ -120,7 +120,7 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabas
 			Status:                           db.Status,
 			Collation:                        db.Collation,
 			DatabaseID:                       databaseGUID(db),
-			CurrentServiceObjectiveName:      db.SKUName,
+			CurrentServiceObjectiveName:      db.ServiceObjectiveName,
 			CurrentSKU:                       databaseSKU(db),
 			MaxSizeBytes:                     db.MaxSizeBytes,
 			ReadScale:                        db.ReadScale,
@@ -134,11 +134,11 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabas
 
 // databaseSKU builds the ARM sku object for a database. The stored tier and
 // capacity are name-authoritative (set on create/update by the provider); the
-// hardware family (Gen5, Fsv2, …) is not stored, so it is derived from the sku
-// name here: real Azure reports family for vCore databases and omits it for the
-// DTU model.
+// hardware family (Gen5, Fsv2, …) is derived from the service objective name
+// here: real Azure reports family for vCore databases and omits it for the DTU
+// model.
 func databaseSKU(db *rdsdriver.Database) *armSKU {
-	_, family, _ := rdsdriver.ParseAzureSQLSKU(db.SKUName)
+	_, family, _ := rdsdriver.ParseAzureSQLSKU(db.ServiceObjectiveName)
 
 	return &armSKU{
 		Name:     db.SKUName,

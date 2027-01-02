@@ -467,7 +467,7 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 	assert.Equal(t, "appdb", row["name"])
 
 	sku := rowSKU(t, row)
-	assert.Equal(t, "GP_Gen5_4", sku["name"])
+	assert.Equal(t, "GP_Gen5", sku["name"])
 
 	props := rowProps(t, row)
 	zr, ok := props["zoneRedundant"].(bool)
@@ -475,7 +475,8 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 	assert.True(t, zr)
 
 	currentSku := rowObj(t, props, "currentSku")
-	assert.Equal(t, "GP_Gen5_4", currentSku["name"])
+	assert.Equal(t, "GP_Gen5", currentSku["name"])
+	assert.Equal(t, "GP_Gen5_4", props["currentServiceObjectiveName"])
 	assert.Equal(t, "GeneralPurpose", currentSku["tier"])
 }
 

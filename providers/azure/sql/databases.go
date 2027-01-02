@@ -2,6 +2,8 @@ package sql
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -26,6 +28,8 @@ const (
 	// Azure SQL database defaults synthesized when a create omits them, so a read
 	// round-trips like real Azure SQL (see
 	// https://learn.microsoft.com/en-us/rest/api/sql/databases/create-or-update).
+	defaultSKUName          = "GP_Gen5"
+	defaultSKUCapacity      = 2
 	defaultCollation        = "SQL_Latin1_General_CP1_CI_AS"
 	defaultMaxSizeBytes     = int64(34359738368) // 32 GB, the General Purpose default.
 	defaultBackupRedundancy = "Geo"
@@ -102,6 +106,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		SKUName:                 cfg.SKUName,
 		SKUTier:                 cfg.SKUTier,
 		SKUCapacity:             cfg.SKUCapacity,
+		ServiceObjectiveName:    cfg.ServiceObjectiveName,
 		ZoneRedundant:           cfg.ZoneRedundant,
 		ElasticPoolID:           cfg.ElasticPoolID,
 		MaxSizeBytes:            cfg.MaxSizeBytes,
@@ -136,7 +141,10 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 // SQL. Mutating cfg in place keeps CreateDatabase's branch count low.
 func withDatabaseDefaults(cfg *rdsdriver.DatabaseConfig) {
 	if cfg.SKUName == "" {
-		cfg.SKUName = "GP_Gen5_2"
+		cfg.SKUName = defaultSKUName
+		if cfg.SKUCapacity == 0 {
+			cfg.SKUCapacity = defaultSKUCapacity
+		}
 	}
 
 	deriveDatabaseSKU(cfg)
@@ -158,15 +166,14 @@ func withDatabaseDefaults(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
-// deriveDatabaseSKU fills the tier and vCore capacity implied by the database's
-// service-objective (SKU) name, so a create/update that supplies only the name
-// (e.g. azurerm's sku_name) stores, and therefore reads back and reports to
-// Resource Graph, the tier real Azure derives from it. The name is
-// authoritative: "S0" is Standard, not the old hardcoded GeneralPurpose. An
-// unrecognized name (e.g. an elastic-pool sku) derives nothing and leaves the
-// caller's values intact.
+// deriveDatabaseSKU fills the tier, vCore capacity, and service objective name
+// implied by the database's SKU name and capacity, so a create/update stores,
+// reads back, and reports to Resource Graph what real Azure derives. For vCore
+// SKUs, only the service objective name carries the core count: "GP_Gen5_4" and
+// "GP_Gen5" with capacity 4 both become the SKU "GP_Gen5" with capacity 4 and
+// the objective "GP_Gen5_4".
 func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
-	tier, _, capacity := rdsdriver.ParseAzureSQLSKU(cfg.SKUName)
+	tier, family, capacity := rdsdriver.ParseAzureSQLSKU(cfg.SKUName)
 
 	if tier != "" {
 		cfg.SKUTier = tier
@@ -174,6 +181,24 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 
 	if capacity != 0 {
 		cfg.SKUCapacity = capacity
+	}
+
+	cfg.ServiceObjectiveName = cfg.SKUName
+	if capacity != 0 && family != "" {
+		cfg.SKUName = cfg.SKUName[:strings.LastIndex(cfg.SKUName, "_")]
+	}
+
+	if capacity == 0 && family == "" && isVCoreTier(tier) && strings.Contains(cfg.SKUName, "_") && cfg.SKUCapacity > 0 {
+		cfg.ServiceObjectiveName = cfg.SKUName + "_" + strconv.Itoa(cfg.SKUCapacity)
+	}
+}
+
+func isVCoreTier(tier string) bool {
+	switch tier {
+	case "GeneralPurpose", "BusinessCritical", "Hyperscale":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -258,6 +283,7 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		db.SKUName = cfg.SKUName
 		db.SKUTier = cfg.SKUTier
 		db.SKUCapacity = cfg.SKUCapacity
+		db.ServiceObjectiveName = cfg.ServiceObjectiveName
 		db.ZoneRedundant = cfg.ZoneRedundant
 		db.ElasticPoolID = cfg.ElasticPoolID
 		db.MaxSizeBytes = cfg.MaxSizeBytes

@@ -203,8 +203,12 @@ func TestSDKAzureSQLDatabasePropsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db get after patch: %v", err)
 	}
-	if got.SKU == nil || got.SKU.Name == nil || *got.SKU.Name != "GP_Gen5_4" {
-		t.Errorf("patch: sku.name = %v, want GP_Gen5_4", got.SKU)
+	if got.SKU == nil || got.SKU.Name == nil || *got.SKU.Name != "GP_Gen5" ||
+		got.SKU.Capacity == nil || *got.SKU.Capacity != 4 {
+		t.Errorf("patch: sku = %v, want GP_Gen5 with capacity 4", got.SKU)
+	}
+	if got.Properties.CurrentServiceObjectiveName == nil || *got.Properties.CurrentServiceObjectiveName != "GP_Gen5_4" {
+		t.Errorf("patch: currentServiceObjectiveName = %v, want GP_Gen5_4", got.Properties.CurrentServiceObjectiveName)
 	}
 	if got.Properties.MaxSizeBytes == nil || *got.Properties.MaxSizeBytes != customMax {
 		t.Errorf("patch: maxSizeBytes = %v, want preserved %d", got.Properties.MaxSizeBytes, customMax)

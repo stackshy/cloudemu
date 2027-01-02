@@ -1012,8 +1012,13 @@ type DatabaseConfig struct {
 	// SKUCapacity is the vCore/DTU count on an Azure SQL database SKU
 	// (sku.capacity). Optional: zero means unset, so a request that omits it
 	// carries no capacity. Only the Azure SQL provider populates it.
-	SKUCapacity   int
-	ZoneRedundant bool
+	SKUCapacity int
+	// ServiceObjectiveName is the Azure SQL service objective name reported as
+	// currentServiceObjectiveName (for example "GP_Gen5_4" for a vCore SKU
+	// "GP_Gen5" with capacity 4, or "S0" for a DTU database). Derived by the
+	// Azure SQL provider.
+	ServiceObjectiveName string
+	ZoneRedundant        bool
 	// ElasticPoolID is the Azure SQL elastic pool this database belongs to (a
 	// bare pool name or a full ARM resource ID); empty for a standalone
 	// database. Set via properties.elasticPoolId on the ARM request body.
@@ -1055,8 +1060,12 @@ type Database struct {
 	SKUTier string
 	// SKUCapacity echoes the vCore/DTU count on read (sku.capacity /
 	// properties.currentSku.capacity); zero when unset. Azure SQL only.
-	SKUCapacity   int
-	ZoneRedundant bool
+	SKUCapacity int
+	// ServiceObjectiveName echoes the Azure SQL service objective name on read
+	// (properties.currentServiceObjectiveName), including the vCore count when
+	// applicable (e.g. "GP_Gen5_4"). Azure SQL only.
+	ServiceObjectiveName string
+	ZoneRedundant        bool
 	// ElasticPoolID echoes the elastic pool this database belongs to on read
 	// (properties.elasticPoolId); empty for a standalone database.
 	ElasticPoolID string
