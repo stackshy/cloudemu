@@ -165,6 +165,7 @@ func toARMPostgresFlexLocationFlag(enabled, asString bool) any {
 	if !asString {
 		return enabled
 	}
+
 	if enabled {
 		return locationCapabilityFlagEnabled
 	}
