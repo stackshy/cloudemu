@@ -70,6 +70,8 @@ providers/azure/iam DeleteRoleDefinition | FailedPrecondition | RoleDefinitionHa
 providers/azure/iam PutRoleAssignment | FailedPrecondition |  | table of server/azure/iam | Tenant ID, application ID, principal ID, and scope are not allowed to be updated.
 providers/azure/iam builtInReadOnly | FailedPrecondition | RoleDefinitionUpdateConflict | table of server/azure/iam | the role definition %s is a built-in role and cannot be %s
 providers/azure/insights remove | FailedPrecondition |  | 409 Conflict | action group %q is in use by %s and cannot be deleted
+providers/azure/iothub checkIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match iot hub %q because it does not exist
+providers/azure/iothub checkIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of iot hub %q
 providers/azure/keyvault PurgeDeletedVault | FailedPrecondition |  | table of server/azure/keyvault | Vault %q has purge protection enabled and cannot be purged until %s.
 providers/azure/keyvault checkVaultPut | FailedPrecondition | Conflict | table of server/azure/keyvault | vault %s already exists in another resource group
 providers/azure/keyvault opKey | FailedPrecondition |  | table of server/azure/keyvault | key %q is disabled

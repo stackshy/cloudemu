@@ -12,6 +12,7 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
@@ -28,12 +29,14 @@ const (
 //cloudemu:primary
 type IoTHubs interface {
 	// CreateOrUpdateHub creates a new hub or updates an existing one.
-	// Computed fields (hostName, provisioningState, state, etag, keys, event-hub
-	// endpoint) are minted once at create and preserved across updates. Location
-	// is immutable in real Azure and is preserved on update. A hub name is
-	// globally unique in real Azure, so a create under a different group with a
-	// name already in use elsewhere is rejected with a conflict. It returns the
-	// stored hub and whether it was newly created.
+	// Computed fields (hostName, provisioningState, state, keys, event-hub
+	// endpoint) are minted once at create and preserved across updates. The etag
+	// rotates on every update, and a non-empty If-Match must match the stored
+	// etag (or "*" for an existing hub). Location is immutable: another location
+	// than the stored one returns ErrLocationMismatch. A hub name is globally
+	// unique in real Azure, so a create under a different group with a name
+	// already in use elsewhere is rejected with a conflict. It returns the stored
+	// hub and whether it was newly created.
 	CreateOrUpdateHub(
 		ctx context.Context, sub, rg, name, location string, in *HubInput,
 	) (Hub, bool, error)
@@ -133,6 +136,10 @@ func (h *Hub) ARMID() string {
 	return idgen.AzureID(h.Subscription, h.ResourceGroup, ProviderNamespace, HubType, h.Name)
 }
 
+// ErrLocationMismatch marks a write that names another location than the one the
+// hub was created in.
+var ErrLocationMismatch = errors.New("iot hub exists in another location")
+
 // HubInput carries the mutable fields of a hub create/update request. Pointer
 // fields distinguish "not supplied" (nil, preserve existing) from an explicit
 // value, so a PATCH overlays only what it names while a create seeds defaults.
@@ -151,4 +158,7 @@ type HubInput struct {
 	// Policies, when non-nil, adds/overrides caller-supplied authorization
 	// policies on top of the seeded defaults.
 	Policies []SharedAccessPolicy
+	// IfMatch is the optional HTTP If-Match precondition header value for
+	// optimistic concurrency checks on update/create.
+	IfMatch string
 }

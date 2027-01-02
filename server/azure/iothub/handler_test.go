@@ -33,6 +33,12 @@ func newServer(t *testing.T) *httptest.Server {
 func do(t *testing.T, srv *httptest.Server, method, path, body string) (int, []byte) {
 	t.Helper()
 
+	return doHeaders(t, srv, method, path, body, nil)
+}
+
+func doHeaders(t *testing.T, srv *httptest.Server, method, path, body string, headers map[string]string) (int, []byte) {
+	t.Helper()
+
 	var rdr io.Reader
 	if body != "" {
 		rdr = bytes.NewBufferString(body)
@@ -41,6 +47,10 @@ func do(t *testing.T, srv *httptest.Server, method, path, body string) (int, []b
 	req, err := http.NewRequestWithContext(context.Background(), method, srv.URL+path, rdr)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
+	}
+
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 
 	resp, err := srv.Client().Do(req)
@@ -367,5 +377,121 @@ func TestCheckNameAvailability(t *testing.T) {
 
 	if status, _ = do(t, srv, http.MethodPost, path, `{}`); status != http.StatusBadRequest {
 		t.Errorf("no name: status = %d, want 400", status)
+	}
+}
+
+func TestPutLocationChangeAndIfMatch(t *testing.T) {
+	srv := newServer(t)
+
+	sCreate, bCreate := do(t, srv, http.MethodPut, hubBase+"hub1"+apiVer,
+		`{"location":"eastus","tags":{"a":"b"},"sku":{"name":"S1","capacity":1}}`)
+	if sCreate != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201: %s", sCreate, bCreate)
+	}
+
+	var created struct {
+		Etag string `json:"etag"`
+	}
+	if err := json.Unmarshal(bCreate, &created); err != nil {
+		t.Fatalf("unmarshal created: %v", err)
+	}
+
+	// Stale If-Match (even with another location) must return 412 PreconditionFailed.
+	sStale, bStale := doHeaders(t, srv, http.MethodPut, hubBase+"hub1"+apiVer,
+		`{"location":"westus","sku":{"name":"S1","capacity":1}}`,
+		map[string]string{"If-Match": `"stale"`})
+	if sStale != http.StatusPreconditionFailed || !strings.Contains(string(bStale), `"PreconditionFailed"`) {
+		t.Errorf("stale If-Match: status=%d body=%s, want 412 PreconditionFailed", sStale, bStale)
+	}
+
+	// Changing location must return 409 InvalidResourceLocation.
+	sLoc, bLoc := do(t, srv, http.MethodPut, hubBase+"hub1"+apiVer,
+		`{"location":"westus","sku":{"name":"S1","capacity":1}}`)
+	if sLoc != http.StatusConflict || !strings.Contains(string(bLoc), `"InvalidResourceLocation"`) {
+		t.Errorf("location change: status=%d body=%s, want 409 InvalidResourceLocation", sLoc, bLoc)
+	}
+
+	// Valid update with matching quoted If-Match succeeds and rotates etag.
+	sUpd, bUpd := doHeaders(t, srv, http.MethodPut, hubBase+"hub1"+apiVer,
+		`{"location":"eastus","tags":{"c":"d"},"sku":{"name":"S1","capacity":1}}`,
+		map[string]string{"If-Match": `"` + created.Etag + `"`})
+	if sUpd != http.StatusOK {
+		t.Fatalf("matching If-Match update: status=%d body=%s, want 200", sUpd, bUpd)
+	}
+
+	var updated struct {
+		Etag string            `json:"etag"`
+		Tags map[string]string `json:"tags"`
+	}
+	if err := json.Unmarshal(bUpd, &updated); err != nil {
+		t.Fatalf("unmarshal updated: %v", err)
+	}
+
+	if updated.Etag == "" || updated.Etag == created.Etag {
+		t.Errorf("etag did not rotate: before=%q after=%q", created.Etag, updated.Etag)
+	}
+
+	if updated.Tags["c"] != "d" {
+		t.Errorf("tags not updated: %v", updated.Tags)
+	}
+
+	// Reusing the previous etag must now return 412.
+	sReuse, _ := doHeaders(t, srv, http.MethodPut, hubBase+"hub1"+apiVer,
+		`{"location":"eastus","sku":{"name":"S1","capacity":1}}`,
+		map[string]string{"If-Match": `"` + created.Etag + `"`})
+	if sReuse != http.StatusPreconditionFailed {
+		t.Errorf("reused old etag: status=%d, want 412", sReuse)
+	}
+
+	// Update without If-Match succeeds and rotates etag again.
+	sNoHdr, bNoHdr := do(t, srv, http.MethodPut, hubBase+"hub1"+apiVer,
+		`{"location":"East US","tags":{"c":"e"},"sku":{"name":"S1","capacity":1}}`)
+	if sNoHdr != http.StatusOK {
+		t.Fatalf("update without If-Match (East US): status=%d body=%s, want 200", sNoHdr, bNoHdr)
+	}
+
+	var updated2 struct {
+		Etag string `json:"etag"`
+	}
+	if err := json.Unmarshal(bNoHdr, &updated2); err != nil {
+		t.Fatalf("unmarshal updated2: %v", err)
+	}
+
+	if updated2.Etag == "" || updated2.Etag == updated.Etag || updated2.Etag == created.Etag {
+		t.Errorf("etag did not rotate without If-Match: %q -> %q -> %q", created.Etag, updated.Etag, updated2.Etag)
+	}
+
+	// PATCH honors stale If-Match (412) and wildcard If-Match (200 + rotated etag).
+	sPatchStale, _ := doHeaders(t, srv, http.MethodPatch, hubBase+"hub1"+apiVer,
+		`{"tags":{"p":"1"}}`,
+		map[string]string{"If-Match": `"` + updated.Etag + `"`})
+	if sPatchStale != http.StatusPreconditionFailed {
+		t.Errorf("PATCH stale If-Match: status=%d, want 412", sPatchStale)
+	}
+
+	sPatchWild, bPatchWild := doHeaders(t, srv, http.MethodPatch, hubBase+"hub1"+apiVer,
+		`{"tags":{"p":"2"}}`,
+		map[string]string{"If-Match": "*"})
+	if sPatchWild != http.StatusOK {
+		t.Fatalf("PATCH If-Match *: status=%d body=%s, want 200", sPatchWild, bPatchWild)
+	}
+
+	var patched struct {
+		Etag string `json:"etag"`
+	}
+	if err := json.Unmarshal(bPatchWild, &patched); err != nil {
+		t.Fatalf("unmarshal patched: %v", err)
+	}
+
+	if patched.Etag == "" || patched.Etag == updated2.Etag {
+		t.Errorf("PATCH did not rotate etag: %q -> %q", updated2.Etag, patched.Etag)
+	}
+
+	// Conditional PUT on a missing hub returns 412.
+	sMissing, _ := doHeaders(t, srv, http.MethodPut, hubBase+"ghost"+apiVer,
+		`{"location":"eastus","sku":{"name":"S1","capacity":1}}`,
+		map[string]string{"If-Match": "*"})
+	if sMissing != http.StatusPreconditionFailed {
+		t.Errorf("PUT missing hub with If-Match *: status=%d, want 412", sMissing)
 	}
 }

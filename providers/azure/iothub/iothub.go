@@ -30,6 +30,7 @@ package iothub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"regexp"
 	"sort"
@@ -106,9 +107,11 @@ func hubKey(sub, rg, name string) string {
 }
 
 // CreateOrUpdateHub creates a new hub or updates an existing one. The computed
-// fields (hostName, provisioningState, state, etag, keys, event-hub endpoint) are
-// minted once at create and preserved across updates. Location is immutable in
-// real Azure and is preserved on update. A hub name is globally unique in real
+// fields (hostName, provisioningState, state, keys, event-hub endpoint) are
+// minted once at create and preserved across updates. The etag rotates on every
+// update, and a non-empty If-Match must match the stored etag (or "*" for an
+// existing hub). Location is immutable in real Azure: another location than the
+// stored one returns ErrLocationMismatch. A hub name is globally unique in real
 // Azure, so a create under a different group with a name already in use elsewhere
 // is rejected with a conflict. It returns the stored hub and whether it was newly
 // created.
@@ -127,16 +130,27 @@ func (m *Mock) CreateOrUpdateHub(
 	existing, existed := m.hubs.Get(k)
 	created := !existed
 
-	if created {
+	var h driver.Hub
+	if existed {
+		if err := checkIfMatch(true, existing.Etag, in.IfMatch, name); err != nil {
+			return driver.Hub{}, false, err
+		}
+
+		if normalizeLocation(location) != normalizeLocation(existing.Location) {
+			return driver.Hub{}, false, locationMismatch(rg, name, existing.Location, location)
+		}
+
+		h = cloneHub(existing)
+		h.Etag = nextETag(k, existing.Etag)
+	} else {
+		if err := checkIfMatch(false, "", in.IfMatch, name); err != nil {
+			return driver.Hub{}, false, err
+		}
+
 		if err := m.checkGlobalName(sub, rg, name); err != nil {
 			return driver.Hub{}, false, err
 		}
-	}
 
-	var h driver.Hub
-	if existed {
-		h = *existing
-	} else {
 		h = m.newHub(sub, rg, name, location)
 	}
 
@@ -148,6 +162,74 @@ func (m *Mock) CreateOrUpdateHub(
 	}
 
 	return cloneHub(&h), created, nil
+}
+
+// nextETag derives a new deterministic etag from the hub key and its previous
+// etag so every write yields a fresh value for optimistic concurrency while
+// staying deterministic across snapshot/restore.
+func nextETag(k, prev string) string {
+	return idgen.SyntheticGUID("iothub/etag/" + k + "/" + prev)
+}
+
+// checkIfMatch enforces a conditional write when If-Match is supplied.
+// A wildcard "*" matches any existing hub; otherwise one of the comma-separated
+// strong ETag tokens (with optional surrounding quotes) must match the stored
+// etag. Any If-Match on a missing hub fails with Aborted (HTTP 412).
+func checkIfMatch(existed bool, currentEtag, ifMatch, name string) error {
+	trimmed := strings.TrimSpace(ifMatch)
+	if trimmed == "" {
+		return nil
+	}
+
+	if !existed {
+		return cerrors.Newf(cerrors.Aborted,
+			"the If-Match etag %s does not match iot hub %q because it does not exist", ifMatch, name)
+	}
+
+	if trimmed == "*" || etagMatches(currentEtag, trimmed) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.Aborted,
+		"the If-Match etag %s does not match the current state of iot hub %q", ifMatch, name)
+}
+
+// etagMatches reports whether any comma-separated strong ETag token in header
+// matches stored. Quotes around the etag value are ignored; weak validators
+// (W/...) do not match.
+func etagMatches(stored, header string) bool {
+	want := strings.Trim(strings.TrimSpace(stored), `"`)
+	for tok := range strings.SplitSeq(header, ",") {
+		cand := strings.TrimSpace(tok)
+		if cand == "*" {
+			return true
+		}
+
+		if strings.HasPrefix(cand, "W/") {
+			continue
+		}
+
+		if strings.Trim(cand, `"`) == want {
+			return true
+		}
+	}
+
+	return false
+}
+
+// normalizeLocation folds Azure location spellings so "East US" and "eastus"
+// compare equal.
+func normalizeLocation(loc string) string {
+	return strings.ToLower(strings.ReplaceAll(loc, " ", ""))
+}
+
+// locationMismatch builds the error for a PUT that names another location than
+// the one the hub was created in, worded as ARM's InvalidResourceLocation.
+func locationMismatch(rg, name, current, requested string) error {
+	return errors.Join(driver.ErrLocationMismatch, cerrors.Newf(cerrors.AlreadyExists,
+		"The resource '%s' already exists in location '%s' in resource group '%s'. "+
+			"A resource with the same name cannot be created in location '%s'. Please select a new resource name.",
+		name, current, rg, requested))
 }
 
 // checkGlobalName rejects a create whose hub name is already taken by a hub in a
