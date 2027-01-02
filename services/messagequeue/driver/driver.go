@@ -398,6 +398,9 @@ type AzureQueueStorage interface {
 	UpdateMessage(
 		ctx context.Context, queueURL, messageID, popReceipt string, visibilityTimeout int, body *string,
 	) (AzureUpdateMessageResult, error)
+	// DeleteStorageMessage deletes the message with this id and pop receipt.
+	// It returns NotFound if no message has the two together.
+	DeleteStorageMessage(ctx context.Context, queueURL, messageID, popReceipt string) error
 	// GetQueueMetadata reports the approximate message count and user metadata.
 	GetQueueMetadata(ctx context.Context, queueURL string) (AzureQueueMetadata, error)
 	// SetQueueMetadata replaces the queue's user metadata.

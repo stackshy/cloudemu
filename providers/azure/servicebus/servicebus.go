@@ -1107,7 +1107,7 @@ func (m *Mock) DeleteMessage(ctx context.Context, queueURL, receiptHandle string
 		return err
 	}
 
-	m.emitMetric(ctx, qd.info.Name, map[string]float64{"CompletedMessages": 1})
+	m.emitMetric(ctx, qd.info.Name, map[string]float64{metricCompletedMessages: 1})
 
 	return nil
 }

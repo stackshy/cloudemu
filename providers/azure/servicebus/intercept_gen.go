@@ -271,6 +271,23 @@ func (a *API) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef, 
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteRule(ctx, sub, name) })
 }
 
+func (a *API) DeleteStorageMessage(ctx context.Context, queueURL string, messageID string, popReceipt string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteStorageMessage(ctx, queueURL, messageID, popReceipt)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteStorageMessage", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"queueURL": queueURL, "messageID": messageID, "popReceipt": popReceipt}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteStorageMessage(ctx, queueURL, messageID, popReceipt)
+		})
+}
+
 func (a *API) DeleteSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

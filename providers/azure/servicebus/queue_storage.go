@@ -170,6 +170,42 @@ func (m *Mock) UpdateMessage(
 	return result, err
 }
 
+// DeleteStorageMessage deletes the message that has both messageID and
+// popReceipt (Azure Delete Message). A receipt of another message deletes
+// nothing.
+func (m *Mock) DeleteStorageMessage(ctx context.Context, queueURL, messageID, popReceipt string) error {
+	if err := m.CheckPopReceipt(popReceipt); err != nil {
+		return err
+	}
+
+	qd, ok := m.queues.Get(queueURL)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
+	}
+
+	if err := qd.rt.Mutate(func(r *queueRuntime) error {
+		i := slices.IndexFunc(r.messages, func(msg *sbMessage) bool {
+			return msg.ID == messageID && msg.ReceiptHandle == popReceipt
+		})
+		if i < 0 {
+			return cerrors.Newf(
+				cerrors.NotFound, "message %q with the specified pop receipt was not found", messageID,
+			)
+		}
+
+		r.ownMessages()
+		r.messages = slices.Delete(r.messages, i, i+1)
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	m.emitMetric(ctx, qd.info.Name, map[string]float64{metricCompletedMessages: 1})
+
+	return nil
+}
+
 // GetQueueMetadata reports the approximate visible-message count and the queue's
 // user metadata (Azure Get Queue Metadata).
 func (m *Mock) GetQueueMetadata(_ context.Context, queueURL string) (driver.AzureQueueMetadata, error) {
@@ -210,6 +246,9 @@ const (
 	neverExpires         = -1
 
 	reasonOutOfRangeParameter = "OutOfRangeQueryParameterValue"
+
+	// metricCompletedMessages counts the messages a delete removed.
+	metricCompletedMessages = "CompletedMessages"
 )
 
 // StorageQueueURL returns the URL of the queue stored under name.
