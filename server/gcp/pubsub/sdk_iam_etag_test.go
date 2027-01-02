@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -285,5 +287,64 @@ func TestSDKPubSubTopicIAMPolicyConcurrentSetIsAtomic(t *testing.T) {
 
 	if len(final.Bindings) != 1 {
 		t.Fatalf("expected exactly the single winning binding to persist, got %v", final.Bindings)
+	}
+}
+
+// TestSDKPubSubSchemaIAM guards the schema IAM methods: an unset policy is
+// empty, a set one is returned with its etag checked and survives an export,
+// and a missing schema is NOT_FOUND.
+func TestSDKPubSubSchemaIAM(t *testing.T) {
+	src := cloudemu.NewGCP(config.WithGCPProjects(projA, projB))
+	svc := sdkServiceFor(t, src)
+	schemas := svc.Projects.Schemas
+
+	const res = "projects/" + projA + "/schemas/guarded"
+
+	if _, err := schemas.Create("projects/"+projA,
+		&pubsubv1.Schema{Type: "AVRO", Definition: `{"type":"string"}`}).SchemaId("guarded").Do(); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	unset, err := schemas.GetIamPolicy(res).Do()
+	if err != nil || len(unset.Bindings) != 0 || unset.Etag == "" {
+		t.Fatalf("unset policy = %+v, %v; want no bindings and an etag", unset, err)
+	}
+
+	policy := &pubsubv1.Policy{
+		Etag:     unset.Etag,
+		Bindings: []*pubsubv1.Binding{{Role: "roles/pubsub.viewer", Members: []string{"user:a@b.com"}}},
+	}
+
+	set, err := schemas.SetIamPolicy(res, &pubsubv1.SetIamPolicyRequest{Policy: policy}).Do()
+	if err != nil || set.Etag == unset.Etag {
+		t.Fatalf("set policy = %+v, %v; want a new etag", set, err)
+	}
+
+	_, err = schemas.SetIamPolicy(res, &pubsubv1.SetIamPolicyRequest{Policy: policy}).Do()
+	requireStatus(t, err, http.StatusConflict, "set with a stale etag")
+
+	perms, err := schemas.TestIamPermissions(res,
+		&pubsubv1.TestIamPermissionsRequest{Permissions: []string{"pubsub.schemas.get"}}).Do()
+	if err != nil || len(perms.Permissions) != 1 {
+		t.Fatalf("test permissions = %+v, %v; want the requested one", perms, err)
+	}
+
+	_, err = schemas.GetIamPolicy("projects/" + projA + "/schemas/missing").Do()
+	requireStatus(t, err, http.StatusNotFound, "policy of a missing schema")
+
+	state, err := snapshottest.Take(context.Background(), src.PubSub, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	dst := cloudemu.NewGCP(config.WithGCPProjects(projA, projB))
+	restored := sdkServiceFor(t, dst)
+	if err := dst.PubSub.Restore(context.Background(), state); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	got, err := restored.Projects.Schemas.GetIamPolicy(res).Do()
+	if err != nil || got.Etag != set.Etag || len(got.Bindings) != 1 || got.Bindings[0].Role != "roles/pubsub.viewer" {
+		t.Fatalf("restored policy = %+v, %v; want %+v", got, err, set)
 	}
 }

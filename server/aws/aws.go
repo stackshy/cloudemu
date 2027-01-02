@@ -679,6 +679,13 @@ func handlers(d Drivers) []server.Handler {
 		}
 	}
 
+	// The OpenSearch data plane routes on the host of a domain endpoint
+	// (search-<name>-<id>.<region>.es.amazonaws.com) and on /_opensearch/ paths, a
+	// root no S3 bucket name can have.
+	if d.OpenSearch != nil {
+		hs = append(hs, opensearchsrv.NewDataPlane(d.OpenSearch))
+	}
+
 	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and /tags
 	// roots with the bedrock-agent control plane (and /tags with EKS) but matches
 	// only its own path shapes and methods.

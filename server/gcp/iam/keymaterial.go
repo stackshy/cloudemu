@@ -12,6 +12,8 @@ import (
 )
 
 const (
+	rsa1024Bits = 1024
+
 	keyTypeUserManaged   = "USER_MANAGED"
 	keyTypeSystemManaged = "SYSTEM_MANAGED"
 )
@@ -124,9 +126,18 @@ func keyTypeOf(secret string) string {
 	return keyTypeUserManaged
 }
 
-// keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
-// without the header are KEY_ALG_RSA_2048.
+// keyAlgorithmOf returns the keyAlgorithm matching a stored key's actual RSA
+// modulus size. For a record that is not a PEM key it falls back to the recorded
+// algorithm header, then KEY_ALG_RSA_2048.
 func keyAlgorithmOf(secret string) string {
+	if priv := privateKeyFromPEM(secret); priv != nil {
+		if priv.N.BitLen() == rsa1024Bits {
+			return iamdriver.GCPKeyAlgRSA1024
+		}
+
+		return iamdriver.GCPKeyAlgRSA2048
+	}
+
 	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[iamdriver.GCPKeyAlgorithmHeader] != "" {
 		return block.Headers[iamdriver.GCPKeyAlgorithmHeader]
 	}

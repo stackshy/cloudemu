@@ -11,6 +11,7 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -45,7 +46,8 @@ const (
 type Workflows interface {
 	// CreateOrUpdate creates a new workflow or replaces an existing one.
 	// Computed fields (accessEndpoint, provisioningState, createdTime) are minted
-	// at create and preserved on update; location is immutable and kept on update.
+	// at create and preserved on update. Location is immutable: another location
+	// than the stored one is ErrLocationMismatch.
 	// It returns the stored workflow and whether it was newly created.
 	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (Workflow, bool, error)
 	// Update merge-patches an existing workflow in one atomic step.
@@ -158,6 +160,10 @@ type Patch struct {
 	IntegrationServiceEnvironment json.RawMessage
 	Sku                           json.RawMessage
 }
+
+// ErrLocationMismatch marks a write that names another location than the one the
+// workflow was created in.
+var ErrLocationMismatch = errors.New("workflow exists in another location")
 
 // ErrInvalidDefinition is returned (unwrapped, an InvalidArgument) when a
 // workflow definition is not a JSON object, so a wire layer can answer it with

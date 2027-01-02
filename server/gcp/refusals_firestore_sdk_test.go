@@ -171,8 +171,8 @@ func badDocuments() []refusal {
 		{"firestore commit to a missing database", firestoreCall(func(s *firestore.Service) (any, error) {
 			return s.Projects.Databases.Documents.Commit("projects/demo/databases/none", &firestore.CommitRequest{}).Do()
 		})},
-		{"firestore database type", create(&firestore.GoogleFirestoreAdminV1Database{Type: "BAD"})},
-		{"firestore database concurrency", create(&firestore.GoogleFirestoreAdminV1Database{ConcurrencyMode: "BAD"})},
+		{"firestore database type", create(&firestore.GoogleFirestoreAdminV1Database{LocationId: "nam5", Type: "BAD"})},
+		{"firestore database concurrency", create(&firestore.GoogleFirestoreAdminV1Database{LocationId: "nam5", ConcurrencyMode: "BAD"})},
 		{"firestore patched database protection", firestoreCall(func(s *firestore.Service) (any, error) {
 			return s.Projects.Databases.Patch("projects/demo/databases/none",
 				&firestore.GoogleFirestoreAdminV1Database{DeleteProtectionState: "BAD"}).Do()

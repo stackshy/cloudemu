@@ -2,12 +2,14 @@ package opensearch
 
 import (
 	"flag"
+	"io"
 	"net/http"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -72,6 +74,43 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "LimitExceededException", servetest.ErrorGoldenMessage))
+	})
+	codes("writeDataErr", writeDataErr)
+	codes("writeDataErr SearchFailure", func(w http.ResponseWriter, r *http.Request, err error) {
+		writeDataErr(w, r, cerrors.NewReason(cerrors.GetCode(err), "golden_exception", servetest.ErrorGoldenMessage).WithDetails(driver.SearchFailure{}))
+	})
+
+	for _, e := range []*cerrors.Error{
+		cerrors.NewReason(cerrors.NotFound, driver.ExResourceNotFound, servetest.ErrorGoldenMessage),
+		cerrors.NewReason(cerrors.FailedPrecondition, driver.ExDependencyFailure, servetest.ErrorGoldenMessage),
+	} {
+		reason("writeDataErr "+e.Reason, func(w http.ResponseWriter, r *http.Request) { writeDataErr(w, r, e) })
+	}
+
+	for _, f := range []struct {
+		name string
+		err  *cerrors.Error
+	}{
+		{"index exists", driver.NewSearchError(cerrors.AlreadyExists, driver.TypeIndexExists, servetest.ErrorGoldenMessage,
+			driver.SearchFailure{Meta: map[string]any{"index": "i"}})},
+		{"cause", driver.NewSearchError(cerrors.InvalidArgument, "mapper_parsing_exception", servetest.ErrorGoldenMessage,
+			driver.SearchFailure{Cause: &driver.SearchFailureCause{Type: "json_parse_exception", Reason: "why"}})},
+		{"shard", driver.NewSearchError(cerrors.Internal, "too_many_clauses", servetest.ErrorGoldenMessage,
+			driver.SearchFailure{Shard: true, ShardIndex: "i"})},
+	} {
+		reason("writeDataErr SearchFailure "+f.name, func(w http.ResponseWriter, r *http.Request) { writeDataErr(w, r, f.err) })
+	}
+
+	reason("writeErr DependencyFailureException", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, driver.ExDependencyFailure, servetest.ErrorGoldenMessage))
+	})
+	pair("wrongMethod", func(w http.ResponseWriter, r *http.Request) {
+		writeDataErr(w, r, wrongMethod(r, []string{"GET", "PUT"}))
+	})
+	pair("unsupportedMedia", func(w http.ResponseWriter, r *http.Request) { writeDataErr(w, r, unsupportedMedia(r)) })
+	pair("unreadableBody", func(w http.ResponseWriter, r *http.Request) { writeDataErr(w, r, unreadableBody(io.ErrUnexpectedEOF)) })
+	pair("unreadableBody too large", func(w http.ResponseWriter, r *http.Request) {
+		writeDataErr(w, r, unreadableBody(&http.MaxBytesError{Limit: 1}))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })

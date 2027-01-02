@@ -3,7 +3,9 @@
 package gcsobject
 
 import (
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -64,7 +66,7 @@ type CustomerEncryption struct {
 // New renders info. baseURL (scheme://host) starts the object's links.
 func New(info *driver.ObjectInfo, bucket, baseURL string) Resource {
 	generation := strconv.FormatInt(max(info.Generation, 1), 10)
-	link := baseURL + "/storage/v1/b/" + bucket + "/o/" + info.Key
+	path := "/storage/v1/b/" + bucket + "/o/" + strings.ReplaceAll(url.QueryEscape(info.Key), "+", "%20")
 
 	res := Resource{
 		Kind:               "storage#object",
@@ -92,8 +94,8 @@ func New(info *driver.ObjectInfo, bucket, baseURL string) Resource {
 		TemporaryHold:           info.TemporaryHold,
 		EventBasedHold:          info.EventBasedHold,
 		RetentionExpirationTime: info.RetentionExpiration,
-		SelfLink:                link,
-		MediaLink:               link + "?alt=media",
+		SelfLink:                baseURL + path,
+		MediaLink:               baseURL + "/download" + path + "?generation=" + generation + "&alt=media",
 		ComponentCount:          info.ComponentCount,
 		SoftDeleteTime:          info.SoftDeleteTime,
 		HardDeleteTime:          info.HardDeleteTime,

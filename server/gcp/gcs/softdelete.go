@@ -29,7 +29,13 @@ func (h *Handler) listSoftDeleted(w http.ResponseWriter, r *http.Request, bucket
 	out := objectsListResponse{Kind: kindObjects, Prefixes: result.CommonPrefixes, NextPageToken: result.NextPageToken}
 
 	for i := range result.Objects {
-		out.Items = append(out.Items, toObjectResource(&result.Objects[i], bucket, r))
+		item := toObjectResource(&result.Objects[i], bucket, r)
+		if err := h.addListedACL(r, &result.Objects[i], &item); err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		out.Items = append(out.Items, item)
 	}
 
 	writeResource(w, r, out)
@@ -42,7 +48,12 @@ func (h *Handler) softDeletedGeneration(w http.ResponseWriter, r *http.Request) 
 		return 0, false
 	}
 
-	gen := parseGeneration(r.URL.Query())
+	gen, err := objectGeneration(r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return 0, false
+	}
+
 	if gen == nil {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required parameter: generation"))
 		return 0, false
@@ -69,7 +80,9 @@ func (h *Handler) getSoftDeleted(w http.ResponseWriter, r *http.Request, bucket,
 		return
 	}
 
-	writeResource(w, r, toObjectResource(info, bucket, r))
+	resource := toObjectResource(info, bucket, r)
+	h.withObjectACL(r, &resource)
+	writeResource(w, r, resource)
 }
 
 // restoreObject serves POST /b/{bucket}/o/{obj}/restore.
@@ -79,7 +92,13 @@ func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
-	info, err := h.softDelete.RestoreObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(r.URL.Query()))
+	pre, err := objectPrecondition(r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	info, err := h.softDelete.RestoreObjectGCS(r.Context(), bucket, key, gen, pre)
 	if err != nil {
 		writeErr(w, err)
 		return

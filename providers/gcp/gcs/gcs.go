@@ -469,6 +469,10 @@ func (m *Mock) putObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
+	if err := validateNewObject(key, attrs); err != nil {
+		return nil, err
+	}
+
 	return m.storeObject(ctx, bucket, key, data, contentType, metadata, attrs, pre, 0)
 }
 
@@ -691,7 +695,7 @@ func appendGeneration(chains *memstore.Store[[]*gcsObject], key string, obj *gcs
 // class when supplied, else the bucket's default class, else STANDARD.
 func defaultObjectStorageClass(bkt *bucketMeta, explicit string) string {
 	if explicit != "" {
-		return explicit
+		return strings.ToUpper(explicit)
 	}
 
 	if class := bkt.settings.Load().storageClass; class != "" {
@@ -768,9 +772,10 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 }
 
 // deleteObject is the shared delete path. Preconditions are evaluated against
-// the live object. A generation-addressed delete is always permanent; a live
-// delete on a versioning-enabled bucket archives the current generation as
-// noncurrent instead of removing it.
+// the generation being deleted (the live object when none is given). A
+// generation-addressed delete is always permanent; a live delete on a
+// versioning-enabled bucket archives the current generation as noncurrent
+// instead of removing it.
 func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation *int64, pre driver.GCSPrecondition) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -798,7 +803,8 @@ func (m *Mock) removeObject(
 	defer release()
 
 	current, exists := bkt.objects.Get(key)
-	if err := checkPrecondition(pre, current, exists); err != nil {
+
+	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
 		return objectChange{}, err
 	}
 
@@ -839,6 +845,34 @@ func (m *Mock) removeObject(
 	m.deleteLive(ctx, bkt, current)
 
 	return m.change(bkt, eventDelete, current, nil), nil
+}
+
+// checkDeletePrecondition evaluates a delete's preconditions against the
+// generation it targets. A zero ifGenerationMatch or ifGenerationNotMatch asks
+// whether a live version exists, so it always looks at the live object.
+func checkDeletePrecondition(bkt *bucketMeta, key string, generation *int64, pre driver.GCSPrecondition) error {
+	live, liveExists := bkt.objects.Get(key)
+	if generation == nil {
+		return checkPrecondition(pre, live, liveExists)
+	}
+
+	var livePre driver.GCSPrecondition
+
+	if want := pre.IfGenerationMatch; want != nil && *want == 0 {
+		livePre.IfGenerationMatch, pre.IfGenerationMatch = want, nil
+	}
+
+	if want := pre.IfGenerationNotMatch; want != nil && *want == 0 {
+		livePre.IfGenerationNotMatch, pre.IfGenerationNotMatch = want, nil
+	}
+
+	if err := checkPrecondition(livePre, live, liveExists); err != nil {
+		return err
+	}
+
+	target, exists := findGeneration(bkt, key, generation)
+
+	return checkPrecondition(pre, target, exists)
 }
 
 // DeleteObjectGCS deletes an object honoring pre and optional generation
@@ -926,6 +960,13 @@ func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation 
 	return &driver.Object{Info: info, Data: dataCopy}, nil
 }
 
+// HeadMediaGCS keeps direct media HEAD distinct from JSON metadata reads.
+//
+//cloudemu:name HeadObject
+func (m *Mock) HeadMediaGCS(ctx context.Context, bucket, key string, generation *int64) (*driver.ObjectInfo, error) {
+	return m.HeadObjectGCS(ctx, bucket, key, generation)
+}
+
 // HeadObjectGCS returns an object's info, selecting a specific generation when
 // generation is non-nil (else the live object).
 func (m *Mock) HeadObjectGCS(_ context.Context, bucket, key string, generation *int64) (*driver.ObjectInfo, error) {
@@ -985,6 +1026,10 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
+	if err := validateObjectName(dstKey); err != nil {
+		return err
+	}
+
 	// Both objects are held: the source's bytes must not change between reading
 	// its metadata and the storage engine copying them.
 	release := m.objectOps.HoldKeys(ctx, objectOp(dstBucket, dstKey), objectOp(src.Bucket, src.Key))
@@ -1096,6 +1141,10 @@ func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRe
 func (m *Mock) CreateMultipartUpload(
 	_ context.Context, bucket, key, contentType string,
 ) (*driver.MultipartUpload, error) {
+	if err := validateObjectName(key); err != nil {
+		return nil, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1117,17 +1166,29 @@ func (m *Mock) CreateMultipartUpload(
 	}, nil
 }
 
+// uploadFor returns the in-progress upload uploadID of key. An upload ID is
+// bound to the object name it was created for, so it cannot be used to write an
+// object under another name, or one whose name was never checked.
+func uploadFor(bkt *bucketMeta, key, uploadID string) (*gcsMultipartUpload, error) {
+	mp, ok := bkt.multiparts.Get(uploadID)
+	if !ok || mp.key != key {
+		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	}
+
+	return mp, nil
+}
+
 func (m *Mock) UploadPart(
-	_ context.Context, bucket, _, uploadID string, partNumber int, data []byte,
+	_ context.Context, bucket, key, uploadID string, partNumber int, data []byte,
 ) (*driver.UploadPart, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return nil, err
 	}
 
 	dataCopy := make([]byte, len(data))
@@ -1144,15 +1205,15 @@ func (m *Mock) UploadPart(
 
 // ListParts returns the parts buffered so far for an in-progress upload,
 // ordered by part number.
-func (m *Mock) ListParts(_ context.Context, bucket, _, uploadID string) ([]driver.UploadPart, error) {
+func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]driver.UploadPart, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return nil, err
 	}
 
 	parts := mp.parts.All()
@@ -1185,9 +1246,9 @@ func (m *Mock) CompleteMultipartUpload(
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	mp, err := uploadFor(bkt, key, uploadID)
+	if err != nil {
+		return err
 	}
 
 	data, err := assembleParts(mp, parts)
@@ -1282,10 +1343,14 @@ func assembleParts(mp *gcsMultipartUpload, parts []driver.UploadPart) ([]byte, e
 	return data, nil
 }
 
-func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, _, uploadID string) error {
+func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, key, uploadID string) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	if _, err := uploadFor(bkt, key, uploadID); err != nil {
+		return err
 	}
 
 	if !bkt.multiparts.Delete(uploadID) {
@@ -1483,9 +1548,13 @@ func (m *Mock) DeleteObjectTagging(ctx context.Context, bucket, key string) erro
 	return m.setObjectTags(ctx, bucket, key, nil)
 }
 
-// PutBucketTagging sets labels on a bucket.
+// PutBucketTagging replaces the labels on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
 	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if err := validateLabels(tags); err != nil {
+			return err
+		}
+
 		s.tags = make(map[string]string, len(tags))
 		maps.Copy(s.tags, tags)
 
@@ -1642,10 +1711,17 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 			// Real GCS normalizes and returns bucket locations in upper case
 			// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
 			s.location = strings.ToUpper(location)
+			if err := validateLocation(s.location); err != nil {
+				return err
+			}
 		}
 
 		if storageClass != "" {
-			s.storageClass = storageClass
+			if err := validateStorageClass(storageClass); err != nil {
+				return err
+			}
+
+			s.storageClass = strings.ToUpper(storageClass)
 		}
 
 		return nil
@@ -1691,17 +1767,27 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 	var out []byte
 
 	err := m.editSettings(bucket, func(s *bucketSettings) error {
+		prepared, err := prepareBucketIAMPolicy(policyJSON)
+		if err != nil {
+			return err
+		}
+
 		currentEtag := bucketIAMPolicyEtag(s.iamPolicy)
 		if expectedEtag != "" && expectedEtag != currentEtag {
 			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
 				"conditionNotMet: bucket IAM policy etag mismatch")
 		}
 
-		if err := publicPolicyBlocked(s, policyJSON); err != nil {
-			return err
+		if !s.ublaEnabled && hasIAMConditions(policyJSON) {
+			return cerrors.New(cerrors.InvalidArgument,
+				"Uniform bucket-level access must be enabled to add IAM Conditions to a bucket.")
 		}
 
-		stamped, err := withIAMEtag(policyJSON, riamdriver.NextEtag(currentEtag))
+		if blockErr := publicPolicyBlocked(s, policyJSON); blockErr != nil {
+			return blockErr
+		}
+
+		stamped, err := stampIAMPolicy(prepared, bucket, riamdriver.NextEtag(currentEtag))
 		if err != nil {
 			return cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
 		}
@@ -1733,6 +1819,56 @@ func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error)
 	}
 
 	return append([]byte(nil), policy...), nil
+}
+
+// BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document when the
+// requested policy version can express it.
+//
+//cloudemu:name BucketIAMPolicy
+func (m *Mock) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, requested *int64) ([]byte, error) {
+	raw, err := m.BucketIAMPolicy(ctx, bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	version := int64(defaultPolicyVersion)
+	if requested != nil {
+		version = *requested
+	}
+
+	if version < conditionalPolicyVersion && hasIAMConditions(raw) {
+		return nil, &driver.GCSInvalidParameterError{
+			Name: driver.GCSRequestedPolicyVersionParam,
+			Message: fmt.Sprintf("%s is %d, but the policy of bucket %s has IAM Conditions, which need version %d or greater.",
+				driver.GCSRequestedPolicyVersionParam, version, bucket, conditionalPolicyVersion),
+		}
+	}
+
+	return raw, nil
+}
+
+// prepareBucketIAMPolicy checks a new IAM policy document and fills in its
+// version, keeping every other field.
+func prepareBucketIAMPolicy(policyJSON []byte) ([]byte, error) {
+	version, err := validateIAMPolicy(policyJSON)
+	if err != nil {
+		return nil, err
+	}
+
+	var doc map[string]any
+
+	err = json.Unmarshal(policyJSON, &doc)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	if doc == nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, "invalid IAM policy document: expected an object")
+	}
+
+	doc["version"] = version
+
+	return json.Marshal(doc)
 }
 
 // CreateNotificationConfig registers a Pub/Sub notification config on the

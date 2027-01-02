@@ -81,46 +81,6 @@ func (m *Mock) UpdateScheduledAction(_ context.Context, domainName, actionID, ac
 	}, nil
 }
 
-// indexAck returns a synthesized index acknowledgement for a domain index op.
-func (m *Mock) indexAck(domainName, indexName string) (map[string]json.RawMessage, error) {
-	if _, err := m.getDomain(domainName); err != nil {
-		return nil, err
-	}
-
-	if indexName == "" {
-		return nil, validation("IndexName is required")
-	}
-
-	return map[string]json.RawMessage{
-		"acknowledged": json.RawMessage("true"),
-		"index":        rawString(indexName),
-	}, nil
-}
-
-// CreateIndex creates an index on a domain (synthesized acknowledgement).
-func (m *Mock) CreateIndex(_ context.Context, domainName, indexName string,
-	_ map[string]json.RawMessage,
-) (map[string]json.RawMessage, error) {
-	return m.indexAck(domainName, indexName)
-}
-
-// DeleteIndex deletes an index on a domain (synthesized acknowledgement).
-func (m *Mock) DeleteIndex(_ context.Context, domainName, indexName string) (map[string]json.RawMessage, error) {
-	return m.indexAck(domainName, indexName)
-}
-
-// GetIndex returns a synthesized index description.
-func (m *Mock) GetIndex(_ context.Context, domainName, indexName string) (map[string]json.RawMessage, error) {
-	return m.indexAck(domainName, indexName)
-}
-
-// UpdateIndex updates an index's settings (synthesized acknowledgement).
-func (m *Mock) UpdateIndex(_ context.Context, domainName, indexName string,
-	_ map[string]json.RawMessage,
-) (map[string]json.RawMessage, error) {
-	return m.indexAck(domainName, indexName)
-}
-
 // ListInsights returns an empty synthesized insight list.
 func (*Mock) ListInsights(_ context.Context, _ driver.Page) (insights []map[string]json.RawMessage, nextToken string, err error) {
 	return []map[string]json.RawMessage{}, "", nil

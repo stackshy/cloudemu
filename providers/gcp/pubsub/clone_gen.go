@@ -31,6 +31,10 @@ func (x *schemaState) Clone() *schemaState {
 
 	c := *x
 	c.Revisions = slices.Clone(c.Revisions)
+	c.Deleted = maps.Clone(c.Deleted)
+	if c.IAM != nil {
+		c.IAM = c.IAM.Clone()
+	}
 
 	return &c
 }

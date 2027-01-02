@@ -14,7 +14,7 @@ func TestDatabaseRegistry(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
 
-	if _, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "named"}); err != nil {
+	if _, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "named", LocationID: "nam5"}); err != nil {
 		t.Fatal(err)
 	}
 

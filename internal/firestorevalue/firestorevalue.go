@@ -73,7 +73,7 @@ func ValidateID(id string) error {
 	case !utf8.ValidString(id):
 		return cerrors.Newf(cerrors.InvalidArgument, "Resource id %q is not valid UTF-8.", id)
 	case strings.Contains(id, "/"):
-		return cerrors.Newf(cerrors.InvalidArgument, "Resource id %q must not contain '/'.", id)
+		return cerrors.Newf(cerrors.InvalidArgument, "Resource id %q is invalid because it contains a forward slash (/).", id)
 	case len(id) > MaxResourceIDBytes:
 		return cerrors.Newf(cerrors.InvalidArgument, "Resource id is longer than %d bytes.", MaxResourceIDBytes)
 	case reservedID.MatchString(id) && !datastoreID.MatchString(id):
@@ -92,4 +92,36 @@ func StampTimes(item, existing map[string]any, now time.Time) {
 	}
 
 	item[KeyUpdateTime] = now
+}
+
+// SplitFieldPath splits a field path on its unquoted '.' separators. A segment
+// wrapped in backticks may contain any character, with a backtick or backslash
+// escaped by a backslash; the quoting is stripped.
+func SplitFieldPath(path string) []string {
+	var (
+		segs    []string
+		b       strings.Builder
+		inTick  bool
+		escaped bool
+	)
+
+	for _, r := range path {
+		switch {
+		case escaped:
+			b.WriteRune(r)
+
+			escaped = false
+		case r == '\\' && inTick:
+			escaped = true
+		case r == '`':
+			inTick = !inTick
+		case r == '.' && !inTick:
+			segs = append(segs, b.String())
+			b.Reset()
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return append(segs, b.String())
 }

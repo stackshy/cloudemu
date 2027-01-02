@@ -67,7 +67,7 @@ CloudEmu keeps the state of your resources and follows the rules of the API. The
 - A function answers with its input, a database has no port, and no container starts. [Real engines](server.md#run-real-databases-functions-and-containers) change that.
 - Firewalls block nothing. You can [ask whether a connection would work](features.md#can-a-reach-b).
 - AI models give made-up answers, and training jobs train nothing.
-- BigQuery, Bigtable, Spanner and OpenSearch let you manage resources, but hold no data.
+- BigQuery, Bigtable and Spanner let you manage resources, but hold no data.
 - Most things are ready at once. Start the server with `--async-settle` to see `creating` and `pending` first.
 - Emails and text messages are accepted and never sent.
 
@@ -82,6 +82,30 @@ A cluster has a real API server, controllers and a scheduler, and no containers.
 - `--k8s-progression` lets pods start step by step, if your code cares about the way from `Pending` to `Running`.
 
 EKS, AKS, GKE, ROSA and ARO clusters all work like this.
+
+## Search in OpenSearch domains
+
+An OpenSearch Service domain stores your documents and finds them again. Create the domain `shop`, then use its address on CloudEmu:
+
+```sh
+aws opensearch create-domain --domain-name shop
+
+curl -X PUT localhost:4566/_opensearch/us-east-1/shop/books/_doc/1 \
+  -H 'Content-Type: application/json' -d '{"title":"Go in Action"}'
+curl localhost:4566/_opensearch/us-east-1/shop/books/_search \
+  -H 'Content-Type: application/json' -d '{"query":{"match":{"title":"go"}}}'
+```
+
+Requests to the `Endpoint` of the domain work too, if its host name leads to CloudEmu.
+
+- **Indexes and documents**: `_mapping`, `_settings`, `_refresh`, `_doc`, `_create`, `_source`, `_update`, `_bulk`, `_mget` and `_delete_by_query`.
+- **Search**: `_search` and `_count` with `match`, `match_phrase`, `multi_match`, `term`, `terms`, `range`, `exists`, `prefix`, `wildcard`, `ids`, `bool` and `constant_score`.
+- **Cluster**: `/`, `_cluster/health` and `_cat/indices`.
+- Anything else, such as aggregations, gets a `501` that says what is missing.
+- CloudWatch gets the `AWS/ES` metrics of the cluster every minute, and counts each request.
+- With `--enforce-auth` a request must be signed, and IAM checks `es:ESHttpGet` and its siblings.
+
+In Go, call the same operations on `cloud.OpenSearch`, such as `IndexDocument` and `SearchDocuments`.
 
 ## Oracle Cloud
 

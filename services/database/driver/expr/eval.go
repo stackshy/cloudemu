@@ -34,10 +34,13 @@ func Eval(node Node, item map[string]any) (bool, error) {
 	}
 }
 
-// evalFunctionNode handles the function-condition nodes, keeping the primary
-// Eval dispatch within the cyclomatic-complexity budget.
+// evalFunctionNode handles the Match and function-condition nodes, keeping the
+// primary Eval dispatch within the cyclomatic-complexity budget.
 func evalFunctionNode(node Node, item map[string]any) (bool, error) {
 	switch n := node.(type) {
+	case *Match:
+		v, ok := resolvePath(n.Path.Parts, item)
+		return ok && n.Test(v), nil
 	case *AttrExists:
 		_, ok := resolvePath(n.Path.Parts, item)
 		return ok, nil

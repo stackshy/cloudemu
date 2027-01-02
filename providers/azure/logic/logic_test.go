@@ -3,6 +3,7 @@ package logic_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,30 @@ func TestCreateMintsComputedFields(t *testing.T) {
 	}
 }
 
+func TestUpdateRefusesAnotherLocation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+
+	first, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{Location: "eastus"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{Location: "westus", State: driver.StateDisabled})
+	if !errors.Is(err, driver.ErrLocationMismatch) || !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("update with another location: got %v, want ErrLocationMismatch", err)
+	}
+
+	got, err := m.Get(ctx, "sub", "rg", "wf1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Location != "eastus" || got.State != first.State || got.Version() != first.Version() {
+		t.Errorf("the refused update changed the workflow: %+v", got)
+	}
+}
+
 func TestUpdatePreservesComputedFieldsAndMovesVersion(t *testing.T) {
 	ctx := context.Background()
 	m, fc := newMock()
@@ -86,7 +111,7 @@ func TestUpdatePreservesComputedFieldsAndMovesVersion(t *testing.T) {
 	fc.Advance(time.Minute)
 
 	second, created, err := m.CreateOrUpdate(ctx, "sub", "rg", "wf1", &driver.Input{
-		Location:   "westus", // immutable: ignored
+		Location:   "East US", // another spelling of the same location
 		Definition: json.RawMessage(def),
 	})
 	if err != nil || created {

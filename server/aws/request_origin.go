@@ -5,15 +5,21 @@ import (
 	"strings"
 
 	ecrsrv "github.com/stackshy/cloudemu/v2/server/aws/ecr"
+	opensearchsrv "github.com/stackshy/cloudemu/v2/server/aws/opensearch"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
-// requestRegion is the region a request addresses: its SigV4 credential scope
+// requestRegion is the region a request addresses: that of the OpenSearch
+// domain endpoint it names, else its SigV4 credential scope
 // (Authorization header, else presigned URL), else the region of an ECR
 // registry Host, else an ECR starport presigned layer bucket path, else ""
 // (the default region).
 func requestRegion(r *http.Request) string {
+	if region := opensearchsrv.EndpointRegion(r); region != "" {
+		return region
+	}
+
 	if region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization")); region != "" {
 		return region
 	}

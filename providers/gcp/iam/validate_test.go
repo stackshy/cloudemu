@@ -1,6 +1,7 @@
 package iam
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -98,4 +99,124 @@ func TestPortableRoleName(t *testing.T) {
 
 	_, err := newTestMock().CreateRole(t.Context(), driver.RoleConfig{Name: "app-role", Path: "projects/p", AssumeRolePolicyDoc: "{}"})
 	require.ErrorContains(t, err, "Invalid role_id 'app-role'")
+}
+
+// requireInvalid fails unless err is InvalidArgument with exactly message want.
+func requireInvalid(t *testing.T, err error, want string) {
+	t.Helper()
+
+	if !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != want {
+		t.Errorf("error = %v, want InvalidArgument %q", err, want)
+	}
+}
+
+func TestCheckParent(t *testing.T) {
+	m, _ := newLifecycleMock()
+
+	for _, parent := range []string{
+		"projects/demo", "projects/my-project-1", "projects/123456", "projects/" + strings.Repeat("a", maxProjectIDLen),
+		"projects/example.com:my-project", "organizations/123456",
+	} {
+		if err := m.CheckParent(context.Background(), parent); err != nil {
+			t.Errorf("CheckParent(%q) = %v, want nil", parent, err)
+		}
+	}
+
+	for _, project := range []string{
+		"", "-", "Demo", "1demo", "demo-", "demo_1", strings.Repeat("a", maxProjectIDLen+1),
+		"example.com:", "example.com:123", "organizations:123",
+	} {
+		requireInvalid(t, m.CheckParent(context.Background(), "projects/"+project), "Invalid project ID '"+project+"' in parent 'projects/"+project+
+			"': it must be at most 30 lowercase letters, digits and hyphens, start with a letter and not end with a hyphen.")
+	}
+
+	for _, parent := range []string{"", "demo", "my-project-1", "123456", "folders/123"} {
+		requireInvalid(t, m.CheckParent(context.Background(), parent),
+			"Invalid parent '"+parent+"': it must be 'projects/{project}' or 'organizations/{organization}'.")
+	}
+
+	for _, org := range []string{"", "acme", "12a"} {
+		requireInvalid(t, m.CheckParent(context.Background(), "organizations/"+org),
+			"Invalid organization ID '"+org+"' in parent 'organizations/"+org+"': it must be numeric.")
+	}
+}
+
+func TestCheckTestedPermissions(t *testing.T) {
+	m, _ := newLifecycleMock()
+
+	for _, perms := range [][]string{nil, {"iam.serviceAccounts.get", "storage.objects.get"}} {
+		if err := m.CheckTestedPermissions(context.Background(), perms); err != nil {
+			t.Errorf("CheckTestedPermissions(%v) = %v, want nil", perms, err)
+		}
+	}
+
+	for _, p := range []string{"*", "storage.*", "storage.*.get"} {
+		requireInvalid(t, m.CheckTestedPermissions(context.Background(), []string{"iam.serviceAccounts.get", p}),
+			"Permission "+p+" is not valid: permissions with wildcards are not allowed.")
+	}
+}
+
+// A role of a project cannot hold what only works above a project, also when a
+// Go program creates or changes it.
+func TestRolePermissionsFollowTheParent(t *testing.T) {
+	const read = "storage.objects.get"
+
+	m := newTestMock()
+	ctx := t.Context()
+
+	doc := func(perm string) string {
+		return `{"includedPermissions":["` + read + `","` + perm + `"]}`
+	}
+
+	_, err := m.CreateRole(ctx, driver.RoleConfig{Name: "live", Path: "demo", AssumeRolePolicyDoc: doc(read)})
+	require.NoError(t, err)
+
+	for _, perm := range []string{
+		"resourcemanager.organizations.get", "resourcemanager.folders.get", "billing.accounts.create",
+		"accesscontextmanager.policies.create", "storage.objects.nope", "",
+	} {
+		name := perm
+		if name == "" {
+			name = `""`
+		}
+
+		want := "Permission " + name + " is not valid."
+
+		_, err = m.CreateRole(ctx, driver.RoleConfig{Name: "refused", Path: "demo", AssumeRolePolicyDoc: doc(perm)})
+		requireInvalid(t, err, want)
+
+		_, err = m.PatchRole(ctx, "live", 0, doc(perm))
+		requireInvalid(t, err, want)
+
+		_, err = m.UpdateRole(ctx, "live", doc(perm))
+		requireInvalid(t, err, want)
+	}
+
+	_, err = m.CreateRole(ctx, driver.RoleConfig{
+		Name: "orgrole", Path: driver.GCPOrgScopePrefix + "123",
+		AssumeRolePolicyDoc: doc("resourcemanager.organizations.get"),
+	})
+	require.NoError(t, err)
+}
+
+// CreateRole and CreateUser refuse an invalid parent themselves.
+func TestCreateRefusesInvalidParent(t *testing.T) {
+	m := newTestMock()
+
+	for _, path := range []string{"Bad_Project", "-", "*", driver.GCPOrgScopePrefix + "acme"} {
+		_, err := m.CreateRole(t.Context(), driver.RoleConfig{Name: "reader", Path: path})
+		assert.True(t, cerrors.IsInvalidArgument(err), "role in %q: %v", path, err)
+	}
+
+	for project, domain := range map[string]string{
+		"Bad_Project": "Bad_Project", "-": "-", "example.com:Bad": "Bad.example.com",
+	} {
+		_, err := m.CreateUser(t.Context(), driver.UserConfig{Name: "builder@" + domain + ".iam.gserviceaccount.com", Path: project})
+		require.ErrorContains(t, err, "Invalid project ID", "account in %q", project)
+	}
+
+	_, err := m.CreateUser(t.Context(), driver.UserConfig{
+		Name: "builder@my-project.example.com.iam.gserviceaccount.com", Path: "example.com:my-project",
+	})
+	require.NoError(t, err)
 }

@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -16,6 +17,14 @@ const rewriteChunkUnit = 1 << 20
 func (m *Mock) RewriteObjectGCS(ctx context.Context, req *driver.GCSRewriteRequest) (*driver.GCSRewriteResult, error) {
 	if req.MaxBytesPerCall < 0 || req.MaxBytesPerCall%rewriteChunkUnit != 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "maxBytesRewrittenPerCall must be a multiple of 1048576")
+	}
+
+	if err := validateObjectName(req.DstKey); err != nil {
+		return nil, err
+	}
+
+	if err := validateStorageClass(req.StorageClass); err != nil {
+		return nil, err
 	}
 
 	srcBkt, dstBkt, src, err := m.rewriteTargets(req)
@@ -75,7 +84,7 @@ func (m *Mock) rewriteTargets(req *driver.GCSRewriteRequest) (srcBkt, dstBkt *bu
 // rewriteNeedsData reports whether the copy moves bytes (another location or
 // storage class) instead of being a metadata-only operation.
 func rewriteNeedsData(srcBkt, dstBkt *bucketMeta, src *gcsObject, class string) bool {
-	return srcBkt.settings.Load().location != dstBkt.settings.Load().location || (class != "" && class != src.StorageClass)
+	return srcBkt.settings.Load().location != dstBkt.settings.Load().location || (class != "" && !strings.EqualFold(class, src.StorageClass))
 }
 
 func (m *Mock) finishRewrite(

@@ -1,19 +1,18 @@
 package firestore
 
 import (
-	"strings"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
-// sqlNotEqual is the not-equal operator of the shared evaluator.
-const sqlNotEqual = "<>"
-
 // buildFilterNode translates a Firestore StructuredQuery where clause into an
-// expr AST, reusing the shared type-aware evaluator. A nil filter (or an empty
-// composite) yields a nil node, meaning "match every document".
+// expr AST for the shared evaluator. Its field filters compare by Firestore's
+// own rules, which cover more value types than DynamoDB's. A nil filter (or an
+// empty composite) yields a nil node, meaning "match every document".
 func buildFilterNode(f *driver.FirestoreFilter) (expr.Node, error) {
 	if f == nil {
 		return nil, nil
@@ -33,55 +32,71 @@ func buildFilterNode(f *driver.FirestoreFilter) (expr.Node, error) {
 	}
 }
 
-// firestoreCompareOps maps the relational Firestore operators onto expr
-// comparison operators.
+// Relational operators, as the API names them.
+const (
+	opEqual              = "EQUAL"
+	opLessThan           = "LESS_THAN"
+	opLessThanOrEqual    = "LESS_THAN_OR_EQUAL"
+	opGreaterThan        = "GREATER_THAN"
+	opGreaterThanOrEqual = "GREATER_THAN_OR_EQUAL"
+	opArrayContains      = "ARRAY_CONTAINS"
+)
+
+// compareOps maps the relational Firestore operators onto what they require of
+// the comparison of the field with the filter value.
 //
 //nolint:gochecknoglobals // static lookup table
-var firestoreCompareOps = map[string]string{
-	"EQUAL":                 "=",
-	"LESS_THAN":             "<",
-	"LESS_THAN_OR_EQUAL":    "<=",
-	"GREATER_THAN":          ">",
-	"GREATER_THAN_OR_EQUAL": ">=",
+var compareOps = map[string]func(c int) bool{
+	opEqual:              func(c int) bool { return c == 0 },
+	opLessThan:           func(c int) bool { return c < 0 },
+	opLessThanOrEqual:    func(c int) bool { return c <= 0 },
+	opGreaterThan:        func(c int) bool { return c > 0 },
+	opGreaterThanOrEqual: func(c int) bool { return c >= 0 },
 }
 
 func fieldFilterNode(f *driver.FirestoreFilter) (expr.Node, error) {
-	path, operand := fieldPathToOperand(f.Path), f.Value
+	path, want := fieldPathToOperand(f.Path), f.Value
 	if f.Path == fieldName {
 		path = &expr.PathOperand{Parts: []expr.PathPart{{Name: fieldNameKey}}}
-		operand = nameOperand(operand)
+		want = nameOperand(want)
 	}
-
-	val := &expr.ValueOperand{Value: operand}
 
 	if f.Op == opNotEqual {
-		return notEqualNode(path, val), nil
+		return notInNode(path, []any{want}), nil
 	}
 
-	if op, ok := firestoreCompareOps[f.Op]; ok {
-		return &expr.Comparison{Op: op, Left: path, Right: val}, nil
+	if keep, ok := compareOps[f.Op]; ok {
+		return compareNode(path, want, keep), nil
 	}
 
-	if f.Op == "ARRAY_CONTAINS" {
-		return arrayContainsNode(path, &expr.Contains{Path: path, Operand: val}), nil
+	if f.Op == opArrayContains {
+		return arrayContainsAnyNode(path, []any{want}), nil
 	}
 
-	return listFilterNode(path, f.Op, operand)
+	return listFilterNode(path, f, want)
 }
 
-// notEqualNode matches documents whose field is present, non-null, and not
-// equal to the value. Firestore excludes absent and null fields from a !=
-// filter (a bare negation would wrongly include them), mirroring notInNode.
-func notEqualNode(path *expr.PathOperand, val *expr.ValueOperand) expr.Node {
-	presentAndNotNull := &expr.Comparison{Op: sqlNotEqual, Left: path, Right: &expr.ValueOperand{Value: nil}}
-	notEqual := &expr.Comparison{Op: sqlNotEqual, Left: path, Right: val}
-
-	return &expr.And{Left: presentAndNotNull, Right: notEqual}
+// compareNode matches documents whose field has the type of want and compares
+// with it as keep requires.
+func compareNode(path *expr.PathOperand, want any, keep func(c int) bool) expr.Node {
+	return &expr.Match{Path: path, Test: func(v any) bool {
+		return firestorevalue.SameType(v, want) && keep(firestorevalue.Compare(v, want))
+	}}
 }
 
 // listFilterNode handles the array-operand operators IN, NOT_IN and
-// ARRAY_CONTAINS_ANY, whose value is a (non-empty) array.
-func listFilterNode(path *expr.PathOperand, op string, operand any) (expr.Node, error) {
+// ARRAY_CONTAINS_ANY, whose value is a (non-empty) array. It rejects any other
+// operator before looking at the value.
+func listFilterNode(path *expr.PathOperand, f *driver.FirestoreFilter, operand any) (expr.Node, error) {
+	build, ok := map[string]func(*expr.PathOperand, []any) expr.Node{
+		opIn:               inNode,
+		opNotIn:            notInNode,
+		opArrayContainsAny: arrayContainsAnyNode,
+	}[f.Op]
+	if !ok {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported filter op %q on field %q", f.Op, f.Path)
+	}
+
 	// Firestore requires a non-empty array for these operators.
 	members, _ := operand.([]any)
 	if len(members) == 0 {
@@ -89,37 +104,33 @@ func listFilterNode(path *expr.PathOperand, op string, operand any) (expr.Node, 
 			"IN / NOT_IN / ARRAY_CONTAINS_ANY require a non-empty array value")
 	}
 
-	switch op {
-	case opIn:
-		return inNode(path, members), nil
-	case opNotIn:
-		return notInNode(path, members), nil
-	case opArrayContainsAny:
-		return arrayContainsNode(path, orContains(path, members)), nil
-	default:
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "unsupported filter op %q", op)
-	}
+	return build(path, members), nil
+}
+
+// inNode matches documents whose field equals any of the members.
+func inNode(path *expr.PathOperand, members []any) expr.Node {
+	return &expr.Match{Path: path, Test: func(v any) bool { return equalsAny(v, members) }}
 }
 
 // notInNode matches documents whose field is present, non-null, and not equal
-// to any member. Firestore excludes absent and null fields from not-in (a bare
-// negation would wrongly include them).
+// to any member. Firestore excludes absent and null fields from != and not-in
+// (a bare negation would wrongly include them).
 func notInNode(path *expr.PathOperand, members []any) expr.Node {
-	presentAndNotNull := &expr.Comparison{Op: sqlNotEqual, Left: path, Right: &expr.ValueOperand{Value: nil}}
-	return &expr.And{Left: presentAndNotNull, Right: &expr.Not{Child: inNode(path, members)}}
+	return &expr.Match{Path: path, Test: func(v any) bool { return v != nil && !equalsAny(v, members) }}
 }
 
-// arrayContainsNode gates an array-membership test on the field actually being
-// an array, so it never falls back to the substring match that the shared
-// Contains node performs on string fields.
-func arrayContainsNode(path *expr.PathOperand, membership expr.Node) expr.Node {
-	return &expr.And{Left: isArray(path), Right: membership}
+// arrayContainsAnyNode matches documents whose field is an array holding any of
+// the members.
+func arrayContainsAnyNode(path *expr.PathOperand, members []any) expr.Node {
+	return &expr.Match{Path: path, Test: func(v any) bool {
+		elems, _ := v.([]any)
+
+		return slices.ContainsFunc(elems, func(e any) bool { return equalsAny(e, members) })
+	}}
 }
 
-// isArray is true when path resolves to a list ("L" is the type code
-// expr.dynamoType reports for a native []any).
-func isArray(path *expr.PathOperand) expr.Node {
-	return &expr.AttrType{Path: path, Type: &expr.ValueOperand{Value: "L"}}
+func equalsAny(v any, members []any) bool {
+	return slices.ContainsFunc(members, func(m any) bool { return firestorevalue.Compare(v, m) == 0 })
 }
 
 func compositeFilterNode(cf *driver.FirestoreFilter) (expr.Node, error) {
@@ -171,42 +182,15 @@ func unaryFilterNode(uf *driver.FirestoreFilter) (expr.Node, error) {
 	case "IS_NULL":
 		return &expr.Comparison{Op: "=", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
 	case "IS_NOT_NULL":
-		return &expr.Comparison{Op: sqlNotEqual, Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
+		return &expr.Comparison{Op: "<>", Left: path, Right: &expr.ValueOperand{Value: nil}}, nil
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"unsupported unary op %q (IS_NAN/IS_NOT_NAN are not modeled)", uf.Op)
 	}
 }
 
-func inNode(path *expr.PathOperand, members []any) expr.Node {
-	list := make([]expr.Operand, len(members))
-	for i, m := range members {
-		list[i] = &expr.ValueOperand{Value: m}
-	}
-
-	return &expr.In{Operand: path, List: list}
-}
-
-// orContains builds an OR of ARRAY_CONTAINS over each member, for
-// ARRAY_CONTAINS_ANY. members is never empty.
-func orContains(path *expr.PathOperand, members []any) expr.Node {
-	var node expr.Node
-
-	for _, m := range members {
-		c := &expr.Contains{Path: path, Operand: &expr.ValueOperand{Value: m}}
-		if node == nil {
-			node = c
-			continue
-		}
-
-		node = &expr.Or{Left: node, Right: c}
-	}
-
-	return node
-}
-
 func fieldPathToOperand(path string) *expr.PathOperand {
-	segments := strings.Split(path, ".")
+	segments := firestorevalue.SplitFieldPath(path)
 
 	parts := make([]expr.PathPart, 0, len(segments))
 	for _, name := range segments {

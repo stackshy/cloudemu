@@ -157,6 +157,32 @@ func TestSDKPubSubDetach(t *testing.T) {
 	}
 }
 
+// TestSDKPubSubDetachedNotListedOnTopic guards that topics.subscriptions.list
+// names only attached subscriptions; subscriptions.list still has them all.
+func TestSDKPubSubDetachedNotListedOnTopic(t *testing.T) {
+	svc := newSDKService(t)
+
+	const kept, gone = retSub + "-kept", retSub + "-gone"
+
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, kept, &pubsubv1.Subscription{Topic: retTopic})
+	mustSub(t, svc, gone, &pubsubv1.Subscription{Topic: retTopic})
+
+	if _, err := svc.Projects.Subscriptions.Detach(gone).Do(); err != nil {
+		t.Fatalf("detach: %v", err)
+	}
+
+	attached, err := svc.Projects.Topics.Subscriptions.List(retTopic).Do()
+	if err != nil || len(attached.Subscriptions) != 1 || attached.Subscriptions[0] != kept {
+		t.Fatalf("topic subscriptions = %+v, %v; want only %s", attached, err, kept)
+	}
+
+	all, err := svc.Projects.Subscriptions.List("projects/demo").Do()
+	if err != nil || len(all.Subscriptions) != 2 {
+		t.Fatalf("project subscriptions = %+v, %v; want both", all, err)
+	}
+}
+
 // TestSDKPubSubCreateSubEmptyTopic guards that a subscription create without a
 // topic is rejected with 400 INVALID_ARGUMENT.
 func TestSDKPubSubCreateSubEmptyTopic(t *testing.T) {

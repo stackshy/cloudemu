@@ -261,12 +261,15 @@ func (h *Handler) serveIndexByName(w http.ResponseWriter, r *http.Request, domai
 		out, err := h.os.GetIndex(r.Context(), domainName, indexName)
 		h.indexResult(w, out, err)
 	case http.MethodPut:
-		var settings map[string]json.RawMessage
-		if !decodeJSON(w, r, &settings) {
+		var req struct {
+			IndexSchema map[string]json.RawMessage `json:"IndexSchema"`
+		}
+
+		if !decodeJSON(w, r, &req) {
 			return
 		}
 
-		out, err := h.os.UpdateIndex(r.Context(), domainName, indexName, settings)
+		out, err := h.os.UpdateIndex(r.Context(), domainName, indexName, req.IndexSchema)
 		h.indexResult(w, out, err)
 	case http.MethodDelete:
 		out, err := h.os.DeleteIndex(r.Context(), domainName, indexName)
@@ -278,15 +281,15 @@ func (h *Handler) serveIndexByName(w http.ResponseWriter, r *http.Request, domai
 
 func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request, domainName string) {
 	var req struct {
-		IndexName string                     `json:"IndexName"`
-		Settings  map[string]json.RawMessage `json:"Settings"`
+		IndexName   string                     `json:"IndexName"`
+		IndexSchema map[string]json.RawMessage `json:"IndexSchema"`
 	}
 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	out, err := h.os.CreateIndex(r.Context(), domainName, req.IndexName, req.Settings)
+	out, err := h.os.CreateIndex(r.Context(), domainName, req.IndexName, req.IndexSchema)
 	h.indexResult(w, out, err)
 }
 

@@ -2,12 +2,16 @@ package iam_test
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"testing"
+	"time"
 
 	"google.golang.org/api/googleapi"
 	iamv1 "google.golang.org/api/iam/v1"
@@ -348,6 +352,20 @@ func TestSDKGCPIAMKeyFileAndValidity(t *testing.T) {
 		t.Fatalf("validity window empty: after=%q before=%q", key.ValidAfterTime, key.ValidBeforeTime)
 	}
 
+	const wantNeverExpire = "9999-12-31T23:59:59Z"
+	if key.ValidBeforeTime != wantNeverExpire {
+		t.Fatalf("validBeforeTime = %q, want %q (default keys never expire)", key.ValidBeforeTime, wantNeverExpire)
+	}
+
+	got, err := svc.Projects.ServiceAccounts.Keys.Get(key.Name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Keys.Get: %v", err)
+	}
+
+	if got.ValidBeforeTime != wantNeverExpire {
+		t.Fatalf("Keys.Get validBeforeTime = %q, want %q", got.ValidBeforeTime, wantNeverExpire)
+	}
+
 	raw, err := base64.StdEncoding.DecodeString(key.PrivateKeyData)
 	if err != nil {
 		t.Fatalf("privateKeyData is not base64: %v", err)
@@ -596,5 +614,75 @@ func assertSameKeys(t *testing.T, what string, want, got map[string]bool) {
 		if !got[k] {
 			t.Fatalf("%s: %q missing from paged union", what, k)
 		}
+	}
+}
+
+// TestSDKGCPIAMKeyExpiryMatchesCertificate pins that a key's validBeforeTime is
+// the end of its certificate, and that only user-managed keys never expire.
+func TestSDKGCPIAMKeyExpiryMatchesCertificate(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "expiry-sa")
+
+	if _, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Signing creates the Google-managed key.
+	if _, err := svc.Projects.ServiceAccounts.SignBlob(sa.Name, &iamv1.SignBlobRequest{BytesToSign: "aGk="}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := svc.Projects.ServiceAccounts.Keys.List(sa.Name).Do()
+	if err != nil || len(list.Keys) != 2 {
+		t.Fatalf("list keys = %+v, %v, want 2 keys", list, err)
+	}
+
+	for _, k := range list.Keys {
+		neverExpires := k.ValidBeforeTime == "9999-12-31T23:59:59Z"
+		if neverExpires != (k.KeyType == "USER_MANAGED") {
+			t.Errorf("%s key validBeforeTime = %q", k.KeyType, k.ValidBeforeTime)
+		}
+
+		got, err := svc.Projects.ServiceAccounts.Keys.Get(k.Name).PublicKeyType("TYPE_X509_PEM_FILE").Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := base64.StdEncoding.DecodeString(got.PublicKeyData)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		block, _ := pem.Decode(raw)
+		if block == nil {
+			t.Fatalf("publicKeyData is not PEM: %q", raw)
+		}
+
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if end := cert.NotAfter.UTC().Format(time.RFC3339); end != k.ValidBeforeTime {
+			t.Errorf("%s certificate ends %s, validBeforeTime %s", k.KeyType, end, k.ValidBeforeTime)
+		}
+	}
+}
+
+// TestTestIamPermissionsRejectsWildcards guards the documented rule that a
+// permission with a wildcard is not allowed, before and after a policy is set.
+func TestTestIamPermissionsRejectsWildcards(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "wild-sa")
+	path := "/v1/" + sa.Name + ":testIamPermissions"
+
+	for _, perm := range []string{"*", "storage.*", "iam.serviceAccounts.*"} {
+		code, out := iamCall(t, svc, http.MethodPost, path, `{"permissions":["iam.serviceAccounts.get","`+perm+`"]}`, "")
+		requireErrorBody(t, code, out, "Permission "+perm+" is not valid: permissions with wildcards are not allowed.")
+	}
+
+	code, out := iamCall(t, svc, http.MethodPost, path, `{"permissions":["iam.serviceAccounts.get","iam.serviceAccounts.actAs"]}`, "")
+	if held, _ := out["permissions"].([]any); code != http.StatusOK || len(held) != 2 {
+		t.Fatalf("plain permissions: HTTP %d %v", code, out)
 	}
 }

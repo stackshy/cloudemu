@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/googleapi"
@@ -206,4 +207,67 @@ func TestServiceAccountPatchUpdateMask(t *testing.T) {
 		UpdateMask:     "email",
 	}).Do()
 	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
+}
+
+// TestServiceAccountUpdateSetsOnlyDisplayName guards the PUT method: it takes a
+// bare ServiceAccount and changes no field but displayName.
+func TestServiceAccountUpdateSetsOnlyDisplayName(t *testing.T) {
+	svc := newSDKService(t)
+
+	sa, err := svc.Projects.ServiceAccounts.Create("projects/"+testProject, &iamv1.CreateServiceAccountRequest{
+		AccountId:      "put-sa",
+		ServiceAccount: &iamv1.ServiceAccount{DisplayName: "before", Description: "keep me"},
+	}).Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for _, tc := range []struct {
+		label, name string
+		body        iamv1.ServiceAccount
+	}{
+		{"by email", sa.Name, iamv1.ServiceAccount{DisplayName: "by email"}},
+		{"by wildcard and uniqueId", "projects/-/serviceAccounts/" + sa.UniqueId, iamv1.ServiceAccount{DisplayName: "by id"}},
+		{"other fields are ignored", sa.Name, iamv1.ServiceAccount{
+			DisplayName: "whole", Description: "ignored", Email: "other@example.com", UniqueId: "1", Disabled: true,
+		}},
+		{"longest name", sa.Name, iamv1.ServiceAccount{DisplayName: strings.Repeat("a", 100)}},
+		{"cleared", sa.Name, iamv1.ServiceAccount{ForceSendFields: []string{"DisplayName"}}},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			got, err := svc.Projects.ServiceAccounts.Update(tc.name, &tc.body).Do()
+			if err != nil {
+				t.Fatalf("update: %v", err)
+			}
+
+			read, err := svc.Projects.ServiceAccounts.Get(sa.Name).Do()
+			if err != nil {
+				t.Fatalf("get: %v", err)
+			}
+
+			for _, account := range []*iamv1.ServiceAccount{got, read} {
+				if account.DisplayName != tc.body.DisplayName || account.Description != "keep me" || account.Disabled ||
+					account.Name != sa.Name || account.Email != sa.Email || account.UniqueId != sa.UniqueId {
+					t.Fatalf("account = %+v, want only displayName %q changed", account, tc.body.DisplayName)
+				}
+			}
+		})
+	}
+}
+
+func TestServiceAccountUpdateErrors(t *testing.T) {
+	svc := newSDKService(t)
+	sa := newSA(t, svc, "put-sa")
+
+	_, err := svc.Projects.ServiceAccounts.Update(sa.Name, &iamv1.ServiceAccount{DisplayName: strings.Repeat("a", 101)}).Do()
+	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
+
+	_, err = svc.Projects.ServiceAccounts.Update("projects/"+testProject+"/serviceAccounts/"+missingAccount,
+		&iamv1.ServiceAccount{DisplayName: "x"}).Do()
+	requireAPIError(t, err, http.StatusNotFound, "NOT_FOUND")
+
+	read, err := svc.Projects.ServiceAccounts.Get(sa.Name).Do()
+	if err != nil || read.DisplayName != sa.DisplayName {
+		t.Fatalf("rejected update changed the account: %+v, %v", read, err)
+	}
 }

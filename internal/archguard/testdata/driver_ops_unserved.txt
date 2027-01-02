@@ -125,7 +125,10 @@ services/storage/driver.Bucket.GetEncryptionConfig	allow	-	the server keeps the 
 services/storage/driver.Bucket.PutBucketPolicy	allow	-	the server keeps the policy document with the bucket configuration calls
 services/storage/driver.Bucket.PutEncryptionConfig	allow	-	the server keeps the encryption document with the bucket configuration calls
 services/storage/driver.BucketUsage.StoredBytes	allow	-	the cost and metrics code reads the billed bytes; no single call returns them
+services/storage/driver.GCSExtensions.BucketIAMPolicy	allow	-	the server reads with BucketIAMPolicyAtVersionGCS, which also takes the requested policy version
 services/storage/driver.GCSExtensions.ComposeObjectGCS	allow	-	the server composes with ComposeWithAttrsGCS
+services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS	allow	-	the server locks with LockBucketRetentionPolicyIfGCS, which also takes ifMetagenerationMatch
+services/storage/driver.ResumableUploads.AppendResumableUpload	allow	-	the server appends with AppendResumableChunk, which also takes the declared end and total
 services/subscriptions/driver.Subscriptions.CreateSubscription	allow	-	the Azure API creates subscriptions through billing, which serve does with --azure-subscription
 services/tagsatscope/driver.ResourceTags.SetTags	allow	-	Tags At Scope changes tags inside the provider
 services/vpcaccess/driver.VPCAccess.GetOperation	allow	-	the shared operations poll of the GCP server answers it
