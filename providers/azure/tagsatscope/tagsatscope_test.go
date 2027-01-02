@@ -421,7 +421,8 @@ func TestApplyToResourceRestoresTagsWhenRewriteFails(t *testing.T) {
 	}
 
 	_, err := New().ApplyToResource(context.Background(), "s/rg/res", driver.OpDelete, map[string]string{"a": "1"}, res)
-	if !errors.Is(err, res.err) {
+	// The restore worked, so the resource's error comes back as it is.
+	if err != res.err { //nolint:errorlint // the error must not be wrapped
 		t.Fatalf("error = %v, want %v", err, res.err)
 	}
 
