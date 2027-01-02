@@ -388,7 +388,7 @@ func (m *Mock) replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfi
 	info.Tags = maps.Clone(cfg.Tags)
 
 	if cfg.Identity != nil {
-		info.Identity = azureidentity.Resolve(cfg.Identity, m.cacheResourceID(&info.Scope, info.Name))
+		info.Identity = m.resolveIdentity(info, cfg.Identity)
 	}
 
 	if !cfg.Scope.IsZero() {
@@ -410,6 +410,18 @@ func (m *Mock) cacheResourceID(s *scope.Scope, name string) string {
 	rg := cmp.Or(s.ResourceGroup, defaultResourceGroup)
 
 	return idgen.AzureID(sub, rg, "Microsoft.Cache", "redis", name)
+}
+
+// resolveIdentity resolves a new identity for a stored cache. A system-assigned
+// principal stays the same while the identity stays enabled.
+func (m *Mock) resolveIdentity(info *driver.CacheInfo, requested *azureidentity.Identity) *azureidentity.Identity {
+	out := azureidentity.Resolve(requested, m.cacheResourceID(&info.Scope, info.Name))
+
+	if old := info.Identity; out != nil && out.PrincipalID != "" && old != nil && old.PrincipalID != "" {
+		out.PrincipalID, out.TenantID = old.PrincipalID, old.TenantID
+	}
+
+	return out
 }
 
 // applyCacheConfig applies the supplied mutable fields of cfg to info.
@@ -463,7 +475,7 @@ func (m *Mock) applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfi
 	}
 
 	if cfg.Identity != nil {
-		info.Identity = azureidentity.Resolve(cfg.Identity, m.cacheResourceID(&info.Scope, info.Name))
+		info.Identity = m.resolveIdentity(info, cfg.Identity)
 	}
 
 	if cfg.PublicNetworkAccess != "" {
