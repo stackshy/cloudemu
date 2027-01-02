@@ -104,9 +104,9 @@ func TestSDKPatchNamespaceAndHub(t *testing.T) {
 	ns, hubs := cf.NewNamespacesClient(), cf.NewClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, testRG, "my-ns", "eastus", armnotificationhubs.SKUNameFree)
+	mkNamespace(t, ns, testRG, "my-namespace", "eastus", armnotificationhubs.SKUNameFree)
 
-	patched, err := ns.Patch(ctx, testRG, "my-ns", armnotificationhubs.NamespacePatchParameters{
+	patched, err := ns.Patch(ctx, testRG, "my-namespace", armnotificationhubs.NamespacePatchParameters{
 		Tags: map[string]*string{"env": to.Ptr("prod")},
 	}, nil)
 	if err != nil {
@@ -117,21 +117,21 @@ func TestSDKPatchNamespaceAndHub(t *testing.T) {
 		t.Fatalf("patched = %+v", patched)
 	}
 
-	patched, err = ns.Patch(ctx, testRG, "my-ns", armnotificationhubs.NamespacePatchParameters{
+	patched, err = ns.Patch(ctx, testRG, "my-namespace", armnotificationhubs.NamespacePatchParameters{
 		SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameBasic)},
 	}, nil)
 	if err != nil || *patched.SKU.Name != armnotificationhubs.SKUNameBasic || patched.Tags["env"] == nil {
 		t.Fatalf("sku patch = %+v, %v", patched, err)
 	}
 
-	mkHub(t, hubs, "my-ns", "hub1", &armnotificationhubs.NotificationHubProperties{
+	mkHub(t, hubs, "my-namespace", "hub1", &armnotificationhubs.NotificationHubProperties{
 		RegistrationTTL: to.Ptr("P1D"),
 		GCMCredential: &armnotificationhubs.GCMCredential{
 			Properties: &armnotificationhubs.GCMCredentialProperties{GoogleAPIKey: to.Ptr("key-1")},
 		},
 	})
 
-	hub, err := hubs.Patch(ctx, testRG, "my-ns", "hub1", &armnotificationhubs.ClientPatchOptions{
+	hub, err := hubs.Patch(ctx, testRG, "my-namespace", "hub1", &armnotificationhubs.ClientPatchOptions{
 		Parameters: &armnotificationhubs.NotificationHubPatchParameters{
 			Tags: map[string]*string{"team": to.Ptr("push")},
 			Properties: &armnotificationhubs.NotificationHubProperties{
@@ -149,12 +149,12 @@ func TestSDKPatchNamespaceAndHub(t *testing.T) {
 		t.Fatalf("patched hub = %+v", hub.NotificationHubResource)
 	}
 
-	same, err := hubs.Patch(ctx, testRG, "my-ns", "hub1", nil)
+	same, err := hubs.Patch(ctx, testRG, "my-namespace", "hub1", nil)
 	if err != nil || same.Tags["team"] == nil {
 		t.Fatalf("patch without a body = %+v, %v", same.NotificationHubResource, err)
 	}
 
-	creds, err := hubs.GetPnsCredentials(ctx, testRG, "my-ns", "hub1", nil)
+	creds, err := hubs.GetPnsCredentials(ctx, testRG, "my-namespace", "hub1", nil)
 	if err != nil {
 		t.Fatalf("GetPnsCredentials: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestSDKPatchNamespaceAndHub(t *testing.T) {
 	_, err = ns.Patch(ctx, testRG, "ghost", armnotificationhubs.NamespacePatchParameters{}, nil)
 	wantARMError(t, "patch a missing namespace", err, http.StatusNotFound, "ResourceNotFound")
 
-	_, err = hubs.Patch(ctx, testRG, "my-ns", "ghost", nil)
+	_, err = hubs.Patch(ctx, testRG, "my-namespace", "ghost", nil)
 	wantARMError(t, "patch a missing hub", err, http.StatusNotFound, "ResourceNotFound")
 }
 
@@ -175,29 +175,29 @@ func TestSDKHubAvailabilityAndRules(t *testing.T) {
 	ns, hubs := cf.NewNamespacesClient(), cf.NewClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, testRG, "my-ns", "eastus", armnotificationhubs.SKUNameFree)
-	mkHub(t, hubs, "my-ns", "hub1", nil)
+	mkNamespace(t, ns, testRG, "my-namespace", "eastus", armnotificationhubs.SKUNameFree)
+	mkHub(t, hubs, "my-namespace", "hub1", nil)
 
 	for name, want := range map[string]bool{"hub1": false, "hub2": true} {
-		res, err := hubs.CheckNotificationHubAvailability(ctx, testRG, "my-ns",
+		res, err := hubs.CheckNotificationHubAvailability(ctx, testRG, "my-namespace",
 			armnotificationhubs.CheckAvailabilityParameters{Name: to.Ptr(name)}, nil)
 		if err != nil || *res.IsAvailiable != want {
 			t.Errorf("availability of %s = %v, %v, want %v", name, res.IsAvailiable, err, want)
 		}
 	}
 
-	page, err := hubs.NewListAuthorizationRulesPager(testRG, "my-ns", "hub1", nil).NextPage(ctx)
+	page, err := hubs.NewListAuthorizationRulesPager(testRG, "my-namespace", "hub1", nil).NextPage(ctx)
 	if err != nil || len(page.Value) != 2 || *page.Value[0].Name != "DefaultFullSharedAccessSignature" {
 		t.Fatalf("hub rules = %+v, %v, want the two default rules", page.Value, err)
 	}
 
 	for range 2 { // the second delete finds nothing and is 204
-		if _, err = ns.DeleteAuthorizationRule(ctx, testRG, "my-ns", "RootManageSharedAccessKey", nil); err != nil {
+		if _, err = ns.DeleteAuthorizationRule(ctx, testRG, "my-namespace", "RootManageSharedAccessKey", nil); err != nil {
 			t.Fatalf("DeleteAuthorizationRule: %v", err)
 		}
 	}
 
-	_, err = ns.ListKeys(ctx, testRG, "my-ns", "RootManageSharedAccessKey", nil)
+	_, err = ns.ListKeys(ctx, testRG, "my-namespace", "RootManageSharedAccessKey", nil)
 	wantARMError(t, "keys of a deleted rule", err, http.StatusNotFound, "ResourceNotFound")
 
 	_, err = ns.NewListAuthorizationRulesPager(testRG, "ghost", nil).NextPage(ctx)

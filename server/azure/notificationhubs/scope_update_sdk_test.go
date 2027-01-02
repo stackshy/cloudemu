@@ -14,8 +14,8 @@ func createNS(t *testing.T, client *armnotificationhubs.NamespacesClient, rg, na
 	ctx := context.Background()
 
 	res, err := client.CreateOrUpdate(ctx, rg, name, armnotificationhubs.NamespaceCreateOrUpdateParameters{
-		Location: to.Ptr("global"),
-		Tags:     tags,
+		Location: to.Ptr("global"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)},
+		Tags: tags,
 	}, nil)
 	if err != nil {
 		t.Fatalf("Namespaces.CreateOrUpdate %s/%s: %v", rg, name, err)
@@ -30,9 +30,9 @@ func TestSDKScopedListing(t *testing.T) {
 	namespaces, _ := newClients(t)
 	ctx := context.Background()
 
-	createNS(t, namespaces, "rg-team-a", "ns-a1", nil)
-	createNS(t, namespaces, "rg-team-a", "ns-a2", nil)
-	createNS(t, namespaces, "rg-team-b", "ns-b1", nil)
+	createNS(t, namespaces, "rg-team-a", "namespace-a1", nil)
+	createNS(t, namespaces, "rg-team-a", "namespace-a2", nil)
+	createNS(t, namespaces, "rg-team-b", "namespace-b1", nil)
 
 	listRG := func(rg string) []string {
 		var names []string
@@ -54,8 +54,8 @@ func TestSDKScopedListing(t *testing.T) {
 		t.Fatalf("rg-team-a listed %v, want exactly its own 2 namespaces", gotA)
 	}
 	gotB := listRG("rg-team-b")
-	if len(gotB) != 1 || gotB[0] != "ns-b1" {
-		t.Fatalf("rg-team-b listed %v, want [ns-b1]", gotB)
+	if len(gotB) != 1 || gotB[0] != "namespace-b1" {
+		t.Fatalf("rg-team-b listed %v, want [namespace-b1]", gotB)
 	}
 }
 
@@ -89,7 +89,7 @@ func TestSDKUpsertAppliesUpdates(t *testing.T) {
 func TestSDKResourceIDMatchesRequestScope(t *testing.T) {
 	namespaces, _ := newClients(t)
 
-	ns := createNS(t, namespaces, "rg-id-check", "ns-id", nil)
+	ns := createNS(t, namespaces, "rg-id-check", "namespace-id", nil)
 	if ns.ID == nil {
 		t.Fatal("namespace response has no id")
 	}

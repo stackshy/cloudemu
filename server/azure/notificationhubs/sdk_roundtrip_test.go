@@ -95,19 +95,19 @@ func TestSDKNotificationHubsNamespaceLifecycle(t *testing.T) {
 	namespaces, _ := newClients(t)
 	ctx := context.Background()
 
-	created, err := namespaces.CreateOrUpdate(ctx, testRG, "my-ns", armnotificationhubs.NamespaceCreateOrUpdateParameters{
-		Location: to.Ptr("global"),
-		Tags:     map[string]*string{"env": to.Ptr("test")},
+	created, err := namespaces.CreateOrUpdate(ctx, testRG, "my-namespace", armnotificationhubs.NamespaceCreateOrUpdateParameters{
+		Location: to.Ptr("global"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)},
+		Tags: map[string]*string{"env": to.Ptr("test")},
 	}, nil)
 	if err != nil {
 		t.Fatalf("Namespaces.CreateOrUpdate: %v", err)
 	}
 
-	if created.Name == nil || *created.Name != "my-ns" {
-		t.Fatalf("CreateOrUpdate name = %v, want my-ns", created.Name)
+	if created.Name == nil || *created.Name != "my-namespace" {
+		t.Fatalf("CreateOrUpdate name = %v, want my-namespace", created.Name)
 	}
 
-	got, err := namespaces.Get(ctx, testRG, "my-ns", nil)
+	got, err := namespaces.Get(ctx, testRG, "my-namespace", nil)
 	if err != nil {
 		t.Fatalf("Namespaces.Get: %v", err)
 	}
@@ -130,11 +130,11 @@ func TestSDKNotificationHubsNamespaceLifecycle(t *testing.T) {
 		}
 	}
 
-	if len(names) != 1 || names[0] != "my-ns" {
-		t.Fatalf("list = %v, want [my-ns]", names)
+	if len(names) != 1 || names[0] != "my-namespace" {
+		t.Fatalf("list = %v, want [my-namespace]", names)
 	}
 
-	poller, err := namespaces.BeginDelete(ctx, testRG, "my-ns", nil)
+	poller, err := namespaces.BeginDelete(ctx, testRG, "my-namespace", nil)
 	if err != nil {
 		t.Fatalf("Namespaces.BeginDelete: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestSDKNotificationHubsNamespaceLifecycle(t *testing.T) {
 		t.Fatalf("Delete PollUntilDone: %v", err)
 	}
 
-	_, err = namespaces.Get(ctx, testRG, "my-ns", nil)
+	_, err = namespaces.Get(ctx, testRG, "my-namespace", nil)
 
 	var respErr *azcore.ResponseError
 	if !errors.As(err, &respErr) || respErr.StatusCode != 404 {
@@ -155,14 +155,14 @@ func TestSDKNotificationHubsHubLifecycle(t *testing.T) {
 	namespaces, hubs := newClients(t)
 	ctx := context.Background()
 
-	if _, err := namespaces.CreateOrUpdate(ctx, testRG, "hub-ns", armnotificationhubs.NamespaceCreateOrUpdateParameters{
-		Location: to.Ptr("global"),
+	if _, err := namespaces.CreateOrUpdate(ctx, testRG, "hub-namespace", armnotificationhubs.NamespaceCreateOrUpdateParameters{
+		Location: to.Ptr("global"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)},
 	}, nil); err != nil {
 		t.Fatalf("Namespaces.CreateOrUpdate: %v", err)
 	}
 
-	created, err := hubs.CreateOrUpdate(ctx, testRG, "hub-ns", "my-hub", armnotificationhubs.NotificationHubCreateOrUpdateParameters{
-		Location: to.Ptr("global"),
+	created, err := hubs.CreateOrUpdate(ctx, testRG, "hub-namespace", "my-hub", armnotificationhubs.NotificationHubCreateOrUpdateParameters{
+		Location: to.Ptr("global"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)},
 		Properties: &armnotificationhubs.NotificationHubProperties{
 			Name:            to.Ptr("my-hub"),
 			RegistrationTTL: to.Ptr("PT10M"),
@@ -176,7 +176,7 @@ func TestSDKNotificationHubsHubLifecycle(t *testing.T) {
 		t.Fatalf("hub CreateOrUpdate name = %v, want my-hub", created.Name)
 	}
 
-	got, err := hubs.Get(ctx, testRG, "hub-ns", "my-hub", nil)
+	got, err := hubs.Get(ctx, testRG, "hub-namespace", "my-hub", nil)
 	if err != nil {
 		t.Fatalf("Client.Get (hub): %v", err)
 	}
@@ -187,7 +187,7 @@ func TestSDKNotificationHubsHubLifecycle(t *testing.T) {
 
 	var listed []string
 
-	pager := hubs.NewListPager(testRG, "hub-ns", nil)
+	pager := hubs.NewListPager(testRG, "hub-namespace", nil)
 	for pager.More() {
 		page, perr := pager.NextPage(ctx)
 		if perr != nil {
@@ -203,11 +203,11 @@ func TestSDKNotificationHubsHubLifecycle(t *testing.T) {
 		t.Fatalf("hub list = %v, want [my-hub]", listed)
 	}
 
-	if _, err := hubs.Delete(ctx, testRG, "hub-ns", "my-hub", nil); err != nil {
+	if _, err := hubs.Delete(ctx, testRG, "hub-namespace", "my-hub", nil); err != nil {
 		t.Fatalf("Client.Delete (hub): %v", err)
 	}
 
-	_, err = hubs.Get(ctx, testRG, "hub-ns", "my-hub", nil)
+	_, err = hubs.Get(ctx, testRG, "hub-namespace", "my-hub", nil)
 
 	var respErr *azcore.ResponseError
 	if !errors.As(err, &respErr) || respErr.StatusCode != 404 {

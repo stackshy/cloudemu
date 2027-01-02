@@ -107,6 +107,11 @@ func (h *Handler) createOrUpdateNamespace(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if msg := namespaceRefusal(rp.ResourceName, &body); msg != "" {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
+		return
+	}
+
 	info, status, err := h.putTopic(r, &notifdriver.TopicConfig{
 		Name:   rp.ResourceName,
 		Tags:   body.Tags,
@@ -336,4 +341,41 @@ func (h *Handler) checkAvailability(w http.ResponseWriter, r *http.Request, key 
 		Name:         body.Name,
 		IsAvailiable: err != nil,
 	})
+}
+
+// namespaceRefusal names why a namespace create is refused: the name is 6 to
+// 50 alphanumerics and hyphens, starting with a letter and ending with an
+// alphanumeric; location and sku are required; the SKU is Free, Basic or
+// Standard.
+func namespaceRefusal(name string, body *putBody) string {
+	if len(name) < 6 || len(name) > 50 {
+		return "namespace name '" + name + "' is not valid: 6 to 50 characters"
+	}
+
+	for i, c := range name {
+		alpha := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+		digit := c >= '0' && c <= '9'
+		switch {
+		case i == 0 && !alpha:
+			return "namespace name '" + name + "' is not valid: start with a letter"
+		case i == len(name)-1 && !alpha && !digit:
+			return "namespace name '" + name + "' is not valid: end with an alphanumeric"
+		case !alpha && !digit && c != '-':
+			return "namespace name '" + name + "' is not valid: alphanumerics and hyphens only"
+		}
+	}
+
+	if body.Location == "" {
+		return "location is required"
+	}
+
+	if body.SKU == nil || body.SKU.Name == "" {
+		return "sku is required"
+	}
+
+	if body.SKU.Name != "Free" && body.SKU.Name != "Basic" && body.SKU.Name != "Standard" {
+		return "sku '" + body.SKU.Name + "' is not valid: Free, Basic or Standard"
+	}
+
+	return ""
 }
