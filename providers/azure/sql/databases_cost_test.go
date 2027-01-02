@@ -91,7 +91,7 @@ func TestDatabaseGetListRoundTrip(t *testing.T) {
 
 	list, err := m.ListDatabases(ctx, "srv1")
 	requireNoError(t, err)
-	assertEqual(t, 2, len(list))
+	assertEqual(t, 3, len(list))
 
 	for _, db := range list {
 		assertEqual(t, "srv1", db.Server)
@@ -99,7 +99,7 @@ func TestDatabaseGetListRoundTrip(t *testing.T) {
 
 	other, err := m.ListDatabases(ctx, "srv2")
 	requireNoError(t, err)
-	assertEqual(t, 1, len(other))
+	assertEqual(t, 2, len(other))
 }
 
 func TestCreateDatabaseDuplicateRejected(t *testing.T) {

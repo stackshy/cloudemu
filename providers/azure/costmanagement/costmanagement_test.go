@@ -376,3 +376,30 @@ func TestQueryUsageWithoutCosts(t *testing.T) {
 		t.Errorf("err = %v, want %v", err, broken)
 	}
 }
+
+func TestQueryUsageExcludesSystemMasterDatabase(t *testing.T) {
+	master := resourcediscovery.Resource{
+		Provider: resourcediscovery.ProviderAzure,
+		Service:  "relationaldb",
+		Type:     "SqlDatabase",
+		ID:       "srv1/master",
+		Region:   "eastus",
+		ARN:      "/subscriptions/s/resourceGroups/prod/providers/Microsoft.Sql/servers/srv1/databases/master",
+		SKU:      "System0",
+		SKUTier:  "System",
+		Kind:     "v12.0,system",
+	}
+	m := newMock(master)
+
+	for _, gran := range []string{"", "Daily", "Monthly"} {
+		rows := query(t, m, &driver.QueryDefinition{
+			Type:        "ActualCost",
+			Timeframe:   "MonthToDate",
+			Granularity: gran,
+			Aggregation: map[string]driver.Aggregation{"Cost": {}},
+		}).Rows
+		if rows == nil || len(rows) != 0 {
+			t.Errorf("granularity %q: rows = %#v, want system master excluded", gran, rows)
+		}
+	}
+}

@@ -266,8 +266,8 @@ func TestSDKAzureSQLDatabaseLifecycle(t *testing.T) {
 		t.Fatalf("DB List: %v", err)
 	}
 
-	if len(page.Value) != 1 {
-		t.Fatalf("got %d databases, want 1", len(page.Value))
+	if len(page.Value) != 2 {
+		t.Fatalf("got %d databases, want 2", len(page.Value))
 	}
 
 	// Delete.

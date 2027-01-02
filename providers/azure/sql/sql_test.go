@@ -60,6 +60,45 @@ func TestServerLifecycle(t *testing.T) {
 	}
 }
 
+func TestCreateClusterCreatesMasterDatabase(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv1"}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	master, err := m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, "srv1", master.Server)
+	assertEqual(t, masterDatabaseName, master.Name)
+	assertEqual(t, masterDatabaseKind, master.Kind)
+	assertEqual(t, masterDatabaseSKUName, master.SKUName)
+	assertEqual(t, masterDatabaseSKUTier, master.SKUTier)
+	assertEqual(t, defaultCollation, master.Collation)
+	assertEqual(t, masterDatabaseMaxSizeBytes, master.MaxSizeBytes)
+	assertEqual(t, masterDatabaseBackupRedundancy, master.BackupStorageRedundancy)
+	assertEqual(t, defaultReadScale, master.ReadScale)
+
+	list, err := m.ListDatabases(ctx, "srv1")
+	requireNoError(t, err)
+	assertEqual(t, 1, len(list))
+	assertEqual(t, masterDatabaseName, list[0].Name)
+	assertEqual(t, masterDatabaseKind, list[0].Kind)
+
+	if _, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+		Server: "srv1", Name: masterDatabaseName,
+	}); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("creating master again: got %v, want AlreadyExists", err)
+	}
+
+	requireNoError(t, m.DeleteCluster(ctx, "srv1"))
+
+	if _, err := m.GetDatabase(ctx, "srv1", masterDatabaseName); !cerrors.IsNotFound(err) {
+		t.Fatalf("GetDatabase master after server delete: got %v, want NotFound", err)
+	}
+}
+
 func TestDatabaseRequiresServer(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

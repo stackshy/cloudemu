@@ -50,8 +50,22 @@ func TestCreateDatabaseValidatesElasticPoolCapability(t *testing.T) {
 	}
 
 	list, err := m.ListDatabases(ctx, "srv")
-	if err != nil || len(list) != 1 || list[0].ElasticPoolID != "pool1" {
+	if err != nil || len(list) != 2 {
 		t.Fatalf("ElasticPoolID not echoed on List: %+v, err=%v", list, err)
+	}
+
+	found := false
+	for i := range list {
+		if list[i].Name == "db1" {
+			found = true
+			if list[i].ElasticPoolID != "pool1" {
+				t.Fatalf("ElasticPoolID not echoed on List: %+v", list[i])
+			}
+		}
+	}
+
+	if !found {
+		t.Fatalf("db1 missing from ListDatabases: %+v", list)
 	}
 }
 
@@ -139,8 +153,12 @@ func TestCascadeDeleteServerRemovesLogicalDatabases(t *testing.T) {
 	// resurrect anything from the deleted server: the store starts clean.
 	mustServer(t, m, "srv1")
 
-	if list, err := m.ListDatabases(ctx, "srv1"); err != nil || len(list) != 0 {
-		t.Fatalf("databases survived server delete: %+v, %v", list, err)
+	list, err := m.ListDatabases(ctx, "srv1")
+	if err != nil {
+		t.Fatalf("ListDatabases after re-creating server: %v", err)
+	}
+	if len(list) != 1 || list[0].Name != masterDatabaseName || list[0].Kind != masterDatabaseKind {
+		t.Fatalf("databases after re-creating server = %+v, want only %s", list, masterDatabaseName)
 	}
 
 	db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "db1"})

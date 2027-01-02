@@ -43,8 +43,8 @@ func TestSDKAzureSQLServerDeleteCascadesDatabases(t *testing.T) {
 		t.Fatalf("List before delete: %v", err)
 	}
 
-	if len(page.Value) != 2 {
-		t.Fatalf("got %d databases before server delete, want 2", len(page.Value))
+	if len(page.Value) != 3 {
+		t.Fatalf("got %d databases before server delete, want 3", len(page.Value))
 	}
 
 	delPoller, err := cf.NewServersClient().BeginDelete(ctx, "rg-1", "srv1", nil)

@@ -36,6 +36,7 @@ type armDatabase struct {
 	ID         string                  `json:"id,omitempty"`
 	Name       string                  `json:"name,omitempty"`
 	Type       string                  `json:"type,omitempty"`
+	Kind       string                  `json:"kind,omitempty"`
 	Location   string                  `json:"location,omitempty"`
 	Tags       map[string]string       `json:"tags,omitempty"`
 	SKU        *armSKU                 `json:"sku,omitempty"`
@@ -119,6 +120,7 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabas
 		ID:       armDatabaseID(rp.Subscription, rp.ResourceGroup, db.Server, db.Name),
 		Name:     db.Name,
 		Type:     providerName + "/servers/databases",
+		Kind:     db.Kind,
 		Location: db.Location,
 		Tags:     db.Tags,
 		SKU:      sku,

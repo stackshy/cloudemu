@@ -11,8 +11,10 @@ import (
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
 const (
 	ReasonAccountNameInvalid                                 = "AccountNameInvalid"
+	ReasonAttemptedEncryptionOnSystemDatabase                = "AttemptedEncryptionOnSystemDatabase"
 	ReasonBadRequest                                         = "BadRequest"
 	ReasonCannotDeleteResource                               = "CannotDeleteResource"
+	ReasonCannotUseReservedDatabaseName                      = "CannotUseReservedDatabaseName"
 	ReasonConflict                                           = "Conflict"
 	ReasonConflictError                                      = "ConflictError"
 	ReasonConflictingUserInput                               = "ConflictingUserInput"
@@ -79,6 +81,8 @@ const (
 	ReasonQueueNameInvalid                                   = "QueueNameInvalid"
 	ReasonQueueNotFound                                      = "QueueNotFound"
 	ReasonRequestEntityTooLarge                              = "RequestEntityTooLarge"
+	ReasonRestoreIneligibleDatabaseName                      = "RestoreIneligibleDatabaseName"
+	ReasonRestoreNotSupportedForSystemDB                     = "RestoreNotSupportedForSystemDb"
 	ReasonSecurityRuleConflict                               = "SecurityRuleConflict"
 	ReasonSecurityRuleInvalidPriority                        = "SecurityRuleInvalidPriority"
 	ReasonServiceAlreadyExists                               = "ServiceAlreadyExists"
@@ -100,7 +104,9 @@ func providerReasons() wire.Table[Entry] {
 	return wire.Table[Entry]{Reasons: wire.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			ReasonAccountNameInvalid,
+			ReasonAttemptedEncryptionOnSystemDatabase,
 			ReasonBadRequest,
+			ReasonCannotUseReservedDatabaseName,
 			ReasonContainerOperationFailure,
 			ReasonFirewallPolicyInUse,
 			ReasonInUseLoadBalancerCannotBeDeleted,
@@ -141,6 +147,8 @@ func providerReasons() wire.Table[Entry] {
 			ReasonPublicIPAddressCannotBeDeleted,
 			ReasonPublicIPAddressInUse,
 			ReasonQueueNameInvalid,
+			ReasonRestoreIneligibleDatabaseName,
+			ReasonRestoreNotSupportedForSystemDB,
 			ReasonSecurityRuleConflict,
 			ReasonSecurityRuleInvalidPriority,
 			ReasonStandardSkuPublicIPAddressesCannotBeDynamic,

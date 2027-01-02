@@ -2,11 +2,13 @@ package sql
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Azure SQL Database ARM status values (properties.status). A database is
@@ -16,6 +18,13 @@ const (
 	dbStatusCreating = "Creating"
 	dbStatusScaling  = "Scaling"
 	dbStatusOnline   = "Online"
+
+	masterDatabaseName             = "master"
+	masterDatabaseKind             = "v12.0,system"
+	masterDatabaseSKUName          = "System0"
+	masterDatabaseSKUTier          = "System"
+	masterDatabaseMaxSizeBytes     = int64(32212254720) // 30 GiB
+	masterDatabaseBackupRedundancy = "Local"
 
 	// createModeCopy / createModePITR are the Azure SQL createMode values that
 	// provision a new database from an existing source database. Point-in-time
@@ -33,10 +42,33 @@ const (
 	defaultReadScale        = "Disabled"
 )
 
+// masterDatabase is the system database every Azure SQL logical server owns.
+// It lives in the logical database store so reads, listings, server-delete
+// cascades and snapshots follow the same paths as user databases.
+func masterDatabase(server, location string, at scope.Scope, region string) rdsdriver.Database {
+	return rdsdriver.Database{
+		Server:                  server,
+		Name:                    masterDatabaseName,
+		ARN:                     serverDatabaseResourceID(region, at, server, masterDatabaseName),
+		Kind:                    masterDatabaseKind,
+		Location:                location,
+		SKUName:                 masterDatabaseSKUName,
+		SKUTier:                 masterDatabaseSKUTier,
+		Collation:               defaultCollation,
+		MaxSizeBytes:            masterDatabaseMaxSizeBytes,
+		BackupStorageRedundancy: masterDatabaseBackupRedundancy,
+		ReadScale:               defaultReadScale,
+	}
+}
+
 // isSourceCopyMode reports whether a createMode provisions a database from an
 // existing source database (properties.sourceDatabaseId).
 func isSourceCopyMode(mode string) bool {
 	return mode == createModeCopy || mode == createModePITR
+}
+
+func isMasterDatabaseName(name string) bool {
+	return strings.EqualFold(name, masterDatabaseName)
 }
 
 // dbKey is the storage key for a logical database: "server/name".
@@ -72,9 +104,23 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", cfg.Server)
 	}
 
+	// Reject invalid source/copy system-database cases before the duplicate-target
+	// path turns a PUT against master into an update.
+	if err := m.validateSystemDatabaseSource(&cfg); err != nil {
+		return nil, err
+	}
+
 	key := dbKey(cfg.Server, cfg.Name)
 	if _, ok := m.databases.Get(key); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists on server %q", cfg.Name, cfg.Server)
+	}
+
+	if isMasterDatabaseName(cfg.Name) {
+		return nil, cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot create reserved database name "+cfg.Name,
+		)
 	}
 
 	// A Copy / PointInTimeRestore create seeds the new database from an existing
@@ -92,7 +138,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	withDatabaseDefaults(&cfg)
 
-	resourceID := serverDatabaseResourceID(m.opts.Region, cfg.Server, cfg.Name)
+	resourceID := serverDatabaseResourceID(m.opts.Region, server.Scope, cfg.Server, cfg.Name)
 
 	db := rdsdriver.Database{
 		Server:                  cfg.Server,
@@ -182,6 +228,76 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
+// validateSystemDatabaseUpdate refuses compute, storage, or elastic-pool
+// changes to the server-managed master database. Azure rejects those updates
+// as CannotUseReservedDatabaseName while leaving tag-only updates unspecified.
+func validateSystemDatabaseUpdate(db *rdsdriver.Database, cfg *rdsdriver.DatabaseConfig) error {
+	if db.Kind != masterDatabaseKind {
+		return nil
+	}
+
+	if db.SKUName != cfg.SKUName || db.SKUTier != cfg.SKUTier || db.SKUCapacity != cfg.SKUCapacity ||
+		db.MaxSizeBytes != cfg.MaxSizeBytes || db.ElasticPoolID != cfg.ElasticPoolID {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot update system database "+db.Name,
+		)
+	}
+
+	return nil
+}
+
+// validateSystemDatabaseSource rejects PointInTimeRestore requests that target
+// or source the built-in master database, and Copy requests whose stored source
+// is a system database. Stored Kind distinguishes that source from a legacy
+// user-created Master database. The caller holds m.mu.
+func (m *Mock) validateSystemDatabaseSource(cfg *rdsdriver.DatabaseConfig) error {
+	if !isSourceCopyMode(cfg.CreateMode) {
+		return nil
+	}
+
+	if cfg.CreateMode == createModePITR && isMasterDatabaseName(cfg.Name) {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreIneligibleDatabaseName,
+			"point-in-time restore target cannot be a system database name "+cfg.Name,
+		)
+	}
+
+	srcServer, srcName, ok := rdsdriver.SourceDatabaseRef(cfg.SourceDatabaseID)
+	if !ok {
+		srcServer, srcName = cfg.Server, cfg.SourceDatabaseID
+	}
+
+	if cfg.CreateMode == createModePITR && isMasterDatabaseName(srcName) {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
+			"point-in-time restore is not supported for system database "+srcName,
+		)
+	}
+
+	src, found := m.databases.Get(dbKey(srcServer, srcName))
+	if !found || src.Kind != masterDatabaseKind {
+		return nil
+	}
+
+	if cfg.CreateMode == createModePITR {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
+			"point-in-time restore is not supported for system database "+srcName,
+		)
+	}
+
+	return cerrors.NewReason(
+		cerrors.InvalidArgument,
+		rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+		"cannot copy system database "+srcName,
+	)
+}
+
 // applyCopySource resolves the copy/restore source database named by
 // cfg.SourceDatabaseID and seeds cfg with the source's properties that the
 // request left unset (collation, charset, SKU). The result is an independent,
@@ -255,7 +371,11 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	var updated rdsdriver.Database
 
-	ok := m.databases.Update(dbKey(cfg.Server, cfg.Name), func(db rdsdriver.Database) rdsdriver.Database {
+	found, err := m.databases.Mutate(dbKey(cfg.Server, cfg.Name), func(db *rdsdriver.Database) error {
+		if err := validateSystemDatabaseUpdate(db, &cfg); err != nil {
+			return err
+		}
+
 		db.Charset = cfg.Charset
 		db.Collation = cfg.Collation
 		db.Location = orDefault(cfg.Location, db.Location)
@@ -269,11 +389,18 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		db.BackupStorageRedundancy = cfg.BackupStorageRedundancy
 		db.ReadScale = cfg.ReadScale
 		db.Identity = azureidentity.Resolve(cfg.Identity.Over(db.Identity), db.ARN)
-		updated = db
 
-		return db
+		// Kind is server-managed metadata (including master's "v12.0,system")
+		// and is not part of DatabaseConfig, so updates leave it intact.
+		updated = *db
+
+		return nil
 	})
-	if !ok {
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "database %q not found on server %q", cfg.Name, cfg.Server)
 	}
 
@@ -356,6 +483,21 @@ func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err err
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.requireServer(server); err != nil {
+		return err
+	}
+
+	// A legacy snapshot may contain a user-created database named "Master"
+	// alongside the lowercase system "master". Only the record carrying the
+	// server-managed system Kind is protected.
+	if db, ok := m.databases.Get(dbKey(server, name)); ok && db.Kind == masterDatabaseKind {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot delete system database "+name,
+		)
+	}
 
 	if !m.databases.Delete(dbKey(server, name)) {
 		return cerrors.Newf(cerrors.NotFound, "database %q not found on server %q", name, server)

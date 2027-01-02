@@ -111,6 +111,9 @@ func TestWriteCErrMapping(t *testing.T) {
 		{"NotFound", cerrors.New(cerrors.NotFound, "missing"), http.StatusNotFound, "ResourceNotFound"},
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "dup"), http.StatusConflict, "Conflict"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "bad"), http.StatusBadRequest, "InvalidParameter"},
+		{"InvalidArgument with restore reason", cerrors.NewReason(
+			cerrors.InvalidArgument, azurearm.ReasonRestoreIneligibleDatabaseName, "master is reserved",
+		), http.StatusBadRequest, azurearm.ReasonRestoreIneligibleDatabaseName},
 		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "Conflict"},
 		{"PermissionDenied", cerrors.New(cerrors.PermissionDenied, "no"), http.StatusForbidden, "AuthorizationFailed"},
 		{"PermissionDenied with a reason", cerrors.NewReason(cerrors.PermissionDenied, "LinkedAuthorizationFailed", "no"),
