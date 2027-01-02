@@ -334,9 +334,15 @@ func (h *Handler) getMaintenanceConfig(w http.ResponseWriter, r *http.Request, r
 }
 
 func (h *Handler) deleteMaintenanceConfig(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	writeIdempotentDelete(w, h.be.DeleteMaintenanceConfig(
+	err := h.be.DeleteMaintenanceConfig(
 		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName,
-	))
+	)
+	if err == nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	writeIdempotentDelete(w, err)
 }
 
 //nolint:dupl // sub-resource lists are intentionally typed; sharing via generics adds noise.
