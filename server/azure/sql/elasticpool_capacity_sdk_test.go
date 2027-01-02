@@ -203,3 +203,44 @@ func TestSDKAzureSQLServerVersionDefault(t *testing.T) {
 		t.Fatalf("explicit version = %+v, want %q", gotEx.Server.Properties, "2.0")
 	}
 }
+
+// TestSDKAzureSQLElasticPoolDefaultsOnCreate verifies a pool created without
+// maxSizeBytes or perDatabaseSettings reads back with the sizing real Azure
+// returns, so `az sql elastic-pool create` and `show` no longer crash on a
+// missing size (AZ-254).
+func TestSDKAzureSQLElasticPoolDefaultsOnCreate(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+	mustCreateSQLServer(t, cf)
+
+	ep := cf.NewElasticPoolsClient()
+
+	createPool(ctx, t, ep, "pool-defaults", &armsql.SKU{
+		Name:     to.Ptr("GP_Gen5"),
+		Tier:     to.Ptr("GeneralPurpose"),
+		Capacity: to.Ptr(poolCapacity),
+	})
+
+	got, err := ep.Get(ctx, "rg-1", "srv1", "pool-defaults", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	props := got.ElasticPool.Properties
+	if props == nil || props.MaxSizeBytes == nil {
+		t.Fatal("expected properties.maxSizeBytes set on GET")
+	}
+
+	if *props.MaxSizeBytes != 5242880000 {
+		t.Fatalf("properties.maxSizeBytes = %d, want 5242880000", *props.MaxSizeBytes)
+	}
+
+	pdb := props.PerDatabaseSettings
+	if pdb == nil || pdb.MinCapacity == nil || pdb.MaxCapacity == nil {
+		t.Fatal("expected properties.perDatabaseSettings min and max capacity on GET")
+	}
+
+	if *pdb.MinCapacity != 0.25 || *pdb.MaxCapacity != 1 {
+		t.Fatalf("perDatabaseSettings = %v/%v, want 0.25/1", *pdb.MinCapacity, *pdb.MaxCapacity)
+	}
+}
