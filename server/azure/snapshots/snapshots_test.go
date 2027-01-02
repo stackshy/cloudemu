@@ -152,6 +152,26 @@ func TestSDKSnapshotRoundTrip(t *testing.T) {
 		t.Error("List did not return snap-1")
 	}
 
+	// The list of the whole subscription gives the same id as a GET.
+	subPager := client.NewListPager(nil)
+
+	var ids []string
+
+	for subPager.More() {
+		page, err := subPager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("subscription NextPage: %v", err)
+		}
+
+		for _, s := range page.Value {
+			ids = append(ids, *s.ID)
+		}
+	}
+
+	if len(ids) != 1 || ids[0] != *got.ID {
+		t.Errorf("subscription list ids = %v, want [%s]", ids, *got.ID)
+	}
+
 	delPoller, err := client.BeginDelete(ctx, "rg-1", "snap-1", nil)
 	if err != nil {
 		t.Fatalf("BeginDelete: %v", err)
