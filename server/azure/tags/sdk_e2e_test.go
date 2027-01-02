@@ -361,3 +361,91 @@ func TestSDKTagsAtScopeAreResourceTags(t *testing.T) {
 }
 
 const pathSuffixForTest = "/providers/Microsoft.Resources/tags/default"
+
+// TestSDKDeleteTagsAtScopeClearsResourceTags checks that DeleteAtScope clears
+// tags on DNS zones, container groups and Container Apps resources, while a
+// PATCH without tags leaves them untouched.
+func TestSDKDeleteTagsAtScopeClearsResourceTags(t *testing.T) {
+	client, ts := newClientServer(t)
+	ctx := context.Background()
+
+	const rgScope = "subscriptions/" + testSub + "/resourceGroups/rg-1"
+
+	envScope := rgScope + "/providers/Microsoft.App/managedEnvironments/env1"
+
+	cases := []struct {
+		name       string
+		scope      string
+		apiVersion string
+		createBody string
+	}{
+		{
+			name:       "dnsZone",
+			scope:      rgScope + "/providers/Microsoft.Network/dnsZones/example.com",
+			apiVersion: "2018-05-01",
+			createBody: `{"location":"global","tags":{"k":"v"}}`,
+		},
+		{
+			name:       "containerGroup",
+			scope:      rgScope + "/providers/Microsoft.ContainerInstance/containerGroups/cg1",
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"k":"v"},"properties":{"osType":"Linux",` +
+				`"containers":[{"name":"app","properties":{"image":"busybox","resources":{"requests":{"cpu":1,"memoryInGB":1}}}}]}}`,
+		},
+		{
+			name:       "managedEnvironment",
+			scope:      envScope,
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"k":"v"},"properties":{}}`,
+		},
+		{
+			name:       "containerApp",
+			scope:      rgScope + "/providers/Microsoft.App/containerApps/app1",
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"k":"v"},"properties":{"environmentId":"/` + envScope + `"}}`,
+		},
+		{
+			name:       "containerAppsJob",
+			scope:      rgScope + "/providers/Microsoft.App/jobs/job1",
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"k":"v"},` +
+				`"properties":{"environmentId":"/` + envScope + `","configuration":{"replicaTimeout":60}}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resPath := "/" + tc.scope + "?api-version=" + tc.apiVersion
+			if code, _ := armDo(t, ts, http.MethodPut, resPath, tc.createBody); code >= 300 {
+				t.Fatalf("create %s: %d", tc.name, code)
+			}
+
+			// A PATCH without a tags field must leave existing tags intact.
+			if code, _ := armDo(t, ts, http.MethodPatch, resPath, `{}`); code >= 300 {
+				t.Fatalf("empty patch %s: %d", tc.name, code)
+			}
+
+			_, afterEmptyPatch := armDo(t, ts, http.MethodGet, resPath, "")
+			if tags := armTags(afterEmptyPatch); len(tags) != 1 || tags["k"] != "v" {
+				t.Fatalf("GET after empty PATCH = %v, want k=v", tags)
+			}
+
+			// DeleteAtScope clears all tags.
+			if _, err := client.DeleteAtScope(ctx, tc.scope, nil); err != nil {
+				t.Fatalf("DeleteAtScope: %v", err)
+			}
+
+			_, afterDelete := armDo(t, ts, http.MethodGet, resPath, "")
+			if tags := armTags(afterDelete); len(tags) != 0 {
+				t.Fatalf("GET after DeleteAtScope = %v, want empty", tags)
+			}
+
+			got, err := client.GetAtScope(ctx, tc.scope, nil)
+			if err != nil {
+				t.Fatalf("GetAtScope after DeleteAtScope: %v", err)
+			}
+
+			assertTags(t, "GetAtScope after DeleteAtScope", got.Properties, map[string]string{})
+		})
+	}
+}

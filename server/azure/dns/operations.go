@@ -258,19 +258,26 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
-	merged := maps.Clone(existing.Tags)
-	if merged == nil {
-		merged = make(map[string]string, len(body.Tags))
-	}
+	var tags map[string]string
 
-	for k, v := range body.Tags {
-		merged[k] = v
+	switch {
+	case body.Tags == nil:
+		tags = nil
+	case len(body.Tags) == 0:
+		tags = map[string]string{}
+	default:
+		tags = maps.Clone(existing.Tags)
+		if tags == nil {
+			tags = make(map[string]string, len(body.Tags))
+		}
+
+		maps.Copy(tags, body.Tags)
 	}
 
 	info, err := h.dns.UpdateZone(r.Context(), dnsdriver.ZoneConfig{
 		Name:    rp.ResourceName,
 		Private: existing.Private,
-		Tags:    merged,
+		Tags:    tags,
 		Scope:   scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
 	})
 	if err != nil {

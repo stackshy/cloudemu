@@ -100,3 +100,30 @@ func TestZoneNamesIgnoreLetterCase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, zones, 1)
 }
+
+func TestUpdateZoneTagsClearAndKeep(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	in := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
+
+	created, err := m.CreateZone(ctx, driver.ZoneConfig{
+		Name:  "example.com",
+		Scope: in,
+		Tags:  map[string]string{"k": "v"},
+	})
+	require.NoError(t, err)
+
+	// Nil tags leaves existing tags unchanged.
+	kept, err := m.UpdateZone(ctx, driver.ZoneConfig{Name: "example.com", Scope: in})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"k": "v"}, kept.Tags)
+
+	// Empty non-nil map clears all tags.
+	cleared, err := m.UpdateZone(ctx, driver.ZoneConfig{Name: "example.com", Scope: in, Tags: map[string]string{}})
+	require.NoError(t, err)
+	assert.Empty(t, cleared.Tags)
+
+	got, err := m.GetZone(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.Tags)
+}
