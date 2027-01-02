@@ -992,6 +992,10 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 		return nil, cerrors.New(cerrors.InvalidArgument, "maintenance config name is required")
 	}
 
+	if err := validateMaintenanceConfig(props); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1020,6 +1024,47 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 	out := mc
 
 	return &out, nil
+}
+
+func validateMaintenanceConfig(props map[string]any) error {
+	raw, ok := props["timeInWeek"]
+	if !ok || raw == nil {
+		return nil
+	}
+
+	entries, ok := raw.([]any)
+	if !ok {
+		return cerrors.New(cerrors.InvalidArgument, "timeInWeek must be an array")
+	}
+
+	for _, rawEntry := range entries {
+		entry, ok := rawEntry.(map[string]any)
+		if !ok {
+			return cerrors.New(cerrors.InvalidArgument, "timeInWeek entries must be objects")
+		}
+
+		rawDay, ok := entry["day"]
+		if !ok || rawDay == nil {
+			continue
+		}
+
+		day, ok := rawDay.(string)
+		if !ok || !validMaintenanceDay(day) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"maintenance configuration day %v must be Sunday through Saturday", rawDay)
+		}
+	}
+
+	return nil
+}
+
+func validMaintenanceDay(day string) bool {
+	switch day {
+	case "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday":
+		return true
+	default:
+		return false
+	}
 }
 
 // GetMaintenanceConfig returns a maintenance config by name.

@@ -2,6 +2,7 @@ package aks_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -304,6 +305,19 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 		t.Fatalf("got name %q, want default", *created.MaintenanceConfiguration.Name)
 	}
 
+	_, err = mc.CreateOrUpdate(ctx, "rg-1", "k8s-1", "invalid", armcontainerservice.MaintenanceConfiguration{
+		Properties: &armcontainerservice.MaintenanceConfigurationProperties{
+			TimeInWeek: []*armcontainerservice.TimeInWeek{{
+				Day: to.Ptr(armcontainerservice.WeekDay("Funday")),
+			}},
+		},
+	}, nil)
+
+	var responseErr *azcore.ResponseError
+	if !errors.As(err, &responseErr) || responseErr.StatusCode != http.StatusBadRequest {
+		t.Fatalf("MaintenanceConfig invalid day: err = %v, want HTTP 400", err)
+	}
+
 	if _, err := mc.Get(ctx, "rg-1", "k8s-1", "default", nil); err != nil {
 		t.Fatalf("MaintenanceConfig Get: %v", err)
 	}
@@ -325,6 +339,10 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 
 	if _, err := mc.Get(ctx, "rg-1", "k8s-1", "default", nil); err == nil {
 		t.Fatal("expected NotFound after maintenance config delete")
+	}
+
+	if _, err := mc.Delete(ctx, "rg-1", "k8s-1", "missing", nil); err != nil {
+		t.Fatalf("MaintenanceConfig Delete missing: %v", err)
 	}
 }
 
