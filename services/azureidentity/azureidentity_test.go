@@ -26,11 +26,15 @@ func TestResolve(t *testing.T) {
 		{name: "system assigned", in: &azureidentity.Identity{Type: "SystemAssigned"}, wantSystem: true},
 		{
 			name: "user assigned", wantAttached: 1,
-			in: &azureidentity.Identity{Type: "UserAssigned", UserAssigned: map[string]azureidentity.UserAssigned{uai: {}}},
+			in: &azureidentity.Identity{Type: "UserAssigned", UserAssigned: map[string]*azureidentity.UserAssigned{uai: {}}},
+		},
+		{
+			name: "null is not attached", wantAttached: 1,
+			in: &azureidentity.Identity{Type: "UserAssigned", UserAssigned: map[string]*azureidentity.UserAssigned{uai: {}, uai + "2": nil}},
 		},
 		{
 			name: "both", wantSystem: true, wantAttached: 1,
-			in: &azureidentity.Identity{Type: "SystemAssigned, UserAssigned", UserAssigned: map[string]azureidentity.UserAssigned{uai: {}}},
+			in: &azureidentity.Identity{Type: "SystemAssigned, UserAssigned", UserAssigned: map[string]*azureidentity.UserAssigned{uai: {}}},
 		},
 	}
 
@@ -61,10 +65,12 @@ func TestCloneSharesNothing(t *testing.T) {
 	var none *azureidentity.Identity
 	assert.Nil(t, none.Clone())
 
-	in := &azureidentity.Identity{Type: "UserAssigned", UserAssigned: map[string]azureidentity.UserAssigned{"a": {ClientID: "c"}}}
+	in := &azureidentity.Identity{Type: "UserAssigned", UserAssigned: map[string]*azureidentity.UserAssigned{"a": {ClientID: "c"}}}
 	out := in.Clone()
 	require.Equal(t, in, out)
 
-	out.UserAssigned["b"] = azureidentity.UserAssigned{}
+	out.UserAssigned["a"].ClientID = "changed"
+	out.UserAssigned["b"] = &azureidentity.UserAssigned{}
+	assert.Equal(t, "c", in.UserAssigned["a"].ClientID)
 	assert.Len(t, in.UserAssigned, 1)
 }

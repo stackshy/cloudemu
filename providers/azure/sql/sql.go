@@ -34,6 +34,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -226,8 +227,27 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.Tags = copyTags(c.Tags)
 	c.VPCSecurityGroups = cloneStrings(c.VPCSecurityGroups)
 	c.Members = cloneStrings(c.Members)
+	c.Identity = c.Identity.Clone()
 
 	return c
+}
+
+// setServerIdentity applies the managed identity of a request to cluster. A nil
+// identity and an empty primary keep the stored ones. A server without
+// user-assigned identities has no primary one.
+func setServerIdentity(cluster *rdsdriver.Cluster, identity *azureidentity.Identity, primary string) {
+	if identity != nil {
+		cluster.Identity = azureidentity.Resolve(identity.Over(cluster.Identity),
+			idgen.AzureID(cluster.Scope.Subscription, cluster.Scope.ResourceGroup, armProvider, "servers", cluster.ID))
+	}
+
+	if primary != "" {
+		cluster.PrimaryUserAssignedIdentityID = primary
+	}
+
+	if cluster.Identity == nil || len(cluster.Identity.UserAssigned) == 0 {
+		cluster.PrimaryUserAssignedIdentityID = ""
+	}
 }
 
 //nolint:gocritic // value copy is intentional: the result must not alias the store.
@@ -610,6 +630,8 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		RestrictOutboundNetworkAccess: orDefault(cfg.RestrictOutboundNetworkAccess, defaultRestrictOutboundNetwork),
 	}
 
+	setServerIdentity(&cluster, cfg.Identity, cfg.PrimaryUserAssignedIdentityID)
+
 	m.clusters.Set(cfg.ID, cluster)
 
 	out := cloneCluster(cluster)
@@ -683,6 +705,8 @@ func (m *Mock) ModifyCluster(
 	if input.Tags != nil {
 		cluster.Tags = copyTags(input.Tags)
 	}
+
+	setServerIdentity(&cluster, input.Identity, input.PrimaryUserAssignedIdentityID)
 
 	m.clusters.Set(id, cluster)
 
