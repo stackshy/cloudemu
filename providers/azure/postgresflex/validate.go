@@ -16,8 +16,9 @@ const (
 	tierBurstable          = "Burstable"
 	tierGeneralPurpose     = "GeneralPurpose"
 	tierMemoryOptimized    = "MemoryOptimized"
+	passwordAuthDisabled   = "Disabled"
 	minStorageGB           = 32
-	maxStorageGB           = 32768
+	maxStorageGB           = 65536
 	minBackupRetentionDays = 7
 	maxBackupRetentionDays = 35
 )
@@ -118,10 +119,15 @@ func checkCreateConfig(cfg *rdsdriver.InstanceConfig) error {
 	return checkHAForTier(rdsdriver.HAModeOr(cfg.HighAvailabilityMode, cfg.MultiAZ), cfg.SKUTier)
 }
 
-// checkAdministrator refuses a new primary server without administratorLogin.
-// A replica inherits the administrator of its source, and a restore reuses the
-// source's credentials, so both may leave it out.
+// checkAdministrator refuses a new primary server without administratorLogin,
+// unless password authentication is disabled (Microsoft Entra only). A replica
+// inherits the administrator of its source, and a restore reuses the source's
+// credentials, so both may leave it out.
 func checkAdministrator(cfg *rdsdriver.InstanceConfig) error {
+	if cfg.PasswordAuth == passwordAuthDisabled {
+		return nil
+	}
+
 	if cfg.MasterUsername != "" || cfg.MasterInstanceName != "" {
 		return nil
 	}
@@ -194,6 +200,13 @@ func checkModifyConfig(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstance
 		if err := checkBackupRetention(input.BackupRetentionPeriod); err != nil {
 			return err
 		}
+	}
+
+	// Only check the pair when the request sets the tier or the HA mode, so a
+	// tags-only update of a server from saved state with an inconsistent pair
+	// still succeeds.
+	if input.SKUTier == "" && input.HighAvailabilityMode == "" && input.MultiAZ == nil {
+		return nil
 	}
 
 	next := *inst

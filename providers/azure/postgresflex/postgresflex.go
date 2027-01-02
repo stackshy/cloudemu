@@ -323,6 +323,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		AvailabilityZone:        cfg.AvailabilityZone,
 		HighAvailabilityMode:    rdsdriver.HAModeOr(cfg.HighAvailabilityMode, cfg.MultiAZ),
 		StandbyAvailabilityZone: cfg.StandbyAvailabilityZone,
+		PasswordAuth:            cfg.PasswordAuth,
 		CreatedAt:               m.opts.Clock.Now().UTC(),
 		Tags:                    copyTags(cfg.Tags),
 		Scope:                   cfg.Scope,
@@ -541,6 +542,10 @@ func applyModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 	}
 
 	applyModifyHA(inst, input)
+
+	if input.PasswordAuth != "" {
+		inst.PasswordAuth = input.PasswordAuth
+	}
 
 	if input.Tags != nil {
 		inst.Tags = copyTags(input.Tags)

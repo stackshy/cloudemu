@@ -130,15 +130,19 @@ func TestCreateInstanceRefusesInvalidValues(t *testing.T) {
 		{"unknown version", func(c *rdsdriver.InstanceConfig) { c.EngineVersion = "99" }, "invalid version: 99"},
 		{"unknown tier", func(c *rdsdriver.InstanceConfig) { c.SKUTier = "Nope" }, "invalid sku.tier: Nope"},
 		{"storage below 32 GiB", func(c *rdsdriver.InstanceConfig) { c.AllocatedStorage = 7 },
-			"invalid storage.storageSizeGB: 7 (must be between 32 and 32768)"},
-		{"storage above 32 TiB", func(c *rdsdriver.InstanceConfig) { c.AllocatedStorage = 32769 },
-			"invalid storage.storageSizeGB: 32769 (must be between 32 and 32768)"},
+			"invalid storage.storageSizeGB: 7 (must be between 32 and 65536)"},
+		{"storage above 64 TiB", func(c *rdsdriver.InstanceConfig) { c.AllocatedStorage = 65537 },
+			"invalid storage.storageSizeGB: 65537 (must be between 32 and 65536)"},
 		{"backup retention above 35 days", func(c *rdsdriver.InstanceConfig) { c.BackupRetentionPeriod = 500 },
 			"invalid backup.backupRetentionDays: 500 (must be between 7 and 35)"},
 		{"backup retention below 7 days", func(c *rdsdriver.InstanceConfig) { c.BackupRetentionPeriod = 6 },
 			"invalid backup.backupRetentionDays: 6 (must be between 7 and 35)"},
 		{"missing administrator", func(c *rdsdriver.InstanceConfig) { c.MasterUsername = "" },
 			"administratorLogin is required"},
+		{"missing administrator with password auth enabled", func(c *rdsdriver.InstanceConfig) {
+			c.MasterUsername = ""
+			c.PasswordAuth = "Enabled"
+		}, "administratorLogin is required"},
 		{"zone redundant HA on Burstable", func(c *rdsdriver.InstanceConfig) {
 			c.SKUTier = "Burstable"
 			c.HighAvailabilityMode = rdsdriver.HAModeZoneRedundant
@@ -191,6 +195,17 @@ func TestCreateInstanceAcceptsValidValues(t *testing.T) {
 		})
 	}
 
+	t.Run("maximum storage", func(t *testing.T) {
+		m := newTestMock()
+		cfg := base
+		cfg.ID = "max-storage"
+		cfg.AllocatedStorage = 65536
+
+		if _, err := m.CreateInstance(t.Context(), cfg); err != nil {
+			t.Fatalf("maximum storage create: %v", err)
+		}
+	})
+
 	t.Run("replica without administrator", func(t *testing.T) {
 		m := newTestMock()
 		cfg := base
@@ -200,6 +215,23 @@ func TestCreateInstanceAcceptsValidValues(t *testing.T) {
 
 		if _, err := m.CreateInstance(t.Context(), cfg); err != nil {
 			t.Fatalf("replica create: %v", err)
+		}
+	})
+
+	t.Run("entra only without administrator", func(t *testing.T) {
+		m := newTestMock()
+		cfg := base
+		cfg.ID = "entra-only"
+		cfg.MasterUsername = ""
+		cfg.PasswordAuth = "Disabled"
+
+		inst, err := m.CreateInstance(t.Context(), cfg)
+		if err != nil {
+			t.Fatalf("entra-only create: %v", err)
+		}
+
+		if inst.PasswordAuth != "Disabled" {
+			t.Fatalf("password auth = %q, want Disabled", inst.PasswordAuth)
 		}
 	})
 
@@ -303,5 +335,82 @@ func TestModifyInstanceAcceptsUpgradeAndGrowth(t *testing.T) {
 		inst.BackupRetentionPeriod != 35 || inst.SKUTier != "MemoryOptimized" ||
 		inst.HighAvailabilityMode != rdsdriver.HAModeZoneRedundant {
 		t.Fatalf("updated server = %+v", inst)
+	}
+}
+
+func TestModifyInstanceUpdatesPasswordAuth(t *testing.T) {
+	m := newTestMock()
+	base := rdsdriver.InstanceConfig{
+		ID: "srv", MasterUsername: "pgadm", SKUTier: "GeneralPurpose",
+	}
+
+	if _, err := m.CreateInstance(t.Context(), base); err != nil {
+		t.Fatalf("seed create: %v", err)
+	}
+
+	inst, err := m.ModifyInstance(t.Context(), base.ID, rdsdriver.ModifyInstanceInput{PasswordAuth: "Disabled"})
+	if err != nil {
+		t.Fatalf("password auth update: %v", err)
+	}
+
+	if inst.PasswordAuth != "Disabled" {
+		t.Fatalf("password auth = %q, want Disabled", inst.PasswordAuth)
+	}
+}
+
+// TestModifyInstanceTagsOnlyOnSavedStateServer covers a server restored from
+// saved state whose stored HA mode is ZoneRedundant on the default Burstable
+// tier: a tags-only PATCH must pass even though the stored pair is invalid.
+func TestModifyInstanceTagsOnlyOnSavedStateServer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tier string
+	}{
+		{"explicit Burstable", "Burstable"},
+		{"default tier", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestMock()
+			m.instances.Set("old", rdsdriver.Instance{
+				ID:                    "old",
+				EngineVersion:         "16",
+				SKUTier:               tc.tier,
+				AllocatedStorage:      32,
+				BackupRetentionPeriod: 7,
+				HighAvailabilityMode:  rdsdriver.HAModeZoneRedundant,
+				MultiAZ:               true,
+				State:                 rdsdriver.StateAvailable,
+			})
+
+			inst, err := m.ModifyInstance(t.Context(), "old", rdsdriver.ModifyInstanceInput{
+				Tags: map[string]string{"env": "prod"},
+			})
+			if err != nil {
+				t.Fatalf("tags-only update: %v", err)
+			}
+
+			if inst.Tags["env"] != "prod" {
+				t.Fatalf("tags = %+v, want env=prod", inst.Tags)
+			}
+		})
+	}
+}
+
+func TestModifyInstanceChecksHAWhenHAModeChanges(t *testing.T) {
+	m := newTestMock()
+	base := rdsdriver.InstanceConfig{
+		ID: "srv", MasterUsername: "pgadm", SKUTier: "Burstable",
+	}
+
+	if _, err := m.CreateInstance(t.Context(), base); err != nil {
+		t.Fatalf("seed create: %v", err)
+	}
+
+	_, err := m.ModifyInstance(t.Context(), base.ID, rdsdriver.ModifyInstanceInput{
+		HighAvailabilityMode: rdsdriver.HAModeZoneRedundant,
+	})
+	if !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != "InvalidParameterValue" ||
+		cerrors.Message(err) != "ZoneRedundant high availability is not supported on the Burstable tier" {
+		t.Fatalf("err = %v (reason %q), want InvalidArgument InvalidParameterValue", err, cerrors.ReasonOf(err))
 	}
 }

@@ -4,11 +4,17 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func requireInvalidParameterValue(t *testing.T, err error) {
@@ -218,8 +224,8 @@ func TestServerRePutUsesUpdateValidation(t *testing.T) {
 }
 
 // TestServerReplicaWithoutAdministrator checks that the HTTP create path maps
-// createMode Replica to the driver replica field so administratorLogin is not
-// required.
+// Replica, GeoRestore and ReviveDropped server creates to the driver restore
+// exemption so administratorLogin is not required.
 func TestServerReplicaWithoutAdministrator(t *testing.T) {
 	servers := newSDKClient(t)
 	ctx := context.Background()
@@ -247,35 +253,162 @@ func TestServerReplicaWithoutAdministrator(t *testing.T) {
 		t.Fatalf("create primary PollUntilDone: %v", err)
 	}
 
-	poller, err = servers.BeginCreate(ctx, "rg-1", "replica", armpostgresqlflexibleservers.Server{
-		Location: to.Ptr("eastus"),
-		SKU: &armpostgresqlflexibleservers.SKU{
-			Name: to.Ptr("Standard_D2s_v3"),
-			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
-		},
-		Properties: &armpostgresqlflexibleservers.ServerProperties{
-			CreateMode:             to.Ptr(armpostgresqlflexibleservers.CreateMode("Replica")),
-			SourceServerResourceID: to.Ptr(sourceID),
-			Version:                to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
-		},
-	}, nil)
+	for _, mode := range []string{"Replica", "GeoRestore", "ReviveDropped"} {
+		t.Run(mode, func(t *testing.T) {
+			name := "source-" + strings.ToLower(mode)
+
+			poller, err := servers.BeginCreate(ctx, "rg-1", name, armpostgresqlflexibleservers.Server{
+				Location: to.Ptr("eastus"),
+				SKU: &armpostgresqlflexibleservers.SKU{
+					Name: to.Ptr("Standard_D2s_v3"),
+					Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+				},
+				Properties: &armpostgresqlflexibleservers.ServerProperties{
+					CreateMode:             to.Ptr(armpostgresqlflexibleservers.CreateMode(mode)),
+					SourceServerResourceID: to.Ptr(sourceID),
+					Version:                to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+				},
+			}, nil)
+			if err != nil {
+				t.Fatalf("create %s: %v", mode, err)
+			}
+
+			if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+				t.Fatalf("create %s PollUntilDone: %v", mode, err)
+			}
+
+			got, err := servers.Get(ctx, "rg-1", name, nil)
+			if err != nil {
+				t.Fatalf("get %s: %v", mode, err)
+			}
+
+			if got.Server.Properties == nil || got.Server.Properties.State == nil ||
+				*got.Server.Properties.State != armpostgresqlflexibleservers.ServerStateReady {
+				t.Fatalf("%s state = %+v, want Ready", mode, got.Server.Properties)
+			}
+		})
+	}
+}
+
+// rawServerPut sends a server PUT through the ARM SDK's pipeline so a JSON
+// field this SDK version does not model (authConfig) can still be exercised
+// with the real client transport and credentials.
+func rawServerPut(t *testing.T, opts *arm.ClientOptions, name, body string) error {
+	t.Helper()
+
+	client, err := arm.NewClient("armpostgresqlflexibleservers", "v1.1.0", sdkconfig.AzureCredential(), opts)
 	if err != nil {
-		t.Fatalf("create replica: %v", err)
+		t.Fatalf("arm.NewClient: %v", err)
+	}
+
+	url := client.Endpoint() + "/subscriptions/" + subID + "/resourceGroups/rg-1/providers/" +
+		"Microsoft.DBforPostgreSQL/flexibleServers/" + name + "?api-version=2021-06-01"
+
+	req, err := runtime.NewRequest(context.Background(), http.MethodPut, url)
+	if err != nil {
+		t.Fatalf("runtime.NewRequest: %v", err)
+	}
+
+	if err := req.SetBody(streaming.NopCloser(strings.NewReader(body)), "application/json"); err != nil {
+		t.Fatalf("SetBody: %v", err)
+	}
+
+	resp, err := client.Pipeline().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= http.StatusBadRequest {
+		return runtime.NewResponseError(resp)
+	}
+
+	return nil
+}
+
+// TestServerAuthConfig checks that an Entra-only server (passwordAuth
+// Disabled) may omit administratorLogin, while enabling password auth without
+// one is still refused.
+func TestServerAuthConfig(t *testing.T) {
+	opts := newClientOpts(t)
+	ctx := context.Background()
+
+	servers, err := armpostgresqlflexibleservers.NewServersClient(subID, sdkconfig.AzureCredential(), opts)
+	if err != nil {
+		t.Fatalf("NewServersClient: %v", err)
+	}
+
+	t.Run("entra only create without administrator", func(t *testing.T) {
+		body := `{"location":"eastus","properties":{` +
+			`"authConfig":{"activeDirectoryAuth":"Enabled","passwordAuth":"Disabled"},"version":"16"}}`
+
+		if err := rawServerPut(t, opts, "entra-only", body); err != nil {
+			t.Fatalf("entra-only create: %v", err)
+		}
+
+		got, err := servers.Get(ctx, "rg-1", "entra-only", nil)
+		if err != nil {
+			t.Fatalf("get entra-only: %v", err)
+		}
+
+		if got.Server.Properties == nil || got.Server.Properties.State == nil ||
+			*got.Server.Properties.State != armpostgresqlflexibleservers.ServerStateReady {
+			t.Fatalf("entra-only state = %+v, want Ready", got.Server.Properties)
+		}
+	})
+
+	t.Run("password auth enabled without administrator", func(t *testing.T) {
+		body := `{"location":"eastus","properties":{` +
+			`"authConfig":{"activeDirectoryAuth":"Disabled","passwordAuth":"Enabled"},"version":"16"}}`
+
+		err := rawServerPut(t, opts, "password-only", body)
+		requireInvalidParameterValue(t, err)
+
+		if _, err := servers.Get(ctx, "rg-1", "password-only", nil); err == nil {
+			t.Fatal("refused create left password-only behind")
+		} else if statusOf(t, err) != http.StatusNotFound {
+			t.Fatalf("GET refused create: %v, want 404", err)
+		}
+	})
+}
+
+// TestServerStorageLimit checks Premium SSD v2's 64 TiB ceiling from the SDK:
+// 65536 GiB is accepted and 65537 GiB is refused.
+func TestServerStorageLimit(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	server := func(storage int32) armpostgresqlflexibleservers.Server {
+		return armpostgresqlflexibleservers.Server{
+			Location: to.Ptr("eastus"),
+			SKU: &armpostgresqlflexibleservers.SKU{
+				Name: to.Ptr("Standard_D2s_v3"),
+				Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+			},
+			Properties: &armpostgresqlflexibleservers.ServerProperties{
+				AdministratorLogin:         to.Ptr("pgadm"),
+				AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+				Version:                    to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+				Storage:                    &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(storage)},
+			},
+		}
+	}
+
+	poller, err := servers.BeginCreate(ctx, "rg-1", "storage-max", server(65536), nil)
+	if err != nil {
+		t.Fatalf("create storage-max: %v", err)
 	}
 
 	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
-		t.Fatalf("create replica PollUntilDone: %v", err)
+		t.Fatalf("create storage-max PollUntilDone: %v", err)
 	}
 
-	got, err := servers.Get(ctx, "rg-1", "replica", nil)
-	if err != nil {
-		t.Fatalf("get replica: %v", err)
+	poller, err = servers.BeginCreate(ctx, "rg-1", "storage-too-big", server(65537), nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
 	}
 
-	if got.Server.Properties == nil || got.Server.Properties.State == nil ||
-		*got.Server.Properties.State != armpostgresqlflexibleservers.ServerStateReady {
-		t.Fatalf("replica state = %+v, want Ready", got.Server.Properties)
-	}
+	requireInvalidParameterValue(t, err)
 }
 
 // TestServerRefusesNegativeStorageAndRetention checks that signed storage and
