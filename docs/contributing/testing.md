@@ -109,7 +109,7 @@ A push to `development` runs the guards and saves the caches when no run did tha
 
 Twice a day, at 03:00 and 15:00 UTC, everything runs on `development`: every test, the race detector, every real-user and Terraform leg, the images, the contrib modules and the builds for each platform. A bug in shared code can show up here first. When the run is red, the job "Missed by the selection" names the merges that had left the red tests out. CodeQL and the other scanners of the code run once a day.
 
-A release, the pull request from `development` to `master`, runs everything too. When a full run was green on exactly these files, only the whole tree with `-race` is left to do.
+A release, the pull request from `development` to `master`, runs everything too. When a full run was green on exactly these files, only the whole tree with `-race` is left to do. The merge into `master` repeats nothing when the pull request was green on the same files.
 
 A change of `ci.yml` cannot test the jobs it leaves out. Start the workflow by hand on your branch, which runs everything.
 

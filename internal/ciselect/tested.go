@@ -322,7 +322,8 @@ func (h *history) release(ctx context.Context, p *place) reuse {
 	return reuse{same: true, outputs: leaveOut("race", "lint"), why: "a run of its head left nothing out and was green"}
 }
 
-// released is the merge of a release into master.
+// released is the merge of a release into master. Its pull request ran everything
+// itself, or raced the whole tree after a full run of its head.
 func (h *history) released(ctx context.Context, p *place) reuse {
 	commit, err := p.rev(p.head + "^2")
 	if err != nil {
@@ -333,11 +334,16 @@ func (h *history) released(ctx context.Context, p *place) reuse {
 		return reuse{why: err.Error()}
 	}
 
-	if ok, why := h.full(ctx, commit); !ok {
-		return reuse{why: why}
+	jobs, no := h.raced(ctx, commit)
+	if no != "" {
+		return reuse{why: no}
 	}
 
-	if ok, why := h.raced(ctx, commit); !ok {
+	if notFull(jobs) == "" {
+		return reuse{outputs: leaveOut("lint"), why: "its pull request ran everything on the same files"}
+	}
+
+	if ok, why := h.full(ctx, commit); !ok {
 		return reuse{why: why}
 	}
 
@@ -389,23 +395,23 @@ func (h *history) full(ctx context.Context, commit string) (ok bool, why string)
 	return false, why
 }
 
-// raced reports whether the pull request of a release raced the whole tree on
-// exactly the files of its head.
-func (h *history) raced(ctx context.Context, commit string) (ok bool, why string) {
+// raced returns the jobs of the pull request of a release that raced the whole
+// tree on exactly the files of its head, or why it did not.
+func (h *history) raced(ctx context.Context, commit string) (jobs []ciJob, no string) {
 	runs, err := h.runs(ctx, commit, pullEvent)
 	if err != nil {
-		return false, fmt.Sprintf("the API does not answer: %v", err)
+		return nil, fmt.Sprintf("the API does not answer: %v", err)
 	}
 
 	if len(runs) == 0 {
-		return false, "no run of the pull request of the release"
+		return nil, "no run of the pull request of the release"
 	}
 
 	id := runs[0]
 
-	jobs, no := h.green(ctx, id)
+	jobs, no = h.green(ctx, id)
 	if no != "" {
-		return false, fmt.Sprintf("run %d: %s", id, no)
+		return nil, fmt.Sprintf("run %d: %s", id, no)
 	}
 
 	want := releaseGates()
@@ -415,15 +421,15 @@ func (h *history) raced(ctx context.Context, commit string) (ok bool, why string
 
 	for _, name := range want {
 		if !passed(jobs, name) {
-			return false, fmt.Sprintf("run %d: %s did not pass", id, name)
+			return nil, fmt.Sprintf("run %d: %s did not pass", id, name)
 		}
 	}
 
 	if !slices.ContainsFunc(jobs, func(j ciJob) bool { return j.Name == changesJob && j.testsTheHead() }) {
-		return false, fmt.Sprintf("run %d is no release, or tested other files than those of its head", id)
+		return nil, fmt.Sprintf("run %d is no release, or tested other files than those of its head", id)
 	}
 
-	return true, ""
+	return jobs, ""
 }
 
 // runs returns the runs of ci.yml for the commit and the event, the newest first.
