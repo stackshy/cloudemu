@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for RedisEnterprise on Azure. In Go, it is the interface `driver.RedisEnterprise` of the `redisenterprise` service. See also [all Azure services](./README.md).
 
-## Operations (9)
+## Operations (10)
 
 - `CreateOrUpdateCluster`: CreateOrUpdateCluster creates a new cluster or updates an existing one.
 - `CreateOrUpdateDatabase`: CreateOrUpdateDatabase creates a new database or updates an existing one under its parent cluster.
@@ -14,6 +14,7 @@ This page lists what CloudEmu can do for RedisEnterprise on Azure. In Go, it is 
 - `ListClustersByResourceGroup`: ListClustersByResourceGroup returns every cluster in the group, sorted by name.
 - `ListClustersBySubscription`: ListClustersBySubscription returns every cluster in the subscription, sorted by name.
 - `ListDatabasesByCluster`: ListDatabasesByCluster returns every database under the cluster, sorted by name.
+- `RegenerateDatabaseKey`: RegenerateDatabaseKey rotates the Primary or the Secondary access key of a database and returns the database.
 
 ## Not in scope
 

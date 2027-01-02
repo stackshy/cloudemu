@@ -24899,6 +24899,10 @@
       {
         "name": "ListDatabasesByCluster",
         "doc": "ListDatabasesByCluster returns every database under the cluster, sorted by name."
+      },
+      {
+        "name": "RegenerateDatabaseKey",
+        "doc": "RegenerateDatabaseKey rotates the Primary or the Secondary access key of a database and returns the database."
       }
     ],
     "providers": {

@@ -244,6 +244,74 @@ func TestDatabaseCreateComputedFieldsAndDefaults(t *testing.T) {
 	}
 }
 
+func TestRegenerateDatabaseKey(t *testing.T) {
+	m := newMock()
+	createCluster(t, m)
+	created := createDatabase(t, m)
+
+	regenerate := func(keyType string) driver.Database {
+		t.Helper()
+
+		d, err := m.RegenerateDatabaseKey(context.Background(), "sub", "rg", "cache1", "default", keyType)
+		if err != nil {
+			t.Fatalf("regenerate %s: %v", keyType, err)
+		}
+
+		return d
+	}
+
+	first := regenerate("Primary")
+	if first.PrimaryKey == created.PrimaryKey || first.SecondaryKey != created.SecondaryKey {
+		t.Errorf("Primary must change only the primary key: %+v, was %+v", first, created)
+	}
+
+	second := regenerate("Primary")
+	if second.PrimaryKey == first.PrimaryKey || second.PrimaryKey == created.PrimaryKey {
+		t.Errorf("second rotation repeated a key: %q", second.PrimaryKey)
+	}
+
+	third := regenerate("Secondary")
+	if third.SecondaryKey == created.SecondaryKey || third.PrimaryKey != second.PrimaryKey {
+		t.Errorf("Secondary must change only the secondary key: %+v, was %+v", third, second)
+	}
+
+	data, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	restored := newMock()
+	if err := restored.Restore(context.Background(), data); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	got, err := restored.GetDatabase(context.Background(), "sub", "rg", "cache1", "default")
+	if err != nil {
+		t.Fatalf("get after restore: %v", err)
+	}
+
+	if got.PrimaryKey != third.PrimaryKey || got.SecondaryKey != third.SecondaryKey {
+		t.Errorf("rotated keys lost in a snapshot: %+v, want %+v", got, third)
+	}
+}
+
+func TestRegenerateDatabaseKeyErrors(t *testing.T) {
+	m := newMock()
+	createCluster(t, m)
+	createDatabase(t, m)
+
+	for _, keyType := range []string{"", "Nope"} {
+		_, err := m.RegenerateDatabaseKey(context.Background(), "sub", "rg", "cache1", "default", keyType)
+		if !cerrors.IsInvalidArgument(err) {
+			t.Errorf("keyType %q: want InvalidArgument, got %v", keyType, err)
+		}
+	}
+
+	if _, err := m.RegenerateDatabaseKey(context.Background(), "sub", "rg", "cache1", "ghost", "Primary"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing database: want NotFound, got %v", err)
+	}
+}
+
 func TestDatabaseKeysStableAcrossReads(t *testing.T) {
 	m := newMock()
 	createCluster(t, m)

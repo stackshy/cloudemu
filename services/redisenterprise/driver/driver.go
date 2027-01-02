@@ -56,6 +56,8 @@ type RedisEnterprise interface {
 	DeleteDatabase(ctx context.Context, sub, rg, cluster, name string) (bool, error)
 	// ListDatabasesByCluster returns every database under the cluster, sorted by name.
 	ListDatabasesByCluster(ctx context.Context, sub, rg, cluster string) ([]Database, error)
+	// RegenerateDatabaseKey rotates the Primary or the Secondary access key of a database and returns the database.
+	RegenerateDatabaseKey(ctx context.Context, sub, rg, cluster, name, keyType string) (Database, error)
 }
 
 // Sku is the pricing tier of a redisEnterprise cluster. Name encodes the tier and
