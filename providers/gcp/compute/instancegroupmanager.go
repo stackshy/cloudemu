@@ -108,6 +108,31 @@ func (m *Mock) checkNewInstanceGroupManager(ctx context.Context, igm *driver.GCP
 	return nil
 }
 
+// RebuildReferences registers missing instance group names once Compute and
+// Load Balancing have both loaded. An unmanaged group keeps its name and
+// causes the restore to fail.
+//
+//cloudemu:nointercept restoring references, no operation
+func (m *Mock) RebuildReferences(context.Context) error {
+	if m.instanceGroups == nil {
+		return nil
+	}
+
+	managers := m.migs.SortedValues()
+	for i := range managers {
+		igm := &managers[i]
+		if m.instanceGroups.HasGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name) {
+			continue
+		}
+
+		if err := m.instanceGroups.RegisterGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // ValidateRestored refuses a restored managed instance group whose instance
 // group name the load balancer service does not hold: no backend service could
 // use it and it could not be deleted.

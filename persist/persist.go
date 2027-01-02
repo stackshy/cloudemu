@@ -147,7 +147,8 @@ func targetFor(name string, targets map[string]Services, ensure Ensure) (Service
 func restoreServices(ctx context.Context, services Services, states Segments, bodies snapshot.BodyTable) []error {
 	var failures []error
 
-	for _, name := range sortedKeys(states) {
+	names := sortedKeys(states)
+	for _, name := range names {
 		s, ok := services[name]
 		if !ok || s == nil {
 			failures = append(failures, fmt.Errorf("%s: %w", name, errUnknownService))
@@ -157,6 +158,24 @@ func restoreServices(ctx context.Context, services Services, states Segments, bo
 
 		if err := s.Restore(ctx, snapshot.Segment{State: states[name], Bodies: bodies}); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+
+	if len(failures) != 0 {
+		return failures
+	}
+
+	return rebuildReferences(ctx, services, names)
+}
+
+func rebuildReferences(ctx context.Context, services Services, names []string) []error {
+	var failures []error
+
+	for _, name := range names {
+		if r, ok := services[name].(snapshot.ReferenceRebuilder); ok {
+			if err := r.RebuildReferences(ctx); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", name, err))
+			}
 		}
 	}
 
