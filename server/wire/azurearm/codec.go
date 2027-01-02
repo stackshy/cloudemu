@@ -15,6 +15,9 @@ const Challenge = `Bearer authorization_uri="https://login.microsoftonline.com/c
 // ARM is the codec of the Resource Manager.
 var ARM = Codec{write: WriteCErr} //nolint:gochecknoglobals // an immutable codec
 
+// ServiceBusXML is the codec of Service Bus Atom/XML management endpoints.
+var ServiceBusXML = Codec{write: WriteServiceBusXMLCErr} //nolint:gochecknoglobals // an immutable codec
+
 // Codec writes the errors of an Azure API with JSON errors. ARM is the
 // Resource Manager's; DataPlane and JSONDataPlane build a data plane's.
 type Codec struct {

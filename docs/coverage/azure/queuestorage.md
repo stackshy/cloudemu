@@ -24,6 +24,23 @@ This page lists what CloudEmu can do for QueueStorage on Azure. In Go, it is the
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### AzureAtomEntities
+
+AzureAtomEntities provides atomic create, update, lookup and delete
+
+- `CreateNamespaceQueue`
+- `CreateRule`
+- `CreateSubscription`
+- `CreateTopic`
+- `DeleteNamespaceEntity`
+- `DeleteNamespaceRule`
+- `DeleteNamespaceSubscription`
+- `GetNamespaceEntity`
+- `UpdateNamespaceQueue`
+- `UpdateRule`
+- `UpdateSubscription`
+- `UpdateTopic`
+
 ### AzureAuthorizationRules
 
 AzureAuthorizationRules is the optional Service Bus shared access policy
@@ -40,6 +57,7 @@ AzureEntityResolver finds the Service Bus entity a data-plane address names.
 
 - `CheckTopicReceive`: CheckTopicReceive refuses a receive that names a topic and no
 - `HasNamespace`
+- `ResolveNamespace`
 - `ResolveQueue`
 - `ResolveSessionEntity`: ResolveSessionEntity finds the queue, or the subscription when that is
 - `ResolveSubscription`

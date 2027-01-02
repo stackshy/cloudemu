@@ -47,6 +47,46 @@ func TestQueueStorageRefusals(t *testing.T) {
 	})
 }
 
+func TestUpdateMessageRefusesVisibilityPastExpiry(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	url := createStdQueue(t, m)
+
+	_, err := m.SendMessage(ctx, driver.SendMessageInput{
+		QueueURL: url, Body: "expires", MessageTTLSeconds: ttlPtr(60),
+	})
+	require.NoError(t, err)
+
+	msgs, err := m.DequeueMessages(ctx, url, 1, 1)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+
+	_, err = m.UpdateMessage(ctx, url, msgs[0].MessageID, msgs[0].ReceiptHandle, 600, nil)
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("want InvalidArgument, got %v", err)
+	}
+
+	assert.Equal(t, "InvalidQueryParameterValue", cerrors.ReasonOf(err))
+
+	// The rejected update left the pop receipt valid, and a visibility timeout
+	// ending at the expiry boundary is accepted.
+	_, err = m.UpdateMessage(ctx, url, msgs[0].MessageID, msgs[0].ReceiptHandle, 60, nil)
+	require.NoError(t, err)
+
+	// A never-expiring message accepts any in-range visibility timeout.
+	_, err = m.SendMessage(ctx, driver.SendMessageInput{
+		QueueURL: url, Body: "never", MessageTTLSeconds: ttlPtr(-1),
+	})
+	require.NoError(t, err)
+
+	msgs, err = m.DequeueMessages(ctx, url, 2, 1)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+
+	_, err = m.UpdateMessage(ctx, url, msgs[0].MessageID, msgs[0].ReceiptHandle, 600, nil)
+	require.NoError(t, err)
+}
+
 func TestQueueStorageDefaults(t *testing.T) {
 	m, _ := newTestMock()
 

@@ -100,3 +100,33 @@ func TestLimitRange_MaxViolationRejected(t *testing.T) {
 
 	resp.Body.Close()
 }
+
+func TestLimitRangeDerivedDefaults(t *testing.T) {
+	for _, bound := range []string{"max", "min"} {
+		t.Run(bound, func(t *testing.T) {
+			base, cleanup := newFixture(t)
+			t.Cleanup(cleanup)
+			url := base + "/api/v1/namespaces/default/limitranges"
+			lr := &corev1.LimitRange{TypeMeta: metav1.TypeMeta{Kind: "LimitRange", APIVersion: "v1"}, ObjectMeta: metav1.ObjectMeta{Name: "derived"}}
+			item := corev1.LimitRangeItem{Type: corev1.LimitTypeContainer}
+			cpu := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")}
+			if bound == "max" {
+				item.Max = cpu
+			} else {
+				item.Min = cpu
+			}
+			lr.Spec.Limits = []corev1.LimitRangeItem{item}
+			resp := do(t, http.MethodPost, url, mustJSON(t, lr))
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("create: %d", resp.StatusCode)
+			}
+			var stored corev1.LimitRange
+			mustDecode(t, do(t, http.MethodGet, url+"/derived", nil).Body, &stored)
+			got := stored.Spec.Limits[0]
+			if got.DefaultRequest.Cpu().String() != "2" || (bound == "max" && got.Default.Cpu().String() != "2") || (bound == "min" && len(got.Default) != 0) {
+				t.Fatalf("stored limits: %+v", got)
+			}
+		})
+	}
+}

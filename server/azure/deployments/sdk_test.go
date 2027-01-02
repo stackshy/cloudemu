@@ -341,6 +341,47 @@ func TestGetListExistenceExportAndOperations(t *testing.T) {
 	}
 }
 
+func TestCalculateTemplateHash(t *testing.T) {
+	e := newEnv(t)
+	const hashPath = "/providers/Microsoft.Resources/calculateTemplateHash"
+
+	input := map[string]any{"contentVersion": "1.0.0.0", "resources": []any{}}
+	got, err := e.deps.CalculateTemplateHash(e.ctx, input, nil)
+	if err != nil {
+		t.Fatalf("CalculateTemplateHash: %v", err)
+	}
+
+	if got.MinifiedTemplate == nil || got.TemplateHash == nil || *got.MinifiedTemplate == "" || *got.TemplateHash == "" {
+		t.Fatalf("result = %+v, want minifiedTemplate and templateHash", got.TemplateHashResult)
+	}
+
+	var minified map[string]any
+	if err = json.Unmarshal([]byte(*got.MinifiedTemplate), &minified); err != nil {
+		t.Fatalf("minifiedTemplate is not JSON: %v", err)
+	}
+
+	if minified["contentVersion"] != "1.0.0.0" {
+		t.Errorf("minifiedTemplate = %s", *got.MinifiedTemplate)
+	}
+
+	// ARM resource-provider paths are case-insensitive.
+	status, body := e.raw(t, http.MethodPost, strings.ToLower(hashPath)+"?api-version=2022-09-01",
+		`{"resources":[],"contentVersion":"1.0.0.0"}`)
+	if status != http.StatusOK || !strings.Contains(body, `"minifiedTemplate"`) || !strings.Contains(body, `"templateHash"`) {
+		t.Fatalf("lower-case path answered %d %s", status, body)
+	}
+
+	status, body = e.raw(t, http.MethodPost, hashPath+"?api-version=2022-09-01", `{`)
+	if status != http.StatusBadRequest || !strings.Contains(body, `"InvalidRequestContent"`) || strings.Contains(body, "odata.error") {
+		t.Fatalf("invalid JSON answered %d %s", status, body)
+	}
+
+	status, body = e.raw(t, http.MethodGet, hashPath+"?api-version=2022-09-01", ``)
+	if status != http.StatusMethodNotAllowed || !strings.Contains(body, `"MethodNotAllowed"`) || strings.Contains(body, "odata.error") {
+		t.Fatalf("GET answered %d %s", status, body)
+	}
+}
+
 func TestRedeployUpdatesTheDeployment(t *testing.T) {
 	e := newEnv(t)
 

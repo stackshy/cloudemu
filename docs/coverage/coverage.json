@@ -2058,6 +2058,15 @@
             "doc": "DeploymentMode returns the mode in Azure's casing. Complete works for a"
           }
         ]
+      },
+      {
+        "name": "TemplateHasher",
+        "doc": "TemplateHasher is the optional capability that calculates a template hash",
+        "operations": [
+          {
+            "name": "CalculateTemplateHash"
+          }
+        ]
       }
     ],
     "providers": {
@@ -20172,6 +20181,48 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AzureAtomEntities",
+        "doc": "AzureAtomEntities provides atomic create, update, lookup and delete",
+        "operations": [
+          {
+            "name": "CreateNamespaceQueue"
+          },
+          {
+            "name": "CreateRule"
+          },
+          {
+            "name": "CreateSubscription"
+          },
+          {
+            "name": "CreateTopic"
+          },
+          {
+            "name": "DeleteNamespaceEntity"
+          },
+          {
+            "name": "DeleteNamespaceRule"
+          },
+          {
+            "name": "DeleteNamespaceSubscription"
+          },
+          {
+            "name": "GetNamespaceEntity"
+          },
+          {
+            "name": "UpdateNamespaceQueue"
+          },
+          {
+            "name": "UpdateRule"
+          },
+          {
+            "name": "UpdateSubscription"
+          },
+          {
+            "name": "UpdateTopic"
+          }
+        ]
+      },
+      {
         "name": "AzureAuthorizationRules",
         "doc": "AzureAuthorizationRules is the optional Service Bus shared access policy",
         "operations": [
@@ -20205,6 +20256,9 @@
           },
           {
             "name": "HasNamespace"
+          },
+          {
+            "name": "ResolveNamespace"
           },
           {
             "name": "ResolveQueue"
@@ -22176,6 +22230,16 @@
           {
             "name": "CheckSubnetsInSpace",
             "doc": "CheckSubnetsInSpace refuses an address space for the virtual network that"
+          }
+        ]
+      },
+      {
+        "name": "AzureVNetPuts",
+        "doc": "AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,",
+        "operations": [
+          {
+            "name": "AzureRangesAfterPut",
+            "doc": "AzureRangesAfterPut returns the ranges the network has after the PUT: those"
           }
         ]
       },
@@ -25552,6 +25616,15 @@
           },
           {
             "name": "DescribePendingMaintenanceActions"
+          }
+        ]
+      },
+      {
+        "name": "PostgresFlexLocationCapabilities",
+        "doc": "PostgresFlexLocationCapabilities is an OPTIONAL capability for discovering",
+        "operations": [
+          {
+            "name": "GetLocationCapabilities"
           }
         ]
       },
@@ -30541,6 +30614,10 @@
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey replaces the Primary or the Secondary access key of an existing"
+      },
+      {
         "name": "Restart",
         "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
@@ -34276,6 +34353,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey replaces the requested access key (Primary, Secondary or Salt)"
       },
       {
         "name": "Restart",
