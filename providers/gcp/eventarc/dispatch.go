@@ -286,8 +286,11 @@ func (m *Mock) deliverCloudRun(
 	return err == nil && resp != nil && outbound.Response{Status: resp.StatusCode}.OK()
 }
 
-// locationsPart is the part of a resource name before its location.
-const locationsPart = "locations"
+// The fixed parts of a resource name.
+const (
+	projectsPart  = "projects"
+	locationsPart = "locations"
+)
 
 // isServiceName reports whether name is
 // projects/{project}/locations/{location}/services/{service}.
@@ -296,7 +299,7 @@ func isServiceName(name string) bool {
 
 	p := strings.Split(name, "/")
 
-	return len(p) == nameParts && p[0] == "projects" && p[2] == locationsPart && p[4] == "services" &&
+	return len(p) == nameParts && p[0] == projectsPart && p[2] == locationsPart && p[4] == "services" &&
 		p[1] != "" && p[3] != "" && p[5] != ""
 }
 
