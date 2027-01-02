@@ -58,13 +58,9 @@ func (m *Mock) SetAddons(
 // SetLocations implements :setLocations: the cluster and every node pool move to
 // the given zones.
 func (m *Mock) SetLocations(ctx context.Context, location, name string, locations []string) (*gkedriver.Operation, error) {
-	return m.withGroupsResynced(ctx, location, name, func() (*gkedriver.Operation, error) {
-		return m.moveCluster(location, name, locations)
-	})
-}
+	release := m.holdGroupSync(ctx, location, name)
+	defer release()
 
-// moveCluster validates and stores the new zones of a cluster and its pools.
-func (m *Mock) moveCluster(location, name string, locations []string) (*gkedriver.Operation, error) {
 	if len(locations) == 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'locations': must name at least one zone.")
 	}
@@ -77,16 +73,18 @@ func (m *Mock) moveCluster(location, name string, locations []string) (*gkedrive
 		return nil, err
 	}
 
-	op, err := m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
-		c.Locations = append([]string(nil), locations...)
+	return m.withGroupsResynced(ctx, location, name, "", movePools(locations), func() (*gkedriver.Operation, error) {
+		op, err := m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
+			c.Locations = append([]string(nil), locations...)
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		m.setPoolLocations(location, name, locations)
+
+		return op, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	m.setPoolLocations(location, name, locations)
-
-	return op, nil
 }
 
 // checkLocationsLimit checks the node limits for a cluster moved to locations.

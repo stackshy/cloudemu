@@ -220,8 +220,8 @@ func TestGKECreateStoresNothingWhenAGroupNameIsTaken(t *testing.T) {
 	}
 }
 
-// A pool that cannot be synced after a location change does not keep the old
-// zones of the pools after it.
+// A destination conflict preserves both pools. A successful retry removes
+// every old group and leaves each new group under its pool's ownership.
 func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 	rec := recorder.New(config.RealClock{})
 	cloud := cloudemu.NewGCP(config.WithInterceptors(rec))
@@ -265,16 +265,36 @@ func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 		t.Fatalf("update locations: %v, want 409", err)
 	}
 
+	first := gkedriver.InstanceGroupName(loc, "c", "apool")
 	second := gkedriver.InstanceGroupName(loc, "c", "bpool")
-	if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, oldZone, second); !cerrors.IsNotFound(err) {
-		t.Fatalf("old group of the second pool: %v, want NotFound", err)
+	for _, name := range []string{first, second} {
+		if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, oldZone, name); err != nil {
+			t.Fatalf("old group %s after refused move: %v", name, err)
+		}
 	}
 
-	// Another caller takes the name the first pool could not get. Deleting the
-	// pool leaves that group.
-	first := gkedriver.InstanceGroupName(loc, "c", "apool")
 	if err := cloud.LB.DeleteGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, newZone, first); err != nil {
 		t.Fatalf("delete unmanaged group: %v", err)
+	}
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.Update(clusterName(project, loc, "c"), &container.UpdateClusterRequest{
+		Update: &container.ClusterUpdate{DesiredLocations: []string{newZone}},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("retry location change: %v", err)
+	}
+
+	for _, name := range []string{first, second} {
+		if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, oldZone, name); !cerrors.IsNotFound(err) {
+			t.Fatalf("old group %s after successful move: %v, want NotFound", name, err)
+		}
+		if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, newZone, name); err != nil {
+			t.Fatalf("new group %s: %v", name, err)
+		}
+	}
+
+	// Another caller takes the first pool's group name. Deleting the pool leaves it.
+	if err := cloud.GCE.DeleteInstanceGroupManagerGCP(ctx, project, newZone, first); err != nil {
+		t.Fatalf("delete the first pool's group: %v", err)
 	}
 
 	if err := cloud.GCE.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{

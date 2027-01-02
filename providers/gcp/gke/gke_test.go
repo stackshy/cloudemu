@@ -3,14 +3,18 @@ package gke
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -517,14 +521,14 @@ func (h *hookNodeGroups) HasNodeGroupGCP(_, zone, name string) bool {
 	return h.groups[zone+"/"+name]
 }
 
-func (h *hookNodeGroups) UpsertInstanceGroupManagerGCP(_ context.Context, igm computedriver.GCPInstanceGroupManager) error {
+func (h *hookNodeGroups) SwapNodeGroupGCP(_ context.Context, igm *computedriver.GCPInstanceGroupManager) (*computedriver.GCPInstanceGroupManager, error) {
 	h.groups[igm.Zone+"/"+igm.Name] = true
 
 	if h.onUpsert != nil {
 		h.onUpsert()
 	}
 
-	return nil
+	return nil, nil
 }
 
 func (h *hookNodeGroups) DeleteNodeGroupGCP(_ context.Context, _, zone, name string) error {
@@ -562,5 +566,75 @@ func TestNodePoolOfAClusterDeletedDuringTheCreateLeavesNoGroup(t *testing.T) {
 	// The delete removed the default pool's group, the create the new pool's.
 	if len(groups.groups) != 0 {
 		t.Fatalf("groups = %v, want none", groups.groups)
+	}
+}
+
+func TestRefusedPoolChangesKeepLocationsAndSize(t *testing.T) {
+	const loc, a, b, c = "us-central1", "us-central1-a", "us-central1-b", "us-central1-c"
+	ctx, m := t.Context(), newTestMock()
+	gce := compute.New(m.opts)
+	lb := loadbalancer.New(m.opts)
+	gce.SetInstanceGroups(lb)
+	m.SetNodeGroups(gce)
+
+	zones := []string{a, b}
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
+		Name: "host", Location: loc, Locations: zones,
+		NodePools: []gkedriver.NodePoolSpec{{Name: "pool", InitialNodeCount: int64Ptr(2)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	name := gkedriver.InstanceGroupName(loc, "host", "pool")
+	claim := func(zone string) {
+		t.Helper()
+		if err := lb.PutGCPResource(ctx, lbdriver.GCPResource{
+			Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: name,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkPool := func() {
+		t.Helper()
+		cluster, err := m.GetCluster(ctx, loc, "host")
+		if err != nil || !slices.Equal(cluster.Locations, zones) {
+			t.Fatalf("cluster after refusal = %+v, %v", cluster, err)
+		}
+		pool, err := m.GetNodePool(ctx, loc, "host", "pool")
+		if err != nil || !slices.Equal(pool.Locations, zones) || pool.NodeCount != 2 {
+			t.Fatalf("pool after refusal = %+v, %v", pool, err)
+		}
+		ops, err := m.ListOperations(ctx, loc)
+		if err != nil || len(ops) != 1 {
+			t.Fatalf("operations = %+v, %v, want only the create", ops, err)
+		}
+	}
+
+	claim(c)
+	if _, err := m.SetLocations(ctx, loc, "host", []string{"us-central1-f", c}); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("move: %v, want AlreadyExists", err)
+	}
+	checkPool()
+	for _, zone := range zones {
+		if !gce.HasNodeGroupGCP("", zone, name) {
+			t.Fatalf("lost group in %s", zone)
+		}
+	}
+	if gce.HasNodeGroupGCP("", "us-central1-f", name) {
+		t.Fatal("left a group from the refused move")
+	}
+
+	// The resize reaches a before it encounters the other owner's group in b.
+	if err := gce.DeleteInstanceGroupManagerGCP(ctx, "", b, name); err != nil {
+		t.Fatal(err)
+	}
+	claim(b)
+	if _, err := m.SetNodePoolSize(ctx, loc, "host", "pool", 5); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("resize: %v, want AlreadyExists", err)
+	}
+	checkPool()
+	if group, err := gce.GetInstanceGroupManagerGCP(ctx, "", a, name); err != nil || group.TargetSize != 2 {
+		t.Fatalf("first group after refused resize = %+v, %v, want size 2", group, err)
 	}
 }

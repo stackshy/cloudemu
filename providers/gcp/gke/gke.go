@@ -718,13 +718,9 @@ func (m *Mock) ListClusters(_ context.Context, location string) ([]gkedriver.Clu
 func (m *Mock) UpdateCluster(
 	ctx context.Context, location, name string, req *gkedriver.UpdateClusterInput,
 ) (*gkedriver.Operation, error) {
-	return m.withGroupsResynced(ctx, location, name, func() (*gkedriver.Operation, error) {
-		return m.applyUpdate(location, name, req)
-	})
-}
+	release := m.holdGroupSync(ctx, location, name)
+	defer release()
 
-// applyUpdate validates and stores a cluster update and records its operation.
-func (m *Mock) applyUpdate(location, name string, req *gkedriver.UpdateClusterInput) (*gkedriver.Operation, error) {
 	input := *req
 
 	opType, err := m.prepareClusterUpdate(location, name, &input)
@@ -732,10 +728,17 @@ func (m *Mock) applyUpdate(location, name string, req *gkedriver.UpdateClusterIn
 		return nil, err
 	}
 
+	return m.withGroupsResynced(ctx, location, name, "", movePools(input.Locations), func() (*gkedriver.Operation, error) {
+		return m.applyUpdate(location, name, opType, &input)
+	})
+}
+
+// applyUpdate stores a validated cluster update and records its operation.
+func (m *Mock) applyUpdate(location, name, opType string, input *gkedriver.UpdateClusterInput) (*gkedriver.Operation, error) {
 	var effectiveNode string
 
 	if uerr := m.updateCluster(location, name, func(c *gkedriver.Cluster) error {
-		effectiveNode = m.applyClusterUpdate(c, &input, clusterKey(location, name))
+		effectiveNode = m.applyClusterUpdate(c, input, clusterKey(location, name))
 
 		return nil
 	}); uerr != nil {
@@ -744,7 +747,10 @@ func (m *Mock) applyUpdate(location, name string, req *gkedriver.UpdateClusterIn
 
 	target := "locations/" + location + "/clusters/" + name
 
-	var op *gkedriver.Operation
+	var (
+		op  *gkedriver.Operation
+		err error
+	)
 
 	if opType == opTypeUpgradeNodes {
 		now, settleDur := m.opts.Clock.Now().UTC(), m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
@@ -762,7 +768,7 @@ func (m *Mock) applyUpdate(location, name string, req *gkedriver.UpdateClusterIn
 		m.setPoolLocations(location, name, input.Locations)
 	}
 
-	m.updatePools(location, name, &input)
+	m.updatePools(location, name, input)
 
 	return op, nil
 }
@@ -1354,16 +1360,9 @@ func (m *Mock) ListNodePools(_ context.Context, location, clusterName string) ([
 func (m *Mock) UpdateNodePool(
 	ctx context.Context, location, clusterName, name string, input *gkedriver.UpdateNodePoolInput,
 ) (*gkedriver.Operation, error) {
-	return m.withGroupsResynced(ctx, location, clusterName, func() (*gkedriver.Operation, error) {
-		return m.applyPoolUpdate(location, clusterName, name, input)
-	})
-}
+	release := m.holdGroupSync(ctx, location, clusterName)
+	defer release()
 
-// applyPoolUpdate validates and stores a node pool update and records its
-// operation.
-func (m *Mock) applyPoolUpdate(
-	location, clusterName, name string, input *gkedriver.UpdateNodePoolInput,
-) (*gkedriver.Operation, error) {
 	channel, _, err := m.versionContext(location, clusterName)
 	if err != nil {
 		return nil, err
@@ -1378,16 +1377,18 @@ func (m *Mock) applyPoolUpdate(
 		return nil, verr
 	}
 
-	return m.mutateNodePool(location, clusterName, name, opTypeUpgradeNodes, func(np *gkedriver.NodePool) {
-		switch nodeVersion {
-		case "":
-		case "-":
-			np.Version = m.clusterMasterVersionLocked(location, clusterName)
-		default:
-			np.Version = nodeVersion
-		}
+	return m.withGroupsResynced(ctx, location, clusterName, name, movePools(input.Locations), func() (*gkedriver.Operation, error) {
+		return m.mutateNodePool(location, clusterName, name, opTypeUpgradeNodes, func(np *gkedriver.NodePool) {
+			switch nodeVersion {
+			case "":
+			case "-":
+				np.Version = m.clusterMasterVersionLocked(location, clusterName)
+			default:
+				np.Version = nodeVersion
+			}
 
-		applyNodePoolUpdate(np, input)
+			applyNodePoolUpdate(np, input)
+		})
 	})
 }
 
@@ -1558,21 +1559,23 @@ func (m *Mock) SetNodePoolSize(
 	release := m.holdGroupSync(ctx, location, clusterName)
 	defer release()
 
-	var resized gkedriver.NodePool
-
-	op, err := m.mutateNodePool(location, clusterName, name, "SET_NODE_POOL_SIZE", func(np *gkedriver.NodePool) {
-		np.NodeCount = count
-		resized = *np
-	})
-	if err != nil || m.nodeGroups == nil {
-		return op, err
+	resize := func(np *gkedriver.NodePool) {
+		if np.Name == name {
+			np.NodeCount = count
+		}
 	}
 
-	if err := m.syncNodeGroups(ctx, &resized); err != nil {
+	m.mu.RLock()
+	err := m.checkResizeLocked(location, clusterName, resize)
+	m.mu.RUnlock()
+
+	if err != nil {
 		return nil, err
 	}
 
-	return op, nil
+	return m.withGroupsResynced(ctx, location, clusterName, name, resize, func() (*gkedriver.Operation, error) {
+		return m.mutateNodePool(location, clusterName, name, "SET_NODE_POOL_SIZE", resize)
+	})
 }
 
 // SetNodePoolAutoscaling toggles autoscaling and bounds.

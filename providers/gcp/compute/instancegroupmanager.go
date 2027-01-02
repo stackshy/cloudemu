@@ -288,11 +288,23 @@ func (m *Mock) storeIfTemplatesExist(igm *driver.GCPInstanceGroupManager) error 
 //cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
 func (m *Mock) UpsertInstanceGroupManagerGCP(ctx context.Context, igm driver.GCPInstanceGroupManager) error {
+	_, err := m.SwapNodeGroupGCP(ctx, &igm)
+
+	return err
+}
+
+// SwapNodeGroupGCP stores a pool's group and returns its previous value for
+// rollback if another zone refuses the change.
+//
+//cloudemu:nointercept a step of the GKE call that changes the node pool
+func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGroupManager) (*driver.GCPInstanceGroupManager, error) {
+	igm := *group
 	if igm.Name == "" || igm.Zone == "" {
-		return nil
+		return nil, nil
 	}
 
 	igm.Project = m.orDefault(igm.Project)
+	igm.Spec = slices.Clone(igm.Spec)
 	igm.NodePool = true
 
 	release := m.groupNames.HoldKeys(ctx, migKey(igm.Project, igm.Zone, igm.Name))
@@ -309,18 +321,24 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 
 	if m.instanceGroups != nil {
 		if err := m.instanceGroups.RegisterGCPManagedInstanceGroup(igm.Project, igm.Zone, igm.Name); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	// Registering came first: it answers for a MIG that is being deleted.
 	if found && !existing.NodePool {
-		return errManagerTaken(&igm)
+		return nil, errManagerTaken(&igm)
 	}
 
 	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
 
-	return nil
+	if !found {
+		return nil, nil
+	}
+
+	existing.Spec = slices.Clone(existing.Spec)
+
+	return &existing, nil
 }
 
 // GetInstanceGroupManagerGCP returns a MIG by project, zone (or region) and
