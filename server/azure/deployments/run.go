@@ -536,21 +536,10 @@ func failedState(body []byte) (code, msg string) {
 	return code, msg
 }
 
-// checkDeploymentName refuses a deployment name Azure refuses: 1 to 64
-// alphanumerics, underscores, parentheses, hyphens and periods.
+// checkDeploymentName refuses a deployment name Azure refuses.
 func (h *Handler) checkDeploymentName(rt *route) *apiError {
-	if len(rt.name) < 1 || len(rt.name) > 64 {
-		return newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The deployment name '"+rt.name+"' is not valid: 1 to 64 characters.")
-	}
-
-	for _, c := range rt.name {
-		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
-			c == '_' || c == '(' || c == ')' || c == '-' || c == '.'
-		if !ok {
-			return newAPIError(http.StatusBadRequest, codeInvalidContent,
-				"The deployment name '"+rt.name+"' is not valid: alphanumerics, underscores, parentheses, hyphens and periods only.")
-		}
+	if err := h.store.DeploymentName(rt.name); err != nil {
+		return refused(err)
 	}
 
 	return nil

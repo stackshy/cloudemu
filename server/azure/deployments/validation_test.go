@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
+	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	rpdriver "github.com/stackshy/cloudemu/v2/services/rpregistration/driver"
 )
 
@@ -20,7 +21,7 @@ func (fakeCatalog) GetProvider(ns string) (*rpdriver.Provider, bool) {
 
 // Bad deployment names and unknown resource types are refused.
 func TestCheckDeploymentNameAndKnownTypes(t *testing.T) {
-	h := &Handler{catalog: fakeCatalog{}}
+	h := &Handler{store: armdeployments.New(), catalog: fakeCatalog{}}
 
 	for _, name := range []string{"bad name!", strings.Repeat("a", 65), ""} {
 		if err := h.checkDeploymentName(&route{name: name}); err == nil {
