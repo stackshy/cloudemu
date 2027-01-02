@@ -85,7 +85,7 @@ func TestWorkspaceChildren(t *testing.T) {
 	ctx := context.Background()
 	m := New(config.NewOptions())
 
-	child := &driver.ChildResource{Kind: kindSearches, Name: "q2", Properties: map[string]any{"query": "x"}}
+	child := &driver.ChildResource{Kind: kindSearches, Name: "q2", Properties: map[string]any{"category": "c", "displayName": "d", "query": "x"}}
 	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws", child); !cerrors.IsNotFound(err) {
 		t.Fatalf("child of a missing workspace = %v, want NotFound", err)
 	}
@@ -140,7 +140,7 @@ func TestPurgeResourceGroupDropsWorkspaces(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws", &driver.ChildResource{Kind: kindSearches, Name: "q"}); err != nil {
+	if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws", &driver.ChildResource{Kind: kindSearches, Name: "q", Properties: map[string]any{"category": "c", "displayName": "d", "query": "x"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -162,5 +162,23 @@ func TestPurgeResourceGroupDropsWorkspaces(t *testing.T) {
 
 	if err := m.DeleteWorkspace(ctx, "s", "rg", "missing"); !cerrors.IsNotFound(err) {
 		t.Fatalf("delete of a missing workspace = %v, want NotFound", err)
+	}
+}
+
+// Table, saved search and data export values Azure refuses.
+func TestChildValueChecks(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+	putWorkspace(t, m, workspaceConfig("rg", "ws"))
+
+	for _, child := range []*driver.ChildResource{
+		{Kind: "tables", Name: "MyTable", Properties: map[string]any{"retentionInDays": 9999.0}},
+		{Kind: "tables", Name: "MyTable", Properties: map[string]any{"plan": "Banana"}},
+		{Kind: kindSearches, Name: "s1"},
+		{Kind: "dataExportRules", Name: "r1"},
+	} {
+		if _, err := m.PutWorkspaceChild(ctx, "s", "rg", "ws", child); err == nil {
+			t.Errorf("child %+v accepted", child)
+		}
 	}
 }
