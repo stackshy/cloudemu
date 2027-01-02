@@ -54,3 +54,27 @@ func TestSnapshotRoundTripContainerInstances(t *testing.T) {
 		t.Fatalf("restored container ports = %+v, want [80/TCP]", ports)
 	}
 }
+
+// TestRestoreOlderKeys loads a state saved when the keys kept the case of the
+// request.
+func TestRestoreOlderKeys(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+
+	err := m.Restore(ctx, snapshot.Segment{State: []byte(
+		`{"groups":{"sub1/RG1/Cg1":{"group":{"Name":"Cg1","Scope":{"Subscription":"sub1","ResourceGroup":"RG1"}}}}}`)})
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	for _, name := range []string{"Cg1", "cg1"} {
+		got, err := m.GetContainerGroup(ctx, "sub1", "RG1", name)
+		if err != nil {
+			t.Fatalf("get %s: %v", name, err)
+		}
+
+		if got.Name != "Cg1" {
+			t.Errorf("get %s = %q, want Cg1", name, got.Name)
+		}
+	}
+}

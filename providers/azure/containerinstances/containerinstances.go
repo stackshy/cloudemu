@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -97,9 +98,9 @@ func New(opts *config.Options) *Mock {
 // (subscriptionId, resourceGroupName, and containerGroupName are all required
 // path segments), so a group named "cg1" in one resource group must never
 // collide with (or be overwritten/leaked to) a same-named group in another
-// resource group or subscription.
+// resource group or subscription. Azure ignores the letter case of all three.
 func groupKey(subscription, resourceGroup, name string) string {
-	return subscription + "/" + resourceGroup + "/" + name
+	return strings.ToLower(subscription + "/" + resourceGroup + "/" + name)
 }
 
 // CreateContainerGroup creates the group, replacing any existing group of the
@@ -115,9 +116,11 @@ func (m *Mock) CreateContainerGroup(ctx context.Context, cfg driver.ContainerGro
 	release := m.engineOps.HoldKeys(ctx, key)
 	defer release()
 
-	// Replacing an existing group tears down its prior engine workload first.
+	// Replacing an existing group tears down its prior engine workload first. The
+	// group keeps the spelling it was created with.
 	if prev, ok := m.groups.Get(key); ok {
 		m.stopWorkload(ctx, prev)
+		cfg.Name, cfg.Scope = prev.group.Name, prev.group.Scope
 	}
 
 	group := driver.ContainerGroup{
