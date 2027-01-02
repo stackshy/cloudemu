@@ -445,7 +445,8 @@ func (s echoScope) child(key string) echoScope {
 //
 // 3. Path-aware rules: azureFile.accountKey (Container Apps environment
 // storages) is write-only only under an azureFile parent, so an accountKey on
-// any other resource round-trips. A bare "value" key is write-only only when its immediate
+// any other resource round-trips. storageAccessKey (SQL virtual machines) is
+// write-only only under autoBackupSettings. A bare "value" key is write-only only when its immediate
 // containing key is "secrets": Container Apps configuration.secrets[].value,
 // the one secret input whose owning handler models the secret (echoing its name)
 // but omits the value on read, exactly as real Azure does (values are served
@@ -478,18 +479,17 @@ func writeOnlyProperty(scope echoScope, key string) bool {
 		return true
 	}
 
-	if lower == "value" && strings.EqualFold(scope.parent, "secrets") {
-		return true
-	}
-
-	// accountKey is write-only only inside the Container Apps environment
-	// storage's azureFile block; a modeled or unmodeled accountKey anywhere else
-	// (a Cosmos or Storage resource echoing a name, say) is ordinary data.
-	if lower == "accountkey" && strings.EqualFold(scope.parent, "azureFile") {
-		return true
-	}
-
 	switch lower {
+	case "value":
+		return strings.EqualFold(scope.parent, "secrets")
+	case "accountkey":
+		// Write-only only inside the Container Apps environment storage's
+		// azureFile block; a modeled or unmodeled accountKey anywhere else (a
+		// Cosmos or Storage resource echoing a name, say) is ordinary data.
+		return strings.EqualFold(scope.parent, "azureFile")
+	case "storageaccesskey":
+		// The storage key of a SQL virtual machine's automated backup.
+		return strings.EqualFold(scope.parent, "autoBackupSettings")
 	case "gcmcredential", "apnscredential", "wnscredential",
 		"admcredential", "baiducredential", "mpnscredential",
 		"browsercredential", "xiaomicredential",

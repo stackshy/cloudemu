@@ -3,10 +3,13 @@ package sqlvirtualmachine_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
@@ -104,6 +107,64 @@ func TestGetNotFound(t *testing.T) {
 	_, err := m.Get(context.Background(), sub, rg, "missing")
 	if !cerrors.IsNotFound(err) {
 		t.Fatalf("want NotFound, got %v", err)
+	}
+}
+
+func TestSecretsAreNotReturned(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	in := createInput(name)
+	in.Properties.AutoBackupSettings = json.RawMessage(
+		`{"enable":true,"retentionPeriod":30,"storageAccessKey":"SECRETKEY","password":"SECRETPW"}`)
+	in.Properties.KeyVaultCredentialSettings = json.RawMessage(
+		`{"enable":true,"servicePrincipalName":"sp","servicePrincipalSecret":"SECRETSP"}`)
+	in.Properties.ServerConfigurationsManagementSettings = json.RawMessage(
+		`{"sqlConnectivityUpdateSettings":{"port":1433,"sqlAuthUpdatePassword":"SECRETSQL"},"sqlInstanceSettings":{"maxDop":8}}`)
+
+	// The second call replaces the record.
+	for range 2 {
+		rec, _, err := m.CreateOrUpdate(ctx, sub, rg, name, in)
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+
+		for want, got := range map[string]json.RawMessage{
+			`{"enable":true,"retentionPeriod":30}`:                                               rec.Properties.AutoBackupSettings,
+			`{"enable":true,"servicePrincipalName":"sp"}`:                                        rec.Properties.KeyVaultCredentialSettings,
+			`{"sqlConnectivityUpdateSettings":{"port":1433},"sqlInstanceSettings":{"maxDop":8}}`: rec.Properties.ServerConfigurationsManagementSettings,
+		} {
+			if string(got) != want {
+				t.Errorf("settings = %s, want %s", got, want)
+			}
+		}
+	}
+
+	if !strings.Contains(string(in.Properties.AutoBackupSettings), "SECRETKEY") {
+		t.Error("the input of the caller was changed")
+	}
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	if strings.Contains(string(data.State), "SECRET") {
+		t.Errorf("snapshot holds a secret: %s", data.State)
+	}
+
+	restored := newMock()
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	got, err := restored.Get(ctx, sub, rg, name)
+	if err != nil {
+		t.Fatalf("get after restore: %v", err)
+	}
+
+	if string(got.Properties.AutoBackupSettings) != `{"enable":true,"retentionPeriod":30}` {
+		t.Errorf("restored autoBackupSettings = %s", got.Properties.AutoBackupSettings)
 	}
 }
 

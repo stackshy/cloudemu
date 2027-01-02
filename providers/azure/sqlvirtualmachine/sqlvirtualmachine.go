@@ -17,6 +17,7 @@ package sqlvirtualmachine
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"sort"
 	"strings"
@@ -71,8 +72,9 @@ func key(sub, rg, name string) string {
 // CreateOrUpdate creates a new SQL virtual machine or replaces an existing one
 // (ARM PUT is a full replace). virtualMachineResourceId is required; the
 // provisioning state settles to Succeeded immediately, and the two documented
-// defaults are filled in when the caller omits them. It returns the stored
-// record and whether it was newly created.
+// defaults are filled in when the caller omits them. Write-only secrets are
+// accepted and not stored, because Azure never returns them. It returns the
+// stored record and whether it was newly created.
 //
 //cloudemu:operation arm
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.Record, bool, error) {
@@ -97,6 +99,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 	}
 
 	props.ProvisioningState = provisioningStateSucceeded
+	dropSecrets(&props)
 
 	rec := driver.Record{
 		Subscription:  sub,
@@ -110,6 +113,44 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 	m.store.Set(k, rec)
 
 	return rec, !existed, nil
+}
+
+// dropSecrets removes the secrets that the ARM specification marks as write-only.
+func dropSecrets(p *driver.Properties) {
+	p.AutoBackupSettings = dropKey(p.AutoBackupSettings, "", "storageAccessKey")
+	p.AutoBackupSettings = dropKey(p.AutoBackupSettings, "", "password")
+	p.KeyVaultCredentialSettings = dropKey(p.KeyVaultCredentialSettings, "", "servicePrincipalSecret")
+	p.ServerConfigurationsManagementSettings = dropKey(
+		p.ServerConfigurationsManagementSettings, "sqlConnectivityUpdateSettings", "sqlAuthUpdatePassword")
+}
+
+// dropKey returns the JSON object raw without key. With a parent, key belongs to
+// the object below it. If there is no such key, it returns raw as it is.
+func dropKey(raw json.RawMessage, parent, key string) json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return raw
+	}
+
+	if parent != "" {
+		child, ok := obj[parent]
+		if !ok {
+			return raw
+		}
+
+		obj[parent] = dropKey(child, "", key)
+	} else if _, ok := obj[key]; ok {
+		delete(obj, key)
+	} else {
+		return raw
+	}
+
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return raw
+	}
+
+	return out
 }
 
 // Get returns the SQL virtual machine, or a NotFound error.

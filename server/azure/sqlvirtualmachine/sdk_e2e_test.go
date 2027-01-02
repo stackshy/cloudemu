@@ -3,6 +3,7 @@ package sqlvirtualmachine_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -373,6 +374,53 @@ func assertResourceGraphLists(t *testing.T, ts *httptest.Server, opts *arm.Clien
 
 	if !found {
 		t.Fatalf("resource graph did not list CRUD-created SQL VM %q: %v", name, rows)
+	}
+}
+
+// TestSQLVirtualMachineHidesSecrets verifies that no response carries a
+// write-only secret. It reads the raw bodies, because the server adds request
+// properties that are missing from a response, and the SDK would hide a mistake.
+func TestSQLVirtualMachineHidesSecrets(t *testing.T) {
+	ts, _ := newServer(t)
+
+	group := ts.URL + "/subscriptions/" + testSub + "/resourceGroups/rg/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines"
+	body := `{"location":"eastus","properties":{"virtualMachineResourceId":"` + vmResourceID("rg", "vm1") + `",
+		"autoBackupSettings":{"enable":true,"storageAccessKey":"SECRETKEY","password":"SECRETPW"},
+		"keyVaultCredentialSettings":{"servicePrincipalName":"sp","servicePrincipalSecret":"SECRETSP"},
+		"serverConfigurationsManagementSettings":{"sqlConnectivityUpdateSettings":{"port":1433,"sqlAuthUpdatePassword":"SECRETSQL"}}}}`
+
+	for _, call := range []struct{ method, path, body string }{
+		{http.MethodPut, "/vm1", body},
+		{http.MethodPut, "/vm1", body},
+		{http.MethodGet, "/vm1", ""},
+		{http.MethodPatch, "/vm1", `{"tags":{"env":"prod"}}`},
+		{http.MethodGet, "", ""},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), call.method, group+call.path+"?api-version=2023-10-01",
+			strings.NewReader(call.body))
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", call.method, call.path, err)
+		}
+
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if err != nil || resp.StatusCode >= http.StatusBadRequest {
+			t.Fatalf("%s %s = %d, %v: %s", call.method, call.path, resp.StatusCode, err, raw)
+		}
+
+		if got := string(raw); strings.Contains(got, "SECRET") {
+			t.Errorf("%s %s returned a secret: %s", call.method, call.path, got)
+		} else if !strings.Contains(got, `"servicePrincipalName":"sp"`) || !strings.Contains(got, `"port":1433`) {
+			t.Errorf("%s %s lost a setting: %s", call.method, call.path, got)
+		}
 	}
 }
 
