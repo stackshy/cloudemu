@@ -42,6 +42,13 @@ func Deploy(ctx context.Context, engine config.FunctionEngine, cfg *driver.Funct
 	return true, nil
 }
 
+// Settings are the engine settings of a function configured as info.
+func Settings(info *driver.FunctionInfo) config.FunctionSettings {
+	return config.FunctionSettings{
+		Runtime: info.Runtime, Handler: info.Handler, Env: info.Environment, Timeout: info.Timeout,
+	}
+}
+
 // Invoke runs an engine-backed function and maps the engine result onto the
 // portable InvokeOutput. A handler that raised is surfaced via Error (mirroring
 // X-Amz-Function-Error); a returned Go error means the engine itself failed.
@@ -58,6 +65,14 @@ func Invoke(ctx context.Context, engine config.FunctionEngine, name string, even
 	}
 
 	return out, nil
+}
+
+// InvokeWithSettings is Invoke with the function's current settings, which the
+// engine reads from the context (config.FunctionSettingsFrom).
+func InvokeWithSettings(
+	ctx context.Context, engine config.FunctionEngine, name string, settings config.FunctionSettings, event []byte,
+) (*driver.InvokeOutput, error) {
+	return Invoke(config.WithFunctionSettings(ctx, settings), engine, name, event)
 }
 
 // Remove tears down the engine deployment backing name. It is a no-op when no

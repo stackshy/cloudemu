@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -257,5 +258,33 @@ func TestEngineCloseErrorReported(t *testing.T) {
 		if n := rec.Count(call); n != 2 {
 			t.Errorf("%s ran %d times in 2 closes", call, n)
 		}
+	}
+}
+
+// settingsFunction records the settings of an invocation.
+type settingsFunction struct {
+	*enginetest.Function
+	got config.FunctionSettings
+}
+
+func (e *settingsFunction) Invoke(ctx context.Context, _ string, _ []byte) (config.FunctionResult, error) {
+	e.got, _ = config.FunctionSettingsFrom(ctx)
+
+	return config.FunctionResult{}, nil
+}
+
+// TestEngineSetPassesFunctionSettings checks that a function's current
+// settings reach the raw engine through the view a provider set uses.
+func TestEngineSetPassesFunctionSettings(t *testing.T) {
+	raw := &settingsFunction{}
+	view := config.NewOptions(newEngineSet(&Engines{Function: raw}).options()...).FunctionEngine
+	want := config.FunctionSettings{Handler: "app.two", Env: map[string]string{"STAGE": "two"}}
+
+	if _, err := view.Invoke(config.WithFunctionSettings(context.Background(), want), "f", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(raw.got, want) {
+		t.Errorf("engine got %+v, want %+v", raw.got, want)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
@@ -352,4 +353,30 @@ func (m *Mock) reserveCodeUpdate(fd *funcData, cfg driver.FunctionConfig, layers
 		info: info, pkg: fd.pkg.with(cfg.Code, layers), layers: layers,
 		key: m.updateEngineKey(fd), held: fd.engineKeys(), token: m.reserve(info.Name),
 	}, nil
+}
+
+// engineSettings are the settings an invocation of executedVersion runs with:
+// the function's current configuration for $LATEST, and for a published version
+// the configuration it was published with.
+func (fd *funcData) engineSettings(executedVersion string) config.FunctionSettings {
+	settings := funcengine.Settings(&fd.info)
+
+	i := slices.IndexFunc(fd.versions, func(vd *versionData) bool { return vd.version == executedVersion })
+	if i < 0 {
+		return settings
+	}
+
+	vd := fd.versions[i]
+	settings.Env = vd.config.Environment
+	settings.Timeout = vd.config.Timeout
+
+	// The engine only holds the function's latest code. When that is not the
+	// code the version was published with, the version's handler and runtime
+	// may not fit it.
+	if vd.codeSHA == fd.info.CodeSHA256 {
+		settings.Handler = vd.config.Handler
+		settings.Runtime = vd.config.Runtime
+	}
+
+	return settings
 }

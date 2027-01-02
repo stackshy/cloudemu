@@ -51,6 +51,8 @@ A task that should end, such as an ECS `RunTask`, a Cloud Run job or a container
 
 The app needs a function with the same name as the Function App, because CloudEmu calls `POST /api/<name>`. CloudEmu also has to know where your code starts, and Azure has no field for that. Set it as an app setting, for example `_CLOUDEMU_HANDLER=function_app.main`. Your code doesn't get to see this setting.
 
+The container gets the app settings when the code is deployed, so deploy again after you change them.
+
 The image exists only for amd64. On Apple Silicon it runs in emulation. `WithFunctionsPlatform` changes the platform.
 
 ## Tests
