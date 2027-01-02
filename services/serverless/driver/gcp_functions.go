@@ -76,6 +76,9 @@ type GCPFunctions interface {
 	// CheckFunctionRevision returns NotFound when a get names a version a 1st
 	// gen function does not have.
 	CheckFunctionRevision(name, requested, current string) error
+	// CheckSourceDigest returns NotFound when a download URL was made for a
+	// source archive the function no longer has. An empty want checks nothing.
+	CheckSourceDigest(name, want, current string) error
 	// FunctionOrderDescending validates one orderBy term of a v2 list and returns
 	// its direction. scalar reports that the field can be ordered by.
 	FunctionOrderDescending(field, direction string, scalar bool) (bool, error)

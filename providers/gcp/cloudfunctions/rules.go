@@ -660,3 +660,15 @@ func (m *Mock) CheckGen1Name(ctx context.Context, name string) error {
 
 	return cerrors.Newf(cerrors.NotFound, "function %s not found", name[strings.LastIndex(name, "/")+1:])
 }
+
+// CheckSourceDigest implements driver.GCPFunctions. A direct Go update changes
+// the source without a new version.
+//
+//cloudemu:nointercept checks a download URL; the client operation is FunctionSource
+func (*Mock) CheckSourceDigest(name, want, current string) error {
+	if want != "" && want != current {
+		return cerrors.Newf(cerrors.NotFound, "the source of function %s has changed since this URL was made", name)
+	}
+
+	return nil
+}

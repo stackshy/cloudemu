@@ -16,8 +16,7 @@ import (
 // paramVersionID is the query parameter of a download URL made for a version.
 const paramVersionID = "versionId"
 
-// paramSourceSHA256 names the archive a versioned download URL was made for. A
-// direct Go update changes the source without a new version.
+// paramSourceSHA256 names the archive a versioned download URL was made for.
 const paramSourceSHA256 = "sourceSha256"
 
 // generateDownloadURLV2 serves the v2 functions:generateDownloadUrl. The URL
@@ -126,8 +125,8 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 	query := r.URL.Query()
 
 	archive, err := h.versionedArchive(r.Context(), p, query.Get(paramVersionID))
-	if want := query.Get(paramSourceSHA256); err == nil && want != "" && want != digest(archive) {
-		err = cerrors.Newf(cerrors.NotFound, "the source of function %s has changed since this URL was made", p.fullName())
+	if err == nil {
+		err = h.gcp.CheckSourceDigest(p.fullName(), query.Get(paramSourceSHA256), digest(archive))
 	}
 
 	if err != nil {

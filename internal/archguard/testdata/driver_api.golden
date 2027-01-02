@@ -5752,6 +5752,7 @@ services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Conte
 services/serverless/driver.GCPFunctions.BumpGen1Metadata(context.Context, string, Gen1Metadata, []string) error
 services/serverless/driver.GCPFunctions.CheckFunctionRevision(string, string, string) error
 services/serverless/driver.GCPFunctions.CheckGen1Name(context.Context, string) error
+services/serverless/driver.GCPFunctions.CheckSourceDigest(string, string, string) error
 services/serverless/driver.GCPFunctions.CreateGen2Function(context.Context, string, Gen2Function) (*Gen2Function, error)
 services/serverless/driver.GCPFunctions.DefaultLocation() string
 services/serverless/driver.GCPFunctions.DeleteGen1Metadata(context.Context, string) error

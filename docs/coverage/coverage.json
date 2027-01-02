@@ -29351,6 +29351,10 @@
             "doc": "CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API"
           },
           {
+            "name": "CheckSourceDigest",
+            "doc": "CheckSourceDigest returns NotFound when a download URL was made for a"
+          },
+          {
             "name": "CreateGen2Function",
             "doc": "CreateGen2Function deploys fn and the Cloud Run service behind it. Source"
           },

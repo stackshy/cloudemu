@@ -44,6 +44,7 @@ GCPFunctions is an optional capability only GCP Cloud Functions has: the
 - `BumpGen1Metadata`: BumpGen1Metadata is the last step of a 1st gen update: it merges meta
 - `CheckFunctionRevision`: CheckFunctionRevision returns NotFound when a get names a version a 1st
 - `CheckGen1Name`: CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API
+- `CheckSourceDigest`: CheckSourceDigest returns NotFound when a download URL was made for a
 - `CreateGen2Function`: CreateGen2Function deploys fn and the Cloud Run service behind it. Source
 - `DefaultLocation`: DefaultLocation is the region of a function created without one.
 - `DeleteGen1Metadata`: DeleteGen1Metadata is the last step of a 1st gen delete. A function
