@@ -191,3 +191,50 @@ func assertBranch(t *testing.T, repo map[string]any, want string) {
 		t.Fatalf("defaultBranch = %v, want %v", grs["defaultBranch"], want)
 	}
 }
+
+// TestRepositoryBodiesAndIDs checks what the wire refuses and accepts.
+func TestRepositoryBodiesAndIDs(t *testing.T) {
+	ts := newServer(t)
+	doOK(t, ts, http.MethodPost, collPath+"?repositoryId=r1", map[string]any{"display_name": "n"}, nil)
+
+	var got map[string]any
+	doOK(t, ts, http.MethodGet, collPath+"/r1", nil, &got)
+
+	if got["displayName"] != "n" {
+		t.Errorf("proto spelling dropped: %v", got)
+	}
+
+	// The client library has no endUserAuthConfig, so it is read as plain JSON.
+	auth := map[string]any{"endUserAuthConfig": map[string]any{"oauthConfig": map[string]any{
+		"additionalOauthScopes": []string{"s"},
+	}}}
+	doOK(t, ts, http.MethodPost, collPath+"?repositoryId=auth", auth, nil)
+
+	status, raw := do(t, ts, http.MethodGet, collPath+"/auth", nil)
+	if want := `"endUserAuthConfig":{"oauthConfig":{"additionalOauthScopes":["s"]}}`; !bytes.Contains(raw, []byte(want)) {
+		t.Errorf("endUserAuthConfig: status %d body %s", status, raw)
+	}
+
+	unknown := map[string]any{"nope": 1}
+	nested := map[string]any{"gitRemoteSettings": map[string]any{"url": "u", "nope": 1}}
+
+	tests := []struct {
+		name, method, path string
+		body               any
+	}{
+		{"unknown field on create", http.MethodPost, collPath + "?repositoryId=r2", unknown},
+		{"unknown nested field", http.MethodPost, collPath + "?repositoryId=r2", nested},
+		{"unknown field on patch", http.MethodPatch, collPath + "/r1", unknown},
+		{"unknown field on config", http.MethodPatch, "/v1beta1/projects/p/locations/us-central1/config", unknown},
+		{"no repositoryId", http.MethodPost, collPath, map[string]any{"name": "fromname"}},
+		{"slash in id", http.MethodPost, collPath + "?repositoryId=a%2Fb", map[string]any{}},
+		{"bad pageSize", http.MethodGet, collPath + "?pageSize=x", nil},
+		{"bad orderBy", http.MethodGet, collPath + "?orderBy=size", nil},
+	}
+
+	for _, tc := range tests {
+		if status, raw := do(t, ts, tc.method, tc.path, tc.body); status != http.StatusBadRequest {
+			t.Errorf("%s: status %d body %s, want 400", tc.name, status, raw)
+		}
+	}
+}

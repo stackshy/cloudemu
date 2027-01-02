@@ -47,6 +47,14 @@ type Repository struct {
 	NpmrcEnvironmentVariablesSecretVersion string
 	GitRemoteSettings                      json.RawMessage
 	WorkspaceCompilationOverrides          json.RawMessage
+
+	// ContainingFolder is fixed at create.
+	ContainingFolder  string          `json:",omitempty"`
+	EndUserAuthConfig json.RawMessage `json:",omitempty"`
+
+	// Output only, filled on read and never stored.
+	EffectiveDefaultBranch string `json:",omitempty"`
+	KMSKeyVersionName      string `json:",omitempty"`
 }
 
 // RepositoryConfig is the input to a repository create or patch. ID is the
@@ -63,6 +71,16 @@ type RepositoryConfig struct {
 	NpmrcEnvironmentVariablesSecretVersion string
 	GitRemoteSettings                      json.RawMessage
 	WorkspaceCompilationOverrides          json.RawMessage
+	ContainingFolder                       string
+	EndUserAuthConfig                      json.RawMessage
+}
+
+// ListQuery asks for one page of repositories. A PageSize of zero returns all
+// that are left. OrderBy is "name", "name asc" or "name desc".
+type ListQuery struct {
+	PageSize  int
+	PageToken string
+	OrderBy   string
 }
 
 // Dataform is the control-plane interface a provider implements. Every method is
@@ -75,6 +93,9 @@ type Dataform interface {
 	ListRepositories(ctx context.Context, project, location string) ([]Repository, error)
 	PatchRepository(ctx context.Context, cfg *RepositoryConfig, mask []string) (*Repository, error)
 	DeleteRepository(ctx context.Context, project, location, id string) error
+	// ListRepositoriesPage is ListRepositories by page, with the token of the
+	// next page, "" on the last.
+	ListRepositoriesPage(ctx context.Context, project, location string, q *ListQuery) ([]Repository, string, error)
 
 	// OwnsRepository reports whether the named repository exists and
 	// HasRepositories whether the project and location hold one. The server

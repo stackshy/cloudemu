@@ -13,6 +13,10 @@
 //	GET    /v1beta1/…/repositories/{repo}               : GetRepository
 //	PATCH  /v1beta1/…/repositories/{repo}?updateMask=   : PatchRepository
 //	DELETE /v1beta1/…/repositories/{repo}?force=        : DeleteRepository
+//	       /v1beta1/…/repositories/{repo}:getIamPolicy  : and setIamPolicy, testIamPermissions
+//
+// The custom verbs on a repository's Git content (:commit, :fetchHistory and
+// the like) answer 501.
 //
 // Every RPC returns the resource (or an empty object for delete) directly with
 // no google.longrunning.Operation wrapper. The repositories resource-segment
@@ -30,6 +34,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
@@ -54,6 +59,9 @@ const (
 type Handler struct {
 	db dfdriver.Dataform
 
+	// iam holds the repository IAM policies.
+	iam gcpiam.Store
+
 	// shared turns on the v1 rules for a server that also mounts Artifact
 	// Registry; see shared.go.
 	shared bool
@@ -65,11 +73,15 @@ type route struct {
 	project  string
 	location string
 	repo     string
-	v1       bool // the /v1/ path, which Artifact Registry shares
+	verb     string // custom verb on the repository, as in {repo}:commit
+	v1       bool   // the /v1/ path, which Artifact Registry shares
 }
 
 // New returns a Dataform handler backed by db.
 func New(db dfdriver.Dataform) *Handler { return &Handler{db: db} }
+
+// SetIAMStore shares the server's resource IAM policy store.
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // parseRoute extracts the components of a Dataform repositories path under the
 // /v1beta1/ or /v1/ prefix. It accepts the repositories collection and item
@@ -94,7 +106,7 @@ func parseRoute(urlPath string) (route, bool) {
 	case minParts: // repositories collection
 		return rt, true
 	case minParts + 1: // repositories/{repo} item
-		rt.repo = parts[5]
+		rt.repo, rt.verb, _ = strings.Cut(parts[5], ":")
 		return rt, rt.repo != ""
 	default:
 		return route{}, false
@@ -144,7 +156,41 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if rt.verb != "" {
+		h.serveVerb(w, r, &rt)
+		return
+	}
+
 	h.serveItem(w, r, &rt)
+}
+
+// policyName keys the IAM policy of a repository. Artifact Registry has
+// repositories of the same resource name, so the collection differs.
+func policyName(rt *route) string {
+	return "projects/" + rt.project + "/locations/" + rt.location + "/dataformRepositories/" + rt.repo
+}
+
+// serveVerb answers a custom verb on a repository that exists.
+func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt *route) {
+	switch rt.verb {
+	case gcpiam.VerbGet, gcpiam.VerbSet, gcpiam.VerbTest, "commit", "fetchHistory", "readFile",
+		"queryDirectoryContents", "computeAccessTokenStatus", "fetchRemoteBranches", "move":
+	default:
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown method: "+rt.verb))
+		return
+	}
+
+	if _, err := h.db.GetRepository(r.Context(), rt.project, rt.location, rt.repo); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if !gcpiam.IsVerb(rt.verb) {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, rt.verb+" is not emulated"))
+		return
+	}
+
+	gcpiam.Serve(w, r, rt.verb, policyName(rt), h.iam)
 }
 
 // serveCollection routes a repositories collection request (POST create, GET

@@ -1,12 +1,15 @@
 package dataform
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
@@ -20,10 +23,9 @@ func repoResourceName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/" + repositoriesSeg + "/" + id
 }
 
-// repositoryBody is the wire shape of a repository create/patch request. The rich
-// nested blocks gitRemoteSettings and workspaceCompilationOverrides are captured
-// as raw JSON so they round-trip verbatim without the handler modeling every
-// sub-field.
+// repositoryBody is the wire shape of a repository create/patch request. The
+// nested messages stay raw JSON for the provider to check. The output only
+// fields are accepted, as a read-modify-write sends them back, and dropped.
 type repositoryBody struct {
 	Name                                   string            `json:"name"`
 	DisplayName                            string            `json:"displayName"`
@@ -33,6 +35,14 @@ type repositoryBody struct {
 	NpmrcEnvironmentVariablesSecretVersion string            `json:"npmrcEnvironmentVariablesSecretVersion"`
 	GitRemoteSettings                      json.RawMessage   `json:"gitRemoteSettings"`
 	WorkspaceCompilationOverrides          json.RawMessage   `json:"workspaceCompilationOverrides"`
+	ContainingFolder                       string            `json:"containingFolder"`
+	EndUserAuthConfig                      json.RawMessage   `json:"endUserAuthConfig"`
+	SetAuthenticatedUserAdmin              bool              `json:"setAuthenticatedUserAdmin"`
+
+	CreateTime          json.RawMessage `json:"createTime"`
+	DataEncryptionState json.RawMessage `json:"dataEncryptionState"`
+	InternalMetadata    json.RawMessage `json:"internalMetadata"`
+	TeamFolderName      json.RawMessage `json:"teamFolderName"`
 }
 
 // toConfig maps a decoded body to a driver config for the given identity.
@@ -46,11 +56,14 @@ func (b *repositoryBody) toConfig(project, location, id string) *dfdriver.Reposi
 		NpmrcEnvironmentVariablesSecretVersion: b.NpmrcEnvironmentVariablesSecretVersion,
 		GitRemoteSettings:                      b.GitRemoteSettings,
 		WorkspaceCompilationOverrides:          b.WorkspaceCompilationOverrides,
+		ContainingFolder:                       b.ContainingFolder,
+		EndUserAuthConfig:                      b.EndUserAuthConfig,
 	}
 }
 
-// decodeBody reads and unmarshals the request body into v, tolerating an empty
-// body. It writes a 400 and returns false on a malformed body.
+// decodeBody reads the request body into v like Google's JSON parser: known
+// fields only, in JSON or proto spelling, and an empty body is an empty
+// message. It writes a 400 and returns false for anything else.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
@@ -62,12 +75,35 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 		return true
 	}
 
-	if err := json.Unmarshal(raw, v); err != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
+	if err := unmarshalStrict(raw, v); err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid JSON payload received. "+err.Error()))
 		return false
 	}
 
 	return true
+}
+
+// unmarshalStrict decodes the object raw into v and fails on a field v lacks.
+func unmarshalStrict(raw []byte, v any) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+
+	named := make(map[string]json.RawMessage, len(fields))
+	for k, val := range fields {
+		named[gcprest.JSONName(k)] = val
+	}
+
+	out, err := json.Marshal(named)
+	if err != nil {
+		return err
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(out))
+	dec.DisallowUnknownFields()
+
+	return dec.Decode(v)
 }
 
 func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -77,9 +113,6 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 	}
 
 	id := r.URL.Query().Get("repositoryId")
-	if id == "" {
-		id = lastSegment(body.Name)
-	}
 
 	repo, err := h.db.CreateRepository(r.Context(), body.toConfig(rt.project, rt.location, id))
 	if err != nil {
@@ -101,18 +134,60 @@ func (h *Handler) getRepository(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request, rt *route) {
-	all, err := h.db.ListRepositories(r.Context(), rt.project, rt.location)
+	q, ok := decodeListQuery(w, r)
+	if !ok {
+		return
+	}
+
+	var (
+		page []dfdriver.Repository
+		next string
+		err  error
+	)
+
+	if q == (dfdriver.ListQuery{}) {
+		page, err = h.db.ListRepositories(r.Context(), rt.project, rt.location)
+	} else {
+		page, next, err = h.db.ListRepositoriesPage(r.Context(), rt.project, rt.location, &q)
+	}
+
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	items := make([]map[string]any, 0, len(all))
-	for i := range all {
-		items = append(items, repositoryJSON(&all[i]))
+	items := make([]map[string]any, 0, len(page))
+	for i := range page {
+		items = append(items, repositoryJSON(&page[i]))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"repositories": items})
+	out := map[string]any{"repositories": items}
+	if next != "" {
+		out["nextPageToken"] = next
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
+}
+
+// decodeListQuery reads the query parameters of repositories.list.
+func decodeListQuery(w http.ResponseWriter, r *http.Request) (dfdriver.ListQuery, bool) {
+	values := r.URL.Query()
+	q := dfdriver.ListQuery{PageToken: values.Get("pageToken"), OrderBy: values.Get("orderBy")}
+
+	raw := values.Get("pageSize")
+	if raw == "" {
+		return q, true
+	}
+
+	size, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageSize: "+raw))
+		return q, false
+	}
+
+	q.PageSize = int(size)
+
+	return q, true
 }
 
 func (h *Handler) patchRepository(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -140,13 +215,14 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
+	gcpiam.DeletePolicies(r.Context(), h.iam, policyName(rt))
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
 // repositoryJSON renders a repository as dataform/v1beta1 wire JSON. Zero-value
 // fields are omitted, matching the real API, so an unset field never drifts
-// against a Terraform config that also leaves it unset. The rich nested blocks
-// are re-emitted as the raw JSON the client sent.
+// against a Terraform config that also leaves it unset. The nested blocks are
+// emitted as stored.
 func repositoryJSON(repo *dfdriver.Repository) map[string]any {
 	m := map[string]any{"name": repoResourceName(repo.Project, repo.Location, repo.ID)}
 
@@ -175,14 +251,38 @@ func repositoryJSON(repo *dfdriver.Repository) map[string]any {
 	}
 
 	if len(repo.GitRemoteSettings) > 0 {
-		m["gitRemoteSettings"] = repo.GitRemoteSettings
+		m["gitRemoteSettings"] = gitRemoteJSON(repo)
 	}
 
 	if len(repo.WorkspaceCompilationOverrides) > 0 {
 		m["workspaceCompilationOverrides"] = repo.WorkspaceCompilationOverrides
 	}
 
+	if repo.ContainingFolder != "" {
+		m["containingFolder"] = repo.ContainingFolder
+	}
+
+	if len(repo.EndUserAuthConfig) > 0 {
+		m["endUserAuthConfig"] = repo.EndUserAuthConfig
+	}
+
+	if repo.KMSKeyVersionName != "" {
+		m["dataEncryptionState"] = map[string]string{"kmsKeyVersionName": repo.KMSKeyVersionName}
+	}
+
 	return m
+}
+
+// gitRemoteJSON is the stored Git settings with effectiveDefaultBranch.
+func gitRemoteJSON(repo *dfdriver.Repository) any {
+	var settings map[string]any
+	if repo.EffectiveDefaultBranch == "" || json.Unmarshal(repo.GitRemoteSettings, &settings) != nil || settings == nil {
+		return repo.GitRemoteSettings
+	}
+
+	settings["effectiveDefaultBranch"] = repo.EffectiveDefaultBranch
+
+	return settings
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.
@@ -202,13 +302,4 @@ func parseMask(raw string) []string {
 	}
 
 	return out
-}
-
-// lastSegment returns the trailing path segment of a resource name.
-func lastSegment(name string) string {
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		return name[i+1:]
-	}
-
-	return name
 }

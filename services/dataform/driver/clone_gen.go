@@ -12,6 +12,7 @@ func (x Repository) Clone() Repository {
 	x.Labels = maps.Clone(x.Labels)
 	x.GitRemoteSettings = slices.Clone(x.GitRemoteSettings)
 	x.WorkspaceCompilationOverrides = slices.Clone(x.WorkspaceCompilationOverrides)
+	x.EndUserAuthConfig = slices.Clone(x.EndUserAuthConfig)
 
 	return x
 }

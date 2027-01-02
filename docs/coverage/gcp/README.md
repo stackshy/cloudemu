@@ -26,7 +26,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [Composer](./composer.md): 7 operations
 - [DataCatalog](./datacatalog.md): 21 operations
 - [DataFusion](./datafusion.md): 9 operations
-- [Dataform](./dataform.md): 9 operations
+- [Dataform](./dataform.md): 10 operations
 - [Dataplex](./dataplex.md): 16 operations
 - [Dataproc](./dataproc.md): 6 operations
 - [Datastream](./datastream.md): 12 operations

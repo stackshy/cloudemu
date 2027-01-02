@@ -11796,6 +11796,10 @@
         "name": "ListRepositories"
       },
       {
+        "name": "ListRepositoriesPage",
+        "doc": "ListRepositoriesPage is ListRepositories by page, with the token of the"
+      },
+      {
         "name": "OwnsRepository",
         "doc": "OwnsRepository reports whether the named repository exists and"
       },
