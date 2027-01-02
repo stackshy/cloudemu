@@ -449,3 +449,118 @@ func TestSDKDeleteTagsAtScopeClearsResourceTags(t *testing.T) {
 		})
 	}
 }
+
+// TestSDKTagsAtScopeDropAndReplaceOnMergingResources checks that Tags API
+// Delete (dropping one of two keys), Replace, and CreateOrUpdateAtScope drop
+// removed keys even on resources whose direct PATCH merges non-empty tag maps.
+func TestSDKTagsAtScopeDropAndReplaceOnMergingResources(t *testing.T) {
+	client, ts := newClientServer(t)
+	ctx := context.Background()
+
+	const rgScope = "subscriptions/" + testSub + "/resourceGroups/rg-1"
+
+	envScope := rgScope + "/providers/Microsoft.App/managedEnvironments/env-merge"
+
+	cases := []struct {
+		name       string
+		scope      string
+		apiVersion string
+		createBody string
+	}{
+		{
+			name:       "dnsZone",
+			scope:      rgScope + "/providers/Microsoft.Network/dnsZones/merge.example.com",
+			apiVersion: "2018-05-01",
+			createBody: `{"location":"global","tags":{"a":"1","b":"2"}}`,
+		},
+		{
+			name:       "containerGroup",
+			scope:      rgScope + "/providers/Microsoft.ContainerInstance/containerGroups/cg-merge",
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"a":"1","b":"2"},"properties":{"osType":"Linux",` +
+				`"containers":[{"name":"app","properties":{"image":"busybox","resources":{"requests":{"cpu":1,"memoryInGB":1}}}}]}}`,
+		},
+		{
+			name:       "managedEnvironment",
+			scope:      envScope,
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"a":"1","b":"2"},"properties":{}}`,
+		},
+		{
+			name:       "containerApp",
+			scope:      rgScope + "/providers/Microsoft.App/containerApps/app-merge",
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"a":"1","b":"2"},"properties":{"environmentId":"/` + envScope + `"}}`,
+		},
+		{
+			name:       "containerAppsJob",
+			scope:      rgScope + "/providers/Microsoft.App/jobs/job-merge",
+			apiVersion: "2023-05-01",
+			createBody: `{"location":"eastus","tags":{"a":"1","b":"2"},` +
+				`"properties":{"environmentId":"/` + envScope + `","configuration":{"replicaTimeout":60}}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resPath := "/" + tc.scope + "?api-version=" + tc.apiVersion
+			if code, _ := armDo(t, ts, http.MethodPut, resPath, tc.createBody); code >= 300 {
+				t.Fatalf("create %s: %d", tc.name, code)
+			}
+
+			// Delete one of two keys.
+			if _, err := client.UpdateAtScope(ctx, tc.scope, armresources.TagsPatchResource{
+				Operation:  to.Ptr(armresources.TagsPatchOperationDelete),
+				Properties: &armresources.Tags{Tags: ptrs(map[string]string{"a": "1"})},
+			}, nil); err != nil {
+				t.Fatalf("UpdateAtScope Delete: %v", err)
+			}
+
+			assertResourceAndScopeTags(t, ctx, client, ts, "after Delete", tc.scope, resPath, map[string]string{"b": "2"})
+
+			// Replace with a different key.
+			if _, err := client.UpdateAtScope(ctx, tc.scope, armresources.TagsPatchResource{
+				Operation:  to.Ptr(armresources.TagsPatchOperationReplace),
+				Properties: &armresources.Tags{Tags: ptrs(map[string]string{"c": "3"})},
+			}, nil); err != nil {
+				t.Fatalf("UpdateAtScope Replace: %v", err)
+			}
+
+			assertResourceAndScopeTags(t, ctx, client, ts, "after Replace", tc.scope, resPath, map[string]string{"c": "3"})
+
+			// CreateOrUpdateAtScope replaces with another set.
+			if _, err := client.CreateOrUpdateAtScope(ctx, tc.scope, armresources.TagsResource{
+				Properties: &armresources.Tags{Tags: ptrs(map[string]string{"d": "4"})},
+			}, nil); err != nil {
+				t.Fatalf("CreateOrUpdateAtScope: %v", err)
+			}
+
+			assertResourceAndScopeTags(t, ctx, client, ts, "after CreateOrUpdateAtScope", tc.scope, resPath, map[string]string{"d": "4"})
+		})
+	}
+}
+
+func assertResourceAndScopeTags(
+	t *testing.T, ctx context.Context, client *armresources.TagsClient, ts *httptest.Server,
+	label, scope, resPath string, want map[string]string,
+) {
+	t.Helper()
+
+	_, body := armDo(t, ts, http.MethodGet, resPath, "")
+	if got := armTags(body); len(got) != len(want) {
+		t.Fatalf("%s: resource GET tags = %v, want %v", label, got, want)
+	} else {
+		for k, v := range want {
+			if got[k] != v {
+				t.Fatalf("%s: resource GET tags = %v, want %v", label, got, want)
+			}
+		}
+	}
+
+	gotScope, err := client.GetAtScope(ctx, scope, nil)
+	if err != nil {
+		t.Fatalf("%s: GetAtScope: %v", label, err)
+	}
+
+	assertTags(t, label+" GetAtScope", gotScope.Properties, want)
+}

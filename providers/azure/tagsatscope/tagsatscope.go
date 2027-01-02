@@ -163,7 +163,42 @@ func (m *Mock) ApplyToResource(
 		return nil, err
 	}
 
+	// Some resource PATCH handlers merge non-empty tag maps instead of replacing
+	// them. When keys were dropped or renamed, read back and clear-then-reapply
+	// only if stale keys remained, so a refused PATCH never wipes tags first.
+	if len(next) == 0 || !hasExtraKeys(current, next) {
+		return next, nil
+	}
+
+	after, err := res.Tags(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if !hasExtraKeys(after, next) {
+		return next, nil
+	}
+
+	if err := res.SetTags(ctx, map[string]string{}); err != nil {
+		return nil, err
+	}
+
+	if err := res.SetTags(ctx, maps.Clone(next)); err != nil {
+		return nil, err
+	}
+
 	return next, nil
+}
+
+// hasExtraKeys reports whether have contains any key absent from want.
+func hasExtraKeys(have, want map[string]string) bool {
+	for k := range have {
+		if _, ok := want[k]; !ok {
+			return true
+		}
+	}
+
+	return false
 }
 
 // takeTurn waits until no other change to the resource id runs, or ctx ends.
