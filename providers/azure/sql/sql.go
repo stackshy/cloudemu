@@ -1062,9 +1062,16 @@ func (*Mock) RestoreClusterFromSnapshot(
 }
 
 const (
-	reasonInvalidParameterValue  = "InvalidParameterValue"
-	reasonInvalidPrimaryIdentity = "InvalidPrimaryIdentityId"
-	reasonInvalidSKUName         = "InvalidSkuName"
+	reasonExternalAdministratorLoginSameAsSQLAdmin        = "ExternalAdministratorLoginSameAsSqlAdmin"
+	reasonExternalAdministratorPrincipalType              = "ExternalAdministratorPrincipalType"
+	reasonInvalidExternalAdministratorLogin               = "InvalidExternalAdministratorLogin"
+	reasonInvalidExternalAdministratorSid                 = "InvalidExternalAdministratorSid"
+	reasonInvalidExternalAdministratorTenantID            = "InvalidExternalAdministratorTenantId"
+	reasonInvalidParameterValue                           = "InvalidParameterValue"
+	reasonInvalidPrimaryIdentity                          = "InvalidPrimaryIdentityId"
+	reasonInvalidServerAzureADAdminDeleteOperation        = "InvalidServerAzureADAdminDeleteOperation"
+	reasonInvalidSKUName                                  = "InvalidSkuName"
+	reasonMissingExternalAdministratorWithAzureADOnlyAuth = "MissingExternalAdministratorWithAadOnlyAuth"
 
 	enumNone      = "None"
 	enumEnabled   = "Enabled"
@@ -1078,15 +1085,26 @@ const (
 	skuPrefixBC   = "BC"
 	skuPrefixHS   = "HS"
 	skuPrefixDW   = "DW"
-	dtuStandard   = "S"
-	dtuPremium    = "P"
+	skuS0         = "S0"
+	skuS1         = "S1"
+	skuS2         = "S2"
+	skuS3         = "S3"
+	skuS4         = "S4"
+	skuS6         = "S6"
+	skuS7         = "S7"
+	skuS9         = "S9"
+	skuS12        = "S12"
+	skuP1         = "P1"
+	skuP2         = "P2"
+	skuP4         = "P4"
+	skuP6         = "P6"
+	skuP11        = "P11"
+	skuP15        = "P15"
 	serverlessTag = "S"
 
 	vCoreFamilyNameParts         = 2
 	vCoreEmbeddedParts           = 3
 	vCoreServerlessEmbeddedParts = 4
-	maxStandardDTU               = 12
-	maxPremiumDTU                = 15
 	vCoreFamilyFsv2              = "Fsv2"
 	vCoreFamilyDC                = "DC"
 	vCoreFamilyPRMS              = "PRMS"
@@ -1100,21 +1118,7 @@ func validateServerCreate(cfg *rdsdriver.ClusterConfig) error {
 		return invalidSQLParameter("location is required")
 	}
 
-	if cfg.AzureADOnlyAuthentication {
-		if err := validateAzureADOnlyAdministrator(cfg.AzureADAdministrator); err != nil {
-			return err
-		}
-	} else {
-		if cfg.MasterUsername == "" {
-			return invalidSQLParameter("administratorLogin is required")
-		}
-
-		if cfg.MasterUserPassword == "" {
-			return invalidSQLParameter("administratorLoginPassword is required")
-		}
-	}
-
-	if err := validateAzureADAdministrator(cfg.AzureADAdministrator); err != nil {
+	if err := validateServerAdministrators(cfg); err != nil {
 		return err
 	}
 
@@ -1125,26 +1129,74 @@ func validateServerCreate(cfg *rdsdriver.ClusterConfig) error {
 	)
 }
 
-func validateAzureADOnlyAdministrator(admin *rdsdriver.AzureADAdministrator) error {
-	if admin == nil {
-		return invalidSQLParameter("administrators is required when azureADOnlyAuthentication is true")
+func validateServerAdministrators(cfg *rdsdriver.ClusterConfig) error {
+	if err := validateServerCredentials(cfg); err != nil {
+		return err
 	}
 
-	switch {
-	case admin.Login == "":
-		return invalidSQLParameter("administrators.login is required when azureADOnlyAuthentication is true")
-	case admin.SID == "":
-		return invalidSQLParameter("administrators.sid is required when azureADOnlyAuthentication is true")
-	case admin.TenantID == "":
-		return invalidSQLParameter("administrators.tenantId is required when azureADOnlyAuthentication is true")
-	default:
+	if err := validateAzureADAdministrator(cfg.AzureADAdministrator); err != nil {
+		return err
+	}
+
+	return validateExternalAdministratorLogin(cfg)
+}
+
+func validateServerCredentials(cfg *rdsdriver.ClusterConfig) error {
+	if cfg.AzureADOnlyAuthentication {
+		if cfg.AzureADAdministrator == nil {
+			return invalidSQLReason(
+				reasonMissingExternalAdministratorWithAzureADOnlyAuth,
+				"administrators is required when azureADOnlyAuthentication is true",
+			)
+		}
+
 		return nil
 	}
+
+	if cfg.MasterUsername == "" {
+		return invalidSQLParameter("administratorLogin is required")
+	}
+
+	if cfg.MasterUserPassword == "" {
+		return invalidSQLParameter("administratorLoginPassword is required")
+	}
+
+	return nil
+}
+
+func validateExternalAdministratorLogin(cfg *rdsdriver.ClusterConfig) error {
+	admin := cfg.AzureADAdministrator
+	if admin == nil {
+		return nil
+	}
+
+	sqlAdmin := cfg.MasterUsername
+	if sqlAdmin == "" {
+		sqlAdmin = generatedAzureSQLLogin(cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.ID)
+	}
+
+	if strings.EqualFold(admin.Login, sqlAdmin) {
+		return invalidSQLReason(
+			reasonExternalAdministratorLoginSameAsSQLAdmin,
+			"administrators.login must differ from administratorLogin",
+		)
+	}
+
+	return nil
 }
 
 func validateAzureADAdministrator(admin *rdsdriver.AzureADAdministrator) error {
 	if admin == nil {
 		return nil
+	}
+
+	switch {
+	case admin.Login == "":
+		return invalidSQLReason(reasonInvalidExternalAdministratorLogin, "administrators.login is required")
+	case admin.SID == "":
+		return invalidSQLReason(reasonInvalidExternalAdministratorSid, "administrators.sid is required")
+	case admin.TenantID == "":
+		return invalidSQLReason(reasonInvalidExternalAdministratorTenantID, "administrators.tenantId is required")
 	}
 
 	switch admin.AdministratorType {
@@ -1154,9 +1206,12 @@ func validateAzureADAdministrator(admin *rdsdriver.AzureADAdministrator) error {
 	}
 
 	switch admin.PrincipalType {
-	case "", "User", "Group", "Application":
+	case "User", "Group", "Application":
 	default:
-		return invalidSQLParameter("invalid administrators.principalType: " + admin.PrincipalType)
+		return invalidSQLReason(
+			reasonExternalAdministratorPrincipalType,
+			"administrators.principalType must be User, Group, or Application",
+		)
 	}
 
 	return nil
@@ -1228,26 +1283,17 @@ func validateDatabaseConfig(cfg *rdsdriver.DatabaseConfig) error {
 // embedded or supplied separately, and the DWU names.
 func validDatabaseSKU(name string, capacity int) bool {
 	switch name {
-	case "", skuBasic, skuStandard, skuPremium, skuElastic, skuFree:
+	case "", skuBasic, skuStandard, skuPremium, skuElastic, skuFree,
+		skuS0, skuS1, skuS2, skuS3, skuS4, skuS6, skuS7, skuS9, skuS12,
+		skuP1, skuP2, skuP4, skuP6, skuP11, skuP15:
 		return true
 	}
 
-	switch {
-	case strings.HasPrefix(name, dtuStandard):
-		return validDTUCapacity(name[1:], 0, maxStandardDTU)
-	case strings.HasPrefix(name, dtuPremium):
-		return validDTUCapacity(name[1:], 1, maxPremiumDTU)
-	case strings.HasPrefix(name, skuPrefixDW):
+	if strings.HasPrefix(name, skuPrefixDW) {
 		return validDataWarehouseSKU(name[len(skuPrefixDW):])
-	default:
-		return validVCoreSKU(name, capacity)
 	}
-}
 
-func validDTUCapacity(digits string, minimum, maximum int) bool {
-	capacity, ok := parseSKUCapacity(digits)
-
-	return ok && capacity >= minimum && capacity <= maximum
+	return validVCoreSKU(name, capacity)
 }
 
 // validDataWarehouseSKU accepts only the documented Gen2 DWU service
@@ -1399,7 +1445,11 @@ func validPrimaryUserAssignedIdentity(identity *azureidentity.Identity, primary 
 }
 
 func invalidSQLParameter(message string) error {
-	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, message)
+	return invalidSQLReason(reasonInvalidParameterValue, message)
+}
+
+func invalidSQLReason(reason, message string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, reason, message)
 }
 
 func invalidSKUName(name string) error {

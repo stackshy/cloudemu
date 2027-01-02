@@ -151,19 +151,45 @@ func TestCreateServerEntraOnlyRequiresExternalAdministrator(t *testing.T) {
 	}
 
 	tests := []struct {
-		name   string
-		mutate func(*rdsdriver.ClusterConfig)
+		name       string
+		mutate     func(*rdsdriver.ClusterConfig)
+		wantReason string
 	}{
-		{"missing administrators", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator = nil }},
-		{"missing login", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.Login = "" }},
-		{"missing sid", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.SID = "" }},
-		{"missing tenant id", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.TenantID = "" }},
-		{"invalid administrator type", func(cfg *rdsdriver.ClusterConfig) {
-			cfg.AzureADAdministrator.AdministratorType = "Bogus"
-		}},
-		{"invalid principal type", func(cfg *rdsdriver.ClusterConfig) {
-			cfg.AzureADAdministrator.PrincipalType = "Bogus"
-		}},
+		{
+			"missing administrators",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator = nil },
+			reasonMissingExternalAdministratorWithAzureADOnlyAuth,
+		},
+		{
+			"missing login",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.Login = "" },
+			reasonInvalidExternalAdministratorLogin,
+		},
+		{
+			"missing sid",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.SID = "" },
+			reasonInvalidExternalAdministratorSid,
+		},
+		{
+			"missing tenant id",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.TenantID = "" },
+			reasonInvalidExternalAdministratorTenantID,
+		},
+		{
+			"invalid administrator type",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.AdministratorType = "Bogus" },
+			reasonInvalidParameterValue,
+		},
+		{
+			"missing principal type",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.PrincipalType = "" },
+			reasonExternalAdministratorPrincipalType,
+		},
+		{
+			"invalid principal type",
+			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.PrincipalType = "Bogus" },
+			reasonExternalAdministratorPrincipalType,
+		},
 	}
 
 	for _, tt := range tests {
@@ -180,10 +206,196 @@ func TestCreateServerEntraOnlyRequiresExternalAdministrator(t *testing.T) {
 			if _, err := m.CreateCluster(context.Background(), cfg); err == nil {
 				t.Fatal("CreateCluster: expected an error")
 			} else {
-				requireValidationError(t, err, reasonInvalidParameterValue)
+				requireValidationError(t, err, tt.wantReason)
 			}
 		})
 	}
+}
+
+func TestCreateServerValidatesSuppliedExternalAdministrator(t *testing.T) {
+	validAdmin := func() *rdsdriver.AzureADAdministrator {
+		return &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "User",
+			Login:             "admin@contoso.com",
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		}
+	}
+
+	tests := []struct {
+		name       string
+		mutate     func(*rdsdriver.AzureADAdministrator)
+		wantReason string
+	}{
+		{
+			"missing login",
+			func(admin *rdsdriver.AzureADAdministrator) { admin.Login = "" },
+			reasonInvalidExternalAdministratorLogin,
+		},
+		{
+			"missing sid",
+			func(admin *rdsdriver.AzureADAdministrator) { admin.SID = "" },
+			reasonInvalidExternalAdministratorSid,
+		},
+		{
+			"missing tenant id",
+			func(admin *rdsdriver.AzureADAdministrator) { admin.TenantID = "" },
+			reasonInvalidExternalAdministratorTenantID,
+		},
+		{
+			"invalid principal type",
+			func(admin *rdsdriver.AzureADAdministrator) { admin.PrincipalType = "Bogus" },
+			reasonExternalAdministratorPrincipalType,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMock()
+			cfg := validServerConfig("srv")
+			cfg.AzureADAdministrator = validAdmin()
+			tt.mutate(cfg.AzureADAdministrator)
+
+			if _, err := m.CreateCluster(context.Background(), cfg); err == nil {
+				t.Fatal("CreateCluster: expected an error")
+			} else {
+				requireValidationError(t, err, tt.wantReason)
+			}
+
+			servers, err := m.DescribeClusters(context.Background(), nil)
+			requireNoError(t, err)
+			assertEqual(t, 0, len(servers))
+		})
+	}
+}
+
+func TestCreateServerRejectsExternalAdministratorMatchingSQLAdmin(t *testing.T) {
+	externalAdmin := func(login string) *rdsdriver.AzureADAdministrator {
+		return &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "User",
+			Login:             login,
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		}
+	}
+
+	tests := []struct {
+		name string
+		cfg  func() rdsdriver.ClusterConfig
+	}{
+		{
+			"provided SQL administrator login",
+			func() rdsdriver.ClusterConfig {
+				cfg := validServerConfig("srv")
+				cfg.MasterUsername = "sqladmin"
+				cfg.AzureADAdministrator = externalAdmin("SQLADMIN")
+
+				return cfg
+			},
+		},
+		{
+			"generated Entra-only administrator login",
+			func() rdsdriver.ClusterConfig {
+				cfg := rdsdriver.ClusterConfig{
+					ID:                        "entra-only",
+					Location:                  "eastus",
+					AzureADOnlyAuthentication: true,
+					AzureADAdministrator: externalAdmin(
+						generatedAzureSQLLogin("", "", "entra-only"),
+					),
+				}
+
+				return cfg
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMock()
+
+			if _, err := m.CreateCluster(context.Background(), tt.cfg()); err == nil {
+				t.Fatal("CreateCluster: expected an error")
+			} else {
+				requireValidationError(t, err, reasonExternalAdministratorLoginSameAsSQLAdmin)
+			}
+		})
+	}
+}
+
+func TestSetAADAdminUpdatesCachedPrincipalType(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	cfg := validServerConfig("srv")
+	cfg.AzureADAdministrator = &rdsdriver.AzureADAdministrator{
+		AdministratorType: "ActiveDirectory",
+		PrincipalType:     "Group",
+		Login:             "old-group",
+		SID:               "00000000-0000-0000-0000-000000000001",
+		TenantID:          "00000000-0000-0000-0000-0000000000ff",
+	}
+	_, err := m.CreateCluster(ctx, cfg)
+	requireNoError(t, err)
+
+	_, err = m.SetAADAdmin(ctx, rdsdriver.AADAdminConfig{
+		Server:   "srv",
+		Login:    cfg.AzureADAdministrator.Login,
+		SID:      cfg.AzureADAdministrator.SID,
+		TenantID: cfg.AzureADAdministrator.TenantID,
+	})
+	requireNoError(t, err)
+
+	servers, err := m.DescribeClusters(ctx, []string{"srv"})
+	requireNoError(t, err)
+	assertEqual(t, "Group", servers[0].AzureADAdministrator.PrincipalType)
+
+	_, err = m.SetAADAdmin(ctx, rdsdriver.AADAdminConfig{
+		Server:   "srv",
+		Login:    "new-admin",
+		SID:      "00000000-0000-0000-0000-000000000002",
+		TenantID: cfg.AzureADAdministrator.TenantID,
+	})
+	requireNoError(t, err)
+
+	servers, err = m.DescribeClusters(ctx, []string{"srv"})
+	requireNoError(t, err)
+	assertEqual(t, "new-admin", servers[0].AzureADAdministrator.Login)
+	assertEqual(t, "", servers[0].AzureADAdministrator.PrincipalType)
+}
+
+func TestDeleteAADAdminRejectsEntraOnlyServerWithoutMutation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	cfg := rdsdriver.ClusterConfig{
+		ID:                        "entra-only",
+		Location:                  "eastus",
+		AzureADOnlyAuthentication: true,
+		AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "Group",
+			Login:             "db-admins",
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		},
+	}
+	_, err := m.CreateCluster(ctx, cfg)
+	requireNoError(t, err)
+
+	err = m.DeleteAADAdmin(ctx, "entra-only", "")
+	requireValidationError(t, err, reasonInvalidServerAzureADAdminDeleteOperation)
+
+	admin, err := m.GetAADAdmin(ctx, "entra-only", "")
+	requireNoError(t, err)
+	assertEqual(t, "db-admins", admin.Login)
+
+	servers, err := m.DescribeClusters(ctx, []string{"entra-only"})
+	requireNoError(t, err)
+	if servers[0].AzureADAdministrator == nil {
+		t.Fatal("AzureADAdministrator = nil after rejected delete")
+	}
+	assertEqual(t, "db-admins", servers[0].AzureADAdministrator.Login)
 }
 
 func TestCreateServerEntraOnlyStillRequiresLocation(t *testing.T) {
@@ -347,6 +559,10 @@ func TestCreateDatabaseRejectsInvalidConfig(t *testing.T) {
 		{"bogus-sku", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}, reasonInvalidSKUName},
 		{"standard-too-high", rdsdriver.DatabaseConfig{SKUName: "S13"}, reasonInvalidSKUName},
 		{"premium-too-high", rdsdriver.DatabaseConfig{SKUName: "P16"}, reasonInvalidSKUName},
+		{"standard-gap-after-S4", rdsdriver.DatabaseConfig{SKUName: "S5"}, reasonInvalidSKUName},
+		{"standard-gap-after-S7", rdsdriver.DatabaseConfig{SKUName: "S8"}, reasonInvalidSKUName},
+		{"premium-gap-after-P2", rdsdriver.DatabaseConfig{SKUName: "P3"}, reasonInvalidSKUName},
+		{"premium-gap-after-P4", rdsdriver.DatabaseConfig{SKUName: "P5"}, reasonInvalidSKUName},
 		{"leading-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "S00"}, reasonInvalidSKUName},
 		{"vcore-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5_0"}, reasonInvalidSKUName},
 		{"vcore-without-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5"}, reasonInvalidSKUName},
@@ -392,6 +608,28 @@ func TestCreateDatabaseRejectsInvalidConfig(t *testing.T) {
 			if _, err := m.GetDatabase(ctx, cfg.Server, cfg.Name); cerrors.GetCode(err) != cerrors.NotFound {
 				t.Fatalf("failed create stored a database: %v", err)
 			}
+		})
+	}
+}
+
+func TestDatabaseAcceptsDocumentedDTUSKUs(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, err := m.CreateCluster(ctx, validServerConfig("srv"))
+	requireNoError(t, err)
+
+	for _, sku := range []string{
+		"S0", "S1", "S2", "S3", "S4", "S6", "S7", "S9", "S12",
+		"P1", "P2", "P4", "P6", "P11", "P15",
+	} {
+		t.Run(sku, func(t *testing.T) {
+			db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+				Server:  "srv",
+				Name:    "db-" + sku,
+				SKUName: sku,
+			})
+			requireNoError(t, err)
+			assertEqual(t, sku, db.SKUName)
 		})
 	}
 }
@@ -612,6 +850,8 @@ func TestUpdateDatabaseRejectsInvalidConfigWithoutMutation(t *testing.T) {
 		wantReason string
 	}{
 		{"invalid SKU", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}, reasonInvalidSKUName},
+		{"DTU gap S5", rdsdriver.DatabaseConfig{SKUName: "S5"}, reasonInvalidSKUName},
+		{"DTU gap P3", rdsdriver.DatabaseConfig{SKUName: "P3"}, reasonInvalidSKUName},
 		{"vcore without capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5"}, reasonInvalidSKUName},
 		{"vcore invalid family with capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Bogus", SKUCapacity: 2}, reasonInvalidSKUName},
 		{"vcore invalid embedded family", rdsdriver.DatabaseConfig{SKUName: "GP_Bogus_2"}, reasonInvalidSKUName},

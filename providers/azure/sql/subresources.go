@@ -691,6 +691,8 @@ func (m *Mock) SetAADAdmin(ctx context.Context, cfg rdsdriver.AADAdminConfig) (*
 	external := cloneAzureADAdministrator(cluster.AzureADAdministrator)
 	if external == nil {
 		external = &rdsdriver.AzureADAdministrator{AdministratorType: aadAdminType}
+	} else if external.Login != cfg.Login || external.SID != cfg.SID || external.TenantID != cfg.TenantID {
+		external.PrincipalType = ""
 	}
 
 	external.Login = cfg.Login
@@ -756,6 +758,13 @@ func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if cluster, ok := m.clusters.Get(server); ok && cluster.AzureADOnlyAuthentication {
+		return invalidSQLReason(
+			reasonInvalidServerAzureADAdminDeleteOperation,
+			"Azure AD administrator cannot be deleted while azureADOnlyAuthentication is true",
+		)
+	}
 
 	if !m.aadAdmins.Delete(server) {
 		return cerrors.Newf(cerrors.NotFound, "Azure AD administrator not set on server %q", server)

@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -101,4 +102,59 @@ func TestSnapshotRoundTripAzureADAdministrator(t *testing.T) {
 	admin, err := dst.GetAADAdmin(ctx, "entra-only", "ActiveDirectory")
 	requireNoError(t, err)
 	assertEqual(t, "db-admins", admin.Login)
+}
+
+func TestRestoreBackfillsLegacyAzureADAdministrator(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateCluster(ctx, rdsdriver.ClusterConfig{
+		ID:                        "entra-only",
+		Location:                  "eastus",
+		AzureADOnlyAuthentication: true,
+		AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "Group",
+			Login:             "db-admins",
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		},
+	})
+	requireNoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	var legacy sqlSnapshot
+	requireNoError(t, json.Unmarshal(data.State, &legacy))
+
+	var clusters map[string]rdsdriver.Cluster
+	requireNoError(t, json.Unmarshal(legacy.Clusters, &clusters))
+
+	for id, cluster := range clusters {
+		cluster.AzureADAdministrator = nil
+		clusters[id] = cluster
+	}
+
+	legacy.Clusters, err = json.Marshal(clusters)
+	requireNoError(t, err)
+
+	legacyState, err := json.Marshal(legacy)
+	requireNoError(t, err)
+
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(ctx, snapshot.Segment{State: legacyState}))
+
+	got, err := dst.DescribeClusters(ctx, []string{"entra-only"})
+	requireNoError(t, err)
+	if len(got) != 1 || got[0].AzureADAdministrator == nil {
+		t.Fatalf("restored clusters = %+v, want backfilled administrator", got)
+	}
+
+	admin := got[0].AzureADAdministrator
+	assertEqual(t, "ActiveDirectory", admin.AdministratorType)
+	assertEqual(t, "", admin.PrincipalType)
+	assertEqual(t, "db-admins", admin.Login)
+	assertEqual(t, "00000000-0000-0000-0000-000000000001", admin.SID)
+	assertEqual(t, "00000000-0000-0000-0000-0000000000ff", admin.TenantID)
 }

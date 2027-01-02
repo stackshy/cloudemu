@@ -21,6 +21,8 @@ const (
 	ReasonDeploymentCannotBeCancelled                        = "DeploymentCannotBeCancelled"
 	ReasonDeploymentNotFound                                 = "DeploymentNotFound"
 	ReasonDeploymentOperationNotFound                        = "DeploymentOperationNotFound"
+	ReasonExternalAdministratorLoginSameAsSQLAdmin           = "ExternalAdministratorLoginSameAsSqlAdmin"
+	ReasonExternalAdministratorPrincipalType                 = "ExternalAdministratorPrincipalType"
 	ReasonFirewallPolicyInUse                                = "FirewallPolicyInUse"
 	ReasonForbidden                                          = "Forbidden"
 	ReasonInUseLoadBalancerCannotBeDeleted                   = "InUseLoadBalancerCannotBeDeleted"
@@ -31,6 +33,9 @@ const (
 	ReasonInternalServerError                                = "InternalServerError"
 	ReasonInvalidAction                                      = "InvalidAction"
 	ReasonInvalidCIDRNotation                                = "InvalidCIDRNotation"
+	ReasonInvalidExternalAdministratorLogin                  = "InvalidExternalAdministratorLogin"
+	ReasonInvalidExternalAdministratorSid                    = "InvalidExternalAdministratorSid"
+	ReasonInvalidExternalAdministratorTenantID               = "InvalidExternalAdministratorTenantId"
 	ReasonInvalidFilterInQueryString                         = "InvalidFilterInQueryString"
 	ReasonInvalidLocation                                    = "InvalidLocation"
 	ReasonInvalidManagementPolicyRule                        = "InvalidManagementPolicyRule"
@@ -48,6 +53,7 @@ const (
 	ReasonInvalidResourceNamespace                           = "InvalidResourceNamespace"
 	ReasonInvalidResourceReference                           = "InvalidResourceReference"
 	ReasonInvalidResourceType                                = "InvalidResourceType"
+	ReasonInvalidServerAzureADAdminDeleteOperation           = "InvalidServerAzureADAdminDeleteOperation"
 	ReasonInvalidSkuName                                     = "InvalidSkuName"
 	ReasonInvalidTransparentDataEncryptionUpdateRequest      = "InvalidTransparentDataEncryptionUpdateRequest"
 	ReasonInvalidValuesForRequestParameters                  = "InvalidValuesForRequestParameters"
@@ -61,6 +67,7 @@ const (
 	ReasonManagementPolicyNotFound                           = "ManagementPolicyNotFound"
 	ReasonMethodNotAllowed                                   = "MethodNotAllowed"
 	ReasonMethodNotAllowedInPricingTier                      = "MethodNotAllowedInPricingTier"
+	ReasonMissingExternalAdministratorWithAzureADOnlyAuth    = "MissingExternalAdministratorWithAadOnlyAuth"
 	ReasonMissingRequiredParameter                           = "MissingRequiredParameter"
 	ReasonNetcfgSubnetRangeOutsideVnet                       = "NetcfgSubnetRangeOutsideVnet"
 	ReasonNetcfgSubnetRangesOverlap                          = "NetcfgSubnetRangesOverlap"
@@ -104,6 +111,8 @@ func providerReasons() wire.Table[Entry] {
 			ReasonAccountNameInvalid,
 			ReasonBadRequest,
 			ReasonContainerOperationFailure,
+			ReasonExternalAdministratorLoginSameAsSQLAdmin,
+			ReasonExternalAdministratorPrincipalType,
 			ReasonFirewallPolicyInUse,
 			ReasonInUseLoadBalancerCannotBeDeleted,
 			ReasonInUseNatGatewayCannotBeDeleted,
@@ -112,6 +121,9 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInUseSubnetCannotBeDeleted,
 			ReasonInvalidAction,
 			ReasonInvalidCIDRNotation,
+			ReasonInvalidExternalAdministratorLogin,
+			ReasonInvalidExternalAdministratorSid,
+			ReasonInvalidExternalAdministratorTenantID,
 			ReasonInvalidFilterInQueryString,
 			ReasonInvalidLocation,
 			ReasonInvalidManagementPolicyRule,
@@ -125,6 +137,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidRequestContent,
 			ReasonInvalidResourceGroupName,
 			ReasonInvalidResourceReference,
+			ReasonInvalidServerAzureADAdminDeleteOperation,
 			ReasonInvalidSkuName,
 			ReasonInvalidTransparentDataEncryptionUpdateRequest,
 			ReasonInvalidValuesForRequestParameters,
@@ -132,6 +145,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonLocationNotAvailableForResourceType,
 			ReasonLocationRequired,
 			ReasonMethodNotAllowedInPricingTier,
+			ReasonMissingExternalAdministratorWithAzureADOnlyAuth,
 			ReasonMissingRequiredParameter,
 			ReasonNetcfgSubnetRangeOutsideVnet,
 			ReasonNetcfgSubnetRangesOverlap,

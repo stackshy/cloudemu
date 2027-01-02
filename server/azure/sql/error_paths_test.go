@@ -145,7 +145,7 @@ func TestSDKAzureSQLServerValidationErrors(t *testing.T) {
 					},
 				},
 			},
-			"InvalidParameterValue",
+			"MissingExternalAdministratorWithAadOnlyAuth",
 		},
 		{
 			"Entra-only incomplete administrator",
@@ -158,7 +158,60 @@ func TestSDKAzureSQLServerValidationErrors(t *testing.T) {
 					},
 				},
 			},
-			"InvalidParameterValue",
+			"InvalidExternalAdministratorSid",
+		},
+		{
+			"supplied administrator missing login",
+			armsql.Server{
+				Location: to.Ptr("eastus"),
+				Properties: &armsql.ServerProperties{
+					AdministratorLogin:         to.Ptr("admin"),
+					AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+					Administrators: &armsql.ServerExternalAdministrator{
+						AdministratorType: to.Ptr(armsql.AdministratorTypeActiveDirectory),
+						PrincipalType:     to.Ptr(armsql.PrincipalTypeUser),
+						Sid:               to.Ptr("00000000-0000-0000-0000-000000000001"),
+						TenantID:          to.Ptr("00000000-0000-0000-0000-0000000000ff"),
+					},
+				},
+			},
+			"InvalidExternalAdministratorLogin",
+		},
+		{
+			"supplied administrator invalid principal type",
+			armsql.Server{
+				Location: to.Ptr("eastus"),
+				Properties: &armsql.ServerProperties{
+					AdministratorLogin:         to.Ptr("admin"),
+					AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+					Administrators: &armsql.ServerExternalAdministrator{
+						AdministratorType: to.Ptr(armsql.AdministratorTypeActiveDirectory),
+						Login:             to.Ptr("admin@contoso.com"),
+						PrincipalType:     to.Ptr(armsql.PrincipalType("Bogus")),
+						Sid:               to.Ptr("00000000-0000-0000-0000-000000000001"),
+						TenantID:          to.Ptr("00000000-0000-0000-0000-0000000000ff"),
+					},
+				},
+			},
+			"ExternalAdministratorPrincipalType",
+		},
+		{
+			"external administrator matches SQL administrator",
+			armsql.Server{
+				Location: to.Ptr("eastus"),
+				Properties: &armsql.ServerProperties{
+					AdministratorLogin:         to.Ptr("sqladmin"),
+					AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+					Administrators: &armsql.ServerExternalAdministrator{
+						AdministratorType: to.Ptr(armsql.AdministratorTypeActiveDirectory),
+						Login:             to.Ptr("SQLADMIN"),
+						PrincipalType:     to.Ptr(armsql.PrincipalTypeUser),
+						Sid:               to.Ptr("00000000-0000-0000-0000-000000000001"),
+						TenantID:          to.Ptr("00000000-0000-0000-0000-0000000000ff"),
+					},
+				},
+			},
+			"ExternalAdministratorLoginSameAsSqlAdmin",
 		},
 		{
 			"invalid TLS version",

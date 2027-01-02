@@ -1459,9 +1459,9 @@ func SourceDatabaseRef(id string) (server, database string, ok bool) {
 //   - vCore names encode tier_[S_]family_capacity: "GP_Gen5_2" → GeneralPurpose,
 //     Gen5, 2; "GP_S_Gen5_2" (serverless) → GeneralPurpose, Gen5, 2;
 //     "BC_Gen5_4" → BusinessCritical, Gen5, 4; "HS_Gen5_2" → Hyperscale, Gen5, 2.
-//   - DTU names encode only the tier: "S0"/"S3" → Standard, "P1" → Premium,
-//     "Basic" → Basic (their fixed DTU capacity is not encoded in the name and is
-//     left to the caller).
+//   - DTU names encode only the tier: the documented Standard and Premium
+//     service objectives map to their tier, and "Basic" → Basic (their fixed
+//     DTU capacity is not encoded in the name and is left to the caller).
 //
 // Returns zero values for an unrecognized name (e.g. an elastic-pool sku), so a
 // caller derives nothing and keeps whatever it already holds. Shared by the
@@ -1518,45 +1518,25 @@ func vCoreFamilyCapacity(parts []string) (family string, capacity int) {
 	return family, capacity
 }
 
-// dtuTier maps a DTU service-objective name to its pricing tier. Basic, the
-// Standard series (S0-S12) and the Premium series (P1-P15) are the DTU purchasing
-// model; every other name is a non-DTU sku this helper does not classify.
+// dtuTier maps a documented DTU service-objective name to its pricing tier.
+// Every other name is a non-DTU sku this helper does not classify.
 func dtuTier(name string) string {
 	const (
-		basic    = "Basic" // sku name and its pricing tier share the literal
+		basic    = "Basic"
 		standard = "Standard"
 		premium  = "Premium"
 	)
 
-	switch {
-	case name == basic:
+	switch name {
+	case basic:
 		return basic
-	case name == standard:
+	case standard, "S0", "S1", "S2", "S3", "S4", "S6", "S7", "S9", "S12":
 		return standard
-	case name == premium:
-		return premium
-	case strings.HasPrefix(name, "S") && isAllDigits(name[1:]):
-		return standard
-	case strings.HasPrefix(name, "P") && isAllDigits(name[1:]):
+	case premium, "P1", "P2", "P4", "P6", "P11", "P15":
 		return premium
 	default:
 		return ""
 	}
-}
-
-// isAllDigits reports whether s is non-empty and every byte is an ASCII digit.
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-
-	return true
 }
 
 // FailoverGroupConfig describes a failover group to create (Azure SQL).
