@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the interface `driver.OpenSearch` of the `opensearch` service. See also [all AWS services](./README.md).
 
-## Operations (96)
+## Operations (118)
 
 - `AcceptInboundConnection`
 - `AddDataSource`: Data sources (per-domain).
@@ -13,20 +13,25 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `AssociatePackages`
 - `AttachDataSource`: Data-source attachments (per-application).
 - `AuthorizeVpcEndpointAccess`
+- `BulkDocuments`
 - `CancelDomainConfigChange`
 - `CancelServiceSoftwareUpdate`
+- `CountDocuments`
 - `CreateApplication`: Applications.
 - `CreateDomain`: Domains.
-- `CreateIndex`: Indexes (data-plane convenience).
+- `CreateIndex`: Indexes. They act on the indexes of the domain's data plane. schema is the
 - `CreateOutboundConnection`: Cross-cluster connections.
 - `CreatePackage`: Packages.
 - `CreateVpcEndpoint`: VPC endpoints.
 - `DeleteApplication`
 - `DeleteDataSource`
 - `DeleteDirectQueryDataSource`
+- `DeleteDocument`
+- `DeleteDocumentsByQuery`
 - `DeleteDomain`
 - `DeleteInboundConnection`
 - `DeleteIndex`
+- `DeleteIndexes`
 - `DeleteOutboundConnection`
 - `DeletePackage`
 - `DeleteVpcEndpoint`
@@ -41,6 +46,7 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `DescribeDomains`
 - `DescribeDryRunProgress`
 - `DescribeInboundConnections`
+- `DescribeIndexes`
 - `DescribeInsightDetails`
 - `DescribeInstanceTypeLimits`
 - `DescribeOutboundConnections`
@@ -51,18 +57,25 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `DetachDataSource`
 - `DissociatePackage`
 - `DissociatePackages`
+- `FindDomain`: FindDomain returns the name of the domain a request addresses. It is the
 - `GetApplication`
 - `GetCapability`
+- `GetClusterHealth`
+- `GetClusterInfo`: Cluster.
 - `GetCompatibleVersions`
 - `GetDataSource`
 - `GetDefaultApplicationSetting`
 - `GetDirectQueryDataSource`
+- `GetDocument`
+- `GetDocumentSource`
 - `GetDomainMaintenanceStatus`
 - `GetIndex`
 - `GetMigration`
 - `GetPackageVersionHistory`
 - `GetUpgradeHistory`
 - `GetUpgradeStatus`
+- `IndexDocument`: Documents. GetDocument reports a missing document with Found false, and
+- `IndexesExist`
 - `InsightFeedback`
 - `ListApplications`
 - `ListDataSourceAttachments`
@@ -71,6 +84,7 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `ListDomainMaintenances`
 - `ListDomainNames`
 - `ListDomainsForPackage`
+- `ListIndexStats`
 - `ListInsights`: Insights.
 - `ListInstanceTypeDetails`
 - `ListMigrations`
@@ -81,19 +95,27 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `ListVpcEndpointAccess`
 - `ListVpcEndpoints`
 - `ListVpcEndpointsForDomain`
+- `MultiGetDocuments`
 - `PurchaseReservedInstanceOffering`: Reserved instances.
 - `PutDefaultApplicationSetting`
+- `PutIndex`: Indexes. A body is the JSON body of the REST API.
+- `PutIndexMapping`
+- `PutIndexSettings`
+- `RefreshIndexes`
+- `RefuseRequest`: RefuseRequest takes a request the cluster refuses before it runs an
 - `RegisterCapability`: Capabilities & default application setting.
 - `RejectInboundConnection`
 - `RemoveTags`
 - `RevokeVpcEndpointAccess`
 - `RollbackServiceSoftwareUpdate`
+- `SearchDocuments`: Search. A body is the JSON body of the REST API.
 - `StartDomainMaintenance`: Domain maintenance.
 - `StartMigration`: Migrations (serverless).
 - `StartServiceSoftwareUpdate`: Service software update.
 - `UpdateApplication`
 - `UpdateDataSource`
 - `UpdateDirectQueryDataSource`
+- `UpdateDocument`
 - `UpdateDomainConfig`
 - `UpdateIndex`
 - `UpdatePackage`
@@ -102,6 +124,44 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `UpdateVpcEndpoint`
 - `UpgradeDomain`: Upgrades.
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### DataPlane
+
+DataPlane is the REST API the cluster of a domain serves at its own
+
+- `BulkDocuments`
+- `CountDocuments`
+- `DeleteDocument`
+- `DeleteDocumentsByQuery`
+- `DeleteIndexes`
+- `DescribeIndexes`
+- `FindDomain`: FindDomain returns the name of the domain a request addresses. It is the
+- `GetClusterHealth`
+- `GetClusterInfo`: Cluster.
+- `GetDocument`
+- `GetDocumentSource`
+- `IndexDocument`: Documents. GetDocument reports a missing document with Found false, and
+- `IndexesExist`
+- `ListIndexStats`
+- `MultiGetDocuments`
+- `PutIndex`: Indexes. A body is the JSON body of the REST API.
+- `PutIndexMapping`
+- `PutIndexSettings`
+- `RefreshIndexes`
+- `RefuseRequest`: RefuseRequest takes a request the cluster refuses before it runs an
+- `SearchDocuments`: Search. A body is the JSON body of the REST API.
+- `UpdateDocument`
+
 ## Not in scope
 
-Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
+- The domain data plane is a core of the OpenSearch REST API: index and document CRUD, `_bulk`, `_mget`, `_delete_by_query`, `_search`, `_count`, `_cat/indices` and `_cluster/health` (see `docs/services.md`). Aggregations, highlighting, `query_string`, scroll and point in time, aliases, templates, pipelines, scripts, nested queries, vector search, custom analyzers and the other field types are not implemented; a request that uses one gets a 501 `unsupported_operation_exception` that names it. An index can have a field of such a type or with such an analyzer: creating it succeeds, and a query on the field gets the 501.
+- Writes are searchable at once, whatever `refresh` says. Scores use BM25 over the whole index, as a one-shard index does, so they differ from a real index with several shards. `pri.store.size` is the size of the document sources, and `store.size` is that times the number of assigned copies.
+- `wait_for_active_shards` accepts 0 and 1, which every index has. Any other value gets a 501, because a write that waits for more shard copies can time out.
+- Elasticsearch domains before version 7 have no data plane.
+- The domain access policy and fine-grained access control are stored but not enforced on the data plane.
+- Semantic enrichment in an `IndexSchema` is stored; a query on such a field answers 501, unless its `status` is `DISABLED`.
+- A domain created without a data node type gets `m3.medium.search`. AWS does not document its default; this is the one of the Terraform AWS provider.
+- CPU, memory, storage, latency and thread-pool `AWS/ES` metrics are not published, because no host runs.

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch/searchcluster"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -20,8 +22,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // memstore helper under its exact key: preserving the composite keys used by
 // pkgAssoc ("packageID|domainName") so cross-references survive. The mu-guarded
 // defaultAppSet (application id -> raw default config) is captured beside the
-// stores. The per-domain mutex and the wired opts are intentionally not
-// serialized.
+// stores. The wired opts are intentionally not serialized.
 type opensearchSnapshot struct {
 	Domains  map[string]*domainSnapshot `json:"domains,omitempty"`
 	Packages json.RawMessage            `json:"packages,omitempty"`
@@ -38,19 +39,30 @@ type opensearchSnapshot struct {
 	DefaultAppSet map[string]json.RawMessage `json:"defaultAppSet,omitempty"`
 }
 
-// domainSnapshot is the exported form of domainData (all fields unexported). The
-// per-domain mutex is transient and not carried.
+// domainSnapshot is the exported form of domainData (all fields unexported) with
+// the domain's cluster.
 type domainSnapshot struct {
 	Status   driver.DomainStatus          `json:"status"`
 	Config   driver.DomainConfig          `json:"config"`
 	Tags     map[string]string            `json:"tags,omitempty"`
 	DataSrcs map[string]driver.DataSource `json:"dataSrcs,omitempty"`
+	ReadyAt  time.Time                    `json:"readyAt,omitzero"`
+	DeleteAt time.Time                    `json:"deleteAt,omitzero"`
+	SampleAt time.Time                    `json:"metricsSampleAt,omitzero"`
+	// Cluster is the domain's indexes and documents.
+	Cluster json.RawMessage `json:"cluster"`
 }
 
-// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. OpenSearch is
-// control-plane only and holds no bulk object bodies.
+// Snapshot captures the mock's entire state as JSON, the documents of every
+// domain included. IncludeBodies is unused: documents are the service's state,
+// not bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
-	snap := opensearchSnapshot{Domains: m.snapshotDomains()}
+	domains, err := m.snapshotDomains()
+	if err != nil {
+		return nil, err
+	}
+
+	snap := opensearchSnapshot{Domains: domains}
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
@@ -62,20 +74,25 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	return snapshot.Encoded(snap)
 }
 
-func (m *Mock) snapshotDomains() map[string]*domainSnapshot {
-	if m.domains.Len() == 0 {
-		return nil
-	}
+func (m *Mock) snapshotDomains() (map[string]*domainSnapshot, error) {
+	m.lifeMu.RLock()
+	defer m.lifeMu.RUnlock()
 
 	out := make(map[string]*domainSnapshot, m.domains.Len())
 
 	for name, dd := range m.domains.All() {
+		cluster, err := m.clusters[name].Snapshot()
+		if err != nil {
+			return nil, fmt.Errorf("opensearch: snapshot domain %s: %w", name, err)
+		}
+
 		out[name] = &domainSnapshot{
 			Status: dd.status, Config: dd.config, Tags: dd.tags, DataSrcs: dd.dataSrcs,
+			ReadyAt: dd.readyAt, DeleteAt: dd.deleteAt, SampleAt: dd.metricsSampleAt, Cluster: cluster,
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 func (m *Mock) snapshotStores(snap *opensearchSnapshot) error {
@@ -112,11 +129,13 @@ func (m *Mock) snapshotStores(snap *opensearchSnapshot) error {
 // records hold) is preserved, so a restore is transparent to clients.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap opensearchSnapshot
-	if err := json.Unmarshal(seg.State, &snap); err != nil {
+	if err := seg.Decode(&snap); err != nil {
 		return fmt.Errorf("opensearch: parse snapshot: %w", err)
 	}
 
-	m.restoreDomains(snap.Domains)
+	if err := m.restoreDomains(snap.Domains); err != nil {
+		return err
+	}
 
 	if err := m.restoreStores(&snap); err != nil {
 		return err
@@ -131,15 +150,29 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) {
+func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) error {
+	m.lifeMu.Lock()
+	defer m.lifeMu.Unlock()
+
 	for name, ds := range domains {
-		dd := &domainData{status: ds.Status, config: ds.Config, tags: ds.Tags, dataSrcs: ds.DataSrcs}
+		dd := &domainData{
+			status: ds.Status, config: ds.Config, tags: ds.Tags, dataSrcs: ds.DataSrcs,
+			readyAt: ds.ReadyAt, deleteAt: ds.DeleteAt, metricsSampleAt: ds.SampleAt,
+		}
 		if dd.dataSrcs == nil {
 			dd.dataSrcs = map[string]driver.DataSource{}
 		}
 
+		cluster := searchcluster.New(m.opts.Clock)
+		if err := cluster.Restore(ds.Cluster); err != nil {
+			return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
+		}
+
+		m.clusters[name] = cluster
 		m.domains.Set(name, dd)
 	}
+
+	return nil
 }
 
 func (m *Mock) restoreStores(snap *opensearchSnapshot) error {

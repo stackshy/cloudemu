@@ -36,6 +36,10 @@ const (
 	// systemKeyMarker is the PEM header line of a Google-managed key, which does
 	// not count against maxUserKeys.
 	systemKeyMarker = "Key-Type: SYSTEM_MANAGED"
+
+	// maxCustomRoles is the number of custom roles one project or organization
+	// may hold. https://cloud.google.com/iam/quotas
+	maxCustomRoles = 300
 )
 
 // deletedUser is a soft-deleted service account with everything undelete
@@ -313,6 +317,33 @@ func (m *Mock) checkKeyQuota(userName string) error {
 	return nil
 }
 
+// checkRoleQuota rejects a custom role past the limit of the request scope. A
+// deleted role counts until its undelete window ends. Caller holds m.life.
+// https://cloud.google.com/iam/docs/creating-custom-roles
+func (m *Mock) checkRoleQuota(ctx context.Context) error {
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
+	now := m.opts.Clock.Now()
+	n := 0
+
+	for _, key := range m.roles.Keys() {
+		if p, _, _ := scope.Split(key); p == project {
+			n++
+		}
+	}
+
+	for key, t := range m.deletedRoles.All() {
+		if p, _, _ := scope.Split(key); p == project && now.Sub(t.DeletedAt) < roleUndeleteWindow {
+			n++
+		}
+	}
+
+	if n >= maxCustomRoles {
+		return cerrors.Newf(cerrors.ResourceExhausted, "Maximum number of roles reached. Maximum is: %d", maxCustomRoles)
+	}
+
+	return nil
+}
+
 // softDeleteRole moves a custom role to the tombstones.
 func (m *Mock) softDeleteRole(ctx context.Context, name string) error {
 	m.life.Lock()
@@ -449,6 +480,12 @@ func (m *Mock) UpdateRole(ctx context.Context, name, doc string) (*driver.RoleIn
 		return nil, cerrors.Newf(cerrors.NotFound, "role %q not found", name)
 	}
 
+	if gcpRole(r.Path) {
+		if err := checkRoleDefinition(r.Path, doc); err != nil {
+			return nil, err
+		}
+	}
+
 	next := *r
 	next.AssumeRolePolicyDoc = doc
 	m.roles.Set(key, &next)
@@ -474,7 +511,7 @@ func (m *Mock) PatchRole(ctx context.Context, name string, rev int, doc string) 
 		return nil, err
 	}
 
-	err = checkRoleDefinition(doc)
+	err = checkRoleDefinition(r.Path, doc)
 	if err != nil {
 		return nil, err
 	}

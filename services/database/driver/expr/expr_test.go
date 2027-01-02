@@ -340,3 +340,15 @@ func TestEvalUnsupportedNode(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, cerrors.IsInvalidArgument(err))
 }
+
+func TestEvalMatch(t *testing.T) {
+	path := func(name string) *PathOperand { return &PathOperand{Parts: []PathPart{{Name: name}}} }
+	isNil := func(v any) bool { return v == nil }
+	item := map[string]any{"null": nil, "n": float64(1)}
+
+	for name, want := range map[string]bool{"null": true, "n": false, "absent": false} {
+		got, err := Eval(&Match{Path: path(name), Test: isNil}, item)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, name)
+	}
+}

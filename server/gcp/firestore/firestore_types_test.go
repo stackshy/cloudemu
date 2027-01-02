@@ -1,6 +1,8 @@
 package firestore_test
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,5 +98,94 @@ func TestFirestoreStableCommitTimestamps(t *testing.T) {
 
 	if !s3.CreateTime.Equal(s1.CreateTime) {
 		t.Errorf("createTime not preserved after update: %v vs %v", s3.CreateTime, s1.CreateTime)
+	}
+}
+
+// TestDocumentWriteValidation asserts that every document write refuses field
+// names Firestore reserves or cannot store and geo points off the globe, at any
+// depth, and that nothing is stored.
+func TestDocumentWriteValidation(t *testing.T) {
+	ts := newParityServer(t)
+
+	geo := func(lat, lng string) string {
+		return `{"geoPointValue":{"latitude":` + lat + `,"longitude":` + lng + `}}`
+	}
+
+	for _, tc := range []struct{ fields, want string }{
+		{`"__bad__":{"stringValue":"x"}`, "__bad__"},
+		{`"__type__":{"stringValue":"__vector__"}`, "__type__"},
+		{`"":{"stringValue":"x"}`, "empty"},
+		{`"` + strings.Repeat("f", 1501) + `":{"stringValue":"x"}`, "1500 bytes"},
+		{`"m":{"mapValue":{"fields":{"__bad__":{"stringValue":"x"}}}}`, "__bad__"},
+		{`"m":{"mapValue":{"fields":{"__type__":{"stringValue":"other"}}}}`, "__type__"},
+		{`"l":{"arrayValue":{"values":[{"mapValue":{"fields":{"":{"stringValue":"x"}}}}]}}`, "empty"},
+		{`"geo":` + geo("999", "0"), "latitude"},
+		{`"geo":` + geo("-90.1", "0"), "latitude"},
+		{`"geo":` + geo("0", "180.5"), "longitude"},
+		{`"l":{"arrayValue":{"values":[` + geo("0", "-999") + `]}}`, "longitude"},
+	} {
+		doc := `{"fields":{` + tc.fields + `}}`
+		write := `{"writes":[{"update":{"name":"projects/par/databases/(default)/documents/w/d","fields":{` + tc.fields + `}}}]}`
+
+		for _, req := range []struct{ method, path, body string }{
+			{http.MethodPost, "/w?documentId=d", doc},
+			{http.MethodPatch, "/w/d", doc},
+			{http.MethodPost, ":commit", write},
+		} {
+			out := expectREST(t, ts, req.method, parityDocs+req.path, req.body, http.StatusBadRequest, "INVALID_ARGUMENT")
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("%s %s with %.60s error = %s, want it to contain %q", req.method, req.path, tc.fields, out, tc.want)
+			}
+		}
+
+		expectREST(t, ts, http.MethodPost, parityDocs+":batchWrite", write, http.StatusOK, `"code":3`)
+	}
+
+	expectREST(t, ts, http.MethodGet, parityDocs+"/w/d", "", http.StatusNotFound, "NOT_FOUND")
+
+	valid := `{"fields":{"geo":` + geo("-90", "180") + `,"_a":{"stringValue":"x"},"__b":{"stringValue":"x"},"my-field":{"stringValue":"x"},` +
+		`"` + strings.Repeat("f", 1500) + `":{"nullValue":null},` +
+		`"vec":{"mapValue":{"fields":{"__type__":{"stringValue":"__vector__"},"value":{"arrayValue":{"values":[{"doubleValue":1}]}}}}}}}`
+	expectREST(t, ts, http.MethodPost, parityDocs+"/w?documentId=d", valid, http.StatusOK, "__vector__")
+}
+
+// TestDocumentWriteResponseMask asserts that mask.fieldPaths limits the fields a
+// create or patch returns, not the fields it stores.
+func TestDocumentWriteResponseMask(t *testing.T) {
+	ts := newParityServer(t)
+	doc := `{"fields":{"a":{"stringValue":"k"},"b":{"stringValue":"h"}}}`
+
+	for _, req := range []struct{ method, path string }{
+		{http.MethodPost, "/rm?documentId=d&mask.fieldPaths=a"},
+		{http.MethodPatch, "/rm/d?mask.fieldPaths=a"},
+	} {
+		out := expectREST(t, ts, req.method, parityDocs+req.path, doc, http.StatusOK, `"a":{"stringValue":"k"}`)
+		if strings.Contains(out, `"b"`) {
+			t.Errorf("%s %s = %s, want only field a", req.method, req.path, out)
+		}
+
+		expectREST(t, ts, http.MethodGet, parityDocs+"/rm/d", "", http.StatusOK, `"b":{"stringValue":"h"}`)
+	}
+}
+
+// TestVectorRoundTripSDK asserts the reserved __type__ key of a vector is kept.
+func TestVectorRoundTripSDK(t *testing.T) {
+	ctx, client, _ := newDBClient(t)
+	doc := client.Collection("vectors").Doc("v")
+
+	if _, err := doc.Create(ctx, map[string]any{"v": gcpfirestore.Vector64{1, 2.5}}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	snap, err := doc.Get(ctx)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	var got struct {
+		V gcpfirestore.Vector64 `firestore:"v"`
+	}
+	if err := snap.DataTo(&got); err != nil || len(got.V) != 2 || got.V[1] != 2.5 {
+		t.Errorf("vector = %v, err %v, want [1 2.5]", got.V, err)
 	}
 }

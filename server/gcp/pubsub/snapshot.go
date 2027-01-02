@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -19,11 +20,36 @@ func (h *Handler) serveSnapshot(w http.ResponseWriter, r *http.Request, name, ac
 	case http.MethodGet:
 		snap, err := h.ps.GetSnapshot(r.Context(), name)
 		writeSnapshot(w, snap, err)
+	case http.MethodPatch:
+		h.patchSnapshot(w, r, name)
 	case http.MethodDelete:
 		writeEmpty(w, h.ps.DeleteSnapshot(r.Context(), name))
 	default:
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 	}
+}
+
+func (h *Handler) patchSnapshot(w http.ResponseWriter, r *http.Request, name string) {
+	var req updateSnapshotRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	in := &mqdriver.PubSubSnapshot{Labels: req.Snapshot.Labels}
+
+	if req.Snapshot.ExpireTime != "" {
+		t, err := time.Parse(time.RFC3339Nano, req.Snapshot.ExpireTime)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, reasonInvalidArgument,
+				"invalid snapshot.expireTime: it must be an RFC 3339 timestamp")
+			return
+		}
+
+		in.ExpireTime = t
+	}
+
+	snap, err := h.ps.UpdateSnapshot(r.Context(), name, in, maskFromRequest(r, req.UpdateMask))
+	writeSnapshot(w, snap, err)
 }
 
 func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, name string) {
@@ -58,12 +84,24 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, top
 		return
 	}
 
+	sz, ok := pageSizeOrErr(w, r)
+	if !ok {
+		return
+	}
+
 	names := make([]string, 0, len(snaps))
 	for i := range snaps {
 		names = append(names, snapshotName(snaps[i].Project, snaps[i].Name))
 	}
 
-	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: names})
+	page, err := pagination.KeyedPage(names, func(n string) []string { return []string{n} }, pagination.Ascending,
+		r.URL.Query().Get("pageToken"), sz)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
 func writeSnapshot(w http.ResponseWriter, snap *mqdriver.PubSubSnapshot, err error) {

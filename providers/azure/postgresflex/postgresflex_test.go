@@ -328,6 +328,103 @@ func TestDatabaseDefaultsAndCascade(t *testing.T) {
 	}
 }
 
+func TestCreateInstanceSeedsDefaultDatabases(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+
+	// Real Azure gives every new server the postgres and azure_maintenance
+	// databases; a client that looks for the default postgres database must
+	// not get a 404.
+	for _, name := range []string{defaultPostgresDatabase, defaultMaintenanceDatabase} {
+		db, err := m.GetDatabase(ctx, "srv", name)
+		if err != nil {
+			t.Fatalf("GetDatabase(%q): %v", name, err)
+		}
+		if db.Charset != "UTF8" || db.Collation != "en_US.utf8" {
+			t.Errorf("%q defaults: got charset=%q collation=%q", name, db.Charset, db.Collation)
+		}
+		if !strings.HasSuffix(db.ARN, "/databases/"+name) {
+			t.Errorf("%q ARN = %q, want the databases child path", name, db.ARN)
+		}
+	}
+
+	dbs, err := m.ListDatabases(ctx, "srv")
+	if err != nil {
+		t.Fatalf("ListDatabases: %v", err)
+	}
+	if len(dbs) != 2 {
+		t.Fatalf("got %d databases on a new server, want 2", len(dbs))
+	}
+
+	// The defaults behave like any other database: a create that reuses a
+	// default name collides.
+	if _, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: defaultPostgresDatabase}); err == nil {
+		t.Error("CreateDatabase(postgres): expected AlreadyExists")
+	}
+
+	// Deleting the server cascades over the defaults: recreating the same ID
+	// starts from the two defaults again, without leftovers.
+	if _, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: "app"}); err != nil {
+		t.Fatalf("CreateDatabase: %v", err)
+	}
+	if err := m.DeleteInstance(ctx, "srv"); err != nil {
+		t.Fatalf("DeleteInstance: %v", err)
+	}
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+		t.Fatalf("CreateInstance again: %v", err)
+	}
+
+	dbs, err = m.ListDatabases(ctx, "srv")
+	if err != nil {
+		t.Fatalf("ListDatabases after recreate: %v", err)
+	}
+	if len(dbs) != 2 {
+		t.Fatalf("got %d databases after recreate, want the 2 defaults", len(dbs))
+	}
+	for _, db := range dbs {
+		if db.Name == "app" {
+			t.Error("stale database app survived server delete")
+		}
+	}
+}
+
+func TestSeedDefaultDatabasesKeepsExisting(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+
+	// A database created with a default name while the server was still
+	// provisioning (the reserved server already answers subresource calls)
+	// must not be clobbered by the defaults.
+	m.mu.Lock()
+	m.databases.Set(childKey("srv", defaultPostgresDatabase), rdsdriver.Database{
+		Server: "srv", Name: defaultPostgresDatabase, Charset: "UTF8", Collation: "de_DE.utf8",
+	})
+	m.mu.Unlock()
+
+	m.seedDefaultDatabases("srv")
+
+	db, err := m.GetDatabase(ctx, "srv", defaultPostgresDatabase)
+	if err != nil {
+		t.Fatalf("GetDatabase: %v", err)
+	}
+	if db.Collation != "de_DE.utf8" {
+		t.Errorf("seed clobbered the existing database: collation = %q", db.Collation)
+	}
+
+	// The other default is still seeded.
+	if _, err := m.GetDatabase(ctx, "srv", defaultMaintenanceDatabase); err != nil {
+		t.Errorf("GetDatabase(%q): %v", defaultMaintenanceDatabase, err)
+	}
+}
+
 func TestSetConfigurationValidatesParameter(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

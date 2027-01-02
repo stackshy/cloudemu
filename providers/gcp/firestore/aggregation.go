@@ -2,7 +2,9 @@ package firestore
 
 import (
 	"context"
-	"math"
+	"math/big"
+	"slices"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -22,6 +24,12 @@ func (m *Mock) RunAggregationQuery(
 		return nil, cerrors.New(cerrors.InvalidArgument, "at least one aggregation required")
 	}
 
+	aggregations = withAliases(aggregations)
+
+	if err := validateAggregations(aggregations); err != nil {
+		return nil, err
+	}
+
 	query.Select = nil // a projection must not hide an aggregated field
 
 	docs, err := m.matches(ctx, &query)
@@ -29,9 +37,13 @@ func (m *Mock) RunAggregationQuery(
 		return nil, err
 	}
 
-	res := &driver.FirestoreAggregationResult{Values: make([]any, len(aggregations))}
+	res := &driver.FirestoreAggregationResult{
+		Values: make([]any, len(aggregations)), Aliases: make([]string, len(aggregations)),
+	}
 
 	for i := range aggregations {
+		res.Aliases[i] = aggregations[i].Alias
+
 		if res.Values[i], err = aggregate(&aggregations[i], docs); err != nil {
 			return nil, err
 		}
@@ -46,7 +58,7 @@ func aggregate(a *driver.FirestoreAggregation, docs []map[string]any) (any, erro
 	switch a.Kind {
 	case driver.FirestoreCount:
 		n := int64(len(docs))
-		if a.UpTo != nil && *a.UpTo >= 0 {
+		if a.UpTo != nil {
 			n = min(n, *a.UpTo)
 		}
 
@@ -60,50 +72,66 @@ func aggregate(a *driver.FirestoreAggregation, docs []map[string]any) (any, erro
 	}
 }
 
-// sumValue sums the numeric values of a field across the documents, ignoring
-// documents where the field is absent or non-numeric. It returns an integer
-// when every summand is an integer and the total neither overflows int64 nor
-// involves a floating value; otherwise a double (NaN if any value is NaN). An
-// empty numeric set sums to integer 0, matching real Firestore.
-func sumValue(path string, docs []map[string]any) any {
-	intSum, floatSum, sawFloat, overflow, sawNaN := accumulateSum(path, docs)
+// withAliases returns a copy of the aggregations in which each one without an
+// alias is named "field_<n>", where n counts those without one.
+func withAliases(in []driver.FirestoreAggregation) []driver.FirestoreAggregation {
+	out := slices.Clone(in)
+	unnamed := 0
 
-	switch {
-	case sawNaN:
-		return math.NaN()
-	case sawFloat || overflow:
-		return floatSum
-	default:
-		return intSum
+	for i := range out {
+		if out[i].Alias == "" {
+			unnamed++
+			out[i].Alias = "field_" + strconv.Itoa(unnamed)
+		}
 	}
+
+	return out
 }
 
-func accumulateSum(path string, docs []map[string]any) (intSum int64, floatSum float64, sawFloat, overflow, sawNaN bool) {
+// validateAggregations refuses a count bound that is not positive and an alias
+// used twice.
+func validateAggregations(aggregations []driver.FirestoreAggregation) error {
+	seen := make(map[string]bool, len(aggregations))
+
+	for i, a := range aggregations {
+		if a.UpTo != nil && *a.UpTo <= 0 {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"aggregations[%d].count.upTo must be greater than zero, got %d", i, *a.UpTo)
+		}
+
+		if seen[a.Alias] {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"aggregations[%d]: alias %q is not unique across all aggregation aliases", i, a.Alias)
+		}
+
+		seen[a.Alias] = true
+	}
+
+	return nil
+}
+
+// sumValue sums the numeric values of a field across the documents, ignoring
+// documents where the field is absent or non-numeric. It returns an integer when
+// every summand is an integer and the total fits int64, otherwise a double (NaN
+// if any value is NaN). An empty numeric set sums to integer 0, as in Firestore.
+func sumValue(path string, docs []map[string]any) any {
+	intSum, floatSum, sawFloat := new(big.Int), 0.0, false
+
 	for _, d := range docs {
-		f, isInt, ok := numericField(d, path)
-		if !ok {
-			continue
-		}
-
-		floatSum += f
-
-		if math.IsNaN(f) {
-			sawNaN = true
-		}
-
-		if !isInt {
-			sawFloat = true
-			continue
-		}
-
-		if s, ok := addInt64(intSum, int64(f)); ok {
-			intSum = s
-		} else {
-			overflow = true
+		switch v := resolveField(d, path).(type) {
+		case int64:
+			intSum.Add(intSum, big.NewInt(v))
+			floatSum += float64(v)
+		case float64:
+			floatSum, sawFloat = floatSum+v, true
 		}
 	}
 
-	return intSum, floatSum, sawFloat, overflow, sawNaN
+	if !sawFloat && intSum.IsInt64() {
+		return intSum.Int64()
+	}
+
+	return floatSum
 }
 
 // avgValue averages the numeric values of a field. It returns a double, or null
@@ -142,14 +170,4 @@ func numericField(item map[string]any, path string) (f float64, isInt, ok bool) 
 	default:
 		return 0, false, false
 	}
-}
-
-// addInt64 adds two int64 values, reporting false on signed overflow.
-func addInt64(a, b int64) (int64, bool) {
-	s := a + b
-	if (b > 0 && s < a) || (b < 0 && s > a) {
-		return 0, false
-	}
-
-	return s, true
 }

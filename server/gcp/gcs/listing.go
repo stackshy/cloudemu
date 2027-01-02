@@ -2,12 +2,13 @@ package gcs
 
 import (
 	"net/http"
-	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+const defaultMaxObjects = 1000
 
 func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
 	if r.Method != http.MethodGet {
@@ -17,12 +18,10 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 
 	q := r.URL.Query()
 
-	maxResults := 1000
-
-	if v := q.Get("maxResults"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxResults = n
-		}
+	maxResults, err := pageSize(q, defaultMaxObjects)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	opts := storagedriver.ListOptions{
@@ -30,7 +29,14 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 		Delimiter: q.Get("delimiter"),
 		MaxKeys:   maxResults,
 		PageToken: q.Get("pageToken"),
+
+		StartOffset:              q.Get("startOffset"),
+		EndOffset:                q.Get("endOffset"),
+		MatchGlob:                q.Get("matchGlob"),
+		IncludeTrailingDelimiter: queryBool(q, "includeTrailingDelimiter"),
 	}
+
+	opts.IncludeACLs = h.wantsObjectACL(r)
 
 	if queryBool(q, "softDeleted") {
 		h.listSoftDeleted(w, r, bucket, &opts)
@@ -57,7 +63,13 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 	}
 
 	for i := range result.Objects {
-		out.Items = append(out.Items, toObjectResourceFromInfo(&result.Objects[i], bucket, r))
+		item := toObjectResourceFromInfo(&result.Objects[i], bucket, r)
+		if err := h.addListedACL(r, &result.Objects[i], &item); err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		out.Items = append(out.Items, item)
 	}
 
 	writeResource(w, r, out)

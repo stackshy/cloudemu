@@ -3229,12 +3229,19 @@ services/iam/driver.GCPCredentialRules.FindAccessKeyGCP(context.Context, string,
 services/iam/driver.GCPCredentialRules.NewKeyAlgorithmGCP(context.Context, string, string) (string, error)
 services/iam/driver.GCPCredentialRules.TokenLifetimeGCP(context.Context, string, string, []string) (time.Duration, error)
 services/iam/driver.GCPExtras.AccessKeyDisabled(string) bool
+services/iam/driver.GCPExtras.CheckPageToken(context.Context, string, string, string) error
+services/iam/driver.GCPExtras.CheckParent(context.Context, string) error
+services/iam/driver.GCPExtras.CheckTestedPermissions(context.Context, []string) error
 services/iam/driver.GCPExtras.DeleteRoleAt(context.Context, string, int) error
 services/iam/driver.GCPExtras.DeletedRole(context.Context, string) (*RoleInfo, bool)
 services/iam/driver.GCPExtras.DeletedRoles(context.Context) []RoleInfo
 services/iam/driver.GCPExtras.EnsureSystemManagedKey(context.Context, string, string, string) (*AccessKeyInfo, error)
+services/iam/driver.GCPExtras.ListPageSize(context.Context, GCPList, int) (int, error)
 services/iam/driver.GCPExtras.PatchRole(context.Context, string, int, string) (*RoleInfo, error)
 services/iam/driver.GCPExtras.PatchServiceAccount(context.Context, string, map[string]string) (*UserInfo, error)
+services/iam/driver.GCPExtras.QueryGrantableRoles(context.Context, string) (*GCPGrantableRoles, error)
+services/iam/driver.GCPExtras.QueryTestablePermissions(context.Context, string) ([]gcproles.Permission, error)
+services/iam/driver.GCPExtras.RoleViewFull(context.Context, string) (bool, error)
 services/iam/driver.GCPExtras.SetAccessKeyDisabled(context.Context, string, string, bool) error
 services/iam/driver.GCPExtras.SetUserDisabled(context.Context, string, bool) error
 services/iam/driver.GCPExtras.UndeleteRole(context.Context, string) (*RoleInfo, error)
@@ -4176,10 +4183,13 @@ services/messagequeue/driver.PubSubSchemas.CreateSchema(context.Context, string,
 services/messagequeue/driver.PubSubSchemas.DeleteSchema(context.Context, string) error
 services/messagequeue/driver.PubSubSchemas.DeleteSchemaRevision(context.Context, string, string) (*PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.GetSchema(context.Context, string) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.GetSchemaIAMPolicy(context.Context, string) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubSchemas.ListSchemaRevisions(context.Context, string) ([]PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.ListSchemas(context.Context) ([]PubSubSchema, error)
 services/messagequeue/driver.PubSubSchemas.RollbackSchema(context.Context, string, string) (*PubSubSchema, error)
+services/messagequeue/driver.PubSubSchemas.SetSchemaIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
 services/messagequeue/driver.PubSubSchemas.ValidateSchema(context.Context, PubSubSchemaDefinition) error
+services/messagequeue/driver.PubSubSchemas.ValidateSchemaMessage(context.Context, *PubSubSchemaMessage) error
 services/messagequeue/driver.PubSubSnapshots.CreateSnapshot(context.Context, string, string, map[string]string) (*PubSubSnapshot, error)
 services/messagequeue/driver.PubSubSnapshots.DeleteSnapshot(context.Context, string) error
 services/messagequeue/driver.PubSubSnapshots.GetSnapshot(context.Context, string) (*PubSubSnapshot, error)
@@ -4190,6 +4200,7 @@ services/messagequeue/driver.PubSubSnapshots.PruneTopicLog(string, string)
 services/messagequeue/driver.PubSubSnapshots.SeekToSnapshot(context.Context, string, string) error
 services/messagequeue/driver.PubSubSnapshots.SeekToTime(context.Context, string, time.Time) error
 services/messagequeue/driver.PubSubSnapshots.SetSnapshotIAMPolicy(context.Context, string, *PubSubIAMPolicy) (*PubSubIAMPolicy, error)
+services/messagequeue/driver.PubSubSnapshots.UpdateSnapshot(context.Context, string, *PubSubSnapshot, []string) (*PubSubSnapshot, error)
 services/messagequeue/driver.PubSubSubscriptions.Acknowledge(context.Context, string, []string) ([]string, error)
 services/messagequeue/driver.PubSubSubscriptions.CreateSubscription(context.Context, string, *PubSubSubscriptionSettings) (*PubSubSubscription, error)
 services/messagequeue/driver.PubSubSubscriptions.DeleteSubscription(context.Context, string) error
@@ -4928,6 +4939,29 @@ services/ocm/driver.OCM.ListClusters(context.Context) []Cluster
 services/ocm/driver.OCM.MintToken() AccessToken
 services/ocm/driver.OCM.VerifyOfflineToken(string) bool
 services/ocm/driver.OCM.VerifyToken(string) bool
+services/opensearch/driver.DataPlane.BulkDocuments(context.Context, string, string, []byte) ([]BulkItem, error)
+services/opensearch/driver.DataPlane.CountDocuments(context.Context, string, IndexSelector, []byte) (*CountResult, error)
+services/opensearch/driver.DataPlane.DeleteDocument(context.Context, string, DeleteDocumentInput) (*WriteResult, error)
+services/opensearch/driver.DataPlane.DeleteDocumentsByQuery(context.Context, string, DeleteByQueryInput) (*DeleteByQueryResult, error)
+services/opensearch/driver.DataPlane.DeleteIndexes(context.Context, string, IndexSelector) error
+services/opensearch/driver.DataPlane.DescribeIndexes(context.Context, string, DescribeIndexesInput) (map[string]any, error)
+services/opensearch/driver.DataPlane.FindDomain(context.Context, DomainEndpoint) (string, error)
+services/opensearch/driver.DataPlane.GetClusterHealth(context.Context, string, ClusterHealthInput) (*ClusterHealth, error)
+services/opensearch/driver.DataPlane.GetClusterInfo(context.Context, string) (map[string]any, error)
+services/opensearch/driver.DataPlane.GetDocument(context.Context, string, *GetDocumentInput) (*GetResult, error)
+services/opensearch/driver.DataPlane.GetDocumentSource(context.Context, string, *GetDocumentInput) (json.RawMessage, error)
+services/opensearch/driver.DataPlane.IndexDocument(context.Context, string, *WriteDocumentInput) (*WriteResult, error)
+services/opensearch/driver.DataPlane.IndexesExist(context.Context, string, string) (bool, error)
+services/opensearch/driver.DataPlane.ListIndexStats(context.Context, string, IndexSelector) ([]IndexStats, error)
+services/opensearch/driver.DataPlane.MultiGetDocuments(context.Context, string, *MultiGetInput) ([]MultiGetItem, error)
+services/opensearch/driver.DataPlane.PutIndex(context.Context, string, string, []byte) error
+services/opensearch/driver.DataPlane.PutIndexMapping(context.Context, string, IndexSelector, []byte) error
+services/opensearch/driver.DataPlane.PutIndexSettings(context.Context, string, IndexSelector, []byte) error
+services/opensearch/driver.DataPlane.RefreshIndexes(context.Context, string, IndexSelector) (*ShardResult, error)
+services/opensearch/driver.DataPlane.RefuseRequest(context.Context, string, error) error
+services/opensearch/driver.DataPlane.SearchDocuments(context.Context, string, SearchInput) (*SearchResult, error)
+services/opensearch/driver.DataPlane.UpdateDocument(context.Context, string, *WriteDocumentInput) (*WriteResult, error)
+services/opensearch/driver.OpenSearch embeds DataPlane
 services/opensearch/driver.OpenSearch.AcceptInboundConnection(context.Context, string) (*InboundConnection, error)
 services/opensearch/driver.OpenSearch.AddDataSource(context.Context, string, DataSource) (string, error)
 services/opensearch/driver.OpenSearch.AddDirectQueryDataSource(context.Context, DirectQueryDataSource) (string, error)
@@ -6250,20 +6284,29 @@ services/storage/driver.BucketUsage.StoredBytes(context.Context, string) (map[st
 services/storage/driver.ConditionalBucket.PutObjectConditional(context.Context, string, string, []byte, string, map[string]string, S3PutPrecondition) (*ObjectInfo, error)
 services/storage/driver.GCSACLs.ApplyPredefinedACLGCS(context.Context, string, string, string, string) error
 services/storage/driver.GCSACLs.DeleteACLGCS(context.Context, string, string, string, string) error
+services/storage/driver.GCSACLs.DeleteObjectACLGCS(context.Context, string, string, string, int64) error
 services/storage/driver.GCSACLs.GetACLGCS(context.Context, string, string, string, string) ([]byte, error)
+services/storage/driver.GCSACLs.GetObjectACLGCS(context.Context, string, string, string, int64) ([]byte, error)
 services/storage/driver.GCSACLs.ListACLGCS(context.Context, string, string, string) ([]byte, error)
+services/storage/driver.GCSACLs.ListObjectACLGCS(context.Context, string, string, int64) ([]byte, error)
 services/storage/driver.GCSACLs.ReplaceACLGCS(context.Context, string, string, string, []byte) error
 services/storage/driver.GCSACLs.SetACLGCS(context.Context, string, string, string, string, []byte) ([]byte, error)
+services/storage/driver.GCSACLs.SetObjectACLGCS(context.Context, string, string, string, int64, []byte) ([]byte, error)
 services/storage/driver.GCSACLs.ValidatePredefinedACLGCS(context.Context, string, string, string) error
 services/storage/driver.GCSBucketOwner.BucketProject(context.Context, string) (string, error)
 services/storage/driver.GCSBucketSettings.BucketSettingsGCS(context.Context, string) (bool, map[string]json.RawMessage, error)
 services/storage/driver.GCSBucketSettings.EnableObjectRetentionGCS(context.Context, string) error
 services/storage/driver.GCSBucketSettings.ObjectRetentionEnabledGCS(context.Context, string) (bool, error)
+services/storage/driver.GCSBucketSettings.ReplaceBucketExtrasGCS(context.Context, string, map[string]json.RawMessage) error
 services/storage/driver.GCSBucketSettings.SetBucketDefaultHoldGCS(context.Context, string, bool) error
 services/storage/driver.GCSBucketSettings.SetBucketExtrasGCS(context.Context, string, map[string]json.RawMessage) error
+services/storage/driver.GCSBucketSettings.ValidateEncryptionGCS(context.Context, json.RawMessage) error
+services/storage/driver.GCSBucketSettings.ValidateLocationGCS(context.Context, string) error
+services/storage/driver.GCSBucketSettings.ValidateStorageClassGCS(context.Context, string) error
 services/storage/driver.GCSComposer.ComposeWithAttrsGCS(context.Context, string, string, []GCSComposeSource, string, map[string]string, *GCSObjectAttrs, GCSPrecondition) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.BucketAttrsGCS(context.Context, string) (GCSBucketMeta, error)
 services/storage/driver.GCSExtensions.BucketIAMPolicy(context.Context, string) ([]byte, error)
+services/storage/driver.GCSExtensions.BucketIAMPolicyAtVersionGCS(context.Context, string, *int64) ([]byte, error)
 services/storage/driver.GCSExtensions.CheckBucketConditionGCS(context.Context, string, GCSPrecondition) error
 services/storage/driver.GCSExtensions.CompareAndSetBucketIAMPolicy(context.Context, string, string, []byte) ([]byte, error)
 services/storage/driver.GCSExtensions.ComposeObjectGCS(context.Context, string, string, []GCSComposeSource, string, map[string]string, GCSPrecondition) (*ObjectInfo, error)
@@ -6274,6 +6317,7 @@ services/storage/driver.GCSExtensions.DeleteObjectGCS(context.Context, string, s
 services/storage/driver.GCSExtensions.GetBucketGCS(context.Context, string) (*BucketInfo, error)
 services/storage/driver.GCSExtensions.GetNotificationConfig(context.Context, string, string) (GCSNotificationConfig, error)
 services/storage/driver.GCSExtensions.GetObjectGCS(context.Context, string, string, *int64) (*Object, error)
+services/storage/driver.GCSExtensions.HeadMediaGCS(context.Context, string, string, *int64) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.HeadObjectGCS(context.Context, string, string, *int64) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.ListNotificationConfigs(context.Context, string) ([]GCSNotificationConfig, error)
 services/storage/driver.GCSExtensions.ListObjectGenerations(context.Context, string, ListOptions) (*ListResult, error)
@@ -6291,9 +6335,12 @@ services/storage/driver.GCSIAMConfig.SetBucketIAMConfigGCS(context.Context, stri
 services/storage/driver.GCSKeyVerifier.VerifyCustomerKeyGCS(string, string) error
 services/storage/driver.GCSLifecycle.GetLifecycleGCS(context.Context, string) ([]byte, bool, error)
 services/storage/driver.GCSLifecycle.SetLifecycleGCS(context.Context, string, []byte) error
+services/storage/driver.GCSLifecycle.ValidateLifecycleGCS(context.Context, []byte) error
 services/storage/driver.GCSRetention.BucketRetentionPolicyGCS(context.Context, string) (*GCSRetentionPolicy, error)
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS(context.Context, string) error
+services/storage/driver.GCSRetention.LockBucketRetentionPolicyIfGCS(context.Context, string, *int64) error
 services/storage/driver.GCSRetention.SetBucketRetentionPolicyGCS(context.Context, string, int64) error
+services/storage/driver.GCSRetention.SetInitialRetentionPolicyGCS(context.Context, string, int64) error
 services/storage/driver.GCSRewriter.RewriteObjectGCS(context.Context, *GCSRewriteRequest) (*GCSRewriteResult, error)
 services/storage/driver.GCSServiceAccount.ServiceAccountEmailGCS(context.Context, string) (string, error)
 services/storage/driver.GCSSoftDelete.BucketSoftDeletePolicyGCS(context.Context, string) (int64, string, error)
@@ -6367,6 +6414,7 @@ services/storage/driver.RawBucketConfig.GetBucketConfig(context.Context, string,
 services/storage/driver.RawBucketConfig.PutBucketConfig(context.Context, string, string, []byte) error
 services/storage/driver.RegionalBucket.CreateBucketInRegion(context.Context, string, string) error
 services/storage/driver.RequestMetricsRecorder.RecordRequestMetrics(context.Context, string, string, string, RequestResult)
+services/storage/driver.ResumableUploads.AppendResumableChunk(context.Context, string, *GCSUploadChunk, []byte) (*ResumableProgress, error)
 services/storage/driver.ResumableUploads.AppendResumableUpload(context.Context, string, int64, []byte) (int64, error)
 services/storage/driver.ResumableUploads.CancelResumableUpload(context.Context, string) error
 services/storage/driver.ResumableUploads.StartResumableUpload(context.Context, *ResumableUpload) (string, error)

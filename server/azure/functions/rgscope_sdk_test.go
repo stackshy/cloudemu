@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v3"
 	"github.com/stackshy/cloudemu/v2"
@@ -176,9 +177,14 @@ func TestSDKAppServicePlanDeleteAndListWebApps(t *testing.T) {
 		t.Fatal("post-delete Plans Get returned nil error, want 404")
 	}
 
-	// Deleting again is a 404, not a panic or 500.
-	if _, err := plansClient.Delete(ctx, rgName, "sdk-plan-2", nil); err == nil {
-		t.Fatal("second Delete returned nil error, want 404")
+	// Deleting again succeeds with 204.
+	var again *http.Response
+	if _, err := plansClient.Delete(policy.WithCaptureResponse(ctx, &again), rgName, "sdk-plan-2", nil); err != nil {
+		t.Fatalf("second Plans Delete: %v", err)
+	}
+
+	if again.StatusCode != http.StatusNoContent {
+		t.Errorf("second Plans Delete = %d, want 204", again.StatusCode)
 	}
 }
 

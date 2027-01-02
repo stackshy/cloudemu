@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -104,16 +105,11 @@ func rewriteResponse(res *storagedriver.GCSRewriteResult, resource *objectResour
 func (h *Handler) decodeRewrite(w http.ResponseWriter, r *http.Request, req *storagedriver.GCSRewriteRequest, rewrite bool) bool {
 	q := r.URL.Query()
 
-	req.DestinationPre = parsePrecondition(q)
-	req.SourcePre = storagedriver.GCSPrecondition{
-		IfGenerationMatch:        parseInt64Ptr(q.Get("ifSourceGenerationMatch")),
-		IfGenerationNotMatch:     parseInt64Ptr(q.Get("ifSourceGenerationNotMatch")),
-		IfMetagenerationMatch:    parseInt64Ptr(q.Get("ifSourceMetagenerationMatch")),
-		IfMetagenerationNotMatch: parseInt64Ptr(q.Get("ifSourceMetagenerationNotMatch")),
+	maxBytes, err := decodeRewriteConditions(q, req)
+	if err != nil {
+		writeErr(w, err)
+		return false
 	}
-	req.SourceGeneration = parseInt64Ptr(q.Get("sourceGeneration"))
-
-	var err error
 
 	if req.SourceKeySHA256, err = h.parseCustomerKey(r.Header, copySourceHeaderPrefix); err != nil {
 		writeErr(w, err)
@@ -126,8 +122,8 @@ func (h *Handler) decodeRewrite(w http.ResponseWriter, r *http.Request, req *sto
 	}
 
 	if rewrite {
-		if n := parseInt64Ptr(q.Get("maxBytesRewrittenPerCall")); n != nil {
-			req.MaxBytesPerCall = *n
+		if maxBytes != nil {
+			req.MaxBytesPerCall = *maxBytes
 		}
 
 		if token := q.Get("rewriteToken"); token != "" {
@@ -142,6 +138,25 @@ func (h *Handler) decodeRewrite(w http.ResponseWriter, r *http.Request, req *sto
 	}
 
 	return decodeRewriteBody(w, r, req)
+}
+
+// decodeRewriteConditions reads the source generation and the source and
+// destination preconditions into req, and returns maxBytesRewrittenPerCall.
+func decodeRewriteConditions(q url.Values, req *storagedriver.GCSRewriteRequest) (maxBytes *int64, err error) {
+	if req.DestinationPre, err = objectPrecondition(q); err != nil {
+		return nil, err
+	}
+
+	err = readInt64Params(q,
+		int64Param{"ifSourceGenerationMatch", &req.SourcePre.IfGenerationMatch},
+		int64Param{"ifSourceGenerationNotMatch", &req.SourcePre.IfGenerationNotMatch},
+		int64Param{"ifSourceMetagenerationMatch", &req.SourcePre.IfMetagenerationMatch},
+		int64Param{"ifSourceMetagenerationNotMatch", &req.SourcePre.IfMetagenerationNotMatch},
+		int64Param{"sourceGeneration", &req.SourceGeneration},
+		int64Param{"maxBytesRewrittenPerCall", &maxBytes},
+	)
+
+	return maxBytes, err
 }
 
 // decodeRewriteBody applies the destination object resource in the body.

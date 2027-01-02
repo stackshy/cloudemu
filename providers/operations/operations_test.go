@@ -173,6 +173,12 @@ func TestListOperationsFilter(t *testing.T) {
 	} {
 		assertEqual(t, ids(t, m, testParent, tc.f), tc.want)
 	}
+
+	_, err := m.Record(opdriver.Start{
+		Name: "operations/3", Parent: testParent, Kind: opdriver.KindLRO, Err: &opdriver.Error{Message: "boom"},
+	})
+	requireNoError(t, err)
+	assertEqual(t, ids(t, m, testParent, opdriver.Filter{OmitSucceeded: true}), "3")
 }
 
 func TestFirstOperationOfARequest(t *testing.T) {
