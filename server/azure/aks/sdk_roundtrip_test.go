@@ -325,8 +325,10 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 	}, nil)
 
 	var responseErr *azcore.ResponseError
-	if !errors.As(err, &responseErr) || responseErr.StatusCode != http.StatusBadRequest {
-		t.Fatalf("MaintenanceConfig invalid day: err = %v, want HTTP 400", err)
+	if !errors.As(err, &responseErr) ||
+		responseErr.StatusCode != http.StatusBadRequest ||
+		responseErr.ErrorCode != "InvalidParameter" {
+		t.Fatalf("MaintenanceConfig invalid day: err = %v, want HTTP 400 InvalidParameter", err)
 	}
 
 	invalidWindows := []struct {
@@ -369,8 +371,14 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 			},
 		}, nil)
 
-		if !errors.As(err, &responseErr) || responseErr.StatusCode != http.StatusBadRequest {
-			t.Fatalf("MaintenanceConfig %s: err = %v, want HTTP 400", tt.name, err)
+		if !errors.As(err, &responseErr) ||
+			responseErr.StatusCode != http.StatusBadRequest ||
+			responseErr.ErrorCode != "InvalidParameter" {
+			t.Fatalf(
+				"MaintenanceConfig %s: err = %v, want HTTP 400 InvalidParameter",
+				tt.name,
+				err,
+			)
 		}
 	}
 
