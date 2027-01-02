@@ -16,8 +16,8 @@
 // returned operation name still expects real-GCP behaviors the handler must
 // reproduce: the completed operation carries the typed result in its
 // `response`, an operation name that was never created is 404 NOT_FOUND (not
-// masked as done or fabricated success on cancel/delete), Cancel flips a done
-// operation's terminal state to canceled, and Delete removes the completed
+// masked as done or fabricated success on cancel/delete), Cancel is accepted
+// but leaves a finished operation as it is, and Delete removes the completed
 // operation's record so a later poll 404s. To do that the handler reads the
 // provider's operation records and has the service that owns a record render
 // its messages.
@@ -41,6 +41,35 @@ const (
 	operationsSeg = "operations"
 	cancelVerb    = "cancel"
 )
+
+// Missing names a google.longrunning.Operations method that a service's API
+// does not have. All services share one host here, so the renderer declares it.
+type Missing uint8
+
+// The methods a service's API may lack. Every service has operations.get.
+const (
+	NoCancel Missing = 1 << iota
+	NoDelete
+)
+
+// MethodProvider is optionally implemented by a gcprest.ResultRenderer whose
+// service lacks operations.cancel or operations.delete.
+type MethodProvider interface {
+	MissingMethods() Missing
+}
+
+// mutationScope describes which services expose the requested method.
+func (h *Handler) mutationScope(method Missing) opdriver.MutationScope {
+	var scope opdriver.MutationScope
+
+	for service, rd := range h.renderers {
+		if mp, ok := rd.(MethodProvider); ok && mp.MissingMethods()&method != 0 {
+			scope.Unsupported = append(scope.Unsupported, service)
+		}
+	}
+
+	return scope
+}
 
 // Handler answers GET, POST …:cancel, and DELETE on location-scoped operation
 // names.
@@ -105,10 +134,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case cancel:
-		_, err := h.ops.CancelOperation(r.Context(), name)
-		writeEmpty(w, name, err)
+		ctx := opdriver.WithMutationScope(r.Context(), h.mutationScope(NoCancel))
+		_, err := h.ops.CancelOperation(ctx, name)
+
+		writeEmpty(w, err)
 	case r.Method == http.MethodDelete:
-		writeEmpty(w, name, h.ops.DeleteOperation(r.Context(), name))
+		ctx := opdriver.WithMutationScope(r.Context(), h.mutationScope(NoDelete))
+		writeEmpty(w, h.ops.DeleteOperation(ctx, name))
 	default:
 		h.serveGet(w, r, name)
 	}
@@ -118,7 +150,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveGet(w http.ResponseWriter, r *http.Request, name string) {
 	op, err := h.ops.GetOperation(r.Context(), name)
 	if err != nil {
-		writeErr(w, name, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -126,24 +158,14 @@ func (h *Handler) serveGet(w http.ResponseWriter, r *http.Request, name string) 
 }
 
 // writeEmpty answers Operations.Cancel and Operations.Delete, whose response is
-// empty. Every operation has finished when it is returned, so a cancel only
-// changes what a later Get reports, as real GCP's best-effort cancel may.
-func writeEmpty(w http.ResponseWriter, name string, err error) {
+// empty. A cancel on a finished operation leaves its result untouched.
+func writeEmpty(w http.ResponseWriter, err error) {
 	if err != nil {
-		writeErr(w, name, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-}
-
-func writeErr(w http.ResponseWriter, name string, err error) {
-	if cerrors.IsNotFound(err) {
-		notFound(w, name)
-		return
-	}
-
-	gcprest.WriteCErr(w, err)
 }
 
 // writeRecord answers a poll with op, rendered by the service that owns it.

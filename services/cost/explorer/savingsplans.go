@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -192,7 +193,7 @@ func parseFilter(e *Expression, allowed map[string]bool, out filterSet) error {
 		return nil
 	}
 
-	if len(e.Or) > 0 || e.Not != nil || e.Tags != nil || e.CostCategories != nil {
+	if len(e.Or) > 0 || e.Not != nil || e.Tags != nil || e.CostCategories != nil || e.ProductAttributes != nil {
 		return invalid("Only AND of Dimensions is supported in the Filter")
 	}
 
@@ -282,7 +283,7 @@ func paginate[T any](items []T, maxResults *int, token *string) (page []T, next 
 		return nil, "", err
 	}
 
-	end := offset + size
+	end := pagination.End(offset, size, len(items))
 	if end >= len(items) {
 		return items[offset:], "", nil
 	}

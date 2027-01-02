@@ -27,19 +27,27 @@ func validateAutoTermination(p *driver.AutoTerminationPolicy) error {
 	return nil
 }
 
-// PutAutoTerminationPolicy stores a cluster's auto-termination policy.
-func (s *Mock) PutAutoTerminationPolicy(_ context.Context, clusterID string, p *driver.AutoTerminationPolicy) error {
+// idleTimeout returns a copy of the policy's idle timeout, nil when it has none.
+func idleTimeout(p *driver.AutoTerminationPolicy) *int64 {
 	if p == nil {
-		return validationErrorf("1 validation error detected: Value null at 'autoTerminationPolicy' " +
-			"failed to satisfy constraint: Member must not be null")
+		return nil
+	}
+
+	return copyPointer(p.IdleTimeout)
+}
+
+// PutAutoTerminationPolicy stores a cluster's auto-termination policy.
+func (s *Mock) PutAutoTerminationPolicy(ctx context.Context, clusterID string, p *driver.AutoTerminationPolicy) error {
+	if p == nil {
+		return nullMember("autoTerminationPolicy")
 	}
 
 	if err := validateAutoTermination(p); err != nil {
 		return err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	_, _, done := s.begin(ctx)
+	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
 	if !ok {
@@ -47,20 +55,15 @@ func (s *Mock) PutAutoTerminationPolicy(_ context.Context, clusterID string, p *
 	}
 	defer s.saveCluster(c)
 
-	c.IdleTimeout = nil
-
-	if p.IdleTimeout != nil {
-		t := *p.IdleTimeout
-		c.IdleTimeout = &t
-	}
+	c.IdleTimeout = idleTimeout(p)
 
 	return nil
 }
 
 // RemoveAutoTerminationPolicy removes a cluster's auto-termination policy.
-func (s *Mock) RemoveAutoTerminationPolicy(_ context.Context, clusterID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Mock) RemoveAutoTerminationPolicy(ctx context.Context, clusterID string) error {
+	_, _, done := s.begin(ctx)
+	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
 	if !ok {
@@ -75,9 +78,9 @@ func (s *Mock) RemoveAutoTerminationPolicy(_ context.Context, clusterID string) 
 
 // GetAutoTerminationPolicy returns a cluster's policy. IdleTimeout is nil when
 // the cluster has none.
-func (s *Mock) GetAutoTerminationPolicy(_ context.Context, clusterID string) (driver.AutoTerminationPolicy, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+func (s *Mock) GetAutoTerminationPolicy(ctx context.Context, clusterID string) (driver.AutoTerminationPolicy, error) {
+	_, _, done := s.begin(ctx)
+	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
 	if !ok {

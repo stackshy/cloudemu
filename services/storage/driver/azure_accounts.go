@@ -83,6 +83,20 @@ type ContainerEncryptionScope struct {
 	DenyEncryptionScopeOverride bool
 }
 
+// AzureAccountAttributes keeps the settings of the storage accounts. Only the
+// Azure blob mock implements it.
+type AzureAccountAttributes interface {
+	BucketAttributes
+
+	// SetBucketAttributes replaces the attributes of an account.
+	SetBucketAttributes(name string, attrs AccountAttributes)
+	// UpdateBucketAttributes applies fn to the stored attributes in one step, so
+	// two concurrent updates both count.
+	UpdateBucketAttributes(
+		ctx context.Context, bucket string, fn func(AccountAttributes) AccountAttributes,
+	) (AccountAttributes, error)
+}
+
 // AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
 // type assertion, backing the ARM moveResources action. Account names are
 // global, so a move only re-records the owning subscription and resource
@@ -123,6 +137,8 @@ type AzureStorageAccounts interface {
 	CheckStorageAccountName(name string) error
 	// CheckStorageAccountSKU refuses a missing or unknown SKU name.
 	CheckStorageAccountSKU(sku string) error
+	// CheckStorageAccountLocation refuses a location that is no Azure region.
+	CheckStorageAccountLocation(location string) error
 	// CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
 	// signature that misses a parameter.
 	CheckAccountSAS(req *AzureSASRequest) error
@@ -140,6 +156,8 @@ type AzureStorageAccounts interface {
 	CheckManagementPolicy(account string) error
 	// CheckManagementPolicyName returns NotFound for any policy but "default".
 	CheckManagementPolicyName(account, name string) error
+	// CheckBlobServiceName refuses any blob service name but "default".
+	CheckBlobServiceName(name string) error
 }
 
 // AzureSASRequest holds the parameters that ListAccountSas and ListServiceSas

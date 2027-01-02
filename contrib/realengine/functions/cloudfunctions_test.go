@@ -9,11 +9,12 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/cloudfunctions/v1"
 	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/functions"
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
 )
 
 // gcfHTTPHandler is a gen1 Cloud Functions (functions-framework) HTTP handler:
@@ -37,7 +38,7 @@ const gcfHTTPHandler = `def hello_http(request):
 // faked response object in the runner; that http-runner variant is a follow-up,
 // so this e2e covers Python (the fully-supported http runtime) end to end.
 func TestGCPCloudFunctionsPythonE2E(t *testing.T) {
-	servetest.RequireTool(t, "python3")
+	rtest.RequireTool(t, "python3")
 
 	eng := functions.New()
 

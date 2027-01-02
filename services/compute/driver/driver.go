@@ -52,6 +52,9 @@ type InstanceConfig struct {
 	// values come from (AWS). The instance gets them as aws:ec2launchtemplate tags.
 	LaunchTemplateID      string
 	LaunchTemplateVersion string
+	// MinCount is the least number of instances the caller takes (AWS). Zero is
+	// the count of the call.
+	MinCount int
 	// TagSpecifications are the tags by resource type, in the order given (AWS).
 	// A launch template shows them all, with the ones of the instance, which
 	// Tags holds too. A launch gives the volumes theirs.
@@ -67,6 +70,11 @@ type InstanceConfig struct {
 	// offering. Carried through to the Instance so GET/List echo it. Immutable
 	// after create. Ignored by AWS/GCP.
 	Plan *MarketplacePlan
+	// ComputerName and AdminUsername are the Azure osProfile values fixed when
+	// the VM is created. A later PATCH that sends a different value is refused.
+	// Ignored by AWS/GCP.
+	ComputerName  string
+	AdminUsername string
 	// NetworkInterfaces are the NICs referenced by the VM's
 	// networkProfile.networkInterfaces (Azure), resolved from each entry's ARM
 	// resource id down to the (resourceGroup, name) pair the networking mock
@@ -324,6 +332,14 @@ type AutoScalingGroupConfig struct {
 	LaunchTemplateName      string
 	LaunchTemplateID        string
 	LaunchTemplateVersion   string
+	// InstanceID and MixedInstancesPolicy say that the request named one of
+	// these as its launch source (AWS).
+	InstanceID           string
+	MixedInstancesPolicy bool
+	// RequireLaunchSource refuses a group that names none of the launch sources
+	// above, as the AWS API does. A Go caller that gives InstanceConfig leaves
+	// it false.
+	RequireLaunchSource bool
 }
 
 // AutoScalingGroup describes an auto-scaling group.
@@ -890,6 +906,12 @@ type AzureVMPatch struct {
 	Tags map[string]string
 	// Identity, when non-nil, replaces the managed identity block.
 	Identity *ManagedIdentity
+	// ComputerName, when non-nil, is the osProfile.computerName the PATCH sent.
+	// A value different from the one fixed at create is refused.
+	ComputerName *string
+	// AdminUsername, when non-nil, is the osProfile.adminUsername the PATCH sent.
+	// A value different from the one fixed at create is refused.
+	AdminUsername *string
 }
 
 // AzureDiskUpdater is an optional Azure-only capability for an in-place managed
@@ -1144,6 +1166,8 @@ type AzureDedicatedHosts interface {
 	GetDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) (*AzureDedicatedHost, error)
 	ListDedicatedHosts(ctx context.Context, subscription, resourceGroup, group string) ([]AzureDedicatedHost, error)
 	DeleteDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
+	// RedeployDedicatedHost moves a host to another node.
+	RedeployDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
 }
 
 // AzureCapacityReservationGroup is a Microsoft.Compute/capacityReservationGroups
@@ -1434,10 +1458,13 @@ type ImageCopier interface {
 	CopyImage(ctx context.Context, input CopyImageInput) (*ImageInfo, error)
 }
 
-// ImageTagUpdater is an optional capability for replacing the tag set of an
+// ImageTagUpdater is an optional capability for updating the user tags of an
 // existing image in place, backing the Azure Microsoft.Compute/images PATCH
-// (ImageUpdate) tag update. Providers that model managed images implement it;
-// the Azure images wire handler discovers it by type assertion.
+// (ImageUpdate) tag update. A nil tags map leaves existing user tags untouched;
+// a non-nil map (including an empty map) replaces user tags wholesale. Reserved
+// cloudemu:-prefixed bookkeeping tags are always preserved by the provider.
+// Providers that model managed images implement it; the Azure images wire
+// handler discovers it by type assertion.
 type ImageTagUpdater interface {
 	UpdateImageTags(ctx context.Context, id string, tags map[string]string) (*ImageInfo, error)
 }
@@ -1490,4 +1517,22 @@ type KeyPairImporter interface {
 // type assertion.
 type VolumeModifier interface {
 	ModifyVolume(ctx context.Context, input ModifyVolumeInput) (*VolumeModification, error)
+}
+
+// AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the
+// built-in run commands Azure lists for a location.
+type AzureRunCommands interface {
+	ListRunCommands(ctx context.Context, location string) ([]RunCommandDocument, error)
+	// GetRunCommand returns one command with its script, or NotFound.
+	GetRunCommand(ctx context.Context, location, id string) (*RunCommandDocument, error)
+}
+
+// RunCommandDocument describes a built-in run command of an Azure VM.
+type RunCommandDocument struct {
+	Schema      string
+	ID          string
+	OSType      string
+	Label       string
+	Description string
+	Script      []string
 }

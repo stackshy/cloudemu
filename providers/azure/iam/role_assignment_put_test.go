@@ -116,25 +116,6 @@ func TestIsGUID(t *testing.T) {
 	assert.False(t, driver.IsGUID(""))
 }
 
-func TestCreateRoleAssignmentKeepsCreateOnlySemantics(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	cfg := putTestConfig()
-	cfg.ID = "legacy-name"
-
-	info, err := m.CreateRoleAssignment(ctx, cfg)
-	require.NoError(t, err)
-	assert.Equal(t, "legacy-name", info.ID)
-
-	_, err = m.CreateRoleAssignment(ctx, cfg)
-	assert.True(t, cerrors.IsAlreadyExists(err), "same id again: %v", err)
-
-	cfg.ID = ""
-	_, err = m.CreateRoleAssignment(ctx, cfg)
-	assert.True(t, cerrors.IsInvalidArgument(err))
-}
-
 func TestPutRoleAssignmentRequiredFields(t *testing.T) {
 	m := newTestMock()
 

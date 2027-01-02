@@ -26,9 +26,15 @@
 
 <br>
 
+<p align="center"><img src="docs/assets/readme/undo-destroy.gif" alt="A terminal: an order is in a DynamoDB table, cloudemu snapshot save, terraform destroy removes three resources, cloudemu snapshot load, and the order is back. terraform plan answers: No changes." width="760"></p>
+
+<p align="center"><b>Undo a <code>terraform destroy</code></b><br><sub>Save your local cloud, break it, and load it again. Your data comes back too. <a href="docs/server.md#save-points">How to do it</a></sub></p>
+
+<br>
+
 <p align="center"><img src="docs/assets/readme/hero.svg" alt="Your code calls one local cloudemu container instead of the real cloud. cloudemu answers from in-memory AWS, Azure, Google Cloud, OCI and Kubernetes." width="860"></p>
 
-<p align="center"><b>230+ services, 4,300+ operations</b><br><sub>Use any SDK in any language. In production, unset one env var and the same code talks to the real cloud.</sub></p>
+<p align="center"><b>230+ services, 4,500+ operations</b><br><sub>Use any SDK in any language. In production, unset one env var and the same code talks to the real cloud.</sub></p>
 
 <p align="center"><img src="docs/assets/readme/works-with.svg" alt="Works with AWS, Azure, Google Cloud, OCI, Kubernetes, Terraform, OpenTofu and Docker." width="760"></p>
 

@@ -44,6 +44,7 @@ const (
 // Additional Route 53 REST roots handled by this dispatcher.
 const (
 	changePrefix          = "/2013-04-01/change/"
+	healthCheckCountPath  = "/2013-04-01/healthcheckcount"
 	hostedZoneCountPath   = "/2013-04-01/hostedzonecount"
 	hostedZonesByNamePath = "/2013-04-01/hostedzonesbyname"
 	hostedZonesByVPCPath  = "/2013-04-01/hostedzonesbyvpc"
@@ -75,6 +76,7 @@ func claimsRequest(r *http.Request) bool {
 		strings.HasPrefix(r.URL.Path, healthCheckPrefix+"/") ||
 		strings.HasPrefix(r.URL.Path, tagsPrefix) ||
 		strings.HasPrefix(r.URL.Path, changePrefix) ||
+		r.URL.Path == healthCheckCountPath ||
 		r.URL.Path == hostedZoneCountPath ||
 		r.URL.Path == hostedZonesByNamePath ||
 		r.URL.Path == hostedZonesByVPCPath ||
@@ -125,7 +127,8 @@ func (h *Handler) serveOtherOp(w http.ResponseWriter, r *http.Request, op opID, 
 	switch op {
 	case opGetChange:
 		h.getChange(w, r, a.id)
-	case opGetHostedZoneCount, opListHostedZonesByName, opListHostedZonesByVPC, opTestDNSAnswer:
+	case opGetHostedZoneCount, opGetHealthCheckCount, opListHostedZonesByName,
+		opListHostedZonesByVPC, opTestDNSAnswer:
 		h.serveAccountOp(w, r, op)
 	case opCreateHealthCheck:
 		h.createHealthCheck(w, r)
@@ -152,6 +155,8 @@ func (h *Handler) serveAccountOp(w http.ResponseWriter, r *http.Request, op opID
 	switch op {
 	case opGetHostedZoneCount:
 		h.getHostedZoneCount(w, r)
+	case opGetHealthCheckCount:
+		h.getHealthCheckCount(w, r)
 	case opListHostedZonesByName:
 		h.listHostedZonesByName(w, r)
 	case opListHostedZonesByVPC:

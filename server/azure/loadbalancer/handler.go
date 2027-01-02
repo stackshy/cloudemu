@@ -76,13 +76,13 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 
 // poolMembers maps each backend pool of lb (its name in lower case) to the ARM
 // ids of the ipConfigurations that joined it.
-func poolMembers(subscription string, lb *lbdriver.AzureLoadBalancer) map[string][]string {
+func poolMembers(lb *lbdriver.AzureLoadBalancer) map[string][]string {
 	members := make(map[string][]string, len(lb.PoolMembers))
 
 	for pool, joined := range lb.PoolMembers {
 		key := strings.ToLower(pool)
 		for _, m := range joined {
-			members[key] = append(members[key], nicIPConfigID(subscription, m.ResourceGroup, m.NetworkInterface, m.IPConfiguration))
+			members[key] = append(members[key], nicIPConfigID(m.Subscription, m.ResourceGroup, m.NetworkInterface, m.IPConfiguration))
 		}
 	}
 

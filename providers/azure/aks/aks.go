@@ -78,6 +78,8 @@ func defaultNetworkProfile() driver.NetworkProfile {
 	}
 }
 
+var _ driver.AKS = (*Mock)(nil)
+
 // Mock is the in-memory AKS implementation.
 type Mock struct {
 	containers.Reporter
@@ -623,7 +625,11 @@ func (m *Mock) UpdateClusterTags(_ context.Context, rg, name string, tags map[st
 		return nil, cerrors.Newf(cerrors.NotFound, "managed cluster %q not found in resource group %q", name, rg)
 	}
 
-	cluster.Tags = copyTags(tags)
+	// PATCH is a JSON merge patch: omitted tags keep the stored ones,
+	// while an empty, non-nil map clears them.
+	if tags != nil {
+		cluster.Tags = copyTags(tags)
+	}
 	cluster.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, cluster)
 

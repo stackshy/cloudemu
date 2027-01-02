@@ -2,6 +2,7 @@
 package artifactregistry
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -25,6 +26,8 @@ const (
 	mutableTag         = "MUTABLE"
 	immutableTag       = "IMMUTABLE"
 	scanStatusComplete = "COMPLETE"
+	defaultFormat      = "DOCKER"
+	defaultMode        = "STANDARD_REPOSITORY"
 )
 
 // Compile-time check that Mock implements driver.ContainerRegistry.
@@ -48,6 +51,7 @@ type repoData struct {
 type Mock struct {
 	mu         sync.RWMutex
 	repos      *memstore.Store[*repoData]
+	settings   *memstore.Store[driver.GCPLocationSettings] // set ones, by location name
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 
@@ -84,9 +88,27 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes: writes,
-		repos:  memstore.New[*repoData](counted),
-		opts:   opts,
+		writes:   writes,
+		repos:    memstore.New[*repoData](counted),
+		settings: memstore.New[driver.GCPLocationSettings](counted),
+		opts:     opts,
+	}
+}
+
+// checkFormat requires the format a create names to be one a repository can have.
+// Artifact Registry has no default.
+func checkFormat(tags map[string]string) error {
+	format, named := tags[driver.GCPFormatTag]
+	if !named {
+		return nil
+	}
+
+	switch format {
+	case defaultFormat, "MAVEN", "NPM", "APT", "YUM", "PYTHON", "KFP", "GO", "GENERIC":
+		return nil
+	default:
+		return errors.NewReason(errors.InvalidArgument, "required",
+			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)")
 	}
 }
 
@@ -94,6 +116,10 @@ func New(opts *config.Options) *Mock {
 //
 //cloudemu:operation lro
 func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+	if err := checkFormat(cfg.Tags); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "repository name is required")
 	}
@@ -134,9 +160,23 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 
 	m.repos.Set(cfg.Name, rd.Clone())
 
-	result := info
+	return describe(rd), nil
+}
 
-	return &result, nil
+// describe returns a copy of a repository as a caller sees it, with its image
+// count and the defaults of the fields it was made without.
+func describe(rd *repoData) *driver.Repository {
+	repo := rd.info.Clone()
+	repo.ImageCount = rd.images.Len()
+
+	if repo.Tags == nil {
+		repo.Tags = make(map[string]string)
+	}
+
+	repo.Format = cmp.Or(repo.Tags[driver.GCPFormatTag], defaultFormat)
+	repo.Mode = cmp.Or(repo.Tags[driver.GCPModeTag], defaultMode)
+
+	return repo
 }
 
 // DeleteRepository deletes an Artifact Registry repository.
@@ -170,10 +210,7 @@ func (m *Mock) GetRepository(_ context.Context, name string) (*driver.Repository
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", name)
 	}
 
-	result := rd.info.Clone()
-	result.ImageCount = rd.images.Len()
-
-	return result, nil
+	return describe(rd), nil
 }
 
 // UpdateRepository replaces a repository's tag set (used by the GCP Artifact
@@ -191,8 +228,7 @@ func (m *Mock) UpdateRepository(_ context.Context, name string, tags map[string]
 		rd.info.Tags = copyTags(tags)
 		rd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
-		result = rd.info.Clone()
-		result.ImageCount = rd.images.Len()
+		result = describe(rd)
 
 		return nil
 	})
@@ -212,9 +248,7 @@ func (m *Mock) ListRepositories(_ context.Context) ([]driver.Repository, error) 
 	repos := make([]driver.Repository, 0, len(all))
 
 	for _, rd := range all {
-		repo := rd.info.Clone()
-		repo.ImageCount = rd.images.Len()
-		repos = append(repos, *repo)
+		repos = append(repos, *describe(rd))
 	}
 
 	return repos, nil

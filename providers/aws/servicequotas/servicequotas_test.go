@@ -46,6 +46,7 @@ func TestDefaultServiceQuotas(t *testing.T) {
 		ARN:         "arn:aws:servicequotas:eu-west-1:123456789012:lambda/L-B99A9384",
 		ServiceCode: "lambda", ServiceName: "AWS Lambda", QuotaCode: "L-B99A9384", QuotaName: "Concurrent executions",
 		Unit: "None", DefaultValue: 1000, Value: 1000, Adjustable: true,
+		AppliedAtLevel: driver.LevelAccount,
 	}
 	if q := getQuota(t, m, "lambda", "L-B99A9384"); *q != want {
 		t.Fatalf("quota = %+v, want %+v", *q, want)
@@ -70,8 +71,16 @@ func TestListServiceQuotas(t *testing.T) {
 	vpc, err := m.ListServiceQuotas(t.Context(), "vpc")
 	requireNoError(t, err)
 
-	if len(vpc) != 3 {
-		t.Fatalf("vpc quotas = %d, want 3", len(vpc))
+	want := 0
+
+	for _, q := range defaultQuotas() {
+		if q.ServiceCode == "vpc" {
+			want++
+		}
+	}
+
+	if want < 3 || len(vpc) != want {
+		t.Fatalf("vpc quotas = %d, want the %d of the catalog, at least 3", len(vpc), want)
 	}
 
 	m.SetQuota(&driver.Quota{ServiceCode: "aaa", QuotaCode: "L-1", DefaultValue: 7})
@@ -96,15 +105,15 @@ func TestSetServiceQuotaValue(t *testing.T) {
 
 	requireNoError(t, m.SetQuotaValue("s3", "L-DC2B2D3D", 250))
 
-	if q := getQuota(t, m, "s3", "L-DC2B2D3D"); q.Value != 250 || q.DefaultValue != 100 {
-		t.Fatalf("applied quota = %+v, want value 250 over the default 100", q)
+	if q := getQuota(t, m, "s3", "L-DC2B2D3D"); q.Value != 250 || q.DefaultValue != 10000 {
+		t.Fatalf("applied quota = %+v, want value 250 over the default 10000", q)
 	}
 
 	def, err := m.GetAWSDefaultServiceQuota(ctx, "s3", "L-DC2B2D3D")
 	requireNoError(t, err)
 
-	if def.Value != 100 {
-		t.Fatalf("default value = %v, want 100", def.Value)
+	if def.Value != 10000 {
+		t.Fatalf("default value = %v, want 10000", def.Value)
 	}
 
 	defaults, err := m.ListAWSDefaultServiceQuotas(ctx, "s3")
@@ -113,8 +122,8 @@ func TestSetServiceQuotaValue(t *testing.T) {
 	applied, err := m.ListServiceQuotas(ctx, "s3")
 	requireNoError(t, err)
 
-	if len(defaults) != 1 || defaults[0].Value != 100 || len(applied) != 1 || applied[0].Value != 250 {
-		t.Fatalf("defaults = %+v, applied = %+v, want one quota at 100 and at 250", defaults, applied)
+	if d, a := valueOf(t, defaults, "L-DC2B2D3D"), valueOf(t, applied, "L-DC2B2D3D"); len(defaults) != len(applied) || d != 10000 || a != 250 {
+		t.Fatalf("defaults = %+v, applied = %+v, want the quota at 10000 and at 250", defaults, applied)
 	}
 
 	m.SetQuota(&driver.Quota{ServiceCode: "svc", QuotaCode: "L-fixed", DefaultValue: 7})
@@ -146,6 +155,9 @@ func TestRequestServiceQuotaIncrease(t *testing.T) {
 	second, err := m.RequestServiceQuotaIncrease(ctx, testService, testQuota, 128)
 	requireNoError(t, err)
 
+	// Both were approved after they were recorded, at the same time of the clock.
+	first.Status, second.Status = driver.StatusApproved, driver.StatusApproved
+
 	got, err := m.GetRequestedServiceQuotaChange(ctx, first.ID)
 	requireNoError(t, err)
 
@@ -162,13 +174,17 @@ func TestRequestServiceQuotaIncrease(t *testing.T) {
 		}
 	}
 
-	for _, codes := range [][2]string{{"lambda", ""}, {testService, "L-other"}} {
+	for _, codes := range [][2]string{{"lambda", ""}, {testService, "L-0263D0A3"}} {
 		hist, err := m.ListRequestedServiceQuotaChangeHistory(ctx, codes[0], codes[1])
 		requireNoError(t, err)
 
 		if len(hist) != 0 {
 			t.Fatalf("history of %v = %+v, want none", codes, hist)
 		}
+	}
+
+	if hist, err := m.ListRequestedServiceQuotaChangeHistory(ctx, testService, "L-other"); !cerrors.IsNotFound(err) || len(hist) != 0 {
+		t.Fatalf("history of an unknown quota = %+v, %v, want NotFound", hist, err)
 	}
 }
 

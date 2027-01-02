@@ -23,7 +23,7 @@ A test case, or row, is named `<cloud>/<service>/<resource>`, for example `aws/s
 
 CI splits the tests into five legs that run side by side: `aws`, `aws-state`, `azure`, `gcp` and `other`. The name of the row picks the leg. `aws-state` holds the AWS state rows, which take the longest. OCI, Kubernetes, OpenShift and tests that use several clouds go to `other`. If the name does not say it, pass `servetest.WithLeg`.
 
-Skip a test only through `servetest`, for example with `RequireTool` or `SkipInShort`. A plain `t.Skip` fails CI, because nobody would notice that the test no longer runs.
+Skip a test only through `servetest`, for example with `RequireTool` or `SkipInShort`. A plain `t.Skip` fails CI, because nobody would notice that the test no longer runs. The modules in `contrib/` that people install can't use `servetest`, so their tests fail when something is missing.
 
 ## Saving and restoring
 
@@ -90,7 +90,28 @@ A Kusto cluster and its database must exist before you query them. A client that
 
 ## What CI runs
 
-A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terraform), Lint and Format. The branch rules on GitHub know them by name, so don't rename them. The Test check also waits for the other jobs, such as Build, Race, Tidy and the contrib modules.
+A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terraform), Lint and Format. The branch rules on GitHub know them by name, so don't rename them. The Test check also waits for the other jobs, such as Build, Race, Checks and the contrib modules.
+
+A pull request tests what it changes, so you get an answer in minutes:
+
+- Build, Lint, Format and Checks, and every guard in `internal/archguard`.
+- The tests of the packages you change and of those that import them. When more than 60 packages import them, as with `internal/memstore`, only the tests of the changed packages and services run.
+- The real-user rows of the cloud you change, on the binary. A change of shared code runs the AWS rows.
+- For a change of only text, the tests that read it.
+
+A slow job runs only when you change exactly what it tests: a contrib module, a Dockerfile, the compat tests or a Terraform fixture, which runs its own rows. A change of `go.mod` compiles every contrib module. If you change a service that has a Terraform fixture, run that fixture on your machine before you ask for a review. After a change of locks or shared state, run `go test -race` on the package.
+
+The summary of the Detect changes job says what was selected and what was left out.
+
+The merge queue tests the commit that will land, which also has the changes that were merged before yours. It runs Build, Checks and the guards, which read the whole tree. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again.
+
+A push to `development` runs the guards and saves the caches when no run did that in the last two hours.
+
+Twice a day, at 03:00 and 15:00 UTC, everything runs on `development`: every test, the race detector, every real-user and Terraform leg, the images, the contrib modules and the builds for each platform. A bug in shared code can show up here first. When the run is red, the job "Missed by the selection" names the merges that had left the red tests out. CodeQL and the other scanners of the code run once a day.
+
+A release, the pull request from `development` to `master`, runs everything too. When a full run was green on exactly these files, only the whole tree with `-race` is left to do.
+
+A change of `ci.yml` cannot test the jobs it leaves out. Start the workflow by hand on your branch, which runs everything.
 
 CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 
@@ -103,7 +124,7 @@ go run ./internal/servetest/runcheck -update results
 
 A row cannot be dropped from a list to get green. See [test removals](../../internal/archguard/RULES.md#owner-approved-test-removals).
 
-Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed and a small fixed set.
+Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. The run of 15:00 races a small fixed set. A pull request to `development` does not run the race detector.
 
 ## Settings
 

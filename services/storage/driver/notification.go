@@ -1,5 +1,7 @@
 package driver
 
+import "context"
+
 // Notification target kinds for a bucket-notification configuration.
 const (
 	NotifyQueue  = "queue"
@@ -23,4 +25,11 @@ type BucketNotification struct {
 	ARN     string
 	Events  []string
 	Filters []NotificationFilterRule
+}
+
+// BucketNotifications is an OPTIONAL capability, discovered by type assertion:
+// the event notifications of an AWS S3 bucket.
+type BucketNotifications interface {
+	PutBucketNotification(ctx context.Context, bucket string, configs []BucketNotification) error
+	GetBucketNotification(ctx context.Context, bucket string) ([]BucketNotification, error)
 }

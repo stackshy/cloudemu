@@ -34,7 +34,7 @@ type logEntryJSON struct {
 	Severity         severity           `json:"severity,omitempty"`
 	InsertID         string             `json:"insertId,omitempty"`
 	Labels           map[string]string  `json:"labels,omitempty"`
-	TextPayload      string             `json:"textPayload,omitempty"`
+	TextPayload      *string            `json:"textPayload,omitempty"`
 	JSONPayload      map[string]any     `json:"jsonPayload,omitempty"`
 	ProtoPayload     map[string]any     `json:"protoPayload,omitempty"`
 	HTTPRequest      map[string]any     `json:"httpRequest,omitempty"`
@@ -98,9 +98,13 @@ func toDriverResource(r *monitoredResource) *logdriver.MonitoredResource {
 func (e *logEntryJSON) toDriver() (logdriver.GCPLogEntry, error) {
 	out := logdriver.GCPLogEntry{
 		LogName: e.LogName, Resource: toDriverResource(e.Resource), Severity: string(e.Severity),
-		InsertID: e.InsertID, Labels: e.Labels, TextPayload: e.TextPayload, JSONPayload: e.JSONPayload,
+		InsertID: e.InsertID, Labels: e.Labels, JSONPayload: e.JSONPayload,
 		ProtoPayload: e.ProtoPayload, HTTPRequest: e.HTTPRequest, Operation: e.Operation,
 		SourceLocation: e.SourceLocation, Split: e.Split, Trace: e.Trace, SpanID: e.SpanID, TraceSampled: e.TraceSampled,
+	}
+
+	if e.TextPayload != nil {
+		out.TextPayload, out.TextPayloadSet = *e.TextPayload, true
 	}
 
 	if e.Timestamp == "" {
@@ -120,11 +124,15 @@ func (e *logEntryJSON) toDriver() (logdriver.GCPLogEntry, error) {
 func toEntryJSON(e *logdriver.GCPLogEntry) logEntryJSON {
 	out := logEntryJSON{
 		LogName: e.LogName, Timestamp: formatTime(e.Timestamp), ReceiveTimestamp: formatTime(e.ReceiveTimestamp),
-		Severity: severity(e.Severity), InsertID: e.InsertID, Labels: e.Labels, TextPayload: e.TextPayload,
+		Severity: severity(e.Severity), InsertID: e.InsertID, Labels: e.Labels,
 		JSONPayload: e.JSONPayload, ProtoPayload: e.ProtoPayload, HTTPRequest: e.HTTPRequest,
 		Operation: e.Operation, SourceLocation: e.SourceLocation, Split: e.Split,
 		Trace: e.Trace, SpanID: e.SpanID, TraceSampled: e.TraceSampled,
 	}
+	if e.TextPayloadSet || e.TextPayload != "" {
+		out.TextPayload = &e.TextPayload
+	}
+
 	if e.Resource != nil {
 		out.Resource = &monitoredResource{Type: e.Resource.Type, Labels: e.Resource.Labels}
 	}
@@ -185,8 +193,6 @@ func writeEntries(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 // writePartialError reports the rejected entries of a partialSuccess write in
 // the WriteLogEntriesPartialErrors detail.
 func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryFailures) {
-	const rpcInvalidArgument = 3
-
 	indexes := make([]int, 0, len(failed.Entries))
 	for i := range failed.Entries {
 		indexes = append(indexes, i)
@@ -196,10 +202,12 @@ func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryF
 
 	details := map[string]any{}
 	for _, i := range indexes {
-		details[strconv.Itoa(i)] = map[string]any{codeKey: rpcInvalidArgument, messageKey: cerrors.Message(failed.Entries[i])}
+		_, rpc := entryStatus(failed.Entries[i])
+		details[strconv.Itoa(i)] = map[string]any{codeKey: rpc, messageKey: cerrors.Message(failed.Entries[i])}
 	}
 
-	e := gcprest.Errors().Codes[cerrors.InvalidArgument]
+	code, _ := entryStatus(err)
+	e := gcprest.Errors().Codes[code]
 	gcprest.WriteJSON(w, e.HTTP, map[string]any{"error": map[string]any{
 		codeKey:    e.HTTP,
 		messageKey: cerrors.Message(err),
@@ -209,6 +217,18 @@ func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryF
 			"logEntryErrors": details,
 		}},
 	}})
+}
+
+// entryStatus is the code of a rejected entry and its number in google.rpc.Code.
+// An entry is refused for its project or for its content.
+func entryStatus(err error) (code cerrors.Code, rpcCode int) {
+	const rpcInvalidArgument, rpcPermissionDenied = 3, 7
+
+	if cerrors.IsPermissionDenied(err) {
+		return cerrors.PermissionDenied, rpcPermissionDenied
+	}
+
+	return cerrors.InvalidArgument, rpcInvalidArgument
 }
 
 func listEntries(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging) {

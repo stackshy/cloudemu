@@ -3,12 +3,14 @@
 
 This page lists what CloudEmu can do for PrivateDNS on Azure. In Go, it is the interface `driver.PrivateDNS` of the `privatedns` service. See also [all Azure services](./README.md).
 
-## Operations (13)
+## Operations (17)
 
 - `CreateOrUpdatePrivateZone`: CreateOrUpdatePrivateZone stores zone as a full replace and reports whether
 - `CreateOrUpdateRecordSet`: CreateOrUpdateRecordSet stores rs as a full replace under an existing zone,
 - `CreateOrUpdateVirtualNetworkLink`: CreateOrUpdateVirtualNetworkLink stores link as a full replace under an
-- `DeletePrivateZone`: DeletePrivateZone removes the zone and cascades to its links and records,
+- `CreatePrivateZoneIfAbsent`: CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists.
+- `CreateRecordSetIfAbsent`: CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists.
+- `DeletePrivateZone`: DeletePrivateZone removes the zone and cascades to its records, or
 - `DeleteRecordSet`: DeleteRecordSet removes the record set, or returns NotFound.
 - `DeleteVirtualNetworkLink`: DeleteVirtualNetworkLink removes the link, or returns NotFound.
 - `GetPrivateZone`: GetPrivateZone returns the zone with its computed counts, or NotFound.
@@ -18,6 +20,8 @@ This page lists what CloudEmu can do for PrivateDNS on Azure. In Go, it is the i
 - `ListRecordSets`: ListRecordSets returns every record set under a zone, ordered by key.
 - `ListRecordSetsByType`: ListRecordSetsByType returns the zone's record sets of one type, ordered by
 - `ListVirtualNetworkLinks`: ListVirtualNetworkLinks returns the links under a zone, ordered by key.
+- `UpdateRecordSet`: UpdateRecordSet applies a partial update (ttl and/or record properties) to
+- `UpdateVirtualNetworkLink`: UpdateVirtualNetworkLink applies a partial update (tags and/or
 
 ## Not in scope
 

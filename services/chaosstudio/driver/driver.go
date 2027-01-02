@@ -5,6 +5,7 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -16,6 +17,31 @@ const (
 	// ResourceType is the ARM resource type segment.
 	ResourceType = "experiments"
 )
+
+// ChaosStudio manages the chaos experiments.
+//
+//cloudemu:primary
+type ChaosStudio interface {
+	// ListTargetTypes returns the kinds of resource a location's faults act on.
+	ListTargetTypes(ctx context.Context, location string) ([]TargetType, error)
+	// GetTargetType returns one target type, or NotFound.
+	GetTargetType(ctx context.Context, location, name string) (*TargetType, error)
+	// CreateOrUpdate creates a new experiment or updates an existing one. The
+	// computed fields (identity ids) are minted deterministically so they stay
+	// stable across updates. Location is immutable and preserved on update. It
+	// returns the stored resource and whether it was newly created.
+	CreateOrUpdate(
+		ctx context.Context, sub, rg, name, location string, in *Input,
+	) (Experiment, bool, error)
+	// Get returns the resource, or a NotFound error.
+	Get(ctx context.Context, sub, rg, name string) (Experiment, error)
+	// Delete removes the resource, reporting whether it existed.
+	Delete(ctx context.Context, sub, rg, name string) (bool, error)
+	// ListByResourceGroup returns every resource in the group, sorted by name.
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Experiment, error)
+	// ListBySubscription returns every resource in the subscription, sorted by name.
+	ListBySubscription(ctx context.Context, sub string) ([]Experiment, error)
+}
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
 // once it is attached to a resource.
@@ -67,4 +93,11 @@ type Input struct {
 	Identity  *Identity
 	Selectors json.RawMessage
 	Steps     json.RawMessage
+}
+
+// TargetType is a kind of resource Chaos Studio can act on.
+type TargetType struct {
+	Name          string
+	DisplayName   string
+	ResourceTypes []string
 }

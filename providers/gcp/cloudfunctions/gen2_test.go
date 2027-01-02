@@ -149,6 +149,13 @@ func TestGen2UpdateMask(t *testing.T) {
 				return fn.BuildConfig.Runtime == "go122" && fn.BuildConfig.EntryPoint == "" && fn.ServiceConfig.MaxInstanceCount == 3
 			},
 		},
+		"a masked field is cleared without its block": {
+			[]string{"buildConfig.entryPoint", "serviceConfig.environmentVariables"}, driver.Gen2Function{},
+			func(fn *driver.Gen2Function) bool {
+				return fn.BuildConfig.EntryPoint == "" && fn.ServiceConfig.EnvironmentVariables == nil &&
+					fn.BuildConfig.Runtime != "" && fn.ServiceConfig.MaxInstanceCount == 3
+			},
+		},
 		"a new memory size moves the default cpu": {
 			[]string{"serviceConfig.availableMemory"},
 			driver.Gen2Function{ServiceConfig: &driver.Gen2ServiceConfig{AvailableMemory: "2Gi"}},
@@ -379,9 +386,8 @@ func TestGen2SourceUpload(t *testing.T) {
 	_, err = m.CreateGen2Function(ctx, testName, in)
 	requireNoError(t, err)
 
-	code, err := m.TakeUpload(ctx, token)
-	requireNoError(t, err)
-	assertEqual(t, 0, len(code))
+	_, err = m.TakeUpload(ctx, token)
+	assertCode(t, cerrors.InvalidArgument, err)
 }
 
 func TestGen1Metadata(t *testing.T) {

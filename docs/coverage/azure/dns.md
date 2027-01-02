@@ -31,8 +31,10 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 AzureZones are the calls of Azure DNS that the portable driver does not have.
 
 - `CheckRecordSetDelete`: CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which
+- `CreateZoneIfAbsent`: CreateZoneIfAbsent creates a zone, or refuses with Aborted when it exists.
 - `DeleteRecordAtomic`: DeleteRecordAtomic deletes a record set whose ETag is ifMatch.
 - `FindZone`: FindZone returns the zone of that name, in any casing, in the resource
+- `UpsertRecordAtomic`: UpsertRecordAtomic creates or updates a record set in one step. An
 
 ## Not in scope
 

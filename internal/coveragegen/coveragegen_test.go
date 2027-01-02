@@ -60,8 +60,8 @@ func loadAllServices(t *testing.T) map[string]*Service {
 // TestProviderNativeServicesSynthesized is the guarantee behind this whole
 // generator step: services implemented only as a wire handler plus a provider
 // mock (no services/<name>/driver interface) still surface in coverage, so
-// llms.txt readers don't wrongly conclude they are unsupported. AKS is the
-// canonical case; EKS and GKE have a driver, and are listed by it.
+// llms.txt readers don't wrongly conclude they are unsupported. AKS, EKS and
+// GKE have a driver, and are listed by it.
 func TestProviderNativeServicesSynthesized(t *testing.T) {
 	services := loadAllServices(t)
 
@@ -69,7 +69,6 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 		prov, native string
 		wantOps      bool
 	}{
-		"aks":         {"azure", "AKS", true},
 		"sts":         {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
 		"rds":         {"aws", "RDS", true},
 		"redshift":    {"", "", false}, // Redshift is the relationaldb native, not a synth service
@@ -104,7 +103,9 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 		}
 	}
 
-	for name, want := range map[string]struct{ prov, iface string }{"eks": {"aws", "EKS"}, "gke": {"gcp", "GKE"}} {
+	for name, want := range map[string]struct{ prov, iface string }{
+		"aks": {"azure", "AKS"}, "eks": {"aws", "EKS"}, "gke": {"gcp", "GKE"},
+	} {
 		svc, ok := services[name]
 		if !ok || svc.Interface != want.iface || svc.Providers[want.prov] != want.iface || len(svc.Operations) == 0 {
 			t.Errorf("%s = %+v, want the operations of its driver under %s", name, svc, want.prov)
@@ -543,32 +544,59 @@ func TestEMRCoverageMatchesAWSOperations(t *testing.T) {
 	}
 
 	want := []string{
+		"AddInstanceFleet",
 		"AddInstanceGroups",
 		"AddJobFlowSteps",
 		"AddTags",
 		"CancelSteps",
 		"CreateSecurityConfiguration",
+		"CreateStudio",
+		"CreateStudioSessionMapping",
 		"DeleteSecurityConfiguration",
+		"DeleteStudio",
+		"DeleteStudioSessionMapping",
 		"DescribeCluster",
+		"DescribeNotebookExecution",
 		"DescribeSecurityConfiguration",
 		"DescribeStep",
+		"DescribeStudio",
 		"GetAutoTerminationPolicy",
+		"GetBlockPublicAccessConfiguration",
+		"GetManagedScalingPolicy",
+		"GetStudioSessionMapping",
 		"ListBootstrapActions",
 		"ListClusters",
+		"ListInstanceFleets",
 		"ListInstanceGroups",
 		"ListInstances",
+		"ListNotebookExecutions",
+		"ListReleaseLabels",
 		"ListSecurityConfigurations",
 		"ListSteps",
+		"ListStudioSessionMappings",
+		"ListStudios",
+		"ListSupportedInstanceTypes",
+		"ModifyCluster",
+		"ModifyInstanceFleet",
 		"ModifyInstanceGroups",
+		"PutAutoScalingPolicy",
 		"PutAutoTerminationPolicy",
+		"PutBlockPublicAccessConfiguration",
+		"PutManagedScalingPolicy",
+		"RemoveAutoScalingPolicy",
 		"RemoveAutoTerminationPolicy",
+		"RemoveManagedScalingPolicy",
 		"RemoveTags",
 		"RunJobFlow",
 		"SetKeepJobFlowAliveWhenNoSteps",
 		"SetTerminationProtection",
 		"SetUnhealthyNodeReplacement",
 		"SetVisibleToAllUsers",
+		"StartNotebookExecution",
+		"StopNotebookExecution",
 		"TerminateJobFlows",
+		"UpdateStudio",
+		"UpdateStudioSessionMapping",
 	}
 
 	if len(got) != len(want) {

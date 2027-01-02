@@ -57,6 +57,9 @@ type AzureAppGateway struct {
 	// OperationalState is the read-only properties.operationalState: Running
 	// from creation, Stopped after a stop action, Running again after start.
 	OperationalState string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // Application Gateway operational states.

@@ -81,25 +81,6 @@ func projectionBlock(projType string, nonKey []string) map[string]any {
 	return block
 }
 
-// conditionalWriter is the optional provider capability backing ATOMIC
-// conditional writes and transactions. Discovered by type assertion (like
-// throughputUpdater / pitrController) so it stays off the cross-cloud Database
-// interface; only the AWS mock implements it. Each method evaluates the
-// ConditionExpression(s) and applies the mutation under a single hold of the
-// table lock, closing the check-then-act TOCTOU window a handler-level
-// pre-check would leave open. A failed condition surfaces as a
-// dbdriver.ReasonConditionalCheckFailed (single write) or
-// dbdriver.ReasonTransactionCanceled (transaction).
-type conditionalWriter interface {
-	PutItemConditional(ctx context.Context, table string, item map[string]any, cond dbdriver.Condition) (map[string]any, error)
-	DeleteItemConditional(ctx context.Context, table string, key map[string]any, cond dbdriver.Condition) (map[string]any, error)
-	UpdateItemConditional(
-		ctx context.Context, input dbdriver.UpdateItemInput, cond dbdriver.Condition,
-	) (updated, old map[string]any, err error)
-	TransactWrite(ctx context.Context, ops []dbdriver.TransactOp, clientRequestToken string) error
-	ValidateBatchWrite(ctx context.Context, table string, puts, deletes []map[string]any) error
-}
-
 // Handler serves DynamoDB JSON-RPC requests against a database.Database driver.
 type Handler struct {
 	db dbdriver.Database
@@ -108,13 +89,24 @@ type Handler struct {
 // writer returns the atomic conditional-write capability. The AWS mock always
 // implements it; a driver that does not is a programming error (the AWS wire
 // handler is only ever wired to the AWS mock).
-func (h *Handler) writer() conditionalWriter {
-	w, ok := h.db.(conditionalWriter)
+func (h *Handler) writer() dbdriver.ConditionalWriter {
+	w, ok := h.db.(dbdriver.ConditionalWriter)
 	if !ok {
-		panic("dynamodb: driver does not implement conditionalWriter")
+		panic("dynamodb: driver does not implement dbdriver.ConditionalWriter")
 	}
 
 	return w
+}
+
+// batcher returns the requests that touch many items, which the AWS mock always
+// has.
+func (h *Handler) batcher() dbdriver.TableBatcher {
+	b, ok := h.db.(dbdriver.TableBatcher)
+	if !ok {
+		panic("dynamodb: driver does not implement TableBatcher")
+	}
+
+	return b
 }
 
 // tableChecks returns the checks of the table API, which the AWS mock always

@@ -10,6 +10,8 @@ import (
 // Clone returns a deep copy of x.
 func (x Index) Clone() Index {
 	x.Tags = maps.Clone(x.Tags)
+	x.ReplicatingFrom = slices.Clone(x.ReplicatingFrom)
+	x.ReplicatingTo = slices.Clone(x.ReplicatingTo)
 
 	return x
 }

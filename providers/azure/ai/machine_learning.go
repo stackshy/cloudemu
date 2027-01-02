@@ -1,12 +1,14 @@
 package ai
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 // Compile-time check that Mock implements the MachineLearning surface.
@@ -25,9 +27,16 @@ func (m *Mock) wsChildID(resourceGroup, workspace, childPath string) string {
 
 // --- Workspaces ---
 
+// defaultMLSKU is the SKU Azure gives a workspace created without one.
+const defaultMLSKU = "Basic"
+
 func cloneMLWorkspace(w *driver.MLWorkspace) *driver.MLWorkspace {
 	out := *w
 	out.Tags = copyMap(w.Tags)
+	// Filled in on every read, so a workspace saved before SKUs were kept has one too.
+	out.SKUName = cmp.Or(w.SKUName, defaultMLSKU)
+	out.SKUTier = cmp.Or(w.SKUTier, out.SKUName)
+	out.Identity = w.Identity.Clone()
 
 	return &out
 }
@@ -43,6 +52,10 @@ func (m *Mock) CreateMLWorkspace(ctx context.Context, cfg driver.MLWorkspaceConf
 		return nil, errors.New(errors.InvalidArgument, "location is required")
 	}
 
+	if err := validateIdentity(cfg.Identity); err != nil {
+		return nil, err
+	}
+
 	k := key(cfg.ResourceGroup, cfg.Name)
 
 	kind := cfg.Kind
@@ -50,27 +63,40 @@ func (m *Mock) CreateMLWorkspace(ctx context.Context, cfg driver.MLWorkspaceConf
 		kind = kindDefault
 	}
 
-	if existing, ok := m.mlWorkspaces.Get(k); ok {
+	var result *driver.MLWorkspace
+	if m.mlWorkspaces.Update(k, func(existing *driver.MLWorkspace) *driver.MLWorkspace {
 		updated := *existing
 		updated.FriendlyName = cfg.FriendlyName
 		updated.Description = cfg.Description
+		updated.SKUName, updated.SKUTier = cfg.SKUName, cfg.SKUTier
 		updated.Tags = copyMap(cfg.Tags)
-		m.mlWorkspaces.Set(k, &updated)
 
-		return cloneMLWorkspace(&updated), nil
+		if cfg.Identity != nil {
+			updated.Identity = azureidentity.Resolve(cfg.Identity, updated.ID)
+		}
+
+		result = cloneMLWorkspace(&updated)
+
+		return &updated
+	}) {
+		return result, nil
 	}
 
+	id := m.mlID(cfg.ResourceGroup, "workspaces", cfg.Name)
 	ws := &driver.MLWorkspace{
-		ID:                m.mlID(cfg.ResourceGroup, "workspaces", cfg.Name),
+		ID:                id,
 		Name:              cfg.Name,
 		ResourceGroup:     cfg.ResourceGroup,
 		Location:          cfg.Location,
 		Kind:              kind,
 		FriendlyName:      cfg.FriendlyName,
 		Description:       cfg.Description,
+		SKUName:           cfg.SKUName,
+		SKUTier:           cfg.SKUTier,
 		DiscoveryURL:      "https://" + orLower(cfg.Location) + ".api.azureml.ms/discovery",
 		ProvisioningState: driver.StateSucceeded,
 		Tags:              copyMap(cfg.Tags),
+		Identity:          azureidentity.Resolve(cfg.Identity, id),
 		CreatedAt:         m.now(),
 	}
 	m.mlWorkspaces.Set(k, ws)
@@ -107,42 +133,60 @@ func (m *Mock) DeleteMLWorkspace(ctx context.Context, resourceGroup, name string
 }
 
 // UpdateMLWorkspace applies a PATCH: only fields present in upd change; omitted
-// fields (nil pointers) are preserved. Tags are merged into the existing set,
-// never wiped by an absent tags block.
+// fields (nil pointers) are preserved. Non-nil tags replace the existing set
+// wholesale, matching Azure Resource Manager semantics.
 func (m *Mock) UpdateMLWorkspace(
 	_ context.Context, resourceGroup, name string, upd driver.MLWorkspaceUpdate,
 ) (*driver.MLWorkspace, error) {
+	if err := validateIdentity(upd.Identity); err != nil {
+		return nil, err
+	}
+
 	k := key(resourceGroup, name)
 
-	w, ok := m.mlWorkspaces.Get(k)
-	if !ok {
+	var result *driver.MLWorkspace
+
+	if !m.mlWorkspaces.Update(k, func(w *driver.MLWorkspace) *driver.MLWorkspace {
+		updated := *w
+		updated.Tags = copyMap(w.Tags)
+
+		if upd.Tags != nil {
+			if *upd.Tags == nil {
+				updated.Tags = map[string]string{}
+			} else {
+				updated.Tags = copyMap(*upd.Tags)
+			}
+		}
+
+		if upd.FriendlyName != nil {
+			updated.FriendlyName = *upd.FriendlyName
+		}
+
+		if upd.Description != nil {
+			updated.Description = *upd.Description
+		}
+
+		if upd.SKUName != nil {
+			// The tier follows the name unless the PATCH sends one.
+			updated.SKUName, updated.SKUTier = *upd.SKUName, ""
+		}
+
+		if upd.SKUTier != nil {
+			updated.SKUTier = *upd.SKUTier
+		}
+
+		if upd.Identity != nil {
+			updated.Identity = azureidentity.Resolve(upd.Identity, updated.ID)
+		}
+
+		result = cloneMLWorkspace(&updated)
+
+		return &updated
+	}) {
 		return nil, errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}
 
-	updated := *w
-	updated.Tags = copyMap(w.Tags)
-
-	if upd.Tags != nil {
-		if updated.Tags == nil {
-			updated.Tags = make(map[string]string, len(*upd.Tags))
-		}
-
-		for tk, tv := range *upd.Tags {
-			updated.Tags[tk] = tv
-		}
-	}
-
-	if upd.FriendlyName != nil {
-		updated.FriendlyName = *upd.FriendlyName
-	}
-
-	if upd.Description != nil {
-		updated.Description = *upd.Description
-	}
-
-	m.mlWorkspaces.Set(k, &updated)
-
-	return cloneMLWorkspace(&updated), nil
+	return result, nil
 }
 
 func (m *Mock) ListMLWorkspacesByResourceGroup(_ context.Context, resourceGroup string) ([]driver.MLWorkspace, error) {

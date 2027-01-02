@@ -89,20 +89,7 @@ const (
 	// list.
 	subresAnywhereCaches = "anywhereCaches"
 	subresManagedFolders = "managedFolders"
-	// defaultProjectNumber is the numeric project number every bucket reports.
-	// Real GCS always includes a non-zero projectNumber on the bucket resource;
-	// cloudemu doesn't model per-project numeric identifiers (buckets aren't
-	// project-scoped internally), so every bucket reports this fixed
-	// placeholder, mirroring the emulator's other fixed default account/project
-	// identifiers (e.g. config.Options.AccountID's "123456789012" default).
-	defaultProjectNumber = "123456789012"
 )
-
-// bucketOwner is the optional backend capability that names the project owning
-// a bucket.
-type bucketOwner interface {
-	BucketProject(ctx context.Context, name string) (string, error)
-}
 
 // Handler serves GCS JSON REST requests against a storage.Bucket driver.
 type Handler struct {
@@ -115,37 +102,41 @@ type Handler struct {
 	// lifecycle is the optional capability that persists a bucket's lifecycle
 	// configuration verbatim (every rule condition), nil when the backing driver
 	// only supports the age-only portable driver.LifecycleConfig.
-	lifecycle lifecycleRawStore
+	lifecycle storagedriver.GCSLifecycle
 
 	// iamCfg is the optional capability that persists a bucket's iamConfiguration
 	// (Uniform Bucket-Level Access + Public Access Prevention); nil falls back to
 	// the read-only GCS defaults.
-	iamCfg iamConfigStore
+	iamCfg storagedriver.GCSIAMConfig
 
 	// hmac is the optional capability backing project-scoped service-account HMAC
 	// keys; nil makes the /projects/{p}/hmacKeys endpoints report not-implemented.
-	hmac hmacKeyStore
+	hmac storagedriver.GCSHMACKeys
+
+	// serviceAccount is the optional capability naming the Cloud Storage service
+	// account of a project; nil makes that endpoint report not-implemented.
+	serviceAccount storagedriver.GCSServiceAccount
 
 	// acl is the optional capability persisting bucket, default object and object
 	// ACLs; nil makes those endpoints report not-implemented.
-	acl aclStore
+	acl storagedriver.GCSACLs
 
 	// retention is the optional capability persisting a bucket's retention policy
 	// (WORM); nil makes retentionPolicy absent and unsettable.
-	retention retentionStore
+	retention storagedriver.GCSRetention
 
 	// owner is the optional capability naming the project that owns a bucket,
 	// used to scope buckets.list. nil lists every bucket under any project.
-	owner bucketOwner
+	owner storagedriver.GCSBucketOwner
 
 	// softDelete, rewriter, composer, settings and keys are optional
 	// capabilities for soft delete, rewrite, compose properties, extra bucket
 	// settings and customer-supplied keys.
-	softDelete softDeleteStore
-	rewriter   objectRewriter
-	composer   attrComposer
-	settings   settingsStore
-	keys       keyVerifier
+	softDelete storagedriver.GCSSoftDelete
+	rewriter   storagedriver.GCSRewriter
+	composer   storagedriver.GCSComposer
+	settings   storagedriver.GCSBucketSettings
+	keys       storagedriver.GCSKeyVerifier
 
 	// resumable is the optional capability holding resumable upload sessions;
 	// nil makes the resumable endpoints report not-implemented.
@@ -155,18 +146,19 @@ type Handler struct {
 // New returns a GCS handler backed by b.
 func New(b storagedriver.Bucket) *Handler {
 	ext, _ := b.(storagedriver.GCSExtensions)
-	lifecycle, _ := b.(lifecycleRawStore)
-	iamCfg, _ := b.(iamConfigStore)
-	hmac, _ := b.(hmacKeyStore)
-	retention, _ := b.(retentionStore)
-	acl, _ := b.(aclStore)
-	owner, _ := b.(bucketOwner)
+	lifecycle, _ := b.(storagedriver.GCSLifecycle)
+	iamCfg, _ := b.(storagedriver.GCSIAMConfig)
+	hmac, _ := b.(storagedriver.GCSHMACKeys)
+	serviceAccount, _ := b.(storagedriver.GCSServiceAccount)
+	retention, _ := b.(storagedriver.GCSRetention)
+	acl, _ := b.(storagedriver.GCSACLs)
+	owner, _ := b.(storagedriver.GCSBucketOwner)
 
-	softDelete, _ := b.(softDeleteStore)
-	rewriter, _ := b.(objectRewriter)
-	composer, _ := b.(attrComposer)
-	settings, _ := b.(settingsStore)
-	keys, _ := b.(keyVerifier)
+	softDelete, _ := b.(storagedriver.GCSSoftDelete)
+	rewriter, _ := b.(storagedriver.GCSRewriter)
+	composer, _ := b.(storagedriver.GCSComposer)
+	settings, _ := b.(storagedriver.GCSBucketSettings)
+	keys, _ := b.(storagedriver.GCSKeyVerifier)
 	resumable, _ := b.(storagedriver.ResumableUploads)
 
 	return &Handler{
@@ -185,6 +177,8 @@ func New(b storagedriver.Bucket) *Handler {
 		acl:       acl,
 		owner:     owner,
 		resumable: resumable,
+
+		serviceAccount: serviceAccount,
 	}
 }
 
@@ -587,7 +581,7 @@ func (h *Handler) bucketView(r *http.Request, name, created string) bucketResour
 		Kind:             "storage#bucket",
 		ID:               name,
 		Name:             name,
-		ProjectNumber:    defaultProjectNumber,
+		ProjectNumber:    attrs.ProjectNumber,
 		SelfLink:         selfLink(r, "/storage/v1/b/"+name),
 		Location:         attrs.Location,
 		LocationType:     locationType(attrs.Location),

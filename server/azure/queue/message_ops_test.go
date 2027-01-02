@@ -4,19 +4,27 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 func newQueueClient(t *testing.T, name string) *azqueue.QueueClient {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	return newQueueClientWith(t, name)
+}
+
+func newQueueClientWith(t *testing.T, name string, providerOpts ...config.Option) *azqueue.QueueClient {
+	t.Helper()
+
+	cloudP := cloudemu.NewAzure(providerOpts...)
 	srv := azureserver.New(azureserver.Drivers{QueueStorage: cloudP.QueueStorage})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -106,6 +114,32 @@ func TestQueueUpdateMessage(t *testing.T) {
 
 	if len(peek.Messages) != 1 || peek.Messages[0].MessageText == nil || *peek.Messages[0].MessageText != "updated" {
 		t.Fatalf("peek after update = %+v, want body 'updated'", peek.Messages)
+	}
+}
+
+// TestQueueUpdateMessageVisibilityPastExpiry proves a visibility timeout ending
+// after the message's TTL is rejected with 400 InvalidQueryParameterValue.
+func TestQueueUpdateMessageVisibilityPastExpiry(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	qc := newQueueClientWith(t, "ttlupd", config.WithClock(fc))
+
+	ttl := int32(60)
+	if _, err := qc.EnqueueMessage(ctx, "expires", &azqueue.EnqueueMessageOptions{TimeToLive: &ttl}); err != nil {
+		t.Fatalf("EnqueueMessage: %v", err)
+	}
+
+	deq, err := qc.DequeueMessage(ctx, &azqueue.DequeueMessageOptions{VisibilityTimeout: to.Ptr(int32(1))})
+	if err != nil {
+		t.Fatalf("DequeueMessage: %v", err)
+	}
+
+	msg := deq.Messages[0]
+
+	_, err = qc.UpdateMessage(ctx, *msg.MessageID, *msg.PopReceipt, "updated",
+		&azqueue.UpdateMessageOptions{VisibilityTimeout: to.Ptr(int32(600))})
+	if !hasErrorCode(err, "InvalidQueryParameterValue") {
+		t.Fatalf("UpdateMessage visibility past expiry: got %v, want InvalidQueryParameterValue", err)
 	}
 }
 

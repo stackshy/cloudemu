@@ -170,7 +170,7 @@ func TestSDKGKEIDAndEtag(t *testing.T) {
 	}
 
 	if _, err := e.svc.Projects.Locations.Clusters.SetResourceLabels(clusterName(batchProject, "us-central1", "c1"),
-		&container.SetLabelsRequest{ResourceLabels: map[string]string{"a": "b"}}).Context(e.ctx).Do(); err != nil {
+		&container.SetLabelsRequest{ResourceLabels: map[string]string{"a": "b"}, LabelFingerprint: c.LabelFingerprint}).Context(e.ctx).Do(); err != nil {
 		t.Fatalf("setResourceLabels: %v", err)
 	}
 
@@ -635,7 +635,7 @@ func checkLegacyVerbs(t *testing.T, e *batchEnv, zone string) {
 		},
 		"resourceLabels": func() error {
 			_, err := cl.ResourceLabels(batchProject, zone, "z1", &container.SetLabelsRequest{
-				ResourceLabels: map[string]string{"k": "v"}}).Context(e.ctx).Do()
+				ResourceLabels: map[string]string{"k": "v"}, LabelFingerprint: e.get(t, zone, "z1").LabelFingerprint}).Context(e.ctx).Do()
 			return err
 		},
 		"setNetworkPolicy": func() error {

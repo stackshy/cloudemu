@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -72,14 +73,40 @@ func operationName(urlPath string) (string, bool) {
 }
 
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name that
-// has none.
+// has none. Cloud Functions v2 lacks operations.cancel and operations.delete,
+// so those answer 404 Method not found. for a recorded operation.
 func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	name, _ := operationName(r.URL.Path)
+
+	if strings.HasPrefix(r.URL.Path, "/v2/") && (r.Method == http.MethodDelete ||
+		(r.Method == http.MethodPost && strings.HasSuffix(name, ":cancel"))) {
+		opName := strings.TrimSuffix(name, ":cancel")
+		ctx := opdriver.WithMutationScope(r.Context(), opdriver.MutationScope{
+			Owner:       sdrv.FunctionOperationService,
+			Unsupported: []string{sdrv.FunctionOperationService},
+		})
+
+		var err error
+		if r.Method == http.MethodDelete {
+			err = h.ops.DeleteOperation(ctx, opName)
+		} else {
+			_, err = h.ops.CancelOperation(ctx, opName)
+		}
+
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{})
+
+		return
+	}
+
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
 	}
-
-	name, _ := operationName(r.URL.Path)
 
 	op, err := opdriver.ServiceOperation(r.Context(), h.ops, sdrv.FunctionOperationService, name)
 	if err != nil {
@@ -98,6 +125,9 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // OperationRenderer renders the messages of a Cloud Functions operation.
 type OperationRenderer struct{}
+
+// MissingMethods keeps the shared location endpoint from bypassing v2 restrictions.
+func (OperationRenderer) MissingMethods() lro.Missing { return lro.NoCancel | lro.NoDelete }
 
 // RenderOperationResult implements gcprest.ResultRenderer. The response is the
 // deployed function, or Empty after a delete.

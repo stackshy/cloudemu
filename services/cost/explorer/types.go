@@ -94,6 +94,7 @@ type CostAndUsageInput struct {
 	Granularity string
 	Metrics     []string
 	GroupBy     []GroupDefinition
+	Filter      *Expression
 }
 
 // CostAndUsageOutput mirrors the members of the SDK GetCostAndUsageOutput
@@ -109,6 +110,7 @@ type CostForecastInput struct {
 	TimePeriod  *DateInterval
 	Metric      string
 	Granularity string
+	Filter      *Expression
 }
 
 // ForecastResult mirrors the Cost Explorer ForecastResult.

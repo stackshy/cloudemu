@@ -73,12 +73,11 @@ type metadataBlock struct {
 	Fingerprint string         `json:"fingerprint,omitempty"`
 }
 
-type metadataItem struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
 type (
+	metadataItem           = computedriver.GCPMetadataItem
+	serviceAccount         = computedriver.GCPServiceAccount
+	instanceExtras         = computedriver.GCPInstanceExtras
+	displayDevice          = computedriver.GCPDisplayDevice
 	attachedDisk           = computedriver.GCPAttachedDisk
 	accessConfig           = computedriver.GCPAccessConfig
 	scheduling             = computedriver.GCPScheduling
@@ -105,12 +104,6 @@ type networkInterface struct {
 type tagsBlock struct {
 	Items       []string `json:"items,omitempty"`
 	Fingerprint string   `json:"fingerprint,omitempty"`
-}
-
-// serviceAccount models compute#serviceAccount.
-type serviceAccount struct {
-	Email  string   `json:"email"`
-	Scopes []string `json:"scopes,omitempty"`
 }
 
 // instanceResponse is the outbound shape for GET single, GET list element.

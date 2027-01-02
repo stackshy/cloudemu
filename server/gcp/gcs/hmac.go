@@ -1,7 +1,6 @@
 package gcs
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -9,19 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
-
-// hmacKeyStore is the optional capability that persists project-scoped
-// service-account HMAC keys (the S3-interoperability credentials GCS mints at
-// /storage/v1/projects/{project}/hmacKeys). It exchanges metadata as JSON so the
-// wire layer stays decoupled from the driver's record type; the create secret is
-// returned separately, surfaced to the client exactly once.
-type hmacKeyStore interface {
-	CreateHMACKeyGCS(ctx context.Context, projectID, serviceAccountEmail string) (metadata []byte, secret string, err error)
-	ListHMACKeysGCS(ctx context.Context, projectID, serviceAccountEmail string, showDeleted bool) ([]byte, error)
-	GetHMACKeyGCS(ctx context.Context, projectID, accessID string) ([]byte, error)
-	UpdateHMACKeyStateGCS(ctx context.Context, projectID, accessID, state string) ([]byte, error)
-	DeleteHMACKeyGCS(ctx context.Context, projectID, accessID string) error
-}
 
 // subresHMACKeys is the /projects/{project}/hmacKeys sub-collection segment.
 const subresHMACKeys = "hmacKeys"
@@ -55,8 +41,14 @@ type hmacKeysListResponse struct {
 	Items []hmacKeyMetadata `json:"items,omitempty"`
 }
 
-// projectRoute dispatches /projects/{project}/hmacKeys[/{accessId}] requests.
+// projectRoute dispatches /projects/{project}/serviceAccount and
+// /projects/{project}/hmacKeys[/{accessId}] requests.
 func (h *Handler) projectRoute(w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) == pathBO && parts[2] == subresServiceAccount {
+		h.getServiceAccount(w, r, parts[1])
+		return
+	}
+
 	// parts is ["projects", project, "hmacKeys", accessId?].
 	if len(parts) < pathBO || parts[2] != subresHMACKeys {
 		writeErr(w, cerrors.New(cerrors.NotFound, "unknown project resource"))

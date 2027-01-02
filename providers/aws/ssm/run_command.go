@@ -268,7 +268,7 @@ func (m *Mock) commandDocument(ref, version string) (commandDoc, error) {
 		// An unknown name in the AWS namespace is taken as an AWS-owned Command
 		// document so a real one the catalog lacks still runs. Its parameters
 		// are unknown, so they are not checked.
-		if name := documentName(ref); awsOwnedName(name) {
+		if name := m.documentName(ref); awsOwnedName(name) {
 			if version != "" && version != versionDefault && version != versionLatest && version != "1" {
 				return commandDoc{}, ssmErrf(excInvalidDocumentVersion, errors.NotFound,
 					"The document version isn't valid or doesn't exist.")

@@ -124,7 +124,9 @@ func (m *Mock) SnapshotSource(ctx context.Context, sourceID string) (string, err
 	return vol.ID, nil
 }
 
-// ImageSource resolves what an image is made from.
+// ImageSource resolves what an image is made from, and refuses a disk-sourced
+// request whose OS fields are bad. It runs before any stored image is replaced,
+// so a refused request leaves the existing image as it was.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ImageSource(ctx context.Context, src driver.AzureImageSource) (driver.ImageConfig, error) {
@@ -152,12 +154,24 @@ func (m *Mock) imageSourceVM(id string) (string, error) {
 	}
 
 	for _, inst := range m.instances.SortedValues() {
-		if inst.Tags[armNameTag] == name {
+		if inst.Tags[armNameTag] == name && m.named(id, inst) {
 			return inst.ID, nil
 		}
 	}
 
 	return "", cerrors.Newf(cerrors.NotFound, "source VM %s not found", name)
+}
+
+// named reports whether the ARM id of a VM has the subscription and resource
+// group of inst.
+func (m *Mock) named(id string, inst *instanceData) bool {
+	// /subscriptions/{s}/resourceGroups/{rg}/providers/...
+	const subAt, groupAt = 2, 4
+
+	p := strings.Split(id, "/")
+
+	return len(p) > groupAt && strings.EqualFold(p[groupAt], inst.ResourceGroup) &&
+		m.reaches(p[subAt], cmp.Or(inst.Tags[subTag], m.opts.AccountID))
 }
 
 func (m *Mock) imageFromSnapshot(ctx context.Context, src *driver.AzureImageSource) (driver.ImageConfig, error) {
@@ -169,6 +183,10 @@ func (m *Mock) imageFromSnapshot(ctx context.Context, src *driver.AzureImageSour
 	snap, err := m.FindSnapshot(ctx, "", name)
 	if err != nil {
 		return driver.ImageConfig{}, cerrors.Newf(cerrors.NotFound, "source snapshot %s not found", name)
+	}
+
+	if err := validateImageOSDisk(src.OSType, src.OSState); err != nil {
+		return driver.ImageConfig{}, err
 	}
 
 	return imageOfDisk(snap.ID, snap.Size, src), nil
@@ -183,6 +201,10 @@ func (m *Mock) imageFromDisk(ctx context.Context, src *driver.AzureImageSource) 
 	vol, err := m.FindDisk(ctx, src.ResourceGroup, name)
 	if err != nil {
 		return driver.ImageConfig{}, cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
+	}
+
+	if err := validateImageOSDisk(src.OSType, src.OSState); err != nil {
+		return driver.ImageConfig{}, err
 	}
 
 	return imageOfDisk(src.DiskID, vol.Size, src), nil
@@ -219,18 +241,27 @@ func nameAfter(id, segment string) (name string, ok bool) {
 }
 
 // applyCreation fills in what the creationData of a disk decides: its size and
-// the tags that record it. It refuses an empty disk without a size.
+// the tags that record it. It refuses a disk without a location, an unknown
+// createOption and an empty disk without a size.
 func (m *Mock) applyCreation(cfg *driver.VolumeConfig) error {
 	c := cfg.AzureCreation
 	if c == nil {
 		return nil
 	}
 
+	if err := requireLocation(cfg.Location); err != nil {
+		return err
+	}
+
+	option, err := canonicalCreateOption(c.CreateOption)
+	if err != nil {
+		return err
+	}
+
 	if cfg.Size == 0 {
 		cfg.Size = m.sourceSize(c.SourceID)
 	}
 
-	option := cmp.Or(c.CreateOption, createOptionEmpty)
 	if option == createOptionEmpty && cfg.Size == 0 {
 		return cerrors.New(cerrors.InvalidArgument,
 			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'.")

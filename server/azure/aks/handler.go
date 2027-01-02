@@ -37,7 +37,6 @@
 package aks
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -49,42 +48,13 @@ import (
 
 const providerName = "Microsoft.ContainerService"
 
-// Backend is the minimal AKS surface the handler needs. *aks.Mock satisfies
-// it; tests can swap a fake by satisfying the same methods.
-type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error)
-	GetCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
-	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*driver.ManagedCluster, error)
-	DeleteCluster(ctx context.Context, rg, name string) error
-	ListClustersByResourceGroup(ctx context.Context, rg string) ([]driver.ManagedCluster, error)
-	ListClusters(ctx context.Context) ([]driver.ManagedCluster, error)
-	RotateClusterCertificates(ctx context.Context, rg, name string) error
-
-	StartCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
-	StopCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
-
-	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in driver.AgentPoolInput) (*driver.AgentPool, error)
-	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*driver.AgentPool, error)
-	DeleteAgentPool(ctx context.Context, rg, cluster, pool string) error
-	ListAgentPools(ctx context.Context, rg, cluster string) ([]driver.AgentPool, error)
-
-	CreateOrUpdateMaintenanceConfig(
-		ctx context.Context, rg, cluster, name string, props map[string]any,
-	) (*driver.MaintenanceConfig, error)
-	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*driver.MaintenanceConfig, error)
-	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
-	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error)
-
-	ListClusterCredentials(ctx context.Context, rg, name string, role driver.CredentialRole, format string) ([]byte, error)
-}
-
 // Handler serves Microsoft.ContainerService ARM requests against an AKS Backend.
 type Handler struct {
-	be Backend
+	be driver.AKS
 }
 
 // New returns an AKS handler backed by be.
-func New(be Backend) *Handler {
+func New(be driver.AKS) *Handler {
 	return &Handler{be: be}
 }
 
@@ -102,12 +72,12 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters)
+	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters) || isVersionsPath(&rp)
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters)
+	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters, resourceTypeLocations)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -115,6 +85,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if isVersionsPath(&rp) {
+		h.listKubernetesVersions(w, r, &rp)
 		return
 	}
 

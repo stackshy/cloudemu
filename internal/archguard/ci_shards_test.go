@@ -77,6 +77,8 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 		out = append(out, fmt.Sprintf("the shards must take their packages from TESTS=%s, got %q", shardTests, st.Env["TESTS"]))
 	}
 
+	out = append(out, checkSkip(testLegName, st)...)
+
 	// The whole tree, and a selection of a pull request with fewer shards.
 	out = append(out, runShards(t, st, "./...", shards, all)...)
 
@@ -109,6 +111,12 @@ func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []st
 	tested := map[string][]int{}
 
 	for i := range shards {
+		// Not a full run and a full run: coverage may not decide what is tested.
+		cover := ""
+		if tests == "./..." {
+			cover = "-coverprofile=coverage.out"
+		}
+
 		r := stepRun{
 			script: st.Run,
 			exprs: map[string]string{
@@ -116,7 +124,7 @@ func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []st
 				"matrix.shard": shards[i],
 			},
 			dir:   t.TempDir(),
-			env:   map[string]string{"TESTS": tests},
+			env:   map[string]string{"TESTS": tests, "SKIP": shardSkip, "COVER": cover},
 			tools: map[string]string{"go": goTool},
 		}.run(t)
 
@@ -148,6 +156,9 @@ func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []st
 // vetFlag makes go test run every check of go vet on the packages it tests.
 const vetFlag = "-vet=all"
 
+// shardSkip is the -skip pattern runShards gives the step.
+const shardSkip = "TestLeftOut"
+
 // shardFlags are the flags the test command of a shard may have. Any other
 // could leave tests or checks out or keep a result.
 func shardFlags() []string {
@@ -155,7 +166,8 @@ func shardFlags() []string {
 }
 
 // shardCalls returns the packages one shard tests, and what is wrong with its
-// commands: a go test without vetFlag or with a flag shardFlags does not list.
+// commands: a go test without vetFlag, with a flag shardFlags does not list or
+// with another -skip pattern than the one the step was given.
 func shardCalls(calls []string) (test, problems []string) {
 	for _, c := range calls {
 		f := strings.Fields(c)
@@ -167,8 +179,9 @@ func shardCalls(calls []string) (test, problems []string) {
 			problems = append(problems, "runs go test without "+vetFlag)
 		}
 
-		for _, a := range f[2:] {
+		for i, a := range f[2:] {
 			switch {
+			case a == "-skip" && i+3 < len(f) && f[i+3] == shardSkip, a == shardSkip && f[i+1] == "-skip":
 			case !strings.HasPrefix(a, "-"):
 				test = append(test, a)
 			case !slices.Contains(shardFlags(), a):
@@ -253,6 +266,21 @@ func TestShardsCoverEveryPackageCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "go test -count=1", "go test -count=1 -short", 1) })
 			})
 		}, "which shardFlags does not list"},
+		"skip-of-its-own": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, selectedSkip, " -skip TestGuard", 1) })
+			})
+		}, "runs go test with -skip"},
+		"skip-without-the-selection": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Env["SKIP"] = "TestGuard" })
+			})
+		}, "only with SKIP from the selection"},
+		"nothing-without-coverage": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = "[ -n \"$COVER\" ] || exit 0\n" + st.Run })
+			})
+		}, "want exactly one"},
 		"vet-off": {func(wf *ciWorkflow) {
 			editJob(wf, testLegName, func(j *ciJob) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "-count=1 "+vetFlag, "-count=1 -vet=off", 1) })

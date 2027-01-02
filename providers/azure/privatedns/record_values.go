@@ -3,8 +3,25 @@ package privatedns
 import (
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
+
+// maxRecordsPerSet is Azure's limit on the records in one private record set.
+const maxRecordsPerSet = 20
+
+// validateRecordData rejects a record set with more records than Azure allows
+// or with a bad address.
+func validateRecordData(recordType string, data map[string]any) error {
+	// The array of each type that can hold several records is named after it.
+	records := entryValues(data[strings.ToLower(recordType)+"Records"], "")
+	if n := len(records); n > maxRecordsPerSet {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"the record set has %d records, more than the limit of %d for type %s", n, maxRecordsPerSet, strings.ToUpper(recordType))
+	}
+
+	return validateAddresses(recordType, data)
+}
 
 // validateAddresses rejects an A or AAAA record set whose entries are not
 // addresses of the right family. The entries sit in RecordData as the ARM

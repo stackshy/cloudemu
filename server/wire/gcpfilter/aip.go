@@ -17,7 +17,8 @@ type AIPFilter struct {
 }
 
 // CompileAIP parses expr and rejects a comparison on a field whose first
-// segment is not in fields.
+// segment is not in fields. Without fields every name is taken, and one the
+// item does not have matches nothing.
 func CompileAIP(expr string, fields ...string) (*AIPFilter, error) {
 	f, err := compile(expr, true)
 	if err != nil || f == nil {
@@ -29,7 +30,7 @@ func CompileAIP(expr string, fields ...string) (*AIPFilter, error) {
 		allowed[foldField(name)] = true
 	}
 
-	if !onlyFields(f.root, allowed) {
+	if len(fields) > 0 && !onlyFields(f.root, allowed) {
 		return nil, ErrInvalid
 	}
 
@@ -61,13 +62,44 @@ func foldField(name string) string {
 	return strings.ToLower(strings.ReplaceAll(name, "_", ""))
 }
 
+// isLabelMap reports whether the folded field holds keys a user chose, which
+// keep their underscores.
+func isLabelMap(field string) bool {
+	return field == "labels" || field == "userlabels"
+}
+
+// foldPath folds the field names of a dotted path and lowercases the label key
+// after them.
+func foldPath(path string) string {
+	parts := strings.Split(path, ".")
+	userKey := false
+
+	for i, part := range parts {
+		if userKey {
+			parts[i] = strings.ToLower(part)
+			continue
+		}
+
+		parts[i] = foldField(part)
+		userKey = isLabelMap(parts[i])
+	}
+
+	return strings.Join(parts, ".")
+}
+
 // fold lowercases every string value and folds every object key.
 func fold(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, e := range t {
-			out[foldField(k)] = fold(e)
+			field := foldField(k)
+			if labels, ok := e.(map[string]any); ok && isLabelMap(field) {
+				out[field] = foldLabels(labels)
+				continue
+			}
+
+			out[field] = fold(e)
 		}
 
 		return out
@@ -82,6 +114,15 @@ func fold(v any) any {
 	}
 
 	return v
+}
+
+func foldLabels(labels map[string]any) map[string]any {
+	out := make(map[string]any, len(labels))
+	for k, v := range labels {
+		out[strings.ToLower(k)] = fold(v)
+	}
+
+	return out
 }
 
 func onlyFields(n node, allowed map[string]bool) bool {

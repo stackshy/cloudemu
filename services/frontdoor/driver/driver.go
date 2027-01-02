@@ -40,6 +40,17 @@ type AzureFrontDoorProfile struct {
 	Tags          map[string]string
 	OtherProps    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
+}
+
+// AzureFrontDoorProfileUpdate is the partial-update payload for an Azure Front
+// Door profile (ARM PATCH, Profiles.Update). Every field is optional: a nil
+// Tags map or nil pointer leaves the corresponding attribute untouched.
+type AzureFrontDoorProfileUpdate struct {
+	Tags                         map[string]string
+	OriginResponseTimeoutSeconds *int
 }
 
 // AzureFrontDoorEndpoint is the natively-stored afdEndpoints child. Location and
@@ -54,6 +65,9 @@ type AzureFrontDoorEndpoint struct {
 	Tags          map[string]string
 	Properties    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureFrontDoorOriginGroup is the natively-stored originGroups child. It has no
@@ -67,6 +81,9 @@ type AzureFrontDoorOriginGroup struct {
 	Profile       string
 	Properties    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureFrontDoorProfiles is the Azure-only Front Door store. CreateOrUpdate is a
@@ -87,6 +104,12 @@ type AzureFrontDoorProfiles interface {
 	) (stored *AzureFrontDoorProfile, created bool, err error)
 	// GetProfile returns the profile identified by (resourceGroup, name), or NotFound.
 	GetProfile(ctx context.Context, rg, name string) (*AzureFrontDoorProfile, error)
+	// UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)
+	// to the profile identified by (rg, name), returning NotFound if it does not exist.
+	// Nil fields leave the stored values untouched. The returned value is a defensive copy.
+	UpdateProfile(
+		ctx context.Context, rg, name string, upd AzureFrontDoorProfileUpdate,
+	) (*AzureFrontDoorProfile, error)
 	// DeleteProfile removes the profile and cascades to every endpoint and origin
 	// group under it, returning NotFound if the profile does not exist.
 	DeleteProfile(ctx context.Context, rg, name string) error

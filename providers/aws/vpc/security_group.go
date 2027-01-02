@@ -2,6 +2,7 @@ package vpc
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -20,7 +21,7 @@ import (
 //
 //nolint:gocritic // hugeParam: updated mirrors the driver's by-value SecurityRule shape.
 func (m *Mock) ModifySecurityGroupRule(_ context.Context, groupID, ruleID string, updated driver.SecurityRule) error {
-	if err := driver.ValidateAWSSecurityRule(&updated); err != nil {
+	if err := driver.ValidateAWSSecurityRuleUpdate(&updated); err != nil {
 		return err
 	}
 
@@ -158,4 +159,97 @@ func (m *Mock) prefixListCIDRs(id string) []string {
 	}
 
 	return out
+}
+
+var _ driver.SecurityGroupRuleModifier = (*Mock)(nil)
+
+// AuthorizeSecurityGroupRules implements driver.SecurityGroupRuleModifier. Every
+// rule is checked on its own before any is compared.
+func (m *Mock) AuthorizeSecurityGroupRules(_ context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
+	for i := range rules {
+		if err := driver.ValidateAWSSecurityRule(&rules[i]); err != nil {
+			return err
+		}
+	}
+
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		side := sg.side(egress)
+
+		for i := range rules {
+			if matchingRule(*side, &rules[i]) != nil {
+				return errors.NewReason(errors.AlreadyExists, "InvalidPermission.Duplicate", "the specified rule already exists")
+			}
+		}
+
+		for i := range rules {
+			rule := rules[i]
+			rule.Tags = copyTags(rule.Tags)
+			*side = append(*side, rule)
+		}
+
+		return nil
+	})
+}
+
+// CheckSecurityGroupRuleIDs implements driver.SecurityGroupRuleModifier.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (m *Mock) CheckSecurityGroupRuleIDs(_ context.Context, groupID string, ids []string) error {
+	sg, ok := m.securityGroups.Get(groupID)
+	if !ok {
+		return errors.Newf(errors.NotFound, "security group %q not found", groupID)
+	}
+
+	for _, id := range ids {
+		if ruleIndex(sg.IngressRules, id) < 0 && ruleIndex(sg.EgressRules, id) < 0 {
+			return errNoRuleID(id)
+		}
+	}
+
+	return nil
+}
+
+func errNoRuleID(id string) error {
+	return errors.Newf(errors.NotFound, "security group rule %q not found", id)
+}
+
+// SetMatchingRuleDescriptions implements driver.SecurityGroupRuleModifier.
+//
+//cloudemu:name SetSecurityGroupRuleDescription
+func (m *Mock) SetMatchingRuleDescriptions(_ context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		for i := range rules {
+			rule := matchingRule(*sg.side(egress), &rules[i])
+			if rule == nil {
+				return errors.New(errors.NotFound, "the specified security group rule does not exist")
+			}
+
+			rule.Description = rules[i].Description
+		}
+
+		return nil
+	})
+}
+
+// side returns the rules of one side of the group.
+func (sg *sgData) side(egress bool) *[]driver.SecurityRule {
+	if egress {
+		return &sg.EgressRules
+	}
+
+	return &sg.IngressRules
+}
+
+func ruleIndex(rules []driver.SecurityRule, id string) int {
+	return slices.IndexFunc(rules, func(r driver.SecurityRule) bool { return r.RuleID == id })
+}
+
+func matchingRule(rules []driver.SecurityRule, want *driver.SecurityRule) *driver.SecurityRule {
+	for i := range rules {
+		if rules[i].Matches(want) {
+			return &rules[i]
+		}
+	}
+
+	return nil
 }

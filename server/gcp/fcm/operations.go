@@ -13,14 +13,23 @@ import (
 type sendMessageRequest struct {
 	Message      *fcmMessage `json:"message"`
 	ValidateOnly bool        `json:"validateOnly,omitempty"`
+	// ValidateOnlyProto is ValidateOnly under its proto field name. ProtoJSON
+	// parsers accept both names, and the Firebase Admin SDKs send this one.
+	ValidateOnlyProto bool `json:"validate_only,omitempty"`
 }
 
 type fcmMessage struct {
+	FID          string            `json:"fid,omitempty"`
 	Topic        string            `json:"topic,omitempty"`
 	Token        string            `json:"token,omitempty"`
 	Condition    string            `json:"condition,omitempty"`
 	Data         map[string]string `json:"data,omitempty"`
 	Notification *fcmNotification  `json:"notification,omitempty"`
+	Android      *fcmAndroid       `json:"android,omitempty"`
+}
+
+type fcmAndroid struct {
+	Data map[string]string `json:"data,omitempty"`
 }
 
 type fcmNotification struct {
@@ -34,19 +43,10 @@ type messageResponse struct {
 	Name string `json:"name"`
 }
 
-// sendMessage maps messages:send to Notification.Publish. The message's topic
-// string is the target topic; token/condition-addressed messages (no topic)
-// publish to a synthetic topic so the round-trip still returns a message id.
-// The target topic is auto-provisioned on first send, mirroring FCM where
-// publishing to a topic with no subscribers still succeeds.
+// sendMessage maps messages:send to the GCPMessages operation for this request.
 func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) {
 	var body sendMessageRequest
 	if !gcprest.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if body.Message == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "message is required"))
 		return
 	}
 
@@ -56,50 +56,21 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	if err := x.CheckMessageTarget(r.Context(), body.Message.Token, body.Message.Topic, body.Message.Condition); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
+	msg := body.driverMessage()
 
-	if body.ValidateOnly {
-		// Dry run: validate the request only. Do not auto-create the topic,
-		// publish, or emit metrics. Real FCM returns a fabricated message name.
+	if msg.ValidateOnly && body.Message.fitsTargetCheck() {
+		if err := x.CheckMessageTarget(r.Context(), msg.Token, msg.Topic, msg.Condition); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
 		gcprest.WriteJSON(w, http.StatusOK, messageResponse{
-			Name: "projects/" + rt.project + "/messages/fake_message_id",
+			Name: "projects/" + rt.project + "/messages/" + notifdriver.GCPDryRunMessageID,
 		})
 		return
 	}
 
-	topic := body.Message.Topic
-	if topic == "" {
-		// Token- or condition-addressed message: no named topic. Use a
-		// synthetic per-project topic so Publish has a valid target.
-		topic = tokenTopic
-	}
-
-	h.ensureTopic(r, topic)
-
-	subject := ""
-	msg := ""
-
-	if body.Message.Notification != nil {
-		subject = body.Message.Notification.Title
-		msg = body.Message.Notification.Body
-	}
-
-	if msg == "" {
-		// FCM requires a payload; data-only messages carry no notification body.
-		// Fall back to a non-empty marker so the driver (which rejects empty
-		// messages) accepts data-only sends.
-		msg = messageBody(body.Message)
-	}
-
-	out, err := h.notif.Publish(r.Context(), notifdriver.PublishInput{
-		TopicID:    topic,
-		Subject:    subject,
-		Message:    msg,
-		Attributes: body.Message.Data,
-	})
+	out, err := x.SendMessage(r.Context(), msg)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -110,27 +81,34 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 	})
 }
 
-// ensureTopic creates the target topic if it does not already exist. Errors
-// other than AlreadyExists are ignored here; a real failure surfaces on the
-// subsequent Publish.
-func (h *Handler) ensureTopic(r *http.Request, name string) {
-	if _, err := h.notif.GetTopic(r.Context(), name); err == nil {
-		return
-	}
-
-	if _, err := h.notif.CreateTopic(r.Context(), notifdriver.TopicConfig{Name: name}); err != nil {
-		if !cerrors.IsAlreadyExists(err) {
-			return
-		}
-	}
+// fitsTargetCheck reports whether CheckMessageTarget can carry the whole
+// request. FIDs and payloads need SendMessage even for a dry run.
+func (m *fcmMessage) fitsTargetCheck() bool {
+	return m != nil && m.FID == "" && m.Data == nil && m.Android == nil && m.Notification == nil
 }
 
-// messageBody produces a non-empty message body for a data-only FCM message so
-// the driver's non-empty-message validation passes.
-func messageBody(m *fcmMessage) string {
-	if len(m.Data) > 0 {
-		return "data"
+func (body *sendMessageRequest) driverMessage() notifdriver.GCPMessage {
+	msg := body.Message
+	if msg == nil {
+		return notifdriver.GCPMessage{MessageMissing: true}
 	}
 
-	return "message"
+	in := notifdriver.GCPMessage{
+		FID:          msg.FID,
+		Token:        msg.Token,
+		Topic:        msg.Topic,
+		Condition:    msg.Condition,
+		Data:         msg.Data,
+		ValidateOnly: body.ValidateOnly || body.ValidateOnlyProto,
+	}
+
+	if n := msg.Notification; n != nil {
+		in.Title, in.Body = n.Title, n.Body
+	}
+
+	if msg.Android != nil {
+		in.AndroidData = msg.Android.Data
+	}
+
+	return in
 }

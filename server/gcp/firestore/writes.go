@@ -5,13 +5,20 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // errFromDriver converts a driver error to its Firestore wire form.
 func errFromDriver(err error) *apiError {
 	e := gcprest.Errors().Resolve(err)
 
-	return &apiError{code: e.HTTP, status: e.Status, msg: cerrors.Message(err)}
+	msg := cerrors.Message(err)
+	// The API answers a nested array as a body that does not parse.
+	if cerrors.ReasonOf(err) == dbdriver.FirestoreReasonNestedArray {
+		msg = "invalid JSON: " + msg
+	}
+
+	return &apiError{code: e.HTTP, status: e.Status, msg: msg}
 }
 
 // requestScope is the project and database an action URL addresses.

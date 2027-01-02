@@ -341,6 +341,47 @@ func TestGetListExistenceExportAndOperations(t *testing.T) {
 	}
 }
 
+func TestCalculateTemplateHash(t *testing.T) {
+	e := newEnv(t)
+	const hashPath = "/providers/Microsoft.Resources/calculateTemplateHash"
+
+	input := map[string]any{"contentVersion": "1.0.0.0", "resources": []any{}}
+	got, err := e.deps.CalculateTemplateHash(e.ctx, input, nil)
+	if err != nil {
+		t.Fatalf("CalculateTemplateHash: %v", err)
+	}
+
+	if got.MinifiedTemplate == nil || got.TemplateHash == nil || *got.MinifiedTemplate == "" || *got.TemplateHash == "" {
+		t.Fatalf("result = %+v, want minifiedTemplate and templateHash", got.TemplateHashResult)
+	}
+
+	var minified map[string]any
+	if err = json.Unmarshal([]byte(*got.MinifiedTemplate), &minified); err != nil {
+		t.Fatalf("minifiedTemplate is not JSON: %v", err)
+	}
+
+	if minified["contentVersion"] != "1.0.0.0" {
+		t.Errorf("minifiedTemplate = %s", *got.MinifiedTemplate)
+	}
+
+	// ARM resource-provider paths are case-insensitive.
+	status, body := e.raw(t, http.MethodPost, strings.ToLower(hashPath)+"?api-version=2022-09-01",
+		`{"resources":[],"contentVersion":"1.0.0.0"}`)
+	if status != http.StatusOK || !strings.Contains(body, `"minifiedTemplate"`) || !strings.Contains(body, `"templateHash"`) {
+		t.Fatalf("lower-case path answered %d %s", status, body)
+	}
+
+	status, body = e.raw(t, http.MethodPost, hashPath+"?api-version=2022-09-01", `{`)
+	if status != http.StatusBadRequest || !strings.Contains(body, `"InvalidRequestContent"`) || strings.Contains(body, "odata.error") {
+		t.Fatalf("invalid JSON answered %d %s", status, body)
+	}
+
+	status, body = e.raw(t, http.MethodGet, hashPath+"?api-version=2022-09-01", ``)
+	if status != http.StatusMethodNotAllowed || !strings.Contains(body, `"MethodNotAllowed"`) || strings.Contains(body, "odata.error") {
+		t.Fatalf("GET answered %d %s", status, body)
+	}
+}
+
 func TestRedeployUpdatesTheDeployment(t *testing.T) {
 	e := newEnv(t)
 
@@ -821,5 +862,52 @@ func TestReferenceToLaterResourceIsAnImplicitDependency(t *testing.T) {
 	got, err := vn.Get(e.ctx, testRG, "tagged", nil)
 	if err != nil || !strings.Contains(*got.Tags["blob"], "sa1000x") {
 		t.Errorf("vnet = %+v, %v, want its blob tag filled from the storage account", got.Tags, err)
+	}
+}
+
+const providersTemplate = `{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "resources": [],
+  "outputs": {
+    "computeApiVersion": {"type": "string", "value": "[providers('Microsoft.Compute','virtualMachineScaleSets').apiVersions[0]]"},
+    "computeNamespace": {"type": "string", "value": "[providers('Microsoft.Compute').namespace]"},
+    "computeTypeCount": {"type": "int", "value": "[length(providers('Microsoft.Compute').resourceTypes)]"}
+  }
+}`
+
+func TestDeployProvidersFunction(t *testing.T) {
+	e := newEnv(t)
+
+	res, err := e.deploy(t, "providers", incremental(providersTemplate, nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	apiVersion := outs["computeApiVersion"].(map[string]any)["value"].(string) //nolint:errcheck,forcetypeassert // test
+	if !strings.HasPrefix(apiVersion, "20") {
+		t.Errorf("computeApiVersion = %q, want a dated api-version", apiVersion)
+	}
+
+	if got := outs["computeNamespace"].(map[string]any)["value"]; got != "Microsoft.Compute" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("computeNamespace = %v", got)
+	}
+
+	if got, _ := outs["computeTypeCount"].(map[string]any)["value"].(float64); got < 1 { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("computeTypeCount = %v, want at least one type", got)
+	}
+
+	if _, err = e.deploy(t, "providers-bad", incremental(`{
+      "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+      "contentVersion": "1.0.0.0",
+      "resources": [],
+      "outputs": {"x": {"type": "string", "value": "[providers('Microsoft.Nope','things').apiVersions[0]]"}}
+    }`, nil)); err == nil {
+		t.Error("providers() for an unknown namespace should fail the deployment")
 	}
 }

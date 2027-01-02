@@ -18,10 +18,8 @@ const (
 )
 
 // createConnector handles POST .../connectors?connectorId=. The id is the query
-// param, falling back to the trailing segment of the body name. The seed hook
-// mints the output-only state (READY), connectedProjects, and the API-defaulted
-// numeric fields so a later GET is stable (the classic connector drift point).
-// The operation completes inline.
+// param, falling back to the trailing segment of the body name. The operation
+// completes inline.
 func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	fields, bodyName, ok := decodeBody(w, r)
 	if !ok {
@@ -32,13 +30,6 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 	if id == "" {
 		id = lastSegment(bodyName)
 	}
-
-	// The provider refuses a missing id before anything else.
-	if id != "" && !h.checkConnectorNetwork(w, r, rt, fields) {
-		return
-	}
-
-	seedConnector(fields)
 
 	res, op, err := h.db.CreateConnector(r.Context(), &vpcdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
@@ -97,8 +88,8 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 	})
 }
 
-// patchConnector handles PATCH .../connectors/{id}?updateMask=. Only the masked
-// top-level fields mutate. The operation completes inline.
+// patchConnector handles PATCH .../connectors/{id}?updateMask=. The driver
+// applies the mask. The operation completes inline.
 func (h *Handler) patchConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	fields, _, ok := decodeBody(w, r)
 	if !ok {
@@ -119,7 +110,7 @@ func (h *Handler) patchConnector(w http.ResponseWriter, r *http.Request, rt rout
 }
 
 // deleteConnector handles DELETE .../connectors/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteConnector(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -127,10 +118,15 @@ func (h *Handler) deleteConnector(w http.ResponseWriter, r *http.Request, rt rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(op.CreateTime, op.TargetName, op.Type),
+		Response: gcprest.EmptyAny(),
+	})
 }
 
-// parseMask splits a comma-separated updateMask query param into field paths.
+// parseMask splits a comma-separated updateMask query param into field paths,
+// each segment under its JSON name.
 func parseMask(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -141,9 +137,16 @@ func parseMask(raw string) []string {
 	out := make([]string, 0, len(parts))
 
 	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
+		if p = strings.TrimSpace(p); p == "" {
+			continue
 		}
+
+		segments := strings.Split(p, ".")
+		for i := range segments {
+			segments[i] = jsonName(segments[i])
+		}
+
+		out = append(out, strings.Join(segments, "."))
 	}
 
 	return out
@@ -170,29 +173,4 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
-}
-
-// checkConnectorNetwork runs the compute-network cross-check for a connector
-// that names a network. A connector built on a subnet takes both from the
-// subnet and is not checked here.
-func (h *Handler) checkConnectorNetwork(w http.ResponseWriter, r *http.Request, rt route, fields map[string]json.RawMessage) bool {
-	if h.checkNetwork == nil {
-		return true
-	}
-
-	var network, cidr string
-
-	_ = json.Unmarshal(fields["network"], &network)
-	_ = json.Unmarshal(fields["ipCidrRange"], &cidr)
-
-	if network == "" {
-		return true
-	}
-
-	if err := h.checkNetwork(r.Context(), rt.project, network, cidr); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
 }

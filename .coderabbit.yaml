@@ -1,0 +1,243 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit gives every pull request a first review. It only comments:
+# a maintainer reviews, approves and merges.
+language: en-US
+tone_instructions: Use short, plain sentences. Say what breaks, for whom, and where. Be friendly; many authors are new here. No praise and no jokes.
+
+reviews:
+  profile: chill
+  auto_approvals:
+    enabled: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0 # until the label below, each push gets a review
+    labels: ["!human-review"] # a maintainer has it now (.github/scripts/handover.sh)
+    base_branches: [master] # release pull requests, besides development
+
+  # Leave the text of the author alone.
+  high_level_summary: false
+  high_level_summary_in_walkthrough: true
+  suggested_labels: false
+  suggested_reviewers: false
+  sequence_diagrams: false
+  related_prs: true # finds two people working on the same thing
+  assess_linked_issues: true
+  in_progress_fortune: false
+  poem: false
+
+  # Nothing here may push commits. The author fixes the code.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+
+  pre_merge_checks:
+    docstrings:
+      mode: "off"
+    title:
+      mode: "off"
+    description:
+      mode: "off"
+    issue_assessment:
+      mode: warning
+
+  # Generated files. The generators and their checks in CI look after them.
+  path_filters:
+    - "!docs/coverage/{aws,azure,gcp,oci}/**"
+    - "!docs/coverage/*.json"
+    - "!docs/compat/**"
+    - "!**/{intercept,clone,enums}_gen.go"
+    - "!**/go.sum"
+
+  path_instructions:
+    - path: "**"
+      instructions: |
+        CloudEmu must behave like the real cloud. docs/architecture.md has the rules.
+        Compare the behavior with the official API reference: defaults, limits, error code,
+        HTTP status and the fields a read returns. Link the page when you say it differs.
+        If you aren't sure, ask instead of claiming a bug.
+        Check that the change fixes the whole linked issue, and that callers of the changed
+        code still work.
+        Layer check: go through each rule the change adds or moves and ask if a Go program
+        that calls the provider directly would get the same answer. If not, the rule is in
+        the wrong layer. Name the line and the layer it belongs to. Each layer has one job:
+        listener (ports, TLS, state files), router (finds the service), gates (login, scope,
+        permission, locks, activity log), handler and codec (translate), driver (the list of
+        operations), interceptors (record, delay or fail a call), provider (rules and data),
+        storage (keeps what it is given).
+        Don't ask for a move of old code that the change doesn't touch.
+        Look for siblings with the same bug, such as update beside create, or a second list.
+        When a pull request adds behavior to one of AWS, Azure and GCP, ask about the other
+        two, unless the feature doesn't exist there.
+        Say what breaks for somebody who updates: saved state, a changed error code, status
+        or default, a request that is refused now, a removed Go function or option. Ask the
+        author to name it in the description.
+        What isn't real must be said in the docs. An invented answer that looks real is a bug.
+        File names and paths must work on Windows too: no ":" in a name, and filepath.Join
+        for paths on disk.
+        CI already checks formatting and lint. Don't repeat it.
+    - path: "{cmd/cloudemu,server/serverkit,server/serveflags,server/admin}/**/*.go"
+      instructions: |
+        The listener opens ports, sets up TLS, loads and saves the state, and answers the
+        /_cloudemu pages. It knows nothing about a single service.
+    - path: "server/*.go"
+      instructions: |
+        The router picks one handler by path, host or header, and the gates run in one order
+        for all services. Neither has a rule of a single service. A request that nobody wants
+        gets a "not implemented" error, never a service that only looks similar.
+    - path: "server/*/gates*.go"
+      instructions: |
+        Gates check who calls, which region, project or subscription is meant, permission,
+        locks, and write the activity log. No handler has its own copy of such a check.
+    - path: "server/wire/**/*.go"
+      instructions: |
+        A codec knows the format of a protocol that many services share. It has no rule of a
+        single service. A handler must use it instead of writing its own encoding or errors.
+    - path: "server/{aws,azure,gcp,oci,openshift,kubernetes}/**/*.go"
+      instructions: |
+        A handler only translates HTTP into one driver call and the result into an answer.
+        Report validation of a value, defaults, not-found checks, state, and a second driver
+        call that can leave half of the work done. They belong in the provider.
+        Also report a default that is filled in on the way out, and code that reads a
+        resource, decides, and then writes.
+        A handler reaches a service through its driver, never through the provider.
+        An unsupported request gets a "not implemented" error in the format of its cloud. It
+        is never ignored and never ends up in another operation.
+        Secrets that the real cloud hides on a read must not be in the answer.
+        The answer must also work for the JavaScript and Python SDKs, the CLI and Terraform:
+        exact field names and types, empty lists, time formats, and URLs that point to the
+        address the client called, not to the real cloud.
+        A new operation has its permission name for --enforce-auth.
+    - path: "providers/**/*.go"
+      instructions: |
+        Rules, defaults and state belong here. A provider knows no HTTP and returns errors
+        from the errors package.
+        - The operation itself applies the rule. A Validate method that only the handler calls
+          doesn't help Go code.
+        - A setting gets its own field, not a hidden tag that shows up in lists.
+        - IDs, ARNs, defaults and computed values are made here.
+        - A new service is connected everywhere: provider struct, New, routes, snapshot,
+          metrics, and the delete of its resource group, project or compartment.
+        - A new field must be in the snapshot, and old snapshots must still load.
+        - Return copies, made under the lock. Don't call another service while holding a lock.
+        - Check and write in one step, so two calls at the same time can't both succeed.
+        - A refused change leaves the stored resource as it was.
+        - An update without a field keeps the old value, if the real cloud does so. Sending
+          the same request twice must work, because Terraform does that.
+        - Deleting a parent removes or refuses children like the real cloud does.
+        - Two accounts, projects, subscriptions or regions with the same names never read,
+          change or delete each other's resources. Check get, list, update and delete.
+        - An action in the wrong state is refused with the error of the real cloud, such as
+          using a disabled key or stopping what has ended.
+        - When two things are wrong, the error that the real cloud reports first comes first.
+        - A list has a fixed order. The order of a Go map is random, so a page can miss items.
+          A page token still works when something is deleted between two pages.
+        - IDs, times and computed values are the same on every read, or Terraform always sees
+          a change. A block the user left out stays empty if the real cloud leaves it empty.
+        - A long operation ends, and the resource gets ready, so no client waits forever.
+        - After a soft delete: can it be restored or purged, and when is the name free again?
+        - Time comes from config.Clock. Background work starts with internal/lifecycle.
+        - Some services can have a real engine behind them (a real Postgres or Redis, or the
+          function's own code). They import dbengine, cacheengine, funcengine, computeengine,
+          containerengine or storageengine. For these, also check:
+          - Each field an update takes reaches the engine if the running server or function
+            must know it: password, token, environment, code, version.
+          - No engine call while a lock is held. When the engine fails during a create, the
+            record is removed. When it fails during an update, the resource stays as it was.
+          - A delete, also one through a parent, stops what runs.
+          - ReconcileEngines starts it again after a restore, with the saved settings.
+          - Without an engine the answer is the same as before.
+    - path: "services/**/driver/**/*.go"
+      instructions: |
+        Drivers only grow. Report every changed or removed method, and every changed meaning
+        of a field. A driver does no work. A method that only some clouds can serve goes into
+        an optional interface. A rule of one cloud doesn't belong in a shared driver.
+        After a new method, docs/coverage must be generated again.
+    - path: "{config/engine.go,server/serverkit/engine*.go,services/**/*engine/**/*.go,contrib/{realengine,dockerengine,server}/**/*.go}"
+      instructions: |
+        Real engines run something real behind a service and are off by default. The provider
+        calls a helper in services, and the helper calls the engine. Nothing outside contrib
+        imports contrib, and the main go.mod gets no engine library.
+        - Interfaces only grow. An extra ability is a small optional interface.
+        - Close leaves no container, process, port or temporary file behind, also after a failed
+          start. Files in a storage folder that the user chose stay.
+        - ResetEngine, if the engine has one, removes all data and keeps the engine running.
+        - Two instances can't read each other's data, also with the same user name.
+        - Names and passwords reach SQL or a command only checked against allowed characters
+          or as a parameter, never in a shell string. No password in a log or an error.
+        - Each wait has a time limit. The engine listens on 127.0.0.1 unless told otherwise.
+        - Without Docker the server warns and answers from memory. A test fails, it doesn't skip.
+        - A new engine name or version is known to the helper. Otherwise the resource looks
+          ready, and nothing answers at its address.
+        - A new or changed engine has a test that creates the resource with the cloud's SDK,
+          uses it with a real client, changes it and deletes it.
+    - path: "features/**/*.go"
+      instructions: |
+        An interceptor works the same for all services. It may record, delay or refuse a
+        call, but it has no rule of a single service. It runs once for each call from outside.
+    - path: "{internal/memstore,persist}/**/*.go"
+      instructions: |
+        Storage keeps what it is given and has no rules. It must be safe for many calls at
+        once, and a state saved by an older version must still load.
+    - path: "**/*_test.go"
+      instructions: |
+        A fix needs a test that fails without it: one for the provider, and one with the real
+        SDK when the answer of the server changes. Report tests that can't fail, that check
+        only the status, that sleep, or that talk to anything but the local machine. Time
+        comes from config.FakeClock.
+    - path: "internal/archguard/**"
+      instructions: |
+        These tests protect the architecture. Report every change that makes one check less:
+        a longer list of exceptions, a skipped test, a wider pattern.
+    - path: ".github/**"
+      instructions: |
+        Report wider permissions, an action from a new publisher, text of a contributor inside
+        a command, and pull_request_target together with code from the pull request. A check
+        must not be removed or made optional. Job names must stay, because the branch rules
+        use them.
+    - path: "**/*.md"
+      instructions: |
+        Short, plain sentences. Report statements that the code contradicts, and wrong
+        commands, links or paths. Don't comment on style.
+
+  tools:
+    golangci-lint:
+      enabled: false # CI runs it with our settings
+    languagetool:
+      enabled: false
+    markdownlint:
+      enabled: false
+
+chat:
+  art: false
+  auto_reply: true
+
+issue_enrichment:
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: false
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - AGENTS.md
+      - CONTRIBUTING.md
+      - docs/architecture.md
+      - docs/contributing/testing.md
+  learnings:
+    scope: local
+  issues:
+    scope: local
+  pull_requests:
+    scope: local

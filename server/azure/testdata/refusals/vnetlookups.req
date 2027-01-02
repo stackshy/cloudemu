@@ -1,0 +1,202 @@
+# get a missing application security group
+GET rg:Microsoft.Network/applicationSecurityGroups/ghost?api-version=2023-09-01
+
+# change the tags of a missing application security group
+PATCH rg:Microsoft.Network/applicationSecurityGroups/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# change nothing of a missing application security group
+PATCH rg:Microsoft.Network/applicationSecurityGroups/ghost?api-version=2023-09-01
+{}
+
+# setup create the application security group
+PUT rg:Microsoft.Network/applicationSecurityGroups/have?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Standard"},"properties":{"prefixLength":28,"publicIPAddressVersion":"IPv4","gatewayType":"Vpn","gatewayIpAddress":"1.2.3.4","connectionType":"IPsec"}}
+
+# change the tags of the application security group
+PATCH rg:Microsoft.Network/applicationSecurityGroups/have?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# get a missing network gateway
+GET rg:Microsoft.Network/virtualNetworkGateways/ghost?api-version=2023-09-01
+
+# change the tags of a missing network gateway
+PATCH rg:Microsoft.Network/virtualNetworkGateways/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# change nothing of a missing network gateway
+PATCH rg:Microsoft.Network/virtualNetworkGateways/ghost?api-version=2023-09-01
+{}
+
+# setup create the network gateway
+PUT rg:Microsoft.Network/virtualNetworkGateways/have?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Standard"},"properties":{"prefixLength":28,"publicIPAddressVersion":"IPv4","gatewayType":"Vpn","gatewayIpAddress":"1.2.3.4","connectionType":"IPsec"}}
+
+# change the tags of the network gateway
+PATCH rg:Microsoft.Network/virtualNetworkGateways/have?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# get a missing local gateway
+GET rg:Microsoft.Network/localNetworkGateways/ghost?api-version=2023-09-01
+
+# change the tags of a missing local gateway
+PATCH rg:Microsoft.Network/localNetworkGateways/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# change nothing of a missing local gateway
+PATCH rg:Microsoft.Network/localNetworkGateways/ghost?api-version=2023-09-01
+{}
+
+# setup create the local gateway
+PUT rg:Microsoft.Network/localNetworkGateways/have?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Standard"},"properties":{"prefixLength":28,"publicIPAddressVersion":"IPv4","gatewayType":"Vpn","gatewayIpAddress":"1.2.3.4","connectionType":"IPsec"}}
+
+# change the tags of the local gateway
+PATCH rg:Microsoft.Network/localNetworkGateways/have?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# get a missing connection
+GET rg:Microsoft.Network/connections/ghost?api-version=2023-09-01
+
+# change the tags of a missing connection
+PATCH rg:Microsoft.Network/connections/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# change nothing of a missing connection
+PATCH rg:Microsoft.Network/connections/ghost?api-version=2023-09-01
+{}
+
+# setup create the connection
+PUT rg:Microsoft.Network/connections/have?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Standard"},"properties":{"prefixLength":28,"publicIPAddressVersion":"IPv4","gatewayType":"Vpn","gatewayIpAddress":"1.2.3.4","connectionType":"IPsec"}}
+
+# change the tags of the connection
+PATCH rg:Microsoft.Network/connections/have?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# get a missing address prefix
+GET rg:Microsoft.Network/publicIPPrefixes/ghost?api-version=2023-09-01
+
+# change the tags of a missing address prefix
+PATCH rg:Microsoft.Network/publicIPPrefixes/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# change nothing of a missing address prefix
+PATCH rg:Microsoft.Network/publicIPPrefixes/ghost?api-version=2023-09-01
+{}
+
+# setup create the address prefix
+PUT rg:Microsoft.Network/publicIPPrefixes/have?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Standard"},"properties":{"prefixLength":28,"publicIPAddressVersion":"IPv4","gatewayType":"Vpn","gatewayIpAddress":"1.2.3.4","connectionType":"IPsec"}}
+
+# change the tags of the address prefix
+PATCH rg:Microsoft.Network/publicIPPrefixes/have?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# get a missing network watcher
+GET rg:Microsoft.Network/networkWatchers/ghost?api-version=2023-09-01
+
+# change the tags of a missing network watcher
+PATCH rg:Microsoft.Network/networkWatchers/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# change nothing of a missing network watcher
+PATCH rg:Microsoft.Network/networkWatchers/ghost?api-version=2023-09-01
+{}
+
+# setup create the network watcher
+PUT rg:Microsoft.Network/networkWatchers/have?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Standard"},"properties":{"prefixLength":28,"publicIPAddressVersion":"IPv4","gatewayType":"Vpn","gatewayIpAddress":"1.2.3.4","connectionType":"IPsec"}}
+
+# change the tags of the network watcher
+PATCH rg:Microsoft.Network/networkWatchers/have?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# get a missing private endpoint
+GET rg:Microsoft.Network/privateEndpoints/ghost?api-version=2023-09-01
+
+# get a missing private link service
+GET rg:Microsoft.Network/privateLinkServices/ghost?api-version=2023-09-01
+
+# setup create a route table
+PUT rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+{"location":"westus","properties":{"routes":[{"name":"r1","properties":{"addressPrefix":"10.1.0.0/16","nextHopType":"VirtualNetworkGateway"}}]}}
+
+# get the route
+GET rg:Microsoft.Network/routeTables/rt/routes/r1?api-version=2023-09-01
+
+# get the route in another case
+GET rg:Microsoft.Network/routeTables/rt/routes/R1?api-version=2023-09-01
+
+# get a missing route
+GET rg:Microsoft.Network/routeTables/rt/routes/ghost?api-version=2023-09-01
+
+# get a route of a missing table
+GET rg:Microsoft.Network/routeTables/ghost/routes/r1?api-version=2023-09-01
+
+# setup create a security group
+PUT rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+{"location":"westus","properties":{"securityRules":[{"name":"ssh","properties":{"protocol":"Tcp","sourcePortRange":"*","destinationPortRange":"22","sourceAddressPrefix":"*","destinationAddressPrefix":"*","access":"Allow","priority":100,"direction":"Inbound"}}]}}
+
+# get the rule
+GET rg:Microsoft.Network/networkSecurityGroups/nsg/securityRules/ssh?api-version=2023-09-01
+
+# get the rule in another case
+GET rg:Microsoft.Network/networkSecurityGroups/nsg/securityRules/SSH?api-version=2023-09-01
+
+# get a missing rule
+GET rg:Microsoft.Network/networkSecurityGroups/nsg/securityRules/ghost?api-version=2023-09-01
+
+# get a rule of a missing group
+GET rg:Microsoft.Network/networkSecurityGroups/ghost/securityRules/ssh?api-version=2023-09-01
+
+# get a default rule in another case
+GET rg:Microsoft.Network/networkSecurityGroups/nsg/defaultSecurityRules/denyallinbound?api-version=2023-09-01
+
+# get a missing default rule
+GET rg:Microsoft.Network/networkSecurityGroups/nsg/defaultSecurityRules/ghost?api-version=2023-09-01
+
+# get a default rule of a missing group
+GET rg:Microsoft.Network/networkSecurityGroups/ghost/defaultSecurityRules/DenyAllInBound?api-version=2023-09-01
+
+# setup create a network
+PUT rg:Microsoft.Network/virtualNetworks/v?api-version=2023-09-01
+{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]},"subnets":[{"name":"s","properties":{"addressPrefix":"10.0.0.0/24"}},{"name":"small","properties":{"addressPrefix":"10.0.1.0/29"}}]}}
+
+# setup create an interface
+PUT rg:Microsoft.Network/networkInterfaces/n1?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"},"privateIPAddress":"10.0.0.5","privateIPAllocationMethod":"Static"}}]}}
+
+# setup create an interface in the small subnet
+PUT rg:Microsoft.Network/networkInterfaces/n2?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/small"},"privateIPAddress":"10.0.1.4","privateIPAllocationMethod":"Static"}}]}}
+
+# get the ip configuration in another case
+GET rg:Microsoft.Network/networkInterfaces/n1/ipConfigurations/ONE?api-version=2023-09-01
+
+# get a missing ip configuration
+GET rg:Microsoft.Network/networkInterfaces/n1/ipConfigurations/ghost?api-version=2023-09-01
+
+# check an address of a missing network
+GET rg:Microsoft.Network/virtualNetworks/ghost/CheckIPAddressAvailability?ipAddress=10.0.0.5&api-version=2023-09-01
+
+# check a malformed address of a missing network
+GET rg:Microsoft.Network/virtualNetworks/ghost/CheckIPAddressAvailability?ipAddress=x&api-version=2023-09-01
+
+# check a malformed address
+GET rg:Microsoft.Network/virtualNetworks/v/CheckIPAddressAvailability?ipAddress=x&api-version=2023-09-01
+
+# check no address
+GET rg:Microsoft.Network/virtualNetworks/v/CheckIPAddressAvailability?ipAddress=&api-version=2023-09-01
+
+# check a used address
+GET rg:Microsoft.Network/virtualNetworks/v/CheckIPAddressAvailability?ipAddress=10.0.0.5&api-version=2023-09-01
+
+# check a used address of a small subnet
+GET rg:Microsoft.Network/virtualNetworks/v/CheckIPAddressAvailability?ipAddress=10.0.1.4&api-version=2023-09-01
+
+# check a free address
+GET rg:Microsoft.Network/virtualNetworks/v/CheckIPAddressAvailability?ipAddress=10.0.0.9&api-version=2023-09-01
+
+# check an address outside every subnet
+GET rg:Microsoft.Network/virtualNetworks/v/CheckIPAddressAvailability?ipAddress=10.9.0.9&api-version=2023-09-01

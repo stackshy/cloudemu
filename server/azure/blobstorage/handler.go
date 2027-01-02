@@ -479,9 +479,19 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 	}
 
 	q := r.URL.Query()
+	prefix := q.Get("prefix")
 	maxResults := parseMaxResults(q)
 
-	page, err := pagination.KeyedPage(buckets,
+	// Filter before paging, so maxresults and NextMarker count only matches.
+	matching := make([]storagedriver.BucketInfo, 0, len(buckets))
+
+	for i := range buckets {
+		if strings.HasPrefix(buckets[i].Name, prefix) {
+			matching = append(matching, buckets[i])
+		}
+	}
+
+	page, err := pagination.KeyedPage(matching,
 		func(b storagedriver.BucketInfo) []string { return []string{b.Name} }, pagination.Ascending, q.Get("marker"), maxResults)
 	if err != nil {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput, "invalid marker"))
@@ -489,6 +499,7 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 	}
 
 	out := listContainersResult{
+		Prefix:     prefix,
 		Marker:     q.Get("marker"),
 		MaxResults: maxResults,
 		NextMarker: page.NextPageToken,

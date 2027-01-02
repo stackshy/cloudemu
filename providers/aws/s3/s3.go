@@ -6,6 +6,7 @@ import (
 	"crypto/md5" //nolint:gosec // S3 object ETags are defined as MD5 digests, not a security primitive
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -35,16 +36,24 @@ const (
 	s3DefaultContentType = "binary/octet-stream"
 
 	reasonMalformedXML = "MalformedXML"
+
+	// reasonMalformedPolicy is the S3 error of a bucket policy S3 cannot read.
+	reasonMalformedPolicy = "MalformedPolicy"
+	// rawConfigPolicy is the RawBucketConfig sub-resource of a bucket policy,
+	// the one configuration document S3 requires to be JSON.
+	rawConfigPolicy = "policy"
 )
 
 var (
-	_ driver.Bucket            = (*Mock)(nil)
-	_ driver.VersionedBucket   = (*Mock)(nil)
-	_ driver.RawBucketConfig   = (*Mock)(nil)
-	_ driver.ObjectCopier      = (*Mock)(nil)
-	_ driver.RegionalBucket    = (*Mock)(nil)
-	_ driver.SystemPropsBucket = (*Mock)(nil)
-	_ driver.ObjectLockBucket  = (*Mock)(nil)
+	_ driver.Bucket              = (*Mock)(nil)
+	_ driver.VersionedBucket     = (*Mock)(nil)
+	_ driver.RawBucketConfig     = (*Mock)(nil)
+	_ driver.ObjectCopier        = (*Mock)(nil)
+	_ driver.RegionalBucket      = (*Mock)(nil)
+	_ driver.SystemPropsBucket   = (*Mock)(nil)
+	_ driver.ObjectLockBucket    = (*Mock)(nil)
+	_ driver.MultipartTagger     = (*Mock)(nil)
+	_ driver.BucketNotifications = (*Mock)(nil)
 )
 
 // objectLock is the S3 Object Lock state carried by a single object version: a
@@ -1051,6 +1060,10 @@ func copyDstSystemProps(req *driver.CopyObjectRequest, src *copySrcSnapshot) dri
 // MD5 of the copied bytes rather than inherited from the source, matching
 // real S3 even when the source was uploaded via multipart (a "...-N" ETag).
 func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (*driver.CopyObjectResult, error) {
+	if err := m.CheckCopy(req); err != nil {
+		return nil, err
+	}
+
 	if req.ReplaceTags {
 		if err := validateObjectTags(req.Tags); err != nil {
 			return nil, err
@@ -1408,6 +1421,10 @@ func uploadFor(bkt *bucketMeta, key, uploadID string) (*multipartUpload, error) 
 }
 
 func (m *Mock) UploadPart(_ context.Context, bucket, key, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
+	if err := m.CheckPartNumber(partNumber); err != nil {
+		return nil, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1520,6 +1537,10 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 // the stored part. It works on one read of the parts, so a concurrent
 // UploadPart cannot change them between the check and the assembly.
 func checkedParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+	if err := checkPartsListed(parts); err != nil {
+		return nil, err
+	}
+
 	for i := 1; i < len(parts); i++ {
 		if parts[i].PartNumber <= parts[i-1].PartNumber {
 			return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPartOrder", "The list of parts was not in ascending order. "+
@@ -1821,6 +1842,18 @@ func (m *Mock) removeVersionLocked(
 	}
 
 	if idx < 0 {
+		// A key with no history is listed as its "null" version (see
+		// keyVersions), so deleting that version removes the object.
+		if versionID == nullVersionID && len(chain) == 0 && bkt.objects.Has(key) {
+			if err := m.checkTopLevelDeleteLocked(bkt, key, bypassGovernance); err != nil {
+				return false, err
+			}
+
+			bkt.objects.Delete(key)
+
+			return false, nil
+		}
+
 		return false, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	}
 
@@ -2216,6 +2249,12 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	if name == rawConfigPolicy {
+		if err := checkBucketPolicy(body); err != nil {
+			return err
+		}
+	}
+
 	stored := make([]byte, len(body))
 	copy(stored, body)
 
@@ -2228,6 +2267,22 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 
 		return nil
 	})
+}
+
+// checkBucketPolicy refuses a bucket policy S3 cannot read: the document must
+// be a JSON object carrying a Statement. A full policy grammar is not checked;
+// S3 itself answers MalformedPolicy when it cannot read the policy.
+func checkBucketPolicy(body []byte) error {
+	var doc struct {
+		Statement json.RawMessage `json:"Statement"`
+	}
+
+	if json.Unmarshal(body, &doc) != nil || len(doc.Statement) == 0 || string(doc.Statement) == "null" {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonMalformedPolicy,
+			"The bucket policy is not a valid JSON document with a Statement")
+	}
+
+	return nil
 }
 
 // GetBucketConfig returns a stored configuration document, or

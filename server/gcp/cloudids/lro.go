@@ -3,16 +3,21 @@ package cloudids
 import (
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+const opMetaTypeURL = "type.googleapis.com/google.cloud.ids.v1.OperationMetadata"
+
 // RenderOperationResult implements gcprest.ResultRenderer for a poll of a
-// Cloud IDS operation: the resource as the call left it, and nothing after a
-// delete. The metadata is not emulated.
+// Cloud IDS operation: the resource as the call left it,
+// google.protobuf.Empty after a delete, and the OperationMetadata.
 func (*Handler) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
+	metadata = gcprest.OperationMetadata(opMetaTypeURL, op.Created, op.Target, op.Type)
+
 	if op.Result == nil {
-		return nil, nil, nil
+		return gcprest.EmptyAny(), metadata, nil
 	}
 
 	var res idsdriver.Resource
@@ -27,5 +32,5 @@ func (*Handler) RenderOperationResult(op *opdriver.Operation) (response, metadat
 		return nil, nil, err
 	}
 
-	return responseAny(raw), nil, nil
+	return responseAny(raw), metadata, nil
 }

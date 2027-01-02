@@ -27,15 +27,18 @@ func standaloneServer(t *testing.T) *httptest.Server {
 
 	ops := operations.New(config.RealClock{}, operations.Limits{})
 	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p")), ops))
+	opsH := NewOperations(ops)
 	poller := lro.New(ops, map[string]gcprest.ResultRenderer{mkdriver.OperationService: h})
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if servetest.Claims(poller, r) {
+		switch {
+		case servetest.Claims(poller, r):
 			poller.ServeHTTP(w, r)
-			return
+		case servetest.Claims(opsH, r):
+			opsH.ServeHTTP(w, r)
+		default:
+			h.ServeHTTP(w, r)
 		}
-
-		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(ts.Close)
 
@@ -101,7 +104,7 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 		t.Fatalf("operation metadata: %v", op["metadata"])
 	}
 
-	full := wireCluster + `,"kafkaVersion":"4.3.x","rebalanceConfig":{"mode":"NO_REBALANCE"},` +
+	full := wireCluster + `,"kafkaVersion":"3.7.x","rebalanceConfig":{"mode":"NO_REBALANCE"},` +
 		`"tlsConfig":{"sslPrincipalMappingRules":"DEFAULT","trustConfig":{"casConfigs":[{"caPool":"projects/x/locations/y/caPools/z"}]}},` +
 		`"updateOptions":{"allowBrokerDownscaleOnClusterUpscale":true},"brokerCapacityConfig":{"diskSizeGib":"150"}}`
 
@@ -110,7 +113,7 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 	}
 
 	code, got := call(t, ts, http.MethodGet, loc+"/clusters/n2", "")
-	if code != http.StatusOK || got["kafkaVersion"] != "4.3.x" ||
+	if code != http.StatusOK || got["kafkaVersion"] != "3.7.x" ||
 		dig(got, "tlsConfig", "sslPrincipalMappingRules") != "DEFAULT" ||
 		dig(got, "updateOptions", "allowBrokerDownscaleOnClusterUpscale") != true ||
 		dig(got, "brokerCapacityConfig", "diskSizeGib") != "150" || dig(got, "rebalanceConfig", "mode") != "NO_REBALANCE" {
@@ -180,8 +183,18 @@ func TestOperationPoll(t *testing.T) {
 		t.Fatalf("delete: %d %v", code, del)
 	}
 
-	if code, _ := call(t, ts, http.MethodGet, loc+"/operations", ""); code != http.StatusNotFound {
-		t.Fatalf("operations collection: %d, want 404", code)
+	code, list := call(t, ts, http.MethodGet, loc+"/operations", "")
+	if ops, _ := list["operations"].([]any); code != http.StatusOK || len(ops) != 2 {
+		t.Fatalf("operations list: %d %v, want the create and the delete", code, list)
+	}
+
+	code, list = call(t, ts, http.MethodGet, "/v1/projects/p/locations/europe-west1/operations", "")
+	if ops, ok := list["operations"].([]any); code != http.StatusOK || !ok || len(ops) != 0 {
+		t.Fatalf("operations list elsewhere: %d %v, want an empty list", code, list)
+	}
+
+	if code, _ := call(t, ts, http.MethodPost, loc+"/operations", "{}"); code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST operations: %d, want 405", code)
 	}
 }
 

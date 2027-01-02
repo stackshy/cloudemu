@@ -3,6 +3,7 @@ package oci_test
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -147,6 +148,8 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 	vcn := n.vcn(t, "10.0.0.0/16")
 
 	subnet := n.subnet(t, vcn.Id, "10.0.1.0/24")
+	domain := common.String("sdksub.sdkvcn.oraclevcn.com")
+	assert.Equal(t, domain, subnet.SubnetDomainName)
 	assert.Equal(t, *vcn.Id, *subnet.VcnId)
 	assert.Equal(t, "10.0.1.0/24", *subnet.CidrBlock)
 	assert.Equal(t, "10.0.1.1", *subnet.VirtualRouterIp)
@@ -166,12 +169,14 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 	got, err := n.GetSubnet(ctx, core.GetSubnetRequest{SubnetId: subnet.Id, RequestMetadata: sdkMeta})
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", *got.DisplayName)
+	assert.Equal(t, domain, got.SubnetDomainName)
 
 	listed, err := n.ListSubnets(ctx, core.ListSubnetsRequest{
 		CompartmentId: n.compartment, VcnId: vcn.Id, RequestMetadata: sdkMeta,
 	})
 	require.NoError(t, err)
 	require.Len(t, listed.Items, 1)
+	assert.Equal(t, domain, listed.Items[0].SubnetDomainName)
 
 	_, err = n.DeleteVcn(ctx, core.DeleteVcnRequest{VcnId: vcn.Id, RequestMetadata: sdkMeta})
 	svcErr, ok := common.IsServiceError(err)
@@ -183,6 +188,41 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 
 	_, err = n.GetSubnet(ctx, core.GetSubnetRequest{SubnetId: subnet.Id, RequestMetadata: sdkMeta})
 	assertSDKNotFound(t, err)
+}
+
+// TestVCNSDKOneInternetGateway: a VCN takes only one internet gateway, and a
+// refused create leaves no gateway behind.
+func TestVCNSDKOneInternetGateway(t *testing.T) {
+	n := newSDKNet(t)
+	ctx := context.Background()
+	single, other := n.vcn(t, "10.0.0.0/16"), n.vcn(t, "10.1.0.0/16")
+
+	create := func(vcn core.Vcn) error {
+		_, err := n.CreateInternetGateway(ctx, core.CreateInternetGatewayRequest{
+			CreateInternetGatewayDetails: core.CreateInternetGatewayDetails{
+				CompartmentId: n.compartment, VcnId: vcn.Id, IsEnabled: common.Bool(true),
+			},
+			RequestMetadata: sdkMeta,
+		})
+
+		return err
+	}
+
+	require.NoError(t, create(single))
+
+	err := create(single)
+	svcErr, ok := common.IsServiceError(err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, 409, svcErr.GetHTTPStatusCode())
+	assert.Equal(t, "IncorrectState", svcErr.GetCode())
+
+	require.NoError(t, create(other))
+
+	listed, err := n.ListInternetGateways(ctx, core.ListInternetGatewaysRequest{
+		CompartmentId: n.compartment, RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	assert.Len(t, listed.Items, 2)
 }
 
 func TestVCNSDKRoutingRoundTrip(t *testing.T) {
@@ -267,6 +307,55 @@ func TestVCNSDKRoutingRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = n.DeleteVcn(ctx, core.DeleteVcnRequest{VcnId: vcn.Id, RequestMetadata: sdkMeta})
+	require.NoError(t, err)
+}
+
+// TestVCNSDKRoutedInternetGateway: the SDK gets 409 IncorrectState for a delete
+// of a gateway that a route rule targets, and the gateway is as before.
+func TestVCNSDKRoutedInternetGateway(t *testing.T) {
+	n := newSDKNet(t)
+	ctx := context.Background()
+	vcn := n.vcn(t, "10.0.0.0/16")
+
+	igw, err := n.CreateInternetGateway(ctx, core.CreateInternetGatewayRequest{
+		CreateInternetGatewayDetails: core.CreateInternetGatewayDetails{
+			CompartmentId: n.compartment, VcnId: vcn.Id, IsEnabled: common.Bool(true),
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+
+	table, err := n.CreateRouteTable(ctx, core.CreateRouteTableRequest{
+		CreateRouteTableDetails: core.CreateRouteTableDetails{
+			CompartmentId: n.compartment, VcnId: vcn.Id,
+			RouteRules: []core.RouteRule{{
+				Destination: common.String("0.0.0.0/0"), DestinationType: core.RouteRuleDestinationTypeCidrBlock, NetworkEntityId: igw.Id,
+			}},
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+
+	remove := core.DeleteInternetGatewayRequest{IgId: igw.Id, RequestMetadata: sdkMeta}
+
+	_, err = n.DeleteInternetGateway(ctx, remove)
+	svcErr, ok := common.IsServiceError(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, http.StatusConflict, svcErr.GetHTTPStatusCode())
+	assert.Equal(t, "IncorrectState", svcErr.GetCode())
+
+	got, err := n.GetInternetGateway(ctx, core.GetInternetGatewayRequest{IgId: igw.Id, RequestMetadata: sdkMeta})
+	require.NoError(t, err)
+	assert.Equal(t, igw.InternetGateway, got.InternetGateway)
+
+	_, err = n.UpdateRouteTable(ctx, core.UpdateRouteTableRequest{
+		RtId:                    table.Id,
+		UpdateRouteTableDetails: core.UpdateRouteTableDetails{RouteRules: []core.RouteRule{}},
+		RequestMetadata:         sdkMeta,
+	})
+	require.NoError(t, err)
+
+	_, err = n.DeleteInternetGateway(ctx, remove)
 	require.NoError(t, err)
 }
 

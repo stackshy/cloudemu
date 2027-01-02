@@ -231,6 +231,8 @@ func (s *Meta) ContainerUpdatedAt(table string) time.Time {
 
 // SetContainerSettings stores a SQL container's settings, as its create and
 // its replace do.
+//
+//nolint:gocritic // CosmosContainerSettings stays a value type in CosmosMeta.
 func (s *Meta) SetContainerSettings(table string, c driver.CosmosContainerSettings) {
 	s.mu.Lock()
 	s.containers[table] = c
@@ -395,12 +397,15 @@ const maxResourceIDLen = 255
 
 // invalidResourceIDChars are the characters Cosmos DB forbids in resource ids.
 // A "/" would also break the {account}/{db}/{coll} keys.
-const invalidResourceIDChars = `/\?#`
+const invalidResourceIDChars = "/\\?#\t\r\n"
 
-const invalidResourceIDMessage = `id must be at most 255 characters and must not contain /, \, ? or #`
+const invalidResourceIDMessage = `id must be at most 255 characters, must not contain /, \, ?, #, tab, CR or LF, ` +
+	`and must not end with a space`
 
 func validResourceID(id string) bool {
-	return utf8.RuneCountInString(id) <= maxResourceIDLen && !strings.ContainsAny(id, invalidResourceIDChars)
+	return utf8.RuneCountInString(id) <= maxResourceIDLen &&
+		!strings.ContainsAny(id, invalidResourceIDChars) &&
+		!strings.HasSuffix(id, " ")
 }
 
 func checkID(kind, id string) error {

@@ -45,6 +45,7 @@ const (
 	DefaultCloudSQLSettle    = 3 * time.Second // Cloud SQL PENDING_CREATE->RUNNABLE
 	DefaultAzureDBSettle     = 3 * time.Second // Azure SQL/flex Creating->Succeeded/Ready
 	DefaultKeyspacesSettle   = 2 * time.Second // Keyspaces table CREATING->ACTIVE
+	DefaultPrometheusSettle  = 2 * time.Second // APS workspace, scraper, ... CREATING/UPDATING->ACTIVE
 
 	DefaultGKEClusterSettle   = 3 * time.Second // GKE cluster PROVISIONING->RUNNING
 	DefaultGKENodePoolSettle  = 2 * time.Second // GKE node pool PROVISIONING->RUNNING
@@ -102,6 +103,15 @@ const (
 	// running job and call TerminateJob on it before it finishes.
 	DefaultBatchJobRunDwell = 5 * time.Second
 
+	// DefaultEMRPhase is how long an EMR cluster dwells in STARTING,
+	// BOOTSTRAPPING and TERMINATING, a canceled running step in CANCEL_PENDING
+	// and a notebook execution in each of its phases.
+	DefaultEMRPhase = 1 * time.Second
+
+	// DefaultEMRStepRun is how long an EMR step stays RUNNING. Like
+	// DefaultBatchJobRunDwell it leaves a client time to cancel it.
+	DefaultEMRStepRun = 5 * time.Second
+
 	DefaultImageScanSettle        = 2 * time.Second // ECR image scan IN_PROGRESS->COMPLETE
 	DefaultLifecyclePreviewSettle = 1 * time.Second // ECR lifecycle policy preview IN_PROGRESS->COMPLETE
 
@@ -114,6 +124,9 @@ const (
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
 
 	DefaultGrafanaWorkspaceSettle = 2 * time.Second // Managed Grafana workspace CREATING/UPDATING/DELETING->settled
+	DefaultQuotaReviewSettle      = 3 * time.Second // Service Quotas increase request PENDING->APPROVED
+
+	DefaultResourceIndexSettle = 2 * time.Second // Resource Explorer index CREATING/UPDATING->ACTIVE
 )
 
 // Window is a read-time overlay describing a resource still settling into its

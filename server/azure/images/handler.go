@@ -25,10 +25,6 @@ const (
 	osTypeTag          = "cloudemu:osType"
 	snapshotSrcTag     = "cloudemu:sourceSnapshot"
 
-	// snapshotARMNameTag mirrors the constant in server/azure/snapshots so a
-	// source-snapshot ARM ID can be resolved to its stored snapshot.
-	defaultLocation = "eastus"
-
 	// osTypeLinux is reported for a captured VM whose OS type is unknown.
 	osTypeLinux = "Linux"
 
@@ -115,7 +111,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 		name := tagOr(imgs[i].Tags, armNameTag, imgs[i].Name)
 		scope := rp
 		scope.ResourceName = name
-		out = append(out, toImageResponse(&imgs[i], scope, ""))
+		out = append(out, toImageResponse(&imgs[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, imageListResponse{Value: out})
@@ -152,10 +148,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
+	location := computedriver.ResourceLocationOf(h.compute, req.Location)
 
 	body := toImageResponse(img, rp, location)
 
@@ -165,11 +158,12 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	azurearm.WriteJSON(w, http.StatusOK, body)
 }
 
-// updateTags applies an ARM PATCH (Images - Update / ImageUpdate): resource-level
-// tag PATCH replaces the user tag set wholesale, every other field is preserved,
-// and the full image resource is returned in GET shape. A PATCH on a missing
-// image is a 404. The cloudemu-internal identity tags are always preserved
-// because they are re-asserted from the stored image after the replace.
+// updateTags applies an ARM PATCH (Images - Update / ImageUpdate) and returns
+// the full image resource in GET shape. A PATCH on a missing image is a 404.
+// Tag merging happens atomically in the provider: an omitted tags field (nil)
+// leaves existing user tags untouched, a non-nil map (including {}) replaces
+// user tags wholesale, and cloudemu:-prefixed bookkeeping tags are always
+// preserved.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
@@ -190,30 +184,17 @@ func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	// Resource-level Azure tag PATCH REPLACES the user tag set wholesale, so the
-	// new user tags are only those in the body (a tags:{} body wipes them). The
-	// cloudemu-internal bookkeeping tags are then re-asserted from the stored
-	// image exactly as PUT does: a PATCH must never rewrite the reserved cloudemu:
-	// namespace (image name, resource group, source VM, OS type), because those
-	// keys carry the image's ARM identity and stay immutable across the update.
-	name := tagOr(img.Tags, armNameTag, img.Name)
-	tags := mergeTags(
-		withoutReservedTags(req.Tags),
-		name, tagOr(img.Tags, rgTag, ""), tagOr(img.Tags, subTag, ""),
-		tagOr(img.Tags, sourceVMTag, ""), tagOr(img.Tags, osTypeTag, ""),
-	)
-
-	if src := tagOr(img.Tags, snapshotSrcTag, ""); src != "" {
-		tags[snapshotSrcTag] = src
-	}
-
-	updated, err := updater.UpdateImageTags(r.Context(), img.ID, tags)
+	// Pass req.Tags straight through to the provider so the read-merge-write
+	// happens atomically in one step: nil leaves existing user tags untouched,
+	// an empty map clears them, and cloudemu:-prefixed bookkeeping tags are
+	// always preserved by UpdateImageTags.
+	updated, err := updater.UpdateImageTags(r.Context(), img.ID, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(updated, rp, req.Location))
+	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(updated, rp, computedriver.ResourceLocationOf(h.compute, req.Location)))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -224,7 +205,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(img, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(img, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -343,10 +324,6 @@ func (h *Handler) sourceOSType(ctx context.Context, instanceID string) string {
 
 //nolint:gocritic // rp is a request-scoped value
 func toImageResponse(img *computedriver.ImageInfo, rp azurearm.ResourcePath, location string) imageResponse {
-	if location == "" {
-		location = defaultLocation
-	}
-
 	name := tagOr(img.Tags, armNameTag, img.Name)
 
 	props := imageResponseProps{
@@ -431,27 +408,6 @@ func mergeTags(in map[string]string, name, resourceGroup, subscription, sourceVM
 
 	if osType != "" {
 		out[osTypeTag] = osType
-	}
-
-	return out
-}
-
-// reservedTagPrefix is the namespace of the cloudemu-internal bookkeeping tags
-// (armNameTag, rgTag, sourceVMTag, osTypeTag). A PATCH caller may not set any tag
-// in it: those keys carry the image's ARM identity.
-const reservedTagPrefix = "cloudemu:"
-
-// withoutReservedTags drops any cloudemu:-prefixed key from a PATCH-supplied tag
-// map so a caller cannot rewrite the image's internal bookkeeping tags.
-func withoutReservedTags(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-
-	for k, v := range in {
-		if strings.HasPrefix(k, reservedTagPrefix) {
-			continue
-		}
-
-		out[k] = v
 	}
 
 	return out

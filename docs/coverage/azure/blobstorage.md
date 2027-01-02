@@ -60,6 +60,14 @@ AccountServiceSettings is an OPTIONAL Azure-specific capability, discovered
 - `DeleteAccountSetting`: DeleteAccountSetting removes the document and reports whether it existed.
 - `SetAccountSetting`: SetAccountSetting replaces the account's kind document and stamps its
 
+### AzureAccountAttributes
+
+AzureAccountAttributes keeps the settings of the storage accounts. Only the
+
+- `BucketAttributes`
+- `SetBucketAttributes`: SetBucketAttributes replaces the attributes of an account.
+- `UpdateBucketAttributes`: UpdateBucketAttributes applies fn to the stored attributes in one step, so
+
 ### AzureAppendConditions
 
 AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered
@@ -164,11 +172,13 @@ AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
 AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 
 - `CheckAccountSAS`: CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
+- `CheckBlobServiceName`: CheckBlobServiceName refuses any blob service name but "default".
 - `CheckContainerResource`: CheckContainerResource, CheckQueueResource and CheckTableResource refuse the
 - `CheckManagementPolicy`: CheckManagementPolicy returns NotFound for an account without a
 - `CheckManagementPolicyName`: CheckManagementPolicyName returns NotFound for any policy but "default".
 - `CheckQueueResource`
 - `CheckServiceSAS`
+- `CheckStorageAccountLocation`: CheckStorageAccountLocation refuses a location that is no Azure region.
 - `CheckStorageAccountName`: CheckStorageAccountName refuses a name no storage account can have.
 - `CheckStorageAccountSKU`: CheckStorageAccountSKU refuses a missing or unknown SKU name.
 - `CheckTableResource`

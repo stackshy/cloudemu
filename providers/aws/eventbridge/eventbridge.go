@@ -41,8 +41,18 @@ const (
 	ruleStateEnabledWithCloudTrail = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
 )
 
-// Compile-time check that Mock implements driver.EventBus.
-var _ driver.EventBus = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.EventBus               = (*Mock)(nil)
+	_ driver.Archives               = (*Mock)(nil)
+	_ driver.Connections            = (*Mock)(nil)
+	_ driver.GlobalEndpoints        = (*Mock)(nil)
+	_ driver.PartnerEventSources    = (*Mock)(nil)
+	_ driver.EventEntryPublisher    = (*Mock)(nil)
+	_ driver.EndpointEventPublisher = (*Mock)(nil)
+	_ driver.BusPermissions         = (*Mock)(nil)
+	_ driver.EventBridgeTagger      = (*Mock)(nil)
+)
 
 type ruleData struct {
 	rule    driver.Rule
@@ -285,6 +295,10 @@ func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
 
 // GetEventBus retrieves information about an EventBridge event bus.
 func (m *Mock) GetEventBus(_ context.Context, name string) (*driver.EventBusInfo, error) {
+	if name == "" {
+		name = defaultBusName
+	}
+
 	bd, ok := m.buses.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "event bus %q not found", name)
@@ -489,7 +503,8 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 	return nil
 }
 
-// PutTargets adds targets to a rule.
+// PutTargets adds targets to a rule, or replaces the ones whose ID it already
+// has. It checks every target first, so a rejected request stores none of them.
 func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets []driver.Target) error {
 	if err := validateTargetInputs(targets); err != nil {
 		return err
@@ -505,27 +520,28 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		return errors.Newf(errors.NotFound, "event bus %q not found", busName)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "rule %q not found on event bus %q", ruleName, busName)
-	}
+	// The limit check and the store happen under one lock, so concurrent calls
+	// cannot together take the rule over the limit.
+	found, err := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		rd := *p
 
-	for i := range targets {
-		rd.targets.Set(targets[i].ID, targets[i])
-	}
+		if err := checkTargetLimit(rd.targets, targets); err != nil {
+			return err
+		}
 
-	syncRuleTargets(bd, ruleName)
+		for i := range targets {
+			rd.targets.Set(targets[i].ID, targets[i])
+		}
 
-	return nil
-}
-
-// syncRuleTargets refreshes the rule's Targets list from its target store.
-func syncRuleTargets(bd *busData, ruleName string) {
-	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
-		(*p).rule.Targets = targetsFromStore((*p).targets)
+		rd.rule.Targets = targetsFromStore(rd.targets)
 
 		return nil
 	})
+	if !found {
+		return errors.Newf(errors.NotFound, "rule %q not found on event bus %q", ruleName, busName)
+	}
+
+	return err
 }
 
 // RemoveTargets removes targets from a rule.
@@ -540,18 +556,24 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		return errors.Newf(errors.NotFound, "event bus %q not found", busName)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	// Deleting under the rules lock keeps the removal out of the middle of a
+	// concurrent PutTargets limit check.
+	found, err := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		rd := *p
+
+		for _, id := range targetIDs {
+			rd.targets.Delete(id)
+		}
+
+		rd.rule.Targets = targetsFromStore(rd.targets)
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "rule %q not found on event bus %q", ruleName, busName)
 	}
 
-	for _, id := range targetIDs {
-		rd.targets.Delete(id)
-	}
-
-	syncRuleTargets(bd, ruleName)
-
-	return nil
+	return err
 }
 
 // ListTargets lists all targets for a rule.

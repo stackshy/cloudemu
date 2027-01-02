@@ -6,6 +6,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 var _ driver.RedisInstances = (*Mock)(nil)
@@ -57,6 +58,57 @@ func (m *Mock) UpdateCacheInScope(ctx context.Context, cfg driver.CacheConfig) (
 	}
 
 	return m.UpdateCache(ctx, cfg)
+}
+
+// ReplaceCacheInScope replaces the cache with cfg when it lives in the resource
+// group of cfg.Scope. A PUT carries the whole desired state (ARM create or
+// replace), so a setting the request omits goes back to its create-time default
+// instead of keeping the stored one; a PATCH keeps merging through
+// UpdateCacheInScope. A cache's location is set at create and never changes.
+//
+// The resource group and the location are checked inside the same store write
+// that applies the replace, so a delete and create of the same name cannot slip
+// between the check and the write.
+//
+//nolint:gocritic // cfg by value, as in UpdateCache
+func (m *Mock) ReplaceCacheInScope(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	if err := checkClustering(&cfg); err != nil {
+		return nil, err
+	}
+
+	var result driver.CacheInfo
+
+	found, err := m.caches.Mutate(cfg.Name, func(cdp **cacheData) error {
+		cd := *cdp
+
+		// A new record is swapped in, never the shared one edited in place, as in
+		// UpdateCache: GetCache snapshots cd.info without a lock.
+		updated := *cd
+
+		if !inResourceGroup(&updated.info, cfg.Scope) {
+			return notInResourceGroup(cfg.Name, cfg.Scope)
+		}
+
+		if cfg.Location != "" &&
+			subdriver.NormalizeLocation(cfg.Location) != subdriver.NormalizeLocation(updated.info.Location) {
+			return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "location can only be set at create")
+		}
+
+		replaceCacheConfig(&updated.info, &cfg)
+		result = cloneCacheInfo(&updated.info)
+		*cdp = &updated
+
+		return nil
+	})
+	if !found {
+		return nil, notInResourceGroup(cfg.Name, cfg.Scope)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &result, nil
 }
 
 // CheckKeyRequest judges the rotation of a key of a cache of the resource group

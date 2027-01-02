@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -84,6 +85,13 @@ func (m *Mock) CreateBackup(_ context.Context, cfg *spdriver.CreateBackupConfig)
 
 // addBackup saves the backup of cfg and returns a copy.
 func (m *Mock) addBackup(cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, error) {
+	instance, _, _ := strings.Cut(cfg.Name, "/backups/")
+	database := cfg.Database
+
+	if !strings.HasPrefix(database, instance+"/databases/") {
+		database = scope.ByProjectID(database, m.projectID)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -91,14 +99,13 @@ func (m *Mock) addBackup(cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, er
 		return nil, err
 	}
 
-	instance, _, _ := strings.Cut(cfg.Name, "/backups/")
-	if !strings.HasPrefix(cfg.Database, instance+"/databases/") {
+	if !strings.HasPrefix(database, instance+"/databases/") {
 		return nil, cerrors.New(cerrors.InvalidArgument, "database must be in the same instance as the backup")
 	}
 
-	db, ok := m.databases.Get(cfg.Database)
+	db, ok := m.databases.Get(database)
 	if !ok {
-		return nil, notFound("database", cfg.Database)
+		return nil, notFound("database", database)
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -111,7 +118,7 @@ func (m *Mock) addBackup(cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, er
 	}
 
 	b := spdriver.Backup{
-		Name: cfg.Name, Database: cfg.Database, DatabaseDialect: db.DatabaseDialect, State: spdriver.StateReady,
+		Name: cfg.Name, Database: database, DatabaseDialect: db.DatabaseDialect, State: spdriver.StateReady,
 		CreateTime: now, VersionTime: version, ExpireTime: cfg.ExpireTime.UTC(), MaxExpireTime: now.Add(maxBackupLifetime),
 		DDL: slices.Clone(db.DDL), DefaultLeader: db.DefaultLeader, Retention: db.VersionRetentionPeriod,
 		KMSKeyName: db.KMSKeyName, KMSKeyNames: slices.Clone(db.KMSKeyNames),
@@ -134,8 +141,20 @@ func (m *Mock) CopyBackup(_ context.Context, cfg spdriver.CopyBackupConfig) (*sp
 	return m.recordBackup(b, spdriver.OpCopyBackup, cfg.SourceBackup)
 }
 
+// backupNamed finds the backup a request refers to by the name it sent, or by
+// byID, the same name with the project's ID in place of its number.
+func (m *Mock) backupNamed(name, byID string) (spdriver.Backup, bool) {
+	if b, ok := m.backups.Get(name); ok {
+		return b, true
+	}
+
+	return m.backups.Get(byID)
+}
+
 // addBackupCopy saves the copy cfg asks for and returns a copy of it.
 func (m *Mock) addBackupCopy(cfg *spdriver.CopyBackupConfig) (*spdriver.Backup, error) {
+	sourceByID := scope.ByProjectID(cfg.SourceBackup, m.projectID)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -143,7 +162,7 @@ func (m *Mock) addBackupCopy(cfg *spdriver.CopyBackupConfig) (*spdriver.Backup, 
 		return nil, err
 	}
 
-	source, ok := m.backups.Get(cfg.SourceBackup)
+	source, ok := m.backupNamed(cfg.SourceBackup, sourceByID)
 	if !ok {
 		return nil, notFound("backup", cfg.SourceBackup)
 	}
@@ -291,6 +310,8 @@ func (m *Mock) RestoreDatabase(_ context.Context, name, backup string) (*spdrive
 
 // addRestored saves the database name with the content of backup.
 func (m *Mock) addRestored(name, backup string) (*spdriver.Database, error) {
+	backupByID := scope.ByProjectID(backup, m.projectID)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -299,7 +320,7 @@ func (m *Mock) addRestored(name, backup string) (*spdriver.Database, error) {
 		return nil, err
 	}
 
-	b, ok := m.backups.Get(backup)
+	b, ok := m.backupNamed(backup, backupByID)
 	if !ok {
 		return nil, notFound("backup", backup)
 	}

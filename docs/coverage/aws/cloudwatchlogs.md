@@ -68,6 +68,14 @@ LiveTailSession is a running Live Tail session. Updates delivers one update
 - `TimedOut`
 - `Updates`
 
+### LogGroupTagger
+
+LogGroupTagger is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `ListLogGroupTags`
+- `TagLogGroup`
+- `UntagLogGroup`
+
 ## Not in scope
 
 - AWS: `CreateExportTask` checks the destination bucket's policy the way CloudWatch Logs does before it accepts a task. The policy must allow the `logs.amazonaws.com` or `logs.<region>.amazonaws.com` service principal (or `*`) to call `s3:GetBucketAcl` on the bucket and `s3:PutObject` under the prefix, and a matching `Deny` wins. Policy conditions (`aws:SourceAccount`, `aws:SourceArn`, `s3:x-amz-acl`), `NotPrincipal`/`NotAction`/`NotResource`, the Region named in the principal, SSE-KMS key policies and cross-account buckets are not evaluated.
@@ -80,3 +88,4 @@ LiveTailSession is a running Live Tail session. Updates delivers one update
 - AWS: `FIELD_INDEX_POLICY`, `TRANSFORMER_POLICY` and `METRIC_EXTRACTION_POLICY` account policies are validated, stored and returned, but they have no data-plane effect: no field indexes, no transformation at ingest, and no change to EMF metric extraction. Transformer and metric extraction documents only have to be valid JSON. A `SUBSCRIPTION_FILTER_POLICY` delivers only to Lambda destinations, the same as group subscription filters.
 - AWS: account policy quotas are one data protection policy and one subscription filter policy per account, and, for each of the other types, one unscoped policy plus up to 20 scoped policies (5 for metric extraction). Scoped policies of one type can't share overlapping `LogGroupNamePrefix` values or an identical data source, and a type can have only one `NOT IN` policy. AWS's finer `IN`/`NOT IN` containment rules for metric extraction policies are not modelled. `DescribeAccountPolicies` returns every match on one page and never returns a `nextToken`.
 - AWS: `StartLiveTail` is sent to a prefixed host. aws-sdk-go-v2 adds `stream-` and botocore (the AWS CLI, boto3) adds `streaming-`, so a client pointed at `http://localhost:4566` dials `stream-localhost` or `streaming-localhost`, which do not resolve. cloudemu routes on `X-Amz-Target`, so any host that reaches the port works. With the AWS CLI, use a wildcard-DNS host such as `--endpoint-url http://logs.localtest.me:4566`, or add `127.0.0.1 streaming-localhost` to `/etc/hosts`. With boto3, pass `botocore.config.Config(inject_host_prefix=False)`. With aws-sdk-go-v2, set the context flag in an API option: `o.APIOptions = append(o.APIOptions, func(s *middleware.Stack) error { return s.Initialize.Add(middleware.InitializeMiddlewareFunc("noHostPrefix", func(ctx context.Context, in middleware.InitializeInput, next middleware.InitializeHandler) (middleware.InitializeOutput, middleware.Metadata, error) { return next.HandleInitialize(smithyhttp.DisableEndpointHostPrefix(ctx, true), in) }), middleware.Before) })`. Or use the same wildcard-DNS host, or an `http.Transport` whose dialer ignores the host.
+- GCP: async log bucket operations finish immediately. Cancel changes the operation record and leaves the bucket in place. For regional project operation lists on a server that also serves Cloud Run, send `Host: logging.googleapis.com`. Both APIs use the same URL, and regional lists otherwise go to Cloud Run. The global location and individual Logging operation IDs need no host override.

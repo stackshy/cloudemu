@@ -333,3 +333,54 @@ func TestRegenerateKeyNamesAKeyOfTheStore(t *testing.T) {
 		t.Errorf("unknown key: err = %v, want KeyNotFound", err)
 	}
 }
+
+func TestStorePropertyDefaults(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "defaults", &driver.Input{
+		Location: "eastus", Sku: &driver.Sku{Name: "standard"},
+	})
+	if err != nil {
+		t.Fatalf("create defaults: %v", err)
+	}
+
+	if got.DisableLocalAuth == nil || *got.DisableLocalAuth {
+		t.Errorf("DisableLocalAuth = %v, want false", got.DisableLocalAuth)
+	}
+
+	if got.EnablePurgeProtection == nil || *got.EnablePurgeProtection {
+		t.Errorf("EnablePurgeProtection = %v, want false", got.EnablePurgeProtection)
+	}
+
+	if got.SoftDeleteRetentionInDays == nil || *got.SoftDeleteRetentionInDays != 7 {
+		t.Errorf("SoftDeleteRetentionInDays = %v, want 7", got.SoftDeleteRetentionInDays)
+	}
+
+	disableLocal := true
+	purge := false
+	retention := 30
+
+	custom, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "custom", &driver.Input{
+		Location:                  "eastus",
+		Sku:                       &driver.Sku{Name: "standard"},
+		DisableLocalAuth:          &disableLocal,
+		EnablePurgeProtection:     &purge,
+		SoftDeleteRetentionInDays: &retention,
+	})
+	if err != nil {
+		t.Fatalf("create custom: %v", err)
+	}
+
+	if custom.DisableLocalAuth == nil || !*custom.DisableLocalAuth {
+		t.Errorf("custom DisableLocalAuth = %v, want true", custom.DisableLocalAuth)
+	}
+
+	if custom.EnablePurgeProtection == nil || *custom.EnablePurgeProtection {
+		t.Errorf("custom EnablePurgeProtection = %v, want false", custom.EnablePurgeProtection)
+	}
+
+	if custom.SoftDeleteRetentionInDays == nil || *custom.SoftDeleteRetentionInDays != 30 {
+		t.Errorf("custom SoftDeleteRetentionInDays = %v, want 30", custom.SoftDeleteRetentionInDays)
+	}
+}

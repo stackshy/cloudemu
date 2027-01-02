@@ -38,9 +38,10 @@ func TestSDKListObjectsStart(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	list := func(start, delimiter *string) (names, prefixes []string, next string) {
+	list := func(start, startAfter, delimiter *string) (names, prefixes []string, next string) {
 		out, err := c.ListObjects(ctx, objectstorage.ListObjectsRequest{
-			NamespaceName: ns, BucketName: bucket, Start: start, Delimiter: delimiter, Limit: common.Int(2),
+			NamespaceName: ns, BucketName: bucket, Start: start, StartAfter: startAfter,
+			Delimiter: delimiter, Limit: common.Int(2),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, out.RawResponse.Header.Get("opc-next-page"), "ListObjects pages by nextStartWith only")
@@ -56,17 +57,29 @@ func TestSDKListObjectsStart(t *testing.T) {
 		return names, out.Prefixes, next
 	}
 
-	names, _, next := list(common.String("b"), nil)
+	names, _, next := list(common.String("b"), nil, nil)
 	assert.Equal(t, []string{"b", "c"}, names)
 	assert.Equal(t, "dir/1", next)
 
-	names, prefixes, next := list(&next, common.String("/"))
+	names, prefixes, next := list(&next, nil, common.String("/"))
 	assert.Equal(t, []string{"z"}, names)
 	assert.Equal(t, []string{"dir/"}, prefixes)
 	assert.Empty(t, next)
 
-	names, _, next = list(common.String("bb"), nil)
+	names, _, next = list(common.String("bb"), nil, nil)
 	assert.Equal(t, []string{"c", "dir/1"}, names, "no object has to be named start")
+	assert.Equal(t, "dir/2", next)
+
+	names, _, next = list(nil, common.String("b"), nil)
+	assert.Equal(t, []string{"c", "dir/1"}, names, "startAfter excludes the named object")
+	assert.Equal(t, "dir/2", next)
+
+	names, _, next = list(&next, nil, nil)
+	assert.Equal(t, []string{"dir/2", "z"}, names, "resume with inclusive start")
+	assert.Empty(t, next)
+
+	names, _, next = list(nil, common.String("bb"), nil)
+	assert.Equal(t, []string{"c", "dir/1"}, names, "startAfter can fall between names")
 	assert.Equal(t, "dir/2", next)
 }
 

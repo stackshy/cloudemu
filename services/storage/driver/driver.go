@@ -323,6 +323,7 @@ const (
 	BlobReasonBlobImmutableDueToLegalHold           = "BlobImmutableDueToLegalHold"
 	BlobReasonBlobImmutableDueToPolicy              = "BlobImmutableDueToPolicy"
 	BlobReasonContainerBeingDeleted                 = "ContainerBeingDeleted"
+	BlobReasonInvalidBlobOrBlock                    = "InvalidBlobOrBlock"
 	BlobReasonInvalidBlobType                       = "InvalidBlobType"
 	BlobReasonInvalidBlockList                      = "InvalidBlockList"
 	BlobReasonInvalidHeaderValue                    = "InvalidHeaderValue"
@@ -1152,6 +1153,9 @@ type CopyObjectRequest struct {
 	ReplaceMetadata bool
 	Metadata        map[string]string
 	ContentType     string
+	// ChangesAttributes is true when the request names a website redirect
+	// location or encryption, which makes a copy onto itself legal (AWS only).
+	ChangesAttributes bool
 	// Tags is the destination object's tag set, applied only when ReplaceTags is
 	// true (x-amz-tagging with x-amz-tagging-directive: REPLACE). With ReplaceTags
 	// false (the default COPY tagging directive) the destination inherits the
@@ -1564,6 +1568,8 @@ type GCSBucketMeta struct {
 	// `versioning { enabled = false }` block.
 	Versioning    bool
 	VersioningSet bool
+	// ProjectNumber is the number of the project that owns the bucket.
+	ProjectNumber string
 }
 
 // GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type

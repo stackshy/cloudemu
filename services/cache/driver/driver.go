@@ -29,6 +29,11 @@ type CacheInfo struct {
 	Tags      map[string]string
 	Scope     scope.Scope
 
+	// AuthorizedNetwork and ConnectMode are the VPC network and the connect mode
+	// of a GCP Memorystore instance, with their defaults; empty on other clouds.
+	AuthorizedNetwork string
+	ConnectMode       string
+
 	// Location is the geo-region the cache was created in (Azure Redis
 	// `location`, e.g. "westus2"). Empty for providers with no per-resource
 	// region concept.
@@ -619,11 +624,19 @@ type RedisInstances interface {
 	GetCacheInScope(ctx context.Context, name string, in scope.Scope) (*CacheInfo, error)
 	// ParentCache is GetCacheInScope for a request about a child of the cache.
 	ParentCache(ctx context.Context, name string, in scope.Scope) (*CacheInfo, error)
-	// UpdateCacheInScope updates the cache when it lives in cfg.Scope.
+	// UpdateCacheInScope updates the cache when it lives in cfg.Scope, merging
+	// the fields cfg supplies (the PATCH path).
 	UpdateCacheInScope(ctx context.Context, cfg CacheConfig) (*CacheInfo, error)
+	// ReplaceCacheInScope replaces the cache's mutable state with cfg when the
+	// cache lives in cfg.Scope: an ARM PUT carries the whole desired state, so a
+	// setting the request omits goes back to its create-time default.
+	ReplaceCacheInScope(ctx context.Context, cfg CacheConfig) (*CacheInfo, error)
 	// CheckKeyRequest refuses a key rotation of an unknown key, or of a cache
 	// outside the resource group.
 	CheckKeyRequest(ctx context.Context, name string, in scope.Scope, keyType string) error
+	// ForceRebootCache reboots nodes of a cache of the resource group, which
+	// can lose its data. shardID picks a shard of a clustered cache.
+	ForceRebootCache(ctx context.Context, name string, in scope.Scope, rebootType string, shardID *int) error
 }
 
 // NoStartHour is the StartHourUTC of an entry whose request named no hour.

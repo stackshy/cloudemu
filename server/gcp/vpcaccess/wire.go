@@ -15,11 +15,10 @@ const maxBodyBytes = 8 << 20
 
 // outputKeys are the computed / output-only body keys CloudEmu populates itself.
 // They are stripped from an incoming request body so a caller cannot pin them,
-// and re-injected from the stored connector on every read. state,
-// connectedProjects, and the API-defaulted numeric fields are deliberately
-// absent. They are seeded once at create (see seedConnector) and thereafter
-// round-trip as stable stored passthrough values. The real Connector resource
-// carries no timestamps, so only `name` is injected/stripped.
+// and re-injected from the stored connector on every read. The
+// driver owns state, connectedProjects and the defaulted fields, which
+// round-trip as stored values. The real Connector resource carries no
+// timestamps, so only `name` is injected/stripped.
 //
 //nolint:gochecknoglobals // immutable lookup set
 var outputKeys = map[string]bool{
@@ -28,16 +27,43 @@ var outputKeys = map[string]bool{
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
 // inline, so `done` is always true; `response` carries the resulting connector
-// (an Any for create/patch, absent for delete).
+// (an Any for create/patch, google.protobuf.Empty for delete).
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
+// jsonName returns the JSON name of a connector field given in either form
+// protobuf JSON and field masks accept, min_instances or minInstances. Any
+// other name is returned as it came.
+func jsonName(name string) string {
+	switch name {
+	case "ip_cidr_range":
+		return "ipCidrRange"
+	case "machine_type":
+		return "machineType"
+	case "min_instances":
+		return "minInstances"
+	case "max_instances":
+		return "maxInstances"
+	case "min_throughput":
+		return "minThroughput"
+	case "max_throughput":
+		return "maxThroughput"
+	case "connected_projects":
+		return "connectedProjects"
+	case "project_id":
+		return "projectId"
+	default:
+		return name
+	}
+}
+
 // decodeBody reads the request body once, normalizes integer enums to their
-// canonical names, and returns the caller-supplied fields with the output-only
-// keys stripped. The trailing segment of any body `name` is returned so a create
+// canonical names, and returns the caller-supplied fields under their JSON names
+// with the output-only keys stripped. The trailing segment of any body `name` is returned so a create
 // can fall back to it when the connectorId query param is absent.
 func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
@@ -60,7 +86,6 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 	}
 
 	out := make(map[string]json.RawMessage, len(all))
-
 	for k, v := range all {
 		if outputKeys[k] {
 			continue
@@ -73,7 +98,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 }
 
 // toResourceJSON renders a driver connector as vpcaccess/v1 wire JSON, merging
-// the verbatim body fields with the computed `name` output field. The real
+// the stored connector fields with the computed `name` output field. The real
 // Connector resource carries no createTime/updateTime, so none are injected.
 func toResourceJSON(r *vpcdriver.Resource) (json.RawMessage, error) {
 	// r.Fields is populated from the request body. Guard the raw field count
@@ -140,7 +165,11 @@ func writeResourceOperation(w http.ResponseWriter, op *vpcdriver.Operation, res 
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(op.CreateTime, op.TargetName, op.Type),
+		Response: responseAny(raw),
+	})
 }
 
 // putJSON marshals val and stores it under key in m.

@@ -8,7 +8,7 @@
 // FCM v1 is a message-*send* API, not a topic/subscription control plane. Its
 // single documented method is:
 //
-//	POST /v1/projects/{project}/messages:send   →  Notification.Publish
+//	POST /v1/projects/{project}/messages:send   →  GCPMessages.SendMessage or CheckMessageTarget
 //
 // FCM has no CreateTopic / Subscribe / ListTopics equivalents. An app
 // publishes to a topic string (e.g. "weather") and devices subscribe to topics
@@ -16,12 +16,8 @@
 // handler therefore implements ONLY messages:send. It does not fabricate topic
 // or subscription CRUD that the real FCM API does not expose.
 //
-// Because the notification driver's Publish requires the target topic to exist,
-// this handler auto-provisions the topic named in the message on first send
-// (mirroring FCM, where publishing to a topic name that no devices have
-// subscribed to still succeeds). A token- or condition-addressed message with
-// no topic is published to a synthetic per-request topic so the round-trip
-// still yields a message id.
+// The provider creates the topic of a message on the first send, as FCM accepts
+// a topic that no device has subscribed to.
 package fcm
 
 import (
@@ -38,7 +34,6 @@ import (
 const (
 	pathPrefix   = "/v1/projects/"
 	messagesSend = "messages:send"
-	tokenTopic   = "_fcm_token_target"
 	minPathParts = 3 // [projects, {p}, messages:send]
 )
 

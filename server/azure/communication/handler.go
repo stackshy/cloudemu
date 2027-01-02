@@ -9,7 +9,6 @@
 package communication
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -25,23 +24,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal communicationServices backend the handler needs.
-// *communication.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *driver.Input) (driver.Communication, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (driver.Communication, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Communication, error)
-	ListBySubscription(ctx context.Context, sub string) ([]driver.Communication, error)
-}
-
 // Handler serves Microsoft.Communication/communicationServices ARM requests.
 type Handler struct {
-	store Store
+	store driver.CommunicationServices
 }
 
 // New returns a communicationServices handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.CommunicationServices) *Handler {
 	return &Handler{store: store}
 }
 
@@ -108,8 +97,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
-		// Keys are deterministic and stable; a regenerate returns the same keys.
-		h.listKeys(w, r, rp)
+		h.regenerateKey(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}
@@ -197,6 +185,28 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	s, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toKeysResponse(&s))
+}
+
+func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var req regenerateKeyRequest
+	if !azurearm.DecodeJSONFor(w, r, &req, func() bool {
+		if _, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+			azurearm.WriteCErr(w, err)
+			return false
+		}
+
+		return true
+	}) {
+		return
+	}
+
+	s, err := h.store.RegenerateKey(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.KeyType)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

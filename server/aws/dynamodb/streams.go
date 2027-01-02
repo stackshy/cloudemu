@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -31,14 +30,6 @@ const (
 	maxGetRecords     = 1000
 	arnMinParts       = 4 // arn:aws:dynamodb:<region>:...
 	arnRegionField    = 3
-)
-
-// Shard iterator types accepted by GetShardIterator.
-const (
-	iterTrimHorizon = "TRIM_HORIZON"
-	iterLatest      = "LATEST"
-	iterAtSeq       = "AT_SEQUENCE_NUMBER"
-	iterAfterSeq    = "AFTER_SEQUENCE_NUMBER"
 )
 
 // StreamsHandler serves the DynamoDB Streams data-plane protocol
@@ -192,86 +183,23 @@ func (h *StreamsHandler) getShardIterator(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	cfg, err := h.findStream(r.Context(), req.StreamArn)
-	if err != nil {
-		writeStreamsErr(w, err)
+	finder, ok := h.db.(dbdriver.ShardPositioner)
+	if !ok {
+		writeStreamsErr(w, cerrors.New(cerrors.Unimplemented, "DynamoDB Streams not supported"))
 		return
 	}
 
-	// The emulator models a single shard; any other ShardId does not exist on the
-	// stream, which real DynamoDB Streams answers with ResourceNotFoundException.
-	if req.ShardID != streamShardID {
-		writeStreamsErr(w, cerrors.Newf(cerrors.NotFound, "shard %s not found on stream", req.ShardID))
-		return
-	}
-
-	after, err := h.iteratorPosition(r.Context(), cfg.Name, req.ShardIteratorType, req.SequenceNumber)
+	at, err := finder.FindShardPosition(r.Context(), &dbdriver.ShardIteratorRequest{
+		StreamARN: req.StreamArn, ShardID: req.ShardID, Type: req.ShardIteratorType, SequenceNumber: req.SequenceNumber,
+	})
 	if err != nil {
 		writeStreamsErr(w, err)
 		return
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"ShardIterator": encodeIterator(streamCursor{Table: cfg.Name, After: after, Shard: streamShardID}),
+		"ShardIterator": encodeIterator(streamCursor{Table: at.Table, After: at.After, Shard: streamShardID}),
 	})
-}
-
-// iteratorPosition resolves an iterator type into the "after" token consumed by
-// the driver's after-sequence buffer read. TRIM_HORIZON starts at the beginning
-// (empty token); LATEST starts past the current tip; AFTER_SEQUENCE_NUMBER uses
-// the named sequence directly; AT_SEQUENCE_NUMBER must include the named record,
-// so it seeks to the predecessor (sequence numbers are contiguous integers).
-func (h *StreamsHandler) iteratorPosition(
-	ctx context.Context, table, iterType, seq string,
-) (string, error) {
-	switch iterType {
-	case iterTrimHorizon:
-		return "", nil
-	case iterLatest:
-		return h.tipSequence(ctx, table)
-	case iterAfterSeq:
-		return seq, nil
-	case iterAtSeq:
-		return predecessorSequence(seq), nil
-	default:
-		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid ShardIteratorType %q", iterType)
-	}
-}
-
-// tipSequence returns the sequence number of the newest record currently in the
-// stream, so a LATEST iterator only sees records written after it was minted.
-// An empty stream yields the empty token (start from the beginning, which is
-// also the tip).
-func (h *StreamsHandler) tipSequence(ctx context.Context, table string) (string, error) {
-	after := ""
-
-	for {
-		it, err := h.db.GetStreamRecords(ctx, table, maxGetRecords, after)
-		if err != nil {
-			return "", err
-		}
-
-		if len(it.Records) > 0 {
-			after = it.Records[len(it.Records)-1].SequenceNumber
-		}
-
-		if it.NextToken == "" {
-			return after, nil
-		}
-	}
-}
-
-// predecessorSequence returns the sequence token that, fed to the driver's
-// after-sequence read, yields the named record inclusively. Sequence numbers are
-// contiguous positive integers, so the predecessor is seq-1; a non-numeric or
-// first sequence falls back to the beginning of the stream.
-func predecessorSequence(seq string) string {
-	n, err := strconv.ParseInt(seq, 10, 64)
-	if err != nil || n <= 1 {
-		return ""
-	}
-
-	return strconv.FormatInt(n-1, 10)
 }
 
 func (h *StreamsHandler) getRecords(w http.ResponseWriter, r *http.Request) {

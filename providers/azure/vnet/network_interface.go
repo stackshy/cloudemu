@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -15,6 +17,7 @@ import (
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the Azure network-interface surface.
@@ -40,13 +43,16 @@ type nicData struct {
 	ProvisioningState      string
 	ETag                   string
 	VirtualMachineID       string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // nicKey composes the store key from the ARM addressing pair. Resource-group
 // names are case-insensitive in Azure, so it is lower-cased; the interface name
 // is preserved as-is.
-func nicKey(resourceGroup, name string) string {
-	return strings.ToLower(resourceGroup) + "/" + name
+func nicKey(sub, resourceGroup, name string) string {
+	return scope.ARMKey(sub, groupKey(resourceGroup, name))
 }
 
 // CreateOrUpdateNetworkInterface creates a NIC or updates it in place. It is
@@ -77,7 +83,8 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	key := nicKey(resourceGroup, name)
+	sub := m.subOf(ctx, m.nics, groupKey(resourceGroup, name))
+	key := nicKey(sub, resourceGroup, name)
 	existing, isUpdate := m.nics.Get(key)
 
 	if isUpdate {
@@ -92,6 +99,7 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 	nic := &nicData{
 		Name:                   name,
 		ResourceGroup:          resourceGroup,
+		Subscription:           sub,
 		Location:               cfg.Location,
 		Tags:                   copyTags(cfg.Tags),
 		IPConfigs:              ipConfigs,
@@ -127,12 +135,16 @@ func (m *Mock) resolveNICRefs(ctx context.Context, rg, name string, cfg *driver.
 		c := cfg.IPConfigs[i]
 
 		if c.SubnetID != "" {
-			cidr, err := m.referencedSubnetCIDR(ctx, c.SubnetID)
+			prefixes, err := m.referencedSubnetPrefixes(ctx, c.SubnetID)
 			if err != nil {
 				return nil, err
 			}
 
-			c.SubnetCIDR = cidr
+			if err := checkStaticIP(&c, prefixes); err != nil {
+				return nil, err
+			}
+
+			c.SubnetCIDR = prefixes[0]
 		}
 
 		if c.PublicIPID != "" {
@@ -147,30 +159,65 @@ func (m *Mock) resolveNICRefs(ctx context.Context, rg, name string, cfg *driver.
 	return out, m.checkNICSecurityGroup(ctx, cfg.NetworkSecurityGroupID)
 }
 
-// referencedSubnetCIDR returns the range of the subnet an ip configuration
-// names by its ARM id, or by the driver id a library caller holds.
-func (m *Mock) referencedSubnetCIDR(ctx context.Context, id string) (string, error) {
+// checkStaticIP refuses a Static address that Azure can't assign: one outside
+// the subnet's ranges, or one of the five addresses it reserves in each. An
+// IPv6 address passes, since only IPv4 ranges are modeled.
+func checkStaticIP(c *driver.AzureIPConfig, prefixes []string) error {
+	if c.AllocationMethod != allocationStatic || c.PrivateIP == "" || prefixes[0] == "" {
+		return nil
+	}
+
+	if ip, err := netip.ParseAddr(c.PrivateIP); err == nil && ip.Is6() && !ip.Is4In6() {
+		return nil
+	}
+
+	if slices.ContainsFunc(prefixes, func(cidr string) bool { return ipalloc.Azure.Usable(cidr, c.PrivateIP) }) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"private IP address %s is outside subnet range %s or reserved by Azure", c.PrivateIP, strings.Join(prefixes, ","))
+}
+
+// referencedSubnetPrefixes returns the ranges of the subnet an ip configuration
+// names by its ARM id, or by the driver id a library caller holds. The first
+// one is the range that Dynamic addresses come from.
+func (m *Mock) referencedSubnetPrefixes(ctx context.Context, id string) ([]string, error) {
 	if s, ok := m.subnets.Get(id); ok {
-		return s.CIDRBlock, nil
+		return subnetPrefixes(s.CIDRBlock, s.Tags), nil
 	}
 
 	ref, ok := driver.ParseAzureResourceID(id)
 	if !ok || ref.Type != typeVirtualNetworks || ref.Child != typeSubnets {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", id)
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", id)
 	}
 
-	vnet, err := m.FindAzureVNet(ctx, "", ref.Name)
+	vnet, err := m.FindAzureVNet(m.refCtx(ctx, &ref), "", ref.Name)
 	if err != nil {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references vnet %q which does not exist", ref.Name)
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references vnet %q which does not exist", ref.Name)
 	}
 
 	subnet, err := m.FindAzureSubnet(ctx, vnet.ID, ref.ChildName)
 	if err != nil {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"ipConfiguration references subnet %q which does not exist in vnet %q", ref.ChildName, ref.Name)
 	}
 
-	return subnet.CIDRBlock, nil
+	return subnetPrefixes(subnet.CIDRBlock, subnet.Tags), nil
+}
+
+// subnetPrefixes returns the subnet's own range, then the others that a
+// subnet with several addressPrefixes keeps in its tags.
+func subnetPrefixes(cidr string, tags map[string]string) []string {
+	prefixes := []string{cidr}
+
+	for _, p := range strings.Split(tags[armSubnetPrefixesTag], ",") {
+		if p != "" && p != cidr {
+			prefixes = append(prefixes, p)
+		}
+	}
+
+	return prefixes
 }
 
 // checkNICPublicIP refuses a public IP that does not exist or that another
@@ -181,12 +228,12 @@ func (m *Mock) checkNICPublicIP(ctx context.Context, rg, nic, id string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "malformed public IP id %q", id)
 	}
 
-	pip, err := m.FindAzurePublicIP(ctx, ref.ResourceGroup, ref.Name)
+	pip, err := m.FindAzurePublicIP(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 	if err != nil {
 		return cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references public IP %q which does not exist", ref.Name)
 	}
 
-	if owner := m.publicIPOwner(id, pip.AllocationID, nicKey(rg, nic), ""); owner != "" {
+	if owner := m.publicIPOwner(id, pip.AllocationID, nicKey(m.subOf(ctx, m.nics, groupKey(rg, nic)), rg, nic), ""); owner != "" {
 		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodePublicIPAddressCannotBeAssignedToMultipleIPConfigs,
 			"public IP %q is already associated with %s", id, owner)
 	}
@@ -204,7 +251,7 @@ func (m *Mock) checkNICSecurityGroup(ctx context.Context, id string) error {
 		return cerrors.New(cerrors.InvalidArgument, "malformed networkSecurityGroup id")
 	}
 
-	_, err := m.FindAzureNSG(ctx, ref.ResourceGroup, ref.Name)
+	_, err := m.FindAzureNSG(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 
 	return err
 }
@@ -213,7 +260,7 @@ func (m *Mock) checkNICSecurityGroup(ctx context.Context, id string) error {
 // IP, leaving out the one that is being written, or returns "".
 func (m *Mock) publicIPOwner(id, allocationID, selfNIC, selfNAT string) string {
 	for _, nic := range m.nics.SortedValues() {
-		if strings.EqualFold(nicKey(nic.ResourceGroup, nic.Name), selfNIC) {
+		if strings.EqualFold(nicKey(nic.Subscription, nic.ResourceGroup, nic.Name), selfNIC) {
 			continue
 		}
 
@@ -234,11 +281,11 @@ func (m *Mock) publicIPOwner(id, allocationID, selfNIC, selfNAT string) string {
 }
 
 // GetNetworkInterface returns the NIC identified by (resourceGroup, name).
-func (m *Mock) GetNetworkInterface(_ context.Context, resourceGroup, name string) (*driver.AzureNIC, error) {
+func (m *Mock) GetNetworkInterface(ctx context.Context, resourceGroup, name string) (*driver.AzureNIC, error) {
 	m.nicMu.RLock()
 	defer m.nicMu.RUnlock()
 
-	nic, ok := m.nics.Get(nicKey(resourceGroup, name))
+	nic, ok := m.nics.Get(nicKey(m.subOf(ctx, m.nics, groupKey(resourceGroup, name)), resourceGroup, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "network interface %q not found in resource group %q", name, resourceGroup)
 	}
@@ -253,12 +300,13 @@ func (m *Mock) GetNetworkInterface(_ context.Context, resourceGroup, name string
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteNetworkInterface(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/networkInterfaces", name)
+	sub := m.subOf(ctx, m.nics, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Network/networkInterfaces", name)
 
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	key := nicKey(resourceGroup, name)
+	key := nicKey(sub, resourceGroup, name)
 
 	nic, ok := m.nics.Get(key)
 	if !ok {
@@ -280,13 +328,13 @@ func (m *Mock) DeleteNetworkInterface(ctx context.Context, resourceGroup, name s
 // networkProfile.networkInterfaces. Matching real Azure, a NIC attaches to
 // only one VM at a time: attaching it to a second, different VM is rejected.
 // Re-attaching the same vmID is idempotent, matching ARM's idempotent PUT.
-func (m *Mock) AttachNetworkInterface(_ context.Context, resourceGroup, name, vmID string) error {
+func (m *Mock) AttachNetworkInterface(ctx context.Context, resourceGroup, name, vmID string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
 	var opErr error
 
-	found := m.nics.Update(nicKey(resourceGroup, name), func(nic *nicData) *nicData {
+	found := m.nics.Update(nicKey(m.subOf(ctx, m.nics, groupKey(resourceGroup, name)), resourceGroup, name), func(nic *nicData) *nicData {
 		if nic.VirtualMachineID != "" && nic.VirtualMachineID != vmID {
 			opErr = driver.AzureNICInUse(driver.AzureNICHolder{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID})
 
@@ -308,28 +356,35 @@ func (m *Mock) AttachNetworkInterface(_ context.Context, resourceGroup, name, vm
 // DetachNetworkInterface clears the NIC's virtualMachine back-reference, but
 // only when it currently points at vmID. Detaching a NIC that is unattached,
 // already deleted, or attached to a different VM is a no-op: a stale or
-// duplicate detach must not disturb a real, current attachment.
-func (m *Mock) DetachNetworkInterface(_ context.Context, resourceGroup, name, vmID string) error {
+// duplicate detach must not disturb a real, current attachment. In a call that
+// names no subscription vmID says which NIC of that group and name is meant.
+func (m *Mock) DetachNetworkInterface(ctx context.Context, resourceGroup, name, vmID string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	m.nics.Update(nicKey(resourceGroup, name), func(nic *nicData) *nicData {
-		if nic.VirtualMachineID != vmID {
-			return nic
+	for _, key := range m.nics.Keys() {
+		if sub, local, ok := scope.Split(key); !ok || local != groupKey(resourceGroup, name) || !scope.Lists(ctx, sub) {
+			continue
 		}
 
-		cp := *nic
-		cp.VirtualMachineID = ""
+		m.nics.Update(key, func(nic *nicData) *nicData {
+			if nic.VirtualMachineID != vmID {
+				return nic
+			}
 
-		return &cp
-	})
+			cp := *nic
+			cp.VirtualMachineID = ""
+
+			return &cp
+		})
+	}
 
 	return nil
 }
 
 // ListNetworkInterfaces returns NICs in a resource group, or all when
 // resourceGroup is empty (subscription-wide list).
-func (m *Mock) ListNetworkInterfaces(_ context.Context, resourceGroup string) ([]driver.AzureNIC, error) {
+func (m *Mock) ListNetworkInterfaces(ctx context.Context, resourceGroup string) ([]driver.AzureNIC, error) {
 	m.nicMu.RLock()
 	defer m.nicMu.RUnlock()
 
@@ -338,7 +393,7 @@ func (m *Mock) ListNetworkInterfaces(_ context.Context, resourceGroup string) ([
 	// SortedValues (not All) so list ordering is deterministic across calls,
 	// matching real ARM list semantics.
 	for _, nic := range m.nics.SortedValues() {
-		if resourceGroup != "" && !strings.EqualFold(nic.ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(nic.ResourceGroup, resourceGroup) || !scope.Lists(ctx, nic.Subscription) {
 			continue
 		}
 
@@ -515,6 +570,7 @@ func toAzureNIC(n *nicData) driver.AzureNIC {
 	return driver.AzureNIC{
 		Name:                   n.Name,
 		ResourceGroup:          n.ResourceGroup,
+		Subscription:           n.Subscription,
 		Location:               cmp.Or(n.Location, defaultLocation),
 		Tags:                   copyTags(n.Tags),
 		IPConfigs:              configs,
@@ -533,7 +589,9 @@ func toAzureNIC(n *nicData) driver.AzureNIC {
 // so every NIC gets its own address (a plain counter's %08x string is a fixed
 // length, which is why the octets must derive from the id's content, not len).
 func generateMAC() string {
-	h := fmt.Sprintf("%08x", fnvHash32(idgen.GenerateID("mac-")))
+	// Azure returns the whole address in upper case (AZ-052), so the hex
+	// digits of the hash are formatted with %X, not %x.
+	h := fmt.Sprintf("%08X", fnvHash32(idgen.GenerateID("mac-")))
 
 	return fmt.Sprintf("00-0D-3A-%s-%s-%s", h[0:2], h[2:4], h[4:6])
 }
@@ -575,6 +633,12 @@ type PrivateDNS interface {
 	CreateOrUpdateRecordSet(ctx context.Context, rg, zone, recordType, name string,
 		rs pddriver.RecordSet) (stored *pddriver.RecordSet, created bool, err error)
 	DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) error
+	// ListPrivateZones and ListVirtualNetworkLinks enumerate the zone links
+	// a virtual network delete cascades to; DeleteVirtualNetworkLink
+	// removes one link.
+	ListPrivateZones(ctx context.Context, rg string) ([]pddriver.PrivateZone, error)
+	ListVirtualNetworkLinks(ctx context.Context, rg, zone string) ([]pddriver.VirtualNetworkLink, error)
+	DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) error
 }
 
 // VMPower is where effective routes read the power state of the virtual
@@ -609,6 +673,7 @@ const (
 	armVNetRGTag           = "cloudemu:azureVNetResourceGroup"
 	armSubnetNameTag       = "cloudemu:azureSubnet"
 	armSubnetRouteTableTag = "cloudemu:azureSubnetRouteTable"
+	armSubnetPrefixesTag   = "cloudemu:azureSubnetPrefixes"
 	armRouteTableNameTag   = "cloudemu:azureRouteTableName"
 	armRouteTableRGTag     = "cloudemu:azureRouteTableResourceGroup"
 	armVMNameTag           = "cloudemu:azureName"
@@ -650,7 +715,7 @@ func (m *Mock) checkLoadBalancerRef(ctx context.Context, child, id string) error
 		return cerrors.Newf(cerrors.InvalidArgument, "malformed loadBalancer %s id %q", child, id)
 	}
 
-	lb, err := m.loadBalancers.GetAzureLoadBalancer(ctx, ref.ResourceGroup, ref.Name)
+	lb, err := m.loadBalancers.GetAzureLoadBalancer(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 	if err != nil || !hasLBChild(lb, child, ref.ChildName) {
 		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidResourceReference,
 			"Resource %s referenced by resource was not found.", id)
@@ -726,7 +791,8 @@ func (m *Mock) subnetByID(id string) (sub *subnetData, vnet *vpcData, ok bool) {
 		}
 
 		v, vok := m.vpcs.Get(s.VPCID)
-		if vok && v.Tags[armVNetNameTag] == ref.Name && strings.EqualFold(v.Tags[armVNetRGTag], ref.ResourceGroup) {
+		if vok && v.Tags[armVNetNameTag] == ref.Name && strings.EqualFold(v.Tags[armVNetRGTag], ref.ResourceGroup) &&
+			m.reaches(ref.Subscription, v.Subscription) {
 			return s, v, true
 		}
 	}

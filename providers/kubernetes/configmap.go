@@ -1,11 +1,15 @@
 package kubernetes
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // doConfigMaps serves /api/v1/{namespaces/{ns}/configmaps|configmaps}.
@@ -44,6 +48,10 @@ func (s *ClusterState) createConfigMapLocked(req *Request, namespace string, in 
 	}
 
 	in.Namespace = namespace
+
+	if err := invalidFields(kindConfigMap, "", in.Name, configMapKeyErrors(in)); err != nil {
+		return nil, err
+	}
 
 	key := configMapKey(namespace, in.Name)
 
@@ -147,6 +155,10 @@ func (s *ClusterState) updateConfigMap(req *Request, namespace, name string) (*R
 		return nil, err
 	}
 
+	if err := configMapUpdateError(cur, &in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -204,6 +216,10 @@ func (s *ClusterState) patchConfigMap(req *Request, namespace, name string) (*Re
 	patched.ResourceVersion = s.rvForLocked(req)
 
 	if err := newFinalizersError("", "ConfigMap", cur, patched); err != nil {
+		return nil, err
+	}
+
+	if err := configMapUpdateError(cur, patched); err != nil {
 		return nil, err
 	}
 
@@ -273,6 +289,32 @@ func (s *ClusterState) namespaceExists(name string) bool {
 	_, ok := s.namespaces[name]
 
 	return ok
+}
+
+// configMapUpdateError checks what may change in an update, and then the key names.
+func configMapUpdateError(cur, next *corev1.ConfigMap) error {
+	if err := configMapImmutableError(cur, next); err != nil {
+		return err
+	}
+
+	return invalidFields(kindConfigMap, "", next.Name, configMapKeyErrors(next))
+}
+
+func configMapKeyErrors(cm *corev1.ConfigMap) field.ErrorList {
+	return append(dataKeyErrors("data", cm.Data), dataKeyErrors("binaryData", cm.BinaryData)...)
+}
+
+// dataKeyErrors checks the key names of a ConfigMap or a Secret.
+func dataKeyErrors[V any](name string, data map[string]V) field.ErrorList {
+	var errs field.ErrorList
+
+	for _, key := range slices.Sorted(maps.Keys(data)) {
+		for _, msg := range validation.IsConfigMapKey(key) {
+			errs = append(errs, field.Invalid(field.NewPath(name).Key(key), key, msg))
+		}
+	}
+
+	return errs
 }
 
 func configMapKey(namespace, name string) string {

@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
 	"sort"
 
@@ -83,7 +82,7 @@ func (h *Handler) describeImageScanFindings(w http.ResponseWriter, r *http.Reque
 		keyImageID:        req.ImageID.response(),
 	}
 
-	finder, ok := h.registry.(scanFindingsProvider)
+	finder, ok := h.registry.(crdriver.ImageScanFindingsReader)
 	if !ok {
 		res, err := h.registry.GetImageScanResults(r.Context(), req.RepositoryName, req.ImageID.reference())
 		if err != nil {
@@ -127,12 +126,6 @@ func (h *Handler) describeImageScanFindings(w http.ResponseWriter, r *http.Reque
 
 	resp["imageScanFindings"] = findings
 	wire.WriteJSON(w, resp)
-}
-
-// scanFindingsProvider is the AWS-specific DescribeImageScanFindings surface
-// that returns the individual findings, not just the severity counts.
-type scanFindingsProvider interface {
-	ImageScanFindings(ctx context.Context, repository, reference string) (*crdriver.ImageScanFindings, error)
 }
 
 func scanStatusJSON(res *crdriver.ImageScanFindings) map[string]any {

@@ -1,7 +1,10 @@
 package azurearm
 
 import (
+	"encoding/xml"
 	"net/http"
+	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -165,4 +168,21 @@ func WriteJSONDataPlaneError(w http.ResponseWriter, e JSONDataPlaneEntry, msg st
 // WriteJSONDataPlaneCErr writes err as errs answers it.
 func WriteJSONDataPlaneCErr(w http.ResponseWriter, errs wire.Table[JSONDataPlaneEntry], err error) {
 	WriteJSONDataPlaneError(w, errs.Resolve(err), cerrors.Message(err))
+}
+
+// WriteServiceBusXMLCErr writes err in the Service Bus Atom/XML error envelope.
+func WriteServiceBusXMLCErr(w http.ResponseWriter, err error) {
+	e := Errors().Resolve(err)
+	msg := cerrors.Message(err)
+
+	var buf strings.Builder
+
+	buf.WriteString("<Error><Code>" + strconv.Itoa(e.Status) + "</Code><Detail>")
+	_ = xml.EscapeText(&buf, []byte(msg))
+	buf.WriteString("</Detail></Error>")
+
+	wire.NoteError(w, strconv.Itoa(e.Status), msg)
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	w.WriteHeader(e.Status)
+	_, _ = w.Write([]byte(buf.String()))
 }

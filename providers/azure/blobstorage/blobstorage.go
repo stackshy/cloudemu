@@ -181,6 +181,9 @@ type blockStaging struct {
 // https://learn.microsoft.com/en-us/rest/api/storageservices/put-block.
 const stagedBlockTTL = 7 * 24 * time.Hour
 
+// maxDeleteRetentionDays is the longest Azure keeps a soft-deleted blob.
+const maxDeleteRetentionDays = 365
+
 func (s *blockStaging) expired(now time.Time) bool { return now.Sub(s.stagedAt) >= stagedBlockTTL }
 
 // Mock is an in-memory mock implementation of Azure Blob Storage.
@@ -248,7 +251,7 @@ type Mock struct {
 // Compile-time check that Mock satisfies the optional BucketAttributes
 // discovery capability, so a signature typo fails the build rather than
 // silently failing the runtime type assertion in walkStorage.
-var _ driver.BucketAttributes = (*Mock)(nil)
+var _ driver.AzureAccountAttributes = (*Mock)(nil)
 
 // Compile-time check that Mock satisfies the optional BlobServiceConfig
 // capability the ARM storage-account handler reaches by type assertion.
@@ -312,6 +315,8 @@ func New(opts *config.Options) *Mock {
 
 // SetBucketAttributes seeds the Azure storage-account attributes (SKU/kind/
 // access tier) for a container, so tests and the ARM layer can vary them.
+//
+//cloudemu:nointercept part of CreateStorageAccount, which is the operation
 func (m *Mock) SetBucketAttributes(name string, attrs driver.AccountAttributes) {
 	m.bucketAttrs.Set(name, attrs)
 }
@@ -376,8 +381,14 @@ func (m *Mock) UpdateBucketAttributes(
 // SetBlobServiceProperties implements the storage BlobServiceConfig optional
 // capability (…/blobServices/default PUT), replacing any previously stored
 // properties for the account wholesale, matching real Azure's Set Blob
-// Service Properties, which takes a complete properties document each call.
+// Service Properties, which takes a complete properties document each call. A
+// delete retention that is turned on needs 1 to 365 days.
 func (m *Mock) SetBlobServiceProperties(_ context.Context, account string, props driver.BlobServiceProperties) error {
+	if days := props.DeleteRetentionDays; props.DeleteRetentionEnabled && (days < 1 || days > maxDeleteRetentionDays) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"deleteRetentionPolicy.days must be between 1 and %d, got %d", maxDeleteRetentionDays, days)
+	}
+
 	m.blobServiceProps.Set(cmp.Or(account, driver.AzureDefaultStorageAccount), props)
 
 	return nil
@@ -597,7 +608,7 @@ func (m *Mock) putBlockBlobInternal(
 		obj.AccessTier = props.AccessTier
 	}
 
-	m.storeBlob(ctx, ctr, obj)
+	m.storePutBlob(ctx, ctr, obj)
 
 	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 	m.emitBlobCreated(ctx, obj, bucket)
@@ -693,6 +704,20 @@ func (m *Mock) newBody(
 // storeBlob makes obj the live blob of its name and records it as a version.
 func (m *Mock) storeBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
 	m.editBlob(ctx, ctr, obj.Key, func() {
+		m.carryOverLease(ctr, obj.Key, obj)
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(obj.Key, obj)
+	})
+}
+
+// storePutBlob stores the blob of a Put Blob or a Copy Blob, which also drop the
+// uncommitted blocks of the name. They go before the blob shows, so a block that
+// is staged once the blob can be read stays.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/put-block#remarks
+// https://learn.microsoft.com/en-us/rest/api/storageservices/copy-blob#remarks
+func (m *Mock) storePutBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
+	m.editBlob(ctx, ctr, obj.Key, func() {
+		ctr.staging.Delete(obj.Key)
 		m.carryOverLease(ctr, obj.Key, obj)
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(obj.Key, obj)
@@ -902,7 +927,7 @@ func (m *Mock) copyBlobInternal(ctx context.Context, req *driver.CopyObjectReque
 		ContentDisposition: srcObj.ContentDisposition, CacheControl: srcObj.CacheControl,
 	}
 
-	m.storeBlob(ctx, dstCtr, dstObj)
+	m.storePutBlob(ctx, dstCtr, dstObj)
 
 	m.emitMetric(ctx, dstBucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobCreatedAPI(ctx, dstObj, dstBucket, blobEventAPICopyBlob)
@@ -1150,6 +1175,7 @@ func (m *Mock) CompleteMultipartUpload(
 	}
 
 	m.editBlob(ctx, ctr, key, func() {
+		ctr.staging.Delete(key) // The new blob replaces the uncommitted blocks, see storePutBlob.
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(key, obj)
 	})
@@ -1304,6 +1330,10 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 
 // PutObjectTagging sets tags on a blob.
 func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
+	if err := validateBlobTags(tags); err != nil {
+		return err
+	}
+
 	copied := make(map[string]string, len(tags))
 	for k, v := range tags {
 		copied[k] = v

@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	providerName = "Microsoft.Purview"
-	resourceType = "accounts"
-	armType      = providerName + "/" + resourceType
+	providerName   = "Microsoft.Purview"
+	resourceType   = "accounts"
+	operationsType = "operations"
+	operationsPath = "providers/" + providerName + "/operations"
+	armType        = providerName + "/" + resourceType
 )
 
 // Handler serves Microsoft.Purview/accounts ARM requests.
@@ -37,6 +39,10 @@ func New(store driver.Purview) *Handler {
 // type are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
 func (*Handler) claims(r *http.Request) bool {
+	if isOperationsPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -48,10 +54,20 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceType)
+	return server.ARMRoutes(providerName, h.claims, resourceType, operationsType)
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))

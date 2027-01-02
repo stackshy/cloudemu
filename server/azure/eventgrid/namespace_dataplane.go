@@ -147,7 +147,7 @@ func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 }
 
 func (h *NamespaceDataPlaneHandler) publish(w http.ResponseWriter, r *http.Request, ns, topic string) {
-	body, ok := readPublishBody(w, r)
+	body, ok := readPublishBody(w, r, h.queues)
 	if !ok {
 		return
 	}

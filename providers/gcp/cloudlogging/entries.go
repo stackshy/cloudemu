@@ -40,6 +40,9 @@ const (
 	defaultStream = "default"
 	insertIDBytes = 16
 
+	// ellipsis ends a truncated label key or value.
+	ellipsis = "..."
+
 	cloudFunctionsLog = "cloudfunctions.googleapis.com/cloud-functions"
 
 	labelProjectID = "project_id"
@@ -53,7 +56,7 @@ var logIDPattern = regexp.MustCompile(`^[A-Za-z0-9/_\-.]+$`)
 // entryEnvelope is the JSON form of an entry's structured fields, stored in the
 // portable LogEvent message so they survive a write and a snapshot.
 type entryEnvelope struct {
-	Text           string            `json:"t,omitempty"`
+	Text           *string           `json:"t,omitempty"`
 	JSONPayload    map[string]any    `json:"j,omitempty"`
 	ProtoPayload   map[string]any    `json:"p,omitempty"`
 	HTTPRequest    map[string]any    `json:"h,omitempty"`
@@ -76,11 +79,15 @@ const envelopePrefix = "\x00cloudemu-log\x00"
 
 func encodeEntry(e *driver.GCPLogEntry) (string, error) {
 	env := entryEnvelope{
-		Text: e.TextPayload, JSONPayload: e.JSONPayload, ProtoPayload: e.ProtoPayload,
+		JSONPayload: e.JSONPayload, ProtoPayload: e.ProtoPayload,
 		HTTPRequest: e.HTTPRequest, Operation: e.Operation, SourceLocation: e.SourceLocation,
 		Split: e.Split, Severity: e.Severity, InsertID: e.InsertID, Labels: e.Labels,
 		Trace: e.Trace, SpanID: e.SpanID, TraceSampled: e.TraceSampled,
 	}
+	if e.TextPayloadSet || e.TextPayload != "" {
+		env.Text = &e.TextPayload
+	}
+
 	if e.Resource != nil {
 		env.ResourceType, env.ResourceLabels = e.Resource.Type, e.Resource.Labels
 	}
@@ -102,7 +109,11 @@ func decodeEntry(msg string, out *driver.GCPLogEntry) {
 		return
 	}
 
-	out.TextPayload, out.JSONPayload, out.ProtoPayload = env.Text, env.JSONPayload, env.ProtoPayload
+	if env.Text != nil {
+		out.TextPayload, out.TextPayloadSet = *env.Text, true
+	}
+
+	out.JSONPayload, out.ProtoPayload = env.JSONPayload, env.ProtoPayload
 	out.HTTPRequest, out.Operation, out.SourceLocation = env.HTTPRequest, env.Operation, env.SourceLocation
 	out.Split, out.Severity, out.InsertID, out.Labels = env.Split, env.Severity, env.InsertID, env.Labels
 	out.Trace, out.SpanID, out.TraceSampled = env.Trace, env.SpanID, env.TraceSampled
@@ -122,19 +133,32 @@ type pendingEntry struct {
 //
 //cloudemu:nointercept the sink the server reports every request to; no Cloud Logging operation
 func (m *Mock) RecordAuditEntry(ctx context.Context, e *driver.GCPLogEntry) error {
-	return m.WriteEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}})
+	return m.writeEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}}, nil)
 }
 
-// WriteEntries validates and stores a batch. Without PartialSuccess one bad
-// entry rejects the whole request.
+// WriteEntries validates and stores a batch of a caller. An entry for a
+// project that does not exist is a bad entry: it refuses the whole batch, or
+// with PartialSuccess only itself.
 func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
+	return m.writeEntries(ctx, req, m.checkProjects(ctx, req))
+}
+
+// writeEntries validates and stores a batch. Without PartialSuccess one bad
+// entry rejects the whole request. refused holds the entries already turned
+// down, by index. The audit log writes here too, also for the call that deletes
+// its own project.
+func (m *Mock) writeEntries(ctx context.Context, req *driver.WriteEntriesRequest, refused map[int]error) error {
 	if req.SizeBytes > maxRequestBytes {
 		return errors.Newf(errors.InvalidArgument,
 			"Request payload size exceeds the limit: %d bytes.", maxRequestBytes)
 	}
 
+	if err := checkPayloads(req.Entries); err != nil {
+		return err
+	}
+
 	now := m.opts.Clock.Now().UTC()
-	valid, failed, first := prepareEntries(req, now)
+	valid, failed, first := prepareEntries(req, refused, now)
 
 	if first != nil && (!req.PartialSuccess || len(valid) == 0) {
 		return first
@@ -153,14 +177,49 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 	return nil
 }
 
+// checkPayloads rejects an entry with more than one payload. The payload is a
+// protobuf oneof, so such a request does not parse and fails as a whole, also
+// with PartialSuccess.
+func checkPayloads(entries []driver.GCPLogEntry) error {
+	for i := range entries {
+		e := &entries[i]
+		set := e.TextPayloadSet || e.TextPayload != ""
+
+		for _, p := range []struct {
+			field   string
+			present bool
+		}{
+			{"jsonPayload", e.JSONPayload != nil},
+			{"protoPayload", e.ProtoPayload != nil},
+		} {
+			if p.present && set {
+				return errors.Newf(errors.InvalidArgument,
+					"Invalid value at 'entries[%d]' (oneof), oneof field 'payload' is already set. Cannot set '%s'", i, p.field)
+			}
+
+			set = set || p.present
+		}
+	}
+
+	return nil
+}
+
 // prepareEntries splits a batch into storable entries and per index errors.
 // first is the error of the first bad entry.
-func prepareEntries(req *driver.WriteEntriesRequest, now time.Time) (valid []pendingEntry, failed map[int]error, first error) {
+func prepareEntries(
+	req *driver.WriteEntriesRequest, refused map[int]error, now time.Time,
+) (valid []pendingEntry, failed map[int]error, first error) {
 	valid = make([]pendingEntry, 0, len(req.Entries))
 	failed = map[int]error{}
 
 	for i := range req.Entries {
-		p, err := prepareEntry(req, i, now)
+		var p pendingEntry
+
+		err := refused[i]
+		if err == nil {
+			p, err = prepareEntry(req, i, now)
+		}
+
 		if err == nil {
 			valid = append(valid, p)
 			continue
@@ -279,18 +338,24 @@ func mergeLabels(base, override map[string]string) map[string]string {
 	return out
 }
 
-// truncateLabels cuts oversized keys and values, as Cloud Logging does.
+// truncateLabels cuts oversized keys and values to the limit, ellipsis
+// included, as Cloud Logging does.
 func truncateLabels(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
 	}
 
 	cut := func(s string, n int) string {
-		for len(s) > n || !utf8.ValidString(s) {
-			s = s[:min(len(s), n)-1]
+		suffix := ""
+		if len(s) > n {
+			s, suffix = s[:n-len(ellipsis)], ellipsis
 		}
 
-		return s
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+
+		return s + suffix
 	}
 
 	out := make(map[string]string, len(in))

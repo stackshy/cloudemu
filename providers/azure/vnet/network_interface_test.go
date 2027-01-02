@@ -2,6 +2,8 @@ package vnet
 
 import (
 	"context"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -175,6 +177,30 @@ func TestNICDistinctMACAndGUID(t *testing.T) {
 	}
 }
 
+// AZ-052: Azure returns macAddress entirely in upper case, for example
+// 00-0D-3A-55-6B-DF. Lower-case hex digits leaked out of the %08x format.
+func TestNICMACAddressIsUpperCase(t *testing.T) {
+	m := newNICMock(t)
+	ctx := context.Background()
+
+	for _, name := range []string{"nic-a", "nic-b", "nic-c", "nic-d"} {
+		nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", name, dynamicConfig("subnet-1"))
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+
+		if nic.MACAddress != strings.ToUpper(nic.MACAddress) {
+			t.Errorf("%s: macAddress %q has lower-case letters; Azure returns it in upper case", name, nic.MACAddress)
+		}
+
+		if !nicMACPattern.MatchString(nic.MACAddress) {
+			t.Errorf("%s: macAddress %q is not six upper-case hex octets separated by dashes", name, nic.MACAddress)
+		}
+	}
+}
+
+var nicMACPattern = regexp.MustCompile(`^00-0D-3A(-[0-9A-F]{2}){3}$`)
+
 func TestNICSubnetExhaustedIsResourceExhausted(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
@@ -195,11 +221,73 @@ func TestNICDeleteAttachedIsRejected(t *testing.T) {
 	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
 
 	// Simulate attachment to a VM.
-	nic, _ := m.nics.Get(nicKey("rg-1", "nic-a"))
+	nic, _ := m.nics.Get(nicKey(m.opts.AccountID, "rg-1", "nic-a"))
 	nic.VirtualMachineID = "/subscriptions/s/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm-a"
 
 	if err := m.DeleteNetworkInterface(ctx, "rg-1", "nic-a"); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("delete attached err=%v want FailedPrecondition", err)
+	}
+}
+
+func staticConfig(subnetID, ip string) driver.AzureNICConfig {
+	cfg := dynamicConfig(subnetID)
+	cfg.IPConfigs[0].AllocationMethod = "Static"
+	cfg.IPConfigs[0].PrivateIP = ip
+
+	return cfg
+}
+
+func TestNICStaticAddressMustBeUsable(t *testing.T) {
+	m := newNICMock(t)
+	ctx := context.Background()
+
+	m.subnets.Set("subnet-two", &subnetData{
+		ID: "subnet-two", CIDRBlock: "10.0.3.0/24",
+		Tags: map[string]string{"cloudemu:azureSubnetPrefixes": "10.0.3.0/24,10.0.4.0/24"},
+	})
+	m.subnets.Set("subnet-dual", &subnetData{
+		ID: "subnet-dual", CIDRBlock: "10.0.5.0/24",
+		Tags: map[string]string{"cloudemu:azureSubnetPrefixes": "10.0.5.0/24,fd00::/64"},
+	})
+
+	tests := []struct {
+		name, subnet, ip string
+		ok               bool
+	}{
+		{"outside the subnet", "subnet-2", "10.0.9.9", false},
+		{"network address", "subnet-2", "10.0.2.0", false},
+		{"first reserved host", "subnet-2", "10.0.2.1", false},
+		{"last reserved host", "subnet-2", "10.0.2.3", false},
+		{"broadcast address", "subnet-2", "10.0.2.255", false},
+		{"not an address", "subnet-2", "10.0.2", false},
+		{"first usable", "subnet-2", "10.0.2.4", true},
+		{"last usable", "subnet-2", "10.0.2.254", true},
+		{"IPv6 of a dual-stack subnet", "subnet-dual", "fd00::10", true},
+		{"IPv4 of a dual-stack subnet", "subnet-dual", "10.0.5.10", true},
+		{"reserved, in IPv6 form", "subnet-2", "::ffff:10.0.2.1", false},
+		{"second range of the subnet", "subnet-two", "10.0.4.10", true},
+		{"reserved in the second range", "subnet-two", "10.0.4.1", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", tt.name, staticConfig(tt.subnet, tt.ip))
+			if tt.ok {
+				if err != nil {
+					t.Fatalf("%s in %s: %v", tt.ip, tt.subnet, err)
+				}
+
+				return
+			}
+
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("%s in %s: err=%v want InvalidArgument", tt.ip, tt.subnet, err)
+			}
+
+			if _, gerr := m.GetNetworkInterface(ctx, "rg-1", tt.name); !cerrors.IsNotFound(gerr) {
+				t.Errorf("NIC stored although rejected: %v", gerr)
+			}
+		})
 	}
 }
 
@@ -236,14 +324,15 @@ func TestNICUpdateKeepsDynamicIP(t *testing.T) {
 	const subnet = "subnet-small"
 
 	// The NIC holds the broadcast address, as one restored from a snapshot
-	// taken before the broadcast address was reserved could.
-	held := dynamicConfig(subnet)
-	held.IPConfigs[0].AllocationMethod = "Static"
-	held.IPConfigs[0].PrivateIP = "10.0.1.7"
+	// taken before the broadcast address was reserved could. It gets the
+	// address while the subnet is still larger.
+	m.subnets.Set(subnet, &subnetData{ID: subnet, CIDRBlock: "10.0.1.0/28"})
 
-	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", held); err != nil {
+	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", staticConfig(subnet, "10.0.1.7")); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+
+	m.subnets.Set(subnet, &subnetData{ID: subnet, CIDRBlock: "10.0.1.0/29"})
 
 	for _, n := range []string{"nic-a", "nic-b", "nic-c"} {
 		if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", n, dynamicConfig(subnet)); err != nil {

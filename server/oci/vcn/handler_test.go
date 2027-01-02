@@ -3,8 +3,10 @@ package vcn_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 
@@ -334,6 +336,48 @@ func TestDNSLabelValidation(t *testing.T) {
 	})
 }
 
+func TestSubnetDomainName(t *testing.T) {
+	for _, tc := range []struct {
+		name, vcnLabel, subnetLabel, want string
+	}{
+		{"both labels", "vcn1", "sub1", "sub1.vcn1.oraclevcn.com"},
+		{"no subnet label", "vcn1", "", ""},
+		{"no VCN label", "", "sub1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			vcn := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": tc.vcnLabel,
+			})
+			require.Equal(t, http.StatusOK, vcn.Code, vcn.Body.String())
+
+			created := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+				"compartmentId": compartment, "vcnId": decode(t, vcn)["id"],
+				"cidrBlock": subnetCIDR, "dnsLabel": tc.subnetLabel,
+			})
+			require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+			subnet := decode(t, created)
+			id, _ := subnet["id"].(string)
+			require.NotEmpty(t, id)
+
+			got := f.do(http.MethodGet, "/20160918/subnets/"+id, nil)
+			require.Equal(t, http.StatusOK, got.Code)
+			list := f.do(http.MethodGet, "/20160918/subnets?compartmentId="+compartment, nil)
+			require.Equal(t, http.StatusOK, list.Code)
+			items := decodeList(t, list)
+			require.Len(t, items, 1)
+
+			for op, body := range map[string]map[string]any{"create": subnet, "get": decode(t, got), "list": items[0]} {
+				if tc.want == "" {
+					assert.NotContains(t, body, "subnetDomainName", op)
+				} else {
+					assert.Equal(t, tc.want, body["subnetDomainName"], op)
+				}
+			}
+		})
+	}
+}
+
 func TestSubnetOperations(t *testing.T) {
 	f := newFixture(t)
 	vcnID := f.newVCN()
@@ -627,6 +671,66 @@ func TestRouteTableOperations(t *testing.T) {
 	})
 }
 
+// TestDeleteRoutedGateway: a gateway that a route rule targets cannot be
+// deleted. The refused delete changes nothing, and once the rule is gone the
+// same delete goes through.
+func TestDeleteRoutedGateway(t *testing.T) {
+	tests := []struct {
+		collection string
+		extra      map[string]any
+	}{
+		{collection: "internetGateways", extra: map[string]any{"isEnabled": true}},
+		{collection: "natGateways"},
+		{collection: "serviceGateways", extra: map[string]any{
+			"services": []map[string]string{{"serviceId": "ocid1.service.oc1..oss"}},
+		}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.collection, func(t *testing.T) {
+			f := newFixture(t)
+			vcnID := f.newVCN()
+
+			create := func(collection, vcnID string, body map[string]any) string {
+				req := map[string]any{"compartmentId": compartment, "vcnId": vcnID}
+				maps.Copy(req, body)
+
+				w := f.do(http.MethodPost, "/20160918/"+collection, req)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+				id, _ := decode(t, w)["id"].(string)
+
+				return id
+			}
+
+			gateway := "/20160918/" + tc.collection + "/" + create(tc.collection, vcnID, tc.extra)
+			// In its own VCN, because a VCN has at most one internet gateway.
+			unused := "/20160918/" + tc.collection + "/" + create(tc.collection, f.newVCN(), tc.extra)
+			table := "/20160918/routeTables/" + create("routeTables", vcnID, map[string]any{
+				"routeRules": []map[string]any{
+					{"destination": "0.0.0.0/0", "destinationType": "CIDR_BLOCK", "networkEntityId": path.Base(gateway)},
+				},
+			})
+
+			before := decode(t, f.do(http.MethodGet, gateway, nil))
+			assert.Equal(t, vcnID, before["vcnId"])
+
+			refused := f.do(http.MethodDelete, gateway, nil)
+			require.Equal(t, http.StatusConflict, refused.Code, refused.Body.String())
+			assert.Equal(t, "IncorrectState", decode(t, refused)["code"])
+
+			assert.Equal(t, before, decode(t, f.do(http.MethodGet, gateway, nil)), "a refused delete leaves the gateway attached")
+			assert.Equal(t, http.StatusNoContent, f.do(http.MethodDelete, unused, nil).Code, "no rule targets this one")
+
+			cleared := f.do(http.MethodPut, table, map[string]any{"routeRules": []map[string]any{}})
+			require.Equal(t, http.StatusOK, cleared.Code, cleared.Body.String())
+
+			assert.Equal(t, http.StatusNoContent, f.do(http.MethodDelete, gateway, nil).Code)
+			assert.Equal(t, http.StatusNotFound, f.do(http.MethodGet, gateway, nil).Code)
+		})
+	}
+}
+
 func TestGatewayOperations(t *testing.T) {
 	f := newFixture(t)
 	vcnID := f.newVCN()
@@ -647,6 +751,33 @@ func TestGatewayOperations(t *testing.T) {
 		id, _ := body["id"].(string)
 		deleted := f.do(http.MethodDelete, "/20160918/internetGateways/"+id, nil)
 		assert.Equal(t, http.StatusNoContent, deleted.Code)
+	})
+
+	t.Run("a VCN takes only one internet gateway", func(t *testing.T) {
+		create := func(vcnID string) *httptest.ResponseRecorder {
+			return f.do(http.MethodPost, "/20160918/internetGateways", map[string]any{
+				"compartmentId": compartment,
+				"vcnId":         vcnID,
+			})
+		}
+
+		single, other := f.newVCN(), f.newVCN()
+		require.Equal(t, http.StatusOK, create(single).Code)
+
+		refused := create(single)
+		require.Equal(t, http.StatusConflict, refused.Code)
+		assert.Equal(t, "IncorrectState", decode(t, refused)["code"])
+
+		require.Equal(t, http.StatusOK, create(other).Code)
+
+		listed := f.do(http.MethodGet, "/20160918/internetGateways?compartmentId="+compartment, nil)
+		require.Equal(t, http.StatusOK, listed.Code)
+		assert.Len(t, decodeList(t, listed), 2, "a refused create leaves no gateway")
+
+		for _, gw := range decodeList(t, listed) {
+			id, _ := gw["id"].(string)
+			require.Equal(t, http.StatusNoContent, f.do(http.MethodDelete, "/20160918/internetGateways/"+id, nil).Code)
+		}
 	})
 
 	t.Run("internet gateway against an unknown VCN", func(t *testing.T) {

@@ -63,9 +63,9 @@ func predefinedRoleJSON(cr *gcproles.Role, full bool) role {
 func (*Handler) getPredefinedRole(w http.ResponseWriter, name string) {
 	name, _ = url.PathUnescape(name)
 
-	cr, ok := gcproles.Lookup(name)
-	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "The role named "+name+" was not found.")
+	cr, err := gcproles.Find(name)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 

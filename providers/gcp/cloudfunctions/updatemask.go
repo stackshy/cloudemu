@@ -39,8 +39,14 @@ func apply[T comparable](m updateMask, field string, cur *T, val T) {
 }
 
 // mergeGen2 merges a patch into dst. A buildConfig or serviceConfig in the
-// patch merges field by field, so one setting never wipes the others.
+// patch merges field by field, so one setting never wipes the others. A mask
+// also clears the settings it names when the patch leaves the whole block out.
 func mergeGen2(dst, src *driver.Gen2Function, mask updateMask) {
+	if mask.explicit() {
+		setDefault(&src.BuildConfig, &driver.Gen2BuildConfig{})
+		setDefault(&src.ServiceConfig, &driver.Gen2ServiceConfig{})
+	}
+
 	apply(mask, "description", &dst.Description, src.Description)
 
 	if mask.writes("labels", src.Labels != nil) {

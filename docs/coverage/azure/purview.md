@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Purview on Azure. In Go, it is the interface `driver.Purview` of the `purview` service. See also [all Azure services](./README.md).
 
-## Operations (6)
+## Operations (7)
 
 - `CreateOrUpdate`: CreateOrUpdate creates a new Purview account or updates an existing one.
 - `Delete`: Delete removes the resource, reporting whether it existed.
@@ -11,6 +11,7 @@ This page lists what CloudEmu can do for Purview on Azure. In Go, it is the inte
 - `ListByResourceGroup`: ListByResourceGroup returns every resource in the group, sorted by name.
 - `ListBySubscription`: ListBySubscription returns every resource in the subscription, sorted by name.
 - `ListKeys`: ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error.
+- `ListOperations`: ListOperations returns the Microsoft.Purview provider operations catalog.
 
 ## Not in scope
 

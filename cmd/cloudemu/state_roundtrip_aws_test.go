@@ -517,6 +517,10 @@ func dynamoTableCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 			"pk":    &ddbtypes.AttributeValueMemberS{Value: "item-1"},
 			"owner": &ddbtypes.AttributeValueMemberS{Value: "alice"},
 			"count": &ddbtypes.AttributeValueMemberN{Value: "3"},
+			"photo": &ddbtypes.AttributeValueMemberB{Value: []byte("png")},
+			"tags":  &ddbtypes.AttributeValueMemberSS{Value: []string{"a", "b"}},
+			"sizes": &ddbtypes.AttributeValueMemberNS{Value: []string{"1", "2"}},
+			"parts": &ddbtypes.AttributeValueMemberBS{Value: [][]byte{[]byte("x"), []byte("y")}},
 		},
 	}); err != nil {
 		return nil, err
@@ -532,7 +536,11 @@ func dynamoTableWant() servetest.Observed {
 		"gsi.byOwner.count": "1",
 		"item.count":        "N:3",
 		"item.owner":        "S:alice",
+		"item.parts":        "BS:[x y]",
+		"item.photo":        "B:png",
 		"item.pk":           "S:item-1",
+		"item.sizes":        "NS:[1 2]",
+		"item.tags":         "SS:[a b]",
 	}
 }
 
@@ -657,6 +665,14 @@ func dynamoValue(v ddbtypes.AttributeValue) string {
 		return "S:" + x.Value
 	case *ddbtypes.AttributeValueMemberN:
 		return "N:" + x.Value
+	case *ddbtypes.AttributeValueMemberB:
+		return fmt.Sprintf("B:%s", x.Value)
+	case *ddbtypes.AttributeValueMemberSS:
+		return fmt.Sprintf("SS:%v", x.Value)
+	case *ddbtypes.AttributeValueMemberNS:
+		return fmt.Sprintf("NS:%v", x.Value)
+	case *ddbtypes.AttributeValueMemberBS:
+		return fmt.Sprintf("BS:%s", x.Value)
 	default:
 		return fmt.Sprintf("%T", v)
 	}
@@ -1204,12 +1220,22 @@ func quotaRequestWant() servetest.Observed {
 		"request.DesiredValue": "42",
 		"request.QuotaCode":    `"L-F678F1CE"`,
 		"request.ServiceCode":  `"vpc"`,
-		"request.Status":       `"PENDING"`,
+		"request.Status":       `"APPROVED"`,
+		"quota.Value":          "42",
 	}
 }
 
 func quotaRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
-	out, err := awsServiceQuotas(e.Inst).ListRequestedServiceQuotaChangeHistory(ctx,
+	c := awsServiceQuotas(e.Inst)
+
+	applied, err := c.GetServiceQuota(ctx, &servicequotas.GetServiceQuotaInput{
+		ServiceCode: aws.String(quotaRowService), QuotaCode: aws.String(quotaRowCode),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.ListRequestedServiceQuotaChangeHistory(ctx,
 		&servicequotas.ListRequestedServiceQuotaChangeHistoryInput{ServiceCode: aws.String(quotaRowService)})
 	if err != nil {
 		return nil, err
@@ -1221,6 +1247,9 @@ func quotaRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (s
 		q := out.RequestedQuotas[i]
 		if aws.ToString(q.Id) == r["id"] && aws.ToString(q.QuotaCode) == quotaRowCode {
 			obs := servetest.Observed{}
+			if err := observe(obs, "quota", applied.Quota); err != nil {
+				return nil, err
+			}
 
 			return obs, observe(obs, "request", q)
 		}

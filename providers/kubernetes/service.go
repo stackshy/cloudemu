@@ -7,6 +7,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // clusterIPNone is the sentinel value a client sets on a headless Service;
@@ -60,17 +62,11 @@ func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *c
 		in.Spec.Type = corev1.ServiceTypeClusterIP
 	}
 
-	// ClusterIP allocation. "" → allocate next sequential IP. "None" →
-	// headless: keep as-is and leave ClusterIPs nil. Anything else → accept
-	// verbatim (real apiserver validates conflicts; a test backend doesn't
-	// need to).
-	if in.Spec.ClusterIP == "" {
-		in.Spec.ClusterIP = s.allocateClusterIPLocked()
+	if err := servicePortsError(in); err != nil {
+		return nil, err
 	}
 
-	if len(in.Spec.ClusterIPs) == 0 && in.Spec.ClusterIP != "" && in.Spec.ClusterIP != clusterIPNone {
-		in.Spec.ClusterIPs = []string{in.Spec.ClusterIP}
-	}
+	s.assignClusterIPLocked(in)
 
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy(), Created: true}, nil
@@ -87,8 +83,73 @@ func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *c
 	s.wServices.publish(EventAdded, namespace, *svc.DeepCopy())
 	s.wEndpoints.publish(EventAdded, namespace, *ep.DeepCopy())
 	s.reconcileServiceEndpointsLocked(&svc)
+	s.releaseQuotaLocked(namespace, kindEndpoints, resourceEndpoints)
 
 	return &Result{Object: svc.DeepCopy(), Created: true}, nil
+}
+
+// assignClusterIPLocked gives a new Service its ClusterIP. "" → allocate next
+// sequential IP. "None" → headless: keep as-is and leave ClusterIPs nil.
+// Anything else → accept verbatim (real apiserver validates conflicts; a test
+// backend doesn't need to).
+func (s *ClusterState) assignClusterIPLocked(in *corev1.Service) {
+	if in.Spec.ClusterIP == "" {
+		in.Spec.ClusterIP = s.allocateClusterIPLocked()
+	}
+
+	if len(in.Spec.ClusterIPs) == 0 && in.Spec.ClusterIP != "" && in.Spec.ClusterIP != clusterIPNone {
+		in.Spec.ClusterIPs = []string{in.Spec.ClusterIP}
+	}
+}
+
+// servicePortsError refuses wrong ports with 422, as the apiserver does
+// (ValidateService): a Service needs a port unless it is headless or an
+// ExternalName, and with several ports each one needs its own name.
+func servicePortsError(svc *corev1.Service) error {
+	var errs field.ErrorList
+
+	path := field.NewPath("spec", "ports")
+
+	if len(svc.Spec.Ports) == 0 && svc.Spec.ClusterIP != clusterIPNone && svc.Spec.Type != corev1.ServiceTypeExternalName {
+		errs = append(errs, field.Required(path, ""))
+	}
+
+	names := make(map[string]bool, len(svc.Spec.Ports))
+
+	for i := range svc.Spec.Ports {
+		errs = append(errs, servicePortErrors(&svc.Spec.Ports[i], len(svc.Spec.Ports) > 1, names, path.Index(i))...)
+	}
+
+	if len(errs) == 0 {
+		return nil
+	}
+
+	causes := make([]Cause, 0, len(errs))
+	for _, e := range errs {
+		causes = append(causes, Cause{Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody()})
+	}
+
+	return invalid(kindService, svc.Name, fmt.Sprintf("Service %q is invalid: %v", svc.Name, errs.ToAggregate()), causes)
+}
+
+// servicePortErrors checks one port. names holds the names of the ports before it.
+func servicePortErrors(port *corev1.ServicePort, needsName bool, names map[string]bool, path *field.Path) field.ErrorList {
+	var errs field.ErrorList
+
+	switch {
+	case port.Name == "" && needsName:
+		errs = append(errs, field.Required(path.Child("name"), ""))
+	case port.Name != "" && names[port.Name]:
+		errs = append(errs, field.Duplicate(path.Child("name"), port.Name))
+	}
+
+	names[port.Name] = true
+
+	for _, msg := range validation.IsValidPortNum(int(port.Port)) {
+		errs = append(errs, field.Invalid(path.Child("port"), port.Port, msg))
+	}
+
+	return errs
 }
 
 func (s *ClusterState) listServices(req *Request, namespace string) (*Result, error) {
@@ -179,6 +240,10 @@ func (s *ClusterState) updateService(req *Request, namespace, name string) (*Res
 		in.Spec.Type = cur.Spec.Type
 	}
 
+	if err := servicePortsError(&in); err != nil {
+		return nil, err
+	}
+
 	if err := newFinalizersError("", "Service", cur, &in); err != nil {
 		return nil, err
 	}
@@ -238,6 +303,10 @@ func (s *ClusterState) patchService(req *Request, namespace, name string) (*Resu
 	// Same ClusterIP-immutable rule as updateService.
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
+
+	if err := servicePortsError(patched); err != nil {
+		return nil, err
+	}
 
 	if err := newFinalizersError("", "Service", cur, patched); err != nil {
 		return nil, err
@@ -300,6 +369,7 @@ func (s *ClusterState) deleteService(req *Request, namespace, name string) (*Res
 	if ep, ok := s.endpoints[endpointsKey(namespace, name)]; ok {
 		delete(s.endpoints, endpointsKey(namespace, name))
 		s.wEndpoints.publish(EventDeleted, namespace, *ep.DeepCopy())
+		s.releaseQuotaLocked(namespace, kindEndpoints, resourceEndpoints)
 	}
 
 	return &Result{Object: svc.DeepCopy()}, nil

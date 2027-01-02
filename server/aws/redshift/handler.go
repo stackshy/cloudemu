@@ -13,11 +13,9 @@
 package redshift
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -44,7 +42,6 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 	"DeleteClusterSnapshot":          {},
 	"RestoreFromClusterSnapshot":     {},
 	"GetClusterCredentials":          {},
-	"DescribeLoggingStatus":          {},
 	"PauseCluster":                   {},
 	"ResumeCluster":                  {},
 	"CreateClusterParameterGroup":    {},
@@ -65,55 +62,6 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 	"ModifyEventSubscription":        {},
 	"DeleteEventSubscription":        {},
 	"DescribeEventCategories":        {},
-}
-
-// clusterGroupManager is the AWS-specific parameter/subnet-group surface, not
-// part of the shared relationaldb driver; the handler type-asserts for it.
-type clusterGroupManager interface {
-	CreateClusterParameterGroup(
-		ctx context.Context, name, family, description string, tags map[string]string,
-	) (*rdbdriver.RedshiftParameterGroup, error)
-	DescribeClusterParameterGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftParameterGroup, error)
-	DeleteClusterParameterGroup(ctx context.Context, name string) error
-	ModifyClusterParameterGroup(
-		ctx context.Context, name string, params []rdbdriver.Parameter,
-	) (*rdbdriver.RedshiftParameterGroup, error)
-	DescribeClusterParameters(ctx context.Context, name string) ([]rdbdriver.Parameter, error)
-	ResetClusterParameterGroup(
-		ctx context.Context, name string, paramNames []string, resetAll bool,
-	) (*rdbdriver.RedshiftParameterGroup, error)
-	CreateClusterSubnetGroup(
-		ctx context.Context, name, description string, subnetIDs []string, tags map[string]string,
-	) (*rdbdriver.RedshiftSubnetGroup, error)
-	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftSubnetGroup, error)
-	DeleteClusterSubnetGroup(ctx context.Context, name string) error
-}
-
-// clusterPauser is the AWS-only PauseCluster/ResumeCluster surface, kept off
-// the shared relationaldb driver; the handler discovers it by type assertion
-// and answers InvalidAction when the backing driver does not implement it.
-type clusterPauser interface {
-	PauseCluster(ctx context.Context, id string) (*rdbdriver.Cluster, error)
-	ResumeCluster(ctx context.Context, id string) (*rdbdriver.Cluster, error)
-}
-
-// clusterIAMRoleModifier is the AWS-only ModifyClusterIamRoles surface.
-type clusterIAMRoleModifier interface {
-	ModifyClusterIamRoles(
-		ctx context.Context, id string, add, remove []string, defaultRole *string,
-	) (*rdbdriver.Cluster, error)
-}
-
-// snapshotModifier is the AWS-only ModifyClusterSnapshot surface.
-type snapshotModifier interface {
-	ModifyClusterSnapshot(ctx context.Context, id string, retention *int, force bool) (*rdbdriver.ClusterSnapshot, error)
-}
-
-// resourceTagger is the AWS-specific Redshift tagging surface.
-type resourceTagger interface {
-	CreateTags(ctx context.Context, resourceName string, tags map[string]string) error
-	DeleteTags(ctx context.Context, resourceName string, keys []string) error
-	DescribeTags(ctx context.Context, resourceName string) (map[string]string, error)
 }
 
 // Handler serves Redshift query-protocol requests.
@@ -137,10 +85,9 @@ func (*Handler) Routes() []server.Route {
 // action, is Redshift's.
 func claimsAction(action string) bool {
 	// EC2 and ELBv2 have the tag verbs too.
-	_, served := redshiftActions[action]
 	_, shared := ambiguousTagActions[action]
 
-	return served && !shared
+	return knownAction(action) && !shared
 }
 
 // ambiguousTagActions are the tag verbs Redshift shares with other
@@ -180,8 +127,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.restoreFromClusterSnapshot(w, r)
 	case "GetClusterCredentials":
 		h.getClusterCredentials(w, r)
-	case "DescribeLoggingStatus":
-		h.describeLoggingStatus(w, r)
 	case "PauseCluster":
 		h.pauseCluster(w, r)
 	case "ResumeCluster":
@@ -223,7 +168,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeEventCategories":
 		h.describeEventCategories(w, r)
 	default:
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown Redshift action: "+action))
+		h.serveFeature(w, r, action)
 	}
 }
 

@@ -6,15 +6,14 @@ package vpcaccess
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
@@ -35,7 +34,33 @@ type Mock struct {
 	ops opdriver.Store
 
 	writes *memstore.Counter // of the whole state, for Generation
+
+	// subnets is where a connector's subnet is looked up. Nil when the mock
+	// runs without a VPC, and then only the reference itself is checked.
+	subnets SubnetSource
+
+	// networks verifies that a network-based connector's network exists and
+	// that its CIDR range does not overlap a subnetwork. Nil when the mock
+	// runs without a VPC.
+	networks NetworkChecker
 }
+
+// SubnetSource lists the subnetworks of the project stamped on the context.
+type SubnetSource interface {
+	DescribeSubnets(ctx context.Context, ids []string) ([]netdriver.SubnetInfo, error)
+}
+
+// NetworkChecker verifies that a connector's network exists in the project
+// stamped on the context and that its CIDR range does not overlap a subnetwork.
+type NetworkChecker interface {
+	CheckConnectorRangeGCP(ctx context.Context, network, cidr string) error
+}
+
+// SetSubnetSource wires the VPC a connector's subnet must exist in.
+func (m *Mock) SetSubnetSource(src SubnetSource) { m.subnets = src }
+
+// SetNetworkChecker wires the VPC a network-based connector is checked against.
+func (m *Mock) SetNetworkChecker(src NetworkChecker) { m.networks = src }
 
 // New creates a new Serverless VPC Access mock.
 // The operations it returns are recorded in ops and read back from it.
@@ -71,25 +96,17 @@ func (m *Mock) newOp(project, location, opType, target string, res *vpcdriver.Re
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *vpcdriver.Operation {
-	return &vpcdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &vpcdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
-// CreateConnector provisions a new connector with computed output fields carried
-// verbatim (already seeded by the wire layer) and returns the completed LRO.
-func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
+// CreateConnector provisions a new connector, filling in the output-only and
+// defaulted fields, and returns the completed LRO.
+func (m *Mock) CreateConnector(ctx context.Context, cfg *vpcdriver.Config) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
-	if cfg.ID == "" {
-		return nil, nil, gcperr.MissingID(connectorsColl)
-	}
-
-	if cfg.Location == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
-	}
-
-	if !validConnectorID(cfg.ID) {
-		return nil, nil, cerrors.Newf(cerrors.InvalidArgument,
-			"connector id %q is invalid: it must match ^[a-z][-a-z0-9]{0,23}[a-z0-9]$", cfg.ID)
+	fields, err := m.validateCreate(ctx, cfg)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	m.mu.Lock()
@@ -100,9 +117,12 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "connector %q already exists", cfg.ID)
 	}
 
-	if err := m.checkConnectorRange(cfg); err != nil {
+	err = m.checkPlacement(cfg, fields)
+	if err != nil {
 		return nil, nil, err
 	}
+
+	setDefaults(fields)
 
 	now := m.opts.Clock.Now().UTC()
 	res := vpcdriver.Resource{
@@ -111,7 +131,7 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		ID:         cfg.ID,
 		CreateTime: now,
 		UpdateTime: now,
-		Fields:     cfg.Fields,
+		Fields:     fields,
 	}
 	m.connectors.Set(key, res.Clone())
 
@@ -161,11 +181,21 @@ func (m *Mock) ListConnectors(_ context.Context, project, location string) ([]vp
 }
 
 // PatchConnector applies a masked update and returns the completed LRO. Only the
-// masked top-level body fields are written; a field outside the mask is left
-// untouched. An empty mask replaces every field present in the request body.
+// size and the machine type can change. A masked field absent from the body goes
+// back to its default, and an empty mask covers the fields the body sets.
 func (m *Mock) PatchConnector(_ context.Context, cfg *vpcdriver.Config, mask []string) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
+	desired, err := normalizeFields(cfg.Fields)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	paths, err := maskPaths(mask, desired)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -176,8 +206,13 @@ func (m *Mock) PatchConnector(_ context.Context, cfg *vpcdriver.Config, mask []s
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	fields, err := patchFields(cfg.Project, r.Fields, desired, paths)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	r = r.Clone()
-	applyMask(&r, cfg.Fields, mask)
+	r.Fields = fields
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.connectors.Set(key, r)
 
@@ -221,36 +256,4 @@ func (m *Mock) GetOperation(ctx context.Context, name string) (*vpcdriver.Operat
 // real Serverless VPC Access does for a Get/Patch/Delete of a missing connector.
 func notFoundErr(project, location, id string) error {
 	return cerrors.Newf(cerrors.NotFound, "connector %q not found", resourceName(project, location, id))
-}
-
-// applyMask folds the masked top-level body fields from desired into the stored
-// connector. A mask path's first segment names the top-level field to replace; a
-// masked field absent from desired is deleted. An empty mask replaces every
-// field present in desired (lenient full-body update).
-func applyMask(r *vpcdriver.Resource, desired map[string]json.RawMessage, mask []string) {
-	if r.Fields == nil {
-		r.Fields = map[string]json.RawMessage{}
-	}
-
-	if len(mask) == 0 {
-		for k, v := range desired {
-			r.Fields[k] = append(json.RawMessage(nil), v...)
-		}
-
-		return
-	}
-
-	for _, path := range mask {
-		field := path
-		if i := strings.IndexByte(path, '.'); i >= 0 {
-			field = path[:i]
-		}
-
-		if v, ok := desired[field]; ok {
-			r.Fields[field] = append(json.RawMessage(nil), v...)
-			continue
-		}
-
-		delete(r.Fields, field)
-	}
 }

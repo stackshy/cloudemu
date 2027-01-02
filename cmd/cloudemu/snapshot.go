@@ -84,7 +84,18 @@ func runSnapshot(args []string) error {
 		return errSnapUsage
 	}
 
+	if homeWithoutValue(args[1:]) {
+		return errHomeValue
+	}
+
 	home, force, pos := parseSnapshotFlags(args[1:])
+
+	// What is left with a dash is an unknown option, not the name of a snapshot.
+	for _, a := range pos {
+		if strings.HasPrefix(a, "-") {
+			return errSnapUsage
+		}
+	}
 
 	dir, err := runDir(home)
 	if err != nil {

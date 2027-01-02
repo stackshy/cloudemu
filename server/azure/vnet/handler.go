@@ -136,6 +136,8 @@ func (*Handler) claims(r *http.Request) bool {
 	case typeVNet, typeNSG, typeRouteTable, typePublicIP, typePublicIPPrefix, typeNIC, typeNATGateway, typeASG,
 		typeVNGateway, typeLNGateway, typeConnection, typePrivateEndpoint, typePrivateLinkService:
 		return true
+	case typeLocations:
+		return isServiceTagsPath(&rp)
 	}
 
 	return isNetResourceType(rp.ResourceType)
@@ -157,6 +159,7 @@ func (h *Handler) Routes() []server.Route {
 		typeConnection,
 		typePrivateEndpoint,
 		typePrivateLinkService,
+		typeLocations,
 		netdriver.AzureTypeNetworkWatchers,
 		netdriver.AzureTypeDdosProtectionPlans,
 		netdriver.AzureTypeVirtualWans,
@@ -194,6 +197,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch rp.ResourceType {
+	case typeLocations:
+		h.serveServiceTags(w, r, &rp)
 	case typeVNet:
 		h.routeVNet(w, r, rp)
 	case typeNSG:
@@ -390,7 +395,7 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	prefixes := vnetPrefixes(&req)
 
-	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
+	if verr := h.checkVNetPut(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
 		req.Properties.Subnets); verr != nil {
 		azurearm.WriteCErr(w, verr)
 		return
@@ -1147,29 +1152,6 @@ func (h *Handler) checkOmittedSubnetsFree(ctx context.Context, rp azurearm.Resou
 	return nil
 }
 
-// resolveSubnetDriverID maps an ARM subnet resource id
-// (.../virtualNetworks/{vn}/subnets/{name}) to the driver's own subnet id, or
-// "" if it doesn't resolve to any known subnet.
-func resolveSubnetDriverID(ctx context.Context, n netdriver.Networking, subs []netdriver.SubnetInfo, armSubnetID string) string {
-	sp, ok := azurearm.ParsePath(armSubnetID)
-	if !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets {
-		return ""
-	}
-
-	vnet, err := findVNetByName(ctx, n, sp.ResourceName)
-	if err != nil {
-		return ""
-	}
-
-	for i := range subs {
-		if subs[i].VPCID == vnet.ID && tagOr(subs[i].Tags, armSubnetTag, "") == sp.SubResourceName {
-			return subs[i].ID
-		}
-	}
-
-	return ""
-}
-
 // NSG operations.
 
 //nolint:gocritic // rp is a request-scoped value
@@ -1635,7 +1617,7 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 		Properties: nsgResponseProps{
 			ProvisioningState:    "Succeeded",
 			SecurityRules:        rules,
-			DefaultSecurityRules: defaultSecurityRules(id),
+			DefaultSecurityRules: defaultSecurityRules(id, netdriver.AzureDefaultNSGRules()),
 			Subnets:              h.nsgAssociatedSubnets(ctx, id),
 			NetworkInterfaces:    h.nsgAssociatedNICs(ctx, id),
 			ResourceGUID:         resourceGUID,

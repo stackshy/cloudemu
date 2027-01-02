@@ -34,6 +34,38 @@ ArtifactRegistryPackages is the optional capability to look up the packages of
 - `FindPackageGCP`
 - `FindVersionGCP`
 
+### GCPRepositoryUpdater
+
+GCPRepositoryUpdater replaces the labels of a repository.
+
+- `UpdateRepository`
+
+### GCPSettings
+
+GCPSettings reads and writes the settings of a location.
+
+- `LocationSettings`: LocationSettings returns the settings, empty until they are set.
+- `UpdateProjectConfig`: UpdateProjectConfig writes the platform logs fields of in that mask
+- `UpdateVPCSCConfig`: UpdateVPCSCConfig writes the policy of in that mask names.
+
+### GCPTagCreator
+
+GCPTagCreator is packages.tags.create, which refuses a tag that exists.
+
+- `CreateTag`
+
+### GCPTagPatcher
+
+GCPTagPatcher is packages.tags.patch. An immutable tag does not move.
+
+- `PatchTag`
+
+### GCPTagRemover
+
+GCPTagRemover is packages.tags.delete, which keeps the version of the tag.
+
+- `UntagImage`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

@@ -33,6 +33,10 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
+	pair("azurearm.WriteError 400 InvalidLocation", func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidLocation,
+			servetest.ErrorGoldenMessage))
+	})
 	pair("azurearm.WriteError 400 OperationNotSupported", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonOperationNotSupported, servetest.ErrorGoldenMessage))
 	})

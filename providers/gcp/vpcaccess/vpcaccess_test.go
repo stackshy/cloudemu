@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
@@ -121,8 +122,8 @@ func TestConnectorPatchMasked(t *testing.T) {
 
 	_, op, err := m.PatchConnector(ctx, &vpcdriver.Config{
 		Project: "p", Location: "us-central1", ID: "conn",
-		Fields: map[string]json.RawMessage{"maxInstances": json.RawMessage(`5`)},
-	}, []string{"maxInstances"})
+		Fields: map[string]json.RawMessage{"minInstances": json.RawMessage(`5`)},
+	}, []string{"minInstances"})
 	if err != nil {
 		t.Fatalf("PatchConnector: %v", err)
 	}
@@ -136,8 +137,8 @@ func TestConnectorPatchMasked(t *testing.T) {
 		t.Fatalf("GetConnector: %v", err)
 	}
 
-	if string(got.Fields["maxInstances"]) != `5` {
-		t.Fatalf("maxInstances not patched: %s", got.Fields["maxInstances"])
+	if string(got.Fields["minInstances"]) != `5` {
+		t.Fatalf("minInstances not patched: %s", got.Fields["minInstances"])
 	}
 
 	// Unmasked field survives.
@@ -277,5 +278,232 @@ func TestConnectorRangeOverlap(t *testing.T) {
 
 	if err := create("conn-d", "default", "10.8.0.16/28"); err != nil {
 		t.Fatalf("disjoint range: %v", err)
+	}
+}
+
+func TestConnectorDefaults(t *testing.T) {
+	res, _, err := newMock(t).CreateConnector(context.Background(), &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "conn",
+		Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8.0.0/28"}),
+	})
+	if err != nil {
+		t.Fatalf("CreateConnector: %v", err)
+	}
+
+	for field, want := range map[string]string{
+		"minInstances": `2`, "maxInstances": `10`, "minThroughput": `200`, "maxThroughput": `1000`,
+		"machineType": `"e2-micro"`, "state": `"READY"`, "connectedProjects": `[]`,
+	} {
+		if got := string(res.Fields[field]); got != want {
+			t.Errorf("%s = %s, want %s", field, got, want)
+		}
+	}
+}
+
+// subnetList is a SubnetSource with fixed subnets.
+type subnetList []netdriver.SubnetInfo
+
+func (l subnetList) DescribeSubnets(context.Context, []string) ([]netdriver.SubnetInfo, error) {
+	return l, nil
+}
+
+func TestConnectorSubnet(t *testing.T) {
+	m := newMock(t)
+	m.SetSubnetSource(subnetList{
+		{ID: "id-1", CIDRBlock: "10.0.0.0/28", AvailabilityZone: "us-central1", Tags: map[string]string{netdriver.GCPSubnetNameTag: "a"}},
+		{ID: "id-2", CIDRBlock: "10.0.1.0/28", AvailabilityZone: "us-central1"},
+	})
+
+	create := func(id, subnet string) error {
+		_, _, err := m.CreateConnector(context.Background(), &vpcdriver.Config{
+			Project: "p", Location: "us-central1", ID: id,
+			Fields: map[string]json.RawMessage{"subnet": json.RawMessage(subnet)},
+		})
+
+		return err
+	}
+
+	for _, tt := range []struct {
+		id, subnet string
+		want       func(error) bool
+	}{
+		{"by-tag-id", `{"name":"id-1"}`, cerrors.IsNotFound},
+		{"by-name", `{"name":"a"}`, nil},
+		{"again", `{"name":"a","projectId":"p"}`, cerrors.IsInvalidArgument},
+		{"wildcard-dash", `{"name":"a","projectId":"-"}`, cerrors.IsInvalidArgument},
+		{"wildcard-underscore", `{"name":"a","projectId":"_"}`, cerrors.IsInvalidArgument},
+		{"untagged", `{"name":"id-2"}`, nil},
+		{"bad-key", `{"name":"a","region":"r"}`, cerrors.IsInvalidArgument},
+		{"bad-type", `{"name":3}`, cerrors.IsInvalidArgument},
+	} {
+		if err := create(tt.id, tt.subnet); (tt.want == nil && err != nil) || (tt.want != nil && !tt.want(err)) {
+			t.Errorf("%s: err = %v", tt.id, err)
+		}
+	}
+}
+
+// networkCheckFunc adapts a function to NetworkChecker.
+type networkCheckFunc func(ctx context.Context, network, cidr string) error
+
+func (f networkCheckFunc) CheckConnectorRangeGCP(ctx context.Context, network, cidr string) error {
+	return f(ctx, network, cidr)
+}
+
+func TestConnectorNetworkCheckInProvider(t *testing.T) {
+	m := newMock(t)
+	m.SetNetworkChecker(networkCheckFunc(func(_ context.Context, network, cidr string) error {
+		if network == "ghost" {
+			return cerrors.Newf(cerrors.NotFound, "network %q was not found", network)
+		}
+
+		if cidr == "10.20.0.0/28" {
+			return cerrors.Newf(cerrors.InvalidArgument, "conflicts with existing subnetwork")
+		}
+
+		return nil
+	}))
+
+	ctx := context.Background()
+
+	create := func(id, network, cidr string) error {
+		_, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+			Project: "p", Location: "us-central1", ID: id,
+			Fields: rawFields(map[string]string{"network": network, "ipCidrRange": cidr}),
+		})
+
+		return err
+	}
+
+	if err := create("c-ghost", "ghost", "10.8.0.0/28"); !cerrors.IsNotFound(err) {
+		t.Fatalf("missing network err = %v, want NotFound", err)
+	}
+
+	if err := create("c-overlap", "default", "10.20.0.0/28"); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("overlapping range err = %v, want InvalidArgument", err)
+	}
+
+	if err := create("c-ok", "default", "10.8.0.0/28"); err != nil {
+		t.Fatalf("valid network connector err = %v", err)
+	}
+}
+
+func TestConnectorPatchNetworkEquivalence(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "conn",
+		Fields: rawFields(map[string]string{"network": "n1", "ipCidrRange": "10.8.0.0/28"}),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		network string
+		wantErr bool
+	}{
+		{"bare same", "n1", false},
+		{"relative same project", "projects/p/global/networks/n1", false},
+		{"full url same project", "https://www.googleapis.com/compute/v1/projects/p/global/networks/n1", false},
+		{"no project path", "global/networks/n1", false},
+		{"different project", "projects/other/global/networks/n1", true},
+		{"different network", "projects/p/global/networks/n2", true},
+		{"empty network", "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fields := map[string]json.RawMessage{}
+			if tt.network != "" {
+				fields["network"] = json.RawMessage(`"` + tt.network + `"`)
+			}
+
+			_, _, err := m.PatchConnector(ctx, &vpcdriver.Config{
+				Project: "p", Location: "us-central1", ID: "conn", Fields: fields,
+			}, []string{"network"})
+			if tt.wantErr && !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("patch network %q: err = %v, want InvalidArgument", tt.network, err)
+			}
+
+			if !tt.wantErr && err != nil {
+				t.Fatalf("patch network %q: err = %v", tt.network, err)
+			}
+		})
+	}
+}
+
+func TestParseExactInt32(t *testing.T) {
+	tests := []struct {
+		in   string
+		want int32
+		ok   bool
+	}{
+		{"0", 0, true},
+		{"-0", 0, true},
+		{"0.0", 0, true},
+		{"0e9999999999", 0, true},
+		{"4", 4, true},
+		{"4.0", 4, true},
+		{"4.0000000000000000", 4, true},
+		{"40e-1", 4, true},
+		{"0.4e1", 4, true},
+		{"4e+0", 4, true},
+		{"1000000e-6", 1, true},
+		{"2147483647", 2147483647, true},
+		{"-2147483648", -2147483648, true},
+		{"0x1p2", 0, false},
+		{"1_0", 0, false},
+		{"4.0000000000000001", 0, false},
+		{"2.5", 0, false},
+		{"4e-1", 0, false},
+		{"04", 0, false},
+		{"+4", 0, false},
+		{" 4", 0, false},
+		{"4.", 0, false},
+		{".4", 0, false},
+		{"0eabc", 0, false},
+		{"1e9999999999", 0, false},
+		{"2147483648", 0, false},
+		{"-2147483649", 0, false},
+		{"", 0, false},
+		{"-", 0, false},
+		{"NaN", 0, false},
+		{"Inf", 0, false},
+	}
+
+	for _, tt := range tests {
+		got, ok := parseExactInt32(tt.in)
+		if ok != tt.ok || (ok && got != tt.want) {
+			t.Errorf("parseExactInt32(%q) = (%d, %v), want (%d, %v)", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestConnectorDuplicateFieldAlias(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "dup-mt",
+		Fields: map[string]json.RawMessage{
+			"network":      json.RawMessage(`"default"`),
+			"ipCidrRange":  json.RawMessage(`"10.8.0.0/28"`),
+			"machineType":  json.RawMessage(`"f1-micro"`),
+			"machine_type": json.RawMessage(`"bad"`),
+		},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("duplicate machineType alias err = %v, want InvalidArgument", err)
+	}
+
+	_, _, err = m.CreateConnector(ctx, &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "dup-sub",
+		Fields: map[string]json.RawMessage{
+			"subnet": json.RawMessage(`{"name":"a","projectId":"p","project_id":"other"}`),
+		},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("duplicate subnet.projectId alias err = %v, want InvalidArgument", err)
 	}
 }

@@ -153,6 +153,15 @@ X-Amzn-Errortype: InvalidRequestException
   "Message": "golden \"msg\" & <tag>"
 }
 
+## writeErr APIError{Err=FailedPrecondition Exception=InvalidResourceStateException}
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: InvalidResourceStateException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
 [pairs]
 ## methodNotAllowed
 status: 405

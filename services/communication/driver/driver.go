@@ -4,7 +4,11 @@
 // service, so it has a single provider implementation.
 package driver
 
-import "github.com/stackshy/cloudemu/v2/internal/idgen"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+)
 
 const (
 	// ProviderNamespace is the ARM provider namespace.
@@ -12,6 +16,30 @@ const (
 	// ResourceType is the ARM resource type segment.
 	ResourceType = "communicationServices"
 )
+
+// CommunicationServices manages the communication services resources.
+//
+//cloudemu:primary
+type CommunicationServices interface {
+	// CreateOrUpdate creates a new communicationServices resource or updates an
+	// existing one. The computed fields (hostName, immutableResourceId, keys,
+	// identity ids) are minted once at create and preserved across updates, so they
+	// stay stable. Location is always "global" and dataLocation is immutable: both
+	// are preserved on update. It returns the stored resource and whether it was
+	// newly created.
+	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (Communication, bool, error)
+	// Get returns the resource, or a NotFound error.
+	Get(ctx context.Context, sub, rg, name string) (Communication, error)
+	// Delete removes the resource, reporting whether it existed.
+	Delete(ctx context.Context, sub, rg, name string) (bool, error)
+	// ListByResourceGroup returns every resource in the group, sorted by name.
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]Communication, error)
+	// ListBySubscription returns every resource in the subscription, sorted by name.
+	ListBySubscription(ctx context.Context, sub string) ([]Communication, error)
+	// RegenerateKey rotates either the Primary or Secondary access key of an
+	// existing resource and returns the updated resource.
+	RegenerateKey(ctx context.Context, sub, rg, name, keyType string) (Communication, error)
+}
 
 // UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
 // once it is attached to a resource.

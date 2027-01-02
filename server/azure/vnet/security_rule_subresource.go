@@ -69,14 +69,13 @@ func (h *Handler) getSecurityRule(w http.ResponseWriter, r *http.Request, rp azu
 
 	nsgID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNSG, rp.ResourceName)
 
-	for _, rule := range h.customRules(r.Context(), info.ID) {
-		if rule.Name == rp.SubResourceName {
-			azurearm.WriteJSON(w, http.StatusOK, fromAzureNSGRules(nsgID, []netdriver.AzureNSGRule{rule})[0])
-			return
-		}
+	rule, err := findChild(r.Context(), h.net, info.ID, rp.SubResourceName, netdriver.AzureNetworkChildLookup.FindAzureNSGRule)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "security rule "+rp.SubResourceName+" not found"))
+	azurearm.WriteJSON(w, http.StatusOK, fromAzureNSGRules(nsgID, []netdriver.AzureNSGRule{*rule})[0])
 }
 
 //nolint:gocritic // rp is a request-scoped value

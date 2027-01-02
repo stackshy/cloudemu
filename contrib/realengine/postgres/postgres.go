@@ -27,7 +27,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtaddr"
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtaddr"
 )
 
 const (

@@ -33,6 +33,10 @@ func TestSDKResourceEventsStopWhenProviderCloses(t *testing.T) {
 	var once sync.Once
 
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		body, _ := io.ReadAll(r.Body)
 
 		switch {

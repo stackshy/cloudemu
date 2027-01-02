@@ -111,6 +111,7 @@ type Server struct {
 type ServerUpdate struct {
 	EndpointType                  *string
 	EndpointDetails               *EndpointDetails
+	IdentityProviderType          *string
 	IdentityProviderDetails       map[string]string
 	LoggingRole                   *string
 	Protocols                     []string

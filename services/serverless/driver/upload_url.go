@@ -10,7 +10,7 @@ type SourceUploads interface {
 	// PutUpload stores the uploaded source, replacing an earlier upload.
 	// A token that names no open slot is a NotFound error.
 	PutUpload(ctx context.Context, token string, code []byte) error
-	// TakeUpload returns the uploaded source and closes the slot.
-	// It returns nothing for a token without an upload.
+	// TakeUpload returns the uploaded source and closes the slot. A token
+	// without an upload is an InvalidArgument error.
 	TakeUpload(ctx context.Context, token string) ([]byte, error)
 }

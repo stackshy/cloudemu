@@ -28,7 +28,7 @@ type transactionRead struct {
 
 // transaction is an open transaction: its database and what it has read.
 type transaction struct {
-	database string // databaseKey of the database it was begun on
+	database string // firestorevalue.DatabaseKey of the database it was begun on
 	reads    map[driver.FirestoreDocument]transactionRead
 	started  time.Time
 }
@@ -60,7 +60,7 @@ func (m *Mock) BeginTransaction(_ context.Context, project, database string) (st
 	}
 
 	m.transactions[id] = &transaction{
-		database: databaseKey(project, database),
+		database: firestorevalue.DatabaseKey(project, database),
 		reads:    make(map[driver.FirestoreDocument]transactionRead),
 		started:  now,
 	}
@@ -113,7 +113,7 @@ func (m *Mock) ReadDocuments(ctx context.Context, read driver.FirestoreRead) (*d
 
 // readDocuments also counts the documents found per collection.
 func (m *Mock) readDocuments(read *driver.FirestoreRead) (res *driver.FirestoreReadResult, found map[string]int, err error) {
-	database := databaseKey(read.Project, read.Database)
+	database := firestorevalue.DatabaseKey(read.Project, read.Database)
 
 	m.mu.Lock() // the reads are recorded with the state they saw
 	defer m.mu.Unlock()
@@ -132,7 +132,7 @@ func (m *Mock) readDocuments(read *driver.FirestoreRead) (res *driver.FirestoreR
 	found = map[string]int{}
 
 	for i, doc := range docs {
-		table := tableName(database, doc.Collection)
+		table := firestorevalue.CollectionKey(read.Project, read.Database, doc.Collection)
 		item := m.document(table, doc.ID)
 
 		if tx != nil {
@@ -161,7 +161,7 @@ func (m *Mock) endTransaction(commit *driver.FirestoreCommit, database string) e
 	delete(m.transactions, commit.Transaction)
 
 	for doc, seen := range tx.reads {
-		item := m.document(tableName(database, doc.Collection), doc.ID)
+		item := m.document(firestorevalue.CollectionKey(commit.Project, commit.Database, doc.Collection), doc.ID)
 		if (item != nil) != seen.existed || !updateTime(item).Equal(seen.updateTime) {
 			return cerrors.New(cerrors.Aborted,
 				"transaction aborted: document changed since it was read in this transaction: "+

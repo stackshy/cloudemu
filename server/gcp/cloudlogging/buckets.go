@@ -148,7 +148,12 @@ func createFromBody(
 		id = body.Name
 	}
 
-	b, err := gcp.CreateBucket(r.Context(), rt.parent, rt.location, &logdriver.LogBucket{
+	call := gcp.CreateBucket
+	if rt.verb == verbCreateAsync {
+		call = gcp.CreateBucketAsync
+	}
+
+	b, err := call(r.Context(), rt.parent, rt.location, &logdriver.LogBucket{
 		Name: id, Description: body.Description, RetentionDays: body.RetentionDays, Locked: body.Locked,
 		AnalyticsEnabled: body.AnalyticsEnabled, RestrictedFields: body.RestrictedFields,
 		IndexConfigs: body.indexConfigs(), CMEKKeyName: body.kmsKey(),
@@ -182,7 +187,12 @@ func updateFromBody(
 		return maskHas(mask, field)
 	}
 
-	b, err := gcp.UpdateBucket(r.Context(), rt.parent, rt.location, rt.id, &logdriver.BucketUpdate{
+	call := gcp.UpdateBucket
+	if rt.verb == verbUpdateAsync {
+		call = gcp.UpdateBucketAsync
+	}
+
+	b, err := call(r.Context(), rt.parent, rt.location, rt.id, &logdriver.BucketUpdate{
 		Description: body.Description, SetDescription: named("description", body.Description != ""),
 		RetentionDays: body.RetentionDays, SetRetentionDays: named("retentionDays", body.RetentionDays != 0),
 		Locked: body.Locked, SetLocked: named("locked", body.Locked),
@@ -214,26 +224,12 @@ func serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPL
 	}
 
 	if b, ok, err := run(w, r, gcp, rt); ok {
-		respond(w, b, err, func(b *logdriver.LogBucket) map[string]any {
-			out := bucketConverter(rt.parent)(b)
-			return doneBucketOperation(rt.verb, &out)
-		})
-	}
-}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
 
-func doneBucketOperation(verb string, b *logBucketJSON) map[string]any {
-	const typePrefix = "type.googleapis.com/google.logging.v2."
-
-	parent, id, _ := strings.Cut(b.Name, "/"+bucketsCollection+"/")
-
-	return map[string]any{
-		"name":     parent + "/operations/" + verb + "-" + id,
-		"done":     true,
-		"metadata": map[string]any{typeKey: typePrefix + "BucketMetadata", "state": "OPERATION_STATE_SUCCEEDED"},
-		"response": struct {
-			Type string `json:"@type"`
-			logBucketJSON
-		}{typePrefix + "LogBucket", *b},
+		writeBucketOperation(w, r, rt.parent, b)
 	}
 }
 
@@ -271,13 +267,13 @@ func serveViews(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 		patch: func() {
 			var body logViewJSON
 			if gcprest.DecodeJSON(w, r, &body) {
-				mask := r.URL.Query().Get("updateMask")
-				if mask == "" {
-					mask = "filter,description"
+				var mask []string
+				if raw := r.URL.Query().Get("updateMask"); raw != "" {
+					mask = strings.Split(raw, ",")
 				}
 
 				v, err := gcp.UpdateView(r.Context(), rt.parent, rt.location, bucket, id,
-					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, strings.Split(mask, ","))
+					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, mask)
 				respond(w, v, err, convert)
 			}
 		},

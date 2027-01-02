@@ -550,6 +550,21 @@ func (a *API) ListResourceTags(ctx context.Context, arn string) (map[string]stri
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.ListResourceTags(ctx, arn) })
 }
 
+func (a *API) ListRuleNamesByTarget(ctx context.Context, eventBus string, targetARN string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRuleNamesByTarget(ctx, eventBus, targetARN)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ListRuleNamesByTarget", CanFail: true},
+		func() map[string]any { return map[string]any{"eventBus": eventBus, "targetARN": targetARN} },
+		func(ctx context.Context) ([]string, error) {
+			return a.Mock.ListRuleNamesByTarget(ctx, eventBus, targetARN)
+		})
+}
+
 func (a *API) ListRules(ctx context.Context, eventBus string) ([]driver.Rule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

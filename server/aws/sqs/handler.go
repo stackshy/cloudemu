@@ -307,7 +307,7 @@ func paginateURLs(urls []string, maxResults int, token string) (page []string, n
 	}
 
 	end := len(urls)
-	if maxResults > 0 && start+maxResults < end {
+	if maxResults > 0 && maxResults < end-start {
 		end = start + maxResults
 	}
 
@@ -558,7 +558,7 @@ func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 }
 
 func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Request) {
-	lister, ok := h.mq.(dlqSourceLister)
+	lister, ok := h.mq.(mqdriver.DeadLetterSourceLister)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ListDeadLetterSourceQueues not supported"))
 		return
@@ -759,16 +759,8 @@ func batchFailed(failed []mqdriver.BatchSendFailEntry) []map[string]any {
 	return out
 }
 
-// queueTagger is the AWS-specific SQS tagging surface. It's not part of the
-// portable MessageQueue driver, so the handler type-asserts for it.
-type queueTagger interface {
-	TagQueue(ctx context.Context, queueURL string, tags map[string]string) error
-	UntagQueue(ctx context.Context, queueURL string, keys []string) error
-	ListQueueTags(ctx context.Context, queueURL string) (map[string]string, error)
-}
-
 func (h *Handler) tagQueue(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.mq.(queueTagger)
+	tagger, ok := h.mq.(mqdriver.SQSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -792,7 +784,7 @@ func (h *Handler) tagQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) untagQueue(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.mq.(queueTagger)
+	tagger, ok := h.mq.(mqdriver.SQSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -817,7 +809,7 @@ func (h *Handler) untagQueue(w http.ResponseWriter, r *http.Request) {
 
 //nolint:dupl // uniform optional-interface handler shape; distinct SQS operation.
 func (h *Handler) listQueueTags(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.mq.(queueTagger)
+	tagger, ok := h.mq.(mqdriver.SQSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -840,37 +832,8 @@ func (h *Handler) listQueueTags(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, map[string]any{"Tags": tags})
 }
 
-// attrConfigurator is the AWS-specific richer attribute surface (RedrivePolicy,
-// ContentBasedDeduplication, Policy, KmsMasterKeyId) that the numeric-only
-// portable driver cannot express. The handler type-asserts for it.
-type attrConfigurator interface {
-	SetQueueAttributesRaw(ctx context.Context, queueURL string, attrs map[string]string) error
-}
-
-// dlqSourceLister exposes ListDeadLetterSourceQueues (AWS-specific).
-type dlqSourceLister interface {
-	ListDeadLetterSourceQueues(ctx context.Context, dlqURL string) ([]string, error)
-}
-
-// queuePermissioner exposes the SQS AddPermission/RemovePermission access-policy
-// surface (AWS-specific). The handler type-asserts for it.
-type queuePermissioner interface {
-	AddPermission(ctx context.Context, queueURL, label string, accountIDs, actions []string) error
-	RemovePermission(ctx context.Context, queueURL, label string) error
-}
-
-// messageMover exposes the SQS dead-letter-queue redrive surface
-// (StartMessageMoveTask/CancelMessageMoveTask/ListMessageMoveTasks). It is
-// AWS-specific and not part of the portable MessageQueue driver, so the handler
-// type-asserts for it.
-type messageMover interface {
-	StartMessageMoveTask(ctx context.Context, sourceARN, destARN string, maxRate int) (string, error)
-	CancelMessageMoveTask(ctx context.Context, taskHandle string) (int64, error)
-	ListMessageMoveTasks(ctx context.Context, sourceARN string, maxResults int) ([]mqdriver.MessageMoveTask, error)
-}
-
 func (h *Handler) startMessageMoveTask(w http.ResponseWriter, r *http.Request) {
-	mover, ok := h.mq.(messageMover)
+	mover, ok := h.mq.(mqdriver.MessageMover)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "StartMessageMoveTask not supported"))
 		return
@@ -897,7 +860,7 @@ func (h *Handler) startMessageMoveTask(w http.ResponseWriter, r *http.Request) {
 
 //nolint:dupl // uniform optional-interface handler shape; distinct SQS operation.
 func (h *Handler) cancelMessageMoveTask(w http.ResponseWriter, r *http.Request) {
-	mover, ok := h.mq.(messageMover)
+	mover, ok := h.mq.(mqdriver.MessageMover)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "CancelMessageMoveTask not supported"))
 		return
@@ -921,7 +884,7 @@ func (h *Handler) cancelMessageMoveTask(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) listMessageMoveTasks(w http.ResponseWriter, r *http.Request) {
-	mover, ok := h.mq.(messageMover)
+	mover, ok := h.mq.(mqdriver.MessageMover)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ListMessageMoveTasks not supported"))
 		return
@@ -981,7 +944,7 @@ func moveTaskResult(t *mqdriver.MessageMoveTask) map[string]any {
 }
 
 func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
-	perm, ok := h.mq.(queuePermissioner)
+	perm, ok := h.mq.(mqdriver.SQSPermissions)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "AddPermission not supported"))
 		return
@@ -1007,7 +970,7 @@ func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) removePermission(w http.ResponseWriter, r *http.Request) {
-	perm, ok := h.mq.(queuePermissioner)
+	perm, ok := h.mq.(mqdriver.SQSPermissions)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "RemovePermission not supported"))
 		return
@@ -1156,7 +1119,7 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 
 	// Prefer the richer AWS-specific setter so RedrivePolicy/ContentBasedDeduplication/
 	// Policy/KmsMasterKeyId are applied (DLQ redrive wiring depends on this).
-	if cfg, ok := h.mq.(attrConfigurator); ok {
+	if cfg, ok := h.mq.(mqdriver.SQSAttributeSetter); ok {
 		if err := cfg.SetQueueAttributesRaw(r.Context(), req.QueueURL, req.Attributes); err != nil {
 			writeErr(w, err)
 			return

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
@@ -13,8 +14,15 @@ import (
 // guards holds the architecture guards, which read the whole repository.
 const guards = "internal/archguard"
 
-// coverage writes and checks the generated pages.
-const coverage = "internal/coveragegen"
+// coverage writes and checks the generated pages, coverageFile is the one the
+// compat matrix reads.
+const (
+	coverage     = "internal/coveragegen"
+	coverageFile = "docs/coverage/coverage.json"
+)
+
+// serverkit holds the listeners and the background work of the server.
+const serverkit = "server/serverkit"
 
 // harness holds the real-user harness.
 const harness = "internal/servetest"
@@ -44,31 +52,37 @@ const (
 // The Terraform leg of Kubernetes, and the contrib modules that run the server.
 const (
 	k8sLeg         = "k8s"
+	awsServeLeg    = "aws-serve-1"
 	terraform      = "terraform"
 	testcontainers = "testcontainers"
+	// serverDir is the module contrib/server, and the wire layer of the tree.
+	serverDir = "server"
 )
 
 func clouds() []string { return []string{aws, azure, gcp, k8s, oci, shift} }
 
 // contribModules are the modules with a job of their own.
 func contribModules() []string {
-	return []string{"dockerengine", "realengine", "server", terraform, testcontainers}
+	return []string{"dockerengine", "realengine", serverDir, terraform, testcontainers}
 }
 
-// everything are the files whose change runs everything: the module files, the
-// workflows, the images, this selection and the two files the test harness reads
-// for whatever package calls it.
+// everything are the files whose change can break any job: the module files, the
+// images, ci.yml and this selection. No list of packages follows from them, so a
+// pull request runs what special adds, and the full run the rest. ci.yml calls no
+// file of .github/scripts (TestScriptsAreNotCI), so a script is read only by the guards.
 func everything(file string) bool {
 	switch path.Base(file) {
 	case "go.mod", "go.sum", "go.work", "Dockerfile", ".dockerignore", "Makefile", ".golangci.yml", ".goreleaser.yaml":
 		return true
 	}
 
-	if file == servetest.RulesDoc || file == servetest.CatchAllFile {
-		return true
-	}
+	return file == ".github/workflows/ci.yml" || under(file, "internal/ciselect")
+}
 
-	return file == ".github/workflows/ci.yml" || under(file, ".github/scripts") || under(file, "internal/ciselect")
+// harnessReads reports a file the harness reads for whatever package calls it. A
+// change of it counts as one of the harness.
+func harnessReads(file string) bool {
+	return file == servetest.RulesDoc || file == servetest.CatchAllFile
 }
 
 // readers are the packages with a test that reads the repository while it runs,
@@ -79,23 +93,28 @@ func readers() []string {
 	return []string{
 		serveDir, guards, "internal/clonegen", coverage, "internal/gcpenumgen",
 		"internal/interceptgen", harness, harness + "/runcheck", "persist", "server/aws", "server/gcp",
-		"server/serverkit", "server/wire/azurearm", "server/wire/gcpenum", "server/wire/gcprest",
+		serverkit, "server/wire/azurearm", "server/wire/gcpenum", "server/wire/gcprest",
 	}
 }
 
-// change is one changed file. docker says it is a document with a docker run
-// line, whose commands the other real-user leg runs.
+// change is one changed file. docker says it is a document whose docker run
+// commands changed: the other real-user leg runs them on the images. edited says it is an
+// ordinary file that was added or changed, not deleted, renamed, linked or made
+// executable. embed says a Go file in a directory above it embeds files.
 type change struct {
 	file   string
 	docker bool
+	edited bool
+	embed  bool
 }
 
 // plan is what CI runs for a change.
 type plan struct {
-	// Why is set when everything runs, and says why.
-	Why string
 	// Code is false when no job of the root module has work.
 	Code bool
+	// Text is true when only text changed that no program is built from
+	// (textOnly): the jobs that only build or race the code are left out.
+	Text bool
 	// Tests are the packages to test.
 	Tests []string
 	// Legs are the Real-user legs, Terraform the legs of that job.
@@ -104,9 +123,29 @@ type plan struct {
 	Clouds []string
 	// Contrib are the contrib modules whose job runs.
 	Contrib []string
+	// ImageLegs are the Real-user legs that run on the images too.
+	ImageLegs []string
+	// Compat is true when the compat matrix or what it is made of changed, Compile
+	// when a module file did, which can break the build of every contrib module.
+	Compat, Compile bool
+	// Small names the services of a small change, whose Tests, legs and rows are
+	// the ones of these services.
+	Small []string
+	// Linted says that the pull request ran before this: the merge queue and the
+	// push after it run the guards, and Lint is not repeated.
+	Linted bool
+	// Shared says why a change is not small.
+	Shared string
+	// The -skip patterns of the Test shards, of the Real-user and of the
+	// Terraform legs, empty to run every test.
+	SkipTests, SkipRows, SkipFixtures string
 }
 
-func terraformLegs() []string { return []string{"aws-inprocess", "aws-serve", azure, gcp, k8sLeg, oci} }
+func terraformLegs() []string {
+	return []string{
+		"aws-inprocess-1", "aws-inprocess-2", awsServeLeg, "aws-serve-2", "azure-1", "azure-2", gcp, k8sLeg, oci,
+	}
+}
 
 func realUserLegs() []string {
 	out := make([]string, 0, len(servetest.Legs()))
@@ -117,14 +156,9 @@ func realUserLegs() []string {
 	return out
 }
 
-// all is the plan that runs everything. Its jobs list the packages themselves.
-func all(why string) plan {
-	return plan{Why: why, Code: true, Legs: realUserLegs(), Terraform: terraformLegs(), Contrib: contribModules()}
-}
-
 // choose returns what a change can break. graphs are the root module at the
-// base and at the head, contrib the contrib modules at both. A file it cannot
-// place runs everything.
+// base and at the head, contrib the contrib modules at both. trim cuts it down
+// to what a pull request runs.
 func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan {
 	hit := hits{tests: map[string]bool{}, clouds: map[string]bool{}, contrib: map[string]bool{}}
 
@@ -132,37 +166,85 @@ func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan
 		return p
 	}
 
+	why := ""
+
 	for _, c := range changes {
-		if c.docker {
+		if c.docker || c.file == servetest.DockerCommandsFile {
 			hit.code, hit.docker = true, true
 		}
 
-		if document(c.file) {
+		if c.reading() {
+			hit.read(c.file, graphs)
+
 			continue
 		}
 
-		if why := hit.add(c.file, graphs, contrib); why != "" {
-			return all(why)
-		}
+		why = cmp.Or(why, hit.add(c, graphs, contrib))
 	}
 
-	return hit.plan(graphs)
+	p := hit.plan(graphs)
+	p.Text = textOnly(changes)
+
+	// Nothing says what is built from a file outside every package: one leg shows
+	// that the server still starts.
+	if p.Shared = why; why != "" && len(p.Legs) == 0 {
+		p.Legs = []string{string(servetest.LegAWS)}
+	}
+
+	return p
 }
 
-// chooseByName answers a change whose file names are enough: one that runs
-// everything, and one of documents only.
+// textOnly reports a change of nothing but text that no program is built from
+// and no generator reads, so what is built, generated, raced or linted is the
+// same as on the base. go:embed reaches only files below the package, on any
+// platform and under any build tag, so a directory above that embeds nothing is
+// proof. The generators read pages of docs/coverage only
+// (TestGeneratorsReadKnownPages). In doubt it is false.
+func textOnly(changes []change) bool {
+	return len(changes) > 0 && !slices.ContainsFunc(changes, func(c change) bool {
+		return !c.edited || c.embed || !page(c.file) || everything(c.file) || harnessReads(c.file) || generatedOrInput(c.file)
+	})
+}
+
+// binary reports whether a job needs the result of Build: the code changed, or
+// a leg runs.
+func (p *plan) binary() bool {
+	return !p.Text || len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0
+}
+
+// chooseByName answers a change whose file names are enough: one of documents only.
 func chooseByName(changes []change) (plan, bool) {
 	documents := true
 
 	for _, c := range changes {
-		if everything(c.file) {
-			return all(c.file + " can change any job"), true
-		}
-
-		documents = documents && document(c.file) && !c.docker
+		documents = documents && document(c.file) && !c.docker && !c.embed
 	}
 
-	return plan{Tests: documentReaders()}, documents
+	text := textOnly(changes)
+
+	return plan{Tests: documentReaders(), Text: text}, documents
+}
+
+// reading reports a page that only tests can read: one outside the code, or
+// one in a package that nothing embeds. A page of a contrib module with a docker
+// run line stays with its module, whose image it documents.
+func (c *change) reading() bool {
+	if c.embed || harnessReads(c.file) {
+		return false
+	}
+
+	return document(c.file) || page(c.file) && !generatedOrInput(c.file) && !(c.docker && under(c.file, "contrib"))
+}
+
+// alwaysChecked reports a generated page or a file of .github: their checks and
+// the guards that read them run on every code change.
+func (c *change) alwaysChecked() bool {
+	return !c.embed && (under(c.file, "docs") && !strings.HasSuffix(c.file, ".go") || under(c.file, ".github"))
+}
+
+// generatedOrInput reports a file a generator writes or reads, or a test input.
+func generatedOrInput(file string) bool {
+	return under(file, "docs/compat") || under(file, "docs/coverage") || strings.Contains("/"+file, "/testdata/")
 }
 
 // document reports a page or picture outside the code. One in a package may be
@@ -184,44 +266,103 @@ func page(file string) bool {
 type hits struct {
 	code    bool
 	docker  bool
+	compat  bool
+	image   []string
 	tests   map[string]bool
 	clouds  map[string]bool
 	contrib map[string]bool
 }
 
-// add adds what file reaches, or says why it cannot tell.
-func (h *hits) add(file string, graphs []*graph, contrib map[string][]*graph) string {
+// read adds the tests that may read a page nothing is built from: those that
+// read documents, and those of its own package.
+func (h *hits) read(file string, graphs []*graph) {
+	for _, t := range documentReaders() {
+		h.tests[t] = true
+	}
+
+	for _, g := range graphs {
+		if dir, ok := g.owner(file); ok {
+			h.tests[dir] = true
+		}
+	}
+}
+
+// add adds what the change reaches, or says why it cannot tell.
+func (h *hits) add(c change, graphs []*graph, contrib map[string][]*graph) string {
+	file := c.file
+
 	if rest, ok := strings.CutPrefix(file, "contrib/"); ok {
 		return h.addContrib(file, rest, contrib)
 	}
 
 	h.code = true
+	h.compat = h.compat || compatInput(file)
 
-	// The checks of the generated pages and the guards that read .github run on
-	// every code change.
-	if under(file, "docs") && !strings.HasSuffix(file, ".go") || under(file, ".github") {
+	if c.alwaysChecked() {
 		return ""
 	}
 
-	placed := false
-
-	for _, g := range graphs {
-		if dir, ok := g.owner(file); ok {
-			placed = true
-
-			h.reach(file, dir, g, contrib)
-		}
+	if h.rows(file) {
+		return ""
 	}
 
-	if !placed && !page(file) {
+	if !h.place(file, graphs) && (c.embed || !page(file)) {
 		return file + " belongs to no package"
 	}
 
 	return ""
 }
 
+// place adds what is built from a file at the base and at the head, and reports
+// whether it belongs to a package.
+func (h *hits) place(file string, graphs []*graph) bool {
+	placed := false
+
+	for _, g := range graphs {
+		if harnessReads(file) {
+			h.reach(file, harness, g)
+		}
+
+		if dir, ok := g.owner(file); ok {
+			placed = true
+
+			h.reach(file, dir, g)
+		}
+	}
+
+	return placed
+}
+
+// compatInput reports a file the compat matrix is made of: its page, its tests,
+// its generator, and the coverage it is merged with.
+func compatInput(file string) bool {
+	return file == coverageFile || under(file, "docs/compat") || under(file, "compat") || under(file, "internal/compatgen")
+}
+
+// rows adds the job that reads a list of rows, and reports whether the file is
+// one. The tests of the lists themselves run on every code change (readers).
+func (h *hits) rows(file string) bool {
+	list, ok := strings.CutPrefix(file, harness+"/runcheck/rows/")
+	step, leg, _ := strings.Cut(strings.TrimSuffix(list, ".txt"), "/")
+	module := strings.TrimPrefix(step, "contrib-")
+
+	switch {
+	case !ok:
+		return false
+	case slices.Contains(contribModules(), module):
+		h.contrib[module] = true
+	case (step == "realuser-image" || step == "realuser-terraform") && slices.Contains(realUserLegs(), leg):
+		h.image = append(h.image, leg)
+	case strings.HasPrefix(step, "nightly-"):
+	default:
+		h.every()
+	}
+
+	return true
+}
+
 // reach adds what one graph builds from a file of the package dir.
-func (h *hits) reach(file, dir string, g *graph, contrib map[string][]*graph) {
+func (h *hits) reach(file, dir string, g *graph) {
 	if ownTest(file) {
 		h.tests[dir] = true
 		h.testOnly(dir)
@@ -235,15 +376,21 @@ func (h *hits) reach(file, dir string, g *graph, contrib map[string][]*graph) {
 		}
 	}
 
+	// Every contrib job runs this program, which no module imports.
+	if under(dir, harness+"/runcheck") {
+		for _, m := range contribModules() {
+			h.contrib[m] = true
+		}
+	}
+
 	h.serve(dir, g)
-	h.modules(dir, contrib)
 }
 
-// modules adds the contrib modules built from the package dir.
+// modules adds the contrib modules built from the package dir of one of them.
+// A change of the root module, which each is built on, leaves them to the full run.
 func (h *hits) modules(dir string, contrib map[string][]*graph) {
 	for m, gs := range contrib {
-		// Every contrib job runs this program, which no module imports.
-		h.contrib[m] = h.contrib[m] || under(dir, harness+"/runcheck") || slices.ContainsFunc(gs, func(g *graph) bool { return g.uses(dir) })
+		h.contrib[m] = h.contrib[m] || slices.ContainsFunc(gs, func(g *graph) bool { return g.uses(dir) })
 	}
 }
 
@@ -367,23 +514,25 @@ func (h *hits) plan(graphs []*graph) plan {
 		}
 	}
 
-	switch {
-	case len(h.clouds) > 0:
-		h.contrib[terraform], h.contrib[testcontainers] = true, true
+	p.Compat = h.compat
+
+	if len(h.clouds) > 0 {
 		p.Legs = h.legs()
-	case h.docker:
-		p.Legs = []string{string(servetest.LegOther)}
 	}
 
-	for _, m := range contribModules() {
-		if h.contrib[m] {
-			p.Contrib = append(p.Contrib, m)
-		}
+	// The documented docker run commands need the images, and the engines image is
+	// built from these modules.
+	if h.docker || h.contrib[serverDir] || h.contrib["realengine"] || h.contrib["dockerengine"] {
+		h.image = append(h.image, string(servetest.LegOther))
 	}
+
+	p.ImageLegs = sorted(h.image)
 
 	if h.contrib[terraform] {
-		p.Terraform = h.terraform()
+		p.Terraform = terraformLegs()
 	}
+
+	p.Contrib = slices.DeleteFunc(contribModules(), func(m string) bool { return !h.contrib[m] })
 
 	return p
 }
@@ -411,41 +560,74 @@ func (h *hits) legs() []string {
 	return slices.DeleteFunc(realUserLegs(), func(l string) bool { return !on[l] })
 }
 
-// terraform are the Terraform legs of the clouds. A change of only the module,
-// not of a server, runs them all.
-func (h *hits) terraform() []string {
-	if len(h.clouds) == 0 {
-		return terraformLegs()
+// summary is what the run shows: what it leaves to a later run and why.
+func (p *plan) summary(total int) string {
+	var b strings.Builder
+
+	switch {
+	case p.Linted:
+		return "The pull request ran the tests of its change. This run adds the guards, which read the whole tree."
+	case !p.Code && len(p.Contrib) == 0 && len(p.Legs) == 0:
+		return strings.TrimSpace("Of the tests, the ones that read documents run. " + p.textSummary())
+	case p.Text:
+		fmt.Fprintf(&b, "%s\n\n", p.textSummary())
+	case len(p.Small) > 0:
+		fmt.Fprintf(&b, "Only %s changed, so only their rows and tests run here.\n\n", strings.Join(p.Small, ", "))
+	default:
+		fmt.Fprintf(&b, "The change is shared (%s): the tests of what changed run here, and the full run on development has the rest.\n\n",
+			cmp.Or(p.Shared, "the services are not known"))
 	}
 
-	return slices.DeleteFunc(terraformLegs(), func(l string) bool {
-		cloud, _, _ := strings.Cut(l, "-")
+	fmt.Fprintf(&b, "- Test: %d of %d packages\n", len(p.Tests), total)
+	b.WriteString(p.legSummary())
 
-		return cloud != k8sLeg && !h.clouds[cloud]
-	})
+	return b.String()
 }
 
-// summary is what the run shows: what it leaves out and why.
-func (p *plan) summary(total int) string {
-	if p.Why != "" {
-		return "Everything runs: " + p.Why + "."
-	}
+// legSummary lists the legs that run and those left to the full run.
+func (p *plan) legSummary() string {
+	var b strings.Builder
 
-	if !p.Code && len(p.Contrib) == 0 {
-		return "Only documents changed: the guards that read them run, and nothing else."
-	}
-
-	left := func(name string, every, on []string) string {
-		off := slices.DeleteFunc(slices.Clone(every), func(s string) bool { return slices.Contains(on, s) })
-		if len(off) == 0 {
-			return fmt.Sprintf("- %s: all\n", name)
+	for _, l := range []struct {
+		name      string
+		every, on []string
+	}{
+		{realUserJob, realUserLegs(), p.Legs},
+		{imageLegJob, realUserLegs(), p.ImageLegs},
+		{terraformJob, terraformLegs(), p.Terraform},
+		{contribJob, contribModules(), p.Contrib},
+	} {
+		if off := slices.DeleteFunc(slices.Clone(l.every), func(s string) bool { return slices.Contains(l.on, s) }); len(off) == 0 {
+			fmt.Fprintf(&b, "- %s: all\n", l.name)
+		} else {
+			fmt.Fprintf(&b, "- %s: %s. Left to the full run on development, twice a day: %s\n", l.name, orNone(l.on), orNone(off))
 		}
-
-		return fmt.Sprintf("- %s: %s. Left out: %s\n", name, orNone(on), orNone(off))
 	}
 
-	return fmt.Sprintf("Nothing the change touches is built into what is left out.\n\n- Test: %d of %d packages\n", len(p.Tests), total) +
-		left("Real-user", realUserLegs(), p.Legs) + left("Terraform", terraformLegs(), p.Terraform) + left("Contrib", contribModules(), p.Contrib)
+	return b.String()
+}
+
+// textSummary says what a change of only text leaves out.
+func (p *plan) textSummary() string {
+	if !p.Text {
+		return ""
+	}
+
+	return "Only text changed that no program is built from. Left out: " + strings.Join(p.textLeavesOut(), ", ") + "."
+}
+
+// codeJobs are the jobs that only build or lint the code.
+func codeJobs() []string {
+	return []string{compatJob, compileJob, lintJob}
+}
+
+// textLeavesOut names the jobs a change of only text does not run.
+func (p *plan) textLeavesOut() []string {
+	if p.binary() {
+		return codeJobs()
+	}
+
+	return append(codeJobs(), buildJob)
 }
 
 func orNone(l []string) string {

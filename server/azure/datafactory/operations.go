@@ -3,6 +3,8 @@ package datafactory
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
@@ -11,7 +13,7 @@ import (
 // arrives in one body and fully REPLACES the stored state, matching ARM's
 // CreateOrUpdate semantics. Factories.CreateOrUpdate is synchronous; returning
 // the fully-provisioned body (provisioningState=Succeeded) completes the client
-// on the first response: 201 on create, 200 on update.
+// on the first response with 200 OK on both create and update.
 func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body factoryJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
@@ -19,19 +21,33 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 	}
 
 	cfg := buildFactoryConfig(rp, &body)
+	cfg.IfMatch = r.Header.Get("If-Match")
 
-	stored, created, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
+	stored, _, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
+	writeFactoryResponse(w, rp, stored)
+}
+
+func writeFactoryResponse(w http.ResponseWriter, rp *azurearm.ResourcePath, stored *dfdriver.Factory) {
+	out := toFactoryJSON(rp, stored)
+	if out.ETag != "" {
+		w.Header().Set("ETag", out.ETag)
 	}
 
-	azurearm.WriteJSON(w, status, toFactoryJSON(rp, stored))
+	azurearm.WriteJSON(w, http.StatusOK, out)
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 func (h *Handler) getFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -41,34 +57,53 @@ func (h *Handler) getFactory(w http.ResponseWriter, r *http.Request, rp *azurear
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
+	writeFactoryResponse(w, rp, stored)
 }
 
 // updateFactory handles PATCH .../factories/{name} (Factories.Update). Tags and
 // identity are REPLACED wholesale (resource-level UpdateTags = replace, not
-// merge); every other property is left untouched. Fields omitted from the body
-// leave that field unchanged.
+// merge); publicNetworkAccess updates when present; every other property is
+// left untouched.
 func (h *Handler) updateFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body factoryJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	stored, err := h.df.UpdateFactory(
-		r.Context(), rp.ResourceGroup, rp.ResourceName, body.Tags, fromIdentityJSON(body.Identity),
-	)
+	upd := dfdriver.FactoryUpdate{
+		Tags:     body.Tags,
+		Identity: fromIdentityJSON(body.Identity),
+		IfMatch:  r.Header.Get("If-Match"),
+	}
+
+	if raw, present := body.Properties[publicNetworkKey]; present {
+		s, ok := raw.(string)
+		if !ok {
+			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "publicNetworkAccess must be a string"))
+			return
+		}
+
+		upd.PublicNetworkAccess = &s
+	}
+
+	stored, err := h.df.PatchFactory(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
+	writeFactoryResponse(w, rp, stored)
 }
 
-// deleteFactory removes the factory. Factories.Delete is synchronous; a 200 with
-// empty body completes the client.
+// deleteFactory removes the factory. Factories.Delete is synchronous: 200 on
+// deleting an existing factory, 204 No Content when the factory is absent.
 func (h *Handler) deleteFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if derr := h.df.DeleteFactory(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
+		if cerrors.IsNotFound(derr) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
 		azurearm.WriteCErr(w, derr)
 		return
 	}
@@ -216,12 +251,17 @@ func stringProp(props map[string]any, key string) string {
 func toFactoryJSON(rp *azurearm.ResourcePath, f *dfdriver.Factory) factoryJSON {
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, factoriesType, rp.ResourceName)
 
+	etag := f.ETag
+	if etag == "" {
+		etag = `"` + azurearm.ETag(id) + `"`
+	}
+
 	return factoryJSON{
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       factoryResourceType,
 		Location:   f.Location,
-		ETag:       `"` + azurearm.ETag(id) + `"`,
+		ETag:       etag,
 		Tags:       f.Tags,
 		Identity:   toIdentityJSON(f.Identity),
 		Properties: assembleFactoryProps(f),

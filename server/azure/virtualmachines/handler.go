@@ -24,6 +24,7 @@ package virtualmachines
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -48,6 +49,12 @@ const resourceTypeLocations = "locations"
 
 // resourceTypeSKUs is the subscription-scoped Microsoft.Compute/skus listing.
 const resourceTypeSKUs = "skus"
+
+// resourceTypeOperations is the tenant-scoped Microsoft.Compute/operations listing.
+const (
+	resourceTypeOperations = "operations"
+	operationsPath         = "providers/" + providerName + "/operations"
+)
 
 // Power-action verbs shared by the single-VM sub-resource dispatch and the
 // whole-VMSS power dispatch. Compared case-insensitively (ARM action segments
@@ -79,6 +86,10 @@ func New(c computedriver.Compute, networkServed bool) *Handler {
 // claims returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
 // or another type the handler serves.
 func (*Handler) claims(r *http.Request) bool {
+	if isOperationsPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -114,13 +125,24 @@ func (h *Handler) Routes() []server.Route {
 		resourceTypeHostGroups,
 		resourceTypeCapacityReservationGroups,
 		resourceTypeGalleries,
+		resourceTypeOperations,
 	)
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
 }
 
 // ServeHTTP routes the request to the matching operation. Unrecognized
 // combinations of (method, sub-resource) return 501 so misuse is visible
 // rather than swallowed.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
@@ -128,12 +150,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rp.ResourceType == resourceTypeLocations {
-		serveLocation(w, r, rp)
+		h.serveLocation(w, r, rp)
 		return
 	}
 
 	if rp.ResourceType == resourceTypeSKUs {
-		serveSKUs(w, r)
+		h.serveSKUs(w, r)
 		return
 	}
 
@@ -177,20 +199,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the per-location vmSizes listing and the marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+func (h *Handler) serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
+	case "runcommands":
+		h.serveRunCommands(w, r, &rp)
 	case "publishers":
-		serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
+		h.serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
 }
 
-// catalogSegments returns the path segments following ".../publishers".
+// catalogSegments returns the path segments following ".../publishers",
+// without empty segments (Azure counts "//" as one separator).
 func catalogSegments(urlPath string) []string {
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	parts := slices.DeleteFunc(strings.Split(strings.Trim(urlPath, "/"), "/"), func(p string) bool { return p == "" })
 
 	for i, p := range parts {
 		if strings.EqualFold(p, "publishers") {

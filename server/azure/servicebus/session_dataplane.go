@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Session data-plane surface. Azure Service Bus sessions have no real REST data
@@ -25,22 +26,25 @@ const (
 
 // sessionTarget is a parsed /{entity}/sessions/… data-plane URL.
 type sessionTarget struct {
-	namespace string
-	entity    string
-	sub       string // subscription name; "" for a queue
-	sessionID string // "" on /sessions/head means accept-next-session
-	head      bool   // .../sessions[/{sid}]/head: receive
-	state     bool   // .../sessions/{sid}/state: get/set session state
+	namespace  string
+	entity     string
+	sub        string // subscription name; "" for a queue
+	sessionID  string // "" on /sessions/head means accept-next-session
+	head       bool   // .../sessions[/{sid}]/head: receive
+	state      bool   // .../sessions/{sid}/state: get/set session state
+	hostScoped bool   // namespace came from {namespace}.servicebus.windows.net host
 }
 
-// isSessionPlanePath reports whether p is a session data-plane URL (contains a
-// /sessions segment) rather than an ARM control-plane path.
+// isSessionPlanePath reports whether p is a session data-plane URL (containing
+// a complete /sessions segment) rather than an ARM control-plane path.
 func isSessionPlanePath(p string) bool {
 	if strings.HasPrefix(p, "/subscriptions/") {
 		return false
 	}
 
-	return strings.Contains(p, "/"+segSessions)
+	tgt, ok := parseSessionPath(p)
+
+	return ok && tgt.entity != ""
 }
 
 // parseSessionPath resolves the entity scope before the /sessions segment
@@ -71,6 +75,31 @@ func parseSessionPath(p string) (sessionTarget, bool) {
 	return tgt, true
 }
 
+func parseHostSessionPath(p string) (sessionTarget, bool) {
+	segs := strings.Split(strings.Trim(p, "/"), "/")
+	si := -1
+
+	for i, s := range segs {
+		if s == segSessions {
+			si = i
+			break
+		}
+	}
+
+	if si < 1 {
+		return sessionTarget{}, false
+	}
+
+	sc := parseHostEntityScope(segs, si)
+	tgt := sessionTarget{entity: sc.entity, sub: sc.sub, hostScoped: true}
+
+	if !parseSessionTail(segs[si+1:], &tgt) {
+		return sessionTarget{}, false
+	}
+
+	return tgt, true
+}
+
 // parseSessionTail fills the session id / head / state fields from the segments
 // after /sessions, reporting whether the shape is valid.
 func parseSessionTail(tail []string, tgt *sessionTarget) bool {
@@ -92,13 +121,32 @@ func parseSessionTail(tail []string, tgt *sessionTarget) bool {
 
 // serveSessionPlane routes the session data-plane extension.
 func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		h.serveHostSessionPlane(w, r, req.DataPlane.Key)
+		return
+	}
+
 	tgt, ok := parseSessionPath(r.URL.Path)
 	if !ok || tgt.entity == "" {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed session data-plane path"))
 		return
 	}
 
-	ep, err := h.sb.ResolveSessionEntity(tgt.namespace, tgt.entity, tgt.sub)
+	h.dispatchSessionTarget(w, r, tgt.namespace, &tgt)
+}
+
+func (h *Handler) serveHostSessionPlane(w http.ResponseWriter, r *http.Request, hostNS string) {
+	tgt, ok := parseHostSessionPath(r.URL.Path)
+	if !ok || tgt.entity == "" {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed session data-plane path"))
+		return
+	}
+
+	h.dispatchSessionTarget(w, r, hostNS, &tgt)
+}
+
+func (h *Handler) dispatchSessionTarget(w http.ResponseWriter, r *http.Request, namespace string, tgt *sessionTarget) {
+	ep, err := h.sb.ResolveSessionEntity(namespace, tgt.entity, tgt.sub)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -108,7 +156,7 @@ func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 	case tgt.state:
 		serveSessionState(w, r, h.sb, ep.URL, tgt.sessionID)
 	case tgt.head:
-		serveSessionReceive(w, r, h.sb, ep.URL, tgt.sessionID, ep.LockSeconds)
+		serveSessionReceive(w, r, h.sb, ep.URL, tgt.sessionID, ep.LockSeconds, tgt.hostScoped)
 	case tgt.sessionID != "" && r.Method == http.MethodPost:
 		renewSessionLock(w, r, h.sb, ep.URL, tgt.sessionID)
 	default:
@@ -120,7 +168,7 @@ func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 // .../sessions[/{sid}]/head. An empty session id accepts the next unlocked
 // session. The accepted session and its lock owner are returned in headers.
 func serveSessionReceive(
-	w http.ResponseWriter, r *http.Request, sess mqdriver.AzureSessionQueue, url, sessionID string, lockSecs int,
+	w http.ResponseWriter, r *http.Request, sess mqdriver.AzureSessionQueue, url, sessionID string, lockSecs int, hostScoped bool,
 ) {
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
@@ -156,7 +204,7 @@ func serveSessionReceive(
 		// Settle a peek-locked session message via the plain message-lock URL: the
 		// message lock is separate from the session lock, and a /sessions/{sid}
 		// infix would not route back to serveLockedMessage for completion.
-		w.Header().Set("Location", requestBaseURL(r)+"/"+sessionEntityBase(url)+"/"+segMessages+lockedMessagePath(&msg))
+		w.Header().Set("Location", requestBaseURL(r)+"/"+sessionEntityLocation(url, hostScoped)+"/"+segMessages+lockedMessagePath(&msg))
 	}
 
 	w.Header().Set("Brokerproperties", brokerPropertiesHeader(&msg, peekLock))
@@ -234,4 +282,15 @@ func sessionEntityBase(backingURL string) string {
 	}
 
 	return backingURL
+}
+
+func sessionEntityLocation(backingURL string, hostScoped bool) string {
+	base := sessionEntityBase(backingURL)
+	if hostScoped {
+		if _, rest, ok := strings.Cut(base, "/"); ok {
+			return rest
+		}
+	}
+
+	return base
 }

@@ -104,8 +104,22 @@ func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 			elsewhere+"/jobs/runonly:"+verb)
 	}
 
+	// Both servers share one Scheduler job. Only an ENABLED job can be paused,
+	// so each call starts from an enabled one.
+	enableJob := func() {
+		t.Helper()
+
+		if _, err := cloud.Scheduler.ResumeJob(ctx, "projects/demo-project/locations/us-central1/jobs/nightly"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	for _, path := range requests {
+		enableJob()
+
 		wantCode, wantBody := call(t, http.MethodPost, base.URL+path, "", `{}`)
+
+		enableJob()
 
 		code, body := call(t, http.MethodPost, full.URL+path, "", `{}`)
 		if code != wantCode || (code >= http.StatusBadRequest && body != wantBody) {

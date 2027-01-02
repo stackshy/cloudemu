@@ -49,6 +49,11 @@ func sample(v reflect.Value, depth int) {
 			if v.Field(i).CanSet() && name != "ForceSendFields" && name != "NullFields" && name != "ServerResponse" {
 				sample(v.Field(i), depth)
 			}
+
+			// GKE only takes a /28 here.
+			if name == "MasterIpv4CidrBlock" {
+				v.Field(i).SetString("172.16.0.0/28")
+			}
 		}
 	default:
 	}

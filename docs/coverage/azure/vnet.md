@@ -72,6 +72,7 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 AzureApplicationSecurityGroups is the Azure-only application-security-group
 
 - `DeleteAzureApplicationSecurityGroup`: DeleteAzureApplicationSecurityGroup removes the ASG, reporting whether it
+- `FindAzureApplicationSecurityGroup`: FindAzureApplicationSecurityGroup is GetAzureApplicationSecurityGroup with NotFound and
 - `GetAzureApplicationSecurityGroup`: GetAzureApplicationSecurityGroup returns the ASG identified by
 - `ListAzureApplicationSecurityGroups`: ListAzureApplicationSecurityGroups returns the ASGs in a resource group, or
 - `PutAzureApplicationSecurityGroup`: PutAzureApplicationSecurityGroup creates or replaces an ASG in place (a
@@ -82,6 +83,22 @@ AzureEffectiveRoutes is an OPTIONAL, type-asserted capability next to
 
 - `ListAzureEffectiveRoutes`: ListAzureEffectiveRoutes returns the system routes of the network
 
+### AzureIPAvailabilities
+
+AzureIPAvailabilities is an OPTIONAL, type-asserted capability next to
+
+- `CheckAzureIPAddress`: CheckAzureIPAddress reports whether an IPv4 address is free in the virtual
+
+### AzureNetworkChildLookup
+
+AzureNetworkChildLookup is an OPTIONAL, type-asserted capability implemented
+
+- `FindAzureDefaultNSGRule`: FindAzureDefaultNSGRule finds a built-in rule. Its name matches in any case.
+- `FindAzureNICIPConfig`: FindAzureNICIPConfig returns the network interface with only the IP
+- `FindAzureNSGRule`: FindAzureNSGRule finds a rule the caller defined.
+- `FindAzureRoute`
+- `FindAzureVNetPeering`
+
 ### AzureNetworkGateways
 
 AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource
@@ -89,6 +106,9 @@ AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource
 - `DeleteAzureLocalNetworkGateway`: DeleteAzureLocalNetworkGateway removes the local gateway, reporting whether it existed.
 - `DeleteAzureVirtualNetworkGateway`: DeleteAzureVirtualNetworkGateway removes the gateway, reporting whether it existed.
 - `DeleteAzureVirtualNetworkGatewayConnection`: DeleteAzureVirtualNetworkGatewayConnection removes the connection, reporting whether it existed.
+- `FindAzureLocalNetworkGateway`: FindAzureLocalNetworkGateway is GetAzureLocalNetworkGateway with NotFound and
+- `FindAzureVirtualNetworkGateway`: FindAzureVirtualNetworkGateway is GetAzureVirtualNetworkGateway with NotFound and
+- `FindAzureVirtualNetworkGatewayConnection`: FindAzureVirtualNetworkGatewayConnection is GetAzureVirtualNetworkGatewayConnection with NotFound and
 - `GetAzureLocalNetworkGateway`: GetAzureLocalNetworkGateway returns the local gateway identified by (resourceGroup, name).
 - `GetAzureVirtualNetworkGateway`: GetAzureVirtualNetworkGateway returns the gateway identified by (resourceGroup, name).
 - `GetAzureVirtualNetworkGatewayConnection`: GetAzureVirtualNetworkGatewayConnection returns the connection identified by (resourceGroup, name).
@@ -118,6 +138,7 @@ AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by
 - `FindAzureRouteTable`
 - `FindAzureSubnet`: FindAzureSubnet takes the driver id of the network and the subnet's name.
 - `FindAzureVNet`
+- `FindAzureVNetByID`: FindAzureVNetByID finds the network an ARM id refers to, which can be in
 
 ### AzureNetworkMetadata
 
@@ -179,6 +200,8 @@ AzurePrivateLink is the Azure-only Private Link surface. Each resource type is
 
 - `DeleteAzurePrivateEndpoint`: DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS
 - `DeleteAzurePrivateLinkService`: DeleteAzurePrivateLinkService removes the service, reporting whether it existed.
+- `FindAzurePrivateEndpoint`: FindAzurePrivateEndpoint is GetAzurePrivateEndpoint with NotFound and
+- `FindAzurePrivateLinkService`: FindAzurePrivateLinkService is GetAzurePrivateLinkService with NotFound and
 - `GetAzurePrivateEndpoint`: GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name).
 - `GetAzurePrivateLinkService`: GetAzurePrivateLinkService returns the service identified by (resourceGroup, name).
 - `ListAzurePrivateEndpoints`: ListAzurePrivateEndpoints returns the endpoints in a resource group, or all
@@ -191,6 +214,7 @@ AzurePrivateLink is the Azure-only Private Link surface. Each resource type is
 AzurePublicIPPrefixes is the Azure-only public-IP-prefix surface. Keyed by
 
 - `DeleteAzurePublicIPPrefix`: DeleteAzurePublicIPPrefix removes the prefix, reporting whether it existed.
+- `FindAzurePublicIPPrefix`: FindAzurePublicIPPrefix is GetAzurePublicIPPrefix with NotFound and
 - `GetAzurePublicIPPrefix`: GetAzurePublicIPPrefix returns the prefix identified by (resourceGroup, name).
 - `ListAzurePublicIPPrefixes`: ListAzurePublicIPPrefixes returns the prefixes in a resource group, or all
 - `PutAzurePublicIPPrefix`: PutAzurePublicIPPrefix creates or replaces a prefix in place (a repeat
@@ -202,6 +226,12 @@ AzureSecurityGroupLinks is implemented by the Azure networking provider.
 - `ListAzureEffectiveNSGs`
 - `SetAzureSubnetNSG`: SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it.
 
+### AzureServiceTags
+
+AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListServiceTags`
+
 ### AzureSubnetRules
 
 AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
@@ -209,6 +239,12 @@ AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
 - `CheckSubnetRanges`: CheckSubnetRanges refuses the prefixes of a subnet that are no CIDR
 - `CheckSubnetUnused`: CheckSubnetUnused refuses a subnet that a network interface still uses.
 - `CheckSubnetsInSpace`: CheckSubnetsInSpace refuses an address space for the virtual network that
+
+### AzureVNetPuts
+
+AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,
+
+- `AzureRangesAfterPut`: AzureRangesAfterPut returns the ranges the network has after the PUT: those
 
 ### NetworkInterfaceAttacher
 

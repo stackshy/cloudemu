@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	providerName = "Microsoft.SignalRService"
-	resourceType = "webPubSub"
-	armType      = providerName + "/" + resourceType
+	actionPathDepth = 2
+	providerName    = "Microsoft.SignalRService"
+	resourceType    = "webPubSub"
+	armType         = providerName + "/" + resourceType
 )
 
 // Handler serves Microsoft.SignalRService/webPubSub ARM requests.
@@ -95,11 +96,22 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	}
 
 	switch rp.SubResource {
+	case "restart":
+		if err := h.store.Restart(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
-		// Keys are deterministic and stable; a regenerate returns the same keys.
-		h.listKeys(w, r, rp)
+		if rp.Depth > actionPathDepth {
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
+			return
+		}
+
+		h.regenerateKey(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}
@@ -187,6 +199,30 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	s, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toKeysResponse(&s))
+}
+
+func (h *Handler) resourceExists(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	if _, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
+func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var req regenerateKeyRequest
+	if !azurearm.DecodeJSONFor(w, r, &req, func() bool { return h.resourceExists(w, r, rp) }) {
+		return
+	}
+
+	s, err := h.store.RegenerateKey(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.KeyType)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

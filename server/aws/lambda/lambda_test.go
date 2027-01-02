@@ -497,7 +497,7 @@ func TestConfigurationVersionsAliases(t *testing.T) {
 
 // TestResourcePolicy is a regression guard for issue #319: AddPermission,
 // GetPolicy, and RemovePermission (Terraform's aws_lambda_permission) were
-// unreachable. It also verifies the AWS-local policyManager assertion path.
+// unreachable. It also verifies the LambdaPermissions assertion path.
 func TestResourcePolicy(t *testing.T) {
 	srv, _ := newServer(t)
 	base := srv.URL + "/2015-03-31/functions"

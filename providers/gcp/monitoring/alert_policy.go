@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -8,7 +9,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/protoduration"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -16,6 +19,7 @@ const (
 	maxPolicyChannels = 16
 	maxDocumentation  = 8192
 	maxSnoozePolicies = 16
+	snoozeClockSkew   = 15 * time.Second
 	minAbsence        = 2 * time.Minute
 	minAlignment      = time.Minute
 	maxAlignment      = 25 * time.Hour
@@ -59,7 +63,49 @@ func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error
 		return invalidField("alert_policy.documentation.content", "at most %d characters are allowed.", maxDocumentation)
 	}
 
+	if err := checkAlertStrategy(obj(doc, "alertStrategy")); err != nil {
+		return err
+	}
+
 	return m.checkPolicyChannelsLocked(parent, strList(doc, fieldChannels))
+}
+
+// channelsByProjectID rewrites the channels of an alert policy that name their
+// project by number. It runs before gcpMu is taken: the lookup asks Resource
+// Manager.
+func (m *Mock) channelsByProjectID(kind, parent string, doc map[string]any) {
+	channels := list(doc, fieldChannels)
+	if kind != driver.GCPAlertPolicies || len(channels) == 0 {
+		return
+	}
+
+	refs := slices.Clone(channels)
+
+	for i, c := range refs {
+		if ref, ok := c.(string); ok && !strings.HasPrefix(ref, parent+"/") {
+			refs[i] = scope.ByProjectID(ref, m.projectID)
+		}
+	}
+
+	doc[fieldChannels] = refs
+}
+
+// checkAlertStrategy validates the durations of a policy's alert strategy.
+func checkAlertStrategy(s map[string]any) error {
+	const field = "alert_policy.alert_strategy"
+
+	if err := checkDuration(field+".auto_close", str(s, "autoClose")); err != nil {
+		return err
+	}
+
+	for _, c := range list(s, "notificationChannelStrategy") {
+		strategy, _ := c.(map[string]any)
+		if err := checkDuration(field+".notification_channel_strategy.renotify_interval", str(strategy, "renotifyInterval")); err != nil {
+			return err
+		}
+	}
+
+	return checkDuration(field+".notification_rate_limit.period", str(obj(s, "notificationRateLimit"), "period"))
 }
 
 // checkConditions validates a policy's conditions and reports whether it is a
@@ -146,8 +192,26 @@ func checkCondition(field string, cond map[string]any) (string, error) {
 	case condLog:
 		return kind, requireString(field+".condition_matched_log.filter", str(body, fieldFilter))
 	default:
-		return kind, requireString(field+".query", str(body, "query"))
+		return kind, checkQuery(field, body)
 	}
+}
+
+// checkQuery validates a condition written in a query language.
+func checkQuery(field string, c map[string]any) error {
+	if err := requireString(field+".query", str(c, "query")); err != nil {
+		return err
+	}
+
+	d, err := parseDuration(field+".duration", str(c, "duration"))
+	if err != nil {
+		return err
+	}
+
+	if d < 0 {
+		return invalidField(field+".duration", "must not be negative.")
+	}
+
+	return checkDuration(field+".evaluation_interval", str(c, "evaluationInterval"))
 }
 
 func requireString(field, v string) error {
@@ -167,12 +231,16 @@ func checkThreshold(field string, c map[string]any) error {
 		return invalidField(field+".comparison", "only COMPARISON_GT and COMPARISON_LT are supported.")
 	}
 
-	d, err := parseDuration(str(c, "duration"))
-	if str(c, "duration") == "" || err != nil || d%time.Minute != 0 {
-		return invalidField(field+".duration", "is required and must be a multiple of 60 seconds.")
+	d, err := parseDuration(field+".duration", str(c, "duration"))
+	if err != nil {
+		return err
 	}
 
-	return nil
+	if str(c, "duration") == "" || d < 0 || d%time.Minute != 0 {
+		return invalidField(field+".duration", "is required and must be zero or a positive multiple of 60 seconds.")
+	}
+
+	return checkDuration(field+".forecast_options.forecast_horizon", str(obj(c, "forecastOptions"), "forecastHorizon"))
 }
 
 func checkAbsence(field string, c map[string]any) error {
@@ -180,8 +248,12 @@ func checkAbsence(field string, c map[string]any) error {
 		return err
 	}
 
-	d, err := parseDuration(str(c, "duration"))
-	if err != nil || d < minAbsence || d%time.Minute != 0 {
+	d, err := parseDuration(field+".duration", str(c, "duration"))
+	if err != nil {
+		return err
+	}
+
+	if d < minAbsence || d%time.Minute != 0 {
 		return invalidField(field+".duration", "must be at least 120 seconds and a multiple of 60 seconds.")
 	}
 
@@ -191,39 +263,88 @@ func checkAbsence(field string, c map[string]any) error {
 // checkMetricCondition validates the filter and aggregations shared by
 // threshold and absence conditions.
 func checkMetricCondition(field string, c map[string]any) error {
-	clauses, err := parseFilter(str(c, fieldFilter))
+	filter, err := parseFilter(str(c, fieldFilter))
 	if err != nil {
 		return err
 	}
 
-	for _, need := range []string{"metric.type", "resource.type"} {
-		if !slices.ContainsFunc(clauses, func(cl clause) bool { return cl.key == need }) {
+	for _, need := range []string{keyMetricType, keyResourceType} {
+		if !filter.restricts(need) {
 			return invalidField(field+".filter", "must specify a restriction on %q.", need)
 		}
 	}
 
-	for _, a := range list(c, "aggregations") {
+	if err := checkAlignments(field+".aggregations", list(c, "aggregations")); err != nil {
+		return err
+	}
+
+	return checkAlignments(field+".denominator_aggregations", list(c, "denominatorAggregations"))
+}
+
+// checkAlignments validates the alignment periods of a condition's
+// aggregations. The range only matters to an aggregation that aligns.
+func checkAlignments(field string, aggs []any) error {
+	for _, a := range aggs {
 		agg, _ := a.(map[string]any)
+
+		d, err := parseDuration(field+".alignment_period", str(agg, "alignmentPeriod"))
+		if err != nil {
+			return err
+		}
+
 		if al := str(agg, "perSeriesAligner"); al == "" || al == alignNone {
 			continue
 		}
 
-		d, err := parseDuration(str(agg, "alignmentPeriod"))
-		if err != nil || d < minAlignment || d > maxAlignment {
-			return invalidField(field+".aggregations.alignment_period", "must be between 60s and 90000s.")
+		if d < minAlignment || d > maxAlignment {
+			return invalidField(field+".alignment_period", "must be between 60s and 90000s.")
 		}
 	}
 
 	return nil
 }
 
-// parseDuration reads a proto3 JSON duration. An empty value is zero.
-func parseDuration(s string) (time.Duration, error) {
+// parseDuration reads the proto3 JSON duration in field. An empty value is zero.
+func parseDuration(field, s string) (time.Duration, error) {
 	if s == "" {
 		return 0, nil
 	}
 
+	d, ok := protoduration.Parse(s)
+	if !ok {
+		return 0, invalidField(field, "%q is not a duration in seconds with the suffix \"s\", such as \"60s\".", s)
+	}
+
+	return d, nil
+}
+
+// parseStoredDuration reads a duration from a stored alert policy. Earlier
+// builds accepted Go duration syntax such as "1m" and "1h", so fall back to
+// time.ParseDuration to keep restored policies working.
+func parseStoredDuration(s string) (time.Duration, error) {
+	if s == "" {
+		return 0, nil
+	}
+
+	if d, ok := protoduration.Parse(s); ok {
+		return d, nil
+	}
+
 	return time.ParseDuration(s)
+}
+
+// checkDuration validates an optional non-negative duration.
+func checkDuration(field, s string) error {
+	d, err := parseDuration(field, s)
+	if err != nil {
+		return err
+	}
+
+	if d < 0 {
+		return invalidField(field, "must not be negative.")
+	}
+
+	return nil
 }
 
 // nameConditions gives every unnamed condition its resource name.
@@ -255,15 +376,77 @@ func (m *Mock) prepareSnoozeLocked(doc map[string]any) error {
 		}
 	}
 
+	_, _, err := snoozeInterval(doc)
+
+	return err
+}
+
+func snoozeInterval(doc map[string]any) (start, end time.Time, err error) {
 	iv := obj(doc, "interval")
 	start, startErr := time.Parse(timeLayout, str(iv, "startTime"))
 	end, endErr := time.Parse(timeLayout, str(iv, "endTime"))
 
 	if startErr != nil || endErr != nil || end.Before(start) {
-		return invalidField("snooze.interval", "start_time and end_time are required, with end_time not before start_time.")
+		return start, end, invalidField("snooze.interval",
+			"start_time and end_time are required, with end_time not before start_time.")
+	}
+
+	return start, end, nil
+}
+
+// checkSnoozeStart refuses a new start time in the past, allowing for the time a
+// request takes to arrive.
+func (m *Mock) checkSnoozeStart(doc map[string]any) error {
+	start, _, err := snoozeInterval(doc)
+	if err != nil {
+		return err
+	}
+
+	if start.Before(m.opts.Clock.Now().Add(-snoozeClockSkew)) {
+		return invalidField("snooze.interval.start_time", "%s is in the past.", start.Format(timeLayout))
 	}
 
 	return nil
+}
+
+// checkSnoozeUpdate applies the update rules of a snooze: its criteria are
+// fixed, its start time is fixed once it has started, and nothing can change
+// after its end. A request without a mask replaces the whole snooze, which is
+// how gcloud cancels one, so what counts is what differs.
+func (m *Mock) checkSnoozeUpdate(name string, cur, next map[string]any, mask []string) error {
+	for _, path := range mask {
+		if !slices.Contains([]string{fieldDisplayName, "interval.startTime", "interval.endTime"}, camelCase(path)) {
+			return invalidField("update_mask",
+				"%q cannot be updated. Only display_name, interval.start_time and interval.end_time can.", path)
+		}
+	}
+
+	start, end, err := snoozeInterval(cur)
+	if err != nil {
+		return err
+	}
+
+	now := m.opts.Clock.Now()
+	if !end.After(now) {
+		return cerrors.Newf(cerrors.FailedPrecondition, "Snooze %s has ended and can no longer be updated.", name)
+	}
+
+	if !reflect.DeepEqual(cur["criteria"], next["criteria"]) {
+		return invalidField("snooze.criteria", "the criteria of a snooze cannot be updated.")
+	}
+
+	nextStart, _, err := snoozeInterval(next)
+	// gcloud sends the old start back cut to milliseconds.
+	if err != nil || nextStart.Truncate(time.Millisecond).Equal(start.Truncate(time.Millisecond)) {
+		return err
+	}
+
+	if !start.After(now) {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Snooze %s has started, so its interval.start_time can no longer be updated.", name)
+	}
+
+	return m.checkSnoozeStart(next)
 }
 
 const (
@@ -292,7 +475,7 @@ type alertPolicy struct {
 // alertCondition is a threshold or absence condition.
 type alertCondition struct {
 	name, displayName string
-	clauses           []clause
+	filter            *filterExpr
 	primary           *driver.GCPAggregation
 	secondary         *driver.GCPAggregation
 	absent            bool
@@ -314,7 +497,7 @@ func readPolicy(doc map[string]any) *alertPolicy {
 		combiner: str(doc, "combiner"), autoClose: defaultAutoClose,
 	}
 
-	if d, err := parseDuration(str(obj(doc, "alertStrategy"), "autoClose")); err == nil && d > 0 {
+	if d, err := parseStoredDuration(str(obj(doc, "alertStrategy"), "autoClose")); err == nil && d > 0 {
 		p.autoClose = d
 	}
 
@@ -345,16 +528,16 @@ func readCondition(cond map[string]any) (c alertCondition, ok bool) {
 		return c, false
 	}
 
-	clauses, err := parseFilter(str(body, fieldFilter))
-	if err != nil || checkSeriesClauses(clauses) != nil {
+	filter, err := parseStoredFilter(str(body, fieldFilter))
+	if err != nil || checkSeriesFilter(filter) != nil {
 		return c, false
 	}
 
-	c.name, c.displayName, c.clauses = str(cond, fieldName), str(cond, fieldDisplayName), clauses
+	c.name, c.displayName, c.filter = str(cond, fieldName), str(cond, fieldDisplayName), filter
 	c.less = str(body, "comparison") == comparisonLess
 	c.threshold, _ = num(body, "thresholdValue")
 	c.missing = str(body, "evaluationMissingData")
-	c.duration, err = parseDuration(str(body, "duration"))
+	c.duration, err = parseStoredDuration(str(body, "duration"))
 
 	trigger := obj(body, "trigger")
 	count, _ := num(trigger, "count")
@@ -375,7 +558,7 @@ func readAggregation(aggs []any, i int) *driver.GCPAggregation {
 	}
 
 	agg, _ := aggs[i].(map[string]any)
-	period, _ := parseDuration(str(agg, "alignmentPeriod"))
+	period, _ := parseStoredDuration(str(agg, "alignmentPeriod"))
 
 	if al := str(agg, "perSeriesAligner"); al == "" || al == alignNone {
 		return nil
@@ -410,7 +593,7 @@ func (p *alertPolicy) metrics() []metricstore.Metric {
 	var out []metricstore.Metric
 
 	for i := range p.conditions {
-		types := exactTypes(p.conditions[i].clauses)
+		types := exactTypes(p.conditions[i].filter)
 		if types == nil {
 			out = append(out, metricstore.Metric{})
 		}
@@ -449,7 +632,7 @@ func (p *alertPolicy) alarmConfig(doc map[string]any) driver.AlarmConfig {
 		cfg.ComparisonOperator = "LessThanThreshold"
 	}
 
-	if types := exactTypes(c.clauses); len(types) == 1 {
+	if types := exactTypes(c.filter); len(types) == 1 {
 		cfg.Namespace, cfg.MetricName = splitMetricType(types[0])
 	}
 

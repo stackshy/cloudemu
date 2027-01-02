@@ -2,15 +2,21 @@ package cloudemu_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
-	cloudemu "github.com/stackshy/cloudemu/v2/contrib/testcontainers"
+	"github.com/testcontainers/testcontainers-go"
+
+	cloudemu "github.com/stackshy/cloudemu/contrib/testcontainers"
 )
 
 // testImage is built once from the repo Dockerfile so the test doesn't depend
@@ -135,6 +141,112 @@ func TestEnforceAuthAdminToken(t *testing.T) {
 	if err := ctr.Seed(ctx, fixture); err != nil {
 		t.Fatalf("Seed with the token: %v", err)
 	}
+}
+
+// TestOCIEndpoint starts OCI, which is off by default, and reads its Object
+// Storage namespace at OCIEndpoint.
+func TestOCIEndpoint(t *testing.T) {
+	requireDocker(t)
+	ctx := context.Background()
+
+	ctr, err := cloudemu.Run(ctx, cloudemu.WithImage(image()),
+		testcontainers.WithCmd("serve", "--host", "0.0.0.0", "--providers", "aws,azure,gcp,oci"))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = ctr.Terminate(ctx)
+	})
+
+	oci, err := ctr.OCIEndpoint(ctx)
+	if err != nil {
+		t.Fatalf("OCIEndpoint: %v", err)
+	}
+	resp, err := http.Get(oci + "/n/")
+	if err != nil {
+		t.Fatalf("GET %s/n/: %v", oci, err)
+	}
+	defer resp.Body.Close()
+
+	var namespace string
+	if err := json.NewDecoder(resp.Body).Decode(&namespace); err != nil || namespace == "" || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s/n/ = %d, namespace %q, %v; want 200 and a namespace", oci, resp.StatusCode, namespace, err)
+	}
+}
+
+// TestKubernetesEndpoint reads the API of an EKS cluster at KubernetesEndpoint
+// and the path of the cluster, and trusts only the CA that EKS returns.
+func TestKubernetesEndpoint(t *testing.T) {
+	requireDocker(t)
+	ctx := context.Background()
+
+	ctr, err := cloudemu.Run(ctx, cloudemu.WithImage(image()))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = ctr.Terminate(ctx)
+	})
+
+	aws, err := ctr.AWSEndpoint(ctx)
+	if err != nil {
+		t.Fatalf("AWSEndpoint: %v", err)
+	}
+	k8s, err := ctr.KubernetesEndpoint(ctx)
+	if err != nil {
+		t.Fatalf("KubernetesEndpoint: %v", err)
+	}
+
+	path, ca := createCluster(t, aws)
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		t.Fatalf("EKS returned no CA certificate: %q", ca)
+	}
+	client := &http.Client{Transport: &http.Transport{
+		// The name is in the certificate; the address of a Docker host may not be.
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: "localhost"},
+	}}
+
+	resp, err := client.Get(k8s + path + "/api/v1/namespaces/default")
+	if err != nil {
+		t.Fatalf("GET the default namespace: %v", err)
+	}
+	defer resp.Body.Close()
+	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d: %s", resp.Request.URL, resp.StatusCode, body)
+	}
+}
+
+// createCluster makes an EKS cluster and returns the path of its API and its CA.
+func createCluster(t *testing.T, aws string) (path string, ca []byte) {
+	t.Helper()
+	resp, err := http.Post(aws+"/clusters", "application/json", strings.NewReader(`{
+		"name": "tc", "roleArn": "arn:aws:iam::000000000000:role/eks",
+		"resourcesVpcConfig": {"subnetIds": ["subnet-a", "subnet-b"]}}`))
+	if err != nil {
+		t.Fatalf("create the cluster: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var out struct {
+		Cluster struct {
+			Endpoint             string
+			CertificateAuthority struct{ Data []byte }
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("create the cluster = %d, decode: %v", resp.StatusCode, err)
+	}
+
+	u, err := url.Parse(out.Cluster.Endpoint)
+	if err != nil {
+		t.Fatalf("cluster endpoint: %v", err)
+	}
+	return u.Path, out.Cluster.CertificateAuthority.Data
 }
 
 func put(t *testing.T, url, body string) {
