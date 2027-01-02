@@ -15,6 +15,7 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stretchr/testify/require"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -513,37 +514,24 @@ func normalizeJSON(t *testing.T, raw json.RawMessage) string {
 
 // hookNodeGroups is a Compute Engine that runs onUpsert while a group is made.
 type hookNodeGroups struct {
-	groups   map[string]bool
+	*compute.Mock
 	onUpsert func()
 }
 
-func (h *hookNodeGroups) HasNodeGroupGCP(_, zone, name string) bool {
-	return h.groups[zone+"/"+name]
-}
-
-func (h *hookNodeGroups) SwapNodeGroupGCP(
-	_ context.Context, igm *computedriver.GCPInstanceGroupManager,
-) (*computedriver.GCPInstanceGroupManager, error) {
-	h.groups[igm.Zone+"/"+igm.Name] = true
-
-	if h.onUpsert != nil {
+func (h *hookNodeGroups) SwapNodeGroupGCP(ctx context.Context, igm *computedriver.GCPInstanceGroupManager) (func(), error) {
+	undo, err := h.Mock.SwapNodeGroupGCP(ctx, igm)
+	if err == nil && h.onUpsert != nil {
 		h.onUpsert()
 	}
 
-	return nil, nil
-}
-
-func (h *hookNodeGroups) DeleteNodeGroupGCP(_ context.Context, _, zone, name string) error {
-	delete(h.groups, zone+"/"+name)
-
-	return nil
+	return undo, err
 }
 
 // The instance groups are made with no lock held, so the cluster can be deleted
 // meanwhile: the pool is then refused and its groups are removed.
 func TestNodePoolOfAClusterDeletedDuringTheCreateLeavesNoGroup(t *testing.T) {
 	m, ctx := newTestMock(), context.Background()
-	groups := &hookNodeGroups{groups: map[string]bool{}}
+	groups := &hookNodeGroups{Mock: compute.New(m.opts)}
 	m.SetNodeGroups(groups)
 
 	const loc = "us-central1-a"
@@ -566,8 +554,8 @@ func TestNodePoolOfAClusterDeletedDuringTheCreateLeavesNoGroup(t *testing.T) {
 	}
 
 	// The delete removed the default pool's group, the create the new pool's.
-	if len(groups.groups) != 0 {
-		t.Fatalf("groups = %v, want none", groups.groups)
+	if all, err := groups.AllInstanceGroupManagersGCP(ctx, ""); err != nil || len(all) != 0 {
+		t.Fatalf("groups = %v, %v, want none", all, err)
 	}
 }
 
@@ -638,5 +626,58 @@ func TestRefusedPoolChangesKeepLocationsAndSize(t *testing.T) {
 	checkPool()
 	if group, err := gce.GetInstanceGroupManagerGCP(ctx, "", a, name); err != nil || group.TargetSize != 2 {
 		t.Fatalf("first group after refused resize = %+v, %v, want size 2", group, err)
+	}
+}
+
+func TestRefusedResizeKeepsLaterComputeWrites(t *testing.T) {
+	const loc, a, b = "us-central1", "us-central1-a", "us-central1-b"
+	name := gkedriver.InstanceGroupName(loc, "host", "pool")
+
+	for _, change := range []string{"resize existing", "resize new", "replace new"} {
+		t.Run(change, func(t *testing.T) {
+			ctx, m := t.Context(), newTestMock()
+			groups := &hookNodeGroups{Mock: compute.New(m.opts)}
+			lb := loadbalancer.New(m.opts)
+			groups.SetInstanceGroups(lb)
+			m.SetNodeGroups(groups)
+
+			_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
+				Name: "host", Location: loc, Locations: []string{a, b},
+				NodePools: []gkedriver.NodePoolSpec{{Name: "pool", InitialNodeCount: int64Ptr(2)}},
+			})
+			require.NoError(t, err)
+
+			// The second zone will refuse the resize after the first one succeeds.
+			require.NoError(t, groups.DeleteInstanceGroupManagerGCP(ctx, "", b, name))
+			require.NoError(t, groups.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{Name: name, Zone: b}))
+			if change != "resize existing" {
+				require.NoError(t, groups.DeleteInstanceGroupManagerGCP(ctx, "", a, name))
+			}
+
+			groups.onUpsert = func() {
+				first, err := groups.GetInstanceGroupManagerGCP(ctx, "", a, name)
+				require.NoError(t, err)
+				require.Equal(t, 5, first.TargetSize)
+
+				if change == "replace new" {
+					require.NoError(t, groups.DeleteInstanceGroupManagerGCP(ctx, "", a, name))
+					require.NoError(t, groups.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
+						Name: name, Zone: a, TargetSize: 7,
+					}))
+
+					return
+				}
+
+				require.NoError(t, groups.ResizeInstanceGroupManagerGCP(ctx, "", a, name, 7))
+			}
+
+			_, err = m.SetNodePoolSize(ctx, loc, "host", "pool", 5)
+			require.True(t, cerrors.IsAlreadyExists(err), "resize: %v", err)
+			got, err := groups.GetInstanceGroupManagerGCP(ctx, "", a, name)
+			require.NoError(t, err)
+			require.Equal(t, 7, got.TargetSize)
+			require.Equal(t, change != "replace new", got.NodePool)
+			require.True(t, lb.HasGCPManagedInstanceGroup(m.opts.ProjectID, a, name))
+		})
 	}
 }

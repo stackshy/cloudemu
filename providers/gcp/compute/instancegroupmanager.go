@@ -294,29 +294,23 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 	return err
 }
 
-// SwapNodeGroupGCP stores a pool's group and returns its previous value for
-// rollback if another zone refuses the change.
+// SwapNodeGroupGCP prepares one zone and returns a rollback for the GKE call.
+// The rollback applies only while the group still holds this write.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool
-func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGroupManager) (*driver.GCPInstanceGroupManager, error) {
+func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGroupManager) (func(), error) {
 	igm := *group
 	if igm.Name == "" || igm.Zone == "" {
-		return nil, nil
+		return func() {}, nil
 	}
 
 	igm.Project = m.orDefault(igm.Project)
 	igm.Spec = slices.Clone(igm.Spec)
 	igm.NodePool = true
 
-	release := m.groupNames.HoldKeys(ctx, migKey(igm.Project, igm.Zone, igm.Name))
+	key := migKey(igm.Project, igm.Zone, igm.Name)
+	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
-
-	existing, found := m.migs.Get(migKey(igm.Project, igm.Zone, igm.Name))
-	igm.CreatedAt = cmp.Or(existing.CreatedAt, igm.CreatedAt)
-
-	if igm.CreatedAt == "" {
-		igm.CreatedAt = m.opts.Clock.Now().UTC().Format(timeFormat)
-	}
 
 	if m.instanceGroups != nil {
 		if err := m.instanceGroups.RegisterGCPManagedInstanceGroup(igm.Project, igm.Zone, igm.Name); err != nil {
@@ -324,20 +318,61 @@ func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGr
 		}
 	}
 
-	// Registering came first: it answers for a MIG that is being deleted.
-	if found && !existing.NodePool {
-		return nil, errManagerTaken(&igm)
+	if igm.CreatedAt == "" {
+		igm.CreatedAt = m.opts.Clock.Now().UTC().Format(timeFormat)
 	}
 
-	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
+	// Direct Compute edits can run without the group key. Capture the previous
+	// value in the same store mutation that installs the new one.
+	var previous *driver.GCPInstanceGroupManager
+
+	found, err := m.migs.Mutate(key, func(current *driver.GCPInstanceGroupManager) error {
+		if !current.NodePool {
+			return errManagerTaken(&igm)
+		}
+
+		old := *current
+		previous = &old
+		igm.CreatedAt = cmp.Or(old.CreatedAt, igm.CreatedAt)
+		*current = igm
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	if !found {
-		return nil, nil
+		m.migs.Set(key, igm)
 	}
 
-	existing.Spec = slices.Clone(existing.Spec)
+	return func() { m.undoNodeGroup(ctx, &igm, previous) }, nil
+}
 
-	return &existing, nil
+func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPInstanceGroupManager) {
+	key := migKey(written.Project, written.Zone, written.Name)
+	release := m.groupNames.HoldKeys(ctx, key)
+	defer release()
+
+	var removed bool
+
+	m.migs.UpdateOrDelete(key, func(current driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, bool) {
+		if !current.NodePool || !reflect.DeepEqual(current, *written) {
+			return current, true
+		}
+
+		if previous != nil {
+			return *previous, true
+		}
+
+		removed = true
+
+		return current, false
+	})
+
+	if removed {
+		m.setInstanceGroup(written.Project, written.Zone, written.Name, false)
+	}
 }
 
 // GetInstanceGroupManagerGCP returns a MIG by project, zone (or region) and

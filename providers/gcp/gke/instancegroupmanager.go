@@ -14,7 +14,7 @@ import (
 type NodeGroups interface {
 	// HasNodeGroupGCP reports whether a group a node pool made is stored.
 	HasNodeGroupGCP(project, zone, name string) bool
-	SwapNodeGroupGCP(ctx context.Context, group *computedriver.GCPInstanceGroupManager) (*computedriver.GCPInstanceGroupManager, error)
+	SwapNodeGroupGCP(ctx context.Context, group *computedriver.GCPInstanceGroupManager) (func(), error)
 	DeleteNodeGroupGCP(ctx context.Context, project, zone, name string) error
 }
 
@@ -60,7 +60,7 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 		name := gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)
 
 		for _, zone := range np.Zones() {
-			previous, err := groups.SwapNodeGroupGCP(ctx, &computedriver.GCPInstanceGroupManager{
+			revert, err := groups.SwapNodeGroupGCP(ctx, &computedriver.GCPInstanceGroupManager{
 				Project:          project,
 				Name:             name,
 				Zone:             zone,
@@ -73,13 +73,7 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 				return nil, err
 			}
 
-			changes = append(changes, func() {
-				if previous == nil {
-					_ = groups.DeleteNodeGroupGCP(ctx, project, zone, name)
-				} else {
-					_, _ = groups.SwapNodeGroupGCP(ctx, previous)
-				}
-			})
+			changes = append(changes, revert)
 		}
 	}
 
