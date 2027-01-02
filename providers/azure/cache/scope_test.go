@@ -104,8 +104,9 @@ func TestRestoreFillsDefaultsOfOlderState(t *testing.T) {
 	}
 
 	info, err := m.GetCache(context.Background(), "c1")
-	if err != nil || info.Location != "eastus" || info.RedisVersion != "6.0" {
-		t.Errorf("restored cache = %+v %v, want location and version filled", info, err)
+	wantARN := "/subscriptions/123456789012/resourceGroups/default/providers/Microsoft.Cache/redis/c1"
+	if err != nil || info.Location != "eastus" || info.RedisVersion != "6.0" || info.ARN != wantARN {
+		t.Errorf("restored cache = %+v %v, want location, version and ARN %q filled", info, err, wantARN)
 	}
 }
 

@@ -591,6 +591,10 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	vnets := make(map[string]azureVNetRef, len(vpcs))
 
 	for _, v := range vpcs {
+		if e.isAzureSyntheticVNetAnchor(v.Tags) {
+			continue
+		}
+
 		var props map[string]any
 		if v.CIDRBlock != "" {
 			props = map[string]any{"addressSpace": map[string]any{"addressPrefixes": []string{v.CIDRBlock}}}
