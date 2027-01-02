@@ -254,6 +254,39 @@ func (m *Mock) DeleteVNetRule(ctx context.Context, server, name string) (err err
 
 // ---- Elastic pools ----
 
+// Azure SQL elastic pool sizing synthesized when a create omits it, so a read
+// round-trips like real Azure SQL and `az sql elastic-pool create`/`show` do not
+// crash on a missing maxSizeBytes or perDatabaseSettings (see
+// https://learn.microsoft.com/en-us/rest/api/sql/elastic-pools/get).
+const (
+	defaultPoolMaxSizeBytes = int64(5242880000) // 5 GB, the General Purpose default.
+	defaultPoolMinCapacity  = 0.25
+	defaultPoolMaxCapacity  = 1.0
+)
+
+// withElasticPoolDefaults fills the pool sizing a create left unset with the
+// defaults real Azure returns, so a pool made without maxSizeBytes still reports
+// a size and a per-database capacity range. Mutating cfg in place keeps
+// CreateElasticPool's branch count low.
+func withElasticPoolDefaults(cfg *rdsdriver.ElasticPoolConfig) {
+	if cfg.MaxSizeBytes == 0 {
+		cfg.MaxSizeBytes = defaultPoolMaxSizeBytes
+	}
+
+	if cfg.MinCapacity == 0 {
+		cfg.MinCapacity = defaultPoolMinCapacity
+	}
+
+	if cfg.MaxCapacity == 0 {
+		cfg.MaxCapacity = defaultPoolMaxCapacity
+		if cfg.MaxCapacity < cfg.MinCapacity {
+			// A per-database maximum below the pool's own minimum is not a
+			// state Azure accepts: keep the range consistent instead.
+			cfg.MaxCapacity = cfg.MinCapacity
+		}
+	}
+}
+
 // CreateElasticPool creates or replaces an elastic pool.
 //
 //nolint:gocritic // cfg matches the ElasticPools capability interface signature.
@@ -265,6 +298,8 @@ func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolC
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "elastic pool name is required")
 	}
+
+	withElasticPoolDefaults(&cfg)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
