@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -9,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -317,6 +319,50 @@ func TestCacheNameIgnoresCase(t *testing.T) {
 
 	if _, err := m.GetCache(ctx, "red1"); !errors.IsNotFound(err) {
 		t.Errorf("get after the delete = %v, want NotFound", err)
+	}
+}
+
+// recordingMonitoring keeps the cacheName of each metric.
+type recordingMonitoring struct {
+	mondriver.Monitoring
+	names []string
+}
+
+func (r *recordingMonitoring) PutMetricData(_ context.Context, data []mondriver.MetricDatum) error {
+	for _, d := range data {
+		r.names = append(r.names, d.Dimensions["cacheName"])
+	}
+
+	return nil
+}
+
+// TestMetricsUseTheStoredName checks that a command sent in another letter case
+// counts for the cache as it was created.
+func TestMetricsUseTheStoredName(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	mon := &recordingMonitoring{}
+	m.SetMonitoring(mon)
+	mustCreate(t, m, "red1")
+
+	if err := m.Set(ctx, "RED1", "n", []byte("1"), 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.Get(ctx, "RED1", "n"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.Incr(ctx, "RED1", "n"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Delete(ctx, "RED1", "n"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := slices.Compact(mon.names); !slices.Equal(got, []string{"red1"}) {
+		t.Errorf("cacheName = %v, want only red1", got)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
@@ -89,6 +90,10 @@ type Mock struct {
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 
+	// engineOps holds a cache while it is created or deleted, so two calls for
+	// one name do not overlap.
+	engineOps idempotency.Keys
+
 	writes *memstore.Counter // of the whole state, for Generation
 }
 
@@ -145,6 +150,9 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	if err := checkClustering(&cfg); err != nil {
 		return nil, err
 	}
+
+	release := m.engineOps.HoldKeys(ctx, cacheKey(cfg.Name))
+	defer release()
 
 	if m.caches.Has(cacheKey(cfg.Name)) {
 		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
@@ -252,6 +260,9 @@ func checkClustering(cfg *driver.CacheConfig) error {
 func (m *Mock) DeleteCache(ctx context.Context, name string) (err error) {
 	at := m.scopeOf(name)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis", name)
+
+	release := m.engineOps.HoldKeys(ctx, cacheKey(name))
+	defer release()
 
 	cd, ok := m.caches.Get(cacheKey(name))
 	if !ok {
@@ -591,7 +602,7 @@ func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl
 
 	cd.items.Set(key, item)
 
-	m.emitMetric(ctx, cacheName, map[string]float64{"SetCommands": 1, metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{"SetCommands": 1, metricCommandsProcessed: 1})
 
 	return nil
 }
@@ -605,7 +616,7 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitMetric(ctx, cacheName, map[string]float64{
+		m.emitMetric(ctx, cd.info.Name, map[string]float64{
 			metricCacheMisses: 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 		})
 
@@ -616,7 +627,7 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
 
-		m.emitMetric(ctx, cacheName, map[string]float64{
+		m.emitMetric(ctx, cd.info.Name, map[string]float64{
 			metricCacheMisses: 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 		})
 
@@ -636,7 +647,7 @@ func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, er
 		result.ExpiresAt = item.ExpiresAt
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{
 		"CacheHits": 1, metricGetCommands: 1, metricCommandsProcessed: 1,
 	})
 
@@ -654,7 +665,7 @@ func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{metricCommandsProcessed: 1})
 
 	return nil
 }
@@ -781,7 +792,7 @@ func (m *Mock) IncrBy(ctx context.Context, cacheName, key string, delta int64) (
 		return 0, err
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{metricCommandsProcessed: 1})
 
 	return newVal, nil
 }
@@ -803,7 +814,7 @@ func (m *Mock) DecrBy(ctx context.Context, cacheName, key string, delta int64) (
 		return 0, err
 	}
 
-	m.emitMetric(ctx, cacheName, map[string]float64{metricCommandsProcessed: 1})
+	m.emitMetric(ctx, cd.info.Name, map[string]float64{metricCommandsProcessed: 1})
 
 	return newVal, nil
 }
