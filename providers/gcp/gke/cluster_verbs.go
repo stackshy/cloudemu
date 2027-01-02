@@ -57,7 +57,14 @@ func (m *Mock) SetAddons(
 
 // SetLocations implements :setLocations: the cluster and every node pool move to
 // the given zones.
-func (m *Mock) SetLocations(_ context.Context, location, name string, locations []string) (*gkedriver.Operation, error) {
+func (m *Mock) SetLocations(ctx context.Context, location, name string, locations []string) (*gkedriver.Operation, error) {
+	return m.withGroupsResynced(ctx, location, name, func() (*gkedriver.Operation, error) {
+		return m.moveCluster(location, name, locations)
+	})
+}
+
+// moveCluster validates and stores the new zones of a cluster and its pools.
+func (m *Mock) moveCluster(location, name string, locations []string) (*gkedriver.Operation, error) {
 	if len(locations) == 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'locations': must name at least one zone.")
 	}

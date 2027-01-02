@@ -303,19 +303,21 @@ func (a *API) DeleteAutoScalingGroup(ctx context.Context, name string, forceDele
 		func(ctx context.Context) error { return a.Mock.DeleteAutoScalingGroup(ctx, name, forceDelete) })
 }
 
-func (a *API) DeleteInstanceGroupManagerGCP(ctx context.Context, project string, zone string, name string) error {
+func (a *API) DeleteInstanceGroupManagerGCP(ctx context.Context, project string, location string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteInstanceGroupManagerGCP(ctx, project, zone, name)
+		return a.Mock.DeleteInstanceGroupManagerGCP(ctx, project, location, name)
 	}
 
 	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteInstanceGroupManagerGCP", CanFail: true, OpKind: "compute"},
-		func() map[string]any { return map[string]any{"project": project, "zone": zone, "name": name} },
-		func(ctx context.Context) error { return a.Mock.DeleteInstanceGroupManagerGCP(ctx, project, zone, name) },
+		func() map[string]any { return map[string]any{"project": project, "location": location, "name": name} },
+		func(ctx context.Context) error {
+			return a.Mock.DeleteInstanceGroupManagerGCP(ctx, project, location, name)
+		},
 		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteInstanceGroupManagerGCPOperation(ctx, project, zone, name)
+			return a.Mock.deleteInstanceGroupManagerGCPOperation(ctx, project, location, name)
 		})
 }
 
@@ -386,24 +388,6 @@ func (a *API) DeleteSnapshot(ctx context.Context, id string) error {
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) error { return a.Mock.DeleteSnapshot(ctx, id) },
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSnapshotOperation(ctx, id) })
-}
-
-func (a *API) DeleteUnusedInstanceGroupManagerGCP(ctx context.Context, project string, location string, name string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.DeleteUnusedInstanceGroupManagerGCP(ctx, project, location, name)
-	}
-
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteInstanceGroupManagerGCP", CanFail: true, OpKind: "compute"},
-		func() map[string]any { return map[string]any{"project": project, "location": location, "name": name} },
-		func(ctx context.Context) error {
-			return a.Mock.DeleteUnusedInstanceGroupManagerGCP(ctx, project, location, name)
-		},
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.deleteUnusedInstanceGroupManagerGCPOperation(ctx, project, location, name)
-		})
 }
 
 func (a *API) DeleteVolume(ctx context.Context, id string) error {

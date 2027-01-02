@@ -107,11 +107,9 @@ type GCPInstanceGroupManagers interface {
 	ListInstanceGroupManagersGCP(ctx context.Context, project, scope string) ([]GCPInstanceGroupManager, error)
 	// AllInstanceGroupManagersGCP returns the groups of every zone and region.
 	AllInstanceGroupManagersGCP(ctx context.Context, project string) ([]GCPInstanceGroupManager, error)
-	// DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error.
+	// DeleteInstanceGroupManagerGCP deletes a group whose instance group no
+	// backend service uses (instanceGroupManagers.delete).
 	DeleteInstanceGroupManagerGCP(ctx context.Context, project, scope, name string) error
-	// DeleteUnusedInstanceGroupManagerGCP deletes a group whose instance group
-	// no backend service uses (instanceGroupManagers.delete).
-	DeleteUnusedInstanceGroupManagerGCP(ctx context.Context, project, scope, name string) error
 	// ResizeInstanceGroupManagerGCP sets the target size of a group.
 	ResizeInstanceGroupManagerGCP(ctx context.Context, project, scope, name string, size int) error
 	// UpdateInstanceGroupManagerGCP stores what edit makes of the group. edit

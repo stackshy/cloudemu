@@ -513,14 +513,8 @@ type hookNodeGroups struct {
 	onUpsert func()
 }
 
-func (h *hookNodeGroups) GetInstanceGroupManagerGCP(
-	_ context.Context, _, zone, name string,
-) (*computedriver.GCPInstanceGroupManager, error) {
-	if !h.groups[zone+"/"+name] {
-		return nil, cerrors.New(cerrors.NotFound, "no group")
-	}
-
-	return &computedriver.GCPInstanceGroupManager{}, nil
+func (h *hookNodeGroups) HasNodeGroupGCP(_, zone, name string) bool {
+	return h.groups[zone+"/"+name]
 }
 
 func (h *hookNodeGroups) UpsertInstanceGroupManagerGCP(_ context.Context, igm computedriver.GCPInstanceGroupManager) error {
@@ -533,7 +527,7 @@ func (h *hookNodeGroups) UpsertInstanceGroupManagerGCP(_ context.Context, igm co
 	return nil
 }
 
-func (h *hookNodeGroups) DeleteInstanceGroupManagerGCP(_ context.Context, _, zone, name string) error {
+func (h *hookNodeGroups) DeleteNodeGroupGCP(_ context.Context, _, zone, name string) error {
 	delete(h.groups, zone+"/"+name)
 
 	return nil
@@ -552,7 +546,6 @@ func TestNodePoolOfAClusterDeletedDuringTheCreateLeavesNoGroup(t *testing.T) {
 		t.Fatalf("create cluster: %v", err)
 	}
 
-	before := len(groups.groups)
 	groups.onUpsert = func() {
 		groups.onUpsert = nil
 
@@ -566,8 +559,8 @@ func TestNodePoolOfAClusterDeletedDuringTheCreateLeavesNoGroup(t *testing.T) {
 		t.Fatalf("create node pool: %v, want NotFound", err)
 	}
 
-	// The default pool's group stays: the handler removes it after the delete.
-	if len(groups.groups) != before {
-		t.Fatalf("groups = %v, want only the %d of the cluster", groups.groups, before)
+	// The delete removed the default pool's group, the create the new pool's.
+	if len(groups.groups) != 0 {
+		t.Fatalf("groups = %v, want none", groups.groups)
 	}
 }

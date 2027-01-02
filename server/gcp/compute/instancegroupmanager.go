@@ -568,7 +568,7 @@ func (*Handler) listMIGs(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 func (*Handler) deleteMIG(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend computedriver.GCPInstanceGroupManagers,
 ) {
-	if err := backend.DeleteUnusedInstanceGroupManagerGCP(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+	if err := backend.DeleteInstanceGroupManagerGCP(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

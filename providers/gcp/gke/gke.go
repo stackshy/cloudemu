@@ -127,6 +127,9 @@ type Mock struct {
 	// creates orders the creates of one cluster and of its node pools, which
 	// call Compute Engine without mu held.
 	creates idempotency.Keys
+	// groupSyncs orders, per cluster, the changes that move or remove the
+	// instance groups of its pools, which call Compute Engine without mu held.
+	groupSyncs idempotency.Keys
 
 	// k8sAPI is the shared in-memory Kubernetes data-plane server. When set,
 	// CreateCluster registers a fresh ClusterState with api and Endpoint()
@@ -429,6 +432,8 @@ func (m *Mock) addCluster(
 		return nil, err
 	}
 
+	m.awaitGroupSync(ctx, input.Location, input.Name)
+
 	if _, err := m.createNodeGroups(ctx, built); err != nil {
 		return nil, err
 	}
@@ -711,8 +716,15 @@ func (m *Mock) ListClusters(_ context.Context, location string) ([]gkedriver.Clu
 // version of the targeted node pool(s), matching real GKE where a cluster-level
 // node-version update propagates to the pools it upgrades.
 func (m *Mock) UpdateCluster(
-	_ context.Context, location, name string, req *gkedriver.UpdateClusterInput,
+	ctx context.Context, location, name string, req *gkedriver.UpdateClusterInput,
 ) (*gkedriver.Operation, error) {
+	return m.withGroupsResynced(ctx, location, name, func() (*gkedriver.Operation, error) {
+		return m.applyUpdate(location, name, req)
+	})
+}
+
+// applyUpdate validates and stores a cluster update and records its operation.
+func (m *Mock) applyUpdate(location, name string, req *gkedriver.UpdateClusterInput) (*gkedriver.Operation, error) {
 	input := *req
 
 	opType, err := m.prepareClusterUpdate(location, name, &input)
@@ -965,26 +977,37 @@ func sortedKeys(s *memstore.Store[gkedriver.NodePool]) []string {
 }
 
 // DeleteCluster removes a cluster and its node pools.
-func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*gkedriver.Operation, error) {
+func (m *Mock) DeleteCluster(ctx context.Context, location, name string) (*gkedriver.Operation, error) {
 	defer m.syncNodes(location, name)
 
-	if err := m.removeCluster(location, name); err != nil {
+	release := m.holdGroupSync(ctx, location, name)
+	defer release()
+
+	pools, err := m.removeCluster(location, name)
+	if err != nil {
 		return nil, err
+	}
+
+	for i := range pools {
+		m.removeNodeGroups(ctx, &pools[i], pools[i].Zones())
 	}
 
 	return m.recordOperation("DELETE_CLUSTER", location,
 		"locations/"+location+"/clusters/"+name)
 }
 
-// removeCluster drops the cluster with its node pools and Kubernetes state.
-func (m *Mock) removeCluster(location, name string) error {
+// removeCluster drops the cluster with its node pools and Kubernetes state, and
+// returns the pools it had.
+func (m *Mock) removeCluster(location, name string) ([]gkedriver.NodePool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(location, name)
 	if !m.clusters.Has(key) {
-		return cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
+		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
 	}
+
+	pools := m.poolsWithLocked(location, name, nil, nil)
 
 	m.clusters.Delete(key)
 	m.clusterSettle.Clear(key)
@@ -1004,7 +1027,7 @@ func (m *Mock) removeCluster(location, name string) error {
 		delete(m.k8sUIDs, key)
 	}
 
-	return nil
+	return pools, nil
 }
 
 // SetClusterLogging implements :setLogging (logging-service URI).
@@ -1164,6 +1187,8 @@ func (m *Mock) addNodePool(
 	defer release()
 
 	for {
+		m.awaitGroupSync(ctx, location, clusterName)
+
 		m.mu.RLock()
 		_, planned, err := m.newNodePoolLocked(location, clusterName, spec, now)
 		m.mu.RUnlock()
@@ -1177,7 +1202,12 @@ func (m *Mock) addNodePool(
 			return nil, err
 		}
 
+		// A change of the cluster's groups sees the pool, or runs before it is stored.
+		stored := m.holdGroupSync(ctx, location, clusterName)
 		out, err := m.storeNodePool(location, clusterName, spec, planned.Zones(), now, settleDur)
+
+		stored()
+
 		if out != nil {
 			return out, nil
 		}
@@ -1322,7 +1352,17 @@ func (m *Mock) ListNodePools(_ context.Context, location, clusterName string) ([
 
 // UpdateNodePool applies a partial update.
 func (m *Mock) UpdateNodePool(
-	_ context.Context, location, clusterName, name string, input *gkedriver.UpdateNodePoolInput,
+	ctx context.Context, location, clusterName, name string, input *gkedriver.UpdateNodePoolInput,
+) (*gkedriver.Operation, error) {
+	return m.withGroupsResynced(ctx, location, clusterName, func() (*gkedriver.Operation, error) {
+		return m.applyPoolUpdate(location, clusterName, name, input)
+	})
+}
+
+// applyPoolUpdate validates and stores a node pool update and records its
+// operation.
+func (m *Mock) applyPoolUpdate(
+	location, clusterName, name string, input *gkedriver.UpdateNodePoolInput,
 ) (*gkedriver.Operation, error) {
 	channel, _, err := m.versionContext(location, clusterName)
 	if err != nil {
@@ -1464,25 +1504,33 @@ func masterOrStub(v string) string {
 }
 
 // DeleteNodePool removes a node pool.
-func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name string) (*gkedriver.Operation, error) {
+func (m *Mock) DeleteNodePool(ctx context.Context, location, clusterName, name string) (*gkedriver.Operation, error) {
 	defer m.syncNodes(location, clusterName)
 
-	if err := m.removeNodePool(location, clusterName, name); err != nil {
+	release := m.holdGroupSync(ctx, location, clusterName)
+	defer release()
+
+	np, err := m.removeNodePool(location, clusterName, name)
+	if err != nil {
 		return nil, err
 	}
+
+	m.removeNodeGroups(ctx, &np, np.Zones())
 
 	return m.recordOperation("DELETE_NODE_POOL", location,
 		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
 }
 
-// removeNodePool drops a node pool and its name in the cluster.
-func (m *Mock) removeNodePool(location, clusterName, name string) error {
+// removeNodePool drops a node pool and its name in the cluster, and returns the
+// pool.
+func (m *Mock) removeNodePool(location, clusterName, name string) (gkedriver.NodePool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	npKey := nodePoolKey(location, clusterName, name)
-	if !m.nodePools.Has(npKey) {
-		return cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
+	np, ok := m.nodePools.Get(npKey)
+	if !ok {
+		return np, cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
 	}
 
 	m.nodePools.Delete(npKey)
@@ -1494,21 +1542,36 @@ func (m *Mock) removeNodePool(location, clusterName, name string) error {
 		m.clusters.Set(clusterKey(location, clusterName), cluster)
 	}
 
-	return nil
+	return np, nil
 }
 
 // SetNodePoolSize resizes a node pool to count nodes.
 func (m *Mock) SetNodePoolSize(
-	_ context.Context, location, clusterName, name string, count int64,
+	ctx context.Context, location, clusterName, name string, count int64,
 ) (*gkedriver.Operation, error) {
 	if count < 0 {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"Invalid value for field 'node_count': %d. Node count must be non-negative.", count)
 	}
 
-	return m.mutateNodePool(location, clusterName, name, "SET_NODE_POOL_SIZE", func(np *gkedriver.NodePool) {
+	release := m.holdGroupSync(ctx, location, clusterName)
+	defer release()
+
+	var resized gkedriver.NodePool
+
+	op, err := m.mutateNodePool(location, clusterName, name, "SET_NODE_POOL_SIZE", func(np *gkedriver.NodePool) {
 		np.NodeCount = count
+		resized = *np
 	})
+	if err != nil || m.nodeGroups == nil {
+		return op, err
+	}
+
+	if err := m.syncNodeGroups(ctx, &resized); err != nil {
+		return nil, err
+	}
+
+	return op, nil
 }
 
 // SetNodePoolAutoscaling toggles autoscaling and bounds.

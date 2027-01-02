@@ -141,16 +141,16 @@ func TestInstanceGroupManagerSharesGroupNames(t *testing.T) {
 	}}
 	_, err = lb.CreateTargetGroup(ctx, bs)
 	require.NoError(t, err)
-	assert.True(t, cerrors.IsFailedPrecondition(m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "web")))
+	assert.True(t, cerrors.IsFailedPrecondition(m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web")))
 
 	// GKE removes the group of a deleted node pool even when it is in use.
-	require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web"))
-	assert.True(t, cerrors.IsNotFound(m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "web")))
+	require.NoError(t, m.DeleteNodeGroupGCP(ctx, "", zone, "web"))
+	assert.True(t, cerrors.IsNotFound(m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web")))
 	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, web))
 
 	require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "pool", Zone: zone}))
 	assert.True(t, cerrors.IsAlreadyExists(lb.PutGCPResource(ctx, unmanaged("pool"))))
-	require.NoError(t, m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "pool"))
+	require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool"))
 	require.NoError(t, lb.PutGCPResource(ctx, unmanaged("pool")))
 }
 
@@ -216,7 +216,7 @@ func TestInstanceGroupManagerUpsertAndDeleteKeepTheName(t *testing.T) {
 	}{
 		"delete during an upsert": {run: func(t *testing.T, m *Mock, hook *claimHook, done chan error) {
 			hook.afterRegister = func() {
-				racing(done, func() error { return m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool") })
+				racing(done, func() error { return m.DeleteNodeGroupGCP(ctx, "", zone, "pool") })
 			}
 			require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool))
 			require.NoError(t, <-done)
@@ -225,7 +225,7 @@ func TestInstanceGroupManagerUpsertAndDeleteKeepTheName(t *testing.T) {
 			hook.beforeFree = func() {
 				racing(done, func() error { return m.UpsertInstanceGroupManagerGCP(ctx, pool) })
 			}
-			require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool"))
+			require.NoError(t, m.DeleteNodeGroupGCP(ctx, "", zone, "pool"))
 			require.NoError(t, <-done)
 		}},
 		"unmanaged group takes the freed name before the upsert": {run: func(t *testing.T, m *Mock, hook *claimHook, done chan error) {
@@ -237,7 +237,7 @@ func TestInstanceGroupManagerUpsertAndDeleteKeepTheName(t *testing.T) {
 					Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: "pool",
 				}))
 			}
-			require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool"))
+			require.NoError(t, m.DeleteNodeGroupGCP(ctx, "", zone, "pool"))
 
 			// The upsert may win the name or lose it, but never stores a MIG without it.
 			if err := <-done; err != nil {
@@ -275,7 +275,7 @@ func TestInstanceGroupManagerCreateThatLostItsName(t *testing.T) {
 	web := driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1}
 	hook.afterClaim = func() {
 		require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, web))
-		require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web"))
+		require.NoError(t, m.DeleteNodeGroupGCP(ctx, "", zone, "web"))
 		require.NoError(t, lb.PutGCPResource(ctx, lbdriver.GCPResource{
 			Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: "web",
 		}))
@@ -360,11 +360,11 @@ func TestInstanceGroupManagerCleanupKeepsAnotherClaim(t *testing.T) {
 	m.SetInstanceGroups(hook)
 
 	hook.afterClaim = func() {
-		require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web"))
+		require.NoError(t, m.DeleteNodeGroupGCP(ctx, "", zone, "web"))
 	}
 
 	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone}))
-	require.NoError(t, m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "web"))
+	require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web"))
 }
 
 func TestInstanceGroupManagerUpsertKeepsUnmanagedName(t *testing.T) {
@@ -450,4 +450,32 @@ func TestRestoreRefusesManagedGroupWithoutItsName(t *testing.T) {
 
 	m.SetInstanceGroups(loadbalancer.New(m.opts))
 	assert.True(t, cerrors.IsFailedPrecondition(m.ValidateRestored(ctx)))
+}
+
+// An update runs edit with no lock held, so edit can call methods that take the
+// template lock.
+func TestInstanceGroupManagerUpdateEditHoldsNoTemplateLock(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone}))
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- m.UpdateInstanceGroupManagerGCP(ctx, "", zone, "web",
+			func(cur driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+				cur.TargetSize = 2
+
+				return cur, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "other", Zone: zone})
+			})
+	}()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("update deadlocked in edit")
+	}
 }

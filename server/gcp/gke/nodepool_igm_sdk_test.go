@@ -271,7 +271,7 @@ func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 	}
 
 	// Another caller takes the name the first pool could not get. Deleting the
-	// pool leaves that group, and the delete keeps its recorded name.
+	// pool leaves that group.
 	first := gkedriver.InstanceGroupName(loc, "c", "apool")
 	if err := cloud.LB.DeleteGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, newZone, first); err != nil {
 		t.Fatalf("delete unmanaged group: %v", err)
@@ -282,8 +282,6 @@ func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create the other caller's group: %v", err)
 	}
-
-	rec.Reset()
 
 	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.Delete(nodePoolName(project, loc, "c", "apool")).
 		Context(ctx).Do(); err != nil {
@@ -301,11 +299,11 @@ func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 		t.Fatalf("delete the second node pool: %v", err)
 	}
 
-	if calls := rec.CallsFor("compute", "DeleteInstanceGroupManagerGCP"); len(calls) != 1 {
-		t.Fatalf("recorded %+v, want one DeleteInstanceGroupManagerGCP", calls)
+	if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, newZone, second); !cerrors.IsNotFound(err) {
+		t.Fatalf("group of the deleted second pool: %v, want NotFound", err)
 	}
 
-	// The REST delete of a managed group keeps that name too.
+	// The REST delete of a managed group keeps its recorded name.
 	migs, err := gcpcompute.NewInstanceGroupManagersRESTClient(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatalf("compute client: %v", err)
@@ -376,4 +374,113 @@ func parseMIGURL(t *testing.T, u string) (zone, name string) {
 	}
 
 	return zone, name
+}
+
+// A Go caller's resize, zone change and deletes keep the pools' instance groups
+// in step, with no REST handler in the way.
+func TestGKEGoCallsKeepTheInstanceGroups(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ctx := context.Background()
+
+	const loc, oldZone, newZone = "us-central1", "us-central1-a", "us-central1-b"
+
+	one := int64(1)
+
+	if _, _, err := cloud.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{
+		Name: "c", Location: loc, Locations: []string{oldZone},
+		NodePools: []gkedriver.NodePoolSpec{{Name: "apool", InitialNodeCount: &one}, {Name: "bpool", InitialNodeCount: &one}},
+	}); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	first := gkedriver.InstanceGroupName(loc, "c", "apool")
+	second := gkedriver.InstanceGroupName(loc, "c", "bpool")
+	size := func(zone, name string, want int) {
+		t.Helper()
+
+		got, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, "", zone, name)
+		if err != nil || got.TargetSize != want {
+			t.Fatalf("group %s in %s: %+v, %v, want size %d", name, zone, got, err, want)
+		}
+	}
+	gone := func(zone, name string) {
+		t.Helper()
+
+		if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, "", zone, name); !cerrors.IsNotFound(err) {
+			t.Fatalf("group %s in %s: %v, want NotFound", name, zone, err)
+		}
+	}
+
+	if _, err := cloud.GKE.SetNodePoolSize(ctx, loc, "c", "apool", 4); err != nil {
+		t.Fatalf("resize: %v", err)
+	}
+
+	size(oldZone, first, 4)
+
+	if _, err := cloud.GKE.SetLocations(ctx, loc, "c", []string{newZone}); err != nil {
+		t.Fatalf("set locations: %v", err)
+	}
+
+	gone(oldZone, first)
+	size(newZone, first, 4)
+
+	if _, err := cloud.GKE.UpdateNodePool(ctx, loc, "c", "bpool",
+		&gkedriver.UpdateNodePoolInput{Locations: []string{oldZone}}); err != nil {
+		t.Fatalf("update node pool: %v", err)
+	}
+
+	gone(newZone, second)
+	size(oldZone, second, 1)
+
+	if _, err := cloud.GKE.UpdateCluster(ctx, loc, "c",
+		&gkedriver.UpdateClusterInput{Locations: []string{newZone}}); err != nil {
+		t.Fatalf("update cluster: %v", err)
+	}
+
+	gone(oldZone, second)
+	size(newZone, second, 1)
+
+	if _, err := cloud.GKE.DeleteNodePool(ctx, loc, "c", "apool"); err != nil {
+		t.Fatalf("delete node pool: %v", err)
+	}
+
+	gone(newZone, first)
+
+	if _, err := cloud.GKE.DeleteCluster(ctx, loc, "c"); err != nil {
+		t.Fatalf("delete cluster: %v", err)
+	}
+
+	gone(newZone, second)
+}
+
+// A GKE service paired with another Compute Engine makes no groups in it, so it
+// answers with no instanceGroupUrls.
+func TestSDKGKENoGroupURLsWithoutTheGroups(t *testing.T) {
+	cloud, other := cloudemu.NewGCP(), cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: other.GCE, Operations: cloud.Operations}))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	project, loc := "mock-project", "us-central1-a"
+
+	gkeSvc, err := container.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("container.NewService: %v", err)
+	}
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.Create(parent(project, loc), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{Name: "c", NodePools: []*container.NodePool{{Name: "pool", InitialNodeCount: 1}}},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	np, err := gkeSvc.Projects.Locations.Clusters.NodePools.Get(nodePoolName(project, loc, "c", "pool")).
+		Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get node pool: %v", err)
+	}
+
+	if len(np.InstanceGroupUrls) != 0 {
+		t.Fatalf("instanceGroupUrls = %v, want none", np.InstanceGroupUrls)
+	}
 }

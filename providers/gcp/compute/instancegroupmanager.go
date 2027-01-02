@@ -311,6 +311,16 @@ func (m *Mock) GetInstanceGroupManagerGCP(_ context.Context, project, scope, nam
 	return &igm, nil
 }
 
+// HasNodeGroupGCP reports whether a MIG a node pool made is stored, for the
+// instanceGroupUrls of a GKE answer. An empty project is the default project.
+//
+//cloudemu:nointercept a read for the GKE answer; no Compute Engine operation
+func (m *Mock) HasNodeGroupGCP(project, zone, name string) bool {
+	igm, ok := m.migs.Get(migKey(m.orDefault(project), zone, name))
+
+	return ok && igm.NodePool
+}
+
 // ListInstanceGroupManagersGCP returns every MIG of project in the given zone
 // or region.
 func (m *Mock) ListInstanceGroupManagersGCP(_ context.Context, project, location string) ([]driver.GCPInstanceGroupManager, error) {
@@ -348,11 +358,12 @@ func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager)
 	return out
 }
 
-// DeleteInstanceGroupManagerGCP removes a MIG and its instance group even when a
-// backend service uses it. A missing group is a no-op.
+// DeleteNodeGroupGCP removes a node pool's MIG and its instance group even when
+// a backend service uses it, as GKE does with the groups of a deleted pool. A
+// missing group is a no-op.
 //
-//cloudemu:operation compute
-func (m *Mock) DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error {
+//cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
+func (m *Mock) DeleteNodeGroupGCP(ctx context.Context, project, zone, name string) error {
 	project = m.orDefault(project)
 
 	release := m.groupNames.HoldKeys(ctx, migKey(project, zone, name))
@@ -367,13 +378,12 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone,
 	return nil
 }
 
-// DeleteUnusedInstanceGroupManagerGCP removes a MIG and its instance group
+// DeleteInstanceGroupManagerGCP removes a MIG and its instance group
 // (instanceGroupManagers.delete). It returns NotFound when there is no such MIG
 // and FailedPrecondition when a backend service uses its instance group.
 //
 //cloudemu:operation compute
-//cloudemu:name DeleteInstanceGroupManagerGCP
-func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(ctx context.Context, project, location, name string) error {
+func (m *Mock) DeleteInstanceGroupManagerGCP(ctx context.Context, project, location, name string) error {
 	project = m.orDefault(project)
 	key := migKey(project, location, name)
 	missing := cerrors.Newf(cerrors.NotFound, "The resource 'instanceGroupManagers/%s' was not found", name)
@@ -402,18 +412,15 @@ func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(ctx context.Context, project,
 // UpdateInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
 // to a group: edit builds the new targetSize, base name, template and stored
 // spec from the current group, and the result is stored once the templates it
-// names exist. It runs under the template lock, so a template being deleted is
-// never newly referenced. When a resize or a delete changes the group in the
-// meantime, the update starts again from what is stored, so edit may run more
-// than once. edit must not call methods that take the template lock.
+// names exist. The check and the store run under the template lock, so a template
+// being deleted is never newly referenced; edit runs with no lock held. When a
+// resize or a delete changes the group in the meantime, the update starts again
+// from what is stored, so edit may run more than once.
 // Returns NotFound when the group does not exist.
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateInstanceGroupManagerGCP(_ context.Context, project, scope, name string,
 	edit func(driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error)) error {
-	m.templateUse.Lock()
-	defer m.templateUse.Unlock()
-
 	key := migKey(m.orDefault(project), scope, name)
 
 	for {
@@ -427,25 +434,39 @@ func (m *Mock) UpdateInstanceGroupManagerGCP(_ context.Context, project, scope, 
 			return err
 		}
 
-		stored := false
-
-		m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
-			if !reflect.DeepEqual(igm, cur) {
-				return igm
-			}
-
-			stored = true
-
-			return next
-		})
-
-		if stored {
-			return nil
+		stored, err := m.storeEdit(key, &cur, &next)
+		if err != nil || stored {
+			return err
 		}
 	}
 }
 
-// editMIG returns cur with edit's changes. Caller holds m.templateUse.
+// storeEdit stores next if its templates exist and the MIG is still cur, and
+// reports whether it did.
+func (m *Mock) storeEdit(key string, cur, next *driver.GCPInstanceGroupManager) (bool, error) {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	if err := m.checkTemplatesExist(next); err != nil {
+		return false, err
+	}
+
+	stored := false
+
+	m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
+		if !reflect.DeepEqual(igm, *cur) {
+			return igm
+		}
+
+		stored = true
+
+		return *next
+	})
+
+	return stored, nil
+}
+
+// editMIG returns cur with edit's changes.
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
 func (m *Mock) editMIG(cur driver.GCPInstanceGroupManager,
@@ -466,7 +487,7 @@ func (m *Mock) editMIG(cur driver.GCPInstanceGroupManager,
 	cur.InstanceTemplate = next.InstanceTemplate
 	cur.Spec = append(json.RawMessage(nil), next.Spec...)
 
-	return cur, m.checkTemplatesExist(&cur)
+	return cur, nil
 }
 
 // ResizeInstanceGroupManagerGCP sets a MIG's targetSize (instanceGroupManagers.

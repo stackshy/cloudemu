@@ -7748,11 +7748,7 @@
           },
           {
             "name": "DeleteInstanceGroupManagerGCP",
-            "doc": "DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error."
-          },
-          {
-            "name": "DeleteUnusedInstanceGroupManagerGCP",
-            "doc": "DeleteUnusedInstanceGroupManagerGCP deletes a group whose instance group"
+            "doc": "DeleteInstanceGroupManagerGCP deletes a group whose instance group no"
           },
           {
             "name": "GetInstanceGroupManagerGCP",

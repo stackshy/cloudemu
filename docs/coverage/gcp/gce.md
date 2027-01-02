@@ -88,8 +88,7 @@ GCPInstanceGroupManagers manages managed instance groups. scope is the zone
 
 - `AllInstanceGroupManagersGCP`: AllInstanceGroupManagersGCP returns the groups of every zone and region.
 - `CreateInstanceGroupManagerGCP`: CreateInstanceGroupManagerGCP stores a group whose templates exist.
-- `DeleteInstanceGroupManagerGCP`: DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error.
-- `DeleteUnusedInstanceGroupManagerGCP`: DeleteUnusedInstanceGroupManagerGCP deletes a group whose instance group
+- `DeleteInstanceGroupManagerGCP`: DeleteInstanceGroupManagerGCP deletes a group whose instance group no
 - `GetInstanceGroupManagerGCP`: GetInstanceGroupManagerGCP returns a group by name.
 - `ListInstanceGroupManagersGCP`: ListInstanceGroupManagersGCP returns the groups of one zone or region.
 - `ResizeInstanceGroupManagerGCP`: ResizeInstanceGroupManagerGCP sets the target size of a group.

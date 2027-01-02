@@ -209,15 +209,8 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		}
 	}
 
-	before := h.poolZones(r.Context(), p)
-
-	op, err := h.gke.UpdateCluster(r.Context(), p.location, p.name, in)
+	op, err := h.gke.UpdateCluster(scope.WithProject(r.Context(), p.project), p.location, p.name, in)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.resyncPoolMIGs(r.Context(), p, before); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -226,11 +219,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *gkePath) {
-	// Remove the pools' backing MIGs before the cluster (and its pools) are torn
-	// down, while the pools are still enumerable.
-	h.removeClusterMIGs(r.Context(), p.project, p.location, p.name)
-
-	op, err := h.gke.DeleteCluster(r.Context(), p.location, p.name)
+	op, err := h.gke.DeleteCluster(scope.WithProject(r.Context(), p.project), p.location, p.name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -419,15 +408,8 @@ func (h *Handler) setLocations(w http.ResponseWriter, r *http.Request, p *gkePat
 		return
 	}
 
-	before := h.poolZones(r.Context(), p)
-
-	op, err := h.gke.SetLocations(r.Context(), p.location, p.name, body.Locations)
+	op, err := h.gke.SetLocations(scope.WithProject(r.Context(), p.project), p.location, p.name, body.Locations)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.resyncPoolMIGs(r.Context(), p, before); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -552,15 +534,8 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		in.Tags = append([]string{}, body.Tags.Tags...)
 	}
 
-	before := h.poolZones(r.Context(), p)
-
-	op, err := h.gke.UpdateNodePool(r.Context(), p.location, p.name, p.subName, in)
+	op, err := h.gke.UpdateNodePool(scope.WithProject(r.Context(), p.project), p.location, p.name, p.subName, in)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.resyncPoolMIGs(r.Context(), p, before); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -569,15 +544,11 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 }
 
 func (h *Handler) deleteNodePool(w http.ResponseWriter, r *http.Request, p *gkePath) {
-	zones := h.poolZones(r.Context(), p)[p.subName]
-
-	op, err := h.gke.DeleteNodePool(r.Context(), p.location, p.name, p.subName)
+	op, err := h.gke.DeleteNodePool(scope.WithProject(r.Context(), p.project), p.location, p.name, p.subName)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-
-	h.removeNodePoolMIG(r.Context(), p.project, zones, p.location, p.name, p.subName)
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -610,17 +581,10 @@ func (h *Handler) setNodePoolSize(w http.ResponseWriter, r *http.Request, p *gke
 		return
 	}
 
-	op, err := h.gke.SetNodePoolSize(r.Context(), p.location, p.name, p.subName, body.NodeCount)
+	op, err := h.gke.SetNodePoolSize(scope.WithProject(r.Context(), p.project), p.location, p.name, p.subName, body.NodeCount)
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	if np, gerr := h.gke.GetNodePool(r.Context(), p.location, p.name, p.subName); gerr == nil {
-		if serr := h.syncNodePoolMIG(r.Context(), p.project, np); serr != nil {
-			writeErr(w, serr)
-			return
-		}
 	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))

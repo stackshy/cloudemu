@@ -80,10 +80,6 @@ func (m *Mock) migOperation(ctx context.Context, project, location, name, opType
 	})
 }
 
-func (m *Mock) deleteUnusedInstanceGroupManagerGCPOperation(ctx context.Context, project, scope, name string) (opdriver.Start, bool) {
-	return m.migOperation(ctx, project, scope, name, "delete")
-}
-
 func (m *Mock) templateOperation(ctx context.Context, project, region, name, opType string) (opdriver.Start, bool) {
 	return m.operation(ctx, computeop.Change{
 		Project: m.orDefault(project), Scope: computeop.ScopeOf(region), Collection: "instanceTemplates", Name: name,
