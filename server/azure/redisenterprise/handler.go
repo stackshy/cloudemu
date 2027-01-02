@@ -193,9 +193,15 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	in := clusterInputFromRequest(&req)
+	in.Patch = true
+
+	loc := existing.Location
+	if req.Location != "" {
+		loc = req.Location
+	}
 
 	c, _, err := h.store.CreateOrUpdateCluster(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, existing.Location, &in)
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, loc, &in)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

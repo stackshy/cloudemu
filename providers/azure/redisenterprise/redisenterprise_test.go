@@ -97,9 +97,12 @@ func TestClusterPatchMergesAndLocationImmutable(t *testing.T) {
 	createCluster(t, m)
 
 	// PATCH-style: only tags supplied; sku and zones preserved.
-	patch := &driver.ClusterInput{Tags: map[string]string{"env": "prod"}}
+	patch := &driver.ClusterInput{
+		Tags:  map[string]string{"env": "prod"},
+		Patch: true,
+	}
 
-	c, isNew, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "East US", patch)
+	c, isNew, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "West US", patch)
 	if err != nil || isNew {
 		t.Fatalf("update: err=%v isNew=%v", err, isNew)
 	}
@@ -122,6 +125,75 @@ func TestClusterPatchMergesAndLocationImmutable(t *testing.T) {
 
 	if c.HostName != "cache1.westus.redisenterprise.cache.azure.net" {
 		t.Errorf("hostName drifted after patch: %q", c.HostName)
+	}
+}
+
+func TestClusterPutReplacesAndRejectsLocationChange(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	initial := standardCluster()
+	initial.MinimumTLSVersion = sptr("1.3")
+	initial.Identity = &driver.Identity{Type: "SystemAssigned"}
+
+	created, isNew, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "West US", initial)
+	if err != nil || !isNew {
+		t.Fatalf("create: err=%v isNew=%v", err, isNew)
+	}
+
+	// PUT with a different location is rejected and leaves the cluster untouched.
+	moved := &driver.ClusterInput{Sku: &driver.Sku{Name: "Balanced_B10"}}
+
+	if _, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "East US", moved); !cerrors.IsFailedPrecondition(err) ||
+		cerrors.ReasonOf(err) != driver.ReasonInvalidResourceLocation {
+		t.Fatalf("PUT different location: err=%v (reason=%q), want FailedPrecondition/%s",
+			err, cerrors.ReasonOf(err), driver.ReasonInvalidResourceLocation)
+	}
+
+	afterReject, err := m.GetCluster(ctx, "sub", "rg", "cache1")
+	if err != nil {
+		t.Fatalf("get after rejected PUT: %v", err)
+	}
+
+	if afterReject.Location != "West US" || afterReject.Tags["env"] != "dev" || len(afterReject.Zones) != 3 {
+		t.Errorf("rejected PUT modified cluster: %+v", afterReject)
+	}
+
+	// PUT with same location in different casing/spelling replaces tags, zones,
+	// identity, and settings while preserving stored location spelling and computed fields.
+	replaced, isNew, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "westus", &driver.ClusterInput{
+		Sku: &driver.Sku{Name: "Balanced_B10"},
+	})
+	if err != nil || isNew {
+		t.Fatalf("PUT replace: err=%v isNew=%v", err, isNew)
+	}
+
+	if replaced.Location != "West US" {
+		t.Errorf("location = %q, want stored spelling West US", replaced.Location)
+	}
+
+	if len(replaced.Tags) != 0 {
+		t.Errorf("tags after PUT without tags = %v, want empty", replaced.Tags)
+	}
+
+	if len(replaced.Zones) != 0 {
+		t.Errorf("zones after PUT without zones = %v, want empty", replaced.Zones)
+	}
+
+	if replaced.Identity != nil {
+		t.Errorf("identity after PUT without identity = %+v, want nil", replaced.Identity)
+	}
+
+	if replaced.MinimumTLSVersion != "1.2" {
+		t.Errorf("minimumTlsVersion after PUT without setting = %q, want default 1.2", replaced.MinimumTLSVersion)
+	}
+
+	if replaced.Sku == nil || replaced.Sku.Name != "Balanced_B10" {
+		t.Errorf("sku = %+v, want Balanced_B10", replaced.Sku)
+	}
+
+	if replaced.HostName != created.HostName {
+		t.Errorf("hostName drifted: %q vs %q", replaced.HostName, created.HostName)
 	}
 }
 
@@ -173,6 +245,7 @@ func TestPatchOmittingIdentityPreservesIt(t *testing.T) {
 	patch := standardCluster()
 	patch.Identity = nil
 	patch.Tags = map[string]string{"env": "prod"}
+	patch.Patch = true
 
 	updated, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "West US", patch)
 	if err != nil {

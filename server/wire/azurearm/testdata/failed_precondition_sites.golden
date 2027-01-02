@@ -91,6 +91,7 @@ providers/azure/predefinedtags DeleteTagValue | FailedPrecondition |  | 409 Conf
 providers/azure/privatedns CreatePrivateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | private dns zone %q already exists
 providers/azure/privatedns CreateRecordSetIfAbsent | Aborted |  | 412 PreconditionFailed | record set %q already exists
 providers/azure/privatedns deletePrivateZone | FailedPrecondition | CannotDeleteResource | 409 CannotDeleteResource | Can not delete resource before nested resources are deleted.
+providers/azure/redisenterprise resolveBaseCluster | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/resourcegroups checkMovable | FailedPrecondition | ResourceMoveNotSupported | table of server/azure/resourcegroups | The resource '%s' cannot be moved: the emulator does not support moving this resource type.
 providers/azure/resourcegroups checkMovable | FailedPrecondition | ResourceMoveProviderValidationFailed | table of server/azure/resourcegroups | ...
 providers/azure/resourcegroups checkMoveLocks | FailedPrecondition | ScopeLocked | table of server/azure/resourcegroups | The scope '%s' cannot perform 'write' operation because the following scope(s) are locked: '%s'. Please remove the lock and try again.
