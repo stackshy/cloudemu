@@ -267,6 +267,42 @@ func TestWireDatabaseLifecycleAndKeys(t *testing.T) {
 	}
 }
 
+func TestWireRegenerateKey(t *testing.T) {
+	srv := newServer(t)
+	createCluster(t, srv)
+
+	db := clusterBase + "cache1/databases/default"
+	if code, raw := do(t, srv, http.MethodPut, db+apiVer, databaseBody); code != http.StatusCreated {
+		t.Fatalf("create database = %d, want 201 (%s)", code, raw)
+	}
+
+	_, before := do(t, srv, http.MethodPost, db+"/listKeys"+apiVer, "")
+
+	code, rotated := do(t, srv, http.MethodPost, db+"/regenerateKey"+apiVer, `{"keyType":"Primary"}`)
+	if code != http.StatusOK {
+		t.Fatalf("regenerateKey = %d, want 200 (%s)", code, rotated)
+	}
+
+	if bytes.Equal(before, rotated) {
+		t.Errorf("regenerateKey returned the old keys: %s", rotated)
+	}
+
+	if _, after := do(t, srv, http.MethodPost, db+"/listKeys"+apiVer, ""); !bytes.Equal(after, rotated) {
+		t.Errorf("listKeys = %s, want the rotated keys %s", after, rotated)
+	}
+
+	for _, body := range []string{`{"keyType":"Nope"}`, `{}`} {
+		if code, raw := do(t, srv, http.MethodPost, db+"/regenerateKey"+apiVer, body); code != http.StatusBadRequest {
+			t.Errorf("regenerateKey %s = %d, want 400 (%s)", body, code, raw)
+		}
+	}
+
+	if code, raw := do(t, srv, http.MethodPost,
+		clusterBase+"cache1/databases/ghost/regenerateKey"+apiVer, `{"keyType":"Primary"}`); code != http.StatusNotFound {
+		t.Errorf("regenerateKey on a missing database = %d, want 404 (%s)", code, raw)
+	}
+}
+
 func TestWireDatabaseCreateMissingClusterIs404(t *testing.T) {
 	srv := newServer(t)
 

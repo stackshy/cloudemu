@@ -171,3 +171,20 @@ func (a *API) ListDatabasesByCluster(ctx context.Context, sub string, rg string,
 			return a.Mock.ListDatabasesByCluster(ctx, sub, rg, cluster)
 		})
 }
+
+func (a *API) RegenerateDatabaseKey(ctx context.Context, sub string, rg string, cluster string, name string, keyType string) (driver.Database, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RegenerateDatabaseKey(ctx, sub, rg, cluster, name, keyType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "redisenterprise", Native: a.native, Operation: "RegenerateDatabaseKey", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"sub": sub, "rg": rg, "cluster": cluster, "name": name, "keyType": keyType}
+		},
+		func(ctx context.Context) (driver.Database, error) {
+			return a.Mock.RegenerateDatabaseKey(ctx, sub, rg, cluster, name, keyType)
+		})
+}

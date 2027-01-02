@@ -19,8 +19,8 @@
 //   - cluster provisioningState ("Succeeded") and resourceState ("Running").
 //   - cluster redisVersion, the running engine version real Azure reports.
 //   - database provisioningState ("Succeeded") and resourceState ("Running").
-//   - database primaryKey / secondaryKey, minted once at create and stable across
-//     every get/patch/listKeys/regenerateKey.
+//   - database primaryKey / secondaryKey, minted at create and stable across
+//     every get/patch/listKeys. Only regenerateKey changes them.
 //   - database module version, the version real Azure stamps on each module.
 //
 // Every computed field is derived deterministically from the resource identity,
@@ -448,6 +448,37 @@ func (m *Mock) ListDatabasesByCluster(_ context.Context, sub, rg, cluster string
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
 	return out, nil
+}
+
+// RegenerateDatabaseKey rotates either the Primary or Secondary access key of an
+// existing database, leaving the other key untouched, and persists the change.
+func (m *Mock) RegenerateDatabaseKey(_ context.Context, sub, rg, cluster, name, keyType string) (driver.Database, error) {
+	primary := strings.EqualFold(keyType, "Primary")
+	if !primary && !strings.EqualFold(keyType, "Secondary") {
+		return driver.Database{}, cerrors.Newf(cerrors.InvalidArgument, "invalid keyType %q: must be Primary or Secondary", keyType)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	k := databaseKey(sub, rg, cluster, name)
+
+	existing, ok := m.databases.Get(k)
+	if !ok {
+		return driver.Database{}, cerrors.Newf(cerrors.NotFound, "redisEnterprise database %q not found", name)
+	}
+
+	// The seed is the old key, so every rotation gives a new one.
+	d := *existing
+	if primary {
+		d.PrimaryKey = mintKey("primary/" + d.PrimaryKey)
+	} else {
+		d.SecondaryKey = mintKey("secondary/" + d.SecondaryKey)
+	}
+
+	m.databases.Set(k, &d)
+
+	return cloneDatabase(&d), nil
 }
 
 // validateDatabase rejects a database create/update with missing required fields.

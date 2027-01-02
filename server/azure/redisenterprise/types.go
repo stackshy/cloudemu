@@ -129,6 +129,11 @@ type databasePropertiesResponse struct {
 	GeoReplication    *geoReplication `json:"geoReplication,omitempty"`
 }
 
+// regenerateKeyRequest is the ARM regenerateKey action request body.
+type regenerateKeyRequest struct {
+	KeyType string `json:"keyType"`
+}
+
 // keysResponse is the ARM listKeys/regenerateKey action body.
 type keysResponse struct {
 	PrimaryKey   string `json:"primaryKey"`

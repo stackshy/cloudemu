@@ -69,7 +69,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [QueueStorage](./queuestorage.md): 14 operations
 - [RPRegistration](./rpregistration.md): 4 operations
 - [RecoveryServices](./recoveryservices.md): 14 operations
-- [RedisEnterprise](./redisenterprise.md): 9 operations
+- [RedisEnterprise](./redisenterprise.md): 10 operations
 - [ResourceGroups](./resourcegroups.md): 7 operations
 - [Resourcegraph](./resourcegraph.md): 3 operations
 - [SQL](./sql.md): 21 operations

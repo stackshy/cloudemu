@@ -141,9 +141,10 @@ func (h *Handler) serveDatabaseAction(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	switch rp.SubResourceAction {
-	case "listKeys", "regenerateKey":
-		// Keys are deterministic and stable; a regenerate returns the same keys.
+	case "listKeys":
 		h.listKeys(w, r, rp)
+	case "regenerateKey":
+		h.regenerateKey(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResourceAction))
 	}
@@ -355,6 +356,22 @@ func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, rp *azur
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	d, err := h.store.GetDatabase(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toKeysResponse(&d))
+}
+
+func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var req regenerateKeyRequest
+	if !azurearm.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	d, err := h.store.RegenerateDatabaseKey(
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName, req.KeyType)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

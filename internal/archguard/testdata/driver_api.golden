@@ -5170,6 +5170,7 @@ services/redisenterprise/driver.RedisEnterprise.GetDatabase(context.Context, str
 services/redisenterprise/driver.RedisEnterprise.ListClustersByResourceGroup(context.Context, string, string) ([]Cluster, error)
 services/redisenterprise/driver.RedisEnterprise.ListClustersBySubscription(context.Context, string) ([]Cluster, error)
 services/redisenterprise/driver.RedisEnterprise.ListDatabasesByCluster(context.Context, string, string, string) ([]Database, error)
+services/redisenterprise/driver.RedisEnterprise.RegenerateDatabaseKey(context.Context, string, string, string, string, string) (Database, error)
 services/relationaldb/driver.AADAdmins.DeleteAADAdmin(context.Context, string, string) error
 services/relationaldb/driver.AADAdmins.GetAADAdmin(context.Context, string, string) (*AADAdmin, error)
 services/relationaldb/driver.AADAdmins.ListAADAdmins(context.Context, string) ([]AADAdmin, error)
