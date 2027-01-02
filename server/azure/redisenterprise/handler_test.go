@@ -351,3 +351,72 @@ func TestWireClusterList(t *testing.T) {
 		t.Errorf("cluster list len = %d, want 2", len(out.Value))
 	}
 }
+
+func TestWireClusterPutReplacesAndRejectsLocationChange(t *testing.T) {
+	srv := newServer(t)
+	path := clusterBase + "cache1" + apiVer
+	createCluster(t, srv)
+
+	// PUT with another location returns 409 InvalidResourceLocation.
+	code, raw := do(t, srv, http.MethodPut, path, `{"location":"eastus","sku":{"name":"Balanced_B10"}}`)
+	if code != http.StatusConflict {
+		t.Fatalf("PUT different location = %d (%s), want 409", code, raw)
+	}
+
+	var errResp struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &errResp); err != nil {
+		t.Fatalf("unmarshal error: %v (%s)", err, raw)
+	}
+
+	if errResp.Error.Code != "InvalidResourceLocation" {
+		t.Errorf("error code = %q, want InvalidResourceLocation", errResp.Error.Code)
+	}
+
+	// PUT with same location in different casing replaces the cluster and drops omitted tags and zones.
+	code, raw = do(t, srv, http.MethodPut, path, `{"location":"westus","sku":{"name":"Balanced_B10"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("PUT replace = %d (%s), want 200", code, raw)
+	}
+
+	var got clusterWire
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal replaced cluster: %v (%s)", err, raw)
+	}
+
+	if got.Location != "West US" {
+		t.Errorf("location = %q, want West US", got.Location)
+	}
+
+	if len(got.Tags) != 0 {
+		t.Errorf("tags after PUT = %v, want empty", got.Tags)
+	}
+
+	if len(got.Zones) != 0 {
+		t.Errorf("zones after PUT = %v, want empty", got.Zones)
+	}
+
+	if got.Sku == nil || got.Sku.Name != "Balanced_B10" {
+		t.Errorf("sku = %+v, want Balanced_B10", got.Sku)
+	}
+
+	// PATCH with a different location is also rejected with 409 InvalidResourceLocation.
+	code, raw = do(t, srv, http.MethodPatch, path, `{"location":"eastus","tags":{"env":"prod"}}`)
+	if code != http.StatusConflict {
+		t.Fatalf("PATCH different location = %d (%s), want 409", code, raw)
+	}
+
+	errResp.Error.Code = ""
+	if err := json.Unmarshal(raw, &errResp); err != nil || errResp.Error.Code != "InvalidResourceLocation" {
+		t.Fatalf("unexpected PATCH error: %s (%v)", raw, err)
+	}
+
+	code, raw = do(t, srv, http.MethodGet, path, "")
+	var stored clusterWire
+	if code != http.StatusOK || json.Unmarshal(raw, &stored) != nil || stored.Location != "West US" || len(stored.Tags) != 0 {
+		t.Fatalf("after rejected PATCH: %d %s", code, raw)
+	}
+}

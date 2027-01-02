@@ -113,13 +113,21 @@ func databaseKey(sub, rg, cluster, name string) string {
 // CreateOrUpdateCluster creates a new cluster or updates an existing one. The
 // computed fields (hostName, provisioningState, resourceState, redisVersion,
 // identity ids) are minted once at create and preserved across updates. Location
-// is immutable in real Azure and is preserved on update. It returns the stored
-// cluster and whether it was newly created.
+// is immutable in real Azure: updating an existing cluster with a different
+// location returns a FailedPrecondition error with reason
+// InvalidResourceLocation, while keeping the stored spelling when the same
+// location is sent in another casing. A PUT replaces mutable
+// fields on an existing cluster; a PATCH merges only supplied
+// fields. It returns the stored cluster and whether it was newly created.
 func (m *Mock) CreateOrUpdateCluster(
 	_ context.Context, sub, rg, name, location string, in *driver.ClusterInput,
 ) (driver.Cluster, bool, error) {
 	if err := validateCluster(sub, rg, name, location); err != nil {
 		return driver.Cluster{}, false, err
+	}
+
+	if in == nil {
+		in = &driver.ClusterInput{}
 	}
 
 	m.mu.Lock()
@@ -130,30 +138,51 @@ func (m *Mock) CreateOrUpdateCluster(
 	existing, existed := m.clusters.Get(k)
 	created := !existed
 
-	if created && (in.Sku == nil || in.Sku.Name == "") {
+	if created && in.Mode == driver.ClusterPatch {
+		return driver.Cluster{}, false, cerrors.Newf(cerrors.NotFound, "redisEnterprise cluster %q not found", name)
+	}
+
+	if (created || in.Mode == driver.ClusterReplace) && !hasSkuName(in) {
 		return driver.Cluster{}, false, cerrors.New(cerrors.InvalidArgument, "sku.name is required")
 	}
 
-	var c driver.Cluster
-	if existed {
-		c = *existing
-	} else {
-		c = newCluster(sub, rg, name, location)
+	c, err := resolveBaseCluster(existing, existed, sub, rg, name, location)
+	if err != nil {
+		return driver.Cluster{}, false, err
 	}
 
 	applyClusterInput(&c, in)
 
-	// Identity follows the same merge-on-nil model as the other mutable fields:
-	// a PATCH/PUT that omits the identity block preserves the stored value
-	// (ARM merge-patch semantics), so an unrelated tags-only update never wipes
-	// a system-assigned identity. An explicit block re-resolves it.
-	if in.Identity != nil {
+	if in.Mode == driver.ClusterReplace || in.Identity != nil {
 		c.Identity = m.resolveIdentity(in.Identity, sub, rg, name)
 	}
 
 	m.clusters.Set(k, &c)
 
 	return cloneCluster(&c), created, nil
+}
+
+func hasSkuName(in *driver.ClusterInput) bool {
+	return in.Sku != nil && in.Sku.Name != ""
+}
+
+func resolveBaseCluster(
+	existing *driver.Cluster, existed bool, sub, rg, name, location string,
+) (driver.Cluster, error) {
+	if !existed {
+		return newCluster(sub, rg, name, location), nil
+	}
+
+	if !sameLocation(existing.Location, location) {
+		return driver.Cluster{}, cerrors.NewReasonf(
+			cerrors.FailedPrecondition,
+			driver.ReasonInvalidResourceLocation,
+			"The provided location '%s' is not the same as the existing resource location '%s'.",
+			location, existing.Location,
+		)
+	}
+
+	return *existing, nil
 }
 
 // newCluster seeds a fresh cluster with its immutable identity and its computed,
@@ -264,11 +293,31 @@ func (m *Mock) filterClusters(pred func(*driver.Cluster) bool) []driver.Cluster 
 	return out
 }
 
-// applyClusterInput overlays the mutable request fields onto c, leaving the
-// immutable location and computed fields untouched. A nil pointer/slice means
-// "not supplied": the stored value is preserved, so a PATCH merges only what it
-// names.
+// applyClusterInput applies the mutable request fields onto c, leaving the
+// immutable location and computed fields untouched. On PUT, omitted
+// fields clear tags/zones and reset minimumTlsVersion to its default. On PATCH,
+// nil fields preserve the stored values.
 func applyClusterInput(c *driver.Cluster, in *driver.ClusterInput) {
+	if in.Mode == driver.ClusterReplace {
+		replaceClusterInput(c, in)
+		return
+	}
+
+	patchClusterInput(c, in)
+}
+
+func replaceClusterInput(c *driver.Cluster, in *driver.ClusterInput) {
+	c.Tags = maps.Clone(in.Tags)
+	c.Sku = cloneSku(in.Sku)
+	c.Zones = slices.Clone(in.Zones)
+	c.MinimumTLSVersion = defaultTLSVersion
+
+	if in.MinimumTLSVersion != nil && *in.MinimumTLSVersion != "" {
+		c.MinimumTLSVersion = *in.MinimumTLSVersion
+	}
+}
+
+func patchClusterInput(c *driver.Cluster, in *driver.ClusterInput) {
 	if in.Tags != nil {
 		c.Tags = maps.Clone(in.Tags)
 	}
@@ -327,6 +376,14 @@ func hostName(name, location string) string {
 	region := strings.ToLower(strings.ReplaceAll(location, " ", ""))
 
 	return strings.ToLower(name) + "." + region + "." + hostNameSuffix
+}
+
+// sameLocation compares two ARM location spellings, ignoring case and spaces
+// (for example "West US" and "westus").
+func sameLocation(a, b string) bool {
+	norm := func(l string) string { return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(l), " ", "")) }
+
+	return norm(a) == norm(b)
 }
 
 // validateCluster rejects a cluster create/update with missing required fields.

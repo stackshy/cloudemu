@@ -161,6 +161,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	in := clusterInputFromRequest(&req)
+	in.Mode = driver.ClusterReplace
 
 	c, created, err := h.store.CreateOrUpdateCluster(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.Location, &in)
@@ -193,9 +194,15 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 	}
 
 	in := clusterInputFromRequest(&req)
+	in.Mode = driver.ClusterPatch
+
+	loc := existing.Location
+	if req.Location != "" {
+		loc = req.Location
+	}
 
 	c, _, err := h.store.CreateOrUpdateCluster(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, existing.Location, &in)
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, loc, &in)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

@@ -20,6 +20,9 @@ const (
 	ClusterType = "redisEnterprise"
 	// DatabaseType is the ARM child resource type segment.
 	DatabaseType = "databases"
+	// ReasonInvalidResourceLocation is the ARM error reason returned when an
+	// update attempts to change the immutable location of an existing cluster.
+	ReasonInvalidResourceLocation = "InvalidResourceLocation"
 )
 
 // RedisEnterprise manages the clusters and their databases.
@@ -29,8 +32,14 @@ type RedisEnterprise interface {
 	// CreateOrUpdateCluster creates a new cluster or updates an existing one.
 	// Computed fields (hostName, provisioningState, resourceState, redisVersion,
 	// identity ids) are minted once at create and preserved across updates.
-	// Location is immutable in real Azure and is preserved on update. It returns
-	// the stored cluster and whether it was newly created.
+	// Location is immutable in real Azure: updating an existing cluster with a
+	// different location returns a FailedPrecondition error with reason
+	// ReasonInvalidResourceLocation, while keeping the stored spelling when the
+	// same location is sent in another casing. A PUT (ClusterReplace) replaces the
+	// mutable fields of an existing cluster, dropping omitted tags, zones,
+	// identity and non-default settings; a PATCH (ClusterPatch) merges only the
+	// fields supplied. It returns the stored cluster and whether it was newly
+	// created.
 	CreateOrUpdateCluster(
 		ctx context.Context, sub, rg, name, location string, in *ClusterInput,
 	) (Cluster, bool, error)
@@ -147,15 +156,26 @@ func (d *Database) ARMID() string {
 		"/" + DatabaseType + "/" + d.Name
 }
 
-// ClusterInput carries the mutable fields of a cluster create/update request. The
-// pointer/slice fields distinguish "not supplied" (nil, preserve existing) from an
-// explicit value, so a PATCH overlays only what it names.
+// ClusterWriteMode distinguishes ARM writes from partial Go upserts.
+type ClusterWriteMode uint8
+
+const (
+	// ClusterMerge preserves omitted fields and allows creation for existing Go callers.
+	ClusterMerge ClusterWriteMode = iota
+	// ClusterReplace implements PUT, resetting omitted fields.
+	ClusterReplace
+	// ClusterPatch merges supplied fields only on an existing cluster.
+	ClusterPatch
+)
+
+// ClusterInput carries the mutable fields of a cluster create/update request.
 type ClusterInput struct {
 	Tags              map[string]string
 	Sku               *Sku
 	Zones             []string
 	Identity          *Identity
 	MinimumTLSVersion *string
+	Mode              ClusterWriteMode
 }
 
 // DatabaseInput carries the mutable fields of a database create/update request.
