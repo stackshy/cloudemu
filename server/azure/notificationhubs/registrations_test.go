@@ -68,7 +68,7 @@ func newRegServer(t *testing.T, opts ...config.Option) (*httptest.Server, *armno
 func regRequest(t *testing.T, ts *httptest.Server, method, path, body string) *http.Response {
 	t.Helper()
 
-	return regHostRequest(t, ts, "my-ns.servicebus.windows.net", method, path, body)
+	return regHostRequest(t, ts, "my-namespace.servicebus.windows.net", method, path, body)
 }
 
 // regHostRequest sends a registration request to the namespace host names.
@@ -103,12 +103,12 @@ func TestDataPlaneDeviceRegistration(t *testing.T) {
 
 	// The hub must exist (ARM control plane) before registering a device.
 	ns := cf.NewNamespacesClient()
-	if _, err := ns.CreateOrUpdate(ctx, testRG, "my-ns",
-		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+	if _, err := ns.CreateOrUpdate(ctx, testRG, "my-namespace",
+		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)}}, nil); err != nil {
 		t.Fatalf("namespace create: %v", err)
 	}
 
-	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-ns", "hub1",
+	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-namespace", "hub1",
 		armnotificationhubs.NotificationHubCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
 		t.Fatalf("hub create: %v", err)
 	}
@@ -176,12 +176,12 @@ func TestCreateRegistrationIDLocationHeader(t *testing.T) {
 	ctx := context.Background()
 
 	ns := cf.NewNamespacesClient()
-	if _, err := ns.CreateOrUpdate(ctx, testRG, "my-ns",
-		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+	if _, err := ns.CreateOrUpdate(ctx, testRG, "my-namespace",
+		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)}}, nil); err != nil {
 		t.Fatalf("namespace create: %v", err)
 	}
 
-	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-ns", "hub1",
+	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-namespace", "hub1",
 		armnotificationhubs.NotificationHubCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
 		t.Fatalf("hub create: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestCreateRegistrationIDLocationHeader(t *testing.T) {
 		t.Fatalf("parse Location %q: %v", loc, err)
 	}
 
-	if u.Host != "my-ns.servicebus.windows.net" {
+	if u.Host != "my-namespace.servicebus.windows.net" {
 		t.Fatalf("Location host = %q, want the namespace host", u.Host)
 	}
 
@@ -266,12 +266,12 @@ func TestRegistrationUpdatedFollowsClock(t *testing.T) {
 	ts, cf := newRegServer(t, config.WithClock(fc))
 	ctx := context.Background()
 
-	if _, err := cf.NewNamespacesClient().CreateOrUpdate(ctx, testRG, "my-ns",
-		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+	if _, err := cf.NewNamespacesClient().CreateOrUpdate(ctx, testRG, "my-namespace",
+		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)}}, nil); err != nil {
 		t.Fatalf("namespace create: %v", err)
 	}
 
-	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-ns", "hub1",
+	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-namespace", "hub1",
 		armnotificationhubs.NotificationHubCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
 		t.Fatalf("hub create: %v", err)
 	}

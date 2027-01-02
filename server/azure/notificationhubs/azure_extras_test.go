@@ -73,9 +73,9 @@ func TestSDKNamespaceSKUAndLocation(t *testing.T) {
 	ns := cf.NewNamespacesClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, testRG, "my-ns", "eastus", armnotificationhubs.SKUNameStandard)
+	mkNamespace(t, ns, testRG, "my-namespace", "eastus", armnotificationhubs.SKUNameStandard)
 
-	got, err := ns.Get(ctx, testRG, "my-ns", nil)
+	got, err := ns.Get(ctx, testRG, "my-namespace", nil)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSDKNamespaceSKUAndLocation(t *testing.T) {
 	}
 
 	if got.Properties == nil || got.Properties.ServiceBusEndpoint == nil ||
-		!strings.Contains(*got.Properties.ServiceBusEndpoint, "my-ns.servicebus.windows.net") {
+		!strings.Contains(*got.Properties.ServiceBusEndpoint, "my-namespace.servicebus.windows.net") {
 		t.Fatalf("serviceBusEndpoint = %+v", got.Properties)
 	}
 
@@ -103,14 +103,14 @@ func TestSDKNamespaceAuthorizationRuleAndKeys(t *testing.T) {
 	ns := cf.NewNamespacesClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, testRG, "my-ns", "eastus", armnotificationhubs.SKUNameStandard)
+	mkNamespace(t, ns, testRG, "my-namespace", "eastus", armnotificationhubs.SKUNameStandard)
 
 	rights := []*armnotificationhubs.AccessRights{
 		to.Ptr(armnotificationhubs.AccessRightsListen),
 		to.Ptr(armnotificationhubs.AccessRightsSend),
 	}
 
-	created, err := ns.CreateOrUpdateAuthorizationRule(ctx, testRG, "my-ns", "sender",
+	created, err := ns.CreateOrUpdateAuthorizationRule(ctx, testRG, "my-namespace", "sender",
 		armnotificationhubs.SharedAccessAuthorizationRuleCreateOrUpdateParameters{
 			Properties: &armnotificationhubs.SharedAccessAuthorizationRuleProperties{Rights: rights},
 		}, nil)
@@ -122,7 +122,7 @@ func TestSDKNamespaceAuthorizationRuleAndKeys(t *testing.T) {
 		t.Fatalf("rule name = %v, want sender", created.Name)
 	}
 
-	got, err := ns.GetAuthorizationRule(ctx, testRG, "my-ns", "sender", nil)
+	got, err := ns.GetAuthorizationRule(ctx, testRG, "my-namespace", "sender", nil)
 	if err != nil {
 		t.Fatalf("GetAuthorizationRule: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSDKNamespaceAuthorizationRuleAndKeys(t *testing.T) {
 		t.Fatalf("rights = %+v, want 2", got.Properties)
 	}
 
-	keys, err := ns.ListKeys(ctx, testRG, "my-ns", "sender", nil)
+	keys, err := ns.ListKeys(ctx, testRG, "my-namespace", "sender", nil)
 	if err != nil {
 		t.Fatalf("ListKeys: %v", err)
 	}
@@ -149,9 +149,9 @@ func TestSDKNamespaceDefaultRuleKeys(t *testing.T) {
 	ns := cf.NewNamespacesClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, testRG, "my-ns", "eastus", armnotificationhubs.SKUNameStandard)
+	mkNamespace(t, ns, testRG, "my-namespace", "eastus", armnotificationhubs.SKUNameStandard)
 
-	keys, err := ns.ListKeys(ctx, testRG, "my-ns", "RootManageSharedAccessKey", nil)
+	keys, err := ns.ListKeys(ctx, testRG, "my-namespace", "RootManageSharedAccessKey", nil)
 	if err != nil {
 		t.Fatalf("ListKeys(RootManageSharedAccessKey): %v", err)
 	}
@@ -167,14 +167,14 @@ func TestSDKHubAuthorizationRuleKeys(t *testing.T) {
 	hubs := cf.NewClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, testRG, "my-ns", "eastus", armnotificationhubs.SKUNameStandard)
+	mkNamespace(t, ns, testRG, "my-namespace", "eastus", armnotificationhubs.SKUNameStandard)
 
-	if _, err := hubs.CreateOrUpdate(ctx, testRG, "my-ns", "hub1",
+	if _, err := hubs.CreateOrUpdate(ctx, testRG, "my-namespace", "hub1",
 		armnotificationhubs.NotificationHubCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
 		t.Fatalf("hub CreateOrUpdate: %v", err)
 	}
 
-	if _, err := hubs.CreateOrUpdateAuthorizationRule(ctx, testRG, "my-ns", "hub1", "listener",
+	if _, err := hubs.CreateOrUpdateAuthorizationRule(ctx, testRG, "my-namespace", "hub1", "listener",
 		armnotificationhubs.SharedAccessAuthorizationRuleCreateOrUpdateParameters{
 			Properties: &armnotificationhubs.SharedAccessAuthorizationRuleProperties{
 				Rights: []*armnotificationhubs.AccessRights{to.Ptr(armnotificationhubs.AccessRightsListen)},
@@ -183,12 +183,12 @@ func TestSDKHubAuthorizationRuleKeys(t *testing.T) {
 		t.Fatalf("hub CreateOrUpdateAuthorizationRule: %v", err)
 	}
 
-	keys, err := hubs.ListKeys(ctx, testRG, "my-ns", "hub1", "listener", nil)
+	keys, err := hubs.ListKeys(ctx, testRG, "my-namespace", "hub1", "listener", nil)
 	if err != nil {
 		t.Fatalf("hub ListKeys: %v", err)
 	}
 
-	if keys.PrimaryConnectionString == nil || !strings.Contains(*keys.PrimaryConnectionString, "my-ns.servicebus.windows.net") {
+	if keys.PrimaryConnectionString == nil || !strings.Contains(*keys.PrimaryConnectionString, "my-namespace.servicebus.windows.net") {
 		t.Fatalf("hub keys = %+v", keys)
 	}
 }
@@ -245,9 +245,9 @@ func TestSDKGetWrongResourceGroup(t *testing.T) {
 	ns := cf.NewNamespacesClient()
 	ctx := context.Background()
 
-	mkNamespace(t, ns, "rg-1", "ns1", "eastus", armnotificationhubs.SKUNameStandard)
+	mkNamespace(t, ns, "rg-1", "namespace1", "eastus", armnotificationhubs.SKUNameStandard)
 
-	_, err := ns.Get(ctx, "rg-2", "ns1", nil)
+	_, err := ns.Get(ctx, "rg-2", "namespace1", nil)
 
 	var respErr *azcore.ResponseError
 	if !errors.As(err, &respErr) || respErr.StatusCode != 404 {

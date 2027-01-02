@@ -14,9 +14,9 @@ func TestSDKListOrderingDeterministic(t *testing.T) {
 	ctx := context.Background()
 
 	// Create namespaces deliberately out of alphabetical order.
-	for _, name := range []string{"zeta", "alpha", "mid", "beta", "omega"} {
+	for _, name := range []string{"zeta-ns", "alpha-ns", "mid-ns", "beta-ns", "omega-ns"} {
 		if _, err := namespaces.CreateOrUpdate(ctx, testRG, name, armnotificationhubs.NamespaceCreateOrUpdateParameters{
-			Location: to.Ptr("global"),
+			Location: to.Ptr("global"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)},
 		}, nil); err != nil {
 			t.Fatalf("Namespaces.CreateOrUpdate(%s): %v", name, err)
 		}

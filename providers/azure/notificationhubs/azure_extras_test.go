@@ -96,3 +96,13 @@ func TestRegistrationUpdatedUsesClock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, reg.Updated, got.Updated)
 }
+
+// A right outside Manage/Send/Listen is refused.
+func TestPutSASRuleRightsValidation(t *testing.T) {
+	m := newTestMock()
+
+	if _, err := m.PutSASRule(context.Background(), "my-ns", "r1",
+		driver.AzureSASRule{Rights: []string{"Bogus"}}); err == nil {
+		t.Error("bogus right accepted")
+	}
+}

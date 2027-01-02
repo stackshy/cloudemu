@@ -61,7 +61,7 @@ func mkNamespaceHub(ctx context.Context, t *testing.T, cf *armnotificationhubs.C
 	t.Helper()
 
 	if _, err := cf.NewNamespacesClient().CreateOrUpdate(ctx, testRG, ns,
-		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)}}, nil); err != nil {
 		t.Fatalf("namespace create: %v", err)
 	}
 
@@ -76,10 +76,10 @@ func mkNamespaceHub(ctx context.Context, t *testing.T, cf *armnotificationhubs.C
 func TestSDKDebugSend(t *testing.T) {
 	ctx := context.Background()
 	cf, provider := newExtrasEnv(t)
-	mkNamespaceHub(ctx, t, cf, "my-ns", "hub1")
+	mkNamespaceHub(ctx, t, cf, "my-namespace", "hub1")
 
 	// An empty hub: zero success, zero failure.
-	empty, err := cf.NewClient().DebugSend(ctx, testRG, "my-ns", "hub1", nil)
+	empty, err := cf.NewClient().DebugSend(ctx, testRG, "my-namespace", "hub1", nil)
 	if err != nil {
 		t.Fatalf("DebugSend (empty): %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSDKDebugSend(t *testing.T) {
 	}
 
 	// Seed two registrations on the data plane (driver key is "{ns}/{hub}").
-	const hubKey = "my-ns/hub1"
+	const hubKey = "my-namespace/hub1"
 
 	for _, id := range []string{"reg-a", "reg-b"} {
 		if _, err := provider.NotificationHubs.CreateRegistration(ctx, hubKey, notifdriver.AzureRegistration{
@@ -101,7 +101,7 @@ func TestSDKDebugSend(t *testing.T) {
 		}
 	}
 
-	got, err := cf.NewClient().DebugSend(ctx, testRG, "my-ns", "hub1", nil)
+	got, err := cf.NewClient().DebugSend(ctx, testRG, "my-namespace", "hub1", nil)
 	if err != nil {
 		t.Fatalf("DebugSend: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestSDKDebugSend(t *testing.T) {
 	}
 
 	// DebugSend on a missing hub 404s.
-	if _, err := cf.NewClient().DebugSend(ctx, testRG, "my-ns", "ghost", nil); err == nil {
+	if _, err := cf.NewClient().DebugSend(ctx, testRG, "my-namespace", "ghost", nil); err == nil {
 		t.Fatal("DebugSend on missing hub: expected error, got nil")
 	}
 }
@@ -126,13 +126,13 @@ func TestSDKGetPnsCredentials(t *testing.T) {
 	ctx := context.Background()
 	cf, _ := newExtrasEnv(t)
 
-	if _, err := cf.NewNamespacesClient().CreateOrUpdate(ctx, testRG, "my-ns",
-		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
+	if _, err := cf.NewNamespacesClient().CreateOrUpdate(ctx, testRG, "my-namespace",
+		armnotificationhubs.NamespaceCreateOrUpdateParameters{Location: to.Ptr("eastus"), SKU: &armnotificationhubs.SKU{Name: to.Ptr(armnotificationhubs.SKUNameStandard)}}, nil); err != nil {
 		t.Fatalf("namespace create: %v", err)
 	}
 
 	// Create a hub with a GCM (FCM legacy) credential.
-	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-ns", "hub1",
+	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-namespace", "hub1",
 		armnotificationhubs.NotificationHubCreateOrUpdateParameters{
 			Location: to.Ptr("eastus"),
 			Properties: &armnotificationhubs.NotificationHubProperties{
@@ -146,7 +146,7 @@ func TestSDKGetPnsCredentials(t *testing.T) {
 		t.Fatalf("hub create with credential: %v", err)
 	}
 
-	creds, err := cf.NewClient().GetPnsCredentials(ctx, testRG, "my-ns", "hub1", nil)
+	creds, err := cf.NewClient().GetPnsCredentials(ctx, testRG, "my-namespace", "hub1", nil)
 	if err != nil {
 		t.Fatalf("GetPnsCredentials: %v", err)
 	}
@@ -159,12 +159,12 @@ func TestSDKGetPnsCredentials(t *testing.T) {
 	}
 
 	// A hub created without credentials reports an empty (but valid) set.
-	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-ns", "bare",
+	if _, err := cf.NewClient().CreateOrUpdate(ctx, testRG, "my-namespace", "bare",
 		armnotificationhubs.NotificationHubCreateOrUpdateParameters{Location: to.Ptr("eastus")}, nil); err != nil {
 		t.Fatalf("bare hub create: %v", err)
 	}
 
-	bare, err := cf.NewClient().GetPnsCredentials(ctx, testRG, "my-ns", "bare", nil)
+	bare, err := cf.NewClient().GetPnsCredentials(ctx, testRG, "my-namespace", "bare", nil)
 	if err != nil {
 		t.Fatalf("GetPnsCredentials (bare): %v", err)
 	}
@@ -179,11 +179,11 @@ func TestSDKGetPnsCredentials(t *testing.T) {
 func TestSDKRegenerateKeys(t *testing.T) {
 	ctx := context.Background()
 	cf, _ := newExtrasEnv(t)
-	mkNamespaceHub(ctx, t, cf, "my-ns", "hub1")
+	mkNamespaceHub(ctx, t, cf, "my-namespace", "hub1")
 
 	hubs := cf.NewClient()
 
-	if _, err := hubs.CreateOrUpdateAuthorizationRule(ctx, testRG, "my-ns", "hub1", "sender",
+	if _, err := hubs.CreateOrUpdateAuthorizationRule(ctx, testRG, "my-namespace", "hub1", "sender",
 		armnotificationhubs.SharedAccessAuthorizationRuleCreateOrUpdateParameters{
 			Properties: &armnotificationhubs.SharedAccessAuthorizationRuleProperties{
 				Rights: []*armnotificationhubs.AccessRights{to.Ptr(armnotificationhubs.AccessRightsSend)},
@@ -192,12 +192,12 @@ func TestSDKRegenerateKeys(t *testing.T) {
 		t.Fatalf("hub CreateOrUpdateAuthorizationRule: %v", err)
 	}
 
-	before, err := hubs.ListKeys(ctx, testRG, "my-ns", "hub1", "sender", nil)
+	before, err := hubs.ListKeys(ctx, testRG, "my-namespace", "hub1", "sender", nil)
 	if err != nil {
 		t.Fatalf("ListKeys before: %v", err)
 	}
 
-	regen, err := hubs.RegenerateKeys(ctx, testRG, "my-ns", "hub1", "sender",
+	regen, err := hubs.RegenerateKeys(ctx, testRG, "my-namespace", "hub1", "sender",
 		armnotificationhubs.PolicykeyResource{PolicyKey: to.Ptr("PrimaryKey")}, nil)
 	if err != nil {
 		t.Fatalf("RegenerateKeys: %v", err)
@@ -213,7 +213,7 @@ func TestSDKRegenerateKeys(t *testing.T) {
 	}
 
 	// The rotation is durable: ListKeys now returns the regenerated primary.
-	after, err := hubs.ListKeys(ctx, testRG, "my-ns", "hub1", "sender", nil)
+	after, err := hubs.ListKeys(ctx, testRG, "my-namespace", "hub1", "sender", nil)
 	if err != nil {
 		t.Fatalf("ListKeys after: %v", err)
 	}

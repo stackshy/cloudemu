@@ -108,6 +108,13 @@ func (m *Mock) PutSASRule(
 		return driver.AzureSASRule{}, errors.New(errors.InvalidArgument, "authorization rule name is required")
 	}
 
+	for _, right := range rule.Rights {
+		if right != "Manage" && right != "Send" && right != "Listen" {
+			return driver.AzureSASRule{}, errors.Newf(errors.InvalidArgument,
+				"right %q is not valid: Manage, Send or Listen", right)
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
