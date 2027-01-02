@@ -146,6 +146,53 @@ func TestLocationImmutableIsPreservedByCaller(t *testing.T) {
 	}
 }
 
+func TestCreateOrUpdateRejectsDifferentLocation(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", standardInput()); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Updating with a different location is rejected and leaves the resource unchanged.
+	moved := standardInput()
+	moved.Location = "westus"
+	moved.Tags = map[string]string{"env": "moved"}
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", moved); !cerrors.IsFailedPrecondition(err) ||
+		cerrors.ReasonOf(err) != driver.ReasonInvalidResourceLocation {
+		t.Fatalf("different location: err = %v (reason=%q), want FailedPrecondition/%s",
+			err, cerrors.ReasonOf(err), driver.ReasonInvalidResourceLocation)
+	}
+
+	got, err := m.Get(ctx, "sub", "rg", "sig1")
+	if err != nil {
+		t.Fatalf("get after rejected move: %v", err)
+	}
+
+	if got.Location != "East US" || got.Tags["env"] != "dev" {
+		t.Errorf("rejected update modified resource: location=%q tags=%v", got.Location, got.Tags)
+	}
+
+	// Same location in another casing/spelling succeeds and preserves the stored spelling.
+	sameCasing := standardInput()
+	sameCasing.Location = "EASTUS"
+	sameCasing.Tags = map[string]string{"env": "prod"}
+
+	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", sameCasing)
+	if err != nil || isNew {
+		t.Fatalf("same location different casing: err=%v isNew=%v", err, isNew)
+	}
+
+	if updated.Location != "East US" {
+		t.Errorf("location = %q, want stored spelling East US", updated.Location)
+	}
+
+	if updated.Tags["env"] != "prod" {
+		t.Errorf("tags = %v, want env=prod", updated.Tags)
+	}
+}
+
 func TestSkuTierDerivation(t *testing.T) {
 	ctx := context.Background()
 
