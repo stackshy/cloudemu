@@ -27,13 +27,17 @@ func (s *ClusterState) prepareServicePortsLocked(svc, old *corev1.Service) error
 
 	defaultServicePorts(svc, old, needsPorts)
 
-	if !needsPorts {
-		return rejectNodePorts(svc)
+	var used map[int32]bool
+	if needsPorts {
+		used = s.occupiedNodePorts(old)
 	}
 
-	used := s.occupiedNodePorts(old)
-	if svc.Spec.HealthCheckNodePort != 0 {
-		used[svc.Spec.HealthCheckNodePort] = true
+	if err := reserveHealthCheck(svc, old, used); err != nil {
+		return err
+	}
+
+	if !needsPorts {
+		return rejectNodePorts(svc)
 	}
 
 	claimed := map[nodePortKey]bool{}
@@ -84,7 +88,7 @@ func (s *ClusterState) occupiedNodePorts(old *corev1.Service) map[int32]bool {
 			used[other.Spec.Ports[i].NodePort] = true
 		}
 
-		if other.Spec.HealthCheckNodePort != 0 {
+		if usesHealthCheck(other) && other.Spec.HealthCheckNodePort != 0 {
 			used[other.Spec.HealthCheckNodePort] = true
 		}
 	}
@@ -228,4 +232,39 @@ func nodePortExhausted() error {
 func nodePortError(svc *corev1.Service, e *field.Error) error {
 	cause := Cause{Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody()}
 	return invalid(kindService, svc.Name, fmt.Sprintf("Service %q is invalid: %v", svc.Name, e), []Cause{cause})
+}
+
+func usesHealthCheck(svc *corev1.Service) bool {
+	return svc.Spec.Type == corev1.ServiceTypeLoadBalancer && svc.Spec.ExternalTrafficPolicy == corev1.ServiceExternalTrafficPolicyLocal
+}
+
+func reserveHealthCheck(svc, old *corev1.Service, used map[int32]bool) error {
+	n := svc.Spec.HealthCheckNodePort
+	if n == 0 {
+		return nil
+	}
+
+	path := field.NewPath("spec", "healthCheckNodePort")
+
+	if !usesHealthCheck(svc) {
+		if old != nil && usesHealthCheck(old) && old.Spec.HealthCheckNodePort == n {
+			svc.Spec.HealthCheckNodePort = 0
+
+			return nil
+		}
+
+		return nodePortError(svc, field.Forbidden(path, "requires a LoadBalancer with externalTrafficPolicy Local"))
+	}
+
+	if n < firstNodePort || n > lastNodePort {
+		return nodePortError(svc, field.Invalid(path, n, "health check port is outside the node port range"))
+	}
+
+	if used[n] {
+		return nodePortError(svc, field.Invalid(path, n, "health check port is already allocated"))
+	}
+
+	used[n] = true
+
+	return nil
 }

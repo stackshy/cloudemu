@@ -185,3 +185,27 @@ func TestNodePortExhaustion(t *testing.T) {
 	_, err = services.Create(t.Context(), svc, metav1.CreateOptions{})
 	require.True(t, apierrors.IsInternalError(err), "exhaustion: %v", err)
 }
+
+func TestServiceHealthCheckCannotStealNodePort(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := t.Context()
+	services := f.cs.CoreV1().Services("default")
+	owner, err := services.Create(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "owner"}, Spec: corev1.ServiceSpec{
+		Type: corev1.ServiceTypeNodePort, Ports: []corev1.ServicePort{{Port: 80, NodePort: 30000}},
+	}}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	for _, kind := range []corev1.ServiceType{corev1.ServiceTypeClusterIP, corev1.ServiceTypeLoadBalancer} {
+		other := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "other"}, Spec: corev1.ServiceSpec{
+			Type: kind, HealthCheckNodePort: 30000, Ports: []corev1.ServicePort{{Port: 80}},
+		}}
+		if kind == corev1.ServiceTypeLoadBalancer {
+			other.Spec.ExternalTrafficPolicy = corev1.ServiceExternalTrafficPolicyLocal
+		}
+		_, err = services.Create(ctx, other, metav1.CreateOptions{})
+		require.True(t, apierrors.IsInvalid(err), "%s: %v", kind, err)
+		owner.Labels = map[string]string{"attempt": string(kind)}
+		owner, err = services.Update(ctx, owner, metav1.UpdateOptions{})
+		require.NoError(t, err)
+		require.Equal(t, int32(30000), owner.Spec.Ports[0].NodePort)
+	}
+}
