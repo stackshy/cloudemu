@@ -14,6 +14,9 @@ import (
 const (
 	firstNodePort int32 = 30000
 	lastNodePort  int32 = 32767
+	// Kubernetes hands out automatic ports from here up and keeps the band
+	// below for chosen ones, until the upper band is full.
+	firstAutoNodePort int32 = 30086
 )
 
 // prepareServicePortsLocked computes the allocation from the live cluster.
@@ -41,7 +44,7 @@ func (s *ClusterState) prepareServicePortsLocked(svc, old *corev1.Service) error
 	}
 
 	claimed := map[nodePortKey]bool{}
-	if err := reserveNodePorts(svc, used, claimed); err != nil {
+	if err := reserveNodePorts(svc, heldNodePorts(old), used, claimed); err != nil {
 		return err
 	}
 
@@ -50,9 +53,29 @@ func (s *ClusterState) prepareServicePortsLocked(svc, old *corev1.Service) error
 		return nil
 	}
 
-	retainNodePorts(svc, old, used, claimed)
+	retainNodePorts(svc, old, claimed)
 
-	return assignNodePorts(svc, used, claimed)
+	// Only a Service that gets node ports for the first time shares one number
+	// between protocols. A port added later gets its own.
+	return assignNodePorts(svc, used, claimed, len(heldNodePorts(old)) == 0)
+}
+
+// heldNodePorts are the node ports of the stored Service. An update keeps them
+// without a new check, so a restored Service stays writable.
+func heldNodePorts(old *corev1.Service) map[int32]bool {
+	held := map[int32]bool{}
+
+	if old == nil {
+		return held
+	}
+
+	for i := range old.Spec.Ports {
+		if n := old.Spec.Ports[i].NodePort; n != 0 {
+			held[n] = true
+		}
+	}
+
+	return held
 }
 
 func defaultServicePorts(svc, old *corev1.Service, needsPorts bool) {
@@ -137,7 +160,7 @@ func portKey(n int32, p corev1.Protocol) nodePortKey {
 	return nodePortKey{n, p}
 }
 
-func reserveNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool) error {
+func reserveNodePorts(svc *corev1.Service, held, used map[int32]bool, claimed map[nodePortKey]bool) error {
 	path := field.NewPath("spec", "ports")
 
 	for i := range svc.Spec.Ports {
@@ -152,10 +175,10 @@ func reserveNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[node
 		key := portKey(n, port.Protocol)
 
 		switch {
-		case n < firstNodePort || n > lastNodePort:
+		case !held[n] && (n < firstNodePort || n > lastNodePort):
 			msg := fmt.Sprintf("provided port is not in the valid range. The range of valid ports is %d-%d", firstNodePort, lastNodePort)
 			return nodePortError(svc, field.Invalid(p, n, msg))
-		case used[n]:
+		case !held[n] && used[n]:
 			return nodePortError(svc, field.Invalid(p, n, "provided port is already allocated"))
 		case claimed[key]:
 			return nodePortError(svc, field.Duplicate(p, n))
@@ -167,20 +190,20 @@ func reserveNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[node
 	return nil
 }
 
-func retainNodePorts(svc, old *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool) {
+func retainNodePorts(svc, old *corev1.Service, claimed map[nodePortKey]bool) {
 	for i := range svc.Spec.Ports {
 		port := &svc.Spec.Ports[i]
 		n := previousNodePort(old, port)
 		key := portKey(n, port.Protocol)
 
-		if port.NodePort == 0 && n != 0 && !used[n] && !claimed[key] {
+		if port.NodePort == 0 && n != 0 && !claimed[key] {
 			port.NodePort = n
 			claimed[key] = true
 		}
 	}
 }
 
-func assignNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool) error {
+func assignNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool, share bool) error {
 	shared := map[int32]int32{}
 
 	for i := range svc.Spec.Ports {
@@ -191,8 +214,6 @@ func assignNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodeP
 		}
 	}
 
-	next := firstNodePort
-
 	for i := range svc.Spec.Ports {
 		port := &svc.Spec.Ports[i]
 		if port.NodePort != 0 {
@@ -200,17 +221,13 @@ func assignNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodeP
 		}
 
 		n := shared[port.Port]
-		if n == 0 || claimed[portKey(n, port.Protocol)] {
-			for next <= lastNodePort && used[next] {
-				next++
-			}
-
-			if next > lastNodePort {
+		if !share || n == 0 || claimed[portKey(n, port.Protocol)] {
+			var ok bool
+			if n, ok = freeNodePort(used); !ok {
 				return nodePortExhausted()
 			}
 
-			n = next
-			next++
+			used[n] = true
 			shared[port.Port] = n
 		}
 
@@ -219,6 +236,20 @@ func assignNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodeP
 	}
 
 	return nil
+}
+
+// freeNodePort searches the automatic band first, then the chosen one.
+func freeNodePort(used map[int32]bool) (int32, bool) {
+	const size = lastNodePort - firstNodePort + 1
+
+	for i := range size {
+		n := firstNodePort + (firstAutoNodePort-firstNodePort+i)%size
+		if !used[n] {
+			return n, true
+		}
+	}
+
+	return 0, false
 }
 
 func nodePortExhausted() error {
@@ -254,6 +285,12 @@ func reserveHealthCheck(svc, old *corev1.Service, used map[int32]bool) error {
 		}
 
 		return nodePortError(svc, field.Forbidden(path, "requires a LoadBalancer with externalTrafficPolicy Local"))
+	}
+
+	if old != nil && usesHealthCheck(old) && old.Spec.HealthCheckNodePort == n {
+		used[n] = true
+
+		return nil
 	}
 
 	if n < firstNodePort || n > lastNodePort {

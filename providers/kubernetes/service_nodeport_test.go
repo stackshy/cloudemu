@@ -171,6 +171,36 @@ func TestNodePortsSharedAutomatic(t *testing.T) {
 	require.True(t, apierrors.IsInvalid(err), "same protocol: %v", err)
 }
 
+func TestNodePortsAutomaticLeavesChosenBandFree(t *testing.T) {
+	f := newDelFixture(t)
+	services := f.cs.CoreV1().Services("default")
+	create := func(name string, port int32) int32 {
+		got, err := services.Create(t.Context(), &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: corev1.ServiceSpec{
+			Type: corev1.ServiceTypeNodePort, Ports: []corev1.ServicePort{{Port: 80, NodePort: port}},
+		}}, metav1.CreateOptions{})
+		require.NoError(t, err)
+
+		return got.Spec.Ports[0].NodePort
+	}
+
+	require.Equal(t, int32(30086), create("auto", 0))
+	require.Equal(t, int32(30000), create("chosen", 30000))
+}
+
+func TestNodePortAddedOnUpdateIsNotShared(t *testing.T) {
+	f := newDelFixture(t)
+	services := f.cs.CoreV1().Services("default")
+	got, err := services.Create(t.Context(), &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "dns"}, Spec: corev1.ServiceSpec{
+		Type: corev1.ServiceTypeNodePort, Ports: []corev1.ServicePort{{Name: "tcp", Port: 53}},
+	}}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	got.Spec.Ports = append(got.Spec.Ports, corev1.ServicePort{Name: "udp", Port: 53, Protocol: corev1.ProtocolUDP})
+	updated, err := services.Update(t.Context(), got, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.NotEqual(t, updated.Spec.Ports[0].NodePort, updated.Spec.Ports[1].NodePort)
+}
+
 func TestNodePortExhaustion(t *testing.T) {
 	f := newDelFixture(t)
 	services := f.cs.CoreV1().Services("default")
