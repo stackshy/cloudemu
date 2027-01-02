@@ -334,11 +334,13 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 		result = withDefaults(updated.info)
 
 		*cdp = &updated
+
 		return nil
 	})
 	if !found {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
 	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -348,22 +350,30 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 
 // checkTierChange only compares Azure SKUs; portable node types may have other names.
 func checkTierChange(current, requested string) error {
+	const (
+		unknownTier = iota
+		basicTier
+		standardTier
+		premiumTier
+	)
+
 	rank := func(nodeType string) int {
 		tier, _, _ := strings.Cut(nodeType, "_")
 		switch strings.ToLower(tier) {
 		case "basic":
-			return 1
+			return basicTier
 		case "standard":
-			return 2
+			return standardTier
 		case "premium":
-			return 3
+			return premiumTier
 		default:
-			return 0
+			return unknownTier
 		}
 	}
-	if target := rank(requested); target > 0 && target < rank(current) {
+	if target := rank(requested); target > unknownTier && target < rank(current) {
 		return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "cannot scale a cache to a lower pricing tier")
 	}
+
 	return nil
 }
 
