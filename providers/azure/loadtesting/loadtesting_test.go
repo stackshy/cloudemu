@@ -54,7 +54,7 @@ func TestCreateComputesStableFields(t *testing.T) {
 
 	// Update (change description + tags) must preserve every computed field.
 	upd := driver.Input{
-		Location:    "West US", // immutable: must be ignored
+		Location:    "East US",
 		Description: "changed",
 		Tags:        map[string]string{"env": "prod"},
 		Identity:    sysAssigned(),
@@ -253,5 +253,29 @@ func TestPurgeResourceGroup(t *testing.T) {
 	left, _ := m.ListBySubscription(ctx, "sub")
 	if len(left) != 1 || left[0].Name != "b" {
 		t.Fatalf("after purge = %+v, want only [b]", left)
+	}
+}
+
+// Bad names are refused, and the location cannot change.
+func TestNameAndLocationValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	for _, name := range []string{"bad n!", strings.Repeat("a", 65), "a/b", "a=b"} {
+		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", name, driver.Input{Location: "eastus"}); err == nil {
+			t.Errorf("name %q accepted", name)
+		}
+	}
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1", driver.Input{Location: "eastus"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1", driver.Input{Location: "westus"}); err == nil {
+		t.Error("location change accepted")
+	}
+
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "lt1", driver.Input{Location: "eastus"}); err != nil {
+		t.Errorf("same location: %v", err)
 	}
 }
