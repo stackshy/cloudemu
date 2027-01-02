@@ -2,10 +2,13 @@ package servicebus_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 )
 
@@ -38,6 +41,21 @@ func TestEntityNameValidationHTTP(t *testing.T) {
 			t.Fatalf("PUT %s: %v", rawPath, err)
 		}
 		defer func() { _ = resp.Body.Close() }()
+
+		if resp.StatusCode == http.StatusBadRequest {
+			var body struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("PUT %s: decode error: %v", rawPath, err)
+			}
+
+			if body.Error.Code != "BadRequest" {
+				t.Errorf("PUT %s: error code = %q, want BadRequest", rawPath, body.Error.Code)
+			}
+		}
 
 		return resp.StatusCode
 	}
@@ -96,6 +114,15 @@ func TestSDKEntityNameRules(t *testing.T) {
 
 	createNS(t, cf.NewNamespacesClient(), rgName, "ns-entnames", nil)
 
+	wantBadRequest := func(err error) {
+		t.Helper()
+
+		var re *azcore.ResponseError
+		if !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest || re.ErrorCode != "BadRequest" {
+			t.Fatalf("want HTTP 400 BadRequest, got %v", err)
+		}
+	}
+
 	queues := cf.NewQueuesClient()
 	topics := cf.NewTopicsClient()
 	subs := cf.NewSubscriptionsClient()
@@ -111,18 +138,18 @@ func TestSDKEntityNameRules(t *testing.T) {
 
 	for _, bad := range []string{"t#x", "bad na*me", "-bad", "bad.", strings.Repeat("a", 261)} {
 		_, err := queues.CreateOrUpdate(ctx, rgName, "ns-entnames", bad, armservicebus.SBQueue{}, nil)
-		wantStatus(t, err, http.StatusBadRequest)
+		wantBadRequest(err)
 
 		_, err = topics.CreateOrUpdate(ctx, rgName, "ns-entnames", bad, armservicebus.SBTopic{}, nil)
-		wantStatus(t, err, http.StatusBadRequest)
+		wantBadRequest(err)
 	}
 
 	for _, bad := range []string{"t#x", "bad na*me", "-bad", "bad_", strings.Repeat("s", 51)} {
 		_, err := subs.CreateOrUpdate(ctx, rgName, "ns-entnames", "t1", bad, armservicebus.SBSubscription{}, nil)
-		wantStatus(t, err, http.StatusBadRequest)
+		wantBadRequest(err)
 
 		_, err = rules.CreateOrUpdate(ctx, rgName, "ns-entnames", "t1", "s1", bad, armservicebus.Rule{}, nil)
-		wantStatus(t, err, http.StatusBadRequest)
+		wantBadRequest(err)
 	}
 
 	if _, err := rules.CreateOrUpdate(ctx, rgName, "ns-entnames", "t1", "s1", "$Default", armservicebus.Rule{}, nil); err != nil {
