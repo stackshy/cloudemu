@@ -1468,29 +1468,27 @@ func ParseAzureSQLSKU(name string) (tier, family string, capacity int) {
 	return dtuTier(name), "", 0
 }
 
-// vCorePartsWithFamily is the minimum "_"-split segment count of a vCore sku name
-// that carries a hardware family: tier_family_capacity (e.g. GP_Gen5_2). Fewer
-// segments (e.g. an elastic-pool "GP_Gen5") carry no family.
-const vCorePartsWithFamily = 3
+const vCorePartsWithFamily = 2
 
 // vCoreFamilyCapacity extracts the hardware family and vCore count from the parts
-// of a vCore sku name split on "_". The capacity is the trailing integer segment;
-// the family is the segment before it (Gen5, Fsv2, DC, …). A name with no numeric
-// tail (e.g. an elastic-pool "GP_Gen5") yields no family/capacity. parts always
-// has at least one element (strings.Split never returns empty), so the trailing
-// index is safe; a name that is only a prefix fails the Atoi and yields nothing.
+// of a vCore sku name split on "_". A trailing integer segment is the capacity;
+// the hardware family is the second segment, skipping the optional "S"
+// serverless marker (Gen5, Fsv2, DC, PRMS, …). Split names such as "HS_PRMS"
+// still identify their family while leaving capacity to the caller. parts always
+// has at least one element (strings.Split never returns empty), so the checks
+// below are bounds-safe.
 func vCoreFamilyCapacity(parts []string) (family string, capacity int) {
-	n := len(parts)
-
-	c, err := strconv.Atoi(parts[n-1])
-	if err != nil {
+	if len(parts) < vCorePartsWithFamily {
 		return "", 0
 	}
 
-	capacity = c
+	if c, err := strconv.Atoi(parts[len(parts)-1]); err == nil {
+		capacity = c
+	}
 
-	if n >= vCorePartsWithFamily {
-		family = parts[n-2]
+	family = parts[1]
+	if family == "S" && len(parts) >= 3 {
+		family = parts[2]
 	}
 
 	return family, capacity
@@ -1500,15 +1498,23 @@ func vCoreFamilyCapacity(parts []string) (family string, capacity int) {
 // Standard series (S0-S12) and the Premium series (P1-P15) are the DTU purchasing
 // model; every other name is a non-DTU sku this helper does not classify.
 func dtuTier(name string) string {
-	const basic = "Basic" // sku name and its pricing tier share the literal
+	const (
+		basic    = "Basic" // sku name and its pricing tier share the literal
+		standard = "Standard"
+		premium  = "Premium"
+	)
 
 	switch {
 	case name == basic:
 		return basic
+	case name == standard:
+		return standard
+	case name == premium:
+		return premium
 	case strings.HasPrefix(name, "S") && isAllDigits(name[1:]):
-		return "Standard"
+		return standard
 	case strings.HasPrefix(name, "P") && isAllDigits(name[1:]):
-		return "Premium"
+		return premium
 	default:
 		return ""
 	}

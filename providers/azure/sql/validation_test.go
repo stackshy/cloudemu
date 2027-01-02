@@ -299,37 +299,45 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 		sku          string
 		capacity     int
 		wantSKU      string
+		wantTier     string
 		wantCapacity int
 		read         string
 		wantRead     string
 		identity     *azureidentity.Identity
 	}{
-		{"default", "", 0, "GP_Gen5_2", 2, "", "Disabled", nil},
-		{"basic", "Basic", 0, "Basic", 0, "Disabled", "Disabled", nil},
-		{"standard minimum", "S0", 0, "S0", 0, "Enabled", "Enabled", nil},
-		{"standard maximum", "S12", 0, "S12", 0, "Disabled", "Disabled", nil},
-		{"premium minimum", "P1", 0, "P1", 0, "Enabled", "Enabled", nil},
-		{"premium maximum", "P15", 0, "P15", 0, "Disabled", "Disabled", nil},
-		{"general purpose", "GP_Gen5_2", 0, "GP_Gen5_2", 2, "Enabled", "Enabled", nil},
-		{"general purpose split capacity", "GP_Gen5", 2, "GP_Gen5", 2, "Enabled", "Enabled", nil},
-		{"serverless split capacity", "GP_S_Gen5", 4, "GP_S_Gen5", 4, "Disabled", "Disabled", nil},
-		{"serverless embedded capacity", "GP_S_Gen5_2", 0, "GP_S_Gen5_2", 2, "Disabled", "Disabled", nil},
-		{"elastic pool objective", "ElasticPool", 0, "ElasticPool", 0, "Disabled", "Disabled", nil},
-		{"free offer", "Free", 0, "Free", 0, "Disabled", "Disabled", nil},
-		{"data warehouse", "DW100c", 0, "DW100c", 0, "Disabled", "Disabled", nil},
-		{"business critical split capacity", "BC_Gen5", 4, "BC_Gen5", 4, "Disabled", "Disabled", nil},
-		{"business critical", "BC_Gen5_4", 0, "BC_Gen5_4", 4, "Disabled", "Disabled", nil},
-		{"hyperscale", "HS_Gen5_2", 0, "HS_Gen5_2", 2, "Enabled", "Enabled", nil},
-		{"serverless hyperscale", "HS_S_Gen5_2", 0, "HS_S_Gen5_2", 2, "Enabled", "Enabled", nil},
-		{"fsv2 family", "GP_Fsv2_8", 0, "GP_Fsv2_8", 8, "Disabled", "Disabled", nil},
-		{"business critical fsv2 family", "BC_Fsv2_8", 0, "BC_Fsv2_8", 8, "Disabled", "Disabled", nil},
-		{"dc family", "GP_DC_2", 0, "GP_DC_2", 2, "Disabled", "Disabled", nil},
-		{"identity None", "S0", 0, "S0", 0, "Disabled", "Disabled", &azureidentity.Identity{Type: "None"}},
+		{"default", "", 0, "GP_Gen5_2", "GeneralPurpose", 2, "", "Disabled", nil},
+		{"basic", "Basic", 0, "Basic", "Basic", 0, "Disabled", "Disabled", nil},
+		{"standard exact", "Standard", 0, "Standard", "Standard", 0, "Disabled", "Disabled", nil},
+		{"standard minimum", "S0", 0, "S0", "Standard", 0, "Enabled", "Enabled", nil},
+		{"standard maximum", "S12", 0, "S12", "Standard", 0, "Disabled", "Disabled", nil},
+		{"premium exact", "Premium", 0, "Premium", "Premium", 0, "Disabled", "Disabled", nil},
+		{"premium minimum", "P1", 0, "P1", "Premium", 0, "Enabled", "Enabled", nil},
+		{"premium maximum", "P15", 0, "P15", "Premium", 0, "Disabled", "Disabled", nil},
+		{"general purpose", "GP_Gen5_2", 0, "GP_Gen5_2", "GeneralPurpose", 2, "Enabled", "Enabled", nil},
+		{"general purpose split capacity", "GP_Gen5", 2, "GP_Gen5", "GeneralPurpose", 2, "Enabled", "Enabled", nil},
+		{"serverless split capacity", "GP_S_Gen5", 4, "GP_S_Gen5", "GeneralPurpose", 4, "Disabled", "Disabled", nil},
+		{"serverless embedded capacity", "GP_S_Gen5_2", 0, "GP_S_Gen5_2", "GeneralPurpose", 2, "Disabled", "Disabled", nil},
+		{"elastic pool objective", "ElasticPool", 0, "ElasticPool", "", 0, "Disabled", "Disabled", nil},
+		{"free offer", "Free", 0, "Free", "", 0, "Disabled", "Disabled", nil},
+		{"data warehouse", "DW100c", 0, "DW100c", "", 0, "Disabled", "Disabled", nil},
+		{"business critical split capacity", "BC_Gen5", 4, "BC_Gen5", "BusinessCritical", 4, "Disabled", "Disabled", nil},
+		{"business critical", "BC_Gen5_4", 0, "BC_Gen5_4", "BusinessCritical", 4, "Disabled", "Disabled", nil},
+		{"hyperscale", "HS_Gen5_2", 0, "HS_Gen5_2", "Hyperscale", 2, "Enabled", "Enabled", nil},
+		{"hyperscale PRMS", "HS_PRMS_2", 0, "HS_PRMS_2", "Hyperscale", 2, "Disabled", "Disabled", nil},
+		{"hyperscale PRMS split capacity", "HS_PRMS", 2, "HS_PRMS", "Hyperscale", 2, "Disabled", "Disabled", nil},
+		{"hyperscale MOPRMS", "HS_MOPRMS_2", 0, "HS_MOPRMS_2", "Hyperscale", 2, "Disabled", "Disabled", nil},
+		{"hyperscale MOPRMS split capacity", "HS_MOPRMS", 2, "HS_MOPRMS", "Hyperscale", 2, "Disabled", "Disabled", nil},
+		{"serverless hyperscale", "HS_S_Gen5_2", 0, "HS_S_Gen5_2", "Hyperscale", 2, "Enabled", "Enabled", nil},
+		{"fsv2 family", "GP_Fsv2_8", 0, "GP_Fsv2_8", "GeneralPurpose", 8, "Disabled", "Disabled", nil},
+		{"business critical fsv2 family", "BC_Fsv2_8", 0, "BC_Fsv2_8", "BusinessCritical", 8, "Disabled", "Disabled", nil},
+		{"dc family", "GP_DC_2", 0, "GP_DC_2", "GeneralPurpose", 2, "Disabled", "Disabled", nil},
+		{"identity None", "S0", 0, "S0", "Standard", 0, "Disabled", "Disabled", &azureidentity.Identity{Type: "None"}},
 		{
 			"identity UserAssigned",
 			"S0",
 			0,
 			"S0",
+			"Standard",
 			0,
 			"Disabled",
 			"Disabled",
@@ -350,6 +358,7 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 			requireNoError(t, err)
 
 			assertEqual(t, tt.wantSKU, db.SKUName)
+			assertEqual(t, tt.wantTier, db.SKUTier)
 			assertEqual(t, tt.wantCapacity, db.SKUCapacity)
 			assertEqual(t, tt.wantRead, db.ReadScale)
 		})

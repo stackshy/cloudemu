@@ -1041,6 +1041,8 @@ const (
 	enumEnabled   = "Enabled"
 	enumDisabled  = "Disabled"
 	skuBasic      = "Basic"
+	skuStandard   = "Standard"
+	skuPremium    = "Premium"
 	skuElastic    = "ElasticPool"
 	skuFree       = "Free"
 	skuPrefixGP   = "GP"
@@ -1058,6 +1060,8 @@ const (
 	maxPremiumDTU                = 15
 	vCoreFamilyFsv2              = "Fsv2"
 	vCoreFamilyDC                = "DC"
+	vCoreFamilyPRMS              = "PRMS"
+	vCoreFamilyMOPRMS            = "MOPRMS"
 )
 
 // validateServerCreate enforces the fields Azure requires only for a fresh
@@ -1138,7 +1142,7 @@ func validateDatabaseConfig(cfg *rdsdriver.DatabaseConfig) error {
 // embedded or supplied separately, and the DWU names.
 func validDatabaseSKU(name string, capacity int) bool {
 	switch name {
-	case "", skuBasic, skuElastic, skuFree:
+	case "", skuBasic, skuStandard, skuPremium, skuElastic, skuFree:
 		return true
 	}
 
@@ -1228,7 +1232,7 @@ func validVCoreFamily(prefix, family string, serverless bool) bool {
 		switch family {
 		case capabilityFamilyGen5:
 			return true
-		case vCoreFamilyDC:
+		case vCoreFamilyDC, vCoreFamilyPRMS, vCoreFamilyMOPRMS:
 			return !serverless
 		default:
 			return false

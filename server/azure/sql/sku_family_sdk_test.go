@@ -45,6 +45,94 @@ func TestSDKAzureSQLDatabaseSKUFamilyAndTier(t *testing.T) {
 	if gotDTU.Database.SKU.Family != nil {
 		t.Fatalf("dtu sku.family = %v, want unset", *gotDTU.Database.SKU.Family)
 	}
+
+	dtuNames := []struct {
+		name     string
+		wantTier string
+	}{
+		{name: "Standard", wantTier: "Standard"},
+		{name: "Premium", wantTier: "Premium"},
+	}
+
+	for _, tc := range dtuNames {
+		t.Run(tc.name, func(t *testing.T) {
+			dbName := "exact-" + tc.name
+			createDB(ctx, t, dbs, "srv1", dbName, &armsql.SKU{Name: to.Ptr(tc.name)})
+
+			exact, err := dbs.Get(ctx, "rg-1", "srv1", dbName, nil)
+			if err != nil {
+				t.Fatalf("Get %s: %v", dbName, err)
+			}
+
+			sku := exact.Database.SKU
+			if sku == nil || sku.Name == nil || *sku.Name != tc.name {
+				t.Fatalf("exact sku.name = %v, want %s", sku, tc.name)
+			}
+
+			if sku.Tier == nil || *sku.Tier != tc.wantTier {
+				t.Fatalf("exact sku.tier = %v, want %s", sku.Tier, tc.wantTier)
+			}
+
+			if sku.Family != nil {
+				t.Fatalf("exact sku.family = %v, want unset", *sku.Family)
+			}
+
+			if sku.Capacity != nil {
+				t.Fatalf("exact sku.capacity = %v, want unset", *sku.Capacity)
+			}
+		})
+	}
+
+	hyperscale := []struct {
+		name         string
+		sku          *armsql.SKU
+		wantFamily   string
+		wantCapacity int32
+	}{
+		{
+			name:         "HYPERSCALE-PRMS-EMBEDDED",
+			sku:          &armsql.SKU{Name: to.Ptr("HS_PRMS_2")},
+			wantFamily:   "PRMS",
+			wantCapacity: 2,
+		},
+		{
+			name:         "HYPERSCALE-MOPRMS-EMBEDDED",
+			sku:          &armsql.SKU{Name: to.Ptr("HS_MOPRMS_2")},
+			wantFamily:   "MOPRMS",
+			wantCapacity: 2,
+		},
+		{
+			name:         "HYPERSCALE-PRMS-SPLIT",
+			sku:          &armsql.SKU{Name: to.Ptr("HS_PRMS"), Capacity: to.Ptr(int32(2))},
+			wantFamily:   "PRMS",
+			wantCapacity: 2,
+		},
+		{
+			name:         "HYPERSCALE-MOPRMS-SPLIT",
+			sku:          &armsql.SKU{Name: to.Ptr("HS_MOPRMS"), Capacity: to.Ptr(int32(2))},
+			wantFamily:   "MOPRMS",
+			wantCapacity: 2,
+		},
+	}
+
+	for _, tc := range hyperscale {
+		t.Run(tc.name, func(t *testing.T) {
+			dbName := "db-" + tc.name
+			createDB(ctx, t, dbs, "srv1", dbName, tc.sku)
+
+			got, err := dbs.Get(ctx, "rg-1", "srv1", dbName, nil)
+			if err != nil {
+				t.Fatalf("Get %s: %v", dbName, err)
+			}
+
+			sku := got.Database.SKU
+			if sku == nil || sku.Name == nil || *sku.Name != *tc.sku.Name {
+				t.Fatalf("hyperscale sku.name = %v, want %s", sku, *tc.sku.Name)
+			}
+
+			assertSKU(t, sku, "Hyperscale", tc.wantFamily, tc.wantCapacity)
+		})
+	}
 }
 
 // assertSKU checks a returned armsql SKU's tier/family/capacity.
