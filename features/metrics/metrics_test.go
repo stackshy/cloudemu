@@ -151,6 +151,17 @@ func TestQuery_Sum_Empty(t *testing.T) {
 	assert.Equal(t, float64(0), q.Sum())
 }
 
+func TestQuery_Average(t *testing.T) {
+	c := NewCollector(config.RealClock{})
+	c.Histogram("call_duration", 100*time.Millisecond, map[string]string{"operation": "get"})
+	c.Histogram("call_duration", 300*time.Millisecond, map[string]string{"operation": "get"})
+	c.Histogram("call_duration", 800*time.Millisecond, map[string]string{"operation": "put"})
+
+	assert.InDelta(t, 0.2, NewQuery(c).ByLabel("operation", "get").Average(), 0.001)
+	assert.InDelta(t, 0.4, NewQuery(c).ByName("call_duration").Average(), 0.001)
+	assert.Equal(t, float64(0), NewQuery(c).ByName("missing").Average())
+}
+
 func TestQuery_Count_Empty(t *testing.T) {
 	c := NewCollector(config.RealClock{})
 	q := NewQuery(c)
