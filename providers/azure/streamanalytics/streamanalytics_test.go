@@ -393,3 +393,34 @@ func TestEmbeddedChildRequiresName(t *testing.T) {
 		t.Errorf("child without a name: err = %v, want InvalidArgument", err)
 	}
 }
+
+// Job settings Azure refuses are refused here too.
+func TestJobSettingsValidation(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	bad := []*driver.JobInput{
+		{SkuName: sptr("Banana")},
+		{CompatibilityLevel: sptr("9.9")},
+		{EventsOutOfOrderPolicy: sptr("x")},
+		{OutputErrorPolicy: sptr("y")},
+		{JobType: sptr("z")},
+		{EventsLateArrivalMaxDelayInSeconds: iptr(-100)},
+		{EventsOutOfOrderMaxDelayInSeconds: iptr(600)},
+	}
+	for i, in := range bad {
+		if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg", "job1", "eastus", in); err == nil {
+			t.Errorf("case %d: accepted, want refused", i)
+		}
+	}
+
+	good := &driver.JobInput{
+		SkuName: sptr("Standard"), CompatibilityLevel: sptr("1.2"),
+		EventsOutOfOrderPolicy: sptr("Adjust"), OutputErrorPolicy: sptr("Stop"),
+		JobType: sptr("Cloud"), EventsLateArrivalMaxDelayInSeconds: iptr(-1),
+		EventsOutOfOrderMaxDelayInSeconds: iptr(0),
+	}
+	if _, _, err := m.CreateOrUpdateJob(ctx, "sub", "rg", "job1", "eastus", good); err != nil {
+		t.Errorf("valid settings: %v", err)
+	}
+}
