@@ -211,6 +211,10 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		return nil, invalidTemplate(rt, err)
 	}
 
+	if apiErr := h.checkDeploymentName(rt); apiErr != nil {
+		return nil, apiErr
+	}
+
 	return &prepared{req: req, template: tpl, session: sess, plan: plan, location: location}, nil
 }
 
@@ -530,4 +534,43 @@ func failedState(body []byte) (code, msg string) {
 	}
 
 	return code, msg
+}
+
+// checkDeploymentName refuses a deployment name Azure refuses: 1 to 64
+// alphanumerics, underscores, parentheses, hyphens and periods.
+func (h *Handler) checkDeploymentName(rt *route) *apiError {
+	if len(rt.name) < 1 || len(rt.name) > 64 {
+		return newAPIError(http.StatusBadRequest, codeInvalidContent,
+			"The deployment name '"+rt.name+"' is not valid: 1 to 64 characters.")
+	}
+
+	for _, c := range rt.name {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			c == '_' || c == '(' || c == ')' || c == '-' || c == '.'
+		if !ok {
+			return newAPIError(http.StatusBadRequest, codeInvalidContent,
+				"The deployment name '"+rt.name+"' is not valid: alphanumerics, underscores, parentheses, hyphens and periods only.")
+		}
+	}
+
+	return nil
+}
+
+// checkKnownTypes refuses, at validate time, a template resource type whose
+// provider namespace the catalog does not know. A real deployment of an
+// unknown type still fails as a deployment, as before.
+func (h *Handler) checkKnownTypes(plan []*template.Resource) *apiError {
+	if h.catalog == nil {
+		return nil
+	}
+
+	for _, res := range plan {
+		ns, _, _ := strings.Cut(res.Type, "/")
+		if _, ok := h.catalog.GetProvider(ns); !ok {
+			return newAPIError(http.StatusBadRequest, codeInvalidContent,
+				"The resource type '"+res.Type+"' could not be found in the namespace '"+ns+"'.")
+		}
+	}
+
+	return nil
 }
