@@ -588,10 +588,20 @@ func TestRedisConfigurationDefaults(t *testing.T) {
 	}
 	assert.Equal(t, want, got.RedisConfiguration)
 
-	// The client limit follows the size of the cache.
-	scaled, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "c1", SKUName: "Premium", SKUFamily: "P", SKUCapacity: 2})
+	// The other defaults follow the SKU. The family can be lower case, as az
+	// sends it for --vm-size p2.
+	scaled, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "c1", SKUName: "Premium", SKUFamily: "p", SKUCapacity: 2})
 	require.NoError(t, err)
 
 	want["maxclients"], want["maxmemory-reserved"], want["maxfragmentationmemory-reserved"] = "15000", "200", "200"
+	assert.Equal(t, want, scaled.RedisConfiguration)
+
+	// maxclients is read-only, so sending back what was read does not fix it.
+	scaled, err = m.UpdateCache(ctx, driver.CacheConfig{
+		Name: "c1", SKUName: "Premium", SKUFamily: "P", SKUCapacity: 3, RedisConfiguration: scaled.RedisConfiguration,
+	})
+	require.NoError(t, err)
+
+	want["maxclients"] = "30000"
 	assert.Equal(t, want, scaled.RedisConfiguration)
 }
