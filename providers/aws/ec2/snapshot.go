@@ -35,6 +35,7 @@ type ec2Snapshot struct {
 	ASGs              map[string]*asgSnapshot      `json:"asgs,omitempty"`
 	ManagedVisibility string                       `json:"managedVisibility,omitempty"`
 	ClientTokens      map[string][]string          `json:"clientTokens,omitempty"`
+	ClientTokenParams map[string]string            `json:"clientTokenParams,omitempty"`
 	SubnetIPCounters  map[string]int               `json:"subnetIpCounters,omitempty"`
 	Counters          countersSnapshot             `json:"counters"`
 	ReservedInstances riSnapshot                   `json:"reservedInstances,omitzero"`
@@ -96,6 +97,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 	m.mu.RLock()
 	snap.ManagedVisibility = m.managedResourceVisibility
 	snap.ClientTokens, _ = memstore.CloneTree(m.clientTokens).(map[string][]string)
+	snap.ClientTokenParams = maps.Clone(m.clientTokenParams)
 	snap.SubnetIPCounters = maps.Clone(m.subnetIPCounters)
 	m.mu.RUnlock()
 
@@ -204,6 +206,10 @@ func (m *Mock) restoreScalarState(snap *ec2Snapshot) {
 
 	if snap.ClientTokens != nil {
 		m.clientTokens = snap.ClientTokens
+	}
+
+	if snap.ClientTokenParams != nil {
+		m.clientTokenParams = snap.ClientTokenParams
 	}
 
 	if snap.SubnetIPCounters != nil {

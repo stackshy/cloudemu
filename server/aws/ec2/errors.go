@@ -48,7 +48,7 @@ func requestReasons() map[string]awsquery.Entry {
 
 	return awsquery.Reasons(map[int][]string{
 		http.StatusBadRequest: {
-			codeInvalidInstanceID, "TagLimitExceeded", "Client.CannotDelete", "InvalidAMIName.Duplicate",
+			codeInvalidInstanceID, "TagLimitExceeded", "Client.CannotDelete", "IdempotentParameterMismatch", "InvalidAMIName.Duplicate",
 			codeAllocationNotFound, "InvalidAttachment.NotFound", "InvalidGroup.Duplicate", "InvalidInstanceType",
 			codeInternetGatewayNotFound, "InvalidKeyPair.Duplicate", "InvalidLaunchTemplateName.AlreadyExistsException",
 			"InvalidLaunchTemplateId.NotFound", "InvalidLaunchTemplateName.NotFoundException", "InvalidPermission.NotFound",
