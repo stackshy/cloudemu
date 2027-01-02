@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -536,7 +537,7 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 		return nil, errors.New(errors.InvalidArgument, "change set exceeds 100 operations")
 	}
 
-	if err := checkBatchEntities(ops); err != nil {
+	if err := checkBatchEntities(table, ops); err != nil {
 		return nil, err
 	}
 
@@ -575,12 +576,17 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 }
 
 // checkBatchEntities enforces the rules of an entity group transaction: every op
-// targets the same partition, and an entity appears at most once.
+// targets the same table and partition, and an entity appears at most once.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/performing-entity-group-transactions
-func checkBatchEntities(ops []driver.BatchOp) error {
+func checkBatchEntities(table string, ops []driver.BatchOp) error {
 	seen := make(map[string]struct{}, len(ops))
 
 	for i := range ops {
+		// Table names are case-insensitive.
+		if ops[i].Table != "" && !strings.EqualFold(ops[i].Table, table) {
+			return errors.New(errors.InvalidArgument, "all commands in a batch transaction must operate on the same table")
+		}
+
 		if ops[i].PartitionKey != ops[0].PartitionKey {
 			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchPartitions,
 				"all commands in a batch transaction must operate on the same partition key")

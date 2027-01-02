@@ -92,13 +92,16 @@ const (
 )
 
 // BatchOp is one sub-operation of an entity group transaction. All ops in a
-// transaction share a PartitionKey.
+// transaction share a table and a PartitionKey.
 type BatchOp struct {
 	Type         BatchOpType
 	PartitionKey string
 	RowKey       string
 	Entity       Entity
 	IfMatch      string
+	// Table is the table the op names, in the form ApplyBatch takes it. Empty
+	// means the table of the ApplyBatch call.
+	Table string
 }
 
 // BatchResult is the per-op outcome of a successful ApplyBatch, carrying the
