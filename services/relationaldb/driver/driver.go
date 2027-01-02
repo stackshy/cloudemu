@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -180,6 +181,8 @@ type InstanceConfig struct {
 	// Scope records where the resource lives (Azure subscription/resource
 	// group). Zero for AWS/GCP and unscoped portable callers.
 	Scope scope.Scope
+	// Identity is the Azure managed identity assigned to the server.
+	Identity *azureidentity.Identity
 }
 
 // AzureFlexOptions are the Azure Database for MySQL Flexible Server
@@ -293,6 +296,8 @@ type Instance struct {
 	// AWS/GCP and unscoped portable callers: Scope.Matches treats a zero
 	// Scope as visible under any filter.
 	Scope scope.Scope
+	// Identity is the Azure managed identity assigned to the server.
+	Identity *azureidentity.Identity
 }
 
 // ModifyInstanceInput holds modifiable instance (and cluster) attributes.
@@ -440,6 +445,8 @@ type ModifyInstanceInput struct {
 	// permits an EngineVersion change to a different major version. Without it
 	// a major upgrade is rejected with ErrInvalidParameterCombination.
 	AllowMajorVersionUpgrade bool
+	// Identity is the Azure managed identity assigned to the server.
+	Identity *azureidentity.Identity
 }
 
 // ErrInvalidParameterCombination marks a request whose parameters are valid

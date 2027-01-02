@@ -2,6 +2,7 @@ package postgresflex
 
 import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -20,13 +21,14 @@ const (
 // armServer is the JSON shape Azure ARM expects for
 // Microsoft.DBforPostgreSQL/flexibleServers.
 type armServer struct {
-	ID         string            `json:"id,omitempty"`
-	Name       string            `json:"name,omitempty"`
-	Type       string            `json:"type,omitempty"`
-	Location   string            `json:"location,omitempty"`
-	Tags       map[string]string `json:"tags,omitempty"`
-	SKU        *armSKU           `json:"sku,omitempty"`
-	Properties *armServerProps   `json:"properties,omitempty"`
+	ID         string                  `json:"id,omitempty"`
+	Name       string                  `json:"name,omitempty"`
+	Type       string                  `json:"type,omitempty"`
+	Location   string                  `json:"location,omitempty"`
+	Tags       map[string]string       `json:"tags,omitempty"`
+	Identity   *azureidentity.Identity `json:"identity,omitempty"`
+	SKU        *armSKU                 `json:"sku,omitempty"`
+	Properties *armServerProps         `json:"properties,omitempty"`
 }
 
 type armSKU struct {
@@ -101,6 +103,7 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 		Type:     providerName + "/" + resourceFlexibleServers,
 		Location: inst.Location,
 		Tags:     inst.Tags,
+		Identity: inst.Identity.Clone(),
 		SKU: &armSKU{
 			Name: inst.InstanceClass,
 			Tier: inst.SKUTier,

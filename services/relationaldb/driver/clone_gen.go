@@ -46,6 +46,9 @@ func (x Instance) Clone() Instance {
 		}
 		x.PendingModifiedValues = &p1
 	}
+	if x.Identity != nil {
+		x.Identity = x.Identity.Clone()
+	}
 
 	return x
 }
