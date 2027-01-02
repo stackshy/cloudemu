@@ -12,17 +12,19 @@ import (
 func unreadableAnnotations(sets ...map[string]string) []driver.UnreadableValue {
 	var out []driver.UnreadableValue
 
+	const integer = "an integer"
+
 	number := func(v string) bool { _, err := strconv.Atoi(v); return err == nil }
 	checks := []struct {
 		key, want string
 		ok        func(string) bool
 	}{
-		{annServiceMin, "an integer", number},
-		{annServiceMax, "an integer", number},
-		{annManualCount, "an integer", number},
-		{annMinScale, "an integer", number},
-		{annMaxScale, "an integer", number},
-		{annShutdownHours, "an integer", number},
+		{annServiceMin, integer, number},
+		{annServiceMax, integer, number},
+		{annManualCount, integer, number},
+		{annMinScale, integer, number},
+		{annMaxScale, integer, number},
+		{annShutdownHours, integer, number},
 		{annGPURedundancy, "true or false", func(v string) bool { _, err := strconv.ParseBool(v); return err == nil }},
 		{annAudiences, "a JSON list of strings", isJSON[[]string]},
 		{annInterfaces, "a JSON list of network interfaces", isJSON[[]networkInterface]},
