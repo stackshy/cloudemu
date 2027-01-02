@@ -490,7 +490,7 @@ func (*Mock) CheckStorageAccountLocation(location string) error {
 
 func knownAccessTier(accessTier string) bool {
 	switch accessTier {
-	case "", accessTierHot, accessTierCool, accessTierCold, "Premium":
+	case "", accessTierHot, accessTierCool, accessTierCold, "Premium", "Smart":
 		return true
 	default:
 		return false

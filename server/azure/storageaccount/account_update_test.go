@@ -188,4 +188,15 @@ func TestSDKStorageAccountPropertiesValidation(t *testing.T) {
 	assert.Equal(t, armstorage.AccessTierHot, *got.Properties.AccessTier)
 	require.NotNil(t, got.Properties.MinimumTLSVersion)
 	assert.Equal(t, armstorage.MinimumTLSVersionTLS12, *got.Properties.MinimumTLSVersion)
+
+	// Smart is a valid access tier in the 2025-08-01 specification.
+	updated, err := client.Update(ctx, "rg-1", "propstable", armstorage.AccountUpdateParameters{
+		Properties: &armstorage.AccountPropertiesUpdateParameters{
+			AccessTier: to.Ptr(armstorage.AccessTier("Smart")),
+		},
+	}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, updated.Properties)
+	require.NotNil(t, updated.Properties.AccessTier)
+	assert.Equal(t, armstorage.AccessTier("Smart"), *updated.Properties.AccessTier)
 }
