@@ -278,6 +278,24 @@ func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolC
 		location = m.opts.Region
 	}
 
+	// A pool created without sizes still reports them: Azure fills
+	// maxSizeBytes and the per-database minimum and maximum for the sku,
+	// and az crashes on a pool that leaves them out.
+	if cfg.MaxSizeBytes == 0 {
+		cfg.MaxSizeBytes = defaultMaxSizeBytes
+	}
+
+	if cfg.MinCapacity == 0 {
+		cfg.MinCapacity = 0.25
+	}
+
+	if cfg.MaxCapacity == 0 {
+		cfg.MaxCapacity = float64(cfg.SKUCapacity)
+		if cfg.MaxCapacity == 0 {
+			cfg.MaxCapacity = 1
+		}
+	}
+
 	pool := rdsdriver.ElasticPool{
 		Server:       cfg.Server,
 		Name:         cfg.Name,
