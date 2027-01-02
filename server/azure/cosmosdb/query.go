@@ -62,7 +62,6 @@ func (h *Handler) queryPageByDocument(
 ) (page []any, next string, err error) {
 	size := maxItemCount(r)
 	in := dbdriver.ScanInput{Table: coll, Limit: size, PageToken: r.Header.Get("X-Ms-Continuation")}
-	page = []any{} // a page without rows is [] in the response, never null
 
 	for {
 		result, err := h.db.Scan(r.Context(), in)
@@ -169,10 +168,10 @@ func continuationOffset(tok string) int {
 }
 
 // pageDocs returns the page starting at start and the next continuation offset
-// (0 when the page is the last). A page without rows is empty, not nil.
+// (0 when the page is the last).
 func pageDocs(docs []any, start, pageSize int) (page []any, next int) {
 	if start >= len(docs) {
-		return []any{}, 0
+		return nil, 0
 	}
 
 	end := pagination.End(start, pageSize, len(docs))

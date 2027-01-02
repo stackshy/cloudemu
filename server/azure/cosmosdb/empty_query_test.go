@@ -31,6 +31,8 @@ func TestQueryWithoutRowsAnswersAnEmptyList(t *testing.T) {
 		{name: "no match with distinct", query: "SELECT DISTINCT c.name FROM c WHERE c.id = 'nope'"},
 		{name: "no match with top", query: "SELECT TOP 1 * FROM c WHERE c.id = 'nope'"},
 		{name: "offset past the last row", query: "SELECT * FROM c OFFSET 5 LIMIT 5"},
+		{name: "no match with group by", query: "SELECT c.pk, COUNT(1) AS n FROM c WHERE c.id = 'nope' GROUP BY c.pk"},
+		{name: "offset past the last group", query: "SELECT c.pk, COUNT(1) AS n FROM c GROUP BY c.pk OFFSET 5 LIMIT 5"},
 		{name: "continuation past the last row", query: "SELECT * FROM c ORDER BY c.n", continuation: "5"},
 		{name: "sum over no documents", query: "SELECT VALUE SUM(c.n) FROM c WHERE c.id = 'nope'"},
 		{name: "sum over no numbers", query: "SELECT VALUE SUM(c.missing) FROM c"},
