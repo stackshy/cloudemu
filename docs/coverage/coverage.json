@@ -30569,6 +30569,10 @@
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey replaces the Primary or the Secondary access key of an existing"
+      },
+      {
         "name": "Restart",
         "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
