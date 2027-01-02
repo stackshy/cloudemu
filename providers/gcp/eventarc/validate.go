@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -389,4 +390,35 @@ func toMap(v *ebdriver.EventarcTriggerSpec) (map[string]any, error) {
 	}
 
 	return out, nil
+}
+
+// triggerServices finds the Cloud Run service a destination names. The wired
+// Cloud Run mock does.
+type triggerServices interface {
+	GetTriggerService(ctx context.Context, project, region, service string) (*crdriver.Service, error)
+}
+
+// checkRunDestination rejects a write whose Cloud Run destination holds no
+// service in the trigger's project and region. A destination the write keeps as
+// it was is not checked again.
+func (m *Mock) checkRunDestination(ctx context.Context, project string, targets, stored []ebdriver.Target) error {
+	dest := decodeDestination(targets)
+	if dest == nil || dest.CloudRun == nil || dest.CloudRun.Service == "" {
+		return nil
+	}
+
+	if old := decodeDestination(stored); old != nil && old.CloudRun != nil && *old.CloudRun == *dest.CloudRun {
+		return nil
+	}
+
+	services, ok := m.cloudRun.(triggerServices)
+	if !ok {
+		return nil
+	}
+
+	if _, err := services.GetTriggerService(ctx, project, dest.CloudRun.Region, dest.CloudRun.Service); err != nil {
+		return cerrors.Newf(cerrors.NotFound, "destination cloud run service %q not found", dest.CloudRun.Service)
+	}
+
+	return nil
 }

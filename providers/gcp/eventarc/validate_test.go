@@ -1,12 +1,16 @@
 package eventarc
 
 import (
+	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
+	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 func storageTrigger(change func(*driver.EventarcTriggerSpec)) *driver.EventarcTriggerSpec {
@@ -77,4 +81,50 @@ func TestPatchEventarcTriggerChecksOnlyTheMask(t *testing.T) {
 
 	_, err = m.PatchEventarcTrigger(ctx, old, change, []string{"destination"})
 	require.ErrorContains(t, err, "destination is required")
+}
+
+func TestTriggerWritesCheckTheRunDestination(t *testing.T) {
+	ctx := context.Background()
+	opts := config.NewOptions(config.WithProjectID("home"))
+	run := cloudrun.New(opts)
+	m := New(opts)
+	m.SetCloudRunInvoker(run)
+
+	_, err := run.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "web", Location: "europe-west1", Containers: []crdriver.Container{{Image: "i"}},
+	})
+	require.NoError(t, err)
+
+	_, err = m.CreateEventBus(ctx, driver.EventBusConfig{Name: "ch"})
+	require.NoError(t, err)
+
+	targets := []driver.Target{{ID: destinationTargetID, Input: `{"cloudRun":{"service":"web","region":"us-central1"}}`}}
+
+	_, err = m.CreateEventarcTrigger(ctx, &driver.EventarcTriggerConfig{
+		Rule: driver.RuleConfig{Name: "t", EventBus: "ch"}, Targets: targets,
+	})
+	assert.True(t, cerrors.IsNotFound(err), "create: %v", err)
+
+	_, err = m.PutEventarcTrigger(ctx, driver.EventarcTriggerWrite{
+		Rule: driver.Rule{Name: "t", EventBus: "ch", Targets: targets},
+	})
+	assert.True(t, cerrors.IsNotFound(err), "put: %v", err)
+}
+
+func TestDeliveryStaysInTheTriggersProject(t *testing.T) {
+	ctx := context.Background()
+	opts := config.NewOptions(config.WithProjectID("home"))
+	run := cloudrun.New(opts)
+	m := New(opts)
+	m.SetCloudRunInvoker(run)
+
+	_, err := run.CreateService(ctx, crdriver.ServiceConfig{Name: "web", Containers: []crdriver.Container{{Image: "i"}}})
+	require.NoError(t, err)
+
+	event := &driver.Event{ID: "e"}
+
+	assert.True(t, m.deliverCloudRun(ctx, "home", &cloudRunDestination{Service: "web"}, event))
+	assert.False(t, m.deliverCloudRun(ctx, "p2", &cloudRunDestination{Service: "web"}, event))
+	assert.False(t, m.deliverCloudRun(ctx, "p2",
+		&cloudRunDestination{Service: "projects/home/locations/us-central1/services/web"}, event))
 }

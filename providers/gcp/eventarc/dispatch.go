@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -260,7 +261,16 @@ func (m *Mock) deliverCloudRun(
 		reqPath = "/"
 	}
 
-	resp, err := m.cloudRun.Invoke(ctx, CloudRunServiceName(project, dest.Region, dest.Service), crdriver.InvokeRequest{
+	name := CloudRunServiceName(project, dest.Region, dest.Service)
+
+	// A trigger reaches only its own project, also by a full or a bare name.
+	if named, ok := strings.CutPrefix(name, "projects/"); ok && !strings.HasPrefix(named, project+"/") {
+		return false
+	} else if !ok {
+		ctx = scope.WithProject(ctx, project)
+	}
+
+	resp, err := m.cloudRun.Invoke(ctx, name, crdriver.InvokeRequest{
 		Method: outbound.MethodPost, Path: reqPath, Headers: header, Body: body,
 	})
 

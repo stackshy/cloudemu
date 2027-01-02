@@ -1,6 +1,7 @@
 package eventarc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 
@@ -87,12 +88,21 @@ func (m *Mock) operation(verb string, ref driver.EventarcRef, result any) (opdri
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: the write is a value like every other driver input.
 func (m *Mock) PutEventarcTrigger(ctx context.Context, w driver.EventarcTriggerWrite) (*driver.Rule, error) {
+	old, err := m.GetRule(ctx, w.Rule.EventBus, w.Rule.Name)
+	exists := err == nil
+
+	var stored []driver.Target
+	if exists {
+		stored = old.Targets
+	}
+
+	if err := m.checkRunDestination(ctx, cmp.Or(w.Ref.Project, m.opts.ProjectID), w.Rule.Targets, stored); err != nil {
+		return nil, err
+	}
+
 	if w.ValidateOnly {
 		return &w.Rule, nil
 	}
-
-	_, err := m.GetRule(ctx, w.Rule.EventBus, w.Rule.Name)
-	exists := err == nil
 
 	if _, err := m.PutRule(ctx, &driver.RuleConfig{
 		Name: w.Rule.Name, EventBus: w.Rule.EventBus, EventPattern: w.Rule.EventPattern,
