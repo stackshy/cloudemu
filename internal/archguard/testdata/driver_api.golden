@@ -491,6 +491,7 @@ services/armdeployments/driver.Deployments.WhatIf(context.Context, *WhatIfInput)
 services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
 services/armdeployments/driver.Rules.DeploymentLocation(string, string, string) (string, error)
 services/armdeployments/driver.Rules.DeploymentMode(string, string) (string, error)
+services/armdeployments/driver.TemplateHasher.CalculateTemplateHash(context.Context, json.RawMessage) (*TemplateHashResult, error)
 services/aro/driver.ARO.CreateOrUpdateCluster(context.Context, ClusterInput) (*OpenShiftCluster, error)
 services/aro/driver.ARO.Credentials(context.Context, string, string, string) (*Credentials, error)
 services/aro/driver.ARO.DeleteCluster(context.Context, string, string, string) error
@@ -4479,6 +4480,7 @@ services/networking/driver.AzureServiceTags.ListServiceTags(context.Context, str
 services/networking/driver.AzureSubnetRules.CheckSubnetRanges(context.Context, string, string, []string) error
 services/networking/driver.AzureSubnetRules.CheckSubnetUnused(context.Context, string) error
 services/networking/driver.AzureSubnetRules.CheckSubnetsInSpace(context.Context, string, []string, []AzureSubnetRange) error
+services/networking/driver.AzureVNetPuts.AzureRangesAfterPut(context.Context, *AzureVNetPut) (*AzureVNetRanges, error)
 services/networking/driver.ClientVPN.AssociateClientVPNTargetNetwork(context.Context, string, string) (*ClientVPNTargetNetwork, error)
 services/networking/driver.ClientVPN.AuthorizeClientVPNIngress(context.Context, string, string, string, bool) (*ClientVPNAuthorizationRule, error)
 services/networking/driver.ClientVPN.CreateClientVPNEndpoint(context.Context, ClientVPNEndpointConfig) (*ClientVPNEndpoint, error)
@@ -5253,6 +5255,7 @@ services/relationaldb/driver.ParameterGroups.ResetDBClusterParameterGroup(contex
 services/relationaldb/driver.ParameterGroups.ResetDBParameterGroup(context.Context, string, []string, bool) (*ParameterGroup, error)
 services/relationaldb/driver.PendingMaintenanceActions.ApplyPendingMaintenanceAction(context.Context, ApplyPendingMaintenanceActionInput) (*ResourcePendingMaintenanceActions, error)
 services/relationaldb/driver.PendingMaintenanceActions.DescribePendingMaintenanceActions(context.Context, DescribePendingMaintenanceActionsInput) ([]ResourcePendingMaintenanceActions, error)
+services/relationaldb/driver.PostgresFlexLocationCapabilities.GetLocationCapabilities(context.Context, string) (*PostgresFlexLocationCapability, error)
 services/relationaldb/driver.ReadReplicas.CreateDBInstanceReadReplica(context.Context, ReadReplicaConfig) (*Instance, error)
 services/relationaldb/driver.ReadReplicas.PromoteReadReplica(context.Context, string) (*Instance, error)
 services/relationaldb/driver.RedshiftCatalog.DescribeClusterVersions(context.Context, string, string) ([]RedshiftClusterVersion, error)
@@ -6067,6 +6070,7 @@ services/signalr/driver.SignalRService.Delete(context.Context, string, string, s
 services/signalr/driver.SignalRService.Get(context.Context, string, string, string) (SignalR, error)
 services/signalr/driver.SignalRService.ListByResourceGroup(context.Context, string, string) ([]SignalR, error)
 services/signalr/driver.SignalRService.ListBySubscription(context.Context, string) ([]SignalR, error)
+services/signalr/driver.SignalRService.RegenerateKey(context.Context, string, string, string, string) (SignalR, error)
 services/signalr/driver.SignalRService.Restart(context.Context, string, string, string) error
 services/spanner/driver.Spanner.ApplyDatabaseDdl(context.Context, string, UpdateDdlConfig) (*Database, *Operation, error)
 services/spanner/driver.Spanner.CopyBackup(context.Context, CopyBackupConfig) (*Backup, *Operation, error)
@@ -6619,6 +6623,7 @@ services/webpubsub/driver.WebPubSubService.Delete(context.Context, string, strin
 services/webpubsub/driver.WebPubSubService.Get(context.Context, string, string, string) (WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.ListByResourceGroup(context.Context, string, string) ([]WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.ListBySubscription(context.Context, string) ([]WebPubSub, error)
+services/webpubsub/driver.WebPubSubService.RegenerateKey(context.Context, string, string, string, string) (WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.Restart(context.Context, string, string, string) error
 services/workflows/driver.Workflows.CreateWorkflow(context.Context, *Config) (*Resource, *Operation, error)
 services/workflows/driver.Workflows.DeleteWorkflow(context.Context, string, string, string) (*Operation, error)

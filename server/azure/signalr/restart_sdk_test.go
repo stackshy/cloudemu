@@ -3,6 +3,7 @@ package signalr_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -17,11 +18,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
-// TestSDKRestart drives the restart action with the real SDK: its poller ends
-// for an existing resource, and a missing one is a ResourceNotFound.
-func TestSDKRestart(t *testing.T) {
-	ctx := context.Background()
-	srv := newServer(t)
+func newSDKClient(t *testing.T, srv *httptest.Server) *armsignalr.Client {
+	t.Helper()
 
 	client, err := armsignalr.NewClient("sub1", sdkconfig.AzureCredential(), &arm.ClientOptions{
 		ClientOptions: policy.ClientOptions{
@@ -35,6 +33,15 @@ func TestSDKRestart(t *testing.T) {
 		DisableRPRegistration: true,
 	})
 	require.NoError(t, err)
+
+	return client
+}
+
+// TestSDKRestart drives the restart action with the real SDK: its poller ends
+// for an existing resource, and a missing one is a ResourceNotFound.
+func TestSDKRestart(t *testing.T) {
+	ctx := context.Background()
+	client := newSDKClient(t, newServer(t))
 
 	restart := func() error {
 		poller, err := client.BeginRestart(ctx, "rg1", "sig1", nil)

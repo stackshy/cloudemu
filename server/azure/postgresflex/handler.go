@@ -15,6 +15,7 @@
 //	POST   .../providers/Microsoft.DBforPostgreSQL/flexibleServers/{name}/start      : Start
 //	POST   .../providers/Microsoft.DBforPostgreSQL/flexibleServers/{name}/stop       : Stop
 //	POST   .../providers/Microsoft.DBforPostgreSQL/flexibleServers/{name}/restart    : Restart
+//	GET    .../subscriptions/{sub}/providers/Microsoft.DBforPostgreSQL/locations/{l}/capabilities : List location capabilities
 //
 // Mutating ops return 202 Accepted with an Azure-AsyncOperation header (see
 // writeAccepted); the status endpoint reports Succeeded on the first poll.
@@ -32,10 +33,12 @@ import (
 const (
 	providerName            = "Microsoft.DBforPostgreSQL"
 	resourceFlexibleServers = "flexibleServers"
+	resourceLocations       = "locations"
 
 	subResourceStart   = "start"
 	subResourceStop    = "stop"
 	subResourceRestart = "restart"
+	subCapabilities    = "capabilities"
 
 	subDatabases      = "databases"
 	subFirewallRules  = "firewallRules"
@@ -56,19 +59,29 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// claims returns true for ARM Microsoft.DBforPostgreSQL/flexibleServers paths.
+// claims returns true for ARM Microsoft.DBforPostgreSQL/flexibleServers and
+// location-capabilities paths.
 func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	return rp.Provider == providerName && rp.ResourceType == resourceFlexibleServers
+	if rp.Provider == providerName && rp.ResourceType == resourceFlexibleServers {
+		return true
+	}
+
+	return isLocationCapabilitiesPath(&rp)
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceFlexibleServers)
+	return server.ARMRoutes(
+		providerName,
+		h.claims,
+		resourceFlexibleServers,
+		resourceLocations+"/"+subCapabilities,
+	)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -76,6 +89,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if isLocationCapabilitiesPath(&rp) {
+		h.serveLocationCapabilities(w, r, &rp)
 		return
 	}
 
