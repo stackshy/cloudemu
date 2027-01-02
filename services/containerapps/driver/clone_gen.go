@@ -23,6 +23,7 @@ func (x ContainerApp) Clone() ContainerApp {
 			p3 := *x.Template.Containers[i2].Resources
 			x.Template.Containers[i2].Resources = &p3
 		}
+		x.Template.Containers[i2].Probes = slices.Clone(x.Template.Containers[i2].Probes)
 	}
 	if x.Template.Scale != nil {
 		p4 := *x.Template.Scale
@@ -34,6 +35,7 @@ func (x ContainerApp) Clone() ContainerApp {
 			p6 := *p4.MaxReplicas
 			p4.MaxReplicas = &p6
 		}
+		p4.Rules = slices.Clone(p4.Rules)
 		x.Template.Scale = &p4
 	}
 	x.Revisions = slices.Clone(x.Revisions)
@@ -45,6 +47,7 @@ func (x ContainerApp) Clone() ContainerApp {
 				p9 := *x.Revisions[i7].Template.Containers[i8].Resources
 				x.Revisions[i7].Template.Containers[i8].Resources = &p9
 			}
+			x.Revisions[i7].Template.Containers[i8].Probes = slices.Clone(x.Revisions[i7].Template.Containers[i8].Probes)
 		}
 		if x.Revisions[i7].Template.Scale != nil {
 			p10 := *x.Revisions[i7].Template.Scale
@@ -56,6 +59,7 @@ func (x ContainerApp) Clone() ContainerApp {
 				p12 := *p10.MaxReplicas
 				p10.MaxReplicas = &p12
 			}
+			p10.Rules = slices.Clone(p10.Rules)
 			x.Revisions[i7].Template.Scale = &p10
 		}
 	}

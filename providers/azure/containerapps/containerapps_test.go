@@ -2,6 +2,7 @@ package containerapps_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -569,6 +570,65 @@ func TestRevisionsSurviveSnapshot(t *testing.T) {
 	revs, err := restored.ListRevisions(ctx, sub, rg, appNm)
 	if err != nil || len(revs) != 2 {
 		t.Fatalf("restored ListRevisions = %v (err %v), want 2", revs, err)
+	}
+}
+
+// TestRevisionKeepsProbesAndScaleRules proves that a revision carries the probes
+// and the scale rules of its template, and that changing one of them makes a new
+// revision.
+func TestRevisionKeepsProbesAndScaleRules(t *testing.T) {
+	m := newMock()
+	env := mustEnv(t, m)
+	ctx := context.Background()
+
+	const (
+		probes = `[{"type":"Liveness","tcpSocket":{"port":80}}]`
+		rules  = `[{"name":"r","http":{"metadata":{"concurrentRequests":"10"}}}]`
+		other  = `[{"name":"r","http":{"metadata":{"concurrentRequests":"20"}}}]`
+	)
+
+	put := func(rules string) driver.ContainerApp {
+		return mustApp(t, m, &driver.AppInput{
+			Location: region, EnvironmentID: env.ARMID(),
+			Template: driver.Template{
+				Containers: []driver.Container{{Name: "main", Image: "nginx", Probes: json.RawMessage(probes)}},
+				Scale:      &driver.Scale{Rules: json.RawMessage(rules)},
+			},
+		})
+	}
+
+	first, same, changed := put(rules), put(rules), put(other)
+	if same.LatestRevisionName != first.LatestRevisionName {
+		t.Errorf("the same template made a new revision %q, was %q", same.LatestRevisionName, first.LatestRevisionName)
+	}
+
+	if changed.LatestRevisionName == first.LatestRevisionName {
+		t.Error("a changed scale rule made no new revision")
+	}
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	restored := newMock()
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	for _, mock := range []*containerapps.Mock{m, restored} {
+		rev, err := mock.GetRevision(ctx, sub, rg, appNm, first.LatestRevisionName)
+		if err != nil {
+			t.Fatalf("GetRevision: %v", err)
+		}
+
+		if got := string(rev.Template.Containers[0].Probes); got != probes {
+			t.Errorf("probes = %s, want %s", got, probes)
+		}
+
+		if got := string(rev.Template.Scale.Rules); got != rules {
+			t.Errorf("scale rules = %s, want %s", got, rules)
+		}
 	}
 }
 

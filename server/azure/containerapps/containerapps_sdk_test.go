@@ -405,6 +405,69 @@ func TestSDKContainerAppRevisions(t *testing.T) {
 	assertRevisionErrors(t, ctx, revClient)
 }
 
+// TestSDKRevisionKeepsProbesAndScaleRules proves that the app and its revision
+// return the same template, with the probes and the scale rules.
+func TestSDKRevisionKeepsProbesAndScaleRules(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+	envID := seedRevisionEnv(t, ctx, ts)
+
+	appClient, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewContainerAppsClient: %v", err)
+	}
+
+	revClient, err := armappcontainers.NewContainerAppsRevisionsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewContainerAppsRevisionsClient: %v", err)
+	}
+
+	poller, err := appClient.BeginCreateOrUpdate(ctx, rgName, appName, armappcontainers.ContainerApp{
+		Location: to.Ptr("eastus"),
+		Properties: &armappcontainers.ContainerAppProperties{
+			EnvironmentID: to.Ptr(envID),
+			Template: &armappcontainers.Template{
+				RevisionSuffix: to.Ptr("v1"),
+				Containers: []*armappcontainers.Container{{
+					Name: to.Ptr("main"), Image: to.Ptr("nginx"),
+					Probes: []*armappcontainers.ContainerAppProbe{{
+						Type:      to.Ptr(armappcontainers.TypeLiveness),
+						TCPSocket: &armappcontainers.ContainerAppProbeTCPSocket{Port: to.Ptr[int32](80)},
+					}},
+				}},
+				Scale: &armappcontainers.Scale{Rules: []*armappcontainers.ScaleRule{{
+					Name: to.Ptr("r"),
+					HTTP: &armappcontainers.HTTPScaleRule{Metadata: map[string]*string{"concurrentRequests": to.Ptr("10")}},
+				}}},
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreateOrUpdate: %v", err)
+	}
+
+	app, err := poller.PollUntilDone(ctx, nil)
+	if err != nil {
+		t.Fatalf("PollUntilDone: %v", err)
+	}
+
+	rev := getRevision(t, ctx, revClient, appName+"--v1")
+
+	for name, tmpl := range map[string]*armappcontainers.Template{
+		"app": app.Properties.Template, "revision": rev.Properties.Template,
+	} {
+		probes := tmpl.Containers[0].Probes
+		if len(probes) != 1 || *probes[0].Type != armappcontainers.TypeLiveness || *probes[0].TCPSocket.Port != 80 {
+			t.Errorf("%s probes = %v, want the liveness probe on port 80", name, probes)
+		}
+
+		rules := tmpl.Scale.Rules
+		if len(rules) != 1 || *rules[0].Name != "r" || *rules[0].HTTP.Metadata["concurrentRequests"] != "10" {
+			t.Errorf("%s scale rules = %v, want the http rule", name, rules)
+		}
+	}
+}
+
 // TestSDKContainerAppDefaults proves a minimal create that omits
 // activeRevisionsMode, ingress.transport and scale.maxReplicas reads back the
 // Azure server-side defaults (Single / auto / 10) rather than empty values, so
