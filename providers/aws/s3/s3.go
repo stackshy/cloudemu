@@ -300,11 +300,25 @@ func (m *Mock) engineRef(bucket, key string) config.StorageRef {
 	return config.StorageRef{Namespace: "aws/s3/" + m.opts.AccountID, Bucket: bucket, Key: key}
 }
 
+// checkKey enforces S3's object key limit in bytes, not characters.
+func checkKey(key string) error {
+	const maxKeyBytes = 1024
+	if len(key) > maxKeyBytes {
+		return cerrors.NewReason(cerrors.InvalidArgument, "KeyTooLongError", "Your key is too long")
+	}
+
+	return nil
+}
+
 // newBody returns the body of an object about to be stored, in the storage
 // engine when one is configured.
 func (m *Mock) newBody(
 	ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string,
 ) (memstore.Body, error) {
+	if err := checkKey(key); err != nil {
+		return memstore.Body{}, err
+	}
+
 	ref := m.engineRef(bucket, key)
 
 	return storageengine.Store(ctx, m.opts.StorageEngine, config.StorageObject{
@@ -1380,6 +1394,10 @@ func (m *Mock) CreateMultipartUpload(ctx context.Context, bucket, key, contentTy
 func (m *Mock) CreateMultipartUploadWithTagging(
 	_ context.Context, bucket, key, contentType string, tags map[string]string,
 ) (*driver.MultipartUpload, error) {
+	if err := checkKey(key); err != nil {
+		return nil, err
+	}
+
 	if err := validateObjectTags(tags); err != nil {
 		return nil, err
 	}
