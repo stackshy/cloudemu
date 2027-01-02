@@ -143,8 +143,8 @@ func normalizeRule(in *driver.AzureRuleSettings) *driver.AzureRuleSettings {
 }
 
 func checkRuleName(name string) error {
-	if name == "" || strings.Contains(name, "/") {
-		return badRequest("invalid rule name: %s", name)
+	if !validRuleName(name) {
+		return badRequest("The rule name '%s' is invalid. %s", name, invalidSubRuleNameMsg)
 	}
 
 	return nil
