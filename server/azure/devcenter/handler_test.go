@@ -224,7 +224,7 @@ func TestWireDeleteIdempotent(t *testing.T) {
 func TestWireList(t *testing.T) {
 	srv := newServer(t)
 
-	for _, n := range []string{"a", "b"} {
+	for _, n := range []string{"dc-a", "dc-b"} {
 		do(t, srv, http.MethodPut, basePath+n+apiVer, createBody)
 	}
 
@@ -242,6 +242,26 @@ func TestWireList(t *testing.T) {
 
 	if len(out.Value) != 2 {
 		t.Errorf("list len = %d, want 2", len(out.Value))
+	}
+}
+
+func TestWireRejectsInvalidNameAndLocation(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "valid-dc" + apiVer
+	if code, body := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", code, body)
+	}
+	for _, tc := range []struct {
+		path, body string
+		want       int
+	}{
+		{basePath + "v" + apiVer, createBody, http.StatusBadRequest},
+		{basePath + "no-location" + apiVer, `{}`, http.StatusBadRequest},
+		{path, `{"location":"eastus"}`, http.StatusConflict},
+	} {
+		if code, body := do(t, srv, http.MethodPut, tc.path, tc.body); code != tc.want {
+			t.Errorf("invalid PUT %s: status = %d, want %d, body = %s", tc.path, code, tc.want, body)
+		}
 	}
 }
 

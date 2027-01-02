@@ -78,6 +78,37 @@ func TestDefaultCatalogSyncDisabled(t *testing.T) {
 	}
 }
 
+func TestCreateOrUpdateValidatesNameAndLocation(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	created := createStd(t, m)
+	for _, tc := range []struct {
+		name     string
+		resource string
+		location string
+	}{
+		{"missing location", "dc2", ""},
+		{"short name", "dc", "eastus"},
+		{"long name", strings.Repeat("a", 27), "eastus"},
+		{"bad start", "-dc2", "eastus"},
+		{"bad character", "dc!", "eastus"},
+		{"location change", created.Name, "eastus"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := m.CreateOrUpdate(ctx, "sub", "rg", tc.resource, tc.location, &driver.Input{})
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("want InvalidArgument, got %v", err)
+			}
+		})
+	}
+	for _, sameLocation := range []string{"", "centralus"} {
+		updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", created.Name, sameLocation, &driver.Input{})
+		if err != nil || updated.Location != created.Location {
+			t.Fatalf("update in same region: location=%q, err=%v", updated.Location, err)
+		}
+	}
+}
+
 func TestGetStableAcrossReadsAndUpdates(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
@@ -219,14 +250,14 @@ func TestListAndPurge(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	for _, n := range []string{"a", "b"} {
+	for _, n := range []string{"dc-a", "dc-b"} {
 		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", n, "eastus", &driver.Input{}); err != nil {
 			t.Fatalf("create %s: %v", n, err)
 		}
 	}
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "c", "eastus", &driver.Input{}); err != nil {
-		t.Fatalf("create c: %v", err)
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg2", "dc-c", "eastus", &driver.Input{}); err != nil {
+		t.Fatalf("create dc-c: %v", err)
 	}
 
 	byRG, _ := m.ListByResourceGroup(ctx, "sub", "rg")
