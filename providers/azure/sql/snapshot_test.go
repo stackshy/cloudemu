@@ -55,3 +55,50 @@ func TestSnapshotRoundTripSQL(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, rdsdriver.TDEStateEnabled, tde.State)
 }
+
+func TestSnapshotRoundTripAzureADAdministrator(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateCluster(ctx, rdsdriver.ClusterConfig{
+		ID:                        "entra-only",
+		Location:                  "eastus",
+		AzureADOnlyAuthentication: true,
+		AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "Group",
+			Login:             "db-admins",
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		},
+	})
+	requireNoError(t, err)
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	clusters, err := dst.DescribeClusters(ctx, []string{"entra-only"})
+	requireNoError(t, err)
+	if len(clusters) != 1 {
+		t.Fatalf("got %d clusters after restore, want 1", len(clusters))
+	}
+
+	got := clusters[0]
+	if got.AzureADAdministrator == nil {
+		t.Fatal("AzureADAdministrator = nil after restore")
+	}
+	assertEqual(t, "Group", got.AzureADAdministrator.PrincipalType)
+	assertEqual(t, "db-admins", got.AzureADAdministrator.Login)
+	assertEqual(t, "00000000-0000-0000-0000-000000000001", got.AzureADAdministrator.SID)
+	assertEqual(t, "00000000-0000-0000-0000-0000000000ff", got.AzureADAdministrator.TenantID)
+	if got.MasterUsername == "" {
+		t.Fatal("MasterUsername is empty after restore")
+	}
+
+	admin, err := dst.GetAADAdmin(ctx, "entra-only", "ActiveDirectory")
+	requireNoError(t, err)
+	assertEqual(t, "db-admins", admin.Login)
+}

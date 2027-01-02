@@ -311,6 +311,16 @@ func TestSDKAzureSQLAADAdmin(t *testing.T) {
 		t.Fatalf("login: got %v", got.Properties)
 	}
 
+	server, err := cf.NewServersClient().Get(ctx, "rg-1", "srv1", nil)
+	if err != nil {
+		t.Fatalf("server get: %v", err)
+	}
+	if server.Properties == nil || server.Properties.Administrators == nil ||
+		server.Properties.Administrators.Login == nil ||
+		*server.Properties.Administrators.Login != "dba-group" {
+		t.Fatalf("server administrators: got %v", server.Properties)
+	}
+
 	page, err := aad.NewListByServerPager("rg-1", "srv1", nil).NextPage(ctx)
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -327,6 +337,14 @@ func TestSDKAzureSQLAADAdmin(t *testing.T) {
 
 	if _, err := delPoller.PollUntilDone(ctx, nil); err != nil {
 		t.Fatalf("aad delete PollUntilDone: %v", err)
+	}
+
+	server, err = cf.NewServersClient().Get(ctx, "rg-1", "srv1", nil)
+	if err != nil {
+		t.Fatalf("server get after admin delete: %v", err)
+	}
+	if server.Properties.Administrators != nil {
+		t.Fatalf("server administrators after delete: got %v, want nil", server.Properties.Administrators)
 	}
 }
 

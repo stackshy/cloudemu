@@ -32,7 +32,12 @@ type armServerProps struct {
 }
 
 type armServerExternalAdministrator struct {
-	AzureADOnlyAuthentication *bool `json:"azureADOnlyAuthentication,omitempty"`
+	AdministratorType         string `json:"administratorType,omitempty"`
+	AzureADOnlyAuthentication *bool  `json:"azureADOnlyAuthentication,omitempty"`
+	Login                     string `json:"login,omitempty"`
+	PrincipalType             string `json:"principalType,omitempty"`
+	SID                       string `json:"sid,omitempty"`
+	TenantID                  string `json:"tenantId,omitempty"`
 }
 
 // armDatabase is the JSON shape Azure ARM expects for
@@ -85,9 +90,19 @@ type armList[T any] struct {
 // toARMServer converts a portable Cluster (logical server) to ARM JSON.
 func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string) armServer {
 	var administrators *armServerExternalAdministrator
-	if cluster.AzureADOnlyAuthentication {
+
+	if cluster.AzureADOnlyAuthentication || cluster.AzureADAdministrator != nil {
+		adminOnly := cluster.AzureADOnlyAuthentication
 		administrators = &armServerExternalAdministrator{
-			AzureADOnlyAuthentication: boolPtr(true),
+			AzureADOnlyAuthentication: boolPtr(adminOnly),
+		}
+
+		if cluster.AzureADAdministrator != nil {
+			administrators.AdministratorType = cluster.AzureADAdministrator.AdministratorType
+			administrators.Login = cluster.AzureADAdministrator.Login
+			administrators.PrincipalType = cluster.AzureADAdministrator.PrincipalType
+			administrators.SID = cluster.AzureADAdministrator.SID
+			administrators.TenantID = cluster.AzureADAdministrator.TenantID
 		}
 	}
 

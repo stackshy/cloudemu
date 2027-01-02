@@ -136,6 +136,31 @@ func TestSDKAzureSQLServerValidationErrors(t *testing.T) {
 			"InvalidParameterValue",
 		},
 		{
+			"Entra-only missing administrator",
+			armsql.Server{
+				Location: to.Ptr("eastus"),
+				Properties: &armsql.ServerProperties{
+					Administrators: &armsql.ServerExternalAdministrator{
+						AzureADOnlyAuthentication: to.Ptr(true),
+					},
+				},
+			},
+			"InvalidParameterValue",
+		},
+		{
+			"Entra-only incomplete administrator",
+			armsql.Server{
+				Location: to.Ptr("eastus"),
+				Properties: &armsql.ServerProperties{
+					Administrators: &armsql.ServerExternalAdministrator{
+						AzureADOnlyAuthentication: to.Ptr(true),
+						Login:                     to.Ptr("admin@contoso.com"),
+					},
+				},
+			},
+			"InvalidParameterValue",
+		},
+		{
 			"invalid TLS version",
 			armsql.Server{
 				Location: to.Ptr("eastus"),

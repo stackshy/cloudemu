@@ -29,6 +29,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 			p.Administrators.AzureADOnlyAuthentication != nil &&
 			*p.Administrators.AzureADOnlyAuthentication
 	})
+	reqAzureADAdministrator := azureADAdministratorFrom(body.Properties)
 
 	cfg := rdsdriver.ClusterConfig{
 		ID:             rp.ResourceName,
@@ -47,6 +48,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		Identity:                      body.Identity,
 		PrimaryUserAssignedIdentityID: reqPrimary,
 		AzureADOnlyAuthentication:     reqAzureADOnly,
+		AzureADAdministrator:          reqAzureADAdministrator,
 	}
 
 	// ARM PUT of a new resource returns 201 Created; an in-place update of an
@@ -508,6 +510,26 @@ func serverRestrictOutbound(p *armServerProps) string { return p.RestrictOutboun
 
 // serverPrimaryIdentity extracts primaryUserAssignedIdentityId from server props.
 func serverPrimaryIdentity(p *armServerProps) string { return p.PrimaryUserAssignedIdentityID }
+
+func azureADAdministratorFrom(p *armServerProps) *rdsdriver.AzureADAdministrator {
+	if p == nil || p.Administrators == nil {
+		return nil
+	}
+
+	admin := p.Administrators
+	if admin.AdministratorType == "" && admin.PrincipalType == "" &&
+		admin.Login == "" && admin.SID == "" && admin.TenantID == "" {
+		return nil
+	}
+
+	return &rdsdriver.AzureADAdministrator{
+		AdministratorType: admin.AdministratorType,
+		PrincipalType:     admin.PrincipalType,
+		Login:             admin.Login,
+		SID:               admin.SID,
+		TenantID:          admin.TenantID,
+	}
+}
 
 func boolPtr(value bool) *bool { return &value }
 

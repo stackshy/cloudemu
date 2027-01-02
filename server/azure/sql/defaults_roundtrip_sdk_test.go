@@ -56,7 +56,12 @@ func TestSDKAzureSQLServerEntraOnlyAuthentication(t *testing.T) {
 		Location: to.Ptr("eastus"),
 		Properties: &armsql.ServerProperties{
 			Administrators: &armsql.ServerExternalAdministrator{
+				AdministratorType:         to.Ptr(armsql.AdministratorTypeActiveDirectory),
 				AzureADOnlyAuthentication: to.Ptr(true),
+				Login:                     to.Ptr("entra-admin@contoso.com"),
+				PrincipalType:             to.Ptr(armsql.PrincipalTypeUser),
+				Sid:                       to.Ptr("00000000-0000-0000-0000-000000000001"),
+				TenantID:                  to.Ptr("00000000-0000-0000-0000-0000000000ff"),
 			},
 		},
 	}, nil)
@@ -76,8 +81,32 @@ func TestSDKAzureSQLServerEntraOnlyAuthentication(t *testing.T) {
 		!*got.Properties.Administrators.AzureADOnlyAuthentication {
 		t.Fatalf("administrators.azureADOnlyAuthentication = %v, want true", got.Properties)
 	}
-	if got.Properties.AdministratorLogin != nil {
-		t.Errorf("administratorLogin = %v, want nil", *got.Properties.AdministratorLogin)
+	if got.Properties.AdministratorLogin == nil || *got.Properties.AdministratorLogin == "" {
+		t.Fatalf("administratorLogin = %v, want generated login", ptr(got.Properties.AdministratorLogin))
+	}
+	login := *got.Properties.AdministratorLogin
+	admins := got.Properties.Administrators
+	if admins.Login == nil || *admins.Login != "entra-admin@contoso.com" {
+		t.Errorf("administrators.login = %v", ptr(admins.Login))
+	}
+	if admins.PrincipalType == nil || *admins.PrincipalType != armsql.PrincipalTypeUser {
+		t.Errorf("administrators.principalType = %v, want User", admins.PrincipalType)
+	}
+	if admins.Sid == nil || *admins.Sid != "00000000-0000-0000-0000-000000000001" {
+		t.Errorf("administrators.sid = %v", ptr(admins.Sid))
+	}
+	if admins.TenantID == nil || *admins.TenantID != "00000000-0000-0000-0000-0000000000ff" {
+		t.Errorf("administrators.tenantId = %v", ptr(admins.TenantID))
+	}
+
+	reread, err := sc.Get(ctx, "rg-1", "entra-only", nil)
+	if err != nil {
+		t.Fatalf("server reread: %v", err)
+	}
+	if reread.Properties.AdministratorLogin == nil ||
+		*reread.Properties.AdministratorLogin != login {
+		t.Errorf("administratorLogin changed across reads: first %q, second %v",
+			login, ptr(reread.Properties.AdministratorLogin))
 	}
 }
 

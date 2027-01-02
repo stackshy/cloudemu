@@ -615,6 +615,10 @@ type ClusterConfig struct {
 	// AzureADOnlyAuthentication allows Azure SQL logical-server creation without
 	// SQL administrator credentials. False for AWS/GCP and standard SQL servers.
 	AzureADOnlyAuthentication bool
+	// AzureADAdministrator is the Microsoft Entra administrator supplied on an
+	// Azure SQL logical-server create. Nil for AWS/GCP and servers relying only
+	// on SQL authentication.
+	AzureADAdministrator *AzureADAdministrator
 }
 
 // Cluster describes an Aurora-style database cluster.
@@ -723,6 +727,20 @@ type Cluster struct {
 	// AzureADOnlyAuthentication echoes the Entra-only authentication mode of
 	// an Azure SQL logical server. False for AWS/GCP and standard SQL servers.
 	AzureADOnlyAuthentication bool
+	// AzureADAdministrator echoes the Microsoft Entra administrator configured
+	// on an Azure SQL logical server. Nil for AWS/GCP and standard SQL servers
+	// without an Entra administrator.
+	AzureADAdministrator *AzureADAdministrator `json:",omitempty"`
+}
+
+// AzureADAdministrator is the external Microsoft Entra administrator of an
+// Azure SQL logical server.
+type AzureADAdministrator struct {
+	AdministratorType string
+	PrincipalType     string
+	Login             string
+	SID               string
+	TenantID          string
 }
 
 // DBClusterRole is an IAM role associated with an Aurora DB cluster (AWS RDS

@@ -101,6 +101,13 @@ func TestCreateServerAllowsEntraOnlyWithoutSQLCredentials(t *testing.T) {
 		ID:                        "entra-only",
 		Location:                  "eastus",
 		AzureADOnlyAuthentication: true,
+		AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "Group",
+			Login:             "db-admins",
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		},
 	}
 
 	got, err := m.CreateCluster(context.Background(), cfg)
@@ -109,12 +116,87 @@ func TestCreateServerAllowsEntraOnlyWithoutSQLCredentials(t *testing.T) {
 	if !got.AzureADOnlyAuthentication {
 		t.Fatal("AzureADOnlyAuthentication = false, want true")
 	}
-	assertEqual(t, "", got.MasterUsername)
+	if got.MasterUsername == "" {
+		t.Fatal("MasterUsername is empty")
+	}
+
+	admin, err := m.GetAADAdmin(context.Background(), "entra-only", "ActiveDirectory")
+	requireNoError(t, err)
+	assertEqual(t, cfg.AzureADAdministrator.Login, admin.Login)
+	assertEqual(t, cfg.AzureADAdministrator.SID, admin.SID)
+	assertEqual(t, cfg.AzureADAdministrator.TenantID, admin.TenantID)
+
+	login := got.MasterUsername
+	other, err := newTestMock().CreateCluster(context.Background(), cfg)
+	requireNoError(t, err)
+	assertEqual(t, login, other.MasterUsername)
+
+	got.AzureADAdministrator.Login = "mutated"
+
+	reread, err := m.DescribeClusters(context.Background(), []string{"entra-only"})
+	requireNoError(t, err)
+	assertEqual(t, login, reread[0].MasterUsername)
+	assertEqual(t, cfg.AzureADAdministrator.Login, reread[0].AzureADAdministrator.Login)
+}
+
+func TestCreateServerEntraOnlyRequiresExternalAdministrator(t *testing.T) {
+	validAdmin := func() *rdsdriver.AzureADAdministrator {
+		return &rdsdriver.AzureADAdministrator{
+			AdministratorType: "ActiveDirectory",
+			PrincipalType:     "User",
+			Login:             "admin@contoso.com",
+			SID:               "00000000-0000-0000-0000-000000000001",
+			TenantID:          "00000000-0000-0000-0000-0000000000ff",
+		}
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*rdsdriver.ClusterConfig)
+	}{
+		{"missing administrators", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator = nil }},
+		{"missing login", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.Login = "" }},
+		{"missing sid", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.SID = "" }},
+		{"missing tenant id", func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.TenantID = "" }},
+		{"invalid administrator type", func(cfg *rdsdriver.ClusterConfig) {
+			cfg.AzureADAdministrator.AdministratorType = "Bogus"
+		}},
+		{"invalid principal type", func(cfg *rdsdriver.ClusterConfig) {
+			cfg.AzureADAdministrator.PrincipalType = "Bogus"
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMock()
+			cfg := rdsdriver.ClusterConfig{
+				ID:                        "entra-only",
+				Location:                  "eastus",
+				AzureADOnlyAuthentication: true,
+				AzureADAdministrator:      validAdmin(),
+			}
+			tt.mutate(&cfg)
+
+			if _, err := m.CreateCluster(context.Background(), cfg); err == nil {
+				t.Fatal("CreateCluster: expected an error")
+			} else {
+				requireValidationError(t, err, reasonInvalidParameterValue)
+			}
+		})
+	}
 }
 
 func TestCreateServerEntraOnlyStillRequiresLocation(t *testing.T) {
 	m := newTestMock()
-	cfg := rdsdriver.ClusterConfig{ID: "entra-only", AzureADOnlyAuthentication: true}
+	cfg := rdsdriver.ClusterConfig{
+		ID:                        "entra-only",
+		AzureADOnlyAuthentication: true,
+		AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+			Login:    "admin@contoso.com",
+			SID:      "00000000-0000-0000-0000-000000000001",
+			TenantID: "00000000-0000-0000-0000-0000000000ff",
+		},
+	}
 
 	if _, err := m.CreateCluster(context.Background(), cfg); err == nil {
 		t.Fatal("CreateCluster: expected an error")

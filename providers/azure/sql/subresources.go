@@ -41,6 +41,7 @@ var (
 
 const (
 	aadAdminName  = "ActiveDirectory"
+	aadAdminType  = "ActiveDirectory"
 	rolePrimary   = "Primary"
 	roleSecondary = "Secondary"
 )
@@ -671,6 +672,11 @@ func (m *Mock) SetAADAdmin(ctx context.Context, cfg rdsdriver.AADAdminConfig) (*
 		return nil, err
 	}
 
+	cluster, ok := m.clusters.Get(cfg.Server)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", cfg.Server)
+	}
+
 	admin := rdsdriver.AADAdmin{
 		Server:   cfg.Server,
 		Name:     aadAdminName,
@@ -681,6 +687,17 @@ func (m *Mock) SetAADAdmin(ctx context.Context, cfg rdsdriver.AADAdminConfig) (*
 	}
 
 	m.aadAdmins.Set(cfg.Server, admin)
+
+	external := cloneAzureADAdministrator(cluster.AzureADAdministrator)
+	if external == nil {
+		external = &rdsdriver.AzureADAdministrator{AdministratorType: aadAdminType}
+	}
+
+	external.Login = cfg.Login
+	external.SID = cfg.SID
+	external.TenantID = cfg.TenantID
+	cluster.AzureADAdministrator = external
+	m.clusters.Set(cfg.Server, cluster)
 
 	out := admin
 
@@ -742,6 +759,11 @@ func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error)
 
 	if !m.aadAdmins.Delete(server) {
 		return cerrors.Newf(cerrors.NotFound, "Azure AD administrator not set on server %q", server)
+	}
+
+	if cluster, ok := m.clusters.Get(server); ok {
+		cluster.AzureADAdministrator = nil
+		m.clusters.Set(server, cluster)
 	}
 
 	return nil

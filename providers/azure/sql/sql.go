@@ -229,8 +229,19 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.VPCSecurityGroups = cloneStrings(c.VPCSecurityGroups)
 	c.Members = cloneStrings(c.Members)
 	c.Identity = c.Identity.Clone()
+	c.AzureADAdministrator = cloneAzureADAdministrator(c.AzureADAdministrator)
 
 	return c
+}
+
+func cloneAzureADAdministrator(admin *rdsdriver.AzureADAdministrator) *rdsdriver.AzureADAdministrator {
+	if admin == nil {
+		return nil
+	}
+
+	out := *admin
+
+	return &out
 }
 
 // setServerIdentity applies the managed identity of a request to cluster. A nil
@@ -632,12 +643,17 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		return nil, err
 	}
 
+	masterUsername := cfg.MasterUsername
+	if cfg.AzureADOnlyAuthentication && masterUsername == "" {
+		masterUsername = generatedAzureSQLLogin(cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.ID)
+	}
+
 	cluster := rdsdriver.Cluster{
 		ID:                            cfg.ID,
 		ARN:                           idgen.AzureID(m.opts.Region, m.opts.Region, armProvider, "servers", cfg.ID),
 		Engine:                        "SQLServer",
 		EngineVersion:                 orDefault(cfg.EngineVersion, defaultServerVersion),
-		MasterUsername:                cfg.MasterUsername,
+		MasterUsername:                masterUsername,
 		Endpoint:                      cfg.ID + ".database.windows.net",
 		Port:                          defaultPort,
 		State:                         rdsdriver.StateAvailable,
@@ -649,6 +665,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		PublicNetworkAccess:           orDefault(cfg.PublicNetworkAccess, defaultPublicNetworkAccess),
 		RestrictOutboundNetworkAccess: orDefault(cfg.RestrictOutboundNetworkAccess, defaultRestrictOutboundNetwork),
 		AzureADOnlyAuthentication:     cfg.AzureADOnlyAuthentication,
+		AzureADAdministrator:          cloneAzureADAdministrator(cfg.AzureADAdministrator),
 	}
 
 	if err := setServerIdentity(&cluster, cfg.Identity, cfg.PrimaryUserAssignedIdentityID); err != nil {
@@ -656,6 +673,17 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 	}
 
 	m.clusters.Set(cfg.ID, cluster)
+
+	if cluster.AzureADAdministrator != nil {
+		m.aadAdmins.Set(cfg.ID, rdsdriver.AADAdmin{
+			Server:   cfg.ID,
+			Name:     aadAdminName,
+			Login:    cluster.AzureADAdministrator.Login,
+			SID:      cluster.AzureADAdministrator.SID,
+			TenantID: cluster.AzureADAdministrator.TenantID,
+			ARN:      m.childARN(cfg.ID, "administrators", aadAdminName),
+		})
+	}
 
 	out := cloneCluster(cluster)
 
@@ -1068,13 +1096,26 @@ const (
 // validateServerCreate enforces the fields Azure requires only for a fresh
 // logical-server create. Update requests may omit them.
 func validateServerCreate(cfg *rdsdriver.ClusterConfig) error {
-	switch {
-	case cfg.Location == "":
+	if cfg.Location == "" {
 		return invalidSQLParameter("location is required")
-	case !cfg.AzureADOnlyAuthentication && cfg.MasterUsername == "":
-		return invalidSQLParameter("administratorLogin is required")
-	case !cfg.AzureADOnlyAuthentication && cfg.MasterUserPassword == "":
-		return invalidSQLParameter("administratorLoginPassword is required")
+	}
+
+	if cfg.AzureADOnlyAuthentication {
+		if err := validateAzureADOnlyAdministrator(cfg.AzureADAdministrator); err != nil {
+			return err
+		}
+	} else {
+		if cfg.MasterUsername == "" {
+			return invalidSQLParameter("administratorLogin is required")
+		}
+
+		if cfg.MasterUserPassword == "" {
+			return invalidSQLParameter("administratorLoginPassword is required")
+		}
+	}
+
+	if err := validateAzureADAdministrator(cfg.AzureADAdministrator); err != nil {
+		return err
 	}
 
 	return validateServerEnums(
@@ -1082,6 +1123,50 @@ func validateServerCreate(cfg *rdsdriver.ClusterConfig) error {
 		cfg.PublicNetworkAccess,
 		cfg.RestrictOutboundNetworkAccess,
 	)
+}
+
+func validateAzureADOnlyAdministrator(admin *rdsdriver.AzureADAdministrator) error {
+	if admin == nil {
+		return invalidSQLParameter("administrators is required when azureADOnlyAuthentication is true")
+	}
+
+	switch {
+	case admin.Login == "":
+		return invalidSQLParameter("administrators.login is required when azureADOnlyAuthentication is true")
+	case admin.SID == "":
+		return invalidSQLParameter("administrators.sid is required when azureADOnlyAuthentication is true")
+	case admin.TenantID == "":
+		return invalidSQLParameter("administrators.tenantId is required when azureADOnlyAuthentication is true")
+	default:
+		return nil
+	}
+}
+
+func validateAzureADAdministrator(admin *rdsdriver.AzureADAdministrator) error {
+	if admin == nil {
+		return nil
+	}
+
+	switch admin.AdministratorType {
+	case "", "ActiveDirectory":
+	default:
+		return invalidSQLParameter("invalid administrators.administratorType: " + admin.AdministratorType)
+	}
+
+	switch admin.PrincipalType {
+	case "", "User", "Group", "Application":
+	default:
+		return invalidSQLParameter("invalid administrators.principalType: " + admin.PrincipalType)
+	}
+
+	return nil
+}
+
+func generatedAzureSQLLogin(subscription, resourceGroup, server string) string {
+	seed := strings.Join([]string{subscription, resourceGroup, server}, "/")
+	suffix := strings.ReplaceAll(idgen.SyntheticGUID(seed), "-", "")
+
+	return "CloudSA" + suffix
 }
 
 // validateServerEnums accepts empty values (the request omitted the field) and
