@@ -942,7 +942,9 @@ func handlers(d Drivers) []server.Handler {
 
 	// APS (Amazon Managed Service for Prometheus) uses REST-JSON verb + path
 	// routing at the root (e.g. POST /workspaces, GET /workspaces/{id}, PUT
-	// /workspaces/{id}/rulegroupsnamespaces/{name}).
+	// /workspaces/{id}/rulegroupsnamespaces/{name}). It claims the /workspaces
+	// tree, the /scrapers tree when signed for APS, and the /tags paths that carry
+	// an APS ARN or are signed for APS.
 	if d.APS != nil {
 		hs = append(hs, apssrv.New(d.APS))
 	}

@@ -27,11 +27,13 @@ var outputKeys = map[string]bool{
 }
 
 // operationJSON mirrors google.longrunning.Operation. Mutating LRO ops complete
-// inline, so `done` is always true; `response` carries the resulting resource (an
-// Any for create/patch/verbs, absent for delete).
+// inline, so `done` is always true; `response` carries the resulting resource as
+// an Any (create/patch/verbs and a certificateAuthorities delete), or
+// google.protobuf.Empty for a caPools or certificateTemplates delete.
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 

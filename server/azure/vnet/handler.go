@@ -395,7 +395,7 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	prefixes := vnetPrefixes(&req)
 
-	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
+	if verr := h.checkVNetPut(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
 		req.Properties.Subnets); verr != nil {
 		azurearm.WriteCErr(w, verr)
 		return

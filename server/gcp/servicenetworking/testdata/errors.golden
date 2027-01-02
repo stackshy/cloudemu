@@ -1,5 +1,5 @@
 [pairs]
-## writeError 400 required
+## gcprest.WriteCErr 400 invalid
 status: 400
 Content-Type: application/json
 
@@ -9,10 +9,11 @@ Content-Type: application/json
     "errors": [
       {
         "message": "golden \"msg\" & <tag>",
-        "reason": "required"
+        "reason": "invalid"
       }
     ],
-    "message": "golden \"msg\" & <tag>"
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
   }
 }
 

@@ -546,12 +546,23 @@ func validateSubscribe(cfg *driver.SubscriptionConfig) error {
 			"Invalid parameter: Endpoint Reason: Endpoint must match the specified protocol (%s://)", cfg.Protocol)
 	}
 
+	if raw, ok := cfg.Attributes["FilterPolicy"]; ok {
+		if _, err := validateFilterPolicy(raw); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
 // newSubscription builds a new subscription for cfg, pending with a confirmation
 // token when the protocol requires confirmation.
 func (m *Mock) newSubscription(td *topicData, cfg *driver.SubscriptionConfig) (driver.SubscriptionInfo, error) {
+	attrs, err := subscriptionAttributes(cfg.Attributes)
+	if err != nil {
+		return driver.SubscriptionInfo{}, err
+	}
+
 	subID := idgen.GenerateID("sub-")
 	arn := idgen.AWSARN("sns", arnRegion(td.info.ResourceID, m.opts.Region), m.opts.AccountID, cfg.TopicID+":"+subID)
 
@@ -561,11 +572,7 @@ func (m *Mock) newSubscription(td *topicData, cfg *driver.SubscriptionConfig) (d
 		Protocol:   cfg.Protocol,
 		Endpoint:   cfg.Endpoint,
 		Status:     statusConfirmed,
-		Attributes: maps.Clone(cfg.Attributes),
-	}
-
-	if sub.Attributes == nil {
-		sub.Attributes = map[string]string{}
+		Attributes: attrs,
 	}
 
 	if requiresConfirmation(cfg.Protocol) {

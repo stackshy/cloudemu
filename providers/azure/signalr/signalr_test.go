@@ -2,6 +2,7 @@ package signalr_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -263,5 +264,109 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	if got.HostName != created.HostName || got.PrimaryKey != created.PrimaryKey ||
 		got.ExternalIP != created.ExternalIP {
 		t.Errorf("computed fields not preserved across snapshot/restore")
+	}
+}
+
+func TestRestart(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if err := m.Restart(ctx, "sub", "rg", "sig1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart missing: err = %v, want NotFound", err)
+	}
+
+	before, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Restart(ctx, "sub", "rg", "sig1"); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+
+	after, err := m.Get(ctx, "sub", "rg", "sig1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("restart changed the resource:\n before: %+v\n after:  %+v", before, after)
+	}
+
+	if err := m.Restart(ctx, "sub", "other", "sig1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart in another resource group: err = %v, want NotFound", err)
+	}
+}
+
+func TestRegenerateKey(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if _, err := m.RegenerateKey(ctx, "sub", "rg", "sig1", driver.KeyTypePrimary); !cerrors.IsNotFound(err) {
+		t.Errorf("regenerate missing: err = %v, want NotFound", err)
+	}
+
+	last, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		keyType            string
+		primary, secondary bool // whether the key changes
+	}{
+		{driver.KeyTypePrimary, true, false},
+		{"primary", true, false},
+		{driver.KeyTypeSecondary, false, true},
+		{driver.KeyTypeSalt, true, true},
+	} {
+		got, err := m.RegenerateKey(ctx, "sub", "rg", "sig1", tc.keyType)
+		if err != nil {
+			t.Fatalf("regenerate %s: %v", tc.keyType, err)
+		}
+
+		if (got.PrimaryKey != last.PrimaryKey) != tc.primary || (got.SecondaryKey != last.SecondaryKey) != tc.secondary {
+			t.Errorf("regenerate %s: keys %q/%q -> %q/%q", tc.keyType,
+				last.PrimaryKey, last.SecondaryKey, got.PrimaryKey, got.SecondaryKey)
+		}
+
+		if len(got.PrimaryKey) != len(last.PrimaryKey) || got.PrimaryKey == got.SecondaryKey {
+			t.Errorf("regenerate %s: bad keys %q/%q", tc.keyType, got.PrimaryKey, got.SecondaryKey)
+		}
+
+		last = got
+	}
+
+	for _, keyType := range []string{"", "Bogus"} {
+		if _, err := m.RegenerateKey(ctx, "sub", "rg", "sig1", keyType); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("keyType %q: err = %v, want InvalidArgument", keyType, err)
+		}
+	}
+
+	// The new keys stay after an update and after a snapshot and restore.
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "sig1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := newMock()
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := restored.Get(ctx, "sub", "rg", "sig1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for what, s := range map[string]driver.SignalR{"update": updated, "restore": got} {
+		if s.PrimaryKey != last.PrimaryKey || s.SecondaryKey != last.SecondaryKey {
+			t.Errorf("keys changed by %s", what)
+		}
 	}
 }
