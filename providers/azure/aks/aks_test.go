@@ -308,6 +308,11 @@ func TestMaintenanceConfigWeekDayValidation(t *testing.T) {
 		}
 	}
 
+	typed := map[string]any{"timeInWeek": []map[string]any{{"day": "Monday"}}}
+	if _, err := m.CreateOrUpdateMaintenanceConfig(ctx, "rg-1", "k8s-1", "valid-typed", typed); err != nil {
+		t.Fatalf("CreateOrUpdateMaintenanceConfig([]map[string]any): %v", err)
+	}
+
 	invalid := map[string]any{"timeInWeek": []any{map[string]any{"day": "Funday"}}}
 	if _, err := m.CreateOrUpdateMaintenanceConfig(ctx, "rg-1", "k8s-1", "invalid", invalid); cerrors.GetCode(err) != cerrors.InvalidArgument {
 		t.Fatalf("invalid day: err = %v, want InvalidArgument", err)
@@ -315,6 +320,28 @@ func TestMaintenanceConfigWeekDayValidation(t *testing.T) {
 
 	if _, err := m.GetMaintenanceConfig(ctx, "rg-1", "k8s-1", "invalid"); cerrors.GetCode(err) != cerrors.NotFound {
 		t.Fatalf("invalid config should not be stored: err = %v, want NotFound", err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		kind string
+	}{
+		{name: "invalid-weekly", kind: "weekly"},
+		{name: "invalid-relative-monthly", kind: "relativeMonthly"},
+	} {
+		props := map[string]any{
+			"maintenanceWindow": map[string]any{
+				"schedule": map[string]any{
+					tc.kind: map[string]any{"dayOfWeek": "Funday"},
+				},
+			},
+		}
+		if _, err := m.CreateOrUpdateMaintenanceConfig(ctx, "rg-1", "k8s-1", tc.name, props); cerrors.GetCode(err) != cerrors.InvalidArgument {
+			t.Fatalf("%s invalid dayOfWeek: err = %v, want InvalidArgument", tc.kind, err)
+		}
+		if _, err := m.GetMaintenanceConfig(ctx, "rg-1", "k8s-1", tc.name); cerrors.GetCode(err) != cerrors.NotFound {
+			t.Fatalf("%s invalid config should not be stored: err = %v, want NotFound", tc.kind, err)
+		}
 	}
 }
 

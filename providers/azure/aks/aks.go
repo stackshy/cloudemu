@@ -1027,32 +1027,96 @@ func (m *Mock) CreateOrUpdateMaintenanceConfig(
 }
 
 func validateMaintenanceConfig(props map[string]any) error {
-	raw, ok := props["timeInWeek"]
-	if !ok || raw == nil {
+	if err := validateMaintenanceTimeInWeek(props["timeInWeek"]); err != nil {
+		return err
+	}
+
+	return validateMaintenanceWindow(props["maintenanceWindow"])
+}
+
+func validateMaintenanceTimeInWeek(raw any) error {
+	if raw == nil {
 		return nil
 	}
 
-	entries, ok := raw.([]any)
-	if !ok {
+	switch entries := raw.(type) {
+	case []any:
+		for _, rawEntry := range entries {
+			entry, isObject := rawEntry.(map[string]any)
+			if !isObject {
+				return cerrors.New(cerrors.InvalidArgument, "timeInWeek entries must be objects")
+			}
+
+			if err := validateMaintenanceTimeEntry(entry); err != nil {
+				return err
+			}
+		}
+	case []map[string]any:
+		for _, entry := range entries {
+			if err := validateMaintenanceTimeEntry(entry); err != nil {
+				return err
+			}
+		}
+	default:
 		return cerrors.New(cerrors.InvalidArgument, "timeInWeek must be an array")
 	}
 
-	for _, rawEntry := range entries {
-		entry, ok := rawEntry.(map[string]any)
-		if !ok {
-			return cerrors.New(cerrors.InvalidArgument, "timeInWeek entries must be objects")
-		}
+	return nil
+}
 
-		rawDay, ok := entry["day"]
-		if !ok || rawDay == nil {
+func validateMaintenanceTimeEntry(entry map[string]any) error {
+	return validateMaintenanceDay(entry["day"], "day")
+}
+
+func validateMaintenanceWindow(raw any) error {
+	if raw == nil {
+		return nil
+	}
+
+	window, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	schedule, ok := maintenanceObject(window, "schedule")
+	if !ok {
+		return nil
+	}
+
+	for _, kind := range []string{"weekly", "relativeMonthly"} {
+		subSchedule, ok := maintenanceObject(schedule, kind)
+		if !ok {
 			continue
 		}
 
-		day, ok := rawDay.(string)
-		if !ok || !validMaintenanceDay(day) {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"maintenance configuration day %v must be Sunday through Saturday", rawDay)
+		if err := validateMaintenanceDay(subSchedule["dayOfWeek"], kind+".dayOfWeek"); err != nil {
+			return err
 		}
+	}
+
+	return nil
+}
+
+func maintenanceObject(parent map[string]any, key string) (map[string]any, bool) {
+	raw, ok := parent[key]
+	if !ok || raw == nil {
+		return nil, false
+	}
+
+	object, ok := raw.(map[string]any)
+
+	return object, ok
+}
+
+func validateMaintenanceDay(rawDay any, field string) error {
+	if rawDay == nil {
+		return nil
+	}
+
+	day, ok := rawDay.(string)
+	if !ok || !validMaintenanceDay(day) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"maintenance configuration %s %v must be Sunday through Saturday", field, rawDay)
 	}
 
 	return nil
