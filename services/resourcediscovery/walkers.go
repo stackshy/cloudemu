@@ -8,6 +8,8 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -1453,24 +1455,96 @@ func shortName(id string) string {
 func (e *Engine) emitSimple(
 	service, typ string, n int, at func(i int) (id, arn string, tags map[string]string),
 ) []Resource {
+	return e.emitSimpleRegion(service, typ, n,
+		func(i int) (string, string, string, map[string]string) {
+			id, arn, tags := at(i)
+			return id, arn, "", tags
+		})
+}
+
+// emitSimpleRegion is emitSimple for walkers whose item carries its own
+// location. An empty region falls back to the engine's region.
+func (e *Engine) emitSimpleRegion(
+	service, typ string, n int, at func(i int) (id, arn, region string, tags map[string]string),
+) []Resource {
 	out := make([]Resource, 0, n)
 
 	for i := range n {
-		id, arn, tags := at(i)
+		id, arn, region, tags := at(i)
 		if arn == "" {
 			arn = id
+		}
+
+		if region == "" {
+			region = e.region
 		}
 
 		out = append(out, Resource{
 			Provider: e.provider, Service: service, Type: typ,
 			ID:     id,
 			ARN:    arn,
-			Region: e.region,
+			Region: region,
 			Tags:   tags,
 		})
 	}
 
 	return out
+}
+
+// azureDNSZoneRegion is the location Azure DNS zones always report: the ARM
+// Microsoft.Network/dnsZones resource is global, whatever location it is PUT with.
+const azureDNSZoneRegion = "global"
+
+// azureLBLocations maps each Azure load balancer name to its ARM location.
+// Empty off Azure or when the driver does not model ARM load balancers.
+func (e *Engine) azureLBLocations(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+
+	if e.provider != ProviderAzure {
+		return out, nil
+	}
+
+	lbs, ok := e.drivers.LoadBalancer.(lbdriver.AzureLoadBalancers)
+	if !ok {
+		return out, nil
+	}
+
+	list, err := lbs.ListAzureLoadBalancers(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("walkLoadBalancer locations: %w", err)
+	}
+
+	for i := range list {
+		out[list[i].Name] = list[i].Location
+	}
+
+	return out, nil
+}
+
+// azureWorkspaceLocations maps each Log Analytics workspace name to its ARM
+// location. Empty off Azure or when the driver does not model workspaces.
+func (e *Engine) azureWorkspaceLocations(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+
+	if e.provider != ProviderAzure {
+		return out, nil
+	}
+
+	ws, ok := e.drivers.Logging.(loggingdriver.AzureLogging)
+	if !ok {
+		return out, nil
+	}
+
+	list, err := ws.ListWorkspaces(ctx, scope.Scope{})
+	if err != nil {
+		return nil, fmt.Errorf("walkLogging workspaces: %w", err)
+	}
+
+	for i := range list {
+		out[list[i].Name] = list[i].Meta.Location
+	}
+
+	return out, nil
 }
 
 // walkSecrets surfaces managed secrets (Secrets Manager / Secret Manager / Key
@@ -1496,9 +1570,9 @@ func (e *Engine) walkKeyVaults(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkKeyVaults: %w", err)
 	}
 
-	return e.emitSimple(ServiceSecrets, TypeVault, len(vaults),
-		func(i int) (string, string, map[string]string) {
-			return vaults[i].Name, keyVaultARMID(&vaults[i]), vaults[i].Tags
+	return e.emitSimpleRegion(ServiceSecrets, TypeVault, len(vaults),
+		func(i int) (string, string, string, map[string]string) {
+			return vaults[i].Name, keyVaultARMID(&vaults[i]), vaults[i].Location, vaults[i].Tags
 		}), nil
 }
 
@@ -1588,9 +1662,14 @@ func (e *Engine) walkDNS(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkDNS: %w", err)
 	}
 
-	return e.emitSimple(ServiceDNS, TypeZone, len(zones),
-		func(i int) (string, string, map[string]string) {
-			return zones[i].Name, zones[i].ID, zones[i].Tags
+	region := ""
+	if e.provider == ProviderAzure {
+		region = azureDNSZoneRegion
+	}
+
+	return e.emitSimpleRegion(ServiceDNS, TypeZone, len(zones),
+		func(i int) (string, string, string, map[string]string) {
+			return zones[i].Name, zones[i].ID, region, zones[i].Tags
 		}), nil
 }
 
@@ -1602,9 +1681,14 @@ func (e *Engine) walkLogging(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkLogging: %w", err)
 	}
 
-	return e.emitSimple(ServiceLogging, TypeLogGroup, len(groups),
-		func(i int) (string, string, map[string]string) {
-			return groups[i].Name, groups[i].ResourceID, groups[i].Tags
+	locs, err := e.azureWorkspaceLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return e.emitSimpleRegion(ServiceLogging, TypeLogGroup, len(groups),
+		func(i int) (string, string, string, map[string]string) {
+			return groups[i].Name, groups[i].ResourceID, locs[groups[i].Name], groups[i].Tags
 		}), nil
 }
 
@@ -1616,11 +1700,13 @@ func (e *Engine) walkCache(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkCache: %w", err)
 	}
 
-	return e.emitSimple(ServiceCache, TypeCacheCluster, len(caches),
-		func(i int) (string, string, map[string]string) {
+	return e.emitSimpleRegion(ServiceCache, TypeCacheCluster, len(caches),
+		func(i int) (string, string, string, map[string]string) {
 			// The ARN is the tag-operation handle (AWS ElastiCache). Fall back to
-			// the endpoint for providers that model no ARN.
-			return caches[i].Name, firstNonEmpty(caches[i].ARN, caches[i].Endpoint), caches[i].Tags
+			// the endpoint for providers that model no ARN. Location is empty
+			// off Azure, so the engine region applies there.
+			return caches[i].Name, firstNonEmpty(caches[i].ARN, caches[i].Endpoint),
+				caches[i].Location, caches[i].Tags
 		}), nil
 }
 
@@ -1632,9 +1718,14 @@ func (e *Engine) walkLoadBalancer(ctx context.Context) ([]Resource, error) {
 		return nil, fmt.Errorf("walkLoadBalancer: %w", err)
 	}
 
-	return e.emitSimple(ServiceLB, TypeLoadBalancer, len(lbs),
-		func(i int) (string, string, map[string]string) {
-			return lbs[i].Name, lbs[i].ARN, lbs[i].Tags
+	locs, err := e.azureLBLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return e.emitSimpleRegion(ServiceLB, TypeLoadBalancer, len(lbs),
+		func(i int) (string, string, string, map[string]string) {
+			return lbs[i].Name, lbs[i].ARN, locs[lbs[i].Name], lbs[i].Tags
 		}), nil
 }
 
