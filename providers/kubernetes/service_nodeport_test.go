@@ -2,10 +2,14 @@ package kubernetes_test
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestServiceNodePortAllocation(t *testing.T) {
@@ -58,10 +62,20 @@ func TestServiceNodePortClusterScope(t *testing.T) {
 	if created.Spec.Ports[0].TargetPort.StrVal != "http" {
 		t.Fatal("named target was overwritten")
 	}
-	wantStatus(t, do(t, http.MethodPost, path+"kube-system/services", body), http.StatusUnprocessableEntity)
+	conflict := do(t, http.MethodPost, path+"kube-system/services", body)
+	var status metav1.Status
+	mustDecode(t, conflict.Body, &status)
+	require.Equal(t, http.StatusUnprocessableEntity, conflict.StatusCode)
+	require.Equal(t, metav1.StatusReasonInvalid, status.Reason)
+	require.NotNil(t, status.Details)
+	require.Len(t, status.Details.Causes, 1)
+	require.Equal(t, "spec.ports[0].nodePort", status.Details.Causes[0].Field)
 	resp := do(t, http.MethodDelete, path+"default/services/web", nil)
 	resp.Body.Close()
-	wantStatus(t, do(t, http.MethodPost, path+"kube-system/services", body), http.StatusCreated)
+	var reused corev1.Service
+	mustDecode(t, do(t, http.MethodPost, path+"kube-system/services", body).Body, &reused)
+	require.Len(t, reused.Spec.Ports, 1)
+	require.Equal(t, int32(32767), reused.Spec.Ports[0].NodePort)
 }
 
 func TestServiceNodePortTypes(t *testing.T) {
@@ -88,4 +102,86 @@ func TestServiceNodePortTypes(t *testing.T) {
 			t.Fatalf("%s: %+v", tc.name, got.Spec.Ports)
 		}
 	}
+}
+
+func TestNodePortsClientGo(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := t.Context()
+	services := f.cs.CoreV1().Services("default")
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "dns"}, Spec: corev1.ServiceSpec{
+		Type: corev1.ServiceTypeLoadBalancer,
+		Ports: []corev1.ServicePort{
+			{Name: "tcp", Port: 53, Protocol: corev1.ProtocolTCP},
+			{Name: "udp", Port: 53, Protocol: corev1.ProtocolUDP, NodePort: 30053},
+		},
+	}}
+	created, err := services.Create(ctx, svc, metav1.CreateOptions{})
+	require.NoError(t, err)
+	require.Len(t, created.Spec.Ports, 2)
+	for i := range created.Spec.Ports {
+		require.Equal(t, int32(30053), created.Spec.Ports[i].NodePort)
+		created.Spec.Ports[i].NodePort = 0
+	}
+
+	updated, err := services.Update(ctx, created, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Equal(t, int32(30053), updated.Spec.Ports[0].NodePort)
+	require.Equal(t, int32(30053), updated.Spec.Ports[1].NodePort)
+
+	_, err = services.Patch(ctx, "dns", types.MergePatchType, []byte(`{"spec":{"ports":[{"port":80,"nodePort":29999}]}}`), metav1.PatchOptions{})
+	require.True(t, apierrors.IsInvalid(err), "patch: %v", err)
+	cause, ok := apierrors.StatusCause(err, metav1.CauseTypeFieldValueInvalid)
+	require.True(t, ok)
+	require.Equal(t, "spec.ports[0].nodePort", cause.Field)
+
+	optOut := false
+	updated.Spec.AllocateLoadBalancerNodePorts = &optOut
+	updated.Spec.Ports[0].NodePort = 0
+	updated, err = services.Update(ctx, updated, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.Zero(t, updated.Spec.Ports[0].NodePort)
+	require.Equal(t, int32(30053), updated.Spec.Ports[1].NodePort)
+	updated.Spec.Type = corev1.ServiceTypeClusterIP
+	updated.Spec.AllocateLoadBalancerNodePorts = nil
+	updated.Spec.Ports[1].Name = "renamed"
+	updated, err = services.Update(ctx, updated, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	stored, err := services.Get(ctx, "dns", metav1.GetOptions{})
+	require.NoError(t, err)
+	for _, result := range []*corev1.Service{updated, stored} {
+		require.Len(t, result.Spec.Ports, 2)
+		for _, port := range result.Spec.Ports {
+			require.Zero(t, port.NodePort)
+		}
+	}
+}
+
+func TestNodePortsSharedAutomatic(t *testing.T) {
+	f := newDelFixture(t)
+	services := f.cs.CoreV1().Services("default")
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "dns"}, Spec: corev1.ServiceSpec{
+		Type: corev1.ServiceTypeNodePort, Ports: []corev1.ServicePort{{Name: "tcp", Port: 53}, {Name: "udp", Port: 53, Protocol: corev1.ProtocolUDP}},
+	}}
+	got, err := services.Create(t.Context(), svc, metav1.CreateOptions{})
+	require.NoError(t, err)
+	require.NotZero(t, got.Spec.Ports[0].NodePort)
+	require.Equal(t, got.Spec.Ports[0].NodePort, got.Spec.Ports[1].NodePort)
+	got.Spec.Ports[1].Protocol = corev1.ProtocolTCP
+	_, err = services.Update(t.Context(), got, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsInvalid(err), "same protocol: %v", err)
+}
+
+func TestNodePortExhaustion(t *testing.T) {
+	f := newDelFixture(t)
+	services := f.cs.CoreV1().Services("default")
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "full"}, Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeNodePort}}
+	for n := int32(30000); n <= 32767; n++ {
+		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: "port-" + strconv.Itoa(int(n)), Port: n, NodePort: n})
+	}
+	_, err := services.Create(t.Context(), svc, metav1.CreateOptions{})
+	require.NoError(t, err)
+	svc.Name = "overflow"
+	svc.Spec.Ports = []corev1.ServicePort{{Port: 80}}
+	_, err = services.Create(t.Context(), svc, metav1.CreateOptions{})
+	require.True(t, apierrors.IsInternalError(err), "exhaustion: %v", err)
 }

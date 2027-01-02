@@ -7,6 +7,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 const (
@@ -26,7 +28,7 @@ func (s *ClusterState) prepareServicePortsLocked(svc, old *corev1.Service) error
 	defaultServicePorts(svc, old, needsPorts)
 
 	if !needsPorts {
-		return reserveNodePorts(svc, nil, false)
+		return rejectNodePorts(svc)
 	}
 
 	used := s.occupiedNodePorts(old)
@@ -34,23 +36,37 @@ func (s *ClusterState) prepareServicePortsLocked(svc, old *corev1.Service) error
 		used[svc.Spec.HealthCheckNodePort] = true
 	}
 
-	if err := reserveNodePorts(svc, used, true); err != nil {
+	claimed := map[nodePortKey]bool{}
+	if err := reserveNodePorts(svc, used, claimed); err != nil {
 		return err
 	}
 
-	retainNodePorts(svc, old, used)
+	allocate := svc.Spec.AllocateLoadBalancerNodePorts
+	if svc.Spec.Type == corev1.ServiceTypeLoadBalancer && allocate != nil && !*allocate {
+		return nil
+	}
 
-	return assignNodePorts(svc, used)
+	retainNodePorts(svc, old, used, claimed)
+
+	return assignNodePorts(svc, used, claimed)
 }
 
 func defaultServicePorts(svc, old *corev1.Service, needsPorts bool) {
+	inherited := map[int32]bool{}
+
+	if !needsPorts && old != nil {
+		for i := range old.Spec.Ports {
+			inherited[old.Spec.Ports[i].NodePort] = true
+		}
+	}
+
 	for i := range svc.Spec.Ports {
 		port := &svc.Spec.Ports[i]
 		if port.TargetPort == (intstr.IntOrString{}) {
 			port.TargetPort = intstr.FromInt32(port.Port)
 		}
 
-		if !needsPorts && old != nil && port.NodePort == previousNodePort(old, port) {
+		if inherited[port.NodePort] {
 			port.NodePort = 0
 		}
 	}
@@ -91,49 +107,84 @@ func previousNodePort(old *corev1.Service, port *corev1.ServicePort) int32 {
 	return 0
 }
 
-// Reserve explicit ports first so an earlier automatic port cannot take one.
-func reserveNodePorts(svc *corev1.Service, used map[int32]bool, allowed bool) error {
-	path := field.NewPath("spec", "ports")
-
+func rejectNodePorts(svc *corev1.Service) error {
 	for i := range svc.Spec.Ports {
-		n := svc.Spec.Ports[i].NodePort
-		if n == 0 {
-			continue
+		if svc.Spec.Ports[i].NodePort != 0 {
+			path := field.NewPath("spec", "ports").Index(i).Child("nodePort")
+			return nodePortError(svc, field.Forbidden(path, "may not be used when type is '"+string(svc.Spec.Type)+"'"))
 		}
-
-		p := path.Index(i).Child("nodePort")
-
-		switch {
-		case !allowed:
-			return nodePortError(svc, field.Forbidden(p, "may not be used when type is '"+string(svc.Spec.Type)+"'"))
-		case n < firstNodePort || n > lastNodePort:
-			msg := fmt.Sprintf("provided port is not in the valid range. The range of valid ports is %d-%d", firstNodePort, lastNodePort)
-			return nodePortError(svc, field.Invalid(p, n, msg))
-		case used[n]:
-			return nodePortError(svc, field.Invalid(p, n, "provided port is already allocated"))
-		}
-
-		used[n] = true
 	}
 
 	return nil
 }
 
-func retainNodePorts(svc, old *corev1.Service, used map[int32]bool) {
-	// Retain existing allocations before assigning ports to new entries.
+// Cluster reservations are numeric. Within one Service, different protocols
+// may share a number, as in a DNS Service with both TCP and UDP listeners.
+type nodePortKey struct {
+	number   int32
+	protocol corev1.Protocol
+}
+
+func portKey(n int32, p corev1.Protocol) nodePortKey {
+	if p == "" {
+		p = corev1.ProtocolTCP
+	}
+
+	return nodePortKey{n, p}
+}
+
+func reserveNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool) error {
+	path := field.NewPath("spec", "ports")
+
 	for i := range svc.Spec.Ports {
 		port := &svc.Spec.Ports[i]
-		if n := previousNodePort(old, port); port.NodePort == 0 && n != 0 && !used[n] {
+		n := port.NodePort
+
+		if n == 0 {
+			continue
+		}
+
+		p := path.Index(i).Child("nodePort")
+		key := portKey(n, port.Protocol)
+
+		switch {
+		case n < firstNodePort || n > lastNodePort:
+			msg := fmt.Sprintf("provided port is not in the valid range. The range of valid ports is %d-%d", firstNodePort, lastNodePort)
+			return nodePortError(svc, field.Invalid(p, n, msg))
+		case used[n]:
+			return nodePortError(svc, field.Invalid(p, n, "provided port is already allocated"))
+		case claimed[key]:
+			return nodePortError(svc, field.Duplicate(p, n))
+		}
+
+		claimed[key] = true
+	}
+
+	return nil
+}
+
+func retainNodePorts(svc, old *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool) {
+	for i := range svc.Spec.Ports {
+		port := &svc.Spec.Ports[i]
+		n := previousNodePort(old, port)
+		key := portKey(n, port.Protocol)
+
+		if port.NodePort == 0 && n != 0 && !used[n] && !claimed[key] {
 			port.NodePort = n
-			used[n] = true
+			claimed[key] = true
 		}
 	}
 }
 
-func assignNodePorts(svc *corev1.Service, used map[int32]bool) error {
-	allocate := svc.Spec.AllocateLoadBalancerNodePorts
-	if svc.Spec.Type == corev1.ServiceTypeLoadBalancer && allocate != nil && !*allocate {
-		return nil
+func assignNodePorts(svc *corev1.Service, used map[int32]bool, claimed map[nodePortKey]bool) error {
+	shared := map[int32]int32{}
+
+	for i := range svc.Spec.Ports {
+		port := &svc.Spec.Ports[i]
+		if port.NodePort != 0 {
+			used[port.NodePort] = true
+			shared[port.Port] = port.NodePort
+		}
 	}
 
 	next := firstNodePort
@@ -144,20 +195,34 @@ func assignNodePorts(svc *corev1.Service, used map[int32]bool) error {
 			continue
 		}
 
-		for next <= lastNodePort && used[next] {
+		n := shared[port.Port]
+		if n == 0 || claimed[portKey(n, port.Protocol)] {
+			for next <= lastNodePort && used[next] {
+				next++
+			}
+
+			if next > lastNodePort {
+				return nodePortExhausted()
+			}
+
+			n = next
 			next++
+			shared[port.Port] = n
 		}
 
-		if next > lastNodePort {
-			p := field.NewPath("spec", "ports").Index(i).Child("nodePort")
-			return nodePortError(svc, field.Invalid(p, port.NodePort, "the port range is full"))
-		}
-
-		port.NodePort = next
-		next++
+		port.NodePort = n
+		claimed[portKey(n, port.Protocol)] = true
 	}
 
 	return nil
+}
+
+func nodePortExhausted() error {
+	const msg = "failed to allocate a nodePort: the port range is full"
+
+	return cerrors.New(cerrors.Internal, msg).WithDetails(&metav1.Status{
+		Status: metav1.StatusFailure, Reason: metav1.StatusReasonInternalError, Code: statusInternalError, Message: msg,
+	})
 }
 
 func nodePortError(svc *corev1.Service, e *field.Error) error {
