@@ -160,8 +160,8 @@ func TestCacheReplaceResetsOmittedSettings(t *testing.T) {
 		t.Errorf("zones = %v, want none after a PUT without zones", replaced.Zones)
 	}
 
-	if replaced.RedisConfiguration != nil {
-		t.Errorf("redisConfiguration = %v, want none after a PUT without it", replaced.RedisConfiguration)
+	if _, ok := replaced.RedisConfiguration["maxmemory-policy"]; ok {
+		t.Errorf("redisConfiguration = %v, want only the defaults after a PUT without it", replaced.RedisConfiguration)
 	}
 
 	if replaced.EnableNonSSLPort == nil || *replaced.EnableNonSSLPort {

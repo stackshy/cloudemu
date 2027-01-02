@@ -567,3 +567,41 @@ func TestCreateCacheSetsARN(t *testing.T) {
 	assert.Equal(t, wantUnscoped, listed[0].ARN)
 	assert.Equal(t, wantScoped, listed[1].ARN)
 }
+
+// A cache has the Redis settings of its SKU, and what the request sets wins.
+func TestRedisConfigurationDefaults(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{
+		Name: "c1", SKUName: "Standard", SKUFamily: "C", SKUCapacity: 1,
+		RedisConfiguration: map[string]string{"maxmemory-delta": "60", "maxmemory-policy": "noeviction"},
+	})
+	require.NoError(t, err)
+
+	got, err := m.GetCache(ctx, "c1")
+	require.NoError(t, err)
+
+	want := map[string]string{
+		"maxclients": "1000", "maxmemory-reserved": "50", "maxfragmentationmemory-reserved": "50",
+		"maxmemory-delta": "60", "maxmemory-policy": "noeviction",
+	}
+	assert.Equal(t, want, got.RedisConfiguration)
+
+	// The other defaults follow the SKU. The family can be lower case, as az
+	// sends it for --vm-size p2.
+	scaled, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "c1", SKUName: "Premium", SKUFamily: "p", SKUCapacity: 2})
+	require.NoError(t, err)
+
+	want["maxclients"], want["maxmemory-reserved"], want["maxfragmentationmemory-reserved"] = "15000", "200", "200"
+	assert.Equal(t, want, scaled.RedisConfiguration)
+
+	// maxclients is read-only, so sending back what was read does not fix it.
+	scaled, err = m.UpdateCache(ctx, driver.CacheConfig{
+		Name: "c1", SKUName: "Premium", SKUFamily: "P", SKUCapacity: 3, RedisConfiguration: scaled.RedisConfiguration,
+	})
+	require.NoError(t, err)
+
+	want["maxclients"] = "30000"
+	assert.Equal(t, want, scaled.RedisConfiguration)
+}

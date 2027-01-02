@@ -214,7 +214,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	m.caches.Set(cfg.Name, cd)
 
-	result := info
+	result := m.withDefaults(info)
 
 	return &result, nil
 }
@@ -292,7 +292,8 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 	return &result, nil
 }
 
-// withDefaults fills what a cache of an older saved state lacks.
+// withDefaults fills what a cache of an older saved state lacks, and the Redis
+// settings that come with the SKU.
 //
 //nolint:gocritic // hugeParam: a copy of the stored record is what the caller gets
 func (m *Mock) withDefaults(info driver.CacheInfo) driver.CacheInfo {
@@ -300,7 +301,55 @@ func (m *Mock) withDefaults(info driver.CacheInfo) driver.CacheInfo {
 	info.RedisVersion = cmp.Or(info.RedisVersion, defaultRedisVersion)
 	info.ARN = cmp.Or(info.ARN, m.cacheResourceID(&info.Scope, info.Name))
 
+	redisConfig := defaultRedisConfiguration(info.NodeType)
+	limit, known := redisConfig[maxClientsKey]
+	maps.Copy(redisConfig, info.RedisConfiguration)
+
+	// maxclients is read-only: a client that sends back what it read must not
+	// keep the limit of an older size.
+	if known {
+		redisConfig[maxClientsKey] = limit
+	}
+
+	info.RedisConfiguration = redisConfig
+
 	return info
+}
+
+// maxClientsKey is the redisConfiguration key of the client limit.
+const maxClientsKey = "maxclients"
+
+// defaultRedisConfiguration is the redisConfiguration Azure gives a cache of
+// nodeType ("Standard_C1") that sets none itself. The client limits are from
+// https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-configure,
+// the reserved memory (in MB) is from the azurerm_redis_cache documentation.
+func defaultRedisConfiguration(nodeType string) map[string]string {
+	tier, size, _ := strings.Cut(nodeType, "_")
+
+	reserved := "50"
+
+	switch tier {
+	case "Basic":
+		reserved = "2"
+	case "Premium":
+		reserved = "200"
+	}
+
+	out := map[string]string{
+		"maxmemory-reserved":              reserved,
+		"maxfragmentationmemory-reserved": reserved,
+		"maxmemory-delta":                 reserved,
+	}
+
+	maxClients := map[string]string{
+		"C0": "256", "C1": "1000", "C2": "2000", "C3": "5000", "C4": "10000", "C5": "15000", "C6": "20000",
+		"P1": "7500", "P2": "15000", "P3": "30000", "P4": "40000", "P5": "40000",
+	}
+	if n, ok := maxClients[strings.ToUpper(size)]; ok {
+		out[maxClientsKey] = n
+	}
+
+	return out
 }
 
 // ListCaches lists all Azure Cache for Redis instances.
