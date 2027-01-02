@@ -180,6 +180,7 @@ func (m *Mock) ReplaceInstanceGCP(ctx context.Context, instanceID string, in *dr
 		}
 
 		tags := mergeTags(inst.Tags, change.Set, change.Remove)
+
 		restarted = change.restart && inst.State != driver.StateStopped && inst.State != driver.StateTerminated
 		if !restarted {
 			change.apply(inst, tags)
