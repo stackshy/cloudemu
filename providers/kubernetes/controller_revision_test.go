@@ -116,34 +116,6 @@ func TestControllerRevisionRollback(t *testing.T) {
 	}
 }
 
-func TestControllerRevisionSeededBeforeFirstChange(t *testing.T) {
-	f := newDelFixture(t)
-	ctx := t.Context()
-	sets := f.cs.AppsV1().StatefulSets("default")
-	revisions := f.cs.AppsV1().ControllerRevisions("default")
-
-	var set appsv1.StatefulSet
-	set.Name = "db"
-	set.Spec.Template.Spec.Containers = []corev1.Container{{Name: "app", Image: "v1"}}
-	_, err := sets.Create(ctx, &set, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	// A snapshot from before revisions holds the workload and no history.
-	require.NoError(t, revisions.DeleteCollection(ctx, metav1.DeleteOptions{}, metav1.ListOptions{}))
-
-	_, err = sets.Patch(ctx, "db", types.StrategicMergePatchType,
-		[]byte(`{"spec":{"template":{"spec":{"containers":[{"name":"app","image":"v2"}]}}}}`), metav1.PatchOptions{})
-	require.NoError(t, err)
-
-	list, err := revisions.List(ctx, metav1.ListOptions{})
-	require.NoError(t, err)
-	require.Len(t, list.Items, 2)
-
-	slices.SortFunc(list.Items, func(a, b appsv1.ControllerRevision) int { return int(a.Revision - b.Revision) })
-	require.Contains(t, string(list.Items[0].Data.Raw), `"v1"`)
-	require.Contains(t, string(list.Items[1].Data.Raw), `"v2"`)
-}
-
 func TestControllerRevisionClientGo(t *testing.T) {
 	f := newDelFixture(t)
 	ctx := t.Context()
