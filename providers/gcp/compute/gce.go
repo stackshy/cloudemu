@@ -832,7 +832,7 @@ func (m *Mock) MutateInstanceGCP(ctx context.Context, instanceID string, set map
 
 	return m.editInstance(instanceID, func(inst *instanceData) error {
 		tags := mergeTags(inst.Tags, set, remove)
-		if err := checkMergedLabels(fieldLabels, set, tags); err != nil {
+		if err := checkMergedLabels(set, tags); err != nil {
 			return err
 		}
 
@@ -956,7 +956,7 @@ func (m *Mock) ModifyInstance(ctx context.Context, instanceID string, input driv
 		}
 
 		tags := mergeTags(inst.Tags, input.Tags, nil)
-		if err := checkMergedLabels(fieldLabels, input.Tags, tags); err != nil {
+		if err := checkMergedLabels(input.Tags, tags); err != nil {
 			return err
 		}
 
@@ -1315,7 +1315,7 @@ func setStoreLabels[T any](
 		tp := tagsPtr(&clone)
 		tags := mergeTags(*tp, set, remove)
 
-		if err := checkMergedLabels(fieldLabels, set, tags); err != nil {
+		if err := checkMergedLabels(set, tags); err != nil {
 			return err
 		}
 

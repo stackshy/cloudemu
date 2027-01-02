@@ -75,7 +75,7 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 		}
 
 		tags := mergeTags(inst.Tags, u.Set, u.Remove)
-		if err := checkMergedLabels(fieldLabels, u.Set, tags); err != nil {
+		if err := checkMergedLabels(u.Set, tags); err != nil {
 			return err
 		}
 

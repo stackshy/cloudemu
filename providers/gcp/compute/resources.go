@@ -51,12 +51,12 @@ func userLabels(tags map[string]string) map[string]string {
 // checkMergedLabels rejects a write of set that would leave a resource with more
 // labels than it can have. tags are its tags after the write. A write that sets
 // no label passes.
-func checkMergedLabels(field string, set, tags map[string]string) error {
+func checkMergedLabels(set, tags map[string]string) error {
 	if len(userLabels(set)) == 0 {
 		return nil
 	}
 
-	return checkLabelCount(field, len(userLabels(tags)))
+	return checkLabelCount(fieldLabels, len(userLabels(tags)))
 }
 
 func checkLabelCount(field string, n int) error {
