@@ -473,8 +473,9 @@ func TestGKEGoCallsKeepTheInstanceGroups(t *testing.T) {
 	gone(newZone, second)
 }
 
-// A GKE service paired with another Compute Engine makes no groups in it, so it
-// answers with no instanceGroupUrls.
+// The server pairs GKE with a different Compute service from the factory.
+// Both creation paths must write to the served service, and a group deleted
+// directly through Compute must disappear from the pool's URLs.
 func TestSDKGKENoGroupURLsWithoutTheGroups(t *testing.T) {
 	cloud, other := cloudemu.NewGCP(), cloudemu.NewGCP()
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: other.GCE, Operations: cloud.Operations}))
@@ -492,6 +493,38 @@ func TestSDKGKENoGroupURLsWithoutTheGroups(t *testing.T) {
 		Cluster: &container.Cluster{Name: "c", NodePools: []*container.NodePool{{Name: "pool", InitialNodeCount: 1}}},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("create cluster: %v", err)
+	}
+
+	migs, err := gcpcompute.NewInstanceGroupManagersRESTClient(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = migs.Close() })
+
+	check := func(pool string, want int) {
+		t.Helper()
+		np, err := gkeSvc.Projects.Locations.Clusters.NodePools.Get(nodePoolName(project, loc, "c", pool)).Context(ctx).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(np.InstanceGroupUrls) != 1 || resolveNodeCount(t, ctx, migs, project, np.InstanceGroupUrls) != want {
+			t.Fatalf("pool %s: URLs = %v, want one group with targetSize %d", pool, np.InstanceGroupUrls, want)
+		}
+		zone, name := parseMIGURL(t, np.InstanceGroupUrls[0])
+		if cloud.GCE.HasNodeGroupGCP(project, zone, name) {
+			t.Fatalf("pool %s also created a group in the unserved Compute service", pool)
+		}
+	}
+	check("pool", 1)
+	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.Create(clusterName(project, loc, "c"), &container.CreateNodePoolRequest{
+		NodePool: &container.NodePool{Name: "extra", InitialNodeCount: 3},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create node pool: %v", err)
+	}
+	check("extra", 3)
+
+	if err := other.GCE.DeleteInstanceGroupManagerGCP(ctx, project, loc, gkedriver.InstanceGroupName(loc, "c", "pool")); err != nil {
+		t.Fatal(err)
 	}
 
 	np, err := gkeSvc.Projects.Locations.Clusters.NodePools.Get(nodePoolName(project, loc, "c", "pool")).

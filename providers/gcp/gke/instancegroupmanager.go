@@ -26,11 +26,22 @@ func (m *Mock) SetNodeGroups(groups NodeGroups) {
 	m.nodeGroups = groups
 }
 
+// groupsFor uses the server's Compute service when supplied, leaving the
+// provider's default wiring intact for direct Go calls.
+func (m *Mock) groupsFor(ctx context.Context) NodeGroups {
+	if groups, ok := gkedriver.ComputeFrom(ctx).(NodeGroups); ok {
+		return groups
+	}
+
+	return m.nodeGroups
+}
+
 // createNodeGroups prepares all zones before storing the pools. If any zone
 // refuses, it removes new groups and restores the previous sizes of existing
 // ones. The caller can also undo the writes if the pool cannot be stored.
 func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool) (func(), error) {
-	if m.nodeGroups == nil {
+	groups := m.groupsFor(ctx)
+	if groups == nil {
 		return func() {}, nil
 	}
 
@@ -49,7 +60,7 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 		name := gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)
 
 		for _, zone := range np.Zones() {
-			previous, err := m.nodeGroups.SwapNodeGroupGCP(ctx, &computedriver.GCPInstanceGroupManager{
+			previous, err := groups.SwapNodeGroupGCP(ctx, &computedriver.GCPInstanceGroupManager{
 				Project:          project,
 				Name:             name,
 				Zone:             zone,
@@ -64,9 +75,9 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 
 			changes = append(changes, func() {
 				if previous == nil {
-					_ = m.nodeGroups.DeleteNodeGroupGCP(ctx, project, zone, name)
+					_ = groups.DeleteNodeGroupGCP(ctx, project, zone, name)
 				} else {
-					_, _ = m.nodeGroups.SwapNodeGroupGCP(ctx, previous)
+					_, _ = groups.SwapNodeGroupGCP(ctx, previous)
 				}
 			})
 		}
@@ -90,7 +101,8 @@ func (m *Mock) awaitGroupSync(ctx context.Context, location, cluster string) {
 // removeNodeGroups deletes the pool's instance group from each of zones. A group
 // no node pool made, though it has the name, stays. The caller holds no lock.
 func (m *Mock) removeNodeGroups(ctx context.Context, np *gkedriver.NodePool, zones []string) {
-	if m.nodeGroups == nil {
+	groups := m.groupsFor(ctx)
+	if groups == nil {
 		return
 	}
 
@@ -98,8 +110,8 @@ func (m *Mock) removeNodeGroups(ctx context.Context, np *gkedriver.NodePool, zon
 	name := gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)
 
 	for _, zone := range zones {
-		if m.nodeGroups.HasNodeGroupGCP(project, zone, name) {
-			_ = m.nodeGroups.DeleteNodeGroupGCP(ctx, project, zone, name)
+		if groups.HasNodeGroupGCP(project, zone, name) {
+			_ = groups.DeleteNodeGroupGCP(ctx, project, zone, name)
 		}
 	}
 }
@@ -126,7 +138,7 @@ func (m *Mock) poolsOf(location, cluster, pool string) []gkedriver.NodePool {
 func (m *Mock) withGroupsResynced(
 	ctx context.Context, location, cluster, pool string, plan func(*gkedriver.NodePool), change func() (*gkedriver.Operation, error),
 ) (*gkedriver.Operation, error) {
-	if m.nodeGroups == nil {
+	if m.groupsFor(ctx) == nil {
 		return change()
 	}
 

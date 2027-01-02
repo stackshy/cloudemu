@@ -22,9 +22,8 @@ type InstanceGroupManagerRegistrar interface {
 func (h *Handler) SetInstanceGroupManagers(reg InstanceGroupManagerRegistrar) { h.migs = reg }
 
 // instanceGroupUrls returns the node pool's instanceGroupUrls, one for each of
-// its zones that has the pool's MIG in the wired compute service. A GKE service
-// paired with another compute service has none there, so no URL is emitted that
-// would not resolve. host is the request scheme+host.
+// its zones that still has the pool's MIG in the served Compute service.
+// host is the request scheme+host.
 func (h *Handler) instanceGroupUrls(host, project string, np *gkedriver.NodePool) []string {
 	if h.migs == nil {
 		return nil

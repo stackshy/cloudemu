@@ -1,10 +1,13 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
 	"hash/fnv"
 	"strconv"
 	"time"
+
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // Node pool upgrade strategies.
@@ -142,6 +145,21 @@ type UpdateNodePoolInput struct {
 	NodeImage     json.RawMessage
 	NetworkConfig map[string]json.RawMessage
 	Extra         map[string]json.RawMessage
+}
+
+type computeKey struct{}
+
+// WithCompute binds the Compute service served alongside GKE to this request.
+// A GKE driver can be shared by servers with different Compute drivers.
+func WithCompute(ctx context.Context, compute computedriver.Compute) context.Context {
+	return context.WithValue(ctx, computeKey{}, compute)
+}
+
+// ComputeFrom returns the server's Compute service, or nil for a library call.
+func ComputeFrom(ctx context.Context) computedriver.Compute {
+	compute, _ := ctx.Value(computeKey{}).(computedriver.Compute)
+
+	return compute
 }
 
 // InstanceGroupName is the name of the managed instance group that runs a node
