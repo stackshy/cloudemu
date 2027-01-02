@@ -19,7 +19,7 @@ var (
 	ErrKeyDisabled = errors.New("service account key is disabled")
 )
 
-// Directory resolves service-account verification keys. The IAM handler
+// Directory resolves service-account verification keys and knows the OAuth scopes. The IAM handler
 // implements it over the persisted IAM driver, so keys created before a
 // snapshot restore still authenticate and a deleted or disabled account or key
 // stops authenticating at once.
@@ -28,6 +28,9 @@ type Directory interface {
 	// the service account email. With a non-empty kid it returns exactly that
 	// key; with an empty kid it returns every enabled key of the account.
 	VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error)
+	// ValidateTokenRequest checks the space-separated scopes of a token request,
+	// and targetAudience, which asks for an ID token.
+	ValidateTokenRequest(ctx context.Context, scopes, targetAudience string) error
 }
 
 func unixTime(sec int64) time.Time { return time.Unix(sec, 0) }

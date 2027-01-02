@@ -1131,12 +1131,18 @@ func (m *Mock) ListAccessKeys(
 	}
 
 	all := m.accessKeys.All()
+	now := m.opts.Clock.Now()
 
 	var result []driver.AccessKeyInfo
 
 	for _, ak := range all {
 		if ak.UserName == userName {
-			result = append(result, toAccessKeyInfo(ak))
+			info := toAccessKeyInfo(ak)
+			if certificateExpired(ak.SecretAccessKey, now) {
+				info.Status = keyStatusInactive
+			}
+
+			result = append(result, info)
 		}
 	}
 

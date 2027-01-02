@@ -388,9 +388,8 @@ func (h *Handler) routeServiceAccountKeys(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// A ":method" on the collection, such as keys:upload, is not a create.
-	if rt.verb != "" && rt.subName == "" {
-		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not implement keys:"+rt.verb)
+	if rt.verb != "" {
+		h.routeKeysCollectionVerb(w, r, rt)
 		return
 	}
 

@@ -3240,8 +3240,10 @@ services/iam/driver.GCPExtras.UndeleteRoleAt(context.Context, string, int) (*Rol
 services/iam/driver.GCPExtras.UndeleteUser(context.Context, string) (*UserInfo, error)
 services/iam/driver.GCPExtras.UpdateRole(context.Context, string, string) (*RoleInfo, error)
 services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]string) (*UserInfo, error)
+services/iam/driver.GCPExtras.UploadAccessKey(context.Context, string, []byte) (*UploadedKey, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
+services/iam/driver.GCPExtras.ValidateTokenRequest(context.Context, string, string) error
 services/iam/driver.GCPKeyMaker.CreatedServiceAccountKey([]AccessKeyInfo, string) (*AccessKeyInfo, error)
 services/iam/driver.GCPKeyMaker.NewServiceAccountKeyMaterial(string, string) (string, string, string, error)
 services/iam/driver.GCPSigningKeys.SigningKeys(context.Context, string) (SigningKeys, bool)

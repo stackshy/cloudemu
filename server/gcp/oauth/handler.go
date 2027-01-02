@@ -26,6 +26,8 @@ const (
 	maxAssertionLifetime = time.Hour
 	clockSkew            = 5 * time.Minute
 
+	schemeHTTPS = "https"
+
 	googleTokenAudience   = "https://oauth2.googleapis.com/token"
 	googleV4TokenAudience = "https://www.googleapis.com/oauth2/v4/token"
 
@@ -57,7 +59,7 @@ func IsTokenPath(path string) bool {
 func TokenURI(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
-		scheme = "https"
+		scheme = schemeHTTPS
 	}
 
 	return scheme + "://" + r.Host + "/token"
@@ -149,6 +151,11 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 
 	if !j.verify(keys) {
 		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
+		return
+	}
+
+	if err := h.dir.ValidateTokenRequest(r.Context(), j.claims.Scope, j.claims.TargetAudience); err != nil {
+		oauth2.WriteCErr(w, err)
 		return
 	}
 

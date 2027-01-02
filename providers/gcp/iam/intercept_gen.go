@@ -955,3 +955,31 @@ func (a *API) UpdateUser(ctx context.Context, name string, tags map[string]strin
 		func() map[string]any { return map[string]any{"name": name, "tags": tags} },
 		func(ctx context.Context) (*driver.UserInfo, error) { return a.Mock.UpdateUser(ctx, name, tags) })
 }
+
+func (a *API) UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*driver.UploadedKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UploadAccessKey(ctx, userName, certificatePEM)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UploadAccessKey", CanFail: true},
+		func() map[string]any { return map[string]any{"userName": userName, "certificatePEM": certificatePEM} },
+		func(ctx context.Context) (*driver.UploadedKey, error) {
+			return a.Mock.UploadAccessKey(ctx, userName, certificatePEM)
+		})
+}
+
+func (a *API) ValidateTokenRequest(ctx context.Context, scopes string, targetAudience string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateTokenRequest(ctx, scopes, targetAudience)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ValidateTokenRequest", CanFail: true},
+		func() map[string]any { return map[string]any{"scopes": scopes, "targetAudience": targetAudience} },
+		func(ctx context.Context) error { return a.Mock.ValidateTokenRequest(ctx, scopes, targetAudience) })
+}

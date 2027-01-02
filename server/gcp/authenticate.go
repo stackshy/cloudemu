@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 // Google's 401 messages, verbatim.
@@ -22,6 +23,9 @@ const (
 		"See https://developers.google.com/identity/sign-in/web/devconsole-project."
 
 	bearerPrefix = "bearer "
+	// accessTokenParam is the query parameter that carries an access token in
+	// place of the Authorization header.
+	accessTokenParam = "access_token"
 )
 
 // newAuthenticator resolves bearer tokens: the admin token, access tokens the
@@ -36,7 +40,7 @@ func newAuthenticator(d *Drivers, iamH *iam.Handler) *oauth.Authenticator {
 }
 
 // bearerAuthenticator checks Google OAuth bearer tokens. It only reads
-// headers, so the request body is left for the handler.
+// headers and the URL, so the request body is left for the handler.
 type bearerAuthenticator struct{ auth *oauth.Authenticator }
 
 func newBearerAuthenticator(auth *oauth.Authenticator) bearerAuthenticator {
@@ -53,12 +57,12 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 		return r.Context(), nil
 	}
 
-	token, present := bearerToken(r)
+	token, present := callerToken(r)
 	if !present {
-		return nil, cerrors.New(cerrors.Unauthenticated, missingCredentialMsg)
+		return nil, cerrors.NewReason(cerrors.Unauthenticated, gcprest.ReasonAuthRequired, missingCredentialMsg)
 	}
 
-	principal, ok := a.auth.Authenticate(r.Context(), token)
+	principal, ok := a.auth.Authenticate(r.Context(), r.Host, token)
 	if !ok {
 		return nil, cerrors.New(cerrors.Unauthenticated, invalidCredentialMsg)
 	}
@@ -74,6 +78,19 @@ func callerOf(p authctx.GCPPrincipal) authctx.Caller {
 	}
 
 	return authctx.Caller{Cloud: cloudName, Kind: authctx.KindServiceAccount, ID: p.Email, Display: p.Email}
+}
+
+// callerToken returns the access token of the request: the bearer token of the
+// Authorization header, else the access_token query parameter.
+// https://developers.google.com/identity/protocols/oauth2/service-account#callinganapi
+func callerToken(r *http.Request) (string, bool) {
+	if t, ok := bearerToken(r); ok {
+		return t, true
+	}
+
+	t := r.URL.Query().Get(accessTokenParam)
+
+	return t, t != ""
 }
 
 // bearerToken returns the token of an "Authorization: Bearer <t>" header.

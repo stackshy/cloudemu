@@ -682,13 +682,61 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 	writeJSON(w, h.keyJSON(project, email, k, keyFile))
 }
 
-// keyJSON renders a stored key with its disabled state and algorithm.
+// uploadKey registers the public key the client sent as a key of the account.
+// The emulator never sees the private half, so the answer has none.
+func (h *Handler) uploadKey(w http.ResponseWriter, r *http.Request, project, email string) {
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	var in struct {
+		PublicKeyData string `json:"publicKeyData"`
+	}
+
+	if !decodeJSONBody(w, r, &in) {
+		return
+	}
+
+	cert, err := decodeProtoBytes(in.PublicKeyData)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid value at 'public_key_data' (TYPE_BYTES), Base64 decoding failed: "+err.Error())
+		return
+	}
+
+	k, err := s.UploadAccessKey(r.Context(), email, cert)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	out := toKeyJSON(project, email, k.AccessKeyID, "", k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
+	out.PrivateKeyType = ""
+	out.KeyType = k.KeyType
+	out.KeyOrigin = k.KeyOrigin
+	out.KeyAlgorithm = k.KeyAlgorithm
+	out.ValidAfterTime = k.ValidAfterTime
+	out.ValidBeforeTime = k.ValidBeforeTime
+
+	writeJSON(w, out)
+}
+
+// keyJSON renders a stored key with its disabled state and algorithm. An
+// uploaded key is valid for as long as its certificate.
 func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, private string) serviceAccountKey {
 	out := toKeyJSON(project, email, k.AccessKeyID, private, k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
 
 	out.KeyType = keyTypeOf(k.SecretAccessKey)
 	out.KeyAlgorithm = keyAlgorithmOf(k.SecretAccessKey)
 	out.ValidBeforeTime = keyValidBefore(out.KeyType, out.ValidAfterTime)
+
+	if cert := uploadedCertificate(k.SecretAccessKey); cert != nil {
+		out.PrivateKeyType = ""
+		out.KeyOrigin = keyOriginUserProvided
+		out.ValidAfterTime = cert.NotBefore.UTC().Format(time.RFC3339)
+		out.ValidBeforeTime = cert.NotAfter.UTC().Format(time.RFC3339)
+	}
 
 	return out
 }

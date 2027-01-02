@@ -3,13 +3,21 @@ package gcprest
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-// The domains of errors[0] in the legacy envelope.
+// The domains and messages of Cloud Storage JSON API 401 responses.
+// https://cloud.google.com/storage/docs/json_api/v1/status-codes#401-unauthorized
 const (
 	domainGlobal      = "global"
 	domainUsageLimits = "usageLimits"
+
+	storageMissingCredentialMsg = "Login Required"
+	storageRejectedMsg          = "Invalid Credentials"
+	reasonAuthError             = "authError"
+	locationTypeHeader          = "header"
+	headerAuthorization         = "Authorization"
 )
 
 // legacyWriter makes every error written through it use the legacy envelope.
@@ -36,6 +44,25 @@ func writeLegacyEntry(w http.ResponseWriter, e Entry, msg string) {
 			Code:    e.HTTP,
 			Message: msg,
 			Errors:  []errorDetail{{Message: msg, Domain: legacyDomain(e.Reason), Reason: e.Reason}},
+		},
+	})
+}
+
+func writeStorageUnauthenticated(w http.ResponseWriter, err error) {
+	reason, msg := reasonAuthError, storageRejectedMsg
+	if cerrors.ReasonOf(err) == ReasonAuthRequired {
+		reason, msg = ReasonRequired, storageMissingCredentialMsg
+	}
+
+	wire.NoteError(w, reason, msg)
+	WriteJSON(w, http.StatusUnauthorized, errorEnvelope{
+		Error: errorBody{
+			Code:    http.StatusUnauthorized,
+			Message: msg,
+			Errors: []errorDetail{{
+				Message: msg, Domain: domainGlobal, Reason: reason,
+				LocationType: locationTypeHeader, Location: headerAuthorization,
+			}},
 		},
 	})
 }

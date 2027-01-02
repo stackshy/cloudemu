@@ -65,12 +65,15 @@ func parsePublicKeyPath(path string) (format publicKeyFormat, email string, ok b
 	return format, email, ok && strings.Contains(email, "@")
 }
 
-// publishedKey is one enabled key of an account, with the private half that
-// self-signs its certificate.
+// publishedKey is one key of an account. A key the emulator created has the
+// private half that self-signs its certificate, an uploaded key has the
+// certificate it came in.
 type publishedKey struct {
 	id        string
+	pub       *rsa.PublicKey
 	keyType   string
 	priv      *rsa.PrivateKey
+	cert      *x509.Certificate
 	createdAt string
 }
 
@@ -145,24 +148,44 @@ func (h *Handler) publishedKeys(ctx context.Context, email string) ([]publishedK
 	return out, nil
 }
 
+// toPublishedKey returns the public half of a stored key. It returns false for
+// a key that may not sign: a disabled one, or one the provider marks Inactive
+// (such as an uploaded certificate outside its validity period).
 func (h *Handler) toPublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
-	priv := privateKeyFromPEM(k.SecretAccessKey)
-	if priv == nil || h.isKeyDisabled(k.AccessKeyID) {
+	pk, ok := publicMaterial(k)
+	if !ok || k.Status == "Inactive" || h.isKeyDisabled(k.AccessKeyID) {
 		return publishedKey{}, false
 	}
 
-	return newPublishedKey(k, priv), true
+	return pk, true
 }
 
-func newPublishedKey(k *iamdriver.AccessKeyInfo, priv *rsa.PrivateKey) publishedKey {
-	return publishedKey{id: k.AccessKeyID, keyType: keyTypeOf(k.SecretAccessKey), priv: priv, createdAt: k.CreatedAt}
+// publicMaterial returns the public key material of a stored key. It returns false
+// for a key without real key material.
+func publicMaterial(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
+	out := publishedKey{id: k.AccessKeyID, keyType: keyTypeOf(k.SecretAccessKey), createdAt: k.CreatedAt}
+
+	if out.cert = uploadedCertificate(k.SecretAccessKey); out.cert != nil {
+		var ok bool
+		out.pub, ok = out.cert.PublicKey.(*rsa.PublicKey)
+
+		return out, ok
+	}
+
+	if out.priv = privateKeyFromPEM(k.SecretAccessKey); out.priv == nil {
+		return publishedKey{}, false
+	}
+
+	out.pub = &out.priv.PublicKey
+
+	return out, true
 }
 
 func writeRawKeys(w http.ResponseWriter, keys []publishedKey) {
 	out := make([]rawPublicKey, 0, len(keys))
 
 	for i := range keys {
-		n, e := publicNumbers(&keys[i].priv.PublicKey)
+		n, e := publicNumbers(keys[i].pub)
 		out = append(out, rawPublicKey{
 			Algorithm: rsaAlgorithm,
 			KeyID:     keys[i].id,
@@ -178,7 +201,7 @@ func writeJWKs(w http.ResponseWriter, keys []publishedKey) {
 	out := make([]jsonWebKey, 0, len(keys))
 
 	for i := range keys {
-		n, e := publicNumbers(&keys[i].priv.PublicKey)
+		n, e := publicNumbers(keys[i].pub)
 		out = append(out, jsonWebKey{
 			Alg: "RS256",
 			E:   base64.RawURLEncoding.EncodeToString(e),
@@ -212,10 +235,15 @@ func publicNumbers(pub *rsa.PublicKey) (n, e []byte) {
 	return pub.N.Bytes(), big.NewInt(int64(pub.E)).Bytes()
 }
 
-// certificatePEM self-signs the key's certificate. Every input is stored with
-// the key and PKCS#1 v1.5 signatures are deterministic, so repeated calls return
-// the same certificate.
+// certificatePEM returns the certificate of an uploaded key as it came, and
+// self-signs one for any other key. Every input is stored with the key and
+// PKCS#1 v1.5 signatures are deterministic, so repeated calls return the same
+// certificate.
 func certificatePEM(email string, k *publishedKey) (string, error) {
+	if k.cert != nil {
+		return string(pem.EncodeToMemory(&pem.Block{Type: certificatePEMType, Bytes: k.cert.Raw})), nil
+	}
+
 	notBefore, err := time.Parse(time.RFC3339, k.createdAt)
 	if err != nil {
 		return "", err
@@ -237,12 +265,12 @@ func certificatePEM(email string, k *publishedKey) (string, error) {
 		SignatureAlgorithm:    x509.SHA256WithRSA,
 	}
 
-	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &k.priv.PublicKey, k.priv)
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, k.pub, k.priv)
 	if err != nil {
 		return "", err
 	}
 
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), nil
+	return string(pem.EncodeToMemory(&pem.Block{Type: certificatePEMType, Bytes: der})), nil
 }
 
 // certSerial derives a positive certificate serial from the hex key id.
@@ -275,8 +303,8 @@ func addPublicKey(w http.ResponseWriter, out *serviceAccountKey, email string, k
 		return false
 	}
 
-	priv := privateKeyFromPEM(k.SecretAccessKey)
-	if priv == nil {
+	pk, ok := publicMaterial(k)
+	if !ok {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Public key material is unavailable.")
 		return false
 	}
@@ -287,13 +315,11 @@ func addPublicKey(w http.ResponseWriter, out *serviceAccountKey, email string, k
 	)
 
 	if format == x509PEM {
-		pk := newPublishedKey(k, priv)
-
 		var cert string
 		cert, err = certificatePEM(email, &pk)
 		data = []byte(cert)
 	} else {
-		data, err = x509.MarshalPKIXPublicKey(&priv.PublicKey)
+		data, err = x509.MarshalPKIXPublicKey(pk.pub)
 	}
 
 	if err != nil {

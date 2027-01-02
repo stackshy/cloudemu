@@ -2,7 +2,12 @@ package iam
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -244,6 +249,88 @@ func TestGetUserByResourceName(t *testing.T) {
 	_, err := m.GetUser(ctx, "projects/other/serviceAccounts/"+lifeEmail)
 	if cerrors.ReasonOf(err) != driver.ReasonForeignAccount || !cerrors.IsNotFound(err) {
 		t.Errorf("foreign project: %v", err)
+	}
+}
+
+// An uploaded certificate is stored without the caller's PEM headers, so it can
+// neither pose as a Google-managed key nor escape the key quota. It records the
+// key type and algorithm like a key made here, and survives a restore.
+func TestUploadAccessKey(t *testing.T) {
+	ctx := context.Background()
+	m, clock := newLifecycleMock()
+	createLifeAccount(t, m)
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	from := clock.Now().UTC()
+	until := from.AddDate(1, 0, 0)
+	tmpl := x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: from, NotAfter: until}
+
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kept := string(pem.EncodeToMemory(&pem.Block{
+		Type: "CERTIFICATE",
+		Headers: map[string]string{
+			driver.GCPKeyTypeHeader:      driver.GCPKeyUserManaged,
+			driver.GCPKeyAlgorithmHeader: driver.GCPKeyAlgRSA2048,
+		},
+		Bytes: der,
+	}))
+	marked := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Headers: map[string]string{"Key-Type": "SYSTEM_MANAGED"}, Bytes: der})
+
+	for range maxUserKeys {
+		k, uploadErr := m.UploadAccessKey(ctx, lifeEmail, marked)
+		if uploadErr != nil || k.SecretAccessKey != kept || k.UserName != lifeEmail ||
+			k.KeyType != driver.GCPKeyUserManaged || k.KeyOrigin != "USER_PROVIDED" || k.KeyAlgorithm != driver.GCPKeyAlgRSA2048 ||
+			k.ValidAfterTime != from.Format(time.RFC3339) || k.ValidBeforeTime != until.Format(time.RFC3339) {
+			t.Fatalf("upload = %+v, %v", k, uploadErr)
+		}
+	}
+
+	if _, err = m.UploadAccessKey(ctx, lifeEmail, marked); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("11th key: %v, want FailedPrecondition", err)
+	}
+
+	if _, err = m.UploadAccessKey(ctx, "ghost", marked); !cerrors.IsNotFound(err) {
+		t.Fatalf("unknown account: %v, want NotFound", err)
+	}
+
+	if _, err = m.UploadAccessKey(ctx, lifeEmail, []byte("nope")); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("no certificate: %v, want InvalidArgument", err)
+	}
+
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	next, nextClock := newLifecycleMock()
+	if err = next.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	keys, err := next.ListAccessKeys(ctx, lifeEmail)
+	if err != nil || len(keys) != maxUserKeys || keys[0].SecretAccessKey != kept || keys[0].Status != keyStatusActive {
+		t.Fatalf("keys after restore = %+v, %v", keys, err)
+	}
+
+	// After the certificate expires, ListAccessKeys reports the key Inactive
+	// and SigningKeys omits it.
+	nextClock.Advance(2 * 366 * 24 * time.Hour)
+
+	expired, err := next.ListAccessKeys(ctx, lifeEmail)
+	if err != nil || len(expired) != maxUserKeys || expired[0].Status != keyStatusInactive {
+		t.Fatalf("expired keys = %+v, %v, want all Inactive", expired, err)
+	}
+
+	if signing, ok := next.SigningKeys(ctx, lifeEmail); !ok || len(signing.Keys) != 0 {
+		t.Fatalf("SigningKeys after expiry = %+v, %v, want none", signing, ok)
 	}
 }
 

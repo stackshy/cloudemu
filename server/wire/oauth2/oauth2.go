@@ -15,6 +15,7 @@ import (
 const (
 	InvalidRequest       = "invalid_request"
 	InvalidGrant         = "invalid_grant"
+	InvalidScope         = "invalid_scope"
 	InvalidClient        = "invalid_client"
 	UnauthorizedClient   = "unauthorized_client"
 	UnsupportedGrantType = "unsupported_grant_type"
@@ -55,6 +56,7 @@ func Errors() wire.Table[Entry] {
 		Reasons: map[string]Entry{
 			InvalidRequest:       badRequest,
 			InvalidGrant:         {http.StatusBadRequest, InvalidGrant},
+			InvalidScope:         {http.StatusBadRequest, InvalidScope},
 			InvalidClient:        {http.StatusUnauthorized, InvalidClient},
 			UnauthorizedClient:   {http.StatusUnauthorized, UnauthorizedClient},
 			UnsupportedGrantType: {http.StatusBadRequest, UnsupportedGrantType},

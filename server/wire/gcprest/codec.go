@@ -12,8 +12,9 @@ const challenge = `Bearer realm="https://accounts.google.com/"`
 
 // Codec writes the errors of a Google REST API.
 type Codec struct {
-	legacy  bool
-	project projectWords
+	legacy      bool
+	storageAuth bool
+	project     projectWords
 }
 
 // The codecs of the Google REST APIs: OnePlatform for the ones with a
@@ -30,7 +31,7 @@ var (
 	LegacyAPI   = Codec{legacy: true, project: projectWords{
 		code: cerrors.NotFound, message: "The resource 'projects/{project}' was not found",
 	}}
-	StorageAPI = Codec{legacy: true, project: projectWords{
+	StorageAPI = Codec{legacy: true, storageAuth: true, project: projectWords{
 		code: cerrors.InvalidArgument, message: "Unknown project id: {project}",
 	}}
 	PubSubAPI = Codec{project: projectWords{
@@ -46,6 +47,11 @@ var (
 func (c Codec) WriteError(w http.ResponseWriter, _ *http.Request, err error) {
 	if cerrors.GetCode(err) == cerrors.Unauthenticated {
 		w.Header().Set("WWW-Authenticate", challenge)
+
+		if c.storageAuth {
+			writeStorageUnauthenticated(w, err)
+			return
+		}
 	}
 
 	if c.legacy {

@@ -148,9 +148,11 @@ type errorBody struct {
 }
 
 type errorDetail struct {
-	Message string `json:"message"`
-	Domain  string `json:"domain,omitempty"`
-	Reason  string `json:"reason"`
+	Message      string `json:"message"`
+	Domain       string `json:"domain,omitempty"`
+	Reason       string `json:"reason"`
+	LocationType string `json:"locationType,omitempty"`
+	Location     string `json:"location,omitempty"`
 }
 
 // The google.rpc.Code names of the status field. An answer without one, such as a
@@ -198,6 +200,9 @@ const (
 	ReasonInvalidArgument  = "invalidArgument"
 	ReasonMethodNotAllowed = "methodNotAllowed"
 	ReasonRequired         = "required"
+	// ReasonAuthRequired marks an unauthenticated call that carried no
+	// credential, so StorageAPI can answer with reason "required".
+	ReasonAuthRequired = "authRequired"
 	// ReasonStateNotMet is a resource in the wrong state: conditionNotMet with a
 	// 400, where a stale fingerprint is a 412.
 	ReasonStateNotMet = "stateNotMet"
@@ -228,7 +233,7 @@ func Errors() wire.Table[Entry] {
 			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
 			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
 			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
-			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
+			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, reasonAuthError},
 			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},
 		},
 		Reasons: map[string]Entry{

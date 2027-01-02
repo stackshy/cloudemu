@@ -290,9 +290,10 @@ func (m *Mock) SigningKeys(_ context.Context, account string) (driver.SigningKey
 	}
 
 	out := driver.SigningKeys{AccountID: u.ID, Disabled: u.Disabled}
+	now := m.opts.Clock.Now()
 
 	for id, ak := range m.accessKeys.All() {
-		if ak.UserName == account {
+		if ak.UserName == account && !certificateExpired(ak.SecretAccessKey, now) {
 			out.Keys = append(out.Keys, driver.SigningKey{ID: id, PrivateKey: ak.SecretAccessKey, Disabled: ak.Status == keyStatusInactive})
 		}
 	}

@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	certificatePEMType    = "CERTIFICATE"
+	keyOriginUserProvided = "USER_PROVIDED"
+
 	rsa1024Bits = 1024
 
 	keyTypeUserManaged   = "USER_MANAGED"
@@ -65,8 +68,8 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 			continue
 		}
 
-		if priv := privateKeyFromPEM(k.PrivateKey); priv != nil {
-			out = append(out, &priv.PublicKey)
+		if pk, ok := publicMaterial(&iamdriver.AccessKeyInfo{AccessKeyID: k.ID, SecretAccessKey: k.PrivateKey}); ok {
+			out = append(out, pk.pub)
 		}
 	}
 
@@ -81,6 +84,16 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	}
 
 	return out, nil
+}
+
+// ValidateTokenRequest implements oauth.Directory. A driver without the GCP
+// operations knows no scopes and accepts any.
+func (h *Handler) ValidateTokenRequest(ctx context.Context, scopes, targetAudience string) error {
+	if s, ok := h.iam.(iamdriver.GCPExtras); ok {
+		return s.ValidateTokenRequest(ctx, scopes, targetAudience)
+	}
+
+	return nil
 }
 
 // isDisabled reports whether the service account is disabled.
@@ -115,6 +128,22 @@ func parsePrivateKey(secret string) (*rsa.PrivateKey, error) {
 	priv, _ := k.(*rsa.PrivateKey)
 
 	return priv, nil
+}
+
+// uploadedCertificate parses the certificate stored for an uploaded key. It
+// returns nil for a key that Google, or the emulator, created.
+func uploadedCertificate(secret string) *x509.Certificate {
+	block, _ := pem.Decode([]byte(secret))
+	if block == nil || block.Type != certificatePEMType {
+		return nil
+	}
+
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil
+	}
+
+	return cert
 }
 
 // keyTypeOf returns the keyType of a stored key.

@@ -438,6 +438,7 @@ func TestGenerateAccessToken(t *testing.T) {
 		frag string
 	}{
 		{"scope required", path, `{}`, 400, "INVALID_ARGUMENT"},
+		{"invalid scope", path, `{"scope":["not-a-scope"]}`, 400, "INVALID_ARGUMENT"},
 		{"lifetime too long", path, `{"scope":["` + cloudScope + `"],"lifetime":"7200s"}`, 400, "INVALID_ARGUMENT"},
 		{"unknown account", missing, `{"scope":["` + cloudScope + `"]}`, 403, "PERMISSION_DENIED"},
 	}
@@ -657,6 +658,46 @@ func TestIssuedTokenStopsWhenAccountDisabledOrDeleted(t *testing.T) {
 
 	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
 		t.Fatalf("token of a deleted account = %d, want 401", code)
+	}
+}
+
+// getStatus sends a GET, with bearer in the Authorization header when set.
+func (e *authEnv) getStatus(path, bearer string) (int, string) {
+	e.t.Helper()
+
+	code, _, body := e.call(http.MethodGet, path, bearer, "")
+
+	return code, body
+}
+
+// Google takes the access token in the access_token query parameter too.
+func TestAuthGateAcceptsAccessTokenQueryParameter(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	tok, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	query := func(token string) string { return saBase + "?access_token=" + url.QueryEscape(token) }
+
+	for _, tc := range []struct {
+		name, path, header string
+		want               int
+		frag               string
+	}{
+		{"valid", query(tok.AccessToken), "", http.StatusOK, authSAEmail},
+		{"valid on Cloud Storage", "/storage/v1/b?project=proj&access_token=" + tok.AccessToken, "", http.StatusOK, "storage#buckets"},
+		{"unknown token", query("bad"), "", http.StatusUnauthorized, "invalid authentication credentials"},
+		{"empty token", query(""), "", http.StatusUnauthorized, "missing required authentication credential"},
+		{"the header wins", query(tok.AccessToken), "bad", http.StatusUnauthorized, "invalid authentication credentials"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if code, body := env.getStatus(tc.path, tc.header); code != tc.want || !strings.Contains(body, tc.frag) {
+				t.Fatalf("GET = %d %s, want %d with %q", code, body, tc.want, tc.frag)
+			}
+		})
 	}
 }
 

@@ -1201,14 +1201,16 @@ func TestTestIamPermissionsWithPortableDriver(t *testing.T) {
 	}
 }
 
-// keys:upload is not implemented. It must not create a key.
+// A keys:upload without a certificate and an unknown method are refused. Neither
+// may create a key.
 func TestUnknownKeyCollectionMethodCreatesNothing(t *testing.T) {
 	svc := newSDKService(t)
 	sa := newSA(t, svc, "collection-sa")
 
-	code, out := iamCall(t, svc, http.MethodPost, "/v1/"+sa.Name+"/keys:upload", `{}`, "")
-	if code != http.StatusNotImplemented {
-		t.Errorf("keys:upload = %d %v, want 501", code, out)
+	for verb, want := range map[string]int{"upload": http.StatusBadRequest, "nope": http.StatusNotFound} {
+		if code, out := iamCall(t, svc, http.MethodPost, "/v1/"+sa.Name+"/keys:"+verb, `{}`, ""); code != want {
+			t.Errorf("keys:%s = %d %v, want %d", verb, code, out, want)
+		}
 	}
 
 	keys, err := svc.Projects.ServiceAccounts.Keys.List(sa.Name).Do()

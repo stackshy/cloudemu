@@ -16385,10 +16385,18 @@
             "name": "UpdateUser"
           },
           {
+            "name": "UploadAccessKey",
+            "doc": "UploadAccessKey adds the public key in a PEM certificate to the account."
+          },
+          {
             "name": "UserByUniqueID"
           },
           {
             "name": "UserDisabled"
+          },
+          {
+            "name": "ValidateTokenRequest",
+            "doc": "ValidateTokenRequest checks an access token request: its space-separated"
           }
         ]
       },

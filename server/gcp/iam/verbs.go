@@ -18,6 +18,7 @@ const (
 	jsonKeyID   = "keyId"
 	disableVerb = "disable"
 	enableVerb  = "enable"
+	uploadVerb  = "upload"
 
 	generateTokenVerb = "generateAccessToken"
 	signBlobVerb      = "signBlob"
@@ -318,6 +319,25 @@ func (h *Handler) routeKeyVerb(w http.ResponseWriter, r *http.Request, rt *route
 	default:
 		writeError(w, http.StatusNotFound, "notFound", "unknown method: "+rt.verb)
 	}
+}
+
+// routeKeysCollectionVerb dispatches one-off ":method" calls on the keys
+// collection. The only such method is upload, always a POST.
+func (h *Handler) routeKeysCollectionVerb(w http.ResponseWriter, r *http.Request, rt *route) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
+			"method "+rt.verb+" requires POST")
+
+		return
+	}
+
+	if rt.verb == uploadVerb {
+		h.uploadKey(w, r, rt.project, rt.name)
+
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "notFound", "unknown method: "+rt.verb)
 }
 
 // setKeyDisabled toggles the disabled bit of a SA key, matching

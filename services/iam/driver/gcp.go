@@ -39,6 +39,17 @@ type SigningKey struct {
 	Disabled       bool
 }
 
+// UploadedKey is the result of UploadAccessKey: the stored key and the
+// metadata derived from its certificate.
+type UploadedKey struct {
+	AccessKeyInfo
+	KeyType         string
+	KeyOrigin       string
+	KeyAlgorithm    string
+	ValidAfterTime  string
+	ValidBeforeTime string
+}
+
 // GCPList names a paginated IAM list method.
 type GCPList string
 
@@ -62,8 +73,8 @@ type GCPGrantableRoles struct {
 }
 
 // GCPExtras is an optional capability for GCP-only IAM operations.
-// It covers in-place update, disable, undelete, the soft-deleted state and the
-// rules of the IAM v1 requests, which the portable interface has no place for. providers/gcp/iam implements
+// It covers in-place update, disable, undelete, key upload, token scopes, the soft-deleted state
+// and the rules of the IAM v1 requests, which the portable interface has no place for. providers/gcp/iam implements
 // it and the GCP wire handler type-asserts for it.
 type GCPExtras interface {
 	UpdateUser(ctx context.Context, name string, tags map[string]string) (*UserInfo, error)
@@ -72,8 +83,16 @@ type GCPExtras interface {
 	UserDisabled(name string) bool
 	UserByUniqueID(id string) (string, bool)
 
+	// UploadAccessKey adds the public key in a PEM certificate to the account.
+	// SecretAccessKey of the result, and of the key in ListAccessKeys, is that
+	// certificate.
+	UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*UploadedKey, error)
 	SetAccessKeyDisabled(ctx context.Context, userName, accessKeyID string, disabled bool) error
 	AccessKeyDisabled(accessKeyID string) bool
+
+	// ValidateTokenRequest checks an access token request: its space-separated
+	// scopes, and targetAudience, which asks for an ID token.
+	ValidateTokenRequest(ctx context.Context, scopes, targetAudience string) error
 
 	UpdateRole(ctx context.Context, name, doc string) (*RoleInfo, error)
 	DeletedRole(ctx context.Context, name string) (*RoleInfo, bool)
@@ -128,6 +147,13 @@ type GCPExtras interface {
 // ReasonStaleRevision is a change made against a revision of a custom role that is
 // no longer current. The error is cerrors.Aborted.
 const ReasonStaleRevision = "staleRevision"
+
+// The reasons of a refused ValidateTokenRequest, named after the error codes of
+// RFC 6749.
+const (
+	ReasonInvalidScope   = "invalid_scope"
+	ReasonInvalidRequest = "invalid_request"
+)
 
 // StaleRevision returns the error of a change to the custom role name that lost
 // the race.

@@ -18,12 +18,13 @@ type jwtHeader struct {
 
 // Claims is the part of a service-account JWT the emulator reads.
 type Claims struct {
-	Iss   string
-	Sub   string
-	Aud   string
-	Scope string
-	Iat   int64
-	Exp   int64
+	Iss            string
+	Sub            string
+	Aud            string
+	TargetAudience string
+	Scope          string
+	Iat            int64
+	Exp            int64
 }
 
 // parsedJWT is a JWT split into its decoded parts, signature unverified.
@@ -55,7 +56,8 @@ func parseJWT(token string) (*parsedJWT, error) {
 
 	if err := decodeJSONSegment(parts[1], map[string]any{
 		"iss": &out.claims.Iss, "sub": &out.claims.Sub, "aud": &out.claims.Aud,
-		"scope": &out.claims.Scope, "iat": &out.claims.Iat, "exp": &out.claims.Exp,
+		"target_audience": &out.claims.TargetAudience,
+		"scope":           &out.claims.Scope, "iat": &out.claims.Iat, "exp": &out.claims.Exp,
 	}); err != nil {
 		return nil, errMalformedJWT
 	}

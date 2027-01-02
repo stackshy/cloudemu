@@ -17,18 +17,24 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	oauthprov "github.com/stackshy/cloudemu/v2/providers/gcp/oauth"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
 const (
 	saEmail   = "app@proj.iam.gserviceaccount.com"
 	grantType = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	rsaBits   = 2048
+	emuHost   = "emu.test"
+	apiAud    = "https://storage.googleapis.com/"
+
+	cloudScope = "https://www.googleapis.com/auth/cloud-platform"
 )
 
 // fakeDir is an in-memory Directory: one account with keys by id.
@@ -38,6 +44,7 @@ type fakeDir struct {
 	accountGone bool
 	accountOff  bool
 	keyOff      map[string]bool
+	validateErr error
 	afterLookup func() // runs once, after the first lookup was answered
 }
 
@@ -50,6 +57,19 @@ func (f *fakeDir) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	}
 
 	return keys, err
+}
+
+// ValidateTokenRequest knows one scope and no ID tokens.
+func (f *fakeDir) ValidateTokenRequest(_ context.Context, scopes, targetAudience string) error {
+	if targetAudience != "" {
+		return cerrors.NewReason(cerrors.Unimplemented, oauth2.InvalidRequest, "cloudemu does not issue ID tokens.")
+	}
+
+	if scopes != cloudScope {
+		return cerrors.NewReason(cerrors.InvalidArgument, oauth2.InvalidScope, "bad scope")
+	}
+
+	return f.validateErr
 }
 
 func (f *fakeDir) lookup(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
@@ -137,7 +157,7 @@ func (f *fixture) claims(mod func(map[string]any)) map[string]any {
 	now := f.clock.Now().Unix()
 	c := map[string]any{
 		"iss": saEmail, "sub": saEmail, "aud": "https://oauth2.googleapis.com/token",
-		"scope": "https://www.googleapis.com/auth/cloud-platform", "iat": now, "exp": now + 3600,
+		"scope": cloudScope, "iat": now, "exp": now + 3600,
 	}
 
 	if mod != nil {
@@ -193,14 +213,14 @@ func TestTokenEndpointIssuesWorkingToken(t *testing.T) {
 		t.Fatalf("unexpected token response: %+v", tok)
 	}
 
-	p, ok := f.auth.Authenticate(context.Background(), tok.AccessToken)
+	p, ok := f.auth.Authenticate(context.Background(), emuHost, tok.AccessToken)
 	if !ok || p.Kind != authctx.GCPServiceAccount || p.Email != saEmail {
 		t.Fatalf("issued token did not authenticate as the account: %+v ok=%v", p, ok)
 	}
 
 	f.clock.Advance(time.Hour + time.Second)
 
-	if _, ok := f.auth.Authenticate(context.Background(), tok.AccessToken); ok {
+	if _, ok := f.auth.Authenticate(context.Background(), emuHost, tok.AccessToken); ok {
 		t.Fatal("expired token still authenticates")
 	}
 }
@@ -262,6 +282,21 @@ func TestTokenEndpointRejections(t *testing.T) {
 		{"aud mismatch", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { c["aud"] = "https://example.com/token" }))
 		}, 400, "invalid_grant", "Audience"},
+		{"refused scope", nil, func(f *fixture) string {
+			return f.sign("kid1", f.claims(func(c map[string]any) { delete(c, "scope") }))
+		}, 400, "invalid_scope", "bad scope"},
+		{"id token target_audience", nil, func(f *fixture) string {
+			return f.sign("kid1", f.claims(func(c map[string]any) {
+				delete(c, "scope")
+				c["target_audience"] = "https://service.run.app"
+			}))
+		}, 400, "invalid_request", "ID tokens"},
+		{"validation unavailable", func(f *fixture) {
+			f.dir.validateErr = cerrors.New(cerrors.Unavailable, "IAM unavailable")
+		}, func(f *fixture) string { return f.sign("kid1", f.claims(nil)) }, 503, "temporarily_unavailable", "IAM unavailable"},
+		{"internal validation error", func(f *fixture) {
+			f.dir.validateErr = cerrors.New(cerrors.Internal, "IAM failure")
+		}, func(f *fixture) string { return f.sign("kid1", f.claims(nil)) }, 500, "server_error", "IAM failure"},
 		{"sub differs from iss", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { c["sub"] = "someone@else.com" }))
 		}, 401, "unauthorized_client", "unauthorized"},
@@ -347,19 +382,19 @@ func TestTokenEndpointMatchesOnlyPostToTokenPaths(t *testing.T) {
 func TestAuthenticateAdminAndGarbage(t *testing.T) {
 	f := newFixture(t)
 
-	p, ok := f.auth.Authenticate(context.Background(), "admintok")
+	p, ok := f.auth.Authenticate(context.Background(), emuHost, "admintok")
 	if !ok || p.Kind != authctx.GCPAdmin || p.Email != "" {
 		t.Fatalf("admin token: %+v %v", p, ok)
 	}
 
 	for _, tok := range []string{"", "garbage", "ya29.c.unknown", "a.b.c", "admintok2"} {
-		if _, ok := f.auth.Authenticate(context.Background(), tok); ok {
+		if _, ok := f.auth.Authenticate(context.Background(), emuHost, tok); ok {
 			t.Errorf("token %q authenticated", tok)
 		}
 	}
 
 	noAdmin := oauth.NewAuthenticator(f.tokens, f.dir, "", f.clock)
-	if _, ok := noAdmin.Authenticate(context.Background(), ""); ok {
+	if _, ok := noAdmin.Authenticate(context.Background(), emuHost, ""); ok {
 		t.Fatal("empty token authenticated against empty admin token")
 	}
 }
@@ -367,18 +402,18 @@ func TestAuthenticateAdminAndGarbage(t *testing.T) {
 func TestSelfSignedJWTBearer(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	jwt := f.sign("kid1", f.claims(func(c map[string]any) { c["aud"] = "https://storage.googleapis.com/" }))
+	jwt := f.sign("kid1", f.claims(func(c map[string]any) { c["aud"] = apiAud }))
 
-	if p, ok := f.auth.Authenticate(ctx, jwt); !ok || p.Email != saEmail {
+	if p, ok := f.auth.Authenticate(ctx, emuHost, jwt); !ok || p.Email != saEmail {
 		t.Fatalf("self-signed JWT rejected: %+v %v", p, ok)
 	}
 
 	other, _ := rsa.GenerateKey(rand.Reader, rsaBits)
-	if _, ok := f.auth.Authenticate(ctx, signWith(other, "kid1", f.claims(nil))); ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, signWith(other, "kid1", f.claims(func(c map[string]any) { c["aud"] = apiAud }))); ok {
 		t.Fatal("JWT signed with a foreign key accepted")
 	}
 
-	if _, ok := f.auth.Authenticate(ctx, f.sign("kid1", f.claims(func(c map[string]any) { c["sub"] = "x@y.z" }))); ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, f.sign("kid1", f.claims(func(c map[string]any) { c["aud"], c["sub"] = apiAud, "x@y.z" }))); ok {
 		t.Fatal("JWT with sub != iss accepted")
 	}
 
@@ -386,33 +421,33 @@ func TestSelfSignedJWTBearer(t *testing.T) {
 	// the account takes effect immediately, there is no cached acceptance.
 	f.dir.keyOff["kid1"] = true
 
-	if _, ok := f.auth.Authenticate(ctx, jwt); ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, jwt); ok {
 		t.Fatal("JWT accepted after its key was disabled")
 	}
 
 	f.dir.keyOff["kid1"] = false
 	f.dir.accountOff = true
 
-	if _, ok := f.auth.Authenticate(ctx, jwt); ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, jwt); ok {
 		t.Fatal("JWT accepted after its account was disabled")
 	}
 
 	f.dir.accountOff = false
 	f.dir.accountGone = true
 
-	if _, ok := f.auth.Authenticate(ctx, jwt); ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, jwt); ok {
 		t.Fatal("JWT accepted after its account was deleted")
 	}
 
 	f.dir.accountGone = false
 
-	if _, ok := f.auth.Authenticate(ctx, jwt); !ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, jwt); !ok {
 		t.Fatal("JWT rejected after the account came back")
 	}
 
 	f.clock.Advance(2 * time.Hour)
 
-	if _, ok := f.auth.Authenticate(ctx, jwt); ok {
+	if _, ok := f.auth.Authenticate(ctx, emuHost, jwt); ok {
 		t.Fatal("expired JWT accepted")
 	}
 }
@@ -423,17 +458,20 @@ func TestJWTClaimNamesAreCaseSensitive(t *testing.T) {
 	for _, tc := range []struct{ claim, alias string }{{"exp", "Exp"}, {"exp", "EXP"}, {"iss", "Iss"}, {"sub", "SUB"}} {
 		t.Run(tc.alias, func(t *testing.T) {
 			f := newFixture(t)
-			jwt := f.sign("kid1", f.claims(func(c map[string]any) {
-				c[tc.alias] = c[tc.claim]
-				delete(c, tc.claim)
-			}))
+			sign := func(aud string) string {
+				return f.sign("kid1", f.claims(func(c map[string]any) {
+					c["aud"] = aud
+					c[tc.alias] = c[tc.claim]
+					delete(c, tc.claim)
+				}))
+			}
 
-			if _, ok := f.auth.Authenticate(context.Background(), jwt); ok {
+			if _, ok := f.auth.Authenticate(context.Background(), emuHost, sign(apiAud)); ok {
 				t.Errorf("bearer with %s instead of %s accepted", tc.alias, tc.claim)
 			}
 
 			// The token endpoint does not need sub.
-			if rec := f.exchange(jwt); tc.claim != "sub" && rec.Code != http.StatusBadRequest {
+			if rec := f.exchange(sign("https://oauth2.googleapis.com/token")); tc.claim != "sub" && rec.Code != http.StatusBadRequest {
 				t.Errorf("assertion with %s instead of %s = %d, want 400", tc.alias, tc.claim, rec.Code)
 			}
 		})
@@ -443,8 +481,10 @@ func TestJWTClaimNamesAreCaseSensitive(t *testing.T) {
 	f := newFixture(t)
 	now := f.clock.Now().Unix()
 
-	jwt := f.sign("kid1", f.claims(func(c map[string]any) { c["exp"], c["Exp"], c["eXp"] = now-1, now+3600, now+3600 }))
-	if _, ok := f.auth.Authenticate(context.Background(), jwt); ok {
+	jwt := f.sign("kid1", f.claims(func(c map[string]any) {
+		c["aud"], c["iat"], c["exp"], c["Exp"], c["eXp"] = apiAud, now-60, now-1, now+3600, now+3600
+	}))
+	if _, ok := f.auth.Authenticate(context.Background(), emuHost, jwt); ok {
 		t.Error("expired JWT accepted because of a look-alike exp claim")
 	}
 }
