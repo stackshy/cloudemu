@@ -19,6 +19,9 @@ const (
 	ResourceType = "signalR"
 	// DefaultVersion is the reported SignalR service version.
 	DefaultVersion = "1.0"
+	// ReasonInvalidResourceLocation is the ARM error reason returned when an
+	// update attempts to change the immutable location of an existing resource.
+	ReasonInvalidResourceLocation = "InvalidResourceLocation"
 )
 
 // The key types that RegenerateKey accepts, in any casing.
@@ -35,8 +38,11 @@ type SignalRService interface {
 	// CreateOrUpdate creates a new signalR resource or updates an existing one.
 	// Computed fields (hostName, externalIP, ports, keys, identity ids) are minted
 	// once at create and preserved across updates, so they stay stable. Location
-	// is immutable in real Azure and is preserved on update. It returns the stored
-	// resource and whether it was newly created.
+	// is immutable in real Azure: updating an existing resource with a different
+	// location returns a FailedPrecondition error with reason
+	// ReasonInvalidResourceLocation, while keeping the stored spelling when the
+	// same location is supplied in another casing. It returns the stored resource
+	// and whether it was newly created.
 	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (SignalR, bool, error)
 	// Get returns the resource, or a NotFound error.
 	Get(ctx context.Context, sub, rg, name string) (SignalR, error)

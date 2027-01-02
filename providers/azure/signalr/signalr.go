@@ -95,8 +95,11 @@ func key(sub, rg, name string) string {
 // CreateOrUpdate creates a new signalR resource or updates an existing one. The
 // computed fields (hostName, externalIP, ports, keys, identity ids) are minted
 // once at create and preserved across updates, so they stay stable. Location is
-// immutable in real Azure and is preserved on update. It returns the stored
-// resource and whether it was newly created.
+// immutable in real Azure: updating an existing resource with a different
+// location returns a FailedPrecondition error with reason
+// InvalidResourceLocation, while keeping the stored spelling when the same
+// location is sent in another casing. It returns the stored resource and
+// whether it was newly created.
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.SignalR, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
 		return driver.SignalR{}, false, err
@@ -112,6 +115,15 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 
 	s := driver.SignalR{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
 	if existed {
+		if !sameLocation(existing.Location, in.Location) {
+			return driver.SignalR{}, false, cerrors.NewReasonf(
+				cerrors.FailedPrecondition,
+				driver.ReasonInvalidResourceLocation,
+				"The provided location '%s' is not the same as the existing resource location '%s'.",
+				in.Location, existing.Location,
+			)
+		}
+
 		s = *existing
 	} else {
 		mintComputed(&s, sub, rg, name)
@@ -387,6 +399,14 @@ func octet(hexPair string) string {
 	}
 
 	return strconv.FormatUint(v%octetMod+1, 10)
+}
+
+// sameLocation compares two ARM location spellings, ignoring case and spaces
+// (for example "East US" and "eastus").
+func sameLocation(a, b string) bool {
+	norm := func(l string) string { return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(l), " ", "")) }
+
+	return norm(a) == norm(b)
 }
 
 // validate rejects a create/update with missing required fields.

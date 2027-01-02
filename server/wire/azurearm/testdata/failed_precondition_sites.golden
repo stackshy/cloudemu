@@ -102,6 +102,7 @@ providers/azure/servicebus CheckTopicReceive | FailedPrecondition | InvalidOpera
 providers/azure/servicebus ReceiveSession | FailedPrecondition |  | 409 Conflict | session %q is locked by another receiver
 providers/azure/servicebus RenewSessionLock | FailedPrecondition |  | 409 Conflict | session %q is not locked by this receiver
 providers/azure/servicebus checkLocationChange | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
+providers/azure/signalr CreateOrUpdate | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/sql DeleteElasticPool | FailedPrecondition |  | 409 Conflict | elastic pool %q cannot be deleted while it contains databases
 providers/azure/sql FailoverFailoverGroup | FailedPrecondition |  | 409 Conflict | failover group %q has no partner server to fail over to
 providers/azure/sql FailoverManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; failover requires %q

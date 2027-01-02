@@ -347,3 +347,61 @@ func TestWireRestart(t *testing.T) {
 
 	wantMissing("deleted")
 }
+
+func TestWireLocationImmutable(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "sig1" + apiVer
+
+	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", code, raw)
+	}
+
+	// PUT with a different location is rejected with 409 InvalidResourceLocation.
+	movedPut := `{"location": "westus", "sku": {"name": "Standard_S1", "capacity": 2}}`
+
+	code, raw := do(t, srv, http.MethodPut, path, movedPut)
+	if code != http.StatusConflict || errorCode(t, raw) != "InvalidResourceLocation" {
+		t.Fatalf("PUT different location = %d (%s), want 409 InvalidResourceLocation", code, raw)
+	}
+
+	// Stored resource must remain untouched.
+	code, raw = do(t, srv, http.MethodGet, path, "")
+	if code != http.StatusOK {
+		t.Fatalf("get after rejected PUT: %d (%s)", code, raw)
+	}
+
+	got := decode(t, raw)
+	if got.Location != "East US" || got.Sku.Capacity != 1 {
+		t.Errorf("resource changed after rejected PUT: location=%q capacity=%d", got.Location, got.Sku.Capacity)
+	}
+
+	// PUT with the same location in another casing succeeds and keeps the stored spelling.
+	sameCasingPut := `{"location": "eastus", "sku": {"name": "Standard_S1", "capacity": 2}}`
+
+	code, raw = do(t, srv, http.MethodPut, path, sameCasingPut)
+	if code != http.StatusOK {
+		t.Fatalf("PUT same location different casing = %d (%s), want 200", code, raw)
+	}
+
+	got = decode(t, raw)
+	if got.Location != "East US" || got.Sku.Capacity != 2 {
+		t.Errorf("after same-location PUT: location=%q capacity=%d, want East US / 2", got.Location, got.Sku.Capacity)
+	}
+
+	// PATCH without a location succeeds.
+	code, raw = do(t, srv, http.MethodPatch, path, `{"tags": {"env": "staging"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("PATCH without location = %d (%s), want 200", code, raw)
+	}
+
+	got = decode(t, raw)
+	if got.Location != "East US" || got.Tags["env"] != "staging" {
+		t.Errorf("after PATCH without location: location=%q tags=%v", got.Location, got.Tags)
+	}
+
+	// PATCH with a different location is rejected with 409 InvalidResourceLocation.
+	code, raw = do(t, srv, http.MethodPatch, path, `{"location": "westus"}`)
+	if code != http.StatusConflict || errorCode(t, raw) != "InvalidResourceLocation" {
+		t.Fatalf("PATCH different location = %d (%s), want 409 InvalidResourceLocation", code, raw)
+	}
+}
