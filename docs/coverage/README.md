@@ -198,6 +198,6 @@ agents can read [`coverage.json`](./coverage.json).
 - `vpcaccess`: GCP [VPCAccess](./gcp/vpcaccess.md) (6 operations)
 - `vpclattice`: AWS [VPCLattice](./aws/vpclattice.md) (73 operations)
 - `wafv2`: AWS [WAFv2](./aws/wafv2.md) (40 operations)
-- `webpubsub`: Azure [WebPubSub](./azure/webpubsub.md) (6 operations)
+- `webpubsub`: Azure [WebPubSub](./azure/webpubsub.md) (7 operations)
 - `workflows`: GCP [Workflows](./gcp/workflows.md) (6 operations)
 - `workrequest`: OCI [Workrequest](./oci/workrequest.md) (4 operations)
