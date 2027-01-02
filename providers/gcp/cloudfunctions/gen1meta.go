@@ -142,18 +142,20 @@ type gen1Hold struct {
 }
 
 // holdGen1 holds the function unless ctx already does.
-func (m *Mock) holdGen1(ctx context.Context, name string) (held context.Context, release func()) {
+func (m *Mock) holdGen1(ctx context.Context, name string) (release func()) {
 	if ctx.Value(gen1Hold{mock: m, name: name}) != nil {
-		return ctx, func() {}
+		return func() {}
 	}
 
-	return m.HoldGen1Function(ctx, name)
+	_, release = m.HoldGen1Function(ctx, name)
+
+	return release
 }
 
 // holdGen1Write holds the function against patches and deploys, in the order a
 // patch takes the two.
 func (m *Mock) holdGen1Write(ctx context.Context, name, function string) (release func()) {
-	_, patches := m.holdGen1(ctx, name)
+	patches := m.holdGen1(ctx, name)
 	deploys := m.deploys.HoldKeys(ctx, function)
 
 	return func() {

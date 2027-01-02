@@ -357,7 +357,7 @@ func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo
 // without one has none to return. With a version, the function must be at it.
 // No deploy or patch runs between that check and the read.
 func (m *Mock) FunctionSource(ctx context.Context, name, version string) ([]byte, error) {
-	_, release := m.holdGen1(ctx, name)
+	release := m.holdGen1(ctx, name)
 	defer release()
 
 	shared := m.deploys.ShareKey(ctx, functionID(name))
@@ -571,6 +571,22 @@ func (m *Mock) applyToEngine(
 	return nil, "", false, nil
 }
 
+// recordDeploy stores what an update did to the deployed package.
+func (fd *funcData) recordDeploy(drop bool, code []byte, framework string, backed bool) {
+	if drop {
+		fd.code, fd.framework, fd.engineBacked, fd.cleanupPending = memstore.Body{}, "", false, false
+	}
+
+	if len(code) == 0 {
+		return
+	}
+
+	fd.engineBacked = backed
+	// A deploy the engine took replaces the leftover.
+	fd.cleanupPending = fd.cleanupPending && !backed
+	fd.code, fd.framework = memstore.NewBody(code), framework
+}
+
 // updateFunction writes a deploy of either generation to the portable function.
 //
 //nolint:gocritic // hugeParam: works on its own copy.
@@ -613,16 +629,7 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 		applyConfigUpdates(&cur.info, cfg)
 		cur.info.LastModified = info.LastModified
 
-		if drop {
-			cur.code, cur.framework, cur.engineBacked, cur.cleanupPending = memstore.Body{}, "", false, false
-		}
-
-		if deployed {
-			cur.engineBacked = backed
-			// A deploy the engine took replaces the leftover.
-			cur.cleanupPending = cur.cleanupPending && !backed
-			cur.code, cur.framework = memstore.NewBody(code), framework
-		}
+		cur.recordDeploy(drop, code, framework, backed)
 
 		result = cur.Clone().info
 
