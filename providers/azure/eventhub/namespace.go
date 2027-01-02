@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	defaultLocation = "eastus"
-	defaultSKU      = "Standard"
-	defaultCapacity = 1
+	defaultLocation    = "eastus"
+	defaultSKU         = "Standard"
+	defaultCapacity    = 1
+	maxThroughputUnits = 20
 	// hostSuffix is the DNS suffix of a namespace's AMQP and Kafka endpoint.
 	hostSuffix = ".servicebus.windows.net"
 )
@@ -44,6 +45,10 @@ func (d *namespaceData) in(ref driver.NamespaceRef) bool {
 func (m *Mock) CreateOrUpdateNamespace(
 	_ context.Context, ref driver.NamespaceRef, in driver.NamespaceInput,
 ) (*driver.Namespace, bool, error) {
+	if err := validateAutoInflate(skuOf(in.SKU).Tier, in.Settings); err != nil {
+		return nil, false, err
+	}
+
 	key := namespaceKey(ref.Name)
 	now := m.opts.Clock.Now().UTC()
 
@@ -139,6 +144,18 @@ func skuOf(in *driver.SKU) driver.SKU {
 	return out
 }
 
+func validateAutoInflate(tier string, settings driver.NamespaceSettings) error {
+	if enabled := settings.IsAutoInflateEnabled; enabled != nil && *enabled && !equal(tier, defaultSKU) {
+		return cerrors.New(cerrors.InvalidArgument, "Auto-inflate is supported only on the Standard tier.")
+	}
+
+	if units := settings.MaximumThroughputUnits; units != nil && (*units < 0 || *units > maxThroughputUnits) {
+		return cerrors.New(cerrors.InvalidArgument, "maximumThroughputUnits must be between 0 and 20.")
+	}
+
+	return nil
+}
+
 // UpdateNamespace changes only the fields the input sets.
 func (m *Mock) UpdateNamespace(
 	_ context.Context, ref driver.NamespaceRef, in driver.NamespaceInput,
@@ -146,7 +163,8 @@ func (m *Mock) UpdateNamespace(
 	var out driver.Namespace
 
 	err := m.mutateNamespace(ref, func(d *namespaceData) error {
-		ns := &d.Namespace
+		// Validate the merged tier and settings before committing any part of the patch.
+		ns := d.Namespace
 
 		if in.Location != "" {
 			ns.Location = in.Location
@@ -162,7 +180,12 @@ func (m *Mock) UpdateNamespace(
 
 		mergeSettings(&ns.Settings, in.Settings.Clone())
 
+		if err := validateAutoInflate(ns.SKU.Tier, ns.Settings); err != nil {
+			return err
+		}
+
 		ns.UpdatedAt = m.opts.Clock.Now().UTC()
+		d.Namespace = ns
 		out = ns.Clone()
 
 		return nil

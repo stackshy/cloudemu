@@ -33,6 +33,7 @@ const (
 	minPartitionCount      = 1
 	maxPartitionCount      = 32
 	minRetentionDays       = 1
+	maxHubsBasic           = 10
 	maxRetentionDaysBasic  = 1
 	maxRetentionDaysStdSKU = 7
 	// maxAllocablePartitions is the most partitions any tier allows, that of a
@@ -80,6 +81,10 @@ func (m *Mock) CreateOrUpdateEventHub(
 
 		hub, ok := ns.Hubs[name]
 		if !ok {
+			if equal(ns.Namespace.SKU.Tier, "Basic") && len(ns.Hubs) >= maxHubsBasic {
+				return cerrors.New(cerrors.InvalidArgument, "A Basic namespace supports at most 10 event hubs.")
+			}
+
 			hub = &hubData{
 				Hub: driver.Hub{Name: name, Status: statusActive, CreatedAt: now},
 				ConsumerGroups: map[string]driver.ConsumerGroup{
@@ -171,7 +176,7 @@ func (m *Mock) hub(ref driver.HubRef) (*hubData, error) {
 }
 
 // mutateHub edits an event hub atomically; the edit is dropped when fn fails.
-func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData) error) error {
+func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData, string) error) error {
 	found := false
 
 	err := m.mutateNamespace(ref.Namespace, func(ns *namespaceData) error {
@@ -182,7 +187,7 @@ func (m *Mock) mutateHub(ref driver.HubRef, fn func(*hubData) error) error {
 
 		found = true
 
-		return fn(hub)
+		return fn(hub, ns.Namespace.SKU.Tier)
 	})
 
 	if !found {
