@@ -223,6 +223,26 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
+// validateSystemDatabaseUpdate refuses compute, storage, or elastic-pool
+// changes to the server-managed master database. Azure rejects those updates
+// as CannotUseReservedDatabaseName while leaving tag-only updates unspecified.
+func validateSystemDatabaseUpdate(db rdsdriver.Database, cfg rdsdriver.DatabaseConfig) error {
+	if db.Kind != masterDatabaseKind {
+		return nil
+	}
+
+	if db.SKUName != cfg.SKUName || db.SKUTier != cfg.SKUTier || db.SKUCapacity != cfg.SKUCapacity ||
+		db.MaxSizeBytes != cfg.MaxSizeBytes || db.ElasticPoolID != cfg.ElasticPoolID {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot update system database "+db.Name,
+		)
+	}
+
+	return nil
+}
+
 // validateSystemDatabaseSource rejects PointInTimeRestore requests that target
 // or source the built-in master database, and Copy requests whose stored source
 // is a system database. Stored Kind distinguishes that source from a legacy
@@ -346,7 +366,11 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	var updated rdsdriver.Database
 
-	ok := m.databases.Update(dbKey(cfg.Server, cfg.Name), func(db rdsdriver.Database) rdsdriver.Database {
+	found, err := m.databases.Mutate(dbKey(cfg.Server, cfg.Name), func(db *rdsdriver.Database) error {
+		if err := validateSystemDatabaseUpdate(*db, cfg); err != nil {
+			return err
+		}
+
 		db.Charset = cfg.Charset
 		db.Collation = cfg.Collation
 		db.Location = orDefault(cfg.Location, db.Location)
@@ -361,11 +385,15 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		db.ReadScale = cfg.ReadScale
 		// Kind is server-managed metadata (including master's "v12.0,system")
 		// and is not part of DatabaseConfig, so updates leave it intact.
-		updated = db
+		updated = *db
 
-		return db
+		return nil
 	})
-	if !ok {
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "database %q not found on server %q", cfg.Name, cfg.Server)
 	}
 

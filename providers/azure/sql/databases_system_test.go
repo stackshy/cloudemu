@@ -221,6 +221,74 @@ func TestDeleteMasterDatabaseRejectedButServerDeleteCascades(t *testing.T) {
 	}
 }
 
+func TestUpdateSystemMasterRejectsComputeStorageAndPoolChanges(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv1")
+
+	if _, err := m.CreateElasticPool(ctx, rdsdriver.ElasticPoolConfig{Server: "srv1", Name: "pool1"}); err != nil {
+		t.Fatalf("CreateElasticPool: %v", err)
+	}
+
+	master, err := m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+
+	base := rdsdriver.DatabaseConfig{
+		Server:                  master.Server,
+		Name:                    master.Name,
+		Charset:                 master.Charset,
+		Collation:               master.Collation,
+		Location:                master.Location,
+		Tags:                    master.Tags,
+		SKUName:                 master.SKUName,
+		SKUTier:                 master.SKUTier,
+		SKUCapacity:             master.SKUCapacity,
+		ZoneRedundant:           master.ZoneRedundant,
+		ElasticPoolID:           master.ElasticPoolID,
+		MaxSizeBytes:            master.MaxSizeBytes,
+		BackupStorageRedundancy: master.BackupStorageRedundancy,
+		ReadScale:               master.ReadScale,
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*rdsdriver.DatabaseConfig)
+	}{
+		{name: "sku", mutate: func(cfg *rdsdriver.DatabaseConfig) { cfg.SKUName = "S0" }},
+		{name: "size", mutate: func(cfg *rdsdriver.DatabaseConfig) { cfg.MaxSizeBytes++ }},
+		{name: "elastic pool", mutate: func(cfg *rdsdriver.DatabaseConfig) { cfg.ElasticPoolID = "pool1" }},
+	}
+
+	for _, tc := range cases {
+		cfg := base
+		tc.mutate(&cfg)
+
+		_, err := m.UpdateDatabase(ctx, cfg)
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("UpdateDatabase master %s: got %v, want InvalidArgument", tc.name, err)
+		}
+		if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonCannotUseReservedDatabaseName {
+			t.Fatalf("UpdateDatabase master %s reason = %q, want %q",
+				tc.name, got, rdsdriver.AzureReasonCannotUseReservedDatabaseName)
+		}
+	}
+
+	got, err := m.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, masterDatabaseSKUName, got.SKUName)
+	assertEqual(t, masterDatabaseSKUTier, got.SKUTier)
+	assertEqual(t, masterDatabaseMaxSizeBytes, got.MaxSizeBytes)
+	assertEqual(t, "", got.ElasticPoolID)
+
+	tagged := base
+	tagged.Tags = map[string]string{"team": "platform"}
+
+	updated, err := m.UpdateDatabase(ctx, tagged)
+	requireNoError(t, err)
+	assertEqual(t, "platform", updated.Tags["team"])
+	assertEqual(t, masterDatabaseSKUName, updated.SKUName)
+}
+
 func TestDeleteLegacyUserMasterDatabaseAfterSnapshotRestore(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()

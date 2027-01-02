@@ -169,7 +169,7 @@ func TestSDKAzureSQLDatabaseCopyFromMasterRejected(t *testing.T) {
 	assertMasterDefaults(t, unchanged.Database)
 }
 
-func TestSDKAzureSQLOrdinaryMasterUpdateStillAllowed(t *testing.T) {
+func TestSDKAzureSQLMasterSKUUpdateRejected(t *testing.T) {
 	cf := newFactory(t)
 	mustCreateSQLServer(t, cf)
 
@@ -183,17 +183,26 @@ func TestSDKAzureSQLOrdinaryMasterUpdateStillAllowed(t *testing.T) {
 	if err == nil {
 		_, err = poller.PollUntilDone(ctx, nil)
 	}
-	if err != nil {
-		t.Fatalf("ordinary master update: %v", err)
+	if err == nil {
+		t.Fatal("Update master SKU: expected error")
 	}
 
-	updated, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) {
+		t.Fatalf("Update master SKU: expected azcore.ResponseError, got %T: %v", err, err)
+	}
+	if re.StatusCode != http.StatusBadRequest {
+		t.Errorf("Update master SKU: status %d, want 400", re.StatusCode)
+	}
+	if re.ErrorCode != "CannotUseReservedDatabaseName" {
+		t.Errorf("Update master SKU: code %q, want CannotUseReservedDatabaseName", re.ErrorCode)
+	}
+
+	unchanged, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
 	if err != nil {
-		t.Fatalf("Get master after update: %v", err)
+		t.Fatalf("Get master after rejected update: %v", err)
 	}
-	if updated.SKU == nil || updated.SKU.Name == nil || *updated.SKU.Name != "S0" {
-		t.Fatalf("master SKU after ordinary update = %+v, want S0", updated.SKU)
-	}
+	assertMasterDefaults(t, unchanged.Database)
 }
 
 func TestSDKAzureSQLCreateReservedMasterCasingRejected(t *testing.T) {
