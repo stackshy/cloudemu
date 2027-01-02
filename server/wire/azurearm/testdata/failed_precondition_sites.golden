@@ -61,6 +61,7 @@ providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | d
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | record set %q of type %q already exists in zone %q
 providers/azure/dns deleteRecordLocked | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
+providers/azure/eventhub checkLocationChange | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/firewall DeleteFirewallPolicy | FailedPrecondition | FirewallPolicyInUse | 400 FirewallPolicyInUse | Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.
 providers/azure/functions DeleteAppServicePlan | FailedPrecondition |  | 409 Conflict | Server farm %q cannot be deleted because it has web app(s) assigned to it (site %q)
 providers/azure/functions ReconcileEngines | FailedPrecondition |  | 409 Conflict | the snapshot has no code to deploy
