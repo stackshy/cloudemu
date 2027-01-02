@@ -404,6 +404,16 @@ func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPI
 	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 
+	// The instance group is another service: call it after templateUse is free.
+	if m.restoreNodeGroup(key, written, previous) {
+		m.setInstanceGroup(written.Project, written.Zone, written.Name, false)
+	}
+}
+
+// restoreNodeGroup puts previous back while the group at key still holds
+// written. It reports whether the write had created the group and removed it.
+// Caller holds the group key.
+func (m *Mock) restoreNodeGroup(key string, written, previous *driver.GCPInstanceGroupManager) bool {
 	// A template the write left unused may be gone. The lock keeps the others
 	// from being deleted until the group names them again.
 	m.templateUse.Lock()
@@ -431,9 +441,7 @@ func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPI
 		return current, false
 	})
 
-	if removed {
-		m.setInstanceGroup(written.Project, written.Zone, written.Name, false)
-	}
+	return removed
 }
 
 // GetInstanceGroupManagerGCP returns a MIG by project, zone (or region) and
