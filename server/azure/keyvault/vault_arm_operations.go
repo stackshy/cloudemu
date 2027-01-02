@@ -65,6 +65,11 @@ func (h *VaultARMHandler) deleteVault(w http.ResponseWriter, r *http.Request, rp
 	// Enforce the request's resource-group scope before deleting, so a vault is
 	// never removed through a path that names a different group than it lives in.
 	if _, err := h.vaults.GetVaultInScope(r.Context(), rp.ResourceName, requestScope(rp)); err != nil {
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -81,7 +86,7 @@ func (h *VaultARMHandler) deleteVault(w http.ResponseWriter, r *http.Request, rp
 // merges: only fields present in the request body change, everything else on
 // the stored vault is left as-is. Real ARM answers 200 with the merged
 // resource; a vault that does not exist, or exists under a different resource
-// group, 404s the same way GET/DELETE do.
+// group, 404s the same way GET does.
 func (h *VaultARMHandler) updateVault(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body vaultJSON
 	if !azurearm.DecodeJSON(w, r, &body) {

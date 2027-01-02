@@ -213,6 +213,18 @@ func TestVaultARMLifecycle(t *testing.T) {
 	}
 }
 
+// TestVaultARMDeleteMissingVaultIs204 confirms DELETE on a vault name that
+// was never created answers 204 No Content like real Azure ARM.
+func TestVaultARMDeleteMissingVaultIs204(t *testing.T) {
+	ts := newVaultServer(t)
+	base := ts.URL
+
+	status, _ := doJSON(t, http.MethodDelete, vaultURL(base, vaultSub, vaultRG, "no-such-vault"), nil)
+	if status != http.StatusNoContent {
+		t.Errorf("delete-missing status = %d, want 204", status)
+	}
+}
+
 // TestVaultARMMinimalCreateDefaults verifies a create body that omits the
 // soft-delete, RBAC, and enabledFor* flags round-trips (on both the PUT response
 // and a follow-up GET) with the defaults real Azure Key Vault stamps on the
@@ -582,7 +594,7 @@ func TestVaultARMUpdateTagsFullReplace(t *testing.T) {
 }
 
 // TestVaultARMUpdateMissingVaultIs404 confirms PATCH on a vault name that was
-// never created 404s the same way GET/DELETE do.
+// never created 404s the same way GET does.
 func TestVaultARMUpdateMissingVaultIs404(t *testing.T) {
 	ts := newVaultServer(t)
 	base := ts.URL
