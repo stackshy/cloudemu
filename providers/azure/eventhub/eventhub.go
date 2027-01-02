@@ -74,7 +74,7 @@ func (m *Mock) CreateOrUpdateEventHub(
 	var out driver.Hub
 
 	err := m.mutateNamespace(ref, func(ns *namespaceData) error {
-		if err := validateHub(in, ns.Namespace.SKU.Tier); err != nil {
+		if err := validateHub(name, in, ns.Namespace.SKU.Tier); err != nil {
 			return err
 		}
 
@@ -199,7 +199,12 @@ func hubNotFound(name string) error {
 // validateHub checks the given values against the limits of the namespace's
 // tier. Premium and Dedicated allow more partitions and set retention another
 // way, so its upper bound does not hold for them.
-func validateHub(in driver.HubInput, tier string) error {
+func validateHub(name string, in driver.HubInput, tier string) error {
+	if !validHubName(name) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"event hub name %q is not valid: alphanumerics, periods, hyphens and underscores, starting and ending with a letter or number", name)
+	}
+
 	if n := in.PartitionCount; n != nil {
 		if *n < minPartitionCount {
 			return cerrors.Newf(cerrors.InvalidArgument, "partitionCount must be at least %d", minPartitionCount)
@@ -328,4 +333,28 @@ func withChildMaps(d *namespaceData) *namespaceData {
 	}
 
 	return d
+}
+
+// validHubName reports whether name follows the event hub naming rules.
+func validHubName(name string) bool {
+	if name == "" {
+		return false
+	}
+
+	for i, c := range name {
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if i == 0 || i == len(name)-1 {
+			if !alnum {
+				return false
+			}
+
+			continue
+		}
+
+		if !alnum && c != '.' && c != '-' && c != '_' {
+			return false
+		}
+	}
+
+	return true
 }

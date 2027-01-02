@@ -520,3 +520,18 @@ func TestConcurrentCreates(t *testing.T) {
 	assertEqual(t, "creates that report a new namespace", created, 1)
 	assertEqual(t, "event hubs", len(hubs), n)
 }
+
+// Event hub names with forbidden characters are refused.
+func TestHubNameValidation(t *testing.T) {
+	for _, name := range []string{"bad na*me", "-hub", "hub-", "hub/x", ""} {
+		if validHubName(name) {
+			t.Errorf("name %q accepted", name)
+		}
+	}
+
+	for _, name := range []string{"orders", "orders.v2-1_x", "a"} {
+		if !validHubName(name) {
+			t.Errorf("name %q refused", name)
+		}
+	}
+}
