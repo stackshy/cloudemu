@@ -240,7 +240,7 @@ type CreateFilterInput struct {
 	Name            string
 	Action          string
 	Description     string
-	Rank            int32
+	Rank            *int32
 	FindingCriteria json.RawMessage
 	Tags            map[string]string
 	ClientToken     string

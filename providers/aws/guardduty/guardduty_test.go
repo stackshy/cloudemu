@@ -197,6 +197,97 @@ func TestUpdateFilterAction(t *testing.T) {
 	}
 }
 
+func TestCreateFilterRank(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	id := mustDetector(t, m)
+	crit := json.RawMessage(`{"Criterion":{"severity":{"Gte":4}}}`)
+
+	rankPtr := func(v int32) *int32 { return &v }
+
+	for _, tc := range []struct {
+		name string
+		rank *int32
+		want int32
+	}{
+		{name: "default", rank: nil, want: 1},
+		{name: "min", rank: rankPtr(1), want: 1},
+		{name: "max", rank: rankPtr(100), want: 100},
+	} {
+		if _, err := m.CreateFilter(ctx, driver.CreateFilterInput{
+			DetectorID: id, Name: tc.name, Rank: tc.rank, FindingCriteria: crit,
+		}); err != nil {
+			t.Fatalf("CreateFilter(%s): %v", tc.name, err)
+		}
+
+		if f, err := m.GetFilter(ctx, id, tc.name); err != nil || f.Rank != tc.want {
+			t.Fatalf("CreateFilter(%s): filter = %+v, err = %v, want rank %d", tc.name, f, err, tc.want)
+		}
+	}
+
+	for _, tc := range []struct {
+		name string
+		rank int32
+	}{
+		{name: "zero", rank: 0},
+		{name: "negative", rank: -1},
+		{name: "over-max", rank: 101},
+	} {
+		_, err := m.CreateFilter(ctx, driver.CreateFilterInput{
+			DetectorID: id, Name: tc.name, Rank: rankPtr(tc.rank), FindingCriteria: crit,
+		})
+		if !isException(err, driver.ExBadRequest) {
+			t.Fatalf("CreateFilter(%s, rank %d) = %v, want BadRequestException", tc.name, tc.rank, err)
+		}
+
+		if _, err := m.GetFilter(ctx, id, tc.name); !isException(err, driver.ExBadRequest) {
+			t.Fatalf("rejected filter %s was stored: %v", tc.name, err)
+		}
+	}
+}
+
+func TestUpdateFilterRank(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	id := mustDetector(t, m)
+
+	if _, err := m.CreateFilter(ctx, driver.CreateFilterInput{
+		DetectorID: id, Name: "f1", FindingCriteria: json.RawMessage(`{"Criterion":{"severity":{"Gte":4}}}`),
+	}); err != nil {
+		t.Fatalf("CreateFilter: %v", err)
+	}
+
+	rankPtr := func(v int32) *int32 { return &v }
+
+	for _, tc := range []struct {
+		name    string
+		rank    *int32
+		want    int32
+		invalid bool
+	}{
+		{name: "nil keeps default", rank: nil, want: 1},
+		{name: "max", rank: rankPtr(100), want: 100},
+		{name: "nil keeps updated", rank: nil, want: 100},
+		{name: "zero invalid", rank: rankPtr(0), want: 100, invalid: true},
+		{name: "negative invalid", rank: rankPtr(-1), want: 100, invalid: true},
+		{name: "over max invalid", rank: rankPtr(101), want: 100, invalid: true},
+		{name: "min", rank: rankPtr(1), want: 1},
+	} {
+		_, err := m.UpdateFilter(ctx, driver.UpdateFilterInput{DetectorID: id, FilterName: "f1", Rank: tc.rank})
+		if tc.invalid && !isException(err, driver.ExBadRequest) {
+			t.Fatalf("%s: UpdateFilter = %v, want BadRequestException", tc.name, err)
+		}
+
+		if !tc.invalid && err != nil {
+			t.Fatalf("%s: UpdateFilter: %v", tc.name, err)
+		}
+
+		if f, err := m.GetFilter(ctx, id, "f1"); err != nil || f.Rank != tc.want {
+			t.Fatalf("%s: filter = %+v, err = %v, want rank %d", tc.name, f, err, tc.want)
+		}
+	}
+}
+
 func TestIPSetCRUD(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
@@ -266,8 +357,9 @@ func TestFilterCRUDAndDuplicate(t *testing.T) {
 
 	crit := json.RawMessage(`{"Criterion":{"severity":{"Eq":["8"]}}}`)
 
+	rankOne := int32(1)
 	name, err := m.CreateFilter(ctx, driver.CreateFilterInput{
-		DetectorID: id, Name: "f1", Action: "ARCHIVE", Rank: 1, FindingCriteria: crit,
+		DetectorID: id, Name: "f1", Action: "ARCHIVE", Rank: &rankOne, FindingCriteria: crit,
 	})
 	if err != nil || name != "f1" {
 		t.Fatalf("CreateFilter: %v name=%s", err, name)

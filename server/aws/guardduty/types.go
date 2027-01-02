@@ -130,7 +130,7 @@ type createFilterRequest struct {
 	Name            string            `json:"name"`
 	Action          string            `json:"action"`
 	Description     string            `json:"description"`
-	Rank            int32             `json:"rank"`
+	Rank            *int32            `json:"rank"`
 	FindingCriteria json.RawMessage   `json:"findingCriteria"`
 	ClientToken     string            `json:"clientToken"`
 	Tags            map[string]string `json:"tags"`
