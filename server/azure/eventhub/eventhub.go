@@ -60,6 +60,7 @@ func (h *Handler) createEventHub(w http.ResponseWriter, r *http.Request, ep ehPa
 	hub, err := h.hubs.CreateOrUpdateEventHub(r.Context(), ep.ref(), name, driver.HubInput{
 		PartitionCount:         req.Properties.PartitionCount,
 		MessageRetentionInDays: req.Properties.MessageRetentionInDays,
+		Status:                 req.Properties.Status,
 	})
 	if err != nil {
 		writeErr(w, err)

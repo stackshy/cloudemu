@@ -117,7 +117,11 @@ type createNamespaceRequest struct {
 }
 
 type createEventHubRequest struct {
-	Properties eventHubProperties `json:"properties"`
+	Properties struct {
+		PartitionCount         *int64  `json:"partitionCount"`
+		MessageRetentionInDays *int64  `json:"messageRetentionInDays"`
+		Status                 *string `json:"status"`
+	} `json:"properties"`
 }
 
 type createConsumerGroupRequest struct {
