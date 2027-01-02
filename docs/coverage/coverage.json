@@ -23949,10 +23949,16 @@
         "name": "AuthorizeVpcEndpointAccess"
       },
       {
+        "name": "BulkDocuments"
+      },
+      {
         "name": "CancelDomainConfigChange"
       },
       {
         "name": "CancelServiceSoftwareUpdate"
+      },
+      {
+        "name": "CountDocuments"
       },
       {
         "name": "CreateApplication",
@@ -23964,7 +23970,7 @@
       },
       {
         "name": "CreateIndex",
-        "doc": "Indexes (data-plane convenience)."
+        "doc": "Indexes. They act on the indexes of the domain's data plane. schema is the"
       },
       {
         "name": "CreateOutboundConnection",
@@ -23988,6 +23994,12 @@
         "name": "DeleteDirectQueryDataSource"
       },
       {
+        "name": "DeleteDocument"
+      },
+      {
+        "name": "DeleteDocumentsByQuery"
+      },
+      {
         "name": "DeleteDomain"
       },
       {
@@ -23995,6 +24007,9 @@
       },
       {
         "name": "DeleteIndex"
+      },
+      {
+        "name": "DeleteIndexes"
       },
       {
         "name": "DeleteOutboundConnection"
@@ -24039,6 +24054,9 @@
         "name": "DescribeInboundConnections"
       },
       {
+        "name": "DescribeIndexes"
+      },
+      {
         "name": "DescribeInsightDetails"
       },
       {
@@ -24069,10 +24087,21 @@
         "name": "DissociatePackages"
       },
       {
+        "name": "FindDomain",
+        "doc": "FindDomain returns the name of the domain a request addresses. It is the"
+      },
+      {
         "name": "GetApplication"
       },
       {
         "name": "GetCapability"
+      },
+      {
+        "name": "GetClusterHealth"
+      },
+      {
+        "name": "GetClusterInfo",
+        "doc": "Cluster."
       },
       {
         "name": "GetCompatibleVersions"
@@ -24085,6 +24114,12 @@
       },
       {
         "name": "GetDirectQueryDataSource"
+      },
+      {
+        "name": "GetDocument"
+      },
+      {
+        "name": "GetDocumentSource"
       },
       {
         "name": "GetDomainMaintenanceStatus"
@@ -24103,6 +24138,13 @@
       },
       {
         "name": "GetUpgradeStatus"
+      },
+      {
+        "name": "IndexDocument",
+        "doc": "Documents. GetDocument reports a missing document with Found false, and"
+      },
+      {
+        "name": "IndexesExist"
       },
       {
         "name": "InsightFeedback"
@@ -24127,6 +24169,9 @@
       },
       {
         "name": "ListDomainsForPackage"
+      },
+      {
+        "name": "ListIndexStats"
       },
       {
         "name": "ListInsights",
@@ -24162,11 +24207,31 @@
         "name": "ListVpcEndpointsForDomain"
       },
       {
+        "name": "MultiGetDocuments"
+      },
+      {
         "name": "PurchaseReservedInstanceOffering",
         "doc": "Reserved instances."
       },
       {
         "name": "PutDefaultApplicationSetting"
+      },
+      {
+        "name": "PutIndex",
+        "doc": "Indexes. A body is the JSON body of the REST API."
+      },
+      {
+        "name": "PutIndexMapping"
+      },
+      {
+        "name": "PutIndexSettings"
+      },
+      {
+        "name": "RefreshIndexes"
+      },
+      {
+        "name": "RefuseRequest",
+        "doc": "RefuseRequest takes a request the cluster refuses before it runs an"
       },
       {
         "name": "RegisterCapability",
@@ -24183,6 +24248,10 @@
       },
       {
         "name": "RollbackServiceSoftwareUpdate"
+      },
+      {
+        "name": "SearchDocuments",
+        "doc": "Search. A body is the JSON body of the REST API."
       },
       {
         "name": "StartDomainMaintenance",
@@ -24206,6 +24275,9 @@
         "name": "UpdateDirectQueryDataSource"
       },
       {
+        "name": "UpdateDocument"
+      },
+      {
         "name": "UpdateDomainConfig"
       },
       {
@@ -24226,6 +24298,86 @@
       {
         "name": "UpgradeDomain",
         "doc": "Upgrades."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "DataPlane",
+        "doc": "DataPlane is the REST API the cluster of a domain serves at its own",
+        "operations": [
+          {
+            "name": "BulkDocuments"
+          },
+          {
+            "name": "CountDocuments"
+          },
+          {
+            "name": "DeleteDocument"
+          },
+          {
+            "name": "DeleteDocumentsByQuery"
+          },
+          {
+            "name": "DeleteIndexes"
+          },
+          {
+            "name": "DescribeIndexes"
+          },
+          {
+            "name": "FindDomain",
+            "doc": "FindDomain returns the name of the domain a request addresses. It is the"
+          },
+          {
+            "name": "GetClusterHealth"
+          },
+          {
+            "name": "GetClusterInfo",
+            "doc": "Cluster."
+          },
+          {
+            "name": "GetDocument"
+          },
+          {
+            "name": "GetDocumentSource"
+          },
+          {
+            "name": "IndexDocument",
+            "doc": "Documents. GetDocument reports a missing document with Found false, and"
+          },
+          {
+            "name": "IndexesExist"
+          },
+          {
+            "name": "ListIndexStats"
+          },
+          {
+            "name": "MultiGetDocuments"
+          },
+          {
+            "name": "PutIndex",
+            "doc": "Indexes. A body is the JSON body of the REST API."
+          },
+          {
+            "name": "PutIndexMapping"
+          },
+          {
+            "name": "PutIndexSettings"
+          },
+          {
+            "name": "RefreshIndexes"
+          },
+          {
+            "name": "RefuseRequest",
+            "doc": "RefuseRequest takes a request the cluster refuses before it runs an"
+          },
+          {
+            "name": "SearchDocuments",
+            "doc": "Search. A body is the JSON body of the REST API."
+          },
+          {
+            "name": "UpdateDocument"
+          }
+        ]
       }
     ],
     "providers": {
