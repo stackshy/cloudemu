@@ -20137,6 +20137,48 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AzureAtomEntities",
+        "doc": "AzureAtomEntities provides atomic create, update, lookup and delete",
+        "operations": [
+          {
+            "name": "CreateNamespaceQueue"
+          },
+          {
+            "name": "CreateRule"
+          },
+          {
+            "name": "CreateSubscription"
+          },
+          {
+            "name": "CreateTopic"
+          },
+          {
+            "name": "DeleteNamespaceEntity"
+          },
+          {
+            "name": "DeleteNamespaceRule"
+          },
+          {
+            "name": "DeleteNamespaceSubscription"
+          },
+          {
+            "name": "GetNamespaceEntity"
+          },
+          {
+            "name": "UpdateNamespaceQueue"
+          },
+          {
+            "name": "UpdateRule"
+          },
+          {
+            "name": "UpdateSubscription"
+          },
+          {
+            "name": "UpdateTopic"
+          }
+        ]
+      },
+      {
         "name": "AzureAuthorizationRules",
         "doc": "AzureAuthorizationRules is the optional Service Bus shared access policy",
         "operations": [
@@ -20170,6 +20212,9 @@
           },
           {
             "name": "HasNamespace"
+          },
+          {
+            "name": "ResolveNamespace"
           },
           {
             "name": "ResolveQueue"

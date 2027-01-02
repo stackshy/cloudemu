@@ -17,7 +17,13 @@ func TestEntityNameValidation(t *testing.T) {
 	m, _ := newTestMock()
 	putNamespace(t, m, "Standard")
 
-	_, err := m.PutTopic(ctx, testNS, "valid-topic", &driver.AzureTopicSettings{})
+	// A queue and a topic can't share a name in one namespace.
+	topicNS := testNS
+	topicNS.Name = "topic-names"
+	_, _, err := m.PutNamespace(ctx, topicNS, &driver.AzureNamespaceInput{SKU: &driver.AzureNamespaceSKU{Name: "Standard"}})
+	require.NoError(t, err)
+
+	_, err = m.PutTopic(ctx, testNS, "valid-topic", &driver.AzureTopicSettings{})
 	require.NoError(t, err)
 	_, err = m.PutSubscription(ctx, testNS, "valid-topic", "valid-sub", &driver.AzureSubscriptionSettings{})
 	require.NoError(t, err)
@@ -34,7 +40,7 @@ func TestEntityNameValidation(t *testing.T) {
 		_, err := m.PutNamespaceQueue(ctx, testNS, name, &driver.AzureQueueSettings{})
 		assert.NoError(t, err, "queue %q should be accepted", name)
 
-		_, err = m.PutTopic(ctx, testNS, name, &driver.AzureTopicSettings{})
+		_, err = m.PutTopic(ctx, topicNS, name, &driver.AzureTopicSettings{})
 		assert.NoError(t, err, "topic %q should be accepted", name)
 	}
 
@@ -42,7 +48,7 @@ func TestEntityNameValidation(t *testing.T) {
 		_, err := m.PutNamespaceQueue(ctx, testNS, name, &driver.AzureQueueSettings{})
 		assert.True(t, cerrors.IsInvalidArgument(err), "queue %q: got %v, want InvalidArgument", name, err)
 
-		_, err = m.PutTopic(ctx, testNS, name, &driver.AzureTopicSettings{})
+		_, err = m.PutTopic(ctx, topicNS, name, &driver.AzureTopicSettings{})
 		assert.True(t, cerrors.IsInvalidArgument(err), "topic %q: got %v, want InvalidArgument", name, err)
 	}
 

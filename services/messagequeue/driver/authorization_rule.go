@@ -1,6 +1,9 @@
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // AzureAuthorizationScope is what an authorization rule belongs to: the
 // namespace, or one of its queues or topics when that name is set.
@@ -18,6 +21,8 @@ type AzureAuthorizationRule struct {
 	Rights       []string
 	PrimaryKey   string
 	SecondaryKey string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // AzureAuthorizationRules is the optional Service Bus shared access policy

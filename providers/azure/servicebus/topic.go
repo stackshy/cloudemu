@@ -23,9 +23,11 @@ type topicRecord struct {
 	UpdatedAt time.Time
 }
 
-func (t *topicRecord) topic(name string) *driver.AzureTopic {
+func (t *topicRecord) topic(st *namespaceState, name string) *driver.AzureTopic {
 	return &driver.AzureTopic{
-		Name: name, Settings: t.Settings.Clone(), SubscriptionCount: len(t.Subs), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Name: name, Settings: t.Settings.Clone(),
+		AuthorizationRules: sortedAuthRules(st, t.AuthRules),
+		SubscriptionCount:  len(t.Subs), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -45,7 +47,7 @@ func topicNotFound(name string) error {
 // PutTopic creates a topic, or replaces its settings and keeps its
 // subscriptions.
 func (m *Mock) PutTopic(
-	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
+	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
 ) (*driver.AzureTopic, error) {
 	if !validQueueOrTopicName(name) {
 		return nil, badRequest("The topic name '%s' is invalid. %s", name, invalidQueueTopicNameMsg)
@@ -54,29 +56,67 @@ func (m *Mock) PutTopic(
 	var out *driver.AzureTopic
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
-		settings := in.Clone()
-		rec, existed := st.Topics[name]
-
-		if err := cmp.Or(checkTopicTier(st, &settings), checkTopicLimits(&settings, rec)); err != nil {
-			return err
+		if _, exists := st.Topics[name]; !exists && hasKeyFold(st.Queues, name) {
+			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
 		}
 
-		fillTopicDefaults(&settings)
+		var terr error
 
-		now := m.opts.Clock.Now().UTC()
+		out, terr = m.putTopicInState(ctx, st, name, in)
 
-		if !existed {
-			rec = &topicRecord{Subs: map[string]*subscriptionRecord{}, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
-			st.Topics[name] = rec
-		}
-
-		rec.Settings, rec.UpdatedAt = settings, now
-		out = rec.topic(name)
-
-		return nil
+		return terr
 	})
 
 	return out, err
+}
+
+type subWindowPrev struct {
+	url        string
+	windowSecs int
+}
+
+func (m *Mock) propagateTopicDupWindow(ctx context.Context, rec *topicRecord, windowISO string) error {
+	windowSecs := int(dupDetectionWindow(windowISO) / time.Second)
+	if windowSecs <= 0 {
+		return nil
+	}
+
+	prevs := make([]subWindowPrev, 0, len(rec.Subs))
+
+	for _, sub := range rec.Subs {
+		qd, ok := m.queues.Get(sub.URL)
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "queue %q not found", sub.URL)
+		}
+
+		prevs = append(prevs, subWindowPrev{
+			url:        sub.URL,
+			windowSecs: int(qd.dupDetectionWindow / time.Second),
+		})
+	}
+
+	return applyDupWindows(ctx, prevs, windowSecs, m.SetQueueAttributes)
+}
+
+func applyDupWindows(
+	ctx context.Context, prevs []subWindowPrev, windowSecs int,
+	set func(context.Context, string, map[string]int) error,
+) error {
+	updated := make([]subWindowPrev, 0, len(prevs))
+
+	for _, prev := range prevs {
+		if err := set(ctx, prev.url, map[string]int{attrDupDetectionWindow: windowSecs}); err != nil {
+			for _, u := range updated {
+				_ = set(ctx, u.url, map[string]int{attrDupDetectionWindow: u.windowSecs})
+			}
+
+			return err
+		}
+
+		updated = append(updated, prev)
+	}
+
+	return nil
 }
 
 // GetTopic returns a topic.
@@ -91,7 +131,7 @@ func (m *Mock) GetTopic(_ context.Context, ns driver.AzureNamespaceRef, name str
 		return nil, topicNotFound(name)
 	}
 
-	return rec.topic(name), nil
+	return rec.topic(st, name), nil
 }
 
 // ListTopics lists the topics of a namespace by name.
@@ -103,7 +143,7 @@ func (m *Mock) ListTopics(_ context.Context, ns driver.AzureNamespaceRef) ([]dri
 
 	out := make([]driver.AzureTopic, 0, len(st.Topics))
 	for _, name := range slices.Sorted(maps.Keys(st.Topics)) {
-		out = append(out, *st.Topics[name].topic(name))
+		out = append(out, *st.Topics[name].topic(st, name))
 	}
 
 	return out, nil

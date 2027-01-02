@@ -57,6 +57,10 @@ func (s *ClusterState) createPodLocked(req *Request, namespace string, in *corev
 		return nil, objectAlreadyExists("", resourcePods, in.Name)
 	}
 
+	// Copy caller-supplied limits to missing requests before LimitRange runs,
+	// matching Kubernetes SetDefaults_Pod -> LimitRanger ordering.
+	defaultPodRequestsFromLimits(in)
+
 	// LimitRange defaulting/validation runs before dry-run so the echoed object
 	// reflects applied defaults.
 	if status := s.applyLimitRange(namespace, in); status != nil {
