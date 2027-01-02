@@ -45,6 +45,8 @@ type imageResponse struct {
 	SelfLink          string                             `json:"selfLink"`
 	SourceDisk        string                             `json:"sourceDisk,omitempty"`
 	SourceDiskID      string                             `json:"sourceDiskId,omitempty"`
+	SourceType        string                             `json:"sourceType,omitempty"`
+	Architecture      string                             `json:"architecture,omitempty"`
 	SourceSnapshot    string                             `json:"sourceSnapshot,omitempty"`
 	Family            string                             `json:"family,omitempty"`
 	DiskSizeGb        string                             `json:"diskSizeGb,omitempty"`
@@ -196,6 +198,7 @@ func toImageResponse(img *computedriver.ImageInfo, rp gcprest.ResourcePath, host
 		SourceSnapshot:    img.Tags[gcpImageSourceSnapshotTag],
 		Family:            img.Tags[computedriver.GCPImageFamilyTag],
 		DiskSizeGb:        img.Tags[gcpImageDiskSizeGbTag],
+		SourceType:        img.Tags[computedriver.GCPImageSourceTypeTag],
 		Labels:            userLabels(img.Tags),
 		LabelFingerprint:  labelFingerprintFor(userLabels(img.Tags)),
 		CreationTimestamp: img.CreatedAt,
@@ -204,7 +207,7 @@ func toImageResponse(img *computedriver.ImageInfo, rp gcprest.ResourcePath, host
 	}
 
 	if sourceDisk != "" {
-		resp.SourceDiskID = numericID(sourceDisk)
+		resp.SourceDiskID = sourceID(img.SourceDiskID, sourceDisk)
 	}
 
 	return resp

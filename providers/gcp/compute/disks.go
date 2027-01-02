@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,25 @@ func (m *Mock) checkDiskType(ctx context.Context, zone, diskType string) error {
 	return notFoundAt("projects/" + m.project(ctx) + "/zones/" + zone + "/diskTypes/" + name)
 }
 
+// ListDisksGCP implements driver.GCPDisks. A disk with no recorded zone is in
+// every location.
+//
+//cloudemu:name DescribeVolumes
+func (m *Mock) ListDisksGCP(ctx context.Context, scopeType, location string) ([]driver.VolumeInfo, error) {
+	if err := m.checkLocation(ctx, scopeType, location); err != nil {
+		return nil, err
+	}
+
+	vols, err := m.DescribeVolumes(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(vols, func(v driver.VolumeInfo) bool {
+		return v.AvailabilityZone != "" && v.AvailabilityZone != location
+	}), nil
+}
+
 // NewDiskGCP checks a new disk and picks its size.
 func (m *Mock) NewDiskGCP(ctx context.Context, d *driver.GCPNewDisk) (*driver.VolumeConfig, error) {
 	if err := m.checkZone(ctx, d.Zone); err != nil {
@@ -77,8 +97,22 @@ func (m *Mock) NewDiskGCP(ctx context.Context, d *driver.GCPNewDisk) (*driver.Vo
 		return nil, err
 	}
 
+	if err := checkLabels(fieldResourceLabels, d.Labels); err != nil {
+		return nil, err
+	}
+
+	if d.HasSizeGb {
+		if err := checkDiskSize("resource.sizeGb", lastSegment(d.Type), d.SizeGb); err != nil {
+			return nil, err
+		}
+	}
+
 	size, err := m.sizeOfNewDisk(ctx, d)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkDiskSize("resource.sizeGb", lastSegment(d.Type), size); err != nil {
 		return nil, err
 	}
 
@@ -176,4 +210,20 @@ func (m *Mock) FindDiskGCP(ctx context.Context, name, zone string) (*driver.Volu
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "disk %s not found", name)
+}
+
+// sourceDiskID returns the id of the disk ref names, or "" when there is none.
+func (m *Mock) sourceDiskID(ctx context.Context, ref string) string {
+	if ref == "" {
+		return ""
+	}
+
+	ctx, _ = m.refScope(ctx, ref)
+
+	vol, err := m.FindDiskGCP(ctx, lastSegment(ref), zoneInPath(ref))
+	if err != nil {
+		return ""
+	}
+
+	return vol.ID
 }

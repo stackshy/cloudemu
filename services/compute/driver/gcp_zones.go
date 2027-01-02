@@ -85,7 +85,23 @@ func (r GCPRegion) ZoneNames() []string {
 	return out
 }
 
-// KnownGCPZone reports whether zone is a zone of Google Cloud.
+// aiZone is the published AI zone of a region, "" when it has none. A request may
+// name it, but zones.list and regions.get leave it out, because a project does
+// not see AI zones by default.
+// See https://cloud.google.com/compute/docs/regions-zones#ai-zones.
+func aiZone(region string) string {
+	switch region {
+	case "europe-west4", "us-central1":
+		return "ai1a"
+	case "us-south1":
+		return "ai1b"
+	default:
+		return ""
+	}
+}
+
+// KnownGCPZone reports whether zone is a zone of Google Cloud, AI zones
+// included.
 func KnownGCPZone(zone string) bool {
 	i := strings.LastIndex(zone, "-")
 	if i < 0 {
@@ -94,5 +110,11 @@ func KnownGCPZone(zone string) bool {
 
 	region, ok := FindGCPRegion(zone[:i])
 
-	return ok && len(zone) == i+2 && strings.Contains(region.letters, zone[i+1:])
+	if !ok {
+		return false
+	}
+
+	suffix := zone[i+1:]
+
+	return suffix != "" && (suffix == aiZone(region.Name) || len(suffix) == 1 && strings.Contains(region.letters, suffix))
 }

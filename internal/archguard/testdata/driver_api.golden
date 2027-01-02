@@ -1614,13 +1614,17 @@ services/compute/driver.ConsoleReader.GetConsoleOutput(context.Context, string) 
 services/compute/driver.FilteredDescriber.DescribeImagesFiltered(context.Context, []string, []DescribeFilter) ([]ImageInfo, error)
 services/compute/driver.FilteredDescriber.DescribeSnapshotsFiltered(context.Context, []string, []DescribeFilter) ([]SnapshotInfo, error)
 services/compute/driver.FilteredDescriber.DescribeVolumesFiltered(context.Context, []string, []DescribeFilter) ([]VolumeInfo, error)
+services/compute/driver.GCPAccessConfigDeletion.DeleteInterfaceAccessConfigGCP(context.Context, string, string, string, string) (string, error)
 services/compute/driver.GCPCatalog.GetMachineTypeGCP(context.Context, string) (*GCPMachineType, error)
 services/compute/driver.GCPCatalog.GetPublicImageGCP(context.Context, string, string) (*GCPPublicImage, error)
 services/compute/driver.GCPCatalog.GetRegionGCP(context.Context, string) (*GCPRegion, error)
 services/compute/driver.GCPCatalog.GetZoneGCP(context.Context, string) (*GCPZone, error)
+services/compute/driver.GCPCatalog.ListAutoscalersGCP(context.Context, string, string) ([]GCPAutoscaler, error)
 services/compute/driver.GCPCatalog.ListDiskTypesGCP(context.Context, string, string) ([]GCPDiskType, error)
+services/compute/driver.GCPCatalog.ListMachineTypesGCP(context.Context, string) ([]GCPMachineType, error)
 services/compute/driver.GCPCatalog.PublicImageFromFamilyGCP(context.Context, string, string) (*GCPPublicImage, error)
 services/compute/driver.GCPDisks.AttachDiskGCP(context.Context, string, string, string, bool) error
+services/compute/driver.GCPDisks.ListDisksGCP(context.Context, string, string) ([]VolumeInfo, error)
 services/compute/driver.GCPDisks.ResizeVolumeGCP(context.Context, string, int) error
 services/compute/driver.GCPDisks.SetDiskAutoDeleteGCP(context.Context, string, string, bool) error
 services/compute/driver.GCPImages.DeprecateImageGCP(context.Context, string, *GCPImageDeprecation) error
@@ -1638,6 +1642,8 @@ services/compute/driver.GCPInstanceSettings.DetachDeviceGCP(context.Context, str
 services/compute/driver.GCPInstanceSettings.DiskOfDeviceGCP(context.Context, string, string) (string, error)
 services/compute/driver.GCPInstanceSettings.RenameInstanceGCP(context.Context, string, string, string) error
 services/compute/driver.GCPInstanceSettings.ReplaceInstanceGCP(context.Context, string, *GCPInstanceReplacement) error
+services/compute/driver.GCPInstanceSettings.SetDeletionProtectionGCP(context.Context, string, *bool) error
+services/compute/driver.GCPInstanceSettings.SetInstanceLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPInstanceSettings.SetMachineTypeGCP(context.Context, string, string) error
 services/compute/driver.GCPInstanceSettings.SetSchedulingGCP(context.Context, string, json.RawMessage) error
 services/compute/driver.GCPInstanceSettings.UpdateAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
@@ -1658,20 +1664,26 @@ services/compute/driver.GCPInstances.UpdateStoppedInstanceGCP(context.Context, s
 services/compute/driver.GCPProjects.GetProjectSettingsGCP(context.Context, string) (*GCPProjectSettings, error)
 services/compute/driver.GCPProjects.SetCommonInstanceMetadataGCP(context.Context, string, string, []GCPMetadataItem) error
 services/compute/driver.GCPProjects.SetDefaultNetworkTierGCP(context.Context, string, string) error
+services/compute/driver.GCPResourceLabels.PatchImageGCP(context.Context, string, *GCPImagePatch) error
 services/compute/driver.GCPResourceLabels.SetImageLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetSnapshotLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetVolumeLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResources.CheckMachineTypeGCP(context.Context, string, string) error
+services/compute/driver.GCPResources.CheckNetworkInterfaceGCP(context.Context, string) error
 services/compute/driver.GCPResources.FindDiskGCP(context.Context, string, string) (*VolumeInfo, error)
 services/compute/driver.GCPResources.FindImageGCP(context.Context, string) (*ImageInfo, error)
 services/compute/driver.GCPResources.FindInstanceGCP(context.Context, string, string) (*Instance, error)
 services/compute/driver.GCPResources.FindSnapshotGCP(context.Context, string) (*SnapshotInfo, error)
+services/compute/driver.GCPResources.FindSourceDiskGCP(context.Context, string, string, string) (*VolumeInfo, error)
+services/compute/driver.GCPResources.GetSerialPortOutputGCP(context.Context, string, string) ([]byte, error)
+services/compute/driver.GCPResources.ListInstancesGCP(context.Context, string) ([]Instance, error)
 services/compute/driver.GCPResources.NewDiskGCP(context.Context, *GCPNewDisk) (*VolumeConfig, error)
 services/compute/driver.GCPResources.NewImageGCP(context.Context, *GCPNewImage) (*ImageConfig, error)
 services/compute/driver.GCPResources.NewInstanceDiskGCP(context.Context, string, string, *GCPAttachedDisk) (*VolumeConfig, error)
 services/compute/driver.GCPResources.NewInstanceGCP(context.Context, *GCPNewInstance) (*InstanceConfig, error)
 services/compute/driver.GCPResources.NewSnapshotGCP(context.Context, *GCPNewSnapshot) (*SnapshotConfig, error)
 services/compute/driver.GCPResources.NormalizeSchedulingGCP(context.Context, *GCPScheduling) (*GCPScheduling, error)
+services/compute/driver.GCPZonalMachineTypes.GetZonalMachineTypeGCP(context.Context, string, string) (*GCPMachineType, error)
 services/compute/driver.IamInstanceProfileAssociator.AssociateIamInstanceProfile(context.Context, string, string, string) (*IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DescribeIamInstanceProfileAssociations(context.Context, DescribeIamInstanceProfileAssociationsInput) ([]IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DisassociateIamInstanceProfile(context.Context, string) (*IamInstanceProfileAssociation, error)
@@ -3727,6 +3739,7 @@ services/loadbalancer/driver.GCPBackendBucketStore.UpdateGCPBackendBucket(contex
 services/loadbalancer/driver.GCPBackendServicePatcher.PatchGCPBackendService(context.Context, string, func(*TargetGroupInfo)) error
 services/loadbalancer/driver.GCPBodyValidator.ValidateGCPBody(context.Context, string, map[string]any, bool) error
 services/loadbalancer/driver.GCPComputeResourceStore.DeleteGCPResource(context.Context, string, string, string) error
+services/loadbalancer/driver.GCPComputeResourceStore.GetGCPGroupHealth(context.Context, string) ([]string, error)
 services/loadbalancer/driver.GCPComputeResourceStore.GetGCPResource(context.Context, string, string, string) (*GCPResource, error)
 services/loadbalancer/driver.GCPComputeResourceStore.ListGCPResources(context.Context, string, string) ([]GCPResource, error)
 services/loadbalancer/driver.GCPComputeResourceStore.PutGCPResource(context.Context, GCPResource) error

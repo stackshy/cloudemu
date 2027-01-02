@@ -15,7 +15,6 @@ package loadbalancer
 
 import (
 	"net/http"
-	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -47,7 +46,7 @@ const (
 	reservedBodyPrefix = "cloudemu:"
 	// igMembersKey holds an instance group's membership (a list of instance URLs)
 	// inside the opaque body. Stripped from every response by gcpResourceJSON.
-	igMembersKey = "cloudemu:igMembers"
+	igMembersKey = lbdriver.GCPInstanceGroupMembersKey
 	// fieldURLMap / fieldSslCertificates are the proxy body members the setUrlMap
 	// and setSslCertificates actions mutate.
 	fieldURLMap          = "urlMap"
@@ -219,15 +218,6 @@ func toAnySlice(in []string) []any {
 	for i, s := range in {
 		out[i] = s
 	}
-
-	return out
-}
-
-// sortedMembers returns a stable-ordered copy of an instance group's members
-// for deterministic health reporting.
-func sortedMembers(members []string) []string {
-	out := append([]string(nil), members...)
-	sort.Strings(out)
 
 	return out
 }

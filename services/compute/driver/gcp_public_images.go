@@ -12,7 +12,13 @@ type GCPPublicImage struct {
 	CreatedAt   string
 	Deprecated  bool
 	Replacement string
+	// SourceType and Architecture are the same for every public image here.
+	SourceType   string
+	Architecture string
 }
+
+// GCPImageSourceTypeRaw is the only sourceType Compute Engine images have.
+const GCPImageSourceTypeRaw = "RAW"
 
 // Public image projects and the build date of their current images.
 const (
@@ -32,7 +38,10 @@ const (
 // reference.
 func publicImageCatalog() []GCPPublicImage {
 	img := func(project, name, family, desc string, sizeGb int) GCPPublicImage {
-		return GCPPublicImage{Project: project, Name: name, Family: family, Description: desc, DiskSizeGb: sizeGb, CreatedAt: builtAt}
+		return GCPPublicImage{
+			Project: project, Name: name, Family: family, Description: desc, DiskSizeGb: sizeGb, CreatedAt: builtAt,
+			SourceType: GCPImageSourceTypeRaw, Architecture: "X86_64",
+		}
 	}
 
 	oldDebian := img(debianProject, "debian-12-bookworm-v20240910", debian12,

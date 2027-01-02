@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,7 +72,7 @@ func TestNewDiskAndSnapshotGCP(t *testing.T) {
 		"snapshot name required":       {},
 		"snapshot snap already exists": {Name: "snap", SourceDisk: "x"},
 		"sourceDisk is required":       {Name: "s"},
-		"source disk none not found":   {Name: "s", SourceDisk: "zones/a/disks/none"},
+		"disks/none' was not found":    {Name: "s", SourceDisk: "zones/a/disks/none"},
 	} {
 		_, err = m.NewSnapshotGCP(ctx, s)
 		assert.ErrorContains(t, err, want)
@@ -138,7 +139,7 @@ func TestNewInstanceGCPRefusals(t *testing.T) {
 		"Required field 'resource.machineT": func(i *driver.GCPNewInstance) { i.InstanceType = "" },
 		"/machineTypes/none' was not found": func(i *driver.GCPNewInstance) { i.InstanceType = "none" },
 		"disk none not found": func(i *driver.GCPNewInstance) {
-			i.Disks = []driver.GCPAttachedDisk{{Source: "zones/a/disks/none"}}
+			i.Disks = []driver.GCPAttachedDisk{{Source: "zones/" + testZone + "/disks/none"}}
 		},
 	} {
 		i := valid()
@@ -173,6 +174,32 @@ func TestNormalizeSchedulingGCP(t *testing.T) {
 		_, err = m.NormalizeSchedulingGCP(t.Context(), bad)
 		assert.True(t, cerrors.IsInvalidArgument(err), "%+v: %v", bad, err)
 	}
+}
+
+func TestDeleteInterfaceAccessConfigGCP(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	id := newVM(t, m, &driver.GCPNewInstance{
+		Name: "vm", AccessConfigs: []driver.GCPAccessConfig{{Name: "external"}},
+	})
+
+	_, err := m.DeleteInterfaceAccessConfigGCP(ctx, testZone, "vm", "nic99", "external")
+	require.True(t, cerrors.IsInvalidArgument(err))
+	require.ErrorContains(t, err, "nic99")
+
+	inst, err := m.FindInstanceGCP(ctx, "vm", testZone)
+	require.NoError(t, err)
+	configs := driver.GCPAccessConfigsOf(inst.Tags)
+	require.Len(t, configs, 1)
+	assert.Equal(t, "external", configs[0].Name)
+
+	gotID, err := m.DeleteInterfaceAccessConfigGCP(ctx, testZone, "vm", "nic0", "external")
+	require.NoError(t, err)
+	assert.Equal(t, id, gotID)
+
+	inst, err = m.FindInstanceGCP(ctx, "vm", testZone)
+	require.NoError(t, err)
+	assert.Empty(t, driver.GCPAccessConfigsOf(inst.Tags))
 }
 
 func TestInstanceSettingsGCP(t *testing.T) {
@@ -210,16 +237,16 @@ func TestInstanceSettingsGCP(t *testing.T) {
 
 	require.NoError(t, m.SetDiskAutoDeleteGCP(ctx, dataDisk(t, m, id), id, true))
 	require.NoError(t, m.UpdateAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{SetPublicPtr: true}))
-	require.NoError(t, m.AddAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{Name: "second"}))
+	require.ErrorContains(t, m.AddAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{Name: "second"}),
+		"At most one access config")
 
 	inst, err := m.FindInstanceGCP(ctx, "vm", testZone)
 	require.NoError(t, err)
 
 	acs := driver.GCPAccessConfigsOf(inst.Tags)
-	require.Len(t, acs, 2)
+	require.Len(t, acs, 1)
 	assert.True(t, acs[0].SetPublicPtr)
 	assert.Equal(t, "External NAT", acs[0].Name)
-	assert.NotEqual(t, acs[0].NatIP, acs[1].NatIP)
 	assert.True(t, driver.GCPDisksOf(inst.Tags)[0].AutoDelete)
 
 	require.NoError(t, m.StopInstances(ctx, []string{id}))
@@ -228,7 +255,7 @@ func TestInstanceSettingsGCP(t *testing.T) {
 	require.NoError(t, m.UpdateShieldedConfigGCP(ctx, id, &driver.GCPShieldedConfig{EnableSecureBoot: &on}))
 	require.NoError(t, m.RenameInstanceGCP(ctx, id, "vm", "new"))
 	require.NoError(t, m.DetachDeviceGCP(ctx, id, "data"))
-	require.NoError(t, m.DeleteAccessConfigGCP(ctx, id, "second"))
+	require.NoError(t, m.DeleteAccessConfigGCP(ctx, id, "External NAT"))
 
 	inst, err = m.FindInstanceGCP(ctx, "new", testZone)
 	require.NoError(t, err)
@@ -237,7 +264,7 @@ func TestInstanceSettingsGCP(t *testing.T) {
 	assert.True(t, *driver.GCPShieldedConfigOf(inst.Tags).EnableSecureBoot)
 	assert.True(t, *driver.GCPShieldedConfigOf(inst.Tags).EnableVtpm)
 	assert.Empty(t, driver.GCPDisksOf(inst.Tags))
-	assert.Len(t, driver.GCPAccessConfigsOf(inst.Tags), 1)
+	assert.Empty(t, driver.GCPAccessConfigsOf(inst.Tags))
 
 	// Deleting the project takes a protected instance too.
 	require.NoError(t, m.removeInstance(context.Background(), id))
@@ -281,11 +308,18 @@ func TestConcurrentInstanceEditsGCP(t *testing.T) {
 	ctx := t.Context()
 	id := newVM(t, m, &driver.GCPNewInstance{Name: "vm", Disks: []driver.GCPAttachedDisk{{DeviceName: "data"}}})
 
-	var wg sync.WaitGroup
+	var (
+		wg    sync.WaitGroup
+		added atomic.Int32
+	)
 
 	for w := range workers {
 		wg.Go(func() {
-			assert.NoError(t, m.AddAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{Name: fmt.Sprintf("ac%d", w)}))
+			// An interface takes one access config, so one caller wins.
+			if m.AddAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{Name: fmt.Sprintf("ac%d", w)}) == nil {
+				added.Add(1)
+			}
+
 			assert.NoError(t, m.SetDiskAutoDeleteGCP(ctx, dataDisk(t, m, id), id, w%2 == 0))
 
 			_, err := m.FindInstanceGCP(ctx, "vm", testZone)
@@ -297,7 +331,8 @@ func TestConcurrentInstanceEditsGCP(t *testing.T) {
 
 	inst, err := m.FindInstanceGCP(ctx, "vm", testZone)
 	require.NoError(t, err)
-	assert.Len(t, driver.GCPAccessConfigsOf(inst.Tags), workers)
+	assert.EqualValues(t, 1, added.Load())
+	assert.Len(t, driver.GCPAccessConfigsOf(inst.Tags), 1)
 	assert.Len(t, driver.GCPDisksOf(inst.Tags), 1)
 }
 

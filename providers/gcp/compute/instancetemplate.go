@@ -25,9 +25,19 @@ func templateScopeLabel(region, name string) string {
 //
 //cloudemu:operation compute
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) CreateInstanceTemplateGCP(_ context.Context, t driver.GCPInstanceTemplate) error {
+func (m *Mock) CreateInstanceTemplateGCP(ctx context.Context, t driver.GCPInstanceTemplate) error {
 	if t.Name == "" || !hasProperties(t.Spec) {
 		return cerrors.New(cerrors.InvalidArgument, "instance template name and properties are required")
+	}
+
+	if t.Region != "" {
+		if _, err := m.GetRegionGCP(scope.WithProject(ctx, m.orDefault(t.Project)), t.Region); err != nil {
+			return err
+		}
+	}
+
+	if err := driver.ValidateGCPResourceName(t.Name); err != nil {
+		return err
 	}
 
 	if t.CreatedAt == "" {

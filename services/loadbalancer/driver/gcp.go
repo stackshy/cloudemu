@@ -22,14 +22,21 @@ type GCPResource struct {
 // cross-provider driver model, keyed by (collection, scope, name). Non-GCP
 // providers do not implement it.
 type GCPComputeResourceStore interface {
+	// GetGCPGroupHealth returns what backendServices.getHealth reports as
+	// HEALTHY for the group ref: the instances of an instance group. A ref that
+	// names no instance group whose instances are known is returned itself.
+	GetGCPGroupHealth(ctx context.Context, ref string) ([]string, error)
 	// PutGCPResource stores res, returning AlreadyExists when a resource with
-	// the same (collection, scope, name) already exists.
+	// the same (collection, scope, name) already exists. An instance group also
+	// shares its name with the managed ones.
 	PutGCPResource(ctx context.Context, res GCPResource) error
 	// GetGCPResource returns the stored resource, or NotFound.
 	GetGCPResource(ctx context.Context, collection, scope, name string) (*GCPResource, error)
 	// ListGCPResources returns every resource in a (collection, scope) bucket.
 	ListGCPResources(ctx context.Context, collection, scope string) ([]GCPResource, error)
-	// DeleteGCPResource removes the resource, returning NotFound when absent.
+	// DeleteGCPResource removes the resource, returning NotFound when absent. An
+	// instance or network endpoint group a backend service uses is a
+	// FailedPrecondition, and a managed instance group an InvalidArgument.
 	DeleteGCPResource(ctx context.Context, collection, scope, name string) error
 	// UpdateGCPResource applies mutate to the stored resource in place under the
 	// store lock (compute *.patch / *.update), returning NotFound when absent.
@@ -89,3 +96,25 @@ type GCPBackendBucketStore interface {
 	// NotFound when absent.
 	DeleteGCPBackendBucket(ctx context.Context, name string) error
 }
+
+// Members of an instance group body that are no Compute Engine fields: the
+// instances of an unmanaged group, and the size of a managed one.
+const (
+	GCPInstanceGroupMembersKey = "cloudemu:igMembers"
+	GCPManagedInstanceSizeKey  = "cloudemu:igSize"
+)
+
+// Collections a backend service's backends can point at.
+const (
+	GCPInstanceGroupCollection        = "instanceGroups"
+	GCPRegionInstanceGroupCollection  = "regionInstanceGroups"
+	GCPNetworkEndpointGroupCollection = "networkEndpointGroups"
+)
+
+// Tags of a backend-service-backed target group that the wire handler writes and
+// the provider reads: the JSON list of backends, and the name the client gave the
+// backend service.
+const (
+	GCPBackendServiceBackendsTag = "cloudemu:gcpBsBackends"
+	GCPBackendServiceNameTag     = "cloudemu:gcpBsName"
+)

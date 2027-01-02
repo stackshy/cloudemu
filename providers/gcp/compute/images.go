@@ -96,6 +96,10 @@ func (m *Mock) NewImageGCP(ctx context.Context, i *driver.GCPNewImage) (*driver.
 		return nil, err
 	}
 
+	if err := checkLabels(fieldResourceLabels, i.Labels); err != nil {
+		return nil, err
+	}
+
 	size, err := m.sourceOfNewImage(ctx, i)
 	if err != nil {
 		return nil, err
@@ -189,4 +193,34 @@ func (m *Mock) FindImageGCP(ctx context.Context, name string) (*driver.ImageInfo
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "image %s not found", name)
+}
+
+// sourceImageID returns the id of the image or image family ref names, or ""
+// when there is none. A public image's id is its project and name.
+func (m *Mock) sourceImageID(ctx context.Context, ref string) string {
+	if img, public := publicImage(ref); public {
+		if img.Name == "" {
+			return ""
+		}
+
+		return img.Project + "/" + img.Name
+	}
+
+	if !strings.Contains(ref, "global/images/") {
+		return ""
+	}
+
+	ctx, _ = m.refScope(ctx, ref)
+
+	find := m.FindImageGCP
+	if strings.Contains(ref, "images/family/") {
+		find = m.ImageFromFamilyGCP
+	}
+
+	img, err := find(ctx, lastSegment(ref))
+	if err != nil {
+		return ""
+	}
+
+	return img.ID
 }

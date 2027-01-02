@@ -57,6 +57,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
@@ -449,6 +450,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch p.resource {
 	case resourceClusters:
+		if compute, ok := h.migs.(computedriver.Compute); ok {
+			r = r.WithContext(gkedriver.WithCompute(r.Context(), compute))
+		}
+
 		h.serveClusters(w, r, &p)
 	case resourceOperations:
 		h.serveOperations(w, r, &p)

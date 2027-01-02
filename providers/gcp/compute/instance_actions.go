@@ -219,9 +219,20 @@ func (m *Mock) setListedAutoDelete(instanceID, device string, autoDelete bool) e
 //
 //cloudemu:operation compute
 func (m *Mock) AddAccessConfigGCP(_ context.Context, instanceID string, ac *driver.GCPAccessConfig) error {
+	if ac.Interface != nil {
+		if err := checkInterfaceName(*ac.Interface); err != nil {
+			return err
+		}
+	}
+
 	return m.editInstance(instanceID, func(inst *instanceData) error {
 		configs := driver.GCPAccessConfigsOf(inst.Tags)
 		configs = append(configs, withAccessConfigDefaults(ac, inst.Tags[driver.GCPNameTag], len(configs)))
+
+		if err := checkOneAccessConfig(len(configs), "networkInterface", driver.GCPInterfaceName); err != nil {
+			return err
+		}
+
 		inst.setTag(driver.GCPAccessConfigsTag, encodeTag(configs))
 
 		return nil
@@ -251,6 +262,27 @@ func (m *Mock) UpdateAccessConfigGCP(_ context.Context, instanceID string, ac *d
 	})
 }
 
+// DeleteInterfaceAccessConfigGCP implements driver.GCPAccessConfigDeletion.
+//
+//cloudemu:operation compute
+//cloudemu:name DeleteAccessConfigGCP
+func (m *Mock) DeleteInterfaceAccessConfigGCP(ctx context.Context, zone, instance, networkInterface, name string) (string, error) {
+	inst, err := m.FindInstanceGCP(ctx, instance, zone)
+	if err != nil {
+		return "", err
+	}
+
+	if err := checkInterfaceName(networkInterface); err != nil {
+		return "", err
+	}
+
+	if err := m.DeleteAccessConfigGCP(ctx, inst.ID, name); err != nil {
+		return "", err
+	}
+
+	return inst.ID, nil
+}
+
 // DeleteAccessConfigGCP takes an external IP from an instance.
 //
 //cloudemu:operation compute
@@ -262,6 +294,23 @@ func (m *Mock) DeleteAccessConfigGCP(_ context.Context, instanceID, name string)
 	return m.editAccessConfigs(instanceID, name, func(configs []driver.GCPAccessConfig, _ int) []driver.GCPAccessConfig {
 		return slices.DeleteFunc(configs, func(ac driver.GCPAccessConfig) bool { return ac.Name == name })
 	})
+}
+
+// CheckNetworkInterfaceGCP implements driver.GCPResources.
+func (*Mock) CheckNetworkInterfaceGCP(_ context.Context, name string) error {
+	return checkInterfaceName(name)
+}
+
+// SetDeletionProtectionGCP implements driver.GCPInstanceSettings.
+//
+//cloudemu:operation compute
+//cloudemu:name MutateInstanceGCP
+func (m *Mock) SetDeletionProtectionGCP(ctx context.Context, instanceID string, enabled *bool) error {
+	if enabled == nil || *enabled {
+		return m.MutateInstanceGCP(ctx, instanceID, map[string]string{driver.GCPDeletionProtectionTag: tagTrue}, nil, "")
+	}
+
+	return m.MutateInstanceGCP(ctx, instanceID, nil, []string{driver.GCPDeletionProtectionTag}, "")
 }
 
 // editAccessConfigs stores what edit makes of the access configs of an
@@ -281,4 +330,17 @@ func (m *Mock) editAccessConfigs(
 
 		return nil
 	})
+}
+
+// SetInstanceLabelsGCP writes the labels of a request (instances.setLabels).
+// MutateInstanceGCP also takes the internal tags, so it cannot check these.
+//
+//cloudemu:operation compute
+//cloudemu:name MutateInstanceGCP
+func (m *Mock) SetInstanceLabelsGCP(ctx context.Context, instanceID string, set map[string]string, remove []string) error {
+	if err := checkLabels(fieldLabels, set); err != nil {
+		return err
+	}
+
+	return m.MutateInstanceGCP(ctx, instanceID, set, remove, "")
 }

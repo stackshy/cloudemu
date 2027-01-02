@@ -9,6 +9,21 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
+func TestGetZonalMachineTypeGCP(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	for _, name := range []string{"e2-medium", "none"} {
+		_, err := m.GetZonalMachineTypeGCP(ctx, "moon1-a", name)
+		require.True(t, cerrors.IsNotFound(err))
+		assert.Contains(t, cerrors.Message(err), "projects/test-project/zones/moon1-a")
+	}
+
+	machine, err := m.GetZonalMachineTypeGCP(ctx, testZone, "e2-medium")
+	require.NoError(t, err)
+	assert.Equal(t, "e2-medium", machine.Name)
+}
+
 func TestCatalog(t *testing.T) {
 	ctx := t.Context()
 	m := newTestMock()

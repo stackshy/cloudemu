@@ -42,6 +42,16 @@ type Mock struct {
 	// (healthChecks, targetPools, urlMaps) keyed by "project\x00collection\x00scope\x00name".
 	gcpResources *memstore.Store[driver.GCPResource]
 
+	// groupMu covers a check of instance group names or backend services together
+	// with the write it guards. It is taken before any other lock.
+	groupMu sync.Mutex
+	// managedGroups holds the instance groups of managed instance groups, which
+	// the compute service owns, keyed by "project\x00scope\x00name".
+	managedGroups *memstore.Store[managedGroup]
+	// migs reads the managed instance groups behind managedGroups. Nil without a
+	// compute service.
+	migs InstanceGroupManagerReader
+
 	healthMu sync.RWMutex
 	health   map[string]map[string]*driver.TargetHealth // tgARN -> targetID -> health
 
@@ -58,14 +68,15 @@ type Mock struct {
 // New creates a new Cloud Load Balancing mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		lbs:          memstore.New[driver.LBInfo](),
-		tgs:          memstore.New[driver.TargetGroupInfo](),
-		listeners:    memstore.New[driver.ListenerInfo](),
-		rules:        memstore.New[driver.RuleInfo](),
-		opts:         opts,
-		gcpResources: memstore.New[driver.GCPResource](),
-		health:       make(map[string]map[string]*driver.TargetHealth),
-		attrs:        make(map[string]driver.LBAttributes),
+		lbs:           memstore.New[driver.LBInfo](),
+		tgs:           memstore.New[driver.TargetGroupInfo](),
+		listeners:     memstore.New[driver.ListenerInfo](),
+		rules:         memstore.New[driver.RuleInfo](),
+		opts:          opts,
+		gcpResources:  memstore.New[driver.GCPResource](),
+		managedGroups: memstore.New[managedGroup](),
+		health:        make(map[string]map[string]*driver.TargetHealth),
+		attrs:         make(map[string]driver.LBAttributes),
 	}
 }
 
@@ -176,7 +187,8 @@ func (m *Mock) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driv
 	return describeScoped(ctx, m, m.lbs, arns), nil
 }
 
-// CreateTargetGroup creates a new backend service (target group).
+// CreateTargetGroup creates a new backend service (target group). The groups its
+// backends name must exist.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 //cloudemu:operation compute
@@ -208,6 +220,13 @@ func (m *Mock) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConf
 		Tags:       tags,
 
 		CreatedTime: m.opts.Clock.Now().UTC(),
+	}
+
+	m.groupMu.Lock()
+	defer m.groupMu.Unlock()
+
+	if err := m.checkBackendGroups(ctx, tags); err != nil {
+		return nil, err
 	}
 
 	m.tgs.Set(arn, tg)

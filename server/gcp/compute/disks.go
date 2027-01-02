@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"strconv"
@@ -27,7 +28,7 @@ const gcpDiskSourceImageTag = computedriver.GCPDiskSourceImageTag
 // diskRequest mirrors the subset of GCP compute#disk we accept on insert.
 type diskRequest struct {
 	Name        string            `json:"name"`
-	SizeGb      flexInt           `json:"sizeGb,omitempty"`
+	SizeGb      *flexInt          `json:"sizeGb,omitempty"`
 	Type        string            `json:"type,omitempty"`
 	SourceImage string            `json:"sourceImage,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
@@ -78,8 +79,13 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
+	size, hasSize := 0, req.SizeGb != nil
+	if hasSize {
+		size = int(*req.SizeGb)
+	}
+
 	cfg, err := h.gce.NewDiskGCP(r.Context(), &computedriver.GCPNewDisk{
-		Name: req.Name, Zone: rp.ScopeName, Type: req.Type, SizeGb: int(req.SizeGb),
+		Name: req.Name, Zone: rp.ScopeName, Type: req.Type, SizeGb: size, HasSizeGb: hasSize,
 		SourceImage: req.SourceImage, SourceSnapshot: req.SourceSnapshot, Description: req.Description, Labels: req.Labels,
 	})
 	if err != nil {
@@ -111,7 +117,7 @@ func (h *Handler) getDisk(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	vols, err := h.compute.DescribeVolumes(r.Context(), nil)
+	vols, err := h.gce.ListDisksGCP(r.Context(), rp.Scope, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -122,10 +128,6 @@ func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.R
 	out := make([]diskResponse, 0, len(vols))
 
 	for i := range vols {
-		if !diskInZone(&vols[i], rp.ScopeName) {
-			continue
-		}
-
 		scope := rp
 		name := tagOr(vols[i].Tags, gcpDiskNameTag, vols[i].ID)
 		scope.ResourceName = name
@@ -139,7 +141,7 @@ func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.R
 
 	gcprest.WriteJSON(w, http.StatusOK, diskListResponse{
 		Kind:          "compute#diskList",
-		ID:            "projects/" + rp.Project + "/zones/" + rp.ScopeName + "/disks",
+		ID:            "projects/" + rp.Project + "/" + rp.Scope + "/" + rp.ScopeName + "/disks",
 		Items:         items,
 		NextPageToken: next,
 		SelfLink:      gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, "disks", ""),
@@ -344,12 +346,6 @@ func (h *Handler) aggregatedListDisks(w http.ResponseWriter, r *http.Request, rp
 	})
 }
 
-// diskInZone reports whether vol belongs to zone. A disk with no recorded zone
-// matches any zone (defensive for driver-created disks).
-func diskInZone(vol *computedriver.VolumeInfo, zone string) bool {
-	return zone == "" || vol.AvailabilityZone == "" || vol.AvailabilityZone == zone
-}
-
 // diskStatusReady is the only status we report; the underlying driver doesn't
 // model the GCP-specific CREATING / FAILED / DELETING transitions.
 const diskStatusReady = "READY"
@@ -388,13 +384,8 @@ func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host
 		Description:       vol.Tags[computedriver.GCPDiskDescriptionTag],
 	}
 
-	if resp.SourceSnapshot != "" {
-		resp.SourceSnapshotID = numericID(resp.SourceSnapshot)
-	}
-
-	if sourceImage != "" {
-		resp.SourceImageID = numericID(sourceImage)
-	}
+	resp.SourceSnapshotID = sourceID(vol.SourceSnapshotID, resp.SourceSnapshot)
+	resp.SourceImageID = sourceID(vol.SourceImageID, sourceImage)
 
 	return resp
 }
@@ -450,4 +441,14 @@ func lastSegment(s string) string {
 	}
 
 	return s
+}
+
+// sourceID is the numeric id of a source: that of the resource the provider
+// found, or else one made from the reference. It is empty without a reference.
+func sourceID(found, ref string) string {
+	if ref == "" {
+		return ""
+	}
+
+	return numericID(cmp.Or(found, ref))
 }

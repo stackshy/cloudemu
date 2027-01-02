@@ -55,7 +55,8 @@ GCPBodyValidator is an OPTIONAL, type-asserted capability implemented only by
 
 GCPComputeResourceStore is an OPTIONAL, type-asserted capability implemented
 
-- `DeleteGCPResource`: DeleteGCPResource removes the resource, returning NotFound when absent.
+- `DeleteGCPResource`: DeleteGCPResource removes the resource, returning NotFound when absent. An
+- `GetGCPGroupHealth`: GetGCPGroupHealth returns what backendServices.getHealth reports as
 - `GetGCPResource`: GetGCPResource returns the stored resource, or NotFound.
 - `ListGCPResources`: ListGCPResources returns every resource in a (collection, scope) bucket.
 - `PutGCPResource`: PutGCPResource stores res, returning AlreadyExists when a resource with

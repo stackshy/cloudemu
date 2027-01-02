@@ -28,6 +28,10 @@ type instanceUpdate struct {
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *driver.GCPInstanceUpdate) error {
+	if err := checkTagLabels(fieldLabels, u.Set); err != nil {
+		return err
+	}
+
 	return m.updateInstance(instanceID, &instanceUpdate{GCPInstanceUpdate: *u}, nil)
 }
 
@@ -38,6 +42,10 @@ func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *driver
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateStoppedInstanceGCP(_ context.Context, instanceID, what string, u *driver.GCPInstanceUpdate) error {
+	if err := checkTagLabels(fieldLabels, u.Set); err != nil {
+		return err
+	}
+
 	return m.updateStopped(instanceID, what, &instanceUpdate{GCPInstanceUpdate: *u})
 }
 
@@ -66,7 +74,12 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 			}
 		}
 
-		u.apply(inst)
+		tags := mergeTags(inst.Tags, u.Set, u.Remove)
+		if err := checkMergedLabels(u.Set, tags); err != nil {
+			return err
+		}
+
+		u.apply(inst, tags)
 
 		return nil
 	})
@@ -78,8 +91,8 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 }
 
 // apply writes the change to inst.
-func (u *instanceUpdate) apply(inst *instanceData) {
-	inst.Tags = mergeTags(inst.Tags, u.Set, u.Remove)
+func (u *instanceUpdate) apply(inst *instanceData, tags map[string]string) {
+	inst.Tags = tags
 
 	if u.MachineType != "" {
 		inst.InstanceType = u.MachineType
@@ -166,9 +179,11 @@ func (m *Mock) ReplaceInstanceGCP(ctx context.Context, instanceID string, in *dr
 			return err
 		}
 
+		tags := mergeTags(inst.Tags, change.Set, change.Remove)
+
 		restarted = change.restart && inst.State != driver.StateStopped && inst.State != driver.StateTerminated
 		if !restarted {
-			change.apply(inst)
+			change.apply(inst, tags)
 			return nil
 		}
 
@@ -181,7 +196,7 @@ func (m *Mock) ReplaceInstanceGCP(ctx context.Context, instanceID string, in *dr
 			return err
 		}
 
-		change.apply(inst)
+		change.apply(inst, tags)
 		labels = inst.Tags
 
 		_, err = m.moveState(inst, &startTransition)
@@ -262,6 +277,10 @@ func (m *Mock) planReplacement(ctx context.Context, inst *instanceData, in *driv
 	}
 
 	if err := checkFixedParts(&current, in); err != nil {
+		return nil, err
+	}
+
+	if err := checkLabels(fieldResourceLabels, in.Labels); err != nil {
 		return nil, err
 	}
 

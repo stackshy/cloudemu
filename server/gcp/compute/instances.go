@@ -158,7 +158,7 @@ func (h *Handler) diskVolumeID(
 	ctx context.Context, diskName string, d *attachedDisk, rp gcprest.ResourcePath,
 ) (string, error) {
 	if d.InitializeParams == nil && d.Source != "" {
-		vol, err := h.gce.FindDiskGCP(ctx, lastSegment(d.Source), rp.ScopeName)
+		vol, err := h.gce.FindSourceDiskGCP(ctx, "resource.source", d.Source, rp.ScopeName)
 		if err != nil {
 			return "", err
 		}
@@ -217,7 +217,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rp gcprest
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	instances, err := h.compute.DescribeInstances(r.Context(), nil, nil)
+	instances, err := h.gce.ListInstancesGCP(r.Context(), rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -227,9 +227,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rp gcpre
 	out := make([]instanceResponse, 0, len(instances))
 
 	for i := range instances {
-		if instanceInZone(&instances[i], rp.ScopeName) {
-			out = append(out, h.toInstanceResponse(r.Context(), &instances[i], rp.Project, host))
-		}
+		out = append(out, h.toInstanceResponse(r.Context(), &instances[i], rp.Project, host))
 	}
 
 	items, next, ok := gcplist.FilterPage(w, r, out, func(i instanceResponse) string { return i.Name })
@@ -366,13 +364,7 @@ func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	reader, ok := h.compute.(computedriver.ConsoleReader)
-	if !ok {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "serial port output is not supported"))
-		return
-	}
-
-	out, err := reader.GetConsoleOutput(r.Context(), inst.ID)
+	out, err := h.gce.GetSerialPortOutputGCP(r.Context(), inst.ID, r.URL.Query().Get("port"))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -437,13 +429,6 @@ func firstAccessConfigs(nics []networkInterface) []accessConfig {
 	}
 
 	return nil
-}
-
-// instanceInZone reports whether inst belongs to zone. An instance with no
-// recorded zone matches any zone (defensive for driver-created instances).
-func instanceInZone(inst *computedriver.Instance, zone string) bool {
-	stored := tagOr(inst.Tags, keyZone, "")
-	return zone == "" || stored == "" || stored == zone
 }
 
 // Helpers that map between GCP REST shapes and the driver model.

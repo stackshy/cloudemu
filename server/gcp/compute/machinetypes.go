@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -15,7 +16,7 @@ type machineTypeResponse struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	GuestCpus   int64  `json:"guestCpus"`
-	MemoryMb    int64  `json:"memoryMb"`
+	MemoryMb    int64  `json:"memoryMb,omitempty"`
 	Zone        string `json:"zone"`
 	SelfLink    string `json:"selfLink"`
 }
@@ -41,7 +42,7 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 	}
 
 	if rp.ResourceName == "" {
-		listMachineTypes(w, r, rp)
+		h.listMachineTypes(w, r, rp)
 		return
 	}
 
@@ -50,7 +51,7 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	spec, err := h.gce.GetMachineTypeGCP(r.Context(), rp.ResourceName)
+	spec, err := h.machineType(r.Context(), rp.ScopeName, rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -59,10 +60,28 @@ func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(spec, rp, hostFromRequest(r)))
 }
 
+func (h *Handler) machineType(ctx context.Context, zone, name string) (*computedriver.GCPMachineType, error) {
+	if catalog, ok := h.gce.(computedriver.GCPZonalMachineTypes); ok {
+		return catalog.GetZonalMachineTypeGCP(ctx, zone, name)
+	}
+
+	// Drivers without zonal lookup expose the zone and type separately.
+	if _, err := h.gce.GetZoneGCP(ctx, zone); err != nil {
+		return nil, err
+	}
+
+	return h.gce.GetMachineTypeGCP(ctx, name)
+}
+
 //nolint:gocritic // rp is a request-scoped value
-func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	catalog, err := h.gce.ListMachineTypesGCP(r.Context(), rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	host := hostFromRequest(r)
-	catalog := computedriver.GCPMachineTypes()
 	items := make([]machineTypeResponse, 0, len(catalog))
 
 	for i := range catalog {

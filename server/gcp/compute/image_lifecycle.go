@@ -2,7 +2,6 @@ package compute
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -73,44 +72,20 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	set, remove := imagePatchTags(img, body.Description, body.Family, body.Labels)
+	patch := &computedriver.GCPImagePatch{Description: body.Description, Family: body.Family, Labels: body.Labels}
 
-	if err := labeler.SetImageLabelsGCP(r.Context(), img.ID, set, remove); err != nil {
+	if body.Labels != nil {
+		for k := range userLabels(img.Tags) {
+			if _, keep := body.Labels[k]; !keep {
+				patch.Remove = append(patch.Remove, k)
+			}
+		}
+	}
+
+	if err := labeler.PatchImageGCP(r.Context(), img.ID, patch); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
-}
-
-func imagePatchTags(
-	img *computedriver.ImageInfo, description, family *string, labels map[string]string,
-) (set map[string]string, remove []string) {
-	set = map[string]string{}
-
-	for tag, value := range map[string]*string{gcpImageDescriptionTag: description, computedriver.GCPImageFamilyTag: family} {
-		switch {
-		case value == nil:
-		case strings.TrimSpace(*value) == "":
-			remove = append(remove, tag)
-		default:
-			set[tag] = *value
-		}
-	}
-
-	if labels == nil {
-		return set, remove
-	}
-
-	for k := range userLabels(img.Tags) {
-		if _, keep := labels[k]; !keep {
-			remove = append(remove, k)
-		}
-	}
-
-	for k, v := range labels {
-		set[k] = v
-	}
-
-	return set, remove
 }

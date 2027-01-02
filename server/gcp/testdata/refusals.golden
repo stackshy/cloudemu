@@ -639,7 +639,7 @@
 {"error":{"code":400,"message":"sourceDisk is required","errors":[{"message":"sourceDisk is required","domain":"global","reason":"invalid"}]}}
 == compute snapshot of a missing disk
 404 application/json
-{"error":{"code":404,"message":"source disk none not found","errors":[{"message":"source disk none not found","domain":"global","reason":"notFound"}]}}
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/disks/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/disks/none' was not found","domain":"global","reason":"notFound"}]}}
 == compute missing snapshot
 404 application/json
 {"error":{"code":404,"message":"snapshot none not found","errors":[{"message":"snapshot none not found","domain":"global","reason":"notFound"}]}}

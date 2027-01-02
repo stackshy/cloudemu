@@ -31,6 +31,7 @@ const (
 
 	fieldID                 = "id"
 	fieldKind               = "kind"
+	fieldName               = "name"
 	fieldSelfLink           = "selfLink"
 	fieldCreationTimestamp  = "creationTimestamp"
 	fieldUsedBy             = "usedBy"

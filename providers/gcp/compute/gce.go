@@ -171,6 +171,11 @@ type Mock struct {
 	// reference templates, so a template in use is never deleted and a MIG
 	// never names a deleted template. It is taken before the store locks.
 	templateUse sync.Mutex
+
+	// groupNames keeps a MIG stored exactly while its instance group name is
+	// registered: every change of either holds the MIG's
+	// key. It is taken before templateUse.
+	groupNames idempotency.Keys
 	// deviceNames serializes the attaches that take a default device name, so two
 	// disks never get the same one. It is taken before the store locks.
 	deviceNames   sync.Mutex
@@ -186,7 +191,10 @@ type Mock struct {
 	snapCounter     atomic.Int64
 	imgCounter      atomic.Int64
 	monitoring      mondriver.Monitoring
-	network         netdriver.GCPNetworkLookup
+	// instanceGroups owns the names of the instance groups behind migs. Nil in a
+	// compute mock used without a load balancer.
+	instanceGroups InstanceGroupNames
+	network        netdriver.GCPNetworkLookup
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -354,6 +362,10 @@ func toInstance(d *instanceData) driver.Instance {
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 //cloudemu:operation compute
 func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
+	if err := m.checkLaunch(ctx, &cfg); err != nil {
+		return nil, err
+	}
+
 	if count <= 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "count must be greater than 0")
 	}
@@ -382,6 +394,18 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	}
 
 	return m.runInstances(ctx, &cfg, count, batchBase)
+}
+
+// checkLaunch checks the machine type and the labels of new instances. A machine
+// type in Compute Engine's form must exist; a portable name is taken as it is.
+func (m *Mock) checkLaunch(ctx context.Context, cfg *driver.InstanceConfig) error {
+	if computeEngineMachineName(lastSegment(cfg.InstanceType)) {
+		if err := m.CheckMachineTypeGCP(ctx, cfg.Tags[driver.GCPZoneTag], cfg.InstanceType); err != nil {
+			return err
+		}
+	}
+
+	return checkTagLabels(fieldResourceLabels, cfg.Tags)
 }
 
 func (m *Mock) seedInstanceTags(tags map[string]string) string {
@@ -801,20 +825,25 @@ func (m *Mock) settleInstanceDisks(instanceID string) {
 // never races with an in-place mutation.
 //
 //cloudemu:operation compute
-func (m *Mock) MutateInstanceGCP(_ context.Context, instanceID string, set map[string]string, remove []string, machineType string) error {
-	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
-		inst.Tags = mergeTags(inst.Tags, set, remove)
+func (m *Mock) MutateInstanceGCP(ctx context.Context, instanceID string, set map[string]string, remove []string, machineType string) error {
+	if err := m.checkInstanceChange(ctx, instanceID, set, machineType); err != nil {
+		return err
+	}
+
+	return m.editInstance(instanceID, func(inst *instanceData) error {
+		tags := mergeTags(inst.Tags, set, remove)
+		if err := checkMergedLabels(set, tags); err != nil {
+			return err
+		}
+
+		inst.Tags = tags
 
 		if machineType != "" {
 			inst.InstanceType = machineType
 		}
 
-		return inst
-	}) {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) DescribeInstances(
@@ -893,16 +922,42 @@ func containsValue(values []string, target string) bool {
 	return false
 }
 
+// checkInstanceChange checks the labels and the machine type an instance is
+// changed to.
+func (m *Mock) checkInstanceChange(ctx context.Context, instanceID string, set map[string]string, machineType string) error {
+	if computeEngineMachineName(lastSegment(machineType)) {
+		zone := ""
+		if inst, ok := m.instances.Get(instanceID); ok {
+			zone = inst.Tags[driver.GCPZoneTag]
+		}
+
+		if err := m.CheckMachineTypeGCP(ctx, zone, machineType); err != nil {
+			return err
+		}
+	}
+
+	return checkTagLabels(fieldLabels, set)
+}
+
 // ModifyInstance modifies attributes of a stopped instance. The edit goes to
 // a clone under the store lock, so a concurrent describe or snapshot never
 // sees the label map change under it.
 //
 //cloudemu:operation compute
-func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
+func (m *Mock) ModifyInstance(ctx context.Context, instanceID string, input driver.ModifyInstanceInput) error {
+	if err := m.checkInstanceChange(ctx, instanceID, input.Tags, input.InstanceType); err != nil {
+		return err
+	}
+
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		inst := *p
 		if inst.State != driver.StateStopped {
 			return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
+		}
+
+		tags := mergeTags(inst.Tags, input.Tags, nil)
+		if err := checkMergedLabels(input.Tags, tags); err != nil {
+			return err
 		}
 
 		if input.InstanceType != "" {
@@ -910,7 +965,7 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 		}
 
 		if len(input.Tags) > 0 {
-			inst.Tags = mergeTags(inst.Tags, input.Tags, nil)
+			inst.Tags = tags
 		}
 
 		return nil
@@ -935,7 +990,18 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 	// back pd-standard on real GCP.
 	volType := cfg.VolumeType
 	if volType == "" {
-		volType = "pd-standard"
+		volType = diskTypeStandard
+	}
+
+	// As in checkInitialDiskSize, a local SSD's size depends on the machine.
+	if volType != diskTypeLocalSSD {
+		if err := checkDiskSize("resource.sizeGb", volType, cfg.Size); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {
+		return nil, err
 	}
 
 	vol := &driver.VolumeInfo{
@@ -946,6 +1012,8 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 		IOPS:             cfg.IOPS,
 		Throughput:       cfg.Throughput,
 		Tier:             cfg.Tier,
+		SourceImageID:    m.sourceImageID(ctx, cfg.Tags[driver.GCPDiskSourceImageTag]),
+		SourceSnapshotID: m.sourceSnapshotID(ctx, cfg.Tags[driver.GCPDiskSourceSnapshotTag]),
 	}
 	m.volumes.Set(id, vol)
 
@@ -1004,6 +1072,11 @@ func (m *Mock) ResizeVolumeGCP(_ context.Context, volumeID string, sizeGb int) e
 	var opErr error
 
 	if !m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
+		if err := checkDiskSize("sizeGb", old.VolumeType, sizeGb); err != nil {
+			opErr = err
+			return old
+		}
+
 		if sizeGb < old.Size {
 			opErr = cerrors.New(cerrors.InvalidArgument, "disk size cannot be reduced")
 			return old
@@ -1054,8 +1127,15 @@ func (m *Mock) AttachDiskGCP(_ context.Context, instanceID, volumeID, device str
 			return old
 		}
 
-		if _, ok := m.instances.Get(instanceID); !ok {
+		inst, ok := m.instances.Get(instanceID)
+		if !ok {
 			opErr = cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+			return old
+		}
+
+		if zone, at := inst.Tags[driver.GCPZoneTag], old.AvailabilityZone; driver.KnownGCPZone(zone) &&
+			driver.KnownGCPZone(at) && zone != at {
+			opErr = invalidField("resource.source", old.ID, "The disk must be in the same zone as the instance.")
 			return old
 		}
 
@@ -1137,6 +1217,16 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*
 		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", cfg.VolumeID)
 	}
 
+	if name, named := cfg.Tags[driver.GCPSnapshotNameTag]; named {
+		if err := driver.ValidateGCPResourceName(name); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {
+		return nil, err
+	}
+
 	project := m.project(ctx)
 	id := fmt.Sprintf("projects/%s/global/snapshots/snap-%d",
 		project, m.snapCounter.Add(1))
@@ -1174,6 +1264,10 @@ func (m *Mock) DescribeSnapshots(ctx context.Context, ids []string) ([]driver.Sn
 //
 //cloudemu:operation compute
 func (m *Mock) SetVolumeLabelsGCP(_ context.Context, volumeID string, set map[string]string, remove []string) error {
+	if err := checkLabels(fieldLabels, set); err != nil {
+		return err
+	}
+
 	return setStoreLabels(m.volumes, volumeID, func(v *driver.VolumeInfo) *map[string]string { return &v.Tags },
 		set, remove, "disk")
 }
@@ -1183,6 +1277,10 @@ func (m *Mock) SetVolumeLabelsGCP(_ context.Context, volumeID string, set map[st
 //
 //cloudemu:operation compute
 func (m *Mock) SetImageLabelsGCP(_ context.Context, imageID string, set map[string]string, remove []string) error {
+	if err := checkLabels(fieldLabels, set); err != nil {
+		return err
+	}
+
 	return setStoreLabels(m.images, imageID, func(v *driver.ImageInfo) *map[string]string { return &v.Tags },
 		set, remove, "image")
 }
@@ -1192,6 +1290,10 @@ func (m *Mock) SetImageLabelsGCP(_ context.Context, imageID string, set map[stri
 //
 //cloudemu:operation compute
 func (m *Mock) SetSnapshotLabelsGCP(_ context.Context, snapshotID string, set map[string]string, remove []string) error {
+	if err := checkLabels(fieldLabels, set); err != nil {
+		return err
+	}
+
 	return setStoreLabels(m.snapshots, snapshotID, func(v *driver.SnapshotInfo) *map[string]string { return &v.Tags },
 		set, remove, "snapshot")
 }
@@ -1208,17 +1310,25 @@ func setStoreLabels[T any](
 	store *memstore.Store[*T], id string, tagsPtr func(*T) *map[string]string,
 	set map[string]string, remove []string, kind string,
 ) error {
-	if !store.Update(id, func(old *T) *T {
-		clone := *old
+	found, err := store.Mutate(id, func(p **T) error {
+		clone := **p
 		tp := tagsPtr(&clone)
-		*tp = mergeTags(*tp, set, remove)
+		tags := mergeTags(*tp, set, remove)
 
-		return &clone
-	}) {
+		if err := checkMergedLabels(set, tags); err != nil {
+			return err
+		}
+
+		*tp = tags
+		*p = &clone
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, id)
 	}
 
-	return nil
+	return err
 }
 
 // mergeTags returns a NEW map: a copy of src with set entries written and remove
@@ -1266,6 +1376,10 @@ func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver
 		}
 	}
 
+	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {
+		return nil, err
+	}
+
 	project := m.project(ctx)
 	id := fmt.Sprintf("projects/%s/global/images/img-%d",
 		project, m.imgCounter.Add(1))
@@ -1274,7 +1388,10 @@ func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver
 		ID: id, Name: cfg.Name, State: stateAvailable, Description: cfg.Description,
 		CreatedAt: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		Tags:      stampProject(copyTags(cfg.Tags), project),
+
+		SourceDiskID: m.sourceDiskID(ctx, cfg.Tags[driver.GCPImageSourceDiskTag]),
 	}
+	img.Tags[driver.GCPImageSourceTypeTag] = driver.GCPImageSourceTypeRaw
 	m.images.Set(id, img)
 
 	result := *img

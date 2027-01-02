@@ -42,6 +42,8 @@ const (
 	resourceMachineTyp = "machineTypes"
 	resourceDiskTypes  = "diskTypes"
 	resourceMIGs       = "instanceGroupManagers"
+
+	resourceAutoscalers = "autoscalers"
 )
 
 // actionSetLabels is the lowercased setLabels verb, shared by the instance,
@@ -106,7 +108,7 @@ func (*Handler) claims(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case resourceInstances, resourceDisks, resourceSnapshots,
-		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates:
+		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates, resourceAutoscalers:
 		return true
 	}
 
@@ -129,6 +131,7 @@ func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.LegacyAPI, append(sharedpath.ComputeRoutes(h.claims,
 		resourceInstances, resourceDisks, resourceSnapshots, resourceImages,
 		resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates,
+		resourceAutoscalers,
 	), sharedpath.Routes(sharedpath.Compute, h.claims,
 		projectTemplate,
 		projectTemplate+"/{method}",
@@ -251,6 +254,8 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 		h.serveInstanceGroupManagersRoute(w, r, rp)
 	case resourceTemplates:
 		h.serveInstanceTemplatesRoute(w, r, rp)
+	case resourceAutoscalers:
+		h.serveAutoscalersRoute(w, r, rp)
 	default:
 		return false
 	}

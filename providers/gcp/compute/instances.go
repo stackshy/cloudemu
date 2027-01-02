@@ -262,7 +262,12 @@ func (m *Mock) checkInstanceFields(ctx context.Context, i *driver.GCPNewInstance
 		return err
 	}
 
-	if err := driver.ValidateGCPLabelCount(len(i.Labels)); err != nil {
+	if err := checkLabels(fieldResourceLabels, i.Labels); err != nil {
+		return err
+	}
+
+	if err := checkOneAccessConfig(len(i.AccessConfigs), "resource.networkInterfaces[0].accessConfigs",
+		strconv.Itoa(len(i.AccessConfigs))); err != nil {
 		return err
 	}
 
@@ -275,7 +280,7 @@ func (m *Mock) checkInstanceFields(ctx context.Context, i *driver.GCPNewInstance
 	}
 
 	for j := range i.Disks {
-		if err := m.checkInitializeParams(ctx, i.Zone, i.Disks[j].InitializeParams); err != nil {
+		if err := m.checkInitializeParams(ctx, i.Zone, &i.Disks[j]); err != nil {
 			return err
 		}
 	}
@@ -285,18 +290,26 @@ func (m *Mock) checkInstanceFields(ctx context.Context, i *driver.GCPNewInstance
 
 // CheckMachineTypeGCP refuses a machine type Compute Engine does not have.
 func (m *Mock) CheckMachineTypeGCP(ctx context.Context, zone, machineType string) error {
+	const field = "resource.machineType"
+
 	if machineType == "" {
-		return cerrors.New(cerrors.InvalidArgument, "Required field 'resource.machineType' not specified")
+		return cerrors.New(cerrors.InvalidArgument, "Required field '"+field+"' not specified")
 	}
 
-	if name := lastSegment(machineType); !driver.KnownGCPMachineType(name) {
-		return notFoundAt("projects/" + m.project(ctx) + "/zones/" + zone + "/machineTypes/" + name)
+	name := lastSegment(machineType)
+	if KnownMachineType(name) {
+		return nil
 	}
 
-	return nil
+	if problem := CustomMachineTypeProblem(name); problem != "" {
+		return invalidField(field, name, problem)
+	}
+
+	return notFoundAt("projects/" + m.project(ctx) + "/zones/" + zone + "/machineTypes/" + name)
 }
 
-func (m *Mock) checkInitializeParams(ctx context.Context, zone string, p *driver.GCPDiskInitializeParams) error {
+func (m *Mock) checkInitializeParams(ctx context.Context, zone string, d *driver.GCPAttachedDisk) error {
+	p := d.InitializeParams
 	if p == nil {
 		return nil
 	}
@@ -308,6 +321,11 @@ func (m *Mock) checkInitializeParams(ctx context.Context, zone string, p *driver
 	}
 
 	if err := m.checkDiskType(ctx, zone, p.DiskType); err != nil {
+		return err
+	}
+
+	diskType := lastSegment(cmp.Or(p.DiskType, d.Type))
+	if err := checkInitialDiskSize(diskType, cmp.Or(p.DiskSizeGb, d.DiskSizeGb)); err != nil {
 		return err
 	}
 
@@ -326,7 +344,7 @@ func (m *Mock) checkInstanceDisks(ctx context.Context, disks []driver.GCPAttache
 
 		name := lastSegment(disks[i].Source)
 
-		vol, err := m.FindDiskGCP(ctx, name, zone)
+		vol, err := m.FindSourceDiskGCP(ctx, "resource.disks["+strconv.Itoa(i)+"].source", disks[i].Source, zone)
 		if err != nil {
 			return err
 		}
@@ -338,6 +356,15 @@ func (m *Mock) checkInstanceDisks(ctx context.Context, disks []driver.GCPAttache
 	}
 
 	return nil
+}
+
+// FindSourceDiskGCP implements driver.GCPResources.
+func (m *Mock) FindSourceDiskGCP(ctx context.Context, field, source, zone string) (*driver.VolumeInfo, error) {
+	if at := zoneInPath(source); at != "" && at != zone {
+		return nil, invalidField(field, source, "The disk must be in the same zone as the instance.")
+	}
+
+	return m.FindDiskGCP(ctx, lastSegment(source), zone)
 }
 
 // NewInstanceDiskGCP describes the disk made with an instance: its size is the

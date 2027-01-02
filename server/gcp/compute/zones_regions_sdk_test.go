@@ -149,8 +149,11 @@ func TestSDKZonesGetKnownAndUnknown(t *testing.T) {
 		t.Errorf("zone = %v", z)
 	}
 
-	// Regions launched more recently are in the catalog too.
-	for _, name := range []string{"northamerica-south1-a", "europe-north2-b", "asia-southeast3-c"} {
+	// Regions launched more recently and published AI zones are in the catalog too.
+	for _, name := range []string{
+		"northamerica-south1-a", "europe-north2-b", "asia-southeast3-c",
+		"us-central1-ai1a", "europe-west4-ai1a", "us-south1-ai1b",
+	} {
 		if _, err = zones.Get(ctx, &computepb.GetZoneRequest{Project: testProject, Zone: name}); err != nil {
 			t.Errorf("Zones.Get(%s): %v", name, err)
 		}
@@ -160,6 +163,9 @@ func TestSDKZonesGetKnownAndUnknown(t *testing.T) {
 	requireHTTPStatus(t, err, http.StatusNotFound)
 
 	_, err = zones.Get(ctx, &computepb.GetZoneRequest{Project: testProject, Zone: "us-central1-z"})
+	requireHTTPStatus(t, err, http.StatusNotFound)
+
+	_, err = zones.Get(ctx, &computepb.GetZoneRequest{Project: testProject, Zone: "us-central1-ai9z"})
 	requireHTTPStatus(t, err, http.StatusNotFound)
 }
 

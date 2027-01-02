@@ -366,6 +366,11 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 	switch res.Collection {
 	case resourceInstanceGroups, resourceRegionInstanceGroups:
 		out["size"] = len(membersOf(res.Body))
+
+		// A managed group is sized by its targetSize.
+		if size, managed := res.Body[lbdriver.GCPManagedInstanceSizeKey]; managed {
+			out["size"] = size
+		}
 	case resourceNEGs:
 		endpoints, _ := res.Body[lbdriver.GCPEndpointsKey].([]any)
 		out["size"] = len(endpoints)

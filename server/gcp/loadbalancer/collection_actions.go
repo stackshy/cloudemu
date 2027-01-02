@@ -17,7 +17,7 @@ import (
 // L7 front-end, security and endpoint collections served through the opaque
 // store.
 const (
-	resourceNEGs              = "networkEndpointGroups"
+	resourceNEGs              = lbdriver.GCPNetworkEndpointGroupCollection
 	resourceSecurityPolicies  = "securityPolicies"
 	resourceSslPolicies       = "sslPolicies"
 	resourceTargetTCPProxies  = "targetTcpProxies"
@@ -160,27 +160,6 @@ func (h *Handler) urlMapAction(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 
 	return true
-}
-
-// validateURLMap answers urlMaps.validate with the load result of the URL map
-// in the request body.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateURLMap(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	var req struct {
-		Resource map[string]any `json:"resource"`
-	}
-
-	if !gcprest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	result := map[string]any{fieldLoadSucceeded: true, fieldTestPassed: true}
-	if err := h.gce.CheckGCPReferences(r.Context(), resourceURLMaps, scopeKeyOf(rp), req.Resource); err != nil {
-		result = map[string]any{fieldLoadSucceeded: false, fieldTestPassed: false, "loadErrors": []string{err.Error()}}
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"result": result})
 }
 
 //nolint:gocritic // rp is a request-scoped value

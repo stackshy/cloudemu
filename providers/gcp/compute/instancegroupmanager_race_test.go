@@ -12,17 +12,17 @@ import (
 func TestUpdateMIGDuringDelete(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "g", Zone: testZone, TargetSize: 1}); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", testZone, "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 		igm.BaseInstanceName = "vm"
 
-		return igm, m.DeleteInstanceGroupManagerGCP(t.Context(), "", "z1", "g")
+		return igm, m.DeleteInstanceGroupManagerGCP(t.Context(), "", testZone, "g")
 	})
 
-	if g, getErr := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "g"); !cerrors.IsNotFound(err) || !cerrors.IsNotFound(getErr) {
+	if g, getErr := m.GetInstanceGroupManagerGCP(t.Context(), "", testZone, "g"); !cerrors.IsNotFound(err) || !cerrors.IsNotFound(getErr) {
 		t.Fatalf("update after a delete: err %v, group %v, want NotFound and no group", err, g)
 	}
 }
@@ -32,26 +32,26 @@ func TestUpdateMIGDuringDelete(t *testing.T) {
 func TestUpdateMIGDuringResize(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", TargetSize: 1}); err != nil {
+	if err := m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "g", Zone: testZone, TargetSize: 1}); err != nil {
 		t.Fatal(err)
 	}
 
 	edits := 0
 
-	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", testZone, "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 		igm.BaseInstanceName = "vm"
 
 		if edits++; edits > 1 {
 			return igm, nil
 		}
 
-		return igm, m.ResizeInstanceGroupManagerGCP(t.Context(), "", "z1", "g", 5)
+		return igm, m.ResizeInstanceGroupManagerGCP(t.Context(), "", testZone, "g", 5)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if g, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "g"); err != nil || g.TargetSize != 5 || g.BaseInstanceName != "vm" {
+	if g, err := m.GetInstanceGroupManagerGCP(t.Context(), "", testZone, "g"); err != nil || g.TargetSize != 5 || g.BaseInstanceName != "vm" {
 		t.Fatalf("group %+v, err %v, want the resize to 5 and the new name", g, err)
 	}
 }

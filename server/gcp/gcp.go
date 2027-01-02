@@ -455,7 +455,17 @@ func assemble(d Drivers) *server.Server {
 		EnforceAuth: d.EnforceAuth, AdminToken: d.AdminToken, Verifiers: d.K8sVerifiers,
 	})...)
 
-	return server.MustNew(newGates(&d, auth), hs...)
+	batch := &batchHandler{}
+	if d.Compute != nil || d.Networking != nil || d.LB != nil {
+		hs = append(hs, batch)
+	}
+
+	srv := server.MustNew(newGates(&d, auth), hs...)
+
+	// A batch sends each of its calls back through the whole server.
+	batch.server = srv
+
+	return srv
 }
 
 // handlers returns the GCP handlers for every non-nil driver in d, in

@@ -18,6 +18,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // persistConfig is an AWS-only config that restores from and saves to path.
@@ -399,5 +402,41 @@ func TestSnapshotFileRoundTrip(t *testing.T) {
 
 	if _, err := New(persistConfig(path)); !errors.Is(err, persist.ErrFormat) {
 		t.Fatalf("New on an unknown format version = %v, want ErrFormat", err)
+	}
+}
+
+// A managed group can be present in Compute without a saved registration in
+// Load Balancing. Starting with --persist must restore both sides.
+func TestPersistRestoresManagedInstanceGroupName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	ctx := scope.WithProject(t.Context(), "p")
+	state := &persist.Capture{Providers: map[string]persist.Segments{
+		"gcp": {
+			"gce": []byte(`{"migs":{"p/us-central1-a/web":{"project":"p","zone":"us-central1-a","name":"web","targetSize":2}}}`),
+			"lb":  []byte(`{}`),
+		},
+	}}
+	if err := persisttest.WriteState(ctx, path, state); err != nil {
+		t.Fatal(err)
+	}
+
+	app := newTestApp(t, Config{
+		Providers: []string{"gcp"}, Host: "127.0.0.1", Ports: map[string]string{"gcp": "0"},
+		Persist: true, StateFile: path, BaseOptions: []config.Option{config.WithGCPProjects("p")},
+	})
+	if err := app.validate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	services := app.snapTargets["gcp"]
+	lb := services["lb"].(lbdriver.GCPComputeResourceStore)
+	group, err := lb.GetGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, "us-central1-a", "web")
+	if err != nil || group.Body["size"] != 2 {
+		t.Fatalf("restored instance group = %+v, %v, want size 2", group, err)
+	}
+
+	gce := services["gce"].(computedriver.GCPInstanceGroupManagers)
+	if err := gce.DeleteInstanceGroupManagerGCP(ctx, "p", "us-central1-a", "web"); err != nil {
+		t.Fatalf("delete restored manager: %v", err)
 	}
 }

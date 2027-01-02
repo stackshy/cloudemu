@@ -13,6 +13,9 @@ import (
 // tag value fixtures set and check for tag round-trip / filter assertions.
 const (
 	runInstancesCount   = 3
+	modifiedType        = "modified-type"
+	tagValueExtra       = "tag"
+	tagKeyExtra         = "extra"
 	tagValueConformance = "conformance"
 )
 
@@ -183,7 +186,7 @@ func testDescribeInstancesFilters(t *testing.T, d computedriver.Compute) {
 	cfg := computedriver.InstanceConfig{
 		ImageID:      "img-conformance",
 		InstanceType: "filter-type",
-		Tags:         map[string]string{"Env": tagValueConformance},
+		Tags:         map[string]string{"env": tagValueConformance},
 	}
 
 	instances, err := d.RunInstances(ctx, cfg, 1)
@@ -207,9 +210,9 @@ func testDescribeInstancesFilters(t *testing.T, d computedriver.Compute) {
 	requireNoError(t, err, "DescribeInstances(instance-state-name filter)")
 	assertOnlyInstance(t, byState, inst.ID, "instance-state-name filter")
 
-	byTag, err := d.DescribeInstances(ctx, nil, []computedriver.DescribeFilter{{Name: "tag:Env", Values: []string{tagValueConformance}}})
+	byTag, err := d.DescribeInstances(ctx, nil, []computedriver.DescribeFilter{{Name: "tag:env", Values: []string{tagValueConformance}}})
 	requireNoError(t, err, "DescribeInstances(tag filter)")
-	assertOnlyInstance(t, byTag, inst.ID, "tag:Env filter")
+	assertOnlyInstance(t, byTag, inst.ID, "tag:env filter")
 
 	noMatch, err := d.DescribeInstances(
 		ctx, nil, []computedriver.DescribeFilter{{Name: "instance-type", Values: []string{"no-such-type"}}},
@@ -321,7 +324,7 @@ func testModifyInstance(t *testing.T, d computedriver.Compute) {
 
 	inst := mustRunInstances(t, d, 1)[0]
 
-	modifyInput := computedriver.ModifyInstanceInput{InstanceType: "modified-type", Tags: map[string]string{"Extra": "tag"}}
+	modifyInput := computedriver.ModifyInstanceInput{InstanceType: modifiedType, Tags: map[string]string{tagKeyExtra: tagValueExtra}}
 	if err := d.ModifyInstance(ctx, inst.ID, modifyInput); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("ModifyInstance(running instance): want FailedPrecondition, got %v", err)
 	}
@@ -336,12 +339,12 @@ func testModifyInstance(t *testing.T, d computedriver.Compute) {
 		t.Fatalf("DescribeInstances(after ModifyInstance): got %d instances, want 1", len(got))
 	}
 
-	if got[0].InstanceType != "modified-type" {
-		t.Errorf("ModifyInstance: InstanceType = %q, want %q", got[0].InstanceType, "modified-type")
+	if got[0].InstanceType != modifiedType {
+		t.Errorf("ModifyInstance: InstanceType = %q, want %q", got[0].InstanceType, modifiedType)
 	}
 
-	if got[0].Tags["Extra"] != "tag" {
-		t.Errorf("ModifyInstance: Tags[Extra] = %q, want %q", got[0].Tags["Extra"], "tag")
+	if got[0].Tags[tagKeyExtra] != tagValueExtra {
+		t.Errorf("ModifyInstance: Tags[extra] = %q, want %q", got[0].Tags[tagKeyExtra], tagValueExtra)
 	}
 }
 

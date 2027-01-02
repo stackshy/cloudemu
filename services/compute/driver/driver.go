@@ -541,6 +541,11 @@ type VolumeInfo struct {
 	Device           string
 	CreatedAt        string
 	Tags             map[string]string
+	// SourceImageID and SourceSnapshotID are the IDs that the source image or
+	// snapshot had when the volume was created from it (Compute Engine
+	// disks). Empty when the source is not in the emulator.
+	SourceImageID    string
+	SourceSnapshotID string
 	// DeleteOnTermination is the attachment-scoped auto-delete flag: when the
 	// volume is attached and this is true, terminating the owning instance
 	// deletes the volume rather than detaching it (AWS root volume defaults
@@ -638,6 +643,9 @@ type ImageInfo struct {
 	Description string
 	CreatedAt   string
 	Tags        map[string]string
+	// SourceDiskID is the ID that the source disk had when the image was created
+	// from it (Compute Engine images). Empty when the disk is not in the emulator.
+	SourceDiskID string
 	// OwnerID is the account that owns the image (AWS imageOwnerId).
 	OwnerID string
 	// Architecture is the CPU architecture (e.g. "x86_64", "arm64").

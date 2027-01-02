@@ -33,6 +33,15 @@ func (m *Mock) PutGCPResource(ctx context.Context, res driver.GCPResource) error
 		return err
 	}
 
+	if isInstanceGroup(res.Collection) {
+		m.groupMu.Lock()
+		defer m.groupMu.Unlock()
+
+		if m.managedGroups.Has(managedGroupKey(m.project(ctx), res.Scope, res.Name)) {
+			return groupExists(m.project(ctx), res.Collection, res.Scope, res.Name)
+		}
+	}
+
 	key := m.resourceKey(ctx, res.Collection, res.Scope, res.Name)
 	if !m.gcpResources.SetIfAbsent(key, res) {
 		return cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", res.Collection, res.Name)
@@ -45,6 +54,12 @@ func (m *Mock) PutGCPResource(ctx context.Context, res driver.GCPResource) error
 func (m *Mock) GetGCPResource(ctx context.Context, collection, scope, name string) (*driver.GCPResource, error) {
 	res, ok := m.gcpResources.Get(m.resourceKey(ctx, collection, scope, name))
 	if !ok {
+		if isInstanceGroup(collection) {
+			if managed, found := m.managedInstanceGroup(ctx, m.project(ctx), collection, scope, name); found {
+				return managed, nil
+			}
+		}
+
 		return nil, cerrors.Newf(cerrors.NotFound, "%s %q not found", collection, name)
 	}
 
@@ -67,13 +82,23 @@ func (m *Mock) ListGCPResources(ctx context.Context, collection, scope string) (
 		out[i].Body = cloneBody(out[i].Body)
 	}
 
-	return out, nil
+	return append(out, m.listManagedInstanceGroups(ctx, collection, scope)...), nil
 }
 
 // DeleteGCPResource removes an opaque resource, returning NotFound when absent.
+// A managed instance group and a group a backend service uses are kept.
 //
 //cloudemu:operation compute
 func (m *Mock) DeleteGCPResource(ctx context.Context, collection, scope, name string) error {
+	if isBackendGroup(collection) {
+		m.groupMu.Lock()
+		defer m.groupMu.Unlock()
+
+		if err := m.checkGroupDelete(m.project(ctx), collection, scope, name); err != nil {
+			return err
+		}
+	}
+
 	if !m.gcpResources.Delete(m.resourceKey(ctx, collection, scope, name)) {
 		return cerrors.Newf(cerrors.NotFound, "%s %q not found", collection, name)
 	}
@@ -88,6 +113,10 @@ func (m *Mock) DeleteGCPResource(ctx context.Context, collection, scope, name st
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateGCPResource(ctx context.Context, collection, scope, name string, mutate func(*driver.GCPResource)) error {
+	if err := m.checkManagedMembers(ctx, collection, scope, name, mutate); err != nil {
+		return err
+	}
+
 	return m.editResource(ctx, collection, scope, name, func(res *driver.GCPResource) error {
 		old, _ := res.Body[fieldFingerprint].(string)
 		oldType := str(res.Body, fieldType)
@@ -190,13 +219,19 @@ func (m *Mock) PatchGCPForwardingRule(ctx context.Context, name string, mutate f
 // PatchGCPBackendService applies mutate to the target group named name, holding
 // the store lock across the read-modify-write. mutate works on a copy with its
 // own Tags map, so readers holding the stored map never see it change. Returns
-// NotFound when no backend service with that name exists.
+// NotFound when no backend service with that name exists. New backends must name
+// groups that exist.
 //
 //cloudemu:operation compute
 func (m *Mock) PatchGCPBackendService(ctx context.Context, name string, mutate func(*driver.TargetGroupInfo)) error {
 	// CreateTargetGroup keys the store by GCPID(project, "backendServices", name),
 	// so the ARN is derivable from the request project and name without scanning.
 	arn := idgen.GCPID(m.project(ctx), "backendServices", name)
+
+	m.groupMu.Lock()
+	defer m.groupMu.Unlock()
+
+	var groupErr error
 
 	updated := m.tgs.Update(arn, func(tg driver.TargetGroupInfo) driver.TargetGroupInfo {
 		next := tg
@@ -208,13 +243,19 @@ func (m *Mock) PatchGCPBackendService(ctx context.Context, name string, mutate f
 
 		mutate(&next)
 
+		if next.Tags[driver.GCPBackendServiceBackendsTag] != tg.Tags[driver.GCPBackendServiceBackendsTag] {
+			if groupErr = m.checkBackendGroups(ctx, next.Tags); groupErr != nil {
+				return tg
+			}
+		}
+
 		return next
 	})
 	if !updated {
 		return cerrors.Newf(cerrors.NotFound, "backend service %q not found", name)
 	}
 
-	return nil
+	return groupErr
 }
 
 // SetSubnetIPs wires the networking provider that leases in-subnet IPs, so a

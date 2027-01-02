@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/internal/requestmark"
 )
 
 // dispatchMark tells Run how a request got to the server. Run takes it off
@@ -27,6 +29,23 @@ func enter(r *http.Request) (*http.Request, dispatchMark) {
 	}
 
 	return r.WithContext(context.WithValue(r.Context(), dispatchKey{}, dispatchMark{})), mark
+}
+
+type arrivalKey struct{}
+
+// keepArrival returns ctx remembering itself, as a request came to Run.
+func keepArrival(ctx context.Context) context.Context {
+	return context.WithValue(ctx, arrivalKey{}, ctx)
+}
+
+// Arrival starts an independent call with the original request's context.
+// Each batch part needs its own mark even if the caller supplied a marked context.
+func Arrival(ctx context.Context) context.Context {
+	if arrived, ok := ctx.Value(arrivalKey{}).(context.Context); ok {
+		ctx = arrived
+	}
+
+	return requestmark.New(ctx)
 }
 
 // WithInnerAudit returns ctx for a sub-request sent through Server.Internal

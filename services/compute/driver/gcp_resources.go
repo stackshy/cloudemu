@@ -20,6 +20,20 @@ type GCPResources interface {
 	NewImageGCP(ctx context.Context, i *GCPNewImage) (*ImageConfig, error)
 	NewSnapshotGCP(ctx context.Context, s *GCPNewSnapshot) (*SnapshotConfig, error)
 	NewInstanceGCP(ctx context.Context, i *GCPNewInstance) (*InstanceConfig, error)
+	// FindSourceDiskGCP returns the disk that source, the reference of a disk to
+	// attach, names for an instance in zone. A reference to another zone is an
+	// InvalidArgument; field names the request field it came from.
+	FindSourceDiskGCP(ctx context.Context, field, source, zone string) (*VolumeInfo, error)
+	// ListInstancesGCP returns the instances of a zone. A zone Compute Engine
+	// does not have is a NotFound.
+	ListInstancesGCP(ctx context.Context, zone string) ([]Instance, error)
+	// GetSerialPortOutputGCP returns what an instance wrote to a serial port.
+	// An empty port is the default one; a port an instance does not have is an
+	// InvalidArgument.
+	GetSerialPortOutputGCP(ctx context.Context, instanceID, port string) ([]byte, error)
+	// CheckNetworkInterfaceGCP refuses a network interface an instance does
+	// not have.
+	CheckNetworkInterfaceGCP(ctx context.Context, name string) error
 	// NewInstanceDiskGCP is the disk that initializeParams of d describe.
 	NewInstanceDiskGCP(ctx context.Context, name, zone string, d *GCPAttachedDisk) (*VolumeConfig, error)
 	// CheckMachineTypeGCP takes a machine type as a bare name or a URL.
@@ -32,6 +46,9 @@ type GCPResources interface {
 // GCPInstanceSettings changes one setting of an instance, each checked under
 // the lock of the instance.
 type GCPInstanceSettings interface {
+	// SetInstanceLabelsGCP writes the labels of a request (instances.setLabels):
+	// every entry of set is checked as a label, and the remove keys are dropped.
+	SetInstanceLabelsGCP(ctx context.Context, instanceID string, set map[string]string, remove []string) error
 	// ReplaceInstanceGCP makes an instance what in says. A change that needs a
 	// restart is refused on a running instance unless in allows one.
 	ReplaceInstanceGCP(ctx context.Context, instanceID string, in *GCPInstanceReplacement) error
@@ -52,15 +69,27 @@ type GCPInstanceSettings interface {
 	// UpdateAccessConfigGCP changes the PTR settings of the config ac names.
 	UpdateAccessConfigGCP(ctx context.Context, instanceID string, ac *GCPAccessConfig) error
 	DeleteAccessConfigGCP(ctx context.Context, instanceID, name string) error
+	// SetDeletionProtectionGCP turns the deletion protection of an instance on
+	// or off. nil turns it on, as instances.setDeletionProtection does.
+	SetDeletionProtectionGCP(ctx context.Context, instanceID string, enabled *bool) error
+}
+
+// GCPAccessConfigDeletion extends GCPInstanceSettings with deletion by interface.
+type GCPAccessConfigDeletion interface {
+	// DeleteInterfaceAccessConfigGCP removes the config and returns the instance ID for the operation.
+	DeleteInterfaceAccessConfigGCP(ctx context.Context, zone, instance, networkInterface, name string) (string, error)
 }
 
 // GCPNewDisk is a disks.insert request. Type and the sources are names, paths
 // or URLs.
 type GCPNewDisk struct {
-	Name           string
-	Zone           string
-	Type           string
-	SizeGb         int
+	Name   string
+	Zone   string
+	Type   string
+	SizeGb int
+	// HasSizeGb says that the request gave a size, so a size of 0 is refused
+	// instead of being read as none.
+	HasSizeGb      bool
 	SourceImage    string
 	SourceSnapshot string
 	Description    string
@@ -192,6 +221,7 @@ const (
 	GCPDiskDescriptionTag    = "cloudemu:gcpDiskDescription"
 
 	GCPImageNameTag           = "cloudemu:gcpImageName"
+	GCPImageSourceTypeTag     = "cloudemu:gcpImageSourceType"
 	GCPImageSourceDiskTag     = "cloudemu:gcpImageSourceDisk"
 	GCPImageSourceSnapshotTag = "cloudemu:gcpImageSourceSnapshot"
 	GCPImageDiskSizeGbTag     = "cloudemu:gcpImageDiskSizeGb"

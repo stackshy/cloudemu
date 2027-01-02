@@ -53,15 +53,23 @@ ConsoleReader is an optional capability a Compute implementation may provide
 
 - `GetConsoleOutput`
 
+### GCPAccessConfigDeletion
+
+GCPAccessConfigDeletion extends GCPInstanceSettings with deletion by interface.
+
+- `DeleteInterfaceAccessConfigGCP`: DeleteInterfaceAccessConfigGCP removes the config and returns the instance ID for the operation.
+
 ### GCPCatalog
 
 GCPCatalog is what Google Cloud offers, which no caller can change. A name it
 
-- `GetMachineTypeGCP`
+- `GetMachineTypeGCP`: GetMachineTypeGCP returns a predefined or custom machine type.
 - `GetPublicImageGCP`: GetPublicImageGCP returns an image of a public image project.
 - `GetRegionGCP`
 - `GetZoneGCP`
+- `ListAutoscalersGCP`: ListAutoscalersGCP returns the autoscalers of a zone or, for the scope
 - `ListDiskTypesGCP`: ListDiskTypesGCP returns the disk types of a zone or, for the scope
+- `ListMachineTypesGCP`: ListMachineTypesGCP returns the predefined machine types of a zone, by
 - `PublicImageFromFamilyGCP`
 
 ### GCPDisks
@@ -69,6 +77,7 @@ GCPCatalog is what Google Cloud offers, which no caller can change. A name it
 GCPDisks grows disks and attaches them with their auto-delete flag.
 
 - `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device. An empty device gets
+- `ListDisksGCP`: ListDisksGCP returns the disks of a zone or, for the scope "regions", of
 - `ResizeVolumeGCP`: ResizeVolumeGCP grows a disk.
 - `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 
@@ -85,7 +94,7 @@ GCPInstanceGroupManagers manages managed instance groups. scope is the zone
 
 - `AllInstanceGroupManagersGCP`: AllInstanceGroupManagersGCP returns the groups of every zone and region.
 - `CreateInstanceGroupManagerGCP`: CreateInstanceGroupManagerGCP stores a group whose templates exist.
-- `DeleteInstanceGroupManagerGCP`: DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error.
+- `DeleteInstanceGroupManagerGCP`: DeleteInstanceGroupManagerGCP deletes a group whose instance group no
 - `GetInstanceGroupManagerGCP`: GetInstanceGroupManagerGCP returns a group by name.
 - `ListInstanceGroupManagersGCP`: ListInstanceGroupManagersGCP returns the groups of one zone or region.
 - `ResizeInstanceGroupManagerGCP`: ResizeInstanceGroupManagerGCP sets the target size of a group.
@@ -101,6 +110,8 @@ GCPInstanceSettings changes one setting of an instance, each checked under
 - `DiskOfDeviceGCP`: DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an
 - `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
 - `ReplaceInstanceGCP`: ReplaceInstanceGCP makes an instance what in says. A change that needs a
+- `SetDeletionProtectionGCP`: SetDeletionProtectionGCP turns the deletion protection of an instance on
+- `SetInstanceLabelsGCP`: SetInstanceLabelsGCP writes the labels of a request (instances.setLabels):
 - `SetMachineTypeGCP`
 - `SetSchedulingGCP`: SetSchedulingGCP lays a JSON scheduling block over the current one.
 - `UpdateAccessConfigGCP`: UpdateAccessConfigGCP changes the PTR settings of the config ac names.
@@ -141,6 +152,7 @@ GCPProjects holds the Compute Engine settings of a project.
 
 GCPResourceLabels changes the labels of disks, images and snapshots: set is
 
+- `PatchImageGCP`: PatchImageGCP changes an image's description, family and labels.
 - `SetImageLabelsGCP`
 - `SetSnapshotLabelsGCP`
 - `SetVolumeLabelsGCP`
@@ -150,16 +162,26 @@ GCPResourceLabels changes the labels of disks, images and snapshots: set is
 GCPResources finds Compute Engine resources by name and checks new ones. A
 
 - `CheckMachineTypeGCP`: CheckMachineTypeGCP takes a machine type as a bare name or a URL.
+- `CheckNetworkInterfaceGCP`: CheckNetworkInterfaceGCP refuses a network interface an instance does
 - `FindDiskGCP`
 - `FindImageGCP`
 - `FindInstanceGCP`
 - `FindSnapshotGCP`
+- `FindSourceDiskGCP`: FindSourceDiskGCP returns the disk that source, the reference of a disk to
+- `GetSerialPortOutputGCP`: GetSerialPortOutputGCP returns what an instance wrote to a serial port.
+- `ListInstancesGCP`: ListInstancesGCP returns the instances of a zone. A zone Compute Engine
 - `NewDiskGCP`
 - `NewImageGCP`
 - `NewInstanceDiskGCP`: NewInstanceDiskGCP is the disk that initializeParams of d describe.
 - `NewInstanceGCP`
 - `NewSnapshotGCP`
 - `NormalizeSchedulingGCP`: NormalizeSchedulingGCP checks a scheduling block and fills its defaults;
+
+### GCPZonalMachineTypes
+
+GCPZonalMachineTypes extends GCPCatalog with a zone-aware lookup.
+
+- `GetZonalMachineTypeGCP`: GetZonalMachineTypeGCP checks the zone before looking up the machine type.
 
 ### InstanceResolver
 

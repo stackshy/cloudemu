@@ -58,6 +58,13 @@ type Versioned interface {
 	Generation() uint64
 }
 
+// ReferenceRebuilder restores cross-service references derived from saved
+// resources. It runs after all services of the provider have loaded, before
+// validation or serving. Like Restore, it must have no external side effects.
+type ReferenceRebuilder interface {
+	RebuildReferences(ctx context.Context) error
+}
+
 // Validator is a service that can tell whether the state it was restored with
 // fits what the other services hold: a cluster and its data plane, a leased IP
 // and its holder. A restore asks after every service loaded and before the new

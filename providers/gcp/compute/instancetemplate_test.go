@@ -73,7 +73,7 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 			}
 		}
 
-		patched := driver.GCPInstanceGroupManager{Name: "patched", Zone: "z1", InstanceTemplate: "base"}
+		patched := driver.GCPInstanceGroupManager{Name: "patched", Zone: testZone, InstanceTemplate: "base"}
 		if err := m.CreateInstanceGroupManagerGCP(t.Context(), patched); err != nil {
 			t.Fatal(err)
 		}
@@ -83,11 +83,11 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 		var wg sync.WaitGroup
 
 		wg.Go(func() {
-			insertErr = m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "inserted", Zone: "z1", InstanceTemplate: name})
+			insertErr = m.CreateInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "inserted", Zone: testZone, InstanceTemplate: name})
 		})
 		wg.Go(func() {
 			ctx := t.Context()
-			patchErr = m.UpdateInstanceGroupManagerGCP(ctx, "", "z1", "patched", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+			patchErr = m.UpdateInstanceGroupManagerGCP(ctx, "", testZone, "patched", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 				igm.InstanceTemplate = name
 				return igm, nil
 			})
@@ -113,7 +113,7 @@ func TestDeleteInstanceTemplateRacesMIGWrites(t *testing.T) {
 func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 	m := newTestMock()
 
-	ghost := driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "ghost"}
+	ghost := driver.GCPInstanceGroupManager{Name: "g", Zone: testZone, InstanceTemplate: "ghost"}
 	if err := m.CreateInstanceGroupManagerGCP(t.Context(), ghost); !cerrors.IsNotFound(err) {
 		t.Fatalf("insert naming a missing template = %v, want NotFound", err)
 	}
@@ -122,12 +122,12 @@ func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	group := driver.GCPInstanceGroupManager{Name: "g", Zone: "z1", InstanceTemplate: "it", TargetSize: 2}
+	group := driver.GCPInstanceGroupManager{Name: "g", Zone: testZone, InstanceTemplate: "it", TargetSize: 2}
 	if err := m.CreateInstanceGroupManagerGCP(t.Context(), group); err != nil {
 		t.Fatal(err)
 	}
 
-	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+	err := m.UpdateInstanceGroupManagerGCP(t.Context(), "", testZone, "g", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
 		igm.Spec = json.RawMessage(`{"versions":[{"instanceTemplate":"global/instanceTemplates/ghost"}]}`)
 		return igm, nil
 	})
@@ -135,11 +135,67 @@ func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 		t.Fatalf("patch naming a missing version template = %v, want NotFound", err)
 	}
 
-	if got, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "z1", "g"); err != nil || string(got.Spec) != "" || got.TargetSize != 2 {
+	if got, err := m.GetInstanceGroupManagerGCP(t.Context(), "", testZone, "g"); err != nil || string(got.Spec) != "" || got.TargetSize != 2 {
 		t.Fatalf("a refused patch changed the group: %+v, %v", got, err)
 	}
 
-	if err = m.UpdateInstanceGroupManagerGCP(t.Context(), "", "z1", "missing", nil); !cerrors.IsNotFound(err) {
+	if err = m.UpdateInstanceGroupManagerGCP(t.Context(), "", testZone, "missing", nil); !cerrors.IsNotFound(err) {
 		t.Fatalf("patch of a missing group = %v", err)
 	}
+}
+
+func TestNodeGroupWriteKeepsTemplatesAndSpec(t *testing.T) {
+	ctx, m := t.Context(), newTestMock()
+	for _, name := range []string{"gone", "kept"} {
+		if err := m.CreateInstanceTemplateGCP(ctx, driver.GCPInstanceTemplate{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pool := driver.GCPInstanceGroupManager{Name: "pool", Zone: testZone, TargetSize: 2}
+	if _, err := m.SwapNodeGroupGCP(ctx, &pool); err != nil {
+		t.Fatal(err)
+	}
+
+	err := m.UpdateInstanceGroupManagerGCP(ctx, "", testZone, "pool", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+		igm.InstanceTemplate = "gone"
+		igm.Spec = json.RawMessage(`{"description":"d","instanceTemplate":"gone",` +
+			`"versions":[{"instanceTemplate":"gone"},{"instanceTemplate":"kept"}]}`)
+
+		return igm, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resized := pool
+	resized.TargetSize = 5
+
+	undo, err := m.SwapNodeGroupGCP(ctx, &resized)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const spec = `{"description":"d","instanceTemplate":"gone",` +
+		`"versions":[{"instanceTemplate":"gone"},{"instanceTemplate":"kept"}]}`
+
+	check := func(size int) {
+		t.Helper()
+
+		got, err := m.GetInstanceGroupManagerGCP(ctx, "", testZone, "pool")
+		if err != nil || got.TargetSize != size || got.InstanceTemplate != "gone" || string(got.Spec) != spec {
+			t.Fatalf("group = %+v, %v, want size %d with its template and spec", got, err, size)
+		}
+
+		// The group still names both templates, so neither can be deleted.
+		for _, name := range []string{"gone", "kept"} {
+			if err := m.DeleteInstanceTemplateGCP(ctx, "", "", name); cerrors.ReasonOf(err) != netdriver.GCPReasonResourceInUse {
+				t.Fatalf("delete of template %s = %v, want in use", name, err)
+			}
+		}
+	}
+
+	check(5)
+	undo()
+	check(2)
 }

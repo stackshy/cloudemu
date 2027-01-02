@@ -7733,11 +7733,22 @@
         ]
       },
       {
+        "name": "GCPAccessConfigDeletion",
+        "doc": "GCPAccessConfigDeletion extends GCPInstanceSettings with deletion by interface.",
+        "operations": [
+          {
+            "name": "DeleteInterfaceAccessConfigGCP",
+            "doc": "DeleteInterfaceAccessConfigGCP removes the config and returns the instance ID for the operation."
+          }
+        ]
+      },
+      {
         "name": "GCPCatalog",
         "doc": "GCPCatalog is what Google Cloud offers, which no caller can change. A name it",
         "operations": [
           {
-            "name": "GetMachineTypeGCP"
+            "name": "GetMachineTypeGCP",
+            "doc": "GetMachineTypeGCP returns a predefined or custom machine type."
           },
           {
             "name": "GetPublicImageGCP",
@@ -7750,8 +7761,16 @@
             "name": "GetZoneGCP"
           },
           {
+            "name": "ListAutoscalersGCP",
+            "doc": "ListAutoscalersGCP returns the autoscalers of a zone or, for the scope"
+          },
+          {
             "name": "ListDiskTypesGCP",
             "doc": "ListDiskTypesGCP returns the disk types of a zone or, for the scope"
+          },
+          {
+            "name": "ListMachineTypesGCP",
+            "doc": "ListMachineTypesGCP returns the predefined machine types of a zone, by"
           },
           {
             "name": "PublicImageFromFamilyGCP"
@@ -7765,6 +7784,10 @@
           {
             "name": "AttachDiskGCP",
             "doc": "AttachDiskGCP attaches a disk to an instance as device. An empty device gets"
+          },
+          {
+            "name": "ListDisksGCP",
+            "doc": "ListDisksGCP returns the disks of a zone or, for the scope \"regions\", of"
           },
           {
             "name": "ResizeVolumeGCP",
@@ -7804,7 +7827,7 @@
           },
           {
             "name": "DeleteInstanceGroupManagerGCP",
-            "doc": "DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error."
+            "doc": "DeleteInstanceGroupManagerGCP deletes a group whose instance group no"
           },
           {
             "name": "GetInstanceGroupManagerGCP",
@@ -7849,6 +7872,14 @@
           {
             "name": "ReplaceInstanceGCP",
             "doc": "ReplaceInstanceGCP makes an instance what in says. A change that needs a"
+          },
+          {
+            "name": "SetDeletionProtectionGCP",
+            "doc": "SetDeletionProtectionGCP turns the deletion protection of an instance on"
+          },
+          {
+            "name": "SetInstanceLabelsGCP",
+            "doc": "SetInstanceLabelsGCP writes the labels of a request (instances.setLabels):"
           },
           {
             "name": "SetMachineTypeGCP"
@@ -7953,6 +7984,10 @@
         "doc": "GCPResourceLabels changes the labels of disks, images and snapshots: set is",
         "operations": [
           {
+            "name": "PatchImageGCP",
+            "doc": "PatchImageGCP changes an image's description, family and labels."
+          },
+          {
             "name": "SetImageLabelsGCP"
           },
           {
@@ -7972,6 +8007,10 @@
             "doc": "CheckMachineTypeGCP takes a machine type as a bare name or a URL."
           },
           {
+            "name": "CheckNetworkInterfaceGCP",
+            "doc": "CheckNetworkInterfaceGCP refuses a network interface an instance does"
+          },
+          {
             "name": "FindDiskGCP"
           },
           {
@@ -7982,6 +8021,18 @@
           },
           {
             "name": "FindSnapshotGCP"
+          },
+          {
+            "name": "FindSourceDiskGCP",
+            "doc": "FindSourceDiskGCP returns the disk that source, the reference of a disk to"
+          },
+          {
+            "name": "GetSerialPortOutputGCP",
+            "doc": "GetSerialPortOutputGCP returns what an instance wrote to a serial port."
+          },
+          {
+            "name": "ListInstancesGCP",
+            "doc": "ListInstancesGCP returns the instances of a zone. A zone Compute Engine"
           },
           {
             "name": "NewDiskGCP"
@@ -8002,6 +8053,16 @@
           {
             "name": "NormalizeSchedulingGCP",
             "doc": "NormalizeSchedulingGCP checks a scheduling block and fills its defaults;"
+          }
+        ]
+      },
+      {
+        "name": "GCPZonalMachineTypes",
+        "doc": "GCPZonalMachineTypes extends GCPCatalog with a zone-aware lookup.",
+        "operations": [
+          {
+            "name": "GetZonalMachineTypeGCP",
+            "doc": "GetZonalMachineTypeGCP checks the zone before looking up the machine type."
           }
         ]
       },
@@ -18688,7 +18749,11 @@
         "operations": [
           {
             "name": "DeleteGCPResource",
-            "doc": "DeleteGCPResource removes the resource, returning NotFound when absent."
+            "doc": "DeleteGCPResource removes the resource, returning NotFound when absent. An"
+          },
+          {
+            "name": "GetGCPGroupHealth",
+            "doc": "GetGCPGroupHealth returns what backendServices.getHealth reports as"
           },
           {
             "name": "GetGCPResource",

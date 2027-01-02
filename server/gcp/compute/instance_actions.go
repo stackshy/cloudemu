@@ -2,6 +2,7 @@ package compute
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -39,7 +40,7 @@ func (h *Handler) setLabels(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		}
 	}
 
-	h.applyMutation(w, r, inst.ID, body.Labels, remove, "")
+	h.finishInstanceOp(w, r, h.gce.SetInstanceLabelsGCP(r.Context(), inst.ID, body.Labels, remove))
 }
 
 // setMetadata handles POST .../instances/{name}/setMetadata.
@@ -186,6 +187,9 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
+	iface := r.URL.Query().Get("networkInterface")
+	body.Interface = &iface
+
 	h.finishInstanceOp(w, r, h.gce.AddAccessConfigGCP(r.Context(), inst.ID, &body))
 }
 
@@ -198,13 +202,29 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	query := r.URL.Query()
+	iface, name := query.Get("networkInterface"), query.Get("accessConfig")
+
+	if driver, ok := h.gce.(computedriver.GCPAccessConfigDeletion); ok {
+		_, err := driver.DeleteInterfaceAccessConfigGCP(r.Context(), rp.ScopeName, rp.ResourceName, iface, name)
+		h.finishInstanceOp(w, r, err)
+
+		return
+	}
+
+	// Drivers without interface-aware deletion expose separate checks.
 	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.finishInstanceOp(w, r, h.gce.DeleteAccessConfigGCP(r.Context(), inst.ID, r.URL.Query().Get("accessConfig")))
+	if err = h.gce.CheckNetworkInterfaceGCP(r.Context(), iface); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	h.finishInstanceOp(w, r, h.gce.DeleteAccessConfigGCP(r.Context(), inst.ID, name))
 }
 
 // setDeletionProtection handles POST .../instances/{name}/
@@ -213,23 +233,27 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	var enabled *bool
+
+	if raw := r.URL.Query().Get("deletionProtection"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field 'deletionProtection': '%s'. Must be true or false.", raw))
+
+			return
+		}
+
+		enabled = &v
+	}
+
 	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	set := map[string]string{}
-
-	var remove []string
-
-	if r.URL.Query().Get("deletionProtection") == tagValueTrue {
-		set[keyDeletionProtection] = tagValueTrue
-	} else {
-		remove = append(remove, keyDeletionProtection)
-	}
-
-	h.applyMutation(w, r, inst.ID, set, remove, "")
+	h.finishInstanceOp(w, r, h.gce.SetDeletionProtectionGCP(r.Context(), inst.ID, enabled))
 }
 
 // applyMutation runs a GCP-specific instance mutation through the mutator

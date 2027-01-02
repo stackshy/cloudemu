@@ -1,8 +1,13 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
+	"hash/fnv"
+	"strconv"
 	"time"
+
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // Node pool upgrade strategies.
@@ -13,13 +18,15 @@ const (
 
 // NodePool is the in-memory representation of a GKE node pool.
 type NodePool struct {
-	Name        string
-	ClusterName string
-	Location    string
-	NodeCount   int64
-	MachineType string
-	DiskSizeGB  int64
-	OauthScopes []string
+	// GroupProject is the Compute project chosen when this pool was created.
+	GroupProject string `json:"groupProject,omitempty"`
+	Name         string
+	ClusterName  string
+	Location     string
+	NodeCount    int64
+	MachineType  string
+	DiskSizeGB   int64
+	OauthScopes  []string
 	// ImageType/Tags/Metadata/ServiceAccount/Labels round-trip the remaining
 	// node_config fields the Terraform google provider reads back. ImageType and
 	// ServiceAccount are computed (default COS_CONTAINERD / "default") so a bare
@@ -140,6 +147,37 @@ type UpdateNodePoolInput struct {
 	NodeImage     json.RawMessage
 	NetworkConfig map[string]json.RawMessage
 	Extra         map[string]json.RawMessage
+}
+
+type computeKey struct{}
+
+// WithCompute binds the Compute service served alongside GKE to this request.
+// A GKE driver can be shared by servers with different Compute drivers.
+func WithCompute(ctx context.Context, compute computedriver.Compute) context.Context {
+	return context.WithValue(ctx, computeKey{}, compute)
+}
+
+// ComputeFrom returns the server's Compute service, or nil for a library call.
+func ComputeFrom(ctx context.Context) computedriver.Compute {
+	compute, _ := ctx.Value(computeKey{}).(computedriver.Compute)
+
+	return compute
+}
+
+// InstanceGroupName is the name of the managed instance group that runs a node
+// pool's nodes in each of its zones. Real GKE names it
+// "gke-<cluster>-<pool>-<hash>-grp"; the hash here comes from the pool's
+// identity, so a pool always maps to the same group.
+func InstanceGroupName(location, cluster, pool string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(location + "/" + cluster + "/" + pool))
+
+	return "gke-" + cluster + "-" + pool + "-" + strconv.FormatUint(uint64(h.Sum32()), 16) + "-grp"
+}
+
+// BaseInstanceName starts the names of the pool's nodes.
+func (np *NodePool) BaseInstanceName() string {
+	return "gke-" + np.ClusterName + "-" + np.Name
 }
 
 // Zones returns the zones the pool runs in: its own locations, or the

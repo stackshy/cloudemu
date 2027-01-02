@@ -40,7 +40,7 @@ func (p *Pipeline) Run(r *http.Request) (*http.Request, *Call, func(Result), err
 	// so a sub-request never fills the slot of the request around it. The
 	// provider calls of a request and its sub-requests share one request mark,
 	// so a limit counts them once.
-	r = r.WithContext(opdriver.WithSlot(intercept.WithRequest(r.Context())))
+	r = r.WithContext(opdriver.WithSlot(intercept.WithRequest(keepArrival(r.Context()))))
 
 	r, err := p.stages(r, c)
 	if err == nil {

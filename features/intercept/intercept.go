@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/requestmark"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
@@ -278,19 +279,17 @@ func Call3[T, U, V any](ctx context.Context, c *Chain, op config.Op, args func()
 	return rt, ru, rv, err
 }
 
-type requestKey struct{}
-
 // WithRequest marks ctx as one request for Once and PerRequest. The wire server
 // marks each request it serves; a library call without the mark is a request of
 // its own. A ctx already marked is returned as is.
 func WithRequest(ctx context.Context) context.Context {
-	if _, ok := ctx.Value(requestKey{}).(*sync.Map); ok {
+	if requestmark.From(ctx) != nil {
 		return ctx
 	}
 
 	// The keys Once has seen and the answers PerRequest has given in this
 	// request; dropped with the request.
-	return context.WithValue(ctx, requestKey{}, &sync.Map{})
+	return requestmark.New(ctx)
 }
 
 // Once reports whether this is the first call for key in the request ctx
@@ -298,8 +297,8 @@ func WithRequest(ctx context.Context) context.Context {
 // calls it makes. Without a request mark it is always true. key must be
 // comparable.
 func Once(ctx context.Context, key any) bool {
-	seen, ok := ctx.Value(requestKey{}).(*sync.Map)
-	if !ok {
+	seen := requestmark.From(ctx)
+	if seen == nil {
 		return true
 	}
 
@@ -313,8 +312,8 @@ func Once(ctx context.Context, key any) bool {
 // it, so a request refused once stays refused. Without a request mark fn runs
 // on every call. key must be comparable.
 func PerRequest(ctx context.Context, key any, fn func() error) error {
-	seen, ok := ctx.Value(requestKey{}).(*sync.Map)
-	if !ok {
+	seen := requestmark.From(ctx)
+	if seen == nil {
 		return fn()
 	}
 

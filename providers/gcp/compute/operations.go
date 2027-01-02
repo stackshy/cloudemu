@@ -138,6 +138,12 @@ func (m *Mock) mutateInstanceGCPOperation(
 	return m.instanceOperation(ctx, instanceID, "update")
 }
 
+func (m *Mock) setInstanceLabelsGCPOperation(
+	ctx context.Context, instanceID string, _ map[string]string, _ []string,
+) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "update")
+}
+
 func (m *Mock) modifyInstanceOperation(ctx context.Context, instanceID string, _ driver.ModifyInstanceInput) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "update")
 }
@@ -217,6 +223,10 @@ func (m *Mock) deregisterImageOperation(ctx context.Context, id string) (opdrive
 }
 
 func (m *Mock) setImageLabelsGCPOperation(ctx context.Context, imageID string, _ map[string]string, _ []string) (opdriver.Start, bool) {
+	return m.imageOperation(ctx, imageID, "setLabels")
+}
+
+func (m *Mock) patchImageGCPOperation(ctx context.Context, imageID string, _ *driver.GCPImagePatch) (opdriver.Start, bool) {
 	return m.imageOperation(ctx, imageID, "setLabels")
 }
 
@@ -303,6 +313,16 @@ func (m *Mock) addAccessConfigGCPOperation(ctx context.Context, instanceID strin
 
 func (m *Mock) updateAccessConfigGCPOperation(ctx context.Context, instanceID string, _ *driver.GCPAccessConfig) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "updateAccessConfig")
+}
+
+func (m *Mock) setDeletionProtectionGCPOperation(ctx context.Context, instanceID string, _ *bool) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "setDeletionProtection")
+}
+
+func (m *Mock) deleteInterfaceAccessConfigGCPOperation(
+	ctx context.Context, _, _, _, name, instanceID string,
+) (opdriver.Start, bool) {
+	return m.deleteAccessConfigGCPOperation(ctx, instanceID, name)
 }
 
 func (m *Mock) deleteAccessConfigGCPOperation(ctx context.Context, instanceID, _ string) (opdriver.Start, bool) {

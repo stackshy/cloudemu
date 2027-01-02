@@ -22,7 +22,7 @@ func ptrStr(s string) *string { return &s }
 func newGCPLBServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b", "producer-proj"))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b", "producer-proj", "proj-2"))
 	// Register Compute too so the shared /global/operations polling endpoint is
 	// wired up. LB mutating ops return Operation envelopes the SDK polls there.
 	// This also proves the backendServices / forwardingRules resource types

@@ -39,6 +39,9 @@ type GCPInstances interface {
 
 // GCPDisks grows disks and attaches them with their auto-delete flag.
 type GCPDisks interface {
+	// ListDisksGCP returns the disks of a zone or, for the scope "regions", of
+	// a region. A location Compute Engine does not have is a NotFound.
+	ListDisksGCP(ctx context.Context, scope, location string) ([]VolumeInfo, error)
 	// ResizeVolumeGCP grows a disk.
 	ResizeVolumeGCP(ctx context.Context, volumeID string, sizeGb int) error
 	// AttachDiskGCP attaches a disk to an instance as device. An empty device gets
@@ -50,12 +53,24 @@ type GCPDisks interface {
 	SetDiskAutoDeleteGCP(ctx context.Context, volumeID, instanceID string, autoDelete bool) error
 }
 
+// GCPImagePatch is the change of images.patch. A nil Description or Family stays
+// as it is and an empty one is removed. Labels are merged and the Remove keys
+// are dropped.
+type GCPImagePatch struct {
+	Description *string
+	Family      *string
+	Labels      map[string]string
+	Remove      []string
+}
+
 // GCPResourceLabels changes the labels of disks, images and snapshots: set is
-// merged and the remove keys are dropped.
+// checked and merged, and the remove keys are dropped.
 type GCPResourceLabels interface {
 	SetVolumeLabelsGCP(ctx context.Context, volumeID string, set map[string]string, remove []string) error
 	SetImageLabelsGCP(ctx context.Context, imageID string, set map[string]string, remove []string) error
 	SetSnapshotLabelsGCP(ctx context.Context, snapshotID string, set map[string]string, remove []string) error
+	// PatchImageGCP changes an image's description, family and labels.
+	PatchImageGCP(ctx context.Context, imageID string, p *GCPImagePatch) error
 }
 
 // GCPImages is what Compute Engine adds to images: families and deprecation.
@@ -92,7 +107,8 @@ type GCPInstanceGroupManagers interface {
 	ListInstanceGroupManagersGCP(ctx context.Context, project, scope string) ([]GCPInstanceGroupManager, error)
 	// AllInstanceGroupManagersGCP returns the groups of every zone and region.
 	AllInstanceGroupManagersGCP(ctx context.Context, project string) ([]GCPInstanceGroupManager, error)
-	// DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error.
+	// DeleteInstanceGroupManagerGCP deletes a group whose instance group no
+	// backend service uses (instanceGroupManagers.delete).
 	DeleteInstanceGroupManagerGCP(ctx context.Context, project, scope, name string) error
 	// ResizeInstanceGroupManagerGCP sets the target size of a group.
 	ResizeInstanceGroupManagerGCP(ctx context.Context, project, scope, name string, size int) error
@@ -155,6 +171,9 @@ type GCPInstanceGroupManager struct {
 	BaseInstanceName string          `json:"baseInstanceName,omitempty"`
 	InstanceTemplate string          `json:"instanceTemplate,omitempty"`
 	CreatedAt        string          `json:"createdAt,omitempty"`
+	// NodePool marks the group a GKE node pool made. A pool changes and removes
+	// only such a group.
+	NodePool bool `json:"nodePool,omitempty"`
 }
 
 // Scope returns the zone of a zonal group or the region of a regional one.

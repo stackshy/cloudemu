@@ -46,6 +46,12 @@ func (s scopeResolver) projectOf(r *http.Request) string {
 		return project
 	}
 
+	// The batch endpoint names no project and no bucket. Each of its calls is
+	// a request with a scope of its own.
+	if r.URL.Path == computeBatchPath {
+		return ""
+	}
+
 	return s.bucketProject(r, segs)
 }
 

@@ -10,7 +10,7 @@ import (
 
 // Purge implements scope.Purger: it deletes the load balancing resources of the project.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
-	containers.DeleteProjectKeys(in.Project, m.gcpResources, m.rules, m.listeners)
+	containers.DeleteProjectKeys(in.Project, m.gcpResources, m.managedGroups, m.rules, m.listeners)
 
 	for _, id := range m.lbs.Keys() {
 		if !containers.InProject(id, in.Project) {

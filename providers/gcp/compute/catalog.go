@@ -2,7 +2,6 @@ package compute
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -37,14 +36,53 @@ func (m *Mock) GetZoneGCP(ctx context.Context, name string) (*driver.GCPZone, er
 
 // GetMachineTypeGCP implements driver.GCPCatalog.
 func (*Mock) GetMachineTypeGCP(_ context.Context, name string) (*driver.GCPMachineType, error) {
-	types := driver.GCPMachineTypes()
-
-	i := slices.IndexFunc(types, func(t driver.GCPMachineType) bool { return t.Name == name })
-	if i < 0 {
+	mt, ok := LookupMachineType(name)
+	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, "unknown machine type: "+name)
 	}
 
-	return &types[i], nil
+	return &mt, nil
+}
+
+// GetZonalMachineTypeGCP implements driver.GCPZonalMachineTypes.
+//
+//cloudemu:name GetMachineTypeGCP
+func (m *Mock) GetZonalMachineTypeGCP(ctx context.Context, zone, name string) (*driver.GCPMachineType, error) {
+	if err := m.checkZone(ctx, zone); err != nil {
+		return nil, err
+	}
+
+	return m.GetMachineTypeGCP(ctx, name)
+}
+
+// ListMachineTypesGCP implements driver.GCPCatalog.
+func (m *Mock) ListMachineTypesGCP(ctx context.Context, zone string) ([]driver.GCPMachineType, error) {
+	if err := m.checkZone(ctx, zone); err != nil {
+		return nil, err
+	}
+
+	return PredefinedMachineTypes(), nil
+}
+
+// ListAutoscalersGCP implements driver.GCPCatalog.
+func (m *Mock) ListAutoscalersGCP(ctx context.Context, scope, location string) ([]driver.GCPAutoscaler, error) {
+	if err := m.checkLocation(ctx, scope, location); err != nil {
+		return nil, err
+	}
+
+	return []driver.GCPAutoscaler{}, nil
+}
+
+// checkLocation returns NotFound when location is no zone or, for the scope
+// "regions", no region.
+func (m *Mock) checkLocation(ctx context.Context, scope, location string) error {
+	if scope == scopeRegions {
+		_, err := m.GetRegionGCP(ctx, location)
+
+		return err
+	}
+
+	return m.checkZone(ctx, location)
 }
 
 // ListDiskTypesGCP implements driver.GCPCatalog.

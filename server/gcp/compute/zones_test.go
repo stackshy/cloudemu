@@ -158,3 +158,46 @@ func TestNoDefaultServiceAccount(t *testing.T) {
 		t.Fatalf("serviceAccounts=%+v want none", got.ServiceAccounts)
 	}
 }
+
+// TestGCEUnknownZoneRejected verifies that machineTypes.get/list and
+// instances/disks/instanceGroupManagers list reject nonexistent zones (and
+// regions for regional MIGs) with 404 notFound, matching diskTypes.get and
+// zones.get.
+func TestGCEUnknownZoneRejected(t *testing.T) {
+	ts := newGCPTestServer(t)
+	base := "/compute/v1/projects/" + testProject
+
+	const badZone = "no-such-zone-a"
+	const badRegion = "no-such-region"
+
+	paths := []struct {
+		path string
+		want string
+	}{
+		{base + "/zones/" + badZone + "/machineTypes/e2-micro", "projects/" + testProject + "/zones/" + badZone},
+		{base + "/zones/" + badZone + "/machineTypes", "projects/" + testProject + "/zones/" + badZone},
+		{base + "/zones/" + badZone + "/instances", "projects/" + testProject + "/zones/" + badZone},
+		{base + "/zones/" + badZone + "/disks", "projects/" + testProject + "/zones/" + badZone},
+		{base + "/zones/" + badZone + "/instanceGroupManagers", "projects/" + testProject + "/zones/" + badZone},
+		{base + "/regions/" + badRegion + "/instanceGroupManagers", "projects/" + testProject + "/regions/" + badRegion},
+	}
+
+	for _, tc := range paths {
+		out := expectCode(t, ts, http.StatusNotFound, http.MethodGet, tc.path, "")
+		if msg := errorMessage(out); !strings.Contains(msg, tc.want) {
+			t.Errorf("GET %s: message=%q, want it to contain %q", tc.path, msg, tc.want)
+		}
+	}
+
+	// Valid zone still returns 200 on each endpoint.
+	for _, path := range []string{
+		base + "/zones/" + testZone + "/machineTypes/e2-micro",
+		base + "/zones/" + testZone + "/machineTypes",
+		base + "/zones/" + testZone + "/instances",
+		base + "/zones/" + testZone + "/disks",
+		base + "/zones/" + testZone + "/instanceGroupManagers",
+		base + "/regions/us-central1/instanceGroupManagers",
+	} {
+		expectCode(t, ts, http.StatusOK, http.MethodGet, path, "")
+	}
+}

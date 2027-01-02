@@ -18,7 +18,7 @@ const reviewBase = "/compute/v1/projects/p1"
 func reviewServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1", "p2"))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1", "p2", testProject))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
@@ -34,6 +34,14 @@ func expectCode(t *testing.T, ts *httptest.Server, want int, method, path, body 
 	}
 
 	return out
+}
+
+// errorMessage returns error.message of a Compute Engine error body.
+func errorMessage(out map[string]any) string {
+	body, _ := out["error"].(map[string]any)
+	msg, _ := body["message"].(string)
+
+	return msg
 }
 
 func toJSON(t *testing.T, v any) string {
@@ -287,4 +295,117 @@ func TestGCEInsertRejectsTooManyLabels(t *testing.T) {
 
 	body = `{"name":"vm","machineType":"zones/us-central1-a/machineTypes/e2-small","labels":{` + strings.Join(labels[:64], ",") + `}}`
 	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances", body)
+}
+
+// TestGCELabelFormat checks the label format on every verb that takes labels.
+func TestGCELabelFormat(t *testing.T) {
+	ts := reviewServer(t)
+
+	const machine = `"machineType":"e2-micro",`
+
+	disks, images, snaps, vms := zonesBase+"/disks", globalBase+"/images", globalBase+"/snapshots", zonesBase+"/instances"
+	source := `"sourceDisk":"projects/p1/zones/us-central1-a/disks/base",`
+	long := strings.Repeat("a", 63)
+
+	expectCode(t, ts, 200, http.MethodPost, disks, `{"name":"base","sizeGb":"10"}`)
+	expectCode(t, ts, 200, http.MethodPost, images, `{"name":"base",`+source+`"labels":{"env":"prod"}}`)
+	expectCode(t, ts, 200, http.MethodPost, snaps, `{"name":"base",`+source+`"labels":{"env":"prod"}}`)
+	expectCode(t, ts, 200, http.MethodPost, vms, `{"name":"base",`+machine+`"labels":{"env":"prod"}}`)
+
+	verbs := []struct{ method, path, fields string }{
+		{http.MethodPost, vms, `"name":"new",` + machine},
+		{http.MethodPost, disks, `"name":"new",`},
+		{http.MethodPost, images, `"name":"new",` + source},
+		{http.MethodPost, snaps, `"name":"new",` + source},
+		{http.MethodPost, disks + "/base/createSnapshot", `"name":"new2",`},
+		{http.MethodPost, vms + "/base/setLabels", ""},
+		{http.MethodPost, disks + "/base/setLabels", ""},
+		{http.MethodPost, images + "/base/setLabels", ""},
+		{http.MethodPost, snaps + "/base/setLabels", ""},
+		{http.MethodPatch, images + "/base", ""},
+	}
+
+	for _, v := range verbs {
+		for _, bad := range []string{
+			`{"UPPER KEY!":"v"}`, `{"":"v"}`, `{"1a":"v"}`, `{"_a":"v"}`, `{"` + long + `a":"v"}`,
+			`{"k":"bad value with spaces"}`, `{"k":"Upper"}`, `{"k":"` + long + `a"}`,
+		} {
+			expectCode(t, ts, 400, v.method, v.path, `{`+v.fields+`"labels":`+bad+`}`)
+		}
+
+		expectCode(t, ts, 200, v.method, v.path,
+			`{`+v.fields+`"labels":{"env":"","équipe":"größe_1-a","`+long+`":"`+long+`","k":"1"}}`)
+	}
+
+	out := expectCode(t, ts, 400, http.MethodPost, vms+"/base/setLabels", `{"labels":{"UPPER KEY!":"v"}}`)
+	if text := toJSON(t, out); !strings.Contains(text, "Invalid value for field 'labels': 'UPPER KEY!'") {
+		t.Errorf("error does not name the label: %s", text)
+	}
+
+	body := expectCode(t, ts, 200, http.MethodGet, vms+"/base", "")
+	body["labels"] = map[string]any{"Bad": "v"}
+	expectCode(t, ts, 400, http.MethodPut, vms+"/base", toJSON(t, body))
+}
+
+// TestGCEDeletionProtectionParameter checks that setDeletionProtection refuses
+// a value that is not a boolean and defaults to true without one.
+func TestGCEDeletionProtectionParameter(t *testing.T) {
+	ts := reviewServer(t)
+	vm := zonesBase + "/instances/vm"
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-micro","deletionProtection":true}`)
+
+	for _, step := range []struct {
+		query string
+		code  int
+		want  bool
+	}{
+		{"?deletionProtection=banana", 400, true},
+		{"?deletionProtection=false", 200, false},
+		{"?deletionProtection=banana", 400, false},
+		{"?deletionProtection=true", 200, true},
+		{"?deletionProtection=false", 200, false},
+		{"", 200, true},
+	} {
+		expectCode(t, ts, step.code, http.MethodPost, vm+"/setDeletionProtection"+step.query, "")
+
+		if got, _ := expectCode(t, ts, 200, http.MethodGet, vm, "")["deletionProtection"].(bool); got != step.want {
+			t.Errorf("after %q deletionProtection=%v want %v", step.query, got, step.want)
+		}
+	}
+}
+
+// TestGCEAIZonesDiskSizesAndPublicImages checks that an AI zone works when named
+// but is not listed, that a persistent disk can be smaller than 10 GB, and that
+// public images can be filtered by architecture.
+func TestGCEAIZonesDiskSizesAndPublicImages(t *testing.T) {
+	ts := reviewServer(t)
+	const project = "/compute/v1/projects/p1"
+
+	for _, path := range []string{"/zones", "/regions/us-central1"} {
+		if text := toJSON(t, expectCode(t, ts, 200, http.MethodGet, project+path, "")); strings.Contains(text, "-ai1") {
+			t.Errorf("GET %s lists an AI zone: %s", path, text)
+		}
+	}
+
+	expectCode(t, ts, 200, http.MethodGet, project+"/zones/us-central1-ai1a", "")
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks", `{"name":"small","sizeGb":"5"}`)
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks/small/resize", `{"sizeGb":"6"}`)
+	expectCode(t, ts, 400, http.MethodPost, zonesBase+"/disks", `{"name":"none","sizeGb":"0"}`)
+	expectCode(t, ts, 400, http.MethodPost, zonesBase+"/instances",
+		`{"name":"tiny","machineType":"e2-micro","disks":[{"boot":true,"initializeParams":{"diskSizeGb":"5"}}]}`)
+
+	out := expectCode(t, ts, 200, http.MethodGet,
+		"/compute/v1/projects/debian-cloud/global/images?filter=architecture+%3D+X86_64", "")
+
+	items, _ := out["items"].([]any)
+	if len(items) == 0 {
+		t.Fatalf("no public image matches architecture = X86_64: %v", out)
+	}
+
+	if first, _ := items[0].(map[string]any); first["sourceType"] != "RAW" {
+		t.Errorf("sourceType = %v, want RAW", first["sourceType"])
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -69,11 +70,17 @@ func (h *Handler) servePublicImages(w http.ResponseWriter, r *http.Request, rp g
 			out = append(out, toPublicImageResponse(&imgs[i], host))
 		}
 
+		items, next, ok := gcplist.FilterPage(w, r, out, func(x imageResponse) string { return x.Name })
+		if !ok {
+			return
+		}
+
 		gcprest.WriteJSON(w, http.StatusOK, imageListResponse{
-			Kind:     imageListKind,
-			ID:       "projects/" + rp.Project + "/global/images",
-			Items:    out,
-			SelfLink: gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
+			Kind:          imageListKind,
+			ID:            "projects/" + rp.Project + "/global/images",
+			Items:         items,
+			NextPageToken: next,
+			SelfLink:      gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
 		})
 	case rp.ResourceName == imageFamilySegment && rp.Action != "":
 		img, err := h.gce.PublicImageFromFamilyGCP(r.Context(), rp.Project, rp.Action)
@@ -111,6 +118,8 @@ func toPublicImageResponse(img *computedriver.GCPPublicImage, host string) image
 		DiskSizeGb:        strconv.Itoa(img.DiskSizeGb),
 		Description:       img.Description,
 		CreationTimestamp: img.CreatedAt,
+		SourceType:        img.SourceType,
+		Architecture:      img.Architecture,
 	}
 
 	if img.Deprecated {

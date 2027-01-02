@@ -35,6 +35,14 @@ func (m *Mock) NewSnapshotGCP(ctx context.Context, s *driver.GCPNewSnapshot) (*d
 		return nil, err
 	}
 
+	if err := driver.ValidateGCPResourceName(s.Name); err != nil {
+		return nil, err
+	}
+
+	if err := checkLabels(fieldResourceLabels, s.Labels); err != nil {
+		return nil, err
+	}
+
 	diskID := s.DiskID
 	if diskID == "" {
 		var err error
@@ -64,8 +72,19 @@ func (m *Mock) snapshotDisk(ctx context.Context, ref string) (string, error) {
 
 	name, _, _ = strings.Cut(name, "/")
 
-	vol, err := m.FindDiskGCP(ctx, name, "")
-	if err != nil {
+	// The disk is looked up in the project and zone the URL names. Only zonal
+	// disks exist here, so a regional disk URL names none.
+	ctx, project := m.refScope(ctx, ref)
+	zone := zoneInPath(ref)
+
+	vol, err := m.FindDiskGCP(ctx, name, zone)
+
+	switch {
+	case strings.Contains(ref, "/regions/"):
+		return "", notFoundAt(strings.TrimPrefix(ref, "/"))
+	case err != nil && zone != "":
+		return "", notFoundAt("projects/" + project + "/zones/" + zone + "/disks/" + name)
+	case err != nil:
 		return "", cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
 	}
 
@@ -81,4 +100,21 @@ func (m *Mock) FindSnapshotGCP(ctx context.Context, name string) (*driver.Snapsh
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
+}
+
+// sourceSnapshotID returns the id of the snapshot ref names, or "" when there
+// is none.
+func (m *Mock) sourceSnapshotID(ctx context.Context, ref string) string {
+	if ref == "" {
+		return ""
+	}
+
+	ctx, _ = m.refScope(ctx, ref)
+
+	snap, err := m.FindSnapshotGCP(ctx, lastSegment(ref))
+	if err != nil {
+		return ""
+	}
+
+	return snap.ID
 }

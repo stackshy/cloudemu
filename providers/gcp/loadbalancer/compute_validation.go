@@ -44,9 +44,9 @@ const (
 	collSSLCertificates    = "sslCertificates"
 	collSSLPolicies        = "sslPolicies"
 	collSecurityPolicies   = "securityPolicies"
-	collNEGs               = "networkEndpointGroups"
-	collInstanceGroups     = "instanceGroups"
-	collRegionGroups       = "regionInstanceGroups"
+	collNEGs               = driver.GCPNetworkEndpointGroupCollection
+	collInstanceGroups     = driver.GCPInstanceGroupCollection
+	collRegionGroups       = driver.GCPRegionInstanceGroupCollection
 
 	fieldName        = "name"
 	fieldType        = "type"
