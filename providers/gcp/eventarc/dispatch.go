@@ -50,6 +50,7 @@ type FunctionInvoker interface {
 // cloudrun.Mock satisfies this via Invoke, so no request leaves the emulator.
 type CloudRunInvoker interface {
 	Invoke(ctx context.Context, name string, req crdriver.InvokeRequest) (*crdriver.InvokeResponse, error)
+	GetTriggerService(ctx context.Context, project, region, service string) (*crdriver.Service, error)
 }
 
 // cloudRunDestination is the Cloud Run subset of a trigger destination.
@@ -264,10 +265,18 @@ func (m *Mock) deliverCloudRun(
 	name := CloudRunServiceName(project, dest.Region, dest.Service)
 
 	// A trigger reaches only its own project, also by a full or a bare name.
-	if named, ok := strings.CutPrefix(name, "projects/"); ok && !strings.HasPrefix(named, project+"/") {
-		return false
-	} else if !ok {
+	// A qualified name that is not a service name is not read as a bare id.
+	switch {
+	case !strings.Contains(name, "/"):
 		ctx = scope.WithProject(ctx, project)
+	case !isServiceName(name) || !strings.HasPrefix(name, "projects/"+project+"/"):
+		return false
+	}
+
+	// Eventarc calls the default URL, so disabling it stops delivery. See
+	// https://cloud.google.com/run/docs/securing/ingress#disable-url.
+	if svc, err := m.cloudRun.GetTriggerService(ctx, project, dest.Region, dest.Service); err != nil || svc.Settings.DefaultURIDisabled {
+		return false
 	}
 
 	resp, err := m.cloudRun.Invoke(ctx, name, crdriver.InvokeRequest{
@@ -275,6 +284,17 @@ func (m *Mock) deliverCloudRun(
 	})
 
 	return err == nil && resp != nil && outbound.Response{Status: resp.StatusCode}.OK()
+}
+
+// isServiceName reports whether name is
+// projects/{project}/locations/{location}/services/{service}.
+func isServiceName(name string) bool {
+	const nameParts = 6
+
+	p := strings.Split(name, "/")
+
+	return len(p) == nameParts && p[0] == "projects" && p[2] == "locations" && p[4] == "services" &&
+		p[1] != "" && p[3] != "" && p[5] != ""
 }
 
 // binaryCloudEvent renders event in the CloudEvents binary content mode Eventarc

@@ -273,6 +273,12 @@ func validateDestinationShape(dest *ebdriver.EventarcDestination) error {
 		return cerrors.New(cerrors.InvalidArgument, "destination must set exactly one destination type")
 	}
 
+	if r := dest.CloudRun; r != nil && strings.Contains(r.Service, "/") && !isServiceName(r.Service) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"destination.cloudRun.service must be a service name or projects/{project}/locations/{location}/services/{service}, got %q",
+			r.Service)
+	}
+
 	if g := dest.GKE; g != nil && (g.Cluster == "" || g.Location == "" || g.Namespace == "" || g.Service == "") {
 		return cerrors.New(cerrors.InvalidArgument, "a gke destination needs cluster, location, namespace and service")
 	}

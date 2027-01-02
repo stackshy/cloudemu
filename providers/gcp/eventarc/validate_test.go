@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -98,4 +99,37 @@ func TestDeliveryStaysInTheTriggersProject(t *testing.T) {
 	assert.False(t, m.deliverCloudRun(ctx, "p2", &cloudRunDestination{Service: "web"}, event))
 	assert.False(t, m.deliverCloudRun(ctx, "p2",
 		&cloudRunDestination{Service: "projects/home/locations/us-central1/services/web"}, event))
+}
+
+func TestDeliveryRefusesMalformedAndDisabledDestinations(t *testing.T) {
+	ctx := context.Background()
+	opts := config.NewOptions(config.WithProjectID("home"))
+	run := cloudrun.New(opts)
+	m := New(opts)
+	m.SetCloudRunInvoker(run)
+
+	for _, project := range []string{"home", "p2"} {
+		_, err := run.CreateService(ctx, crdriver.ServiceConfig{
+			Name: "web", Project: project, Containers: []crdriver.Container{{Image: "i"}},
+		})
+		require.NoError(t, err)
+	}
+
+	event := &driver.Event{ID: "e"}
+	malformed := "projects/p2/wrong/us-central1/services/web"
+
+	assert.False(t, m.deliverCloudRun(ctx, "p2", &cloudRunDestination{Service: malformed}, event))
+
+	err := checkDestination(&driver.EventarcDestination{CloudRun: &driver.EventarcCloudRun{Service: malformed}})
+	assert.True(t, cerrors.IsInvalidArgument(err), "err = %v", err)
+
+	assert.True(t, m.deliverCloudRun(ctx, "p2", &cloudRunDestination{Service: "web"}, event))
+
+	_, err = run.UpdateService(ctx, crdriver.ServiceConfig{
+		Name: "web", Project: "p2", Containers: []crdriver.Container{{Image: "i"}},
+		Settings: crdriver.ServiceSettings{DefaultURIDisabled: true},
+	})
+	require.NoError(t, err)
+
+	assert.False(t, m.deliverCloudRun(ctx, "p2", &cloudRunDestination{Service: "web"}, event))
 }
