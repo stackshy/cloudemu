@@ -342,8 +342,9 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 }
 
 // SwapNodeGroupGCP prepares one zone and returns a rollback for the GKE call.
-// The rollback applies only while the group still holds this write. It restores
-// the previous group without the templates that were deleted since.
+// A stored group keeps its instance template and spec, which hold the settings
+// patched onto it (namedPorts among them). The rollback restores the previous
+// group, and applies only while the group still holds this write.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool
 func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGroupManager) (func(), error) {
@@ -383,6 +384,8 @@ func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGr
 		old := *current
 		previous = &old
 		igm.CreatedAt = cmp.Or(old.CreatedAt, igm.CreatedAt)
+		igm.InstanceTemplate = old.InstanceTemplate
+		igm.Spec = slices.Clone(old.Spec)
 		*current = igm
 
 		return nil
@@ -404,36 +407,17 @@ func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPI
 	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 
-	// The instance group is another service: call it after templateUse is free.
-	if m.restoreNodeGroup(key, written, previous) {
-		m.setInstanceGroup(written.Project, written.Zone, written.Name, false)
-	}
-}
-
-// restoreNodeGroup puts previous back while the group at key still holds
-// written. It reports whether the write had created the group and removed it.
-// Caller holds the group key.
-func (m *Mock) restoreNodeGroup(key string, written, previous *driver.GCPInstanceGroupManager) bool {
-	// A template the write left unused may be gone. The lock keeps the others
-	// from being deleted until the group names them again.
-	m.templateUse.Lock()
-	defer m.templateUse.Unlock()
-
-	var restored driver.GCPInstanceGroupManager
-	if previous != nil {
-		restored = *previous
-		m.dropMissingTemplates(&restored)
-	}
-
 	var removed bool
 
+	// previous names the same templates as written, so none of them can have
+	// been deleted while the group still holds written.
 	m.migs.UpdateOrDelete(key, func(current driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, bool) {
 		if !current.NodePool || !reflect.DeepEqual(current, *written) {
 			return current, true
 		}
 
 		if previous != nil {
-			return restored, true
+			return *previous, true
 		}
 
 		removed = true
@@ -441,7 +425,9 @@ func (m *Mock) restoreNodeGroup(key string, written, previous *driver.GCPInstanc
 		return current, false
 	})
 
-	return removed
+	if removed {
+		m.setInstanceGroup(written.Project, written.Zone, written.Name, false)
+	}
 }
 
 // GetInstanceGroupManagerGCP returns a MIG by project, zone (or region) and

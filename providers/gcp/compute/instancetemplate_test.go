@@ -144,7 +144,7 @@ func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 	}
 }
 
-func TestNodeGroupUndoDropsDeletedTemplates(t *testing.T) {
+func TestNodeGroupWriteKeepsTemplatesAndSpec(t *testing.T) {
 	ctx, m := t.Context(), newTestMock()
 	for _, name := range []string{"gone", "kept"} {
 		if err := m.CreateInstanceTemplateGCP(ctx, driver.GCPInstanceTemplate{Name: name}); err != nil {
@@ -176,23 +176,27 @@ func TestNodeGroupUndoDropsDeletedTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.DeleteInstanceTemplateGCP(ctx, "", "", "gone"); err != nil {
-		t.Fatal(err)
+	const spec = `{"description":"d","instanceTemplate":"gone",` +
+		`"versions":[{"instanceTemplate":"gone"},{"instanceTemplate":"kept"}]}`
+
+	check := func(size int) {
+		t.Helper()
+
+		got, err := m.GetInstanceGroupManagerGCP(ctx, "", testZone, "pool")
+		if err != nil || got.TargetSize != size || got.InstanceTemplate != "gone" || string(got.Spec) != spec {
+			t.Fatalf("group = %+v, %v, want size %d with its template and spec", got, err, size)
+		}
+
+		// The group still names both templates, so neither can be deleted.
+		for _, name := range []string{"gone", "kept"} {
+			if err := m.DeleteInstanceTemplateGCP(ctx, "", "", name); cerrors.ReasonOf(err) != netdriver.GCPReasonResourceInUse {
+				t.Fatalf("delete of template %s = %v, want in use", name, err)
+			}
+		}
 	}
 
+	check(5)
 	undo()
-
-	got, err := m.GetInstanceGroupManagerGCP(ctx, "", testZone, "pool")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	const spec = `{"description":"d","versions":[{"instanceTemplate":"kept"}]}`
-	if got.TargetSize != 2 || got.InstanceTemplate != "kept" || string(got.Spec) != spec {
-		t.Fatalf("group after undo = size %d, template %q, spec %s", got.TargetSize, got.InstanceTemplate, got.Spec)
-	}
-
-	if err := m.DeleteInstanceTemplateGCP(ctx, "", "", "kept"); cerrors.ReasonOf(err) != netdriver.GCPReasonResourceInUse {
-		t.Fatalf("delete of the restored template = %v, want in use", err)
-	}
+	check(2)
 }
+

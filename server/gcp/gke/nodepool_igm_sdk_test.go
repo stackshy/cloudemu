@@ -537,3 +537,80 @@ func TestSDKGKENoGroupURLsWithoutTheGroups(t *testing.T) {
 		t.Fatalf("instanceGroupUrls = %v, want none", np.InstanceGroupUrls)
 	}
 }
+
+// Settings patched onto a pool's managed instance group survive the GKE writes
+// that resize the group, so a backend service keeps its port mapping.
+func TestSDKGKENodePoolChangesKeepTheNamedPorts(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations}))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	project, loc := "mock-project", "us-central1-a"
+
+	gkeSvc, err := container.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("container.NewService: %v", err)
+	}
+
+	migs, err := gcpcompute.NewInstanceGroupManagersRESTClient(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = migs.Close() })
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.Create(parent(project, loc), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{Name: "c", NodePools: []*container.NodePool{{Name: "pool", InitialNodeCount: 1}}},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	group := gkedriver.InstanceGroupName(loc, "c", "pool")
+	port, number := "http", int32(8080)
+
+	op, err := migs.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{
+		Project: project, Zone: loc, InstanceGroupManager: group,
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
+			NamedPorts: []*computepb.NamedPort{{Name: &port, Port: &number}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("patch namedPorts: %v", err)
+	}
+
+	if err := op.Wait(ctx); err != nil {
+		t.Fatalf("patch namedPorts wait: %v", err)
+	}
+
+	check := func(size int32) {
+		t.Helper()
+
+		got, err := migs.Get(ctx, &computepb.GetInstanceGroupManagerRequest{
+			Project: project, Zone: loc, InstanceGroupManager: group,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ports := got.GetNamedPorts()
+		if got.GetTargetSize() != size || len(ports) != 1 || ports[0].GetName() != port || ports[0].GetPort() != number {
+			t.Fatalf("group = size %d, namedPorts %v, want size %d and %s:%d", got.GetTargetSize(), ports, size, port, number)
+		}
+	}
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.SetSize(nodePoolName(project, loc, "c", "pool"),
+		&container.SetNodePoolSizeRequest{NodeCount: 4}).Context(ctx).Do(); err != nil {
+		t.Fatalf("setSize: %v", err)
+	}
+
+	check(4)
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.Update(clusterName(project, loc, "c"), &container.UpdateClusterRequest{
+		Update: &container.ClusterUpdate{DesiredMonitoringService: "none"},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("update cluster: %v", err)
+	}
+
+	check(4)
+}

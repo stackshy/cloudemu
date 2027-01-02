@@ -1,7 +1,6 @@
 package compute
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -213,52 +212,6 @@ func (m *Mock) checkTemplatesExist(igm *driver.GCPInstanceGroupManager) error {
 	}
 
 	return nil
-}
-
-// dropMissingTemplates removes the references of igm to templates that no
-// longer exist, and the versions that named them. The first remaining version
-// takes the place of a removed top-level template. Caller holds m.templateUse.
-func (m *Mock) dropMissingTemplates(igm *driver.GCPInstanceGroupManager) {
-	gone := func(ref string) bool {
-		return ref != "" && m.checkTemplatesExist(&driver.GCPInstanceGroupManager{Project: igm.Project, InstanceTemplate: ref}) != nil
-	}
-
-	if !slices.ContainsFunc(migTemplateRefs(igm), gone) {
-		return
-	}
-
-	if gone(igm.InstanceTemplate) {
-		igm.InstanceTemplate = ""
-	}
-
-	var spec map[string]json.RawMessage
-	if json.Unmarshal(igm.Spec, &spec) != nil {
-		return
-	}
-
-	templateOf := func(body map[string]json.RawMessage) (ref string) {
-		_ = json.Unmarshal(body["instanceTemplate"], &ref)
-
-		return ref
-	}
-
-	if gone(templateOf(spec)) {
-		delete(spec, "instanceTemplate")
-	}
-
-	var versions []map[string]json.RawMessage
-	if json.Unmarshal(spec["versions"], &versions) == nil {
-		versions = slices.DeleteFunc(versions, func(v map[string]json.RawMessage) bool { return gone(templateOf(v)) })
-
-		if len(versions) == 0 {
-			delete(spec, "versions")
-		} else {
-			spec["versions"], _ = json.Marshal(versions)
-			igm.InstanceTemplate = cmp.Or(igm.InstanceTemplate, templateOf(versions[0]))
-		}
-	}
-
-	igm.Spec, _ = json.Marshal(spec)
 }
 
 func parseTemplateRefParts(defaultProject, ref string) (project, region, name string) {
