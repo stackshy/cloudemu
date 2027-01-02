@@ -108,7 +108,7 @@ func jobKey(sub, rg, name string) string {
 func (m *Mock) CreateOrUpdateJob(
 	_ context.Context, sub, rg, name, location string, in *driver.JobInput,
 ) (driver.StreamingJob, bool, error) {
-	if err := validateJob(sub, rg, name, location); err != nil {
+	if err := validateJob(sub, rg, name, location, in); err != nil {
 		return driver.StreamingJob{}, false, err
 	}
 
@@ -317,8 +317,11 @@ func applyJobPolicies(j *driver.StreamingJob, in *driver.JobInput) {
 	}
 }
 
-// validateJob rejects a job create/update with missing required fields.
-func validateJob(sub, rg, name, location string) error {
+// validateJob rejects a job create/update with missing required fields or
+// settings Azure refuses: the SKU is Standard, jobType is Cloud or Edge,
+// compatibilityLevel is 1.0, 1.1 or 1.2, the policies are fixed lists, the
+// late-arrival delay is -1 to 1814399 and the out-of-order delay 0 to 599.
+func validateJob(sub, rg, name, location string, in *driver.JobInput) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -328,9 +331,42 @@ func validateJob(sub, rg, name, location string) error {
 		return cerrors.New(cerrors.InvalidArgument, "job name is required")
 	case location == "":
 		return cerrors.New(cerrors.InvalidArgument, "location is required")
+	case in == nil:
+		return nil
+	case in.SkuName != nil && *in.SkuName != "Standard":
+		return cerrors.Newf(cerrors.InvalidArgument, "sku %q is not valid: only Standard", *in.SkuName)
+	case in.JobType != nil && *in.JobType != "Cloud" && *in.JobType != "Edge":
+		return cerrors.Newf(cerrors.InvalidArgument, "jobType %q is not valid: Cloud or Edge", *in.JobType)
+	case in.CompatibilityLevel != nil && !oneOf(*in.CompatibilityLevel, "1.0", "1.1", "1.2"):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"compatibilityLevel %q is not valid: 1.0, 1.1 or 1.2", *in.CompatibilityLevel)
+	case in.EventsOutOfOrderPolicy != nil && !oneOf(*in.EventsOutOfOrderPolicy, "Adjust", "Drop"):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"eventsOutOfOrderPolicy %q is not valid: Adjust or Drop", *in.EventsOutOfOrderPolicy)
+	case in.OutputErrorPolicy != nil && !oneOf(*in.OutputErrorPolicy, "Drop", "Stop"):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"outputErrorPolicy %q is not valid: Drop or Stop", *in.OutputErrorPolicy)
+	case in.EventsLateArrivalMaxDelayInSeconds != nil &&
+		(*in.EventsLateArrivalMaxDelayInSeconds < -1 || *in.EventsLateArrivalMaxDelayInSeconds > 1814399):
+		return cerrors.New(cerrors.InvalidArgument,
+			"eventsLateArrivalMaxDelayInSeconds must be -1 to 1814399")
+	case in.EventsOutOfOrderMaxDelayInSeconds != nil &&
+		(*in.EventsOutOfOrderMaxDelayInSeconds < 0 || *in.EventsOutOfOrderMaxDelayInSeconds > 599):
+		return cerrors.New(cerrors.InvalidArgument,
+			"eventsOutOfOrderMaxDelayInSeconds must be 0 to 599")
 	default:
 		return nil
 	}
+}
+
+func oneOf(v string, allowed ...string) bool {
+	for _, a := range allowed {
+		if v == a {
+			return true
+		}
+	}
+
+	return false
 }
 
 // cloneJob deep-copies a stored job so callers never alias the backing store.
