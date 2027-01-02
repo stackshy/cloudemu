@@ -265,12 +265,6 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	st.pdbs = nonNilMap(cs.PDBs)
 	st.endpoints = nonNilMap(cs.Endpoints)
 
-	// Older snapshots omit controllerrevisions. Never retain a seeded
-	// revision whose kube-proxy owner has a throwaway UID.
-	if revisions := st.reg.getStore(apiGroupApps, apiVersionV1, controllerRevisions); revisions != nil {
-		clear(revisions.items)
-	}
-
 	restoreRegistryStores(st, cs.Registry)
 
 	// eventIndex is derived state: rebuild it from the restored Event store
@@ -319,6 +313,15 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 // materializes its CR store(s) via the same crdResourceDefs path reconcileCRD
 // uses, and only then are all stores (built-in + reconstructed CR stores) filled.
 func restoreRegistryStores(st *ClusterState, stores map[string]registryStoreSnapshot) {
+	// The saved registry replaces the seed just like the typed stores.
+	// Discard unsaved bootstrap objects, including revisions whose owner
+	// references point to the temporary kube-proxy UID.
+	for key, store := range st.reg.stores {
+		if _, present := stores[key]; !present {
+			clear(store.items)
+		}
+	}
+
 	crdKey := regKey(apiGroupExtensions, "v1", "customresourcedefinitions")
 
 	if crdSnap, ok := stores[crdKey]; ok {

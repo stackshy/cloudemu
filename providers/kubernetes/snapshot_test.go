@@ -498,7 +498,7 @@ func TestRestoreKeepsProjects(t *testing.T) {
 	}
 }
 
-func TestRestoreBeforeControllerRevisions(t *testing.T) {
+func TestRestoreDiscardsUnsavedBootstrapRevisions(t *testing.T) {
 	api := NewAPIServer()
 	_, cluster := api.RegisterCluster()
 	state := cluster.snapshot()

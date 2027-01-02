@@ -609,7 +609,7 @@ func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
 }
 
 // Changes to the node pool affect placement only. In particular, resyncing
-// a restored cluster must not invent history for a legacy snapshot.
+// a restored cluster must not create revisions on a placement change.
 func reconcileDaemonSetPlacement(s *ClusterState, obj *unstructured.Unstructured) {
 	// A DaemonSet runs one Pod per node whose labels satisfy the template's
 	// nodeSelector AND whose taints the template tolerates. A non-matching
