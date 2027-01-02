@@ -77,7 +77,7 @@ func jobToV1(k *knRequest, j *driver.Job) knJob {
 				Template: knTaskTemplate{Spec: knTaskSpec{
 					MaxRetries: &j.MaxRetries, TimeoutSeconds: quotedInt(timeoutSeconds(j.Timeout)),
 					ServiceAccountName: j.ServiceAccount, Containers: containersToV1(j.Containers, j.Task.Volumes),
-					Volumes: volumesToV1(j.Task.Volumes), NodeSelector: nodeSelectorToV1(j.Task.NodeSelector),
+					Volumes: volumesToV1(j.Task.Volumes, j.Containers), NodeSelector: nodeSelectorToV1(j.Task.NodeSelector),
 				}},
 			},
 		}},
@@ -141,7 +141,7 @@ func executionTaskToV1(e *driver.Execution) knTaskSpec {
 	return knTaskSpec{
 		MaxRetries: &e.MaxRetries, TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), ServiceAccountName: e.ServiceAccount,
 		Containers: containersToV1(e.Containers, e.Task.Volumes),
-		Volumes:    volumesToV1(e.Task.Volumes), NodeSelector: nodeSelectorToV1(e.Task.NodeSelector),
+		Volumes:    volumesToV1(e.Task.Volumes, e.Containers), NodeSelector: nodeSelectorToV1(e.Task.NodeSelector),
 	}
 }
 

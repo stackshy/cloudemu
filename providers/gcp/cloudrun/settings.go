@@ -66,6 +66,34 @@ func applyProbeDefaults(c *driver.Container) {
 	}
 }
 
+// defaultProbePorts points the probes of a service's only container at the
+// default ingress port when the container declares none. A job or a sidecar has
+// no such port.
+func defaultProbePorts(cs []driver.Container) {
+	if len(cs) != 1 || len(cs[0].Ports) > 0 {
+		return
+	}
+
+	for _, at := range probePtrs(&cs[0]) {
+		p := *at
+		if p == nil {
+			continue
+		}
+
+		if p.HTTPGet != nil {
+			p.HTTPGet.Port = orDefault(p.HTTPGet.Port, defaultPort)
+		}
+
+		if p.TCPSocket != nil {
+			p.TCPSocket.Port = orDefault(p.TCPSocket.Port, defaultPort)
+		}
+
+		if p.GRPC != nil {
+			p.GRPC.Port = orDefault(p.GRPC.Port, defaultPort)
+		}
+	}
+}
+
 // validateTaskSettings checks the volumes of the template at the path at, and the
 // probes, mounts and dependencies of its containers.
 func validateTaskSettings(at string, s *driver.TaskSettings, cs []driver.Container) error {
@@ -403,9 +431,17 @@ func settingMergers() map[string]maskMerger {
 		}),
 		"binaryAuthorization.useDefault": mergeBinaryAuthorization(func(dst, src *driver.BinaryAuthorization) {
 			dst.UseDefault = src.UseDefault
+			// The two are one choice: picking one drops the other. A request
+			// that sends both keeps both and is refused.
+			if src.UseDefault != nil && src.Policy == "" {
+				dst.Policy = ""
+			}
 		}),
 		"binaryAuthorization.policy": mergeBinaryAuthorization(func(dst, src *driver.BinaryAuthorization) {
 			dst.Policy = src.Policy
+			if src.Policy != "" && src.UseDefault == nil {
+				dst.UseDefault = nil
+			}
 		}),
 		"binaryAuthorization.breakglassJustification": mergeBinaryAuthorization(func(dst, src *driver.BinaryAuthorization) {
 			dst.BreakglassJustification = src.BreakglassJustification

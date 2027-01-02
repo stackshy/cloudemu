@@ -468,7 +468,7 @@ func serviceToV1(k *knRequest, s *driver.Service) knService {
 				Spec: knPodSpec{
 					ContainerConcurrency: s.MaxInstanceRequestConcurrency, TimeoutSeconds: timeoutSeconds(s.Timeout),
 					ServiceAccountName: s.ServiceAccount, Containers: containersToV1(s.Containers, s.Template.Volumes),
-					Volumes: volumesToV1(s.Template.Volumes), NodeSelector: nodeSelectorToV1(s.Template.NodeSelector),
+					Volumes: volumesToV1(s.Template.Volumes, s.Containers), NodeSelector: nodeSelectorToV1(s.Template.NodeSelector),
 				},
 			},
 			Traffic: trafficToV1(s.Traffic),
@@ -509,7 +509,7 @@ func revisionToV1(k *knRequest, r *driver.Revision, location string) knRevision 
 		Spec: knPodSpec{
 			ContainerConcurrency: r.MaxInstanceRequestConcurrency, TimeoutSeconds: timeoutSeconds(r.Timeout),
 			ServiceAccountName: r.ServiceAccount, Containers: containersToV1(r.Containers, r.Template.Volumes),
-			Volumes: volumesToV1(r.Template.Volumes), NodeSelector: nodeSelectorToV1(r.Template.NodeSelector),
+			Volumes: volumesToV1(r.Template.Volumes, r.Containers), NodeSelector: nodeSelectorToV1(r.Template.NodeSelector),
 		},
 		Status: knRevisionStatus{
 			ObservedGeneration: 1,

@@ -188,3 +188,39 @@ func TestV1SecretAliasRoundTrip(t *testing.T) {
 		t.Fatalf("v2 get = %d %s", code, got)
 	}
 }
+
+// A variable's secret keeps its name when a volume secret of another project
+// has the same id.
+func TestV1SecretAliasAvoidsVariableSecrets(t *testing.T) {
+	_, url := newRunWithURL(t)
+	base := url + "/v2/" + parent
+	path := "projects/other/secrets/db"
+	template := `{"volumes":[{"name":"sec","secret":{"secret":"` + path + `"}}],"containers":[{"image":"i",` +
+		`"env":[{"name":"E","valueSource":{"secretKeyRef":{"secret":"db","version":"1"}}}],` +
+		`"volumeMounts":[{"name":"sec","mountPath":"/s"}]}]}`
+
+	for _, r := range []struct{ kind, id, body, v1 string }{
+		{"services", "serviceId", `{"template":` + template + `}`, "/apis/serving.knative.dev/v1/namespaces/"},
+		{"jobs", "jobId", `{"template":{"template":` + template + `}}`, "/apis/run.googleapis.com/v1/namespaces/"},
+	} {
+		if code, got := rawCall(t, http.MethodPost, base+"/"+r.kind+"?"+r.id+"=web", r.body); code != http.StatusOK {
+			t.Fatalf("create %s = %d %s", r.kind, code, got)
+		}
+
+		v1 := url + r.v1 + project + "/" + r.kind + "/web"
+		code, got := rawCall(t, http.MethodGet, v1, "")
+
+		if code != http.StatusOK || !strings.Contains(got, `"db-2:`+path+`"`) {
+			t.Fatalf("v1 get %s = %d %s", r.kind, code, got)
+		}
+
+		if code, got = rawCall(t, http.MethodPut, v1, got); code != http.StatusOK {
+			t.Fatalf("v1 replace %s = %d %s", r.kind, code, got)
+		}
+
+		code, got = rawCall(t, http.MethodGet, base+"/"+r.kind+"/web", "")
+		if code != http.StatusOK || !strings.Contains(got, `"secret":"db"`) || !strings.Contains(got, `"secret":"`+path+`"`) {
+			t.Fatalf("v2 get %s = %d %s", r.kind, code, got)
+		}
+	}
+}

@@ -402,3 +402,174 @@ func TestTriggerServiceStaysInItsProject(t *testing.T) {
 	_, err = m.GetTriggerService(ctx, "p2", "us-central1", "projects/home/locations/us-central1/services/dup")
 	wantCode(t, err, cerrors.NotFound, "dup")
 }
+
+// A same-named service that appears in the default project while the update is
+// under way must not become its target.
+func TestUpdateWritesTheServiceItChecked(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions(config.WithProjectID("home")))
+	cfg := driver.ServiceConfig{Name: "web", Project: "p2", Containers: []driver.Container{{Image: "i"}}}
+
+	_, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	// The lookup of a project number runs between the choice of the target and the write.
+	m.SetProjectNumbers(func(id string) string {
+		_, createErr := m.CreateService(ctx, driver.ServiceConfig{Name: "web", Containers: cfg.Containers})
+		if createErr != nil && !cerrors.IsAlreadyExists(createErr) {
+			t.Errorf("create: %v", createErr)
+		}
+
+		return map[string]string{"p2": "123"}[id]
+	})
+
+	cfg.Project, cfg.Description = "", "new"
+	cfg.Manifest = &driver.ServiceManifest{APIVersion: manifestAPIVersion, Kind: manifestKind, Namespace: "123"}
+
+	got, err := m.UpdateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if got.Project != "p2" {
+		t.Errorf("updated the service of %s, want p2", got.Project)
+	}
+}
+
+func TestV1ReplaceKeepsTargetsSourceAndClient(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	cfg := driver.ServiceConfig{
+		Name: "web", Client: "c", ClientVersion: "1",
+		Scaling:    &driver.ServiceScaling{CPUUtilization: ptr(0.5), ConcurrencyUtilization: ptr(0.7)},
+		Template:   driver.RevisionSettings{Client: "tc", ClientVersion: "2"},
+		Containers: []driver.Container{{Name: "app", Image: "i", SourceCode: &driver.SourceCode{Bucket: "b"}}},
+	}
+
+	before, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	cfg.KnativeAPI, cfg.Client, cfg.ClientVersion, cfg.Scaling = true, "", "", nil
+	cfg.Template = driver.RevisionSettings{}
+	cfg.Containers = []driver.Container{{Name: "app", Image: "i"}}
+
+	after, err := m.UpdateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if !reflect.DeepEqual(after.Scaling, before.Scaling) || !reflect.DeepEqual(after.Containers, before.Containers) {
+		t.Errorf("scaling = %+v, containers = %+v", after.Scaling, after.Containers)
+	}
+
+	if after.Client != "c" || after.ClientVersion != "1" || after.Template.Client != "tc" || after.Template.ClientVersion != "2" {
+		t.Errorf("client = %s %s, template client = %+v", after.Client, after.ClientVersion, after.Template)
+	}
+
+	if after.LatestCreatedRevision != before.LatestCreatedRevision {
+		t.Errorf("an unchanged replace cut revision %s", after.LatestCreatedRevision)
+	}
+}
+
+func TestV1ReplaceKeepsJobSettings(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	cfg := driver.JobConfig{
+		Name:              "j",
+		Settings:          driver.JobSettings{Client: "c", ClientVersion: "1", StartExecutionToken: "t"},
+		ExecutionTemplate: driver.ExecutionSettings{Client: "ec", ClientVersion: "2"},
+		Containers:        []driver.Container{{Name: "app", Image: "i", SourceCode: &driver.SourceCode{Bucket: "b"}}},
+	}
+
+	before, err := m.CreateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	cfg.KnativeAPI, cfg.Settings, cfg.ExecutionTemplate = true, driver.JobSettings{}, driver.ExecutionSettings{}
+	cfg.Containers = []driver.Container{{Name: "app", Image: "i"}}
+
+	after, err := m.UpdateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	if !reflect.DeepEqual(after.Settings, before.Settings) || !reflect.DeepEqual(after.ExecutionTemplate, before.ExecutionTemplate) {
+		t.Errorf("settings = %+v, execution template = %+v", after.Settings, after.ExecutionTemplate)
+	}
+
+	if !reflect.DeepEqual(after.Containers, before.Containers) {
+		t.Errorf("containers = %+v, want %+v", after.Containers, before.Containers)
+	}
+}
+
+// A v1 replace that renames the container keeps its Cloud SQL connection.
+func TestV1ReplaceKeepsCloudSQLOfRenamedContainer(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	sql := &driver.CloudSQLInstance{Instances: []string{"p:r:i"}}
+	volumes := func(name string) driver.TaskSettings {
+		return driver.TaskSettings{Volumes: []driver.Volume{{Name: name, CloudSQLInstance: sql}}}
+	}
+	container := func(name, volume string) []driver.Container {
+		return []driver.Container{{Name: name, Image: "i",
+			VolumeMounts: []driver.VolumeMount{{Name: volume, MountPath: cloudSQLMountPath}}}}
+	}
+	want := container("new", "db")[0].VolumeMounts
+
+	svc := driver.ServiceConfig{
+		Name: "web", Template: driver.RevisionSettings{TaskSettings: volumes("db")}, Containers: container("old", "db"),
+	}
+	_, err := m.CreateService(ctx, svc)
+	requireNoError(t, err)
+
+	svc.KnativeAPI, svc.Template.TaskSettings, svc.Containers = true, volumes("cloudsql"), container("new", "cloudsql")
+	updated, err := m.UpdateService(ctx, svc)
+	requireNoError(t, err)
+
+	job := driver.JobConfig{Name: "j", Task: volumes("db"), Containers: container("old", "db")}
+	_, err = m.CreateJob(ctx, job)
+	requireNoError(t, err)
+
+	job.KnativeAPI, job.Task, job.Containers = true, volumes("cloudsql"), container("new", "cloudsql")
+	replaced, err := m.UpdateJob(ctx, job)
+	requireNoError(t, err)
+
+	for _, got := range [][]driver.Container{updated.Containers, replaced.Containers} {
+		if !reflect.DeepEqual(got[0].VolumeMounts, want) {
+			t.Errorf("mounts = %+v, want %+v", got[0].VolumeMounts, want)
+		}
+	}
+}
+
+func TestProbesUseTheDefaultIngressPort(t *testing.T) {
+	svc, err := newMock(t, nil).CreateService(context.Background(), driver.ServiceConfig{
+		Name: "web", Containers: []driver.Container{{Image: "i", StartupProbe: &driver.Probe{HTTPGet: &driver.HTTPGetAction{}}}},
+	})
+	requireNoError(t, err)
+
+	if port := svc.Containers[0].StartupProbe.HTTPGet.Port; port != defaultPort {
+		t.Errorf("probe port = %d, want %d", port, defaultPort)
+	}
+}
+
+func TestBinaryAuthorizationMaskSwitchesTheChoice(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	cfg := driver.ServiceConfig{
+		Name: "web", Containers: []driver.Container{{Image: "i"}},
+		Settings: driver.ServiceSettings{BinaryAuthorization: &driver.BinaryAuthorization{UseDefault: ptr(true)}},
+	}
+
+	_, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	for _, choice := range []struct {
+		mask string
+		want driver.BinaryAuthorization
+	}{
+		{"binaryAuthorization.policy", driver.BinaryAuthorization{Policy: "p"}},
+		{"binaryAuthorization.useDefault", driver.BinaryAuthorization{UseDefault: ptr(true)}},
+	} {
+		cfg.Settings.BinaryAuthorization, cfg.UpdateMask = &choice.want, []string{choice.mask}
+
+		got, err := m.UpdateService(ctx, cfg)
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got.Settings.BinaryAuthorization, &choice.want) {
+			t.Errorf("%s: got %+v", choice.mask, got.Settings.BinaryAuthorization)
+		}
+	}
+}

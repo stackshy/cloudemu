@@ -63,7 +63,48 @@ func keepBeyondV1(svc, stored *driver.Service) {
 	svc.Settings.MultiRegionSettings = kept.MultiRegionSettings
 
 	old := stored.Clone()
+	svc.Client, svc.ClientVersion = old.Client, old.ClientVersion
+	svc.Template.Client, svc.Template.ClientVersion = old.Template.Client, old.Template.ClientVersion
+	keepUtilization(svc, old.Scaling)
+	keepSourceCode(svc.Containers, old.Containers)
 	keepCloudSQL(&svc.Template.Volumes, svc.Containers, old.Template.Volumes, old.Containers)
+}
+
+// keepJobBeyondV1 is keepBeyondV1 for a job.
+func keepJobBeyondV1(cfg *driver.JobConfig, stored *driver.Job) {
+	old := stored.Clone()
+
+	cfg.Settings.Client, cfg.Settings.ClientVersion = old.Settings.Client, old.Settings.ClientVersion
+	cfg.Settings.StartExecutionToken = old.Settings.StartExecutionToken
+	cfg.Settings.RunExecutionToken = old.Settings.RunExecutionToken
+	cfg.ExecutionTemplate.Client = old.ExecutionTemplate.Client
+	cfg.ExecutionTemplate.ClientVersion = old.ExecutionTemplate.ClientVersion
+	keepSourceCode(cfg.Containers, old.Containers)
+	keepCloudSQL(&cfg.Task.Volumes, cfg.Containers, old.Task.Volumes, old.Containers)
+}
+
+// keepUtilization restores the load targets, which v1 has no field for.
+func keepUtilization(svc *driver.Service, old *driver.ServiceScaling) {
+	if old == nil || (old.CPUUtilization == nil && old.ConcurrencyUtilization == nil) {
+		return
+	}
+
+	if svc.Scaling == nil {
+		svc.Scaling = &driver.ServiceScaling{}
+	}
+
+	svc.Scaling.CPUUtilization, svc.Scaling.ConcurrencyUtilization = old.CPUUtilization, old.ConcurrencyUtilization
+}
+
+// keepSourceCode restores the source of each container from the stored one of
+// the same name.
+func keepSourceCode(cs, oldCS []driver.Container) {
+	for i := range cs {
+		j := slices.IndexFunc(oldCS, func(c driver.Container) bool { return c.Name == cs[i].Name })
+		if j >= 0 {
+			cs[i].SourceCode = oldCS[j].SourceCode
+		}
+	}
 }
 
 // keepCloudSQL restores the Cloud SQL volumes and mounts of a resource whose
@@ -78,7 +119,10 @@ func keepCloudSQL(volumes *[]driver.Volume, cs []driver.Container, oldVolumes []
 	injected := cloudSQLVolumeNames(*volumes)
 	*volumes = keepCloudSQLVolumes(*volumes, oldVolumes)
 
-	keepCloudSQLMounts(cs, oldCS, injected, cloudSQLVolumeNames(oldVolumes))
+	// cloudSQLInstances found instances above, so there is a stored SQL volume.
+	first := oldVolumes[slices.IndexFunc(oldVolumes, isCloudSQL)].Name
+
+	keepCloudSQLMounts(cs, oldCS, injected, cloudSQLVolumeNames(oldVolumes), first)
 }
 
 // keepCloudSQLVolumes is the requested volumes with the stored Cloud SQL ones in
@@ -106,7 +150,7 @@ func keepCloudSQLVolumes(volumes, oldVolumes []driver.Volume) []driver.Volume {
 
 // keepCloudSQLMounts swaps each container's injected Cloud SQL mount for the
 // mounts it had before.
-func keepCloudSQLMounts(cs, oldCS []driver.Container, injected, stored map[string]bool) {
+func keepCloudSQLMounts(cs, oldCS []driver.Container, injected, stored map[string]bool, volume string) {
 	isInjected := func(vm driver.VolumeMount) bool { return injected[vm.Name] && vm.MountPath == cloudSQLMountPath }
 	isStored := func(vm driver.VolumeMount) bool { return stored[vm.Name] }
 
@@ -115,7 +159,8 @@ func keepCloudSQLMounts(cs, oldCS []driver.Container, injected, stored map[strin
 
 		j := slices.IndexFunc(oldCS, func(c driver.Container) bool { return c.Name == cs[i].Name })
 		if j < 0 {
-			cs[i].VolumeMounts = mounts
+			// A new or renamed container keeps the connection it asked for.
+			renameMounts(cs[i].VolumeMounts, isInjected, volume)
 
 			continue
 		}
@@ -129,6 +174,15 @@ func keepCloudSQLMounts(cs, oldCS []driver.Container, injected, stored map[strin
 
 		sql := slices.DeleteFunc(slices.Clone(before), func(vm driver.VolumeMount) bool { return !isStored(vm) })
 		cs[i].VolumeMounts = slices.Concat(mounts, sql)
+	}
+}
+
+// renameMounts points the mounts that match at volume.
+func renameMounts(mounts []driver.VolumeMount, match func(driver.VolumeMount) bool, volume string) {
+	for i := range mounts {
+		if match(mounts[i]) {
+			mounts[i].Name = volume
+		}
 	}
 }
 

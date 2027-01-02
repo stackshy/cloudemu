@@ -106,10 +106,10 @@ func volumesFromV1(in []knVolume) []driver.Volume {
 }
 
 // volumesToV1 leaves out the Cloud SQL volumes, which v1 shows as an annotation.
-func volumesToV1(in []driver.Volume) []knVolume {
+func volumesToV1(in []driver.Volume, cs []driver.Container) []knVolume {
 	out := make([]knVolume, 0, len(in))
 
-	aliases := secretAliases(in)
+	aliases := secretAliases(in, cs)
 
 	for _, v := range in {
 		if v.CloudSQLInstance != nil {
@@ -170,9 +170,9 @@ func resolveSecretAliases(annotation string, volumes []driver.Volume, cs []drive
 }
 
 // secretAliases gives each volume secret named by its full path an alias that
-// no other secret of the volumes uses.
-func secretAliases(volumes []driver.Volume) map[string]string {
-	taken := map[string]bool{}
+// no other secret of the volumes or variables uses.
+func secretAliases(volumes []driver.Volume, cs []driver.Container) map[string]string {
+	taken := envSecrets(cs)
 
 	for _, v := range volumes {
 		if v.Secret != nil {
@@ -201,8 +201,23 @@ func secretAliases(volumes []driver.Volume) map[string]string {
 	return out
 }
 
-func secretAnnotation(volumes []driver.Volume) string {
-	aliases := secretAliases(volumes)
+// envSecrets are the secrets the variables of cs name.
+func envSecrets(cs []driver.Container) map[string]bool {
+	names := map[string]bool{}
+
+	for i := range cs {
+		for _, e := range cs[i].Env {
+			if e.Secret != "" {
+				names[e.Secret] = true
+			}
+		}
+	}
+
+	return names
+}
+
+func secretAnnotation(volumes []driver.Volume, cs []driver.Container) string {
+	aliases := secretAliases(volumes, cs)
 	defs := make([]string, 0, len(aliases))
 
 	for path, alias := range aliases {
@@ -421,7 +436,7 @@ func taskSettingsToV1(ann map[string]string, s *driver.TaskSettings, cs []driver
 	}
 
 	setAnnotation(ann, annCloudSQL, strings.Join(instances, ","))
-	setAnnotation(ann, annSecrets, secretAnnotation(s.Volumes))
+	setAnnotation(ann, annSecrets, secretAnnotation(s.Volumes, cs))
 
 	dependencies, baseImages := map[string][]string{}, map[string]string{}
 

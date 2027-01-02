@@ -169,14 +169,11 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
 	}
 
-	ref := parseRef(cfg.Name, cfg.Project, cfg.Location)
+	// The target is chosen once, so the manifest is checked against the project
+	// of the very service the update writes.
+	ref := m.updateTarget(ctx, parseRef(cfg.Name, cfg.Project, cfg.Location))
 
-	project := ref.project
-	if project == "" {
-		project = m.updateTarget(ctx, ref, &cfg)
-	}
-
-	if err := m.checkManifest(cfg.Manifest, project, name); err != nil {
+	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
 		return nil, err
 	}
 
@@ -187,14 +184,14 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	svc, ok := m.services.Get(m.resolve(ctx, m.services.Keys(), ref))
+	svc, ok := m.services.Get(ref.key())
 	if !ok {
 		if cfg.AllowMissing {
 			if err := validateServiceID(name, cfg.Annotations); err != nil {
 				return nil, err
 			}
 
-			return m.createServiceLocked(m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location), &cfg)
+			return m.createServiceLocked(m.newRef(ctx, cfg.Name, ref.project, cfg.Location), &cfg)
 		}
 
 		return nil, notFound("service", name)
@@ -207,17 +204,13 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	return m.updateServiceLocked(svc, &cfg)
 }
 
-// updateTarget is the project of the service an update by bare name addresses,
-// or the one it would be created in.
-func (m *Mock) updateTarget(ctx context.Context, ref resourceRef, cfg *driver.ServiceConfig) string {
+// updateTarget is the full key of the service an update addresses, or of the one
+// it would create.
+func (m *Mock) updateTarget(ctx context.Context, ref resourceRef) resourceRef {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if svc, ok := m.services.Get(m.resolve(ctx, m.services.Keys(), ref)); ok {
-		return svc.Project
-	}
-
-	return m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location).project
+	return splitKey(m.resolve(ctx, m.services.Keys(), ref))
 }
 
 // updateServiceLocked applies cfg to a copy of stored, so a rejected or
@@ -330,6 +323,8 @@ func finalizeTemplate(svc *driver.Service) error {
 			"template.maxInstanceRequestConcurrency must be between 0 and %d, got %d",
 			maxConcurrency, svc.MaxInstanceRequestConcurrency)
 	}
+
+	defaultProbePorts(svc.Containers)
 
 	if err := validateContainers("template.containers", svc.Containers); err != nil {
 		return err
