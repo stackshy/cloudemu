@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -55,24 +56,36 @@ func TestSDKBasicTierLimits(t *testing.T) {
 		}
 	}
 
-	checkBadRequest := func(what string, err error) {
+	checkBadRequest := func(message string, err error) {
 		t.Helper()
 
 		var respErr *azcore.ResponseError
-		if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s: got %v, want HTTP 400", what, err)
+		if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest ||
+			respErr.ErrorCode != "BadRequest" || !strings.Contains(respErr.Error(), message) {
+			t.Errorf("got %v, want HTTP 400 BadRequest containing %q", err, message)
 		}
 	}
 
 	_, err = hubs.CreateOrUpdate(ctx, rgName, nsName, "h11", armeventhub.Eventhub{}, nil)
-	checkBadRequest("eleventh hub", err)
+	checkBadRequest("at most 10 event hubs", err)
 
 	_, err = groups.CreateOrUpdate(ctx, rgName, nsName, "h1", "g2", armeventhub.ConsumerGroup{}, nil)
-	checkBadRequest("second consumer group", err)
+	checkBadRequest("only one consumer group", err)
 
 	basic.Properties = &armeventhub.EHNamespaceProperties{
-		IsAutoInflateEnabled: to.Ptr(true), MaximumThroughputUnits: to.Ptr[int32](100),
+		IsAutoInflateEnabled: to.Ptr(true), MaximumThroughputUnits: to.Ptr[int32](10),
 	}
 	_, err = ns.BeginCreateOrUpdate(ctx, rgName, nsName, basic, nil)
-	checkBadRequest("Basic auto-inflate", err)
+	checkBadRequest("Auto-inflate is supported only on the Standard tier", err)
+
+	standard := armeventhub.EHNamespace{
+		Location: to.Ptr("eastus"),
+		SKU:      &armeventhub.SKU{Name: to.Ptr(armeventhub.SKUNameStandard)},
+		Properties: &armeventhub.EHNamespaceProperties{
+			IsAutoInflateEnabled: to.Ptr(true), MaximumThroughputUnits: to.Ptr[int32](41),
+		},
+	}
+
+	_, err = ns.BeginCreateOrUpdate(ctx, rgName, nsName, standard, nil)
+	checkBadRequest("maximumThroughputUnits must be between 0 and 40", err)
 }

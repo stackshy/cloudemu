@@ -316,13 +316,13 @@ func TestConsumerGroupLifecycle(t *testing.T) {
 	requireNoError(t, err)
 	clk.Advance(time.Second)
 
-	got, err := m.CreateOrUpdateConsumerGroup(ctx, hub, "workers", "b")
+	got, err := m.CreateOrUpdateConsumerGroup(ctx, hub, "WORKERS", "b")
 	requireNoError(t, err)
 
 	want := &driver.ConsumerGroup{Name: "workers", UserMetadata: "b", CreatedAt: start, UpdatedAt: start.Add(time.Second)}
 	assertEqual(t, "consumer group", got, want)
 
-	got, err = m.GetConsumerGroup(ctx, hub, "workers")
+	got, err = m.GetConsumerGroup(ctx, hub, "Workers")
 	requireNoError(t, err)
 	assertEqual(t, "consumer group read back", got, want)
 
@@ -337,7 +337,7 @@ func TestConsumerGroupLifecycle(t *testing.T) {
 	assertCode(t, "delete $Default", err, cerrors.InvalidArgument)
 
 	for _, want := range []bool{true, false} {
-		existed, err := m.DeleteConsumerGroup(ctx, hub, "workers")
+		existed, err := m.DeleteConsumerGroup(ctx, hub, "Workers")
 		requireNoError(t, err)
 		assertEqual(t, "existed", existed, want)
 	}
