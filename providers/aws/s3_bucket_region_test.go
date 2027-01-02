@@ -51,7 +51,7 @@ func TestS3AccountBuckets(t *testing.T) {
 
 	check("restored", newEast.S3, newWest.S3)
 
-	err = west.S3.CreateBucketWithOptions(ctx, "x", driver.CreateBucketOptions{Region: "eu-west-1"})
+	err = west.S3.CreateBucketWithOptions(ctx, "other-bucket", driver.CreateBucketOptions{Region: "eu-west-1"})
 	if got := cerrors.ReasonOf(err); got != "IllegalLocationConstraintException" {
 		t.Errorf("a bucket for another region: %v", err)
 	}

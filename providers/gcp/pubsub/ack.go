@@ -325,7 +325,7 @@ func (m *Mock) deadLetterSpent(s *subscriptionState, log topicView, idx int, dea
 		return false
 	}
 
-	project, topic := resourceRef(s.Project, p.DeadLetterTopic)
+	project, topic := m.resourceRef(s.Project, p.DeadLetterTopic)
 	if !m.hasTopic(project, topic) {
 		return false
 	}

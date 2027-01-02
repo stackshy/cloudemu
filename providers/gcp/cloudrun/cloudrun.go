@@ -64,6 +64,8 @@ type Mock struct {
 	secrets SecretSource
 	// functions runs function-backed services; nil leaves them on the stub.
 	functions FunctionInvoker
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
 
 	writes *memstore.Counter // of the whole state, for Generation
 }

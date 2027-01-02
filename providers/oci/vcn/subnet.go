@@ -66,6 +66,32 @@ func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driv
 	return &info, nil
 }
 
+// SubnetDomainName joins a subnet's DNS label with its VCN's domain.
+// A missing resource or label leaves the subnet without a DNS name.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
+func (m *Mock) SubnetDomainName(subnetID string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	subnet, ok := m.subnets.Get(subnetID)
+	if !ok {
+		return ""
+	}
+
+	vcn, ok := m.vcns.Get(subnet.VCNID)
+	if !ok {
+		return ""
+	}
+
+	label, parent := subnet.Tags[driver.OCITagDNSLabel], vcn.Tags[driver.OCITagDNSLabel]
+	if label == "" || parent == "" {
+		return ""
+	}
+
+	return label + "." + parent + "." + driver.OCIVCNDomainSuffix
+}
+
 // validateSubnetCIDR checks containment in any of the VCN's CIDR blocks and
 // overlap with siblings.
 func (m *Mock) validateSubnetCIDR(v *vcnData, cidr string) error {

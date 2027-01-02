@@ -12,12 +12,14 @@ import (
 func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 	return containers.HeldValue(m.clusters, in, "Microsoft.DBforPostgreSQL", "serverGroupsv2",
 		func(v *cpgdriver.Cluster) (scope.Scope, string) {
-			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+			return scope.Scope{Subscription: v.Subscription, ResourceGroup: v.ResourceGroup}, v.Name
 		}), nil
 }
 
 // Purge deletes every cluster in the resource group in.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	ctx = scope.Covering(ctx, in)
+
 	all, err := m.ListClustersByResourceGroup(ctx, in.ResourceGroup)
 	if err != nil || in.ResourceGroup == "" {
 		return err

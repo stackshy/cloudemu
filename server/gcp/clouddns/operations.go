@@ -616,7 +616,7 @@ func paginate(w http.ResponseWriter, r *http.Request, total int) (pageRange, str
 
 	if mr := r.URL.Query().Get("maxResults"); mr != "" {
 		n, cerr := strconv.Atoi(mr)
-		if cerr == nil && n > 0 && start+n < end {
+		if cerr == nil && n > 0 && n < end-start {
 			end = start + n
 		}
 	}

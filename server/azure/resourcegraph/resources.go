@@ -25,12 +25,12 @@ import (
 type ResourcesHandler struct {
 	engine         *resourcediscovery.Engine
 	subscriptionID string
-	// rgExists, when set, reports whether a resource group exists. It gates the
+	// requireGroup, when set, refuses a resource group that does not exist. It gates the
 	// resource-group-scoped listing so a nonexistent group yields the real
 	// 404 ResourceGroupNotFound rather than an empty 200. The central RG gate
 	// (server/azure/containers.go) cannot cover this path: it has no /providers/
 	// segment, so ParsePath returns Provider == "" and the gate exempts it.
-	rgExists func(sub, rg string) bool
+	requireGroup func(sub, rg string) error
 	// groupTags lists the tag sets of a subscription's resource groups for the
 	// tagNames listing. Nil counts resources only.
 	groupTags func(sub string) []map[string]string
@@ -51,11 +51,11 @@ func NewResources(engine *resourcediscovery.Engine, subscriptionID string) *Reso
 }
 
 // SetResourceGroupChecker installs a nil-safe resource-group existence check.
-// When set, the resource-group-scoped listing returns 404 ResourceGroupNotFound
-// for a group that does not exist, matching real Azure. A nil checker (the
+// When set, the resource-group-scoped listing answers with its error for a group
+// that does not exist. A nil checker (the
 // default) skips the check, so handlers built without it keep working.
-func (h *ResourcesHandler) SetResourceGroupChecker(fn func(sub, rg string) bool) {
-	h.rgExists = fn
+func (h *ResourcesHandler) SetResourceGroupChecker(fn func(sub, rg string) error) {
+	h.requireGroup = fn
 }
 
 // resourcesRoute reports the subscription and resource group scope for a
@@ -130,11 +130,11 @@ func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Real Azure rejects an RG-scoped listing against a nonexistent group with
 	// 404 ResourceGroupNotFound. The subscription-wide listing (group == "") has
 	// no group to check and is never gated.
-	if group != "" && h.rgExists != nil && !h.rgExists(sub, group) {
-		azurearm.WriteCErr(w, cerrors.NewReasonf(cerrors.NotFound, azurearm.ReasonResourceGroupNotFound,
-			"Resource group '%s' could not be found.", group))
-
-		return
+	if group != "" && h.requireGroup != nil {
+		if err := h.requireGroup(sub, group); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
 	}
 
 	filter, err := parseARMFilter(r.URL.Query().Get("$filter"))

@@ -73,7 +73,7 @@ func (m *Mock) newOp(
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *idsdriver.Operation {
-	return &idsdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &idsdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // CreateEndpoint provisions a new endpoint with computed output fields carried

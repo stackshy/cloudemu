@@ -111,7 +111,7 @@ func (m *Mock) CreateSnapshot(ctx context.Context, name, subscription string, la
 
 	var out *driver.PubSubSnapshot
 
-	err := m.subs.with(scope.Key(resourceRef(project, subscription)), func(s *subscriptionState) error {
+	err := m.subs.with(scope.Key(m.resourceRef(project, subscription)), func(s *subscriptionState) error {
 		m.subs.dropExpired(now)
 
 		if _, exists := m.subs.snapshots[key]; exists {
@@ -233,7 +233,7 @@ func (m *Mock) SetSnapshotIAMPolicy(
 // SeekToSnapshot returns a subscription to the backlog a snapshot kept. Both
 // must have the same topic.
 func (m *Mock) SeekToSnapshot(ctx context.Context, subscription, snapshot string) error {
-	key := scope.Key(resourceRef(m.project(ctx), snapshot))
+	key := scope.Key(m.resourceRef(m.project(ctx), snapshot))
 
 	return m.subs.with(m.subscriptionKey(ctx, subscription), func(s *subscriptionState) error {
 		m.subs.dropExpired(m.now())

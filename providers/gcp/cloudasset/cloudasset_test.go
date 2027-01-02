@@ -37,6 +37,41 @@ func feed(name string) *driver.Feed {
 	}
 }
 
+func TestRequiredFields(t *testing.T) {
+	m := New(config.NewOptions())
+
+	for what, c := range map[string]*driver.OutputConfig{
+		"no output config": nil,
+		"no destination":   {},
+		"empty gcs":        {GCSDestination: &driver.GCSDestination{}},
+		"no table":         {BigQueryDestination: &driver.BigQueryDestination{Dataset: "d"}},
+	} {
+		if _, err := m.ExportAssets(t.Context(), &driver.ExportRequest{OutputConfig: c}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("export with %s = %v, want InvalidArgument", what, err)
+		}
+	}
+
+	noTopic, noAssets := feed(testFeed), feed(testFeed)
+	noTopic.FeedOutputConfig, noAssets.AssetTypes = nil, nil
+
+	for what, f := range map[string]*driver.Feed{"no topic": noTopic, "no assets": noAssets} {
+		if _, err := m.CreateFeed(t.Context(), f); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("create with %s = %v, want InvalidArgument", what, err)
+		}
+	}
+
+	createFeed(t, m, testFeed)
+
+	patch := &driver.FeedPatch{FeedOutputConfig: map[string]any{}}
+	if _, err := m.UpdateFeed(t.Context(), testFeed, patch); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("patch without a topic = %v, want InvalidArgument", err)
+	}
+
+	if f := getFeed(t, m, testFeed); f.FeedOutputConfig["pubsubDestination"] == nil {
+		t.Error("the refused patch changed the feed")
+	}
+}
+
 func createFeed(t *testing.T, m *Mock, name string) *driver.Feed {
 	t.Helper()
 
@@ -159,13 +194,13 @@ func TestUpdateFeedSetsOnlyThePatch(t *testing.T) {
 	}
 
 	got, err := m.UpdateFeed(t.Context(), testFeed, &driver.FeedPatch{
-		AssetTypes: []string{}, Labels: map[string]string{}, FeedOutputConfig: map[string]any{}, Condition: map[string]any{"title": "t"},
+		AssetTypes: []string{}, Labels: map[string]string{}, Condition: map[string]any{"title": "t"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(got.AssetTypes)+len(got.Labels)+len(got.FeedOutputConfig) != 0 || got.Condition["title"] != "t" || got.ContentType != contentType {
+	if len(got.AssetTypes)+len(got.Labels) != 0 || got.Condition["title"] != "t" || got.ContentType != contentType {
 		t.Errorf("after the second patch = %+v, want the empty fields cleared", got)
 	}
 }
@@ -257,7 +292,7 @@ func TestExportAssets(t *testing.T) {
 		t.Errorf("parent of an export without one = %q, want the provider's project", start.Parent)
 	}
 
-	if out, err := m.ExportAssets(t.Context(), &driver.ExportRequest{Filter: driver.AssetFilter{MatchNone: true}}); err != nil || len(out.Assets) != 0 {
+	if out, err := m.ExportAssets(t.Context(), &driver.ExportRequest{Filter: driver.AssetFilter{MatchNone: true}, OutputConfig: req.OutputConfig}); err != nil || len(out.Assets) != 0 {
 		t.Errorf("export that matches none = %+v, %v", out, err)
 	}
 
@@ -329,4 +364,14 @@ func TestCreateFeedWithoutID(t *testing.T) {
 			return err
 		}},
 	})
+}
+
+func TestFeedDestinationAsStringMap(t *testing.T) {
+	m := newMock()
+	f := feed(testFeed)
+	f.FeedOutputConfig = map[string]any{"pubsubDestination": map[string]string{"topic": "projects/p/topics/t"}}
+
+	if _, err := m.CreateFeed(context.Background(), f); err != nil {
+		t.Errorf("create with a string map destination: %v", err)
+	}
 }

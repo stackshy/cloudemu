@@ -61,6 +61,10 @@ func newEGWebhookReceiver(t *testing.T) *egWebhookReceiver {
 
 	rc := &egWebhookReceiver{}
 	rc.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		var batch []deliveredBlobEvent
 		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
 			w.WriteHeader(http.StatusBadRequest)

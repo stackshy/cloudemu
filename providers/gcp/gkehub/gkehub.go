@@ -82,7 +82,7 @@ func (m *Mock) newOp(project, location, opType, target string, res *gdriver.Reso
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *gdriver.Operation {
-	return &gdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &gdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // create provisions a new resource in the given collection with computed output

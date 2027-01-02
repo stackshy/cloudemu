@@ -6,6 +6,7 @@ package cloudasset_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -144,7 +145,7 @@ func TestSDKCloudAsset(t *testing.T) {
 	})
 
 	t.Run("exportAssets returns sync operation with results inline", func(t *testing.T) {
-		op, err := client.V1.ExportAssets(scope, &cloudasset.ExportAssetsRequest{}).Do()
+		op, err := client.V1.ExportAssets(scope, exportRequest()).Do()
 		require.NoError(t, err)
 		assert.True(t, op.Done)
 		require.NotNil(t, op.Response)
@@ -186,7 +187,7 @@ func TestSDKCloudAsset(t *testing.T) {
 	t.Run("Feeds.Create duplicate fails with ALREADY_EXISTS", func(t *testing.T) {
 		_, err := client.Feeds.Create(scope, &cloudasset.CreateFeedRequest{
 			FeedId: feedID,
-			Feed:   &cloudasset.Feed{},
+			Feed:   validFeed(),
 		}).Do()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "ALREADY_EXISTS")
@@ -476,7 +477,7 @@ func TestSDKCloudAsset_BugFixes(t *testing.T) {
 
 	t.Run("Bug 2: Operations.Get returns cached export result", func(t *testing.T) {
 		// Trigger an export; caches the operation under its name.
-		op, err := client.V1.ExportAssets(scope, &cloudasset.ExportAssetsRequest{}).Do()
+		op, err := client.V1.ExportAssets(scope, exportRequest()).Do()
 		require.NoError(t, err)
 		require.NotEmpty(t, op.Name, "operation must have a non-empty name to be pollable")
 
@@ -578,13 +579,13 @@ func TestSDKCloudAssetErrorMessagesOmitCodePrefix(t *testing.T) {
 	t.Run("AlreadyExists Feeds.Create", func(t *testing.T) {
 		_, err := client.Feeds.Create(scope, &cloudasset.CreateFeedRequest{
 			FeedId: feedID,
-			Feed:   &cloudasset.Feed{},
+			Feed:   validFeed(),
 		}).Do()
 		require.NoError(t, err)
 
 		_, err = client.Feeds.Create(scope, &cloudasset.CreateFeedRequest{
 			FeedId: feedID,
-			Feed:   &cloudasset.Feed{},
+			Feed:   validFeed(),
 		}).Do()
 		require.Error(t, err)
 
@@ -592,6 +593,72 @@ func TestSDKCloudAssetErrorMessagesOmitCodePrefix(t *testing.T) {
 		require.True(t, errors.As(err, &gErr), "expected a googleapi.Error, got %T", err)
 		assertNoCodePrefix(t, gErr.Message)
 	})
+}
+
+// exportRequest is an export to a Cloud Storage object.
+func exportRequest() *cloudasset.ExportAssetsRequest {
+	return &cloudasset.ExportAssetsRequest{OutputConfig: &cloudasset.OutputConfig{
+		GcsDestination: &cloudasset.GcsDestination{Uri: "gs://exports/assets.json"},
+	}}
+}
+
+// validFeed has the fields a feed needs.
+func validFeed() *cloudasset.Feed {
+	return &cloudasset.Feed{
+		AssetTypes: []string{"storage.googleapis.com/Bucket"},
+		FeedOutputConfig: &cloudasset.FeedOutputConfig{
+			PubsubDestination: &cloudasset.PubsubDestination{Topic: "projects/demo/topics/t"},
+		},
+	}
+}
+
+// TestSDKRequiredFields: an export without a destination and a feed without a
+// topic or without assets are refused, and a patch cannot take them away.
+func TestSDKRequiredFields(t *testing.T) {
+	svc := client(t, cloudemu.NewGCP(config.WithGCPProjects("demo")))
+
+	refused := func(what, field string, err error) {
+		t.Helper()
+
+		var gErr *googleapi.Error
+		if !errors.As(err, &gErr) || gErr.Code != http.StatusBadRequest ||
+			!strings.Contains(gErr.Body, "INVALID_ARGUMENT") || !strings.Contains(gErr.Message, field) {
+			t.Errorf("%s = %v, want 400 INVALID_ARGUMENT naming %s", what, err, field)
+		}
+	}
+
+	_, err := svc.V1.ExportAssets("projects/demo", &cloudasset.ExportAssetsRequest{}).Do()
+	refused("export without outputConfig", "output_config", err)
+
+	_, err = svc.V1.ExportAssets("projects/demo", &cloudasset.ExportAssetsRequest{OutputConfig: &cloudasset.OutputConfig{}}).Do()
+	refused("export without a destination", "gcs_destination", err)
+
+	noTopic, noAssets := validFeed(), validFeed()
+	noTopic.FeedOutputConfig, noAssets.AssetTypes = nil, nil
+
+	for what, feed := range map[string]*cloudasset.Feed{"no topic": noTopic, "no assets": noAssets} {
+		_, err = svc.Feeds.Create("projects/demo", &cloudasset.CreateFeedRequest{FeedId: "f", Feed: feed}).Do()
+		field := "asset_types"
+		if what == "no topic" {
+			field = "pubsub_destination.topic"
+		}
+
+		refused("create with "+what, field, err)
+	}
+
+	if _, err = svc.Feeds.Create("projects/demo", &cloudasset.CreateFeedRequest{FeedId: "f", Feed: validFeed()}).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, err = svc.Feeds.Patch("projects/demo/feeds/f", &cloudasset.UpdateFeedRequest{
+		Feed: &cloudasset.Feed{AssetTypes: []string{}, ForceSendFields: []string{"AssetTypes"}}, UpdateMask: "asset_types",
+	}).Do()
+	refused("patch that removes the last asset type", "asset_types", err)
+
+	got, err := svc.Feeds.Get("projects/demo/feeds/f").Do()
+	if err != nil || len(got.AssetTypes) != 1 {
+		t.Fatalf("feed after the refused patch = %+v, %v; want the asset type kept", got, err)
+	}
 }
 
 // assertNoCodePrefix fails if msg contains one of cloudemu's internal
@@ -641,7 +708,7 @@ func TestSDKCloudAssetHidesInternalLabels(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, out.Results)
 
-	op, err := client.V1.ExportAssets("projects/"+projectID, &cloudasset.ExportAssetsRequest{}).Do()
+	op, err := client.V1.ExportAssets("projects/"+projectID, exportRequest()).Do()
 	require.NoError(t, err)
 	assert.Contains(t, string(op.Response), "cache1")
 	assert.NotContains(t, string(op.Response), `"cloudemu:`)

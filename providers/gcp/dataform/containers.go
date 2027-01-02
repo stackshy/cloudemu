@@ -13,6 +13,7 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	defer m.mu.Unlock()
 
 	containers.DeleteProjectKeys(in.Project, m.repositories)
+	containers.DeleteProjectKeys(in.Project, m.configs)
 
 	return nil
 }

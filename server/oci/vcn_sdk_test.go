@@ -148,6 +148,8 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 	vcn := n.vcn(t, "10.0.0.0/16")
 
 	subnet := n.subnet(t, vcn.Id, "10.0.1.0/24")
+	domain := common.String("sdksub.sdkvcn.oraclevcn.com")
+	assert.Equal(t, domain, subnet.SubnetDomainName)
 	assert.Equal(t, *vcn.Id, *subnet.VcnId)
 	assert.Equal(t, "10.0.1.0/24", *subnet.CidrBlock)
 	assert.Equal(t, "10.0.1.1", *subnet.VirtualRouterIp)
@@ -167,12 +169,14 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 	got, err := n.GetSubnet(ctx, core.GetSubnetRequest{SubnetId: subnet.Id, RequestMetadata: sdkMeta})
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", *got.DisplayName)
+	assert.Equal(t, domain, got.SubnetDomainName)
 
 	listed, err := n.ListSubnets(ctx, core.ListSubnetsRequest{
 		CompartmentId: n.compartment, VcnId: vcn.Id, RequestMetadata: sdkMeta,
 	})
 	require.NoError(t, err)
 	require.Len(t, listed.Items, 1)
+	assert.Equal(t, domain, listed.Items[0].SubnetDomainName)
 
 	_, err = n.DeleteVcn(ctx, core.DeleteVcnRequest{VcnId: vcn.Id, RequestMetadata: sdkMeta})
 	svcErr, ok := common.IsServiceError(err)

@@ -20,8 +20,8 @@ const (
 // requireWorkspace returns NotFound when the parent workspace is absent. The
 // workspace sub-resources (PEC, private link, peering, outbound) are all scoped
 // under a workspace and must reject requests for a missing one.
-func (m *Mock) requireWorkspace(resourceGroup, workspace string) error {
-	if !m.workspaces.Has(key(resourceGroup, workspace)) {
+func (m *Mock) requireWorkspace(ctx context.Context, resourceGroup, workspace string) error {
+	if !m.workspaces.Has(key(m.sub(ctx, resourceGroup, workspace), resourceGroup, workspace)) {
 		return errors.Newf(errors.NotFound, "workspace %q not found", workspace)
 	}
 
@@ -29,19 +29,14 @@ func (m *Mock) requireWorkspace(resourceGroup, workspace string) error {
 }
 
 // subKey builds a store key scoped under a workspace: rg/workspace/type/name.
-func subKey(resourceGroup, workspace, childType, name string) string {
-	return key(resourceGroup, workspace) + "/" + childType + "/" + name
+func subKey(sub, resourceGroup, workspace, childType, name string) string {
+	return key(sub, resourceGroup, workspace) + "/" + childType + "/" + name
 }
 
 // subID builds the ARM ID for a workspace sub-resource. The subscription is
 // taken from the parent workspace so a child's id shares its parent's
 // subscription rather than defaulting to the emulator account.
-func (m *Mock) subID(resourceGroup, workspace, childType, name string) string {
-	sub := m.opts.AccountID
-	if ws, ok := m.workspaces.Get(key(resourceGroup, workspace)); ok && ws.Subscription != "" {
-		sub = ws.Subscription
-	}
-
+func (*Mock) subID(sub, resourceGroup, workspace, childType, name string) string {
 	return idgen.AzureID(sub, resourceGroup, providerNamespace, resourceType, workspace) +
 		"/" + childType + "/" + name
 }
@@ -51,9 +46,11 @@ func (m *Mock) subID(resourceGroup, workspace, childType, name string) string {
 // PutPrivateEndpointConnection creates or updates a private-endpoint connection
 // on a workspace (store-and-echo of the approval state).
 func (m *Mock) PutPrivateEndpointConnection(
-	_ context.Context, resourceGroup, workspace, name, status, description string,
+	ctx context.Context, resourceGroup, workspace, name, status, description string,
 ) (*driver.PrivateEndpointConnection, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	sub := m.sub(ctx, resourceGroup, workspace)
+
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 
@@ -65,10 +62,10 @@ func (m *Mock) PutPrivateEndpointConnection(
 		status = "Approved"
 	}
 
-	k := subKey(resourceGroup, workspace, pecType, name)
+	k := subKey(sub, resourceGroup, workspace, pecType, name)
 
 	c := &driver.PrivateEndpointConnection{
-		ID:                m.subID(resourceGroup, workspace, pecType, name),
+		ID:                m.subID(sub, resourceGroup, workspace, pecType, name),
 		Name:              name,
 		GroupIDs:          []string{groupUIAPI},
 		Status:            status,
@@ -88,9 +85,10 @@ func (m *Mock) PutPrivateEndpointConnection(
 
 // GetPrivateEndpointConnection returns a private-endpoint connection by name.
 func (m *Mock) GetPrivateEndpointConnection(
-	_ context.Context, resourceGroup, workspace, name string,
+	ctx context.Context, resourceGroup, workspace, name string,
 ) (*driver.PrivateEndpointConnection, error) {
-	c, ok := m.privateEndpoints.Get(subKey(resourceGroup, workspace, pecType, name))
+	sub := m.sub(ctx, resourceGroup, workspace)
+	c, ok := m.privateEndpoints.Get(subKey(sub, resourceGroup, workspace, pecType, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "private endpoint connection %q not found", name)
 	}
@@ -100,10 +98,11 @@ func (m *Mock) GetPrivateEndpointConnection(
 
 // DeletePrivateEndpointConnection removes a private-endpoint connection.
 func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, workspace, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/workspaces/privateEndpointConnections",
+	sub := m.sub(ctx, resourceGroup, workspace)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Databricks/workspaces/privateEndpointConnections",
 		workspace, name)
 
-	if !m.privateEndpoints.Delete(subKey(resourceGroup, workspace, pecType, name)) {
+	if !m.privateEndpoints.Delete(subKey(sub, resourceGroup, workspace, pecType, name)) {
 		return errors.Newf(errors.NotFound, "private endpoint connection %q not found", name)
 	}
 
@@ -114,13 +113,15 @@ func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGrou
 //
 //nolint:dupl // parallel per-collection prefix scan; mirrors ListVNetPeerings over a different store/type
 func (m *Mock) ListPrivateEndpointConnections(
-	_ context.Context, resourceGroup, workspace string,
+	ctx context.Context, resourceGroup, workspace string,
 ) ([]driver.PrivateEndpointConnection, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	sub := m.sub(ctx, resourceGroup, workspace)
+
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 
-	prefix := key(resourceGroup, workspace) + "/" + pecType + "/"
+	prefix := key(sub, resourceGroup, workspace) + "/" + pecType + "/"
 	out := make([]driver.PrivateEndpointConnection, 0)
 
 	for k, c := range m.privateEndpoints.All() {
@@ -151,13 +152,13 @@ const (
 
 // GetPrivateLinkResource returns the private-link resource for a group id.
 func (m *Mock) GetPrivateLinkResource(
-	_ context.Context, resourceGroup, workspace, groupID string,
+	ctx context.Context, resourceGroup, workspace, groupID string,
 ) (*driver.GroupIDInformation, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 
-	all := m.privateLinkResources(resourceGroup, workspace)
+	all := m.privateLinkResources(ctx, resourceGroup, workspace)
 	for i := range all {
 		if all[i].GroupID == groupID || all[i].Name == groupID {
 			out := all[i]
@@ -171,28 +172,29 @@ func (m *Mock) GetPrivateLinkResource(
 
 // ListPrivateLinkResources lists a workspace's private-link resources.
 func (m *Mock) ListPrivateLinkResources(
-	_ context.Context, resourceGroup, workspace string,
+	ctx context.Context, resourceGroup, workspace string,
 ) ([]driver.GroupIDInformation, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 
-	return m.privateLinkResources(resourceGroup, workspace), nil
+	return m.privateLinkResources(ctx, resourceGroup, workspace), nil
 }
 
 // privateLinkResources returns the synthesized private-link group set for a
 // workspace: the two group IDs a real Databricks workspace exposes.
-func (m *Mock) privateLinkResources(resourceGroup, workspace string) []driver.GroupIDInformation {
+func (m *Mock) privateLinkResources(ctx context.Context, resourceGroup, workspace string) []driver.GroupIDInformation {
+	sub := m.sub(ctx, resourceGroup, workspace)
 	return []driver.GroupIDInformation{
 		{
-			ID:                m.subID(resourceGroup, workspace, plrType, groupUIAPI),
+			ID:                m.subID(sub, resourceGroup, workspace, plrType, groupUIAPI),
 			Name:              groupUIAPI,
 			GroupID:           groupUIAPI,
 			RequiredMembers:   []string{"databricks_ui_api"},
 			RequiredZoneNames: []string{"privatelink.azuredatabricks.net"},
 		},
 		{
-			ID:                m.subID(resourceGroup, workspace, plrType, groupAuth),
+			ID:                m.subID(sub, resourceGroup, workspace, plrType, groupAuth),
 			Name:              groupAuth,
 			GroupID:           groupAuth,
 			RequiredMembers:   []string{"browser_authentication"},
@@ -206,9 +208,11 @@ func (m *Mock) privateLinkResources(resourceGroup, workspace string) []driver.Gr
 // CreateOrUpdateVNetPeering creates or updates a workspace VNet peering
 // (store-and-echo; peering springs to Connected/Succeeded synchronously).
 func (m *Mock) CreateOrUpdateVNetPeering(
-	_ context.Context, resourceGroup, workspace, name string, cfg driver.VirtualNetworkPeeringConfig,
+	ctx context.Context, resourceGroup, workspace, name string, cfg driver.VirtualNetworkPeeringConfig,
 ) (*driver.VirtualNetworkPeering, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	sub := m.sub(ctx, resourceGroup, workspace)
+
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 
@@ -217,7 +221,7 @@ func (m *Mock) CreateOrUpdateVNetPeering(
 	}
 
 	p := &driver.VirtualNetworkPeering{
-		ID:                        m.subID(resourceGroup, workspace, peeringType, name),
+		ID:                        m.subID(sub, resourceGroup, workspace, peeringType, name),
 		Name:                      name,
 		AllowForwardedTraffic:     cfg.AllowForwardedTraffic,
 		AllowGatewayTransit:       cfg.AllowGatewayTransit,
@@ -231,16 +235,17 @@ func (m *Mock) CreateOrUpdateVNetPeering(
 		ProvisioningState:         driver.StateSucceeded,
 	}
 
-	m.vnetPeerings.Set(subKey(resourceGroup, workspace, peeringType, name), p)
+	m.vnetPeerings.Set(subKey(sub, resourceGroup, workspace, peeringType, name), p)
 
 	return clonePeering(p), nil
 }
 
 // GetVNetPeering returns a workspace VNet peering by name.
 func (m *Mock) GetVNetPeering(
-	_ context.Context, resourceGroup, workspace, name string,
+	ctx context.Context, resourceGroup, workspace, name string,
 ) (*driver.VirtualNetworkPeering, error) {
-	p, ok := m.vnetPeerings.Get(subKey(resourceGroup, workspace, peeringType, name))
+	sub := m.sub(ctx, resourceGroup, workspace)
+	p, ok := m.vnetPeerings.Get(subKey(sub, resourceGroup, workspace, peeringType, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "virtual network peering %q not found", name)
 	}
@@ -250,9 +255,10 @@ func (m *Mock) GetVNetPeering(
 
 // DeleteVNetPeering removes a workspace VNet peering.
 func (m *Mock) DeleteVNetPeering(ctx context.Context, resourceGroup, workspace, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/workspaces/virtualNetworkPeerings", workspace, name)
+	sub := m.sub(ctx, resourceGroup, workspace)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Databricks/workspaces/virtualNetworkPeerings", workspace, name)
 
-	if !m.vnetPeerings.Delete(subKey(resourceGroup, workspace, peeringType, name)) {
+	if !m.vnetPeerings.Delete(subKey(sub, resourceGroup, workspace, peeringType, name)) {
 		return errors.Newf(errors.NotFound, "virtual network peering %q not found", name)
 	}
 
@@ -263,13 +269,15 @@ func (m *Mock) DeleteVNetPeering(ctx context.Context, resourceGroup, workspace, 
 //
 //nolint:dupl // parallel per-collection prefix scan; mirrors ListPrivateEndpointConnections over a different store/type
 func (m *Mock) ListVNetPeerings(
-	_ context.Context, resourceGroup, workspace string,
+	ctx context.Context, resourceGroup, workspace string,
 ) ([]driver.VirtualNetworkPeering, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	sub := m.sub(ctx, resourceGroup, workspace)
+
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 
-	prefix := key(resourceGroup, workspace) + "/" + peeringType + "/"
+	prefix := key(sub, resourceGroup, workspace) + "/" + peeringType + "/"
 	out := make([]driver.VirtualNetworkPeering, 0)
 
 	for k, p := range m.vnetPeerings.All() {
@@ -305,9 +313,9 @@ func cloneAddressSpace(in *driver.AddressSpace) *driver.AddressSpace {
 // dependency endpoints a workspace reaches. Store-and-echo: the domains mirror
 // the real control-plane categories; live reachability is not probed.
 func (m *Mock) ListOutboundNetworkDependencies(
-	_ context.Context, resourceGroup, workspace string,
+	ctx context.Context, resourceGroup, workspace string,
 ) ([]driver.OutboundEndpoint, error) {
-	if err := m.requireWorkspace(resourceGroup, workspace); err != nil {
+	if err := m.requireWorkspace(ctx, resourceGroup, workspace); err != nil {
 		return nil, err
 	}
 

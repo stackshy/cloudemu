@@ -201,7 +201,7 @@ func (p *Provider) searchResources() []resourcediscovery.GenericResources {
 			resourcediscovery.ServiceSearch, resourcediscovery.TypeSearchService, "Microsoft.Search", "searchServices",
 		},
 			p.Search.Mock.ListServices, func(v *searchdriver.Service) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -239,7 +239,7 @@ func (p *Provider) cosmosPostgreSQLResources() []resourcediscovery.GenericResour
 			resourcediscovery.ServiceCosmosPostgreSQL, resourcediscovery.TypeCosmosPostgreSQLCluster, "Microsoft.DBforPostgreSQL", "serverGroupsv2",
 		},
 			p.CosmosPostgreSQL.Mock.ListClustersBySubscription, func(v *cpgdriver.Cluster) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -278,7 +278,7 @@ func (p *Provider) frontDoorResources() []resourcediscovery.GenericResources {
 			resourcediscovery.ServiceFrontDoor, resourcediscovery.TypeFrontDoorProfile, "Microsoft.Cdn", "profiles",
 		},
 			everyGroup(p.FrontDoor.Mock.ListProfiles), func(v *fddriver.AzureFrontDoorProfile) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -290,7 +290,7 @@ func (p *Provider) appGatewayResources() []resourcediscovery.GenericResources {
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypeApplicationGateway, providerNetwork, "applicationGateways",
 		},
 			everyGroup(p.AppGateway.Mock.ListAzureApplicationGateways), func(v *agdriver.AzureAppGateway) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -302,13 +302,13 @@ func (p *Provider) firewallResources() []resourcediscovery.GenericResources {
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypeFirewall, providerNetwork, "azureFirewalls",
 		},
 			everyGroup(p.Firewall.Mock.ListAzureFirewalls), func(v *fwdriver.AzureFirewall) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 		discover(p, resourceType{
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypeFirewallPolicy, providerNetwork, "firewallPolicies",
 		},
 			everyGroup(p.Firewall.Mock.ListFirewallPolicies), func(v *fwdriver.FirewallPolicy) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -320,7 +320,7 @@ func (p *Provider) bastionResources() []resourcediscovery.GenericResources {
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypeBastionHost, providerNetwork, "bastionHosts",
 		},
 			everyGroup(p.Bastion.Mock.ListBastionHosts), func(v *bastiondriver.BastionHost) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -332,7 +332,7 @@ func (p *Provider) privateDNSResources() []resourcediscovery.GenericResources {
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypePrivateDNSZone, providerNetwork, "privateDnsZones",
 		},
 			everyGroup(p.PrivateDNS.Mock.ListPrivateZones), func(v *pdnsdriver.PrivateZone) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 	}
 }
@@ -346,7 +346,7 @@ func (p *Provider) networkResources() []resourcediscovery.GenericResources {
 			func(ctx context.Context) ([]netdriver.AzureVirtualNetworkGateway, error) {
 				return p.VNet.Mock.ListAzureVirtualNetworkGateways(ctx, ""), nil
 			}, func(v *netdriver.AzureVirtualNetworkGateway) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 		discover(p, resourceType{
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypeLocalNetworkGateway, providerNetwork, "localNetworkGateways",
@@ -354,7 +354,7 @@ func (p *Provider) networkResources() []resourcediscovery.GenericResources {
 			func(ctx context.Context) ([]netdriver.AzureLocalNetworkGateway, error) {
 				return p.VNet.Mock.ListAzureLocalNetworkGateways(ctx, ""), nil
 			}, func(v *netdriver.AzureLocalNetworkGateway) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 		discover(p, resourceType{
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypeVirtualNetworkGatewayConnection, providerNetwork, "connections",
@@ -362,7 +362,7 @@ func (p *Provider) networkResources() []resourcediscovery.GenericResources {
 			func(ctx context.Context) ([]netdriver.AzureVirtualNetworkGatewayConnection, error) {
 				return p.VNet.Mock.ListAzureVirtualNetworkGatewayConnections(ctx, ""), nil
 			}, func(v *netdriver.AzureVirtualNetworkGatewayConnection) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 		discover(p, resourceType{
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypePrivateEndpoint, providerNetwork, "privateEndpoints",
@@ -370,7 +370,7 @@ func (p *Provider) networkResources() []resourcediscovery.GenericResources {
 			func(ctx context.Context) ([]netdriver.AzurePrivateEndpoint, error) {
 				return p.VNet.Mock.ListAzurePrivateEndpoints(ctx, ""), nil
 			}, func(v *netdriver.AzurePrivateEndpoint) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 		discover(p, resourceType{
 			resourcediscovery.ServiceNetworking, resourcediscovery.TypePrivateLinkService, providerNetwork, "privateLinkServices",
@@ -378,13 +378,13 @@ func (p *Provider) networkResources() []resourcediscovery.GenericResources {
 			func(ctx context.Context) ([]netdriver.AzurePrivateLinkService, error) {
 				return p.VNet.Mock.ListAzurePrivateLinkServices(ctx, ""), nil
 			}, func(v *netdriver.AzurePrivateLinkService) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags}
 			}),
 		discover(p, resourceType{
 			resourcediscovery.ServiceNetworking, "", providerNetwork, "",
 		},
 			always(p.VNet.AllNetworkResources), func(v *netdriver.AzureNetworkResource) record {
-				return record{at: inGroup("", v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags, kind: v.Type}
+				return record{at: inGroup(v.Subscription, v.ResourceGroup), name: v.Name, location: v.Location, tags: v.Tags, kind: v.Type}
 			}),
 	}
 }

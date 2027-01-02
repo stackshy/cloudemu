@@ -114,7 +114,7 @@ func (h *Handler) listSubResource(w http.ResponseWriter, r *http.Request, rp *az
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	members := poolMembers(rp.Subscription, lb)
+	members := poolMembers(lb)
 
 	azurearm.WriteJSON(w, http.StatusOK, subResourceListResult{Value: listChildren(lbID, lb, kind, members)})
 }
@@ -136,7 +136,7 @@ func (h *Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	child, _ := findChild(lbID, lb, kind, rp.SubResourceName, poolMembers(rp.Subscription, lb))
+	child, _ := findChild(lbID, lb, kind, rp.SubResourceName, poolMembers(lb))
 
 	azurearm.WriteJSON(w, http.StatusOK, child)
 }
@@ -186,7 +186,7 @@ func putBackendPool(
 	}
 
 	child, found := findChild(lbID, lb, kindBackendAddressPools, rp.SubResourceName,
-		poolMembers(rp.Subscription, lb))
+		poolMembers(lb))
 	if !found {
 		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, "backend address pool not found after create"))
 		return

@@ -40,14 +40,13 @@ type pathPCall struct {
 	// name is the resource below the location, message the type of the create's
 	// response below google.cloud.
 	name, message string
-	// emptyDelete is a delete that answers google.protobuf.Empty, not nothing.
-	emptyDelete bool
-	create, del func(ctx context.Context, p *gcp.Provider) error
+	create, del   func(ctx context.Context, p *gcp.Provider) error
 }
 
 // TestPathPOperationsAfterRestore creates and deletes through the library and
 // polls both operations, with a longrunning client, on a server that has only
-// the restored records: the create still reports the resource.
+// the restored records: the create still reports the resource and
+// the delete still reports google.protobuf.Empty.
 func TestPathPOperationsAfterRestore(t *testing.T) {
 	for _, c := range append(pathPCalls(), pathPLocationCalls()...) {
 		t.Run(c.service, func(t *testing.T) {
@@ -78,11 +77,7 @@ func TestPathPOperationsAfterRestore(t *testing.T) {
 				t.Fatalf("poll delete = %+v, %v; want it done", deleted, err)
 			}
 
-			if c.emptyDelete {
-				checkResource(t, deleted.Response, "type.googleapis.com/google.protobuf.Empty", "")
-			} else if deleted.Response != nil {
-				t.Errorf("delete response = %s, want none", deleted.Response)
-			}
+			checkResource(t, deleted.Response, "type.googleapis.com/google.protobuf.Empty", "")
 		})
 	}
 }
@@ -179,7 +174,7 @@ func getRestored(t *testing.T, src *gcp.Provider, path string) []byte {
 func pathPCalls() []pathPCall {
 	return []pathPCall{
 		{
-			agdriver.OperationService, "apis/r1", "apigateway.v1.Api", false,
+			agdriver.OperationService, "apis/r1", "apigateway.v1.Api",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.APIGateway.CreateAPI(ctx, &agdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -190,7 +185,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			bdrdriver.OperationService, "backupVaults/vault-1", "backupdr.v1.BackupVault", true,
+			bdrdriver.OperationService, "backupVaults/vault-1", "backupdr.v1.BackupVault",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.BackupDR.CreateBackupVault(ctx, &bdrdriver.BackupVaultConfig{
 					Project: "demo", Location: "us-central1", ID: "vault-1", BackupMinimumEnforcedRetentionDuration: "86400s",
@@ -207,7 +202,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			cmdriver.OperationService, "certificateMaps/r1", "certificatemanager.v1.CertificateMap", false,
+			cmdriver.OperationService, "certificateMaps/r1", "certificatemanager.v1.CertificateMap",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.CertificateManager.CreateCertificateMap(ctx, &cmdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -218,7 +213,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			cddriver.OperationService, "targets/r1", "deploy.v1.Target", false,
+			cddriver.OperationService, "targets/r1", "deploy.v1.Target",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.CloudDeploy.CreateTarget(ctx, &cddriver.Config{
 					Project: "demo", Location: "us-central1", ID: "r1", Fields: map[string]json.RawMessage{"run": json.RawMessage(`{}`)},
@@ -231,7 +226,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			idsdriver.OperationService, "endpoints/r1", "ids.v1.Endpoint", false,
+			idsdriver.OperationService, "endpoints/r1", "ids.v1.Endpoint",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.CloudIDS.CreateEndpoint(ctx, &idsdriver.Config{
 					Project: "demo", Location: "us-central1", ID: "r1", Fields: map[string]json.RawMessage{"severity": json.RawMessage(`"HIGH"`)},
@@ -244,7 +239,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			cmpdriver.OperationService, "environments/r1", "orchestration.airflow.service.v1.Environment", true,
+			cmpdriver.OperationService, "environments/r1", "orchestration.airflow.service.v1.Environment",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.Composer.CreateEnvironment(ctx, &cmpdriver.CreateEnvironmentConfig{
 					Project: "demo", Location: "us-central1", EnvironmentID: "r1",
@@ -258,7 +253,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			dfdriver.OperationService, "instances/r1", "datafusion.v1.Instance", false,
+			dfdriver.OperationService, "instances/r1", "datafusion.v1.Instance",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.DataFusion.CreateInstance(ctx, &dfdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -269,7 +264,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			dpdriver.OperationService, "lakes/r1", "dataplex.v1.Lake", true,
+			dpdriver.OperationService, "lakes/r1", "dataplex.v1.Lake",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.Dataplex.CreateLake(ctx, &dpdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -280,7 +275,7 @@ func pathPCalls() []pathPCall {
 			},
 		},
 		{
-			dsdriver.OperationService, "connectionProfiles/r1", "datastream.v1.ConnectionProfile", false,
+			dsdriver.OperationService, "connectionProfiles/r1", "datastream.v1.ConnectionProfile",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.Datastream.CreateConnectionProfile(ctx, &dsdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -298,7 +293,7 @@ func pathPCalls() []pathPCall {
 func pathPLocationCalls() []pathPCall {
 	return []pathPCall{
 		{
-			gkbdriver.OperationService, "backupPlans/r1", "gkebackup.v1.BackupPlan", false,
+			gkbdriver.OperationService, "backupPlans/r1", "gkebackup.v1.BackupPlan",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.GKEBackup.CreateBackupPlan(ctx, &gkbdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -309,7 +304,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			ghdriver.OperationService, "memberships/r1", "gkehub.v1.Membership", false,
+			ghdriver.OperationService, "memberships/r1", "gkehub.v1.Membership",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.GKEHub.CreateMembership(ctx, &ghdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -320,7 +315,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			msdriver.OperationService, "services/r1", "metastore.v1.Service", false,
+			msdriver.OperationService, "services/r1", "metastore.v1.Service",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.Metastore.CreateService(ctx, &msdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -331,7 +326,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			nccdriver.OperationService, "hubs/r1", "networkconnectivity.v1.Hub", false,
+			nccdriver.OperationService, "hubs/r1", "networkconnectivity.v1.Hub",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.NetworkConnectivity.CreateHub(ctx, &nccdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -342,7 +337,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			pcadriver.OperationService, "caPools/r1", "security.privateca.v1.CaPool", false,
+			pcadriver.OperationService, "caPools/r1", "security.privateca.v1.CaPool",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.PrivateCA.CreateCaPool(ctx, &pcadriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -353,7 +348,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			ssmdriver.OperationService, "instances/r1", "securesourcemanager.v1.Instance", false,
+			ssmdriver.OperationService, "instances/r1", "securesourcemanager.v1.Instance",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.SecureSourceManager.CreateInstance(ctx, &ssmdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -364,7 +359,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			vpcdriver.OperationService, "connectors/r1", "vpcaccess.v1.Connector", false,
+			vpcdriver.OperationService, "connectors/r1", "vpcaccess.v1.Connector",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.VPCAccess.CreateConnector(ctx, &vpcdriver.Config{
 					Project: "demo", Location: "us-central1", ID: "r1",
@@ -378,7 +373,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			wfdriver.OperationService, "workflows/r1", "workflows.v1.Workflow", false,
+			wfdriver.OperationService, "workflows/r1", "workflows.v1.Workflow",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.Workflows.CreateWorkflow(ctx, &wfdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
 				return err
@@ -389,7 +384,7 @@ func pathPLocationCalls() []pathPCall {
 			},
 		},
 		{
-			mkdriver.OperationService, "clusters/r1", "managedkafka.v1.Cluster", true,
+			mkdriver.OperationService, "clusters/r1", "managedkafka.v1.Cluster",
 			func(ctx context.Context, p *gcp.Provider) error {
 				_, _, err := p.ManagedKafka.CreateCluster(ctx, &mkdriver.Cluster{
 					Project: "demo", Location: "us-central1", ID: "r1", VcpuCount: 3, MemoryBytes: 3 << 30,

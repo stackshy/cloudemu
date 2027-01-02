@@ -31,6 +31,7 @@ type identityRequest struct {
 
 // propertiesRequest is the writable subset of properties.
 type propertiesRequest struct {
+	CreateMode                string              `json:"createMode,omitempty"`
 	DisableLocalAuth          *bool               `json:"disableLocalAuth,omitempty"`
 	EnablePurgeProtection     *bool               `json:"enablePurgeProtection,omitempty"`
 	PublicNetworkAccess       string              `json:"publicNetworkAccess,omitempty"`
@@ -269,4 +270,34 @@ func toDriverDataPlaneProxy(in *dataPlaneProxyWire) *driver.DataPlaneProxy {
 		AuthenticationMode:    in.AuthenticationMode,
 		PrivateLinkDelegation: in.PrivateLinkDelegation,
 	}
+}
+
+type checkNameRequest struct {
+	Name string `json:"name"`
+}
+
+type checkNameResponse struct {
+	NameAvailable bool   `json:"nameAvailable"`
+	Reason        string `json:"reason,omitempty"`
+	Message       string `json:"message,omitempty"`
+}
+
+type deletedStoreResponse struct {
+	ID         string                 `json:"id"`
+	Name       string                 `json:"name"`
+	Type       string                 `json:"type"`
+	Properties deletedStoreProperties `json:"properties"`
+}
+
+type deletedStoreProperties struct {
+	ConfigurationStoreID   string            `json:"configurationStoreId"`
+	Location               string            `json:"location"`
+	DeletionDate           string            `json:"deletionDate"`
+	ScheduledPurgeDate     string            `json:"scheduledPurgeDate"`
+	Tags                   map[string]string `json:"tags,omitempty"`
+	PurgeProtectionEnabled bool              `json:"purgeProtectionEnabled"`
+}
+
+type deletedStoreList struct {
+	Value []deletedStoreResponse `json:"value"`
 }

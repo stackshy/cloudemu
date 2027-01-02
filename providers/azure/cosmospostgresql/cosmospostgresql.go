@@ -19,6 +19,7 @@ import (
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -71,6 +72,9 @@ type Mock struct {
 	// operation returns it.
 	adminPasswords *memstore.Store[string]
 
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
+
 	opts *config.Options
 }
 
@@ -85,18 +89,50 @@ func New(opts *config.Options) *Mock {
 		coordinatorHosts: map[string]string{},
 		adminPasswords:   memstore.New[string](),
 		opts:             opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
+
 func clusterKey(rg, name string) string { return rg + "/" + name }
+
+// found reports whether the subscription of the call has the cluster.
+func (m *Mock) found(ctx context.Context, rg, name string) bool {
+	_, ok := m.cluster(ctx, rg, name)
+
+	return ok
+}
+
+// cluster returns the cluster of (rg, name) in the subscription of the call. The
+// caller holds a lock.
+func (m *Mock) cluster(ctx context.Context, rg, name string) (cpgdriver.Cluster, bool) {
+	c, ok := m.clusters.Get(clusterKey(rg, name))
+	if !ok || !scope.Lists(ctx, c.Subscription) {
+		return cpgdriver.Cluster{}, false
+	}
+
+	return c, true
+}
+
+// clusterSub returns the subscription of a cluster, or "" when the call reaches
+// none.
+func (m *Mock) clusterSub(ctx context.Context, rg, name string) string {
+	c, _ := m.cluster(ctx, rg, name)
+
+	return c.Subscription
+}
 
 func childKey(rg, cluster, name string) string { return rg + "/" + cluster + "/" + name }
 
-func deleteChild[T any](m *Mock, items *memstore.Store[T], what, rg, cluster, name string) error {
+func deleteChild[T any](ctx context.Context, m *Mock, items *memstore.Store[T], what, rg, cluster, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return err
 	}
 
@@ -110,8 +146,8 @@ func deleteChild[T any](m *Mock, items *memstore.Store[T], what, rg, cluster, na
 // requireClusterLocked returns NotFound if the parent cluster doesn't exist.
 // Real Azure returns 404 for a missing parent on every child operation. The
 // caller holds a lock.
-func (m *Mock) requireClusterLocked(rg, cluster string) error {
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+func (m *Mock) requireClusterLocked(ctx context.Context, rg, cluster string) error {
+	if _, ok := m.cluster(ctx, rg, cluster); !ok {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", cluster)
 	}
 
@@ -180,7 +216,12 @@ func cloneMaintenanceWindow(in *cpgdriver.MaintenanceWindow) *cpgdriver.Maintena
 // clusterResourceID builds the ARM resource ID of a cluster in this mock's
 // subscription (AccountID).
 func (m *Mock) clusterResourceID(rg, name string) string {
-	return "/subscriptions/" + m.opts.AccountID +
+	sub := m.opts.AccountID
+	if c, ok := m.clusters.Get(clusterKey(rg, name)); ok && c.Subscription != "" {
+		sub = c.Subscription
+	}
+
+	return "/subscriptions/" + sub +
 		"/resourceGroups/" + rg +
 		"/providers/" + providerNamespace + "/" + clusterType + "/" + name
 }
@@ -203,7 +244,7 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateCl
 	release := m.engineOps.HoldKeys(ctx, clusterKey(cfg.ResourceGroup, cfg.Name))
 	defer release()
 
-	c, created, err := m.storeCluster(&cfg)
+	c, created, err := m.storeCluster(ctx, &cfg)
 	if err != nil {
 		return nil, false, err
 	}
@@ -219,12 +260,16 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateCl
 
 // storeCluster validates and writes the cluster row under the lock, reporting
 // whether it was created (true) or updated (false).
-func (m *Mock) storeCluster(cfg *cpgdriver.CreateClusterConfig) (cpgdriver.Cluster, bool, error) {
+func (m *Mock) storeCluster(ctx context.Context, cfg *cpgdriver.CreateClusterConfig) (cpgdriver.Cluster, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(cfg.ResourceGroup, cfg.Name)
+
 	existing, isUpdate := m.clusters.Get(key)
+	if isUpdate && !scope.Lists(ctx, existing.Subscription) {
+		return cpgdriver.Cluster{}, false, cerrors.Newf(cerrors.AlreadyExists, "cluster name %q is already in use", cfg.Name)
+	}
 
 	// A create (no existing cluster at this rg/name) must have a globally-unique
 	// name and, for a replica, a valid primary source.
@@ -234,7 +279,7 @@ func (m *Mock) storeCluster(cfg *cpgdriver.CreateClusterConfig) (cpgdriver.Clust
 		}
 
 		if cfg.SourceResourceID != "" {
-			if err := m.validateReplicaSourceLocked(cfg.SourceResourceID); err != nil {
+			if err := m.validateReplicaSourceLocked(ctx, cfg.SourceResourceID); err != nil {
 				return cpgdriver.Cluster{}, false, err
 			}
 		}
@@ -243,6 +288,7 @@ func (m *Mock) storeCluster(cfg *cpgdriver.CreateClusterConfig) (cpgdriver.Clust
 	c := cpgdriver.Cluster{
 		Name:                            cfg.Name,
 		ResourceGroup:                   cfg.ResourceGroup,
+		Subscription:                    scope.SubscriptionOr(ctx, m.opts.AccountID),
 		Location:                        cfg.Location,
 		Tags:                            copyTags(cfg.Tags),
 		ProvisioningState:               cpgdriver.ProvisioningSucceeded,
@@ -271,15 +317,18 @@ func (m *Mock) storeCluster(cfg *cpgdriver.CreateClusterConfig) (cpgdriver.Clust
 		// Preserve service-computed fields, and treat the replica source as
 		// immutable: a re-PUT must not re-point (or corrupt) the replica graph.
 		c.State = existing.State
+		c.Subscription = existing.Subscription
 		c.ReadReplicas = cloneStrings(existing.ReadReplicas)
 		c.SourceResourceID = existing.SourceResourceID
 		c.SourceLocation = existing.SourceLocation
-	} else if cfg.SourceResourceID != "" {
-		// A newly-created replica registers itself on its source cluster.
-		m.linkReplicaLocked(cfg.SourceResourceID, m.clusterResourceID(cfg.ResourceGroup, cfg.Name))
 	}
 
 	m.clusters.Set(key, c)
+
+	// A newly-created replica registers itself on its source cluster.
+	if !isUpdate && cfg.SourceResourceID != "" {
+		m.linkReplicaLocked(cfg.SourceResourceID, m.clusterResourceID(cfg.ResourceGroup, cfg.Name))
+	}
 
 	return c, !isUpdate, nil
 }
@@ -299,7 +348,7 @@ func (m *Mock) backClusterWithEngine(ctx context.Context, cfg *cpgdriver.CreateC
 
 	host, err := m.provisionCoordinator(ctx, cfg.Name, cfg.AdministratorLoginPassword)
 	if err != nil {
-		m.removeCluster(cfg.ResourceGroup, cfg.Name)
+		m.removeCluster(ctx, cfg.ResourceGroup, cfg.Name)
 
 		return err
 	}
@@ -365,13 +414,15 @@ func (m *Mock) ensureNameAvailableLocked(name string) error {
 
 // validateReplicaSourceLocked requires the replica's source to exist and itself
 // be a primary (no replica-of-a-replica chains). The caller holds the lock.
-func (m *Mock) validateReplicaSourceLocked(sourceID string) error {
-	rg, name, ok := parseClusterID(sourceID)
+func (m *Mock) validateReplicaSourceLocked(ctx context.Context, sourceID string) error {
+	named, rg, name, ok := parseClusterID(sourceID)
 	if !ok {
 		return cerrors.Newf(cerrors.InvalidArgument, "malformed sourceResourceId %q", sourceID)
 	}
 
-	src, ok := m.clusters.Get(clusterKey(rg, name))
+	sub := scope.Means(named, scope.SubscriptionOr(ctx, m.opts.AccountID), m.opts.AccountID, m.subscriptionExists)
+
+	src, ok := m.cluster(scope.WithSubscription(ctx, sub), rg, name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "source cluster %q not found", name)
 	}
@@ -386,7 +437,7 @@ func (m *Mock) validateReplicaSourceLocked(sourceID string) error {
 // linkReplicaLocked adds replicaID to the ReadReplicas of the source cluster
 // identified by sourceID (a full resource ID). The caller holds the lock.
 func (m *Mock) linkReplicaLocked(sourceID, replicaID string) {
-	rg, name, ok := parseClusterID(sourceID)
+	_, rg, name, ok := parseClusterID(sourceID)
 	if !ok {
 		return
 	}
@@ -400,13 +451,15 @@ func (m *Mock) linkReplicaLocked(sourceID, replicaID string) {
 	m.clusters.Set(clusterKey(rg, name), src)
 }
 
-// parseClusterID extracts (resourceGroup, name) from a serverGroupsv2 resource
+// parseClusterID extracts (subscription, resourceGroup, name) from a serverGroupsv2 resource
 // ID. Returns ok=false if the ID isn't shaped as expected.
-func parseClusterID(id string) (rg, name string, ok bool) {
+func parseClusterID(id string) (sub, rg, name string, ok bool) {
 	parts := strings.Split(strings.Trim(id, "/"), "/")
 
 	for i := 0; i+1 < len(parts); i++ {
 		switch {
+		case strings.EqualFold(parts[i], "subscriptions"):
+			sub = parts[i+1]
 		case strings.EqualFold(parts[i], "resourceGroups"):
 			rg = parts[i+1]
 		case strings.EqualFold(parts[i], clusterType):
@@ -415,18 +468,18 @@ func parseClusterID(id string) (rg, name string, ok bool) {
 	}
 
 	if rg == "" || name == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 
-	return rg, name, true
+	return sub, rg, name, true
 }
 
 // GetCluster returns a cluster by resource group + name.
-func (m *Mock) GetCluster(_ context.Context, rg, name string) (*cpgdriver.Cluster, error) {
+func (m *Mock) GetCluster(ctx context.Context, rg, name string) (*cpgdriver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	c, ok := m.clusters.Get(clusterKey(rg, name))
+	c, ok := m.cluster(ctx, rg, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
@@ -437,20 +490,22 @@ func (m *Mock) GetCluster(_ context.Context, rg, name string) (*cpgdriver.Cluste
 }
 
 // ListClustersByResourceGroup returns all clusters in a resource group.
-func (m *Mock) ListClustersByResourceGroup(_ context.Context, rg string) ([]cpgdriver.Cluster, error) {
+func (m *Mock) ListClustersByResourceGroup(ctx context.Context, rg string) ([]cpgdriver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.filterClusters(func(c *cpgdriver.Cluster) bool { return strings.EqualFold(c.ResourceGroup, rg) }), nil
+	return m.filterClusters(func(c *cpgdriver.Cluster) bool {
+		return strings.EqualFold(c.ResourceGroup, rg) && scope.Lists(ctx, c.Subscription)
+	}), nil
 }
 
-// ListClustersBySubscription returns all clusters (the mock serves one
-// subscription).
-func (m *Mock) ListClustersBySubscription(_ context.Context) ([]cpgdriver.Cluster, error) {
+// ListClustersBySubscription returns the clusters of the subscription of the
+// call.
+func (m *Mock) ListClustersBySubscription(ctx context.Context) ([]cpgdriver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.filterClusters(func(*cpgdriver.Cluster) bool { return true }), nil
+	return m.filterClusters(func(c *cpgdriver.Cluster) bool { return scope.Lists(ctx, c.Subscription) }), nil
 }
 
 func (m *Mock) filterClusters(keep func(*cpgdriver.Cluster) bool) []cpgdriver.Cluster {
@@ -469,13 +524,13 @@ func (m *Mock) filterClusters(keep func(*cpgdriver.Cluster) bool) []cpgdriver.Cl
 // UpdateCluster applies a PATCH to a cluster.
 //
 //nolint:gocritic // patch matches the driver signature.
-func (m *Mock) UpdateCluster(_ context.Context, rg, name string, patch cpgdriver.ClusterPatch) (*cpgdriver.Cluster, error) {
+func (m *Mock) UpdateCluster(ctx context.Context, rg, name string, patch cpgdriver.ClusterPatch) (*cpgdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(rg, name)
 
-	stored, ok := m.clusters.Get(key)
+	stored, ok := m.cluster(ctx, rg, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
@@ -577,12 +632,12 @@ func setInt(dst, v *int) {
 // DeleteCluster removes a cluster and cascade-deletes its children, tearing down
 // the real Postgres database backing it when a DatabaseEngine is wired in.
 func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2", name)
+	defer m.Extensions().Deleted(ctx, &err, m.clusterSub(ctx, rg, name), rg, "Microsoft.DBforPostgreSQL/serverGroupsv2", name)
 
 	release := m.engineOps.HoldKeys(ctx, clusterKey(rg, name))
 	defer release()
 
-	if !m.removeCluster(rg, name) {
+	if !m.removeCluster(ctx, rg, name) {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
@@ -594,15 +649,15 @@ func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
 
 // removeCluster deletes the record of a cluster with its children, and reports
 // whether there was one.
-func (m *Mock) removeCluster(rg, name string) bool {
+func (m *Mock) removeCluster(ctx context.Context, rg, name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.clusters.Has(clusterKey(rg, name)) {
+	if !m.found(ctx, rg, name) {
 		return false
 	}
 
-	m.deleteClusterLocked(rg, name)
+	m.deleteClusterLocked(ctx, rg, name)
 
 	return true
 }
@@ -610,10 +665,10 @@ func (m *Mock) removeCluster(rg, name string) bool {
 // deleteClusterLocked removes the cluster row + its children and fixes replica
 // links. The caller holds the write lock. A cluster already gone (a concurrent
 // delete won the race after the engine teardown) is a no-op.
-func (m *Mock) deleteClusterLocked(rg, name string) {
+func (m *Mock) deleteClusterLocked(ctx context.Context, rg, name string) {
 	key := clusterKey(rg, name)
 
-	c, ok := m.clusters.Get(key)
+	c, ok := m.cluster(ctx, rg, name)
 	if !ok {
 		return
 	}
@@ -643,7 +698,7 @@ func (m *Mock) deleteClusterLocked(rg, name string) {
 // deleted. The caller holds the lock.
 func (m *Mock) clearReplicaSourcesLocked(replicaIDs []string) {
 	for _, id := range replicaIDs {
-		rg, name, ok := parseClusterID(id)
+		_, rg, name, ok := parseClusterID(id)
 		if !ok {
 			continue
 		}
@@ -686,33 +741,33 @@ func listChildren[T any](store *memstore.Store[T], rg, cluster string, keyOf fun
 // RestartCluster restarts a running cluster (must be Ready).
 //
 //cloudemu:operation arm
-func (m *Mock) RestartCluster(_ context.Context, rg, name string) error {
-	return m.transitionState(rg, name, "Ready", "Ready")
+func (m *Mock) RestartCluster(ctx context.Context, rg, name string) error {
+	return m.transitionState(ctx, rg, name, "Ready", "Ready")
 }
 
 // StartCluster starts a stopped cluster (must be Stopped → Ready).
 //
 //cloudemu:operation arm
-func (m *Mock) StartCluster(_ context.Context, rg, name string) error {
-	return m.transitionState(rg, name, "Stopped", "Ready")
+func (m *Mock) StartCluster(ctx context.Context, rg, name string) error {
+	return m.transitionState(ctx, rg, name, "Stopped", "Ready")
 }
 
 // StopCluster stops a running cluster (must be Ready → Stopped).
 //
 //cloudemu:operation arm
-func (m *Mock) StopCluster(_ context.Context, rg, name string) error {
-	return m.transitionState(rg, name, "Ready", "Stopped")
+func (m *Mock) StopCluster(ctx context.Context, rg, name string) error {
+	return m.transitionState(ctx, rg, name, "Ready", "Stopped")
 }
 
 // transitionState moves a cluster from want to next, rejecting the action when
 // the cluster isn't in the expected state (real Azure 409s these).
-func (m *Mock) transitionState(rg, name, want, next string) error {
+func (m *Mock) transitionState(ctx context.Context, rg, name, want, next string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(rg, name)
 
-	c, ok := m.clusters.Get(key)
+	c, ok := m.cluster(ctx, rg, name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
@@ -731,13 +786,13 @@ func (m *Mock) transitionState(rg, name, want, next string) error {
 // independent cluster.
 //
 //cloudemu:operation arm
-func (m *Mock) PromoteReadReplica(_ context.Context, rg, name string) error {
+func (m *Mock) PromoteReadReplica(ctx context.Context, rg, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := clusterKey(rg, name)
 
-	c, ok := m.clusters.Get(key)
+	c, ok := m.cluster(ctx, rg, name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
@@ -756,7 +811,7 @@ func (m *Mock) PromoteReadReplica(_ context.Context, rg, name string) error {
 }
 
 func (m *Mock) unlinkReplicaLocked(sourceID, replicaID string) {
-	rg, name, ok := parseClusterID(sourceID)
+	_, rg, name, ok := parseClusterID(sourceID)
 	if !ok {
 		return
 	}

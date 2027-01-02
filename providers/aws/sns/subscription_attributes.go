@@ -2,7 +2,9 @@ package sns
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awspolicy"
@@ -51,6 +53,15 @@ func (m *Mock) SetSubscriptionAttribute(_ context.Context, subscriptionARN, name
 		return errors.Newf(errors.InvalidArgument, "AttributeName %q is not a valid subscription attribute", name)
 	}
 
+	removes := value == ""
+
+	if name == "FilterPolicy" {
+		var err error
+		if removes, err = validateFilterPolicy(value); err != nil {
+			return err
+		}
+	}
+
 	td, _, ok := m.findSubscription(subscriptionARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "subscription %q not found", subscriptionARN)
@@ -62,7 +73,7 @@ func (m *Mock) SetSubscriptionAttribute(_ context.Context, subscriptionARN, name
 			attrs = make(map[string]string, 1)
 		}
 
-		if value == "" {
+		if removes {
 			delete(attrs, name)
 		} else {
 			attrs[name] = value
@@ -74,6 +85,49 @@ func (m *Mock) SetSubscriptionAttribute(_ context.Context, subscriptionARN, name
 	})
 
 	return nil
+}
+
+// validateFilterPolicy checks that value is either empty or a JSON object, as
+// SNS requires for FilterPolicy. It reports whether the value clears the policy:
+// an empty string or an empty JSON object removes the subscription's filter.
+func validateFilterPolicy(value string) (bool, error) {
+	if strings.TrimSpace(value) == "" {
+		return true, nil
+	}
+
+	var policy map[string]any
+	if err := json.Unmarshal([]byte(value), &policy); err != nil || policy == nil {
+		return false, errors.New(errors.InvalidArgument,
+			"Invalid parameter: FilterPolicy Reason: Filter policy must be a valid JSON object")
+	}
+
+	return len(policy) == 0, nil
+}
+
+// subscriptionAttributes returns a copy of attrs ready to store on a
+// subscription. A FilterPolicy that clears the filter is dropped; any other
+// FilterPolicy must be a valid JSON object.
+func subscriptionAttributes(attrs map[string]string) (map[string]string, error) {
+	out := maps.Clone(attrs)
+	if out == nil {
+		out = map[string]string{}
+	}
+
+	raw, ok := out["FilterPolicy"]
+	if !ok {
+		return out, nil
+	}
+
+	removes, err := validateFilterPolicy(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	if removes {
+		delete(out, "FilterPolicy")
+	}
+
+	return out, nil
 }
 
 // ConfirmSubscription confirms a pending subscription on the topic. The token

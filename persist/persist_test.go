@@ -263,7 +263,7 @@ func TestReadRejectsSchema5(t *testing.T) {
 		t.Fatalf("ReadBundle(schema 5) = %v, want ErrOlderBuild", err)
 	}
 
-	if want := "written by an older build (schema 5); this build reads format 7"; err.Error() != want {
+	if want := "written by an older build (schema 5); this build reads format 8"; err.Error() != want {
 		t.Fatalf("ReadBundle(schema 5) error = %q, want %q", err, want)
 	}
 }
