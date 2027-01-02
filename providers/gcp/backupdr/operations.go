@@ -2,10 +2,9 @@ package backupdr
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
@@ -40,6 +39,10 @@ type savedRequest struct {
 	Operation *bdrdriver.Operation
 }
 
+const zeroUUID = "00000000-0000-0000-0000-000000000000"
+
+var requestID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
 // requestWindow is how long a request id is remembered after its write.
 const requestWindow = time.Hour
 
@@ -51,8 +54,8 @@ func (m *Mock) once(ctx context.Context, id, action, target string, dry bool, ru
 		return run()
 	}
 
-	parsed, err := uuid.Parse(id)
-	if err != nil || parsed == uuid.Nil || !strings.EqualFold(parsed.String(), id) {
+	id = strings.ToLower(id)
+	if !requestID.MatchString(id) || id == zeroUUID {
 		return result{err: cerrors.New(cerrors.InvalidArgument, "requestId must be a nonzero UUID")}
 	}
 
@@ -60,7 +63,7 @@ func (m *Mock) once(ctx context.Context, id, action, target string, dry bool, ru
 		return run()
 	}
 
-	key := idempotency.Scoped(parsed.String(), action, target)
+	key := idempotency.Scoped(id, action, target)
 
 	release := m.requestIDs.HoldKeys(ctx, key)
 	defer release()
