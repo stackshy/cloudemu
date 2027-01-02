@@ -135,8 +135,8 @@ func answers(t *testing.T, runs []fakeRun, down string, polls *int) api {
 
 // TestTested: a push to development never repeats what its pull request ran. A
 // release, its merge and the run of the afternoon leave their work out only after a
-// green full run on this commit and in this repository. Anything else runs
-// everything.
+// green full run on this commit and in this repository. For the merge the run of
+// its own pull request counts too. Anything else runs everything.
 func TestTested(t *testing.T) {
 	push := place{event: pushEvent, ref: "refs/heads/development", head: testedCommit}
 	daily := place{event: nightEvent, ref: "refs/heads/development", head: testedCommit}
@@ -152,6 +152,12 @@ func TestTested(t *testing.T) {
 	}
 	jobs := func(j []ciJob) []fakeRun { return other(func(r *fakeRun) { r.jobs = j }) }
 	pulled := func(step string) fakeRun { return knownRun(pullRunID, pullEvent, development, releaseRun(t, step)) }
+	pulledAll := func(step string) []ciJob {
+		reused := func(j ciJob) bool { return j.Conclusion == skipped }
+
+		return append(slices.DeleteFunc(releaseRun(t, step), reused), fullRun()...)
+	}
+	alone := func(j []ciJob) []fakeRun { return []fakeRun{knownRun(pullRunID, pullEvent, development, j)} }
 
 	for name, tc := range map[string]struct {
 		at    place
@@ -204,6 +210,10 @@ func TestTested(t *testing.T) {
 		"merge-not-raced":     {at: merge, runs: []fakeRun{full}, why: "no run of the pull request"},
 		"merge-of-other":      {at: merge, runs: []fakeRun{full, pulled(skipped)}, why: "tested other files"},
 		"merge-untested":      {at: merge, runs: []fakeRun{pulled(success)}, why: noFullRun},
+		"merge-pull-ran-all":  {at: merge, runs: alone(pulledAll(success)), want: true, why: "its pull request ran everything"},
+		"merge-pull-left-out": {at: merge, runs: alone(set(pulledAll(success), "Lint", skipped)), why: noFullRun},
+		"merge-pull-other":    {at: merge, runs: alone(pulledAll(skipped)), why: "tested other files"},
+		"merge-pull-red":      {at: merge, runs: []fakeRun{redRun(pullRunID, pullEvent, development)}, why: "ended with failure"},
 		"merge-race-short": {at: merge, why: "Race (10/10) did not pass",
 			runs: []fakeRun{full, knownRun(pullRunID, pullEvent, development, set(releaseRun(t, success), "Race (10/10)", ""))}},
 		"merge-race-skipped": {at: merge, why: "Race (3/10) did not pass",

@@ -28,7 +28,8 @@ name: CI
 #     example on a branch that changes this file.
 #   * A release, a PR to master, runs everything. With the files of a commit whose
 #     full run was green, it adds only the whole tree with -race and the load
-#     rows, and its merge repeats nothing.
+#     rows. Its merge repeats nothing of what its pull request ran green on the
+#     same files.
 #   * Jobs that do not run skip at the JOB level via `if:`, which GitHub reports as
 #     a successful check, so required checks are not left pending. The skip is
 #     fail-safe: a job runs unless the answer for it is 'false', so a failed
