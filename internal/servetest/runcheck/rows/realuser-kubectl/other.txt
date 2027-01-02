@@ -1,3 +1,5 @@
+server/kubernetes:TestKubectlControllerRevisionRollback/DaemonSet
+server/kubernetes:TestKubectlControllerRevisionRollback/StatefulSet
 server/kubernetes:TestKubectlServerSideApply
 server/kubernetes:TestKubectlSmoke
 server/kubernetes:TestOpenShift_OcLoginE2E
