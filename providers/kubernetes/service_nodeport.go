@@ -276,9 +276,10 @@ func reserveHealthCheck(svc, old *corev1.Service, used map[int32]bool) error {
 	}
 
 	path := field.NewPath("spec", "healthCheckNodePort")
+	held := old != nil && usesHealthCheck(old) && old.Spec.HealthCheckNodePort == n
 
 	if !usesHealthCheck(svc) {
-		if old != nil && usesHealthCheck(old) && old.Spec.HealthCheckNodePort == n {
+		if held {
 			svc.Spec.HealthCheckNodePort = 0
 
 			return nil
@@ -287,7 +288,7 @@ func reserveHealthCheck(svc, old *corev1.Service, used map[int32]bool) error {
 		return nodePortError(svc, field.Forbidden(path, "requires a LoadBalancer with externalTrafficPolicy Local"))
 	}
 
-	if old != nil && usesHealthCheck(old) && old.Spec.HealthCheckNodePort == n {
+	if held {
 		used[n] = true
 
 		return nil
