@@ -270,3 +270,29 @@ func TestClusterResultDoesNotAliasStore(t *testing.T) {
 		t.Fatal("returned cluster aliases the store (clone-on-read broken)")
 	}
 }
+
+// Unknown versions and auth methods, and an empty invokeCommand, are refused.
+func TestClusterSettingsValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	bad := []mcdriver.CreateClusterConfig{
+		{Name: "bad", ResourceGroup: "rg", Location: "eastus", CassandraVersion: "9.9"},
+		{Name: "bad", ResourceGroup: "rg", Location: "eastus", AuthenticationMethod: "Nope"},
+	}
+	for i, cfg := range bad {
+		if _, err := m.CreateOrUpdateCluster(ctx, cfg); err == nil {
+			t.Errorf("case %d accepted", i)
+		}
+	}
+
+	mustCluster(t, m, "rg", "cc1")
+
+	if _, err := m.InvokeCommand(ctx, "rg", "cc1", "", ""); err == nil {
+		t.Error("empty command accepted")
+	}
+
+	if _, err := m.InvokeCommand(ctx, "rg", "cc1", "nodetool status", ""); err != nil {
+		t.Errorf("command: %v", err)
+	}
+}

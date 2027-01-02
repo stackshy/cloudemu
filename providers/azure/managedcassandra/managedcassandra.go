@@ -119,6 +119,16 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, cfg mcdriver.CreateClust
 		return nil, err
 	}
 
+	if cfg.CassandraVersion != "" && !oneOf(cfg.CassandraVersion, "3.11", "4.0", "4.1", "5.0") {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"cassandraVersion %q is not valid: 3.11, 4.0, 4.1 or 5.0", cfg.CassandraVersion)
+	}
+
+	if cfg.AuthenticationMethod != "" && !oneOf(cfg.AuthenticationMethod, "None", "Cassandra", "Ldap") {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"authenticationMethod %q is not valid: None, Cassandra or Ldap", cfg.AuthenticationMethod)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -342,6 +352,10 @@ func (m *Mock) InvokeCommand(_ context.Context, rg, name, command, host string) 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
+	if command == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, "command is required")
+	}
+
 	if !m.clusters.Has(clusterKey(rg, name)) {
 		return "", cerrors.Newf(cerrors.NotFound, "managed cassandra cluster %q not found", name)
 	}
@@ -399,3 +413,13 @@ func appendNodeStatuses(status *mcdriver.ClusterStatus, dc *mcdriver.DataCenter)
 }
 
 const oneByte = 256
+
+func oneOf(v string, allowed ...string) bool {
+	for _, a := range allowed {
+		if v == a {
+			return true
+		}
+	}
+
+	return false
+}
