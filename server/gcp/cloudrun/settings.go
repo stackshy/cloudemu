@@ -185,6 +185,23 @@ func secretAliases(annotation string, volumes []driver.Volume, cs []driver.Conta
 		}
 	}
 
+	out := definedAliases(annotation, used, taken)
+
+	for _, path := range paths {
+		if out[path] != "" {
+			continue
+		}
+
+		out[path] = freeAlias(path, taken)
+		taken[out[path]] = true
+	}
+
+	return out
+}
+
+// definedAliases are the aliases annotation defines for the used paths. It marks
+// them as taken.
+func definedAliases(annotation string, used, taken map[string]bool) map[string]string {
 	out := map[string]string{}
 
 	for _, def := range strings.Split(annotation, ",") {
@@ -194,22 +211,19 @@ func secretAliases(annotation string, volumes []driver.Volume, cs []driver.Conta
 		}
 	}
 
-	for _, path := range paths {
-		if out[path] != "" {
-			continue
-		}
+	return out
+}
 
-		id := path[strings.LastIndex(path, "/")+1:]
-		alias := id
+// freeAlias is the secret's id, numbered when that name is taken.
+func freeAlias(path string, taken map[string]bool) string {
+	id := path[strings.LastIndex(path, "/")+1:]
+	alias := id
 
-		for n := 2; taken[alias]; n++ {
-			alias = id + "-" + strconv.Itoa(n)
-		}
-
-		out[path], taken[alias] = alias, true
+	for n := 2; taken[alias]; n++ {
+		alias = id + "-" + strconv.Itoa(n)
 	}
 
-	return out
+	return alias
 }
 
 // secretRefs are the secrets the volumes and then the variables name.

@@ -628,10 +628,25 @@ func snapshotTemplate(svc *driver.Service) templateSnapshot {
 		VPCAccess:            svc.VPCAccess,
 		Scaling:              svc.Scaling,
 		Labels:               svc.TemplateLabels,
-		Annotations:          svc.TemplateAnnotations,
+		Annotations:          revisionAnnotations(svc.TemplateAnnotations),
 		Revision:             svc.Revision,
 		Settings:             svc.Template,
 	}
+}
+
+// revisionAnnotations are the template annotations that can make a new revision.
+// The v1 secrets annotation only names aliases, and the secrets they stand for
+// are compared where the volumes and variables name them.
+func revisionAnnotations(in map[string]string) map[string]string {
+	out := map[string]string{}
+
+	for k, v := range in {
+		if k != "run.googleapis.com/secrets" {
+			out[k] = v
+		}
+	}
+
+	return out
 }
 
 func templatesEqual(a, b *templateSnapshot) bool {

@@ -274,3 +274,44 @@ func TestV1SecretAliasOfVariableReadsBack(t *testing.T) {
 		}
 	}
 }
+
+// An unchanged v1 read and replace cuts no revision, whether the secrets
+// annotation is generated on the read or comes back in another order.
+func TestV1UnchangedReplaceWithSecretAliasesKeepsRevision(t *testing.T) {
+	_, url := newRunWithURL(t)
+	services := url + "/v2/" + parent + "/services"
+	v1 := url + "/apis/serving.knative.dev/v1/namespaces/" + project + "/services"
+	env := func(name, secret string) string {
+		return `{"name":"` + name + `","valueSource":{"secretKeyRef":{"secret":"` + secret + `","version":"1"}}}`
+	}
+	containers := `"containers":[{"image":"i","env":[` + env("A", "projects/other/secrets/db") + `]}]`
+	unsorted := `{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"unsorted"},` +
+		`"spec":{"template":{"metadata":{"name":"unsorted-one","annotations":{"run.googleapis.com/secrets":` +
+		`"z:projects/other/secrets/z,a:projects/other/secrets/a"}},"spec":{"containers":[{"image":"i","env":[` +
+		`{"name":"Z","valueFrom":{"secretKeyRef":{"name":"z","key":"1"}}},` +
+		`{"name":"A","valueFrom":{"secretKeyRef":{"name":"a","key":"1"}}}]}]}}}}`
+
+	for _, tt := range []struct{ name, collection, body string }{
+		{"generated", services + "?serviceId=generated", `{"template":{` + containers + `}}`},
+		{"named", services + "?serviceId=named", `{"template":{"revision":"named-one",` + containers + `}}`},
+		{"unsorted", v1, unsorted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if code, got := rawCall(t, http.MethodPost, tt.collection, tt.body); code != http.StatusOK {
+				t.Fatalf("create = %d %s", code, got)
+			}
+
+			before, _ := getJSON(t, services+"/"+tt.name)
+
+			_, read := rawCall(t, http.MethodGet, v1+"/"+tt.name, "")
+			if code, got := rawCall(t, http.MethodPut, v1+"/"+tt.name, read); code != http.StatusOK {
+				t.Fatalf("v1 replace = %d %s", code, got)
+			}
+
+			after, _ := getJSON(t, services+"/"+tt.name)
+			if before["latestCreatedRevision"] != after["latestCreatedRevision"] {
+				t.Errorf("latest revision %v became %v", before["latestCreatedRevision"], after["latestCreatedRevision"])
+			}
+		})
+	}
+}
