@@ -269,3 +269,38 @@ func TestLabelWritesCountStoredLabels(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, cerrors.IsInvalidArgument(m.SetInstanceLabelsGCP(ctx, vms[0].ID, extra, nil)), "instance")
 }
+
+func TestInstanceUpdatesCountStoredLabels(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	full := map[string]string{}
+
+	for i := range driver.GCPMaxLabels {
+		full[fmt.Sprintf("k%d", i)] = "v"
+	}
+
+	id := newVM(t, m, &driver.GCPNewInstance{Name: "vm", Labels: full})
+	update := &driver.GCPInstanceUpdate{Set: map[string]string{"extra": "v"}, MachineType: "e2-small"}
+	before := describeOne(t, ctx, m, id)
+	require.True(t, cerrors.IsInvalidArgument(m.UpdateInstanceGCP(ctx, id, update)))
+	assert.Equal(t, before, describeOne(t, ctx, m, id))
+
+	require.NoError(t, m.StopInstances(ctx, []string{id}))
+
+	before = describeOne(t, ctx, m, id)
+	require.True(t, cerrors.IsInvalidArgument(m.UpdateStoppedInstanceGCP(ctx, id, "machine type", update)))
+	assert.Equal(t, before, describeOne(t, ctx, m, id))
+
+	update.Remove = []string{"k0"}
+	require.NoError(t, m.UpdateStoppedInstanceGCP(ctx, id, "machine type", update))
+	require.NoError(t, m.UpdateInstanceGCP(ctx, id, &driver.GCPInstanceUpdate{
+		Set: map[string]string{driver.GCPDeletionProtectionTag: tagTrue},
+	}))
+
+	got := describeOne(t, ctx, m, id)
+	assert.Len(t, userLabels(got.Tags), driver.GCPMaxLabels)
+	assert.NotContains(t, got.Tags, "k0")
+	assert.Equal(t, "v", got.Tags["extra"])
+	assert.Equal(t, tagTrue, got.Tags[driver.GCPDeletionProtectionTag])
+	assert.Equal(t, "e2-small", got.InstanceType)
+}

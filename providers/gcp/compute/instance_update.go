@@ -74,7 +74,12 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 			}
 		}
 
-		u.apply(inst)
+		tags := mergeTags(inst.Tags, u.Set, u.Remove)
+		if err := checkMergedLabels(fieldLabels, u.Set, tags); err != nil {
+			return err
+		}
+
+		u.apply(inst, tags)
 
 		return nil
 	})
@@ -86,8 +91,8 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 }
 
 // apply writes the change to inst.
-func (u *instanceUpdate) apply(inst *instanceData) {
-	inst.Tags = mergeTags(inst.Tags, u.Set, u.Remove)
+func (u *instanceUpdate) apply(inst *instanceData, tags map[string]string) {
+	inst.Tags = tags
 
 	if u.MachineType != "" {
 		inst.InstanceType = u.MachineType
@@ -174,9 +179,10 @@ func (m *Mock) ReplaceInstanceGCP(ctx context.Context, instanceID string, in *dr
 			return err
 		}
 
+		tags := mergeTags(inst.Tags, change.Set, change.Remove)
 		restarted = change.restart && inst.State != driver.StateStopped && inst.State != driver.StateTerminated
 		if !restarted {
-			change.apply(inst)
+			change.apply(inst, tags)
 			return nil
 		}
 
@@ -189,7 +195,7 @@ func (m *Mock) ReplaceInstanceGCP(ctx context.Context, instanceID string, in *dr
 			return err
 		}
 
-		change.apply(inst)
+		change.apply(inst, tags)
 		labels = inst.Tags
 
 		_, err = m.moveState(inst, &startTransition)
