@@ -199,4 +199,3 @@ func TestNodeGroupWriteKeepsTemplatesAndSpec(t *testing.T) {
 	undo()
 	check(2)
 }
-
