@@ -90,6 +90,18 @@ type ConfigurationStore struct {
 	ProvisioningState string      `json:"provisioningState"`
 	CreationDate      string      `json:"creationDate"`
 	Keys              []AccessKey `json:"keys"`
+
+	// DeletionDate and ScheduledPurgeDate are set on a soft-deleted store only.
+	DeletionDate       string `json:"deletionDate,omitempty"`
+	ScheduledPurgeDate string `json:"scheduledPurgeDate,omitempty"`
+}
+
+// NameAvailability answers whether a new store can take a name. Reason and
+// Message are empty when it can.
+type NameAvailability struct {
+	Available bool
+	Reason    string
+	Message   string
 }
 
 // ARMID returns the fully-qualified ARM resource id.
@@ -114,6 +126,8 @@ type Input struct {
 	SoftDeleteRetentionInDays *int
 	Encryption                *Encryption
 	DataPlaneProxy            *DataPlaneProxy
+	// CreateMode "Recover" brings back the deleted store of the name.
+	CreateMode string
 }
 
 // ConfigurationStores is the control plane of the configuration stores.
@@ -130,4 +144,12 @@ type ConfigurationStores interface {
 	// RegenerateKey returns the store and its key with the given id, or
 	// NotFound.
 	RegenerateKey(ctx context.Context, sub, rg, name, id string) (ConfigurationStore, AccessKey, error)
+	// CheckName reports whether a new store can take the name.
+	CheckName(ctx context.Context, name string) (NameAvailability, error)
+	// ListDeleted returns the soft-deleted stores of a subscription.
+	ListDeleted(ctx context.Context, sub string) ([]ConfigurationStore, error)
+	// GetDeleted returns a soft-deleted store, or NotFound.
+	GetDeleted(ctx context.Context, sub, location, name string) (ConfigurationStore, error)
+	// PurgeDeleted removes a soft-deleted store for good.
+	PurgeDeleted(ctx context.Context, sub, location, name string) error
 }

@@ -26,6 +26,8 @@ func errorTable() wire.Table[gcprest.Entry] {
 	for status, names := range map[int][]string{
 		http.StatusBadRequest: {
 			reasonParseError,
+			storagedriver.GCSReasonBadKMSKey,
+			storagedriver.GCSReasonInvalidParameter,
 			storagedriver.GCSReasonEncryptedWithCustomerKey,
 			storagedriver.GCSReasonNotEncryptedWithCustomerKey,
 			storagedriver.GCSReasonCustomerKeyIncorrect,

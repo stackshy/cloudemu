@@ -10,6 +10,35 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
+// defaultPodRequestsFromLimits copies each container's user-supplied limits
+// to missing requests for both app and init containers, matching Kubernetes
+// SetDefaults_Pod running before LimitRanger.
+func defaultPodRequestsFromLimits(pod *corev1.Pod) {
+	for i := range pod.Spec.Containers {
+		defaultContainerRequestsFromLimits(&pod.Spec.Containers[i])
+	}
+
+	for i := range pod.Spec.InitContainers {
+		defaultContainerRequestsFromLimits(&pod.Spec.InitContainers[i])
+	}
+}
+
+func defaultContainerRequestsFromLimits(c *corev1.Container) {
+	if len(c.Resources.Limits) == 0 {
+		return
+	}
+
+	if c.Resources.Requests == nil {
+		c.Resources.Requests = corev1.ResourceList{}
+	}
+
+	for name, qty := range c.Resources.Limits {
+		if _, ok := c.Resources.Requests[name]; !ok {
+			c.Resources.Requests[name] = qty.DeepCopy()
+		}
+	}
+}
+
 // applyLimitRange applies every namespace LimitRange of type Container to
 // pod: containers missing a request/limit for a resource the LimitRange
 // defaults get that default, and every container's resources are validated
@@ -22,11 +51,7 @@ func (s *ClusterState) applyLimitRange(namespace string, pod *corev1.Pod) *metav
 		return nil
 	}
 
-	for _, obj := range store.items {
-		if obj.GetNamespace() != namespace {
-			continue
-		}
-
+	for _, obj := range sortedQuotasInNamespace(store, namespace) {
 		if status := applyLimitRangeObject(obj, pod); status != nil {
 			return status
 		}
@@ -36,7 +61,7 @@ func (s *ClusterState) applyLimitRange(namespace string, pod *corev1.Pod) *metav
 }
 
 // applyLimitRangeObject applies a single LimitRange's Container-type items to
-// every container of pod.
+// every app and init container of pod.
 func applyLimitRangeObject(obj *unstructured.Unstructured, pod *corev1.Pod) *metav1.Status {
 	rawItems, found, err := unstructured.NestedSlice(obj.Object, "spec", "limits")
 	if err != nil || !found {
@@ -58,14 +83,28 @@ func applyLimitRangeObject(obj *unstructured.Unstructured, pod *corev1.Pod) *met
 			continue
 		}
 
-		for i := range pod.Spec.Containers {
-			c := &pod.Spec.Containers[i]
+		if status := applyLimitRangeContainers(obj.GetName(), pod.Name, pod.Spec.Containers, &item); status != nil {
+			return status
+		}
 
-			applyContainerDefaults(c, &item)
+		if status := applyLimitRangeContainers(obj.GetName(), pod.Name, pod.Spec.InitContainers, &item); status != nil {
+			return status
+		}
+	}
 
-			if status := validateContainerLimits(obj.GetName(), pod.Name, c, &item); status != nil {
-				return status
-			}
+	return nil
+}
+
+func applyLimitRangeContainers(
+	lrName, podName string, containers []corev1.Container, item *corev1.LimitRangeItem,
+) *metav1.Status {
+	for i := range containers {
+		c := &containers[i]
+
+		applyContainerDefaults(c, item)
+
+		if status := validateContainerLimits(lrName, podName, c, item); status != nil {
+			return status
 		}
 	}
 
@@ -82,7 +121,7 @@ func applyContainerDefaults(c *corev1.Container, item *corev1.LimitRangeItem) {
 
 		for name, qty := range item.Default {
 			if _, ok := c.Resources.Limits[name]; !ok {
-				c.Resources.Limits[name] = qty
+				c.Resources.Limits[name] = qty.DeepCopy()
 			}
 		}
 	}
@@ -94,7 +133,7 @@ func applyContainerDefaults(c *corev1.Container, item *corev1.LimitRangeItem) {
 
 		for name, qty := range item.DefaultRequest {
 			if _, ok := c.Resources.Requests[name]; !ok {
-				c.Resources.Requests[name] = qty
+				c.Resources.Requests[name] = qty.DeepCopy()
 			}
 		}
 	}
@@ -157,4 +196,38 @@ func boundRelation(bound string) string {
 	}
 
 	return "less than or equal"
+}
+
+// reconcileLimitRange persists the per-resource defaults Kubernetes supplies
+// for container limits, preserving any explicit values.
+func reconcileLimitRange(_ *ClusterState, obj *unstructured.Unstructured) {
+	raw, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "limits")
+	items, _ := raw.([]any)
+
+	for _, entry := range items {
+		item, _ := entry.(map[string]any)
+		if item["type"] != string(corev1.LimitTypeContainer) {
+			continue
+		}
+
+		fillResourceDefaults(item, "default", "max")
+		fillResourceDefaults(item, "defaultRequest", "default")
+		fillResourceDefaults(item, "defaultRequest", "min")
+	}
+}
+
+func fillResourceDefaults(item map[string]any, target, source string) {
+	src, _ := item[source].(map[string]any)
+	dst, _ := item[target].(map[string]any)
+
+	for key, value := range src {
+		if dst == nil {
+			dst = map[string]any{}
+			item[target] = dst
+		}
+
+		if _, exists := dst[key]; !exists {
+			dst[key] = runtime.DeepCopyJSONValue(value)
+		}
+	}
 }

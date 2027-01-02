@@ -113,12 +113,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.db.DeleteCluster(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	writeDeleteResult(w, h.db.DeleteCluster(r.Context(), rp.ResourceGroup, rp.ResourceName))
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

@@ -10,6 +10,11 @@ import (
 // deployed resource with the given id, read at apiVersion.
 type ReferenceReader func(resourceID, apiVersion string) (map[string]any, error)
 
+// ListCaller resolves listKeys() and other list*() functions: it calls the
+// named POST action on the deployed resource at apiVersion with an optional
+// JSON body.
+type ListCaller func(resourceID, action, apiVersion string, body map[string]any) (map[string]any, error)
+
 // ProviderType is one resource type of a resource provider, as providers()
 // reports it: the type name relative to the namespace, its locations and its
 // api-versions, newest first.
@@ -32,16 +37,21 @@ type ProviderLookup func(namespace string) (Provider, bool)
 
 // Env is the deployment scope a template is evaluated in.
 type Env struct {
-	Subscription   string
-	TenantID       string
-	ResourceGroup  string
-	Location       string
-	DeploymentName string
-	Mode           string
+	Subscription     string
+	TenantID         string
+	ManagementGroup  string
+	DeployerObjectID string
+	DeployerUPN      string
+	ResourceGroup    string
+	Location         string
+	DeploymentName   string
+	Mode             string
 	// Tags are the resource group's tags, returned by resourceGroup().tags.
 	Tags map[string]string
 	// Reader backs reference(); nil makes reference() fail.
 	Reader ReferenceReader
+	// List backs listKeys() and other list*() functions; nil makes them fail.
+	List ListCaller
 	// Providers backs providers(); nil makes providers() fail.
 	Providers ProviderLookup
 	// Start is when the deployment started; utcNow() returns it, as every
@@ -64,6 +74,27 @@ type Context struct {
 	resolving map[string]bool
 	frames    []copyFrame
 	index     resourceIndex
+	lambdas   []map[string]any
+}
+
+func (c *Context) pushLambda(vars map[string]any) {
+	c.lambdas = append(c.lambdas, vars)
+}
+
+func (c *Context) popLambda() {
+	c.lambdas = c.lambdas[:len(c.lambdas)-1]
+}
+
+func (c *Context) lambdaVar(name string) (any, bool) {
+	for i := len(c.lambdas) - 1; i >= 0; i-- {
+		for k, v := range c.lambdas[i] {
+			if strings.EqualFold(k, name) {
+				return v, true
+			}
+		}
+	}
+
+	return nil, false
 }
 
 // resourceIndex resolves the name of a resource declared in the template to

@@ -3,6 +3,7 @@ package firestore
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -19,7 +20,7 @@ type structuredQuery struct {
 	} `json:"from"`
 	Where   *queryFilter    `json:"where"`
 	OrderBy []orderByClause `json:"orderBy"`
-	Limit   int             `json:"limit"`
+	Limit   *int            `json:"limit"` // nil means no limit; zero returns no documents
 	Offset  int             `json:"offset"`
 	StartAt *queryCursor    `json:"startAt"`
 	EndAt   *queryCursor    `json:"endAt"`
@@ -120,7 +121,12 @@ func (o *fieldOp) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
-	*o = fieldOpNames[n] // unknown numbers stay "" and fail downstream
+	name, ok := fieldOpNames[n]
+	if !ok {
+		name = fieldOp(strconv.Itoa(n)) // the driver refuses it by this number
+	}
+
+	*o = name
 
 	return nil
 }
@@ -213,6 +219,11 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 
 	now := wireTime(res.ReadTime)
 
+	// A query with no result still reports when it was read.
+	if len(res.Documents) == 0 {
+		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{ReadTime: now})
+	}
+
 	for i := range res.Documents {
 		if i > 0 {
 			w.Write([]byte(",")) //nolint:errcheck // best-effort
@@ -233,7 +244,11 @@ func driverQuery(parent firestorePath, q *structuredQuery) dbdriver.FirestoreQue
 	out := dbdriver.FirestoreQuery{
 		Project: parent.project, Database: parent.database, Parent: parent.parentPath(),
 		Where: driverFilter(q.Where), StartAt: driverCursor(q.StartAt), EndAt: driverCursor(q.EndAt),
-		Offset: q.Offset, Limit: q.Limit,
+		Offset: q.Offset,
+	}
+
+	if q.Limit != nil {
+		out.Limit, out.HasLimit = *q.Limit, true
 	}
 
 	for _, from := range q.From {

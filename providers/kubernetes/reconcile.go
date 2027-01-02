@@ -249,10 +249,14 @@ func (s *ClusterState) syncScaledPods(
 	// controller's current template, so the top-up below recreates them on the
 	// new template. cloudemu converges instantly (no surge/unavailable pacing).
 	hash := podTemplateHash(tmpl)
+	changed := false
+
 	for _, pod := range s.activePodsOwnedByLocked(namespace, owner.UID) {
 		if pod.Labels[podTemplateHashLabel] != hash {
 			delete(s.pods, podKey(namespace, pod.Name))
 			s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
+
+			changed = true
 		}
 	}
 
@@ -264,6 +268,7 @@ func (s *ClusterState) syncScaledPods(
 		s.wPods.publish(EventDeleted, namespace, *last.DeepCopy())
 
 		owned = owned[:len(owned)-1]
+		changed = true
 	}
 
 	for len(owned) < desired {
@@ -274,7 +279,10 @@ func (s *ClusterState) syncScaledPods(
 			"SuccessfulCreate", "Created pod: "+pod.Name)
 
 		owned = append(owned, pod)
+		changed = true
 	}
+
+	s.syncQuotaAfterPodChangeLocked(namespace, changed)
 
 	return len(owned), s.countRunningOwnedLocked(namespace, owner.UID)
 }
@@ -293,12 +301,16 @@ func (s *ClusterState) syncStablePods(
 	}
 
 	hash := podTemplateHash(tmpl)
+	changed := false
+
 	for _, pod := range s.activePodsOwnedByLocked(namespace, owner.UID) {
 		// Delete Pods that are no longer wanted (scale-down) OR whose template
 		// hash is stale (rolling update) so the loop below recreates them.
 		if !want[pod.Name] || pod.Labels[podTemplateHashLabel] != hash {
 			delete(s.pods, podKey(namespace, pod.Name))
 			s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
+
+			changed = true
 		}
 	}
 
@@ -309,17 +321,35 @@ func (s *ClusterState) syncStablePods(
 			s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
 			s.recordEventLocked(objectReferenceForOwner(owner, namespace),
 				"SuccessfulCreate", "Created pod: "+pod.Name)
+
+			changed = true
 		}
 	}
+
+	s.syncQuotaAfterPodChangeLocked(namespace, changed)
 
 	// A terminating Pod keeps its name until it is gone, but is not a replica.
-	for _, pod := range s.podsOwnedByLocked(namespace, owner.UID) {
+	total -= s.countTerminatingWantedLocked(namespace, owner.UID, want)
+
+	return total + len(names), s.countRunningOwnedLocked(namespace, owner.UID)
+}
+
+func (s *ClusterState) syncQuotaAfterPodChangeLocked(namespace string, changed bool) {
+	if changed {
+		s.releaseQuotaLocked(namespace, kindPod, resourcePods)
+	}
+}
+
+func (s *ClusterState) countTerminatingWantedLocked(namespace string, ownerUID types.UID, want map[string]bool) int {
+	n := 0
+
+	for _, pod := range s.podsOwnedByLocked(namespace, ownerUID) {
 		if pod.DeletionTimestamp != nil && want[pod.Name] {
-			total--
+			n++
 		}
 	}
 
-	return total + len(names), s.countRunningOwnedLocked(namespace, owner.UID)
+	return n
 }
 
 // --- Endpoints controller ---------------------------------------------------
@@ -582,6 +612,11 @@ func reconcileReplicaSet(s *ClusterState, obj *unstructured.Unstructured) {
 func reconcileStatefulSet(s *ClusterState, obj *unstructured.Unstructured) {
 	defaultStatefulSetStrategy(obj)
 
+	if name := s.recordControllerRevision(obj); name != "" {
+		_ = unstructured.SetNestedField(obj.Object, name, "status", "currentRevision")
+		_ = unstructured.SetNestedField(obj.Object, name, "status", "updateRevision")
+	}
+
 	requested := rawReplicasOf(obj)
 	desired := clampPodCount(requested)
 	noteClampUnstructured(obj, requested, desired)
@@ -599,7 +634,13 @@ func reconcileStatefulSet(s *ClusterState, obj *unstructured.Unstructured) {
 
 func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
 	defaultDaemonSetStrategy(obj)
+	s.recordControllerRevision(obj)
+	reconcileDaemonSetPlacement(s, obj)
+}
 
+// Changes to the node pool affect placement only. In particular, resyncing
+// a restored cluster must not create revisions on a placement change.
+func reconcileDaemonSetPlacement(s *ClusterState, obj *unstructured.Unstructured) {
 	// A DaemonSet runs one Pod per node whose labels satisfy the template's
 	// nodeSelector AND whose taints the template tolerates. A non-matching
 	// selector (or an untolerated taint) yields zero Pods for that node.
@@ -670,10 +711,14 @@ func (s *ClusterState) syncDaemonSetPods(
 	}
 
 	hash := podTemplateHash(tmpl)
+	changed := false
+
 	for _, pod := range s.activePodsOwnedByLocked(namespace, owner.UID) {
 		if !want[pod.Name] || pod.Labels[podTemplateHashLabel] != hash {
 			delete(s.pods, podKey(namespace, pod.Name))
 			s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
+
+			changed = true
 		}
 	}
 
@@ -689,7 +734,11 @@ func (s *ClusterState) syncDaemonSetPods(
 		s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
 		s.recordEventLocked(objectReferenceForOwner(owner, namespace),
 			"SuccessfulCreate", "Created pod: "+pod.Name)
+
+		changed = true
 	}
+
+	s.syncQuotaAfterPodChangeLocked(namespace, changed)
 
 	return len(placements)
 }
@@ -752,6 +801,7 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 	tmpl := podTemplateFromUnstructured(obj)
 
 	owned := s.activePodsOwnedByLocked(ns, owner.UID)
+	changed := false
 
 	// Shrink first: drop Pods above the desired completions (highest-sorted
 	// names) so a re-reconcile after a lowered completions cleans up.
@@ -761,6 +811,7 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 		s.wPods.publish(EventDeleted, ns, *last.DeepCopy())
 
 		owned = owned[:len(owned)-1]
+		changed = true
 	}
 
 	// Top up the rest with Pods driven straight to Succeeded.
@@ -777,8 +828,12 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 		s.markPodSucceededLocked(pod)
 		s.pods[podKey(ns, pod.Name)] = pod
 		s.wPods.publish(EventAdded, ns, *pod.DeepCopy())
+
 		owned = append(owned, pod)
+		changed = true
 	}
+
+	s.syncQuotaAfterPodChangeLocked(ns, changed)
 
 	// Count Pods that actually reached Succeeded. A Pod left Pending by a failed
 	// schedule (multi-node: infeasible requests) is not a completion, so a Job
@@ -827,6 +882,7 @@ func (s *ClusterState) markPodSucceededLocked(pod *corev1.Pod) {
 
 	now := s.now()
 	pod.Status.Phase = corev1.PodSucceeded
+	s.releaseQuotaLocked(pod.Namespace, kindPod, resourcePods)
 
 	for i := range pod.Status.ContainerStatuses {
 		pod.Status.ContainerStatuses[i].Ready = false

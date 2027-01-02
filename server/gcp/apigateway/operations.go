@@ -199,7 +199,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route, col *collection) {
 	op, err := col.del(r.Context(), rt)
 	if err != nil {
@@ -207,7 +207,11 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(rt.version, op.APIVersion, op.CreateTime, op.TargetName, op.Type),
+		Response: gcprest.EmptyAny(),
+	})
 }
 
 // serveOperation resolves a (done) long-running operation poll of the
@@ -228,7 +232,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	var resp json.RawMessage
+	resp := gcprest.EmptyAny()
 
 	if op.Resource != nil {
 		if resp, err = h.operationResponse(rt.version, op.TargetName, op.Resource); err != nil {
@@ -237,7 +241,11 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 		}
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: resp})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(rt.version, op.APIVersion, op.CreateTime, op.TargetName, op.Type),
+		Response: resp,
+	})
 }
 
 // writeResource renders a driver resource as apigateway wire JSON.
@@ -264,7 +272,11 @@ func writeResourceOperation(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: col.responseAny(version, raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(version, op.APIVersion, op.CreateTime, op.TargetName, op.Type),
+		Response: col.responseAny(version, raw),
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

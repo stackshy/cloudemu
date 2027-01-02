@@ -26,6 +26,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckName(ctx context.Context, name string) (driver.NameAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckName(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "CheckName", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (driver.NameAvailability, error) { return a.Mock.CheckName(ctx, name) })
+}
+
 func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name string, in *driver.Input) (driver.ConfigurationStore, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -82,6 +95,21 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driv
 		func(ctx context.Context) (driver.ConfigurationStore, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
+func (a *API) GetDeleted(ctx context.Context, sub string, location string, name string) (driver.ConfigurationStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDeleted(ctx, sub, location, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "GetDeleted", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "location": location, "name": name} },
+		func(ctx context.Context) (driver.ConfigurationStore, error) {
+			return a.Mock.GetDeleted(ctx, sub, location, name)
+		})
+}
+
 func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.ConfigurationStore, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -110,6 +138,32 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Conf
 		func(ctx context.Context) ([]driver.ConfigurationStore, error) {
 			return a.Mock.ListBySubscription(ctx, sub)
 		})
+}
+
+func (a *API) ListDeleted(ctx context.Context, sub string) ([]driver.ConfigurationStore, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListDeleted(ctx, sub)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "ListDeleted", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub} },
+		func(ctx context.Context) ([]driver.ConfigurationStore, error) { return a.Mock.ListDeleted(ctx, sub) })
+}
+
+func (a *API) PurgeDeleted(ctx context.Context, sub string, location string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PurgeDeleted(ctx, sub, location, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "appconfiguration", Native: a.native, Operation: "PurgeDeleted", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "location": location, "name": name} },
+		func(ctx context.Context) error { return a.Mock.PurgeDeleted(ctx, sub, location, name) })
 }
 
 func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name string, id string) (driver.ConfigurationStore, driver.AccessKey, error) {

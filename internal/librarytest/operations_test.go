@@ -195,7 +195,8 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+				if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p",
+					OutputConfig: &assetdriver.OutputConfig{GCSDestination: &assetdriver.GCSDestination{URI: "gs://b/o"}}}); err != nil {
 					t.Fatal(err)
 				}
 
@@ -239,13 +240,13 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				t.Helper()
 
 				p := cloudemu.NewGCP(config.WithGCPProjects("p"))
-				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}); err != nil {
+				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db-1", LocationID: "nam5"}); err != nil {
 					t.Fatal(err)
 				}
 
 				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
-			want: `"name":"projects/p/databases/db"`,
+			want: `"name":"projects/p/databases/db-1"`,
 		},
 		{
 			name: "alloydb",

@@ -718,18 +718,21 @@ func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 	azurearm.WriteJSON(w, http.StatusOK, toServerFarmResource(rp, plan))
 }
 
-// deletePlan serves DELETE .../serverfarms/{name} (Plans.Delete). Real Azure
-// answers 200 or 204 on success; this mock always answers 200, matching the
-// site DELETE above.
+// deletePlan serves DELETE .../serverfarms/{name} (Plans.Delete): 200 when the
+// plan existed, 204 when it was already absent.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func deletePlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
-	if err := store.DeleteAppServicePlan(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
+	err := store.DeleteAppServicePlan(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 
-	w.WriteHeader(http.StatusOK)
+	switch {
+	case cerrors.IsNotFound(err):
+		w.WriteHeader(http.StatusNoContent)
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	default:
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 // listPlanWebApps serves GET .../serverfarms/{name}/sites (Plans.ListWebApps).

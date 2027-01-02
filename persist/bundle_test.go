@@ -54,7 +54,7 @@ func TestBundleLayout(t *testing.T) {
 	at := 0
 
 	for _, part := range []string{
-		`{"format":"cloudemu-snapshot","formatVersion":7,"idCounter":`, `,"providers":{"aws":{`, `"s3":{"state":{`,
+		`{"format":"cloudemu-snapshot","formatVersion":8,"idCounter":`, `,"providers":{"aws":{`, `"s3":{"state":{`,
 		`,"bodies":["` + digestHex([]byte(bundleBody)) + `"]}`, `},"bodies":{"` + digestHex([]byte(bundleBody)) + `":"`,
 		`"},"end":{"segments":`, `,"bodies":1,"sha256":"`,
 	} {

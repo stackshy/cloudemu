@@ -1,12 +1,15 @@
 // Package opensearch provides an in-memory mock implementation of Amazon
-// OpenSearch Service: domains that are provisioned immediately Active with an
-// endpoint, domain configuration, tags, packages and their domain
-// associations, VPC endpoints, cross-cluster inbound/outbound connections,
-// per-domain and direct-query data sources, applications, reserved instances,
-// upgrades, and read-only version/instance-type catalogs.
+// OpenSearch Service: domains with a working search data plane (its clusters are
+// in searchcluster) and CloudWatch metrics, domain configuration, tags, packages
+// and their domain associations, VPC endpoints, cross-cluster inbound/outbound
+// connections, per-domain and direct-query data sources, applications, reserved
+// instances, upgrades, and read-only version/instance-type catalogs.
+//
+// A domain is Active at once unless config.Options.AsyncSettle opens the
+// Creating and Deleting windows of real AWS.
 //
 // Read-only catalog and diagnostic operations (ListVersions,
-// DescribeInstanceTypeLimits, DescribeDomainHealth, DescribeDomainNodes,
+// DescribeInstanceTypeLimits, DescribeDomainNodes,
 // DescribeReservedInstanceOfferings, and the auto-tune/insight/maintenance
 // listings) return plausible synthesized results, since real AWS derives them
 // from data a local emulator has no source for. A few write-path capability
@@ -24,6 +27,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch/searchcluster"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -33,8 +38,11 @@ var _ driver.OpenSearch = (*Mock)(nil)
 const (
 	minDomainNameLen = 3
 	maxDomainNameLen = 28
-	maxTags          = 50
-	defaultEngine    = "OpenSearch_2.11"
+	// maxTags is the documented size of a domain's tag set: "A tag set can
+	// contain between 0 and 50 tags"
+	// (https://docs.aws.amazon.com/opensearch-service/latest/developerguide/managedomains-awsresourcetagging.html).
+	maxTags       = 50
+	defaultEngine = "OpenSearch_2.11"
 	// defaultMaxResults caps a page when the caller requests none.
 	defaultMaxResults = 100
 	// statusActive is the ACTIVE status of applications, data sources and
@@ -53,6 +61,11 @@ type domainData struct {
 	config   driver.DomainConfig
 	tags     map[string]string
 	dataSrcs map[string]driver.DataSource
+	// readyAt ends the Creating window and deleteAt the Deleting one; zero means
+	// no window.
+	readyAt, deleteAt time.Time
+	// metricsSampleAt is when the domain's gauges were last published.
+	metricsSampleAt time.Time
 }
 
 // Mock is an in-memory implementation of Amazon OpenSearch Service.
@@ -75,7 +88,15 @@ type Mock struct {
 	defaultAppMu  sync.RWMutex
 	defaultAppSet map[string]json.RawMessage
 
-	opts *config.Options
+	// lifeMu guards clusters and serializes claiming and releasing a domain name,
+	// so every stored domain has a cluster.
+	lifeMu sync.RWMutex
+	// clusters holds the indexes and documents of each domain by its name. A
+	// cluster has its own lock, so it is no part of the stored domain.
+	clusters map[string]*searchcluster.Cluster
+
+	monitoring mondriver.Monitoring
+	opts       *config.Options
 }
 
 // New creates a new OpenSearch mock with the given configuration options.
@@ -93,6 +114,7 @@ func New(opts *config.Options) *Mock {
 		pkgNames:      memstore.New[string](),
 		appNames:      memstore.New[string](),
 		defaultAppSet: map[string]json.RawMessage{},
+		clusters:      map[string]*searchcluster.Cluster{},
 		opts:          opts,
 	}
 }
@@ -119,7 +141,7 @@ func (m *Mock) getDomain(name string) (*domainData, error) {
 		return nil, err
 	}
 
-	dd, ok := m.domains.Get(name)
+	dd, ok := m.lookup(name)
 	if !ok {
 		return nil, notFound("Domain not found: %s", name)
 	}

@@ -97,8 +97,13 @@ func listPage[T, W any](
 		items = append(items, toWire(&found[i]))
 	}
 
+	sz, ok := pageSizeOrErr(w, r)
+	if !ok {
+		return pagination.Page[W]{}, false
+	}
+
 	page, err := pagination.KeyedPage(items, func(v W) []string { return []string{name(&v)} }, pagination.Ascending,
-		r.URL.Query().Get("pageToken"), pageSize(r))
+		r.URL.Query().Get("pageToken"), sz)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
 		return page, false

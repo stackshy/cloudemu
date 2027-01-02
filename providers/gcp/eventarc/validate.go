@@ -112,6 +112,10 @@ func checkTrigger(t *ebdriver.EventarcTriggerSpec, msg string) error {
 	return nil
 }
 
+// SetProjectNumberResolver lets a trigger name the project of its channel by
+// number. The factory calls it once, before the provider is used.
+func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) { m.projectID = fn }
+
 func (m *Mock) checkChannel(ctx context.Context, name string) error {
 	if name == "" {
 		return nil
@@ -121,6 +125,12 @@ func (m *Mock) checkChannel(ctx context.Context, name string) error {
 	parts := strings.Split(name, "/")
 	if len(parts) != triggerNameParts || parts[4] != ebdriver.EventarcChannel {
 		return cerrors.Newf(cerrors.InvalidArgument, "invalid channel %q", name)
+	}
+
+	if m.projectID != nil {
+		if id, ok := m.projectID(parts[1]); ok {
+			parts[1] = id
+		}
 	}
 
 	_, err := m.GetEventarcResource(ctx, ebdriver.EventarcRef{Project: parts[1], Location: parts[3], Kind: parts[4], ID: parts[5]})

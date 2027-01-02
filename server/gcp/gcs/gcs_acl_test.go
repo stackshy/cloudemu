@@ -7,9 +7,11 @@ package gcs_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
@@ -44,7 +46,8 @@ func TestGCSBucketACLLifecycle(t *testing.T) {
 		t.Fatalf("ACL.List: %v", err)
 	}
 
-	if !hasRule(rules, "project-owners-123456789012", storage.RoleOwner) {
+	owners := projectOwners(t, ctx, bkt)
+	if !hasRule(rules, owners, storage.RoleOwner) {
 		t.Errorf("new bucket ACL missing project-owners OWNER: %+v", rules)
 	}
 
@@ -319,7 +322,7 @@ func TestGCSACLRESTUpdatePatch(t *testing.T) {
 		t.Errorf("patch of a missing entity with no role = %d, want 400", code)
 	}
 
-	if code, _ = do(http.MethodGet, "/b/rest-acl/defaultObjectAcl/project-owners-123456789012", ""); code != http.StatusOK {
+	if code, _ = do(http.MethodGet, "/b/rest-acl/defaultObjectAcl/project-owners-"+cloudP.ResourceManager.NumberForID("p"), ""); code != http.StatusOK {
 		t.Errorf("get default object ACL entry = %d, want 200", code)
 	}
 
@@ -329,5 +332,154 @@ func TestGCSACLRESTUpdatePatch(t *testing.T) {
 
 	if code, _ = do(http.MethodGet, "/b/rest-acl/acl/user-u@example.com", ""); code != http.StatusNotFound {
 		t.Errorf("get after delete = %d, want 404", code)
+	}
+}
+
+// TestGCSListProjectionFullReturnsACL: every listed object carries the acl of
+// its own generation for projection=full, and none otherwise.
+func TestGCSListProjectionFullReturnsACL(t *testing.T) {
+	g := newRawGCS(t)
+
+	if status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p",
+		`{"name":"list-acl","versioning":{"enabled":true}}`); status != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", status, body)
+	}
+
+	// The first generation of a.txt is public, the second is not.
+	for _, up := range []string{"a.txt&predefinedAcl=publicRead", "a.txt&predefinedAcl=private", "b.txt"} {
+		path := "/upload/storage/v1/b/list-acl/o?uploadType=media&name=" + up
+		if status, _, body := g.do(http.MethodPost, path, "x"); status != http.StatusOK {
+			t.Fatalf("upload %s: %d %s", up, status, body)
+		}
+	}
+
+	type item struct {
+		Name, Generation string
+		ACL              []struct{ Entity, Object, Generation string }
+	}
+
+	list := func(query string) []item {
+		t.Helper()
+
+		status, _, body := g.do(http.MethodGet, "/storage/v1/b/list-acl/o?"+query, "")
+		if status != http.StatusOK {
+			t.Fatalf("list %s: %d %s", query, status, body)
+		}
+
+		var out struct{ Items []item }
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Items
+	}
+
+	public := func(it item) bool {
+		for _, e := range it.ACL {
+			if e.Entity == "allUsers" {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	checkOwn := func(items []item, want int) {
+		t.Helper()
+
+		if len(items) != want {
+			t.Fatalf("%d items, want %d", len(items), want)
+		}
+
+		for _, it := range items {
+			if len(it.ACL) == 0 {
+				t.Errorf("%s generation %s has no acl", it.Name, it.Generation)
+			}
+
+			for _, e := range it.ACL {
+				if e.Object != it.Name || e.Generation != it.Generation {
+					t.Errorf("%s generation %s carries the acl of %s generation %s", it.Name, it.Generation, e.Object, e.Generation)
+				}
+			}
+		}
+	}
+
+	checkOwn(list("projection=full"), 2)
+
+	versions := list("projection=full&versions=true")
+	checkOwn(versions, 3)
+
+	if !public(versions[0]) || public(versions[1]) {
+		t.Errorf("public first/second generation = %v/%v, want true/false", public(versions[0]), public(versions[1]))
+	}
+
+	for _, query := range []string{"", "projection=noAcl"} {
+		for _, it := range list(query) {
+			if it.ACL != nil {
+				t.Errorf("list %q returned the acl of %s", query, it.Name)
+			}
+		}
+	}
+
+	// Soft-deleted generations keep their ACL too.
+	for _, gen := range []string{versions[0].Generation, versions[1].Generation} {
+		if status, _, body := g.do(http.MethodDelete, "/storage/v1/b/list-acl/o/a.txt?generation="+gen, ""); status != http.StatusNoContent {
+			t.Fatalf("delete generation %s: %d %s", gen, status, body)
+		}
+	}
+
+	checkOwn(list("projection=full&softDeleted=true"), 2)
+
+	// Uniform bucket-level access has no object ACLs to show.
+	if status, _, body := g.do(http.MethodPatch, "/storage/v1/b/list-acl",
+		`{"iamConfiguration":{"uniformBucketLevelAccess":{"enabled":true}}}`); status != http.StatusOK {
+		t.Fatalf("enable uniform access: %d %s", status, body)
+	}
+
+	for _, it := range list("projection=full") {
+		if it.ACL != nil {
+			t.Errorf("uniform access: %s still has an acl", it.Name)
+		}
+	}
+}
+
+func TestGCSObjectACLGeneration(t *testing.T) {
+	g := newRawGCS(t)
+	if status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p", `{"name":"acl-gen","versioning":{"enabled":true}}`); status != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", status, body)
+	}
+	g.upload("acl-gen", "g.txt", "first")
+	first, _ := g.send(http.MethodHead, "/acl-gen/g.txt", nil)
+	gen := first.Header.Get("X-Goog-Generation")
+	if gen == "" {
+		t.Fatal("missing generation")
+	}
+	g.upload("acl-gen", "g.txt", "second")
+	const path = "/storage/v1/b/acl-gen/o/g.txt/acl"
+	const entry = path + "/allUsers"
+	const reader = `{"entity":"allUsers","role":"READER"}`
+	for _, req := range []struct{ method, path string }{
+		{http.MethodPost, path}, {http.MethodPut, entry}, {http.MethodPatch, entry}, {http.MethodDelete, entry},
+	} {
+		status, _, body := g.do(req.method, req.path+"?generation=abc", reader)
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalidParameter"`) {
+			t.Errorf("%s bad generation: %d %s", req.method, status, body)
+		}
+	}
+	for _, req := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPut, entry + "?generation=999999", http.StatusNotFound},
+		{http.MethodPut, entry + "?generation=" + gen, http.StatusOK},
+		{http.MethodGet, entry + "?generation=" + gen, http.StatusOK},
+		{http.MethodGet, entry, http.StatusNotFound},
+		{http.MethodDelete, entry + "?generation=" + gen, http.StatusNoContent},
+		{http.MethodGet, entry + "?generation=" + gen, http.StatusNotFound},
+	} {
+		status, _, body := g.do(req.method, req.path, reader)
+		if status != req.want {
+			t.Errorf("%s %s = %d %s, want %d", req.method, req.path, status, body, req.want)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package firestore
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,10 @@ func NewOperations(ops opdriver.Operations) *OperationsHandler { return &Operati
 
 // claims accepts the operation paths of a database.
 func (*OperationsHandler) claims(r *http.Request) bool {
+	if _, ok := operationsParent(r.URL.Path); ok {
+		return true
+	}
+
 	_, ok := operationName(r.URL.Path)
 
 	return ok
@@ -46,6 +51,7 @@ func (*OperationsHandler) claims(r *http.Request) bool {
 // Routes declares the operations of a database.
 func (h *OperationsHandler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes(serviceLabel, h.claims,
+		databasesTemplate+"/{database}/"+segOperations,
 		databasesTemplate+"/{database}/"+segOperations+"/{operation}",
 	))
 }
@@ -61,10 +67,63 @@ func operationName(urlPath string) (string, bool) {
 		parts[0] == segProjects && parts[2] == segDatabases && parts[4] == segOperations && !strings.Contains(parts[5], ":")
 }
 
-// ServeHTTP answers a poll or a delete, with 404 for an operation that has no
+// operationsParent is the database whose operations a list path asks for.
+func operationsParent(urlPath string) (string, bool) {
+	name, ok := strings.CutPrefix(urlPath, "/v1/")
+	parts := strings.Split(name, "/")
+
+	const listParts = 5 // projects/{p}/databases/{db}/operations
+
+	ok = ok && len(parts) == listParts && parts[0] == segProjects && parts[2] == segDatabases && parts[4] == segOperations
+
+	return strings.TrimSuffix(name, "/"+segOperations), ok
+}
+
+// list answers GET .../databases/{db}/operations.
+func (h *OperationsHandler) list(w http.ResponseWriter, r *http.Request, parent string) {
+	q := r.URL.Query()
+
+	// returnPartialSuccess is for reads across collections, which this is not.
+	if partial, _ := strconv.ParseBool(q.Get("returnPartialSuccess")); partial {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "returnPartialSuccess is not supported"))
+		return
+	}
+
+	// Without a filter Firestore lists what is running or failed; a filter such
+	// as done:true selects from every operation.
+	ops, err := h.ops.ListOperations(r.Context(), parent, opdriver.Filter{
+		Service: dbdriver.FirestoreOperationService, OmitSucceeded: q.Get("filter") == "",
+	})
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	out := make([]map[string]any, 0, len(ops))
+
+	for i := range ops {
+		response, metadata, err := OperationRenderer{}.RenderOperationResult(&ops[i])
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		out = append(out, gcprest.LongRunning(&ops[i], response, metadata))
+	}
+
+	writeFilteredList(w, r, segOperations, out, keyName, "done", "metadata", "response", "error")
+}
+
+// ServeHTTP answers a list, a poll or a delete, with 404 for an operation that has no
 // record.
 func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodDelete {
+	parent, isList := operationsParent(r.URL.Path)
+	if isList && r.Method == http.MethodGet {
+		h.list(w, r, parent)
+		return
+	}
+
+	if isList || (r.Method != http.MethodGet && r.Method != http.MethodDelete) {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
@@ -148,13 +207,17 @@ func renderTransfer(op *opdriver.Operation) (response, metadata json.RawMessage,
 		kind, uriField = "ImportDocumentsMetadata", "inputUriPrefix"
 	}
 
-	metadata, err = gcprest.TypedAny(map[string]any{
+	fields := map[string]any{
 		uriField:         t.URI,
-		"collectionIds":  t.CollectionIDs,
 		"operationState": stateSuccessful,
 		"startTime":      op.Started.UTC().Format(time.RFC3339Nano),
 		"endTime":        op.Ended.UTC().Format(time.RFC3339Nano),
-	}, adminTypePrefix+kind)
+	}
+	if len(t.CollectionIDs) > 0 {
+		fields["collectionIds"] = t.CollectionIDs
+	}
+
+	metadata, err = gcprest.TypedAny(fields, adminTypePrefix+kind)
 	if err != nil {
 		return nil, nil, err
 	}

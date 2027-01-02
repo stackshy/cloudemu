@@ -22,21 +22,39 @@ func scopedKey(scopeID, name string) string {
 
 // PutScopedSubscription creates or replaces an event subscription.
 func (m *Mock) PutScopedSubscription(
-	_ context.Context, scopeID string, sub driver.EventGridSubscription,
+	ctx context.Context, scopeID string, sub driver.EventGridSubscription,
 ) (*driver.EventGridScopedSubscription, error) {
 	if scopeID == "" || sub.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "event subscription scope and name are required")
 	}
 
-	m.resourceMu.Lock()
-	defer m.resourceMu.Unlock()
-
 	out := driver.EventGridScopedSubscription{Scope: scopeID, Name: sub.Name, Properties: slices.Clone(sub.Properties)}
+
+	m.resourceMu.Lock()
 	m.storeScoped(&out)
+	m.resourceMu.Unlock()
+
+	m.validateSubscription(ctx, out.Name, out.Scope, string(out.Properties))
 
 	out = out.Clone()
 
 	return &out, nil
+}
+
+// patchScoped merges patch into the event subscription at key and stores it.
+func (m *Mock) patchScoped(key string, patch json.RawMessage) (driver.EventGridScopedSubscription, error) {
+	m.resourceMu.Lock()
+	defer m.resourceMu.Unlock()
+
+	sub, ok := m.scopedSubs.Get(key)
+	if !ok {
+		return sub, errSubscriptionNotFound()
+	}
+
+	sub.Properties = slices.Clone(driver.MergeEventGridProperties(sub.Properties, patch))
+	m.storeScoped(&sub)
+
+	return sub, nil
 }
 
 // storeScoped saves sub with its delivery rule. The caller holds resourceMu.
@@ -69,18 +87,14 @@ func (m *Mock) dropScoped(key string) bool {
 
 // UpdateScopedSubscription merges patch into the properties.
 func (m *Mock) UpdateScopedSubscription(
-	_ context.Context, scopeID, name string, patch json.RawMessage,
+	ctx context.Context, scopeID, name string, patch json.RawMessage,
 ) (*driver.EventGridScopedSubscription, error) {
-	m.resourceMu.Lock()
-	defer m.resourceMu.Unlock()
-
-	sub, ok := m.scopedSubs.Get(scopedKey(scopeID, name))
-	if !ok {
-		return nil, errSubscriptionNotFound()
+	sub, err := m.patchScoped(scopedKey(scopeID, name), patch)
+	if err != nil {
+		return nil, err
 	}
 
-	sub.Properties = slices.Clone(driver.MergeEventGridProperties(sub.Properties, patch))
-	m.storeScoped(&sub)
+	m.validateSubscription(ctx, sub.Name, sub.Scope, string(sub.Properties))
 
 	out := sub.Clone()
 

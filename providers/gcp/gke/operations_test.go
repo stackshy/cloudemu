@@ -64,3 +64,29 @@ func TestRefusedCancelPreservesSharedRecord(t *testing.T) {
 	clock.Advance(time.Minute)
 	check(location, upgrade.Name, cerrors.FailedPrecondition)
 }
+
+// The shared store and the GKE driver must agree when an upgrade ends.
+func TestCancelSettledUpgradeThroughStore(t *testing.T) {
+	const location = "us-central1"
+	ctx := t.Context()
+	m, clock, store := newAsyncMock()
+
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: location})
+	requireNoError(t, err)
+
+	upgrade, err := m.UpdateNodePool(ctx, location, "prod", "default-pool", &gkedriver.UpdateNodePoolInput{NodeVersion: "-"})
+	requireNoError(t, err)
+
+	clock.Advance(time.Minute)
+	rec, err := store.CancelOperation(ctx, upgrade.Name)
+	requireNoError(t, err)
+	if !rec.Done || rec.Canceled {
+		t.Errorf("cancel after settle = done %t, canceled %t", rec.Done, rec.Canceled)
+	}
+
+	got, err := m.GetOperation(ctx, location, upgrade.Name)
+	requireNoError(t, err)
+	if got.Status != opStatusDone || got.ErrorCode != 0 {
+		t.Fatalf("GKE after cancel = %+v, want a successful upgrade", got)
+	}
+}

@@ -69,6 +69,9 @@ type Mock struct {
 	nbTemplates    *memstore.Store[*driver.NotebookRuntimeTemplate]
 	nbRuntimes     *memstore.Store[*driver.NotebookRuntime]
 
+	cacheConfigs *memstore.Store[driver.CacheConfig]     // set ones, by name
+	ragConfigs   *memstore.Store[driver.RAGEngineConfig] // set ones, by name
+
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
 
@@ -87,6 +90,8 @@ func New(opts *config.Options, ops opdriver.Store) *Mock {
 		writes:         writes,
 		opts:           opts,
 		datasets:       memstore.New[*driver.Dataset](counted),
+		cacheConfigs:   memstore.New[driver.CacheConfig](counted),
+		ragConfigs:     memstore.New[driver.RAGEngineConfig](counted),
 		models:         memstore.New[*driver.Model](counted),
 		evaluations:    memstore.New[*driver.ModelEvaluation](counted),
 		endpoints:      memstore.New[*driver.Endpoint](counted),

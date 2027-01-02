@@ -178,6 +178,11 @@ func TestTableColumnsFollowKubectl(t *testing.T) {
 			[]string{"Name", "Pod-Selector", "Age"},
 			[]any{"x", "<none>", "0s"},
 		},
+		{
+			"/apis/apps/v1" + ns + "controllerrevisions", `{"apiVersion":"apps/v1","kind":"ControllerRevision","metadata":{"name":"x"},"revision":2}`,
+			[]string{"Name", "Controller", "Revision", "Age"},
+			[]any{"x", "<none>", float64(2), "0s"},
+		},
 	}
 
 	for _, tc := range cases {

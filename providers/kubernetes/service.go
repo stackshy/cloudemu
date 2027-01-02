@@ -62,7 +62,7 @@ func (s *ClusterState) createServiceLocked(req *Request, namespace string, in *c
 		in.Spec.Type = corev1.ServiceTypeClusterIP
 	}
 
-	if err := servicePortsError(in); err != nil {
+	if err := s.prepareServicePortsLocked(in, nil); err != nil {
 		return nil, err
 	}
 
@@ -240,7 +240,7 @@ func (s *ClusterState) updateService(req *Request, namespace, name string) (*Res
 		in.Spec.Type = cur.Spec.Type
 	}
 
-	if err := servicePortsError(&in); err != nil {
+	if err := s.prepareServicePortsLocked(&in, cur); err != nil {
 		return nil, err
 	}
 
@@ -304,7 +304,7 @@ func (s *ClusterState) patchService(req *Request, namespace, name string) (*Resu
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
 
-	if err := servicePortsError(patched); err != nil {
+	if err := s.prepareServicePortsLocked(patched, cur); err != nil {
 		return nil, err
 	}
 

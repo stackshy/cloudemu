@@ -110,6 +110,8 @@ services/serverless/driver.FunctionDocuments.DocumentKeys	allow	-	replaced by GC
 services/serverless/driver.FunctionDocuments.WriteFunctionDocument	allow	-	replaced by GCPFunctions; no provider implements it
 services/serverless/driver.LayerContents.GetLayerVersionContent	allow	-	the function engine reads the layer bytes; the wire has the download URL
 services/serverless/driver.Serverless.RegisterHandler	allow	-	a Go function as the function body: it exists only in process
+services/servicenetworking/driver.ServiceNetworking.DeleteConnection	allow	-	the server deletes with DeleteServiceConnection, which also takes the service and peering name
+services/servicenetworking/driver.ServiceNetworking.ListConnections	allow	-	the server lists with ListServiceConnections, which also takes the service
 services/sesv2/driver.SESV2.ListSentMessages	allow	-	a test reads what was sent; no cloud has a call for it
 services/spanner/driver.Spanner.UpdateDatabaseDdl	allow	-	the server changes the schema with ApplyDatabaseDdl, which returns the operation
 services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled	allow	-	the blob provider asks it; the server reads the blob service properties
@@ -123,7 +125,10 @@ services/storage/driver.Bucket.GetEncryptionConfig	allow	-	the server keeps the 
 services/storage/driver.Bucket.PutBucketPolicy	allow	-	the server keeps the policy document with the bucket configuration calls
 services/storage/driver.Bucket.PutEncryptionConfig	allow	-	the server keeps the encryption document with the bucket configuration calls
 services/storage/driver.BucketUsage.StoredBytes	allow	-	the cost and metrics code reads the billed bytes; no single call returns them
+services/storage/driver.GCSExtensions.BucketIAMPolicy	allow	-	the server reads with BucketIAMPolicyAtVersionGCS, which also takes the requested policy version
 services/storage/driver.GCSExtensions.ComposeObjectGCS	allow	-	the server composes with ComposeWithAttrsGCS
+services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS	allow	-	the server locks with LockBucketRetentionPolicyIfGCS, which also takes ifMetagenerationMatch
+services/storage/driver.ResumableUploads.AppendResumableUpload	allow	-	the server appends with AppendResumableChunk, which also takes the declared end and total
 services/subscriptions/driver.Subscriptions.CreateSubscription	allow	-	the Azure API creates subscriptions through billing, which serve does with --azure-subscription
 services/tagsatscope/driver.ResourceTags.SetTags	allow	-	Tags At Scope changes tags inside the provider
 services/vpcaccess/driver.VPCAccess.GetOperation	allow	-	the shared operations poll of the GCP server answers it

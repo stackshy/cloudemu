@@ -559,7 +559,7 @@ func (s *ClusterState) refanDaemonSetsLocked() {
 	sort.Strings(keys)
 
 	for _, k := range keys {
-		reconcileDaemonSet(s, store.items[k])
+		reconcileDaemonSetPlacement(s, store.items[k])
 	}
 }
 
@@ -652,6 +652,7 @@ func (s *ClusterState) evacuateNodesLocked(nodes map[string]bool) {
 
 	for ns := range touched {
 		s.resyncEndpointsForNamespaceLocked(ns)
+		s.releaseQuotaLocked(ns, kindPod, resourcePods)
 	}
 }
 

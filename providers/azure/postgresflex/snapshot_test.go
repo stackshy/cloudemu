@@ -49,8 +49,9 @@ func TestSnapshotRoundTripPostgresFlex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list databases: %v", err)
 	}
-	if len(dbs) != 1 {
-		t.Fatalf("databases = %d, want 1", len(dbs))
+	// app plus the two default databases seeded on server creation.
+	if len(dbs) != 3 {
+		t.Fatalf("databases = %d, want 3", len(dbs))
 	}
 
 	rules, err := dst.ListFirewallRules(ctx, "srv")

@@ -119,7 +119,7 @@ func TestConcurrentBucketWrites(t *testing.T) {
 		t.Fatalf("bucket settings: %v", err)
 	}
 
-	if got := len(s.acl) - len(projectPrivateACL()); got != workers*iterations {
+	if got := len(s.acl) - len(projectPrivateACL(fallbackProjectNumber)); got != workers*iterations {
 		t.Fatalf("ACL entries = %d, want %d", got, workers*iterations)
 	}
 }

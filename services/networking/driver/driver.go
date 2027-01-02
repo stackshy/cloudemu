@@ -519,6 +519,9 @@ type AzureNIC struct {
 	ProvisioningState      string
 	ETag                   string
 	VirtualMachineID       string // set while attached to a VM
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureNICHolder is the detail of an AzureReasonNICInUse error: a network
@@ -766,4 +769,19 @@ type SecurityGroupRuleRevoker interface {
 // exist, when it has compute wired in to ask.
 type NetworkInterfaceAttacher interface {
 	AttachNetworkInterface(ctx context.Context, networkInterfaceID, instanceID string, deviceIndex int) (string, error)
+}
+
+// AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the
+// service tags Azure publishes for a location.
+type AzureServiceTags interface {
+	ListServiceTags(ctx context.Context, location string) ([]ServiceTag, error)
+}
+
+// ServiceTag names the address prefixes of one Azure service. Region is empty
+// for a tag of every region.
+type ServiceTag struct {
+	Name            string
+	SystemService   string
+	Region          string
+	AddressPrefixes []string
 }

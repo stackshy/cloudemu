@@ -21,6 +21,13 @@ const (
 	DefaultVersion = "1.0"
 )
 
+// The key types that RegenerateKey accepts, in any casing.
+const (
+	KeyTypePrimary   = "Primary"
+	KeyTypeSecondary = "Secondary"
+	KeyTypeSalt      = "Salt"
+)
+
 // SignalRService manages the SignalR instances.
 //
 //cloudemu:primary
@@ -33,6 +40,12 @@ type SignalRService interface {
 	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (SignalR, bool, error)
 	// Get returns the resource, or a NotFound error.
 	Get(ctx context.Context, sub, rg, name string) (SignalR, error)
+	// Restart restarts an existing resource, or returns NotFound if it is missing.
+	// The emulator runs no workloads, so the stored resource is left unchanged.
+	Restart(ctx context.Context, sub, rg, name string) error
+	// RegenerateKey replaces the Primary or the Secondary access key of an existing
+	// resource, or both for Salt, and returns the updated resource.
+	RegenerateKey(ctx context.Context, sub, rg, name, keyType string) (SignalR, error)
 	// Delete removes the resource, reporting whether it existed.
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
 	// ListByResourceGroup returns every resource in the group, sorted by name.
@@ -91,7 +104,7 @@ type UpstreamTemplate struct {
 
 // SignalR is a stored Microsoft.SignalRService/signalR resource. Subscription,
 // ResourceGroup and Name preserve the caller's casing; the computed fields are
-// minted at create and never regenerated on a read.
+// minted at create. Only RegenerateKey changes the keys.
 type SignalR struct {
 	Subscription  string            `json:"subscription"`
 	ResourceGroup string            `json:"resourceGroup"`

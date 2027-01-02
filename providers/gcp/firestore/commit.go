@@ -247,7 +247,7 @@ func (b *batch) stage(w *driver.FirestoreWrite) (driver.FirestoreWriteResult, er
 
 	if w.Kind != driver.FirestoreDelete {
 		res.Item = updatedItem(existing, w)
-		res.TransformResults = applyTransforms(res.Item, existing, w.Transforms, b.now)
+		res.TransformResults = applyTransforms(res.Item, w.Transforms, b.now)
 
 		firestorevalue.StampTimes(res.Item, existing, b.now)
 	}
@@ -306,12 +306,12 @@ func (c writeCounts) emit(ctx context.Context, m *Mock) {
 }
 
 // updatedItem is the document an update or transform writes, before its
-// transforms. Without a mask an update replaces the document; one that only
-// carries transforms keeps the stored fields, like a transform.
+// transforms. Without a mask an update replaces the document; a transform keeps
+// the stored fields.
 func updatedItem(existing map[string]any, w *driver.FirestoreWrite) map[string]any {
 	item := map[string]any{}
 
-	if w.Mask != nil || (len(w.Transforms) > 0 && len(w.Fields) == 0) {
+	if w.Mask != nil || w.Kind == driver.FirestoreTransformOnly {
 		for k, v := range existing {
 			item[k] = v
 		}
@@ -361,6 +361,14 @@ func checkPrecondition(pc *driver.FirestorePrecondition, existing map[string]any
 // checkFields rejects a transform write without transforms and an empty field
 // path.
 func checkFields(w *driver.FirestoreWrite) error {
+	if w.Kind == driver.FirestoreDelete {
+		return nil
+	}
+
+	if err := validateFields("", w.Fields); err != nil {
+		return err
+	}
+
 	if w.Kind == driver.FirestoreTransformOnly && len(w.Transforms) == 0 {
 		return cerrors.New(cerrors.InvalidArgument, "a transform must list at least one field transform")
 	}
@@ -369,6 +377,12 @@ func checkFields(w *driver.FirestoreWrite) error {
 		slices.ContainsFunc(w.Transforms, func(t driver.FirestoreTransform) bool { return len(t.Path) == 0 })
 	if empty {
 		return cerrors.New(cerrors.InvalidArgument, "a field path must not be empty")
+	}
+
+	for i := range w.Transforms {
+		if err := validateTransform(&w.Transforms[i]); err != nil {
+			return err
+		}
 	}
 
 	return nil

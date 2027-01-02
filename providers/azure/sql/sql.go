@@ -34,6 +34,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -59,8 +60,9 @@ const (
 )
 
 var (
-	_ rdsdriver.RelationalDB    = (*Mock)(nil)
-	_ rdsdriver.DatabaseUpdater = (*Mock)(nil)
+	_ rdsdriver.RelationalDB         = (*Mock)(nil)
+	_ rdsdriver.DatabaseUpdater      = (*Mock)(nil)
+	_ rdsdriver.LocationCapabilities = (*Mock)(nil)
 )
 
 // Mock is the in-memory Azure SQL implementation.
@@ -225,8 +227,27 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.Tags = copyTags(c.Tags)
 	c.VPCSecurityGroups = cloneStrings(c.VPCSecurityGroups)
 	c.Members = cloneStrings(c.Members)
+	c.Identity = c.Identity.Clone()
 
 	return c
+}
+
+// setServerIdentity applies the managed identity of a request to cluster. A nil
+// identity and an empty primary keep the stored ones. A server without
+// user-assigned identities has no primary one.
+func setServerIdentity(cluster *rdsdriver.Cluster, identity *azureidentity.Identity, primary string) {
+	if identity != nil {
+		cluster.Identity = azureidentity.Resolve(identity.Over(cluster.Identity),
+			idgen.AzureID(cluster.Scope.Subscription, cluster.Scope.ResourceGroup, armProvider, "servers", cluster.ID))
+	}
+
+	if primary != "" {
+		cluster.PrimaryUserAssignedIdentityID = primary
+	}
+
+	if cluster.Identity == nil || len(cluster.Identity.UserAssigned) == 0 {
+		cluster.PrimaryUserAssignedIdentityID = ""
+	}
 }
 
 //nolint:gocritic // value copy is intentional: the result must not alias the store.
@@ -521,6 +542,57 @@ func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu,
 	return nil
 }
 
+// visible reports whether the subscription of the call sees a server or managed
+// instance recorded at at. One without a subscription is seen by every call.
+func visible(ctx context.Context, at scope.Scope) bool {
+	return at.Subscription == "" || scope.Lists(ctx, at.Subscription)
+}
+
+// server returns the logical server id in the subscription of the call. The
+// caller holds a lock.
+func (m *Mock) server(ctx context.Context, id string) (rdsdriver.Cluster, bool) {
+	c, ok := m.clusters.Get(id)
+	if !ok || !visible(ctx, c.Scope) {
+		return rdsdriver.Cluster{}, false
+	}
+
+	return c, true
+}
+
+// otherSubscription refuses a call on a child of a server that another
+// subscription holds. A missing server is answered by the operation itself.
+func (m *Mock) otherSubscription(ctx context.Context, server string) error {
+	c, ok := m.clusters.Get(server)
+	if ok && !visible(ctx, c.Scope) {
+		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", server)
+	}
+
+	return nil
+}
+
+// otherSubscriptionInstance is otherSubscription for a managed instance.
+func (m *Mock) otherSubscriptionInstance(ctx context.Context, name string) error {
+	mi, ok := m.managedInstances.Get(name)
+	if ok && !visible(ctx, mi.Scope) {
+		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
+	}
+
+	return nil
+}
+
+// nameTaken refuses a create of a name that another resource group or
+// subscription holds: it is a host name, so it is taken for everyone. One that
+// was made without a scope, or without a part of it, is free for the caller to
+// take over.
+func nameTaken(have, want scope.Scope, name string) error {
+	differ := func(a, b string) bool { return a != "" && b != "" && !strings.EqualFold(a, b) }
+	if !differ(have.Subscription, want.Subscription) && !differ(have.ResourceGroup, want.ResourceGroup) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.FailedPrecondition, "The name '%s' already exists. Choose a different name.", name)
+}
+
 // CreateCluster creates an Azure SQL logical server.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
@@ -532,7 +604,11 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.clusters.Get(cfg.ID); ok {
+	if existing, ok := m.clusters.Get(cfg.ID); ok {
+		if err := nameTaken(existing.Scope, cfg.Scope, cfg.ID); err != nil {
+			return nil, err
+		}
+
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Azure SQL server %q already exists", cfg.ID)
 	}
 
@@ -554,6 +630,8 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		RestrictOutboundNetworkAccess: orDefault(cfg.RestrictOutboundNetworkAccess, defaultRestrictOutboundNetwork),
 	}
 
+	setServerIdentity(&cluster, cfg.Identity, cfg.PrimaryUserAssignedIdentityID)
+
 	m.clusters.Set(cfg.ID, cluster)
 
 	out := cloneCluster(cluster)
@@ -562,7 +640,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 }
 
 // DescribeClusters returns servers (or all if ids empty).
-func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cluster, error) {
+func (m *Mock) DescribeClusters(ctx context.Context, ids []string) ([]rdsdriver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -572,7 +650,9 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 
 		//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 		for _, v := range all {
-			out = append(out, cloneCluster(v))
+			if visible(ctx, v.Scope) {
+				out = append(out, cloneCluster(v))
+			}
 		}
 
 		return out, nil
@@ -581,7 +661,7 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 	out := make([]rdsdriver.Cluster, 0, len(ids))
 
 	for _, id := range ids {
-		cluster, ok := m.clusters.Get(id)
+		cluster, ok := m.server(ctx, id)
 		if !ok {
 			return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 		}
@@ -596,12 +676,12 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyCluster(
-	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
+	cluster, ok := m.server(ctx, id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
@@ -626,6 +706,8 @@ func (m *Mock) ModifyCluster(
 		cluster.Tags = copyTags(input.Tags)
 	}
 
+	setServerIdentity(&cluster, input.Identity, input.PrimaryUserAssignedIdentityID)
+
 	m.clusters.Set(id, cluster)
 
 	out := cloneCluster(cluster)
@@ -637,12 +719,16 @@ func (m *Mock) ModifyCluster(
 // the mock matches that behavior so tests don't have to manually clean up.
 func (m *Mock) DeleteCluster(ctx context.Context, id string) (err error) {
 	at := m.serverScope(id)
+	if !visible(ctx, at) {
+		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
+	}
+
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers", id)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
+	cluster, ok := m.server(ctx, id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}

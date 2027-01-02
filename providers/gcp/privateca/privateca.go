@@ -100,7 +100,8 @@ func listPrefix(coll, project, location, caPool string) string {
 }
 
 // newOp records the completed operation that did opType on target and returns
-// it. res is the resource as the call left it, nil after a delete. The caller
+// it. res is the resource as the call left it (or the soft-deleted authority
+// for a certificateAuthorities delete), nil after other deletes. The caller
 // holds the write lock.
 func (m *Mock) newOp(project, location, opType, target string, res *pcadriver.Resource) (*pcadriver.Operation, error) {
 	rec, err := operations.RecordResult(m.ops,
@@ -109,12 +110,24 @@ func (m *Mock) newOp(project, location, opType, target string, res *pcadriver.Re
 		return nil, err
 	}
 
-	return toOperation(&rec), nil
+	return toOperation(&rec)
 }
 
 // toOperation is a record in the driver's shape.
-func toOperation(rec *opdriver.Operation) *pcadriver.Operation {
-	return &pcadriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+func toOperation(rec *opdriver.Operation) (*pcadriver.Operation, error) {
+	op := &pcadriver.Operation{
+		Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created,
+	}
+	if rec.Result == nil {
+		return op, nil
+	}
+
+	op.Resource = &pcadriver.Resource{}
+	if err := json.Unmarshal(rec.Result, op.Resource); err != nil {
+		return nil, err
+	}
+
+	return op, nil
 }
 
 // create provisions a new resource in the given collection with computed output
@@ -359,7 +372,7 @@ func (m *Mock) GetOperation(ctx context.Context, name string) (*pcadriver.Operat
 		return nil, err
 	}
 
-	return toOperation(rec), nil
+	return toOperation(rec)
 }
 
 // notFoundErr builds the NOT_FOUND error carrying the full resource name, as real

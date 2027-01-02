@@ -78,6 +78,12 @@ reviews:
         Look for siblings with the same bug, such as update beside create, or a second list.
         When a pull request adds behavior to one of AWS, Azure and GCP, ask about the other
         two, unless the feature doesn't exist there.
+        Say what breaks for somebody who updates: saved state, a changed error code, status
+        or default, a request that is refused now, a removed Go function or option. Ask the
+        author to name it in the description.
+        What isn't real must be said in the docs. An invented answer that looks real is a bug.
+        File names and paths must work on Windows too: no ":" in a name, and filepath.Join
+        for paths on disk.
         CI already checks formatting and lint. Don't repeat it.
     - path: "{cmd/cloudemu,server/serverkit,server/serveflags,server/admin}/**/*.go"
       instructions: |
@@ -107,6 +113,10 @@ reviews:
         An unsupported request gets a "not implemented" error in the format of its cloud. It
         is never ignored and never ends up in another operation.
         Secrets that the real cloud hides on a read must not be in the answer.
+        The answer must also work for the JavaScript and Python SDKs, the CLI and Terraform:
+        exact field names and types, empty lists, time formats, and URLs that point to the
+        address the client called, not to the real cloud.
+        A new operation has its permission name for --enforce-auth.
     - path: "providers/**/*.go"
       instructions: |
         Rules, defaults and state belong here. A provider knows no HTTP and returns errors
@@ -124,13 +134,52 @@ reviews:
         - An update without a field keeps the old value, if the real cloud does so. Sending
           the same request twice must work, because Terraform does that.
         - Deleting a parent removes or refuses children like the real cloud does.
+        - Two accounts, projects, subscriptions or regions with the same names never read,
+          change or delete each other's resources. Check get, list, update and delete.
+        - An action in the wrong state is refused with the error of the real cloud, such as
+          using a disabled key or stopping what has ended.
+        - When two things are wrong, the error that the real cloud reports first comes first.
+        - A list has a fixed order. The order of a Go map is random, so a page can miss items.
+          A page token still works when something is deleted between two pages.
+        - IDs, times and computed values are the same on every read, or Terraform always sees
+          a change. A block the user left out stays empty if the real cloud leaves it empty.
+        - A long operation ends, and the resource gets ready, so no client waits forever.
+        - After a soft delete: can it be restored or purged, and when is the name free again?
         - Time comes from config.Clock. Background work starts with internal/lifecycle.
+        - Some services can have a real engine behind them (a real Postgres or Redis, or the
+          function's own code). They import dbengine, cacheengine, funcengine, computeengine,
+          containerengine or storageengine. For these, also check:
+          - Each field an update takes reaches the engine if the running server or function
+            must know it: password, token, environment, code, version.
+          - No engine call while a lock is held. When the engine fails during a create, the
+            record is removed. When it fails during an update, the resource stays as it was.
+          - A delete, also one through a parent, stops what runs.
+          - ReconcileEngines starts it again after a restore, with the saved settings.
+          - Without an engine the answer is the same as before.
     - path: "services/**/driver/**/*.go"
       instructions: |
         Drivers only grow. Report every changed or removed method, and every changed meaning
         of a field. A driver does no work. A method that only some clouds can serve goes into
         an optional interface. A rule of one cloud doesn't belong in a shared driver.
         After a new method, docs/coverage must be generated again.
+    - path: "{config/engine.go,server/serverkit/engine*.go,services/**/*engine/**/*.go,contrib/{realengine,dockerengine,server}/**/*.go}"
+      instructions: |
+        Real engines run something real behind a service and are off by default. The provider
+        calls a helper in services, and the helper calls the engine. Nothing outside contrib
+        imports contrib, and the main go.mod gets no engine library.
+        - Interfaces only grow. An extra ability is a small optional interface.
+        - Close leaves no container, process, port or temporary file behind, also after a failed
+          start. Files in a storage folder that the user chose stay.
+        - ResetEngine, if the engine has one, removes all data and keeps the engine running.
+        - Two instances can't read each other's data, also with the same user name.
+        - Names and passwords reach SQL or a command only checked against allowed characters
+          or as a parameter, never in a shell string. No password in a log or an error.
+        - Each wait has a time limit. The engine listens on 127.0.0.1 unless told otherwise.
+        - Without Docker the server warns and answers from memory. A test fails, it doesn't skip.
+        - A new engine name or version is known to the helper. Otherwise the resource looks
+          ready, and nothing answers at its address.
+        - A new or changed engine has a test that creates the resource with the cloud's SDK,
+          uses it with a real client, changes it and deletes it.
     - path: "features/**/*.go"
       instructions: |
         An interceptor works the same for all services. It may record, delay or refuse a

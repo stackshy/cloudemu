@@ -84,6 +84,8 @@ func key(sub, rg, name string) string {
 // computed fields (identity ids) are minted deterministically so they stay
 // stable across updates. Location is immutable and preserved on update. It
 // returns the stored resource and whether it was newly created.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string, in *driver.Input) (driver.Experiment, bool, error) {
 	if err := validate(sub, rg, name); err != nil {
 		return driver.Experiment{}, false, err
@@ -147,6 +149,8 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Experiment, 
 }
 
 // Delete removes the resource, reporting whether it existed.
+//
+//cloudemu:operation arm
 func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
 	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Chaos/experiments", name)
 

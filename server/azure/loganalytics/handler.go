@@ -16,6 +16,7 @@
 //
 //	PUT    .../workspaces/{w}                                : Workspaces.BeginCreateOrUpdate (LRO, completes inline)
 //	GET    .../workspaces/{w}                                : Workspaces.Get
+//	PATCH  .../workspaces/{w}                                : Workspaces.Update
 //	DELETE .../workspaces/{w}                                : Workspaces.BeginDelete (LRO, completes inline)
 //	GET    .../providers/Microsoft.OperationalInsights/workspaces : Workspaces.NewListPager (subscription scope)
 //	GET    .../resourceGroups/{rg}/…/workspaces             : Workspaces.NewListByResourceGroupPager
@@ -139,6 +140,8 @@ func (h *Handler) serveWorkspace(w http.ResponseWriter, r *http.Request, rp *azu
 		h.createOrUpdateWorkspace(w, r, rp)
 	case http.MethodGet:
 		h.getWorkspace(w, r, rp)
+	case http.MethodPatch:
+		h.updateWorkspace(w, r, rp)
 	case http.MethodDelete:
 		h.deleteWorkspace(w, r, rp)
 	default:

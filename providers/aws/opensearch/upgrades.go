@@ -66,16 +66,20 @@ func (m *Mock) UpgradeDomain(_ context.Context, name, targetVersion string, perf
 		return "", validation("TargetVersion is required")
 	}
 
-	if perform {
-		err = m.editDomain(dd, func(dd *domainData) error {
+	err = m.editDomain(dd, func(dd *domainData) error {
+		if cerr := changeable(dd); cerr != nil {
+			return cerr
+		}
+
+		if perform {
 			dd.status.EngineVersion = targetVersion
 			dd.config.EngineVersion = targetVersion
-
-			return nil
-		})
-		if err != nil {
-			return "", err
 		}
+
+		return nil
+	})
+	if err != nil {
+		return "", err
 	}
 
 	return idgen.GenerateID("upgrade-"), nil

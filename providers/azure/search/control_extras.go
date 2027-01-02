@@ -43,11 +43,11 @@ var searchSKUQuotas = []skuQuota{
 
 // ListPrivateLinkResources returns the private link resource types supported
 // by an Azure AI Search service.
-func (m *Mock) ListPrivateLinkResources(_ context.Context, resourceGroup, name string) ([]driver.PrivateLinkResource, error) {
+func (m *Mock) ListPrivateLinkResources(ctx context.Context, resourceGroup, name string) ([]driver.PrivateLinkResource, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireService(resourceGroup, name); err != nil {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -73,8 +73,8 @@ func (m *Mock) SeedNSPConfiguration(resourceGroup, name string, cfg driver.NSPCo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireService(resourceGroup, name); err != nil {
-		return nil, err
+	if _, ok := m.services.Get(key(resourceGroup, name)); !ok {
+		return nil, errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
 
 	stored := cfg
@@ -97,9 +97,9 @@ func (m *Mock) SeedNSPConfiguration(resourceGroup, name string, cfg driver.NSPCo
 
 // GetNSPConfiguration returns a single network security perimeter configuration.
 func (m *Mock) GetNSPConfiguration(
-	_ context.Context, resourceGroup, name, configName string,
+	ctx context.Context, resourceGroup, name, configName string,
 ) (*driver.NSPConfiguration, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -115,8 +115,8 @@ func (m *Mock) GetNSPConfiguration(
 
 // ListNSPConfigurations lists network security perimeter configurations on a
 // search service, sorted by name.
-func (m *Mock) ListNSPConfigurations(_ context.Context, resourceGroup, name string) ([]driver.NSPConfiguration, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+func (m *Mock) ListNSPConfigurations(ctx context.Context, resourceGroup, name string) ([]driver.NSPConfiguration, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -138,11 +138,11 @@ func (m *Mock) ListNSPConfigurations(_ context.Context, resourceGroup, name stri
 // back to the Succeeded provisioning state.
 //
 //cloudemu:operation arm
-func (m *Mock) ReconcileNSPConfiguration(_ context.Context, resourceGroup, name, configName string) error {
+func (m *Mock) ReconcileNSPConfiguration(ctx context.Context, resourceGroup, name, configName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireService(resourceGroup, name); err != nil {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return err
 	}
 
@@ -161,13 +161,13 @@ func (m *Mock) ReconcileNSPConfiguration(_ context.Context, resourceGroup, name,
 }
 
 // UpgradeService records an upgrade of the search service to the latest version.
-func (m *Mock) UpgradeService(_ context.Context, resourceGroup, name string) (*driver.Service, error) {
+func (m *Mock) UpgradeService(ctx context.Context, resourceGroup, name string) (*driver.Service, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k := key(resourceGroup, name)
 
-	s, ok := m.services.Get(k)
+	s, ok := m.service(ctx, resourceGroup, name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
@@ -182,12 +182,12 @@ func (m *Mock) UpgradeService(_ context.Context, resourceGroup, name string) (*d
 	return cloneService(&updated), nil
 }
 
-func (m *Mock) countSKUsInLocation(location string) map[string]int32 {
+func (m *Mock) countSKUsInLocation(ctx context.Context, location string) map[string]int32 {
 	norm := subsdriver.NormalizeLocation(location)
 	counts := make(map[string]int32)
 
 	for _, s := range m.services.All() {
-		if subsdriver.NormalizeLocation(s.Location) == norm {
+		if subsdriver.NormalizeLocation(s.Location) == norm && scope.Lists(ctx, s.Subscription) {
 			counts[strings.ToLower(s.SKUName)]++
 		}
 	}
@@ -213,7 +213,7 @@ func (m *Mock) ListUsagesBySubscription(ctx context.Context, location string) ([
 	}
 
 	sub := scope.SubscriptionOr(ctx, m.opts.AccountID)
-	counts := m.countSKUsInLocation(location)
+	counts := m.countSKUsInLocation(scope.WithSubscription(ctx, sub), location)
 	out := make([]driver.QuotaUsage, 0, len(searchSKUQuotas))
 
 	for _, q := range searchSKUQuotas {
@@ -238,7 +238,7 @@ func (m *Mock) GetUsageBySubscriptionSKU(ctx context.Context, location, skuName 
 
 	for _, q := range searchSKUQuotas {
 		if q.name == target {
-			counts := m.countSKUsInLocation(location)
+			counts := m.countSKUsInLocation(scope.WithSubscription(ctx, sub), location)
 			out := buildQuotaUsage(sub, location, q, counts[q.name])
 
 			return &out, nil

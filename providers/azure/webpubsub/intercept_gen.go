@@ -106,6 +106,21 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.WebP
 		func(ctx context.Context) ([]driver.WebPubSub, error) { return a.Mock.ListBySubscription(ctx, sub) })
 }
 
+func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name string, keyType string) (driver.WebPubSub, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RegenerateKey(ctx, sub, rg, name, keyType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "webpubsub", Native: a.native, Operation: "RegenerateKey", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "keyType": keyType} },
+		func(ctx context.Context) (driver.WebPubSub, error) {
+			return a.Mock.RegenerateKey(ctx, sub, rg, name, keyType)
+		})
+}
+
 func (a *API) Restart(ctx context.Context, sub string, rg string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

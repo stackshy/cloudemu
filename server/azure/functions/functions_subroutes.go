@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -20,7 +21,7 @@ func (*Handler) serveFunctions(
 	switch {
 	case rp.SubResourceName == "":
 		listFunctions(w, r, rp, store)
-	case rp.SubResourceAction == actionListKeys:
+	case strings.EqualFold(rp.SubResourceAction, actionListKeys):
 		listFunctionKeys(w, r, rp, store)
 	case rp.SubResourceAction == "":
 		serveFunctionResource(w, r, rp, store)

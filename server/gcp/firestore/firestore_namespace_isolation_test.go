@@ -178,7 +178,8 @@ func TestCrossDatabaseDocumentIsolation(t *testing.T) {
 func restCreateDatabase(t *testing.T, ts *httptest.Server, project, database string) {
 	t.Helper()
 
-	postJSON(t, ts, ts.URL+"/v1/projects/"+project+"/databases?databaseId="+database, map[string]any{}, &map[string]any{})
+	postJSON(t, ts, ts.URL+"/v1/projects/"+project+"/databases?databaseId="+database,
+		map[string]any{"locationId": "us-central1"}, &map[string]any{})
 }
 
 // restBaseURL builds the documents-root URL for a project/database.

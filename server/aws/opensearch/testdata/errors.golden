@@ -239,6 +239,330 @@ X-Amzn-Errortype: ConflictException
   "message": "golden \"msg\" & <tag>"
 }
 
+## writeDataErr NotFound
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr AlreadyExists
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr InvalidArgument
+status: 400
+Content-Type: application/json
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr FailedPrecondition
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr PermissionDenied
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr Throttled
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr Internal
+status: 500
+Content-Type: application/json
+X-Amzn-Errortype: InternalException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr Unimplemented
+status: 501
+Content-Type: application/json
+X-Amzn-Errortype: NotImplementedException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr ResourceExhausted
+status: 429
+Content-Type: application/json
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr Unavailable
+status: 503
+Content-Type: application/json
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr Unauthenticated
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr Aborted
+status: 409
+Content-Type: application/json
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr SearchFailure NotFound
+status: 404
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 404
+}
+
+## writeDataErr SearchFailure AlreadyExists
+status: 409
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 409
+}
+
+## writeDataErr SearchFailure InvalidArgument
+status: 400
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 400
+}
+
+## writeDataErr SearchFailure FailedPrecondition
+status: 409
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 409
+}
+
+## writeDataErr SearchFailure PermissionDenied
+status: 403
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 403
+}
+
+## writeDataErr SearchFailure Throttled
+status: 429
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 429
+}
+
+## writeDataErr SearchFailure Internal
+status: 500
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 500
+}
+
+## writeDataErr SearchFailure Unimplemented
+status: 501
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 501
+}
+
+## writeDataErr SearchFailure ResourceExhausted
+status: 429
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 429
+}
+
+## writeDataErr SearchFailure Unavailable
+status: 503
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 503
+}
+
+## writeDataErr SearchFailure Unauthenticated
+status: 403
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 403
+}
+
+## writeDataErr SearchFailure Aborted
+status: 409
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "golden_exception"
+      }
+    ],
+    "type": "golden_exception"
+  },
+  "status": 409
+}
+
 [reasons]
 ## Handler.indexResult APIError{Err=NotFound Exception=ResourceNotFoundException}
 status: 409
@@ -340,7 +664,144 @@ X-Amzn-Errortype: LimitExceededException
   "message": "golden \"msg\" & <tag>"
 }
 
+## writeDataErr ResourceNotFoundException
+status: 404
+Content-Type: application/json
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr DependencyFailureException
+status: 503
+Content-Type: application/json
+X-Amzn-Errortype: DependencyFailureException
+
+{
+  "Message": "golden \"msg\" & <tag>"
+}
+
+## writeDataErr SearchFailure index exists
+status: 400
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "index": "i",
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "index": "i",
+        "reason": "golden \"msg\" & <tag>",
+        "type": "resource_already_exists_exception"
+      }
+    ],
+    "type": "resource_already_exists_exception"
+  },
+  "status": 400
+}
+
+## writeDataErr SearchFailure cause
+status: 400
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "caused_by": {
+      "reason": "why",
+      "type": "json_parse_exception"
+    },
+    "reason": "golden \"msg\" & <tag>",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "mapper_parsing_exception"
+      }
+    ],
+    "type": "mapper_parsing_exception"
+  },
+  "status": 400
+}
+
+## writeDataErr SearchFailure shard
+status: 500
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": {
+    "failed_shards": [
+      {
+        "index": "i",
+        "reason": {
+          "reason": "golden \"msg\" & <tag>",
+          "type": "too_many_clauses"
+        },
+        "shard": 0
+      }
+    ],
+    "grouped": true,
+    "phase": "query",
+    "reason": "all shards failed",
+    "root_cause": [
+      {
+        "reason": "golden \"msg\" & <tag>",
+        "type": "too_many_clauses"
+      }
+    ],
+    "type": "search_phase_execution_exception"
+  },
+  "status": 500
+}
+
+## writeErr DependencyFailureException
+status: 424
+Content-Type: application/json
+X-Amzn-Errortype: DependencyFailureException
+
+{
+  "__type": "DependencyFailureException",
+  "message": "golden \"msg\" & <tag>"
+}
+
 [pairs]
+## wrongMethod
+status: 405
+Allow: GET,PUT
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": "Incorrect HTTP method for uri [/] and method [GET], allowed: [GET, PUT]",
+  "status": 405
+}
+
+## unsupportedMedia
+status: 406
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": "Content-Type header [] is not supported",
+  "status": 406
+}
+
+## unreadableBody
+status: 400
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": "failed to read the request body: unexpected EOF",
+  "status": 400
+}
+
+## unreadableBody too large
+status: 413
+Content-Type: application/json; charset=UTF-8
+
+{
+  "error": "Request size exceeded the limit of the domain",
+  "status": 413
+}
+
 ## methodNotAllowed
 status: 405
 Content-Type: application/json

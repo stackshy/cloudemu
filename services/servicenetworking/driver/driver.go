@@ -5,26 +5,30 @@ package driver
 
 import "context"
 
-// ServiceNetworking keeps one connection per consumer network, addressed by
+// ServiceNetworking keeps one connection per service and consumer network, addressed by
 // the network's name ("projects/{p}/global/networks/{n}").
 //
 //cloudemu:primary
 type ServiceNetworking interface {
-	// Connect peers a network with a service, replacing the network's
-	// connection when it has one.
+	// Connect peers a network with a service. Reconnecting may not change ranges.
 	Connect(ctx context.Context, cfg ConnectionConfig) (*Connection, error)
-	// UpdateConnection sets the allocated ranges of a connection. It creates
-	// the connection when the network has none.
+	// UpdateConnection changes an existing connection according to its update mask.
 	UpdateConnection(ctx context.Context, cfg ConnectionConfig) (*Connection, error)
-	// DeleteConnection removes the connection of a network. A network without
-	// one is not an error.
+	// DeleteConnection removes a network's sole connection, if any.
+	// When several services share the network, use DeleteServiceConnection.
 	DeleteConnection(ctx context.Context, network string) error
-	// ListConnections returns the connection of a network, or every connection
-	// sorted by network for AllNetworks.
+	// DeleteServiceConnection removes the named connection of a service.
+	DeleteServiceConnection(ctx context.Context, service, peering, network string) error
+	// ListConnections lists all services on a network, or on AllNetworks.
 	ListConnections(ctx context.Context, network string) ([]Connection, error)
+	// ListServiceConnections filters by service and network, sorted by network then service.
+	ListServiceConnections(ctx context.Context, service, network string) ([]Connection, error)
 }
 
 const (
+	// AllServices addresses every service in ListServiceConnections.
+	AllServices = "-"
+
 	// AllNetworks addresses every connection in ListConnections.
 	AllNetworks = "-"
 
@@ -45,6 +49,17 @@ type ConnectionConfig struct {
 	Service               string
 	Network               string
 	ReservedPeeringRanges []string
+
+	// Update is ignored by Connect. A nil value uses the zero options.
+	Update *UpdateOptions
+}
+
+// UpdateOptions names the peering and fields to update. An empty mask
+// updates all fields. Dropping a range requires Force.
+type UpdateOptions struct {
+	Peering    string
+	UpdateMask []string
+	Force      bool
 }
 
 // Connection mirrors servicenetworking.Connection. Service has the form

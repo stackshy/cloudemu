@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the Azure Private Link surface.
@@ -16,8 +17,8 @@ var _ driver.AzurePrivateLink = (*Mock)(nil)
 // privateLinkKey composes the store key from the ARM addressing pair, matching
 // gatewayKey: resource-group names are case-insensitive in Azure, so the group
 // is lower-cased while the resource name is preserved as-is.
-func privateLinkKey(resourceGroup, name string) string {
-	return strings.ToLower(resourceGroup) + "/" + name
+func privateLinkKey(sub, resourceGroup, name string) string {
+	return scope.ARMKey(sub, groupKey(resourceGroup, name))
 }
 
 // Private endpoints.
@@ -30,9 +31,9 @@ func privateLinkKey(resourceGroup, name string) string {
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: pe mirrors the AzurePrivateLink driver signature.
 func (m *Mock) PutAzurePrivateEndpoint(ctx context.Context, pe driver.AzurePrivateEndpoint) driver.AzurePrivateEndpoint {
-	key := privateLinkKey(pe.ResourceGroup, pe.Name)
-
 	stored := clonePrivateEndpoint(pe)
+	stored.Subscription = cmp.Or(pe.Subscription, m.subOf(ctx, m.azurePrivateEndpoints, groupKey(pe.ResourceGroup, pe.Name)))
+	key := privateLinkKey(stored.Subscription, pe.ResourceGroup, pe.Name)
 	stored.DNSZoneGroups = nil
 
 	m.peMu.Lock()
@@ -54,9 +55,10 @@ func (m *Mock) PutAzurePrivateEndpoint(ctx context.Context, pe driver.AzurePriva
 
 // GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name).
 func (m *Mock) GetAzurePrivateEndpoint(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePrivateEndpoint, bool) {
-	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(resourceGroup, name))
+	sub := m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, name))
+	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(sub, resourceGroup, name))
 	if !ok {
 		return driver.AzurePrivateEndpoint{}, false
 	}
@@ -80,11 +82,12 @@ func (m *Mock) FindAzurePrivateEndpoint(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateEndpoints", name)
+	sub := m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/privateEndpoints", name)
 
 	// Serialized with the endpoint's other writers so a concurrent DNS zone
 	// group put cannot write a deleted endpoint back.
-	key := privateLinkKey(resourceGroup, name)
+	key := privateLinkKey(sub, resourceGroup, name)
 
 	m.peMu.Lock()
 	pe, _ := m.azurePrivateEndpoints.Get(key)
@@ -93,7 +96,7 @@ func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, na
 
 	if existed {
 		// The endpoint is gone whatever happens to its records.
-		_ = m.settleRecords(ctx, key, recordsOf(endpointRecordName(&pe), pe.DNSZoneGroups))
+		_ = m.settleRecords(ctx, key, m.recordsOf(&pe, endpointRecordName(&pe), pe.DNSZoneGroups))
 	}
 
 	return existed
@@ -101,12 +104,12 @@ func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, na
 
 // ListAzurePrivateEndpoints returns the endpoints in a resource group, or all
 // when resourceGroup is empty (subscription-wide list), ordered by key.
-func (m *Mock) ListAzurePrivateEndpoints(_ context.Context, resourceGroup string) []driver.AzurePrivateEndpoint {
+func (m *Mock) ListAzurePrivateEndpoints(ctx context.Context, resourceGroup string) []driver.AzurePrivateEndpoint {
 	out := make([]driver.AzurePrivateEndpoint, 0)
 
 	values := m.azurePrivateEndpoints.SortedValues()
 	for i := range values {
-		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) || !scope.Lists(ctx, values[i].Subscription) {
 			continue
 		}
 
@@ -122,18 +125,21 @@ func (m *Mock) ListAzurePrivateEndpoints(_ context.Context, resourceGroup string
 //
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: pls mirrors the AzurePrivateLink driver signature.
-func (m *Mock) PutAzurePrivateLinkService(_ context.Context, pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
+func (m *Mock) PutAzurePrivateLinkService(ctx context.Context, pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
+	// The alias is made from the subscription, so that is set first.
+	pls.Subscription = cmp.Or(pls.Subscription, m.subOf(ctx, m.azurePrivateLinkServices, groupKey(pls.ResourceGroup, pls.Name)))
 	stored := clonePrivateLinkService(pls)
-	m.azurePrivateLinkServices.Set(privateLinkKey(pls.ResourceGroup, pls.Name), stored)
+	m.azurePrivateLinkServices.Set(privateLinkKey(stored.Subscription, pls.ResourceGroup, pls.Name), stored)
 
 	return clonePrivateLinkService(stored)
 }
 
 // GetAzurePrivateLinkService returns the service identified by (resourceGroup, name).
 func (m *Mock) GetAzurePrivateLinkService(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePrivateLinkService, bool) {
-	pls, ok := m.azurePrivateLinkServices.Get(privateLinkKey(resourceGroup, name))
+	sub := m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name))
+	pls, ok := m.azurePrivateLinkServices.Get(privateLinkKey(sub, resourceGroup, name))
 	if !ok {
 		return driver.AzurePrivateLinkService{}, false
 	}
@@ -156,19 +162,20 @@ func (m *Mock) FindAzurePrivateLinkService(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateLinkServices", name)
+	sub := m.subOf(ctx, m.azurePrivateLinkServices, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/privateLinkServices", name)
 
-	return m.azurePrivateLinkServices.Delete(privateLinkKey(resourceGroup, name))
+	return m.azurePrivateLinkServices.Delete(privateLinkKey(sub, resourceGroup, name))
 }
 
 // ListAzurePrivateLinkServices returns the services in a resource group, or all
 // when resourceGroup is empty (subscription-wide list), ordered by key.
-func (m *Mock) ListAzurePrivateLinkServices(_ context.Context, resourceGroup string) []driver.AzurePrivateLinkService {
+func (m *Mock) ListAzurePrivateLinkServices(ctx context.Context, resourceGroup string) []driver.AzurePrivateLinkService {
 	out := make([]driver.AzurePrivateLinkService, 0)
 
 	values := m.azurePrivateLinkServices.SortedValues()
 	for i := range values {
-		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) || !scope.Lists(ctx, values[i].Subscription) {
 			continue
 		}
 
@@ -213,8 +220,8 @@ func cloneConnections(in []driver.AzurePrivateLinkServiceConnection) []driver.Az
 // privateLinkServiceAlias synthesizes Azure's {name}.{GUID}.{region}.azure.privatelinkservice
 // alias deterministically from the service's (resourceGroup, name) pair so every read
 // returns the same alias, including for services loaded from older state files.
-func privateLinkServiceAlias(resourceGroup, name, location string) string {
-	h := sha256.Sum256([]byte(privateLinkKey(resourceGroup, name)))
+func privateLinkServiceAlias(sub, resourceGroup, name, location string) string {
+	h := sha256.Sum256([]byte(privateLinkKey(sub, resourceGroup, name)))
 	guid := fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 
 	return name + "." + guid + "." + location + ".azure.privatelinkservice"
@@ -226,7 +233,7 @@ func clonePrivateLinkService(pls driver.AzurePrivateLinkService) driver.AzurePri
 	out.Location = cmp.Or(out.Location, defaultLocation)
 
 	if out.Alias == "" && out.Name != "" {
-		out.Alias = privateLinkServiceAlias(out.ResourceGroup, out.Name, out.Location)
+		out.Alias = privateLinkServiceAlias(out.Subscription, out.ResourceGroup, out.Name, out.Location)
 	}
 	out.Tags = maybeCopyTags(pls.Tags)
 

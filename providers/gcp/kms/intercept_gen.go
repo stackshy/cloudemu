@@ -125,6 +125,21 @@ func (a *API) DestroyCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef
 		})
 }
 
+func (a *API) EffectiveAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.EffectiveAutokeyConfig(ctx, parent)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "kms-gcp", Native: a.native, Operation: "EffectiveAutokeyConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"parent": parent} },
+		func(ctx context.Context) (driver.GCPAutokeyConfig, error) {
+			return a.Mock.EffectiveAutokeyConfig(ctx, parent)
+		})
+}
+
 func (a *API) Encrypt(ctx context.Context, ref *driver.GCPKeyRef, plaintext []byte, aad []byte) (driver.GCPCryptoResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -151,6 +166,21 @@ func (a *API) GenerateRandomBytes(ctx context.Context, n int) ([]byte, error) {
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "kms-gcp", Native: a.native, Operation: "GenerateRandomBytes", CanFail: true},
 		func() map[string]any { return map[string]any{"n": n} },
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GenerateRandomBytes(ctx, n) })
+}
+
+func (a *API) GetAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetAutokeyConfig(ctx, parent)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "kms-gcp", Native: a.native, Operation: "GetAutokeyConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"parent": parent} },
+		func(ctx context.Context) (driver.GCPAutokeyConfig, error) {
+			return a.Mock.GetAutokeyConfig(ctx, parent)
+		})
 }
 
 func (a *API) GetCryptoKey(ctx context.Context, ref *driver.GCPKeyRef) (driver.GCPCryptoKey, error) {
@@ -286,6 +316,21 @@ func (a *API) RestoreCryptoKeyVersion(ctx context.Context, ref *driver.GCPKeyRef
 		func() map[string]any { return map[string]any{"ref": ref} },
 		func(ctx context.Context) (driver.GCPKeyVersion, error) {
 			return a.Mock.RestoreCryptoKeyVersion(ctx, ref)
+		})
+}
+
+func (a *API) UpdateAutokeyConfig(ctx context.Context, in *driver.GCPAutokeyConfig, mask []string) (driver.GCPAutokeyConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateAutokeyConfig(ctx, in, mask)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "kms-gcp", Native: a.native, Operation: "UpdateAutokeyConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in, "mask": mask} },
+		func(ctx context.Context) (driver.GCPAutokeyConfig, error) {
+			return a.Mock.UpdateAutokeyConfig(ctx, in, mask)
 		})
 }
 

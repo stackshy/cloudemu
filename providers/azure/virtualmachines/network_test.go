@@ -111,7 +111,7 @@ func TestNetworkFollowsNIC(t *testing.T) {
 		t.Fatalf("the VM keeps a network of its own: %+v (%v)", got, err)
 	}
 
-	ref, ok := parseNICID(got[0].NetworkInterfaceIDs[0])
+	ref, _, ok := parseNICID(got[0].NetworkInterfaceIDs[0])
 	if !ok {
 		t.Fatalf("interface ids %v", got[0].NetworkInterfaceIDs)
 	}

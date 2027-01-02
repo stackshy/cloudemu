@@ -87,3 +87,49 @@ func assertGCSErrorHasNoCodePrefix(t *testing.T, resp *http.Response) {
 		}
 	}
 }
+
+// TestGCSErrorBodyHasNoStatus pins the documented error body
+// (https://cloud.google.com/storage/docs/json_api/v1/status-codes): the reason
+// is in errors[] only and there is no error.status field.
+func TestGCSErrorBodyHasNoStatus(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("errbody")
+
+	for _, tc := range []struct {
+		name, method, path, reason string
+		status                     int
+	}{
+		{"not found", http.MethodGet, "/storage/v1/b/nope", "notFound", http.StatusNotFound},
+		{"missing parameter", http.MethodGet, "/storage/v1/b", "required", http.StatusBadRequest},
+		{
+			"failed condition", http.MethodPatch, "/storage/v1/b/errbody?ifMetagenerationMatch=9", "conditionNotMet",
+			http.StatusPreconditionFailed,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, raw := g.do(tc.method, tc.path, "{}")
+			if status != tc.status {
+				t.Fatalf("status = %d, want %d: %s", status, tc.status, raw)
+			}
+
+			var out struct {
+				Error map[string]any `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil {
+				t.Fatalf("decode %s: %v", raw, err)
+			}
+
+			if got, ok := out.Error["status"]; ok {
+				t.Errorf("error.status = %v, want no such field", got)
+			}
+
+			if out.Error["code"] != float64(tc.status) || out.Error["message"] == "" {
+				t.Errorf("error = %v, want code %d and a message", out.Error, tc.status)
+			}
+
+			if !strings.Contains(raw, `"reason":"`+tc.reason+`"`) {
+				t.Errorf("body %s has no reason %q", raw, tc.reason)
+			}
+		})
+	}
+}

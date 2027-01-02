@@ -11,6 +11,7 @@ import (
 type w5bCase struct {
 	name     string
 	create   [][3]string // method, path, body
+	getVerb  string      // HTTP method of getIamPolicy, POST when empty
 	resource string      // path of the resource, the verb is appended
 	missing  string      // path of a resource that does not exist
 	del      [2]string   // method, path
@@ -76,6 +77,7 @@ func w5bCases() []w5bCase {
 				{http.MethodPut, ps + "/subscriptions/sb1", `{"topic":"projects/demo/topics/tp1"}`},
 				{http.MethodPut, ps + "/snapshots/sn1", `{"subscription":"projects/demo/subscriptions/sb1"}`},
 			},
+			getVerb:  http.MethodGet, // Pub/Sub v1 serves getIamPolicy on GET only
 			resource: ps + "/snapshots/sn1",
 			missing:  ps + "/snapshots/nope",
 			del:      [2]string{http.MethodDelete, ps + "/snapshots/sn1"},
@@ -114,12 +116,17 @@ func TestW5BResourceIAMVerbs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := fullServer(t)
 
+			getVerb, getBody := http.MethodPost, `{}`
+			if tc.getVerb != "" {
+				getVerb, getBody = tc.getVerb, ""
+			}
+
 			for _, c := range tc.create {
 				code, body := do(t, ts, c[0], c[1], c[2])
 				wantCode(t, "create "+c[1], code, body, http.StatusOK, "")
 			}
 
-			code, body := do(t, ts, http.MethodPost, tc.resource+":getIamPolicy", `{}`)
+			code, body := do(t, ts, getVerb, tc.resource+":getIamPolicy", getBody)
 			wantCode(t, "get unset", code, body, http.StatusOK, "")
 
 			unset := decodePolicy(t, "get unset", body)
@@ -138,13 +145,13 @@ func TestW5BResourceIAMVerbs(t *testing.T) {
 			code, body = do(t, ts, http.MethodPost, tc.resource+":setIamPolicy", set)
 			wantCode(t, "stale set", code, body, http.StatusConflict, "ABORTED")
 
-			code, body = do(t, ts, http.MethodPost, tc.resource+":getIamPolicy", `{}`)
+			code, body = do(t, ts, getVerb, tc.resource+":getIamPolicy", getBody)
 			wantCode(t, "get after set", code, body, http.StatusOK, "user:a@example.com")
 
 			code, body = do(t, ts, http.MethodPost, tc.resource+":testIamPermissions", `{"permissions":["a.b.c"]}`)
 			wantCode(t, "test", code, body, http.StatusOK, "a.b.c")
 
-			code, body = do(t, ts, http.MethodPost, tc.missing+":getIamPolicy", `{}`)
+			code, body = do(t, ts, getVerb, tc.missing+":getIamPolicy", getBody)
 			wantCode(t, "missing", code, body, http.StatusNotFound, "")
 
 			code, body = do(t, ts, tc.del[0], tc.del[1], "")
@@ -159,7 +166,7 @@ func TestW5BResourceIAMVerbs(t *testing.T) {
 				}
 			}
 
-			code, body = do(t, ts, http.MethodPost, tc.resource+":getIamPolicy", `{}`)
+			code, body = do(t, ts, getVerb, tc.resource+":getIamPolicy", getBody)
 			wantCode(t, "get after recreate", code, body, http.StatusOK, "")
 
 			if strings.Contains(body, "user:a@example.com") {

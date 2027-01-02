@@ -323,6 +323,7 @@ const (
 	BlobReasonBlobImmutableDueToLegalHold           = "BlobImmutableDueToLegalHold"
 	BlobReasonBlobImmutableDueToPolicy              = "BlobImmutableDueToPolicy"
 	BlobReasonContainerBeingDeleted                 = "ContainerBeingDeleted"
+	BlobReasonInvalidBlobOrBlock                    = "InvalidBlobOrBlock"
 	BlobReasonInvalidBlobType                       = "InvalidBlobType"
 	BlobReasonInvalidBlockList                      = "InvalidBlockList"
 	BlobReasonInvalidHeaderValue                    = "InvalidHeaderValue"
@@ -840,6 +841,10 @@ type ObjectInfo struct {
 	// generation and increments on each metadata-only update. Zero for
 	// non-GCS providers.
 	Metageneration int64
+	// ACLJSON is the object's ACL entries as a JSON array. Cloud Storage
+	// listings set it when ListOptions.IncludeACLs is true; a bucket with
+	// uniform bucket-level access has none.
+	ACLJSON []byte
 	// MD5 is the base64-encoded MD5 digest of the object bytes (GCS md5Hash).
 	// Empty for providers that don't compute it.
 	MD5 string
@@ -914,6 +919,18 @@ type ListOptions struct {
 	// that key, or after that version of the key when both are set.
 	KeyMarker       string
 	VersionIDMarker string
+	// StartOffset (inclusive) and EndOffset (exclusive) bound the listed names,
+	// MatchGlob filters them by a glob pattern, and IncludeTrailingDelimiter
+	// lists a name ending in the delimiter as an object as well as a prefix.
+	// They are the Cloud Storage objects.list parameters; the other providers
+	// ignore them.
+	StartOffset              string
+	EndOffset                string
+	MatchGlob                string
+	IncludeTrailingDelimiter bool
+	// IncludeACLs asks a Cloud Storage listing to fill ObjectInfo.ACLJSON, so
+	// that every ACL belongs to the revision that was listed.
+	IncludeACLs bool
 }
 
 // ListResult is the result of a list operation.
@@ -1567,6 +1584,8 @@ type GCSBucketMeta struct {
 	// `versioning { enabled = false }` block.
 	Versioning    bool
 	VersioningSet bool
+	// ProjectNumber is the number of the project that owns the bucket.
+	ProjectNumber string
 }
 
 // GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
@@ -1587,6 +1606,8 @@ type GCSExtensions interface {
 	// GetObjectGCS returns an object's bytes+info, selecting a specific
 	// generation when generation is non-nil (else the live object).
 	GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*Object, error)
+	// HeadMediaGCS selects the generation for a direct media HEAD request.
+	HeadMediaGCS(ctx context.Context, bucket, key string, generation *int64) (*ObjectInfo, error)
 	// HeadObjectGCS returns an object's info, selecting a specific generation
 	// when generation is non-nil (else the live object).
 	HeadObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*ObjectInfo, error)
@@ -1630,6 +1651,11 @@ type GCSExtensions interface {
 	// BucketIAMPolicy returns the bucket's IAM policy document verbatim
 	// (Buckets: getIamPolicy).
 	BucketIAMPolicy(ctx context.Context, bucket string) ([]byte, error)
+	// BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a
+	// caller that asked for a policy version (optionsRequestedPolicyVersion),
+	// nil when it named none, which means version 1. A policy with conditions
+	// needs version 3 or greater; a lower one is a *GCSInvalidParameterError.
+	BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, requested *int64) ([]byte, error)
 	// CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write
 	// (Buckets: setIamPolicy). When expectedEtag is non-empty it must match
 	// the bucket's current stored policy etag, or the write is rejected with
@@ -1638,10 +1664,10 @@ type GCSExtensions interface {
 	// happen under a single lock, so concurrent setIamPolicy calls that all
 	// read the same etag can't all "win": the lost update a separate
 	// BucketIAMPolicy-then-CompareAndSetBucketIAMPolicy pair would allow.
-	// policyJSON is the client's validated document (kind/resourceId already
-	// stamped by the caller, etag a placeholder); the implementation mints
-	// the real etag from the bucket's actual current state and returns the
-	// final stored document.
+	// The implementation validates the document, stamps the server-owned
+	// fields, mints the etag from the bucket's current state and returns the
+	// final stored document. A document without a version is stored as version 1,
+	// and one with conditions but a version below 3 is an InvalidArgument error.
 	CompareAndSetBucketIAMPolicy(ctx context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error)
 
 	// CreateNotificationConfig registers a Pub/Sub notification config on a
@@ -1690,6 +1716,54 @@ type GCSNotificationConfig struct {
 type GCSObjectRetention struct {
 	Mode            string
 	RetainUntilTime string
+}
+
+const (
+	GCSReasonBadKMSKey        = "cloudKmsBadKey"
+	GCSReasonInvalidParameter = "invalidParameter"
+)
+
+// GCSBadKMSKeyError reports a default Cloud KMS key name that is not a key
+// resource name.
+type GCSBadKMSKeyError struct {
+	Name string
+}
+
+func (e *GCSBadKMSKeyError) Error() string {
+	return "Bad Cloud KMS key: '" + e.Name + "'. encryption.defaultKmsKeyName must have the form " +
+		"projects/PROJECT/locations/LOCATION/keyRings/KEY_RING/cryptoKeys/KEY."
+}
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSBadKMSKeyError) Unwrap() error {
+	return cerrors.NewReason(cerrors.InvalidArgument, GCSReasonBadKMSKey, e.Error())
+}
+
+// GCSRequestedPolicyVersionParam is the parameter that names the highest IAM
+// policy version a getIamPolicy caller understands.
+const GCSRequestedPolicyVersionParam = "optionsRequestedPolicyVersion"
+
+// GCSInvalidParameterError reports a Cloud Storage request parameter whose
+// value the service rejects.
+type GCSInvalidParameterError struct {
+	Name   string
+	Reason string
+	// Message is the whole error text when set, for a value that is valid by
+	// itself but not for the resource it is used on.
+	Message string
+}
+
+func (e *GCSInvalidParameterError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+
+	return "Invalid value for query parameter " + e.Name + ": " + e.Reason
+}
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSInvalidParameterError) Unwrap() error {
+	return cerrors.NewReason(cerrors.InvalidArgument, GCSReasonInvalidParameter, e.Error())
 }
 
 // GCSRewriteRequest describes an Objects: rewrite (or legacy copy).

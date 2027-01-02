@@ -22,6 +22,10 @@ const (
 //
 //cloudemu:primary
 type ChaosStudio interface {
+	// ListTargetTypes returns the kinds of resource a location's faults act on.
+	ListTargetTypes(ctx context.Context, location string) ([]TargetType, error)
+	// GetTargetType returns one target type, or NotFound.
+	GetTargetType(ctx context.Context, location, name string) (*TargetType, error)
 	// CreateOrUpdate creates a new experiment or updates an existing one. The
 	// computed fields (identity ids) are minted deterministically so they stay
 	// stable across updates. Location is immutable and preserved on update. It
@@ -89,4 +93,11 @@ type Input struct {
 	Identity  *Identity
 	Selectors json.RawMessage
 	Steps     json.RawMessage
+}
+
+// TargetType is a kind of resource Chaos Studio can act on.
+type TargetType struct {
+	Name          string
+	DisplayName   string
+	ResourceTypes []string
 }

@@ -17,6 +17,7 @@ type AzureEntityEndpoint struct {
 // context and no interceptor sees them.
 type AzureEntityResolver interface {
 	HasNamespace(name string) bool
+	ResolveNamespace(name string) (AzureNamespaceRef, error)
 	ResolveQueue(namespace, queue string) (AzureEntityEndpoint, bool)
 	// ResolveTopic reports whether the topic exists and its maximum message size.
 	ResolveTopic(namespace, topic string) (maxMessageSizeKB int64, ok bool)

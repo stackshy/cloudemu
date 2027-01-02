@@ -64,6 +64,9 @@ type BastionHost struct {
 	IPConfigurations    []BastionHostIPConfig
 	OtherProps          map[string]any
 	ETag                string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // BastionHosts is the Azure-only Bastion host store, keyed by (resourceGroup,

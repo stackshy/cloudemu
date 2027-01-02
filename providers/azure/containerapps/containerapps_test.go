@@ -572,4 +572,30 @@ func TestRevisionsSurviveSnapshot(t *testing.T) {
 	}
 }
 
+func TestUpdateEnvironmentClearTags(t *testing.T) {
+	m := newMock()
+	mustEnv(t, m)
+	ctx := context.Background()
+
+	updated, err := m.UpdateEnvironment(ctx, sub, rg, envNm, func(cur driver.Environment) (driver.EnvironmentInput, error) {
+		return driver.EnvironmentInput{Location: cur.Location, Tags: map[string]string{}}, nil
+	})
+	if err != nil {
+		t.Fatalf("UpdateEnvironment: %v", err)
+	}
+
+	if len(updated.Tags) != 0 {
+		t.Fatalf("updated tags = %v, want empty", updated.Tags)
+	}
+
+	got, err := m.GetEnvironment(ctx, sub, rg, envNm)
+	if err != nil {
+		t.Fatalf("GetEnvironment: %v", err)
+	}
+
+	if len(got.Tags) != 0 {
+		t.Fatalf("get after clear tags = %v, want empty", got.Tags)
+	}
+}
+
 func ptr[T any](v T) *T { return &v }

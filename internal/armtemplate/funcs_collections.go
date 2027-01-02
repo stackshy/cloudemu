@@ -28,6 +28,13 @@ func addCollections(t map[string]fn) {
 	})
 	t["createobject"] = eager("createObject", 0, varargs, fnCreateObject)
 	t["union"] = eager("union", pair, varargs, fnUnion)
+	t["intersection"] = eager("intersection", pair, varargs, fnIntersection)
+	t["flatten"] = eager("flatten", 1, 1, fnFlatten)
+	t["items"] = eager("items", 1, 1, fnItems)
+	t["objectkeys"] = eager("objectKeys", 1, 1, fnObjectKeys)
+	t["shallowmerge"] = eager("shallowMerge", 1, 1, fnShallowMerge)
+	t["tryget"] = eager("tryGet", pair, pair, fnTryGet)
+	t["indexfromend"] = eager("indexFromEnd", pair, pair, fnIndexFromEnd)
 	t["first"] = eager("first", 1, 1, func(_ *Context, a []any) (any, error) { return edge("first", a[0], true) })
 	t["last"] = eager("last", 1, 1, func(_ *Context, a []any) (any, error) { return edge("last", a[0], false) })
 	t["take"] = eager("take", pair, pair, func(_ *Context, a []any) (any, error) { return takeSkip("take", a, true) })
@@ -162,4 +169,207 @@ func takeSkip(name string, a []any, take bool) (any, error) {
 	}
 
 	return append([]any{}, arr[n:]...), nil
+}
+
+func fnIntersection(_ *Context, a []any) (any, error) {
+	if _, ok := a[0].(map[string]any); ok {
+		return intersectObjects(a)
+	}
+
+	return intersectArrays(a)
+}
+
+func intersectObjects(a []any) (any, error) {
+	first, _ := a[0].(map[string]any)
+	rest := make([]map[string]any, 0, len(a)-1)
+
+	for _, v := range a[1:] {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fnError("intersection", "all arguments must be objects")
+		}
+
+		rest = append(rest, m)
+	}
+
+	out := map[string]any{}
+
+	for k, val := range first {
+		if allContainPair(rest, k, val) {
+			out[k] = val
+		}
+	}
+
+	return out, nil
+}
+
+func allContainPair(objs []map[string]any, key string, want any) bool {
+	for _, m := range objs {
+		got, ok := m[key]
+		if !ok || !valuesEqual(got, want) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func intersectArrays(a []any) (any, error) {
+	first, ok := a[0].([]any)
+	if !ok {
+		return nil, fnError("intersection", "all arguments must be arrays or all objects")
+	}
+
+	rest := make([][]any, 0, len(a)-1)
+
+	for _, v := range a[1:] {
+		arr, ok := v.([]any)
+		if !ok {
+			return nil, fnError("intersection", "all arguments must be arrays or all objects")
+		}
+
+		rest = append(rest, arr)
+	}
+
+	out := []any{}
+
+	for _, item := range first {
+		if !containsValue(out, item) && allContainValue(rest, item) {
+			out = append(out, item)
+		}
+	}
+
+	return out, nil
+}
+
+func allContainValue(arrays [][]any, want any) bool {
+	for _, arr := range arrays {
+		if !containsValue(arr, want) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func fnFlatten(_ *Context, a []any) (any, error) {
+	arr, ok := a[0].([]any)
+	if !ok {
+		return nil, fnError("flatten", "the argument must be an array")
+	}
+
+	out := []any{}
+
+	for _, item := range arr {
+		if sub, isArr := item.([]any); isArr {
+			out = append(out, sub...)
+			continue
+		}
+
+		return nil, fnError("flatten", "every element must be an array")
+	}
+
+	return out, nil
+}
+
+func fnItems(_ *Context, a []any) (any, error) {
+	m, ok := a[0].(map[string]any)
+	if !ok {
+		return nil, fnError("items", "the argument must be an object")
+	}
+
+	keys := keysOf(m)
+	out := make([]any, len(keys))
+
+	for i, k := range keys {
+		out[i] = map[string]any{"key": k, "value": m[k]}
+	}
+
+	return out, nil
+}
+
+func fnObjectKeys(_ *Context, a []any) (any, error) {
+	m, ok := a[0].(map[string]any)
+	if !ok {
+		return nil, fnError("objectKeys", "the argument must be an object")
+	}
+
+	keys := keysOf(m)
+	out := make([]any, len(keys))
+
+	for i, k := range keys {
+		out[i] = k
+	}
+
+	return out, nil
+}
+
+func fnShallowMerge(_ *Context, a []any) (any, error) {
+	arr, ok := a[0].([]any)
+	if !ok {
+		return nil, fnError("shallowMerge", "the argument must be an array of objects")
+	}
+
+	out := map[string]any{}
+
+	for _, item := range arr {
+		m, isObj := item.(map[string]any)
+		if !isObj {
+			return nil, fnError("shallowMerge", "every element must be an object")
+		}
+
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+
+	return out, nil
+}
+
+func fnTryGet(_ *Context, a []any) (any, error) {
+	next, ok := stepValue(a[0], a[1])
+	if !ok {
+		return nil, nil //nolint:nilnil // tryGet returns null when path is absent
+	}
+
+	return next, nil
+}
+
+func stepValue(cur, step any) (any, bool) {
+	switch c := cur.(type) {
+	case map[string]any:
+		key, ok := step.(string)
+		if !ok {
+			return nil, false
+		}
+
+		return property(c, key)
+	case []any:
+		idx, err := toInt("tryGet", step)
+		if err != nil || idx < 0 || idx >= int64(len(c)) {
+			return nil, false
+		}
+
+		return c[idx], true
+	default:
+		return nil, false
+	}
+}
+
+func fnIndexFromEnd(_ *Context, a []any) (any, error) {
+	rev, err := toInt("indexFromEnd", a[1])
+	if err != nil {
+		return nil, err
+	}
+
+	target, ok := a[0].([]any)
+	if !ok {
+		return nil, fnError("indexFromEnd", "the first argument must be an array")
+	}
+
+	if rev < 1 || rev > int64(len(target)) {
+		return nil, fnError("indexFromEnd", "the reverse index is out of range for the array")
+	}
+
+	return target[int64(len(target))-rev], nil
 }

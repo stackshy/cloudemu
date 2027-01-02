@@ -2,10 +2,16 @@ package gcs
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
@@ -457,7 +463,7 @@ func TestAbortMultipartUpload(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := m.AbortMultipartUpload(ctx, tt.bucket, "", tt.uploadID)
+			err := m.AbortMultipartUpload(ctx, tt.bucket, "abort-me.bin", tt.uploadID)
 			switch {
 			case tt.wantErr:
 				require.Error(t, err)
@@ -1034,4 +1040,243 @@ func (m *monitoringMock) ListNotificationChannels(_ context.Context) ([]mondrive
 
 func (m *monitoringMock) GetAlarmHistory(_ context.Context, _ string, _ int) ([]mondriver.AlarmHistoryEntry, error) {
 	return nil, nil
+}
+
+// TestInvalidObjectNames checks the driver writes that do not share the wire
+// layer's write path.
+func TestInvalidObjectNames(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "names"))
+	require.NoError(t, m.PutObject(ctx, "names", "src", []byte("data"), "", nil))
+
+	for _, name := range []string{"", ".", "..", "a\nb"} {
+		requireCode(t, m.PutObject(ctx, "names", name, nil, "", nil), cerrors.InvalidArgument)
+		requireCode(t, m.CopyObject(ctx, "names", name, driver.CopySource{Bucket: "names", Key: "src"}), cerrors.InvalidArgument)
+
+		_, err := m.CreateMultipartUpload(ctx, "names", name, "")
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+
+	list, err := m.ListObjects(ctx, "names", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Objects, 1)
+}
+
+// TestMultipartUploadKeyBinding checks that an upload can be used only with the
+// object name it was started for.
+func TestMultipartUploadKeyBinding(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "bind"))
+
+	up, err := m.CreateMultipartUpload(ctx, "bind", "valid.txt", "")
+	require.NoError(t, err)
+
+	part, err := m.UploadPart(ctx, "bind", "valid.txt", up.UploadID, 1, []byte("data"))
+	require.NoError(t, err)
+
+	parts := []driver.UploadPart{*part}
+
+	for _, name := range []string{"", ".", "..", "a\nb", "other.txt"} {
+		requireCode(t, m.CompleteMultipartUpload(ctx, "bind", name, up.UploadID, parts), cerrors.NotFound)
+		requireCode(t, m.AbortMultipartUpload(ctx, "bind", name, up.UploadID), cerrors.NotFound)
+
+		_, err = m.UploadPart(ctx, "bind", name, up.UploadID, 1, []byte("changed"))
+		requireCode(t, err, cerrors.NotFound)
+
+		_, err = m.ListParts(ctx, "bind", name, up.UploadID)
+		requireCode(t, err, cerrors.NotFound)
+	}
+
+	list, err := m.ListObjects(ctx, "bind", driver.ListOptions{})
+	require.NoError(t, err)
+	require.Empty(t, list.Objects)
+
+	require.NoError(t, m.CompleteMultipartUpload(ctx, "bind", "valid.txt", up.UploadID, parts))
+
+	obj, err := m.GetObject(ctx, "bind", "valid.txt")
+	require.NoError(t, err)
+	require.Equal(t, []byte("data"), obj.Data)
+}
+
+// TestSetBucketAttrsValidation covers the location and storage class checks for
+// callers of the Go API.
+func TestSetBucketAttrsValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	requireNoError(t, m.CreateBucket(ctx, "attrs"))
+
+	for _, location := range []string{
+		"US", "eu", "Asia", "NAM4", "eur8", "ASIA1", "us-central1", "EUROPE-WEST12", "ME-CENTRAL2", // fixed codes
+		"AU", "CA", "DE", "IN", "IT", // configurable dual-regions
+		"us-central1-a", "US-CENTRAL1-AI1A", // zones
+	} {
+		requireNoError(t, m.SetBucketAttrsGCS(ctx, "attrs", location, ""))
+
+		attrs, err := m.BucketAttrsGCS(ctx, "attrs")
+		requireNoError(t, err)
+		assertEqual(t, strings.ToUpper(location), attrs.Location)
+	}
+
+	for _, bad := range [][2]string{
+		{"MARS-1", ""}, {"US-EAST9", ""}, {"mars-1-a", ""}, {"us-central1-", ""}, {"us-central1-a-b", ""}, {"US ", ""},
+		{"EU", "FAKE_CLASS"},
+	} {
+		if err := m.SetBucketAttrsGCS(ctx, "attrs", bad[0], bad[1]); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("location %q class %q: got %v, want InvalidArgument", bad[0], bad[1], err)
+		}
+	}
+
+	attrs, err := m.BucketAttrsGCS(ctx, "attrs")
+	requireNoError(t, err)
+	assertEqual(t, "US-CENTRAL1-AI1A", attrs.Location)
+}
+
+func TestBucketConditionsAndMissingBucket(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	require.NoError(t, m.CreateBucket(ctx, "bkt"))
+	require.NoError(t, m.TouchBucket(ctx, "bkt")) // metageneration 2
+
+	one, two := int64(1), int64(2)
+
+	for name, tc := range map[string]struct {
+		pre  driver.GCSPrecondition
+		want string // the message of the failed condition, empty when all hold
+	}{
+		"no condition":       {},
+		"match holds":        {pre: driver.GCSPrecondition{IfMetagenerationMatch: &two}},
+		"match fails":        {driver.GCSPrecondition{IfMetagenerationMatch: &one}, "conditionNotMet: ifMetagenerationMatch"},
+		"not match holds":    {pre: driver.GCSPrecondition{IfMetagenerationNotMatch: &one}},
+		"not match fails":    {driver.GCSPrecondition{IfMetagenerationNotMatch: &two}, "conditionNotMet: ifMetagenerationNotMatch"},
+		"match goes first":   {driver.GCSPrecondition{IfMetagenerationMatch: &one, IfMetagenerationNotMatch: &two}, "conditionNotMet: ifMetagenerationMatch"},
+		"both conditions ok": {pre: driver.GCSPrecondition{IfMetagenerationMatch: &two, IfMetagenerationNotMatch: &one}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := m.CheckBucketConditionGCS(ctx, "bkt", tc.pre)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.Equal(t, driver.GCSReasonConditionNotMet, cerrors.ReasonOf(err))
+			assert.Equal(t, tc.want, cerrors.Message(err))
+		})
+	}
+
+	// A missing bucket is not found, whatever the condition.
+	for _, pre := range []driver.GCSPrecondition{{}, {IfMetagenerationMatch: &one}} {
+		err := m.CheckBucketConditionGCS(ctx, "missing", pre)
+		requireCode(t, err, cerrors.NotFound)
+		assert.Equal(t, `bucket "missing" not found`, cerrors.Message(err))
+	}
+}
+
+type chunkCase struct {
+	ContentRange                  string
+	Start, End, Total, Size, Held int64
+}
+
+func TestCheckUploadChunkGCS(t *testing.T) {
+
+	for name, tc := range map[string]struct {
+		chunk chunkCase
+		want  string
+	}{
+		"full chunk":         {chunk: chunkCase{ContentRange: "bytes 0-4/10", End: 4, Total: 10, Size: 5}},
+		"unknown total":      {chunk: chunkCase{ContentRange: "bytes 5-9/*", Start: 5, End: 9, Total: -1, Size: 5, Held: 5}},
+		"probe":              {chunk: chunkCase{ContentRange: "bytes */10", End: -1, Total: 10, Held: 5}},
+		"probe of all bytes": {chunk: chunkCase{ContentRange: "bytes */5", End: -1, Total: 5, Held: 5}},
+		"empty object":       {chunk: chunkCase{ContentRange: "bytes */0", End: -1}},
+		"body longer":        {chunkCase{ContentRange: "bytes 0-4/10", End: 4, Total: 10, Size: 8}, sizeProblem(8, 5, "bytes 0-4/10")},
+		"body shorter":       {chunkCase{ContentRange: "bytes 0-9/10", End: 9, Total: 10, Size: 5}, sizeProblem(5, 10, "bytes 0-9/10")},
+		"probe with a body":  {chunkCase{ContentRange: "bytes */10", End: -1, Total: 10, Size: 3}, sizeProblem(3, 0, "bytes */10")},
+		"holds more than total": {
+			chunkCase{ContentRange: "bytes */3", End: -1, Total: 3, Held: 5},
+			`Invalid request. The upload already holds 5 byte(s), more than Content-Range "bytes */3" declares.`,
+		},
+		"whole object": {chunk: chunkCase{End: 4, Total: 5, Size: 5, Held: 2}},
+		"holds more than the whole object": {
+			chunkCase{End: 1, Total: 2, Size: 2, Held: 5},
+			"Invalid request. The upload already holds 5 byte(s), more than the 2 byte(s) of the object in the request body.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := tc.chunk
+			var chunk *driver.GCSUploadChunk
+			if c.ContentRange != "" {
+				chunk = &driver.GCSUploadChunk{ContentRange: c.ContentRange, Start: c.Start, End: c.End, Total: c.Total}
+			}
+			err := checkUploadChunk(chunk, c.Size, c.Held)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			requireCode(t, err, cerrors.InvalidArgument)
+			assert.Equal(t, tc.want, cerrors.Message(err))
+		})
+	}
+}
+
+func sizeProblem(got, want int, contentRange string) string {
+	return fmt.Sprintf("Invalid request. There were %d byte(s) in the request body. "+
+		"There should have been %d byte(s) according to the Content-Range header %q.", got, want, contentRange)
+}
+
+// TestRestoredNullEncryption: a restored bucket can hold a JSON null
+// encryption setting, which a later key update must replace.
+func TestRestoredNullEncryption(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newClockMock(t)
+	require.NoError(t, src.editSettings("bkt", func(s *bucketSettings) error {
+		s.extras = map[string]json.RawMessage{extraEncryption: json.RawMessage("null")}
+		return nil
+	}))
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst, _ := newClockMock(t)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	const key = `{"defaultKmsKeyName":"projects/p/locations/us/keyRings/r/cryptoKeys/k"}`
+	require.NoError(t, dst.SetBucketExtrasGCS(ctx, "bkt", map[string]json.RawMessage{extraEncryption: json.RawMessage(key)}))
+
+	_, extras, err := dst.BucketSettingsGCS(ctx, "bkt")
+	require.NoError(t, err)
+	assert.JSONEq(t, key, string(extras[extraEncryption]))
+}
+
+// TestBucketIAMConditionsNeedUniformAccess: a conditional binding is accepted
+// only on a bucket with uniform bucket-level access.
+func TestBucketIAMConditionsNeedUniformAccess(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockMock(t)
+	policy := []byte(`{"version":3,"bindings":[{"role":"roles/storage.objectViewer",` +
+		`"members":["user:a@example.com"],"condition":{"title":"t","expression":"true"}}]}`)
+
+	_, err := m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", policy)
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+
+	on := true
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bkt", &on, ""))
+
+	_, err = m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", policy)
+	require.NoError(t, err)
+}
+
+// TestValidateLocation: a create can check its location before the bucket
+// exists.
+func TestValidateLocation(t *testing.T) {
+	m, _ := newClockMock(t)
+
+	for _, ok := range []string{"", "us-central1", "EU"} {
+		assert.NoError(t, m.ValidateLocationGCS(context.Background(), ok))
+	}
+
+	err := m.ValidateLocationGCS(context.Background(), "mars-1")
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
 }

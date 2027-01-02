@@ -147,6 +147,7 @@ func (h *MachineLearningHandler) serveSchedules(w http.ResponseWriter, r *http.R
 		var body struct {
 			Properties struct {
 				DisplayName string `json:"displayName"`
+				IsEnabled   *bool  `json:"isEnabled"`
 				Trigger     struct {
 					Expression string `json:"expression"`
 				} `json:"trigger"`
@@ -160,6 +161,7 @@ func (h *MachineLearningHandler) serveSchedules(w http.ResponseWriter, r *http.R
 		s, err := h.svc.CreateMLSchedule(r.Context(), mldriver.MLScheduleConfig{
 			Workspace: ws, ResourceGroup: p.resourceGroup, Name: name,
 			Cron: body.Properties.Trigger.Expression, DisplayName: body.Properties.DisplayName,
+			IsEnabled: body.Properties.IsEnabled,
 		})
 		writeML(w, mlScheduleJSON, s, err)
 	case http.MethodGet:

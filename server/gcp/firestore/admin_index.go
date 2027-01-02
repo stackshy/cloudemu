@@ -1,6 +1,7 @@
 package firestore
 
 import (
+	"encoding/json"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -109,7 +110,9 @@ func (h *AdminHandler) getIndex(w http.ResponseWriter, r *http.Request, p *admin
 // group "-" stands for all of them (gcloud).
 func (h *AdminHandler) listIndexes(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	indexes, err := h.admin().ListFirestoreIndexes(r.Context(), p.project, p.database, p.collGroup)
-	writeList(w, "indexes", indexes, err, renderIndex)
+	if out, ok := renderAll(w, indexes, err, renderIndex); ok {
+		writeFilteredList(w, r, segIndexes, out, keyName, keyQueryScope, dbdriver.FirestoreFieldAPIScope, segFields, keyState)
+	}
 }
 
 // deleteIndex implements FirestoreAdmin.DeleteIndex. Real DeleteIndex returns an
@@ -123,28 +126,32 @@ func (h *AdminHandler) deleteIndex(w http.ResponseWriter, r *http.Request, p *ad
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
-// indexOf is the index a create body asks for.
+// indexOf is the index a create body asks for. A JSON null is an unset field.
 func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error) {
 	index := dbdriver.FirestoreIndex{
 		Project: p.project, Database: p.database, CollectionGroup: p.collGroup,
+		SearchIndexOptions: jsonText(body["searchIndexOptions"]),
+	}
+	index.Multikey, _ = body["multikey"].(bool)
+	index.Unique, _ = body["unique"].(bool)
+
+	density := body[dbdriver.FirestoreFieldDensity]
+	if density == float64(0) { // DENSITY_UNSPECIFIED as a number
+		density = nil
 	}
 
-	if raw, present := body[keyQueryScope]; present {
-		v, err := enumValue(raw, keyQueryScope)
-		if err != nil {
+	for _, f := range []struct {
+		key string
+		raw any
+		dst *string
+	}{
+		{keyQueryScope, body[keyQueryScope], &index.QueryScope},
+		{dbdriver.FirestoreFieldAPIScope, body[dbdriver.FirestoreFieldAPIScope], &index.APIScope},
+		{dbdriver.FirestoreFieldDensity, density, &index.Density},
+	} {
+		if err := assignEnum(f.dst, f.raw, f.key); err != nil {
 			return dbdriver.FirestoreIndex{}, err
 		}
-
-		index.QueryScope = v
-	}
-
-	if raw, present := body[dbdriver.FirestoreFieldAPIScope]; present {
-		v, err := enumValue(raw, dbdriver.FirestoreFieldAPIScope)
-		if err != nil {
-			return dbdriver.FirestoreIndex{}, err
-		}
-
-		index.APIScope = v
 	}
 
 	fields, err := parseIndexFields(body[segFields])
@@ -155,6 +162,33 @@ func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error)
 	index.Fields = fields
 
 	return index, nil
+}
+
+// assignEnum reads an enum value into dst, leaving it for a null.
+func assignEnum(dst *string, raw any, field string) error {
+	if raw == nil {
+		return nil
+	}
+
+	v, err := enumValue(raw, field)
+	if err != nil {
+		return err
+	}
+
+	*dst = v
+
+	return nil
+}
+
+// jsonText is a decoded JSON value as text, "" for null.
+func jsonText(v any) string {
+	if v == nil {
+		return ""
+	}
+
+	b, _ := json.Marshal(v) // v was decoded from JSON
+
+	return string(b)
 }
 
 // parseIndexFields normalizes the fields array of an index create body.
@@ -184,27 +218,15 @@ func parseIndexFields(raw any) ([]dbdriver.FirestoreIndexField, error) {
 	return out, nil
 }
 
-// assignFieldMode sets the order or arrayConfig of one index field.
+// assignFieldMode sets the value modes of one index field. The driver allows one.
 func assignFieldMode(fr *dbdriver.FirestoreIndexField, m map[string]any) error {
-	if raw, present := m[dbdriver.FirestoreFieldOrder]; present {
-		v, err := enumValue(raw, dbdriver.FirestoreFieldOrder)
-		if err != nil {
-			return err
-		}
+	fr.VectorConfig, fr.SearchConfig = jsonText(m["vectorConfig"]), jsonText(m["searchConfig"])
 
-		fr.Order = v
+	if err := assignEnum(&fr.Order, m[dbdriver.FirestoreFieldOrder], dbdriver.FirestoreFieldOrder); err != nil {
+		return err
 	}
 
-	if raw, present := m[dbdriver.FirestoreFieldArrayConfig]; present {
-		v, err := enumValue(raw, dbdriver.FirestoreFieldArrayConfig)
-		if err != nil {
-			return err
-		}
-
-		fr.ArrayConfig = v
-	}
-
-	return nil
+	return assignEnum(&fr.ArrayConfig, m[dbdriver.FirestoreFieldArrayConfig], dbdriver.FirestoreFieldArrayConfig)
 }
 
 // renderIndexFields builds the JSON array for an index's IndexField list,

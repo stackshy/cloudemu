@@ -27,8 +27,8 @@ const (
 	secureStringMask        = "**********"
 )
 
-func linkedServiceKey(rg, factoryName, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(factoryName) + "/" + strings.ToLower(name)
+func linkedServiceKey(sub, rg, factoryName, name string) string {
+	return key(sub, rg, factoryName) + "/" + strings.ToLower(name)
 }
 
 func (m *Mock) nextLinkedServiceETagSeq() uint64 {
@@ -293,8 +293,14 @@ func maskSecureStringAnyMap(m map[string]any) {
 	}
 }
 
-func (m *Mock) requireFactoryLocked(rg, factoryName string) (driver.Factory, error) {
-	f, ok := m.factories.Get(key(rg, factoryName))
+// childOf reports whether a child stored with the first three values belongs to
+// the factory the last three name.
+func childOf(haveSub, haveGroup, haveFactory, sub, group, factory string) bool {
+	return strings.EqualFold(haveSub, sub) && strings.EqualFold(haveGroup, group) && strings.EqualFold(haveFactory, factory)
+}
+
+func (m *Mock) requireFactoryLocked(sub, rg, factoryName string) (driver.Factory, error) {
+	f, ok := m.factories.Get(key(sub, rg, factoryName))
 	if !ok {
 		return driver.Factory{}, cerrors.Newf(cerrors.NotFound, "factory %q not found", factoryName)
 	}
@@ -305,20 +311,25 @@ func (m *Mock) requireFactoryLocked(rg, factoryName string) (driver.Factory, err
 // CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory.
 //
 //nolint:gocritic // hugeParam: cfg matches the driver interface signature; copied once on entry.
-func (m *Mock) CreateOrUpdateLinkedService(_ context.Context, cfg driver.LinkedServiceConfig) (*driver.LinkedService, error) {
+func (m *Mock) CreateOrUpdateLinkedService(ctx context.Context, cfg driver.LinkedServiceConfig) (*driver.LinkedService, error) {
 	if err := validateLinkedServiceConfig(&cfg); err != nil {
 		return nil, err
+	}
+
+	sub := cfg.Subscription
+	if sub == "" {
+		sub = m.sub(ctx, cfg.ResourceGroup, cfg.FactoryName)
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	factory, err := m.requireFactoryLocked(cfg.ResourceGroup, cfg.FactoryName)
+	factory, err := m.requireFactoryLocked(sub, cfg.ResourceGroup, cfg.FactoryName)
 	if err != nil {
 		return nil, err
 	}
 
-	k := linkedServiceKey(cfg.ResourceGroup, cfg.FactoryName, cfg.Name)
+	k := linkedServiceKey(sub, cfg.ResourceGroup, cfg.FactoryName, cfg.Name)
 	existing, existed := m.linkedServices.Get(k)
 
 	if strings.TrimSpace(cfg.IfMatch) != "" {
@@ -327,16 +338,11 @@ func (m *Mock) CreateOrUpdateLinkedService(_ context.Context, cfg driver.LinkedS
 		}
 	}
 
-	sub := factory.Subscription
-	if sub == "" {
-		sub = m.subOrDefault(cfg.Subscription)
-	}
-
 	ls := driver.LinkedService{
 		ID:            factory.ID + "/" + linkedServicesType + "/" + cfg.Name,
 		Name:          cfg.Name,
 		FactoryName:   factory.Name,
-		Subscription:  sub,
+		Subscription:  factory.Subscription,
 		ResourceGroup: factory.ResourceGroup,
 		Properties:    cloneAnyMap(cfg.Properties),
 		ETag:          nextLinkedServiceETag(k, existing.ETag, m.nextLinkedServiceETagSeq()),
@@ -349,29 +355,32 @@ func (m *Mock) CreateOrUpdateLinkedService(_ context.Context, cfg driver.LinkedS
 
 // GetLinkedService returns one linked service and reports whether If-None-Match matched.
 func (m *Mock) GetLinkedService(
-	_ context.Context, resourceGroup, factoryName, name, ifNoneMatch string,
+	ctx context.Context, resourceGroup, factoryName, name, ifNoneMatch string,
 ) (*driver.LinkedService, bool, error) {
+	sub := m.sub(ctx, resourceGroup, factoryName)
+
 	return getChildByName(
-		m, m.linkedServices, resourceGroup, factoryName, "linked service", name,
-		linkedServiceKey(resourceGroup, factoryName, name), ifNoneMatch,
+		m, m.linkedServices, sub, resourceGroup, factoryName, "linked service", name,
+		linkedServiceKey(sub, resourceGroup, factoryName, name), ifNoneMatch,
 		cloneMaskedLinkedService, func(ls *driver.LinkedService) string { return ls.ETag },
 	)
 }
 
 // DeleteLinkedService removes a linked service and reports whether it existed.
 func (m *Mock) DeleteLinkedService(ctx context.Context, resourceGroup, factoryName, name string) (existed bool, err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, linkedServicesFullType, factoryName, name)
+	sub := m.sub(ctx, resourceGroup, factoryName)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, linkedServicesFullType, factoryName, name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err = m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
+	if _, err = m.requireFactoryLocked(sub, resourceGroup, factoryName); err != nil {
 		return false, err
 	}
 
-	k := linkedServiceKey(resourceGroup, factoryName, name)
+	k := linkedServiceKey(sub, resourceGroup, factoryName, name)
 	if ls, exists := m.linkedServices.Get(k); exists {
-		if dsName := m.datasetReferencingLinkedServiceLocked(resourceGroup, factoryName, ls.Name); dsName != "" {
+		if dsName := m.datasetReferencingLinkedServiceLocked(sub, resourceGroup, factoryName, ls.Name); dsName != "" {
 			return false, cerrors.Newf(cerrors.FailedPrecondition,
 				"the document cannot be deleted since it is referenced by dataset %q", dsName)
 		}
@@ -383,11 +392,13 @@ func (m *Mock) DeleteLinkedService(ctx context.Context, resourceGroup, factoryNa
 }
 
 // ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID.
-func (m *Mock) ListLinkedServicesByFactory(_ context.Context, resourceGroup, factoryName string) ([]driver.LinkedService, error) {
+func (m *Mock) ListLinkedServicesByFactory(ctx context.Context, resourceGroup, factoryName string) ([]driver.LinkedService, error) {
+	sub := m.sub(ctx, resourceGroup, factoryName)
+
 	return listChildrenByFactory(
-		m, m.linkedServices, resourceGroup, factoryName,
+		m, m.linkedServices, sub, resourceGroup, factoryName,
 		func(ls *driver.LinkedService) bool {
-			return strings.EqualFold(ls.ResourceGroup, resourceGroup) && strings.EqualFold(ls.FactoryName, factoryName)
+			return childOf(ls.Subscription, ls.ResourceGroup, ls.FactoryName, sub, resourceGroup, factoryName)
 		},
 		cloneMaskedLinkedService, func(ls *driver.LinkedService) string { return ls.ID },
 	)
@@ -396,14 +407,14 @@ func (m *Mock) ListLinkedServicesByFactory(_ context.Context, resourceGroup, fac
 func getChildByName[T any](
 	m *Mock,
 	store *memstore.Store[T],
-	resourceGroup, factoryName, kind, name, itemKey, ifNoneMatch string,
+	sub, resourceGroup, factoryName, kind, name, itemKey, ifNoneMatch string,
 	cloneMasked func(*T) *T,
 	etagOf func(*T) string,
 ) (out *T, notModified bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err = m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
+	if _, err = m.requireFactoryLocked(sub, resourceGroup, factoryName); err != nil {
 		return nil, false, err
 	}
 
@@ -418,7 +429,7 @@ func getChildByName[T any](
 func listChildrenByFactory[T any](
 	m *Mock,
 	store *memstore.Store[T],
-	resourceGroup, factoryName string,
+	sub, resourceGroup, factoryName string,
 	match func(*T) bool,
 	cloneMasked func(*T) *T,
 	idOf func(*T) string,
@@ -426,7 +437,7 @@ func listChildrenByFactory[T any](
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err := m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
+	if _, err := m.requireFactoryLocked(sub, resourceGroup, factoryName); err != nil {
 		return nil, err
 	}
 
@@ -444,7 +455,7 @@ func listChildrenByFactory[T any](
 	return out, nil
 }
 
-func (m *Mock) deleteLinkedServicesLocked(resourceGroup, factoryName string) []string {
+func (m *Mock) deleteLinkedServicesLocked(sub, resourceGroup, factoryName string) []string {
 	var deleted []string
 
 	for _, k := range m.linkedServices.Keys() {
@@ -453,7 +464,7 @@ func (m *Mock) deleteLinkedServicesLocked(resourceGroup, factoryName string) []s
 			continue
 		}
 
-		if strings.EqualFold(ls.ResourceGroup, resourceGroup) && strings.EqualFold(ls.FactoryName, factoryName) {
+		if childOf(ls.Subscription, ls.ResourceGroup, ls.FactoryName, sub, resourceGroup, factoryName) {
 			m.linkedServices.Delete(k)
 
 			deleted = append(deleted, ls.Name)

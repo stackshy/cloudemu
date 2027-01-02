@@ -20,7 +20,7 @@ import (
 
 // A bundle is one JSON document, written and read as a stream, in this order:
 //
-//	{"format":"cloudemu-snapshot","formatVersion":7,"meta":{...},"idCounter":42,
+//	{"format":"cloudemu-snapshot","formatVersion":8,"meta":{...},"idCounter":42,
 //	 "providers":{"aws":{"iam":{"state":{...},"bodies":["<sha256>"]}}},
 //	 "bodies":{"<sha256>":"<base64>"},
 //	 "end":{"segments":1,"bodies":1,"sha256":"..."}}

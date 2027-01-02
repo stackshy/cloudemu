@@ -18,7 +18,7 @@ func pageWindow(total int, q url.Values) (start, end int, next string) {
 
 	end = total
 
-	if n, err := strconv.Atoi(q.Get("PageSize")); err == nil && n > 0 && start+n < total {
+	if n, err := strconv.Atoi(q.Get("PageSize")); err == nil && n > 0 && n < total-start {
 		end = start + n
 		next = encodePageToken(end)
 	}

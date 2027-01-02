@@ -111,6 +111,8 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 POST - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Devices/checkNameAvailability?api-version=2023-01-01 -> *iothub.Handler
 POST ns1.eastus-1.eventgrid.azure.net /topics/t1:publish?api-version=2023-11-01 -> *eventgrid.NamespaceDataPlaneHandler
 GET ns1.servicebus.windows.net /hub1/registrations -> *notificationhubs.RegistrationHandler
+PUT ns1.servicebus.windows.net /q1 -> *servicebus.Handler
+GET ns1.servicebus.windows.net /$Resources/Queues -> *servicebus.Handler
 GET search1.search.windows.net /indexes -> *search.DataPlaneHandler
 GET - /indexes -> *search.DataPlaneHandler
 

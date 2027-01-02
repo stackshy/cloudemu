@@ -96,7 +96,9 @@ func (h *AdminHandler) getField(w http.ResponseWriter, r *http.Request, p *admin
 // configured fields are listed, the real API's default.
 func (h *AdminHandler) listFields(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	fields, err := h.admin().ListFirestoreFields(r.Context(), p.project, p.database, p.collGroup)
-	writeList(w, segFields, fields, err, renderField)
+	if out, ok := renderAll(w, fields, err, renderField); ok {
+		writeFilteredList(w, r, segFields, out, keyName, "indexConfig", "ttlConfig")
+	}
 }
 
 // patchField implements FirestoreAdmin.UpdateField (an LRO). The database must
@@ -128,25 +130,51 @@ func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adm
 // fieldUpdate is the change a patch body asks for, guided by mask, or by the
 // fields present without one.
 func fieldUpdate(body map[string]any, mask map[string]bool) (dbdriver.FirestoreFieldUpdate, error) {
-	var u dbdriver.FirestoreFieldUpdate
+	u := dbdriver.FirestoreFieldUpdate{Paths: maskPaths(mask)}
+
+	indexConfig, err := messageField(body, "indexConfig", "IndexConfig")
+	if err != nil {
+		return u, err
+	}
+
+	ttlConfig, err := messageField(body, "ttlConfig", "TtlConfig")
+	if err != nil {
+		return u, err
+	}
 
 	if maskWants(mask, "indexConfig", body) {
-		cfg, ok := body["indexConfig"].(map[string]any)
-
-		indexes, err := parseFieldIndexes(cfg["indexes"])
+		indexes, err := parseFieldIndexes(indexConfig["indexes"])
 		if err != nil {
 			return u, err
 		}
 
-		u.SetIndexConfig, u.ClearIndexConfig, u.Indexes = true, !ok, indexes
+		u.SetIndexConfig, u.ClearIndexConfig, u.Indexes = true, indexConfig == nil, indexes
 	}
 
 	if maskWants(mask, "ttlConfig", body) {
-		enabled := body["ttlConfig"] != nil
+		enabled := ttlConfig != nil
 		u.TTLEnabled = &enabled
 	}
 
 	return u, nil
+}
+
+// messageField decodes the message-typed Field property key of body, nil when it
+// is absent or null. Proto3 JSON maps a message to an object, so any other value
+// does not decode, whether or not a mask names it.
+func messageField(body map[string]any, key, message string) (map[string]any, error) {
+	raw := body[key]
+	if raw == nil {
+		return nil, nil
+	}
+
+	cfg, ok := raw.(map[string]any)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value at 'field.%s' (google.firestore.admin.v1.Field.%s), %s", key, message, jsonText(raw))
+	}
+
+	return cfg, nil
 }
 
 // parseFieldIndexes normalizes the indexes array of a field's IndexConfig. Each

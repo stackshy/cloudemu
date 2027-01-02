@@ -20,7 +20,7 @@ func newGates(d *Drivers, auth *oauth.Authenticator) server.Gates {
 		Codec: gcprest.OnePlatform,
 		// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
 		// than one service serves (see sharedpath). Any other path is untouched.
-		Normalizers:    []server.Normalizer{NormalizeAlias},
+		Normalizers:    []server.Normalizer{NormalizeAlias, normalizeProjectNumber(d)},
 		EnforceAuth:    d.EnforceAuth,
 		DefaultAuth:    authBearer,
 		Authenticators: map[server.AuthScheme]server.Authenticator{authBearer: newBearerAuthenticator(auth)},

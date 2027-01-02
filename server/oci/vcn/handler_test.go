@@ -336,6 +336,48 @@ func TestDNSLabelValidation(t *testing.T) {
 	})
 }
 
+func TestSubnetDomainName(t *testing.T) {
+	for _, tc := range []struct {
+		name, vcnLabel, subnetLabel, want string
+	}{
+		{"both labels", "vcn1", "sub1", "sub1.vcn1.oraclevcn.com"},
+		{"no subnet label", "vcn1", "", ""},
+		{"no VCN label", "", "sub1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			vcn := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": tc.vcnLabel,
+			})
+			require.Equal(t, http.StatusOK, vcn.Code, vcn.Body.String())
+
+			created := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+				"compartmentId": compartment, "vcnId": decode(t, vcn)["id"],
+				"cidrBlock": subnetCIDR, "dnsLabel": tc.subnetLabel,
+			})
+			require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+			subnet := decode(t, created)
+			id, _ := subnet["id"].(string)
+			require.NotEmpty(t, id)
+
+			got := f.do(http.MethodGet, "/20160918/subnets/"+id, nil)
+			require.Equal(t, http.StatusOK, got.Code)
+			list := f.do(http.MethodGet, "/20160918/subnets?compartmentId="+compartment, nil)
+			require.Equal(t, http.StatusOK, list.Code)
+			items := decodeList(t, list)
+			require.Len(t, items, 1)
+
+			for op, body := range map[string]map[string]any{"create": subnet, "get": decode(t, got), "list": items[0]} {
+				if tc.want == "" {
+					assert.NotContains(t, body, "subnetDomainName", op)
+				} else {
+					assert.Equal(t, tc.want, body["subnetDomainName"], op)
+				}
+			}
+		})
+	}
+}
+
 func TestSubnetOperations(t *testing.T) {
 	f := newFixture(t)
 	vcnID := f.newVCN()

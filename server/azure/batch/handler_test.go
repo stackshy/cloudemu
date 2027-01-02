@@ -68,7 +68,7 @@ const poolBody = `{
 func createAccount(t *testing.T, srv *httptest.Server) {
 	t.Helper()
 
-	if code, raw := do(t, srv, http.MethodPut, accountBase+"acct1"+apiVer, accountBody); code != http.StatusCreated {
+	if code, raw := do(t, srv, http.MethodPut, accountBase+"acct1"+apiVer, accountBody); code != http.StatusOK {
 		t.Fatalf("create account: %d (%s)", code, raw)
 	}
 }
@@ -77,8 +77,8 @@ func TestWireAccountCreateComputedFieldsNoKeys(t *testing.T) {
 	srv := newServer(t)
 
 	code, raw := do(t, srv, http.MethodPut, accountBase+"acct1"+apiVer, accountBody)
-	if code != http.StatusCreated {
-		t.Fatalf("create status = %d, want 201 (%s)", code, raw)
+	if code != http.StatusOK {
+		t.Fatalf("create status = %d, want 200 (%s)", code, raw)
 	}
 
 	var got struct {
@@ -160,7 +160,7 @@ func TestWireListKeysByteStableAndRegenerate(t *testing.T) {
 	}
 
 	// Regenerate Primary: Primary changes, Secondary byte-stable.
-	code, raw := do(t, srv, http.MethodPost, accountBase+"acct1/regenerateKey"+apiVer, `{"keyName":"Primary"}`)
+	code, raw := do(t, srv, http.MethodPost, accountBase+"acct1/regenerateKeys"+apiVer, `{"keyName":"Primary"}`)
 	if code != http.StatusOK {
 		t.Fatalf("regenerate = %d (%s)", code, raw)
 	}
@@ -197,8 +197,8 @@ func TestWirePoolLifecycleAndStateMachine(t *testing.T) {
 	poolPath := accountBase + "acct1/pools/pool1" + apiVer
 
 	code, raw := do(t, srv, http.MethodPut, poolPath, poolBody)
-	if code != http.StatusCreated {
-		t.Fatalf("create pool = %d, want 201 (%s)", code, raw)
+	if code != http.StatusOK {
+		t.Fatalf("create pool = %d, want 200 (%s)", code, raw)
 	}
 
 	var pool struct {
@@ -275,7 +275,7 @@ func TestWirePoolPatchTagsReplacePreservesComputed(t *testing.T) {
 
 	if code, raw := do(t, srv, http.MethodPut, poolPath,
 		`{"tags":{"a":"1","b":"2"},"properties":{"vmSize":"STANDARD_D1_V2","scaleSettings":{"fixedScale":{"targetDedicatedNodes":3}}}}`,
-	); code != http.StatusCreated {
+	); code != http.StatusOK {
 		t.Fatalf("create pool: %d (%s)", code, raw)
 	}
 
@@ -305,7 +305,7 @@ func TestWireAccountDeleteCascadesAndIdempotent(t *testing.T) {
 	srv := newServer(t)
 	createAccount(t, srv)
 
-	if code, raw := do(t, srv, http.MethodPut, accountBase+"acct1/pools/pool1"+apiVer, poolBody); code != http.StatusCreated {
+	if code, raw := do(t, srv, http.MethodPut, accountBase+"acct1/pools/pool1"+apiVer, poolBody); code != http.StatusOK {
 		t.Fatalf("create pool: %d (%s)", code, raw)
 	}
 
@@ -326,12 +326,12 @@ func TestWireAccountAndPoolList(t *testing.T) {
 	srv := newServer(t)
 	createAccount(t, srv)
 
-	if code, raw := do(t, srv, http.MethodPut, accountBase+"acct2"+apiVer, accountBody); code != http.StatusCreated {
+	if code, raw := do(t, srv, http.MethodPut, accountBase+"acct2"+apiVer, accountBody); code != http.StatusOK {
 		t.Fatalf("create acct2: %d (%s)", code, raw)
 	}
 
 	for _, name := range []string{"pool1", "pool2"} {
-		if code, raw := do(t, srv, http.MethodPut, accountBase+"acct1/pools/"+name+apiVer, poolBody); code != http.StatusCreated {
+		if code, raw := do(t, srv, http.MethodPut, accountBase+"acct1/pools/"+name+apiVer, poolBody); code != http.StatusOK {
 			t.Fatalf("create %s: %d (%s)", name, code, raw)
 		}
 	}

@@ -111,8 +111,9 @@ type DeleteBackupVaultRequest struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{region}/operations/{op}
 	Done       bool
-	TargetName string // the backup vault the operation acted on
-	Type       string // create | update | delete
+	TargetName string    // the backup vault the operation acted on
+	Type       string    // create | update | delete
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // BackupDR is the control-plane interface a provider implements for the backup
