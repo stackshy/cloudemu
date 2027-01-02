@@ -10,7 +10,7 @@ func MaskedField(updateMask, field string) (sub []string, ok bool) {
 	named := false
 
 	for _, path := range strings.Split(updateMask, ",") {
-		path = jsonPath(strings.TrimSpace(path))
+		path = JSONName(strings.TrimSpace(path))
 		if path == "" {
 			continue
 		}
@@ -30,9 +30,9 @@ func MaskedField(updateMask, field string) (sub []string, ok bool) {
 	return sub, len(sub) > 0 || !named
 }
 
-// jsonPath turns a proto field path into its JSON form: backup_window becomes
-// backupWindow.
-func jsonPath(path string) string {
+// JSONName turns a proto field name or path into its JSON form: backup_window
+// becomes backupWindow.
+func JSONName(path string) string {
 	head, rest, found := strings.Cut(path, "_")
 
 	for found {

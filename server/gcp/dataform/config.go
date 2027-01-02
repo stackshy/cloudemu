@@ -1,6 +1,7 @@
 package dataform
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -13,6 +14,8 @@ const configSeg = "config"
 type configWire struct {
 	Name              string `json:"name"`
 	DefaultKMSKeyName string `json:"defaultKmsKeyName,omitempty"`
+	// InternalMetadata is output only, accepted and dropped.
+	InternalMetadata json.RawMessage `json:"internalMetadata,omitempty"`
 }
 
 // configLocation reads the project and location of

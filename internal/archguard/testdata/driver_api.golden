@@ -2459,6 +2459,7 @@ services/dataform/driver.Dataform.GetConfig(context.Context, string, string) (*C
 services/dataform/driver.Dataform.GetRepository(context.Context, string, string, string) (*Repository, error)
 services/dataform/driver.Dataform.HasRepositories(string, string) bool
 services/dataform/driver.Dataform.ListRepositories(context.Context, string, string) ([]Repository, error)
+services/dataform/driver.Dataform.ListRepositoriesPage(context.Context, string, string, *ListQuery) ([]Repository, string, error)
 services/dataform/driver.Dataform.OwnsRepository(string, string, string) bool
 services/dataform/driver.Dataform.PatchRepository(context.Context, *RepositoryConfig, []string) (*Repository, error)
 services/dataform/driver.Dataform.UpdateConfig(context.Context, *Config, []string) (*Config, error)

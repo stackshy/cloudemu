@@ -67,7 +67,7 @@ func bodyLooksLikeDataform(r *http.Request) bool {
 
 	for _, k := range []string{
 		"gitRemoteSettings", "workspaceCompilationOverrides", "npmrcEnvironmentVariablesSecretVersion",
-		"serviceAccount", "setAuthenticatedUserAdmin",
+		"serviceAccount", "setAuthenticatedUserAdmin", "containingFolder", "endUserAuthConfig",
 	} {
 		if _, has := probe[k]; has {
 			return true

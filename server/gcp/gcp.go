@@ -859,6 +859,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// is synchronous REST: no operation registry is wired.
 	if d.Dataform != nil {
 		dataformH := dataformsrv.New(d.Dataform)
+		dataformH.SetIAMStore(d.ResourceIAM)
 		if d.ArtifactRegistry != nil {
 			dataformH.SetSharedPath()
 		}

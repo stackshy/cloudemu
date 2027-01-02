@@ -95,6 +95,21 @@ func (a *API) ListRepositories(ctx context.Context, project string, location str
 		})
 }
 
+func (a *API) ListRepositoriesPage(ctx context.Context, project string, location string, q *dfdriver.ListQuery) ([]dfdriver.Repository, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRepositoriesPage(ctx, project, location, q)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "dataform", Native: a.native, Operation: "ListRepositoriesPage", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "location": location, "q": q} },
+		func(ctx context.Context) ([]dfdriver.Repository, string, error) {
+			return a.Mock.ListRepositoriesPage(ctx, project, location, q)
+		})
+}
+
 func (a *API) PatchRepository(ctx context.Context, cfg *dfdriver.RepositoryConfig, mask []string) (*dfdriver.Repository, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

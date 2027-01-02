@@ -71,7 +71,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `databricks`: Azure [Databricks](./azure/databricks.md) (46 operations)
 - `datacatalog`: GCP [DataCatalog](./gcp/datacatalog.md) (21 operations)
 - `datafactory`: Azure [DataFactory](./azure/datafactory.md) (16 operations)
-- `dataform`: GCP [Dataform](./gcp/dataform.md) (9 operations)
+- `dataform`: GCP [Dataform](./gcp/dataform.md) (10 operations)
 - `datafusion`: GCP [DataFusion](./gcp/datafusion.md) (9 operations)
 - `dataplex`: GCP [Dataplex](./gcp/dataplex.md) (16 operations)
 - `dataproc`: GCP [Dataproc](./gcp/dataproc.md) (6 operations)
