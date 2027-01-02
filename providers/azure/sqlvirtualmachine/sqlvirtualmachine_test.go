@@ -3,6 +3,7 @@ package sqlvirtualmachine_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -95,6 +96,95 @@ func TestCreateOrUpdateRequiresVMResourceID(t *testing.T) {
 	_, _, err := m.CreateOrUpdate(context.Background(), sub, rg, name, in)
 	if !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("want InvalidArgument, got %v", err)
+	}
+}
+
+func TestCreateOrUpdateAcceptsDocumentedEnums(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		license, management string
+		wantLicense         string
+		wantManagement      string
+	}{
+		{"PAYG", "Full", "PAYG", "Full"},
+		{"AHUB", "LightWeight", "AHUB", "LightWeight"},
+		{"DR", "NoAgent", "DR", "NoAgent"},
+		{"payg", "lightweight", "PAYG", "LightWeight"},
+	} {
+		t.Run(tc.license+"_"+tc.management, func(t *testing.T) {
+			in := createInput(name)
+			in.Properties.SQLServerLicenseType = tc.license
+			in.Properties.SQLManagement = tc.management
+
+			rec, _, err := m.CreateOrUpdate(ctx, sub, rg, name, in)
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+
+			if rec.Properties.SQLServerLicenseType != tc.wantLicense {
+				t.Errorf("sqlServerLicenseType = %q, want %q", rec.Properties.SQLServerLicenseType, tc.wantLicense)
+			}
+
+			if rec.Properties.SQLManagement != tc.wantManagement {
+				t.Errorf("sqlManagement = %q, want %q", rec.Properties.SQLManagement, tc.wantManagement)
+			}
+		})
+	}
+}
+
+func TestCreateOrUpdateRejectsUnknownEnums(t *testing.T) {
+	for _, tc := range []struct {
+		name, license, management, field string
+	}{
+		{"unknown license type", "BOGUS", "Full", "sqlServerLicenseType"},
+		{"unknown management mode", "PAYG", "Nope", "sqlManagement"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMock()
+			in := createInput(name)
+			in.Properties.SQLServerLicenseType = tc.license
+			in.Properties.SQLManagement = tc.management
+
+			_, _, err := m.CreateOrUpdate(context.Background(), sub, rg, name, in)
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("want InvalidArgument, got %v", err)
+			}
+
+			if !strings.Contains(err.Error(), tc.field) {
+				t.Errorf("err = %v, want message naming %q", err, tc.field)
+			}
+
+			if _, getErr := m.Get(context.Background(), sub, rg, name); !cerrors.IsNotFound(getErr) {
+				t.Errorf("invalid create stored a record: %v", getErr)
+			}
+		})
+	}
+}
+
+func TestCreateOrUpdateRejectsUnknownEnumOnUpdate(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	if _, _, err := m.CreateOrUpdate(ctx, sub, rg, name, createInput(name)); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	bad := createInput(name)
+	bad.Properties.SQLManagement = "Nope"
+
+	if _, _, err := m.CreateOrUpdate(ctx, sub, rg, name, bad); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("want InvalidArgument, got %v", err)
+	}
+
+	got, err := m.Get(ctx, sub, rg, name)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+
+	if got.Properties.SQLManagement != "Full" {
+		t.Errorf("stored sqlManagement = %q, want Full", got.Properties.SQLManagement)
 	}
 }
 

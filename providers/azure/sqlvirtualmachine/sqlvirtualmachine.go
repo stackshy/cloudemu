@@ -41,6 +41,14 @@ const (
 	defaultSQLManagement       = "Full"
 )
 
+// Documented sqlServerLicenseType and sqlManagement values.
+//
+//nolint:gochecknoglobals // static lookup table
+var sqlServerLicenseTypes = []string{"PAYG", "AHUB", "DR"}
+
+//nolint:gochecknoglobals // static lookup table
+var sqlManagementModes = []string{"Full", "LightWeight", "NoAgent"}
+
 // Mock is the in-memory backend for SQL virtual machines.
 type Mock struct {
 	containers.Reporter
@@ -69,10 +77,11 @@ func key(sub, rg, name string) string {
 }
 
 // CreateOrUpdate creates a new SQL virtual machine or replaces an existing one
-// (ARM PUT is a full replace). virtualMachineResourceId is required; the
-// provisioning state settles to Succeeded immediately, and the two documented
-// defaults are filled in when the caller omits them. It returns the stored
-// record and whether it was newly created.
+// (ARM PUT is a full replace). virtualMachineResourceId is required, and
+// sqlServerLicenseType and sqlManagement must be documented values when set
+// (empty sqlManagement defaults to Full). The provisioning state settles to
+// Succeeded immediately, and sqlImageSku defaults when omitted. It returns the
+// stored record and whether it was newly created.
 //
 //cloudemu:operation arm
 func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.Record, bool, error) {
@@ -81,13 +90,17 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 			"sqlVirtualMachine requires properties.virtualMachineResourceId")
 	}
 
+	props := in.Properties
+	if err := validateEnums(&props); err != nil {
+		return driver.Record{}, false, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k := key(sub, rg, name)
 	_, existed := m.store.Get(k)
 
-	props := in.Properties
 	if props.SQLImageSku == "" {
 		props.SQLImageSku = defaultSQLImageSku
 	}
@@ -110,6 +123,44 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 	m.store.Set(k, rec)
 
 	return rec, !existed, nil
+}
+
+// validateEnums canonicalizes the optional license type and management mode
+// and refuses values Azure does not define.
+func validateEnums(props *driver.Properties) error {
+	license, err := canonicalEnum("sqlServerLicenseType", props.SQLServerLicenseType, sqlServerLicenseTypes)
+	if err != nil {
+		return err
+	}
+
+	props.SQLServerLicenseType = license
+
+	management, err := canonicalEnum("sqlManagement", props.SQLManagement, sqlManagementModes)
+	if err != nil {
+		return err
+	}
+
+	props.SQLManagement = management
+
+	return nil
+}
+
+// canonicalEnum returns the documented spelling of value, ignoring case. An
+// empty value is accepted so the caller can apply its default.
+func canonicalEnum(field, value string, allowed []string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+
+	for _, a := range allowed {
+		if strings.EqualFold(value, a) {
+			return a, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument,
+		"The value '%s' of parameter '%s' is not valid. Supported values: %s.",
+		value, field, strings.Join(allowed, ", "))
 }
 
 // Get returns the SQL virtual machine, or a NotFound error.
