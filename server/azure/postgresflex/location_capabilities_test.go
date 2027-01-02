@@ -239,6 +239,55 @@ func TestServeLocationCapabilities(t *testing.T) {
 	}
 }
 
+func TestServeLocationCapabilitiesStringFlags(t *testing.T) {
+	driver := &locationCapabilitiesDriver{}
+	handler := New(driver)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		locationCapabilitiesPath+"?api-version=2024-08-01",
+		nil,
+	)
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var got struct {
+		Value []struct {
+			GeoBackupSupported                   string `json:"geoBackupSupported"`
+			ZoneRedundantHaSupported             string `json:"zoneRedundantHaSupported"`
+			ZoneRedundantHaAndGeoBackupSupported string `json:"zoneRedundantHaAndGeoBackupSupported"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+
+	if len(got.Value) != 1 {
+		t.Fatalf("got %d capabilities, want 1", len(got.Value))
+	}
+	capability := got.Value[0]
+	if capability.GeoBackupSupported != "Enabled" ||
+		capability.ZoneRedundantHaSupported != "Enabled" ||
+		capability.ZoneRedundantHaAndGeoBackupSupported != "Enabled" {
+		t.Fatalf("location flags = %+v, want Enabled strings", capability)
+	}
+}
+
+func TestARMPostgresFlexStorageMBPreservesProviderName(t *testing.T) {
+	got := toARMPostgresFlexStorageMB(&rdsdriver.PostgresFlexStorageMBCapability{
+		StorageSizeMB: 32768,
+	})
+
+	if got.Name != "" {
+		t.Fatalf("storage name = %q, want empty provider-supplied name", got.Name)
+	}
+}
+
 func TestServeLocationCapabilitiesMethodNotAllowed(t *testing.T) {
 	handler := New(&locationCapabilitiesDriver{})
 	req := httptest.NewRequest(http.MethodPost, locationCapabilitiesPath, strings.NewReader("{}"))

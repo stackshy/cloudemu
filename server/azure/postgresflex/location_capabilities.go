@@ -2,21 +2,26 @@ package postgresflex
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// The ARM wire shape is a hybrid of the current
-// location capabilities schema and the 2021-06-01 shape consumed by older Go
-// SDKs. Both clients ignore unknown properties.
+const (
+	locationCapabilityFlagEnabled  = "Enabled"
+	locationCapabilityFlagDisabled = "Disabled"
+)
+
+// The ARM wire shape is a hybrid of the current location capabilities schema
+// and the 2021-06-01 shape consumed by older Go SDKs. Both clients ignore
+// unknown properties. The three location flags changed from booleans to
+// Enabled/Disabled strings in API version 2024-08-01.
 type armPostgresFlexLocationCapability struct {
 	Name                                 string                         `json:"name,omitempty"`
 	Status                               string                         `json:"status,omitempty"`
-	GeoBackupSupported                   bool                           `json:"geoBackupSupported"`
-	ZoneRedundantHaSupported             bool                           `json:"zoneRedundantHaSupported"`
-	ZoneRedundantHaAndGeoBackupSupported bool                           `json:"zoneRedundantHaAndGeoBackupSupported"`
+	GeoBackupSupported                   any                            `json:"geoBackupSupported"`
+	ZoneRedundantHaSupported             any                            `json:"zoneRedundantHaSupported"`
+	ZoneRedundantHaAndGeoBackupSupported any                            `json:"zoneRedundantHaAndGeoBackupSupported"`
 	SupportedHAMode                      []string                       `json:"supportedHAMode,omitempty"`
 	SupportedFeatures                    []armPostgresFlexFeature       `json:"supportedFeatures,omitempty"`
 	SupportedServerEditions              []armPostgresFlexEdition       `json:"supportedServerEditions,omitempty"`
@@ -128,28 +133,42 @@ func (h *Handler) serveLocationCapabilities(
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armPostgresFlexLocationCapability]{
-		Value: []armPostgresFlexLocationCapability{toARMPostgresFlexLocationCapability(out)},
+		Value: []armPostgresFlexLocationCapability{
+			toARMPostgresFlexLocationCapability(out, r.URL.Query().Get("api-version")),
+		},
 	})
 }
 
 func toARMPostgresFlexLocationCapability(
-	src *rdsdriver.PostgresFlexLocationCapability,
+	src *rdsdriver.PostgresFlexLocationCapability, apiVersion string,
 ) armPostgresFlexLocationCapability {
 	editions := toARMPostgresFlexEditions(
 		src.SupportedServerEditions, src.SupportedServerVersions)
+	stringFlags := apiVersion >= "2024-08-01"
 
 	return armPostgresFlexLocationCapability{
 		Name:                                 src.Name,
 		Status:                               src.Status,
-		GeoBackupSupported:                   src.GeoBackupSupported,
-		ZoneRedundantHaSupported:             src.ZoneRedundantHaSupported,
-		ZoneRedundantHaAndGeoBackupSupported: src.ZoneRedundantHaAndGeoBackupSupported,
+		GeoBackupSupported:                   toARMPostgresFlexLocationFlag(src.GeoBackupSupported, stringFlags),
+		ZoneRedundantHaSupported:             toARMPostgresFlexLocationFlag(src.ZoneRedundantHaSupported, stringFlags),
+		ZoneRedundantHaAndGeoBackupSupported: toARMPostgresFlexLocationFlag(src.ZoneRedundantHaAndGeoBackupSupported, stringFlags),
 		SupportedHAMode:                      append([]string(nil), src.SupportedHAMode...),
 		SupportedFeatures:                    toARMPostgresFlexFeatures(src.SupportedFeatures),
 		SupportedServerEditions:              editions,
 		SupportedFlexibleServerEditions:      editions,
 		SupportedServerVersions:              toARMPostgresFlexServerVersions(src.SupportedServerVersions),
 	}
+}
+
+func toARMPostgresFlexLocationFlag(enabled, asString bool) any {
+	if !asString {
+		return enabled
+	}
+	if enabled {
+		return locationCapabilityFlagEnabled
+	}
+
+	return locationCapabilityFlagDisabled
 }
 
 func toARMPostgresFlexFeatures(
@@ -271,13 +290,8 @@ func toARMPostgresFlexStorageMB(
 		})
 	}
 
-	name := src.Name
-	if name == "" && src.StorageSizeMB > 0 {
-		name = strconv.Itoa(src.StorageSizeMB)
-	}
-
 	return armPostgresFlexStorageMB{
-		Name:                       name,
+		Name:                       src.Name,
 		Status:                     src.Status,
 		SupportedIOPS:              src.SupportedIOPS,
 		StorageSizeMB:              src.StorageSizeMB,
