@@ -228,7 +228,7 @@ func TestInputTestAction(t *testing.T) {
 	createJob(t, srv)
 
 	code, _ := do(t, srv, http.MethodPut, jobBase+"job1/inputs/in1"+apiVer,
-		`{"properties":{"type":"Stream"}}`)
+		`{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`)
 	if code != http.StatusCreated {
 		t.Fatalf("create input = %d", code)
 	}
@@ -248,7 +248,7 @@ func TestDeleteChildThenJob(t *testing.T) {
 	createJob(t, srv)
 
 	if code, _ := do(t, srv, http.MethodPut, jobBase+"job1/inputs/in1"+apiVer,
-		`{"properties":{"type":"Stream"}}`); code != http.StatusCreated {
+		`{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`); code != http.StatusCreated {
 		t.Fatalf("create input")
 	}
 
@@ -272,7 +272,7 @@ func TestDeleteChildThenJob(t *testing.T) {
 func TestChildUnderMissingJobParentNotFound(t *testing.T) {
 	srv := newServer(t)
 
-	code, _ := do(t, srv, http.MethodPut, jobBase+"ghost/inputs/in1"+apiVer, `{"properties":{"type":"Stream"}}`)
+	code, _ := do(t, srv, http.MethodPut, jobBase+"ghost/inputs/in1"+apiVer, `{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`)
 	if code != http.StatusNotFound {
 		t.Errorf("child under missing job status = %d, want 404", code)
 	}
@@ -286,7 +286,7 @@ func TestCreateCompleteJobMaterializesChildren(t *testing.T) {
 		"properties": {
 			"sku": {"name": "Standard"},
 			"transformation": {"name": "t1", "properties": {"streamingUnits": 1, "query": "SELECT 1"}},
-			"inputs": [{"name": "in1", "properties": {"type": "Stream"}}],
+			"inputs": [{"name": "in1", "properties": {"type": "Stream", "datasource": {"type": "Microsoft.Storage/Blob"}}}],
 			"outputs": [{"name": "out1", "properties": {"datasource": {"type": "Microsoft.Storage/Blob"}}}]
 		}
 	}`
@@ -321,5 +321,39 @@ func TestListJobs(t *testing.T) {
 
 	if len(out.Value) != 1 {
 		t.Errorf("list count = %d, want 1", len(out.Value))
+	}
+}
+
+func TestBrokenInputIsBadRequest(t *testing.T) {
+	srv := newServer(t)
+	createJob(t, srv)
+
+	for _, path := range []string{"job1/inputs/c1", "job1/outputs/c1"} {
+		if code, raw := do(t, srv, http.MethodPut, jobBase+path+apiVer, `{}`); code != http.StatusBadRequest {
+			t.Errorf("PUT %s without properties = %d, want 400: %s", path, code, raw)
+		}
+	}
+}
+
+// A PATCH that names one property keeps the others.
+func TestPatchInputKeepsOtherProperties(t *testing.T) {
+	srv := newServer(t)
+	createJob(t, srv)
+
+	in1 := jobBase + "job1/inputs/in1" + apiVer
+
+	if code, raw := do(t, srv, http.MethodPut, in1,
+		`{"properties":{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}}`); code != http.StatusCreated {
+		t.Fatalf("create input = %d, %s", code, raw)
+	}
+
+	code, raw := do(t, srv, http.MethodPatch, in1, `{"properties":{"serialization":{"type":"Json"}}}`)
+	if code != http.StatusOK {
+		t.Fatalf("patch input = %d, %s", code, raw)
+	}
+
+	p := props(decode(t, raw))
+	if p["type"] != "Stream" || p["datasource"] == nil || p["serialization"] == nil {
+		t.Errorf("properties after PATCH = %v, want type, datasource and serialization", p)
 	}
 }

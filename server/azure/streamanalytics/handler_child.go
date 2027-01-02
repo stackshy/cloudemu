@@ -1,6 +1,7 @@
 package streamanalytics
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -87,8 +88,9 @@ func (h *Handler) createChild(w http.ResponseWriter, r *http.Request, rp *azurea
 // updateChild applies an ARM PATCH to a child, preserving everything the body
 // did not name. A PATCH on a missing child is a 404.
 func (h *Handler) updateChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
-	if _, err := h.store.GetChild(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName); err != nil {
+	current, err := h.store.GetChild(
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName)
+	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -98,14 +100,38 @@ func (h *Handler) updateChild(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
+	merged, err := overlayProperties(current.Properties, req.Properties)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	c, _, err := h.store.CreateOrUpdateChild(
-		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName, req.Properties)
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName, merged)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toChildResponse(&c))
+}
+
+// overlayProperties returns the stored properties with the ones a PATCH names
+// replaced.
+func overlayProperties(stored, patch json.RawMessage) (json.RawMessage, error) {
+	if len(patch) == 0 || len(stored) == 0 {
+		return patch, nil
+	}
+
+	out := map[string]json.RawMessage{}
+
+	for _, raw := range []json.RawMessage{stored, patch} {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "properties are not valid: %v", err)
+		}
+	}
+
+	return json.Marshal(out)
 }
 
 func (h *Handler) getChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {

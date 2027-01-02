@@ -17,6 +17,10 @@ const (
 	// reachable input/output/function in the emulator, which never fails a probe.
 	TestSucceeded = "TestSucceeded"
 
+	// TestFailed is the ResourceTestStatus of an input or output whose
+	// definition is broken.
+	TestFailed = "TestFailed"
+
 	// streamingUnitsField is the transformation property the scale action tunes.
 	streamingUnitsField = "streamingUnits"
 )
@@ -61,6 +65,10 @@ func (m *Mock) CreateOrUpdateChild(
 		c.Properties = append(json.RawMessage(nil), properties...)
 	} else if existed {
 		c.Properties = existing.Properties
+	}
+
+	if err := validateDefinition(kind, c.Properties); err != nil {
+		return driver.Child{}, false, err
 	}
 
 	m.children.Set(k, &c)
@@ -129,14 +137,20 @@ func (m *Mock) JobChildren(_ context.Context, sub, rg, job string) ([]driver.Chi
 }
 
 // TestChild reports the datasource test status for a child. The emulator has no
-// live datasource to probe, so a stored child always tests successfully; a
-// missing child is a NotFound.
+// live datasource to probe, so a stored child with a valid definition always
+// tests successfully; a missing child is a NotFound.
 func (m *Mock) TestChild(_ context.Context, sub, rg, job, kind, name string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.children.Has(childKey(sub, rg, job, kind, name)) {
+	c, ok := m.children.Get(childKey(sub, rg, job, kind, name))
+	if !ok {
 		return "", cerrors.Newf(cerrors.NotFound, "%s %q not found", childNoun(kind), name)
+	}
+
+	// An older saved state can hold a definition that is refused today.
+	if validateDefinition(kind, c.Properties) != nil {
+		return TestFailed, nil
 	}
 
 	return TestSucceeded, nil
@@ -230,6 +244,37 @@ func validateChild(sub, rg, job, kind, name string) error {
 	default:
 		return nil
 	}
+}
+
+// validateDefinition rejects an input or output without the properties Azure
+// requires: a datasource with a type, and for an input also its own type.
+func validateDefinition(kind string, properties json.RawMessage) error {
+	if kind != driver.KindInputs && kind != driver.KindOutputs {
+		return nil
+	}
+
+	var p struct {
+		Type       string `json:"type"`
+		Datasource struct {
+			Type string `json:"type"`
+		} `json:"datasource"`
+	}
+
+	if len(properties) > 0 {
+		if err := json.Unmarshal(properties, &p); err != nil {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s properties are not valid: %v", childNoun(kind), err)
+		}
+	}
+
+	if kind == driver.KindInputs && !strings.EqualFold(p.Type, "Stream") && !strings.EqualFold(p.Type, "Reference") {
+		return cerrors.Newf(cerrors.InvalidArgument, "input type must be Stream or Reference, not %q", p.Type)
+	}
+
+	if p.Datasource.Type == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "%s requires a datasource with a type", childNoun(kind))
+	}
+
+	return nil
 }
 
 // isKnownKind reports whether kind is one of the four child collections.

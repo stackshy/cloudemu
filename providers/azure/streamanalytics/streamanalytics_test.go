@@ -1,6 +1,7 @@
 package streamanalytics_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
@@ -279,7 +280,7 @@ func TestDeleteJobCascadesChildren(t *testing.T) {
 	ctx := context.Background()
 
 	for _, kind := range []string{driver.KindInputs, driver.KindOutputs} {
-		_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", kind, "c1", json.RawMessage(`{}`))
+		_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", kind, "c1", json.RawMessage(`{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}`))
 		requireNoErr(t, err)
 	}
 
@@ -308,7 +309,7 @@ func TestPurgeResourceGroupSparesSiblings(t *testing.T) {
 	}
 
 	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg1", "j1",
-		driver.KindInputs, "in", json.RawMessage(`{}`)); err != nil {
+		driver.KindInputs, "in", json.RawMessage(`{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}`)); err != nil {
 		t.Fatalf("create child: %v", err)
 	}
 
@@ -354,7 +355,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1",
-		driver.KindInputs, "in1", json.RawMessage(`{"type":"Stream"}`)); err != nil {
+		driver.KindInputs, "in1", json.RawMessage(`{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}`)); err != nil {
 		t.Fatalf("child: %v", err)
 	}
 
@@ -391,5 +392,63 @@ func TestEmbeddedChildRequiresName(t *testing.T) {
 	_, _, err := m.CreateOrUpdateChild(context.Background(), "sub", "rg", "job1", driver.KindInputs, "", json.RawMessage(`{}`))
 	if !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != "embedded inputs requires a name" {
 		t.Errorf("child without a name: err = %v, want InvalidArgument", err)
+	}
+}
+
+func TestBrokenInputOrOutputIsRefused(t *testing.T) {
+	m := newMock()
+	createJob(t, m)
+	ctx := context.Background()
+
+	for _, tc := range []struct{ kind, properties string }{
+		{driver.KindInputs, ``},
+		{driver.KindInputs, `{}`},
+		{driver.KindInputs, `[]`},
+		{driver.KindInputs, `{"type":"Banana","datasource":{"type":"Microsoft.Storage/Blob"}}`},
+		{driver.KindInputs, `{"datasource":{"type":"Microsoft.Storage/Blob"}}`},
+		{driver.KindInputs, `{"type":"Stream"}`},
+		{driver.KindInputs, `{"type":"Reference","datasource":{}}`},
+		{driver.KindOutputs, ``},
+		{driver.KindOutputs, `{}`},
+		{driver.KindOutputs, `{"datasource":null}`},
+	} {
+		_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", tc.kind, "c1", json.RawMessage(tc.properties))
+		if !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s %q: err = %v, want InvalidArgument", tc.kind, tc.properties, err)
+		}
+
+		if _, err = m.GetChild(ctx, "sub", "rg", "job1", tc.kind, "c1"); !cerrors.IsNotFound(err) {
+			t.Errorf("%s %q was stored: err = %v, want NotFound", tc.kind, tc.properties, err)
+		}
+	}
+
+	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindInputs, "ref",
+		json.RawMessage(`{"type":"Reference","datasource":{"type":"Microsoft.Storage/Blob"}}`))
+	requireNoErr(t, err)
+}
+
+// A saved state from before the check can hold a broken input.
+func TestTestOfBrokenSavedInputFails(t *testing.T) {
+	m := newMock()
+	createJob(t, m)
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindInputs, "in1",
+		json.RawMessage(`{"type":"Stream","datasource":{"type":"Microsoft.Storage/Blob"}}`))
+	requireNoErr(t, err)
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoErr(t, err)
+
+	data.State = bytes.Replace(data.State, []byte(`"Stream"`), []byte(`"Banana"`), 1)
+
+	restored := newMock()
+	requireNoErr(t, restored.Restore(ctx, data))
+
+	status, err := restored.TestChild(ctx, "sub", "rg", "job1", driver.KindInputs, "in1")
+	requireNoErr(t, err)
+
+	if status != streamanalytics.TestFailed {
+		t.Errorf("test status = %q, want TestFailed", status)
 	}
 }
