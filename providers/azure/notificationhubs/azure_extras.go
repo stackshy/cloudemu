@@ -49,11 +49,66 @@ func deterministicKey(parts ...string) string {
 
 // --- namespace SKU ---
 
+const (
+	skuFree     = "Free"
+	skuBasic    = "Basic"
+	skuStandard = "Standard"
+)
+
+func canonicalSKU(name string) (string, error) {
+	switch {
+	case strings.EqualFold(name, skuFree):
+		return skuFree, nil
+	case strings.EqualFold(name, skuBasic):
+		return skuBasic, nil
+	case strings.EqualFold(name, skuStandard):
+		return skuStandard, nil
+	default:
+		return "", errors.Newf(errors.InvalidArgument,
+			"SKU name '%s' is invalid. Allowed values are Free, Basic and Standard.", name)
+	}
+}
+
+func checkRights(rights []string) ([]string, error) {
+	if len(rights) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "at least one access right is required")
+	}
+
+	out := make([]string, len(rights))
+
+	for i, right := range rights {
+		switch {
+		case strings.EqualFold(right, rightManage):
+			out[i] = rightManage
+		case strings.EqualFold(right, rightSend):
+			out[i] = rightSend
+		case strings.EqualFold(right, rightListen):
+			out[i] = rightListen
+		default:
+			return nil, errors.Newf(errors.InvalidArgument,
+				"Access right '%s' is invalid. Allowed values are Manage, Send and Listen.", right)
+		}
+	}
+
+	return out, nil
+}
+
 // SetNamespaceMeta records the namespace SKU.
 func (m *Mock) SetNamespaceMeta(_ context.Context, namespace string, meta driver.AzureNamespaceMeta) error {
 	if namespace == "" {
 		return errors.New(errors.InvalidArgument, "namespace is required")
 	}
+
+	if meta.SKU == "" {
+		return errors.New(errors.InvalidArgument, "sku.name is required")
+	}
+
+	sku, err := canonicalSKU(meta.SKU)
+	if err != nil {
+		return err
+	}
+
+	meta.SKU = sku
 
 	m.nsMeta.Set(topicKey(namespace), meta)
 
@@ -107,6 +162,13 @@ func (m *Mock) PutSASRule(
 	if ruleName == "" {
 		return driver.AzureSASRule{}, errors.New(errors.InvalidArgument, "authorization rule name is required")
 	}
+
+	rights, err := checkRights(rule.Rights)
+	if err != nil {
+		return driver.AzureSASRule{}, err
+	}
+
+	rule.Rights = rights
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

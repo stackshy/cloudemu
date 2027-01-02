@@ -108,6 +108,16 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
 	}
 
+	if !strings.Contains(cfg.Name, hubSep) {
+		if err := checkNamespaceName(cfg.Name); err != nil {
+			return nil, err
+		}
+
+		if cfg.Region == "" {
+			return nil, errors.New(errors.InvalidArgument, "location is required")
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

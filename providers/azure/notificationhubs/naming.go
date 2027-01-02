@@ -2,6 +2,7 @@ package notificationhubs
 
 import (
 	"maps"
+	"regexp"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -11,6 +12,18 @@ import (
 
 // hubSep separates the namespace from the hub in a hub's topic name.
 const hubSep = "/"
+
+var namespaceNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{4,48}[A-Za-z0-9]$`)
+
+func checkNamespaceName(name string) error {
+	if !namespaceNamePattern.MatchString(name) {
+		return errors.Newf(errors.InvalidArgument,
+			"Namespace name '%s' is invalid. Names must be 6 to 50 characters long, contain only letters, "+
+				"numbers and hyphens, start with a letter and end with a letter or number.", name)
+	}
+
+	return nil
+}
 
 // topicKey is the store key of a topic. Azure compares resource names without
 // regard to case, and a namespace name is also a DNS label.
