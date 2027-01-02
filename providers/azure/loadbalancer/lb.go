@@ -4,6 +4,7 @@ package loadbalancer
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -12,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements driver.LoadBalancer.
@@ -33,6 +35,8 @@ type Mock struct {
 	// (resourceGroup, name).
 	azureLBs *memstore.Store[driver.AzureLoadBalancer]
 	opts     *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
 	// nics is where pool members come from; nil until the factory wires it.
 	nics NetworkInterfaces
 
@@ -52,15 +56,17 @@ func New(opts *config.Options) *Mock {
 		rules:     memstore.New[driver.RuleInfo](),
 		azureLBs:  memstore.New[driver.AzureLoadBalancer](),
 		opts:      opts,
-		health:    make(map[string]map[string]*driver.TargetHealth),
-		attrs:     make(map[string]driver.LBAttributes),
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
+		health:             make(map[string]map[string]*driver.TargetHealth),
+		attrs:              make(map[string]driver.LBAttributes),
 	}
 }
 
 // CreateLoadBalancer creates a new Azure load balancer.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateLoadBalancer(_ context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
+func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*driver.LBInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "load balancer name is required")
 	}
@@ -72,7 +78,7 @@ func (m *Mock) CreateLoadBalancer(_ context.Context, cfg driver.LBConfig) (*driv
 		rg = "cloud-mock"
 	}
 
-	arn := idgen.AzureID(m.opts.AccountID, rg, "Microsoft.Network", "loadBalancers", cfg.Name)
+	arn := idgen.AzureID(scope.SubscriptionOr(ctx, m.opts.AccountID), rg, "Microsoft.Network", "loadBalancers", cfg.Name)
 	dnsName := fmt.Sprintf("%s.%s.cloudapp.azure.com", cfg.Name, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))
@@ -159,9 +165,24 @@ func filterToSlice[T any](store *memstore.Store[T], pred func(string, T) bool) [
 }
 
 // DescribeLoadBalancers returns load balancers matching the given ARNs.
-// If arns is empty, all load balancers are returned.
-func (m *Mock) DescribeLoadBalancers(_ context.Context, arns []string) ([]driver.LBInfo, error) {
-	return describeResources(m.lbs, arns), nil
+// If arns is empty, all load balancers in the subscription of the call are
+// returned.
+func (m *Mock) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driver.LBInfo, error) {
+	if len(arns) > 0 {
+		return describeResources(m.lbs, arns), nil
+	}
+
+	return filterToSlice(m.lbs, func(arn string, _ driver.LBInfo) bool {
+		return scope.Lists(ctx, subscriptionOf(arn))
+	}), nil
+}
+
+// subscriptionOf returns the subscription in the ARM id of a load balancer.
+func subscriptionOf(arn string) string {
+	rest, _ := strings.CutPrefix(arn, "/subscriptions/")
+	sub, _, _ := strings.Cut(rest, "/")
+
+	return sub
 }
 
 // CreateTargetGroup creates a new backend pool (target group).

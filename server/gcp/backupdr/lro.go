@@ -3,16 +3,21 @@ package backupdr
 import (
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+const opMetaTypeURL = "type.googleapis.com/google.cloud.backupdr.v1.OperationMetadata"
+
 // RenderOperationResult implements gcprest.ResultRenderer for a poll of a
-// Backup and DR operation: the resource as the call left it, and
-// google.protobuf.Empty after a delete. The metadata is not emulated.
+// Backup and DR operation: the resource as the call left it,
+// google.protobuf.Empty after a delete, and the OperationMetadata.
 func (*Handler) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
+	metadata = gcprest.OperationMetadata(opMetaTypeURL, op.Created, op.Target, op.Type)
+
 	if op.Result == nil {
-		return emptyResponse, nil, nil
+		return emptyResponse, metadata, nil
 	}
 
 	var v bdrdriver.BackupVault
@@ -24,5 +29,5 @@ func (*Handler) RenderOperationResult(op *opdriver.Operation) (response, metadat
 
 	response, err = json.Marshal(vaultAny{Type: vaultTypeURL, vaultJSON: toVaultJSON(&v)})
 
-	return response, nil, err
+	return response, metadata, err
 }

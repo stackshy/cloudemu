@@ -608,7 +608,7 @@ func (m *Mock) putBlockBlobInternal(
 		obj.AccessTier = props.AccessTier
 	}
 
-	m.storeBlob(ctx, ctr, obj)
+	m.storePutBlob(ctx, ctr, obj)
 
 	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 	m.emitBlobCreated(ctx, obj, bucket)
@@ -704,6 +704,20 @@ func (m *Mock) newBody(
 // storeBlob makes obj the live blob of its name and records it as a version.
 func (m *Mock) storeBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
 	m.editBlob(ctx, ctr, obj.Key, func() {
+		m.carryOverLease(ctr, obj.Key, obj)
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(obj.Key, obj)
+	})
+}
+
+// storePutBlob stores the blob of a Put Blob or a Copy Blob, which also drop the
+// uncommitted blocks of the name. They go before the blob shows, so a block that
+// is staged once the blob can be read stays.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/put-block#remarks
+// https://learn.microsoft.com/en-us/rest/api/storageservices/copy-blob#remarks
+func (m *Mock) storePutBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
+	m.editBlob(ctx, ctr, obj.Key, func() {
+		ctr.staging.Delete(obj.Key)
 		m.carryOverLease(ctr, obj.Key, obj)
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(obj.Key, obj)
@@ -913,7 +927,7 @@ func (m *Mock) copyBlobInternal(ctx context.Context, req *driver.CopyObjectReque
 		ContentDisposition: srcObj.ContentDisposition, CacheControl: srcObj.CacheControl,
 	}
 
-	m.storeBlob(ctx, dstCtr, dstObj)
+	m.storePutBlob(ctx, dstCtr, dstObj)
 
 	m.emitMetric(ctx, dstBucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobCreatedAPI(ctx, dstObj, dstBucket, blobEventAPICopyBlob)
@@ -1161,6 +1175,7 @@ func (m *Mock) CompleteMultipartUpload(
 	}
 
 	m.editBlob(ctx, ctr, key, func() {
+		ctr.staging.Delete(key) // The new blob replaces the uncommitted blocks, see storePutBlob.
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(key, obj)
 	})

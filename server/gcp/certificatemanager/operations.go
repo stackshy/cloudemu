@@ -116,7 +116,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	op, err := col.del(r.Context(), rt)
 	if err != nil {
@@ -124,7 +124,11 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: gcprest.EmptyAny(),
+	})
 }
 
 // writeResource renders a driver resource as certificatemanager/v1 wire JSON.
@@ -149,7 +153,11 @@ func writeResourceOperation(w http.ResponseWriter, col *collection, op *cmdriver
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: col.responseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: col.responseAny(raw),
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

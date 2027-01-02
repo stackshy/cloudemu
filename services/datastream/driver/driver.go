@@ -62,8 +62,9 @@ type Config struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{loc}/operations/{op}
 	Done       bool
-	TargetName string // the resource the operation acted on
-	Type       string // create | update | delete
+	TargetName string    // the resource the operation acted on
+	Type       string    // create | update | delete
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // Datastream is the control-plane interface a provider implements. The two
@@ -82,6 +83,9 @@ type Datastream interface {
 	ListStreams(ctx context.Context, project, location string) ([]Resource, error)
 	PatchStream(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	DeleteStream(ctx context.Context, project, location, id string) (*Operation, error)
+
+	// FetchStaticIPs lists the addresses Datastream connects from in a location.
+	FetchStaticIPs(ctx context.Context, project, location string) ([]string, error)
 
 	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)

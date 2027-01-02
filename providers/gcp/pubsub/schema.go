@@ -43,12 +43,8 @@ type schemaState struct {
 
 // schemaKey is the store key of a schema reference: a full name keeps its own
 // project, a short one is in project.
-func schemaKey(project, ref string) string {
-	if p := scope.FromPath(ref); p != "" {
-		project = p
-	}
-
-	return scope.Key(project, shortName(ref))
+func (m *Mock) schemaKey(project, ref string) string {
+	return scope.Key(m.resourceRef(project, ref))
 }
 
 func schemaNotFound(name string) error {
@@ -282,7 +278,7 @@ func (m *Mock) DeleteSchema(ctx context.Context, name string) error {
 	}
 
 	for _, qd := range m.queues.All() {
-		if err := qd.topic.Mutate(forgetSchema(scope.FromPath(qd.info.URL), key)); err != nil {
+		if err := qd.topic.Mutate(m.forgetSchema(scope.FromPath(qd.info.URL), key)); err != nil {
 			return err
 		}
 	}
@@ -302,7 +298,7 @@ func (m *Mock) checkSchemaSettings(project string, s *driver.PubSubSchemaSetting
 		return invalidArg("schemaSettings.encoding must be JSON or BINARY")
 	}
 
-	st, ok := m.schemas.Get(schemaKey(project, s.Schema))
+	st, ok := m.schemas.Get(m.schemaKey(project, s.Schema))
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "Schema not found: %s", s.Schema)
 	}
@@ -346,7 +342,7 @@ func (m *Mock) checkConforms(project string, s *driver.PubSubSchemaSettings, msg
 		return cerrors.New(cerrors.FailedPrecondition, "the topic's schema has been deleted")
 	}
 
-	st, ok := m.schemas.Get(schemaKey(project, s.Schema))
+	st, ok := m.schemas.Get(m.schemaKey(project, s.Schema))
 	if !ok {
 		return nil
 	}

@@ -28,11 +28,22 @@ type operationMetadata struct {
 }
 
 // OperationMetadata returns an OperationMetadata Any of the given type URL for
-// an operation on target that started and finished at now.
+// an operation of a v1 API on target that started and finished at now, or nil
+// when now is zero.
 func OperationMetadata(typeURL string, now time.Time, target, verb string) json.RawMessage {
+	return VersionedOperationMetadata(typeURL, "v1", now, target, verb)
+}
+
+// VersionedOperationMetadata is OperationMetadata for an operation started
+// through apiVersion.
+func VersionedOperationMetadata(typeURL, apiVersion string, now time.Time, target, verb string) json.RawMessage {
+	if now.IsZero() {
+		return nil
+	}
+
 	ts := FormatTime(now)
 
-	return AnyOrNil(operationMetadata{CreateTime: ts, EndTime: ts, Target: target, Verb: verb, APIVersion: "v1"}, typeURL)
+	return AnyOrNil(operationMetadata{CreateTime: ts, EndTime: ts, Target: target, Verb: verb, APIVersion: apiVersion}, typeURL)
 }
 
 // AnyOrNil is TypedAny, with nil for a v that is no JSON object.

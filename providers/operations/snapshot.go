@@ -22,6 +22,17 @@ type registrySnapshot struct {
 // keyOperations is the name of registrySnapshot.Operations.
 const keyOperations = "operations"
 
+// MarshalJSON saves the terminal result even during a simulated delay.
+// Restoring the operation finishes the wait along with its target resource.
+func (r *entry) MarshalJSON() ([]byte, error) {
+	op := r.op
+	if !r.pendingUntil.IsZero() {
+		op.Done = true
+	}
+
+	return json.Marshal(&op)
+}
+
 // Snapshot captures every record.
 func (m *Mock) Snapshot(context.Context, snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()

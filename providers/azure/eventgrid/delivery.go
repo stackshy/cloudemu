@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -163,9 +164,13 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 	}
 
 	for _, rd := range matched {
-		n := notification{topicName: event.EventBus, body: egBody, contentType: eventGridContentType}
+		n := notification{
+			topicName: event.EventBus, body: egBody, contentType: eventGridContentType,
+			eventType: aegNotification, subscription: subscriptionName(rd.rule.Name),
+			dataVersion: dataVersionOrDefault(event.DataVersion),
+		}
 		if event.CloudEvent != nil || rd.dest.DeliverySchema == cloudEventSchema {
-			n.body, n.contentType = ceBody, cloudEventContentType
+			n.body, n.contentType, n.dataVersion = ceBody, cloudEventContentType, ""
 		}
 
 		m.dispatchDestination(ctx, &rd.dest, n)
@@ -177,6 +182,12 @@ type notification struct {
 	topicName   string
 	body        []byte
 	contentType string
+
+	// The aeg-* headers of a webhook request. dataVersion is empty in the
+	// CloudEvents schema, which has neither version header.
+	eventType    string
+	subscription string
+	dataVersion  string
 }
 
 // dispatchDestination routes one rendered envelope to a single subscription
@@ -302,14 +313,24 @@ func (m *Mock) queueWebhook(ctx context.Context, url string, n notification) {
 
 	header := outbound.Header{}
 	header.Set("Content-Type", n.contentType)
-	header.Set("Aeg-Event-Type", "Notification")
+	header.Set("Aeg-Event-Type", n.eventType)
+	header.Set("Aeg-Subscription-Name", n.subscription)
+	// A delivery is tried once, so its count is always zero.
+	header.Set("Aeg-Delivery-Count", "0")
+
+	if n.dataVersion != "" {
+		header.Set("Aeg-Data-Version", n.dataVersion)
+		header.Set("Aeg-Metadata-Version", metadataVersion)
+	}
 	// Carry the incremented depth across the webhook round-trip so a publish
 	// endpoint that re-enters PutEvents keeps counting toward the cap.
 	header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
 
 	r := outbound.Request{Method: outbound.MethodPost, URL: url, Header: header, Body: n.body}
 
-	if !m.deliveries.Submit(func(ctx context.Context) { _, _ = m.httpClient.Do(ctx, r) }) {
+	// A validation request is not an event, so losing one is not a drop.
+	queued := m.deliveries.Submit(func(ctx context.Context) { _, _ = m.httpClient.Do(ctx, r) })
+	if !queued && n.eventType != aegValidation {
 		m.countDropped(ctx, n.topicName)
 	}
 }
@@ -320,4 +341,64 @@ func eventDataOrEmpty(detail string) json.RawMessage {
 	}
 
 	return json.RawMessage(detail)
+}
+
+// The validation handshake of a webhook subscription:
+// https://learn.microsoft.com/azure/event-grid/end-point-validation-event-grid-events-schema
+const (
+	eventTypeValidation = "Microsoft.EventGrid.SubscriptionValidationEvent"
+	aegValidation       = "SubscriptionValidation"
+	aegNotification     = "Notification"
+)
+
+type validationData struct {
+	ValidationCode string `json:"validationCode"`
+}
+
+// sendValidation posts the validation event to a new or changed webhook
+// subscription. The subscription does not wait for the echo and works without
+// it. A CloudEvents subscription gets none: Azure validates it another way.
+func (m *Mock) sendValidation(ctx context.Context, ruleName, topic string, dest *subscriptionDestination) {
+	if dest.EndpointType != endpointTypeWebHook || dest.EndpointURL == "" || dest.DeliverySchema == cloudEventSchema {
+		return
+	}
+
+	data, err := json.Marshal(validationData{ValidationCode: idgen.UUID()})
+	if err != nil {
+		return
+	}
+
+	body, err := json.Marshal([]deliveryEvent{{
+		ID:              idgen.UUID(),
+		Topic:           topic,
+		EventType:       eventTypeValidation,
+		EventTime:       m.opts.Clock.Now().UTC().Format(time.RFC3339Nano),
+		Data:            data,
+		DataVersion:     "1",
+		MetadataVersion: metadataVersion,
+	}})
+	if err != nil {
+		return
+	}
+
+	url := dest.EndpointURL
+	n := notification{
+		topicName: topic, body: body, contentType: eventGridContentType,
+		eventType: aegValidation, subscription: subscriptionName(ruleName), dataVersion: "1",
+	}
+
+	m.queueWebhook(context.WithoutCancel(ctx), url, n)
+}
+
+// validateSubscription is sendValidation for a subscription kept as ARM
+// properties.
+func (m *Mock) validateSubscription(ctx context.Context, name, topic, properties string) {
+	dest := parseSubscriptionDestination(properties)
+	m.sendValidation(ctx, name, topic, &dest)
+}
+
+// subscriptionName is the name of an event subscription as Event Grid sends it
+// in aeg-subscription-name. A rule key ends with the name.
+func subscriptionName(ruleKey string) string {
+	return strings.ToUpper(ruleKey[strings.LastIndexAny(ruleKey, "/|")+1:])
 }

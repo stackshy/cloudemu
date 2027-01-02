@@ -59,6 +59,24 @@ func (a *API) DeleteConnection(ctx context.Context, network string) error {
 		})
 }
 
+func (a *API) DeleteServiceConnection(ctx context.Context, service string, peering string, network string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteServiceConnection(ctx, service, peering, network)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "DeleteConnection", CanFail: true, OpKind: "lro"},
+		func() map[string]any {
+			return map[string]any{"service": service, "peering": peering, "network": network}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteServiceConnection(ctx, service, peering, network) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteServiceConnectionOperation(ctx, service, peering, network)
+		})
+}
+
 func (a *API) ListConnections(ctx context.Context, network string) ([]driver.Connection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -70,6 +88,21 @@ func (a *API) ListConnections(ctx context.Context, network string) ([]driver.Con
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "ListConnections", CanFail: true},
 		func() map[string]any { return map[string]any{"network": network} },
 		func(ctx context.Context) ([]driver.Connection, error) { return a.Mock.ListConnections(ctx, network) })
+}
+
+func (a *API) ListServiceConnections(ctx context.Context, service string, network string) ([]driver.Connection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServiceConnections(ctx, service, network)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicenetworking", Native: a.native, Operation: "ListConnections", CanFail: true},
+		func() map[string]any { return map[string]any{"service": service, "network": network} },
+		func(ctx context.Context) ([]driver.Connection, error) {
+			return a.Mock.ListServiceConnections(ctx, service, network)
+		})
 }
 
 func (a *API) UpdateConnection(ctx context.Context, cfg driver.ConnectionConfig) (*driver.Connection, error) {

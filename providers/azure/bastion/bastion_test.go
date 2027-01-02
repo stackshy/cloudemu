@@ -580,9 +580,9 @@ func TestUpdateTagsOnRestoredLegacySnapshot(t *testing.T) {
 	ctx := context.Background()
 
 	const snapState = `{"hosts":{` +
-		`"rg/std-no-ip":{"Name":"std-no-ip","ResourceGroup":"rg","SKUName":"Standard",` +
+		`"123456789012/rg/std-no-ip":{"Name":"std-no-ip","ResourceGroup":"rg","Subscription":"123456789012","SKUName":"Standard",` +
 		`"DNSName":"std.bastion.azure.com","ScaleUnits":2,"Tags":{"old":"1"},"IPConfigurations":null},` +
-		`"rg/legacy-ultra":{"Name":"legacy-ultra","ResourceGroup":"rg","SKUName":"Ultra",` +
+		`"123456789012/rg/legacy-ultra":{"Name":"legacy-ultra","ResourceGroup":"rg","Subscription":"123456789012","SKUName":"Ultra",` +
 		`"DNSName":"ultra.bastion.azure.com","ScaleUnits":0,"Tags":{"old":"1"},"IPConfigurations":null}` +
 		`}}`
 

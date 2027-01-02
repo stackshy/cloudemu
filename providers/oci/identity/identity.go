@@ -356,7 +356,7 @@ func (m *Mock) UpdateOCIUser(
 	return updatePrincipal(m.users, kindUser, id, upd)
 }
 
-// DeleteOCIUser deletes a user and its group memberships.
+// DeleteOCIUser deletes a user. A user who is still in a group stays.
 func (m *Mock) DeleteOCIUser(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -364,14 +364,18 @@ func (m *Mock) DeleteOCIUser(_ context.Context, id string) error {
 	return m.deleteUser(id)
 }
 
-// deleteUser deletes a user, its group memberships and its API keys. Callers
-// hold m.mu.
+// deleteUser deletes a user and its API keys. Callers hold m.mu.
+// https://docs.oracle.com/en-us/iaas/api/#/en/identity/latest/User/DeleteUser
 func (m *Mock) deleteUser(id string) error {
-	if !m.users.Delete(id) {
+	if !m.users.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "user %q not found", id)
 	}
 
-	m.dropMemberships(func(mem *membership) bool { return mem.UserID == id })
+	if m.hasMembership(func(mem *membership) bool { return mem.UserID == id }) {
+		return cerrors.Newf(cerrors.FailedPrecondition, "user %q is still in a group; remove the user from its groups first", id)
+	}
+
+	m.users.Delete(id)
 	m.dropAPIKeys(id)
 
 	return nil
@@ -415,7 +419,7 @@ func (m *Mock) UpdateOCIGroup(
 	return updatePrincipal(m.groups, kindGroup, id, upd)
 }
 
-// DeleteOCIGroup deletes a group and its memberships.
+// DeleteOCIGroup deletes a group. A group with members stays.
 func (m *Mock) DeleteOCIGroup(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -423,13 +427,18 @@ func (m *Mock) DeleteOCIGroup(_ context.Context, id string) error {
 	return m.deleteGroup(id)
 }
 
-// deleteGroup deletes a group and its memberships. Callers hold m.mu.
+// deleteGroup deletes an empty group. Callers hold m.mu.
+// https://docs.oracle.com/en-us/iaas/api/#/en/identity/latest/Group/DeleteGroup
 func (m *Mock) deleteGroup(id string) error {
-	if !m.groups.Delete(id) {
+	if !m.groups.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "group %q not found", id)
 	}
 
-	m.dropMemberships(func(mem *membership) bool { return mem.GroupID == id })
+	if m.hasMembership(func(mem *membership) bool { return mem.GroupID == id }) {
+		return cerrors.Newf(cerrors.FailedPrecondition, "group %q still has members; remove them first", id)
+	}
+
+	m.groups.Delete(id)
 
 	return nil
 }
@@ -540,13 +549,10 @@ func (m *Mock) findMembership(userID, groupID string) (*membership, bool) {
 	return nil, false
 }
 
-// dropMemberships deletes every membership matching the predicate.
-func (m *Mock) dropMemberships(match func(*membership) bool) {
-	for _, mem := range m.memberships.SortedValues() {
-		if match(mem) {
-			m.memberships.Delete(mem.ID)
-		}
-	}
+// hasMembership reports whether a membership matches the predicate. Callers
+// hold m.mu.
+func (m *Mock) hasMembership(match func(*membership) bool) bool {
+	return slices.ContainsFunc(m.memberships.SortedValues(), match)
 }
 
 // groupNamesFor returns the names of the groups a user belongs to.

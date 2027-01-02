@@ -77,46 +77,11 @@ func (m *Mock) PutSubscription(
 	var out *driver.AzureSubscription
 
 	err := m.editTopic(ns, topic, func(st *namespaceState, t *topicRecord) error {
-		settings := in.Clone()
-		rec, existed := t.Subs[name]
+		var serr error
 
-		if err := checkSubscriptionLimits(&settings, rec); err != nil {
-			return err
-		}
+		out, serr = m.putSubscriptionInTopic(ctx, st, t, topic, name, in)
 
-		fillSubscriptionDefaults(&settings)
-
-		now := m.opts.Clock.Now().UTC()
-
-		// Duplicate detection is a topic-level property: the store inherits it,
-		// so a MessageId published twice arrives once per subscription.
-		cfg := &driver.QueueConfig{
-			Name:                       st.Name + "/" + topic + "/" + subscriptionSegment + "/" + name,
-			VisibilityTimeout:          lockDurationSeconds(settings.LockDuration),
-			DeadLetterOnExpiration:     settings.DeadLetteringOnExpiration,
-			RequiresDuplicateDetection: t.Settings.RequiresDuplicateDetection,
-			DuplicateDetectionWindow:   dupDetectionWindow(t.Settings.DuplicateDetectionHistoryTimeWindow),
-			RequiresSession:            settings.RequiresSession,
-		}
-
-		if !existed {
-			rec = &subscriptionRecord{
-				Rules: map[string]*driver.AzureRuleSettings{defaultRuleName: normalizeRule(&driver.AzureRuleSettings{})}, CreatedAt: now,
-			}
-			t.Subs[name] = rec
-		}
-
-		var err error
-
-		rec.URL, rec.DeadLetterURL, err = m.putStores(ctx, rec.URL, rec.DeadLetterURL, cfg, int(settings.MaxDeliveryCount))
-		if err != nil {
-			return err
-		}
-
-		rec.Settings, rec.UpdatedAt = settings, now
-		out = m.subscription(ctx, name, rec)
-
-		return nil
+		return serr
 	})
 
 	return out, err

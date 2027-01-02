@@ -60,6 +60,7 @@ type Mock struct {
 	views *memstore.Store[*driver.LogView]
 
 	projectNumber func(project string) string
+	projects      scope.Containers // nil accepts every project
 
 	// filters caches parsed sink and view filters by their text.
 	filters sync.Map

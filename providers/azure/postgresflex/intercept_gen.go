@@ -332,6 +332,21 @@ func (a *API) GetInstanceInScope(ctx context.Context, id string, filter scope.Sc
 		})
 }
 
+func (a *API) GetLocationCapabilities(ctx context.Context, location string) (*rdsdriver.PostgresFlexLocationCapability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetLocationCapabilities(ctx, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "postgresflex", Native: a.native, Operation: "GetLocationCapabilities", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location} },
+		func(ctx context.Context) (*rdsdriver.PostgresFlexLocationCapability, error) {
+			return a.Mock.GetLocationCapabilities(ctx, location)
+		})
+}
+
 func (a *API) ListConfigurations(ctx context.Context, server string) ([]rdsdriver.Configuration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

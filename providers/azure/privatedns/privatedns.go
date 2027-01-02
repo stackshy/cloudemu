@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the Private DNS store.
@@ -82,21 +83,26 @@ func (m *Mock) SetNetworks(n Networks) {
 	m.networks = n
 }
 
-// zoneKey keys the zone store by (resourceGroup, zone). ARM names are
-// case-insensitive, so the key is lower-cased; the stored body preserves the
+// zoneKey keys the zone store by (subscription, resourceGroup, zone). ARM names
+// are case-insensitive, so the key is lower-cased; the stored body preserves the
 // original casing.
-func zoneKey(rg, zone string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(zone)
+func zoneKey(sub, rg, zone string) string {
+	return scope.ARMKey(sub, strings.ToLower(rg)+"/"+strings.ToLower(zone))
 }
 
-// linkKey keys the link store by (resourceGroup, zone, link).
-func linkKey(rg, zone, name string) string {
-	return zoneKey(rg, zone) + "/" + strings.ToLower(name)
+// linkKey keys the link store by (subscription, resourceGroup, zone, link).
+func linkKey(sub, rg, zone, name string) string {
+	return zoneKey(sub, rg, zone) + "/" + strings.ToLower(name)
 }
 
-// recordKey keys the record store by (resourceGroup, zone, recordType, name).
-func recordKey(rg, zone, recordType, name string) string {
-	return zoneKey(rg, zone) + "/" + strings.ToUpper(recordType) + "/" + strings.ToLower(name)
+// recordKey keys the record store by (subscription, resourceGroup, zone, recordType, name).
+func recordKey(sub, rg, zone, recordType, name string) string {
+	return zoneKey(sub, rg, zone) + "/" + strings.ToUpper(recordType) + "/" + strings.ToLower(name)
+}
+
+// sub is the subscription of the call about the zone, see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, rg, zone string) string {
+	return scope.SubscriptionHolding(ctx, m.zones, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(zone))
 }
 
 // --- zones ---
@@ -106,19 +112,20 @@ func recordKey(rg, zone, recordType, name string) string {
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreateOrUpdatePrivateZone(
-	_ context.Context, rg, name string, zone driver.PrivateZone,
+	ctx context.Context, rg, name string, zone driver.PrivateZone,
 ) (*driver.PrivateZone, bool, error) {
-	stored, err := newZone(rg, name, &zone)
+	sub := m.sub(ctx, rg, name)
+	stored, err := newZone(sub, rg, name, &zone)
 	if err != nil {
 		return nil, false, err
 	}
 
-	_, existed := m.zones.Get(zoneKey(rg, name))
+	_, existed := m.zones.Get(zoneKey(sub, rg, name))
 
-	m.zones.Set(zoneKey(rg, name), stored)
+	m.zones.Set(zoneKey(sub, rg, name), stored)
 
 	if !existed {
-		m.seedSOA(rg, name)
+		m.seedSOA(sub, rg, name)
 	}
 
 	out := m.withCounts(stored)
@@ -131,9 +138,10 @@ func (m *Mock) CreateOrUpdatePrivateZone(
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreatePrivateZoneIfAbsent(
-	_ context.Context, rg, name string, zone driver.PrivateZone,
+	ctx context.Context, rg, name string, zone driver.PrivateZone,
 ) (*driver.PrivateZone, error) {
-	stored, err := newZone(rg, name, &zone)
+	sub := m.sub(ctx, rg, name)
+	stored, err := newZone(sub, rg, name, &zone)
 	if err != nil {
 		return nil, err
 	}
@@ -142,11 +150,11 @@ func (m *Mock) CreatePrivateZoneIfAbsent(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.zones.SetIfAbsent(zoneKey(rg, name), stored) {
+	if !m.zones.SetIfAbsent(zoneKey(sub, rg, name), stored) {
 		return nil, cerrors.Newf(cerrors.Aborted, "private dns zone %q already exists", name)
 	}
 
-	m.seedSOA(rg, name)
+	m.seedSOA(sub, rg, name)
 
 	out := m.withCounts(stored)
 
@@ -154,21 +162,23 @@ func (m *Mock) CreatePrivateZoneIfAbsent(
 }
 
 // newZone builds the zone to store under rg and name, without storing it.
-func newZone(rg, name string, zone *driver.PrivateZone) (driver.PrivateZone, error) {
+func newZone(sub, rg, name string, zone *driver.PrivateZone) (driver.PrivateZone, error) {
 	if name == "" {
 		return driver.PrivateZone{}, cerrors.New(cerrors.InvalidArgument, "private dns zone name is required")
 	}
 
 	stored := zone.Clone()
 	stored.Name = name
+	stored.Subscription = sub
 	stored.ResourceGroup = rg
 
 	return stored, nil
 }
 
 // GetPrivateZone returns the stored zone with its computed counts.
-func (m *Mock) GetPrivateZone(_ context.Context, rg, name string) (*driver.PrivateZone, error) {
-	zone, ok := m.zones.Get(zoneKey(rg, name))
+func (m *Mock) GetPrivateZone(ctx context.Context, rg, name string) (*driver.PrivateZone, error) {
+	sub := m.sub(ctx, rg, name)
+	zone, ok := m.zones.Get(zoneKey(sub, rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
@@ -197,35 +207,36 @@ func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) error {
 // The report is deferred before the lock is taken, so (defers running
 // LIFO) the mutex is released before Extensions().Deleted runs.
 func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force bool) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/privateDnsZones", name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.zones.Has(zoneKey(rg, name)) {
+	if !m.zones.Has(zoneKey(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
 
-	if !force && m.hasVirtualNetworkLinks(rg, name) {
+	if !force && m.hasVirtualNetworkLinks(sub, rg, name) {
 		return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonCannotDeleteResource,
 			"Can not delete resource before nested resources are deleted.")
 	}
 
 	// The removal arbitrates concurrent deletes of the same zone: only the
 	// caller that actually removed it succeeds; the rest raced a winner.
-	if !m.zones.Delete(zoneKey(rg, name)) {
+	if !m.zones.Delete(zoneKey(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
 
 	for _, l := range m.links.SortedValues() {
-		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
-			m.links.Delete(linkKey(l.ResourceGroup, l.ZoneName, l.Name))
+		if sameZone(l.Subscription, l.ResourceGroup, l.ZoneName, sub, rg, name) {
+			m.links.Delete(linkKey(l.Subscription, l.ResourceGroup, l.ZoneName, l.Name))
 		}
 	}
 
 	for _, rs := range m.records.SortedValues() {
-		if sameZone(rs.ResourceGroup, rs.ZoneName, rg, name) {
-			m.records.Delete(recordKey(rs.ResourceGroup, rs.ZoneName, rs.RecordType, rs.Name))
+		if sameZone(rs.Subscription, rs.ResourceGroup, rs.ZoneName, sub, rg, name) {
+			m.records.Delete(recordKey(rs.Subscription, rs.ResourceGroup, rs.ZoneName, rs.RecordType, rs.Name))
 		}
 	}
 
@@ -233,9 +244,9 @@ func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force boo
 }
 
 // hasVirtualNetworkLinks reports whether any link still points at the zone.
-func (m *Mock) hasVirtualNetworkLinks(rg, name string) bool {
+func (m *Mock) hasVirtualNetworkLinks(sub, rg, name string) bool {
 	for _, l := range m.links.SortedValues() {
-		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
+		if sameZone(l.Subscription, l.ResourceGroup, l.ZoneName, sub, rg, name) {
 			return true
 		}
 	}
@@ -244,13 +255,13 @@ func (m *Mock) hasVirtualNetworkLinks(rg, name string) bool {
 }
 
 // ListPrivateZones returns the zones in rg, or all when rg is empty.
-func (m *Mock) ListPrivateZones(_ context.Context, rg string) ([]driver.PrivateZone, error) {
+func (m *Mock) ListPrivateZones(ctx context.Context, rg string) ([]driver.PrivateZone, error) {
 	all := m.zones.SortedValues()
 
 	out := make([]driver.PrivateZone, 0, len(all))
 
 	for i := range all {
-		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) {
+		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) || !scope.Lists(ctx, all[i].Subscription) {
 			continue
 		}
 
@@ -262,12 +273,13 @@ func (m *Mock) ListPrivateZones(_ context.Context, rg string) ([]driver.PrivateZ
 
 // seedSOA writes the apex SOA record set created alongside a new zone, so
 // numberOfRecordSets starts at 1.
-func (m *Mock) seedSOA(rg, zone string) {
+func (m *Mock) seedSOA(sub, rg, zone string) {
 	ttl := soaSeedTTL
 	rs := driver.RecordSet{
 		Name:          "@",
 		ZoneName:      zone,
 		ResourceGroup: rg,
+		Subscription:  sub,
 		RecordType:    driver.RecordTypeSOA,
 		TTL:           &ttl,
 		RecordData: map[string]any{
@@ -282,7 +294,7 @@ func (m *Mock) seedSOA(rg, zone string) {
 			},
 		},
 	}
-	m.records.Set(recordKey(rg, zone, driver.RecordTypeSOA, "@"), rs.Clone())
+	m.records.Set(recordKey(sub, rg, zone, driver.RecordTypeSOA, "@"), rs.Clone())
 }
 
 // withCounts returns a copy of zone with the numberOf* counts computed from the
@@ -293,7 +305,7 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 	out := zone.Clone()
 
 	for _, l := range m.links.SortedValues() {
-		if !sameZone(l.ResourceGroup, l.ZoneName, zone.ResourceGroup, zone.Name) {
+		if !sameZone(l.Subscription, l.ResourceGroup, l.ZoneName, zone.Subscription, zone.ResourceGroup, zone.Name) {
 			continue
 		}
 
@@ -305,7 +317,7 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 	}
 
 	for _, rs := range m.records.SortedValues() {
-		if sameZone(rs.ResourceGroup, rs.ZoneName, zone.ResourceGroup, zone.Name) {
+		if sameZone(rs.Subscription, rs.ResourceGroup, rs.ZoneName, zone.Subscription, zone.ResourceGroup, zone.Name) {
 			out.NumberOfRecordSets++
 		}
 	}
@@ -320,8 +332,9 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreateOrUpdateVirtualNetworkLink(
-	_ context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
+	ctx context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
 ) (*driver.VirtualNetworkLink, bool, error) {
+	sub := m.sub(ctx, rg, zone)
 	if err := m.invalidLinkReference(&link); err != nil {
 		return nil, false, err
 	}
@@ -337,7 +350,7 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 		m.mu.Lock()
 		defer m.mu.Unlock()
 
-		if !m.zones.Has(zoneKey(rg, zone)) {
+		if !m.zones.Has(zoneKey(sub, rg, zone)) {
 			return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
 		}
 
@@ -345,6 +358,7 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 		storedLink.Name = name
 		storedLink.ZoneName = zone
 		storedLink.ResourceGroup = rg
+		storedLink.Subscription = sub
 
 		m.linksMu.Lock()
 		defer m.linksMu.Unlock()
@@ -353,9 +367,9 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 			return nil, false, err
 		}
 
-		_, existed := m.links.Get(linkKey(rg, zone, name))
+		_, existed := m.links.Get(linkKey(sub, rg, zone, name))
 
-		m.links.Set(linkKey(rg, zone, name), storedLink)
+		m.links.Set(linkKey(sub, rg, zone, name), storedLink)
 
 		out := storedLink.Clone()
 
@@ -375,8 +389,8 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	if refErr := m.invalidLinkReference(&link); refErr != nil {
 		m.linksMu.Lock()
 
-		if cur, ok := m.links.Get(linkKey(rg, zone, name)); ok && strings.EqualFold(cur.VirtualNetworkID, link.VirtualNetworkID) {
-			m.links.Delete(linkKey(rg, zone, name))
+		if cur, ok := m.links.Get(linkKey(sub, rg, zone, name)); ok && strings.EqualFold(cur.VirtualNetworkID, link.VirtualNetworkID) {
+			m.links.Delete(linkKey(sub, rg, zone, name))
 		}
 
 		m.linksMu.Unlock()
@@ -399,24 +413,25 @@ func (m *Mock) invalidLinkReference(link *driver.VirtualNetworkLink) error {
 		"Resource %s referenced by resource was not found.", link.VirtualNetworkID)
 }
 
-// checkLinkConflict refuses a link whose network already has another link to the
-// zone, or whose network registers its machines in another zone.
+// checkLinkConflict refuses a link whose network already has another link to a
+// zone of that name, or whose network registers its machines in another zone.
 func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 	if link.VirtualNetworkID == "" {
 		return nil
 	}
 
-	key := linkKey(link.ResourceGroup, link.ZoneName, link.Name)
+	key := linkKey(link.Subscription, link.ResourceGroup, link.ZoneName, link.Name)
 
 	all := m.links.SortedValues()
 	for i := range all {
 		other := &all[i]
-		if linkKey(other.ResourceGroup, other.ZoneName, other.Name) == key ||
+		if linkKey(other.Subscription, other.ResourceGroup, other.ZoneName, other.Name) == key ||
 			!strings.EqualFold(other.VirtualNetworkID, link.VirtualNetworkID) {
 			continue
 		}
 
-		if sameZone(other.ResourceGroup, other.ZoneName, link.ResourceGroup, link.ZoneName) {
+		// Zones of one name overlap, whatever their group and subscription.
+		if strings.EqualFold(other.ZoneName, link.ZoneName) {
 			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
 				"Virtual network %s is already linked to private DNS zone '%s' by link '%s'.",
 				link.VirtualNetworkID, link.ZoneName, other.Name)
@@ -437,8 +452,9 @@ func registers(link *driver.VirtualNetworkLink) bool {
 }
 
 // GetVirtualNetworkLink returns the stored link.
-func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (*driver.VirtualNetworkLink, error) {
-	link, ok := m.links.Get(linkKey(rg, zone, name))
+func (m *Mock) GetVirtualNetworkLink(ctx context.Context, rg, zone, name string) (*driver.VirtualNetworkLink, error) {
+	sub := m.sub(ctx, rg, zone)
+	link, ok := m.links.Get(linkKey(sub, rg, zone, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
@@ -451,12 +467,13 @@ func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (
 // UpdateVirtualNetworkLink applies a partial update (tags and/or
 // registrationEnabled) to an existing link in one atomic step.
 func (m *Mock) UpdateVirtualNetworkLink(
-	_ context.Context, rg, zone, name string, upd driver.VirtualNetworkLinkUpdate,
+	ctx context.Context, rg, zone, name string, upd driver.VirtualNetworkLinkUpdate,
 ) (*driver.VirtualNetworkLink, error) {
+	sub := m.sub(ctx, rg, zone)
 	m.linksMu.Lock()
 	defer m.linksMu.Unlock()
 
-	if link, ok := m.links.Get(linkKey(rg, zone, name)); ok && upd.RegistrationEnabled != nil {
+	if link, ok := m.links.Get(linkKey(sub, rg, zone, name)); ok && upd.RegistrationEnabled != nil {
 		link.RegistrationEnabled = upd.RegistrationEnabled
 
 		if err := m.checkLinkConflict(&link); err != nil {
@@ -466,7 +483,7 @@ func (m *Mock) UpdateVirtualNetworkLink(
 
 	var out driver.VirtualNetworkLink
 
-	found, err := m.links.Mutate(linkKey(rg, zone, name), func(l *driver.VirtualNetworkLink) error {
+	found, err := m.links.Mutate(linkKey(sub, rg, zone, name), func(l *driver.VirtualNetworkLink) error {
 		if upd.Tags != nil {
 			l.Tags = maps.Clone(upd.Tags)
 		}
@@ -493,9 +510,10 @@ func (m *Mock) UpdateVirtualNetworkLink(
 
 // DeleteVirtualNetworkLink removes the stored link.
 func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+	sub := m.sub(ctx, rg, zone)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
 
-	if !m.links.Delete(linkKey(rg, zone, name)) {
+	if !m.links.Delete(linkKey(sub, rg, zone, name)) {
 		return cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
@@ -503,13 +521,14 @@ func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name stri
 }
 
 // ListVirtualNetworkLinks returns the links under a zone.
-func (m *Mock) ListVirtualNetworkLinks(_ context.Context, rg, zone string) ([]driver.VirtualNetworkLink, error) {
+func (m *Mock) ListVirtualNetworkLinks(ctx context.Context, rg, zone string) ([]driver.VirtualNetworkLink, error) {
+	sub := m.sub(ctx, rg, zone)
 	all := m.links.SortedValues()
 
 	out := make([]driver.VirtualNetworkLink, 0, len(all))
 
 	for i := range all {
-		if sameZone(all[i].ResourceGroup, all[i].ZoneName, rg, zone) {
+		if sameZone(all[i].Subscription, all[i].ResourceGroup, all[i].ZoneName, sub, rg, zone) {
 			out = append(out, all[i].Clone())
 		}
 	}
@@ -523,16 +542,17 @@ func (m *Mock) ListVirtualNetworkLinks(_ context.Context, rg, zone string) ([]dr
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreateOrUpdateRecordSet(
-	_ context.Context, rg, zone, recordType, name string, rs driver.RecordSet,
+	ctx context.Context, rg, zone, recordType, name string, rs driver.RecordSet,
 ) (*driver.RecordSet, bool, error) {
-	stored, err := m.newRecordSet(rg, zone, recordType, name, &rs)
+	sub := m.sub(ctx, rg, zone)
+	stored, err := m.newRecordSet(sub, rg, zone, recordType, name, &rs)
 	if err != nil {
 		return nil, false, err
 	}
 
-	_, existed := m.records.Get(recordKey(rg, zone, recordType, name))
+	_, existed := m.records.Get(recordKey(sub, rg, zone, recordType, name))
 
-	m.records.Set(recordKey(rg, zone, recordType, name), stored)
+	m.records.Set(recordKey(sub, rg, zone, recordType, name), stored)
 
 	out := stored.Clone()
 
@@ -544,18 +564,19 @@ func (m *Mock) CreateOrUpdateRecordSet(
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreateRecordSetIfAbsent(
-	_ context.Context, rg, zone, recordType, name string, rs driver.RecordSet,
+	ctx context.Context, rg, zone, recordType, name string, rs driver.RecordSet,
 ) (*driver.RecordSet, error) {
+	sub := m.sub(ctx, rg, zone)
 	// A delete of the zone must not run between its check and the write.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	stored, err := m.newRecordSet(rg, zone, recordType, name, &rs)
+	stored, err := m.newRecordSet(sub, rg, zone, recordType, name, &rs)
 	if err != nil {
 		return nil, err
 	}
 
-	if !m.records.SetIfAbsent(recordKey(rg, zone, recordType, name), stored) {
+	if !m.records.SetIfAbsent(recordKey(sub, rg, zone, recordType, name), stored) {
 		return nil, cerrors.Newf(cerrors.Aborted, "record set %q already exists", name)
 	}
 
@@ -566,12 +587,12 @@ func (m *Mock) CreateRecordSetIfAbsent(
 
 // newRecordSet builds the record set to store under an existing zone, without
 // storing it.
-func (m *Mock) newRecordSet(rg, zone, recordType, name string, rs *driver.RecordSet) (driver.RecordSet, error) {
+func (m *Mock) newRecordSet(sub, rg, zone, recordType, name string, rs *driver.RecordSet) (driver.RecordSet, error) {
 	if name == "" {
 		return driver.RecordSet{}, cerrors.New(cerrors.InvalidArgument, "record set name is required")
 	}
 
-	if !m.zones.Has(zoneKey(rg, zone)) {
+	if !m.zones.Has(zoneKey(sub, rg, zone)) {
 		return driver.RecordSet{}, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
 	}
 
@@ -584,13 +605,15 @@ func (m *Mock) newRecordSet(rg, zone, recordType, name string, rs *driver.Record
 	stored.ZoneName = zone
 	stored.ResourceGroup = rg
 	stored.RecordType = strings.ToUpper(recordType)
+	stored.Subscription = sub
 
 	return stored, nil
 }
 
 // GetRecordSet returns the stored record set.
-func (m *Mock) GetRecordSet(_ context.Context, rg, zone, recordType, name string) (*driver.RecordSet, error) {
-	rs, ok := m.records.Get(recordKey(rg, zone, recordType, name))
+func (m *Mock) GetRecordSet(ctx context.Context, rg, zone, recordType, name string) (*driver.RecordSet, error) {
+	sub := m.sub(ctx, rg, zone)
+	rs, ok := m.records.Get(recordKey(sub, rg, zone, recordType, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
 	}
@@ -603,11 +626,12 @@ func (m *Mock) GetRecordSet(_ context.Context, rg, zone, recordType, name string
 // UpdateRecordSet applies a partial update (ttl and/or record properties) to an
 // existing record set in one atomic step.
 func (m *Mock) UpdateRecordSet(
-	_ context.Context, rg, zone, recordType, name string, upd driver.RecordSetUpdate,
+	ctx context.Context, rg, zone, recordType, name string, upd driver.RecordSetUpdate,
 ) (*driver.RecordSet, error) {
+	sub := m.sub(ctx, rg, zone)
 	var out driver.RecordSet
 
-	found, err := m.records.Mutate(recordKey(rg, zone, recordType, name), func(rs *driver.RecordSet) error {
+	found, err := m.records.Mutate(recordKey(sub, rg, zone, recordType, name), func(rs *driver.RecordSet) error {
 		if len(upd.RecordData) > 0 {
 			if verr := validateRecordData(recordType, upd.RecordData); verr != nil {
 				return verr
@@ -647,9 +671,10 @@ func (m *Mock) UpdateRecordSet(
 
 // DeleteRecordSet removes the stored record set.
 func (m *Mock) DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/"+recordType, zone, name)
+	sub := m.sub(ctx, rg, zone)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/privateDnsZones/"+recordType, zone, name)
 
-	if !m.records.Delete(recordKey(rg, zone, recordType, name)) {
+	if !m.records.Delete(recordKey(sub, rg, zone, recordType, name)) {
 		return cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
 	}
 
@@ -657,23 +682,23 @@ func (m *Mock) DeleteRecordSet(ctx context.Context, rg, zone, recordType, name s
 }
 
 // ListRecordSets returns every record set under a zone.
-func (m *Mock) ListRecordSets(_ context.Context, rg, zone string) ([]driver.RecordSet, error) {
-	return m.filterRecords(rg, zone, ""), nil
+func (m *Mock) ListRecordSets(ctx context.Context, rg, zone string) ([]driver.RecordSet, error) {
+	return m.filterRecords(m.sub(ctx, rg, zone), rg, zone, ""), nil
 }
 
 // ListRecordSetsByType returns the zone's record sets of one type.
-func (m *Mock) ListRecordSetsByType(_ context.Context, rg, zone, recordType string) ([]driver.RecordSet, error) {
-	return m.filterRecords(rg, zone, recordType), nil
+func (m *Mock) ListRecordSetsByType(ctx context.Context, rg, zone, recordType string) ([]driver.RecordSet, error) {
+	return m.filterRecords(m.sub(ctx, rg, zone), rg, zone, recordType), nil
 }
 
 // filterRecords returns the zone's record sets, optionally filtered by type.
-func (m *Mock) filterRecords(rg, zone, recordType string) []driver.RecordSet {
+func (m *Mock) filterRecords(sub, rg, zone, recordType string) []driver.RecordSet {
 	all := m.records.SortedValues()
 
 	out := make([]driver.RecordSet, 0, len(all))
 
 	for i := range all {
-		if !sameZone(all[i].ResourceGroup, all[i].ZoneName, rg, zone) {
+		if !sameZone(all[i].Subscription, all[i].ResourceGroup, all[i].ZoneName, sub, rg, zone) {
 			continue
 		}
 
@@ -687,8 +712,8 @@ func (m *Mock) filterRecords(rg, zone, recordType string) []driver.RecordSet {
 	return out
 }
 
-// sameZone reports whether (rg1, zone1) and (rg2, zone2) identify the same zone,
-// case-insensitively.
-func sameZone(rg1, zone1, rg2, zone2 string) bool {
-	return strings.EqualFold(rg1, rg2) && strings.EqualFold(zone1, zone2)
+// sameZone reports whether two (subscription, resourceGroup, zone) triples
+// identify the same zone, case-insensitively.
+func sameZone(sub1, rg1, zone1, sub2, rg2, zone2 string) bool {
+	return strings.EqualFold(sub1, sub2) && strings.EqualFold(rg1, rg2) && strings.EqualFold(zone1, zone2)
 }

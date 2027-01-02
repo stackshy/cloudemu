@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the Azure network-gateway surface.
@@ -14,8 +15,8 @@ var _ driver.AzureNetworkGateways = (*Mock)(nil)
 // gatewayKey composes the store key from the ARM addressing pair. Resource-group
 // names are case-insensitive in Azure, so it is lower-cased; the resource name is
 // preserved as-is, mirroring asgKey.
-func gatewayKey(resourceGroup, name string) string {
-	return strings.ToLower(resourceGroup) + "/" + name
+func gatewayKey(sub, resourceGroup, name string) string {
+	return scope.ARMKey(sub, groupKey(resourceGroup, name))
 }
 
 // Virtual network gateways.
@@ -27,19 +28,20 @@ func gatewayKey(resourceGroup, name string) string {
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func (m *Mock) PutAzureVirtualNetworkGateway(
-	_ context.Context, gw driver.AzureVirtualNetworkGateway,
+	ctx context.Context, gw driver.AzureVirtualNetworkGateway,
 ) driver.AzureVirtualNetworkGateway {
 	stored := cloneVNG(gw)
-	m.azureVNGateways.Set(gatewayKey(gw.ResourceGroup, gw.Name), stored)
+	stored.Subscription = cmp.Or(gw.Subscription, m.subOf(ctx, m.azureVNGateways, groupKey(gw.ResourceGroup, gw.Name)))
+	m.azureVNGateways.Set(gatewayKey(stored.Subscription, gw.ResourceGroup, gw.Name), stored)
 
 	return cloneVNG(stored)
 }
 
 // GetAzureVirtualNetworkGateway returns the gateway identified by (resourceGroup, name).
 func (m *Mock) GetAzureVirtualNetworkGateway(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureVirtualNetworkGateway, bool) {
-	gw, ok := m.azureVNGateways.Get(gatewayKey(resourceGroup, name))
+	gw, ok := m.azureVNGateways.Get(gatewayKey(m.subOf(ctx, m.azureVNGateways, groupKey(resourceGroup, name)), resourceGroup, name))
 	if !ok {
 		return driver.AzureVirtualNetworkGateway{}, false
 	}
@@ -62,21 +64,22 @@ func (m *Mock) FindAzureVirtualNetworkGateway(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureVirtualNetworkGateway(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/virtualNetworkGateways", name)
+	sub := m.subOf(ctx, m.azureVNGateways, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/virtualNetworkGateways", name)
 
-	return m.azureVNGateways.Delete(gatewayKey(resourceGroup, name))
+	return m.azureVNGateways.Delete(gatewayKey(sub, resourceGroup, name))
 }
 
 // ListAzureVirtualNetworkGateways returns the gateways in a resource group, or all
 // when resourceGroup is empty (subscription-wide list), ordered by key.
 func (m *Mock) ListAzureVirtualNetworkGateways(
-	_ context.Context, resourceGroup string,
+	ctx context.Context, resourceGroup string,
 ) []driver.AzureVirtualNetworkGateway {
 	out := make([]driver.AzureVirtualNetworkGateway, 0)
 
 	values := m.azureVNGateways.SortedValues()
 	for i := range values {
-		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) || !scope.Lists(ctx, values[i].Subscription) {
 			continue
 		}
 
@@ -93,19 +96,20 @@ func (m *Mock) ListAzureVirtualNetworkGateways(
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func (m *Mock) PutAzureLocalNetworkGateway(
-	_ context.Context, gw driver.AzureLocalNetworkGateway,
+	ctx context.Context, gw driver.AzureLocalNetworkGateway,
 ) driver.AzureLocalNetworkGateway {
 	stored := cloneLNG(gw)
-	m.azureLNGateways.Set(gatewayKey(gw.ResourceGroup, gw.Name), stored)
+	stored.Subscription = cmp.Or(gw.Subscription, m.subOf(ctx, m.azureLNGateways, groupKey(gw.ResourceGroup, gw.Name)))
+	m.azureLNGateways.Set(gatewayKey(stored.Subscription, gw.ResourceGroup, gw.Name), stored)
 
 	return cloneLNG(stored)
 }
 
 // GetAzureLocalNetworkGateway returns the local gateway identified by (resourceGroup, name).
 func (m *Mock) GetAzureLocalNetworkGateway(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureLocalNetworkGateway, bool) {
-	gw, ok := m.azureLNGateways.Get(gatewayKey(resourceGroup, name))
+	gw, ok := m.azureLNGateways.Get(gatewayKey(m.subOf(ctx, m.azureLNGateways, groupKey(resourceGroup, name)), resourceGroup, name))
 	if !ok {
 		return driver.AzureLocalNetworkGateway{}, false
 	}
@@ -128,21 +132,22 @@ func (m *Mock) FindAzureLocalNetworkGateway(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureLocalNetworkGateway(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/localNetworkGateways", name)
+	sub := m.subOf(ctx, m.azureLNGateways, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/localNetworkGateways", name)
 
-	return m.azureLNGateways.Delete(gatewayKey(resourceGroup, name))
+	return m.azureLNGateways.Delete(gatewayKey(sub, resourceGroup, name))
 }
 
 // ListAzureLocalNetworkGateways returns the local gateways in a resource group, or
 // all when resourceGroup is empty (subscription-wide list), ordered by key.
 func (m *Mock) ListAzureLocalNetworkGateways(
-	_ context.Context, resourceGroup string,
+	ctx context.Context, resourceGroup string,
 ) []driver.AzureLocalNetworkGateway {
 	out := make([]driver.AzureLocalNetworkGateway, 0)
 
 	values := m.azureLNGateways.SortedValues()
 	for i := range values {
-		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) || !scope.Lists(ctx, values[i].Subscription) {
 			continue
 		}
 
@@ -159,19 +164,20 @@ func (m *Mock) ListAzureLocalNetworkGateways(
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: conn mirrors the AzureNetworkGateways driver signature.
 func (m *Mock) PutAzureVirtualNetworkGatewayConnection(
-	_ context.Context, conn driver.AzureVirtualNetworkGatewayConnection,
+	ctx context.Context, conn driver.AzureVirtualNetworkGatewayConnection,
 ) driver.AzureVirtualNetworkGatewayConnection {
 	stored := cloneConn(conn)
-	m.azureGWConnections.Set(gatewayKey(conn.ResourceGroup, conn.Name), stored)
+	stored.Subscription = cmp.Or(conn.Subscription, m.subOf(ctx, m.azureGWConnections, groupKey(conn.ResourceGroup, conn.Name)))
+	m.azureGWConnections.Set(gatewayKey(stored.Subscription, conn.ResourceGroup, conn.Name), stored)
 
 	return cloneConn(stored)
 }
 
 // GetAzureVirtualNetworkGatewayConnection returns the connection identified by (resourceGroup, name).
 func (m *Mock) GetAzureVirtualNetworkGatewayConnection(
-	_ context.Context, resourceGroup, name string,
+	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureVirtualNetworkGatewayConnection, bool) {
-	conn, ok := m.azureGWConnections.Get(gatewayKey(resourceGroup, name))
+	conn, ok := m.azureGWConnections.Get(gatewayKey(m.subOf(ctx, m.azureGWConnections, groupKey(resourceGroup, name)), resourceGroup, name))
 	if !ok {
 		return driver.AzureVirtualNetworkGatewayConnection{}, false
 	}
@@ -194,21 +200,22 @@ func (m *Mock) FindAzureVirtualNetworkGatewayConnection(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureVirtualNetworkGatewayConnection(ctx context.Context, resourceGroup, name string) bool {
-	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/connections", name)
+	sub := m.subOf(ctx, m.azureGWConnections, groupKey(resourceGroup, name))
+	defer m.Extensions().Deleted(ctx, nil, sub, resourceGroup, "Microsoft.Network/connections", name)
 
-	return m.azureGWConnections.Delete(gatewayKey(resourceGroup, name))
+	return m.azureGWConnections.Delete(gatewayKey(sub, resourceGroup, name))
 }
 
 // ListAzureVirtualNetworkGatewayConnections returns the connections in a resource
 // group, or all when resourceGroup is empty (subscription-wide list), ordered by key.
 func (m *Mock) ListAzureVirtualNetworkGatewayConnections(
-	_ context.Context, resourceGroup string,
+	ctx context.Context, resourceGroup string,
 ) []driver.AzureVirtualNetworkGatewayConnection {
 	out := make([]driver.AzureVirtualNetworkGatewayConnection, 0)
 
 	values := m.azureGWConnections.SortedValues()
 	for i := range values {
-		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(values[i].ResourceGroup, resourceGroup) || !scope.Lists(ctx, values[i].Subscription) {
 			continue
 		}
 

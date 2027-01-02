@@ -16,13 +16,15 @@ func (*Mock) PurgePhase() int { return scope.PurgePhaseNetworkUsers }
 func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 	return containers.HeldValue(m.azureLBs, in, "Microsoft.Network", "loadBalancers",
 		func(v *driver.AzureLoadBalancer) (scope.Scope, string) {
-			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+			return scope.Scope{Subscription: v.Subscription, ResourceGroup: v.ResourceGroup}, v.Name
 		}), nil
 }
 
 // Purge deletes every load balancer in the resource group in, also one a NIC
 // still refers to, with the portable record of the same name and resource group.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	ctx = scope.Covering(ctx, in)
+
 	if in.ResourceGroup == "" {
 		return nil
 	}
@@ -33,6 +35,8 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	}
 
 	return containers.DeleteEach(all, func(v *driver.AzureLoadBalancer) error {
+		own := scope.WithSubscription(ctx, v.Subscription)
+
 		for arn, lb := range m.lbs.All() { //nolint:gocritic // rangeValCopy: a map of a few load balancers
 			// /subscriptions/{sub}/resourceGroups/{group}/providers/Microsoft.Network/loadBalancers/{name}
 			parts := strings.Split(strings.Trim(arn, "/"), "/")
@@ -41,11 +45,11 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 			if len(parts) > resourceGroupAt &&
 				strings.EqualFold(parts[resourceGroupAt-1], "resourceGroups") &&
 				strings.EqualFold(parts[resourceGroupAt], v.ResourceGroup) &&
-				strings.EqualFold(lb.Name, v.Name) {
-				_ = m.DeleteLoadBalancer(ctx, arn)
+				strings.EqualFold(parts[1], v.Subscription) && strings.EqualFold(lb.Name, v.Name) {
+				_ = m.DeleteLoadBalancer(own, arn)
 			}
 		}
 
-		return m.PurgeAzureLoadBalancer(ctx, v.ResourceGroup, v.Name)
+		return m.PurgeAzureLoadBalancer(own, v.ResourceGroup, v.Name)
 	})
 }

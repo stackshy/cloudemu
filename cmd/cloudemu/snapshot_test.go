@@ -185,7 +185,7 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 // no file.
 func TestSnapshotSaveRejectsBundleWithoutEnd(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":7,"providers":{}}`))
+		_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":8,"providers":{}}`))
 	}))
 	defer srv.Close()
 
@@ -220,7 +220,7 @@ func TestSnapshotListReadsHeaderOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const file = `{"format":"cloudemu-snapshot","formatVersion":7,` +
+	const file = `{"format":"cloudemu-snapshot","formatVersion":8,` +
 		`"meta":{"name":"torn","createdAt":"2026-01-02T03:04:05Z","providers":["aws","gcp"]},"providers":{"aws":{"s3":{"sta`
 	if err := os.WriteFile(snapshotFilePath(home, "torn"), []byte(file), 0o600); err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ package armdeployments
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -25,6 +26,21 @@ type API struct {
 // the label of the factory field m backs, such as "s3" or "queuestorage".
 func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
+}
+
+func (a *API) CalculateTemplateHash(ctx context.Context, raw json.RawMessage) (*driver.TemplateHashResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CalculateTemplateHash(ctx, raw)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "armdeployments", Native: a.native, Operation: "CalculateTemplateHash", CanFail: true},
+		func() map[string]any { return map[string]any{"raw": raw} },
+		func(ctx context.Context) (*driver.TemplateHashResult, error) {
+			return a.Mock.CalculateTemplateHash(ctx, raw)
+		})
 }
 
 func (a *API) CancelDeployment(ctx context.Context, sub string, rg string, name string) error {

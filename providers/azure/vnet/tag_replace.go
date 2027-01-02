@@ -77,11 +77,11 @@ func (m *Mock) ReplaceAddressTags(_ context.Context, allocationID string, tags m
 // read-modify-write cannot interleave and lose the tag replacement, and applies
 // the change copy-on-write under the nics store lock so it is consistent with
 // Snapshot's store.All() read.
-func (m *Mock) ReplaceNetworkInterfaceTags(_ context.Context, resourceGroup, name string, tags map[string]string) error {
+func (m *Mock) ReplaceNetworkInterfaceTags(ctx context.Context, resourceGroup, name string, tags map[string]string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
 
-	if !m.nics.Update(nicKey(resourceGroup, name), func(n *nicData) *nicData {
+	if !m.nics.Update(nicKey(m.subOf(ctx, m.nics, groupKey(resourceGroup, name)), resourceGroup, name), func(n *nicData) *nicData {
 		cp := *n
 		cp.Tags = copyTags(tags)
 

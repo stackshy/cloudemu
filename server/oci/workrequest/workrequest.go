@@ -22,7 +22,15 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-const segment = "workRequests"
+const (
+	segment = "workRequests"
+
+	// nosqlVersion is the API version of NoSQL, whose SDK reads the lists of
+	// work requests from a collection. The other services served here send a
+	// bare array.
+	// https://docs.oracle.com/en-us/iaas/api/#/en/nosql-database/20190828/WorkRequestCollection
+	nosqlVersion = "20190828"
+)
 
 // Handler serves work request polls for every OCI service.
 type Handler struct{ operations opdriver.Operations }
@@ -89,9 +97,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// writes logs.
 	switch sub {
 	case "errors":
-		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequestErrors(op))
+		ocirest.WriteJSON(w, r, http.StatusOK, listBody(r, ocirest.WorkRequestErrors(op)))
 	case "logs":
-		ocirest.WriteJSON(w, r, http.StatusOK, []any{})
+		ocirest.WriteJSON(w, r, http.StatusOK, listBody(r, []any{}))
 	default:
 		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequest(op))
 	}
@@ -120,7 +128,16 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID str
 		out = append(out, ocirest.WorkRequest(&page[i]))
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, out)
+	ocirest.WriteJSON(w, r, http.StatusOK, listBody(r, out))
+}
+
+// listBody shapes a list the way the service of the request's version sends it.
+func listBody(r *http.Request, items any) any {
+	if version, _, _ := strings.Cut(strings.Trim(r.URL.Path, "/"), "/"); version == nosqlVersion {
+		return map[string]any{"items": items}
+	}
+
+	return items
 }
 
 // forResource keeps the work requests that name resourceID. An OCI work

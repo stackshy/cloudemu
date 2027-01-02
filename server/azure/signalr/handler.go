@@ -2,18 +2,20 @@
 // (Microsoft.SignalRService/signalR). Real armsignalr SignalRClient requests hit
 // this handler the same way they hit management.azure.com.
 //
-// Every operation is synchronous (sync-200/201): CreateOrUpdate, Delete and the
-// listKeys action complete in-line, so there is no long-running-operation
-// plumbing to wire.
+// Every operation completes in-line: CreateOrUpdate, Delete and the actions.
+// Only regenerateKey answers as a long-running operation, because the SDKs
+// accept nothing but 202 from it.
 package signalr
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
@@ -21,6 +23,9 @@ const (
 	providerName = "Microsoft.SignalRService"
 	resourceType = "signalR"
 	armType      = providerName + "/" + resourceType
+
+	// actionDepth is the depth of an action on a resource: signalR/{name}/{action}.
+	actionDepth = 2
 )
 
 // Handler serves Microsoft.SignalRService/signalR ARM requests.
@@ -58,7 +63,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Sub-resource POST actions on a named resource (listKeys, regenerateKey).
+	// Sub-resource POST actions on a named resource (listKeys, regenerateKey, restart).
 	if rp.SubResource != "" {
 		h.serveAction(w, r, &rp)
 		return
@@ -93,11 +98,21 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	}
 
 	switch rp.SubResource {
+	case "restart":
+		if azurearm.TooDeep(w, r, rp, actionDepth) {
+			return
+		}
+
+		if err := h.store.Restart(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
-		// Keys are deterministic and stable; a regenerate returns the same keys.
-		h.listKeys(w, r, rp)
+		h.regenerateKey(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}
@@ -191,6 +206,54 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toKeysResponse(&s))
+}
+
+// regenerateKey answers 202 with the new keys and a Location URL, whose poll
+// returns the keys again.
+func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, actionDepth) {
+		return
+	}
+
+	exists := func() bool {
+		_, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+		}
+
+		return err == nil
+	}
+
+	var req regenerateKeyRequest
+	if !azurearm.DecodeJSONFor(w, r, &req, exists) {
+		return
+	}
+
+	s, err := h.store.RegenerateKey(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.KeyType)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteAsyncUpdate(w, r, toKeysResponse(&s))
+}
+
+// OperationResults renders the results of SignalR operations.
+type OperationResults struct{}
+
+// RenderOperationResult returns the keys after a key rotation, the only
+// operation with a result.
+func (OperationResults) RenderOperationResult(op *opdriver.Operation) (json.RawMessage, error) {
+	if op.Result == nil {
+		return nil, nil
+	}
+
+	var s driver.SignalR
+	if err := json.Unmarshal(op.Result, &s); err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(toKeysResponse(&s))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

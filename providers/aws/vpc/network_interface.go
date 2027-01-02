@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -240,9 +241,15 @@ func (m *Mock) DescribeNetworkInterfaces(_ context.Context, ids []string) ([]dri
 // AttachNetworkInterface attaches an available ENI to an instance and returns
 // the new attachment id (ec2:AttachNetworkInterface). An interface already in
 // use cannot be re-attached; real EC2 answers InvalidNetworkInterface.InUse.
+// An instance the wired compute mock does not know is refused first
+// (InvalidInstanceID.NotFound). Without SetInstanceResolver any id is taken.
 func (m *Mock) AttachNetworkInterface(
-	_ context.Context, networkInterfaceID, instanceID string, deviceIndex int,
+	ctx context.Context, networkInterfaceID, instanceID string, deviceIndex int,
 ) (string, error) {
+	if err := m.checkInstanceExists(ctx, instanceID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -454,4 +461,30 @@ func toENIInfo(e *eniData) driver.NetworkInterface {
 		SecurityGroups:  slices.Clone(e.SecurityGroups),
 		Tags:            copyTags(e.Tags),
 	}
+}
+
+// InstanceResolver is the slice of the EC2 mock that says whether an instance
+// exists. Unwired, instance ids are not checked.
+type InstanceResolver interface {
+	DescribeInstances(
+		ctx context.Context, instanceIDs []string, filters []computedriver.DescribeFilter,
+		opts ...computedriver.DescribeInstancesOptions,
+	) ([]computedriver.Instance, error)
+}
+
+// SetInstanceResolver wires the EC2 mock in.
+func (m *Mock) SetInstanceResolver(r InstanceResolver) { m.instanceResolver = r }
+
+// checkInstanceExists refuses an unknown instance. It is called before the
+// lock is taken, as it reads another service.
+func (m *Mock) checkInstanceExists(ctx context.Context, instanceID string) error {
+	if m.instanceResolver == nil {
+		return nil
+	}
+
+	if insts, err := m.instanceResolver.DescribeInstances(ctx, []string{instanceID}, nil); err != nil || len(insts) == 0 {
+		return errors.NewReason(errors.NotFound, "InvalidInstanceID.NotFound", "instance "+instanceID+" not found")
+	}
+
+	return nil
 }

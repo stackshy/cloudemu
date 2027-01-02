@@ -116,6 +116,10 @@ func (m *Mock) withTags(s *driver.Subscription) {
 	}
 }
 
+// Exists reports whether the cloud has subscription id. It takes only the lock
+// of the store, so other services may ask it while they hold theirs.
+func (m *Mock) Exists(id string) bool { return m.store.Has(key(id)) }
+
 // GetSubscription returns the subscription id, with its tags.
 func (m *Mock) GetSubscription(_ context.Context, id string) (*driver.Subscription, error) {
 	m.mu.RLock()

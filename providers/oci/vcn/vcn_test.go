@@ -402,6 +402,36 @@ func TestDeleteVPCTakesItsDefaultsWithIt(t *testing.T) {
 	assert.Empty(t, options)
 }
 
+func TestSubnetDomainName(t *testing.T) {
+	for _, tc := range []struct {
+		name, vcnLabel, subnetLabel, want string
+	}{
+		{"both labels", "vcn1", "sub1", "sub1.vcn1.oraclevcn.com"},
+		{"no subnet label", "vcn1", "", ""},
+		{"no VCN label", "", "sub1", ""},
+		{"neither label", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMock(t)
+			ctx := context.Background()
+
+			parent, err := m.CreateVPC(ctx, driver.VPCConfig{
+				CIDRBlock: vcnCIDR, Tags: map[string]string{driver.OCITagDNSLabel: tc.vcnLabel},
+			})
+			require.NoError(t, err)
+
+			subnet, err := m.CreateSubnet(ctx, driver.SubnetConfig{
+				VPCID: parent.ID, CIDRBlock: subnetCIDR, Tags: map[string]string{driver.OCITagDNSLabel: tc.subnetLabel},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, m.SubnetDomainName(subnet.ID))
+
+			require.NoError(t, m.DeleteSubnet(ctx, subnet.ID))
+			assert.Empty(t, m.SubnetDomainName(subnet.ID))
+		})
+	}
+}
+
 func TestCreateSubnetValidatesCIDR(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -386,10 +386,10 @@ GET /v1/projects/deleted-project/locations/us-central1/workflows
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"workflows.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
 <nil>
-GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags
-  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags.","errors":[{"message":"cloudemu does not implement GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
-GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags
-  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags.","errors":[{"message":"cloudemu does not implement GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1/projects/never-created/aggregated/usableSubnetworks
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/never-created/aggregated/usableSubnetworks.","errors":[{"message":"cloudemu does not implement GET /v1/projects/never-created/aggregated/usableSubnetworks.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1/projects/deleted-project/aggregated/usableSubnetworks
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/deleted-project/aggregated/usableSubnetworks.","errors":[{"message":"cloudemu does not implement GET /v1/projects/deleted-project/aggregated/usableSubnetworks.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
 
 buckets
 GET /storage/v1/b?project=never-created

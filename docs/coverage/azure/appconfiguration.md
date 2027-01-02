@@ -3,13 +3,17 @@
 
 This page lists what CloudEmu can do for AppConfiguration on Azure. In Go, it is the interface `driver.ConfigurationStores` of the `appconfiguration` service. See also [all Azure services](./README.md).
 
-## Operations (6)
+## Operations (10)
 
+- `CheckName`: CheckName reports whether a new store can take the name.
 - `CreateOrUpdate`: CreateOrUpdate writes a store and reports whether it is new.
 - `Delete`: Delete removes a store and reports whether it existed.
 - `Get`
+- `GetDeleted`: GetDeleted returns a soft-deleted store, or NotFound.
 - `ListByResourceGroup`
 - `ListBySubscription`
+- `ListDeleted`: ListDeleted returns the soft-deleted stores of a subscription.
+- `PurgeDeleted`: PurgeDeleted removes a soft-deleted store for good.
 - `RegenerateKey`: RegenerateKey returns the store and its key with the given id, or
 
 ## Not in scope

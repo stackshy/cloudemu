@@ -96,7 +96,7 @@ func (m *Mock) newOp(project, location, opType, target string, res *vpcdriver.Re
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *vpcdriver.Operation {
-	return &vpcdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &vpcdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // CreateConnector provisions a new connector, filling in the output-only and

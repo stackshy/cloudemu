@@ -38,6 +38,8 @@ const (
 	hookCancelWait  = time.Second
 	hookQuietWait   = 3 * time.Second
 	resetPhaseCount = 20
+	// hookBacklog is how many answered POSTs a hook keeps for the test to read.
+	hookBacklog = 16
 )
 
 // TestServeDelivery holds the rows of deliveries to a user's HTTP endpoint. An
@@ -76,7 +78,7 @@ func eventGridPublishNotBlocked(t *testing.T, inst *servetest.Instance) error {
 
 	hook.release()
 
-	if err := hook.wait(deliveryWait); err != nil {
+	if err := hook.waitHeader(deliveryWait, "Aeg-Event-Type", "Notification"); err != nil {
 		return err
 	}
 
@@ -326,7 +328,7 @@ type hook struct {
 func newHook(t *testing.T) *hook {
 	t.Helper()
 
-	h := &hook{open: make(chan struct{}), answered: make(chan http.Header, 1)}
+	h := &hook{open: make(chan struct{}), answered: make(chan http.Header, hookBacklog)}
 	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 
@@ -354,16 +356,22 @@ func (h *hook) wait(limit time.Duration) error {
 	return h.waitHeader(limit, "", "")
 }
 
-// waitHeader waits for an answered POST and checks one of its headers.
+// waitHeader waits for an answered POST whose header has the wanted value. It
+// passes over others, such as the validation event of a new Event Grid webhook.
 func (h *hook) waitHeader(limit time.Duration, name, want string) error {
-	select {
-	case got := <-h.answered:
-		if name != "" && got.Get(name) != want {
-			return fmt.Errorf("%w: the POST has %s %q, want %q", errUnexpected, name, got.Get(name), want)
-		}
+	timeout := time.After(limit)
+	seen := "no POST"
 
-		return nil
-	case <-time.After(limit):
-		return fmt.Errorf("%w: the endpoint got no POST within %v", errUnexpected, limit)
+	for {
+		select {
+		case got := <-h.answered:
+			if name == "" || got.Get(name) == want {
+				return nil
+			}
+
+			seen = fmt.Sprintf("only a POST with %s %q, want %q,", name, got.Get(name), want)
+		case <-timeout:
+			return fmt.Errorf("%w: the endpoint got %s within %v", errUnexpected, seen, limit)
+		}
 	}
 }
