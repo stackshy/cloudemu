@@ -1,6 +1,7 @@
 package streamanalytics
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -116,22 +117,45 @@ func (h *Handler) updateChild(w http.ResponseWriter, r *http.Request, rp *azurea
 	azurearm.WriteJSON(w, http.StatusOK, toChildResponse(&c))
 }
 
-// overlayProperties returns the stored properties with the ones a PATCH names
-// replaced.
+// overlayProperties merges a PATCH into the stored properties. Azure keeps every
+// property the PATCH leaves out or sets to null. An object that gets another
+// type (a datasource that moves from a blob to an event hub) loses its old
+// properties, because they belong to the old type.
 func overlayProperties(stored, patch json.RawMessage) (json.RawMessage, error) {
-	if len(patch) == 0 || len(stored) == 0 {
-		return patch, nil
+	if isUnset(patch) {
+		return stored, nil
 	}
 
-	out := map[string]json.RawMessage{}
+	var changes, out map[string]json.RawMessage
+	if json.Unmarshal(patch, &changes) != nil {
+		return patch, nil // not an object: nothing to merge
+	}
 
-	for _, raw := range []json.RawMessage{stored, patch} {
-		if err := json.Unmarshal(raw, &out); err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "properties are not valid: %v", err)
+	if json.Unmarshal(stored, &out) != nil || out == nil {
+		out = map[string]json.RawMessage{}
+	}
+
+	if t := changes["type"]; !isUnset(t) && !bytes.Equal(t, out["type"]) {
+		delete(out, "properties")
+	}
+
+	for k, v := range changes {
+		merged, err := overlayProperties(out[k], v)
+		if err != nil {
+			return nil, err
+		}
+
+		if merged != nil {
+			out[k] = merged
 		}
 	}
 
 	return json.Marshal(out)
+}
+
+// isUnset reports whether a property is left out or null.
+func isUnset(raw json.RawMessage) bool {
+	return len(raw) == 0 || string(raw) == "null"
 }
 
 func (h *Handler) getChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {

@@ -140,6 +140,14 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
+	children := embeddedChildren(req.Properties)
+
+	// Check every child first: a refused request must not change the job.
+	if err := h.checkEmbeddedChildren(r.Context(), rp, children); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	in := jobInputFromRequest(&req)
 
 	j, created, err := h.store.CreateOrUpdateJob(
@@ -149,9 +157,11 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
-	if err := h.applyEmbeddedChildren(r.Context(), rp, req.Properties); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
+	for _, c := range children {
+		if err := h.upsertChild(r.Context(), rp, c.kind, c.body); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
 	}
 
 	status := http.StatusOK
@@ -301,19 +311,23 @@ func (h *Handler) writeJob(
 	azurearm.WriteJSON(w, status, toJobResponse(j, children))
 }
 
-// applyEmbeddedChildren upserts the transformation/inputs/outputs/functions a
-// job PUT body carried, so a create-complete request materializes its children.
-func (h *Handler) applyEmbeddedChildren(
-	ctx context.Context, rp *azurearm.ResourcePath, props *jobPropertiesRequest,
-) error {
+// embeddedChild is a transformation, input, output or function in a job body.
+type embeddedChild struct {
+	kind string
+	body *childBody
+}
+
+// embeddedChildren lists the children a job PUT body carries, so that a
+// create-complete request materializes them.
+func embeddedChildren(props *jobPropertiesRequest) []embeddedChild {
 	if props == nil {
 		return nil
 	}
 
+	var out []embeddedChild
+
 	if props.Transformation != nil {
-		if err := h.upsertChild(ctx, rp, driver.KindTransformations, props.Transformation); err != nil {
-			return err
-		}
+		out = append(out, embeddedChild{driver.KindTransformations, props.Transformation})
 	}
 
 	for _, group := range []struct {
@@ -325,9 +339,34 @@ func (h *Handler) applyEmbeddedChildren(
 		{driver.KindFunctions, props.Functions},
 	} {
 		for i := range group.items {
-			if err := h.upsertChild(ctx, rp, group.kind, &group.items[i]); err != nil {
+			out = append(out, embeddedChild{group.kind, &group.items[i]})
+		}
+	}
+
+	return out
+}
+
+// checkEmbeddedChildren reports the first child the store would refuse. A child
+// sent without properties keeps the ones it has.
+func (h *Handler) checkEmbeddedChildren(ctx context.Context, rp *azurearm.ResourcePath, children []embeddedChild) error {
+	for _, c := range children {
+		if c.body.Name == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", c.kind)
+		}
+
+		properties := c.body.Properties
+
+		if properties == nil {
+			stored, err := h.store.GetChild(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName, c.kind, c.body.Name)
+			if err != nil && !cerrors.IsNotFound(err) {
 				return err
 			}
+
+			properties = stored.Properties
+		}
+
+		if err := driver.ValidateDefinition(c.kind, properties); err != nil {
+			return err
 		}
 	}
 

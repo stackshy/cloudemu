@@ -67,7 +67,7 @@ func (m *Mock) CreateOrUpdateChild(
 		c.Properties = existing.Properties
 	}
 
-	if err := validateDefinition(kind, c.Properties); err != nil {
+	if err := driver.ValidateDefinition(kind, c.Properties); err != nil {
 		return driver.Child{}, false, err
 	}
 
@@ -149,7 +149,7 @@ func (m *Mock) TestChild(_ context.Context, sub, rg, job, kind, name string) (st
 	}
 
 	// An older saved state can hold a definition that is refused today.
-	if validateDefinition(kind, c.Properties) != nil {
+	if driver.ValidateDefinition(kind, c.Properties) != nil {
 		return TestFailed, nil
 	}
 
@@ -244,37 +244,6 @@ func validateChild(sub, rg, job, kind, name string) error {
 	default:
 		return nil
 	}
-}
-
-// validateDefinition rejects an input or output without the properties Azure
-// requires: a datasource with a type, and for an input also its own type.
-func validateDefinition(kind string, properties json.RawMessage) error {
-	if kind != driver.KindInputs && kind != driver.KindOutputs {
-		return nil
-	}
-
-	var p struct {
-		Type       string `json:"type"`
-		Datasource struct {
-			Type string `json:"type"`
-		} `json:"datasource"`
-	}
-
-	if len(properties) > 0 {
-		if err := json.Unmarshal(properties, &p); err != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "%s properties are not valid: %v", childNoun(kind), err)
-		}
-	}
-
-	if kind == driver.KindInputs && !strings.EqualFold(p.Type, "Stream") && !strings.EqualFold(p.Type, "Reference") {
-		return cerrors.Newf(cerrors.InvalidArgument, "input type must be Stream or Reference, not %q", p.Type)
-	}
-
-	if p.Datasource.Type == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "%s requires a datasource with a type", childNoun(kind))
-	}
-
-	return nil
 }
 
 // isKnownKind reports whether kind is one of the four child collections.
