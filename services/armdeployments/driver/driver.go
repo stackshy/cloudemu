@@ -131,6 +131,8 @@ type Rules interface {
 	// in. It has to be a region, and stays that of an earlier deployment with
 	// the name.
 	DeploymentLocation(subscription, name, location string) (string, error)
+	// DeploymentName refuses a name Azure refuses.
+	DeploymentName(name string) error
 }
 
 // The reasons of refusing a deployment call.

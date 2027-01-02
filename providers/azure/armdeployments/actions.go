@@ -117,3 +117,23 @@ func view(stored *driver.Deployment) driver.Deployment {
 
 	return d
 }
+
+// DeploymentName refuses a deployment name Azure refuses: 1 to 64
+// alphanumerics, underscores, parentheses, hyphens and periods.
+//
+//cloudemu:nointercept a check inside a deployment, which is intercepted itself
+func (*Mock) DeploymentName(name string) error {
+	valid := len(name) >= 1 && len(name) <= 64
+	for _, c := range name {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			c == '_' || c == '(' || c == ')' || c == '-' || c == '.'
+		valid = valid && ok
+	}
+
+	if !valid {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonInvalidContent,
+			"The deployment name '"+name+"' is not valid: 1 to 64 alphanumerics, underscores, parentheses, hyphens and periods.")
+	}
+
+	return nil
+}

@@ -211,6 +211,10 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		return nil, invalidTemplate(rt, err)
 	}
 
+	if apiErr := h.checkDeploymentName(rt); apiErr != nil {
+		return nil, apiErr
+	}
+
 	return &prepared{req: req, template: tpl, session: sess, plan: plan, location: location}, nil
 }
 
@@ -530,4 +534,32 @@ func failedState(body []byte) (code, msg string) {
 	}
 
 	return code, msg
+}
+
+// checkDeploymentName refuses a deployment name Azure refuses.
+func (h *Handler) checkDeploymentName(rt *route) *apiError {
+	if err := h.store.DeploymentName(rt.name); err != nil {
+		return refused(err)
+	}
+
+	return nil
+}
+
+// checkKnownTypes refuses, at validate time, a template resource type whose
+// provider namespace the catalog does not know. A real deployment of an
+// unknown type still fails as a deployment, as before.
+func (h *Handler) checkKnownTypes(plan []*template.Resource) *apiError {
+	if h.catalog == nil {
+		return nil
+	}
+
+	for _, res := range plan {
+		ns, _, _ := strings.Cut(res.Type, "/")
+		if _, ok := h.catalog.GetProvider(ns); !ok {
+			return newAPIError(http.StatusBadRequest, codeInvalidContent,
+				"The resource type '"+res.Type+"' could not be found in the namespace '"+ns+"'.")
+		}
+	}
+
+	return nil
 }

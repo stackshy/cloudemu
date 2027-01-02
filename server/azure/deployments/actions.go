@@ -25,6 +25,11 @@ func (h *Handler) validate(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
+	if apiErr := h.checkKnownTypes(p.plan); apiErr != nil {
+		apiErr.write(w)
+		return
+	}
+
 	// Validation registers the template's providers too, so the validated
 	// deployment is not refused for a missing registration.
 	h.registerProviders(h.flatten(r, p, 0))
