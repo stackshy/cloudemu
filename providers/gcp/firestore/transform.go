@@ -2,22 +2,23 @@ package firestore
 
 import (
 	"maps"
-	"reflect"
+	"math"
 	"slices"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // applyTransforms sets each transformed field of item and returns the results
-// in order. A transform reads the value the document had before the write, so
-// one without field changes builds on the stored document.
-func applyTransforms(item, existing map[string]any, transforms []driver.FirestoreTransform, commit time.Time) []any {
+// in order. item is the document as the update of the same write leaves it, so a
+// transform builds on a value that update set and on an earlier transform.
+func applyTransforms(item map[string]any, transforms []driver.FirestoreTransform, commit time.Time) []any {
 	results := make([]any, 0, len(transforms))
 
 	for i := range transforms {
 		t := &transforms[i]
-		cur, _ := nestedField(existing, t.Path)
+		cur, _ := nestedField(item, t.Path)
 
 		res, ok := transformResult(t, cur, commit)
 		if !ok {
@@ -73,15 +74,28 @@ func increment(cur, operand any) any {
 	case !ok:
 		return operand
 	case curIsInt && opIsInt:
-		return curI + opI
+		return addSaturating(curI, opI)
 	default:
 		return curF + opF
 	}
 }
 
+// addSaturating adds two integers, stopping at the largest or smallest one
+// instead of wrapping around.
+func addSaturating(a, b int64) int64 {
+	switch {
+	case b > 0 && a > math.MaxInt64-b:
+		return math.MaxInt64
+	case b < 0 && a < math.MinInt64-b:
+		return math.MinInt64
+	default:
+		return a + b
+	}
+}
+
 // minMax returns the larger (wantMax) or smaller of the current value and the
 // operand. A tie keeps the current value; an absent or non-numeric one yields
-// the operand.
+// the operand. NaN wins both.
 func minMax(cur, operand any, wantMax bool) any {
 	_, opF, _, ok := number(operand)
 	if !ok {
@@ -89,7 +103,18 @@ func minMax(cur, operand any, wantMax bool) any {
 	}
 
 	_, curF, _, ok := number(cur)
-	if !ok || (wantMax && opF > curF) || (!wantMax && opF < curF) {
+
+	switch {
+	case !ok:
+		return operand
+	case math.IsNaN(curF):
+		return cur
+	case math.IsNaN(opF):
+		return operand
+	}
+
+	// Compare does not round integers to doubles.
+	if c := firestorevalue.Compare(operand, cur); (wantMax && c > 0) || (!wantMax && c < 0) {
 		return operand
 	}
 
@@ -140,7 +165,7 @@ func arrayCopy(x any) []any {
 }
 
 func containsValue(list []any, v any) bool {
-	return slices.ContainsFunc(list, func(x any) bool { return reflect.DeepEqual(x, v) })
+	return slices.ContainsFunc(list, func(x any) bool { return firestorevalue.Compare(x, v) == 0 })
 }
 
 // nestedField returns the value at a field path, descending nested maps, and

@@ -126,3 +126,33 @@ func assertNoCodePrefix(t *testing.T, msg string) {
 		}
 	}
 }
+
+// TestUnknownFilterOperatorIsNamed asserts that an operator Firestore does not
+// have, by name or number, is reported as such with the field it applies to.
+func TestUnknownFilterOperatorIsNamed(t *testing.T) {
+	ts := newParityServer(t)
+
+	query := func(op, val string) string {
+		return `{"from":[{"collectionId":"c"}],"where":{"fieldFilter":{"field":{"fieldPath":"n"},"op":` + op + `,"value":` + val + `}}}`
+	}
+	one, list := `{"integerValue":"2"}`, `{"arrayValue":{"values":[{"integerValue":"2"}]}}`
+
+	for op, name := range map[string]string{`"BOGUS_OP"`: "BOGUS_OP", "99": "99"} {
+		for _, val := range []string{one, list} {
+			for path, body := range map[string]string{
+				":runQuery": `{"structuredQuery":` + query(op, val) + `}`,
+				":runAggregationQuery": `{"structuredAggregationQuery":{"structuredQuery":` + query(op, val) +
+					`,"aggregations":[{"count":{}}]}}`,
+			} {
+				out := expectREST(t, ts, http.MethodPost, parityDocs+path, body, http.StatusBadRequest, "INVALID_ARGUMENT")
+				if !strings.Contains(out, name) || !strings.Contains(out, `\"n\"`) || strings.Contains(out, "non-empty") {
+					t.Errorf("%s op %s error = %s, want it to name the operator and field n", path, op, out)
+				}
+			}
+		}
+	}
+
+	expectREST(t, ts, http.MethodPost, parityDocs+":runQuery", `{"structuredQuery":`+query(`"IN"`, one)+`}`,
+		http.StatusBadRequest, "non-empty array")
+	expectREST(t, ts, http.MethodPost, parityDocs+":runQuery", `{"structuredQuery":`+query("8", list)+`}`, http.StatusOK, "")
+}

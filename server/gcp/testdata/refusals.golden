@@ -453,7 +453,7 @@
 {"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
 == firestore query operator
 400 application/json
-{"error":{"code":400,"message":"unsupported filter op \"BAD\"","status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"unsupported filter op \"BAD\" on field \"a\"","status":"INVALID_ARGUMENT"}}
 == firestore query empty list
 400 application/json
 {"error":{"code":400,"message":"IN / NOT_IN / ARRAY_CONTAINS_ANY require a non-empty array value","status":"INVALID_ARGUMENT"}}

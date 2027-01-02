@@ -1,6 +1,8 @@
 package firestore
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +32,9 @@ func databaseEnums(u *dbdriver.FirestoreDatabaseUpdate) []enumField {
 		{keyAppEngine, &u.AppEngineMode},
 		{keyPITR, &u.PointInTimeRecovery},
 		{keyDeleteProtection, &u.DeleteProtection},
+		{dbdriver.FirestoreFieldRealtimeUpdates, &u.RealtimeUpdates},
+		{dbdriver.FirestoreFieldDataAccess, &u.FirestoreDataAccess},
+		{dbdriver.FirestoreFieldMongodbAccess, &u.MongodbDataAccess},
 	}
 }
 
@@ -58,6 +63,8 @@ func databaseConfig(project, databaseID string, body map[string]any) (dbdriver.F
 		Project: project, DatabaseID: databaseID, LocationID: stringField(body, "locationId"),
 		Type: deref(u.Type), ConcurrencyMode: deref(u.ConcurrencyMode), AppEngineMode: deref(u.AppEngineMode),
 		PointInTimeRecovery: deref(u.PointInTimeRecovery), DeleteProtection: deref(u.DeleteProtection),
+		RealtimeUpdates: deref(u.RealtimeUpdates), FirestoreDataAccess: deref(u.FirestoreDataAccess),
+		MongodbDataAccess: deref(u.MongodbDataAccess),
 	}, nil
 }
 
@@ -69,10 +76,17 @@ func deref(s *string) string {
 	return *s
 }
 
+// maskPaths returns the mask's paths, sorted.
+func maskPaths(mask map[string]bool) []string {
+	return slices.Sorted(maps.Keys(mask))
+}
+
 // databaseUpdate is the change a patch body asks for: the fields in mask, or
 // every field of the body without one.
 func databaseUpdate(body map[string]any, mask map[string]bool) (dbdriver.FirestoreDatabaseUpdate, error) {
-	var u dbdriver.FirestoreDatabaseUpdate
+	u := dbdriver.FirestoreDatabaseUpdate{
+		Paths: maskPaths(mask), Name: stringField(body, keyName), Etag: stringField(body, "etag"),
+	}
 
 	for _, f := range databaseEnums(&u) {
 		if !maskWants(mask, f.key, body) {
@@ -93,7 +107,7 @@ func databaseUpdate(body map[string]any, mask map[string]bool) (dbdriver.Firesto
 // renderDatabase builds the JSON map for a Database resource, emitting enums as
 // their canonical string names.
 func renderDatabase(db *dbdriver.FirestoreDatabase) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		keyName:                  db.Name(),
 		"uid":                    db.UID,
 		keyType:                  db.Type,
@@ -108,6 +122,18 @@ func renderDatabase(db *dbdriver.FirestoreDatabase) map[string]any {
 		"updateTime":             db.UpdateTime.Format(time.RFC3339Nano),
 		"etag":                   db.Etag,
 	}
+
+	for key, v := range map[string]string{
+		dbdriver.FirestoreFieldRealtimeUpdates: db.RealtimeUpdates,
+		dbdriver.FirestoreFieldDataAccess:      db.FirestoreDataAccess,
+		dbdriver.FirestoreFieldMongodbAccess:   db.MongodbDataAccess,
+	} {
+		if v != "" {
+			out[key] = v
+		}
+	}
+
+	return out
 }
 
 // maskWants reports whether a patch should apply key: true when the field is in
@@ -137,7 +163,7 @@ func enumValue(raw any, field string) (string, error) {
 			return name, nil
 		}
 
-		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid enum %v for %q", v, field)
+		return strconv.FormatFloat(v, 'f', -1, 64), nil // the driver refuses it
 	default:
 		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid type for %q", field)
 	}

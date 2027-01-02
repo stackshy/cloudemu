@@ -10,6 +10,8 @@ package firestore_test
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -326,4 +328,138 @@ func equalStrs(a, b []string) bool {
 	}
 
 	return true
+}
+
+// TestInvalidFieldTransforms asserts that a transform Firestore cannot apply is
+// refused, naming the field, and leaves the document unwritten.
+func TestInvalidFieldTransforms(t *testing.T) {
+	ts := newParityServer(t)
+
+	const doc = `"projects/par/databases/(default)/documents/tr/d"`
+
+	update := func(transform string) string {
+		return `{"writes":[{"update":{"name":` + doc + `,"fields":{"n":{"integerValue":"5"}}},"updateTransforms":[` + transform + `]}]}`
+	}
+	legacy := func(transform string) string {
+		return `{"writes":[{"transform":{"document":` + doc + `,"fieldTransforms":[` + transform + `]}}]}`
+	}
+
+	for _, tc := range []struct{ transform, want string }{
+		{`{"fieldPath":"n","increment":{"stringValue":"oops"}}`, "increment"},
+		{`{"fieldPath":"n","increment":{"nullValue":null}}`, "increment"},
+		{`{"fieldPath":"n","maximum":{"booleanValue":true}}`, "maximum"},
+		{`{"fieldPath":"n","minimum":{"timestampValue":"2026-01-01T00:00:00Z"}}`, "minimum"},
+		{`{"fieldPath":"n","setToServerValue":"BOGUS"}`, "BOGUS"},
+		{`{"fieldPath":"n","setToServerValue":"SERVER_VALUE_UNSPECIFIED"}`, "SERVER_VALUE_UNSPECIFIED"},
+		{`{"fieldPath":"n","setToServerValue":7}`, "7"},
+		{`{"fieldPath":"n","setToServerValue":""}`, `setToServerValue \"\"`},
+		{`{"fieldPath":"n","setToServerValue":"","increment":{"integerValue":"1"}}`, "exactly one"},
+		{`{"fieldPath":"n"}`, "exactly one"},
+		{`{"fieldPath":"n","increment":{"integerValue":"1"},"maximum":{"integerValue":"1"}}`, "exactly one"},
+		{`{"increment":{"integerValue":"1"}}`, "empty"},
+		{`{"fieldPath":"__n__","increment":{"integerValue":"1"}}`, "__n__"},
+		{`{"fieldPath":"n","appendMissingElements":{"values":[{"geoPointValue":{"latitude":999,"longitude":0}}]}}`, "latitude"},
+	} {
+		for _, body := range []string{update(tc.transform), legacy(tc.transform)} {
+			out := expectREST(t, ts, http.MethodPost, parityDocs+":commit", body, http.StatusBadRequest, "INVALID_ARGUMENT")
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("transform %s error = %s, want it to contain %q", tc.transform, out, tc.want)
+			}
+
+			expectREST(t, ts, http.MethodPost, parityDocs+":batchWrite", body, http.StatusOK, `"code":3`)
+		}
+	}
+
+	expectREST(t, ts, http.MethodGet, parityDocs+"/tr/d", "", http.StatusNotFound, "NOT_FOUND")
+
+	for _, transform := range []string{
+		`{"fieldPath":"n","increment":{"integerValue":"1"}}`,
+		`{"fieldPath":"n","maximum":{"doubleValue":7.5}}`,
+		`{"fieldPath":"n","minimum":{"doubleValue":"-Infinity"}}`,
+		`{"fieldPath":"n","setToServerValue":"REQUEST_TIME"}`,
+		`{"fieldPath":"n","setToServerValue":1}`,
+		`{"fieldPath":"n","setToServerValue":null,"increment":{"integerValue":"1"}}`,
+		`{"fieldPath":"n","appendMissingElements":{}}`,
+		"{\"fieldPath\":\"`my-field`.x\",\"removeAllFromArray\":{\"values\":[{\"stringValue\":\"a\"}]}}",
+	} {
+		for _, body := range []string{update(transform), legacy(transform)} {
+			expectREST(t, ts, http.MethodPost, parityDocs+":commit", body, http.StatusOK, "transformResults")
+		}
+	}
+}
+
+// TestUpdateTransformsFollowTheUpdate asserts that updateTransforms apply to
+// the document the update of the same write leaves, in order, and not to the
+// document stored before it.
+func TestUpdateTransformsFollowTheUpdate(t *testing.T) {
+	const (
+		name = `"projects/par/databases/(default)/documents/ut/d"`
+		one  = `{"fieldPath":"n","increment":{"integerValue":"1"}}`
+	)
+
+	for _, tc := range []struct{ name, write, results, kept string }{
+		{
+			"written field", `"update":{"name":` + name + `,"fields":{"n":{"integerValue":"10"}}},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"11"}]`, "",
+		},
+		{
+			"replaced field", `"update":{"name":` + name + `,"fields":{"m":{"integerValue":"1"}}},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"1"}]`, "",
+		},
+		{
+			"empty update without a mask", `"update":{"name":` + name + `},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"1"}]`, "",
+		},
+		{
+			"empty mask", `"update":{"name":` + name + `},"updateMask":{},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"6"}]`, "keep",
+		},
+		{
+			"masked field", `"update":{"name":` + name + `,"fields":{"n":{"integerValue":"10"}}},"updateMask":{"fieldPaths":["n"]},
+				"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"11"}]`, "keep",
+		},
+		{
+			"masked delete", `"update":{"name":` + name + `},"updateMask":{"fieldPaths":["n"]},"updateTransforms":[` + one + `]`,
+			`[{"integerValue":"1"}]`, "keep",
+		},
+		{
+			"two transforms", `"update":{"name":` + name + `,"fields":{"n":{"integerValue":"10"}}},"updateTransforms":[` + one + `,` + one + `]`,
+			`[{"integerValue":"11"},{"integerValue":"12"}]`, "",
+		},
+	} {
+		for _, action := range []string{":commit", ":batchWrite"} {
+			t.Run(tc.name+action, func(t *testing.T) {
+				ts := newParityServer(t)
+				expectREST(t, ts, http.MethodPatch, parityDocs+"/ut/d",
+					`{"fields":{"n":{"integerValue":"5"},"keep":{"booleanValue":true}}}`, http.StatusOK, "keep")
+				expectREST(t, ts, http.MethodPost, parityDocs+action, `{"writes":[{`+tc.write+`}]}`,
+					http.StatusOK, `"transformResults":`+tc.results)
+
+				last := tc.results[strings.LastIndex(tc.results, "{")+1 : len(tc.results)-2]
+				out := expectREST(t, ts, http.MethodGet, parityDocs+"/ut/d", "", http.StatusOK, `"n":{`+last+`}`)
+
+				if got := strings.Contains(out, "keep"); got != (tc.kept != "") {
+					t.Errorf("document = %s, unwritten field kept = %v", out, got)
+				}
+			})
+		}
+	}
+}
+
+// TestSetWithOnlyATransformReplaces asserts that the SDK's Set, unlike Update,
+// drops the stored fields when it only carries a transform.
+func TestSetWithOnlyATransformReplaces(t *testing.T) {
+	ctx, client, _ := newDBClient(t, "sets")
+	doc := client.Collection("sets").Doc("d")
+
+	for _, data := range []map[string]any{{"n": 5, "old": true}, {"n": gcpfirestore.Increment(1)}} {
+		if _, err := doc.Set(ctx, data); err != nil {
+			t.Fatalf("Set %v: %v", data, err)
+		}
+	}
+
+	if got := mustGet(ctx, t, doc); len(got) != 1 || got["n"] != int64(1) {
+		t.Errorf("document = %v, want map[n:1]", got)
+	}
 }
