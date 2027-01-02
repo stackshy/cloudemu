@@ -224,3 +224,53 @@ func TestV1SecretAliasAvoidsVariableSecrets(t *testing.T) {
 		}
 	}
 }
+
+// A v1 client reads back the aliases it sent, for a variable as for a volume,
+// and a replace keeps the secrets they stand for.
+func TestV1SecretAliasOfVariableReadsBack(t *testing.T) {
+	_, url := newRunWithURL(t)
+	path, mounted := "projects/other/secrets/db", "projects/other/secrets/tls"
+	template := `"metadata":{"annotations":{"run.googleapis.com/secrets":"my-db:` + path + `,my-tls:` + mounted + `"}},` +
+		`"spec":{`
+	containers := `"containers":[{"image":"i","env":[{"name":"E","valueFrom":{"secretKeyRef":{"name":"my-db","key":"1"}}}],` +
+		`"volumeMounts":[{"name":"sec","mountPath":"/s"}]}],"volumes":[{"name":"sec","secret":{"secretName":"my-tls"}}]`
+
+	for _, r := range []struct{ kind, v1, body string }{
+		{
+			"services", "/apis/serving.knative.dev/v1/namespaces/",
+			`{"apiVersion":"serving.knative.dev/v1","kind":"Service","metadata":{"name":"web"},` +
+				`"spec":{"template":{` + template + containers + `}}}}`,
+		},
+		{
+			"jobs", "/apis/run.googleapis.com/v1/namespaces/",
+			`{"apiVersion":"run.googleapis.com/v1","kind":"Job","metadata":{"name":"web"},` +
+				`"spec":{"template":{` + template + `"template":{"spec":{` + containers + `}}}}}}`,
+		},
+	} {
+		collection := url + r.v1 + project + "/" + r.kind
+		if code, got := rawCall(t, http.MethodPost, collection, r.body); code != http.StatusOK {
+			t.Fatalf("v1 create %s = %d %s", r.kind, code, got)
+		}
+
+		read := func() string {
+			code, got := rawCall(t, http.MethodGet, collection+"/web", "")
+			if code != http.StatusOK || !strings.Contains(got, `"name":"my-db"`) || !strings.Contains(got, `"secretName":"my-tls"`) ||
+				!strings.Contains(got, `"my-db:`+path+`,my-tls:`+mounted+`"`) {
+				t.Fatalf("v1 get %s = %d %s", r.kind, code, got)
+			}
+
+			return got
+		}
+
+		if code, got := rawCall(t, http.MethodPut, collection+"/web", read()); code != http.StatusOK {
+			t.Fatalf("v1 replace %s = %d %s", r.kind, code, got)
+		}
+
+		read()
+
+		code, got := rawCall(t, http.MethodGet, url+"/v2/"+parent+"/"+r.kind+"/web", "")
+		if code != http.StatusOK || !strings.Contains(got, `"secret":"`+path+`"`) || !strings.Contains(got, `"secret":"`+mounted+`"`) {
+			t.Fatalf("v2 get %s = %d %s", r.kind, code, got)
+		}
+	}
+}

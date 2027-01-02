@@ -58,6 +58,7 @@ func jobToV1(k *knRequest, j *driver.Job) knJob {
 	ann := copyAnnotations(j.Annotations)
 	binAuthzToV1(ann, j.Settings.BinaryAuthorization)
 
+	aliases := secretAliases(j.ExecutionTemplate.Annotations[annSecrets], j.Task.Volumes, j.Containers)
 	out := knJob{
 		APIVersion: runVersion,
 		Kind:       "Job",
@@ -76,8 +77,8 @@ func jobToV1(k *knRequest, j *driver.Job) knJob {
 				Parallelism: j.Parallelism, TaskCount: j.TaskCount,
 				Template: knTaskTemplate{Spec: knTaskSpec{
 					MaxRetries: &j.MaxRetries, TimeoutSeconds: quotedInt(timeoutSeconds(j.Timeout)),
-					ServiceAccountName: j.ServiceAccount, Containers: containersToV1(j.Containers, j.Task.Volumes),
-					Volumes: volumesToV1(j.Task.Volumes, j.Containers), NodeSelector: nodeSelectorToV1(j.Task.NodeSelector),
+					ServiceAccountName: j.ServiceAccount, Containers: containersToV1(j.Containers, j.Task.Volumes, aliases),
+					Volumes: volumesToV1(j.Task.Volumes, aliases), NodeSelector: nodeSelectorToV1(j.Task.NodeSelector),
 				}},
 			},
 		}},
@@ -138,10 +139,12 @@ func executionToV1(k *knRequest, e *driver.Execution) knExecution {
 
 // executionTaskToV1 is the task spec of an execution, which its tasks share.
 func executionTaskToV1(e *driver.Execution) knTaskSpec {
+	aliases := secretAliases(e.Settings.Annotations[annSecrets], e.Task.Volumes, e.Containers)
+
 	return knTaskSpec{
 		MaxRetries: &e.MaxRetries, TimeoutSeconds: quotedInt(timeoutSeconds(e.Timeout)), ServiceAccountName: e.ServiceAccount,
-		Containers: containersToV1(e.Containers, e.Task.Volumes),
-		Volumes:    volumesToV1(e.Task.Volumes, e.Containers), NodeSelector: nodeSelectorToV1(e.Task.NodeSelector),
+		Containers: containersToV1(e.Containers, e.Task.Volumes, aliases),
+		Volumes:    volumesToV1(e.Task.Volumes, aliases), NodeSelector: nodeSelectorToV1(e.Task.NodeSelector),
 	}
 }
 

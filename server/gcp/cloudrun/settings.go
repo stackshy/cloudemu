@@ -106,10 +106,8 @@ func volumesFromV1(in []knVolume) []driver.Volume {
 }
 
 // volumesToV1 leaves out the Cloud SQL volumes, which v1 shows as an annotation.
-func volumesToV1(in []driver.Volume, cs []driver.Container) []knVolume {
+func volumesToV1(in []driver.Volume, aliases map[string]string) []knVolume {
 	out := make([]knVolume, 0, len(in))
-
-	aliases := secretAliases(in, cs)
 
 	for _, v := range in {
 		if v.CloudSQLInstance != nil {
@@ -169,55 +167,75 @@ func resolveSecretAliases(annotation string, volumes []driver.Volume, cs []drive
 	}
 }
 
-// secretAliases gives each volume secret named by its full path an alias that
-// no other secret of the volumes or variables uses.
-func secretAliases(volumes []driver.Volume, cs []driver.Container) map[string]string {
-	taken := envSecrets(cs)
+// secretAliases gives each secret of the volumes and variables that is named by
+// its full path an alias that no local secret of theirs uses. The names that
+// annotation defines come first, so a client reads back the aliases it sent.
+func secretAliases(annotation string, volumes []driver.Volume, cs []driver.Container) map[string]string {
+	var paths []string
 
-	for _, v := range volumes {
-		if v.Secret != nil {
-			taken[v.Secret.Secret] = true
+	taken := map[string]bool{}
+	used := map[string]bool{}
+
+	for _, secret := range secretRefs(volumes, cs) {
+		if strings.HasPrefix(secret, "projects/") {
+			paths = append(paths, secret)
+			used[secret] = true
+		} else {
+			taken[secret] = true
 		}
 	}
 
 	out := map[string]string{}
 
-	for _, v := range volumes {
-		if v.Secret == nil || !strings.HasPrefix(v.Secret.Secret, "projects/") || out[v.Secret.Secret] != "" {
+	for _, def := range strings.Split(annotation, ",") {
+		alias, path, ok := strings.Cut(strings.TrimSpace(def), ":")
+		if ok && used[path] && out[path] == "" && !taken[alias] {
+			out[path], taken[alias] = alias, true
+		}
+	}
+
+	for _, path := range paths {
+		if out[path] != "" {
 			continue
 		}
 
-		id := v.Secret.Secret[strings.LastIndex(v.Secret.Secret, "/")+1:]
+		id := path[strings.LastIndex(path, "/")+1:]
 		alias := id
 
 		for n := 2; taken[alias]; n++ {
 			alias = id + "-" + strconv.Itoa(n)
 		}
 
-		taken[alias] = true
-		out[v.Secret.Secret] = alias
+		out[path], taken[alias] = alias, true
 	}
 
 	return out
 }
 
-// envSecrets are the secrets the variables of cs name.
-func envSecrets(cs []driver.Container) map[string]bool {
-	names := map[string]bool{}
+// secretRefs are the secrets the volumes and then the variables name.
+func secretRefs(volumes []driver.Volume, cs []driver.Container) []string {
+	var refs []string
+
+	for _, v := range volumes {
+		if v.Secret != nil {
+			refs = append(refs, v.Secret.Secret)
+		}
+	}
 
 	for i := range cs {
 		for _, e := range cs[i].Env {
 			if e.Secret != "" {
-				names[e.Secret] = true
+				refs = append(refs, e.Secret)
 			}
 		}
 	}
 
-	return names
+	return refs
 }
 
-func secretAnnotation(volumes []driver.Volume, cs []driver.Container) string {
-	aliases := secretAliases(volumes, cs)
+// setSecretAnnotation writes the annotation that defines aliases, and drops a
+// stored one when nothing needs an alias any more.
+func setSecretAnnotation(ann, aliases map[string]string) {
 	defs := make([]string, 0, len(aliases))
 
 	for path, alias := range aliases {
@@ -225,8 +243,8 @@ func secretAnnotation(volumes []driver.Volume, cs []driver.Container) string {
 	}
 
 	slices.Sort(defs)
-
-	return strings.Join(defs, ",")
+	delete(ann, annSecrets)
+	setAnnotation(ann, annSecrets, strings.Join(defs, ","))
 }
 
 // capitalized turns an enum value such as MEMORY into Memory.
@@ -378,7 +396,8 @@ func taskSettingsFromV1(
 	ann map[string]string, volumes []knVolume, selector map[string]string, cs []driver.Container,
 ) driver.TaskSettings {
 	out := driver.TaskSettings{Volumes: volumesFromV1(volumes), EncryptionKey: takeAnnotation(ann, annEncryptionKey)}
-	resolveSecretAliases(takeAnnotation(ann, annSecrets), out.Volumes, cs)
+	// The annotation stays stored, so a read can give the same aliases back.
+	resolveSecretAliases(ann[annSecrets], out.Volumes, cs)
 
 	if gpu := selector[keyAccelerator]; gpu != "" {
 		out.NodeSelector = &driver.NodeSelector{Accelerator: gpu}
@@ -436,7 +455,7 @@ func taskSettingsToV1(ann map[string]string, s *driver.TaskSettings, cs []driver
 	}
 
 	setAnnotation(ann, annCloudSQL, strings.Join(instances, ","))
-	setAnnotation(ann, annSecrets, secretAnnotation(s.Volumes, cs))
+	setSecretAnnotation(ann, secretAliases(ann[annSecrets], s.Volumes, cs))
 
 	dependencies, baseImages := map[string][]string{}, map[string]string{}
 

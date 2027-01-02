@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strconv"
@@ -271,7 +272,7 @@ func envFromV1(in []knEnv) []driver.EnvVar {
 	return out
 }
 
-func containersToV1(in []driver.Container, volumes []driver.Volume) []knContainer {
+func containersToV1(in []driver.Container, volumes []driver.Volume, aliases map[string]string) []knContainer {
 	out := make([]knContainer, 0, len(in))
 
 	for i := range in {
@@ -285,7 +286,7 @@ func containersToV1(in []driver.Container, volumes []driver.Volume) []knContaine
 		for _, e := range in[i].Env {
 			v := knEnv{Name: e.Name, Value: e.Value}
 			if e.Secret != "" {
-				v.ValueFrom = &knEnvFrom{SecretKeyRef: &knSecretKey{Name: e.Secret, Key: e.SecretVersion}}
+				v.ValueFrom = &knEnvFrom{SecretKeyRef: &knSecretKey{Name: cmp.Or(aliases[e.Secret], e.Secret), Key: e.SecretVersion}}
 			}
 
 			c.Env = append(c.Env, v)
@@ -449,6 +450,8 @@ func serviceToV1(k *knRequest, s *driver.Service) knService {
 		}
 	}
 
+	aliases := secretAliases(s.TemplateAnnotations[annSecrets], s.Template.Volumes, s.Containers)
+
 	return knService{
 		APIVersion: servingVersion,
 		Kind:       "Service",
@@ -467,8 +470,8 @@ func serviceToV1(k *knRequest, s *driver.Service) knService {
 				},
 				Spec: knPodSpec{
 					ContainerConcurrency: s.MaxInstanceRequestConcurrency, TimeoutSeconds: timeoutSeconds(s.Timeout),
-					ServiceAccountName: s.ServiceAccount, Containers: containersToV1(s.Containers, s.Template.Volumes),
-					Volumes: volumesToV1(s.Template.Volumes, s.Containers), NodeSelector: nodeSelectorToV1(s.Template.NodeSelector),
+					ServiceAccountName: s.ServiceAccount, Containers: containersToV1(s.Containers, s.Template.Volumes, aliases),
+					Volumes: volumesToV1(s.Template.Volumes, aliases), NodeSelector: nodeSelectorToV1(s.Template.NodeSelector),
 				},
 			},
 			Traffic: trafficToV1(s.Traffic),
@@ -494,6 +497,8 @@ func serviceStatusToV1(s *driver.Service, at string) knServiceStatus {
 func revisionToV1(k *knRequest, r *driver.Revision, location string) knRevision {
 	at := formatTime(r.UpdateTime)
 
+	aliases := secretAliases(r.Annotations[annSecrets], r.Template.Volumes, r.Containers)
+
 	return knRevision{
 		APIVersion: servingVersion,
 		Kind:       "Revision",
@@ -508,8 +513,8 @@ func revisionToV1(k *knRequest, r *driver.Revision, location string) knRevision 
 		},
 		Spec: knPodSpec{
 			ContainerConcurrency: r.MaxInstanceRequestConcurrency, TimeoutSeconds: timeoutSeconds(r.Timeout),
-			ServiceAccountName: r.ServiceAccount, Containers: containersToV1(r.Containers, r.Template.Volumes),
-			Volumes: volumesToV1(r.Template.Volumes, r.Containers), NodeSelector: nodeSelectorToV1(r.Template.NodeSelector),
+			ServiceAccountName: r.ServiceAccount, Containers: containersToV1(r.Containers, r.Template.Volumes, aliases),
+			Volumes: volumesToV1(r.Template.Volumes, aliases), NodeSelector: nodeSelectorToV1(r.Template.NodeSelector),
 		},
 		Status: knRevisionStatus{
 			ObservedGeneration: 1,
