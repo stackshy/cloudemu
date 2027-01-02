@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -84,6 +85,27 @@ func TestCreateCacheDefaults(t *testing.T) {
 
 	assert.Equal(t, "redis", info.Engine)
 	assert.Equal(t, "Standard_C1", info.NodeType)
+}
+
+func TestCacheRefusesLowerPricingTier(t *testing.T) {
+	ctx := context.Background()
+	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
+	for _, tc := range []struct{ from, to string }{{"Premium", "Standard"}, {"Standard", "Basic"}} {
+		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
+			m, _ := newTestMock()
+			before, err := m.CreateCache(ctx, driver.CacheConfig{Name: "scale", Scope: at, SKUName: tc.from})
+			require.NoError(t, err)
+			change := driver.CacheConfig{Name: "scale", Scope: at, SKUName: tc.to, Tags: map[string]string{"changed": "yes"}}
+			_, err = m.UpdateCacheInScope(ctx, change)
+			require.True(t, errors.IsInvalidArgument(err), "PATCH returned %v", err)
+			_, err = m.ReplaceCacheInScope(ctx, change)
+			require.True(t, errors.IsInvalidArgument(err), "PUT returned %v", err)
+			after, err := m.GetCacheInScope(ctx, "scale", at)
+			require.NoError(t, err)
+			assert.Equal(t, before.NodeType, after.NodeType)
+			assert.Equal(t, before.Tags, after.Tags)
+		})
+	}
 }
 
 func TestCreateCacheCustomValues(t *testing.T) {

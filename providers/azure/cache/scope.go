@@ -95,6 +95,9 @@ func (m *Mock) ReplaceCacheInScope(_ context.Context, cfg driver.CacheConfig) (*
 		}
 
 		replaceCacheConfig(&updated.info, &cfg)
+		if err := checkTierChange(cd.info.NodeType, updated.info.NodeType); err != nil {
+			return err
+		}
 		result = cloneCacheInfo(&updated.info)
 		*cdp = &updated
 
