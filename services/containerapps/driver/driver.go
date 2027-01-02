@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -129,18 +130,22 @@ type ContainerResources struct {
 	Memory string  `json:"memory,omitempty"`
 }
 
-// Container is one container in a container app's template.
+// Container is one container in a container app's template. Probes are kept as
+// sent; a JobContainer has its own.
 type Container struct {
 	Name      string              `json:"name,omitempty"`
 	Image     string              `json:"image,omitempty"`
 	Env       []EnvVar            `json:"env,omitempty"`
 	Resources *ContainerResources `json:"resources,omitempty"`
+	Probes    json.RawMessage     `json:"probes,omitempty"`
 }
 
-// Scale carries the replica bounds; MinReplicas is a primary cost input.
+// Scale carries the replica bounds; MinReplicas is a primary cost input. Rules
+// are kept as sent.
 type Scale struct {
-	MinReplicas *int32 `json:"minReplicas,omitempty"`
-	MaxReplicas *int32 `json:"maxReplicas,omitempty"`
+	MinReplicas *int32          `json:"minReplicas,omitempty"`
+	MaxReplicas *int32          `json:"maxReplicas,omitempty"`
+	Rules       json.RawMessage `json:"rules,omitempty"`
 }
 
 // Template is the versioned application definition of a container app.

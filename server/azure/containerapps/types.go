@@ -1,6 +1,7 @@
 package containerapps
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -207,10 +208,11 @@ type appTemplate struct {
 }
 
 type appContainer struct {
-	Name      string        `json:"name,omitempty"`
-	Image     string        `json:"image,omitempty"`
-	Env       []appEnvVar   `json:"env,omitempty"`
-	Resources *appResources `json:"resources,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Image     string          `json:"image,omitempty"`
+	Env       []appEnvVar     `json:"env,omitempty"`
+	Resources *appResources   `json:"resources,omitempty"`
+	Probes    json.RawMessage `json:"probes,omitempty"`
 }
 
 type appEnvVar struct {
@@ -225,8 +227,9 @@ type appResources struct {
 }
 
 type appScale struct {
-	MinReplicas *int32 `json:"minReplicas,omitempty"`
-	MaxReplicas *int32 `json:"maxReplicas,omitempty"`
+	MinReplicas *int32          `json:"minReplicas,omitempty"`
+	MaxReplicas *int32          `json:"maxReplicas,omitempty"`
+	Rules       json.RawMessage `json:"rules,omitempty"`
 }
 
 type appResponse struct {
@@ -312,12 +315,12 @@ func toTemplateModel(t *appTemplate) driver.Template {
 	out := driver.Template{RevisionSuffix: t.RevisionSuffix}
 
 	if t.Scale != nil {
-		out.Scale = &driver.Scale{MinReplicas: t.Scale.MinReplicas, MaxReplicas: t.Scale.MaxReplicas}
+		out.Scale = &driver.Scale{MinReplicas: t.Scale.MinReplicas, MaxReplicas: t.Scale.MaxReplicas, Rules: t.Scale.Rules}
 	}
 
 	for i := range t.Containers {
 		c := t.Containers[i]
-		cc := driver.Container{Name: c.Name, Image: c.Image}
+		cc := driver.Container{Name: c.Name, Image: c.Image, Probes: c.Probes}
 
 		for j := range c.Env {
 			cc.Env = append(cc.Env, driver.EnvVar{
@@ -412,12 +415,12 @@ func toTemplateResponse(t *driver.Template) *appTemplate {
 	out := &appTemplate{RevisionSuffix: t.RevisionSuffix}
 
 	if t.Scale != nil {
-		out.Scale = &appScale{MinReplicas: t.Scale.MinReplicas, MaxReplicas: t.Scale.MaxReplicas}
+		out.Scale = &appScale{MinReplicas: t.Scale.MinReplicas, MaxReplicas: t.Scale.MaxReplicas, Rules: t.Scale.Rules}
 	}
 
 	for i := range t.Containers {
 		c := t.Containers[i]
-		cc := appContainer{Name: c.Name, Image: c.Image}
+		cc := appContainer{Name: c.Name, Image: c.Image, Probes: c.Probes}
 
 		for j := range c.Env {
 			cc.Env = append(cc.Env, appEnvVar{

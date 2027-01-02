@@ -700,11 +700,12 @@ func cloneTemplate(in driver.Template) driver.Template {
 
 	if in.Scale != nil {
 		s := *in.Scale
+		s.Rules = slices.Clone(s.Rules)
 		out.Scale = &s
 	}
 
 	for _, c := range in.Containers {
-		cc := driver.Container{Name: c.Name, Image: c.Image}
+		cc := driver.Container{Name: c.Name, Image: c.Image, Probes: slices.Clone(c.Probes)}
 		cc.Env = append([]driver.EnvVar(nil), c.Env...)
 
 		if c.Resources != nil {
