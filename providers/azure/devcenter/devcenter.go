@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/devcenter/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const (
@@ -45,6 +47,8 @@ const (
 	enabled  = "Enabled"
 	disabled = "Disabled"
 )
+
+var devCenterName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{2,25}$`)
 
 // Mock is the in-memory backend for dev center resources.
 type Mock struct {
@@ -97,8 +101,15 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name, location string,
 
 	var s driver.DevCenter
 	if existed {
+		if location != "" && subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(location) {
+			return driver.DevCenter{}, false, cerrors.NewReason(cerrors.InvalidArgument, "InvalidResourceLocation",
+				"dev center location cannot be changed")
+		}
 		s = *existing
 	} else {
+		if strings.TrimSpace(location) == "" {
+			return driver.DevCenter{}, false, cerrors.New(cerrors.InvalidArgument, "dev center location is required")
+		}
 		s = newDevCenter(sub, rg, name, location)
 	}
 
@@ -292,15 +303,16 @@ func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *drive
 	return out
 }
 
-// validate rejects a create/update with missing required identity fields.
+// validate checks the resource identity for a create or update.
 func validate(sub, rg, name string) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
 	case rg == "":
 		return cerrors.New(cerrors.InvalidArgument, "resource group is required")
-	case name == "":
-		return cerrors.New(cerrors.InvalidArgument, "dev center name is required")
+	case !devCenterName.MatchString(name):
+		return cerrors.New(cerrors.InvalidArgument,
+			"dev center name must be 3 to 26 letters, digits, or hyphens, and start with a letter or digit")
 	default:
 		return nil
 	}
