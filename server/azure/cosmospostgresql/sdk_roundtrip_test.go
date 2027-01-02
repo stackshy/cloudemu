@@ -173,6 +173,50 @@ func TestSDKClusterLifecycle(t *testing.T) {
 	}
 }
 
+func TestSDKDeleteMissingResources(t *testing.T) {
+	f := newFactory(t)
+	cc := f.NewClustersClient()
+	ctx := context.Background()
+
+	mustCreateCluster(t, cc, ctx, 2)
+
+	fwc := f.NewFirewallRulesClient()
+	rc := f.NewRolesClient()
+
+	for _, tc := range []struct {
+		name   string
+		delete func() error
+	}{
+		{
+			name: "cluster",
+			delete: func() error {
+				p, err := cc.BeginDelete(ctx, "rg1", "nosuch", nil)
+				return pollErr(ctx, p, err)
+			},
+		},
+		{
+			name: "role",
+			delete: func() error {
+				p, err := rc.BeginDelete(ctx, "rg1", "pg1", "nosuch", nil)
+				return pollErr(ctx, p, err)
+			},
+		},
+		{
+			name: "firewall rule",
+			delete: func() error {
+				p, err := fwc.BeginDelete(ctx, "rg1", "pg1", "nosuch", nil)
+				return pollErr(ctx, p, err)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.delete(); err != nil {
+				t.Fatalf("delete missing %s: %v", tc.name, err)
+			}
+		})
+	}
+}
+
 func TestSDKUpdateActionsAndList(t *testing.T) {
 	f := newFactory(t)
 	cc := f.NewClustersClient()
