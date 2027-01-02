@@ -71,3 +71,33 @@ func TestSDKRestart(t *testing.T) {
 
 	require.NoError(t, restart())
 }
+
+func TestSDKRejectsLocationChange(t *testing.T) {
+	client := newSDKClient(t, newServer(t))
+	ctx := context.Background()
+	put := func(location string) error {
+		poller, err := client.BeginCreateOrUpdate(ctx, "rg1", "sig1", armsignalr.ResourceInfo{
+			Location: to.Ptr(location),
+			SKU:      &armsignalr.ResourceSKU{Name: to.Ptr("Standard_S1"), Capacity: to.Ptr[int32](1)},
+		}, nil)
+		if err != nil {
+			return err
+		}
+
+		_, err = poller.PollUntilDone(ctx, nil)
+
+		return err
+	}
+
+	require.NoError(t, put("eastus"))
+
+	var respErr *azcore.ResponseError
+
+	require.ErrorAs(t, put("westus"), &respErr)
+	assert.Equal(t, http.StatusConflict, respErr.StatusCode)
+	assert.Equal(t, "InvalidResourceLocation", respErr.ErrorCode)
+
+	got, err := client.Get(ctx, "rg1", "sig1", nil)
+	require.NoError(t, err)
+	assert.Equal(t, to.Ptr("eastus"), got.Location)
+}
