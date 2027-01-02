@@ -88,11 +88,11 @@ func sortedAuthRules(ns *namespaceState, rules map[string]*authRuleRecord) []dri
 func (ns *namespaceState) authRules(scope *driver.AzureAuthorizationScope) (map[string]*authRuleRecord, error) {
 	switch {
 	case scope.Queue != "":
-		if q, ok := ns.Queues[scope.Queue]; ok {
+		if q, ok := ns.Queues[entityKey(ns.Queues, scope.Queue)]; ok {
 			return q.AuthRules, nil
 		}
 	case scope.Topic != "":
-		if t, ok := ns.Topics[scope.Topic]; ok {
+		if t, ok := ns.Topics[entityKey(ns.Topics, scope.Topic)]; ok {
 			return t.AuthRules, nil
 		}
 	default:

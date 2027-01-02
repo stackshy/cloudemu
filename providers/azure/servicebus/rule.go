@@ -41,7 +41,10 @@ func (m *Mock) PutRule(
 
 	rule := normalizeRule(in)
 
-	if err := m.editSubscription(sub, func(rec *subscriptionRecord) { rec.Rules[name] = rule }); err != nil {
+	if err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		name = entityKey(rec.Rules, name)
+		rec.Rules[name] = rule
+	}); err != nil {
 		return nil, err
 	}
 
@@ -52,7 +55,7 @@ func (m *Mock) PutRule(
 // as a missing subscription.
 func (m *Mock) editSubscription(sub *driver.AzureSubscriptionRef, fn func(rec *subscriptionRecord)) error {
 	err := m.editTopic(sub.Namespace, sub.Topic, func(_ *namespaceState, t *topicRecord) error {
-		rec, ok := t.Subs[sub.Name]
+		rec, ok := t.Subs[entityKey(t.Subs, sub.Name)]
 		if !ok {
 			return subscriptionNotFound(sub.Name)
 		}
@@ -74,6 +77,8 @@ func (m *Mock) GetRule(_ context.Context, sub *driver.AzureSubscriptionRef, name
 	if err != nil {
 		return nil, err
 	}
+
+	name = entityKey(rec.Rules, name)
 
 	rule, ok := rec.Rules[name]
 	if !ok {
@@ -105,6 +110,7 @@ func (m *Mock) DeleteRule(ctx context.Context, sub *driver.AzureSubscriptionRef,
 		sub.Namespace.Name, sub.Topic, sub.Name, name)
 
 	err = m.editSubscription(sub, func(rec *subscriptionRecord) {
+		name = entityKey(rec.Rules, name)
 		_, existed = rec.Rules[name]
 		delete(rec.Rules, name)
 	})
