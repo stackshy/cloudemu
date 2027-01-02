@@ -41,7 +41,7 @@ func (m *Mock) SetPatchSchedule(_ context.Context, cache string, entries []drive
 
 	var created bool
 
-	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {
+	ok := m.caches.Update(cacheKey(cache), func(cd *cacheData) *cacheData {
 		updated := *cd
 		created = cd.patch == nil
 		updated.patch = normalized
@@ -106,7 +106,7 @@ func canonicalPatchDay(day string) string {
 
 // GetPatchSchedule returns a copy of the cache's patch schedule.
 func (m *Mock) GetPatchSchedule(_ context.Context, cache string) ([]driver.PatchScheduleEntry, error) {
-	cd, ok := m.caches.Get(cache)
+	cd, ok := m.caches.Get(cacheKey(cache))
 	if !ok {
 		return nil, cacheNotFound(cache)
 	}
@@ -125,7 +125,7 @@ func (m *Mock) DeletePatchSchedule(ctx context.Context, cache string) (_ bool, e
 
 	var existed bool
 
-	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {
+	ok := m.caches.Update(cacheKey(cache), func(cd *cacheData) *cacheData {
 		existed = cd.patch != nil
 		updated := *cd
 		updated.patch = nil
@@ -147,7 +147,7 @@ func (m *Mock) PutFirewallRule(_ context.Context, cache string, rule driver.Fire
 
 	var created bool
 
-	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {
+	ok := m.caches.Update(cacheKey(cache), func(cd *cacheData) *cacheData {
 		updated := *cd
 		key, existed := firewallRuleKey(cd.fw, rule.Name)
 		created = !existed
@@ -198,7 +198,7 @@ func validateFirewallRule(rule *driver.FirewallRule) error {
 
 // GetFirewallRule returns one firewall rule.
 func (m *Mock) GetFirewallRule(_ context.Context, cache, name string) (driver.FirewallRule, error) {
-	cd, ok := m.caches.Get(cache)
+	cd, ok := m.caches.Get(cacheKey(cache))
 	if !ok {
 		return driver.FirewallRule{}, cacheNotFound(cache)
 	}
@@ -234,7 +234,7 @@ func (m *Mock) DeleteFirewallRule(ctx context.Context, cache, name string) (_ bo
 
 	var existed bool
 
-	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {
+	ok := m.caches.Update(cacheKey(cache), func(cd *cacheData) *cacheData {
 		var key string
 
 		key, existed = firewallRuleKey(cd.fw, name)
@@ -257,7 +257,7 @@ func (m *Mock) DeleteFirewallRule(ctx context.Context, cache, name string) (_ bo
 
 // ListFirewallRules returns the cache's firewall rules sorted by name.
 func (m *Mock) ListFirewallRules(_ context.Context, cache string) ([]driver.FirewallRule, error) {
-	cd, ok := m.caches.Get(cache)
+	cd, ok := m.caches.Get(cacheKey(cache))
 	if !ok {
 		return nil, cacheNotFound(cache)
 	}

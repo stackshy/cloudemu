@@ -273,6 +273,70 @@ func TestCacheReplaceIsScoped(t *testing.T) {
 	}
 }
 
+// TestCacheNameIgnoresCase checks that a cache is found in any letter case and
+// keeps the name it was created with, and that no second cache can take it.
+func TestCacheNameIgnoresCase(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "red1", Scope: homeGroup}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "RED1", Scope: otherGroup}); !errors.IsAlreadyExists(err) {
+		t.Errorf("create RED1 = %v, want AlreadyExists", err)
+	}
+
+	calls := map[string]func() (*driver.CacheInfo, error){
+		"get": func() (*driver.CacheInfo, error) { return m.GetCacheInScope(ctx, "RED1", homeGroup) },
+		"replace": func() (*driver.CacheInfo, error) {
+			return m.ReplaceCacheInScope(ctx, driver.CacheConfig{Name: "RED1", Scope: homeGroup})
+		},
+		"update": func() (*driver.CacheInfo, error) {
+			return m.UpdateCacheInScope(ctx, driver.CacheConfig{Name: "RED1", Scope: homeGroup})
+		},
+	}
+
+	for name, call := range calls {
+		if info, err := call(); err != nil || info.Name != "red1" {
+			t.Errorf("%s RED1 = %+v %v, want red1", name, info, err)
+		}
+	}
+
+	if _, err := m.PutFirewallRule(ctx, "RED1", driver.FirewallRule{Name: "r1", StartIP: "10.0.0.1", EndIP: "10.0.0.2"}); err != nil {
+		t.Errorf("put a rule of RED1: %v", err)
+	}
+
+	if rules, err := m.ListFirewallRules(ctx, "red1"); err != nil || len(rules) != 1 {
+		t.Errorf("rules of red1 = %v %v, want the one put under RED1", rules, err)
+	}
+
+	if err := m.DeleteCache(ctx, "RED1"); err != nil {
+		t.Errorf("delete RED1: %v", err)
+	}
+
+	if _, err := m.GetCache(ctx, "red1"); !errors.IsNotFound(err) {
+		t.Errorf("get after the delete = %v, want NotFound", err)
+	}
+}
+
+// TestRestoreOlderKeys loads a state saved when the keys kept the case of the
+// name.
+func TestRestoreOlderKeys(t *testing.T) {
+	m, _ := newTestMock()
+
+	seg := snapshot.Segment{State: []byte(`{"caches":{"Red1":{"info":{"Name":"Red1"}}}}`)}
+	if err := m.Restore(context.Background(), seg); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"Red1", "red1"} {
+		if info, err := m.GetCache(context.Background(), name); err != nil || info.Name != "Red1" {
+			t.Errorf("get %s = %+v %v, want Red1", name, info, err)
+		}
+	}
+}
+
 // TestCacheReplaceResultIsACopy: the value a replace hands back does not alias
 // stored state, so a caller editing it cannot change the cache.
 func TestCacheReplaceResultIsACopy(t *testing.T) {

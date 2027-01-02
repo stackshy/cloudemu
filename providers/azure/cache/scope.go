@@ -78,7 +78,7 @@ func (m *Mock) ReplaceCacheInScope(_ context.Context, cfg driver.CacheConfig) (*
 
 	var result driver.CacheInfo
 
-	found, err := m.caches.Mutate(cfg.Name, func(cdp **cacheData) error {
+	found, err := m.caches.Mutate(cacheKey(cfg.Name), func(cdp **cacheData) error {
 		cd := *cdp
 
 		// A new record is swapped in, never the shared one edited in place, as in

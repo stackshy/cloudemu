@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
@@ -54,14 +56,15 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 }
 
 // Restore rebuilds every cache instance under its original name with its items
-// intact.
+// intact. An older saved state has the keys in the case of that name.
 func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cacheSnapshot
 	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cache: parse snapshot: %w", err)
 	}
 
-	for name, cs := range snap.Caches {
+	for _, name := range slices.Sorted(maps.Keys(snap.Caches)) {
+		cs := snap.Caches[name]
 		cd := &cacheData{
 			info: cs.Info, items: memstore.New[cacheItem](memstore.WithCounter(m.writes)), patch: cs.PatchSchedule, fw: cs.FirewallRules,
 		}
@@ -72,7 +75,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 			}
 		}
 
-		m.caches.Set(name, cd)
+		m.caches.Set(cacheKey(name), cd)
 	}
 
 	return nil
