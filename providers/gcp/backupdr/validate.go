@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/gcperr"
@@ -122,6 +123,7 @@ func validateCreate(cfg *bdrdriver.BackupVaultConfig) error {
 
 	checks := []func(*bdrdriver.BackupVaultConfig) error{
 		checkRetention, checkInheritance, checkEffectiveTime, checkAccessRestriction,
+		checkEncryption, checkLabels, checkDescription,
 	}
 
 	for _, check := range checks {
@@ -180,7 +182,7 @@ func lockedAt(v *bdrdriver.BackupVault, now time.Time) bool {
 
 	t, err := time.Parse(time.RFC3339Nano, v.EffectiveTime)
 
-	return err == nil && !now.Before(t)
+	return err == nil && !t.IsZero() && !now.Before(t)
 }
 
 // checkLock enforces the retention lock on a masked update. Before the
@@ -197,7 +199,7 @@ func checkLock(v *bdrdriver.BackupVault, cfg *bdrdriver.BackupVaultConfig, field
 
 	name := resourceName(v.Project, v.Location, v.ID)
 
-	if fields[fieldEffectiveTime] && cfg.EffectiveTime != v.EffectiveTime {
+	if fields[fieldEffectiveTime] && effectiveTime(cfg.EffectiveTime) != effectiveTime(v.EffectiveTime) {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"backup vault %q is locked since %s; effectiveTime cannot be changed", name, v.EffectiveTime)
 	}
@@ -276,7 +278,10 @@ func normalizeMask(mask []string) (map[string]bool, error) {
 	out := make(map[string]bool, len(mask))
 
 	for _, path := range mask {
-		top := snakeToCamel(strings.SplitN(path, ".", 2)[0]) //nolint:mnd // split into head and rest
+		top := snakeToCamel(path)
+		if top == "encryptionConfig.kmsKeyName" {
+			top = fieldEncryptionCfg
+		}
 
 		switch {
 		case outputOnlyFields[top]:
@@ -295,6 +300,7 @@ func normalizeMask(mask []string) (map[string]bool, error) {
 // and the retention lock as of now. Fields outside the mask are left untouched.
 func applyMask(v *bdrdriver.BackupVault, cfg *bdrdriver.BackupVaultConfig, fields map[string]bool, now time.Time) error {
 	checks := map[string]func(*bdrdriver.BackupVaultConfig) error{
+		fieldDescription: checkDescription, fieldEncryptionCfg: checkEncryption, fieldLabels: checkLabels,
 		fieldRetention:     checkRetention,
 		fieldInheritance:   checkInheritance,
 		fieldEffectiveTime: checkEffectiveTime,
@@ -309,6 +315,9 @@ func applyMask(v *bdrdriver.BackupVault, cfg *bdrdriver.BackupVaultConfig, field
 		}
 	}
 
+	if fields[fieldInheritance] && inheritance(cfg.BackupRetentionInheritance) != inheritance(v.BackupRetentionInheritance) {
+		return cerrors.New(cerrors.InvalidArgument, "backupRetentionInheritance cannot be changed")
+	}
 	if err := checkLock(v, cfg, fields, now); err != nil {
 		return err
 	}
@@ -319,8 +328,8 @@ func applyMask(v *bdrdriver.BackupVault, cfg *bdrdriver.BackupVaultConfig, field
 		fieldLabels:        func() { v.Labels = maps.Clone(cfg.Labels) },
 		fieldAnnotations:   func() { v.Annotations = maps.Clone(cfg.Annotations) },
 		fieldRetention:     func() { v.BackupMinimumEnforcedRetentionDuration = cfg.BackupMinimumEnforcedRetentionDuration },
-		fieldInheritance:   func() { v.BackupRetentionInheritance = cfg.BackupRetentionInheritance },
-		fieldEffectiveTime: func() { v.EffectiveTime = cfg.EffectiveTime },
+		fieldInheritance:   func() { v.BackupRetentionInheritance = inheritance(cfg.BackupRetentionInheritance) },
+		fieldEffectiveTime: func() { v.EffectiveTime = effectiveTime(cfg.EffectiveTime) },
 		fieldAccess:        func() { v.AccessRestriction = defaultAccessRestriction(cfg.AccessRestriction) },
 		fieldEncryptionCfg: func() { v.EncryptionConfig = cfg.EncryptionConfig.Clone() },
 	}
@@ -380,4 +389,81 @@ func etagFor(v *bdrdriver.BackupVault) string {
 		strconv.FormatInt(v.Revision, decimalBase) + etagRevisionSeparator + v.UpdateTime.Format(time.RFC3339Nano)))
 
 	return strconv.FormatUint(h.Sum64(), hexBase)
+}
+
+func inheritance(value string) string {
+	if value == "" || value == "BACKUP_RETENTION_INHERITANCE_UNSPECIFIED" {
+		return "INHERIT_VAULT_RETENTION"
+	}
+
+	return value
+}
+
+// gcloud resets a pending lock with the zero timestamp.
+func effectiveTime(raw string) string {
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return raw
+	}
+
+	if t.IsZero() {
+		return ""
+	}
+
+	t = t.UTC()
+
+	layout := "2006-01-02T15:04:05.000000000Z"
+
+	switch {
+	case t.Nanosecond() == 0:
+		layout = time.RFC3339
+	case t.Nanosecond()%int(time.Millisecond) == 0:
+		layout = "2006-01-02T15:04:05.000Z"
+	case t.Nanosecond()%int(time.Microsecond) == 0:
+		layout = "2006-01-02T15:04:05.000000Z"
+	}
+
+	return t.Format(layout)
+}
+
+var kmsName = regexp.MustCompile(`^projects/[^/\s]+/locations/([^/\s]+)/keyRings/[^/\s]+/cryptoKeys/[^/\s]+$`)
+
+func checkEncryption(cfg *bdrdriver.BackupVaultConfig) error {
+	if cfg.EncryptionConfig == nil || cfg.EncryptionConfig.KmsKeyName == "" {
+		return nil
+	}
+
+	match := kmsName.FindStringSubmatch(cfg.EncryptionConfig.KmsKeyName)
+	if len(match) == 0 || match[1] != cfg.Location {
+		return cerrors.New(cerrors.InvalidArgument, "kmsKeyName must identify a CryptoKey in the vault region")
+	}
+
+	return nil
+}
+
+var labelKey = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+var labelValue = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+
+func checkLabels(cfg *bdrdriver.BackupVaultConfig) error {
+	const maxLabels = 64
+	if len(cfg.Labels) > maxLabels {
+		return cerrors.New(cerrors.InvalidArgument, "at most 64 labels are allowed")
+	}
+
+	for k, v := range cfg.Labels {
+		if !labelKey.MatchString(k) || !labelValue.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid label %q", k)
+		}
+	}
+
+	return nil
+}
+
+func checkDescription(cfg *bdrdriver.BackupVaultConfig) error {
+	const maxDescription = 2048
+	if utf8.RuneCountInString(cfg.Description) > maxDescription {
+		return cerrors.New(cerrors.InvalidArgument, "description exceeds 2048 characters")
+	}
+
+	return nil
 }

@@ -444,3 +444,54 @@ func TestGetOperation(t *testing.T) {
 		t.Fatalf("unknown op = %+v, %v; want not found", unknown, err)
 	}
 }
+
+func TestRequestReplayIsolation(t *testing.T) {
+	m, clock := newMock(t)
+	cfg := vaultCfg(testVault)
+	cfg.RequestID = "11111111-1111-4111-8111-111111111111"
+	v, op, err := m.CreateBackupVault(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Labels["env"] = "changed"
+	op.Name = ""
+	replay, replayed, err := m.CreateBackupVault(t.Context(), cfg)
+	if err != nil || replay.Labels["env"] != "dev" || replayed.Name == "" {
+		t.Fatalf("replay: %+v %+v %v", replay, replayed, err)
+	}
+	data, err := snapshottest.Take(t.Context(), m, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, _ := newMock(t)
+	if err := restored.Restore(t.Context(), data); err != nil {
+		t.Fatal(err)
+	}
+	_, again, err := restored.CreateBackupVault(t.Context(), cfg)
+	if err != nil || again.Name != replayed.Name {
+		t.Fatalf("restored replay: %+v %v", again, err)
+	}
+	clock.Advance(time.Hour + time.Second)
+	if _, _, err := m.CreateBackupVault(t.Context(), cfg); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("expired request: %v", err)
+	}
+}
+
+func TestVaultMaskedValidation(t *testing.T) {
+	m, _ := newMock(t)
+	cfg := vaultCfg(testVault)
+	cfg.Description = strings.Repeat("é", 2048)
+	cfg.BackupRetentionInheritance = "BACKUP_RETENTION_INHERITANCE_UNSPECIFIED"
+	v, _, err := m.CreateBackupVault(t.Context(), cfg)
+	if err != nil || v.BackupRetentionInheritance != "INHERIT_VAULT_RETENTION" {
+		t.Fatalf("create: %+v %v", v, err)
+	}
+	cfg.Description += "x"
+	cfg.Labels = map[string]string{"1": "bad"}
+	cfg.EncryptionConfig = &bdrdriver.EncryptionConfig{KmsKeyName: "wrong"}
+	for _, field := range []string{"description", "labels", "encryption_config.kms_key_name"} {
+		if _, _, err := m.UpdateBackupVault(t.Context(), cfg, []string{field}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+}

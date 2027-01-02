@@ -11,6 +11,7 @@ import (
 	"time"
 
 	backupdr "google.golang.org/api/backupdr/v1"
+	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
@@ -289,9 +290,15 @@ func TestRequestEdgeCases(t *testing.T) {
 	e := newRawEnv(t)
 	coll := e.parent + "/backupVaults"
 
-	if code, out := e.do(t, http.MethodPost, coll,
-		`{"name":"`+coll+`/from-body","backupMinimumEnforcedRetentionDuration":"86400s"}`); code != http.StatusOK {
-		t.Fatalf("create with id from body name = %d %v", code, out)
+	named := `{"name":"` + coll + `/from-body","backupMinimumEnforcedRetentionDuration":"86400s"}`
+
+	// The id is required in the query; the body name does not replace it (GCP-763).
+	if code, out := e.do(t, http.MethodPost, coll, named); code != http.StatusBadRequest {
+		t.Fatalf("create without backupVaultId = %d %v, want 400", code, out)
+	}
+
+	if code, out := e.do(t, http.MethodPost, coll+"?backupVaultId=from-body", named); code != http.StatusOK {
+		t.Fatalf("create = %d %v", code, out)
 	}
 
 	cases := []struct {
@@ -305,6 +312,7 @@ func TestRequestEdgeCases(t *testing.T) {
 		{http.MethodPost, coll + "?backupVaultId=x1y&validateOnly=maybe", vaultBody, http.StatusBadRequest},
 		{http.MethodPatch, coll + "/from-body?updateMask=description&validateOnly=maybe", "{}", http.StatusBadRequest},
 		{http.MethodPatch, coll + "/from-body?updateMask=description", "{bad", http.StatusBadRequest},
+		{http.MethodPatch, coll + "/from-body?updateMask=description", "", http.StatusOK},
 		{http.MethodDelete, coll + "/from-body?force=maybe", "", http.StatusBadRequest},
 		{http.MethodGet, coll + "?pageToken=garbage", "", http.StatusBadRequest},
 		{http.MethodGet, coll + "?pageSize=100000", "", http.StatusOK},
@@ -314,5 +322,26 @@ func TestRequestEdgeCases(t *testing.T) {
 		if code, out := e.do(t, tc.method, tc.path, tc.body); code != tc.want {
 			t.Fatalf("%s %s = %d %v, want %d", tc.method, tc.path, code, out, tc.want)
 		}
+	}
+}
+
+func TestVaultProtoJSON(t *testing.T) {
+	e := newRawEnv(t)
+	coll := e.parent + "/backupVaults"
+	for _, extra := range []string{`"unknown":1`, `"encryptionConfig":{"oops":1}`} {
+		body := `{"backupMinimumEnforcedRetentionDuration":"86400s",` + extra + "}"
+		if code, out := e.do(t, http.MethodPost, coll+"?backupVaultId=unknown", body); code != http.StatusBadRequest {
+			t.Errorf("%d %v", code, out)
+		}
+	}
+	e.create(t, "snake", `{"backup_minimum_enforced_retention_duration":"86400s","access_restriction":1,
+ "encryption_config":{"kms_key_name":"projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"}}`)
+	svc, err := backupdr.NewService(t.Context(), option.WithEndpoint(e.url+"/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Projects.Locations.BackupVaults.Get(coll + "/snake").Do()
+	if err != nil || got.AccessRestriction != "WITHIN_PROJECT" || got.EncryptionConfig == nil || got.EncryptionConfig.KmsKeyName == "" {
+		t.Fatalf("SDK read after snake_case create: %+v %v", got, err)
 	}
 }

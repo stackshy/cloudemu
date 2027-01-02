@@ -1,6 +1,7 @@
 package backupdr
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -34,24 +35,8 @@ type encryptionJSON struct {
 	KmsKeyName string `json:"kmsKeyName,omitempty"`
 }
 
-// vaultInput is the caller-settable subset of a backupdr/v1 BackupVault body.
-// Output-only keys (state, serviceAccount, uid, …) are simply not decoded, so a
-// caller cannot pin them. Etag is read for the patch concurrency check.
-type vaultInput struct {
-	Name                                   string            `json:"name"`
-	Description                            string            `json:"description"`
-	Labels                                 map[string]string `json:"labels"`
-	Annotations                            map[string]string `json:"annotations"`
-	BackupMinimumEnforcedRetentionDuration string            `json:"backupMinimumEnforcedRetentionDuration"`
-	BackupRetentionInheritance             string            `json:"backupRetentionInheritance"`
-	EffectiveTime                          string            `json:"effectiveTime"`
-	AccessRestriction                      string            `json:"accessRestriction"`
-	EncryptionConfig                       *encryptionJSON   `json:"encryptionConfig"`
-	Etag                                   string            `json:"etag"`
-}
-
 // toConfig maps the decoded body onto a driver config for the given identity.
-func (in *vaultInput) toConfig(project, location, id string) *bdrdriver.BackupVaultConfig {
+func (in *vaultJSON) toConfig(project, location, id string) *bdrdriver.BackupVaultConfig {
 	cfg := &bdrdriver.BackupVaultConfig{
 		Project:                                project,
 		Location:                               location,
@@ -122,8 +107,8 @@ type operationJSON struct {
 }
 
 // decodeVault reads the request body once into the caller-settable fields.
-func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultJSON, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, false
@@ -131,21 +116,20 @@ func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 
 	// The gapic REST client sends enums as numbers; rewrite them to names so
 	// the string fields below decode for every client.
-	raw, err = gcpenum.Normalize(raw, vaultEnums)
+	raw, err = parseBody(raw)
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
-	in := &vaultInput{}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
 
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, in); err != nil {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
-			return nil, false
-		}
+	in := &vaultJSON{}
+	if err := dec.Decode(in); err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
+		return nil, false
 	}
-
 	return in, true
 }
 
@@ -180,14 +164,14 @@ func toVaultJSON(v *bdrdriver.BackupVault) vaultJSON {
 
 // writeVaultOperation writes a completed operation carrying the vault as its
 // Any-typed response (create/patch).
-func writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
+func writeVaultOperation(w http.ResponseWriter, r *http.Request, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
 	raw, err := json.Marshal(vaultAny{Type: vaultTypeURL, vaultJSON: toVaultJSON(v)})
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+	writeResponse(w, r, operationJSON{
 		Name: op.Name, Done: true,
 		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
 		Response: raw,
@@ -196,8 +180,8 @@ func writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrd
 
 // writeEmptyOperation writes a completed operation whose response is
 // google.protobuf.Empty (delete, and polls with no vault to return).
-func writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+func writeEmptyOperation(w http.ResponseWriter, r *http.Request, op *bdrdriver.Operation) {
+	writeResponse(w, r, operationJSON{
 		Name: op.Name, Done: true,
 		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
 		Response: emptyResponse,
@@ -216,4 +200,71 @@ func formatTime(t time.Time) string {
 	}
 
 	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func writeResponse(w http.ResponseWriter, r *http.Request, v any) {
+	fields := r.URL.Query().Get("fields")
+	if fields == "" {
+		gcprest.WriteJSON(w, http.StatusOK, v)
+		return
+	}
+
+	raw, err := gcprest.FilterFields(v, fields)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, json.RawMessage(raw))
+}
+
+// Translate only message fields. Label and annotation keys are user data.
+// An empty body is an empty vault.
+func parseBody(raw []byte) ([]byte, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return []byte("{}"), nil
+	}
+
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, err
+	}
+
+	for proto, name := range map[string]string{
+		"backup_minimum_enforced_retention_duration": "backupMinimumEnforcedRetentionDuration",
+		"backup_retention_inheritance":               "backupRetentionInheritance",
+		"effective_time":                             "effectiveTime",
+		"access_restriction":                         "accessRestriction",
+		"encryption_config":                          "encryptionConfig",
+		"create_time":                                "createTime",
+		"update_time":                                "updateTime",
+		"service_account":                            "serviceAccount",
+		"backup_count":                               "backupCount",
+		"total_stored_bytes":                         "totalStoredBytes",
+	} {
+		if value, ok := body[proto]; ok {
+			body[name] = value
+			delete(body, proto)
+		}
+	}
+
+	if v, ok := body["encryptionConfig"]; ok {
+		var enc map[string]json.RawMessage
+		if err := json.Unmarshal(v, &enc); err != nil {
+			return nil, err
+		}
+
+		if key, ok := enc["kms_key_name"]; ok {
+			enc["kmsKeyName"] = key
+			delete(enc, "kms_key_name")
+			body["encryptionConfig"], _ = json.Marshal(enc)
+		}
+	}
+
+	canonical, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	return gcpenum.Normalize(canonical, vaultEnums)
 }

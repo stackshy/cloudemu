@@ -1,12 +1,15 @@
 package backupdr
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
@@ -22,11 +25,9 @@ const (
 	paramUpdateMask   = "updateMask"
 )
 
-// createVault handles POST .../backupVaults?backupVaultId=. The id is the query
-// param, falling back to the trailing segment of the body name. requestId is
-// accepted and ignored (every CloudEmu create completes inline, so there is no
-// in-flight request to deduplicate); validateOnly runs every check without
-// storing the vault.
+// createVault handles POST .../backupVaults?backupVaultId=. The id comes only
+// from the query param, as Google requires it there. validateOnly runs every
+// check without storing the vault.
 func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) {
 	in, ok := decodeVault(w, r)
 	if !ok {
@@ -38,13 +39,9 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	id := r.URL.Query().Get(vaultIDParam)
-	if id == "" {
-		id = lastSegment(in.Name)
-	}
-
-	cfg := in.toConfig(rt.project, rt.location, id)
+	cfg := in.toConfig(rt.project, rt.location, r.URL.Query().Get(vaultIDParam))
 	cfg.ValidateOnly = validateOnly
+	cfg.RequestID = r.URL.Query().Get("requestId")
 
 	v, op, err := h.db.CreateBackupVault(r.Context(), cfg)
 	if err != nil {
@@ -52,11 +49,10 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	writeVaultOperation(w, op, v)
+	writeVaultOperation(w, r, op, v)
 }
 
-// getVault handles GET .../backupVaults/{id}. The view param is accepted and
-// ignored: BASIC and FULL render identically for a vault with no data sources.
+// getVault handles GET .../backupVaults/{id}. BASIC and FULL render identically for a vault with no data sources.
 func (h *Handler) getVault(w http.ResponseWriter, r *http.Request, rt route) {
 	v, err := h.db.GetBackupVault(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -64,7 +60,7 @@ func (h *Handler) getVault(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toVaultJSON(v))
+	writeResponse(w, r, toVaultJSON(v))
 }
 
 // listVaults handles GET .../backupVaults, scoped to the request's project and
@@ -74,6 +70,12 @@ func (h *Handler) getVault(w http.ResponseWriter, r *http.Request, rt route) {
 // 400 INVALID_ARGUMENT rather than being ignored.
 func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request, rt route) {
 	q := r.URL.Query()
+
+	size, err := gcplist.PageSize(q.Get("pageSize"), defaultPageSize)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	clauses, err := parseFilter(q.Get("filter"))
 	if err != nil {
@@ -103,7 +105,7 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request, rt route) {
 
 	pos, order := vaultOrder(field, desc)
 
-	page, err := pagination.KeyedPage(matched, pos, order, q.Get("pageToken"), pageSize(r))
+	page, err := pagination.KeyedPage(matched, pos, order, q.Get("pageToken"), min(size, maxPageSize))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
@@ -114,14 +116,13 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request, rt route) {
 		items = append(items, toVaultJSON(&page.Items[i]))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, listJSON{BackupVaults: items, NextPageToken: page.NextPageToken})
+	writeResponse(w, r, listJSON{BackupVaults: items, NextPageToken: page.NextPageToken})
 }
 
 // patchVault handles PATCH .../backupVaults/{id}?updateMask=. The mask is
 // required; only masked fields change. A body etag, when present, must match
-// the stored vault (409 ABORTED otherwise). force, forceUpdateAccessRestriction
-// and requestId are accepted and ignored (there are no backup plans or data
-// sources to check against).
+// the stored vault (409 ABORTED otherwise). force and forceUpdateAccessRestriction
+// are checked and have no effect (there are no backup plans or data sources).
 func (h *Handler) patchVault(w http.ResponseWriter, r *http.Request, rt route) {
 	in, ok := decodeVault(w, r)
 	if !ok {
@@ -133,9 +134,15 @@ func (h *Handler) patchVault(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
+	for _, param := range []string{paramForce, "forceUpdateAccessRestriction"} {
+		if _, ok := boolParam(w, r, param); !ok {
+			return
+		}
+	}
 	cfg := in.toConfig(rt.project, rt.location, rt.name)
 	cfg.Etag = in.Etag
 	cfg.ValidateOnly = validateOnly
+	cfg.RequestID = r.URL.Query().Get("requestId")
 
 	v, op, err := h.db.UpdateBackupVault(r.Context(), cfg, parseMask(r.URL.Query().Get(paramUpdateMask)))
 	if err != nil {
@@ -143,18 +150,21 @@ func (h *Handler) patchVault(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	writeVaultOperation(w, op, v)
+	writeVaultOperation(w, r, op, v)
 }
 
 // deleteVault handles DELETE .../backupVaults/{id}. force, allowMissing, etag
-// and validateOnly are honored; ignoreBackupPlanReferences and requestId are
-// accepted and ignored (there are no backup plans). The operation completes
-// inline with a google.protobuf.Empty response, which the GAPIC client's
+// and validateOnly are honored; ignoreBackupPlanReferences is checked and has no
+// effect (there are no backup plans). The operation completes inline with a
+// google.protobuf.Empty response, which the GAPIC client's
 // DeleteBackupVaultOperation.Wait requires.
 func (h *Handler) deleteVault(w http.ResponseWriter, r *http.Request, rt route) {
+	if _, ok := boolParam(w, r, "ignoreBackupPlanReferences"); !ok {
+		return
+	}
 	req := &bdrdriver.DeleteBackupVaultRequest{
 		Project: rt.project, Location: rt.location, ID: rt.name,
-		Etag: r.URL.Query().Get(paramEtag),
+		RequestID: r.URL.Query().Get("requestId"), Etag: r.URL.Query().Get(paramEtag),
 	}
 
 	flags := []struct {
@@ -181,7 +191,7 @@ func (h *Handler) deleteVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	writeEmptyOperation(w, op)
+	writeEmptyOperation(w, r, op)
 }
 
 // boolParam reads an optional boolean query parameter; a malformed value is a
@@ -220,25 +230,32 @@ func parseMask(raw string) []string {
 	return out
 }
 
-// lastSegment returns the trailing path segment of a resource name.
-func lastSegment(name string) string {
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		return name[i+1:]
+func decodeQuery(r *http.Request) error {
+	q := r.URL.Query()
+	if fields := q.Get("fields"); fields != "" {
+		if _, err := gcprest.ParseFields(fields); err != nil {
+			return cerrors.New(cerrors.InvalidArgument, err.Error())
+		}
 	}
 
-	return name
+	if r.Method != http.MethodGet || !q.Has("view") {
+		return nil
+	}
+
+	if err := parseView(q.Get("view")); err != nil {
+		return cerrors.New(cerrors.InvalidArgument, err.Error())
+	}
+
+	return nil
 }
 
-// pageSize reads ?pageSize, clamping to a sane default and ceiling.
-func pageSize(r *http.Request) int {
-	n, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
-	if err != nil || n <= 0 {
-		return defaultPageSize
-	}
+var errInvalidView = errors.New("invalid view")
 
-	if n > maxPageSize {
-		return maxPageSize
+func parseView(view string) error {
+	switch view {
+	case "BACKUP_VAULT_VIEW_UNSPECIFIED", "BACKUP_VAULT_VIEW_BASIC", "BACKUP_VAULT_VIEW_FULL", "0", "1", "2":
+		return nil
+	default:
+		return fmt.Errorf("%w %q", errInvalidView, view)
 	}
-
-	return n
 }

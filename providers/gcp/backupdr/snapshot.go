@@ -17,7 +17,8 @@ var _ snapshot.Versioned = (*Mock)(nil)
 // providers/operations. The wired deps (m.opts) and the RWMutex are
 // intentionally not serialized.
 type backupdrSnapshot struct {
-	Vaults json.RawMessage `json:"backupVaults,omitempty"`
+	Vaults    json.RawMessage `json:"backupVaults,omitempty"`
+	Completed json.RawMessage `json:"completedRequests,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -36,6 +37,7 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		fn  func() ([]byte, error)
 	}{
 		{&snap.Vaults, m.vaults.Snapshot},
+		{&snap.Completed, m.completed.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -65,6 +67,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		fn  func([]byte) error
 	}{
 		{snap.Vaults, m.vaults.LoadSnapshot},
+		{snap.Completed, m.completed.LoadSnapshot},
 	}
 
 	for _, l := range loads {
