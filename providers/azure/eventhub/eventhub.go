@@ -92,6 +92,9 @@ func (m *Mock) CreateOrUpdateEventHub(
 
 		hub.Hub.PartitionCount = valueOr(in.PartitionCount, defaultPartitionCount)
 		hub.Hub.MessageRetentionInDays = valueOr(in.MessageRetentionInDays, defaultRetentionDays)
+		if in.Status != nil {
+			hub.Hub.Status = *in.Status
+		}
 		hub.Hub.PartitionIDs = partitionIDs(hub.Hub.PartitionCount)
 		hub.Hub.UpdatedAt = now
 		out = hub.Hub.Clone()
@@ -200,6 +203,14 @@ func hubNotFound(name string) error {
 // tier. Premium and Dedicated allow more partitions and set retention another
 // way, so its upper bound does not hold for them.
 func validateHub(in driver.HubInput, tier string) error {
+	if in.Status != nil {
+		switch *in.Status {
+		case statusActive, "Disabled", "Restoring", "SendDisabled", "ReceiveDisabled", "Creating", "Deleting", "Renaming", "Unknown":
+		default:
+			return cerrors.Newf(cerrors.InvalidArgument, "unknown event hub status %q", *in.Status)
+		}
+	}
+
 	if n := in.PartitionCount; n != nil {
 		if *n < minPartitionCount {
 			return cerrors.Newf(cerrors.InvalidArgument, "partitionCount must be at least %d", minPartitionCount)

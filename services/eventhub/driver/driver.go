@@ -46,10 +46,12 @@ type HubRef struct {
 }
 
 // HubInput is the settable part of an event hub. A nil field takes its
-// default: 4 partitions, 7 days of retention.
+// default: 4 partitions, 7 days of retention. An omitted status keeps the
+// current status, or defaults to Active on creation.
 type HubInput struct {
 	PartitionCount         *int64
 	MessageRetentionInDays *int64
+	Status                 *string
 }
 
 // Hub is an event hub.

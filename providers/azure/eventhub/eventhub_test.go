@@ -72,6 +72,24 @@ func newHub(t *testing.T) (*Mock, *config.FakeClock) {
 	return m, clk
 }
 
+func TestEventHubStatusRoundTripsAndRejectsInvalidValues(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newHub(t)
+	for _, status := range []string{"SendDisabled", "Disabled", "Active"} {
+		got, err := m.CreateOrUpdateEventHub(ctx, nsRef, hub.Name, driver.HubInput{Status: &status})
+		requireNoError(t, err)
+		assertEqual(t, "status in PUT response", got.Status, status)
+		got, err = m.GetEventHub(ctx, nsRef, hub.Name)
+		requireNoError(t, err)
+		assertEqual(t, "stored status", got.Status, status)
+	}
+	_, err := m.CreateOrUpdateEventHub(ctx, nsRef, hub.Name, driver.HubInput{Status: ptr("Bogus")})
+	assertCode(t, "invalid status", err, cerrors.InvalidArgument)
+	got, err := m.GetEventHub(ctx, nsRef, hub.Name)
+	requireNoError(t, err)
+	assertEqual(t, "status after rejected PUT", got.Status, "Active")
+}
+
 func TestNamespaceLifecycle(t *testing.T) {
 	ctx := context.Background()
 	m, clk := newMock()
