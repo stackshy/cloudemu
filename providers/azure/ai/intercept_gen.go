@@ -1628,6 +1628,23 @@ func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup st
 		})
 }
 
+func (a *API) PutPrivateEndpointConnectionWithDescription(ctx context.Context, resourceGroup string, account string, name string, status string, description string) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutPrivateEndpointConnectionWithDescription(ctx, resourceGroup, account, name, status, description)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "PutPrivateEndpointConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name, "status": status, "description": description}
+		},
+		func(ctx context.Context) (*driver.PrivateEndpointConnection, error) {
+			return a.Mock.PutPrivateEndpointConnectionWithDescription(ctx, resourceGroup, account, name, status, description)
+		})
+}
+
 func (a *API) RegenerateAccountKey(ctx context.Context, resourceGroup string, name string, keyName string) (*driver.AccountKeys, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -264,7 +264,10 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		c, err := h.svc.PutPrivateEndpointConnection(r.Context(), rg, account, name, body.Properties.State.Status)
+		state := body.Properties.State
+		c, err := h.svc.PutPrivateEndpointConnectionWithDescription(
+			r.Context(), rg, account, name, state.Status, state.Description,
+		)
 		writeChild(w, pecJSON, c, err)
 	}
 }
