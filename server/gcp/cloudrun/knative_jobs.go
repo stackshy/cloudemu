@@ -456,7 +456,10 @@ func (h *Handler) knTasks(w http.ResponseWriter, r *http.Request, k *knRequest) 
 	var out []knTask
 
 	for i := range execs {
-		tasks, err := h.cr.ListTasks(k.lookup(r, kindExecutions, execs[i].Name))
+		// Two regions can hold executions of one name, so each is named in full.
+		name := k.path(execs[i].Location).jobName(execs[i].JobName) + "/executions/" + execs[i].Name
+
+		tasks, err := h.cr.ListTasks(r.Context(), name)
 		if err != nil {
 			writeErr(w, err)
 			return

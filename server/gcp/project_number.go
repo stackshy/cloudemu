@@ -103,6 +103,10 @@ func idOfNumber(numbers projectNumbers, number string) (string, bool) {
 // after the name of its API. A bucket or object path has none, whatever an
 // object is called.
 func projectSegment(segs []string) (int, bool) {
+	if i, ok := knativeNamespaceSegment(segs); ok {
+		return i, true
+	}
+
 	version := 1
 
 	if len(segs) > version && segs[version] == "upload" {
@@ -120,6 +124,18 @@ func projectSegment(segs []string) (int, bool) {
 	}
 
 	return i, len(segs) > i && isAPIVersion(segs[version]) && segs[version+1] == projectsSegment
+}
+
+// knativeNamespaceSegment is where a Cloud Run v1 path,
+// /apis/{api}/v1/namespaces/{project}/..., names its project.
+func knativeNamespaceSegment(segs []string) (int, bool) {
+	const api, namespaces, project = 2, 4, 5
+
+	if len(segs) <= project || segs[1] != "apis" || segs[namespaces] != "namespaces" {
+		return 0, false
+	}
+
+	return project, segs[api] == "serving.knative.dev" || segs[api] == "run.googleapis.com"
 }
 
 // keepsNumber reports whether the calls on a collection of a project keep the

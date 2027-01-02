@@ -227,6 +227,11 @@ func (m *Mock) updateJobLocked(stored *driver.Job, cfg *driver.JobConfig) (*driv
 	applyJobDefaults(cfg)
 	cfg.Containers = configContainers(cfg.Containers)
 
+	if cfg.KnativeAPI {
+		old := stored.Clone()
+		keepCloudSQL(&cfg.Task.Volumes, cfg.Containers, old.Task.Volumes, old.Containers)
+	}
+
 	if err := validateJobConfig(cfg); err != nil {
 		return nil, err
 	}

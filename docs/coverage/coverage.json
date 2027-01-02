@@ -6140,6 +6140,10 @@
         "doc": "ListServicesIn returns the services of one project and location, as the v2"
       },
       {
+        "name": "ListTaskExecutions",
+        "doc": "ListTaskExecutions returns the executions a \"-\" wildcard name matches, each"
+      },
+      {
         "name": "ListTasks",
         "doc": "ListTasks returns the tasks of the named execution."
       },

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // The server picks one of the services that share a REST path with these
@@ -57,7 +58,14 @@ func (m *Mock) ServiceNameInScope(project, location, id string) (string, bool) {
 //
 //cloudemu:name GetService
 func (m *Mock) GetTriggerService(ctx context.Context, project, region, service string) (*driver.Service, error) {
-	if region != "" && !strings.Contains(service, "/") {
+	switch {
+	case strings.Contains(service, "/"):
+		if named := parseRef(service, "", "").project; named != "" && named != project {
+			return nil, notFound("service", lastSegment(service))
+		}
+	case region == "":
+		ctx = scope.WithProject(ctx, project)
+	default:
 		name, ok := m.ServiceNameInScope(project, region, service)
 		if !ok {
 			name = fullName(project, region, "services", service)

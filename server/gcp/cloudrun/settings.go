@@ -1,7 +1,9 @@
 package cloudrun
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +31,7 @@ const (
 	annMesh          = "run.googleapis.com/mesh"
 	annDependencies  = "run.googleapis.com/container-dependencies"
 	annCloudSQL      = "run.googleapis.com/cloudsql-instances"
+	annSecrets       = "run.googleapis.com/secrets"
 	annBaseImages    = "run.googleapis.com/base-images"
 	keyAccelerator   = "run.googleapis.com/accelerator" // of a node selector
 
@@ -106,6 +109,8 @@ func volumesFromV1(in []knVolume) []driver.Volume {
 func volumesToV1(in []driver.Volume) []knVolume {
 	out := make([]knVolume, 0, len(in))
 
+	aliases := secretAliases(in)
+
 	for _, v := range in {
 		if v.CloudSQLInstance != nil {
 			continue
@@ -114,7 +119,7 @@ func volumesToV1(in []driver.Volume) []knVolume {
 		k := knVolume{Name: v.Name, NFS: v.NFS}
 
 		if s := v.Secret; s != nil {
-			k.Secret = &knSecretVolume{SecretName: s.Secret, DefaultMode: s.DefaultMode}
+			k.Secret = &knSecretVolume{SecretName: cmp.Or(aliases[s.Secret], s.Secret), DefaultMode: s.DefaultMode}
 			for _, item := range s.Items {
 				k.Secret.Items = append(k.Secret.Items, knKeyToPath{Key: item.Version, Path: item.Path, Mode: item.Mode})
 			}
@@ -135,6 +140,77 @@ func volumesToV1(in []driver.Volume) []knVolume {
 	}
 
 	return out
+}
+
+// v1 names a secret of another project by an alias, which the
+// run.googleapis.com/secrets annotation defines as alias:projects/p/secrets/s.
+
+// resolveSecretAliases replaces the aliases in the volumes and variables with
+// the secrets the annotation defines them as.
+func resolveSecretAliases(annotation string, volumes []driver.Volume, cs []driver.Container) {
+	paths := map[string]string{}
+
+	for _, def := range strings.Split(annotation, ",") {
+		if alias, path, ok := strings.Cut(strings.TrimSpace(def), ":"); ok {
+			paths[alias] = path
+		}
+	}
+
+	for i := range volumes {
+		if s := volumes[i].Secret; s != nil {
+			s.Secret = cmp.Or(paths[s.Secret], s.Secret)
+		}
+	}
+
+	for i := range cs {
+		for j := range cs[i].Env {
+			cs[i].Env[j].Secret = cmp.Or(paths[cs[i].Env[j].Secret], cs[i].Env[j].Secret)
+		}
+	}
+}
+
+// secretAliases gives each volume secret named by its full path an alias that
+// no other secret of the volumes uses.
+func secretAliases(volumes []driver.Volume) map[string]string {
+	taken := map[string]bool{}
+
+	for _, v := range volumes {
+		if v.Secret != nil {
+			taken[v.Secret.Secret] = true
+		}
+	}
+
+	out := map[string]string{}
+
+	for _, v := range volumes {
+		if v.Secret == nil || !strings.HasPrefix(v.Secret.Secret, "projects/") || out[v.Secret.Secret] != "" {
+			continue
+		}
+
+		id := v.Secret.Secret[strings.LastIndex(v.Secret.Secret, "/")+1:]
+		alias := id
+
+		for n := 2; taken[alias]; n++ {
+			alias = id + "-" + strconv.Itoa(n)
+		}
+
+		taken[alias] = true
+		out[v.Secret.Secret] = alias
+	}
+
+	return out
+}
+
+func secretAnnotation(volumes []driver.Volume) string {
+	var defs []string
+
+	for path, alias := range secretAliases(volumes) {
+		defs = append(defs, alias+":"+path)
+	}
+
+	slices.Sort(defs)
+
+	return strings.Join(defs, ",")
 }
 
 // capitalized turns an enum value such as MEMORY into Memory.
@@ -286,6 +362,7 @@ func taskSettingsFromV1(
 	ann map[string]string, volumes []knVolume, selector map[string]string, cs []driver.Container,
 ) driver.TaskSettings {
 	out := driver.TaskSettings{Volumes: volumesFromV1(volumes), EncryptionKey: takeAnnotation(ann, annEncryptionKey)}
+	resolveSecretAliases(takeAnnotation(ann, annSecrets), out.Volumes, cs)
 
 	if gpu := selector[keyAccelerator]; gpu != "" {
 		out.NodeSelector = &driver.NodeSelector{Accelerator: gpu}
@@ -343,6 +420,7 @@ func taskSettingsToV1(ann map[string]string, s *driver.TaskSettings, cs []driver
 	}
 
 	setAnnotation(ann, annCloudSQL, strings.Join(instances, ","))
+	setAnnotation(ann, annSecrets, secretAnnotation(s.Volumes))
 
 	dependencies, baseImages := map[string][]string{}, map[string]string{}
 

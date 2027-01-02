@@ -1,5 +1,7 @@
 package cloudrun
 
+import "math"
+
 // walkEnums recursively rewrites integer enum values to their canonical names.
 // The Cloud Run v2 GAPIC REST client (cloud.google.com/go/run/apiv2) marshals
 // request bodies with protojson's UseEnumNumbers option, so every enum field
@@ -19,7 +21,8 @@ func walkEnums(v any) {
 	case map[string]any:
 		for k, val := range t {
 			if n, ok := val.(float64); ok {
-				if name, ok := enumName(k, int(n)); ok {
+				// A fraction is no enum value, so it stays for the decoder to refuse.
+				if name, ok := enumName(k, int(n)); ok && n == math.Trunc(n) {
 					t[k] = name
 				}
 

@@ -171,6 +171,14 @@ func validateSecretVolume(at string, s *driver.SecretVolumeSource) error {
 			return cerrors.Newf(cerrors.InvalidArgument, "%s.path: is required.", field)
 		}
 
+		if strings.HasPrefix(item.Path, "/") {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s.path: %q must be a relative path.", field, item.Path)
+		}
+
+		if item.Version == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "%s.version: is required.", field)
+		}
+
 		if err := validateFileMode(field+".mode", item.Mode); err != nil {
 			return err
 		}
@@ -319,7 +327,7 @@ func validateBinaryAuthorization(b *driver.BinaryAuthorization) error {
 	}
 
 	useDefault := b.UseDefault != nil && *b.UseDefault
-	if useDefault && b.Policy != "" {
+	if b.UseDefault != nil && b.Policy != "" {
 		return cerrors.New(cerrors.InvalidArgument, "binaryAuthorization: must set only one of useDefault and policy.")
 	}
 

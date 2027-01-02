@@ -89,6 +89,9 @@ type CloudRun interface {
 
 	// ListTasks returns the tasks of the named execution.
 	ListTasks(ctx context.Context, executionName string) ([]Task, error)
+	// ListTaskExecutions returns the executions a "-" wildcard name matches, each
+	// with its tasks.
+	ListTaskExecutions(ctx context.Context, executionName string) ([]Execution, error)
 
 	// GetExecutionTask returns a task of the execution.
 	GetExecutionTask(ctx context.Context, execution, name string) (*Task, error)

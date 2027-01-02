@@ -171,7 +171,12 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 
 	ref := parseRef(cfg.Name, cfg.Project, cfg.Location)
 
-	if err := m.checkManifest(cfg.Manifest, ref.project, name); err != nil {
+	project := ref.project
+	if project == "" {
+		project = m.updateTarget(ctx, ref, &cfg)
+	}
+
+	if err := m.checkManifest(cfg.Manifest, project, name); err != nil {
 		return nil, err
 	}
 
@@ -202,16 +207,34 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	return m.updateServiceLocked(svc, &cfg)
 }
 
+// updateTarget is the project of the service an update by bare name addresses,
+// or the one it would be created in.
+func (m *Mock) updateTarget(ctx context.Context, ref resourceRef, cfg *driver.ServiceConfig) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if svc, ok := m.services.Get(m.resolve(ctx, m.services.Keys(), ref)); ok {
+		return svc.Project
+	}
+
+	return m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location).project
+}
+
 // updateServiceLocked applies cfg to a copy of stored, so a rejected or
 // validate-only update persists nothing.
 func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceConfig) (*driver.Service, error) {
 	svc := stored.Clone()
 
 	created, uid, gen := svc.CreateTime, svc.UID, svc.Generation+1
-	before := snapshotTemplate(svc)
+	// stored shares no message with svc, which the merge below writes into.
+	before := snapshotTemplate(stored)
 
 	if err := applyUpdate(svc, cfg); err != nil {
 		return nil, err
+	}
+
+	if cfg.KnativeAPI {
+		keepBeyondV1(svc, stored)
 	}
 
 	keepFunctionAnnotation(svc, stored)
@@ -661,8 +684,9 @@ func observeRevision(rev *driver.Revision) {
 
 // revisionLogURI is the Logs Explorer page that shows only the logs of rev.
 func revisionLogURI(rev *driver.Revision) string {
-	filter := fmt.Sprintf("resource.type=%q\nresource.labels.service_name=%q\nresource.labels.revision_name=%q",
-		revisionLogResource, rev.Service, rev.Name)
+	filter := fmt.Sprintf("resource.type=%q\nresource.labels.location=%q\n"+
+		"resource.labels.service_name=%q\nresource.labels.revision_name=%q",
+		revisionLogResource, rev.Location, rev.Service, rev.Name)
 
 	return "https://console.cloud.google.com/logs/viewer?project=" + rev.Project +
 		"&resource=" + revisionLogResource + "/service_name/" + rev.Service + "/revision_name/" + rev.Name +

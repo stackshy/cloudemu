@@ -2,9 +2,12 @@ package cloudrun
 
 import (
 	"context"
+	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -256,4 +259,146 @@ func TestUpdateJobAllowMissing(t *testing.T) {
 	if _, err := m.GetJob(ctx, "dry-run-job"); !cerrors.IsNotFound(err) {
 		t.Fatalf("validateOnly allowMissing persisted job: %v", err)
 	}
+}
+
+func TestUpdateByBareNameChecksManifestAgainstItsProject(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions(config.WithProjectID("home")))
+	cfg := driver.ServiceConfig{
+		Name: "web", Containers: []driver.Container{{Image: "i"}},
+		Manifest: &driver.ServiceManifest{APIVersion: "serving.knative.dev/v1", Kind: "Service", Namespace: "home"},
+	}
+
+	_, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	_, err = m.UpdateService(ctx, cfg)
+	requireNoError(t, err)
+
+	cfg.Name, cfg.AllowMissing = "other", true
+	cfg.Manifest.Name = ""
+
+	_, err = m.UpdateService(ctx, cfg)
+	requireNoError(t, err)
+}
+
+func TestNestedTemplatePatchCutsRevision(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	cfg := driver.ServiceConfig{
+		Name: "web", Containers: []driver.Container{{Image: "i"}},
+		Scaling: &driver.ServiceScaling{MaxInstanceCount: 3},
+	}
+
+	before, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	cfg.Scaling = &driver.ServiceScaling{MaxInstanceCount: 4}
+	cfg.UpdateMask = []string{"template.scaling.maxInstanceCount"}
+
+	after, err := m.UpdateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if after.LatestCreatedRevision == before.LatestCreatedRevision {
+		t.Fatalf("revision %s did not change", after.LatestCreatedRevision)
+	}
+}
+
+func TestRevisionLogURINamesTheRegion(t *testing.T) {
+	uri := revisionLogURI(&driver.Revision{Name: "r", Service: "s", Project: "p", Location: "europe-west1"})
+	if !strings.Contains(uri, url.QueryEscape(`resource.labels.location="europe-west1"`)) {
+		t.Fatalf("log URI %s does not filter by location", uri)
+	}
+}
+
+func TestV1ReplaceKeepsWhatV1CannotSay(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+	sshOn := true
+	stored := driver.ServiceConfig{
+		Name: "web",
+		Settings: driver.ServiceSettings{
+			BuildConfig: &driver.BuildConfig{FunctionTarget: "f"}, SSHEnabled: &sshOn,
+			MultiRegionSettings: &driver.MultiRegionSettings{Regions: []string{"us-central1"}},
+		},
+		Template: driver.RevisionSettings{TaskSettings: driver.TaskSettings{Volumes: []driver.Volume{
+			{Name: "cloudsql", EmptyDir: &driver.EmptyDirVolumeSource{Medium: "MEMORY"}},
+			{Name: "db", CloudSQLInstance: &driver.CloudSQLInstance{Instances: []string{"p:r:i"}}},
+		}}},
+		Containers: []driver.Container{
+			{Name: "app", Image: "i", Ports: []driver.ContainerPort{{ContainerPort: 80}},
+				VolumeMounts: []driver.VolumeMount{{Name: "cloudsql", MountPath: "/tmp/x"}}},
+			{Name: "side", Image: "i", VolumeMounts: []driver.VolumeMount{{Name: "db", MountPath: "/cloudsql"}}},
+		},
+	}
+
+	before, err := m.CreateService(ctx, stored)
+	requireNoError(t, err)
+
+	// What a v1 read and replace sends: one volume named cloudsql, mounted in the first container.
+	replace := stored
+	replace.KnativeAPI = true
+	replace.Settings = driver.ServiceSettings{}
+	replace.Template.Volumes = []driver.Volume{
+		stored.Template.Volumes[0],
+		{Name: "cloudsql", CloudSQLInstance: &driver.CloudSQLInstance{Instances: []string{"p:r:i"}}},
+	}
+	replace.Containers = []driver.Container{stored.Containers[0], {Name: "side", Image: "i"}}
+	replace.Containers[0].VolumeMounts = []driver.VolumeMount{
+		{Name: "cloudsql", MountPath: "/tmp/x"}, {Name: "cloudsql", MountPath: "/cloudsql"},
+	}
+
+	after, err := m.UpdateService(ctx, replace)
+	requireNoError(t, err)
+
+	if !reflect.DeepEqual(after.Settings, before.Settings) {
+		t.Errorf("settings = %+v, want %+v", after.Settings, before.Settings)
+	}
+
+	if !reflect.DeepEqual(after.Template, before.Template) {
+		t.Errorf("volumes = %+v, want %+v", after.Template.Volumes, before.Template.Volumes)
+	}
+
+	for i := range before.Containers {
+		if !reflect.DeepEqual(after.Containers[i].VolumeMounts, before.Containers[i].VolumeMounts) {
+			t.Errorf("%s mounts = %+v, want %+v", before.Containers[i].Name,
+				after.Containers[i].VolumeMounts, before.Containers[i].VolumeMounts)
+		}
+	}
+}
+
+func TestDisabledDefaultURIServesNoHost(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t, nil)
+
+	svc, err := m.CreateService(ctx, driver.ServiceConfig{
+		Name: "web", Containers: []driver.Container{{Image: "i"}},
+		Settings: driver.ServiceSettings{DefaultURIDisabled: true},
+	})
+	requireNoError(t, err)
+
+	_, err = m.FindServiceByHost(ctx, uriHost(svc.URI))
+	wantCode(t, err, cerrors.NotFound, "no Cloud Run service")
+}
+
+func TestTriggerServiceStaysInItsProject(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions(config.WithProjectID("home")))
+
+	for _, project := range []string{"home", "p2"} {
+		_, err := m.CreateService(ctx, driver.ServiceConfig{
+			Name: "dup", Project: project, Containers: []driver.Container{{Image: "i"}},
+		})
+		requireNoError(t, err)
+	}
+
+	svc, err := m.GetTriggerService(ctx, "p2", "", "dup")
+	requireNoError(t, err)
+
+	if svc.Project != "p2" {
+		t.Errorf("project = %s, want p2", svc.Project)
+	}
+
+	_, err = m.GetTriggerService(ctx, "p2", "us-central1", "projects/home/locations/us-central1/services/dup")
+	wantCode(t, err, cerrors.NotFound, "dup")
 }

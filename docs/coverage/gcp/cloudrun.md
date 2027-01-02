@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the interface `driver.CloudRun` of the `cloudrun` service. See also [all GCP services](./README.md).
 
-## Operations (38)
+## Operations (39)
 
 - `CancelExecution`: CancelExecution cancels the tasks of the named execution that have not
 - `CancelExecutionWithOptions`: CancelExecutionWithOptions is CancelExecution with an etag precondition
@@ -33,6 +33,7 @@ This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the inter
 - `ListRevisions`: ListRevisions returns every stored revision of the named service.
 - `ListServices`: ListServices returns every stored service, across projects and locations.
 - `ListServicesIn`: ListServicesIn returns the services of one project and location, as the v2
+- `ListTaskExecutions`: ListTaskExecutions returns the executions a "-" wildcard name matches, each
 - `ListTasks`: ListTasks returns the tasks of the named execution.
 - `OperationFilter`: OperationFilter reads the filter of an operations list call.
 - `OwnsJob`: OwnsJob and OwnsService report whether the project and location hold the

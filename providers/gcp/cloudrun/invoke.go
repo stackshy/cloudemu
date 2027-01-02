@@ -166,7 +166,7 @@ func (m *Mock) FindServiceByHost(ctx context.Context, host string) (*driver.Serv
 // servesHost reports whether host is that of the service's own URL or of a
 // tagged traffic target's URL.
 func servesHost(svc *driver.Service, host string) bool {
-	return uriHost(svc.URI) == host || slices.ContainsFunc(svc.TrafficStatuses, func(t driver.TrafficTarget) bool {
+	return (!svc.Settings.DefaultURIDisabled && uriHost(svc.URI) == host) || slices.ContainsFunc(svc.TrafficStatuses, func(t driver.TrafficTarget) bool {
 		return t.Tag != "" && uriHost(t.URI) == host
 	})
 }

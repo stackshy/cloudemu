@@ -50,7 +50,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `cloudformation`: AWS [CloudFormation](./aws/cloudformation.md) (26 operations)
 - `cloudfront`: AWS [CloudFront](./aws/cloudfront.md) (44 operations)
 - `cloudids`: GCP [CloudIDS](./gcp/cloudids.md) (8 operations)
-- `cloudrun`: GCP [CloudRun](./gcp/cloudrun.md) (38 operations)
+- `cloudrun`: GCP [CloudRun](./gcp/cloudrun.md) (39 operations)
 - `cloudsql`: GCP [CloudSQL](./gcp/cloudsql.md) (21 operations)
 - `cloudtasks`: GCP [CloudTasks](./gcp/cloudtasks.md) (16 operations)
 - `cloudtrail`: AWS [CloudTrail](./aws/cloudtrail.md) (60 operations)

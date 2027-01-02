@@ -458,37 +458,29 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
 }
 
 func (h *Handler) listTasksWildcard(w http.ResponseWriter, r *http.Request, p *crPath) {
-	tasks, err := h.cr.ListTasks(r.Context(), p.executionName())
+	execs, err := h.cr.ListTaskExecutions(r.Context(), p.executionName())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	var all []taskResource
-
-	// A task resource takes its timestamps and template from its execution,
-	// which is read once for each execution in the list.
-	execs := map[string]*driver.Execution{}
-
-	for i := range tasks {
-		t := &tasks[i]
-		at := p.at(t.Location)
-		name := at.jobName(t.Job) + "/executions/" + t.Execution
-
-		e := execs[name]
-		if e == nil {
-			if e, err = h.cr.GetExecution(r.Context(), name); err != nil {
-				writeErr(w, err)
-				return
-			}
-
-			execs[name] = e
-		}
-
-		all = append(all, toTaskResource(t, e, at))
+	// A task resource takes its timestamps and template from its execution.
+	type taskOf struct {
+		e *driver.Execution
+		i int
 	}
 
-	items, next, err := pageConvert(h.cr, r, all, func(t *taskResource) taskResource { return *t })
+	var all []taskOf
+
+	for i := range execs {
+		for j := range execs[i].Tasks {
+			all = append(all, taskOf{e: &execs[i], i: j})
+		}
+	}
+
+	items, next, err := pageConvert(h.cr, r, all, func(t *taskOf) taskResource {
+		return toTaskResource(&t.e.Tasks[t.i], t.e, p.at(t.e.Location))
+	})
 	if err != nil {
 		writeErr(w, err)
 		return

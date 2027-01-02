@@ -404,6 +404,21 @@ func (a *API) ListServicesIn(ctx context.Context, project string, location strin
 		})
 }
 
+func (a *API) ListTaskExecutions(ctx context.Context, executionName string) ([]driver.Execution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTaskExecutions(ctx, executionName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "ListTasks", CanFail: true},
+		func() map[string]any { return map[string]any{"executionName": executionName} },
+		func(ctx context.Context) ([]driver.Execution, error) {
+			return a.Mock.ListTaskExecutions(ctx, executionName)
+		})
+}
+
 func (a *API) ListTasks(ctx context.Context, executionName string) ([]driver.Task, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

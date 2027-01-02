@@ -301,3 +301,12 @@ func TestV1EgressAll(t *testing.T) {
 		t.Fatalf("service = %+v err=%v, want egress ALL_TRAFFIC", got, err)
 	}
 }
+
+func TestFractionalEnumIsRefused(t *testing.T) {
+	_, url := newRunWithURL(t)
+	body := `{"ingress":-0.5,"template":{"containers":[{"image":"i"}]}}`
+
+	if code, got := rawCall(t, http.MethodPost, url+"/v2/"+parent+"/services?serviceId=web", body); code != http.StatusBadRequest {
+		t.Fatalf("create = %d %s, want 400", code, got)
+	}
+}

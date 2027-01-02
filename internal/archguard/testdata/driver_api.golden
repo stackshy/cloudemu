@@ -1326,6 +1326,7 @@ services/cloudrun/driver.CloudRun.ListPageSize(int) (int, error)
 services/cloudrun/driver.CloudRun.ListRevisions(context.Context, string) ([]Revision, error)
 services/cloudrun/driver.CloudRun.ListServices(context.Context) ([]Service, error)
 services/cloudrun/driver.CloudRun.ListServicesIn(context.Context, string, string) ([]Service, error)
+services/cloudrun/driver.CloudRun.ListTaskExecutions(context.Context, string) ([]Execution, error)
 services/cloudrun/driver.CloudRun.ListTasks(context.Context, string) ([]Task, error)
 services/cloudrun/driver.CloudRun.OperationFilter(string) (*bool, error)
 services/cloudrun/driver.CloudRun.OwnsJob(string, string, string) bool

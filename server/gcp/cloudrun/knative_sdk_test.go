@@ -369,3 +369,23 @@ func TestSDKKnativeManifestIdentity(t *testing.T) {
 		t.Fatalf("replace with the project number as namespace = %+v err=%v, want generation 2", got, err)
 	}
 }
+
+// TestSDKKnativeNamespaceByNumber reads a service made under the project ID
+// through the namespace of the project number.
+func TestSDKKnativeNamespaceByNumber(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, ResourceManager: cloud.ResourceManager}))
+	t.Cleanup(ts.Close)
+
+	services := v1Client(t, ts.URL).Namespaces.Services
+	ctx := context.Background()
+
+	if _, err := services.Create("namespaces/"+project, knSpec("img:v1")).Context(ctx).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	list, err := services.List("namespaces/" + cloud.ResourceManager.NumberForID(project)).Context(ctx).Do()
+	if err != nil || len(list.Items) != 1 {
+		t.Fatalf("list by number = %+v, err = %v, want one service", list, err)
+	}
+}

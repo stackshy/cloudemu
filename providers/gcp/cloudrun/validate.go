@@ -286,6 +286,11 @@ func validateJobConfig(cfg *driver.JobConfig) error {
 		return err
 	}
 
+	if cfg.Settings.StartExecutionToken != "" && cfg.Settings.RunExecutionToken != "" {
+		return cerrors.New(cerrors.InvalidArgument,
+			"startExecutionToken and runExecutionToken: must set only one of them.")
+	}
+
 	if err := validateTaskSettings("template.template", &cfg.Task, cfg.Containers); err != nil {
 		return err
 	}

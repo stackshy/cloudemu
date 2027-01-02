@@ -1,11 +1,18 @@
 package cloudrun_test
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/option"
 	runv1 "google.golang.org/api/run/v1"
+
+	"github.com/stackshy/cloudemu/v2"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
 // hostTransport sends every request with the host name of a regional endpoint.
@@ -104,5 +111,80 @@ func TestSDKRegionalEndpointServesItsRegionOnly(t *testing.T) {
 		if err := c.do(); err != nil {
 			t.Errorf("%s from its own region: %v", c.name, err)
 		}
+	}
+}
+
+// taskNames records the names ListTasks is called with.
+type taskNames struct {
+	driver.CloudRun
+	asked []string
+}
+
+func (n *taskNames) ListTasks(ctx context.Context, name string) ([]driver.Task, error) {
+	n.asked = append(n.asked, name)
+
+	return n.CloudRun.ListTasks(ctx, name)
+}
+
+// TestV1ListsTasksByFullExecutionName covers two regions whose executions can
+// share a name: a bare id would list one of them twice.
+func TestV1ListsTasksByFullExecutionName(t *testing.T) {
+	rec := &taskNames{CloudRun: cloudemu.NewGCP().CloudRun}
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: rec}))
+	t.Cleanup(ts.Close)
+
+	for _, region := range []string{"us-central1", "europe-west1"} {
+		base := ts.URL + "/v2/projects/" + project + "/locations/" + region + "/jobs"
+
+		if code, got := rawCall(t, http.MethodPost, base+"?jobId=batch", `{"template":{"template":{"containers":[{"image":"i"}]}}}`); code != http.StatusOK {
+			t.Fatalf("create in %s = %d %s", region, code, got)
+		}
+
+		if code, got := rawCall(t, http.MethodPost, base+"/batch:run", `{}`); code != http.StatusOK {
+			t.Fatalf("run in %s = %d %s", region, code, got)
+		}
+	}
+
+	if code, got := rawCall(t, http.MethodGet, ts.URL+"/apis/run.googleapis.com/v1/namespaces/"+project+"/tasks", ""); code != http.StatusOK {
+		t.Fatalf("list = %d %s", code, got)
+	}
+
+	if len(rec.asked) != 2 {
+		t.Fatalf("ListTasks calls = %v, want one for each execution", rec.asked)
+	}
+
+	for _, name := range rec.asked {
+		if !strings.HasPrefix(name, "projects/"+project+"/locations/") {
+			t.Errorf("ListTasks(%q), want the full execution name", name)
+		}
+	}
+}
+
+// TestV1SecretAliasRoundTrip reads and replaces a service that mounts a secret
+// of another project, which v1 names by an alias.
+func TestV1SecretAliasRoundTrip(t *testing.T) {
+	_, url := newRunWithURL(t)
+	base := url + "/v2/" + parent + "/services"
+	path := "projects/other/secrets/key"
+	body := `{"template":{"volumes":[{"name":"sec","secret":{"secret":"` + path + `"}}],` +
+		`"containers":[{"image":"i","volumeMounts":[{"name":"sec","mountPath":"/s"}]}]}}`
+
+	if code, got := rawCall(t, http.MethodPost, base+"?serviceId=web", body); code != http.StatusOK {
+		t.Fatalf("create = %d %s", code, got)
+	}
+
+	v1 := url + "/apis/serving.knative.dev/v1/namespaces/" + project + "/services/web"
+
+	code, got := rawCall(t, http.MethodGet, v1, "")
+	if code != http.StatusOK || !strings.Contains(got, `"secretName":"key"`) || !strings.Contains(got, `"key:`+path+`"`) {
+		t.Fatalf("v1 get = %d %s", code, got)
+	}
+
+	if code, got = rawCall(t, http.MethodPut, v1, got); code != http.StatusOK {
+		t.Fatalf("v1 replace = %d %s", code, got)
+	}
+
+	if code, got = rawCall(t, http.MethodGet, base+"/web", ""); code != http.StatusOK || !strings.Contains(got, path) {
+		t.Fatalf("v2 get = %d %s", code, got)
 	}
 }

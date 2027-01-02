@@ -52,7 +52,7 @@ const fullService = `{
 		"scaling":{"minInstanceCount":1,"maxInstanceCount":5,"cpuUtilization":0.5,"concurrencyUtilization":0}}}`
 
 const fullJob = `{
-	"client":"tf","clientVersion":"1.2","startExecutionToken":"start","runExecutionToken":"run",
+	"client":"tf","clientVersion":"1.2","startExecutionToken":"start",
 	"binaryAuthorization":{"policy":"projects/p/platforms/cloudRun/pol"},
 	"template":{"labels":{"a":"b"},"annotations":{"note":"x"},"client":"tpl","clientVersion":"3",
 		"template":{` + fullTask + `}}}`

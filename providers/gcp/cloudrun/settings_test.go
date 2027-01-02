@@ -30,7 +30,7 @@ func settingsCfg() driver.ServiceConfig {
 				NodeSelector: &driver.NodeSelector{Accelerator: "gpu"},
 				Volumes: []driver.Volume{
 					{Name: "mem", EmptyDir: &driver.EmptyDirVolumeSource{Medium: "MEMORY"}},
-					{Name: "sec", Secret: &driver.SecretVolumeSource{Secret: "s", Items: []driver.VersionToPath{{Path: "p"}}}},
+					{Name: "sec", Secret: &driver.SecretVolumeSource{Secret: "s", Items: []driver.VersionToPath{{Path: "p", Version: "latest"}}}},
 					{Name: "sql", CloudSQLInstance: &driver.CloudSQLInstance{Instances: []string{"p:r:i"}}},
 					{Name: "gcs", GCS: &driver.GCSVolumeSource{Bucket: "b", MountOptions: []string{"o"}}},
 				},
@@ -80,6 +80,13 @@ func TestSettingsValidation(t *testing.T) {
 		}},
 		{"secret without a name", "template.volumes[1].secret.secret", func(c *driver.ServiceConfig) { c.Template.Volumes[1].Secret.Secret = "" }},
 		{"secret item without a path", "secret.items[0].path", func(c *driver.ServiceConfig) { c.Template.Volumes[1].Secret.Items[0].Path = "" }},
+		{"absolute secret item path", "must be a relative path", func(c *driver.ServiceConfig) { c.Template.Volumes[1].Secret.Items[0].Path = "/p" }},
+		{"secret item without a version", "secret.items[0].version", func(c *driver.ServiceConfig) {
+			c.Template.Volumes[1].Secret.Items[0].Version = ""
+		}},
+		{"policy and default set to false", "only one of useDefault and policy", func(c *driver.ServiceConfig) {
+			c.Settings.BinaryAuthorization = &driver.BinaryAuthorization{UseDefault: ptr(false), Policy: "p"}
+		}},
 		{"file mode", "secret.defaultMode", func(c *driver.ServiceConfig) { c.Template.Volumes[1].Secret.DefaultMode = 0o1000 }},
 		{"medium", `volumes[0].empty_dir.medium`, func(c *driver.ServiceConfig) { c.Template.Volumes[0].EmptyDir.Medium = "TAPE" }},
 		{"unknown volume", `volumeMounts[0].name: "nope"`, func(c *driver.ServiceConfig) { mount(c, driver.VolumeMount{Name: "nope", MountPath: "/x"}) }},
@@ -128,8 +135,14 @@ func TestSettingsValidation(t *testing.T) {
 		})
 	}
 
+	_, err := newMock(t, nil).CreateJob(ctx, driver.JobConfig{
+		Name: "j", Containers: []driver.Container{{Image: "i"}},
+		Settings: driver.JobSettings{StartExecutionToken: "a", RunExecutionToken: "b"},
+	})
+	wantCode(t, err, cerrors.InvalidArgument, "must set only one of them")
+
 	// A job's task template follows the same rules under its own path.
-	_, err := newMock(t, nil).CreateJob(ctx, driver.JobConfig{Name: "j", Containers: []driver.Container{
+	_, err = newMock(t, nil).CreateJob(ctx, driver.JobConfig{Name: "j", Containers: []driver.Container{
 		{Image: "i", VolumeMounts: []driver.VolumeMount{{Name: "v", MountPath: "/v"}}},
 	}})
 	wantCode(t, err, cerrors.InvalidArgument, "template.template.containers[0].volumeMounts[0].name")

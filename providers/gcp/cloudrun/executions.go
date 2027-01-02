@@ -265,7 +265,18 @@ func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Ta
 	jobSeg := parseParentSegment(executionName, parentKindJobs)
 
 	if ref.location == wildcardID || jobSeg == wildcardID || ref.id == wildcardID {
-		return m.listTasksWildcardLocked(ctx, ref, jobSeg)
+		execs, err := m.matchExecutionsLocked(ctx, ref, jobSeg)
+		if err != nil {
+			return nil, err
+		}
+
+		var out []driver.Task
+
+		for i := range execs {
+			out = append(out, execs[i].Tasks...)
+		}
+
+		return out, nil
 	}
 
 	exec, _, ok := find(ctx, m, m.executions, executionName)
@@ -276,9 +287,21 @@ func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Ta
 	return exec.Clone().Tasks, nil
 }
 
-// listTasksWildcardLocked lists the tasks of every execution matching ref, under
-// the job named job ("" for any).
-func (m *Mock) listTasksWildcardLocked(ctx context.Context, ref resourceRef, job string) ([]driver.Task, error) {
+// ListTaskExecutions returns the executions whose tasks ListTasks returns for a
+// name with a "-" wildcard, each with those tasks, so a caller that needs both
+// reads them at once.
+//
+//cloudemu:name ListTasks
+func (m *Mock) ListTaskExecutions(ctx context.Context, executionName string) ([]driver.Execution, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.matchExecutionsLocked(ctx, parseRef(executionName, "", ""), parseParentSegment(executionName, parentKindJobs))
+}
+
+// matchExecutionsLocked lists the executions matching ref, under the job named
+// job ("" for any).
+func (m *Mock) matchExecutionsLocked(ctx context.Context, ref resourceRef, job string) ([]driver.Execution, error) {
 	execs, err := m.listExecutionsLocked(ctx, resourceRef{ref.project, ref.location, orDefault(job, wildcardID)})
 	if err != nil {
 		return nil, err
@@ -291,13 +314,7 @@ func (m *Mock) listTasksWildcardLocked(ctx context.Context, ref resourceRef, job
 		}
 	}
 
-	var out []driver.Task
-
-	for i := range execs {
-		out = append(out, execs[i].Tasks...)
-	}
-
-	return out, nil
+	return execs, nil
 }
 
 // GetTask returns a task by id ({execution}-{index}) or resource name.
