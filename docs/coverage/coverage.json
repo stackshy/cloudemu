@@ -25521,6 +25521,15 @@
         ]
       },
       {
+        "name": "PostgresFlexLocationCapabilities",
+        "doc": "PostgresFlexLocationCapabilities is an OPTIONAL capability for discovering",
+        "operations": [
+          {
+            "name": "GetLocationCapabilities"
+          }
+        ]
+      },
+      {
         "name": "ReadReplicas",
         "doc": "ReadReplicas is an OPTIONAL capability for creating and promoting read",
         "operations": [

@@ -5240,6 +5240,7 @@ services/relationaldb/driver.ParameterGroups.ResetDBClusterParameterGroup(contex
 services/relationaldb/driver.ParameterGroups.ResetDBParameterGroup(context.Context, string, []string, bool) (*ParameterGroup, error)
 services/relationaldb/driver.PendingMaintenanceActions.ApplyPendingMaintenanceAction(context.Context, ApplyPendingMaintenanceActionInput) (*ResourcePendingMaintenanceActions, error)
 services/relationaldb/driver.PendingMaintenanceActions.DescribePendingMaintenanceActions(context.Context, DescribePendingMaintenanceActionsInput) ([]ResourcePendingMaintenanceActions, error)
+services/relationaldb/driver.PostgresFlexLocationCapabilities.GetLocationCapabilities(context.Context, string) (*PostgresFlexLocationCapability, error)
 services/relationaldb/driver.ReadReplicas.CreateDBInstanceReadReplica(context.Context, ReadReplicaConfig) (*Instance, error)
 services/relationaldb/driver.ReadReplicas.PromoteReadReplica(context.Context, string) (*Instance, error)
 services/relationaldb/driver.RedshiftCatalog.DescribeClusterVersions(context.Context, string, string) ([]RedshiftClusterVersion, error)
