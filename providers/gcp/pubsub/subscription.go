@@ -144,6 +144,7 @@ func (m *Mock) newSettings(
 
 	c := settings.Clone()
 	next = &c
+	next.Name = ""
 	next.Topic = topicName(topicProject, topic)
 
 	if next.AckDeadlineSeconds == 0 {
@@ -235,20 +236,29 @@ func (m *Mock) GetSubscription(ctx context.Context, name string) (*driver.PubSub
 }
 
 // UpdateSubscription applies the named fields of settings once the result is
-// valid. A field Pub/Sub does not know is ignored.
+// valid.
 func (m *Mock) UpdateSubscription(
 	ctx context.Context, name string, settings *driver.PubSubSubscriptionSettings, fields []string,
 ) (*driver.PubSubSubscription, error) {
-	if len(fields) == 0 {
-		return nil, invalidArg("updateMask must be specified and non-empty")
+	fields, err := parseUpdateMask("Subscription", fields)
+	if err != nil {
+		return nil, err
 	}
 
 	var out *driver.PubSubSubscription
 
-	err := m.subs.with(m.subscriptionKey(ctx, name), func(s *subscriptionState) error {
+	err = m.subs.with(m.subscriptionKey(ctx, name), func(s *subscriptionState) error {
+		if slices.Contains(fields, maskFieldName) && settings.Name != "" && settings.Name != subscriptionName(s.Project, s.Name) {
+			return invalidArg("field %q is immutable and cannot be updated", maskFieldName)
+		}
+
 		next := s.Settings
-		if err := applySubscriptionFields(&next, settings, fields); err != nil {
-			return err
+		if ferr := applySubscriptionFields(&next, &s.Settings, settings, fields); ferr != nil {
+			return ferr
+		}
+
+		if deliveryConfigCount(&next) > 1 {
+			return cerrors.New(cerrors.InvalidArgument, deliveryConflictMsg)
 		}
 
 		// A dead letter topic deleted since it was set must not block other
@@ -271,14 +281,15 @@ func (m *Mock) UpdateSubscription(
 	return out, err
 }
 
-func applySubscriptionFields(dst, src *driver.PubSubSubscriptionSettings, fields []string) error {
+func applySubscriptionFields(dst, current, src *driver.PubSubSubscriptionSettings, fields []string) error {
 	setters := subscriptionSetters()
 
 	for _, f := range fields {
-		switch f {
-		case "filter", "topic", "name": //nolint:goconst // field names of the mask
-			return invalidArg("field %q is immutable and cannot be updated", f)
-		case driver.PubSubSubscriptionAckDeadline:
+		if err := checkFixedSubscriptionField(f, current, src); err != nil {
+			return err
+		}
+
+		if f == driver.PubSubSubscriptionAckDeadline {
 			if err := checkAckDeadline(src.AckDeadlineSeconds); err != nil {
 				return err
 			}
@@ -292,8 +303,33 @@ func applySubscriptionFields(dst, src *driver.PubSubSubscriptionSettings, fields
 	return nil
 }
 
-// subscriptionSetters maps the fields an update may name to the copy of that
-// field.
+// checkFixedSubscriptionField rejects changes to immutable subscription fields,
+// while accepting masks that name a fixed field with its current value (AIP-203).
+func checkFixedSubscriptionField(f string, current, src *driver.PubSubSubscriptionSettings) error {
+	switch f {
+	case maskFieldTopic:
+		if src.Topic != current.Topic {
+			return invalidArg("field %q is immutable and cannot be updated", f)
+		}
+	case maskFieldFilter:
+		if src.Filter != current.Filter {
+			return invalidArg("field %q is immutable and cannot be updated", f)
+		}
+	case driver.PubSubSubscriptionMessageOrdering:
+		if src.EnableMessageOrdering != current.EnableMessageOrdering {
+			return invalidArg("field %q is immutable and cannot be updated", f)
+		}
+	case driver.PubSubSubscriptionDetached:
+		if src.Detached != current.Detached {
+			return invalidArg("field %q is immutable and cannot be updated", f)
+		}
+	}
+
+	return nil
+}
+
+// subscriptionSetters maps the mutable fields an update may name to the copy of
+// that field.
 func subscriptionSetters() map[string]func(dst, src *driver.PubSubSubscriptionSettings) {
 	type settings = driver.PubSubSubscriptionSettings
 
@@ -303,11 +339,9 @@ func subscriptionSetters() map[string]func(dst, src *driver.PubSubSubscriptionSe
 		driver.PubSubSubscriptionBigtableConfig:      func(d, s *settings) { d.BigtableConfig = s.BigtableConfig },
 		driver.PubSubSubscriptionCloudStorageConfig:  func(d, s *settings) { d.CloudStorageConfig = s.CloudStorageConfig },
 		driver.PubSubSubscriptionDeadLetterPolicy:    func(d, s *settings) { d.DeadLetterPolicy = s.DeadLetterPolicy },
-		driver.PubSubSubscriptionDetached:            func(d, s *settings) { d.Detached = s.Detached },
 		driver.PubSubSubscriptionExactlyOnceDelivery: func(d, s *settings) { d.EnableExactlyOnceDelivery = s.EnableExactlyOnceDelivery },
 		driver.PubSubSubscriptionExpirationPolicy:    func(d, s *settings) { d.ExpirationPolicy = s.ExpirationPolicy },
 		driver.PubSubSubscriptionLabels:              func(d, s *settings) { d.Labels = s.Labels },
-		driver.PubSubSubscriptionMessageOrdering:     func(d, s *settings) { d.EnableMessageOrdering = s.EnableMessageOrdering },
 		driver.PubSubSubscriptionMessageRetention:    func(d, s *settings) { d.MessageRetentionDuration = s.MessageRetentionDuration },
 		driver.PubSubSubscriptionPushConfig:          func(d, s *settings) { d.PushConfig = s.PushConfig },
 		driver.PubSubSubscriptionRetainAcked:         func(d, s *settings) { d.RetainAckedMessages = s.RetainAckedMessages },
@@ -323,12 +357,19 @@ func (m *Mock) ListSubscriptions(ctx context.Context) ([]driver.PubSubSubscripti
 	return m.listSubscriptions(func(s *subscriptionState) bool { return every || s.Project == project }), nil
 }
 
-// ListTopicSubscriptions returns the subscriptions attached to a topic of the
-// request's project, by project and name.
+// ListTopicSubscriptions returns the non-detached subscriptions attached to a
+// topic of the request's project, by project and name.
 func (m *Mock) ListTopicSubscriptions(ctx context.Context, topic string) ([]driver.PubSubSubscription, error) {
-	topicKey := scope.Key(m.project(ctx), topic)
+	project := m.project(ctx)
+	if !m.hasTopic(project, topic) {
+		return nil, cerrors.Newf(cerrors.NotFound, "%s not found", topic)
+	}
 
-	return m.listSubscriptions(func(s *subscriptionState) bool { return s.LogKey == topicKey && s.End == nil }), nil
+	topicKey := scope.Key(project, topic)
+
+	return m.listSubscriptions(func(s *subscriptionState) bool {
+		return s.LogKey == topicKey && s.End == nil && !s.Settings.Detached
+	}), nil
 }
 
 func (m *Mock) listSubscriptions(match func(*subscriptionState) bool) []driver.PubSubSubscription {
@@ -374,6 +415,13 @@ func (m *Mock) DetachSubscription(ctx context.Context, name string) error {
 // ModifyPushConfig replaces the push config of a subscription.
 func (m *Mock) ModifyPushConfig(ctx context.Context, name string, config json.RawMessage) error {
 	return m.subs.with(m.subscriptionKey(ctx, name), func(s *subscriptionState) error {
+		next := s.Settings
+		next.PushConfig = config
+
+		if deliveryConfigCount(&next) > 1 {
+			return cerrors.New(cerrors.InvalidArgument, deliveryConflictMsg)
+		}
+
 		s.Settings.PushConfig = slices.Clone(config)
 
 		return nil
@@ -415,17 +463,25 @@ func (m *Mock) SetSubscriptionIAMPolicy(
 	return out, err
 }
 
-// orphanSubscriptions ends the subscriptions of a deleted topic. They still
-// drain what was published, and a new topic of the same name does not get them
-// back.
+// orphanSubscriptions ends the subscriptions and snapshots of a deleted topic.
+// They still drain what was published, and a new topic of the same name does
+// not get them back.
 func (m *Mock) orphanSubscriptions(topicKey string) {
 	m.subs.mu.Lock()
 	defer m.subs.mu.Unlock()
 
+	end := m.topicLog(topicKey).end()
+
 	for _, s := range m.subs.byKey {
 		if s.LogKey == topicKey && s.End == nil {
-			end := m.topicLog(topicKey).end()
 			s.End, s.Settings.Topic = &end, deletedTopicName
+		}
+	}
+
+	for _, snap := range m.subs.snapshots {
+		if snap.LogKey == topicKey && snap.End == nil {
+			e := end
+			snap.End = &e
 		}
 	}
 }

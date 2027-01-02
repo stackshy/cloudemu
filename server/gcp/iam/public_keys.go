@@ -71,6 +71,7 @@ func parsePublicKeyPath(path string) (format publicKeyFormat, email string, ok b
 type publishedKey struct {
 	id        string
 	pub       *rsa.PublicKey
+	keyType   string
 	priv      *rsa.PrivateKey
 	cert      *x509.Certificate
 	createdAt string
@@ -162,7 +163,7 @@ func (h *Handler) toPublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool
 // publicMaterial returns the public key material of a stored key. It returns false
 // for a key without real key material.
 func publicMaterial(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
-	out := publishedKey{id: k.AccessKeyID, createdAt: k.CreatedAt}
+	out := publishedKey{id: k.AccessKeyID, keyType: keyTypeOf(k.SecretAccessKey), createdAt: k.CreatedAt}
 
 	if out.cert = uploadedCertificate(k.SecretAccessKey); out.cert != nil {
 		var ok bool
@@ -248,11 +249,16 @@ func certificatePEM(email string, k *publishedKey) (string, error) {
 		return "", err
 	}
 
+	notAfter, err := time.Parse(time.RFC3339, keyValidBefore(k.keyType, k.createdAt))
+	if err != nil {
+		return "", err
+	}
+
 	tmpl := x509.Certificate{
 		SerialNumber:          certSerial(k.id),
 		Subject:               pkix.Name{CommonName: strings.ReplaceAll(email, "@", ".")},
 		NotBefore:             notBefore,
-		NotAfter:              notBefore.AddDate(keyValidityYears, 0, 0),
+		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,

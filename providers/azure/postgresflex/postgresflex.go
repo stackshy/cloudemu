@@ -51,9 +51,18 @@ const (
 	connRunning        = 5.0
 )
 
+// The logical databases real Azure creates on every new flexible server:
+// postgres, the database clients connect to by default, and azure_maintenance,
+// which Azure reserves for its own maintenance work.
+const (
+	defaultPostgresDatabase    = "postgres"
+	defaultMaintenanceDatabase = "azure_maintenance"
+)
+
 var (
-	_ rdsdriver.RelationalDB = (*Mock)(nil)
-	_ rdsdriver.ScopedDelete = (*Mock)(nil)
+	_ rdsdriver.RelationalDB                     = (*Mock)(nil)
+	_ rdsdriver.ScopedDelete                     = (*Mock)(nil)
+	_ rdsdriver.PostgresFlexLocationCapabilities = (*Mock)(nil)
 )
 
 // Mock is the in-memory Azure Postgres Flex implementation.
@@ -211,6 +220,10 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out := m.finalizeInstance(cfg.ID, inst)
 
+	// A new server comes with the default databases real Azure provides, so
+	// clients that look for the default postgres database do not get a 404.
+	m.seedDefaultDatabases(cfg.ID)
+
 	// Under AsyncSettle a fresh server reports Starting until the window elapses,
 	// matching real Azure Postgres Flex (ServerState has no Creating; a
 	// provisioning server reports Starting → Ready). Default off → SettleDuration
@@ -346,6 +359,31 @@ func (m *Mock) rollbackReserved(id string) {
 
 	m.instances.Delete(id)
 	m.adminPasswords.Delete(id)
+}
+
+// seedDefaultDatabases creates the logical databases real Azure gives every
+// new server: postgres, which clients connect to by default, and
+// azure_maintenance, which Azure reserves for its own maintenance work. A
+// database that already holds one of the names — created while the server was
+// still provisioning — is left untouched. The caller does not hold the lock.
+func (m *Mock) seedDefaultDatabases(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, name := range []string{defaultPostgresDatabase, defaultMaintenanceDatabase} {
+		key := childKey(id, name)
+		if _, ok := m.databases.Get(key); ok {
+			continue
+		}
+
+		m.databases.Set(key, rdsdriver.Database{
+			Server:    id,
+			Name:      name,
+			Charset:   defaultCharset,
+			Collation: defaultCollation,
+			ARN:       m.childARN(id, "databases", name),
+		})
+	}
 }
 
 // DescribeInstances returns all servers if ids is empty, else only matching ones.

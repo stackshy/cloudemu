@@ -501,6 +501,21 @@ func (a *API) GetFirewallRule(ctx context.Context, server string, name string) (
 		})
 }
 
+func (a *API) GetLocationCapabilities(ctx context.Context, location string) (*rdsdriver.LocationCapability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetLocationCapabilities(ctx, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "GetLocationCapabilities", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location} },
+		func(ctx context.Context) (*rdsdriver.LocationCapability, error) {
+			return a.Mock.GetLocationCapabilities(ctx, location)
+		})
+}
+
 func (a *API) GetLongTermRetention(ctx context.Context, server string, database string) (*rdsdriver.LongTermRetentionPolicy, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

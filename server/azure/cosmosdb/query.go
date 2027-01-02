@@ -4,14 +4,12 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/cosmossql"
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
 // allResults fetches the whole container so the SQL query is evaluated with
@@ -51,11 +49,9 @@ func decodeQueryBody(w http.ResponseWriter, r *http.Request) (queryBody, bool) {
 }
 
 // pagesByDocument reports whether the rows of a query follow the container's
-// document order one by one, so that a page can start after a document. An
-// ORDER BY, an aggregate, DISTINCT, TOP or OFFSET LIMIT needs every match.
+// document order one by one, so that a page can start after a document.
 func pagesByDocument(stmt *cosmossql.Statement) bool {
-	return len(stmt.OrderBy) == 0 && !stmt.Distinct && stmt.Top == 0 && stmt.Offset == 0 && stmt.Limit < 0 &&
-		stmt.Proj.Kind != cosmossql.ProjAggregate
+	return stmt.PagesByDocument()
 }
 
 // queryPageByDocument reads documents from the continuation on until the page
@@ -73,12 +69,12 @@ func (h *Handler) queryPageByDocument(
 			return nil, "", err
 		}
 
-		matched, err := matchDocuments(r, coll, cfg, stmt, result.Items)
+		items := prepareQueryItems(r, coll, cfg, result.Items)
+
+		rows, err := stmt.Eval(items)
 		if err != nil {
 			return nil, "", err
 		}
-
-		rows := projectCosmos(matched, stmt.Proj)
 
 		// A full page has a continuation only when another row follows it.
 		if next != "" && len(rows) > 0 {
@@ -112,12 +108,19 @@ func (h *Handler) queryPageByOffset(
 		return nil, "", err
 	}
 
-	matched, err := matchDocuments(r, coll, cfg, stmt, result.Items)
+	items := prepareQueryItems(r, coll, cfg, result.Items)
+
+	rows, err := stmt.Eval(items)
 	if err != nil {
 		return nil, "", err
 	}
 
-	page, offset := pageDocs(shapeCosmos(matched, stmt), continuationOffset(r.Header.Get("X-Ms-Continuation")), maxItemCount(r))
+	// Cosmos DB does not support continuation tokens for GROUP BY queries.
+	if len(stmt.GroupBy) > 0 {
+		return rows, "", nil
+	}
+
+	page, offset := pageDocs(rows, continuationOffset(r.Header.Get("X-Ms-Continuation")), maxItemCount(r))
 	if offset > 0 {
 		next = strconv.Itoa(offset)
 	}
@@ -125,11 +128,9 @@ func (h *Handler) queryPageByOffset(
 	return page, next, nil
 }
 
-// matchDocuments keeps the documents of the request's partition that
-// the WHERE clause matches, with their system properties.
-func matchDocuments(
-	r *http.Request, coll string, cfg *dbdriver.TableConfig, stmt *cosmossql.Statement, items []map[string]any,
-) ([]map[string]any, error) {
+// prepareQueryItems keeps documents in the request's partition and attaches
+// their Cosmos system properties.
+func prepareQueryItems(r *http.Request, coll string, cfg *dbdriver.TableConfig, items []map[string]any) []map[string]any {
 	items = scopeToPartition(r, cfg, items)
 
 	loc := newDocLocation(coll, cfg)
@@ -137,290 +138,7 @@ func matchDocuments(
 		addSystemProps(it, loc)
 	}
 
-	return cosmosFilter(items, stmt.Where)
-}
-
-// cosmosFilter keeps the items matching node (a nil node matches all).
-func cosmosFilter(items []map[string]any, node expr.Node) ([]map[string]any, error) {
-	if node == nil {
-		return items, nil
-	}
-
-	out := make([]map[string]any, 0, len(items))
-
-	for _, item := range items {
-		ok, err := expr.Eval(node, item)
-		if err != nil {
-			return nil, err
-		}
-
-		if ok {
-			out = append(out, item)
-		}
-	}
-
-	return out, nil
-}
-
-// shapeCosmos applies ORDER BY, projection, DISTINCT and the SQL TOP/OFFSET/
-// LIMIT to the matched documents, returning the logical result set (full docs,
-// projected objects, or bare scalars for SELECT VALUE / aggregates).
-func shapeCosmos(matched []map[string]any, stmt *cosmossql.Statement) []any {
-	if stmt.Proj.Kind == cosmossql.ProjAggregate {
-		return aggregateResult(matched, stmt.Proj)
-	}
-
-	if len(stmt.OrderBy) > 0 {
-		sortCosmos(matched, stmt.OrderBy)
-	}
-
-	rows := projectCosmos(matched, stmt.Proj)
-
-	if stmt.Distinct {
-		rows = distinctRows(rows)
-	}
-
-	return sqlPage(rows, stmt)
-}
-
-func sqlPage(rows []any, stmt *cosmossql.Statement) []any {
-	if stmt.Offset > 0 {
-		if stmt.Offset >= len(rows) {
-			return nil
-		}
-
-		rows = rows[stmt.Offset:]
-	}
-
-	limit := -1
-	if stmt.Top > 0 {
-		limit = stmt.Top
-	}
-
-	if stmt.Limit >= 0 {
-		limit = stmt.Limit
-	}
-
-	if limit >= 0 && limit < len(rows) {
-		rows = rows[:limit]
-	}
-
-	return rows
-}
-
-func projectCosmos(items []map[string]any, proj cosmossql.Projection) []any {
-	out := make([]any, 0, len(items))
-
-	for _, item := range items {
-		switch proj.Kind {
-		case cosmossql.ProjStar:
-			out = append(out, item)
-		case cosmossql.ProjFields:
-			out = append(out, projectFields(item, proj.Fields))
-		case cosmossql.ProjValue:
-			if v, ok := resolveDocValue(item, proj.ValuePath); ok {
-				out = append(out, v)
-			}
-		case cosmossql.ProjAggregate:
-		}
-	}
-
-	return out
-}
-
-func projectFields(item map[string]any, fields []cosmossql.ProjField) map[string]any {
-	obj := map[string]any{}
-
-	for _, f := range fields {
-		if v, ok := resolveDocValue(item, f.Path); ok {
-			obj[fieldKey(f)] = v
-		}
-	}
-
-	return obj
-}
-
-func fieldKey(f cosmossql.ProjField) string {
-	switch {
-	case f.Alias != "":
-		return f.Alias
-	case len(f.Path) > 0:
-		return f.Path[len(f.Path)-1]
-	default:
-		return "$1"
-	}
-}
-
-// resolveDocValue walks a name path over nested maps. An empty path (a bare
-// alias) is the whole document.
-func resolveDocValue(item map[string]any, segs []string) (any, bool) {
-	if len(segs) == 0 {
-		return item, true
-	}
-
-	var cur any = item
-
-	for _, s := range segs {
-		m, ok := cur.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-
-		v, ok := m[s]
-		if !ok {
-			return nil, false
-		}
-
-		cur = v
-	}
-
-	return cur, true
-}
-
-func sortCosmos(items []map[string]any, order []cosmossql.OrderTerm) {
-	sort.SliceStable(items, func(i, j int) bool {
-		for _, t := range order {
-			av, _ := resolveDocValue(items[i], t.Path)
-			bv, _ := resolveDocValue(items[j], t.Path)
-
-			c := dbdriver.CompareValues(av, bv)
-			if t.Desc {
-				c = -c
-			}
-
-			if c != 0 {
-				return c < 0
-			}
-		}
-
-		return false
-	})
-}
-
-func distinctRows(rows []any) []any {
-	seen := make(map[string]bool, len(rows))
-	out := make([]any, 0, len(rows))
-
-	for _, row := range rows {
-		key := distinctKey(row)
-		if seen[key] {
-			continue
-		}
-
-		seen[key] = true
-
-		out = append(out, row)
-	}
-
-	return out
-}
-
-func distinctKey(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
-func aggregateResult(matched []map[string]any, proj cosmossql.Projection) []any {
-	val, ok := computeAggregate(matched, proj.Aggregate)
-	if !ok {
-		// An aggregate over no values is undefined; Cosmos returns no row.
-		return []any{}
-	}
-
-	if proj.Bare {
-		return []any{map[string]any{"$1": val}}
-	}
-
-	return []any{val}
-}
-
-func computeAggregate(matched []map[string]any, agg *cosmossql.Aggregate) (any, bool) {
-	if agg.Func == "COUNT" {
-		return float64(countDefined(matched, agg.Path)), true
-	}
-
-	nums := collectNumbers(matched, agg.Path)
-	if len(nums) == 0 {
-		return nil, false
-	}
-
-	return reduceNumbers(agg.Func, nums), true
-}
-
-func countDefined(matched []map[string]any, path []string) int {
-	if len(path) == 0 {
-		return len(matched)
-	}
-
-	n := 0
-
-	for _, item := range matched {
-		if _, ok := resolveDocValue(item, path); ok {
-			n++
-		}
-	}
-
-	return n
-}
-
-func collectNumbers(matched []map[string]any, path []string) []float64 {
-	var nums []float64
-
-	for _, item := range matched {
-		v, ok := resolveDocValue(item, path)
-		if !ok {
-			continue
-		}
-
-		if f, ok := numericValue(v); ok {
-			nums = append(nums, f)
-		}
-	}
-
-	return nums
-}
-
-func reduceNumbers(fn string, nums []float64) any {
-	switch fn {
-	case "MIN":
-		acc := nums[0]
-		for _, n := range nums[1:] {
-			acc = min(acc, n)
-		}
-
-		return acc
-	case "MAX":
-		acc := nums[0]
-		for _, n := range nums[1:] {
-			acc = max(acc, n)
-		}
-
-		return acc
-	default: // SUM, AVG
-		sum := 0.0
-		for _, n := range nums {
-			sum += n
-		}
-
-		if fn == "AVG" {
-			return sum / float64(len(nums))
-		}
-
-		return sum
-	}
-}
-
-func numericValue(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case int64:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	default:
-		return 0, false
-	}
+	return items
 }
 
 func maxItemCount(r *http.Request) int {
@@ -462,4 +180,17 @@ func pageDocs(docs []any, start, pageSize int) (page []any, next int) {
 	}
 
 	return docs[start:end], end
+}
+
+func numericValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int64:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	default:
+		return 0, false
+	}
 }

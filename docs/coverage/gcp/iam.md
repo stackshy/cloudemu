@@ -74,12 +74,19 @@ GCPCredentialRules is an optional capability: the rules of GCP on service
 GCPExtras is an optional capability for GCP-only IAM operations.
 
 - `AccessKeyDisabled`
+- `CheckPageToken`: CheckPageToken refuses a page token that another list call returned.
+- `CheckParent`: CheckParent refuses an invalid project or organization parent.
+- `CheckTestedPermissions`: CheckTestedPermissions refuses a permission that testIamPermissions cannot test.
 - `DeleteRoleAt`: DeleteRoleAt soft-deletes a custom role if it is still at revision rev;
 - `DeletedRole`
 - `DeletedRoles`
 - `EnsureSystemManagedKey`: EnsureSystemManagedKey returns the account's Google-managed key. When it
+- `ListPageSize`: ListPageSize returns the page size of a list call that asks for requested items.
 - `PatchRole`: PatchRole stores doc as a live custom role's definition if the role is
 - `PatchServiceAccount`: PatchServiceAccount merges tags into a service account and bumps its
+- `QueryGrantableRoles`: QueryGrantableRoles returns the roles that can be granted on the resource
+- `QueryTestablePermissions`: QueryTestablePermissions returns the permissions that can be tested on the
+- `RoleViewFull`: RoleViewFull reports whether a RoleView asks for the permissions of each role.
 - `SetAccessKeyDisabled`
 - `SetUserDisabled`
 - `UndeleteRole`

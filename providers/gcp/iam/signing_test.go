@@ -37,6 +37,10 @@ func TestKeyRulesGCP(t *testing.T) {
 		t.Errorf("default algorithm = %q, %v", alg, err)
 	}
 
+	if _, err := m.NewKeyAlgorithmGCP(ctx, "", driver.GCPKeyAlgRSA1024); cerrors.GetCode(err) != cerrors.Unimplemented {
+		t.Errorf("1024-bit key = %v, want Unimplemented", err)
+	}
+
 	_, err := m.NewKeyAlgorithmGCP(ctx, "BAD", "")
 	wantRefusal(t, err, "privateKeyType: BAD")
 

@@ -452,6 +452,16 @@ Content-Type: application/json
 {
   "error": {
     "code": 403,
+    "details": [
+      {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "domain": "iam.googleapis.com",
+        "metadata": {
+          "permission": "iam.serviceAccounts.getAccessToken"
+        },
+        "reason": "IAM_PERMISSION_DENIED"
+      }
+    ],
     "errors": [
       {
         "message": "Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).",

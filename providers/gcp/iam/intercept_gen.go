@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -144,6 +145,21 @@ func (a *API) CheckKeyTypesGCP(ctx context.Context, types []string) error {
 		func(ctx context.Context) error { return a.Mock.CheckKeyTypesGCP(ctx, types) })
 }
 
+func (a *API) CheckPageToken(ctx context.Context, token string, issuedFor string, current string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckPageToken(ctx, token, issuedFor, current)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckPageToken", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"token": token, "issuedFor": issuedFor, "current": current}
+		},
+		func(ctx context.Context) error { return a.Mock.CheckPageToken(ctx, token, issuedFor, current) })
+}
+
 func (a *API) CheckPermission(ctx context.Context, principal string, action string, resource string) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -159,6 +175,19 @@ func (a *API) CheckPermission(ctx context.Context, principal string, action stri
 		func(ctx context.Context) (bool, error) {
 			return a.Mock.CheckPermission(ctx, principal, action, resource)
 		})
+}
+
+func (a *API) CheckTestedPermissions(ctx context.Context, permissions []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckTestedPermissions(ctx, permissions)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckTestedPermissions", CanFail: true},
+		func() map[string]any { return map[string]any{"permissions": permissions} },
+		func(ctx context.Context) error { return a.Mock.CheckTestedPermissions(ctx, permissions) })
 }
 
 func (a *API) CreateAccessKey(ctx context.Context, cfg driver.AccessKeyConfig) (*driver.AccessKeyInfo, error) {
@@ -623,6 +652,19 @@ func (a *API) ListInstanceProfiles(ctx context.Context) ([]driver.InstanceProfil
 		})
 }
 
+func (a *API) ListPageSize(ctx context.Context, list driver.GCPList, requested int) (int, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListPageSize(ctx, list, requested)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListPageSize", CanFail: true},
+		func() map[string]any { return map[string]any{"list": list, "requested": requested} },
+		func(ctx context.Context) (int, error) { return a.Mock.ListPageSize(ctx, list, requested) })
+}
+
 func (a *API) ListPolicies(ctx context.Context) ([]driver.PolicyInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -718,6 +760,36 @@ func (a *API) PatchServiceAccount(ctx context.Context, name string, tags map[str
 		})
 }
 
+func (a *API) QueryGrantableRoles(ctx context.Context, fullResourceName string) (*driver.GCPGrantableRoles, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.QueryGrantableRoles(ctx, fullResourceName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "QueryGrantableRoles", CanFail: true},
+		func() map[string]any { return map[string]any{"fullResourceName": fullResourceName} },
+		func(ctx context.Context) (*driver.GCPGrantableRoles, error) {
+			return a.Mock.QueryGrantableRoles(ctx, fullResourceName)
+		})
+}
+
+func (a *API) QueryTestablePermissions(ctx context.Context, fullResourceName string) ([]gcproles.Permission, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.QueryTestablePermissions(ctx, fullResourceName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "QueryTestablePermissions", CanFail: true},
+		func() map[string]any { return map[string]any{"fullResourceName": fullResourceName} },
+		func(ctx context.Context) ([]gcproles.Permission, error) {
+			return a.Mock.QueryTestablePermissions(ctx, fullResourceName)
+		})
+}
+
 func (a *API) RemoveRoleFromInstanceProfile(ctx context.Context, profileName string, roleName string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -744,6 +816,19 @@ func (a *API) RemoveUserFromGroup(ctx context.Context, userName string, groupNam
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "RemoveUserFromGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"userName": userName, "groupName": groupName} },
 		func(ctx context.Context) error { return a.Mock.RemoveUserFromGroup(ctx, userName, groupName) })
+}
+
+func (a *API) RoleViewFull(ctx context.Context, view string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RoleViewFull(ctx, view)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "RoleViewFull", CanFail: true},
+		func() map[string]any { return map[string]any{"view": view} },
+		func(ctx context.Context) (bool, error) { return a.Mock.RoleViewFull(ctx, view) })
 }
 
 func (a *API) SetAccessKeyDisabled(ctx context.Context, userName string, accessKeyID string, disabled bool) error {

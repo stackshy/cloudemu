@@ -628,6 +628,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// MSK publishes DEFAULT-level AWS/Kafka metrics for each ACTIVE provisioned
 	// cluster once a minute, from the serve scheduler (see Tickables).
 	p.Kafka.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.OpenSearch.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	// CloudWatch alarm -> SNS: an alarm state transition fires its configured
 	// SNS-topic actions, fanning a notification out to the topic's subscribers.
 	p.CloudWatch.SetSNSPublisher(p.SNS.Mock)

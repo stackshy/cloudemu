@@ -39,14 +39,14 @@ func adminClientOf(t *testing.T, p *gcp.Provider) *admin.FirestoreAdminClient {
 // TestAdminOperationsAfterRestore: a restore into a new provider keeps the
 // database, the index and the operations that made them.
 func TestAdminOperationsAfterRestore(t *testing.T) {
-	const database = "projects/demo/databases/db"
+	const database = "projects/demo/databases/mydb"
 
 	ctx := t.Context()
 	src, dst := cloudemu.NewGCP(config.WithGCPProjects("demo")), cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	before := adminClientOf(t, src)
 
 	createDB, err := before.CreateDatabase(ctx, &adminpb.CreateDatabaseRequest{
-		Parent: "projects/demo", DatabaseId: "db", Database: &adminpb.Database{LocationId: "nam5", Type: adminpb.Database_FIRESTORE_NATIVE},
+		Parent: "projects/demo", DatabaseId: "mydb", Database: &adminpb.Database{LocationId: "nam5", Type: adminpb.Database_FIRESTORE_NATIVE},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +56,7 @@ func TestAdminOperationsAfterRestore(t *testing.T) {
 		Parent: database + "/collectionGroups/c",
 		Index: &adminpb.Index{QueryScope: adminpb.Index_COLLECTION, Fields: []*adminpb.Index_IndexField{
 			{FieldPath: "a", ValueMode: &adminpb.Index_IndexField_Order_{Order: adminpb.Index_IndexField_ASCENDING}},
+			{FieldPath: "b", ValueMode: &adminpb.Index_IndexField_Order_{Order: adminpb.Index_IndexField_ASCENDING}},
 		}},
 	})
 	if err != nil {

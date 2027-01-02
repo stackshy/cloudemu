@@ -29,6 +29,11 @@ func REST(errs wire.Table[Entry]) Codec {
 	return Codec{errs: authAnswers(http.StatusForbidden).With(errs), write: WriteRESTCErr}
 }
 
+// RESTMessage is REST for an endpoint that answers as WriteRESTMessage does.
+func RESTMessage(errs wire.Table[Entry]) Codec {
+	return Codec{errs: authAnswers(http.StatusForbidden).With(errs), write: WriteRESTMessage}
+}
+
 // WithMessage returns c answering every error with message, for an endpoint
 // that does not tell its caller why it refused.
 func (c Codec) WithMessage(message string) Codec {

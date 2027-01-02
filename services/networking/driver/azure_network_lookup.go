@@ -11,6 +11,9 @@ const AzureReasonNotFound = "NotFound"
 // Each method answers NotFound when there is no such resource.
 type AzureNetworkLookup interface {
 	FindAzureVNet(ctx context.Context, resourceGroup, name string) (*VPCInfo, error)
+	// FindAzureVNetByID finds the network an ARM id refers to, which can be in
+	// another subscription than the one of the call.
+	FindAzureVNetByID(ctx context.Context, id string) (*VPCInfo, error)
 	// FindAzureSubnet takes the driver id of the network and the subnet's name.
 	FindAzureSubnet(ctx context.Context, vnetID, name string) (*SubnetInfo, error)
 	FindAzureNSG(ctx context.Context, resourceGroup, name string) (*SecurityGroupInfo, error)

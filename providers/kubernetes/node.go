@@ -652,6 +652,7 @@ func (s *ClusterState) evacuateNodesLocked(nodes map[string]bool) {
 
 	for ns := range touched {
 		s.resyncEndpointsForNamespaceLocked(ns)
+		s.releaseQuotaLocked(ns, kindPod, resourcePods)
 	}
 }
 

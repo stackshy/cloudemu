@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/azure/privatedns"
@@ -97,13 +97,14 @@ func groupOn(name string, zones ...string) driver.AzurePrivateDNSZoneGroup {
 func newDNSMock(t *testing.T, zones ...string) (*Mock, *privatedns.Mock) {
 	t.Helper()
 
-	dns := privatedns.New(config.NewOptions())
+	m := newTestMock()
+
+	dns := privatedns.New(m.opts)
 	for _, z := range zones {
 		_, _, err := dns.CreateOrUpdatePrivateZone(context.Background(), linkRG, z, pddriver.PrivateZone{Location: "global"})
 		require.NoError(t, err)
 	}
 
-	m := newTestMock()
 	m.SetPrivateDNS(dns)
 
 	return m, dns
@@ -190,7 +191,11 @@ func TestSharedEndpointRecord(t *testing.T) {
 		sub := linkedSubnet(t, m, "s"+name, fmt.Sprintf("10.0.%d.0/24", i+1), nil)
 		m.PutAzurePrivateEndpoint(ctx, endpointTo(name, sub, "st"))
 
-		_, _, err := m.PutAzurePrivateDNSZoneGroup(ctx, linkRG, name, groupOn("default", linkZone))
+		// The cloud was set up with neither subscription, so both ids mean the one zone.
+		group := groupOn("default", linkZone)
+		group.Configs[0].PrivateDNSZoneID = strings.Replace(group.Configs[0].PrivateDNSZoneID, "/sub-1/", "/unknown-"+name+"/", 1)
+
+		_, _, err := m.PutAzurePrivateDNSZoneGroup(ctx, linkRG, name, group)
 		require.NoError(t, err)
 	}
 
@@ -301,7 +306,7 @@ func TestConcurrentEndpointRecordsSettle(t *testing.T) {
 // A NIC joins only pools and inbound NAT rules that exist.
 func TestNICLoadBalancerReferences(t *testing.T) {
 	ctx := context.Background()
-	lbs := loadbalancer.New(config.NewOptions())
+	lbs := loadbalancer.New(newTestMock().opts)
 
 	_, err := lbs.CreateOrUpdateAzureLoadBalancer(ctx, linkRG, "lb", lbdriver.AzureLoadBalancer{
 		BackendPools: []string{"web"}, NatRules: []lbdriver.AzureLBNatRule{{Name: "rdp"}},

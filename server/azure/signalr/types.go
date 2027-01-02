@@ -121,7 +121,12 @@ type propertiesResponse struct {
 	Serverless          *serverlessWire `json:"serverless"`
 }
 
-// keysResponse is the ARM listKeys action body.
+// regenerateKeyRequest is the ARM regenerateKey action body.
+type regenerateKeyRequest struct {
+	KeyType string `json:"keyType"`
+}
+
+// keysResponse is the ARM listKeys and regenerateKey action response.
 type keysResponse struct {
 	PrimaryKey              string `json:"primaryKey"`
 	SecondaryKey            string `json:"secondaryKey"`

@@ -7,6 +7,8 @@
 package gcs_test
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,4 +152,88 @@ func equalStrings(a, b []string) bool {
 	}
 
 	return true
+}
+
+// TestLifecycleInvalidRulesRejected sends rules Google refuses. Each is a 400
+// naming the bad field, and the configuration set before stays in place.
+func TestLifecycleInvalidRulesRejected(t *testing.T) {
+	const (
+		valid  = `{"lifecycle":{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}}`
+		stored = `"lifecycle":{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}`
+	)
+
+	g := newRawGCS(t)
+	g.createBucket("lc-invalid")
+
+	if status, _, body := g.do(http.MethodPatch, "/storage/v1/b/lc-invalid", valid); status != http.StatusOK {
+		t.Fatalf("valid lifecycle: %d %s", status, body)
+	}
+
+	for name, tc := range map[string]struct{ rule, want string }{
+		"unknown action":    {`{"action":{"type":"BogusAction"},"condition":{"age":1}}`, "BogusAction"},
+		"unknown condition": {`{"action":{"type":"Delete"},"condition":{"bogusCond":1}}`, "bogusCond"},
+		"empty condition":   {`{"action":{"type":"Delete"},"condition":{}}`, "at least one condition"},
+		"negative age":      {`{"action":{"type":"Delete"},"condition":{"age":-5}}`, "-5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lifecycle := `"lifecycle":{"rule":[` + tc.rule + `]}`
+
+			for _, method := range []string{http.MethodPatch, http.MethodPut} {
+				status, _, body := g.do(method, "/storage/v1/b/lc-invalid", `{"labels":{"half":"applied"},`+lifecycle+`}`)
+				if status != http.StatusBadRequest || !strings.Contains(body, tc.want) {
+					t.Errorf("%s: %d %s, want 400 naming %q", method, status, body, tc.want)
+				}
+			}
+
+			_, _, body := g.do(http.MethodGet, "/storage/v1/b/lc-invalid", "")
+			if !strings.Contains(body, stored) || strings.Contains(body, "half") {
+				t.Errorf("a refused update changed the bucket: %s", body)
+			}
+
+			status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p", `{"name":"lc-new",`+lifecycle+`}`)
+			if status != http.StatusBadRequest {
+				t.Errorf("insert: %d %s, want 400", status, body)
+			}
+
+			if status, _, _ = g.do(http.MethodGet, "/storage/v1/b/lc-new", ""); status != http.StatusNotFound {
+				t.Errorf("a refused insert left the bucket behind: %d", status)
+			}
+		})
+	}
+}
+
+// TestLifecycleSizeConditions sends the size conditions in both JSON forms of an
+// int64. They are answered as strings, the form the Go client decodes.
+func TestLifecycleSizeConditions(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("lc-size")
+
+	status, _, body := g.do(http.MethodPatch, "/storage/v1/b/lc-size",
+		`{"lifecycle":{"rule":[{"action":{"type":"Delete"},"condition":{"sizeAboveBytes":1024,"sizeBelowBytes":"4096"}}]}}`)
+	if status != http.StatusOK || !strings.Contains(body, `"condition":{"sizeAboveBytes":"1024","sizeBelowBytes":"4096"}`) {
+		t.Errorf("size conditions: %d %s", status, body)
+	}
+}
+
+// TestLifecycleCleared covers the ways to remove a lifecycle configuration.
+func TestLifecycleCleared(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("lc-clear")
+
+	for _, tc := range [][2]string{
+		{http.MethodPatch, `{"lifecycle":{"rule":[]}}`},
+		{http.MethodPatch, `{"lifecycle":{}}`},
+		{http.MethodPatch, `{"lifecycle":null}`},
+		{http.MethodPut, `{}`},
+	} {
+		if _, _, body := g.do(http.MethodPatch, "/storage/v1/b/lc-clear",
+			`{"lifecycle":{"rule":[{"action":{"type":"Delete"},"condition":{"age":1}}]}}`); !strings.Contains(body, `"age":1`) {
+			t.Fatalf("set lifecycle: %s", body)
+		}
+
+		status, _, body := g.do(tc[0], "/storage/v1/b/lc-clear", tc[1])
+		if status != http.StatusOK || strings.Contains(body, "lifecycle") {
+			t.Errorf("%s %s: %d %s, want no lifecycle", tc[0], tc[1], status, body)
+		}
+	}
 }

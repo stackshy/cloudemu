@@ -164,6 +164,21 @@ func (a *API) AttachNetworkInterface(ctx context.Context, resourceGroup string, 
 		func(ctx context.Context) error { return a.Mock.AttachNetworkInterface(ctx, resourceGroup, name, vmID) })
 }
 
+func (a *API) AzureRangesAfterPut(ctx context.Context, put *driver.AzureVNetPut) (*driver.AzureVNetRanges, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AzureRangesAfterPut(ctx, put)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AzureRangesAfterPut", CanFail: true},
+		func() map[string]any { return map[string]any{"put": put} },
+		func(ctx context.Context) (*driver.AzureVNetRanges, error) {
+			return a.Mock.AzureRangesAfterPut(ctx, put)
+		})
+}
+
 func (a *API) CheckAzureIPAddress(ctx context.Context, vnetName string, ipAddress string) (driver.AzureIPAvailability, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1249,6 +1264,19 @@ func (a *API) FindAzureVNet(ctx context.Context, resourceGroup string, name stri
 		func(ctx context.Context) (*driver.VPCInfo, error) {
 			return a.Mock.FindAzureVNet(ctx, resourceGroup, name)
 		})
+}
+
+func (a *API) FindAzureVNetByID(ctx context.Context, id string) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVNetByID(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureVNetByID", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.FindAzureVNetByID(ctx, id) })
 }
 
 func (a *API) FindAzureVNetPeering(ctx context.Context, vnetID string, name string) (*driver.AzureVNetPeering, error) {

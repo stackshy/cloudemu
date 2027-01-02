@@ -65,7 +65,7 @@ func TestOperationsMatches(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/v1/projects/p/databases/db1/operations/op-1":        true,
 		"/v1/projects/p/databases/(default)/operations/op-1":  true,
-		"/v1/projects/p/databases/db1/operations":             false,
+		"/v1/projects/p/databases/db1/operations":             true,
 		"/v1/projects/p/databases/db1/operations/op-1:cancel": false,
 		"/v1/projects/p/databases/db1/documents/operations":   false,
 		"/v1/projects/p/locations/l/operations/op-1":          false,

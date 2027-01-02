@@ -73,9 +73,18 @@ func TestOperationPollReplaysOrIs404(t *testing.T) {
 				t.Fatalf("poll = done:%v response:%s, want the typed Service", got.Done, got.Response)
 			}
 
-			_, err = svc.Projects.Locations.Operations.Get(parent + "/operations/nope").Context(ctx).Do()
+			if _, err := svc.Projects.Locations.Operations.Delete(op.Name).Context(ctx).Do(); err != nil {
+				t.Fatalf("Operations.Delete(%s): %v", op.Name, err)
+			}
+
+			_, err = svc.Projects.Locations.Operations.Get(op.Name).Context(ctx).Do()
 
 			var apiErr *googleapi.Error
+			if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
+				t.Fatalf("deleted op: err=%v, want 404", err)
+			}
+
+			_, err = svc.Projects.Locations.Operations.Get(parent + "/operations/nope").Context(ctx).Do()
 			if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
 				t.Fatalf("unknown op: err=%v, want 404", err)
 			}

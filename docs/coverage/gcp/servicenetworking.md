@@ -3,12 +3,14 @@
 
 This page lists what CloudEmu can do for ServiceNetworking on GCP. In Go, it is the interface `driver.ServiceNetworking` of the `servicenetworking` service. See also [all GCP services](./README.md).
 
-## Operations (4)
+## Operations (6)
 
-- `Connect`: Connect peers a network with a service, replacing the network's
-- `DeleteConnection`: DeleteConnection removes the connection of a network. A network without
-- `ListConnections`: ListConnections returns the connection of a network, or every connection
-- `UpdateConnection`: UpdateConnection sets the allocated ranges of a connection. It creates
+- `Connect`: Connect peers a network with a service. Reconnecting may not change ranges.
+- `DeleteConnection`: DeleteConnection removes a network's sole connection, if any.
+- `DeleteServiceConnection`: DeleteServiceConnection removes the named connection of a service.
+- `ListConnections`: ListConnections lists all services on a network, or on AllNetworks.
+- `ListServiceConnections`: ListServiceConnections filters by service and network, sorted by network then service.
+- `UpdateConnection`: UpdateConnection changes an existing connection according to its update mask.
 
 ## Not in scope
 

@@ -520,6 +520,10 @@ func parsePath(path string) (crPath, bool) {
 
 	switch p.kind {
 	case operationsSeg:
+		if len(parts) > idxName+1 {
+			return crPath{}, false
+		}
+
 		if len(parts) > idxName {
 			p.name, p.action, _ = splitColon(parts[idxName])
 		}

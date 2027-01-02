@@ -325,7 +325,7 @@ func TestDatasetMaskingSnapshotAndCascade(t *testing.T) {
 		t.Fatalf("create ds-snap: %v", err)
 	}
 
-	rawBefore, _ := m.datasets.Get(datasetKey("rg1", "adf1", "ds-snap"))
+	rawBefore, _ := m.datasets.Get(datasetKey(m.opts.AccountID, "rg1", "adf1", "ds-snap"))
 
 	snapData, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
@@ -337,7 +337,7 @@ func TestDatasetMaskingSnapshotAndCascade(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	rawAfter, ok := restored.datasets.Get(datasetKey("rg1", "adf1", "ds-snap"))
+	rawAfter, ok := restored.datasets.Get(datasetKey(m.opts.AccountID, "rg1", "adf1", "ds-snap"))
 	if !ok || !reflect.DeepEqual(rawBefore, rawAfter) {
 		t.Fatalf("dataset snapshot mismatch: ok=%v before=%+v after=%+v", ok, rawBefore, rawAfter)
 	}

@@ -2234,14 +2234,15 @@ func runOpsRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servete
 	return obs, nil
 }
 
-// cancelDeleteCreate cancels one Cloud Run operation and deletes another,
-// through the operations API every location-scoped service shares.
+// cancelDeleteCreate cancels one Filestore operation and deletes another,
+// through the operations API every location-scoped service shares. Filestore's
+// API has both methods.
 func cancelDeleteCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
 		return nil, err
 	}
 
-	svc, err := run.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	svc, err := file.NewService(ctx, gcpOpts(e.Inst, "/")...)
 	if err != nil {
 		return nil, err
 	}
@@ -2249,15 +2250,15 @@ func cancelDeleteCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, e
 	r := servetest.Ref{}
 
 	for _, id := range []string{"rt-op-canceled", "rt-op-deleted"} {
-		if r[id], err = runCreateService(ctx, svc, s107Parent, id); err != nil {
+		op, err := filestoreInsert(ctx, svc, id)
+		if err != nil {
 			return nil, err
 		}
+
+		r[id] = op.Name
 	}
 
-	ops, err := locationOperations(ctx, e)
-	if err != nil {
-		return nil, err
-	}
+	ops := svc.Projects.Locations.Operations
 
 	if _, err := ops.Cancel(r["rt-op-canceled"], &file.CancelOperationRequest{}).Context(ctx).Do(); err != nil {
 		return nil, err
@@ -2277,8 +2278,13 @@ func locationOperations(ctx context.Context, e *servetest.Env) (*file.ProjectsLo
 	return svc.Projects.Locations.Operations, nil
 }
 
+// cancelDeleteWant: the operation was finished when it was canceled, so it
+// keeps its result.
 func cancelDeleteWant() servetest.Observed {
-	return servetest.Observed{"operation.done": "true", "operation.error.code": "1"}
+	return servetest.Observed{
+		"operation.done":          "true",
+		"operation.response.name": strconv.Quote(filestoreParent + "/instances/rt-op-canceled"),
+	}
 }
 
 func cancelDeleteRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {

@@ -30,7 +30,7 @@ func newParityServer(t *testing.T, opts ...config.Option) *httptest.Server {
 	t.Helper()
 
 	p := cloudemu.NewGCP(opts...)
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Firestore: p.Firestore, Storage: p.GCS, Clock: p.Clock}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Firestore: p.Firestore, Storage: p.GCS, Clock: p.Clock, Operations: p.Operations}))
 	t.Cleanup(ts.Close)
 
 	if err := p.GCS.CreateBucket(context.Background(), "exports"); err != nil {
@@ -89,6 +89,15 @@ func TestParityRequestValidation(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, coll+"?documentId=__bad__", `{}`, http.StatusBadRequest, "reserved")
 	expectREST(t, ts, http.MethodPatch, coll+"/__bad__", `{}`, http.StatusBadRequest, "reserved")
 
+	for _, id := range []string{"a/b", "a%2Fb", "/a", "a/"} {
+		out := expectREST(t, ts, http.MethodPost, coll+"?documentId="+id, `{"fields":{}}`, http.StatusBadRequest, bad)
+		if !strings.Contains(out, "forward slash") {
+			t.Errorf("documentId %s error = %s, want it to name the slash", id, out)
+		}
+	}
+
+	expectREST(t, ts, http.MethodPost, coll+"?documentId=a.b-c%20d", `{}`, http.StatusOK, "/c/a.b-c d")
+
 	var doc struct{ Name string }
 	_, out := rest(t, ts, http.MethodPost, coll, `{}`)
 
@@ -141,24 +150,27 @@ func TestParityDatabaseMustExist(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, named+"?documentId=d", `{}`, http.StatusNotFound, "NOT_FOUND")
 	// (default) needs no creation, for documents or for index operations.
 	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases/(default)/collectionGroups/c/indexes",
-		`{"fields":[{"fieldPath":"a","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
+		`{"fields":[{"fieldPath":"a","order":"ASCENDING"},{"fieldPath":"b","order":"ASCENDING"}]}`, http.StatusOK, `"done":true`)
 
 	expectREST(t, ts, http.MethodGet, "/v1/projects/par/databases/(default)/collectionGroups/-/indexes", "",
 		http.StatusOK, "/collectionGroups/c/indexes/")
 
-	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other", `{}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodPost, named+"?documentId=d", `{}`, http.StatusOK, "createTime")
 	expectREST(t, ts, http.MethodDelete, "/v1/projects/par/databases/other", "", http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodGet, named+"/d", "", http.StatusNotFound, "does not exist")
 
 	// A recreated database starts empty.
-	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other", `{}`, http.StatusOK, `"done":true`)
+	expectREST(t, ts, http.MethodPost, "/v1/projects/par/databases?databaseId=other",
+		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 	expectREST(t, ts, http.MethodGet, named+"/d", "", http.StatusNotFound, "not found")
 }
 
 func TestParityDatabaseCreateUnspecifiedEnum(t *testing.T) {
-	expectREST(t, newParityServer(t), http.MethodPost, "/v1/projects/par/databases?databaseId=gc",
-		`{"pointInTimeRecoveryEnablement":"POINT_IN_TIME_RECOVERY_ENABLEMENT_UNSPECIFIED"}`, http.StatusOK, `"done":true`)
+	expectREST(t, newParityServer(t), http.MethodPost, "/v1/projects/par/databases?databaseId=gcdb",
+		`{"locationId":"us-central1","pointInTimeRecoveryEnablement":"POINT_IN_TIME_RECOVERY_ENABLEMENT_UNSPECIFIED"}`,
+		http.StatusOK, `"done":true`)
 }
 
 func TestParityBulkWriter(t *testing.T) {

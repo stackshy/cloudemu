@@ -15,10 +15,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-func newClockMock() (*Mock, *config.FakeClock) {
+func newClockMock(t *testing.T) (*Mock, *config.FakeClock) {
 	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithClock(clk))), clk
+	m := New(config.NewOptions(config.WithClock(clk)))
+	requireNoError(t, m.CreateBucket(t.Context(), "bkt"))
+	return m, clk
 }
 
 func resumableTarget() *driver.ResumableUpload {
@@ -55,7 +57,7 @@ func appendResumable(t *testing.T, m *Mock, id string, offset int64, data string
 // kept, the target is the provider's own copy, and a session is used once.
 func TestResumableUploadParts(t *testing.T) {
 	ctx := context.Background()
-	m, _ := newClockMock()
+	m, _ := newClockMock(t)
 
 	target := resumableTarget()
 
@@ -68,6 +70,7 @@ func TestResumableUploadParts(t *testing.T) {
 
 	appendResumable(t, m, id, 0, "abc", 3)
 	appendResumable(t, m, id, 0, "abc", 3)  // sent again
+	appendResumable(t, m, id, 1, "XYZ", 3)  // overlapping
 	appendResumable(t, m, id, 10, "zzz", 3) // after a gap
 	appendResumable(t, m, id, 0, "", 3)     // asks for the status
 	appendResumable(t, m, id, 3, "def", 6)
@@ -105,7 +108,7 @@ func wantNoSession(t *testing.T, m *Mock, id string) {
 // after a restore, and the next start drops it.
 func TestResumableUploadExpiry(t *testing.T) {
 	ctx := context.Background()
-	src, srcClock := newClockMock()
+	src, srcClock := newClockMock(t)
 	id := startResumable(t, src)
 
 	srcClock.Advance(7*24*time.Hour - time.Second)
@@ -116,7 +119,7 @@ func TestResumableUploadExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dst, dstClock := newClockMock()
+	dst, dstClock := newClockMock(t)
 	dstClock.Set(srcClock.Now())
 
 	if err := dst.Restore(ctx, seg); err != nil {
@@ -140,7 +143,7 @@ func TestResumableUploadExpiry(t *testing.T) {
 // without bodies it holds none and takes them again from the start.
 func TestResumableUploadSnapshot(t *testing.T) {
 	ctx := context.Background()
-	src, _ := newClockMock()
+	src, _ := newClockMock(t)
 	id := startResumable(t, src)
 	appendResumable(t, src, id, 0, "abc", 3)
 
@@ -158,7 +161,7 @@ func TestResumableUploadSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			dst, _ := newClockMock()
+			dst, _ := newClockMock(t)
 			if err := dst.Restore(ctx, seg); err != nil {
 				t.Fatal(err)
 			}
@@ -177,7 +180,7 @@ func TestResumableUploadSnapshot(t *testing.T) {
 // It is for -race.
 func TestResumableUploadConcurrent(t *testing.T) {
 	ctx := context.Background()
-	m, _ := newClockMock()
+	m, _ := newClockMock(t)
 	part := bytes.Repeat([]byte("x"), 1000)
 
 	var wg sync.WaitGroup
@@ -208,4 +211,65 @@ func TestResumableUploadConcurrent(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestResumableUploadChecksTargetAndRange(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	target := resumableTarget()
+	id, err := m.StartResumableUpload(ctx, target)
+	if !cerrors.IsNotFound(err) || id != "" || len(m.resumables.sessions) != 0 {
+		t.Fatalf("missing bucket opened session %q, err %v", id, err)
+	}
+	requireNoError(t, m.CreateBucket(ctx, target.Bucket))
+	id = startResumable(t, m)
+	appendResumable(t, m, id, 0, "abc", 3)
+	for _, bad := range []driver.GCSUploadChunk{
+		{Start: 3, End: 6, Total: 7}, // short body
+		{Start: 3, End: 5, Total: 5}, // past the total
+		{Start: -1, End: 1, Total: 3},
+	} {
+		_, err = m.AppendResumableChunk(ctx, id, &bad, []byte("bad"))
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+	// Ignore the two bytes already held and append just the new suffix.
+	result, err := m.AppendResumableChunk(ctx, id, &driver.GCSUploadChunk{Start: 1, End: 4, Total: 5}, []byte("XXde"))
+	requireNoError(t, err)
+	if result.Target == nil || string(result.Data) != "abcde" {
+		t.Fatalf("completed upload = %+v", result)
+	}
+	wantNoSession(t, m, id)
+}
+
+func TestResumableDeferredTakeSnapshot(t *testing.T) {
+	ctx := t.Context()
+	src, _ := newClockMock(t)
+	id := startResumable(t, src)
+	chunk := &driver.GCSUploadChunk{End: 2, Total: 3, DeferTake: true}
+	progress, err := src.AppendResumableChunk(ctx, id, chunk, []byte("abc"))
+	requireNoError(t, err)
+	if !progress.Complete || progress.Target != nil || progress.Data != nil {
+		t.Fatalf("unexpected progress before take: %+v", progress)
+	}
+
+	for _, bodies := range []bool{true, false} {
+		seg, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: bodies})
+		requireNoError(t, err)
+		dst, _ := newClockMock(t)
+		requireNoError(t, dst.Restore(ctx, seg))
+		if bodies {
+			// A concurrent append cannot change the bytes after the last chunk.
+			_, err = dst.AppendResumableUpload(ctx, id, 3, []byte("extra"))
+			requireCode(t, err, cerrors.NotFound)
+		} else {
+			appendResumable(t, dst, id, 0, "abc", 3)
+		}
+
+		_, data, err := dst.TakeResumableUpload(ctx, id)
+		requireNoError(t, err)
+		if string(data) != "abc" {
+			t.Fatalf("include bodies %v: got %q", bodies, data)
+		}
+		wantNoSession(t, dst, id)
+	}
 }

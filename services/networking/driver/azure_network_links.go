@@ -73,7 +73,7 @@ type AzureSubnetRange struct {
 	CIDR string
 
 	// Stored marks a subnet the virtual network already has and the request
-	// does not name.
+	// gives no prefix for.
 	Stored bool
 }
 
@@ -88,9 +88,44 @@ type AzureSubnetRules interface {
 	CheckSubnetRanges(ctx context.Context, vpcID, name string, prefixes []string) error
 	// CheckSubnetsInSpace refuses an address space for the virtual network that
 	// is no list of CIDR blocks or that leaves out one of its subnets. It also
-	// refuses a subnet prefix that CheckSubnetRanges refuses on its own, except
-	// for a Stored one. An empty space leaves out nothing.
+	// refuses a subnet prefix that CheckSubnetRanges refuses on its own or that
+	// overlaps another subnet in the list, except for a Stored one. An empty
+	// space leaves out nothing.
 	CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []AzureSubnetRange) error
+}
+
+// AzureVNetPut is what a PUT of a virtual network says about its ranges.
+type AzureVNetPut struct {
+	ResourceGroup string
+	Name          string
+
+	// AddressPrefixes is the address space. None keeps the one the network has.
+	AddressPrefixes []string
+
+	// Subnets replaces the subnets of the network. Nil keeps them.
+	Subnets []AzureVNetPutSubnet
+}
+
+// AzureVNetPutSubnet is a subnet in the body of a virtual network PUT. Without
+// prefixes, a subnet the network already has keeps its own.
+type AzureVNetPutSubnet struct {
+	Name     string
+	Prefixes []string
+}
+
+// AzureVNetRanges is the address space and the subnets of a virtual network, as
+// CheckSubnetsInSpace takes them.
+type AzureVNetRanges struct {
+	AddressPrefixes []string
+	Subnets         []AzureSubnetRange
+}
+
+// AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,
+// implemented by the Azure provider only.
+type AzureVNetPuts interface {
+	// AzureRangesAfterPut returns the ranges the network has after the PUT: those
+	// of the PUT, and the stored ones for what it leaves out. It changes nothing.
+	AzureRangesAfterPut(ctx context.Context, put *AzureVNetPut) (*AzureVNetRanges, error)
 }
 
 // AzureResourceID is a parsed ARM id of a resource in a resource group, or of

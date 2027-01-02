@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -22,6 +21,8 @@ const (
 	uploadVerb  = "upload"
 
 	generateTokenVerb = "generateAccessToken"
+	signBlobVerb      = "signBlob"
+	signJwtVerb       = "signJwt"
 
 	stageDisabled = "DISABLED"
 
@@ -74,9 +75,9 @@ func (h *Handler) dispatchSAVerb(w http.ResponseWriter, r *http.Request, rt *rou
 		gcpiam.Serve(w, r, rt.verb, resource, h.policies)
 	case gcpiam.VerbTest:
 		h.testSAIamPermissions(w, r, resource)
-	case "signBlob":
+	case signBlobVerb:
 		h.signBlob(w, r, rt.name)
-	case "signJwt":
+	case signJwtVerb:
 		h.signJwt(w, r, rt.name)
 	case enableVerb:
 		h.setDisabled(w, r, rt.name, false)
@@ -102,8 +103,16 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 		Permissions []string `json:"permissions"`
 	}
 
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSONBody(w, r, &body) {
 		return
+	}
+
+	// A driver without the GCP part has no rules to check the request against.
+	if s, ok := h.iam.(iamdriver.GCPExtras); ok {
+		if err := s.CheckTestedPermissions(r.Context(), body.Permissions); err != nil {
+			writeCErr(w, err)
+			return
+		}
 	}
 
 	held, err := h.heldPermissions(r, resource)
@@ -195,7 +204,7 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 
 	user, err := s.UndeleteUser(r.Context(), name)
 	if err != nil {
-		writeCErr(w, err)
+		writeCErr(w, err, serviceAccountExists(accountName(project, name)))
 		return
 	}
 
@@ -217,9 +226,11 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 	var body struct {
 		Scope    []string `json:"scope"`
 		Lifetime string   `json:"lifetime"`
+		// Delegates is accepted and not checked: cloudemu has no caller identity.
+		Delegates []string `json:"delegates"`
 	}
 
-	if !decodeJSON(w, r, &body) {
+	if !decodeJSONBody(w, r, &body) {
 		return
 	}
 
@@ -268,7 +279,7 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 // the error list of the newer APIs.
 func writeTokenErr(w http.ResponseWriter, err error) {
 	if cerrors.IsPermissionDenied(err) {
-		gcprest.WriteCErr(w, err)
+		gcprest.WriteCErrDetails(w, err, permissionDeniedInfo(accountPermissions+"getAccessToken"))
 		return
 	}
 
@@ -353,14 +364,4 @@ func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, 
 	}
 
 	writeJSON(w, map[string]any{})
-}
-
-// decodeJSON decodes a JSON request body, writing a 400 on failure.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalidArgument", "invalid JSON: "+err.Error())
-		return false
-	}
-
-	return true
 }

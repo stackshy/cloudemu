@@ -1,12 +1,15 @@
 package pubsub
 
 import (
+	"encoding/json"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -71,19 +74,52 @@ func checkRetention(s string) error {
 	return nil
 }
 
+// parseProtoDuration reads a protobuf JSON duration such as "600s" or "1.5s"
+// without bounding it to time.Duration.
+func parseProtoDuration(s string) (*durationpb.Duration, bool) {
+	if s == "" {
+		return nil, false
+	}
+
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return nil, false
+	}
+
+	var pb durationpb.Duration
+	if err := protojson.Unmarshal(raw, &pb); err != nil {
+		return nil, false
+	}
+
+	if pb.GetSeconds() < 0 || pb.GetNanos() < 0 || pb.CheckValid() != nil {
+		return nil, false
+	}
+
+	return &pb, true
+}
+
+// durationLess reports whether a < b for non-negative protobuf durations.
+func durationLess(a, b *durationpb.Duration) bool {
+	if a.GetSeconds() != b.GetSeconds() {
+		return a.GetSeconds() < b.GetSeconds()
+	}
+
+	return a.GetNanos() < b.GetNanos()
+}
+
 // parseDuration reads a protobuf JSON duration such as "600s" or "1.5s".
 func parseDuration(s string) (time.Duration, bool) {
-	secs, ok := strings.CutSuffix(s, "s")
-	if !ok {
+	pb, ok := parseProtoDuration(s)
+	if !ok || pb.GetSeconds() > int64(maxDuration/time.Second) {
 		return 0, false
 	}
 
-	f, err := strconv.ParseFloat(secs, 64)
-	if err != nil || f < 0 || f > maxDuration.Seconds() {
+	d := pb.AsDuration()
+	if d > maxDuration {
 		return 0, false
 	}
 
-	return time.Duration(f * float64(time.Second)), true
+	return d, true
 }
 
 // checkLabels enforces the label count and the label grammar.

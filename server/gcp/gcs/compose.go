@@ -21,6 +21,12 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
+	pre, err := objectPrecondition(r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	var body composeRequest
 	if !decodeJSON(w, r, &body) {
 		return
@@ -28,22 +34,9 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 
 	srcs := composeSources(body.SourceObjects)
 
-	var (
-		contentType string
-		metadata    map[string]string
-		attrs       = &storagedriver.GCSObjectAttrs{}
-	)
+	contentType, metadata, attrs := composeDestination(body.Destination)
 
-	if d := body.Destination; d != nil {
-		contentType, metadata = d.ContentType, d.Metadata
-		attrs = &storagedriver.GCSObjectAttrs{
-			CacheControl: d.CacheControl, ContentEncoding: d.ContentEncoding,
-			ContentDisposition: d.ContentDisposition, ContentLanguage: d.ContentLanguage,
-			StorageClass: d.StorageClass,
-		}
-	}
-
-	if err := h.withCustomerKey(r, attrs); err != nil {
+	if err = h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -54,7 +47,7 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 	}
 
 	info, err := h.composer.ComposeWithAttrsGCS(
-		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, parsePrecondition(r.URL.Query()),
+		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, pre,
 	)
 	if err != nil {
 		writeErr(w, err)
@@ -73,6 +66,22 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 
 	if body.DeleteSourceObjects {
 		h.deleteSources(r, bucket, dstKey, srcs)
+	}
+}
+
+// composeDestination returns the content type, custom metadata and other
+// attributes the request's destination resource sets on the composed object.
+func composeDestination(d *objectResource) (
+	contentType string, metadata map[string]string, attrs *storagedriver.GCSObjectAttrs,
+) {
+	if d == nil {
+		return "", nil, &storagedriver.GCSObjectAttrs{}
+	}
+
+	return d.ContentType, d.Metadata, &storagedriver.GCSObjectAttrs{
+		CacheControl: d.CacheControl, ContentEncoding: d.ContentEncoding,
+		ContentDisposition: d.ContentDisposition, ContentLanguage: d.ContentLanguage,
+		StorageClass: d.StorageClass,
 	}
 }
 

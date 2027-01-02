@@ -7,8 +7,8 @@
 // removes it while tearing the network down, so an unimplemented API blocks
 // the teardown rather than just the feature.
 //
-// The connections live behind the Service Networking driver, keyed by consumer
-// network; this handler only translates the protocol.
+// The connections live behind the Service Networking driver, keyed by service
+// and consumer network; this handler only translates the protocol.
 package servicenetworking
 
 import (
@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -54,13 +55,28 @@ func (h *Handler) Routes() []server.Route {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	service, peering, deleteAlias, ok := splitPath(r.URL.Path)
+	if !ok || !supported(r.Method, peering, deleteAlias) {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.Unimplemented, "%s %s is not implemented", r.Method, r.URL.Path))
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
-		h.list(w, r)
-	case http.MethodPost, http.MethodPatch, http.MethodPut:
-		h.upsert(w, r)
+		h.list(w, r, service)
+	case http.MethodPost:
+		// The API maps deleteConnection to POST on a single connection, and
+		// create to POST on the collection.
+		if peering != "" {
+			h.deleteConnection(w, r, service, peering)
+			return
+		}
+
+		h.create(w, r, service)
+	case http.MethodPatch, http.MethodPut:
+		h.patch(w, r, service, peering)
 	case http.MethodDelete:
-		h.remove(w, r)
+		h.disconnect(w, r, service, peering, r.URL.Query().Get("network"))
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}

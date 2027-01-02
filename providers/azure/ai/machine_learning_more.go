@@ -517,9 +517,11 @@ func (m *Mock) CreateMLSchedule(_ context.Context, cfg driver.MLScheduleConfig) 
 		return nil, errors.New(errors.InvalidArgument, "schedule name is required")
 	}
 
+	enabled := cfg.IsEnabled == nil || *cfg.IsEnabled
+
 	s := &driver.MLSchedule{
 		ID: m.wsChildID(cfg.ResourceGroup, cfg.Workspace, "schedules/"+cfg.Name), Name: cfg.Name,
-		Cron: cfg.Cron, DisplayName: cfg.DisplayName, IsEnabled: true, CreatedAt: m.now(),
+		Cron: cfg.Cron, DisplayName: cfg.DisplayName, IsEnabled: enabled, CreatedAt: m.now(),
 	}
 	m.mlSchedules.Set(key(cfg.ResourceGroup, cfg.Workspace, "schedules", cfg.Name), s)
 

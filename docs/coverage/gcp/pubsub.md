@@ -54,12 +54,15 @@ PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the
 - `CommitSchema`: CommitSchema adds a revision of the same type.
 - `CreateSchema`
 - `DeleteSchema`: DeleteSchema deletes a schema. The topics that use it reject messages from
-- `DeleteSchemaRevision`: DeleteSchemaRevision deletes one revision and returns the current one. The
+- `DeleteSchemaRevision`: DeleteSchemaRevision deletes one revision (named by schema@revisionId or
 - `GetSchema`: GetSchema returns the current revision, or the one a name such as
+- `GetSchemaIAMPolicy`
 - `ListSchemaRevisions`: ListSchemaRevisions returns every revision, newest first.
 - `ListSchemas`
 - `RollbackSchema`: RollbackSchema adds a revision that copies an earlier one.
+- `SetSchemaIAMPolicy`: SetSchemaIAMPolicy replaces the policy under the etag rule of
 - `ValidateSchema`: ValidateSchema reports why a definition is not acceptable.
+- `ValidateSchemaMessage`: ValidateSchemaMessage reports whether msg conforms to a named or inline schema.
 
 ### PubSubSnapshots
 
@@ -75,6 +78,7 @@ PubSubSnapshots is the GCP Pub/Sub snapshot and seek surface. Names are
 - `SeekToSnapshot`: SeekToSnapshot returns a subscription to the backlog a snapshot of its
 - `SeekToTime`: SeekToTime acknowledges what was published before t, and returns the
 - `SetSnapshotIAMPolicy`: SetSnapshotIAMPolicy replaces the policy under the etag rule of
+- `UpdateSnapshot`: UpdateSnapshot applies the named fields of snap (labels and expireTime).
 
 ### PubSubSubscriptions
 

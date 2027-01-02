@@ -8,6 +8,8 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const lifeEmail = "robot-sa@p.iam.gserviceaccount.com"
@@ -328,5 +331,70 @@ func TestUploadAccessKey(t *testing.T) {
 
 	if signing, ok := next.SigningKeys(ctx, lifeEmail); !ok || len(signing.Keys) != 0 {
 		t.Fatalf("SigningKeys after expiry = %+v, %v, want none", signing, ok)
+	}
+}
+
+// TestCustomRoleQuota pins GCP-058: a project and an organization hold 300
+// custom roles each, and a deleted role counts until its undelete window ends.
+func TestCustomRoleQuota(t *testing.T) {
+	m, clock := newLifecycleMock()
+
+	for _, project := range []string{"p", "other", "organizations:1"} {
+		ctx := scope.WithProject(context.Background(), project)
+
+		for i := range maxCustomRoles {
+			if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: fmt.Sprintf("r%d", i)}); err != nil {
+				t.Fatalf("%s role %d: %v", project, i, err)
+			}
+		}
+
+		if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: "extra"}); cerrors.GetCode(err) != cerrors.ResourceExhausted {
+			t.Fatalf("%s role 301: %v, want ResourceExhausted", project, err)
+		}
+	}
+
+	ctx := context.Background()
+
+	if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r0"}); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("existing id at the limit: %v, want AlreadyExists", err)
+	}
+
+	if err := m.DeleteRole(ctx, "r0"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: "extra"}); cerrors.GetCode(err) != cerrors.ResourceExhausted {
+		t.Fatalf("a freshly deleted role freed its slot: %v", err)
+	}
+
+	clock.Advance(roleUndeleteWindow)
+
+	if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: "extra"}); err != nil {
+		t.Fatalf("create after the undelete window: %v", err)
+	}
+}
+
+// Concurrent creates cannot pass the custom role limit together.
+func TestCustomRoleQuotaConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+
+	var (
+		wg      sync.WaitGroup
+		created atomic.Int64
+	)
+
+	for i := range maxCustomRoles + 50 {
+		wg.Go(func() {
+			if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: fmt.Sprintf("r%d", i)}); err == nil {
+				created.Add(1)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	if created.Load() != maxCustomRoles {
+		t.Fatalf("created %d roles, want %d", created.Load(), maxCustomRoles)
 	}
 }

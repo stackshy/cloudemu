@@ -2,9 +2,11 @@ package firestore_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	gcpfirestore "cloud.google.com/go/firestore"
 )
@@ -188,5 +190,78 @@ func TestPaginationManualRESTCursor(t *testing.T) {
 	out := expectREST(t, ts, http.MethodPost, parityDocs+":runQuery", query, http.StatusOK, "documents/m/z")
 	if strings.Contains(out, "documents/m/x") || strings.Contains(out, "documents/m/y") {
 		t.Errorf("manual cursor returned earlier documents: %s", out)
+	}
+}
+
+// TestRunQueryEmptyResultReportsReadTime asserts that a query without results
+// answers one entry holding only readTime, and that a limit of zero, unlike an
+// absent limit, returns no documents.
+func TestRunQueryEmptyResultReportsReadTime(t *testing.T) {
+	ts := newParityServer(t)
+
+	expectREST(t, ts, http.MethodPatch, parityDocs+"/e/d1", `{"fields":{"n":{"integerValue":"1"}}}`, http.StatusOK, "")
+
+	run := func(from, clause string) []map[string]any {
+		t.Helper()
+
+		out := expectREST(t, ts, http.MethodPost, parityDocs+":runQuery",
+			`{"structuredQuery":{"from":[`+from+`]`+clause+`}}`, http.StatusOK, "")
+
+		var entries []map[string]any
+		if err := json.Unmarshal([]byte(out), &entries); err != nil {
+			t.Fatalf("decode %s: %v", out, err)
+		}
+
+		return entries
+	}
+
+	noMatch := `,"where":{"fieldFilter":{"field":{"fieldPath":"n"},"op":"EQUAL","value":{"integerValue":"9"}}}`
+
+	for _, tc := range []struct{ from, clause string }{
+		{`{"collectionId":"never-written"}`, ""},
+		{`{"collectionId":"never-written","allDescendants":true}`, ""},
+		{`{"collectionId":"e"}`, noMatch},
+		{`{"collectionId":"e","allDescendants":true}`, noMatch},
+		{`{"collectionId":"e"}`, `,"limit":0`},
+		{`{"collectionId":"e","allDescendants":true}`, `,"limit":0`},
+	} {
+		entries := run(tc.from, tc.clause)
+		if len(entries) != 1 || len(entries[0]) != 1 {
+			t.Errorf("from %s%s = %v, want one entry with only readTime", tc.from, tc.clause, entries)
+			continue
+		}
+
+		at, _ := entries[0]["readTime"].(string)
+		if _, err := time.Parse(time.RFC3339Nano, at); err != nil {
+			t.Errorf("from %s%s readTime = %q: %v", tc.from, tc.clause, at, err)
+		}
+	}
+
+	for _, clause := range []string{"", `,"limit":null`, `,"limit":1`} {
+		if entries := run(`{"collectionId":"e"}`, clause); len(entries) != 1 || entries[0]["document"] == nil {
+			t.Errorf("query%s = %v, want document e/d1", clause, entries)
+		}
+	}
+
+	expectREST(t, ts, http.MethodPost, parityDocs+":runAggregationQuery",
+		`{"structuredAggregationQuery":{"structuredQuery":{"from":[{"collectionId":"e"}],"limit":0},`+
+			`"aggregations":[{"alias":"c","count":{}}]}}`, http.StatusOK, `"c":{"integerValue":"0"}`)
+}
+
+// TestQueryLimitZeroSDK asserts the SDK reads the empty result as no documents.
+func TestQueryLimitZeroSDK(t *testing.T) {
+	ctx, client, _ := newDBClient(t)
+	coll := client.Collection("e")
+
+	if _, err := coll.Doc("d1").Set(ctx, map[string]any{"n": 1}); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+
+	for name, q := range map[string]gcpfirestore.Query{
+		"limit 0": coll.Limit(0), "no match": coll.Where("n", "==", 9),
+	} {
+		if docs, err := q.Documents(ctx).GetAll(); err != nil || len(docs) != 0 {
+			t.Errorf("%s = %d documents, err %v, want none", name, len(docs), err)
+		}
 	}
 }

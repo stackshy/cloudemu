@@ -376,6 +376,63 @@ func assertResourceGraphLists(t *testing.T, ts *httptest.Server, opts *arm.Clien
 	}
 }
 
+// TestSDKSQLVirtualMachineRejectsUnknownEnums verifies invalid license type and
+// management mode values are rejected with a 400.
+func TestSDKSQLVirtualMachineRejectsUnknownEnums(t *testing.T) {
+	ts, opts := newServer(t)
+	client := newClient(t, ts, opts)
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name  string
+		field string
+		props armsqlvirtualmachine.Properties
+	}{
+		{
+			"unknown license type",
+			"sqlServerLicenseType",
+			armsqlvirtualmachine.Properties{
+				VirtualMachineResourceID: to.Ptr(vmResourceID("rg", "badlicense")),
+				SQLServerLicenseType:     to.Ptr(armsqlvirtualmachine.SQLServerLicenseType("BOGUS")),
+			},
+		},
+		{
+			"unknown management mode",
+			"sqlManagement",
+			armsqlvirtualmachine.Properties{
+				VirtualMachineResourceID: to.Ptr(vmResourceID("rg", "badmode")),
+				SQLManagement:            to.Ptr(armsqlvirtualmachine.SQLManagementMode("Nope")),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			poller, err := client.BeginCreateOrUpdate(ctx, "rg", "badenum", armsqlvirtualmachine.SQLVirtualMachine{
+				Location: to.Ptr("eastus"), Properties: &tc.props,
+			}, nil)
+			if err == nil {
+				_, err = poller.PollUntilDone(ctx, nil)
+			}
+
+			if err == nil {
+				t.Fatal("create with unknown enum: want error, got nil")
+			}
+
+			var respErr *azcore.ResponseError
+			if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest {
+				t.Fatalf("want 400 ResponseError, got %v", err)
+			}
+
+			if respErr.ErrorCode != "InvalidParameter" {
+				t.Errorf("error code = %q, want InvalidParameter", respErr.ErrorCode)
+			}
+
+			if !strings.Contains(err.Error(), tc.field) {
+				t.Errorf("err = %v, want message naming %q", err, tc.field)
+			}
+		})
+	}
+}
+
 // TestSDKSQLVirtualMachineRequiresVMResourceID verifies a create with no
 // virtualMachineResourceId is rejected with a 400, matching real Azure's
 // required-property validation.

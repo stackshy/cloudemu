@@ -22,8 +22,9 @@ type FirestorePrecondition struct {
 // FirestoreTransformOp is the kind of a field transform.
 type FirestoreTransformOp int
 
-// Field transform kinds. The zero value is a kind the service does not know,
-// which a write skips.
+// Field transform kinds. The zero value is no kind, which a write refuses. A
+// FirestoreServerTime with an Operand names a server value, and only
+// "REQUEST_TIME" or no Operand is known.
 const (
 	FirestoreServerTime FirestoreTransformOp = iota + 1
 	FirestoreIncrement
@@ -41,6 +42,9 @@ type FirestoreTransform struct {
 	Op       FirestoreTransformOp
 	Operand  any
 	Elements []any
+	// Also holds further kinds a request set on the same transform. A write
+	// with one is refused: a transform has exactly one.
+	Also []FirestoreTransformOp
 }
 
 // FirestoreWriteKind is what a write does to its document.

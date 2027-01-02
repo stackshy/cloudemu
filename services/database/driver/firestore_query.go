@@ -57,6 +57,9 @@ type FirestoreQuery struct {
 	EndAt    *FirestoreCursor
 	Offset   int
 	Limit    int
+	// HasLimit says Limit was asked for: with a Limit of 0 the query returns no
+	// documents. Without it a Limit of 0 means no limit.
+	HasLimit bool
 	Select   []string
 }
 
@@ -85,14 +88,19 @@ const (
 // FirestoreAggregation computes one value over the documents of a query. Path
 // is the field of a sum or an average, UpTo the optional end of a count.
 type FirestoreAggregation struct {
-	Kind FirestoreAggregationKind
-	Path string
-	UpTo *int64
+	// Alias is the name of the result. Two set ones may not be equal.
+	Alias string
+	Kind  FirestoreAggregationKind
+	Path  string
+	UpTo  *int64
 }
 
 // FirestoreAggregationResult holds one value per aggregation.
 type FirestoreAggregationResult struct {
-	Values   []any
+	Values []any
+	// Aliases are the names of the values, with the default of each aggregation
+	// that gave none.
+	Aliases  []string
 	ReadTime time.Time
 }
 

@@ -498,7 +498,7 @@ func brokenStates() []brokenState {
 		{"other bytes in a body", ErrDamaged, func(t *testing.T, f string) { write(t, one(t, f, bodyOf("body one")), "body 0ne") }},
 		{"missing body of a stopped provider", ErrDamaged, func(t *testing.T, f string) { remove(t, one(t, f, bodyOf("body two"))) }},
 		{"other format", ErrFormat, func(t *testing.T, f string) { replaceIn(t, f, StateFormat, "something-else") }},
-		{"other version", ErrFormat, func(t *testing.T, f string) { replaceIn(t, f, `"formatVersion": 7`, `"formatVersion": 8`) }},
+		{"other version", ErrFormat, func(t *testing.T, f string) { replaceIn(t, f, `"formatVersion": 8`, `"formatVersion": 9`) }},
 		{"unknown service", errUnknownService, func(t *testing.T, f string) {
 			seg := one(t, f, "segments/aws/a.*")
 			if err := os.Rename(seg, strings.Replace(seg, "a.", "nobody.", 1)); err != nil {
@@ -509,13 +509,13 @@ func brokenStates() []brokenState {
 			replaceIn(t, f, "segments/aws/a.", "segments/aws/nobody.")
 		}},
 		{"unknown member", errParse, func(t *testing.T, f string) { replaceIn(t, f, `"providers"`, `"provider"`) }},
-		{"no providers", ErrDamaged, func(t *testing.T, f string) { write(t, f, `{"format":"cloudemu-state","formatVersion":7}`) }},
+		{"no providers", ErrDamaged, func(t *testing.T, f string) { write(t, f, `{"format":"cloudemu-state","formatVersion":8}`) }},
 		{"a path out of the directory", ErrDamaged, func(t *testing.T, f string) { replaceIn(t, f, "segments/aws/a.", "../segments/aws/a.") }},
 		{"cut short", errParse, func(t *testing.T, f string) { write(t, f, `{"format":"cloudemu-state","formatVer`) }},
 		{"missing manifest", errNoManifest, remove},
 		{"empty manifest", errNoManifest, func(t *testing.T, f string) { write(t, f, "") }},
 		{"a bundle", ErrBundle, func(t *testing.T, f string) {
-			write(t, f, `{"format":"cloudemu-snapshot","formatVersion":7,"idCounter":1`)
+			write(t, f, `{"format":"cloudemu-snapshot","formatVersion":8,"idCounter":1`)
 		}},
 		{"an older build", ErrOlderBuild, func(t *testing.T, f string) { write(t, f, `{"schemaVersion":5,"providers":{}}`) }},
 	}

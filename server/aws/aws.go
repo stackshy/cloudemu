@@ -679,6 +679,13 @@ func handlers(d Drivers) []server.Handler {
 		}
 	}
 
+	// The OpenSearch data plane routes on the host of a domain endpoint
+	// (search-<name>-<id>.<region>.es.amazonaws.com) and on /_opensearch/ paths, a
+	// root no S3 bucket name can have.
+	if d.OpenSearch != nil {
+		hs = append(hs, opensearchsrv.NewDataPlane(d.OpenSearch))
+	}
+
 	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and /tags
 	// roots with the bedrock-agent control plane (and /tags with EKS) but matches
 	// only its own path shapes and methods.
@@ -935,7 +942,9 @@ func handlers(d Drivers) []server.Handler {
 
 	// APS (Amazon Managed Service for Prometheus) uses REST-JSON verb + path
 	// routing at the root (e.g. POST /workspaces, GET /workspaces/{id}, PUT
-	// /workspaces/{id}/rulegroupsnamespaces/{name}).
+	// /workspaces/{id}/rulegroupsnamespaces/{name}). It claims the /workspaces
+	// tree, the /scrapers tree when signed for APS, and the /tags paths that carry
+	// an APS ARN or are signed for APS.
 	if d.APS != nil {
 		hs = append(hs, apssrv.New(d.APS))
 	}

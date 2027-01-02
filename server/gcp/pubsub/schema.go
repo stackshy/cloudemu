@@ -12,11 +12,12 @@ const (
 	schemaViewBasic = "BASIC"
 	schemaViewFull  = "FULL"
 
-	verbValidate       = "validate"
-	verbCommit         = "commit"
-	verbListRevisions  = "listRevisions"
-	verbRollback       = "rollback"
-	verbDeleteRevision = "deleteRevision"
+	verbValidate        = "validate"
+	verbValidateMessage = "validateMessage"
+	verbCommit          = "commit"
+	verbListRevisions   = "listRevisions"
+	verbRollback        = "rollback"
+	verbDeleteRevision  = "deleteRevision"
 )
 
 // schema is the Pub/Sub Schema resource shape.
@@ -29,7 +30,7 @@ type schema struct {
 }
 
 type listSchemasResponse struct {
-	Schemas       []schema `json:"schemas"`
+	Schemas       []schema `json:"schemas,omitempty"`
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
@@ -39,7 +40,16 @@ type schemaRequest struct {
 	RevisionID string `json:"revisionId"`
 }
 
-// serveSchemas routes /v1/projects/{p}/schemas[:validate] and
+// validateMessageRequest is POST schemas:validateMessage. Exactly one of Name
+// (a stored schema) and Schema (an ad-hoc one) is set.
+type validateMessageRequest struct {
+	Name     string  `json:"name"`
+	Schema   *schema `json:"schema"`
+	Message  string  `json:"message"` // base64
+	Encoding string  `json:"encoding"`
+}
+
+// serveSchemas routes /v1/projects/{p}/schemas[:validate|:validateMessage] and
 // /v1/projects/{p}/schemas/{id}[:verb].
 func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, parts []string, typeAction string) {
 	if len(parts) == partsTypeOnly {
@@ -48,6 +58,12 @@ func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, parts []s
 	}
 
 	name, action := splitColon(parts[2])
+
+	switch action {
+	case verbGetIamPolicy, verbSetIamPolicy, verbTestIamPermissions:
+		h.serveIam(w, r, resSchemas, name, action)
+		return
+	}
 
 	switch r.Method {
 	case http.MethodGet:
@@ -90,6 +106,8 @@ func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case typeAction == verbValidate && r.Method == http.MethodPost:
 		h.validateSchema(w, r)
+	case typeAction == verbValidateMessage && r.Method == http.MethodPost:
+		h.validateMessage(w, r)
 	case typeAction == "" && r.Method == http.MethodPost:
 		h.createSchema(w, r)
 	case typeAction == "" && r.Method == http.MethodGet:
@@ -97,6 +115,27 @@ func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, 
 	default:
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 	}
+}
+
+func (h *Handler) validateMessage(w http.ResponseWriter, r *http.Request) {
+	var req validateMessageRequest
+	if !decodeJSONLimit(w, r, &req, maxPublishBodyBytes) {
+		return
+	}
+
+	msg := mqdriver.PubSubSchemaMessage{Name: req.Name, Message: req.Message, Encoding: req.Encoding}
+
+	if req.Schema != nil {
+		def := req.Schema.definition()
+		msg.Schema = &def
+	}
+
+	if err := h.ps.ValidateSchemaMessage(r.Context(), &msg); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (s *schema) definition() mqdriver.PubSubSchemaDefinition {
@@ -187,7 +226,12 @@ func writeSchemas(
 		return
 	}
 
-	page, err := pagination.KeyedPage(schemas, pos, pagination.Ascending, r.URL.Query().Get("pageToken"), pageSize(r))
+	sz, ok := pageSizeOrErr(w, r)
+	if !ok {
+		return
+	}
+
+	page, err := pagination.KeyedPage(schemas, pos, pagination.Ascending, r.URL.Query().Get("pageToken"), sz)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
 		return
@@ -232,7 +276,11 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, name st
 	writeSchema(w, s, err)
 }
 
+// deleteSchemaRevision answers with the deleted revision.
+// https://cloud.google.com/pubsub/docs/delete-schema-revision
 func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, name string) {
-	s, err := h.ps.DeleteSchemaRevision(r.Context(), name, r.URL.Query().Get("revisionId"))
-	writeSchema(w, s, err)
+	ctx, deleted := mqdriver.WithDeletedSchemaRevision(r.Context())
+
+	_, err := h.ps.DeleteSchemaRevision(ctx, name, r.URL.Query().Get("revisionId"))
+	writeSchema(w, deleted, err)
 }
