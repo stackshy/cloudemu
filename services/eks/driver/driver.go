@@ -544,3 +544,17 @@ type EKS interface {
 	DisassociateAccessPolicy(ctx context.Context, clusterName, principalArn, policyArn string) error
 	ListAssociatedAccessPolicies(ctx context.Context, clusterName, principalArn string) ([]AssociatedAccessPolicy, error)
 }
+
+// The exception names of the EKS tagging API, used as error reasons.
+const (
+	ReasonBadRequest = "BadRequestException"
+	ReasonNotFound   = "NotFoundException"
+)
+
+// ResourceUpdateDescriber reads an update through the resource it belongs to.
+type ResourceUpdateDescriber interface {
+	// DescribeResourceUpdate returns an update of the node group or add-on
+	// named, or of the cluster when both names are empty. An update of any
+	// other resource is not found.
+	DescribeResourceUpdate(ctx context.Context, clusterName, nodegroupName, addonName, updateID string) (*ClusterUpdate, error)
+}

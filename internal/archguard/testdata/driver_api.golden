@@ -2692,6 +2692,7 @@ services/eks/driver.EKS.UpdateNodegroupVersion(context.Context, string, string, 
 services/eks/driver.ResourceTagger.ListResourceTags(context.Context, string) (map[string]string, error)
 services/eks/driver.ResourceTagger.TagResource(context.Context, string, map[string]string) error
 services/eks/driver.ResourceTagger.UntagResource(context.Context, string, []string) error
+services/eks/driver.ResourceUpdateDescriber.DescribeResourceUpdate(context.Context, string, string, string, string) (*ClusterUpdate, error)
 services/elasticsan/driver.ElasticSans.CreateOrUpdate(context.Context, string, string, string, string, *Input) (ElasticSan, bool, error)
 services/elasticsan/driver.ElasticSans.Delete(context.Context, string, string, string) (bool, error)
 services/elasticsan/driver.ElasticSans.Get(context.Context, string, string, string) (ElasticSan, error)

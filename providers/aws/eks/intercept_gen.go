@@ -288,6 +288,23 @@ func (a *API) DescribeNodegroup(ctx context.Context, clusterName string, nodegro
 		})
 }
 
+func (a *API) DescribeResourceUpdate(ctx context.Context, clusterName string, nodegroupName string, addonName string, updateID string) (*eksdriver.ClusterUpdate, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeResourceUpdate(ctx, clusterName, nodegroupName, addonName, updateID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eks", Native: a.native, Operation: "DescribeUpdate", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterName": clusterName, "nodegroupName": nodegroupName, "addonName": addonName, "updateID": updateID}
+		},
+		func(ctx context.Context) (*eksdriver.ClusterUpdate, error) {
+			return a.Mock.DescribeResourceUpdate(ctx, clusterName, nodegroupName, addonName, updateID)
+		})
+}
+
 func (a *API) DescribeUpdate(ctx context.Context, clusterName string, updateID string) (*eksdriver.ClusterUpdate, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

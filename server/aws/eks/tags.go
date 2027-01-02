@@ -8,17 +8,18 @@ import (
 	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
-// serveTags handles the EKS tagging API at /tags/{resourceArn}:
-// POST=TagResource, DELETE=UntagResource (?tagKeys=...), GET=ListTagsForResource.
-func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, arn string) {
+// serveTags runs the EKS tagging API at /tags/{resourceArn}:
+// TagResource (POST), UntagResource (DELETE, ?tagKeys=...) and
+// ListTagsForResource (GET).
+func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, arn string) {
 	tagger, ok := h.eks.(eksdriver.ResourceTagger)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 		return
 	}
 
-	switch r.Method {
-	case http.MethodPost:
+	switch op {
+	case opTagResource:
 		var req struct {
 			Tags map[string]string `json:"tags"`
 		}
@@ -33,14 +34,14 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, arn string) 
 		}
 
 		writeJSON(w, struct{}{})
-	case http.MethodDelete:
+	case opUntagResource:
 		if err := tagger.UntagResource(r.Context(), arn, r.URL.Query()["tagKeys"]); err != nil {
 			writeErr(w, err)
 			return
 		}
 
 		writeJSON(w, struct{}{})
-	case http.MethodGet:
+	default:
 		tags, err := tagger.ListResourceTags(r.Context(), arn)
 		if err != nil {
 			writeErr(w, err)
@@ -48,7 +49,5 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, arn string) 
 		}
 
 		writeJSON(w, map[string]any{"tags": tags})
-	default:
-		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTagMethod, "method not allowed"))
 	}
 }

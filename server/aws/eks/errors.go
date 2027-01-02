@@ -6,6 +6,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // Exceptions that answer more than one error.
@@ -41,6 +42,8 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Aborted:            {Status: http.StatusConflict, Type: excResourceInUse},
 	}, Reasons: map[string]awsjson.Entry{
 		excInvalidState:                {Status: http.StatusBadRequest, Type: excInvalidState},
+		eksdriver.ReasonBadRequest:     {Status: http.StatusBadRequest, Type: eksdriver.ReasonBadRequest},
+		eksdriver.ReasonNotFound:       {Status: http.StatusNotFound, Type: eksdriver.ReasonNotFound},
 		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "MethodNotAllowed"},
 		reasonTagMethod:                {Status: http.StatusMethodNotAllowed, Type: excInvalidRequest},
 		awsjson.ReasonNotSupported:     {Status: http.StatusNotImplemented, Type: excInvalidRequest},

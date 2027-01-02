@@ -126,7 +126,8 @@ Good to know:
 
 - **A user without any policy may do everything here.** That's why the admin needs none. The real AWS would refuse everything.
 - S3 bucket policies aren't checked.
-- S3, Lambda, Route 53 and CloudFront check the resource in a policy. Most others check only the operation. For services such as EKS you need a grant for the whole service, like `eks:*`.
+- S3, Lambda, Route 53, CloudFront and EKS check the resource in a policy. Most others check only the operation. For services such as EFS you need a grant for the whole service, like `elasticfilesystem:*`.
+- EKS node group, Fargate profile and add-on ARNs have no id at the end here, unlike on AWS: write `nodegroup/my-cluster/*`, not `nodegroup/my-cluster/my-group/*`. `iam:PassRole` is not checked.
 - Azure, Google Cloud, OCI and Kubernetes check who you are, but not what you may do.
 - It's made for tests. Don't use it to protect a server that others can reach.
 

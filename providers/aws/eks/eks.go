@@ -1179,6 +1179,26 @@ func (m *Mock) DescribeUpdate(_ context.Context, clusterName, updateID string) (
 	return &out, nil
 }
 
+// DescribeResourceUpdate is DescribeUpdate as the EKS API takes it: the node
+// group or add-on of the update has to be named, and neither for a cluster
+// update.
+//
+//cloudemu:name DescribeUpdate
+func (m *Mock) DescribeResourceUpdate(
+	ctx context.Context, clusterName, nodegroupName, addonName, updateID string,
+) (*eksdriver.ClusterUpdate, error) {
+	u, err := m.DescribeUpdate(ctx, clusterName, updateID)
+	if err != nil {
+		return nil, err
+	}
+
+	if u.NodegroupName != nodegroupName || u.AddonName != addonName {
+		return nil, cerrors.Newf(cerrors.NotFound, "update %q not found", updateID)
+	}
+
+	return u, nil
+}
+
 // ListUpdates returns the IDs of updates recorded for a cluster, optionally
 // filtered to a specific nodegroup or add-on.
 func (m *Mock) ListUpdates(_ context.Context, clusterName, nodegroupName, addonName string) ([]string, error) {

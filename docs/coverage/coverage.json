@@ -12861,6 +12861,16 @@
             "name": "UntagResource"
           }
         ]
+      },
+      {
+        "name": "ResourceUpdateDescriber",
+        "doc": "ResourceUpdateDescriber reads an update through the resource it belongs to.",
+        "operations": [
+          {
+            "name": "DescribeResourceUpdate",
+            "doc": "DescribeResourceUpdate returns an update of the node group or add-on"
+          }
+        ]
       }
     ],
     "providers": {

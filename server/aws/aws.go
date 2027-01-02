@@ -454,7 +454,8 @@ type Drivers struct {
 	// only when that policy grants public access. Route 53 is checked per
 	// operation on hosted zone, health check and change ARNs, with the record
 	// set and VPC condition keys; CloudFront per operation on distribution
-	// ARNs. Invoking an API Gateway REST method with AWS_IAM authorization needs
+	// ARNs; EKS per operation on cluster, nodegroup, Fargate profile, add-on and
+	// access entry ARNs. Invoking an API Gateway REST method with AWS_IAM authorization needs
 	// execute-api:Invoke on the method ARN. The other REST services are checked at service level for now: only a grant covering
 	// every action of the service (such as s3:* or AdministratorAccess) lets a
 	// request through, so a fine-grained or resource-scoped REST policy fails

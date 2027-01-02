@@ -249,8 +249,10 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, name str
 
 // Update operations.
 
+// describeUpdate answers DescribeUpdate, reading the update through the node
+// group or add-on the request names.
 func (h *Handler) describeUpdate(w http.ResponseWriter, r *http.Request, clusterName, updateID string) {
-	upd, err := h.eks.DescribeUpdate(r.Context(), clusterName, updateID)
+	upd, err := h.readUpdate(r, clusterName, updateID)
 	if err != nil {
 		writeErr(w, err)
 
@@ -258,6 +260,17 @@ func (h *Handler) describeUpdate(w http.ResponseWriter, r *http.Request, cluster
 	}
 
 	writeJSON(w, updateEnvelope{Update: toUpdateJSON(upd)})
+}
+
+func (h *Handler) readUpdate(r *http.Request, clusterName, updateID string) (*eksdriver.ClusterUpdate, error) {
+	d, ok := h.eks.(eksdriver.ResourceUpdateDescriber)
+	if !ok {
+		return h.eks.DescribeUpdate(r.Context(), clusterName, updateID)
+	}
+
+	q := r.URL.Query()
+
+	return d.DescribeResourceUpdate(r.Context(), clusterName, q.Get("nodegroupName"), q.Get("addonName"), updateID)
 }
 
 func (h *Handler) listUpdates(w http.ResponseWriter, r *http.Request, clusterName string) {
