@@ -347,11 +347,16 @@ func nextPageLink(r *http.Request, token string) string {
 }
 
 // writeErr maps a store error onto the ARM error envelope. A definition that is
-// not a JSON object is Azure's InvalidRequestContent; everything else takes the
-// shared cerrors mapping.
+// not a JSON object is Azure's InvalidRequestContent and a changed location is
+// InvalidResourceLocation; everything else takes the shared cerrors mapping.
 func writeErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, driver.ErrInvalidDefinition) {
 		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidRequestContent))
+		return
+	}
+
+	if errors.Is(err, driver.ErrLocationMismatch) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
 		return
 	}
 
