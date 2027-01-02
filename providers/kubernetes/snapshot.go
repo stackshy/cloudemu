@@ -265,6 +265,12 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	st.pdbs = nonNilMap(cs.PDBs)
 	st.endpoints = nonNilMap(cs.Endpoints)
 
+	// Older snapshots omit controllerrevisions. Never retain a seeded
+	// revision whose kube-proxy owner has a throwaway UID.
+	if revisions := st.reg.getStore(apiGroupApps, apiVersionV1, controllerRevisions); revisions != nil {
+		clear(revisions.items)
+	}
+
 	restoreRegistryStores(st, cs.Registry)
 
 	// eventIndex is derived state: rebuild it from the restored Event store

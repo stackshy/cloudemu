@@ -605,7 +605,12 @@ func reconcileStatefulSet(s *ClusterState, obj *unstructured.Unstructured) {
 func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
 	defaultDaemonSetStrategy(obj)
 	s.recordControllerRevision(obj)
+	reconcileDaemonSetPlacement(s, obj)
+}
 
+// Changes to the node pool affect placement only. In particular, resyncing
+// a restored cluster must not invent history for a legacy snapshot.
+func reconcileDaemonSetPlacement(s *ClusterState, obj *unstructured.Unstructured) {
 	// A DaemonSet runs one Pod per node whose labels satisfy the template's
 	// nodeSelector AND whose taints the template tolerates. A non-matching
 	// selector (or an untolerated taint) yields zero Pods for that node.

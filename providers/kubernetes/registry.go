@@ -480,6 +480,12 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 // object completes the delete, with the same teardown as an immediate delete
 // (cascade, onDelete and quota). Callers hold s.mu.
 func (s *ClusterState) storeChangedLocked(st *registryStore, req *Request, cur, next *unstructured.Unstructured) (*Result, error) {
+	if st.def.group == apiGroupApps && st.def.plural == controllerRevisions {
+		if err := validateRevisionData(cur, next); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := newFinalizersError(st.def.group, st.def.kind, cur, next); err != nil {
 		return nil, err
 	}

@@ -5,8 +5,11 @@ import (
 	"sort"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -91,7 +94,7 @@ func (s *ClusterState) promoteRevision(store *registryStore, owner *unstructured
 
 	for i := len(history) - 1; i >= 0; i-- {
 		rev := history[i]
-		if !reflect.DeepEqual(rev.Object[revisionData], data) {
+		if !sameRevisionTemplate(rev, data) {
 			continue
 		}
 
@@ -154,4 +157,49 @@ func patchWorkload(req *Request, current []byte, kind string) (*unstructured.Uns
 	}
 
 	return decodeUnstructured(merged)
+}
+
+// Typed clients can round-trip omitted fields as empty resources or null
+// creation timestamps. Compare typed values while retaining the original patch.
+func sameRevisionTemplate(rev *unstructured.Unstructured, data map[string]any) bool {
+	if reflect.DeepEqual(rev.Object[revisionData], data) {
+		return true
+	}
+
+	stored, _ := rev.Object[revisionData].(map[string]any)
+	left, ok := revisionPodTemplate(stored)
+
+	if !ok {
+		return false
+	}
+
+	right, ok := revisionPodTemplate(data)
+
+	return ok && equality.Semantic.DeepEqual(left, right)
+}
+
+func revisionPodTemplate(data map[string]any) (*corev1.PodTemplateSpec, bool) {
+	obj, found, _ := unstructured.NestedMap(data, revisionSpec, revisionTemplate)
+	if !found {
+		return nil, false
+	}
+
+	delete(obj, "$patch")
+
+	tmpl := &corev1.PodTemplateSpec{}
+	err := runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(obj, tmpl, true)
+
+	return tmpl, err == nil
+}
+
+func validateRevisionData(cur, next *unstructured.Unstructured) error {
+	if reflect.DeepEqual(cur.Object[revisionData], next.Object[revisionData]) {
+		return nil
+	}
+
+	const immutable = "field is immutable"
+
+	cause := Cause{Type: metav1.CauseTypeFieldValueInvalid, Field: revisionData, Message: immutable}
+
+	return invalid(kindControllerRevision, cur.GetName(), revisionData+": "+immutable, []Cause{cause})
 }
