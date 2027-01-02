@@ -35,7 +35,6 @@ const (
 	ReasonInvalidCIDRNotation                                = "InvalidCIDRNotation"
 	ReasonInvalidExternalAdministratorLogin                  = "InvalidExternalAdministratorLogin"
 	ReasonInvalidExternalAdministratorSid                    = "InvalidExternalAdministratorSid"
-	ReasonInvalidExternalAdministratorTenantID               = "InvalidExternalAdministratorTenantId"
 	ReasonInvalidFilterInQueryString                         = "InvalidFilterInQueryString"
 	ReasonInvalidLocation                                    = "InvalidLocation"
 	ReasonInvalidManagementPolicyRule                        = "InvalidManagementPolicyRule"
@@ -123,7 +122,6 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidCIDRNotation,
 			ReasonInvalidExternalAdministratorLogin,
 			ReasonInvalidExternalAdministratorSid,
-			ReasonInvalidExternalAdministratorTenantID,
 			ReasonInvalidFilterInQueryString,
 			ReasonInvalidLocation,
 			ReasonInvalidManagementPolicyRule,

@@ -171,19 +171,9 @@ func TestCreateServerEntraOnlyRequiresExternalAdministrator(t *testing.T) {
 			reasonInvalidExternalAdministratorSid,
 		},
 		{
-			"missing tenant id",
-			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.TenantID = "" },
-			reasonInvalidExternalAdministratorTenantID,
-		},
-		{
 			"invalid administrator type",
 			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.AdministratorType = "Bogus" },
 			reasonInvalidParameterValue,
-		},
-		{
-			"missing principal type",
-			func(cfg *rdsdriver.ClusterConfig) { cfg.AzureADAdministrator.PrincipalType = "" },
-			reasonExternalAdministratorPrincipalType,
 		},
 		{
 			"invalid principal type",
@@ -208,6 +198,58 @@ func TestCreateServerEntraOnlyRequiresExternalAdministrator(t *testing.T) {
 			} else {
 				requireValidationError(t, err, tt.wantReason)
 			}
+		})
+	}
+}
+
+func TestCreateServerAcceptsExternalAdministratorWithoutOptionalFields(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  rdsdriver.ClusterConfig
+	}{
+		{
+			"supplied administrator",
+			rdsdriver.ClusterConfig{
+				ID:                 "srv",
+				Location:           "eastus",
+				MasterUsername:     "admin",
+				MasterUserPassword: "Sup3rs3cret!",
+				AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+					AdministratorType: "ActiveDirectory",
+					Login:             "admin@contoso.com",
+					SID:               "00000000-0000-0000-0000-000000000001",
+				},
+			},
+		},
+		{
+			"Entra-only administrator",
+			rdsdriver.ClusterConfig{
+				ID:                        "srv",
+				Location:                  "eastus",
+				AzureADOnlyAuthentication: true,
+				AzureADAdministrator: &rdsdriver.AzureADAdministrator{
+					AdministratorType: "ActiveDirectory",
+					Login:             "admin@contoso.com",
+					SID:               "00000000-0000-0000-0000-000000000001",
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMock()
+			got, err := m.CreateCluster(context.Background(), tt.cfg)
+			requireNoError(t, err)
+
+			if tt.cfg.AzureADOnlyAuthentication && got.MasterUsername == "" {
+				t.Fatal("MasterUsername is empty")
+			}
+			if got.AzureADAdministrator == nil {
+				t.Fatal("AzureADAdministrator = nil")
+			}
+			assertEqual(t, tt.cfg.AzureADAdministrator.Login, got.AzureADAdministrator.Login)
+			assertEqual(t, tt.cfg.AzureADAdministrator.SID, got.AzureADAdministrator.SID)
 		})
 	}
 }
@@ -237,11 +279,6 @@ func TestCreateServerValidatesSuppliedExternalAdministrator(t *testing.T) {
 			"missing sid",
 			func(admin *rdsdriver.AzureADAdministrator) { admin.SID = "" },
 			reasonInvalidExternalAdministratorSid,
-		},
-		{
-			"missing tenant id",
-			func(admin *rdsdriver.AzureADAdministrator) { admin.TenantID = "" },
-			reasonInvalidExternalAdministratorTenantID,
 		},
 		{
 			"invalid principal type",

@@ -1066,7 +1066,6 @@ const (
 	reasonExternalAdministratorPrincipalType              = "ExternalAdministratorPrincipalType"
 	reasonInvalidExternalAdministratorLogin               = "InvalidExternalAdministratorLogin"
 	reasonInvalidExternalAdministratorSid                 = "InvalidExternalAdministratorSid"
-	reasonInvalidExternalAdministratorTenantID            = "InvalidExternalAdministratorTenantId"
 	reasonInvalidParameterValue                           = "InvalidParameterValue"
 	reasonInvalidPrimaryIdentity                          = "InvalidPrimaryIdentityId"
 	reasonInvalidServerAzureADAdminDeleteOperation        = "InvalidServerAzureADAdminDeleteOperation"
@@ -1195,8 +1194,6 @@ func validateAzureADAdministrator(admin *rdsdriver.AzureADAdministrator) error {
 		return invalidSQLReason(reasonInvalidExternalAdministratorLogin, "administrators.login is required")
 	case admin.SID == "":
 		return invalidSQLReason(reasonInvalidExternalAdministratorSid, "administrators.sid is required")
-	case admin.TenantID == "":
-		return invalidSQLReason(reasonInvalidExternalAdministratorTenantID, "administrators.tenantId is required")
 	}
 
 	switch admin.AdministratorType {
@@ -1206,7 +1203,7 @@ func validateAzureADAdministrator(admin *rdsdriver.AzureADAdministrator) error {
 	}
 
 	switch admin.PrincipalType {
-	case "User", "Group", "Application":
+	case "", "User", "Group", "Application":
 	default:
 		return invalidSQLReason(
 			reasonExternalAdministratorPrincipalType,
