@@ -19,9 +19,30 @@ type armAccountCreateProps struct {
 	EnableAutomaticFailover      bool                  `json:"enableAutomaticFailover,omitempty"`
 	PublicNetworkAccess          string                `json:"publicNetworkAccess,omitempty"`
 	ConsistencyPolicy            *armConsistencyPolicy `json:"consistencyPolicy,omitempty"`
+	BackupPolicy                 *armBackupPolicy      `json:"backupPolicy,omitempty"`
+	MinimalTLSVersion            string                `json:"minimalTlsVersion,omitempty"`
 
 	DisableKeyBasedMetadataWriteAccess bool `json:"disableKeyBasedMetadataWriteAccess,omitempty"`
 	DisableLocalAuth                   bool `json:"disableLocalAuth,omitempty"`
+}
+
+// armBackupPolicy is the ARM Cosmos backupPolicy shape: the mode in Type, with
+// the settings of that mode nested under periodicModeProperties (Periodic) or
+// continuousModeProperties (Continuous).
+type armBackupPolicy struct {
+	Type                     string                       `json:"type,omitempty"`
+	PeriodicModeProperties   *armPeriodicModeProperties   `json:"periodicModeProperties,omitempty"`
+	ContinuousModeProperties *armContinuousModeProperties `json:"continuousModeProperties,omitempty"`
+}
+
+type armPeriodicModeProperties struct {
+	BackupIntervalInMinutes        int32  `json:"backupIntervalInMinutes,omitempty"`
+	BackupRetentionIntervalInHours int32  `json:"backupRetentionIntervalInHours,omitempty"`
+	BackupStorageRedundancy        string `json:"backupStorageRedundancy,omitempty"`
+}
+
+type armContinuousModeProperties struct {
+	Tier string `json:"tier,omitempty"`
 }
 
 // armConsistencyPolicy is the ARM Cosmos consistencyPolicy shape. The staleness
@@ -58,6 +79,8 @@ type armAccountUpdateProps struct {
 	EnableAutomaticFailover      *bool                 `json:"enableAutomaticFailover,omitempty"`
 	PublicNetworkAccess          *string               `json:"publicNetworkAccess,omitempty"`
 	ConsistencyPolicy            *armConsistencyPolicy `json:"consistencyPolicy,omitempty"`
+	BackupPolicy                 *armBackupPolicy      `json:"backupPolicy,omitempty"`
+	MinimalTLSVersion            *string               `json:"minimalTlsVersion,omitempty"`
 
 	DisableKeyBasedMetadataWriteAccess *bool `json:"disableKeyBasedMetadataWriteAccess,omitempty"`
 	DisableLocalAuth                   *bool `json:"disableLocalAuth,omitempty"`
@@ -94,6 +117,8 @@ type armAccountProps struct {
 	WriteLocations               []armLocation         `json:"writeLocations,omitempty"`
 	FailoverPolicies             []armFailover         `json:"failoverPolicies,omitempty"`
 	ConsistencyPolicy            *armConsistencyPolicy `json:"consistencyPolicy,omitempty"`
+	BackupPolicy                 *armBackupPolicy      `json:"backupPolicy,omitempty"`
+	MinimalTLSVersion            string                `json:"minimalTlsVersion,omitempty"`
 
 	DisableKeyBasedMetadataWriteAccess bool `json:"disableKeyBasedMetadataWriteAccess"`
 	DisableLocalAuth                   bool `json:"disableLocalAuth"`

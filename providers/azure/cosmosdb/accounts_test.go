@@ -66,6 +66,50 @@ func TestAccountReadsBackAzureDefaults(t *testing.T) {
 	if got.Location != "eastus" || got.PublicNetworkAccess != "Enabled" || got.ConsistencyPolicy != policy {
 		t.Errorf("defaults = %q %q %+v", got.Location, got.PublicNetworkAccess, got.ConsistencyPolicy)
 	}
+
+	backup := driver.BackupPolicy{
+		Type: "Periodic", BackupIntervalInMinutes: 240,
+		BackupRetentionIntervalInHours: 8, BackupStorageRedundancy: "Geo",
+	}
+	if got.BackupPolicy != backup || got.MinimalTLSVersion != "Tls12" {
+		t.Errorf("backup/TLS defaults = %+v %q", got.BackupPolicy, got.MinimalTLSVersion)
+	}
+}
+
+// TestAccountKeepsSetBackupAndTLS asserts values an account did set are read
+// back unchanged: the defaults fill only what is missing, and a Continuous
+// policy gains no periodic settings.
+func TestAccountKeepsSetBackupAndTLS(t *testing.T) {
+	m := newTestMock()
+	m.SetTableAttributes("periodic", driver.AccountAttributes{
+		BackupPolicy:      driver.BackupPolicy{Type: "Periodic", BackupIntervalInMinutes: 60},
+		MinimalTLSVersion: "Tls11",
+	})
+	m.SetTableAttributes("continuous", driver.AccountAttributes{
+		BackupPolicy: driver.BackupPolicy{Type: "Continuous", ContinuousTier: "Continuous7Days"},
+	})
+
+	got, err := m.TableAttributes(context.Background(), "periodic")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	backup := driver.BackupPolicy{
+		Type: "Periodic", BackupIntervalInMinutes: 60,
+		BackupRetentionIntervalInHours: 8, BackupStorageRedundancy: "Geo",
+	}
+	if got.BackupPolicy != backup || got.MinimalTLSVersion != "Tls11" {
+		t.Errorf("set values = %+v %q", got.BackupPolicy, got.MinimalTLSVersion)
+	}
+
+	got, err = m.TableAttributes(context.Background(), "continuous")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := (driver.BackupPolicy{Type: "Continuous", ContinuousTier: "Continuous7Days"}); got.BackupPolicy != want {
+		t.Errorf("continuous policy = %+v, want %+v", got.BackupPolicy, want)
+	}
 }
 
 func TestRegenerateAccountKey(t *testing.T) {

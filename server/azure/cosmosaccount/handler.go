@@ -255,8 +255,13 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		attrs.EnableMultipleWriteLocations = body.Properties.EnableMultipleWriteLocations
 		attrs.EnableAutomaticFailover = body.Properties.EnableAutomaticFailover
 		attrs.PublicNetworkAccess = body.Properties.PublicNetworkAccess
+		attrs.MinimalTLSVersion = body.Properties.MinimalTLSVersion
 		attrs.DisableKeyBasedMetadataWriteAccess = body.Properties.DisableKeyBasedMetadataWriteAccess
 		attrs.DisableLocalAuth = body.Properties.DisableLocalAuth
+
+		if bp := body.Properties.BackupPolicy; bp != nil {
+			attrs.BackupPolicy = toBackupPolicy(bp)
+		}
 
 		if cp := body.Properties.ConsistencyPolicy; cp != nil {
 			attrs.ConsistencyPolicy = dbdriver.ConsistencyPolicy{
@@ -356,6 +361,14 @@ func applyAccountUpdate(cur *dbdriver.AccountAttributes, body *armAccountUpdate)
 
 	if p.PublicNetworkAccess != nil {
 		cur.PublicNetworkAccess = *p.PublicNetworkAccess
+	}
+
+	if p.MinimalTLSVersion != nil {
+		cur.MinimalTLSVersion = *p.MinimalTLSVersion
+	}
+
+	if p.BackupPolicy != nil {
+		cur.BackupPolicy = toBackupPolicy(p.BackupPolicy)
 	}
 
 	if p.DisableKeyBasedMetadataWriteAccess != nil {
@@ -514,6 +527,8 @@ func renderAccount(subscription, base, name string, attrs dbdriver.AccountAttrib
 			WriteLocations:               writeLocs,
 			FailoverPolicies:             toFailoverPolicies(name, locations),
 			ConsistencyPolicy:            renderConsistencyPolicy(attrs.ConsistencyPolicy),
+			BackupPolicy:                 renderBackupPolicy(attrs.BackupPolicy),
+			MinimalTLSVersion:            attrs.MinimalTLSVersion,
 
 			DisableKeyBasedMetadataWriteAccess: attrs.DisableKeyBasedMetadataWriteAccess,
 			DisableLocalAuth:                   attrs.DisableLocalAuth,
@@ -529,6 +544,42 @@ func renderConsistencyPolicy(cp dbdriver.ConsistencyPolicy) *armConsistencyPolic
 		MaxIntervalInSeconds:    cp.MaxIntervalInSeconds,
 		MaxStalenessPrefix:      cp.MaxStalenessPrefix,
 	}
+}
+
+// toBackupPolicy converts the ARM backupPolicy of a create/update body into
+// the driver's flat shape, keeping only the settings of the declared mode.
+func toBackupPolicy(bp *armBackupPolicy) dbdriver.BackupPolicy {
+	out := dbdriver.BackupPolicy{Type: bp.Type}
+
+	if p := bp.PeriodicModeProperties; p != nil {
+		out.BackupIntervalInMinutes = p.BackupIntervalInMinutes
+		out.BackupRetentionIntervalInHours = p.BackupRetentionIntervalInHours
+		out.BackupStorageRedundancy = p.BackupStorageRedundancy
+	}
+
+	if c := bp.ContinuousModeProperties; c != nil {
+		out.ContinuousTier = c.Tier
+	}
+
+	return out
+}
+
+// renderBackupPolicy shows the settings of the account's backup mode nested
+// the way Azure nests them; the provider has already filled the defaults.
+func renderBackupPolicy(bp dbdriver.BackupPolicy) *armBackupPolicy {
+	out := &armBackupPolicy{Type: bp.Type}
+
+	if bp.Type == "Continuous" {
+		out.ContinuousModeProperties = &armContinuousModeProperties{Tier: bp.ContinuousTier}
+	} else {
+		out.PeriodicModeProperties = &armPeriodicModeProperties{
+			BackupIntervalInMinutes:        bp.BackupIntervalInMinutes,
+			BackupRetentionIntervalInHours: bp.BackupRetentionIntervalInHours,
+			BackupStorageRedundancy:        bp.BackupStorageRedundancy,
+		}
+	}
+
+	return out
 }
 
 // toAccountLocations converts the ARM create-request locations into the
