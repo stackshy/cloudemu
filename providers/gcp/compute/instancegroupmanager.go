@@ -167,7 +167,7 @@ func (m *Mock) CreateInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 		return err
 	}
 
-	return m.storeInstanceGroupManager(&igm)
+	return m.storeInstanceGroupManager(ctx, &igm)
 }
 
 func errManagerTaken(igm *driver.GCPInstanceGroupManager) error {
@@ -194,11 +194,11 @@ func (m *Mock) claimInstanceGroup(igm *driver.GCPInstanceGroupManager) error {
 
 // storeInstanceGroupManager stores a MIG whose name was claimed. When a template
 // was deleted since the claim, it gives the name back.
-func (m *Mock) storeInstanceGroupManager(igm *driver.GCPInstanceGroupManager) error {
-	m.groupNames.Lock()
-	defer m.groupNames.Unlock()
-
+func (m *Mock) storeInstanceGroupManager(ctx context.Context, igm *driver.GCPInstanceGroupManager) error {
 	key := migKey(igm.Project, igm.Scope(), igm.Name)
+
+	release := m.groupNames.HoldKeys(ctx, key)
+	defer release()
 
 	if err := m.storeIfTemplatesExist(igm); err != nil {
 		if !m.migs.Has(key) {
@@ -219,7 +219,8 @@ func (m *Mock) storeInstanceGroupManager(igm *driver.GCPInstanceGroupManager) er
 
 // useInstanceGroup makes the claimed name of a stored MIG usable. An upsert and
 // a delete since the claim free the name, so it is registered again then, which
-// fails when an unmanaged group took it. The caller holds m.groupNames.
+// fails when an unmanaged group took it. The caller holds the key of
+// the MIG in m.groupNames.
 func (m *Mock) useInstanceGroup(project, location, name string) error {
 	if m.instanceGroups == nil {
 		return nil
@@ -261,7 +262,7 @@ func (m *Mock) storeIfTemplatesExist(igm *driver.GCPInstanceGroupManager) error 
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPInstanceGroupManager) error {
+func (m *Mock) UpsertInstanceGroupManagerGCP(ctx context.Context, igm driver.GCPInstanceGroupManager) error {
 	if igm.Name == "" || igm.Zone == "" {
 		return nil
 	}
@@ -269,8 +270,8 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 	igm.Project = m.orDefault(igm.Project)
 	igm.NodePool = true
 
-	m.groupNames.Lock()
-	defer m.groupNames.Unlock()
+	release := m.groupNames.HoldKeys(ctx, migKey(igm.Project, igm.Zone, igm.Name))
+	defer release()
 
 	existing, found := m.migs.Get(migKey(igm.Project, igm.Zone, igm.Name))
 	if found && existing.CreatedAt != "" {
@@ -351,11 +352,11 @@ func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager)
 // backend service uses it. A missing group is a no-op.
 //
 //cloudemu:operation compute
-func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
+func (m *Mock) DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error {
 	project = m.orDefault(project)
 
-	m.groupNames.Lock()
-	defer m.groupNames.Unlock()
+	release := m.groupNames.HoldKeys(ctx, migKey(project, zone, name))
+	defer release()
 
 	// Only the caller that removed the MIG frees its name: a create for the same
 	// name may hold the claim now.
@@ -372,13 +373,13 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, n
 //
 //cloudemu:operation compute
 //cloudemu:name DeleteInstanceGroupManagerGCP
-func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(_ context.Context, project, location, name string) error {
+func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(ctx context.Context, project, location, name string) error {
 	project = m.orDefault(project)
 	key := migKey(project, location, name)
 	missing := cerrors.Newf(cerrors.NotFound, "The resource 'instanceGroupManagers/%s' was not found", name)
 
-	m.groupNames.Lock()
-	defer m.groupNames.Unlock()
+	release := m.groupNames.HoldKeys(ctx, key)
+	defer release()
 
 	if !m.migs.Has(key) {
 		return missing

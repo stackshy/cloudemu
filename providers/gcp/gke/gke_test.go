@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
@@ -504,4 +505,69 @@ func normalizeJSON(t *testing.T, raw json.RawMessage) string {
 	}
 
 	return string(b)
+}
+
+// hookNodeGroups is a Compute Engine that runs onUpsert while a group is made.
+type hookNodeGroups struct {
+	groups   map[string]bool
+	onUpsert func()
+}
+
+func (h *hookNodeGroups) GetInstanceGroupManagerGCP(
+	_ context.Context, _, zone, name string,
+) (*computedriver.GCPInstanceGroupManager, error) {
+	if !h.groups[zone+"/"+name] {
+		return nil, cerrors.New(cerrors.NotFound, "no group")
+	}
+
+	return &computedriver.GCPInstanceGroupManager{}, nil
+}
+
+func (h *hookNodeGroups) UpsertInstanceGroupManagerGCP(_ context.Context, igm computedriver.GCPInstanceGroupManager) error {
+	h.groups[igm.Zone+"/"+igm.Name] = true
+
+	if h.onUpsert != nil {
+		h.onUpsert()
+	}
+
+	return nil
+}
+
+func (h *hookNodeGroups) DeleteInstanceGroupManagerGCP(_ context.Context, _, zone, name string) error {
+	delete(h.groups, zone+"/"+name)
+
+	return nil
+}
+
+// The instance groups are made with no lock held, so the cluster can be deleted
+// meanwhile: the pool is then refused and its groups are removed.
+func TestNodePoolOfAClusterDeletedDuringTheCreateLeavesNoGroup(t *testing.T) {
+	m, ctx := newTestMock(), context.Background()
+	groups := &hookNodeGroups{groups: map[string]bool{}}
+	m.SetNodeGroups(groups)
+
+	const loc = "us-central1-a"
+
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "c", Location: loc}); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	before := len(groups.groups)
+	groups.onUpsert = func() {
+		groups.onUpsert = nil
+
+		if _, err := m.DeleteCluster(ctx, loc, "c"); err != nil {
+			t.Errorf("delete cluster: %v", err)
+		}
+	}
+
+	_, _, err := m.CreateNodePool(ctx, loc, "c", &gkedriver.NodePoolSpec{Name: "extra"})
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("create node pool: %v, want NotFound", err)
+	}
+
+	// The default pool's group stays: the handler removes it after the delete.
+	if len(groups.groups) != before {
+		t.Fatalf("groups = %v, want only the %d of the cluster", groups.groups, before)
+	}
 }

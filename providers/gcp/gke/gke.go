@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -122,6 +124,9 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	// nodeGroups is where a new node pool gets its managed instance groups.
 	nodeGroups NodeGroups
+	// creates orders the creates of one cluster and of its node pools, which
+	// call Compute Engine without mu held.
+	creates idempotency.Keys
 
 	// k8sAPI is the shared in-memory Kubernetes data-plane server. When set,
 	// CreateCluster registers a fresh ClusterState with api and Endpoint()
@@ -386,15 +391,19 @@ func (m *Mock) CreateCluster(ctx context.Context, input *gkedriver.CreateCluster
 	return cluster, op, nil
 }
 
-// addCluster builds and saves the cluster of input with its node pools.
+// addCluster builds and saves the cluster of input with its node pools. It
+// holds the cluster's key, so no other create of it or of a pool in it runs
+// while its instance groups are made.
 func (m *Mock) addCluster(
 	ctx context.Context, input *gkedriver.CreateClusterInput, now time.Time, settleDur time.Duration,
 ) (*gkedriver.Cluster, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	key := clusterKey(input.Location, input.Name)
-	if _, ok := m.clusters.Get(key); ok {
+
+	release := m.creates.HoldKeys(ctx, key)
+	defer release()
+
+	// Only a create adds a cluster, so the name stays free while the key is held.
+	if m.clusters.Has(key) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "cluster %q already exists", input.Name)
 	}
 
@@ -420,9 +429,12 @@ func (m *Mock) addCluster(
 		return nil, err
 	}
 
-	if err := m.createNodeGroups(ctx, built); err != nil {
+	if _, err := m.createNodeGroups(ctx, built); err != nil {
 		return nil, err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	m.storePoolsLocked(&cluster, built, now, settleDur)
 
@@ -1141,51 +1153,58 @@ func (m *Mock) CreateNodePool(
 	return np, op, nil
 }
 
-// addNodePool builds and saves the node pool of spec.
+// addNodePool builds and saves the node pool of spec. It holds the cluster's
+// key, so no other create in the cluster runs while its instance groups are
+// made. The cluster can still be deleted or moved in that time: the pool is then
+// built again, and the groups of the old one are removed.
 func (m *Mock) addNodePool(
 	ctx context.Context, location, clusterName string, spec *gkedriver.NodePoolSpec, now time.Time, settleDur time.Duration,
+) (*gkedriver.NodePool, error) {
+	release := m.creates.HoldKeys(ctx, clusterKey(location, clusterName))
+	defer release()
+
+	for {
+		m.mu.RLock()
+		_, planned, err := m.newNodePoolLocked(location, clusterName, spec, now)
+		m.mu.RUnlock()
+
+		if err != nil {
+			return nil, err
+		}
+
+		undo, err := m.createNodeGroups(ctx, []gkedriver.NodePool{planned})
+		if err != nil {
+			return nil, err
+		}
+
+		out, err := m.storeNodePool(location, clusterName, spec, planned.Zones(), now, settleDur)
+		if out != nil {
+			return out, nil
+		}
+
+		undo()
+
+		if err != nil {
+			return nil, err
+		}
+	}
+}
+
+// storeNodePool saves the node pool of spec if its zones are still zones. It
+// returns neither a pool nor an error when the zones changed.
+func (m *Mock) storeNodePool(
+	location, clusterName string, spec *gkedriver.NodePoolSpec, zones []string, now time.Time, settleDur time.Duration,
 ) (*gkedriver.NodePool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	cluster, np, err := m.newNodePoolLocked(location, clusterName, spec, now)
+	if err != nil || !slices.Equal(np.Zones(), zones) {
+		return nil, err
+	}
+
 	cKey := clusterKey(location, clusterName)
-
-	cluster, ok := m.clusters.Get(cKey)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", clusterName, location)
-	}
-
 	npKey := nodePoolKey(location, clusterName, spec.Name)
-	if _, exists := m.nodePools.Get(npKey); exists {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "node pool %q already exists in cluster %q", spec.Name, clusterName)
-	}
-
-	poolSpec := *spec
-
-	poolChannel := ""
-	if cluster.ReleaseChannel != nil {
-		poolChannel = cluster.ReleaseChannel.Channel
-	}
-
-	pv, err := resolvePoolVersion(poolSpec.Version, poolChannel, masterOrStub(cluster.MasterVersion), cluster.NodeVersion)
-	if err != nil {
-		return nil, err
-	}
-
-	poolSpec.Version = pv
-
-	if err := validateLocations(location, poolSpec.Locations); err != nil {
-		return nil, err
-	}
-
-	np := nodePoolFromSpec(&poolSpec, clusterName, location, cluster.Locations, now)
-	if err := checkClusterTotal(cluster.Autopilot, m.poolsWithLocked(location, clusterName, &np, nil)); err != nil {
-		return nil, err
-	}
-
-	if err := m.createNodeGroups(ctx, []gkedriver.NodePool{np}); err != nil {
-		return nil, err
-	}
 
 	m.nodePools.Set(npKey, np)
 	m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
@@ -1198,6 +1217,51 @@ func (m *Mock) addNodePool(
 	out.Status = m.nodePoolState(npKey, out.Status)
 
 	return &out, nil
+}
+
+// newNodePoolLocked checks spec against its cluster and returns the cluster and
+// the pool that would join it. Caller holds m.mu.
+func (m *Mock) newNodePoolLocked(
+	location, clusterName string, spec *gkedriver.NodePoolSpec, now time.Time,
+) (gkedriver.Cluster, gkedriver.NodePool, error) {
+	var none gkedriver.NodePool
+
+	cKey := clusterKey(location, clusterName)
+
+	cluster, ok := m.clusters.Get(cKey)
+	if !ok {
+		return cluster, none, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", clusterName, location)
+	}
+
+	npKey := nodePoolKey(location, clusterName, spec.Name)
+	if _, exists := m.nodePools.Get(npKey); exists {
+		return cluster, none, cerrors.Newf(cerrors.AlreadyExists, "node pool %q already exists in cluster %q", spec.Name, clusterName)
+	}
+
+	poolSpec := *spec
+
+	poolChannel := ""
+	if cluster.ReleaseChannel != nil {
+		poolChannel = cluster.ReleaseChannel.Channel
+	}
+
+	pv, err := resolvePoolVersion(poolSpec.Version, poolChannel, masterOrStub(cluster.MasterVersion), cluster.NodeVersion)
+	if err != nil {
+		return cluster, none, err
+	}
+
+	poolSpec.Version = pv
+
+	if err := validateLocations(location, poolSpec.Locations); err != nil {
+		return cluster, none, err
+	}
+
+	np := nodePoolFromSpec(&poolSpec, clusterName, location, cluster.Locations, now)
+	if err := checkClusterTotal(cluster.Autopilot, m.poolsWithLocked(location, clusterName, &np, nil)); err != nil {
+		return cluster, none, err
+	}
+
+	return cluster, np, nil
 }
 
 // GetNodePool returns one node pool.

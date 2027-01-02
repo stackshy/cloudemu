@@ -173,9 +173,9 @@ type Mock struct {
 	templateUse sync.Mutex
 
 	// groupNames keeps a MIG stored exactly while its instance group name is
-	// registered: every change of either holds it. It is taken before
-	// templateUse.
-	groupNames sync.Mutex
+	// registered: every change of either holds the MIG's
+	// key. It is taken before templateUse.
+	groupNames idempotency.Keys
 	// deviceNames serializes the attaches that take a default device name, so two
 	// disks never get the same one. It is taken before the store locks.
 	deviceNames   sync.Mutex

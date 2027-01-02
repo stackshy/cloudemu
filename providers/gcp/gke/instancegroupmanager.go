@@ -25,16 +25,23 @@ func (m *Mock) SetNodeGroups(groups NodeGroups) {
 }
 
 // createNodeGroups creates the managed instance groups of new pools before the
-// pools are stored. When one cannot be created it removes those it made, so a
-// refused create leaves nothing behind.
-func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool) error {
+// pools are stored, and returns the function that removes those it made. When
+// one cannot be created it removes them itself, so a refused create leaves
+// nothing behind. It calls Compute Engine, so the caller holds no lock.
+func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool) (func(), error) {
 	if m.nodeGroups == nil {
-		return nil
+		return func() {}, nil
 	}
 
 	project := scope.ProjectOr(ctx, m.opts.ProjectID)
 
 	var made []computedriver.GCPInstanceGroupManager
+
+	undo := func() {
+		for i := range made {
+			_ = m.nodeGroups.DeleteInstanceGroupManagerGCP(ctx, project, made[i].Zone, made[i].Name)
+		}
+	}
 
 	for i := range pools {
 		np := &pools[i]
@@ -51,11 +58,9 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 			}
 
 			if err := m.nodeGroups.UpsertInstanceGroupManagerGCP(ctx, igm); err != nil {
-				for j := range made {
-					_ = m.nodeGroups.DeleteInstanceGroupManagerGCP(ctx, project, made[j].Zone, made[j].Name)
-				}
+				undo()
 
-				return err
+				return nil, err
 			}
 
 			if missing != nil {
@@ -64,5 +69,5 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 		}
 	}
 
-	return nil
+	return undo, nil
 }
