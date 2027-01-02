@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/inject"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -840,5 +841,26 @@ func testBucketTagging(t *testing.T, ctx context.Context, d storagedriver.Bucket
 	err = d.PutBucketTagging(ctx, "no-bucket", map[string]string{"a": "b"})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("expected NotFound for missing bucket, got %v", err)
+	}
+}
+
+// TestStorageCatalogInterceptors checks that Azure storage discovery follows the normal driver chain.
+func TestStorageCatalogInterceptors(t *testing.T) {
+	inj := inject.NewInjector()
+	inj.Set(inject.Rule{Service: "storage", Operation: "ListOperations"}, cerrors.New(cerrors.NotFound, "injected"), inject.NewNthCall(2))
+	provider := cloudemu.NewAzure(config.WithInterceptors(inj))
+
+	ops, err := provider.BlobStorage.ListOperations(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ops) == 0 {
+		t.Fatal("no storage operations before provisioning an account")
+	}
+
+	_, err = provider.BlobStorage.ListOperations(t.Context())
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("second ListOperations call: expected injected NotFound, got %v", err)
 	}
 }

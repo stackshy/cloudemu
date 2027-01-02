@@ -6195,6 +6195,7 @@ services/storage/driver.AzureLeases.ContainerLease(context.Context, string) (Lea
 services/storage/driver.AzureLeases.DeleteLeasedContainer(context.Context, string, string) error
 services/storage/driver.AzureLeases.ReleaseContainerLease(context.Context, string, string) (*BlobLeaseResult, error)
 services/storage/driver.AzureLeases.RenewContainerLease(context.Context, string, string) (*BlobLeaseResult, error)
+services/storage/driver.AzureOperations.ListOperations(context.Context) ([]AzureOperation, error)
 services/storage/driver.AzurePageBlob.ClearPage(context.Context, string, string, int64, int64) (*ObjectInfo, error)
 services/storage/driver.AzurePageBlob.CreatePageBlob(context.Context, string, string, int64, *BlobProperties, map[string]string) (*ObjectInfo, error)
 services/storage/driver.AzurePageBlob.GetPageRanges(context.Context, string, string) ([]PageRange, int64, error)
