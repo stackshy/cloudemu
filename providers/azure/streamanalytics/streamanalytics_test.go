@@ -393,3 +393,31 @@ func TestEmbeddedChildRequiresName(t *testing.T) {
 		t.Errorf("child without a name: err = %v, want InvalidArgument", err)
 	}
 }
+
+// An input of a running job cannot be replaced; stop the job first.
+func TestReplaceInputWhileRunningRefused(t *testing.T) {
+	m := newMock()
+	createJob(t, m)
+	ctx := context.Background()
+	raw := json.RawMessage(`{"type":"Stream"}`)
+
+	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindInputs, "i1", raw); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.StartJob(ctx, "sub", "rg", "job1", "JobStartTime", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindInputs, "i1", raw); err == nil {
+		t.Fatal("replacing an input of a running job should be refused")
+	}
+
+	if _, err := m.StopJob(ctx, "sub", "rg", "job1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindInputs, "i1", raw); err != nil {
+		t.Errorf("after stopping: %v", err)
+	}
+}
