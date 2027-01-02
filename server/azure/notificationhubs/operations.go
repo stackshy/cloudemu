@@ -100,10 +100,34 @@ func (h *Handler) putTopic(r *http.Request, cfg *notifdriver.TopicConfig) (*noti
 	return info, http.StatusOK, err
 }
 
+func checkNamespaceSKU(s *sku) error {
+	if s == nil || s.Name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "sku.name is required")
+	}
+
+	switch {
+	case strings.EqualFold(s.Name, "Free"), strings.EqualFold(s.Name, "Basic"), strings.EqualFold(s.Name, "Standard"):
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"SKU name '%s' is invalid. Allowed values are Free, Basic and Standard.", s.Name)
+	}
+}
+
 // createOrUpdateNamespace serves Namespaces.CreateOrUpdate.
 func (h *Handler) createOrUpdateNamespace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body putBody
 	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	if body.Location == "" {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "location is required"))
+		return
+	}
+
+	if err := checkNamespaceSKU(body.SKU); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -118,7 +142,11 @@ func (h *Handler) createOrUpdateNamespace(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.storeNamespaceSKU(r, rp.ResourceName, body.SKU)
+	if err := h.storeNamespaceSKU(r, rp.ResourceName, body.SKU); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	azurearm.WriteJSON(w, status, toNamespaceJSON(rp, info, h.namespaceSKU(r, rp.ResourceName)))
 }
 
@@ -134,6 +162,13 @@ func (h *Handler) patchNamespace(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
+	if body.SKU != nil {
+		if err := checkNamespaceSKU(body.SKU); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+	}
+
 	info, err := h.notif.UpdateTopic(r.Context(), notifdriver.TopicConfig{
 		Name: rp.ResourceName, Tags: body.Tags, Scope: rpScope(rp),
 	})
@@ -142,19 +177,25 @@ func (h *Handler) patchNamespace(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	h.storeNamespaceSKU(r, rp.ResourceName, body.SKU)
+	if err := h.storeNamespaceSKU(r, rp.ResourceName, body.SKU); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	azurearm.WriteJSON(w, http.StatusOK, toNamespaceJSON(rp, info, h.namespaceSKU(r, rp.ResourceName)))
 }
 
 // storeNamespaceSKU records the namespace SKU when supplied and supported.
-func (h *Handler) storeNamespaceSKU(r *http.Request, namespace string, s *sku) {
+func (h *Handler) storeNamespaceSKU(r *http.Request, namespace string, s *sku) error {
 	if s == nil || s.Name == "" {
-		return
+		return nil
 	}
 
 	if az, ok := h.az(); ok {
-		_ = az.SetNamespaceMeta(r.Context(), namespace, notifdriver.AzureNamespaceMeta{SKU: s.Name})
+		return az.SetNamespaceMeta(r.Context(), namespace, notifdriver.AzureNamespaceMeta{SKU: s.Name})
 	}
+
+	return nil
 }
 
 func (h *Handler) getNamespace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
