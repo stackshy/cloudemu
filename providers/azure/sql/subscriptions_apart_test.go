@@ -19,7 +19,10 @@ func TestServerNameOfAnotherSubscription(t *testing.T) {
 
 	at := func(sub string) scope.Scope { return scope.Scope{Subscription: sub, ResourceGroup: "rg"} }
 
-	if _, err := m.CreateCluster(ctxA, rdsdriver.ClusterConfig{ID: "srv", Scope: at("sub-a")}); err != nil {
+	cfgA := validServerConfig("srv")
+	cfgA.Scope = at("sub-a")
+
+	if _, err := m.CreateCluster(ctxA, cfgA); err != nil {
 		t.Fatal(err)
 	}
 
@@ -29,7 +32,10 @@ func TestServerNameOfAnotherSubscription(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := m.CreateCluster(ctxB, rdsdriver.ClusterConfig{ID: "srv", Scope: at("sub-b")})
+	cfgB := validServerConfig("srv")
+	cfgB.Scope = at("sub-b")
+
+	_, err := m.CreateCluster(ctxB, cfgB)
 	if !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("create in the second subscription: %v, want FailedPrecondition", err)
 	}

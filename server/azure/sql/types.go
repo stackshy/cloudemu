@@ -19,15 +19,25 @@ type armServer struct {
 }
 
 type armServerProps struct {
-	AdministratorLogin            string `json:"administratorLogin,omitempty"`
-	AdministratorLoginPassword    string `json:"administratorLoginPassword,omitempty"`
-	Version                       string `json:"version,omitempty"`
-	State                         string `json:"state,omitempty"`
-	FullyQualifiedDomainName      string `json:"fullyQualifiedDomainName,omitempty"`
-	MinimalTLSVersion             string `json:"minimalTlsVersion,omitempty"`
-	PublicNetworkAccess           string `json:"publicNetworkAccess,omitempty"`
-	RestrictOutboundNetworkAccess string `json:"restrictOutboundNetworkAccess,omitempty"`
-	PrimaryUserAssignedIdentityID string `json:"primaryUserAssignedIdentityId,omitempty"`
+	AdministratorLogin            string                          `json:"administratorLogin,omitempty"`
+	AdministratorLoginPassword    string                          `json:"administratorLoginPassword,omitempty"`
+	Administrators                *armServerExternalAdministrator `json:"administrators,omitempty"`
+	Version                       string                          `json:"version,omitempty"`
+	State                         string                          `json:"state,omitempty"`
+	FullyQualifiedDomainName      string                          `json:"fullyQualifiedDomainName,omitempty"`
+	MinimalTLSVersion             string                          `json:"minimalTlsVersion,omitempty"`
+	PublicNetworkAccess           string                          `json:"publicNetworkAccess,omitempty"`
+	RestrictOutboundNetworkAccess string                          `json:"restrictOutboundNetworkAccess,omitempty"`
+	PrimaryUserAssignedIdentityID string                          `json:"primaryUserAssignedIdentityId,omitempty"`
+}
+
+type armServerExternalAdministrator struct {
+	AdministratorType         string `json:"administratorType,omitempty"`
+	AzureADOnlyAuthentication *bool  `json:"azureADOnlyAuthentication,omitempty"`
+	Login                     string `json:"login,omitempty"`
+	PrincipalType             string `json:"principalType,omitempty"`
+	SID                       string `json:"sid,omitempty"`
+	TenantID                  string `json:"tenantId,omitempty"`
 }
 
 // armDatabase is the JSON shape Azure ARM expects for
@@ -79,6 +89,23 @@ type armList[T any] struct {
 
 // toARMServer converts a portable Cluster (logical server) to ARM JSON.
 func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string) armServer {
+	var administrators *armServerExternalAdministrator
+
+	if cluster.AzureADOnlyAuthentication || cluster.AzureADAdministrator != nil {
+		adminOnly := cluster.AzureADOnlyAuthentication
+		administrators = &armServerExternalAdministrator{
+			AzureADOnlyAuthentication: boolPtr(adminOnly),
+		}
+
+		if cluster.AzureADAdministrator != nil {
+			administrators.AdministratorType = cluster.AzureADAdministrator.AdministratorType
+			administrators.Login = cluster.AzureADAdministrator.Login
+			administrators.PrincipalType = cluster.AzureADAdministrator.PrincipalType
+			administrators.SID = cluster.AzureADAdministrator.SID
+			administrators.TenantID = cluster.AzureADAdministrator.TenantID
+		}
+	}
+
 	return armServer{
 		ID:       armServerID(subscription, resourceGroup, cluster.ID),
 		Name:     cluster.ID,
@@ -88,6 +115,7 @@ func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string)
 		Identity: cluster.Identity,
 		Properties: &armServerProps{
 			AdministratorLogin:            cluster.MasterUsername,
+			Administrators:                administrators,
 			Version:                       cluster.EngineVersion,
 			State:                         "Ready",
 			FullyQualifiedDomainName:      cluster.Endpoint,
@@ -139,13 +167,15 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabas
 	}
 }
 
-// databaseSKU builds the ARM sku object for a database. The stored tier and
-// capacity are name-authoritative (set on create/update by the provider); the
-// hardware family (Gen5, Fsv2, …) is not stored, so it is derived from the sku
-// name here: real Azure reports family for vCore databases and omits it for the
-// DTU model.
+// databaseSKU builds the ARM sku object for a database. The provider stores the
+// resolved tier, family, and capacity on create/update; legacy snapshots without
+// a stored family fall back to deriving it from the sku name. Real Azure reports
+// family for vCore databases and omits it for the DTU model.
 func databaseSKU(db *rdsdriver.Database) *armSKU {
 	_, family, _ := rdsdriver.ParseAzureSQLSKU(db.SKUName)
+	if db.SKUFamily != "" {
+		family = db.SKUFamily
+	}
 
 	return &armSKU{
 		Name:     db.SKUName,

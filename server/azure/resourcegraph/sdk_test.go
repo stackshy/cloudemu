@@ -577,7 +577,11 @@ func TestSDKResourceGraph_SQLIndexing(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 
 	if _, err := cloudP.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{
-		ID: "srv1", MasterUsername: "admin", EngineVersion: "12.0",
+		ID:                 "srv1",
+		Location:           "eastus",
+		MasterUsername:     "admin",
+		MasterUserPassword: "Sup3rs3cret!",
+		EngineVersion:      "12.0",
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}

@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -77,6 +78,10 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists on server %q", cfg.Name, cfg.Server)
 	}
 
+	if err := validateDatabaseConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	// A Copy / PointInTimeRestore create seeds the new database from an existing
 	// source. Resolved before the elastic-pool check so a missing source is
 	// reported as its own NotFound rather than a pool error.
@@ -104,6 +109,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		Tags:                    copyTags(cfg.Tags),
 		SKUName:                 cfg.SKUName,
 		SKUTier:                 cfg.SKUTier,
+		SKUFamily:               cfg.SKUFamily,
 		SKUCapacity:             cfg.SKUCapacity,
 		ZoneRedundant:           cfg.ZoneRedundant,
 		ElasticPoolID:           cfg.ElasticPoolID,
@@ -163,22 +169,41 @@ func withDatabaseDefaults(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
-// deriveDatabaseSKU fills the tier and vCore capacity implied by the database's
-// service-objective (SKU) name, so a create/update that supplies only the name
-// (e.g. azurerm's sku_name) stores, and therefore reads back and reports to
-// Resource Graph, the tier real Azure derives from it. The name is
-// authoritative: "S0" is Standard, not the old hardcoded GeneralPurpose. An
-// unrecognized name (e.g. an elastic-pool sku) derives nothing and leaves the
-// caller's values intact.
+// deriveDatabaseSKU fills the tier, hardware family, and vCore capacity implied
+// by the database's service-objective (SKU) name, so a create/update that
+// supplies only the name (e.g. azurerm's sku_name) stores, and therefore reads
+// back and reports to Resource Graph, the values real Azure derives from it. The
+// name is authoritative when it encodes a family: "S0" is Standard, not the old
+// hardcoded GeneralPurpose, and a DTU name clears any stale vCore family. A
+// tier-only GP/BC/HS name keeps the separately supplied family and capacity.
 func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
-	tier, _, capacity := rdsdriver.ParseAzureSQLSKU(cfg.SKUName)
+	tier, family, capacity := rdsdriver.ParseAzureSQLSKU(cfg.SKUName)
 
 	if tier != "" {
 		cfg.SKUTier = tier
 	}
 
+	if family != "" {
+		cfg.SKUFamily = family
+	} else if isTierOnlyVCoreSKU(cfg.SKUName) {
+		cfg.SKUFamily = canonicalVCoreFamily(cfg.SKUFamily)
+	} else {
+		cfg.SKUFamily = ""
+	}
+
 	if capacity != 0 {
 		cfg.SKUCapacity = capacity
+	}
+}
+
+// isTierOnlyVCoreSKU reports whether name is a bare GP/BC/HS tier whose family
+// and capacity arrive in the sibling sku fields.
+func isTierOnlyVCoreSKU(name string) bool {
+	switch strings.ToUpper(name) {
+	case skuPrefixGP, skuPrefixBC, skuPrefixHS:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -219,6 +244,10 @@ func (m *Mock) applyCopySource(cfg *rdsdriver.DatabaseConfig) error {
 		cfg.SKUTier = src.SKUTier
 	}
 
+	if cfg.SKUFamily == "" {
+		cfg.SKUFamily = src.SKUFamily
+	}
+
 	if cfg.SKUCapacity == 0 {
 		cfg.SKUCapacity = src.SKUCapacity
 	}
@@ -248,6 +277,10 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "server and database name are required")
 	}
 
+	if err := validateDatabaseConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	// A PATCH that changes the service-objective (SKU) name must re-derive the
 	// tier/capacity from the new name; otherwise a resize (e.g. S0 → P2) would
 	// keep the stale tier merged over from the stored record.
@@ -262,6 +295,7 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		db.Tags = copyTags(cfg.Tags)
 		db.SKUName = cfg.SKUName
 		db.SKUTier = cfg.SKUTier
+		db.SKUFamily = cfg.SKUFamily
 		db.SKUCapacity = cfg.SKUCapacity
 		db.ZoneRedundant = cfg.ZoneRedundant
 		db.ElasticPoolID = cfg.ElasticPoolID

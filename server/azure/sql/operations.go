@@ -24,6 +24,12 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	reqPNA := stringFrom(body.Properties, func(p *armServerProps) string { return p.PublicNetworkAccess })
 	reqRONA := stringFrom(body.Properties, func(p *armServerProps) string { return p.RestrictOutboundNetworkAccess })
 	reqPrimary := stringFrom(body.Properties, serverPrimaryIdentity)
+	reqAzureADOnly := boolFrom(body.Properties, func(p *armServerProps) bool {
+		return p.Administrators != nil &&
+			p.Administrators.AzureADOnlyAuthentication != nil &&
+			*p.Administrators.AzureADOnlyAuthentication
+	})
+	reqAzureADAdministrator := azureADAdministratorFrom(body.Properties)
 
 	cfg := rdsdriver.ClusterConfig{
 		ID:             rp.ResourceName,
@@ -41,6 +47,8 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		RestrictOutboundNetworkAccess: reqRONA,
 		Identity:                      body.Identity,
 		PrimaryUserAssignedIdentityID: reqPrimary,
+		AzureADOnlyAuthentication:     reqAzureADOnly,
+		AzureADAdministrator:          reqAzureADAdministrator,
 	}
 
 	// ARM PUT of a new resource returns 201 Created; an in-place update of an
@@ -176,6 +184,7 @@ func dbCfgFromBody(body *armDatabase, rp *azurearm.ResourcePath) rdsdriver.Datab
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
 		cfg.SKUTier = body.SKU.Tier
+		cfg.SKUFamily = body.SKU.Family
 		cfg.SKUCapacity = body.SKU.Capacity
 	}
 
@@ -315,11 +324,19 @@ func (h *Handler) writeDatabaseNotFound(
 // mergeDatabaseFields to keep that function's cyclomatic complexity down.
 func mergeDatabaseSKUAndProps(merged *rdsdriver.Database, cfg *rdsdriver.DatabaseConfig) {
 	if cfg.SKUName != "" {
+		if merged.SKUName != cfg.SKUName && cfg.SKUFamily == "" {
+			merged.SKUFamily = ""
+		}
+
 		merged.SKUName = cfg.SKUName
 	}
 
 	if cfg.SKUTier != "" {
 		merged.SKUTier = cfg.SKUTier
+	}
+
+	if cfg.SKUFamily != "" {
+		merged.SKUFamily = cfg.SKUFamily
 	}
 
 	if cfg.SKUCapacity != 0 {
@@ -419,12 +436,15 @@ func replaceDatabase(
 		Tags:                    merged.Tags,
 		SKUName:                 merged.SKUName,
 		SKUTier:                 merged.SKUTier,
+		SKUFamily:               merged.SKUFamily,
 		SKUCapacity:             merged.SKUCapacity,
 		ZoneRedundant:           merged.ZoneRedundant,
 		ElasticPoolID:           merged.ElasticPoolID,
 		MaxSizeBytes:            merged.MaxSizeBytes,
 		BackupStorageRedundancy: merged.BackupStorageRedundancy,
 		ReadScale:               merged.ReadScale,
+		CreateMode:              cfg.CreateMode,
+		SourceDatabaseID:        cfg.SourceDatabaseID,
 		Identity:                merged.Identity,
 	})
 }
@@ -501,11 +521,41 @@ func serverRestrictOutbound(p *armServerProps) string { return p.RestrictOutboun
 // serverPrimaryIdentity extracts primaryUserAssignedIdentityId from server props.
 func serverPrimaryIdentity(p *armServerProps) string { return p.PrimaryUserAssignedIdentityID }
 
+func azureADAdministratorFrom(p *armServerProps) *rdsdriver.AzureADAdministrator {
+	if p == nil || p.Administrators == nil {
+		return nil
+	}
+
+	admin := p.Administrators
+	if admin.AdministratorType == "" && admin.PrincipalType == "" &&
+		admin.Login == "" && admin.SID == "" && admin.TenantID == "" {
+		return nil
+	}
+
+	return &rdsdriver.AzureADAdministrator{
+		AdministratorType: admin.AdministratorType,
+		PrincipalType:     admin.PrincipalType,
+		Login:             admin.Login,
+		SID:               admin.SID,
+		TenantID:          admin.TenantID,
+	}
+}
+
+func boolPtr(value bool) *bool { return &value }
+
 // stringFrom returns f(p) when p is non-nil, else "". A small helper that
 // keeps body decoders compact when most fields are pointer-deref accesses.
 func stringFrom[T any](p *T, f func(*T) string) string {
 	if p == nil {
 		return ""
+	}
+
+	return f(p)
+}
+
+func boolFrom[T any](p *T, f func(*T) bool) bool {
+	if p == nil {
+		return false
 	}
 
 	return f(p)

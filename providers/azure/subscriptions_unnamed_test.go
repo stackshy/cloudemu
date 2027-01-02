@@ -114,7 +114,13 @@ func TestServerStoredWithOnlyAGroup(t *testing.T) {
 	p := azure.New()
 	ctx := context.Background()
 
-	_, err := p.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv", Scope: scope.Scope{ResourceGroup: "rg"}})
+	_, err := p.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{
+		ID:                 "srv",
+		Location:           "eastus",
+		MasterUsername:     "admin",
+		MasterUserPassword: "Sup3rs3cret!",
+		Scope:              scope.Scope{ResourceGroup: "rg"},
+	})
 	noError(t, err)
 
 	_, err = p.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv", Scope: scope.Scope{Subscription: "sub-a", ResourceGroup: "rg"}})

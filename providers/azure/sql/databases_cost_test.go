@@ -13,7 +13,7 @@ func mustServer(t *testing.T, m *Mock, ids ...string) {
 	t.Helper()
 
 	for _, id := range ids {
-		if _, err := m.CreateCluster(context.Background(), rdsdriver.ClusterConfig{ID: id}); err != nil {
+		if _, err := m.CreateCluster(context.Background(), validServerConfig(id)); err != nil {
 			t.Fatalf("CreateCluster %q: %v", id, err)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Versioned = (*Mock)(nil)
@@ -118,6 +119,21 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("sql: restore store: %w", err)
 		}
+	}
+
+	for server, admin := range m.aadAdmins.All() {
+		cluster, ok := m.clusters.Get(server)
+		if !ok || cluster.AzureADAdministrator != nil {
+			continue
+		}
+
+		cluster.AzureADAdministrator = &rdsdriver.AzureADAdministrator{
+			AdministratorType: aadAdminType,
+			Login:             admin.Login,
+			SID:               admin.SID,
+			TenantID:          admin.TenantID,
+		}
+		m.clusters.Set(server, cluster)
 	}
 
 	return nil

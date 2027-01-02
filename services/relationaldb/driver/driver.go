@@ -612,6 +612,13 @@ type ClusterConfig struct {
 	// (properties.primaryUserAssignedIdentityId). Nil / empty for AWS/GCP.
 	Identity                      *azureidentity.Identity
 	PrimaryUserAssignedIdentityID string
+	// AzureADOnlyAuthentication allows Azure SQL logical-server creation without
+	// SQL administrator credentials. False for AWS/GCP and standard SQL servers.
+	AzureADOnlyAuthentication bool
+	// AzureADAdministrator is the Microsoft Entra administrator supplied on an
+	// Azure SQL logical-server create. Nil for AWS/GCP and servers relying only
+	// on SQL authentication.
+	AzureADAdministrator *AzureADAdministrator
 }
 
 // Cluster describes an Aurora-style database cluster.
@@ -717,6 +724,23 @@ type Cluster struct {
 	// for AWS/GCP and for a server without an identity.
 	Identity                      *azureidentity.Identity `json:",omitempty"`
 	PrimaryUserAssignedIdentityID string                  `json:",omitempty"`
+	// AzureADOnlyAuthentication echoes the Entra-only authentication mode of
+	// an Azure SQL logical server. False for AWS/GCP and standard SQL servers.
+	AzureADOnlyAuthentication bool
+	// AzureADAdministrator echoes the Microsoft Entra administrator configured
+	// on an Azure SQL logical server. Nil for AWS/GCP and standard SQL servers
+	// without an Entra administrator.
+	AzureADAdministrator *AzureADAdministrator `json:",omitempty"`
+}
+
+// AzureADAdministrator is the external Microsoft Entra administrator of an
+// Azure SQL logical server.
+type AzureADAdministrator struct {
+	AdministratorType string
+	PrincipalType     string
+	Login             string
+	SID               string
+	TenantID          string
 }
 
 // DBClusterRole is an IAM role associated with an Aurora DB cluster (AWS RDS
@@ -1020,11 +1044,13 @@ type DatabaseConfig struct {
 	// "location"); Tags are the ARM resource tags. Both round-trip on read.
 	Location string
 	Tags     map[string]string
-	// SKUName / SKUTier are the database compute SKU (e.g. "GP_Gen5_2" /
-	// "GeneralPurpose") and ZoneRedundant is the HA flag: cost inputs a
-	// discoverer reads from an Azure SQL database's sku / properties.
-	SKUName string
-	SKUTier string
+	// SKUName / SKUTier / SKUFamily are the database compute SKU (e.g.
+	// "GP_Gen5_2" / "GeneralPurpose" / "Gen5") and ZoneRedundant is the HA
+	// flag: cost inputs a discoverer reads from an Azure SQL database's
+	// sku / properties.
+	SKUName   string
+	SKUTier   string
+	SKUFamily string
 	// SKUCapacity is the vCore/DTU count on an Azure SQL database SKU
 	// (sku.capacity). Optional: zero means unset, so a request that omits it
 	// carries no capacity. Only the Azure SQL provider populates it.
@@ -1068,10 +1094,12 @@ type Database struct {
 	// "location"); Tags are the ARM resource tags. Both echoed on read.
 	Location string
 	Tags     map[string]string
-	// SKUName / SKUTier / ZoneRedundant are echoed on read for cost discovery
-	// (Azure SQL database sku.name + properties.currentSku / zoneRedundant).
-	SKUName string
-	SKUTier string
+	// SKUName / SKUTier / SKUFamily / ZoneRedundant are echoed on read for cost
+	// discovery (Azure SQL database sku.name/family + properties.currentSku /
+	// zoneRedundant).
+	SKUName   string
+	SKUTier   string
+	SKUFamily string
 	// SKUCapacity echoes the vCore/DTU count on read (sku.capacity /
 	// properties.currentSku.capacity); zero when unset. Azure SQL only.
 	SKUCapacity   int
@@ -1429,15 +1457,17 @@ func SourceDatabaseRef(id string) (server, database string, ok bool) {
 // ParseAzureSQLSKU derives the tier, hardware family and vCore/DTU capacity that
 // real Azure SQL reports for a database service-objective (SKU) name, so a create
 // that supplies only the name reads back the full sku object real Azure fills in.
-// The service-objective name is authoritative: Azure ignores a mismatched
-// tier/capacity in the request and returns the values the name implies.
+// Matching is case-insensitive. The service-objective name is authoritative:
+// Azure ignores a mismatched tier/capacity in the request and returns the values
+// the name implies.
 //
 //   - vCore names encode tier_[S_]family_capacity: "GP_Gen5_2" → GeneralPurpose,
 //     Gen5, 2; "GP_S_Gen5_2" (serverless) → GeneralPurpose, Gen5, 2;
-//     "BC_Gen5_4" → BusinessCritical, Gen5, 4; "HS_Gen5_2" → Hyperscale, Gen5, 2.
-//   - DTU names encode only the tier: "S0"/"S3" → Standard, "P1" → Premium,
-//     "Basic" → Basic (their fixed DTU capacity is not encoded in the name and is
-//     left to the caller).
+//     "BC_Gen5_4" → BusinessCritical, Gen5, 4; "HS_Gen5_2" → Hyperscale, Gen5, 2;
+//     "BC_M_8" → BusinessCritical, M, 8; "HS_8IM_24" → Hyperscale, 8IM, 24.
+//   - DTU names encode only the tier: the documented Standard and Premium
+//     service objectives map to their tier, and "Basic" → Basic (their fixed
+//     DTU capacity is not encoded in the name and is left to the caller).
 //
 // Returns zero values for an unrecognized name (e.g. an elastic-pool sku), so a
 // caller derives nothing and keeps whatever it already holds. Shared by the
@@ -1449,7 +1479,8 @@ func ParseAzureSQLSKU(name string) (tier, family string, capacity int) {
 		return "", "", 0
 	}
 
-	parts := strings.Split(name, "_")
+	normalized := strings.ToUpper(name)
+	parts := strings.Split(normalized, "_")
 
 	switch parts[0] {
 	case "GP":
@@ -1462,71 +1493,93 @@ func ParseAzureSQLSKU(name string) (tier, family string, capacity int) {
 
 	if tier != "" {
 		family, capacity = vCoreFamilyCapacity(parts)
-		return tier, family, capacity
+		return tier, canonicalAzureSQLFamily(family), capacity
 	}
 
-	return dtuTier(name), "", 0
+	return dtuTier(normalized), "", 0
 }
 
-// vCorePartsWithFamily is the minimum "_"-split segment count of a vCore sku name
-// that carries a hardware family: tier_family_capacity (e.g. GP_Gen5_2). Fewer
-// segments (e.g. an elastic-pool "GP_Gen5") carry no family.
-const vCorePartsWithFamily = 3
+const (
+	azureSQLFamilyGen4   = "Gen4"
+	azureSQLFamilyGen5   = "Gen5"
+	azureSQLFamilyFsv2   = "Fsv2"
+	azureSQLFamilyM      = "M"
+	azureSQLFamily8IM    = "8IM"
+	azureSQLFamilyDC     = "DC"
+	azureSQLFamilyPRMS   = "PRMS"
+	azureSQLFamilyMOPRMS = "MOPRMS"
+)
+
+// canonicalAzureSQLFamily maps an uppercased family segment back to the mixed
+// case Azure reports, while preserving already-canonical or unknown values.
+func canonicalAzureSQLFamily(family string) string {
+	switch family {
+	case "GEN4":
+		return azureSQLFamilyGen4
+	case "GEN5":
+		return azureSQLFamilyGen5
+	case "FSV2":
+		return azureSQLFamilyFsv2
+	case azureSQLFamilyM:
+		return azureSQLFamilyM
+	case azureSQLFamily8IM:
+		return azureSQLFamily8IM
+	case azureSQLFamilyDC:
+		return azureSQLFamilyDC
+	case azureSQLFamilyPRMS:
+		return azureSQLFamilyPRMS
+	case azureSQLFamilyMOPRMS:
+		return azureSQLFamilyMOPRMS
+	default:
+		return family
+	}
+}
+
+const vCorePartsWithFamily = 2
 
 // vCoreFamilyCapacity extracts the hardware family and vCore count from the parts
-// of a vCore sku name split on "_". The capacity is the trailing integer segment;
-// the family is the segment before it (Gen5, Fsv2, DC, …). A name with no numeric
-// tail (e.g. an elastic-pool "GP_Gen5") yields no family/capacity. parts always
-// has at least one element (strings.Split never returns empty), so the trailing
-// index is safe; a name that is only a prefix fails the Atoi and yields nothing.
+// of a vCore sku name split on "_". A trailing integer segment is the capacity;
+// the hardware family is the second segment, skipping the optional "S"
+// serverless marker (Gen5, Fsv2, DC, PRMS, …). Split names such as "HS_PRMS"
+// still identify their family while leaving capacity to the caller. parts always
+// has at least one element (strings.Split never returns empty), so the checks
+// below are bounds-safe.
 func vCoreFamilyCapacity(parts []string) (family string, capacity int) {
-	n := len(parts)
-
-	c, err := strconv.Atoi(parts[n-1])
-	if err != nil {
+	if len(parts) < vCorePartsWithFamily {
 		return "", 0
 	}
 
-	capacity = c
+	if c, err := strconv.Atoi(parts[len(parts)-1]); err == nil {
+		capacity = c
+	}
 
-	if n >= vCorePartsWithFamily {
-		family = parts[n-2]
+	family = parts[1]
+	if family == "S" && len(parts) >= 3 {
+		family = parts[2]
 	}
 
 	return family, capacity
 }
 
-// dtuTier maps a DTU service-objective name to its pricing tier. Basic, the
-// Standard series (S0-S12) and the Premium series (P1-P15) are the DTU purchasing
-// model; every other name is a non-DTU sku this helper does not classify.
+// dtuTier maps a documented DTU service-objective name to its pricing tier.
+// Every other name is a non-DTU sku this helper does not classify.
 func dtuTier(name string) string {
-	const basic = "Basic" // sku name and its pricing tier share the literal
+	const (
+		basic    = "Basic"
+		standard = "Standard"
+		premium  = "Premium"
+	)
 
-	switch {
-	case name == basic:
+	switch name {
+	case "BASIC":
 		return basic
-	case strings.HasPrefix(name, "S") && isAllDigits(name[1:]):
-		return "Standard"
-	case strings.HasPrefix(name, "P") && isAllDigits(name[1:]):
-		return "Premium"
+	case "STANDARD", "S0", "S1", "S2", "S3", "S4", "S6", "S7", "S9", "S12":
+		return standard
+	case "PREMIUM", "P1", "P2", "P4", "P6", "P11", "P15":
+		return premium
 	default:
 		return ""
 	}
-}
-
-// isAllDigits reports whether s is non-empty and every byte is an ASCII digit.
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-
-	return true
 }
 
 // FailoverGroupConfig describes a failover group to create (Azure SQL).

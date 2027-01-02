@@ -31,7 +31,7 @@ func TestAsyncSettleInstanceCreateModify(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv1"}); err != nil {
+	if _, err := m.CreateCluster(ctx, validServerConfig("srv1")); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
@@ -106,7 +106,7 @@ func TestAsyncSettleDatabaseStatus(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv1"}); err != nil {
+	if _, err := m.CreateCluster(ctx, validServerConfig("srv1")); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
@@ -162,7 +162,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 	m := newTestMock() // no WithAsyncSettle
 	ctx := context.Background()
 
-	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv1"}); err != nil {
+	if _, err := m.CreateCluster(ctx, validServerConfig("srv1")); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 

@@ -446,9 +446,11 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 
 	server, err := cloudP.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{
-		ID:             "sql-cost",
-		MasterUsername: "admin",
-		EngineVersion:  "12.0",
+		ID:                 "sql-cost",
+		Location:           "eastus",
+		MasterUsername:     "admin",
+		MasterUserPassword: "Sup3rs3cret!",
+		EngineVersion:      "12.0",
 	})
 	require.NoError(t, err)
 
@@ -487,9 +489,11 @@ func TestARGCostFields_SQLServer(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 
 	server, err := cloudP.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{
-		ID:             "sql-server-cost",
-		MasterUsername: "admin",
-		EngineVersion:  "12.0",
+		ID:                 "sql-server-cost",
+		Location:           "eastus",
+		MasterUsername:     "admin",
+		MasterUserPassword: "Sup3rs3cret!",
+		EngineVersion:      "12.0",
 	})
 	require.NoError(t, err)
 

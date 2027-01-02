@@ -47,6 +47,113 @@ func TestSDKAzureSQLServerDefaults(t *testing.T) {
 	}
 }
 
+func TestSDKAzureSQLServerEntraOnlyAuthentication(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+	sc := cf.NewServersClient()
+
+	poller, err := sc.BeginCreateOrUpdate(ctx, "rg-1", "entra-only", armsql.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			Administrators: &armsql.ServerExternalAdministrator{
+				AdministratorType:         to.Ptr(armsql.AdministratorTypeActiveDirectory),
+				AzureADOnlyAuthentication: to.Ptr(true),
+				Login:                     to.Ptr("entra-admin@contoso.com"),
+				PrincipalType:             to.Ptr(armsql.PrincipalTypeUser),
+				Sid:                       to.Ptr("00000000-0000-0000-0000-000000000001"),
+				TenantID:                  to.Ptr("00000000-0000-0000-0000-0000000000ff"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("server create: %v", err)
+	}
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("server poll: %v", err)
+	}
+
+	got, err := sc.Get(ctx, "rg-1", "entra-only", nil)
+	if err != nil {
+		t.Fatalf("server get: %v", err)
+	}
+	if got.Properties == nil || got.Properties.Administrators == nil ||
+		got.Properties.Administrators.AzureADOnlyAuthentication == nil ||
+		!*got.Properties.Administrators.AzureADOnlyAuthentication {
+		t.Fatalf("administrators.azureADOnlyAuthentication = %v, want true", got.Properties)
+	}
+	if got.Properties.AdministratorLogin == nil || *got.Properties.AdministratorLogin == "" {
+		t.Fatalf("administratorLogin = %v, want generated login", ptr(got.Properties.AdministratorLogin))
+	}
+	login := *got.Properties.AdministratorLogin
+	admins := got.Properties.Administrators
+	if admins.Login == nil || *admins.Login != "entra-admin@contoso.com" {
+		t.Errorf("administrators.login = %v", ptr(admins.Login))
+	}
+	if admins.PrincipalType == nil || *admins.PrincipalType != armsql.PrincipalTypeUser {
+		t.Errorf("administrators.principalType = %v, want User", admins.PrincipalType)
+	}
+	if admins.Sid == nil || *admins.Sid != "00000000-0000-0000-0000-000000000001" {
+		t.Errorf("administrators.sid = %v", ptr(admins.Sid))
+	}
+	if admins.TenantID == nil || *admins.TenantID != "00000000-0000-0000-0000-0000000000ff" {
+		t.Errorf("administrators.tenantId = %v", ptr(admins.TenantID))
+	}
+
+	reread, err := sc.Get(ctx, "rg-1", "entra-only", nil)
+	if err != nil {
+		t.Fatalf("server reread: %v", err)
+	}
+	if reread.Properties.AdministratorLogin == nil ||
+		*reread.Properties.AdministratorLogin != login {
+		t.Errorf("administratorLogin changed across reads: first %q, second %v",
+			login, ptr(reread.Properties.AdministratorLogin))
+	}
+}
+
+func TestSDKAzureSQLServerAcceptsTerraformExternalAdministrator(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+	sc := cf.NewServersClient()
+
+	poller, err := sc.BeginCreateOrUpdate(ctx, "rg-1", "terraform-sql", armsql.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin:         to.Ptr("admin"),
+			AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+			Administrators: &armsql.ServerExternalAdministrator{
+				AdministratorType: to.Ptr(armsql.AdministratorTypeActiveDirectory),
+				Login:             to.Ptr("entra-admin@contoso.com"),
+				Sid:               to.Ptr("00000000-0000-0000-0000-000000000001"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("server create: %v", err)
+	}
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("server poll: %v", err)
+	}
+
+	got, err := sc.Get(ctx, "rg-1", "terraform-sql", nil)
+	if err != nil {
+		t.Fatalf("server get: %v", err)
+	}
+	admins := got.Properties.Administrators
+	if admins == nil {
+		t.Fatal("administrators = nil")
+	}
+	if admins.AdministratorType == nil ||
+		*admins.AdministratorType != armsql.AdministratorTypeActiveDirectory {
+		t.Errorf("administrators.administratorType = %v", admins.AdministratorType)
+	}
+	if admins.Login == nil || *admins.Login != "entra-admin@contoso.com" {
+		t.Errorf("administrators.login = %v", ptr(admins.Login))
+	}
+	if admins.Sid == nil || *admins.Sid != "00000000-0000-0000-0000-000000000001" {
+		t.Errorf("administrators.sid = %v", ptr(admins.Sid))
+	}
+}
+
 // TestSDKAzureSQLServerNetworkPropsRoundTrip verifies explicit network props
 // survive create → get and that a PATCH updates only the fields it carries,
 // leaving the others intact (ARM partial update semantics).

@@ -311,6 +311,16 @@ func TestSDKAzureSQLAADAdmin(t *testing.T) {
 		t.Fatalf("login: got %v", got.Properties)
 	}
 
+	server, err := cf.NewServersClient().Get(ctx, "rg-1", "srv1", nil)
+	if err != nil {
+		t.Fatalf("server get: %v", err)
+	}
+	if server.Properties == nil || server.Properties.Administrators == nil ||
+		server.Properties.Administrators.Login == nil ||
+		*server.Properties.Administrators.Login != "dba-group" {
+		t.Fatalf("server administrators: got %v", server.Properties)
+	}
+
 	page, err := aad.NewListByServerPager("rg-1", "srv1", nil).NextPage(ctx)
 	if err != nil {
 		t.Fatalf("List: %v", err)
@@ -327,6 +337,66 @@ func TestSDKAzureSQLAADAdmin(t *testing.T) {
 
 	if _, err := delPoller.PollUntilDone(ctx, nil); err != nil {
 		t.Fatalf("aad delete PollUntilDone: %v", err)
+	}
+
+	server, err = cf.NewServersClient().Get(ctx, "rg-1", "srv1", nil)
+	if err != nil {
+		t.Fatalf("server get after admin delete: %v", err)
+	}
+	if server.Properties.Administrators != nil {
+		t.Fatalf("server administrators after delete: got %v, want nil", server.Properties.Administrators)
+	}
+}
+
+func TestSDKAzureSQLAADAdminDeleteRejectedForEntraOnly(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+	sc := cf.NewServersClient()
+
+	poller, err := sc.BeginCreateOrUpdate(ctx, "rg-1", "entra-only", armsql.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			Administrators: &armsql.ServerExternalAdministrator{
+				AdministratorType:         to.Ptr(armsql.AdministratorTypeActiveDirectory),
+				AzureADOnlyAuthentication: to.Ptr(true),
+				Login:                     to.Ptr("entra-admin@contoso.com"),
+				PrincipalType:             to.Ptr(armsql.PrincipalTypeUser),
+				Sid:                       to.Ptr("00000000-0000-0000-0000-000000000001"),
+				TenantID:                  to.Ptr("00000000-0000-0000-0000-0000000000ff"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("server create: %v", err)
+	}
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("server poll: %v", err)
+	}
+
+	aad := cf.NewServerAzureADAdministratorsClient()
+	delPoller, err := aad.BeginDelete(ctx, "rg-1", "entra-only", armsql.AdministratorNameActiveDirectory, nil)
+	if err == nil {
+		_, err = delPoller.PollUntilDone(ctx, nil)
+	}
+	requireSDKError(t, err, "InvalidServerAzureADAdminDeleteOperation")
+
+	admin, err := aad.Get(ctx, "rg-1", "entra-only", armsql.AdministratorNameActiveDirectory, nil)
+	if err != nil {
+		t.Fatalf("admin Get after rejected delete: %v", err)
+	}
+	if admin.Properties == nil || admin.Properties.Login == nil ||
+		*admin.Properties.Login != "entra-admin@contoso.com" {
+		t.Fatalf("admin after rejected delete = %+v", admin.Properties)
+	}
+
+	server, err := sc.Get(ctx, "rg-1", "entra-only", nil)
+	if err != nil {
+		t.Fatalf("server Get after rejected delete: %v", err)
+	}
+	if server.Properties == nil || server.Properties.Administrators == nil ||
+		server.Properties.Administrators.Login == nil ||
+		*server.Properties.Administrators.Login != "entra-admin@contoso.com" {
+		t.Fatalf("server administrators after rejected delete = %+v", server.Properties)
 	}
 }
 

@@ -21,6 +21,8 @@ const (
 	ReasonDeploymentCannotBeCancelled                        = "DeploymentCannotBeCancelled"
 	ReasonDeploymentNotFound                                 = "DeploymentNotFound"
 	ReasonDeploymentOperationNotFound                        = "DeploymentOperationNotFound"
+	ReasonExternalAdministratorLoginSameAsSQLAdmin           = "ExternalAdministratorLoginSameAsSqlAdmin"
+	ReasonExternalAdministratorPrincipalType                 = "ExternalAdministratorPrincipalType"
 	ReasonFirewallPolicyInUse                                = "FirewallPolicyInUse"
 	ReasonForbidden                                          = "Forbidden"
 	ReasonInUseLoadBalancerCannotBeDeleted                   = "InUseLoadBalancerCannotBeDeleted"
@@ -31,12 +33,15 @@ const (
 	ReasonInternalServerError                                = "InternalServerError"
 	ReasonInvalidAction                                      = "InvalidAction"
 	ReasonInvalidCIDRNotation                                = "InvalidCIDRNotation"
+	ReasonInvalidExternalAdministratorLogin                  = "InvalidExternalAdministratorLogin"
+	ReasonInvalidExternalAdministratorSid                    = "InvalidExternalAdministratorSid"
 	ReasonInvalidFilterInQueryString                         = "InvalidFilterInQueryString"
 	ReasonInvalidLocation                                    = "InvalidLocation"
 	ReasonInvalidManagementPolicyRule                        = "InvalidManagementPolicyRule"
 	ReasonInvalidOperation                                   = "InvalidOperation"
 	ReasonInvalidParameterValue                              = "InvalidParameterValue"
 	ReasonInvalidPath                                        = "InvalidPath"
+	ReasonInvalidPrimaryIdentityID                           = "InvalidPrimaryIdentityId"
 	ReasonInvalidQueryParameterValue                         = "InvalidQueryParameterValue"
 	ReasonInvalidRequest                                     = "InvalidRequest"
 	ReasonInvalidRequestBody                                 = "InvalidRequestBody"
@@ -47,7 +52,9 @@ const (
 	ReasonInvalidResourceNamespace                           = "InvalidResourceNamespace"
 	ReasonInvalidResourceReference                           = "InvalidResourceReference"
 	ReasonInvalidResourceType                                = "InvalidResourceType"
+	ReasonInvalidServerAzureADAdminDeleteOperation           = "InvalidServerAzureADAdminDeleteOperation"
 	ReasonInvalidSkuName                                     = "InvalidSkuName"
+	ReasonInvalidTransparentDataEncryptionUpdateRequest      = "InvalidTransparentDataEncryptionUpdateRequest"
 	ReasonInvalidValuesForRequestParameters                  = "InvalidValuesForRequestParameters"
 	ReasonJobExecutionNotFound                               = "JobExecutionNotFound"
 	ReasonKeyNotFound                                        = "KeyNotFound"
@@ -59,6 +66,7 @@ const (
 	ReasonManagementPolicyNotFound                           = "ManagementPolicyNotFound"
 	ReasonMethodNotAllowed                                   = "MethodNotAllowed"
 	ReasonMethodNotAllowedInPricingTier                      = "MethodNotAllowedInPricingTier"
+	ReasonMissingExternalAdministratorWithAzureADOnlyAuth    = "MissingExternalAdministratorWithAadOnlyAuth"
 	ReasonMissingRequiredParameter                           = "MissingRequiredParameter"
 	ReasonNetcfgSubnetRangeOutsideVnet                       = "NetcfgSubnetRangeOutsideVnet"
 	ReasonNetcfgSubnetRangesOverlap                          = "NetcfgSubnetRangesOverlap"
@@ -102,6 +110,8 @@ func providerReasons() wire.Table[Entry] {
 			ReasonAccountNameInvalid,
 			ReasonBadRequest,
 			ReasonContainerOperationFailure,
+			ReasonExternalAdministratorLoginSameAsSQLAdmin,
+			ReasonExternalAdministratorPrincipalType,
 			ReasonFirewallPolicyInUse,
 			ReasonInUseLoadBalancerCannotBeDeleted,
 			ReasonInUseNatGatewayCannotBeDeleted,
@@ -110,24 +120,30 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInUseSubnetCannotBeDeleted,
 			ReasonInvalidAction,
 			ReasonInvalidCIDRNotation,
+			ReasonInvalidExternalAdministratorLogin,
+			ReasonInvalidExternalAdministratorSid,
 			ReasonInvalidFilterInQueryString,
 			ReasonInvalidLocation,
 			ReasonInvalidManagementPolicyRule,
 			ReasonInvalidOperation,
 			ReasonInvalidParameterValue,
 			ReasonInvalidPath,
+			ReasonInvalidPrimaryIdentityID,
 			ReasonInvalidQueryParameterValue,
 			ReasonInvalidRequest,
 			ReasonInvalidRequestBody,
 			ReasonInvalidRequestContent,
 			ReasonInvalidResourceGroupName,
 			ReasonInvalidResourceReference,
+			ReasonInvalidServerAzureADAdminDeleteOperation,
 			ReasonInvalidSkuName,
+			ReasonInvalidTransparentDataEncryptionUpdateRequest,
 			ReasonInvalidValuesForRequestParameters,
 			ReasonLocationNotAvailableForResourceGroup,
 			ReasonLocationNotAvailableForResourceType,
 			ReasonLocationRequired,
 			ReasonMethodNotAllowedInPricingTier,
+			ReasonMissingExternalAdministratorWithAzureADOnlyAuth,
 			ReasonMissingRequiredParameter,
 			ReasonNetcfgSubnetRangeOutsideVnet,
 			ReasonNetcfgSubnetRangesOverlap,

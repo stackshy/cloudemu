@@ -19,6 +19,10 @@ func seedServerAndSource(t *testing.T, servers *armsql.ServersClient, dbs *armsq
 
 	srvPoller, err := servers.BeginCreateOrUpdate(ctx, "rg-1", "srv1", armsql.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin:         to.Ptr("admin"),
+			AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("server BeginCreateOrUpdate: %v", err)
@@ -182,6 +186,10 @@ func TestSDKAzureSQLDatabaseCopyMissingSource(t *testing.T) {
 	// Server exists, source database does not.
 	srvPoller, err := servers.BeginCreateOrUpdate(ctx, "rg-1", "srv1", armsql.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin:         to.Ptr("admin"),
+			AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("server BeginCreateOrUpdate: %v", err)
@@ -226,6 +234,10 @@ func TestSDKAzureSQLDatabaseCopyNoSourceID(t *testing.T) {
 
 	srvPoller, err := servers.BeginCreateOrUpdate(ctx, "rg-1", "srv1", armsql.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin:         to.Ptr("admin"),
+			AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("server BeginCreateOrUpdate: %v", err)

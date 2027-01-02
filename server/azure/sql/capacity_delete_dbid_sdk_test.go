@@ -20,6 +20,10 @@ func createServer(ctx context.Context, t *testing.T, servers *armsql.ServersClie
 
 	poller, err := servers.BeginCreateOrUpdate(ctx, "rg-1", name, armsql.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin:         to.Ptr("admin"),
+			AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("Server BeginCreateOrUpdate: %v", err)
