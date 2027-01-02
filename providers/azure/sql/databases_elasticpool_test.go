@@ -172,16 +172,16 @@ func TestCreateElasticPoolFillsSKUDefaults(t *testing.T) {
 	requireNoError(t, err)
 
 	assertEqual(t, int64(5242880000), pool.MaxSizeBytes)
-	assertEqual(t, 0.25, pool.MinCapacity)
-	assertEqual(t, 1.0, pool.MaxCapacity)
+	assertEqual(t, 0.0, pool.MinCapacity)
+	assertEqual(t, 2.0, pool.MaxCapacity)
 
 	// The defaults are stored, so a later read returns them too.
 	got, err := m.GetElasticPool(ctx, "srv", "pool1")
 	requireNoError(t, err)
 
 	assertEqual(t, int64(5242880000), got.MaxSizeBytes)
-	assertEqual(t, 0.25, got.MinCapacity)
-	assertEqual(t, 1.0, got.MaxCapacity)
+	assertEqual(t, 0.0, got.MinCapacity)
+	assertEqual(t, 2.0, got.MaxCapacity)
 }
 
 // TestCreateElasticPoolKeepsExplicitSizing verifies the defaults never overwrite
@@ -219,11 +219,30 @@ func TestCreateElasticPoolMaxCapacityFollowsMinimum(t *testing.T) {
 		Server:      "srv",
 		Name:        "pool1",
 		SKUName:     "GP_Gen5",
-		SKUCapacity: 2,
 		MinCapacity: 2,
 	})
 	requireNoError(t, err)
 
 	assertEqual(t, 2.0, pool.MinCapacity)
 	assertEqual(t, 2.0, pool.MaxCapacity)
+}
+
+// TestCreateElasticPoolBasicMaxCapacity verifies a Basic pool stops its
+// per-database maximum at 5, which is the most that tier offers.
+func TestCreateElasticPoolBasicMaxCapacity(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustServer(t, m, "srv")
+
+	pool, err := m.CreateElasticPool(ctx, rdsdriver.ElasticPoolConfig{
+		Server:      "srv",
+		Name:        "pool1",
+		SKUName:     "Basic",
+		SKUTier:     "Basic",
+		SKUCapacity: 50,
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, 0.0, pool.MinCapacity)
+	assertEqual(t, 5.0, pool.MaxCapacity)
 }

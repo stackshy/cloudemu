@@ -240,7 +240,7 @@ func TestSDKAzureSQLElasticPoolDefaultsOnCreate(t *testing.T) {
 		t.Fatal("expected properties.perDatabaseSettings min and max capacity on GET")
 	}
 
-	if *pdb.MinCapacity != 0.25 || *pdb.MaxCapacity != 1 {
-		t.Fatalf("perDatabaseSettings = %v/%v, want 0.25/1", *pdb.MinCapacity, *pdb.MaxCapacity)
+	if *pdb.MinCapacity != 0 || *pdb.MaxCapacity != float64(poolCapacity) {
+		t.Fatalf("perDatabaseSettings = %v/%v, want 0/%d", *pdb.MinCapacity, *pdb.MaxCapacity, poolCapacity)
 	}
 }
