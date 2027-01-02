@@ -157,7 +157,7 @@ func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 
 	resp := map[string]any{
 		"totalRecords":    len(matched),
-		"count":           len(page),
+		kwCount:           len(page),
 		"data":            data,
 		"facets":          facets,
 		"resultTruncated": "false",

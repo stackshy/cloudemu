@@ -69,24 +69,33 @@ func facetResult(rows []row, req facetRequest) map[string]any {
 
 	data := make([]any, 0, len(counts))
 	for _, c := range counts {
-		data = append(data, map[string]any{req.Expression: c.value, "count": c.count})
+		data = append(data, map[string]any{req.Expression: c.value, kwCount: c.count})
 	}
 
 	return map[string]any{
-		"expression":   req.Expression,
-		"resultType":   "FacetResult",
-		"totalRecords": len(groups),
-		"count":        len(data),
-		"data":         data,
+		"expression":    req.Expression,
+		"resultType":    "FacetResult",
+		keyTotalRecords: len(groups),
+		kwCount:         len(data),
+		keyData:         data,
 	}
 }
+
+// Response keys used by facet and table results.
+const (
+	keyTotalRecords = "totalRecords"
+	keyData         = "data"
+	colID           = "id"
+	colSubscription = "subscriptionId"
+	colTags         = "tags"
+)
 
 // tableColumns lists the result columns of a table-format response, in order.
 // The fixed columns are always present; the optional ones appear when at least
 // one row carries them.
 var tableColumns = []string{ //nolint:gochecknoglobals // static column order
-	colName, colType, colLocation, "resourceGroup", "subscriptionId", "tags",
-	"id", "sku", "managedBy", "kind", "zones", "properties",
+	colName, colType, colLocation, colGroup, colSubscription, colTags,
+	colID, "sku", "managedBy", "kind", "zones", "properties",
 }
 
 // tableResult renders rows as the Resource Graph table format: a list of
@@ -109,7 +118,7 @@ func tableResult(rows []row) map[string]any {
 		}
 
 		names = append(names, name)
-		cols = append(cols, map[string]string{"name": name, "type": "string"})
+		cols = append(cols, map[string]string{colName: name, "type": "string"})
 	}
 
 	values := make([][]any, 0, len(rows))
