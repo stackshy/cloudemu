@@ -37,6 +37,7 @@ const (
 	ReasonInvalidOperation                                   = "InvalidOperation"
 	ReasonInvalidParameterValue                              = "InvalidParameterValue"
 	ReasonInvalidPath                                        = "InvalidPath"
+	ReasonInvalidPrimaryIdentityID                           = "InvalidPrimaryIdentityId"
 	ReasonInvalidQueryParameterValue                         = "InvalidQueryParameterValue"
 	ReasonInvalidRequest                                     = "InvalidRequest"
 	ReasonInvalidRequestBody                                 = "InvalidRequestBody"
@@ -116,6 +117,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidOperation,
 			ReasonInvalidParameterValue,
 			ReasonInvalidPath,
+			ReasonInvalidPrimaryIdentityID,
 			ReasonInvalidQueryParameterValue,
 			ReasonInvalidRequest,
 			ReasonInvalidRequestBody,

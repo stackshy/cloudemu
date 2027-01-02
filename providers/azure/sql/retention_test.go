@@ -16,7 +16,7 @@ func retentionMock(t *testing.T, dbs ...string) *Mock {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv"}); err != nil {
+	if _, err := m.CreateCluster(ctx, validServerConfig("srv")); err != nil {
 		t.Fatal(err)
 	}
 

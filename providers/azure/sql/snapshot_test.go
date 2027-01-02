@@ -13,7 +13,7 @@ func TestSnapshotRoundTripSQL(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	if _, err := src.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv1"}); err != nil {
+	if _, err := src.CreateCluster(ctx, validServerConfig("srv1")); err != nil {
 		t.Fatalf("create cluster: %v", err)
 	}
 

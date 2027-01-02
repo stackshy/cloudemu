@@ -32,6 +32,10 @@ func (m *Mock) SetTransparentDataEncryption(
 		state = rdsdriver.TDEStateEnabled
 	}
 
+	if state != rdsdriver.TDEStateEnabled && state != rdsdriver.TDEStateDisabled {
+		return nil, invalidSQLParameter("invalid transparent data encryption state: " + state)
+	}
+
 	rec := rdsdriver.TransparentDataEncryption{Server: cfg.Server, Database: cfg.Database, State: state}
 	m.tde.Set(key, rec)
 

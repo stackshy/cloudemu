@@ -75,7 +75,13 @@ func TestDeletesReportTheARMID(t *testing.T) {
 			must(t, p.VirtualMachines.DeleteVolume(ctx, d.ID))
 		}, []string{group + "Microsoft.Compute/disks/d1"}},
 		"SQL database and server": {func(t *testing.T, p *Provider) {
-			_, err := p.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv", Scope: in, MasterUsername: "u", MasterUserPassword: "Passw0rd!x"})
+			_, err := p.SQL.CreateCluster(ctx, rdsdriver.ClusterConfig{
+				ID:                 "srv",
+				Location:           "eastus",
+				MasterUsername:     "u",
+				MasterUserPassword: "Passw0rd!x",
+				Scope:              in,
+			})
 			must(t, err)
 
 			_, err = p.SQL.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: "db"})

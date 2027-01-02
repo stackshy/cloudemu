@@ -14,7 +14,7 @@ func TestUnlockEffects(t *testing.T) {
 	mon.Back = func(ctx context.Context) { _ = m.RebootInstance(ctx, "none") }
 	m.SetMonitoring(mon)
 
-	if _, err := m.CreateCluster(context.Background(), rdsdriver.ClusterConfig{ID: "srv1"}); err != nil {
+	if _, err := m.CreateCluster(context.Background(), validServerConfig("srv1")); err != nil {
 		t.Fatal(err)
 	}
 

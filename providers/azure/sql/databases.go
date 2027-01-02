@@ -77,6 +77,10 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists on server %q", cfg.Name, cfg.Server)
 	}
 
+	if err := validateDatabaseConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	// A Copy / PointInTimeRestore create seeds the new database from an existing
 	// source. Resolved before the elastic-pool check so a missing source is
 	// reported as its own NotFound rather than a pool error.
@@ -246,6 +250,10 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	if cfg.Server == "" || cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server and database name are required")
+	}
+
+	if err := validateDatabaseConfig(&cfg); err != nil {
+		return nil, err
 	}
 
 	// A PATCH that changes the service-objective (SKU) name must re-derive the

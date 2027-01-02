@@ -234,8 +234,9 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 
 // setServerIdentity applies the managed identity of a request to cluster. A nil
 // identity and an empty primary keep the stored ones. A server without
-// user-assigned identities has no primary one.
-func setServerIdentity(cluster *rdsdriver.Cluster, identity *azureidentity.Identity, primary string) {
+// user-assigned identities has no primary one; an explicit or stale primary
+// that is no longer attached is rejected.
+func setServerIdentity(cluster *rdsdriver.Cluster, identity *azureidentity.Identity, primary string) error {
 	if identity != nil {
 		cluster.Identity = azureidentity.Resolve(identity.Over(cluster.Identity),
 			idgen.AzureID(cluster.Scope.Subscription, cluster.Scope.ResourceGroup, armProvider, "servers", cluster.ID))
@@ -245,9 +246,23 @@ func setServerIdentity(cluster *rdsdriver.Cluster, identity *azureidentity.Ident
 		cluster.PrimaryUserAssignedIdentityID = primary
 	}
 
-	if cluster.Identity == nil || len(cluster.Identity.UserAssigned) == 0 {
+	if cluster.PrimaryUserAssignedIdentityID == "" {
+		return nil
+	}
+
+	if !validPrimaryUserAssignedIdentity(cluster.Identity, cluster.PrimaryUserAssignedIdentityID) {
+		if primary != "" || (cluster.Identity != nil && len(cluster.Identity.UserAssigned) > 0) {
+			return cerrors.NewReason(
+				cerrors.InvalidArgument,
+				reasonInvalidPrimaryIdentity,
+				"primaryUserAssignedIdentityId is not attached to the server",
+			)
+		}
+
 		cluster.PrimaryUserAssignedIdentityID = ""
 	}
+
+	return nil
 }
 
 //nolint:gocritic // value copy is intentional: the result must not alias the store.
@@ -612,6 +627,10 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Azure SQL server %q already exists", cfg.ID)
 	}
 
+	if err := validateServerCreate(&cfg); err != nil {
+		return nil, err
+	}
+
 	cluster := rdsdriver.Cluster{
 		ID:                            cfg.ID,
 		ARN:                           idgen.AzureID(m.opts.Region, m.opts.Region, armProvider, "servers", cfg.ID),
@@ -630,7 +649,9 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		RestrictOutboundNetworkAccess: orDefault(cfg.RestrictOutboundNetworkAccess, defaultRestrictOutboundNetwork),
 	}
 
-	setServerIdentity(&cluster, cfg.Identity, cfg.PrimaryUserAssignedIdentityID)
+	if err := setServerIdentity(&cluster, cfg.Identity, cfg.PrimaryUserAssignedIdentityID); err != nil {
+		return nil, err
+	}
 
 	m.clusters.Set(cfg.ID, cluster)
 
@@ -686,6 +707,14 @@ func (m *Mock) ModifyCluster(
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 
+	if err := validateServerEnums(
+		input.MinimalTLSVersion,
+		input.PublicNetworkAccess,
+		input.RestrictOutboundNetworkAccess,
+	); err != nil {
+		return nil, err
+	}
+
 	if input.EngineVersion != "" {
 		cluster.EngineVersion = input.EngineVersion
 	}
@@ -706,7 +735,9 @@ func (m *Mock) ModifyCluster(
 		cluster.Tags = copyTags(input.Tags)
 	}
 
-	setServerIdentity(&cluster, input.Identity, input.PrimaryUserAssignedIdentityID)
+	if err := setServerIdentity(&cluster, input.Identity, input.PrimaryUserAssignedIdentityID); err != nil {
+		return nil, err
+	}
 
 	m.clusters.Set(id, cluster)
 

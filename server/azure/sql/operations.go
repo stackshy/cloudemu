@@ -425,6 +425,8 @@ func replaceDatabase(
 		MaxSizeBytes:            merged.MaxSizeBytes,
 		BackupStorageRedundancy: merged.BackupStorageRedundancy,
 		ReadScale:               merged.ReadScale,
+		CreateMode:              cfg.CreateMode,
+		SourceDatabaseID:        cfg.SourceDatabaseID,
 		Identity:                merged.Identity,
 	})
 }

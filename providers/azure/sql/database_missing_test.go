@@ -21,7 +21,7 @@ func TestUpdateMissingDatabaseCreatesNothing(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv"}); err != nil {
+	if _, err := m.CreateCluster(ctx, validServerConfig("srv")); err != nil {
 		t.Fatalf("create server: %v", err)
 	}
 

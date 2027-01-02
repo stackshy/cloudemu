@@ -186,6 +186,10 @@ func TestSDKAzureSQLDatabaseLifecycle(t *testing.T) {
 	// Need a server first.
 	srvPoller, err := servers.BeginCreateOrUpdate(ctx, "rg-1", "srv1", armsql.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin:         to.Ptr("admin"),
+			AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("Server BeginCreateOrUpdate: %v", err)
