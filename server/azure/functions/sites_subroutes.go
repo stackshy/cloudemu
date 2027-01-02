@@ -144,7 +144,7 @@ func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.Resou
 func (*Handler) serveHostKeys(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
-	if rp.SubResourceName != hostNameDefault || rp.SubResourceAction != actionListKeys || r.Method != http.MethodPost {
+	if rp.SubResourceName != hostNameDefault || !strings.EqualFold(rp.SubResourceAction, actionListKeys) || r.Method != http.MethodPost {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported host route"))
 		return
 	}

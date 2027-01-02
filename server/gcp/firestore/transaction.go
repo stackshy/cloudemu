@@ -1,10 +1,12 @@
 package firestore
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 )
 
 // beginTransactionResponse mirrors google.firestore.v1.BeginTransactionResponse:
@@ -51,13 +53,13 @@ func (h *Handler) rollback(w http.ResponseWriter, r *http.Request) {
 
 // listCollectionIDsRequest mirrors the paging fields of ListCollectionIdsRequest.
 type listCollectionIDsRequest struct {
-	PageSize  int    `json:"pageSize"`
-	PageToken string `json:"pageToken"`
+	PageSize  json.Number `json:"pageSize"`
+	PageToken string      `json:"pageToken"`
 }
 
 // listCollectionIDsResponse mirrors ListCollectionIdsResponse.
 type listCollectionIDsResponse struct {
-	CollectionIDs []string `json:"collectionIds"`
+	CollectionIDs []string `json:"collectionIds,omitempty"`
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
@@ -83,6 +85,12 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 		return
 	}
 
+	size, err := gcplist.PageSize(req.PageSize.String(), 0) // 0 is the paginator's default page
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	names, err := h.db.ListTables(r.Context())
 	if err != nil {
 		writeErr(w, err)
@@ -92,7 +100,7 @@ func (h *Handler) listCollectionIDs(w http.ResponseWriter, r *http.Request, base
 	ids := immediateCollectionIDs(names, parent.namespacePrefix(), parent.parentPath())
 
 	page, pgerr := pagination.KeyedPage(ids, func(id string) []string { return []string{id} }, pagination.Ascending,
-		req.PageToken, req.PageSize)
+		req.PageToken, size)
 	if pgerr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return

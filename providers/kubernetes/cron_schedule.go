@@ -12,9 +12,9 @@ import (
 // (minute hour day-of-month month day-of-week). It supports `*`, `*/n` steps,
 // comma lists, `a-b` ranges, and `a-b/n` / `a/n` stepped ranges. As Kubernetes
 // does, it also takes `?` for `*`, the names of months and days (`JAN`,
-// `MON-FRI`, in any letter case) and the macros of expandMacro. It does NOT
-// support `@every`, `L`, `W`, `#`, or a seconds/year field: callers get an error
-// for those.
+// `MON-FRI`, in any letter case), the macros of expandMacro and `@every` with a
+// duration. It does NOT support `L`, `W`, `#`, or a seconds/year field: callers
+// get an error for those.
 
 const (
 	cronFieldCount = 5
@@ -83,10 +83,17 @@ type cronSchedule struct {
 	// restricted, that field alone gates the day.
 	domRestricted bool
 	dowRestricted bool
+
+	// every is the interval of an `@every` schedule, which has no fields.
+	every time.Duration
 }
 
 // parseSchedule parses a standard 5-field cron expression or a macro.
 func parseSchedule(spec string) (*cronSchedule, error) {
+	if interval, ok := strings.CutPrefix(spec, "@every "); ok {
+		return parseEvery(interval)
+	}
+
 	fields := strings.Fields(expandMacro(spec))
 	if len(fields) != cronFieldCount {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
@@ -115,13 +122,24 @@ func parseSchedule(spec string) (*cronSchedule, error) {
 	for _, sp := range specs {
 		set, err := parseCronField(sp.field, sp.lo, sp.hi, sp.names)
 		if err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "cron %s: %v", sp.fieldPos, err)
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "cron %s: %s", sp.fieldPos, cerrors.Message(err))
 		}
 
 		*sp.dst = set
 	}
 
 	return sched, nil
+}
+
+// parseEvery parses the duration of an `@every` schedule. As in Kubernetes, it
+// counts whole seconds, at least one.
+func parseEvery(interval string) (*cronSchedule, error) {
+	every, err := time.ParseDuration(interval)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "cron: invalid @every duration %q", interval)
+	}
+
+	return &cronSchedule{every: max(every.Truncate(time.Second), time.Second)}, nil
 }
 
 // anyValue reports whether a field, or the range of a step, stands for all values.
@@ -270,9 +288,13 @@ func (c *cronSchedule) dayMatches(t time.Time) bool {
 }
 
 // nextAfter returns the earliest scheduled time strictly after t (minute
-// resolution, in t's location). It errors if no match falls inside the bounded
+// resolution, in t's location), or one interval after t for `@every`. It errors if no match falls inside the bounded
 // search window, so an impossible schedule can't loop forever.
 func (c *cronSchedule) nextAfter(t time.Time) (time.Time, error) {
+	if c.every > 0 {
+		return t.Truncate(time.Second).Add(c.every), nil
+	}
+
 	cursor := t.Truncate(time.Minute).Add(time.Minute)
 	limit := cursor.AddDate(0, 0, nextSearchDays)
 

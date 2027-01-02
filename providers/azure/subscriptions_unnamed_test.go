@@ -187,7 +187,14 @@ func TestEndpointRecordOfAnUnknownSubscription(t *testing.T) {
 	ctx := context.Background()
 	ctxX := scope.WithSubscription(ctx, "sub-x")
 
-	for sub, c := range map[string]context.Context{config.NewOptions().AccountID: ctx, "sub-x": ctxX} {
+	// The default one first: a call that names no subscription means the zone of
+	// another one when the default has none.
+	for _, sub := range []string{config.NewOptions().AccountID, "sub-x"} {
+		c := ctx
+		if sub == "sub-x" {
+			c = ctxX
+		}
+
 		_, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(c, "rg", "zone.test", pddriver.PrivateZone{})
 		noError(t, err)
 

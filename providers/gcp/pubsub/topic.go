@@ -98,8 +98,8 @@ func (m *Mock) GetTopic(ctx context.Context, name string) (*driver.PubSubTopic, 
 	return qd.asTopic(), nil
 }
 
-// UpdateTopic applies the named fields of settings. A field Pub/Sub cannot
-// update is ignored.
+// UpdateTopic applies the named fields of settings. A path that names no topic
+// field is refused, and a field that cannot be updated here is ignored.
 func (m *Mock) UpdateTopic(
 	ctx context.Context, name string, settings *driver.PubSubTopicSettings, fields []string,
 ) (*driver.PubSubTopic, error) {
@@ -108,8 +108,9 @@ func (m *Mock) UpdateTopic(
 		return nil, err
 	}
 
-	if len(fields) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "updateMask must be specified and non-empty")
+	fields, err = parseUpdateMask("Topic", fields)
+	if err != nil {
+		return nil, err
 	}
 
 	m.schemaUse.RLock()

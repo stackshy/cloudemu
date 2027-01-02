@@ -15,6 +15,10 @@ const (
 	tNumber
 	tParam
 	tStar
+	tPlus
+	tMinus
+	tSlash
+	tPercent
 	tOp
 	tLParen
 	tRParen
@@ -22,6 +26,9 @@ const (
 	tDot
 	tLBracket
 	tRBracket
+	tLBrace
+	tRBrace
+	tColon
 )
 
 type token struct {
@@ -64,7 +71,7 @@ func lexOne(s string, i int) (tok token, next int, err error) {
 		return lexParam(s, i)
 	case c == '\'' || c == '"':
 		return lexString(s, i)
-	case isDigit(c) || (c == '-' && i+1 < len(s) && isDigit(s[i+1])):
+	case isDigit(c):
 		tok, next = lexNumber(s, i)
 		return tok, next, nil
 	default:
@@ -109,11 +116,13 @@ func lexString(s string, i int) (tok token, next int, err error) {
 		switch {
 		case c == '\\' && i+1 < len(s):
 			b.WriteByte(s[i+1])
+
 			i += 2
 		case c == quote:
 			return token{kind: tString, text: b.String()}, i + 1, nil
 		default:
 			b.WriteByte(c)
+
 			i++
 		}
 	}
@@ -124,10 +133,6 @@ func lexString(s string, i int) (tok token, next int, err error) {
 func lexNumber(s string, i int) (tok token, next int) {
 	start := i
 
-	if s[i] == '-' {
-		i++
-	}
-
 	for i < len(s) && (isDigit(s[i]) || s[i] == '.') {
 		i++
 	}
@@ -135,29 +140,40 @@ func lexNumber(s string, i int) (tok token, next int) {
 	return token{kind: tNumber, text: s[start:i]}, i
 }
 
+//nolint:gochecknoglobals // immutable single-byte token lookup table.
+var singleByteTokens = map[byte]tokKind{
+	'*': tStar,
+	'+': tPlus,
+	'-': tMinus,
+	'/': tSlash,
+	'%': tPercent,
+	'(': tLParen,
+	')': tRParen,
+	',': tComma,
+	'.': tDot,
+	'[': tLBracket,
+	']': tRBracket,
+	'{': tLBrace,
+	'}': tRBrace,
+	':': tColon,
+}
+
 func lexSymbol(s string, i int) (tok token, next int, err error) {
-	switch s[i] {
-	case '*':
-		return token{kind: tStar, text: "*"}, i + 1, nil
-	case '(':
-		return token{kind: tLParen}, i + 1, nil
-	case ')':
-		return token{kind: tRParen}, i + 1, nil
-	case ',':
-		return token{kind: tComma}, i + 1, nil
-	case '.':
-		return token{kind: tDot}, i + 1, nil
-	case '[':
-		return token{kind: tLBracket}, i + 1, nil
-	case ']':
-		return token{kind: tRBracket}, i + 1, nil
-	case '=':
+	c := s[i]
+
+	if kind, ok := singleByteTokens[c]; ok {
+		return token{kind: kind, text: string(c)}, i + 1, nil
+	}
+
+	if c == '=' {
 		return token{kind: tOp, text: "="}, i + 1, nil
-	case '!', '<', '>':
+	}
+
+	if c == '!' || c == '<' || c == '>' {
 		return lexRelational(s, i)
 	}
 
-	return token{}, 0, cerrors.Newf(cerrors.InvalidArgument, "unexpected character %q at position %d", string(s[i]), i)
+	return token{}, 0, cerrors.Newf(cerrors.InvalidArgument, "unexpected character %q at position %d", string(c), i)
 }
 
 func lexRelational(s string, i int) (tok token, next int, err error) {
@@ -165,7 +181,7 @@ func lexRelational(s string, i int) (tok token, next int, err error) {
 
 	if i+1 < len(s) {
 		switch s[i : i+twoByte] {
-		case "!=", "<>", "<=", ">=":
+		case "!=", opNotEqual, opLessEq, opGreaterEq:
 			return token{kind: tOp, text: s[i : i+twoByte]}, i + twoByte, nil
 		}
 	}

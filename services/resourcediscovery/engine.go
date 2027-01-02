@@ -1,7 +1,9 @@
 package resourcediscovery
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -286,7 +288,9 @@ func (e *Engine) Region() string {
 
 // list walks every configured driver and returns resources matching q.
 // Filtering happens after collection: walkers always return their full set
-// so tag/region resolution is consistent regardless of query shape.
+// so tag/region resolution is consistent regardless of query shape. The result
+// is in the order of the ARN, because drivers list in any order and callers page
+// through it by position.
 func (e *Engine) list(ctx context.Context, q *Query) ([]Resource, error) {
 	// GCP drivers scope every list to one project; the inventory spans them all.
 	ctx = scope.AllProjects(ctx)
@@ -306,7 +310,19 @@ func (e *Engine) list(ctx context.Context, q *Query) ([]Resource, error) {
 		}
 	}
 
+	slices.SortStableFunc(out, byARN)
+
 	return out, nil
+}
+
+// byARN orders resources by ARN, then by type and ID for those that share one.
+func byARN(a, b Resource) int { //nolint:gocritic // hugeParam: the signature slices.SortStableFunc needs
+	return cmp.Or(
+		cmp.Compare(a.ARN, b.ARN),
+		cmp.Compare(a.Service, b.Service),
+		cmp.Compare(a.Type, b.Type),
+		cmp.Compare(a.ID, b.ID),
+	)
 }
 
 // walkers returns the active walker functions, skipping any whose driver is nil.

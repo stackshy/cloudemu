@@ -28,6 +28,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -294,22 +295,64 @@ func (h *AdminHandler) getDatabase(w http.ResponseWriter, r *http.Request, p *ad
 // listDatabases implements FirestoreAdmin.ListDatabases.
 func (h *AdminHandler) listDatabases(w http.ResponseWriter, r *http.Request, p *adminPath) {
 	dbs, err := h.admin().ListFirestoreDatabases(r.Context(), p.project)
-	writeList(w, "databases", dbs, err, renderDatabase)
-}
-
-// writeList answers a list call with items under key.
-func writeList[T any](w http.ResponseWriter, key string, items []T, err error, render func(*T) map[string]any) {
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	var out []map[string]any
+	out := make([]map[string]any, 0, len(dbs))
+	for i := range dbs {
+		out = append(out, renderDatabase(&dbs[i]))
+	}
+
+	writeList(w, "databases", out, "")
+}
+
+// writeList answers a list call with items under key. Proto3 JSON leaves an
+// empty list and an empty page token out.
+func writeList(w http.ResponseWriter, key string, items []map[string]any, next string) {
+	out := map[string]any{}
+	if len(items) > 0 {
+		out[key] = items
+	}
+
+	if next != "" {
+		out["nextPageToken"] = next
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, out)
+}
+
+// writeFilteredList answers a list call with the page that the request's filter,
+// pageSize and pageToken select. The filter may only name filterFields.
+func writeFilteredList(
+	w http.ResponseWriter, r *http.Request, key string, items []map[string]any, filterFields ...string,
+) {
+	page, next, err := gcplist.AIP(items,
+		func(item map[string]any) string { return stringField(item, keyName) },
+		func(item map[string]any) map[string]any { return item },
+		r.URL.Query(), filterFields...)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	writeList(w, key, page, next)
+}
+
+// renderAll renders the items of a list, or writes err.
+func renderAll[T any](w http.ResponseWriter, items []T, err error, render func(*T) map[string]any) ([]map[string]any, bool) {
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return nil, false
+	}
+
+	out := make([]map[string]any, 0, len(items))
 	for i := range items {
 		out = append(out, render(&items[i]))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{key: out})
+	return out, true
 }
 
 // patchDatabase implements FirestoreAdmin.UpdateDatabase (an LRO). Fields named
@@ -374,21 +417,33 @@ func decodeAdminBody(w http.ResponseWriter, r *http.Request) (map[string]any, bo
 	return body, true
 }
 
-// splitMask parses a comma-separated updateMask into a set. An empty mask
-// returns nil, which patch treats as "apply every field present in the body".
+// splitMask parses a comma-separated updateMask into a set of JSON names (a
+// snake_case path is the same path). An empty mask returns nil, which patch
+// treats as "apply every field present in the body".
 func splitMask(raw string) map[string]bool {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-
-	out := map[string]bool{}
+	var out map[string]bool
 
 	for _, f := range strings.Split(raw, ",") {
 		if f = strings.TrimSpace(f); f != "" {
-			out[f] = true
+			if out == nil {
+				out = map[string]bool{}
+			}
+
+			out[jsonName(f)] = true
 		}
 	}
 
 	return out
+}
+
+// jsonName is the lowerCamelCase form of a proto field path.
+func jsonName(path string) string {
+	words := strings.Split(path, "_")
+	for i := 1; i < len(words); i++ {
+		if words[i] != "" {
+			words[i] = strings.ToUpper(words[i][:1]) + words[i][1:]
+		}
+	}
+
+	return strings.Join(words, "")
 }

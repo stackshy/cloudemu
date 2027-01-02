@@ -2,6 +2,7 @@ package postgresflex_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -67,6 +68,23 @@ func TestSDKPostgresFlexDatabases(t *testing.T) {
 		t.Fatalf("charset: got %v, want UTF8", got.Properties)
 	}
 
+	// GET on the default postgres database succeeds on a new server: Azure
+	// creates postgres and azure_maintenance with every server.
+	pg, err := dbs.Get(ctx, "rg-1", "srv1", "postgres", nil)
+	if err != nil {
+		t.Fatalf("Get postgres: %v", err)
+	}
+	if pg.Name == nil || *pg.Name != "postgres" {
+		t.Errorf("postgres name: got %v, want postgres", pg.Name)
+	}
+	if pg.ID == nil || !strings.HasSuffix(*pg.ID, "/databases/postgres") {
+		t.Errorf("postgres ID: got %v, want the databases child path", pg.ID)
+	}
+	if pg.Properties == nil || pg.Properties.Charset == nil || *pg.Properties.Charset != "UTF8" ||
+		pg.Properties.Collation == nil || *pg.Properties.Collation != "en_US.utf8" {
+		t.Errorf("postgres properties: got %+v, want UTF8 / en_US.utf8", pg.Properties)
+	}
+
 	pager := dbs.NewListByServerPager("rg-1", "srv1", nil)
 
 	page, err := pager.NextPage(ctx)
@@ -74,8 +92,17 @@ func TestSDKPostgresFlexDatabases(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 
-	if len(page.Value) != 1 {
-		t.Fatalf("got %d databases, want 1", len(page.Value))
+	// The list holds appdb plus the two default databases.
+	names := make(map[string]bool, len(page.Value))
+	for _, db := range page.Value {
+		if db.Name != nil {
+			names[*db.Name] = true
+		}
+	}
+	for _, want := range []string{"postgres", "azure_maintenance", "appdb"} {
+		if !names[want] {
+			t.Errorf("database %q missing from list; got %v", want, names)
+		}
 	}
 
 	delPoller, err := dbs.BeginDelete(ctx, "rg-1", "srv1", "appdb", nil)

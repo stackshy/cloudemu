@@ -133,10 +133,53 @@ func TestListSnapshots(t *testing.T) {
 	assert.Equal(t, []string{"snap-c"}, names(m.ListSnapshots(other)))
 	assert.Equal(t, []string{"snap-c", "snap-a", "snap-b"}, names(m.ListSnapshots(scope.AllProjects(ctx))))
 	assert.Equal(t, []string{"snap-c", "snap-a", "snap-b"}, names(m.ListTopicSnapshots(ctx, "orders")))
-	assert.Empty(t, names(m.ListTopicSnapshots(other, "orders")))
+	_, err = m.ListTopicSnapshots(other, "orders")
+	assert.True(t, cerrors.IsNotFound(err), "missing topic: %v", err)
 
 	clk.Advance(maxSnapshotLifetime + time.Second)
 	assert.Empty(t, names(m.ListSnapshots(ctx)))
+}
+
+func TestSnapshotRulesAndRecreatedTopic(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newTestMock()
+
+	_, err := m.CreateSnapshot(ctx, "no-sub", "", nil)
+	assert.True(t, cerrors.IsInvalidArgument(err), "empty subscription: %v", err)
+
+	addTopic(t, m, "orders")
+	addSub(t, m, "worker", driver.PubSubSubscriptionSettings{Topic: "orders"})
+
+	snap, err := m.CreateSnapshot(ctx, "snap", "worker", map[string]string{"env": "dev"})
+	require.NoError(t, err)
+
+	updated, err := m.UpdateSnapshot(ctx, "snap", &driver.PubSubSnapshot{
+		Labels:     map[string]string{"env": "prod"},
+		ExpireTime: clk.Now().Add(2 * time.Hour),
+	}, []string{"labels", "expire_time"})
+	require.NoError(t, err)
+	assert.Equal(t, "prod", updated.Labels["env"])
+	assert.Equal(t, clk.Now().Add(2*time.Hour).UTC(), updated.ExpireTime)
+
+	_, err = m.UpdateSnapshot(ctx, "snap", &driver.PubSubSnapshot{ExpireTime: clk.Now().Add(8 * 24 * time.Hour)}, []string{"expireTime"})
+	assert.True(t, cerrors.IsInvalidArgument(err), "expireTime past 7 days: %v", err)
+
+	_, err = m.UpdateSnapshot(ctx, "snap", &driver.PubSubSnapshot{}, nil)
+	assert.True(t, cerrors.IsInvalidArgument(err), "empty update mask: %v", err)
+
+	_, err = m.UpdateSnapshot(ctx, "snap", &driver.PubSubSnapshot{}, []string{"name"})
+	assert.True(t, cerrors.IsInvalidArgument(err), "immutable snapshot field: %v", err)
+
+	require.NoError(t, m.DeleteTopic(ctx, "orders"))
+	addTopic(t, m, "orders")
+	addSub(t, m, "worker2", driver.PubSubSubscriptionSettings{Topic: "orders"})
+
+	list, err := m.ListTopicSnapshots(ctx, "orders")
+	require.NoError(t, err)
+	assert.Empty(t, list, "recreated topic must not list old topic snapshots")
+
+	err = m.SeekToSnapshot(ctx, "worker2", snap.Name)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "seek to deleted topic snapshot: %v", err)
 }
 
 // A snapshot keeps the messages it holds in the log until it is deleted or

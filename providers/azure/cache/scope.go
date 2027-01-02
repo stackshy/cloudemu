@@ -94,8 +94,8 @@ func (m *Mock) ReplaceCacheInScope(_ context.Context, cfg driver.CacheConfig) (*
 			return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "location can only be set at create")
 		}
 
-		replaceCacheConfig(&updated.info, &cfg)
-		result = cloneCacheInfo(&updated.info)
+		m.replaceCacheConfig(&updated.info, &cfg)
+		result = m.withDefaults(cloneCacheInfo(&updated.info))
 		*cdp = &updated
 
 		return nil

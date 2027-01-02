@@ -43,6 +43,9 @@ type FirestoreDatabase struct {
 	AppEngineMode       string    `json:"appEngineMode"`
 	PointInTimeRecovery string    `json:"pointInTimeRecovery"`
 	DeleteProtection    string    `json:"deleteProtection"`
+	RealtimeUpdates     string    `json:"realtimeUpdates,omitempty"`
+	FirestoreDataAccess string    `json:"firestoreDataAccess,omitempty"`
+	MongodbDataAccess   string    `json:"mongodbDataAccess,omitempty"`
 	UID                 string    `json:"uid"`
 	Etag                string    `json:"etag"`
 	CreateTime          time.Time `json:"createTime"`
@@ -65,6 +68,18 @@ func FirestoreDatabaseName(project, database string) string {
 
 // FirestoreDatabaseUpdate changes the fields that are not nil.
 type FirestoreDatabaseUpdate struct {
+	// Paths are the update mask, in JSON names; empty means every field given.
+	// A path that does not name a field that can change is InvalidArgument.
+	Paths []string
+	// Name is the resource name the request body carried. With "name" in Paths
+	// it has to be the database's, when set.
+	Name string
+	// Etag, when set, has to be the database's current one.
+	Etag                string
+	RealtimeUpdates     *string
+	FirestoreDataAccess *string
+	MongodbDataAccess   *string
+
 	Type                *string
 	ConcurrencyMode     *string
 	AppEngineMode       *string
@@ -78,6 +93,10 @@ type FirestoreIndexField struct {
 	FieldPath   string `json:"fieldPath"`
 	Order       string `json:"order,omitempty"`
 	ArrayConfig string `json:"arrayConfig,omitempty"`
+	// VectorConfig and SearchConfig are the other value modes of a field, as
+	// JSON. A field sets one mode.
+	VectorConfig string `json:"vectorConfig,omitempty"`
+	SearchConfig string `json:"searchConfig,omitempty"`
 }
 
 // FirestoreIndex is one composite index.
@@ -89,6 +108,11 @@ type FirestoreIndex struct {
 	QueryScope      string                `json:"queryScope"`
 	APIScope        string                `json:"apiScope"`
 	Fields          []FirestoreIndexField `json:"fields,omitempty"`
+	Density         string                `json:"density,omitempty"`
+	Multikey        bool                  `json:"multikey,omitempty"`
+	Unique          bool                  `json:"unique,omitempty"`
+	// SearchIndexOptions is the options of a search index, as JSON.
+	SearchIndexOptions string `json:"searchIndexOptions,omitempty"`
 }
 
 // Name is the resource name of the index.
@@ -127,6 +151,9 @@ type FirestoreField struct {
 
 // FirestoreFieldUpdate changes the parts of a field it names.
 type FirestoreFieldUpdate struct {
+	// Paths are the update mask, in JSON names. A path a field cannot change is
+	// InvalidArgument.
+	Paths []string
 	// SetIndexConfig replaces the index config with Indexes, or removes it when
 	// ClearIndexConfig is set too.
 	SetIndexConfig   bool

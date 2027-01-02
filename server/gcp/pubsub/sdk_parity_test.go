@@ -113,6 +113,59 @@ func TestSDKPubSubSubscriptionDeliveryConfigExclusive(t *testing.T) {
 	})
 }
 
+// TestSDKPubSubUpdateDeliveryConfigExclusive guards that neither a patch nor
+// modifyPushConfig can add a second delivery config, while switching from one
+// to another still works.
+func TestSDKPubSubUpdateDeliveryConfigExclusive(t *testing.T) {
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+
+	push := &pubsubv1.PushConfig{PushEndpoint: "https://example.com/push"}
+	patch := func(name, mask string, sub *pubsubv1.Subscription) error {
+		_, err := svc.Projects.Subscriptions.Patch(name,
+			&pubsubv1.UpdateSubscriptionRequest{Subscription: sub, UpdateMask: mask}).Do()
+
+		return err
+	}
+	modifyPush := func(name string, cfg *pubsubv1.PushConfig) error {
+		_, err := svc.Projects.Subscriptions.ModifyPushConfig(name, &pubsubv1.ModifyPushConfigRequest{PushConfig: cfg}).Do()
+
+		return err
+	}
+
+	others := map[string]*pubsubv1.Subscription{
+		"bigqueryConfig":     {BigqueryConfig: &pubsubv1.BigQueryConfig{Table: "p.d.t"}},
+		"cloudStorageConfig": {CloudStorageConfig: &pubsubv1.CloudStorageConfig{Bucket: "my-bucket"}},
+		"bigtableConfig":     {BigtableConfig: &pubsubv1.BigtableConfig{Table: "projects/p/instances/i/tables/t"}},
+	}
+
+	for field, other := range others {
+		name := retSub + "-" + field
+		mustSub(t, svc, name, &pubsubv1.Subscription{Topic: retTopic, PushConfig: push})
+
+		requireStatus(t, patch(name, field, other), http.StatusBadRequest, "push + "+field)
+
+		got, err := svc.Projects.Subscriptions.Get(name).Do()
+		if err != nil || got.PushConfig == nil || got.BigqueryConfig != nil || got.CloudStorageConfig != nil || got.BigtableConfig != nil {
+			t.Fatalf("after the rejected %s patch: %+v, %v; want only pushConfig", field, got, err)
+		}
+
+		if err = patch(name, "pushConfig,"+field, other); err != nil {
+			t.Fatalf("switch from pushConfig to %s: %v", field, err)
+		}
+
+		requireStatus(t, modifyPush(name, push), http.StatusBadRequest, "modifyPushConfig with "+field)
+
+		if err = modifyPush(name, &pubsubv1.PushConfig{}); err != nil {
+			t.Fatalf("modifyPushConfig to an empty config with %s: %v", field, err)
+		}
+
+		if err = patch(name, field+",pushConfig", &pubsubv1.Subscription{PushConfig: push}); err != nil {
+			t.Fatalf("switch from %s to pushConfig: %v", field, err)
+		}
+	}
+}
+
 func TestSDKPubSubTopicSnapshotsListKey(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()

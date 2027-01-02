@@ -10,6 +10,8 @@ package gcs
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,4 +322,106 @@ func archived(bkt *bucketMeta, key string) []*gcsObject {
 	chain, _ := bkt.versions.Get(key)
 
 	return chain
+}
+
+// TestSetLifecycleValidation checks the lifecycle rules on the typed API: a bad
+// configuration names its bad field and leaves the stored one in place.
+func TestSetLifecycleValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "lc-check"))
+
+	del := func(condition string) string {
+		return `{"rule":[{"action":{"type":"Delete"},"condition":` + condition + `}]}`
+	}
+	act := func(action, condition string) string {
+		return `{"rule":[{"action":` + action + `,"condition":` + condition + `}]}`
+	}
+	prefixes := func(n int) string {
+		list := make([]string, n)
+		for i := range list {
+			list[i] = `"p` + strconv.Itoa(i) + `"`
+		}
+
+		return del(`{"matchesPrefix":[` + strings.Join(list, ",") + `]}`)
+	}
+
+	const abort = `{"type":"AbortIncompleteMultipartUpload"}`
+
+	for _, doc := range []string{
+		`{}`, `{"rule":[]}`, `null`,
+		del(`{"age":0}`),
+		del(`{"isLive":false,"numNewerVersions":0}`),
+		del(`{"daysSinceNoncurrentTime":7,"daysSinceCustomTime":0}`),
+		del(`{"createdBefore":"2026-01-15","customTimeBefore":"2026-01-15","noncurrentTimeBefore":"2026-01-15"}`),
+		del(`{"matchesStorageClass":["STANDARD","MULTI_REGIONAL","DURABLE_REDUCED_AVAILABILITY"]}`),
+		del(`{"sizeAboveBytes":"0","sizeBelowBytes":5497558138880}`),
+		prefixes(1000),
+		act(`{"type":"SetStorageClass","storageClass":"NEARLINE"}`, `{"age":365}`),
+		act(abort, `{"age":7,"matchesPrefix":["tmp/"],"matchesSuffix":[".part"]}`),
+	} {
+		require.NoError(t, m.ValidateLifecycleGCS(ctx, []byte(doc)), doc)
+		require.NoError(t, m.SetLifecycleGCS(ctx, "lc-check", []byte(doc)), doc)
+	}
+
+	require.NoError(t, m.SetLifecycleGCS(ctx, "lc-check", []byte(del(`{"age":30}`))))
+
+	for doc, want := range map[string]string{
+		`[]`:                           "Invalid lifecycle configuration",
+		`{"rule":[{}]}`:                "unknown action type ''",
+		act(`{"type":"Bogus"}`, `{}`):  "Invalid lifecycle rule[0]: unknown action type 'Bogus'",
+		act(`{"type":"delete"}`, `{}`): "unknown action type 'delete'",
+		del(`{}`):                      "at least one condition is required",
+		del(`null`):                    "at least one condition is required",
+		del(`{"age":null}`):            "at least one condition is required",
+		del(`{"age":1,"bogus":2}`):     "unknown condition 'bogus'",
+		del(`{"Age":1}`):               "unknown condition 'Age'",
+		del(`{"age":-5}`):              "invalid value '-5' for age",
+		del(`{"age":"old"}`):           "age",
+		del(`{"age":2147483648}`):      "invalid value '2147483648' for age",
+		del(`{"numNewerVersions":-1}`): "for numNewerVersions",
+		del(`{"createdBefore":"2026-01-15T00:00:00Z"}`):                   "for createdBefore",
+		del(`{"matchesStorageClass":["GLACIER"]}`):                        "invalid storage class 'GLACIER'",
+		del(`{"sizeAboveBytes":-1}`):                                      "for sizeAboveBytes",
+		del(`{"sizeBelowBytes":"5497558138881"}`):                         "for sizeBelowBytes",
+		del(`{"matchesSuffix":[".a",".a"]}`):                              "'.a' is used twice in matchesSuffix",
+		prefixes(1001):                                                    "1001 prefixes and suffixes",
+		act(`{"type":"SetStorageClass"}`, `{"age":1}`):                    "requires a storageClass",
+		act(`{"type":"SetStorageClass","storageClass":"X"}`, `{"age":1}`): "Invalid storage class: 'X'",
+		act(abort, `{"age":1,"isLive":true}`):                             "condition 'isLive' cannot be used",
+	} {
+		err := m.SetLifecycleGCS(ctx, "lc-check", []byte(doc))
+		requireCode(t, err, cerrors.InvalidArgument)
+		assert.ErrorContains(t, err, want)
+		requireCode(t, m.ValidateLifecycleGCS(ctx, []byte(doc)), cerrors.InvalidArgument)
+	}
+
+	doc, ok, err := m.GetLifecycleGCS(ctx, "lc-check")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.JSONEq(t, del(`{"age":30}`), string(doc))
+}
+
+// TestEvaluateLifecycleSizeConditions checks that both size limits are exclusive.
+func TestEvaluateLifecycleSizeConditions(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "lc-check"))
+
+	for _, key := range []string{"1", "22", "333", "4444"} {
+		require.NoError(t, m.PutObject(ctx, "lc-check", key, []byte(key), "text/plain", nil))
+	}
+
+	for condition, want := range map[string][]string{
+		`{"sizeAboveBytes":2}`:                      {"333", "4444"},
+		`{"sizeBelowBytes":2}`:                      {"1"},
+		`{"sizeAboveBytes":"1","sizeBelowBytes":4}`: {"22", "333"},
+	} {
+		doc := `{"rule":[{"action":{"type":"Delete"},"condition":` + condition + `}]}`
+		require.NoError(t, m.SetLifecycleGCS(ctx, "lc-check", []byte(doc)))
+
+		got, err := m.EvaluateLifecycle(ctx, "lc-check")
+		require.NoError(t, err)
+		assert.Equal(t, want, got, condition)
+	}
 }

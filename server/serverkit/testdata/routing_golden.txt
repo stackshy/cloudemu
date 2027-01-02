@@ -193,6 +193,11 @@ GET 000000000000.dkr.ecr.us-east-1.amazonaws.com /v2/ -> *ecr.DataPlane
 GET 000000000000.dkr.ecr.us-east-1.amazonaws.com /v2/app/manifests/latest -> *ecr.DataPlane
 GET - /v2/app/manifests/latest -> *ecr.DataPlane
 GET - /prod-us-east-1-starport-layer-bucket/layer -> *ecr.DataPlane
+GET search-shop-0123abcd.us-east-1.es.amazonaws.com /books/_search -> *opensearch.DataPlane
+GET - /_opensearch/us-east-1/shop/_cluster/health -> *opensearch.DataPlane
+GET - /_opensearch/us-east-1/shop/_cluster/health sigv4=es -> *opensearch.DataPlane
+GET keys.s3.us-east-1.amazonaws.com /_opensearch/us-east-1/shop/x -> *s3.Handler
+GET - /_opensearch/us-east-1/shop/x sigv4=s3 -> *s3.Handler
 POST - /service/GraniteServiceVersion20100801/operation/ListMetrics Smithy-Protocol:rpc-v2-cbor Content-Type:application/cbor -> *cloudwatch.Handler
 GET - /?Action=ListMetrics&Version=2010-08-01 sigv4=monitoring -> *cloudwatch.Handler
 POST - / Content-Type:application/x-amz-json-1.1 X-Amz-Target:com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.DescribeTrails body={} -> *cloudtrail.Handler

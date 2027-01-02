@@ -69,6 +69,7 @@ func parsePublicKeyPath(path string) (format publicKeyFormat, email string, ok b
 // self-signs its certificate.
 type publishedKey struct {
 	id        string
+	keyType   string
 	priv      *rsa.PrivateKey
 	createdAt string
 }
@@ -150,7 +151,11 @@ func (h *Handler) toPublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool
 		return publishedKey{}, false
 	}
 
-	return publishedKey{id: k.AccessKeyID, priv: priv, createdAt: k.CreatedAt}, true
+	return newPublishedKey(k, priv), true
+}
+
+func newPublishedKey(k *iamdriver.AccessKeyInfo, priv *rsa.PrivateKey) publishedKey {
+	return publishedKey{id: k.AccessKeyID, keyType: keyTypeOf(k.SecretAccessKey), priv: priv, createdAt: k.CreatedAt}
 }
 
 func writeRawKeys(w http.ResponseWriter, keys []publishedKey) {
@@ -216,11 +221,16 @@ func certificatePEM(email string, k *publishedKey) (string, error) {
 		return "", err
 	}
 
+	notAfter, err := time.Parse(time.RFC3339, keyValidBefore(k.keyType, k.createdAt))
+	if err != nil {
+		return "", err
+	}
+
 	tmpl := x509.Certificate{
 		SerialNumber:          certSerial(k.id),
 		Subject:               pkix.Name{CommonName: strings.ReplaceAll(email, "@", ".")},
 		NotBefore:             notBefore,
-		NotAfter:              notBefore.AddDate(keyValidityYears, 0, 0),
+		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
@@ -277,8 +287,10 @@ func addPublicKey(w http.ResponseWriter, out *serviceAccountKey, email string, k
 	)
 
 	if format == x509PEM {
+		pk := newPublishedKey(k, priv)
+
 		var cert string
-		cert, err = certificatePEM(email, &publishedKey{id: k.AccessKeyID, priv: priv, createdAt: k.CreatedAt})
+		cert, err = certificatePEM(email, &pk)
 		data = []byte(cert)
 	} else {
 		data, err = x509.MarshalPKIXPublicKey(&priv.PublicKey)

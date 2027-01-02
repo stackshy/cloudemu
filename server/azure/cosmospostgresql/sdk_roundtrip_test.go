@@ -173,6 +173,50 @@ func TestSDKClusterLifecycle(t *testing.T) {
 	}
 }
 
+func TestSDKDeleteMissingResources(t *testing.T) {
+	f := newFactory(t)
+	cc := f.NewClustersClient()
+	ctx := context.Background()
+
+	mustCreateCluster(t, cc, ctx, 2)
+
+	fwc := f.NewFirewallRulesClient()
+	rc := f.NewRolesClient()
+
+	for _, tc := range []struct {
+		name   string
+		delete func() error
+	}{
+		{
+			name: "cluster",
+			delete: func() error {
+				p, err := cc.BeginDelete(ctx, "rg1", "nosuch", nil)
+				return pollErr(ctx, p, err)
+			},
+		},
+		{
+			name: "role",
+			delete: func() error {
+				p, err := rc.BeginDelete(ctx, "rg1", "pg1", "nosuch", nil)
+				return pollErr(ctx, p, err)
+			},
+		},
+		{
+			name: "firewall rule",
+			delete: func() error {
+				p, err := fwc.BeginDelete(ctx, "rg1", "pg1", "nosuch", nil)
+				return pollErr(ctx, p, err)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.delete(); err != nil {
+				t.Fatalf("delete missing %s: %v", tc.name, err)
+			}
+		})
+	}
+}
+
 func TestSDKUpdateActionsAndList(t *testing.T) {
 	f := newFactory(t)
 	cc := f.NewClustersClient()
@@ -716,7 +760,7 @@ func TestServerErrorPaths(t *testing.T) {
 	}{
 		{"get missing firewall rule", http.MethodGet, base + "/serverGroupsv2/pg1/firewallRules/nope" + ver, http.StatusNotFound},
 		{"method not allowed on firewall item", http.MethodPost, base + "/serverGroupsv2/pg1/firewallRules/fw" + ver, http.StatusMethodNotAllowed},
-		{"delete missing role", http.MethodDelete, base + "/serverGroupsv2/pg1/roles/ghost" + ver, http.StatusNotFound},
+		{"delete missing role", http.MethodDelete, base + "/serverGroupsv2/pg1/roles/ghost" + ver, http.StatusNoContent},
 		{"unsupported sub-resource", http.MethodGet, base + "/serverGroupsv2/pg1/bogus" + ver, http.StatusNotFound},
 		{"get missing cluster", http.MethodGet, base + "/serverGroupsv2/ghost" + ver, http.StatusNotFound},
 		{"checkNameAvailability wrong method", http.MethodGet, base + "/checkNameAvailability" + ver, http.StatusMethodNotAllowed},

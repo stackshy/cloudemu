@@ -16313,6 +16313,18 @@
             "name": "AccessKeyDisabled"
           },
           {
+            "name": "CheckPageToken",
+            "doc": "CheckPageToken refuses a page token that another list call returned."
+          },
+          {
+            "name": "CheckParent",
+            "doc": "CheckParent refuses an invalid project or organization parent."
+          },
+          {
+            "name": "CheckTestedPermissions",
+            "doc": "CheckTestedPermissions refuses a permission that testIamPermissions cannot test."
+          },
+          {
             "name": "DeleteRoleAt",
             "doc": "DeleteRoleAt soft-deletes a custom role if it is still at revision rev;"
           },
@@ -16327,12 +16339,28 @@
             "doc": "EnsureSystemManagedKey returns the account's Google-managed key. When it"
           },
           {
+            "name": "ListPageSize",
+            "doc": "ListPageSize returns the page size of a list call that asks for requested items."
+          },
+          {
             "name": "PatchRole",
             "doc": "PatchRole stores doc as a live custom role's definition if the role is"
           },
           {
             "name": "PatchServiceAccount",
             "doc": "PatchServiceAccount merges tags into a service account and bumps its"
+          },
+          {
+            "name": "QueryGrantableRoles",
+            "doc": "QueryGrantableRoles returns the roles that can be granted on the resource"
+          },
+          {
+            "name": "QueryTestablePermissions",
+            "doc": "QueryTestablePermissions returns the permissions that can be tested on the"
+          },
+          {
+            "name": "RoleViewFull",
+            "doc": "RoleViewFull reports whether a RoleView asks for the permissions of each role."
           },
           {
             "name": "SetAccessKeyDisabled"
@@ -20545,11 +20573,14 @@
           },
           {
             "name": "DeleteSchemaRevision",
-            "doc": "DeleteSchemaRevision deletes one revision and returns the current one. The"
+            "doc": "DeleteSchemaRevision deletes one revision (named by schema@revisionId or"
           },
           {
             "name": "GetSchema",
             "doc": "GetSchema returns the current revision, or the one a name such as"
+          },
+          {
+            "name": "GetSchemaIAMPolicy"
           },
           {
             "name": "ListSchemaRevisions",
@@ -20563,8 +20594,16 @@
             "doc": "RollbackSchema adds a revision that copies an earlier one."
           },
           {
+            "name": "SetSchemaIAMPolicy",
+            "doc": "SetSchemaIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
             "name": "ValidateSchema",
             "doc": "ValidateSchema reports why a definition is not acceptable."
+          },
+          {
+            "name": "ValidateSchemaMessage",
+            "doc": "ValidateSchemaMessage reports whether msg conforms to a named or inline schema."
           }
         ]
       },
@@ -20607,6 +20646,10 @@
           {
             "name": "SetSnapshotIAMPolicy",
             "doc": "SetSnapshotIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
+            "name": "UpdateSnapshot",
+            "doc": "UpdateSnapshot applies the named fields of snap (labels and expireTime)."
           }
         ]
       },
@@ -23906,10 +23949,16 @@
         "name": "AuthorizeVpcEndpointAccess"
       },
       {
+        "name": "BulkDocuments"
+      },
+      {
         "name": "CancelDomainConfigChange"
       },
       {
         "name": "CancelServiceSoftwareUpdate"
+      },
+      {
+        "name": "CountDocuments"
       },
       {
         "name": "CreateApplication",
@@ -23921,7 +23970,7 @@
       },
       {
         "name": "CreateIndex",
-        "doc": "Indexes (data-plane convenience)."
+        "doc": "Indexes. They act on the indexes of the domain's data plane. schema is the"
       },
       {
         "name": "CreateOutboundConnection",
@@ -23945,6 +23994,12 @@
         "name": "DeleteDirectQueryDataSource"
       },
       {
+        "name": "DeleteDocument"
+      },
+      {
+        "name": "DeleteDocumentsByQuery"
+      },
+      {
         "name": "DeleteDomain"
       },
       {
@@ -23952,6 +24007,9 @@
       },
       {
         "name": "DeleteIndex"
+      },
+      {
+        "name": "DeleteIndexes"
       },
       {
         "name": "DeleteOutboundConnection"
@@ -23996,6 +24054,9 @@
         "name": "DescribeInboundConnections"
       },
       {
+        "name": "DescribeIndexes"
+      },
+      {
         "name": "DescribeInsightDetails"
       },
       {
@@ -24026,10 +24087,21 @@
         "name": "DissociatePackages"
       },
       {
+        "name": "FindDomain",
+        "doc": "FindDomain returns the name of the domain a request addresses. It is the"
+      },
+      {
         "name": "GetApplication"
       },
       {
         "name": "GetCapability"
+      },
+      {
+        "name": "GetClusterHealth"
+      },
+      {
+        "name": "GetClusterInfo",
+        "doc": "Cluster."
       },
       {
         "name": "GetCompatibleVersions"
@@ -24042,6 +24114,12 @@
       },
       {
         "name": "GetDirectQueryDataSource"
+      },
+      {
+        "name": "GetDocument"
+      },
+      {
+        "name": "GetDocumentSource"
       },
       {
         "name": "GetDomainMaintenanceStatus"
@@ -24060,6 +24138,13 @@
       },
       {
         "name": "GetUpgradeStatus"
+      },
+      {
+        "name": "IndexDocument",
+        "doc": "Documents. GetDocument reports a missing document with Found false, and"
+      },
+      {
+        "name": "IndexesExist"
       },
       {
         "name": "InsightFeedback"
@@ -24084,6 +24169,9 @@
       },
       {
         "name": "ListDomainsForPackage"
+      },
+      {
+        "name": "ListIndexStats"
       },
       {
         "name": "ListInsights",
@@ -24119,11 +24207,31 @@
         "name": "ListVpcEndpointsForDomain"
       },
       {
+        "name": "MultiGetDocuments"
+      },
+      {
         "name": "PurchaseReservedInstanceOffering",
         "doc": "Reserved instances."
       },
       {
         "name": "PutDefaultApplicationSetting"
+      },
+      {
+        "name": "PutIndex",
+        "doc": "Indexes. A body is the JSON body of the REST API."
+      },
+      {
+        "name": "PutIndexMapping"
+      },
+      {
+        "name": "PutIndexSettings"
+      },
+      {
+        "name": "RefreshIndexes"
+      },
+      {
+        "name": "RefuseRequest",
+        "doc": "RefuseRequest takes a request the cluster refuses before it runs an"
       },
       {
         "name": "RegisterCapability",
@@ -24140,6 +24248,10 @@
       },
       {
         "name": "RollbackServiceSoftwareUpdate"
+      },
+      {
+        "name": "SearchDocuments",
+        "doc": "Search. A body is the JSON body of the REST API."
       },
       {
         "name": "StartDomainMaintenance",
@@ -24163,6 +24275,9 @@
         "name": "UpdateDirectQueryDataSource"
       },
       {
+        "name": "UpdateDocument"
+      },
+      {
         "name": "UpdateDomainConfig"
       },
       {
@@ -24183,6 +24298,86 @@
       {
         "name": "UpgradeDomain",
         "doc": "Upgrades."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "DataPlane",
+        "doc": "DataPlane is the REST API the cluster of a domain serves at its own",
+        "operations": [
+          {
+            "name": "BulkDocuments"
+          },
+          {
+            "name": "CountDocuments"
+          },
+          {
+            "name": "DeleteDocument"
+          },
+          {
+            "name": "DeleteDocumentsByQuery"
+          },
+          {
+            "name": "DeleteIndexes"
+          },
+          {
+            "name": "DescribeIndexes"
+          },
+          {
+            "name": "FindDomain",
+            "doc": "FindDomain returns the name of the domain a request addresses. It is the"
+          },
+          {
+            "name": "GetClusterHealth"
+          },
+          {
+            "name": "GetClusterInfo",
+            "doc": "Cluster."
+          },
+          {
+            "name": "GetDocument"
+          },
+          {
+            "name": "GetDocumentSource"
+          },
+          {
+            "name": "IndexDocument",
+            "doc": "Documents. GetDocument reports a missing document with Found false, and"
+          },
+          {
+            "name": "IndexesExist"
+          },
+          {
+            "name": "ListIndexStats"
+          },
+          {
+            "name": "MultiGetDocuments"
+          },
+          {
+            "name": "PutIndex",
+            "doc": "Indexes. A body is the JSON body of the REST API."
+          },
+          {
+            "name": "PutIndexMapping"
+          },
+          {
+            "name": "PutIndexSettings"
+          },
+          {
+            "name": "RefreshIndexes"
+          },
+          {
+            "name": "RefuseRequest",
+            "doc": "RefuseRequest takes a request the cluster refuses before it runs an"
+          },
+          {
+            "name": "SearchDocuments",
+            "doc": "Search. A body is the JSON body of the REST API."
+          },
+          {
+            "name": "UpdateDocument"
+          }
+        ]
       }
     ],
     "providers": {
@@ -31502,16 +31697,29 @@
             "name": "DeleteACLGCS"
           },
           {
+            "name": "DeleteObjectACLGCS"
+          },
+          {
             "name": "GetACLGCS"
           },
           {
+            "name": "GetObjectACLGCS",
+            "doc": "Object ACL methods target a specific generation."
+          },
+          {
             "name": "ListACLGCS"
+          },
+          {
+            "name": "ListObjectACLGCS"
           },
           {
             "name": "ReplaceACLGCS"
           },
           {
             "name": "SetACLGCS"
+          },
+          {
+            "name": "SetObjectACLGCS"
           },
           {
             "name": "ValidatePredefinedACLGCS"
@@ -31541,10 +31749,23 @@
             "name": "ObjectRetentionEnabledGCS"
           },
           {
+            "name": "ReplaceBucketExtrasGCS"
+          },
+          {
             "name": "SetBucketDefaultHoldGCS"
           },
           {
             "name": "SetBucketExtrasGCS"
+          },
+          {
+            "name": "ValidateEncryptionGCS"
+          },
+          {
+            "name": "ValidateLocationGCS",
+            "doc": "ValidateLocationGCS checks the location of a new bucket before it is"
+          },
+          {
+            "name": "ValidateStorageClassGCS"
           }
         ]
       },
@@ -31568,6 +31789,10 @@
           {
             "name": "BucketIAMPolicy",
             "doc": "BucketIAMPolicy returns the bucket's IAM policy document verbatim"
+          },
+          {
+            "name": "BucketIAMPolicyAtVersionGCS",
+            "doc": "BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a"
           },
           {
             "name": "CheckBucketConditionGCS",
@@ -31608,6 +31833,10 @@
           {
             "name": "GetObjectGCS",
             "doc": "GetObjectGCS returns an object's bytes+info, selecting a specific"
+          },
+          {
+            "name": "HeadMediaGCS",
+            "doc": "HeadMediaGCS selects the generation for a direct media HEAD request."
           },
           {
             "name": "HeadObjectGCS",
@@ -31690,6 +31919,9 @@
           },
           {
             "name": "SetLifecycleGCS"
+          },
+          {
+            "name": "ValidateLifecycleGCS"
           }
         ]
       },
@@ -31704,7 +31936,15 @@
             "name": "LockBucketRetentionPolicyGCS"
           },
           {
+            "name": "LockBucketRetentionPolicyIfGCS",
+            "doc": "LockBucketRetentionPolicyIfGCS requires the current bucket metageneration."
+          },
+          {
             "name": "SetBucketRetentionPolicyGCS"
+          },
+          {
+            "name": "SetInitialRetentionPolicyGCS",
+            "doc": "SetInitialRetentionPolicyGCS sets the policy of a bucket being created,"
           }
         ]
       },
@@ -32218,6 +32458,10 @@
         "name": "ResumableUploads",
         "doc": "ResumableUploads holds objects sent in several requests over a session.",
         "operations": [
+          {
+            "name": "AppendResumableChunk",
+            "doc": "AppendResumableChunk validates the declared range before storing new bytes."
+          },
           {
             "name": "AppendResumableUpload",
             "doc": "AppendResumableUpload adds data and returns how many bytes the session holds."

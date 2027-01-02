@@ -84,6 +84,56 @@ func TestMetricsDataPlane(t *testing.T) {
 	}
 }
 
+// TestMetricsEmptyTimespanUsesDefinitionUnit verifies that querying a cataloged
+// platform metric over a timespan with no data points still reports the unit
+// from the metric definition (e.g. Percent for Percentage CPU) instead of Count.
+func TestMetricsEmptyTimespanUsesDefinitionUnit(t *testing.T) {
+	ts, _ := newMonitorServer(t)
+
+	putVM(t, ts, "vm1")
+
+	url := vmURIFor("vm1") + "/providers/microsoft.insights/metrics" +
+		"?api-version=2018-01-01" +
+		"&metricnames=Percentage%20CPU,Network%20In%20Total,UnknownMetric" +
+		"&timespan=2020-01-01T00:00:00Z/2020-01-01T01:00:00Z"
+
+	code, got := doJSON(t, ts, http.MethodGet, url, "")
+	if code != http.StatusOK {
+		t.Fatalf("GET metrics status = %d, want 200; body = %+v", code, got)
+	}
+
+	value, _ := got["value"].([]any)
+	if len(value) != 3 {
+		t.Fatalf("value len = %d, want 3", len(value))
+	}
+
+	wantUnits := map[string]string{
+		"Percentage CPU":   "Percent",
+		"Network In Total": "Bytes",
+		"UnknownMetric":    "Count",
+	}
+
+	for _, entry := range value {
+		metric, _ := entry.(map[string]any)
+		nameObj, _ := metric["name"].(map[string]any)
+		name, _ := nameObj["value"].(string)
+
+		if gotUnit := metric["unit"]; gotUnit != wantUnits[name] {
+			t.Errorf("metric %q unit = %v, want %q", name, gotUnit, wantUnits[name])
+		}
+
+		series, _ := metric["timeseries"].([]any)
+		if len(series) != 1 {
+			t.Fatalf("metric %q timeseries len = %d, want 1", name, len(series))
+		}
+
+		data, _ := series[0].(map[string]any)["data"].([]any)
+		if len(data) != 0 {
+			t.Errorf("metric %q data len = %d, want 0 in empty timespan", name, len(data))
+		}
+	}
+}
+
 // TestMetricsDataPlaneIsolatedPerResource covers the isolation finding: two
 // VMs in the same resource group must not see each other's datapoints. vm2 is
 // powered off (driving its Percentage CPU to 0); vm1's query must still read

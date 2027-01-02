@@ -2,6 +2,7 @@ package gcproles
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -32,8 +33,8 @@ func TestRolesSortedAndPermissionsSorted(t *testing.T) {
 		}
 
 		for _, p := range r.Permissions {
-			if !Valid(p) {
-				t.Fatalf("%s carries invalid permission %s", r.Name, p)
+			if _, ok := permissions().byName[p]; !ok {
+				t.Fatalf("%s carries unknown permission %q", r.Name, p)
 			}
 		}
 	}
@@ -57,19 +58,36 @@ func TestOwnerIncludesViewer(t *testing.T) {
 
 func TestValid(t *testing.T) {
 	cases := map[string]bool{
-		"storage.buckets.get":      true,
-		"spanner.databases.select": true,
-		"not.a.perm":               false,
-		"storage.buckets":          false,
-		"storage":                  false,
-		"":                         false,
-		"Storage.buckets.get":      false,
-		"storage.buckets.get ":     false,
+		"storage.buckets.get":                    true,
+		"spanner.databases.select":               true,
+		"not.a.perm":                             false,
+		"storage.buckets":                        false,
+		"storage":                                false,
+		"":                                       false,
+		"Storage.buckets.get":                    false,
+		"storage.objects.geet":                   false,
+		"iam.denypolicies.create":                false,
+		"iam.denypolicies.get":                   true,
+		"cloudoptimization.operations.get":       true,
+		"iam.googleapis.com/denypolicies.get":    true,
+		"iam.googleapis.com/denypolicies.create": false,
+		"agentregistry.aiApplications.createPolicyBinding": true, // TESTING
+		"storage.buckets.get ":                             false,
 	}
 
 	for p, want := range cases {
 		if got := Valid(p); got != want {
 			t.Errorf("Valid(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestHasResource(t *testing.T) {
+	for resource, want := range map[string]bool{
+		"storage.objects": true, "iam.serviceAccountKeys": true, "storage.objects.get": false, "storage": false, "": false,
+	} {
+		if got := HasResource(resource); got != want {
+			t.Errorf("HasResource(%q) = %v, want %v", resource, got, want)
 		}
 	}
 }
@@ -98,6 +116,52 @@ func TestValidAcceptsRealPermissionsAcrossServices(t *testing.T) {
 	} {
 		if !Valid(p) {
 			t.Errorf("Valid(%q) = false, want true", p)
+		}
+	}
+}
+
+// TestDataIsWellFormed: every line of the embedded files has all its columns,
+// known enum values and no duplicate role or permission.
+func TestDataIsWellFormed(t *testing.T) {
+	seen := map[string]bool{}
+
+	for _, rec := range records(permissionData, permissionFields) {
+		if len(rec) != permissionFields {
+			t.Fatalf("permissions.txt: bad line %q", rec)
+		}
+
+		if !slices.Contains([]string{"SUPPORTED", "TESTING", supportNone}, rec[1]) {
+			t.Fatalf("permissions.txt: %s has support level %q", rec[0], rec[1])
+		}
+
+		for _, verb := range strings.Fields(rec[3]) {
+			if name := rec[0] + "." + verb; seen[name] {
+				t.Fatalf("permissions.txt lists %s twice", name)
+			} else {
+				seen[name] = true
+			}
+		}
+	}
+
+	for _, rec := range records(roleData, roleFields) {
+		if len(rec) != roleFields || !strings.HasPrefix(rec[0], Prefix) || rec[2] == "" {
+			t.Fatalf("roles.txt: bad line %q", rec)
+		}
+
+		if seen[rec[0]] {
+			t.Fatalf("roles.txt lists %s twice", rec[0])
+		}
+
+		seen[rec[0]] = true
+
+		if rec[1] != StageGA && rec[1] != StageBeta {
+			t.Fatalf("roles.txt: %s has stage %q", rec[0], rec[1])
+		}
+	}
+
+	for _, r := range basicRoles() {
+		if len(Held(r.Name)) == 0 {
+			t.Fatalf("basic role %s has no permissions", r.Name)
 		}
 	}
 }

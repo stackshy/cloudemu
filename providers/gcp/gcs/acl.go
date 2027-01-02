@@ -58,17 +58,7 @@ type aclProjectTeam struct {
 	Team          string `json:"team"`
 }
 
-// Compile-checks the Mock keeps the exact signatures the GCS wire handler
-// type-asserts for.
-var _ interface {
-	ListACLGCS(ctx context.Context, bucket, scope, object string) ([]byte, error)
-	GetACLGCS(ctx context.Context, bucket, scope, object, entity string) ([]byte, error)
-	SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error)
-	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
-	DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error
-	ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error
-	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
-} = (*Mock)(nil)
+var _ driver.GCSACLs = (*Mock)(nil)
 
 func projectEntity(team, number string) string {
 	return "project-" + team + "-" + number
@@ -82,6 +72,7 @@ func newEntry(entity, role string) aclEntry {
 		if rest := entity[strings.Index(entity, "-")+1:]; strings.Contains(rest, "@") {
 			e.Email = rest
 		}
+
 	case strings.HasPrefix(entity, "domain-"):
 		e.Domain = strings.TrimPrefix(entity, "domain-")
 	case strings.HasPrefix(entity, "project-"):
@@ -262,7 +253,7 @@ func aclView(s *bucketSettings, scope string, obj *gcsObject) []aclEntry {
 
 // readACL returns the scope's current ACL, shared and read-only. It answers 400
 // when UBLA is on.
-func (m *Mock) readACL(bucket, scope, object, verb string) ([]aclEntry, error) {
+func (m *Mock) readACL(bucket, scope, object, verb string, generation *int64) ([]aclEntry, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -271,7 +262,7 @@ func (m *Mock) readACL(bucket, scope, object, verb string) ([]aclEntry, error) {
 	var obj *gcsObject
 
 	if scope == aclScopeObject {
-		if obj, ok = bkt.objects.Get(object); !ok {
+		if obj, ok = findGeneration(bkt, object, generation); !ok {
 			return nil, noSuchObject(bucket, object)
 		}
 	}
@@ -291,10 +282,10 @@ func noSuchObject(bucket, object string) error {
 // editACL replaces the scope's ACL with what fn makes of a copy of the current
 // one, as one step. fn also gets the settings that restrict the result.
 func (m *Mock) editACL(
-	ctx context.Context, bucket, scope, object, verb string, fn func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error),
+	ctx context.Context, bucket, scope, object, verb string, generation *int64, fn func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error),
 ) error {
 	if scope == aclScopeObject {
-		return m.editObjectACL(ctx, bucket, object, verb, fn)
+		return m.editObjectACL(ctx, bucket, object, verb, generation, fn)
 	}
 
 	return m.editSettings(bucket, func(s *bucketSettings) error {
@@ -318,7 +309,7 @@ func (m *Mock) editACL(
 }
 
 func (m *Mock) editObjectACL(
-	ctx context.Context, bucket, object, verb string, fn func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error),
+	ctx context.Context, bucket, object, verb string, generation *int64, fn func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error),
 ) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -328,21 +319,30 @@ func (m *Mock) editObjectACL(
 	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, object))
 	defer release()
 
-	found, err := bkt.objects.Mutate(object, func(p **gcsObject) error {
-		s := bkt.settings.Load()
-		if s.ublaEnabled {
-			return ublaACLError(verb, aclScopeObject)
-		}
+	s := bkt.settings.Load()
+	if s.ublaEnabled {
+		return ublaACLError(verb, aclScopeObject)
+	}
 
-		next, err := fn(s, cloneACL((*p).ACL))
+	apply := func(obj *gcsObject) error {
+		next, err := fn(s, cloneACL(obj.ACL))
 		if err != nil {
 			return err
 		}
 
-		(*p).ACL = next
+		obj.ACL = next
 
 		return nil
-	})
+	}
+
+	if generation != nil {
+		current, live := bkt.objects.Get(object)
+		if !live || current.Generation != *generation {
+			return editArchivedACL(bkt, object, *generation, apply)
+		}
+	}
+
+	found, err := bkt.objects.Mutate(object, func(p **gcsObject) error { return apply(*p) })
 	if !found {
 		return noSuchObject(bucket, object)
 	}
@@ -350,9 +350,39 @@ func (m *Mock) editObjectACL(
 	return err
 }
 
+// editArchivedACL replaces only the selected revision. The caller holds the
+// object key, and the stored chain may still be in use by readers.
+func editArchivedACL(bkt *bucketMeta, object string, generation int64, apply func(*gcsObject) error) error {
+	found, err := bkt.versions.Mutate(object, func(chain *[]*gcsObject) error {
+		for i, obj := range *chain {
+			if obj.Generation != generation {
+				continue
+			}
+
+			updated := obj.Clone()
+			if err := apply(updated); err != nil {
+				return err
+			}
+
+			next := slices.Clone(*chain)
+			next[i] = updated
+			*chain = next
+
+			return nil
+		}
+
+		return noSuchObject(bkt.Name, object)
+	})
+	if !found {
+		return noSuchObject(bkt.Name, object)
+	}
+
+	return err
+}
+
 // ListACLGCS returns the scope's ACL entries as a JSON array.
 func (m *Mock) ListACLGCS(_ context.Context, bucket, scope, object string) ([]byte, error) {
-	acl, err := m.readACL(bucket, scope, object, "list")
+	acl, err := m.readACL(bucket, scope, object, "list", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -360,9 +390,46 @@ func (m *Mock) ListACLGCS(_ context.Context, bucket, scope, object string) ([]by
 	return json.Marshal(cloneACL(acl))
 }
 
+// ListObjectACLGCS returns the ACL entries of one generation of an object (live,
+// noncurrent or soft-deleted) as a JSON array.
+//
+//cloudemu:name ListACLGCS
+func (m *Mock) ListObjectACLGCS(_ context.Context, bucket, object string, generation int64) ([]byte, error) {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	obj, ok := findGeneration(bkt, object, &generation)
+	if !ok {
+		obj, ok = m.findSoftDeleted(bkt, object, generation)
+	}
+
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bucket, object)
+	}
+
+	if bkt.settings.Load().ublaEnabled {
+		return nil, ublaACLError("list", aclScopeObject)
+	}
+
+	return json.Marshal(cloneACL(obj.ACL))
+}
+
 // GetACLGCS returns one entry by entity, or NotFound.
 func (m *Mock) GetACLGCS(_ context.Context, bucket, scope, object, entity string) ([]byte, error) {
-	acl, err := m.readACL(bucket, scope, object, "get")
+	return m.getACL(bucket, scope, object, entity, nil)
+}
+
+// GetObjectACLGCS reads one entry of a specific object generation.
+//
+//cloudemu:name GetACLGCS
+func (m *Mock) GetObjectACLGCS(_ context.Context, bucket, object, entity string, generation int64) ([]byte, error) {
+	return m.getACL(bucket, aclScopeObject, object, entity, &generation)
+}
+
+func (m *Mock) getACL(bucket, scope, object, entity string, generation *int64) ([]byte, error) {
+	acl, err := m.readACL(bucket, scope, object, "get", generation)
 	if err != nil {
 		return nil, err
 	}
@@ -399,6 +466,17 @@ func checkEntry(scope string, e *aclEntry, requireRole bool) error {
 // SetACLGCS inserts, updates or patches one entry, creating it when absent;
 // patch keeps the current role when none is sent.
 func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error) {
+	return m.setACL(ctx, bucket, scope, object, mode, nil, entry)
+}
+
+// SetObjectACLGCS writes an entry on the selected object generation.
+//
+//cloudemu:name SetACLGCS
+func (m *Mock) SetObjectACLGCS(ctx context.Context, bucket, object, mode string, generation int64, entry []byte) ([]byte, error) {
+	return m.setACL(ctx, bucket, aclScopeObject, object, mode, &generation, entry)
+}
+
+func (m *Mock) setACL(ctx context.Context, bucket, scope, object, mode string, generation *int64, entry []byte) ([]byte, error) {
 	var in aclEntry
 	if err := json.Unmarshal(entry, &in); err != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, err.Error())
@@ -413,7 +491,7 @@ func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string
 	named := []aclEntry{newEntry(in.Entity, in.Role)}
 	m.numberEntities(named)
 
-	err := m.editACL(ctx, bucket, scope, object, mode, func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
+	err := m.editACL(ctx, bucket, scope, object, mode, generation, func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
 		idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == in.Entity })
 
 		// Insert, update and patch all upsert, as real GCS does: the Go client's
@@ -469,7 +547,7 @@ func (m *Mock) ReplaceACLGCS(ctx context.Context, bucket, scope, object string, 
 
 // replaceACL stores entries as the scope's whole ACL.
 func (m *Mock) replaceACL(ctx context.Context, bucket, scope, object string, entries []aclEntry) error {
-	return m.editACL(ctx, bucket, scope, object, aclModeInsert, func(s *bucketSettings, _ []aclEntry) ([]aclEntry, error) {
+	return m.editACL(ctx, bucket, scope, object, aclModeInsert, nil, func(s *bucketSettings, _ []aclEntry) ([]aclEntry, error) {
 		if err := publicACLBlocked(s, entries); err != nil {
 			return nil, err
 		}
@@ -505,7 +583,18 @@ func buildACL(scope string, in []aclEntry) ([]aclEntry, error) {
 
 // DeleteACLGCS removes one entry, or NotFound when the entity has no entry.
 func (m *Mock) DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error {
-	return m.editACL(ctx, bucket, scope, object, "delete", func(_ *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
+	return m.deleteACL(ctx, bucket, scope, object, entity, nil)
+}
+
+// DeleteObjectACLGCS removes an entry from the selected object generation.
+//
+//cloudemu:name DeleteACLGCS
+func (m *Mock) DeleteObjectACLGCS(ctx context.Context, bucket, object, entity string, generation int64) error {
+	return m.deleteACL(ctx, bucket, aclScopeObject, object, entity, &generation)
+}
+
+func (m *Mock) deleteACL(ctx context.Context, bucket, scope, object, entity string, generation *int64) error {
+	return m.editACL(ctx, bucket, scope, object, "delete", generation, func(_ *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
 		idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == entity })
 		if idx < 0 {
 			return nil, cerrors.Newf(cerrors.NotFound, "No such entity: %s", entity)

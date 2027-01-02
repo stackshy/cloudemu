@@ -55,7 +55,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [MWAA](./mwaa.md): 10 operations
 - [MemoryDB](./memorydb.md): 33 operations
 - [NetworkFirewall](./networkfirewall.md): 23 operations
-- [OpenSearch](./opensearch.md): 96 operations
+- [OpenSearch](./opensearch.md): 118 operations
 - [RDS](./rds.md): 21 operations
 - [Redshift](./redshift.md): 21 operations
 - [ResourceExplorer](./resourceexplorer.md): 32 operations

@@ -23,6 +23,8 @@ type PubSubSnapshots interface {
 	// of its oldest message.
 	CreateSnapshot(ctx context.Context, name, subscription string, labels map[string]string) (*PubSubSnapshot, error)
 	GetSnapshot(ctx context.Context, name string) (*PubSubSnapshot, error)
+	// UpdateSnapshot applies the named fields of snap (labels and expireTime).
+	UpdateSnapshot(ctx context.Context, name string, snap *PubSubSnapshot, fields []string) (*PubSubSnapshot, error)
 	ListSnapshots(ctx context.Context) ([]PubSubSnapshot, error)
 	// ListTopicSnapshots lists the snapshots of a topic, which may be in other
 	// projects.

@@ -240,13 +240,13 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				t.Helper()
 
 				p := cloudemu.NewGCP(config.WithGCPProjects("p"))
-				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}); err != nil {
+				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db-1", LocationID: "nam5"}); err != nil {
 					t.Fatal(err)
 				}
 
 				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
 			},
-			want: `"name":"projects/p/databases/db"`,
+			want: `"name":"projects/p/databases/db-1"`,
 		},
 		{
 			name: "alloydb",

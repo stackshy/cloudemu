@@ -185,3 +185,63 @@ func TestDatabaseTopLevelUpdateStillWorks(t *testing.T) {
 		t.Errorf("keep=%v want original (unmasked top-level field must survive)", data["keep"])
 	}
 }
+
+// TestQueryQuotedFieldPaths asserts that every query clause resolves the
+// backtick-quoted field paths the SDK sends for names that are not simple
+// identifiers, including escaped backticks and backslashes.
+func TestQueryQuotedFieldPaths(t *testing.T) {
+	ctx, client, _ := newDBClient(t)
+	coll := client.Collection("quoted")
+
+	for _, name := range []string{"my-field", "a.b", "tick`y", `back\slash`} {
+		t.Run(name, func(t *testing.T) {
+			path := gcpfirestore.FieldPath{name}
+			nested := gcpfirestore.FieldPath{"m", name}
+
+			for id, n := range map[string]int{"d1": 1, "d2": 2} {
+				data := map[string]any{name: n, "m": map[string]any{name: n}}
+				if _, err := coll.Doc(id).Set(ctx, data); err != nil {
+					t.Fatalf("Set %s: %v", id, err)
+				}
+			}
+
+			if _, err := coll.Doc("other").Set(ctx, map[string]any{"n": 1}); err != nil {
+				t.Fatalf("Set other: %v", err)
+			}
+
+			for what, tc := range map[string]struct {
+				q    gcpfirestore.Query
+				want string
+			}{
+				"where":        {coll.WherePath(path, "==", 2), "d2"},
+				"where nested": {coll.WherePath(nested, "==", 2), "d2"},
+				"inequality":   {coll.WherePath(path, ">", 0), "d1 d2"},
+				"orderBy":      {coll.OrderByPath(path, gcpfirestore.Desc), "d2 d1"},
+				"startAt":      {coll.OrderByPath(nested, gcpfirestore.Asc).StartAt(2), "d2"},
+			} {
+				if got := readIDs(t, tc.q); got != tc.want {
+					t.Errorf("%s = %q, want %q", what, got, tc.want)
+				}
+			}
+
+			docs, err := coll.WherePath(path, "==", 2).SelectPaths(path).Documents(ctx).GetAll()
+			if err != nil || len(docs) != 1 {
+				t.Fatalf("select = %d documents, err %v, want 1", len(docs), err)
+			}
+
+			if data := docs[0].Data(); len(data) != 1 || data[name] != int64(2) {
+				t.Errorf("select = %v, want only %q", data, name)
+			}
+
+			q := coll.Query
+			res, err := q.NewAggregationQuery().WithSumPath(path, "sum").WithAvgPath(path, "avg").Get(ctx)
+			if err != nil {
+				t.Fatalf("aggregate: %v", err)
+			}
+
+			if sum, avg := aggInteger(t, res, "sum"), aggDouble(t, res, "avg"); sum != 3 || avg != 1.5 {
+				t.Errorf("sum, avg = %d, %v, want 3, 1.5", sum, avg)
+			}
+		})
+	}
+}

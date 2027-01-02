@@ -24,6 +24,9 @@ func (x Cluster) Clone() Cluster {
 		}
 		x.PendingModifiedValues = &p1
 	}
+	if x.Identity != nil {
+		x.Identity = x.Identity.Clone()
+	}
 
 	return x
 }

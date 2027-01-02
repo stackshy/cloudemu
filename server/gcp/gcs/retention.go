@@ -10,12 +10,14 @@ import (
 )
 
 // applyRetention persists an incoming retentionPolicy block (from create or
-// patch). A nil block leaves the policy untouched (GCS merge-patch semantics; a
+// patch) through set, the backend call for that operation. A nil block leaves the policy untouched (GCS merge-patch semantics; a
 // JSON null also decodes to nil, so removal-by-null is not distinguishable and
 // is a known limitation). A shorten/remove of a locked policy returns the
 // backing GCSReasonRetentionPolicyNotMet.
-func (h *Handler) applyRetention(ctx context.Context, bucket string, rp *retentionPolicy) error {
-	if h.retention == nil || rp == nil {
+func (*Handler) applyRetention(
+	ctx context.Context, bucket string, rp *retentionPolicy, set func(context.Context, string, int64) error,
+) error {
+	if rp == nil {
 		return nil
 	}
 
@@ -25,7 +27,7 @@ func (h *Handler) applyRetention(ctx context.Context, bucket string, rp *retenti
 		period = 0
 	}
 
-	return h.retention.SetBucketRetentionPolicyGCS(ctx, bucket, period)
+	return set(ctx, bucket, period)
 }
 
 // retentionView renders a bucket's stored retention policy, or nil when the
@@ -60,12 +62,16 @@ func (h *Handler) lockRetentionPolicy(w http.ResponseWriter, r *http.Request, bu
 		return
 	}
 
-	if err := h.retention.LockBucketRetentionPolicyGCS(r.Context(), bucket); err != nil {
+	match, err := queryInt64(r.URL.Query(), paramIfMetagenerationMatch)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	_ = h.ext.TouchBucket(r.Context(), bucket)
+	if err = h.retention.LockBucketRetentionPolicyIfGCS(r.Context(), bucket, match); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, h.bucketView(r, bucket, ""))
 }
