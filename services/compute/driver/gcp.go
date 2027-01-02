@@ -173,6 +173,9 @@ type GCPInstanceGroupManager struct {
 	BaseInstanceName string          `json:"baseInstanceName,omitempty"`
 	InstanceTemplate string          `json:"instanceTemplate,omitempty"`
 	CreatedAt        string          `json:"createdAt,omitempty"`
+	// NodePool marks the group a GKE node pool made. A pool changes and removes
+	// only such a group.
+	NodePool bool `json:"nodePool,omitempty"`
 }
 
 // Scope returns the zone of a zonal group or the region of a regional one.

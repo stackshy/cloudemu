@@ -13,7 +13,7 @@ import (
 type NodeGroups interface {
 	GetInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) (*computedriver.GCPInstanceGroupManager, error)
 	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager) error
-	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
+	DeleteNodePoolInstanceGroupGCP(ctx context.Context, project, zone, name string) error
 }
 
 // SetNodeGroups wires the compute service, where a new node pool gets its
@@ -52,7 +52,7 @@ func (m *Mock) createNodeGroups(ctx context.Context, pools []gkedriver.NodePool)
 
 			if err := m.nodeGroups.UpsertInstanceGroupManagerGCP(ctx, igm); err != nil {
 				for j := range made {
-					_ = m.nodeGroups.DeleteInstanceGroupManagerGCP(ctx, project, made[j].Zone, made[j].Name)
+					_ = m.nodeGroups.DeleteNodePoolInstanceGroupGCP(ctx, project, made[j].Zone, made[j].Name)
 				}
 
 				return err

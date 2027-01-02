@@ -361,6 +361,21 @@ func (a *API) DeleteLaunchTemplate(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteLaunchTemplate(ctx, name) })
 }
 
+func (a *API) DeleteNodePoolInstanceGroupGCP(ctx context.Context, project string, zone string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNodePoolInstanceGroupGCP(ctx, project, zone, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DeleteInstanceGroupManagerGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "zone": zone, "name": name} },
+		func(ctx context.Context) error {
+			return a.Mock.DeleteNodePoolInstanceGroupGCP(ctx, project, zone, name)
+		})
+}
+
 func (a *API) DeleteScalingPolicy(ctx context.Context, asgName string, policyName string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

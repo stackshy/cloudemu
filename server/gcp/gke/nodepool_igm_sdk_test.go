@@ -15,8 +15,11 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/recorder"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -220,7 +223,8 @@ func TestGKECreateStoresNothingWhenAGroupNameIsTaken(t *testing.T) {
 // A pool that cannot be synced after a location change does not keep the old
 // zones of the pools after it.
 func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	rec := recorder.New(config.RealClock{})
+	cloud := cloudemu.NewGCP(config.WithInterceptors(rec))
 	srv := gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)
@@ -264,6 +268,35 @@ func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 	second := gkedriver.InstanceGroupName(loc, "c", "bpool")
 	if _, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, oldZone, second); !cerrors.IsNotFound(err) {
 		t.Fatalf("old group of the second pool: %v, want NotFound", err)
+	}
+
+	// Another caller takes the name the first pool could not get. Deleting the
+	// pool leaves that group, and the delete keeps its recorded name.
+	first := gkedriver.InstanceGroupName(loc, "c", "apool")
+	if err := cloud.LB.DeleteGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, newZone, first); err != nil {
+		t.Fatalf("delete unmanaged group: %v", err)
+	}
+
+	if err := cloud.GCE.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
+		Project: project, Name: first, Zone: newZone, TargetSize: 3,
+	}); err != nil {
+		t.Fatalf("create the other caller's group: %v", err)
+	}
+
+	rec.Reset()
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.Delete(nodePoolName(project, loc, "c", "apool")).
+		Context(ctx).Do(); err != nil {
+		t.Fatalf("delete node pool: %v", err)
+	}
+
+	got, err := cloud.GCE.GetInstanceGroupManagerGCP(ctx, project, newZone, first)
+	if err != nil || got.TargetSize != 3 {
+		t.Fatalf("other caller's group after the pool delete: %+v, %v", got, err)
+	}
+
+	if calls := rec.CallsFor("compute", "DeleteInstanceGroupManagerGCP"); len(calls) != 1 {
+		t.Fatalf("recorded %+v, want one DeleteInstanceGroupManagerGCP", calls)
 	}
 }
 

@@ -161,6 +161,7 @@ func (m *Mock) CreateInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 
 	igm.Spec = append(json.RawMessage(nil), igm.Spec...)
 	igm.Project = m.orDefault(igm.Project)
+	igm.NodePool = false
 
 	if err := m.claimInstanceGroup(&igm); err != nil {
 		return err
@@ -254,9 +255,9 @@ func (m *Mock) storeIfTemplatesExist(igm *driver.GCPInstanceGroupManager) error 
 // original creation timestamp on an update. It is the idempotent write GKE uses
 // to keep a node pool's backing MIG targetSize in sync with the pool's node
 // count, so a repeated reconcile (cluster create, pool create, pool resize)
-// never errors on an already-present group. It returns AlreadyExists when an
-// unmanaged group has the name and Aborted while the MIG is being deleted; no
-// MIG is stored then.
+// never errors on a group a node pool made. It returns AlreadyExists when an
+// unmanaged group or a MIG no node pool made has the name, and Aborted while the
+// MIG is being deleted; no MIG is stored then.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
@@ -266,11 +267,13 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 	}
 
 	igm.Project = m.orDefault(igm.Project)
+	igm.NodePool = true
 
 	m.groupNames.Lock()
 	defer m.groupNames.Unlock()
 
-	if existing, ok := m.migs.Get(migKey(igm.Project, igm.Zone, igm.Name)); ok && existing.CreatedAt != "" {
+	existing, found := m.migs.Get(migKey(igm.Project, igm.Zone, igm.Name))
+	if found && existing.CreatedAt != "" {
 		igm.CreatedAt = existing.CreatedAt
 	}
 
@@ -282,6 +285,11 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 		if err := m.instanceGroups.RegisterGCPManagedInstanceGroup(igm.Project, igm.Zone, igm.Name); err != nil {
 			return err
 		}
+	}
+
+	// Registering came first: it answers for a MIG that is being deleted.
+	if found && !existing.NodePool {
+		return errManagerTaken(&igm)
 	}
 
 	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
@@ -340,8 +348,7 @@ func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager)
 }
 
 // DeleteInstanceGroupManagerGCP removes a MIG and its instance group even when a
-// backend service uses it. A missing group is a no-op. It is the cleanup GKE runs
-// when a node pool is deleted.
+// backend service uses it. A missing group is a no-op.
 //
 //cloudemu:operation compute
 func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
@@ -353,6 +360,25 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, n
 	// Only the caller that removed the MIG frees its name: a create for the same
 	// name may hold the claim now.
 	if m.migs.Delete(migKey(project, zone, name)) {
+		m.setInstanceGroup(project, zone, name, false)
+	}
+
+	return nil
+}
+
+// DeleteNodePoolInstanceGroupGCP is the cleanup GKE runs for a node pool. It
+// removes the MIG like DeleteInstanceGroupManagerGCP, but only when a node pool
+// made it: another caller's MIG with the name stays.
+//
+//cloudemu:name DeleteInstanceGroupManagerGCP
+func (m *Mock) DeleteNodePoolInstanceGroupGCP(_ context.Context, project, zone, name string) error {
+	project = m.orDefault(project)
+	key := migKey(project, zone, name)
+
+	m.groupNames.Lock()
+	defer m.groupNames.Unlock()
+
+	if igm, ok := m.migs.Get(key); ok && igm.NodePool && m.migs.Delete(key) {
 		m.setInstanceGroup(project, zone, name, false)
 	}
 

@@ -20,7 +20,7 @@ import (
 // sum was always 0.
 type InstanceGroupManagerRegistrar interface {
 	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager) error
-	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
+	DeleteNodePoolInstanceGroupGCP(ctx context.Context, project, zone, name string) error
 }
 
 // SetInstanceGroupManagers wires the compute-side MIG registrar. Called from the
@@ -63,7 +63,7 @@ func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones [
 	}
 
 	for _, zone := range zones {
-		_ = h.migs.DeleteInstanceGroupManagerGCP(ctx, project, zone, gkedriver.InstanceGroupName(location, cluster, pool))
+		_ = h.migs.DeleteNodePoolInstanceGroupGCP(ctx, project, zone, gkedriver.InstanceGroupName(location, cluster, pool))
 	}
 }
 
