@@ -19,14 +19,17 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	ws := createWorkspace(t, src, "snap")
 
-	const data = "Z3JvdXBzOgo="
+	const (
+		data   = "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg=="
+		amData = "YWxlcnRtYW5hZ2VyX2NvbmZpZzogfAogIHJvdXRlOgogICAgcmVjZWl2ZXI6IGRlZmF1bHQKICByZWNlaXZlcnM6CiAgICAtIG5hbWU6IGRlZmF1bHQK"
+	)
 
 	_, err := src.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{
 		WorkspaceID: ws.WorkspaceID, Name: "rules", Data: data,
 	})
 	requireNoError(t, err)
 
-	_, err = src.CreateAlertManagerDefinition(ctx, ws.WorkspaceID, "YWxlcnQK")
+	_, err = src.CreateAlertManagerDefinition(ctx, ws.WorkspaceID, amData)
 	requireNoError(t, err)
 
 	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
@@ -53,7 +56,61 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	def, err := dst.DescribeAlertManagerDefinition(ctx, ws.WorkspaceID)
 	requireNoError(t, err)
 
-	if def.Data != "YWxlcnQK" {
+	if def.Data != amData {
 		t.Fatalf("alert manager data not preserved: %q", def.Data)
+	}
+}
+
+// TestSnapshotNewResources covers the workspace settings, anomaly detectors and
+// scrapers.
+func TestSnapshotNewResources(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+	ws := createWorkspace(t, src, "snap")
+
+	_, err := src.CreateQueryLoggingConfiguration(ctx, queryLogging(ws.WorkspaceID, 9))
+	requireNoError(t, err)
+	_, err = src.UpdateWorkspaceConfiguration(ctx, &driver.UpdateWorkspaceConfigurationInput{
+		WorkspaceID: ws.WorkspaceID, RetentionPeriodInDays: ptr(int32(7)),
+	})
+	requireNoError(t, err)
+	policy, err := src.PutResourcePolicy(ctx, &driver.PutResourcePolicyInput{WorkspaceID: ws.WorkspaceID, Document: policyJSON})
+	requireNoError(t, err)
+	detector, err := src.CreateAnomalyDetector(ctx, detectorInput(ws.WorkspaceID))
+	requireNoError(t, err)
+	scraper, err := src.CreateScraper(ctx, scraperInput(ws.Arn))
+	requireNoError(t, err)
+	_, err = src.UpdateScraperLoggingConfiguration(ctx, &driver.UpdateScraperLoggingConfigurationInput{
+		ScraperID: scraper.ScraperID, LogGroupArn: logGroup,
+	})
+	requireNoError(t, err)
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	dst := newMock()
+	requireNoError(t, dst.Restore(ctx, raw))
+
+	again, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
+	requireNoError(t, err)
+
+	if string(raw.State) != string(again.State) {
+		t.Fatalf("snapshot changed across a restore:\n%s\n%s", raw.State, again.State)
+	}
+
+	ql, err := dst.DescribeQueryLoggingConfiguration(ctx, ws.WorkspaceID)
+	requireNoError(t, err)
+	cfg, err := dst.DescribeWorkspaceConfiguration(ctx, ws.WorkspaceID)
+	requireNoError(t, err)
+	p, err := dst.DescribeResourcePolicy(ctx, ws.WorkspaceID)
+	requireNoError(t, err)
+	d, err := dst.DescribeAnomalyDetector(ctx, ws.WorkspaceID, detector.DetectorID)
+	requireNoError(t, err)
+	s, err := dst.DescribeScraper(ctx, scraper.ScraperID)
+	requireNoError(t, err)
+
+	if *ql.Destinations[0].QSPThreshold != 9 || cfg.RetentionPeriodInDays != 7 || p.RevisionID != policy.RevisionID ||
+		d.Arn != detector.Arn || s.RoleArn != scraper.RoleArn || s.Logging == nil {
+		t.Fatalf("restored state: %+v %+v %+v %+v %+v", ql, cfg, p, d, s)
 	}
 }

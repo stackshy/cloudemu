@@ -11,6 +11,10 @@ const (
 	FirestoreFieldAPIScope         = "apiScope"
 	FirestoreFieldOrder            = "order"
 	FirestoreFieldArrayConfig      = "arrayConfig"
+	FirestoreFieldRealtimeUpdates  = "realtimeUpdatesMode"
+	FirestoreFieldDataAccess       = "firestoreDataAccessMode"
+	FirestoreFieldMongodbAccess    = "mongodbCompatibleDataAccessMode"
+	FirestoreFieldDensity          = "density"
 )
 
 // Default values of a database and an index.
@@ -22,6 +26,8 @@ const (
 	FirestoreDeleteProtectionDisabled = "DELETE_PROTECTION_DISABLED"
 	FirestoreScopeCollection          = "COLLECTION"
 	FirestoreScopeAnyAPI              = "ANY_API"
+	FirestoreAPIScopeMongoDB          = "MONGODB_COMPATIBLE_API"
+	FirestoreDensitySparseAll         = "SPARSE_ALL"
 )
 
 // FirestoreEnum returns the values of an enum field by their protobuf number,
@@ -46,6 +52,12 @@ func FirestoreEnum(field string) map[int32]string {
 		return map[int32]string{1: "ASCENDING", 2: "DESCENDING"}
 	case FirestoreFieldArrayConfig:
 		return map[int32]string{1: "CONTAINS"}
+	case FirestoreFieldRealtimeUpdates:
+		return map[int32]string{1: "REALTIME_UPDATES_MODE_ENABLED", 2: "REALTIME_UPDATES_MODE_DISABLED"}
+	case FirestoreFieldDataAccess, FirestoreFieldMongodbAccess:
+		return map[int32]string{1: "DATA_ACCESS_MODE_ENABLED", 2: "DATA_ACCESS_MODE_DISABLED"}
+	case FirestoreFieldDensity:
+		return map[int32]string{1: FirestoreDensitySparseAll, 2: "SPARSE_ANY", 3: "DENSE"}
 	default:
 		return nil
 	}

@@ -9,7 +9,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // defaultMaxDeliveryAttempts applies when a dead letter policy leaves the
@@ -43,8 +42,6 @@ func (m *Mock) Pull(ctx context.Context, name string, maxMessages int) ([]driver
 		dead []deadLetter
 	)
 
-	m.addImplicitSubscription(key)
-
 	err := m.subs.with(key, func(s *subscriptionState) error {
 		if s.Settings.Detached {
 			return cerrors.Newf(cerrors.FailedPrecondition, "subscription %s is detached", name)
@@ -58,31 +55,6 @@ func (m *Mock) Pull(ctx context.Context, name string, maxMessages int) ([]driver
 	m.forward(ctx, dead)
 
 	return out, err
-}
-
-// addImplicitSubscription makes a subscription for the topic of the same name
-// when there is none, so a client that treats the two as one can pull. It reads
-// the topic from the start.
-func (m *Mock) addImplicitSubscription(key string) {
-	project, name, _ := scope.Split(key)
-
-	m.subs.mu.Lock()
-	defer m.subs.mu.Unlock()
-
-	if _, ok := m.subs.byKey[key]; ok || !m.hasTopic(project, name) {
-		return
-	}
-
-	s := &subscriptionState{
-		Project: project, Name: name,
-		Settings: driver.PubSubSubscriptionSettings{
-			Topic: topicName(project, name), AckDeadlineSeconds: defaultAckDeadlineSeconds,
-		},
-		LogKey: key, CreateTime: m.now(),
-	}
-	s.fillMaps()
-
-	m.subs.byKey[key] = s
 }
 
 // deliver leases the messages that are ready. Lapsed leases are swept first, so

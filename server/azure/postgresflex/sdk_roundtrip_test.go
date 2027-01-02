@@ -2,6 +2,7 @@ package postgresflex_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,6 +94,136 @@ func newSDKClient(t *testing.T) *armpostgresqlflexibleservers.ServersClient {
 	}
 
 	return c
+}
+
+func TestSDKPostgresFlexLocationCapabilities(t *testing.T) {
+	ctx := context.Background()
+	capabilities, err := armpostgresqlflexibleservers.NewLocationBasedCapabilitiesClient(
+		subID, sdkconfig.AzureCredential(), newClientOpts(t))
+	if err != nil {
+		t.Fatalf("NewLocationBasedCapabilitiesClient: %v", err)
+	}
+
+	page, err := capabilities.NewExecutePager("eastus", nil).NextPage(ctx)
+	if err != nil {
+		t.Fatalf("NewExecutePager: %v", err)
+	}
+	if len(page.Value) != 1 {
+		t.Fatalf("got %d location capabilities, want 1", len(page.Value))
+	}
+
+	location := page.Value[0]
+	if location.GeoBackupSupported == nil || !*location.GeoBackupSupported ||
+		location.ZoneRedundantHaSupported == nil || !*location.ZoneRedundantHaSupported ||
+		location.ZoneRedundantHaAndGeoBackupSupported == nil ||
+		!*location.ZoneRedundantHaAndGeoBackupSupported {
+		t.Fatalf("location flags = %+v", location)
+	}
+	if len(location.SupportedHAMode) != 2 {
+		t.Fatalf("supported HA modes = %v", location.SupportedHAMode)
+	}
+	if len(location.SupportedFlexibleServerEditions) != 3 {
+		t.Fatalf("got %d editions, want 3",
+			len(location.SupportedFlexibleServerEditions))
+	}
+
+	var burstable *armpostgresqlflexibleservers.FlexibleServerEditionCapability
+	for _, edition := range location.SupportedFlexibleServerEditions {
+		if edition.Name != nil && *edition.Name == "Burstable" {
+			burstable = edition
+
+			break
+		}
+	}
+	if burstable == nil {
+		t.Fatal("Burstable edition not found")
+	}
+	if burstable.Status == nil || *burstable.Status != "Available" {
+		t.Fatalf("Burstable status = %v, want Available", burstable.Status)
+	}
+	if len(burstable.SupportedServerVersions) != 8 {
+		t.Fatalf("got %d Burstable versions, want 8",
+			len(burstable.SupportedServerVersions))
+	}
+
+	var defaultVersion *armpostgresqlflexibleservers.ServerVersionCapability
+	for _, version := range burstable.SupportedServerVersions {
+		if version.Name != nil && *version.Name == "16" {
+			defaultVersion = version
+
+			break
+		}
+	}
+	if defaultVersion == nil {
+		t.Fatal("PostgreSQL 16 version not found")
+	}
+	if defaultVersion.Status == nil || *defaultVersion.Status != "Default" {
+		t.Fatalf("version 16 status = %v, want Default", defaultVersion.Status)
+	}
+	if len(defaultVersion.SupportedVcores) != 8 {
+		t.Fatalf("got %d Burstable vCores, want 8",
+			len(defaultVersion.SupportedVcores))
+	}
+
+	b1ms := defaultVersion.SupportedVcores[0]
+	if b1ms.Name == nil || *b1ms.Name != "Standard_B1ms" ||
+		b1ms.VCores == nil || *b1ms.VCores != 1 ||
+		b1ms.SupportedMemoryPerVcoreMB == nil ||
+		*b1ms.SupportedMemoryPerVcoreMB != 2048 ||
+		b1ms.SupportedIops == nil || *b1ms.SupportedIops != 640 {
+		t.Fatalf("Standard_B1ms vCore capability = %+v", b1ms)
+	}
+
+	var managedDisk *armpostgresqlflexibleservers.StorageEditionCapability
+	for _, storageEdition := range burstable.SupportedStorageEditions {
+		if storageEdition.Name != nil && *storageEdition.Name == "ManagedDisk" {
+			managedDisk = storageEdition
+
+			break
+		}
+	}
+	if managedDisk == nil {
+		t.Fatal("ManagedDisk storage edition not found")
+	}
+	if len(managedDisk.SupportedStorageMB) != 12 {
+		t.Fatalf("got %d storage sizes, want 12",
+			len(managedDisk.SupportedStorageMB))
+	}
+
+	storage := managedDisk.SupportedStorageMB[0]
+	if storage.Name == nil || *storage.Name != "32768" ||
+		storage.StorageSizeMB == nil || *storage.StorageSizeMB != 32768 ||
+		storage.SupportedIops == nil || *storage.SupportedIops != 120 {
+		t.Fatalf("32768 MB storage capability = %+v", storage)
+	}
+
+	largestStorage := managedDisk.SupportedStorageMB[len(managedDisk.SupportedStorageMB)-1]
+	if largestStorage.Name == nil || *largestStorage.Name != "33553408" ||
+		largestStorage.StorageSizeMB == nil || *largestStorage.StorageSizeMB != 33553408 ||
+		largestStorage.SupportedIops == nil || *largestStorage.SupportedIops != 20000 {
+		t.Fatalf("33553408 MB storage capability = %+v", largestStorage)
+	}
+}
+
+func TestSDKPostgresFlexLocationCapabilitiesRejectInvalidLocation(t *testing.T) {
+	ctx := context.Background()
+	capabilities, err := armpostgresqlflexibleservers.NewLocationBasedCapabilitiesClient(
+		subID, sdkconfig.AzureCredential(), newClientOpts(t))
+	if err != nil {
+		t.Fatalf("NewLocationBasedCapabilitiesClient: %v", err)
+	}
+
+	_, err = capabilities.NewExecutePager("marswest", nil).NextPage(ctx)
+
+	var responseErr *azcore.ResponseError
+	if !errors.As(err, &responseErr) {
+		t.Fatalf("NewExecutePager: got %T %v, want *azcore.ResponseError", err, err)
+	}
+	if responseErr.StatusCode != http.StatusBadRequest ||
+		responseErr.ErrorCode != "InvalidLocation" {
+		t.Fatalf("NewExecutePager: got HTTP %d %q, want 400 InvalidLocation",
+			responseErr.StatusCode, responseErr.ErrorCode)
+	}
 }
 
 func TestSDKPostgresFlexServerLifecycle(t *testing.T) {

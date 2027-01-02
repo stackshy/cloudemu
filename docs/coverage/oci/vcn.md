@@ -136,6 +136,7 @@ OCINetworkDetails are the attributes OCI shows on a resource that its portable
 - `Scope`
 - `SetTags`
 - `SetVCNDefinedTags`
+- `SubnetDomainName`
 - `VCNCIDRs`
 
 ### OCIRuleReplacer

@@ -144,6 +144,17 @@ Content-Type: application/json
   }
 }
 
+## writeErr logic.ErrLocationMismatch
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceLocation",
+    "message": "workflow exists in another location"
+  }
+}
+
 [pairs]
 ## azurearm.WriteError 400 InvalidPath
 status: 400

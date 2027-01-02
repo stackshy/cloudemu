@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -137,12 +138,14 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	withDatabaseDefaults(&cfg)
 
+	resourceID := serverDatabaseResourceID(m.opts.Region, server.Scope, cfg.Server, cfg.Name)
+
 	db := rdsdriver.Database{
 		Server:                  cfg.Server,
 		Name:                    cfg.Name,
 		Charset:                 cfg.Charset,
 		Collation:               cfg.Collation,
-		ARN:                     serverDatabaseResourceID(m.opts.Region, server.Scope, cfg.Server, cfg.Name),
+		ARN:                     resourceID,
 		Location:                orDefault(cfg.Location, server.Location),
 		Tags:                    copyTags(cfg.Tags),
 		SKUName:                 cfg.SKUName,
@@ -153,6 +156,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		MaxSizeBytes:            cfg.MaxSizeBytes,
 		BackupStorageRedundancy: cfg.BackupStorageRedundancy,
 		ReadScale:               cfg.ReadScale,
+		Identity:                azureidentity.Resolve(cfg.Identity, resourceID),
 	}
 	m.databases.Set(key, db)
 
@@ -172,6 +176,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 	})
 
 	out := db
+	out.Identity = db.Identity.Clone()
 	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
@@ -383,6 +388,8 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		db.MaxSizeBytes = cfg.MaxSizeBytes
 		db.BackupStorageRedundancy = cfg.BackupStorageRedundancy
 		db.ReadScale = cfg.ReadScale
+		db.Identity = azureidentity.Resolve(cfg.Identity.Over(db.Identity), db.ARN)
+
 		// Kind is server-managed metadata (including master's "v12.0,system")
 		// and is not part of DatabaseConfig, so updates leave it intact.
 		updated = *db
@@ -405,6 +412,7 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 
 	out := updated
 	out.Tags = copyTags(updated.Tags)
+	out.Identity = updated.Identity.Clone()
 	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
@@ -426,6 +434,7 @@ func (m *Mock) GetDatabase(ctx context.Context, server, name string) (*rdsdriver
 
 	out := db
 	out.Tags = copyTags(db.Tags)
+	out.Identity = db.Identity.Clone()
 	out.Status = m.databaseStatus(server, name)
 
 	return &out, nil
@@ -449,12 +458,15 @@ func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Da
 
 	vals := m.databases.SortedValues()
 	for i := range vals {
-		if vals[i].Server == server {
-			db := vals[i]
-			db.Tags = copyTags(db.Tags)
-			db.Status = m.databaseStatus(server, db.Name)
-			out = append(out, db)
+		if vals[i].Server != server {
+			continue
 		}
+
+		db := vals[i]
+		db.Tags = copyTags(db.Tags)
+		db.Identity = db.Identity.Clone()
+		db.Status = m.databaseStatus(server, db.Name)
+		out = append(out, db)
 	}
 
 	return out, nil

@@ -17,7 +17,9 @@ func TestNew(t *testing.T) {
 		t.Errorf("defaults = %+v", plain)
 	}
 
-	if want := base + "/storage/v1/b/bkt/o/a/b"; plain.SelfLink != want || plain.MediaLink != want+"?alt=media" {
+	const path = "/storage/v1/b/bkt/o/a%2Fb"
+
+	if plain.SelfLink != base+path || plain.MediaLink != base+"/download"+path+"?generation=1&alt=media" {
 		t.Errorf("links = %q, %q", plain.SelfLink, plain.MediaLink)
 	}
 

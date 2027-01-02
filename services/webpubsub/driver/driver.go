@@ -19,6 +19,13 @@ const (
 	ResourceType = "webPubSub"
 	// DefaultVersion is the reported Web PubSub service version.
 	DefaultVersion = "1.0"
+
+	// KeyTypePrimary selects the primary access key for regeneration.
+	KeyTypePrimary = "Primary"
+	// KeyTypeSecondary selects the secondary access key for regeneration.
+	KeyTypeSecondary = "Secondary"
+	// KeyTypeSalt regenerates both access keys (both are derived from the salt).
+	KeyTypeSalt = "Salt"
 )
 
 // WebPubSubService manages the Web PubSub instances.
@@ -42,6 +49,10 @@ type WebPubSubService interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]WebPubSub, error)
 	// ListBySubscription returns every resource in the subscription, sorted by name.
 	ListBySubscription(ctx context.Context, sub string) ([]WebPubSub, error)
+	// RegenerateKey replaces the requested access key (Primary, Secondary or Salt)
+	// and returns the updated resource, InvalidArgument for an unknown keyType,
+	// or NotFound if the resource does not exist.
+	RegenerateKey(ctx context.Context, sub, rg, name, keyType string) (WebPubSub, error)
 }
 
 // Sku is the pricing tier of a webPubSub resource. Name is required (e.g.

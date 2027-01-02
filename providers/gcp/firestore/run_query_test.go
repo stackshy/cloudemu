@@ -226,3 +226,20 @@ func TestDocumentCallsCheckDatabaseAndNames(t *testing.T) {
 	})
 	requireRefusal(t, err, cerrors.InvalidArgument, "missing document id in name")
 }
+
+func TestAggregationDefaultAliases(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	count := driver.FirestoreAggregation{Kind: driver.FirestoreCount}
+	named := driver.FirestoreAggregation{Kind: driver.FirestoreCount, Alias: "n"}
+
+	aggregations := []driver.FirestoreAggregation{count, named, count}
+	res, err := m.RunAggregationQuery(ctx, citiesQuery(nil), aggregations)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"field_1", "n", "field_2"}, res.Aliases)
+	assert.Empty(t, aggregations[0].Alias, "the caller's slice must not change")
+
+	named.Alias = "field_1"
+	_, err = m.RunAggregationQuery(ctx, citiesQuery(nil), []driver.FirestoreAggregation{named, count})
+	requireRefusal(t, err, cerrors.InvalidArgument, "not unique")
+}

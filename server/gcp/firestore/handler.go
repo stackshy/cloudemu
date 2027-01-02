@@ -28,6 +28,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -220,13 +221,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 // Write.updateTransforms, applied atomically after the update against the
 // document's current server value.
 type fieldTransform struct {
-	FieldPath             string      `json:"fieldPath"`
-	SetToServerValue      serverValue `json:"setToServerValue,omitempty"` // "REQUEST_TIME"
-	Increment             *value      `json:"increment,omitempty"`
-	Maximum               *value      `json:"maximum,omitempty"`
-	Minimum               *value      `json:"minimum,omitempty"`
-	AppendMissingElements *arrayValue `json:"appendMissingElements,omitempty"`
-	RemoveAllFromArray    *arrayValue `json:"removeAllFromArray,omitempty"`
+	FieldPath             string       `json:"fieldPath"`
+	SetToServerValue      *serverValue `json:"setToServerValue,omitempty"` // "REQUEST_TIME"
+	Increment             *value       `json:"increment,omitempty"`
+	Maximum               *value       `json:"maximum,omitempty"`
+	Minimum               *value       `json:"minimum,omitempty"`
+	AppendMissingElements *arrayValue  `json:"appendMissingElements,omitempty"`
+	RemoveAllFromArray    *arrayValue  `json:"removeAllFromArray,omitempty"`
 }
 
 // serverValue decodes a DocumentTransform.FieldTransform.ServerValue sent as
@@ -254,7 +255,12 @@ func (s *serverValue) UnmarshalJSON(b []byte) error {
 		return err
 	}
 
-	*s = serverValueNames[n] // unknown numbers stay "" and are ignored downstream
+	name, ok := serverValueNames[n]
+	if !ok {
+		name = serverValue(strconv.Itoa(n)) // the driver refuses it by this name
+	}
+
+	*s = name
 
 	return nil
 }
@@ -266,32 +272,8 @@ type precondition struct {
 	UpdateTime *string `json:"updateTime,omitempty"`
 }
 
-// splitFieldPath splits a Firestore field-path string on its unescaped '.'
-// separators. A segment wrapped in backticks may contain '.' literally; the
-// backticks are stripped. Examples: "a.b" → ["a","b"]; "`a.b`.c" → ["a.b","c"].
-// (Backslash-escaped backticks inside a quoted segment are not handled; the
-// common unescaped and backtick-quoted cases are.)
-func splitFieldPath(path string) []string {
-	var (
-		segs   []string
-		b      strings.Builder
-		inTick bool
-	)
-
-	for _, r := range path {
-		switch {
-		case r == '`':
-			inTick = !inTick
-		case r == '.' && !inTick:
-			segs = append(segs, b.String())
-			b.Reset()
-		default:
-			b.WriteRune(r)
-		}
-	}
-
-	return append(segs, b.String())
-}
+// splitFieldPath splits a field path on its unquoted '.' separators.
+func splitFieldPath(path string) []string { return firestorevalue.SplitFieldPath(path) }
 
 // batchGet handles POST .../documents:batchGet, the batched-read endpoint.
 // The Go SDK's DocumentRef.Get / Transaction.Get both route through this
@@ -521,7 +503,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 		Fields: fieldsToMap(inDoc.Fields), Precondition: &dbdriver.FirestorePrecondition{Exists: &exists},
 	})
 	if res != nil {
-		writeJSON(w, http.StatusOK, mapToDocument(res.Item, p, p.documentID))
+		writeDocumentJSON(w, r, res.Item, p)
 	}
 }
 
@@ -553,7 +535,13 @@ func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request, p firestor
 func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, p firestorePath) {
 	q := r.URL.Query()
 
-	items, next, err := h.documentsPage(r.Context(), p, q.Get("orderBy"), q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
+	size, err := gcplist.PageSize(q.Get("pageSize"), 0) // 0 is the driver's default page
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	items, next, err := h.documentsPage(r.Context(), p, q.Get("orderBy"), q.Get("pageToken"), size)
 	if err != nil {
 		// A never-written (sub)collection has no driver table; real Firestore
 		// lists it as empty rather than erroring.
@@ -713,19 +701,6 @@ func projectFieldPath(src, dst map[string]value, segs []string) {
 	projectFieldPath(sv.MapValue.Fields, node.MapValue.Fields, segs[1:])
 }
 
-// atoiOr parses s as an int, returning def when s is empty or invalid.
-func atoiOr(s string, def int) int {
-	if s == "" {
-		return def
-	}
-
-	if n, err := strconv.Atoi(s); err == nil {
-		return n
-	}
-
-	return def
-}
-
 func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p firestorePath) {
 	var inDoc document
 
@@ -744,8 +719,16 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 	}
 
 	if res := h.writeDocument(w, r, p, &write); res != nil {
-		writeJSON(w, http.StatusOK, mapToDocument(res.Item, p, p.documentID))
+		writeDocumentJSON(w, r, res.Item, p)
 	}
+}
+
+// writeDocumentJSON answers a document write with the fields mask.fieldPaths
+// asks for.
+func writeDocumentJSON(w http.ResponseWriter, r *http.Request, item map[string]any, p firestorePath) {
+	doc := mapToDocument(item, p, p.documentID)
+	applyFieldMask(&doc, r.URL.Query()["mask.fieldPaths"])
+	writeJSON(w, http.StatusOK, doc)
 }
 
 // deleteDocument handles the raw DELETE verb. Like Firestore's DeleteDocument

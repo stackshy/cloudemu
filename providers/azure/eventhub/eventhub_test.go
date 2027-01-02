@@ -107,14 +107,14 @@ func TestNamespaceLifecycle(t *testing.T) {
 	assertEqual(t, "namespace after a one-field update", ns, want)
 
 	ns, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{
-		Location: "westus", Tags: map[string]string{"a": "b"}, SKU: &driver.SKU{Name: "Premium"},
+		Location: "East US", Tags: map[string]string{"a": "b"}, SKU: &driver.SKU{Name: "Premium"},
 		Settings: driver.NamespaceSettings{
 			IsAutoInflateEnabled: ptr(true), MaximumThroughputUnits: ptr[int32](8), ZoneRedundant: ptr(true), DisableLocalAuth: ptr(true),
 		},
 	})
 	requireNoError(t, err)
 
-	want.Location, want.Tags = "westus", map[string]string{"a": "b"}
+	want.Tags = map[string]string{"a": "b"}
 	want.SKU = driver.SKU{Name: "Premium", Tier: "Premium", Capacity: ptr[int32](1)}
 	want.Settings = driver.NamespaceSettings{
 		IsAutoInflateEnabled: ptr(true), MaximumThroughputUnits: ptr[int32](8), KafkaEnabled: ptr(false),
@@ -122,7 +122,7 @@ func TestNamespaceLifecycle(t *testing.T) {
 	}
 	assertEqual(t, "namespace after a full update", ns, want)
 
-	ns, created, err = m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{Location: "westus"})
+	ns, created, err = m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{Location: "eastus"})
 	requireNoError(t, err)
 	assertEqual(t, "created on a replace", created, false)
 	assertEqual(t, "tags after a replace", len(ns.Tags), 0)
@@ -135,6 +135,35 @@ func TestNamespaceLifecycle(t *testing.T) {
 	existed, err = m.DeleteNamespace(ctx, nsRef)
 	requireNoError(t, err)
 	assertEqual(t, "existed on a second delete", existed, false)
+}
+
+func TestNamespaceKeepsItsLocation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+
+	want, _, err := m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{Location: "westus"})
+	requireNoError(t, err)
+
+	moved := driver.NamespaceInput{Location: "eastus", Tags: map[string]string{"a": "b"}}
+	_, _, err = m.CreateOrUpdateNamespace(ctx, nsRef, moved)
+	assertCode(t, "PUT with another location", err, cerrors.FailedPrecondition)
+	_, err = m.UpdateNamespace(ctx, nsRef, moved)
+	assertCode(t, "PATCH with another location", err, cerrors.FailedPrecondition)
+
+	for _, same := range []string{"", "West US"} {
+		ns, err := m.GetNamespace(ctx, nsRef)
+		requireNoError(t, err)
+		assertEqual(t, "namespace", ns, want)
+
+		_, _, err = m.CreateOrUpdateNamespace(ctx, nsRef, driver.NamespaceInput{Location: same})
+		requireNoError(t, err)
+		_, err = m.UpdateNamespace(ctx, nsRef, driver.NamespaceInput{Location: same})
+		requireNoError(t, err)
+	}
+
+	ns, err := m.GetNamespace(ctx, nsRef)
+	requireNoError(t, err)
+	assertEqual(t, "namespace after writes with its own location", ns, want)
 }
 
 func TestNamespaceNamesAreGlobal(t *testing.T) {

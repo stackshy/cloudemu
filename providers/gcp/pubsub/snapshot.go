@@ -137,9 +137,17 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.schemas.Clear()
 
 	for key, st := range snap.Schemas {
-		if len(st.Revisions) > 0 {
-			m.schemas.Set(key, st)
+		if len(st.Revisions) == 0 {
+			continue
 		}
+
+		for i := range st.Revisions {
+			if st.Revisions[i].Seq == 0 {
+				st.Revisions[i].Seq = i + 1
+			}
+		}
+
+		m.schemas.Set(key, st)
 	}
 
 	return nil

@@ -106,17 +106,9 @@ type Mock struct {
 	// ops holds the operations the mutating calls return.
 	ops opdriver.Store
 
-	// clusterSettle/nodePoolSettle/opSettle overlay a transient
-	// PROVISIONING/RECONCILING/RUNNING window over a cluster's, node pool's, or
-	// operation's stored terminal status, so create/mutate calls report the real
-	// GKE intermediate state before settling, matching how real Container Engine
-	// Operations poll RUNNING before DONE while the target resource is still
-	// PROVISIONING/RECONCILING. Each Set is a no-op unless config.Options.
-	// AsyncSettle is set (SettleDuration returns 0 -> inactive window -> the
-	// historical synchronous behavior). The Sets carry their own locks.
+	// Resource transitions use the same deadline as their operation in ops.
 	clusterSettle  *settle.Set
 	nodePoolSettle *settle.Set
-	opSettle       *settle.Set
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -146,7 +138,6 @@ func New(opts *config.Options, ops opdriver.Store) *Mock {
 		ops:            ops,
 		clusterSettle:  settle.NewSet(),
 		nodePoolSettle: settle.NewSet(),
-		opSettle:       settle.NewSet(),
 		opts:           opts,
 		k8sUIDs:        make(map[string]string),
 		syncs:          make(map[string]*clusterSync),
@@ -163,12 +154,6 @@ func (m *Mock) clusterState(key, final string) string {
 // terminal status.
 func (m *Mock) nodePoolState(key, final string) string {
 	return m.nodePoolSettle.State(key, m.opts.Clock.Now(), final)
-}
-
-// opState overlays an operation's settle window (if any) onto its stored
-// terminal status.
-func (m *Mock) opState(name, final string) string {
-	return m.opSettle.State(name, m.opts.Clock.Now(), final)
 }
 
 // SetMonitoring wires a Cloud Monitoring backend for auto-metric emission.
@@ -281,35 +266,42 @@ const (
 )
 
 func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Operation, error) {
-	return m.recordNamedOperation(idgen.GenerateID("operation-"), opType, location, target)
+	return m.recordOperationAsync(opType, location, target, time.Time{}, 0)
 }
 
-func (m *Mock) recordNamedOperation(name, opType, location, target string) (*gkedriver.Operation, error) {
+// recordOperationAsync publishes the target's deadline with the record so
+// even the first concurrent list sees a running operation while it settles.
+func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*gkedriver.Operation, error) {
 	rec, err := m.ops.Record(opdriver.Start{
-		Name:    name,
-		Kind:    opdriver.KindLRO,
-		Service: operationService,
-		Parent:  operationParents + "/" + location,
-		Type:    opType,
-		Target:  target,
+		Name:         idgen.GenerateID("operation-"),
+		Kind:         opdriver.KindLRO,
+		Service:      operationService,
+		Parent:       operationParents + "/" + location,
+		Type:         opType,
+		Target:       target,
+		PendingUntil: now.Add(dur),
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return m.toOperation(&rec), nil
+	return toOperation(&rec), nil
 }
 
 // toOperation is a record in GKE's shape, with its settle window applied.
-func (m *Mock) toOperation(rec *opdriver.Operation) *gkedriver.Operation {
+func toOperation(rec *opdriver.Operation) *gkedriver.Operation {
 	op := &gkedriver.Operation{
 		Name:          rec.Name,
 		Location:      strings.TrimPrefix(rec.Parent, operationParents+"/"),
 		OperationType: rec.Type,
-		Status:        m.opState(rec.Name, opStatusDone),
+		Status:        opStatusDone,
 		TargetLink:    rec.Target,
 		StartTime:     rec.Started,
 		EndTime:       rec.Ended,
+	}
+
+	if !rec.Done {
+		op.Status = opStatusRunning
 	}
 
 	// The shared record persists cancellation. Only ABORTING is transient,
@@ -323,28 +315,6 @@ func (m *Mock) toOperation(rec *opdriver.Operation) *gkedriver.Operation {
 	}
 
 	return op
-}
-
-// recordOperationAsync behaves like recordOperation but additionally opens an
-// opSettle window so GetOperation/ListOperations report the intermediate
-// RUNNING status until dur elapses, mirroring how a real GKE LRO polls RUNNING
-// while its target cluster/node pool is still PROVISIONING/RECONCILING. now and
-// dur are shared with the caller's resource-level settle.Set.Begin call so both
-// windows open and close in lockstep. A non-positive dur (AsyncSettle off)
-// leaves the operation observed DONE immediately, unchanged from before. The
-// window opens before the record is stored, so no reader sees it DONE first.
-func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*gkedriver.Operation, error) {
-	name := idgen.GenerateID("operation-")
-	m.opSettle.Begin(name, opStatusRunning, now, dur)
-
-	op, err := m.recordNamedOperation(name, opType, location, target)
-	if err != nil {
-		m.opSettle.Clear(name)
-
-		return nil, err
-	}
-
-	return op, nil
 }
 
 // CreateCluster registers a new cluster and any nested node pools.
@@ -1537,7 +1507,7 @@ func (m *Mock) GetOperation(ctx context.Context, location, name string) (*gkedri
 		return nil, cerrors.Newf(cerrors.NotFound, "operation %q not found in %q", name, location)
 	}
 
-	return m.toOperation(rec), nil
+	return toOperation(rec), nil
 }
 
 // ListOperations returns all operations in a location ("-" for all), oldest
@@ -1555,7 +1525,7 @@ func (m *Mock) ListOperations(ctx context.Context, location string) ([]gkedriver
 
 	out := make([]gkedriver.Operation, 0, len(recs))
 	for i := range recs {
-		out = append(out, *m.toOperation(&recs[i]))
+		out = append(out, *toOperation(&recs[i]))
 	}
 
 	return out, nil

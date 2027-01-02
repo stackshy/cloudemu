@@ -2,6 +2,8 @@ package privateca_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -16,8 +18,11 @@ import (
 func newSDKClient(t *testing.T) (*privateca.Service, string) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.NewFromProvider(cloud)
+	return newSDKClientFor(t, gcpserver.NewFromProvider(cloudemu.NewGCP()))
+}
+
+func newSDKClientFor(t *testing.T, srv http.Handler) (*privateca.Service, string) {
+	t.Helper()
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -214,4 +219,63 @@ func TestSDKSubordinateCAFetchAndActivate(t *testing.T) {
 	if activated.State != "ENABLED" {
 		t.Fatalf("state after activate = %q, want ENABLED", activated.State)
 	}
+}
+
+// TestSDKDeleteOperationResponses: a finished certificateAuthorities.delete
+// returns the soft-deleted CertificateAuthority, while a certificate template
+// and a CA pool delete return google.protobuf.Empty. The delete reply and a poll
+// agree.
+func TestSDKDeleteOperationResponses(t *testing.T) {
+	const (
+		emptyType     = "type.googleapis.com/google.protobuf.Empty"
+		authorityType = "type.googleapis.com/google.cloud.security.privateca.v1.CertificateAuthority"
+	)
+
+	svc, project := newSDKClient(t)
+	loc := svc.Projects.Locations
+	parent := "projects/" + project + "/locations/us-central1"
+	poolName := parent + "/caPools/pool"
+	caName := poolName + "/certificateAuthorities/root"
+
+	must := func(op *privateca.Operation, err error) *privateca.Operation {
+		t.Helper()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return op
+	}
+
+	// check decodes the response of a delete's reply and of its poll.
+	check := func(op *privateca.Operation, wantType string, want privateca.CertificateAuthority) {
+		t.Helper()
+
+		polled := must(loc.Operations.Get(op.Name).Do())
+		for from, got := range map[string]*privateca.Operation{"reply": op, "poll": polled} {
+			var resp struct {
+				Type string `json:"@type"`
+				privateca.CertificateAuthority
+			}
+			if err := json.Unmarshal(got.Response, &resp); err != nil {
+				t.Fatalf("%s response %s: %v", from, got.Response, err)
+			}
+
+			if !got.Done || resp.Type != wantType || resp.Name != want.Name || resp.State != want.State {
+				t.Errorf("%s = done %v, response %s, want %s %q in state %q",
+					from, got.Done, got.Response, wantType, want.Name, want.State)
+			}
+		}
+	}
+
+	must(loc.CaPools.Create(parent, &privateca.CaPool{Tier: "ENTERPRISE"}).CaPoolId("pool").Do())
+	must(loc.CaPools.CertificateAuthorities.Create(poolName, &privateca.CertificateAuthority{Type: "SELF_SIGNED"}).
+		CertificateAuthorityId("root").Do())
+	must(loc.CertificateTemplates.Create(parent, &privateca.CertificateTemplate{}).CertificateTemplateId("tmpl").Do())
+
+	check(must(loc.CaPools.CertificateAuthorities.Delete(caName).Do()), authorityType,
+		privateca.CertificateAuthority{Name: caName, State: "DELETED"})
+	check(must(loc.CertificateTemplates.Delete(parent+"/certificateTemplates/tmpl").Do()), emptyType,
+		privateca.CertificateAuthority{})
+	check(must(loc.CaPools.Delete(poolName).Do()), emptyType, privateca.CertificateAuthority{})
 }

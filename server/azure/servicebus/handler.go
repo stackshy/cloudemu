@@ -75,6 +75,7 @@ type Backend interface {
 	mqdriver.AzureSubscriptionRules
 	mqdriver.AzureAuthorizationRules
 	mqdriver.AzureEntityResolver
+	mqdriver.AzureAtomEntities
 }
 
 // Handler serves ARM Service Bus + raw-HTTP data-plane requests.
@@ -218,9 +219,37 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
 		server.Route{Service: providerName, DataPlane: scope.DataPlaneServiceBus,
-			Match: server.Match{Hosts: []string{"*" + sbHost}}, Owns: isMessagesPath},
+			Codec: server.PickCodec(func(r *http.Request) server.Codec {
+				if isAtomAdminPath(r) {
+					return azurearm.ServiceBusXML
+				}
+
+				return azurearm.ARM
+			}),
+			Match: server.Match{Hosts: []string{"*" + sbHost}}, Owns: isServiceBusHostPath},
 		server.Route{Service: providerName, DataPlane: scope.DataPlaneServiceBus,
 			Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims}))
+}
+
+func isServiceBusHostPath(r *http.Request) bool {
+	return isMessagesPath(r) || isAtomAdminPath(r)
+}
+
+func isNotificationHubRegPath(p string) bool {
+	segs := strings.Split(strings.Trim(p, "/"), "/")
+	return len(segs) >= 2 && (strings.EqualFold(segs[1], "registrations") || strings.EqualFold(segs[1], "registrationids"))
+}
+
+func isAtomAdminPath(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
+		return false
+	}
+
+	if isEntityPath(r) || isNotificationHubRegPath(r.URL.Path) {
+		return false
+	}
+
+	return true
 }
 
 // dataPlaneGroup is the route group of the messaging data plane.
@@ -326,6 +355,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if isSessionPlanePath(r.URL.Path) {
 		h.serveSessionPlane(w, r)
+		return
+	}
+
+	if req, ok := scope.FromContext(r.Context()); ok && req.DataPlane.Key != "" && isAtomAdminPath(r) {
+		h.serveAtomAdmin(w, r)
 		return
 	}
 

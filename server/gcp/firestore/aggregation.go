@@ -88,7 +88,8 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
-	res, err := h.docs.RunAggregationQuery(r.Context(), driverQuery(p, &saq.StructuredQuery), driverAggregations(saq.Aggregations))
+	res, err := h.docs.RunAggregationQuery(
+		r.Context(), driverQuery(p, &saq.StructuredQuery), driverAggregations(saq.Aggregations))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -96,7 +97,7 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 
 	fields := make(map[string]value, len(res.Values))
 	for i, v := range res.Values {
-		fields[aggregateAlias(&saq.Aggregations[i], i)] = goValueToFirestore(v)
+		fields[res.Aliases[i]] = goValueToFirestore(v)
 	}
 
 	writeJSON(w, http.StatusOK, []aggregationResponseEntry{{
@@ -109,7 +110,6 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 // operator keeps the zero kind, which the driver refuses.
 func driverAggregations(in []aggregation) []dbdriver.FirestoreAggregation {
 	out := make([]dbdriver.FirestoreAggregation, len(in))
-
 	for i := range in {
 		switch a := &in[i]; {
 		case a.Count != nil:
@@ -119,16 +119,9 @@ func driverAggregations(in []aggregation) []dbdriver.FirestoreAggregation {
 		case a.Avg != nil:
 			out[i] = dbdriver.FirestoreAggregation{Kind: dbdriver.FirestoreAvg, Path: a.Avg.Field.FieldPath}
 		}
+
+		out[i].Alias = in[i].Alias
 	}
 
 	return out
-}
-
-// aggregateAlias is the name of a result, "field_<n>" when none was given.
-func aggregateAlias(a *aggregation, i int) string {
-	if a.Alias != "" {
-		return a.Alias
-	}
-
-	return "field_" + strconv.Itoa(i+1)
 }

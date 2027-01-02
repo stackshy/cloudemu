@@ -57,9 +57,11 @@ type aclListResponse struct {
 	Items []aclResource `json:"items"`
 }
 
-// aclTarget names the ACL a request addresses.
+// aclTarget names the ACL a request addresses. A zero generation is the live
+// object.
 type aclTarget struct {
 	bucket, scope, object string
+	generation            int64
 }
 
 func (t aclTarget) kind() string {
@@ -85,17 +87,26 @@ func (h *Handler) stamp(r *http.Request, t aclTarget, e *aclResource) {
 		e.ID = t.bucket + "/" + e.Entity
 		e.SelfLink = selfLink(r, base+"/defaultObjectAcl/"+e.Entity)
 	default:
-		gen := "1"
-
-		if info, err := h.bucket.HeadObject(r.Context(), t.bucket, t.object); err == nil && info.Generation > 0 {
-			gen = strconv.FormatInt(info.Generation, 10)
-		}
+		gen := h.aclGeneration(r, t)
 
 		e.Object = t.object
 		e.Generation = gen
 		e.ID = t.bucket + "/" + t.object + "/" + gen + "/" + e.Entity
 		e.SelfLink = selfLink(r, base+"/o/"+url.PathEscape(t.object)+"/acl/"+e.Entity)
 	}
+}
+
+// aclGeneration returns the object generation an ACL entry reports.
+func (h *Handler) aclGeneration(r *http.Request, t aclTarget) string {
+	if t.generation != 0 {
+		return strconv.FormatInt(t.generation, 10)
+	}
+
+	if info, err := h.bucket.HeadObject(r.Context(), t.bucket, t.object); err == nil && info.Generation > 0 {
+		return strconv.FormatInt(info.Generation, 10)
+	}
+
+	return "1"
 }
 
 func (h *Handler) decodeACL(raw []byte, r *http.Request, t aclTarget) (aclResource, error) {
@@ -135,7 +146,17 @@ func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget,
 
 	switch r.Method {
 	case http.MethodGet:
-		raw, err := h.acl.GetACLGCS(r.Context(), t.bucket, t.scope, t.object, entity)
+		var (
+			raw []byte
+			err error
+		)
+
+		if t.generation != 0 {
+			raw, err = h.acl.GetObjectACLGCS(r.Context(), t.bucket, t.object, entity, t.generation)
+		} else {
+			raw, err = h.acl.GetACLGCS(r.Context(), t.bucket, t.scope, t.object, entity)
+		}
+
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -147,7 +168,15 @@ func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget,
 	case http.MethodPatch:
 		h.writeACLEntry(w, r, t, entity, aclModePatch)
 	case http.MethodDelete:
-		if err := h.acl.DeleteACLGCS(r.Context(), t.bucket, t.scope, t.object, entity); err != nil {
+		var err error
+
+		if t.generation != 0 {
+			err = h.acl.DeleteObjectACLGCS(r.Context(), t.bucket, t.object, entity, t.generation)
+		} else {
+			err = h.acl.DeleteACLGCS(r.Context(), t.bucket, t.scope, t.object, entity)
+		}
+
+		if err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -169,7 +198,17 @@ func (h *Handler) writeACLRaw(w http.ResponseWriter, r *http.Request, t aclTarge
 }
 
 func (h *Handler) listACL(w http.ResponseWriter, r *http.Request, t aclTarget) {
-	raw, err := h.acl.ListACLGCS(r.Context(), t.bucket, t.scope, t.object)
+	var (
+		raw []byte
+		err error
+	)
+
+	if t.generation != 0 {
+		raw, err = h.acl.ListObjectACLGCS(r.Context(), t.bucket, t.object, t.generation)
+	} else {
+		raw, err = h.acl.ListACLGCS(r.Context(), t.bucket, t.scope, t.object)
+	}
+
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -221,7 +260,14 @@ func (h *Handler) writeACLEntry(w http.ResponseWriter, r *http.Request, t aclTar
 		return
 	}
 
-	raw, err := h.acl.SetACLGCS(r.Context(), t.bucket, t.scope, t.object, mode, in)
+	var raw []byte
+
+	if t.generation != 0 {
+		raw, err = h.acl.SetObjectACLGCS(r.Context(), t.bucket, t.object, mode, t.generation, in)
+	} else {
+		raw, err = h.acl.SetACLGCS(r.Context(), t.bucket, t.scope, t.object, mode, in)
+	}
+
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -313,13 +359,45 @@ func (h *Handler) withBucketACLs(r *http.Request, res *bucketResource) {
 	res.DefaultObjectACL = h.fetchACL(r, aclTarget{bucket: res.Name, scope: aclScopeDefaultObject})
 }
 
-// withObjectACL adds acl to an object resource for projection=full.
+// withObjectACL adds acl to an object resource for projection=full: the ACL of
+// the generation the resource describes. A write that has already happened
+// answers without the ACL rather than fail.
 func (h *Handler) withObjectACL(r *http.Request, res *objectResource) {
-	if h.acl == nil || r.URL.Query().Get("projection") != projectionFull {
+	if !h.wantsObjectACL(r) {
 		return
 	}
 
-	res.ACL = h.fetchACL(r, aclTarget{bucket: res.Bucket, scope: aclScopeObject, object: res.Name})
+	gen, err := strconv.ParseInt(res.Generation, 10, 64)
+	if err != nil {
+		return
+	}
+
+	raw, err := h.acl.ListObjectACLGCS(r.Context(), res.Bucket, res.Name, gen)
+	if err != nil {
+		return
+	}
+
+	res.ACL, _ = h.decodeACLList(raw, r, aclTarget{bucket: res.Bucket, scope: aclScopeObject, object: res.Name, generation: gen})
+}
+
+// wantsObjectACL reports whether the request asks for object ACLs and the
+// backend has them.
+func (h *Handler) wantsObjectACL(r *http.Request) bool {
+	return h.acl != nil && r.URL.Query().Get("projection") == projectionFull
+}
+
+// addListedACL adds the ACL a listing returned with the object, if any.
+func (h *Handler) addListedACL(r *http.Request, info *storagedriver.ObjectInfo, res *objectResource) error {
+	if info.ACLJSON == nil {
+		return nil
+	}
+
+	var err error
+
+	res.ACL, err = h.decodeACLList(info.ACLJSON, r,
+		aclTarget{bucket: res.Bucket, scope: aclScopeObject, object: res.Name, generation: info.Generation})
+
+	return err
 }
 
 func (h *Handler) fetchACL(r *http.Request, t aclTarget) []aclResource {
@@ -388,7 +466,16 @@ func rawObjectACLRoute(rawPath string) (object, entity string, ok bool) {
 // serveObjectACL routes an object ACL request to the collection or entity
 // handler.
 func (h *Handler) serveObjectACL(w http.ResponseWriter, r *http.Request, bucket, object, entity string) {
+	generation, err := objectGeneration(r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	t := aclTarget{bucket: bucket, scope: aclScopeObject, object: object}
+	if generation != nil {
+		t.generation = *generation
+	}
 
 	if entity == "" {
 		h.aclCollection(w, r, t)

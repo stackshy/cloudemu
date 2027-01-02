@@ -25,6 +25,8 @@ package webpubsub
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"maps"
 	"slices"
 	"sort"
@@ -153,6 +155,65 @@ func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err er
 	defer m.mu.Unlock()
 
 	return m.store.Delete(key(sub, rg, name)), nil
+}
+
+// RegenerateKey replaces the requested access key (Primary, Secondary or Salt)
+// and returns the updated resource. Keys stay unchanged across reads and
+// updates, and rotated keys persist across snapshots because they are stored in
+// the resource record.
+func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (driver.WebPubSub, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	k := key(sub, rg, name)
+
+	existing, ok := m.store.Get(k)
+	if !ok {
+		return driver.WebPubSub{}, cerrors.Newf(cerrors.NotFound, "webPubSub %q not found", name)
+	}
+
+	kind := strings.ToLower(keyType)
+	if kind != keyKindPrimary && kind != keyKindSecondary && kind != keyKindSalt {
+		return driver.WebPubSub{}, cerrors.Newf(cerrors.InvalidArgument,
+			"invalid keyType %q: must be Primary, Secondary, or Salt", keyType)
+	}
+
+	s := clone(existing)
+	if err := rotateKeys(&s, kind); err != nil {
+		return driver.WebPubSub{}, err
+	}
+
+	m.store.Set(k, &s)
+
+	return clone(&s), nil
+}
+
+const (
+	keyKindPrimary   = "primary"
+	keyKindSecondary = "secondary"
+	keyKindSalt      = "salt"
+)
+
+func rotateKeys(s *driver.WebPubSub, kind string) error {
+	if kind == keyKindPrimary || kind == keyKindSalt {
+		pk, err := randomKey()
+		if err != nil {
+			return err
+		}
+
+		s.PrimaryKey = pk
+	}
+
+	if kind == keyKindSecondary || kind == keyKindSalt {
+		sk, err := randomKey()
+		if err != nil {
+			return err
+		}
+
+		s.SecondaryKey = sk
+	}
+
+	return nil
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
@@ -322,6 +383,16 @@ func mintKey(seed string) string {
 	b := strings.ReplaceAll(idgen.SyntheticGUID(seed+"#2"), "-", "")
 
 	return a + b
+}
+
+// randomKey returns a fresh 64-hex-character access key for RegenerateKey.
+func randomKey() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", cerrors.Newf(cerrors.Internal, "generate access key: %v", err)
+	}
+
+	return hex.EncodeToString(b[:]), nil
 }
 
 // syntheticIP derives a stable public-looking IPv4 from a resource id.

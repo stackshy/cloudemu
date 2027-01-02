@@ -40,6 +40,9 @@ const keySep = "\x00"
 // column and the always-present Currency column.
 const trailingSlots = 2
 
+// tagKeyColumns is the number of columns a TagKey grouping expands to.
+const tagKeyColumns = 2
+
 // Granularity tokens the request may carry (lower-cased on read).
 const (
 	granularityDaily   = "daily"
@@ -154,34 +157,44 @@ func validateQueryValue(field, value string, allowed []string) error {
 // aggregate over the period. now dates the timeframe.
 func shape(def *driver.QueryDefinition, lines []cost.Line, now time.Time) (columns []driver.Column, rows [][]any) {
 	costCols := costColumnNames(def)
-	groupNames := groupingNames(def)
+	groups := groupings(def)
 	gran := strings.ToLower(def.Granularity)
 
 	dateCol, hasDate := granularityColumn(gran)
-	columns = buildColumns(costCols, dateCol, hasDate, groupNames)
+	columns = buildColumns(costCols, dateCol, hasDate, groups)
 
 	switch gran {
 	case granularityDaily:
-		rows = dailyRows(def, costCols, groupNames, lines, now)
+		rows = dailyRows(def, costCols, groups, lines, now)
 	case granularityMonthly:
-		rows = bucketRows(costCols, groupNames, lines, monthlyDateValue(now), true, 1.0)
+		rows = bucketRows(costCols, groups, lines, monthlyDateValue(now), true, 1.0)
 	default:
-		rows = bucketRows(costCols, groupNames, lines, nil, false, 1.0)
+		rows = bucketRows(costCols, groups, lines, nil, false, 1.0)
 	}
 
 	return columns, rows
 }
 
-// buildColumns assembles the column descriptors in wire order.
-func buildColumns(costCols []string, dateCol driver.Column, hasDate bool, groupNames []string) []driver.Column {
-	columns := make([]driver.Column, 0, len(costCols)+len(groupNames)+trailingSlots)
+// buildColumns assembles the column descriptors in wire order. A TagKey
+// grouping expands to the fixed TagKey and TagValue columns.
+func buildColumns(costCols []string, dateCol driver.Column, hasDate bool, groups []grouping) []driver.Column {
+	columns := make([]driver.Column, 0, len(costCols)+tagKeyColumns*len(groups)+trailingSlots)
 
 	for _, name := range costCols {
 		columns = append(columns, driver.Column{Name: name, Type: typeNumber})
 	}
 
-	for _, name := range groupNames {
-		columns = append(columns, driver.Column{Name: name, Type: typeString})
+	for _, g := range groups {
+		if isTagKeyGrouping(g) {
+			columns = append(columns,
+				driver.Column{Name: "TagKey", Type: typeString},
+				driver.Column{Name: "TagValue", Type: typeString},
+			)
+
+			continue
+		}
+
+		columns = append(columns, driver.Column{Name: g.name, Type: typeString})
 	}
 
 	if hasDate {
@@ -195,7 +208,7 @@ func buildColumns(costCols []string, dateCol driver.Column, hasDate bool, groupN
 // (per group) per day carrying the per-day pro-rated cost stamped with that
 // day's yyyymmdd UsageDate. An empty estate yields no rows, matching the
 // aggregate path.
-func dailyRows(def *driver.QueryDefinition, costCols, groupNames []string, lines []cost.Line, now time.Time) [][]any {
+func dailyRows(def *driver.QueryDefinition, costCols []string, groups []grouping, lines []cost.Line, now time.Time) [][]any {
 	if len(lines) == 0 {
 		return [][]any{}
 	}
@@ -207,7 +220,7 @@ func dailyRows(def *driver.QueryDefinition, costCols, groupNames []string, lines
 
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
 		ymd := d.Year()*10000 + int(d.Month())*100 + d.Day()
-		rows = append(rows, bucketRows(costCols, groupNames, lines, ymd, true, scale)...)
+		rows = append(rows, bucketRows(costCols, groups, lines, ymd, true, scale)...)
 	}
 
 	return rows
@@ -216,12 +229,12 @@ func dailyRows(def *driver.QueryDefinition, costCols, groupNames []string, lines
 // bucketRows shapes the rows for a single time bucket (a day, a month, or the
 // whole period), scaling each cost by scale and stamping the given date value.
 // It dispatches to the ungrouped aggregate or the grouped-by-dimension layout.
-func bucketRows(costCols, groupNames []string, lines []cost.Line, dateVal any, hasDate bool, scale float64) [][]any {
-	if len(groupNames) == 0 {
+func bucketRows(costCols []string, groups []grouping, lines []cost.Line, dateVal any, hasDate bool, scale float64) [][]any {
+	if len(groups) == 0 {
 		return ungroupedRows(costCols, lines, dateVal, hasDate, scale)
 	}
 
-	return groupedRows(costCols, groupNames, lines, dateVal, hasDate, scale)
+	return groupedRows(costCols, groups, lines, dateVal, hasDate, scale)
 }
 
 // ungroupedRows returns the single aggregate row (or none, when the estate is
@@ -241,21 +254,21 @@ func ungroupedRows(costCols []string, lines []cost.Line, dateVal any, hasDate bo
 
 // groupedRows buckets the lines by the composite grouping key and returns one
 // row per bucket, scaled to the bucket rate, sorted for deterministic output.
-func groupedRows(costCols, groupNames []string, lines []cost.Line, dateVal any, hasDate bool, scale float64) [][]any {
+func groupedRows(costCols []string, groups []grouping, lines []cost.Line, dateVal any, hasDate bool, scale float64) [][]any {
 	type bucket struct {
-		dims  []string
+		dims  []any
 		total float64
 	}
 
 	buckets := map[string]*bucket{}
 
 	for i := range lines {
-		dims := make([]string, len(groupNames))
-		for j, name := range groupNames {
-			dims[j] = groupValue(name, &lines[i])
+		dims := make([]any, 0, tagKeyColumns*len(groups))
+		for _, g := range groups {
+			dims = append(dims, groupValues(g, &lines[i])...)
 		}
 
-		key := strings.Join(dims, keySep)
+		key := groupingKey(dims)
 		if b := buckets[key]; b != nil {
 			b.total += lines[i].MonthlyUSD
 		} else {
@@ -283,16 +296,14 @@ func groupedRows(costCols, groupNames []string, lines []cost.Line, dateVal any, 
 // buildRow lays out one row: the cost value repeated for each cost column, the
 // grouping dimension values, the date value (if the query is granular), and the
 // currency last, matching buildColumns.
-func buildRow(costCols []string, total, dateVal any, hasDate bool, dims []string) []any {
+func buildRow(costCols []string, total, dateVal any, hasDate bool, dims []any) []any {
 	row := make([]any, 0, len(costCols)+len(dims)+trailingSlots)
 
 	for range costCols {
 		row = append(row, total)
 	}
 
-	for _, d := range dims {
-		row = append(row, d)
-	}
+	row = append(row, dims...)
 
 	if hasDate {
 		row = append(row, dateVal)
@@ -333,21 +344,29 @@ func costColumnNames(def *driver.QueryDefinition) []string {
 	return names
 }
 
-// groupingNames returns the requested grouping dimension column names in order.
-func groupingNames(def *driver.QueryDefinition) []string {
+// grouping is one requested grouping column: the dimension or tag key name and
+// the grouping type that decides how to read its value from a cost line.
+type grouping struct {
+	kind string
+	name string
+}
+
+// groupings returns the requested grouping columns in order, dropping entries
+// without a name.
+func groupings(def *driver.QueryDefinition) []grouping {
 	if len(def.Grouping) == 0 {
 		return nil
 	}
 
-	names := make([]string, 0, len(def.Grouping))
+	groups := make([]grouping, 0, len(def.Grouping))
 
 	for _, g := range def.Grouping {
 		if g.Name != "" {
-			names = append(names, g.Name)
+			groups = append(groups, grouping{kind: g.Type, name: g.Name})
 		}
 	}
 
-	return names
+	return groups
 }
 
 // granularityColumn returns the date column for a granularity and whether the
@@ -436,12 +455,66 @@ func truncateDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// groupValue resolves one line's value for a grouping dimension. The supported
-// dimensions map onto the discovery attributes the estimator carries; an
+// isTagKeyGrouping reports whether g groups by a tag key.
+func isTagKeyGrouping(g grouping) bool {
+	return strings.EqualFold(g.kind, "TagKey")
+}
+
+// groupValues resolves one line's values for a grouping. A TagKey grouping
+// produces the tag key name and its value (nil when the tag is absent), since
+// Azure returns fixed TagKey and TagValue columns; other groupings produce one
+// dimension value.
+func groupValues(g grouping, line *cost.Line) []any {
+	if isTagKeyGrouping(g) {
+		value, ok := tagValue(line.Tags, g.name)
+		if !ok {
+			return []any{g.name, nil}
+		}
+
+		return []any{g.name, value}
+	}
+
+	return []any{groupValue(g, line)}
+}
+
+// tagValue reads the named tag from tags, comparing tag names without regard to
+// case and returning the tag value unchanged.
+func tagValue(tags map[string]string, name string) (string, bool) {
+	if value, ok := tags[name]; ok {
+		return value, true
+	}
+
+	for key, value := range tags {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+
+	return "", false
+}
+
+// groupingKey encodes grouping values into a map key that distinguishes a nil
+// tag value from an empty string.
+func groupingKey(dims []any) string {
+	parts := make([]string, len(dims))
+
+	for i, dim := range dims {
+		if value, ok := dim.(string); ok {
+			parts[i] = "1" + value
+		} else {
+			parts[i] = "0"
+		}
+	}
+
+	return strings.Join(parts, keySep)
+}
+
+// groupValue resolves one line's value for a non-tag grouping. Dimension
+// groupings map onto the discovery attributes the estimator carries. An
 // unrecognized dimension resolves to empty, as real Cost Management does when a
 // resource has no value for the requested dimension.
-func groupValue(dimension string, line *cost.Line) string {
-	switch strings.ToLower(dimension) {
+func groupValue(g grouping, line *cost.Line) string {
+	switch strings.ToLower(g.name) {
 	case "servicename":
 		return serviceLabel(line.Service)
 	case "resourcetype":

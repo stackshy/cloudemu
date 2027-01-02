@@ -3,16 +3,21 @@ package datastream
 import (
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dsdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+const opMetaTypeURL = "type.googleapis.com/google.cloud.datastream.v1.OperationMetadata"
+
 // RenderOperationResult implements gcprest.ResultRenderer for a poll of a
-// Datastream operation: the resource as the call left it, and nothing after a
-// delete. The metadata is not emulated.
+// Datastream operation: the resource as the call left it,
+// google.protobuf.Empty after a delete, and the OperationMetadata.
 func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
+	metadata = gcprest.OperationMetadata(opMetaTypeURL, op.Created, op.Target, op.Type)
+
 	if op.Result == nil {
-		return nil, nil, nil
+		return gcprest.EmptyAny(), metadata, nil
 	}
 
 	var res dsdriver.Resource
@@ -30,5 +35,5 @@ func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metad
 		return nil, nil, err
 	}
 
-	return col.responseAny(raw), nil, nil
+	return col.responseAny(raw), metadata, nil
 }

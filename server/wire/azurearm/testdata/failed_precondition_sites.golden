@@ -61,6 +61,7 @@ providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | d
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | record set %q of type %q already exists in zone %q
 providers/azure/dns deleteRecordLocked | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
+providers/azure/eventhub checkLocationChange | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/firewall DeleteFirewallPolicy | FailedPrecondition | FirewallPolicyInUse | 400 FirewallPolicyInUse | Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.
 providers/azure/functions DeleteAppServicePlan | FailedPrecondition |  | 409 Conflict | Server farm %q cannot be deleted because it has web app(s) assigned to it (site %q)
 providers/azure/functions ReconcileEngines | FailedPrecondition |  | 409 Conflict | the snapshot has no code to deploy
@@ -100,6 +101,7 @@ providers/azure/search updateExistingService | FailedPrecondition |  | 409 Confl
 providers/azure/servicebus CheckTopicReceive | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot receive directly from a topic; address a topic subscription
 providers/azure/servicebus ReceiveSession | FailedPrecondition |  | 409 Conflict | session %q is locked by another receiver
 providers/azure/servicebus RenewSessionLock | FailedPrecondition |  | 409 Conflict | session %q is not locked by this receiver
+providers/azure/servicebus checkLocationChange | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/sql DeleteElasticPool | FailedPrecondition |  | 409 Conflict | elastic pool %q cannot be deleted while it contains databases
 providers/azure/sql FailoverFailoverGroup | FailedPrecondition |  | 409 Conflict | failover group %q has no partner server to fail over to
 providers/azure/sql FailoverManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; failover requires %q

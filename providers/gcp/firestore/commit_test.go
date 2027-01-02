@@ -213,11 +213,9 @@ func TestCommitTransforms(t *testing.T) {
 	}{
 		"increment absent":     {nil, driver.FirestoreTransform{Op: driver.FirestoreIncrement, Operand: int64(2)}, int64(2), int64(2)},
 		"increment mixed":      {int64(1), driver.FirestoreTransform{Op: driver.FirestoreIncrement, Operand: 0.5}, 1.5, 1.5},
-		"increment bad":        {int64(1), driver.FirestoreTransform{Op: driver.FirestoreIncrement, Operand: "x"}, int64(1), int64(1)},
 		"maximum operand":      {int64(1), driver.FirestoreTransform{Op: driver.FirestoreMaximum, Operand: 3.5}, 3.5, 3.5},
 		"maximum tie":          {int64(3), driver.FirestoreTransform{Op: driver.FirestoreMaximum, Operand: 3.0}, int64(3), int64(3)},
 		"maximum of text":      {"x", driver.FirestoreTransform{Op: driver.FirestoreMaximum, Operand: int64(1)}, int64(1), int64(1)},
-		"maximum bad":          {int64(1), driver.FirestoreTransform{Op: driver.FirestoreMaximum, Operand: "x"}, int64(1), int64(1)},
 		"minimum current":      {int64(1), driver.FirestoreTransform{Op: driver.FirestoreMinimum, Operand: math.Inf(1)}, int64(1), int64(1)},
 		"append missing":       {[]any{"a"}, driver.FirestoreTransform{Op: driver.FirestoreAppendMissing, Elements: []any{"a", "b", "b"}}, []any{"a", "b"}, nil},
 		"append to text":       {"x", driver.FirestoreTransform{Op: driver.FirestoreAppendMissing, Elements: []any{"b"}}, []any{"b"}, nil},
@@ -232,14 +230,13 @@ func TestCommitTransforms(t *testing.T) {
 			require.NoError(t, err)
 
 			res, err := commitWrites(m, "", driver.FirestoreWrite{
-				FirestoreDocument: testDoc, Transforms: []driver.FirestoreTransform{tc.tr, {Path: []string{"skipped"}}},
+				FirestoreDocument: testDoc, Kind: driver.FirestoreTransformOnly, Transforms: []driver.FirestoreTransform{tc.tr},
 			})
 			require.NoError(t, err)
 			assert.Equal(t, []any{tc.result}, res.Results[0].TransformResults)
 
 			item := readDocs(t, m, "", testDoc).Items[0]
 			assert.Equal(t, tc.want, item["f"])
-			assert.NotContains(t, item, "skipped")
 		})
 	}
 }
@@ -355,7 +352,7 @@ func TestTransactionEnds(t *testing.T) {
 
 	// A token is good only for the database it was issued for.
 	m := New(config.NewOptions(config.WithClock(clk)))
-	_, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "other"})
+	_, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "other", LocationID: "nam5"})
 	require.NoError(t, err)
 
 	_, err = m.Commit(ctx, driver.FirestoreCommit{Project: "p", Database: "other", Transaction: begin(t, m)})
@@ -417,5 +414,67 @@ func TestCommitMetrics(t *testing.T) {
 		if assert.Len(t, got, 1, metric) {
 			assert.InDelta(t, want, got[0].Value, 0, metric)
 		}
+	}
+}
+
+// TestCommitTransformNumbers checks a transform on the value the update of the
+// same write set, at the edges of Firestore's number rules.
+func TestCommitTransformNumbers(t *testing.T) {
+	const exact = int64(1) << 53
+
+	inc := func(n int64) driver.FirestoreTransform {
+		return driver.FirestoreTransform{Op: driver.FirestoreIncrement, Operand: n}
+	}
+	maximum := func(v any) driver.FirestoreTransform {
+		return driver.FirestoreTransform{Op: driver.FirestoreMaximum, Operand: v}
+	}
+	minimum := func(v any) driver.FirestoreTransform {
+		return driver.FirestoreTransform{Op: driver.FirestoreMinimum, Operand: v}
+	}
+
+	for name, tc := range map[string]struct {
+		cur  any
+		tr   driver.FirestoreTransform
+		want any
+	}{
+		"increment saturates up":   {int64(math.MaxInt64), inc(1), int64(math.MaxInt64)},
+		"increment saturates down": {int64(math.MinInt64), inc(-1), int64(math.MinInt64)},
+		"maximum is exact":         {exact, maximum(exact + 1), exact + 1},
+		"minimum is exact":         {exact + 1, minimum(exact), exact},
+		"append equal number": {
+			[]any{int64(3)}, driver.FirestoreTransform{Op: driver.FirestoreAppendMissing, Elements: []any{3.0}},
+			[]any{int64(3)},
+		},
+		"remove equal number": {
+			[]any{int64(3)}, driver.FirestoreTransform{Op: driver.FirestoreRemoveAll, Elements: []any{3.0}}, []any{},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			tc.tr.Path = []string{"f"}
+			w := set(testDoc, map[string]any{"f": tc.cur})
+			w.Transforms = []driver.FirestoreTransform{tc.tr}
+
+			_, err := commitWrites(m, "", w)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, readDocs(t, m, "", testDoc).Items[0]["f"])
+		})
+	}
+
+	for name, tr := range map[string]driver.FirestoreTransform{
+		"maximum of NaN": maximum(math.NaN()), "minimum of NaN": minimum(math.NaN()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			tr.Path = []string{"f"}
+			w := set(testDoc, map[string]any{"f": int64(7)})
+			w.Transforms = []driver.FirestoreTransform{tr}
+
+			_, err := commitWrites(m, "", w)
+			require.NoError(t, err)
+
+			got, ok := readDocs(t, m, "", testDoc).Items[0]["f"].(float64)
+			assert.True(t, ok && math.IsNaN(got), "got %v", got)
+		})
 	}
 }

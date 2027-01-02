@@ -3,13 +3,14 @@
 
 This page lists what CloudEmu can do for WebPubSub on Azure. In Go, it is the interface `driver.WebPubSubService` of the `webpubsub` service. See also [all Azure services](./README.md).
 
-## Operations (6)
+## Operations (7)
 
 - `CreateOrUpdate`: CreateOrUpdate creates a new webPubSub resource or updates an existing one.
 - `Delete`: Delete removes the resource, reporting whether it existed.
 - `Get`: Get returns the resource, or a NotFound error.
 - `ListByResourceGroup`: ListByResourceGroup returns every resource in the group, sorted by name.
 - `ListBySubscription`: ListBySubscription returns every resource in the subscription, sorted by name.
+- `RegenerateKey`: RegenerateKey replaces the requested access key (Primary, Secondary or Salt)
 - `Restart`: Restart restarts an existing resource, or returns NotFound if it is missing.
 
 ## Not in scope

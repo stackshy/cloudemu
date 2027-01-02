@@ -47,8 +47,12 @@ func databaseNotFound(database string) error {
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: the database is a value like every other driver input.
 func (m *Mock) CreateFirestoreDatabase(_ context.Context, db driver.FirestoreDatabase) (*driver.FirestoreDatabase, error) {
-	if db.DatabaseID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "databaseId is required")
+	if err := validateDatabaseID(db.DatabaseID); err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(db.LocationID) == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "locationId is required")
 	}
 
 	if err := fillDatabase(&db); err != nil {
@@ -135,6 +139,7 @@ func under[V any](s *memstore.Store[V], prefix string) []V {
 // UpdateFirestoreDatabase implements driver.FirestoreAdmin.
 //
 //cloudemu:operation lro
+//nolint:gocritic // hugeParam: the update is a value like every other driver input.
 func (m *Mock) UpdateFirestoreDatabase(
 	_ context.Context, project, database string, u driver.FirestoreDatabaseUpdate,
 ) (*driver.FirestoreDatabase, error) {
@@ -152,20 +157,44 @@ func (m *Mock) UpdateFirestoreDatabase(
 		return nil, databaseNotFound(database)
 	}
 
+	if u.Etag != "" && u.Etag != db.Etag {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"database %q etag mismatch: provided %q does not match current etag", database, u.Etag)
+	}
+
+	if u.Name != "" && u.Name != name && slices.Contains(u.Paths, maskName) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"cannot update field %q: resource name %q must match %q", maskName, u.Name, name)
+	}
+
+	if u.Type != nil && *u.Type != db.Type && m.hasDocuments(project, database) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"cannot change type of database %q from %q to %q: the database is not empty", database, db.Type, *u.Type)
+	}
+
+	before := db
+
 	for _, f := range []struct{ to, from *string }{
 		{&db.Type, u.Type},
 		{&db.ConcurrencyMode, u.ConcurrencyMode},
 		{&db.AppEngineMode, u.AppEngineMode},
 		{&db.PointInTimeRecovery, u.PointInTimeRecovery},
 		{&db.DeleteProtection, u.DeleteProtection},
+		{&db.RealtimeUpdates, u.RealtimeUpdates},
+		{&db.FirestoreDataAccess, u.FirestoreDataAccess},
+		{&db.MongodbDataAccess, u.MongodbDataAccess},
 	} {
 		if f.from != nil {
 			*f.to = *f.from
 		}
 	}
 
-	db.UpdateTime, db.Etag = m.opts.Clock.Now().UTC(), newEtag()
-	m.admin.databases.Set(name, db)
+	// A patch that changes nothing, such as one of the etag only, keeps the
+	// revision.
+	if db != before {
+		db.UpdateTime, db.Etag = m.opts.Clock.Now().UTC(), newEtag()
+		m.admin.databases.Set(name, db)
+	}
 
 	return m.withRetention(db), nil
 }
@@ -219,6 +248,15 @@ func (m *Mock) CreateFirestoreIndex(_ context.Context, index driver.FirestoreInd
 
 	if !m.databaseExists(index.Project, index.Database) {
 		return nil, databaseNotFound(index.Database)
+	}
+
+	definition := indexDefinition(&index)
+	group := driver.FirestoreDatabaseName(index.Project, index.Database) + "/collectionGroups/" + index.CollectionGroup + "/"
+
+	for _, other := range under(m.admin.indexes, group) {
+		if indexDefinition(&other) == definition {
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "index already exists: %s", other.Name())
+		}
 	}
 
 	index.IndexID = idgen.GenerateID("index-")
@@ -305,7 +343,12 @@ func (m *Mock) GetFirestoreField(_ context.Context, ref driver.FirestoreFieldRef
 
 // ListFirestoreFields implements driver.FirestoreAdmin.
 func (m *Mock) ListFirestoreFields(_ context.Context, project, database, collectionGroup string) ([]driver.FirestoreField, error) {
-	out := under(m.admin.fields, driver.FirestoreDatabaseName(project, database)+"/collectionGroups/"+collectionGroup+"/")
+	prefix := driver.FirestoreDatabaseName(project, database) + "/collectionGroups/"
+	if collectionGroup != driver.FirestoreAllCollectionGroups {
+		prefix += collectionGroup + "/"
+	}
+
+	out := under(m.admin.fields, prefix)
 	for i := range out {
 		out[i] = *copyField(out[i])
 	}
@@ -319,6 +362,21 @@ func (m *Mock) ListFirestoreFields(_ context.Context, project, database, collect
 func (m *Mock) UpdateFirestoreField(
 	_ context.Context, ref driver.FirestoreFieldRef, u driver.FirestoreFieldUpdate,
 ) (*driver.FirestoreField, error) {
+	if err := checkMask(u.Paths, fieldMaskFields, fieldMaskFixed); err != nil {
+		return nil, err
+	}
+
+	// A part the mask leaves out does not change.
+	if len(u.Paths) > 0 {
+		if !slices.Contains(u.Paths, maskIndexConfig) {
+			u.SetIndexConfig, u.Indexes = false, nil
+		}
+
+		if !slices.Contains(u.Paths, maskTTLConfig) {
+			u.TTLEnabled = nil
+		}
+	}
+
 	indexes := copyFieldIndexes(u.Indexes)
 	if err := fillFieldIndexes(indexes); err != nil {
 		return nil, err

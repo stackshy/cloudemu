@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,6 +192,30 @@ func TestSDKWorkflowListAndMissing(t *testing.T) {
 
 	if _, err := env.workflows.Enable(ctx, sdkRG, "missing", nil); !isStatus(err, http.StatusNotFound) {
 		t.Errorf("Enable missing: err=%v, want 404", err)
+	}
+}
+
+func TestSDKWorkflowInAnotherLocation(t *testing.T) {
+	env := newSDKEnv(t)
+	ctx := context.Background()
+
+	createWorkflow(t, env, "wf1")
+
+	_, err := env.workflows.CreateOrUpdate(ctx, sdkRG, "wf1", armlogic.Workflow{Location: to.Ptr("westus")}, nil)
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusConflict || re.ErrorCode != "InvalidResourceLocation" ||
+		!strings.Contains(re.Error(), "already exists in location 'eastus'") {
+		t.Fatalf("CreateOrUpdate in another location: err=%v, want 409 InvalidResourceLocation", err)
+	}
+
+	got, err := env.workflows.Get(ctx, sdkRG, "wf1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if *got.Location != "eastus" || got.Properties.Definition == nil {
+		t.Errorf("the refused update changed the workflow: %+v", got.Workflow)
 	}
 }
 

@@ -30,11 +30,14 @@ func TestTopicLifecycle(t *testing.T) {
 
 	topic, err = m.UpdateTopic(ctx, "orders", &driver.PubSubTopicSettings{
 		Labels: map[string]string{"env": "prod"}, MessageRetentionDuration: "700s", KMSKeyName: "ignored",
-	}, []string{"labels", "messageRetentionDuration", "unknown"})
+	}, []string{"labels", "messageRetentionDuration"})
 	require.NoError(t, err)
 	assert.Equal(t, driver.PubSubTopicSettings{
 		Labels: map[string]string{"env": "prod"}, MessageRetentionDuration: "700s", KMSKeyName: "k1", SatisfiesPZS: true,
 	}, topic.Settings)
+
+	_, err = m.UpdateTopic(ctx, "orders", &driver.PubSubTopicSettings{}, []string{"unknown"})
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 
 	// The topic and the queue of that name are one resource.
 	queues, err := m.ListQueues(ctx, "")
@@ -250,4 +253,15 @@ func TestConcurrentTopicUse(t *testing.T) {
 	revs, err := m.ListSchemaRevisions(ctx, "order")
 	require.NoError(t, err)
 	assert.Len(t, revs, workers+1)
+}
+
+func TestParseUpdateMask(t *testing.T) {
+	got, err := parseUpdateMask("Subscription", []string{"ack_deadline_seconds", " labels ", ""})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ackDeadlineSeconds", "labels"}, got)
+
+	for _, fields := range [][]string{nil, {""}, {"nope"}, {"pushConfig.pushEndpoint"}} {
+		_, err = parseUpdateMask("Subscription", fields)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%q: %v", fields, err)
+	}
 }

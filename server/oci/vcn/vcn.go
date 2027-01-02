@@ -189,7 +189,7 @@ func (h *Handler) toVCNResponse(info *netdriver.VPCInfo) vcnResponse {
 		CIDRBlocks:            blocks,
 		DisplayName:           tagOr(info.Tags, tagDisplayName, ""),
 		DNSLabel:              label,
-		VCNDomainName:         domainName(label, "oraclevcn.com"),
+		VCNDomainName:         domainName(label, netdriver.OCIVCNDomainSuffix),
 		DefaultRouteTableID:   defaults.RouteTableID,
 		DefaultSecurityListID: defaults.SecurityListID,
 		DefaultDHCPOptionsID:  defaults.DHCPOptionsID,

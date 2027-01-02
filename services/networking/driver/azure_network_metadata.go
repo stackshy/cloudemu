@@ -15,7 +15,9 @@ import "context"
 // full address-prefix list). The cross-cloud VPCInfo keeps a single CIDR; this
 // records every prefix and the creation region so a Get round-trips faithfully.
 type AzureVNetMetadata struct {
-	Location        string
+	Location string
+	// AddressPrefixes is the whole address space. A PutAzureVNetMetadata without
+	// any keeps the ones stored.
 	AddressPrefixes []string
 	// ResourceGUID is the persisted identifier ARM reports as
 	// properties.resourceGuid: stable for the resource's lifetime and

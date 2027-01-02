@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -37,8 +38,17 @@ const invalidNamespaceMsg = "The specified service namespace is invalid. The nam
 	"and not end with -sb or -mgmt."
 
 const (
-	minNamespaceName = 6
-	maxNamespaceName = 50
+	minNamespaceName        = 6
+	maxNamespaceName        = 50
+	maxQueueTopicName       = 260
+	maxSubscriptionRuleName = 50
+)
+
+const (
+	invalidQueueTopicNameMsg = "The name must be 1 to 260 characters long, contain only alphanumerics, periods, " +
+		"hyphens, underscores, and slashes, and start and end with an alphanumeric."
+	invalidSubRuleNameMsg = "The name must be 1 to 50 characters long, contain only alphanumerics, periods, " +
+		"hyphens, and underscores, and start and end with an alphanumeric."
 )
 
 // namespaceState is a stored namespace with everything it owns, except the
@@ -150,11 +160,6 @@ func (m *Mock) PutNamespace(
 	key := namespaceKey(ref.Name)
 
 	put := func(st *namespaceState) {
-		st.Location = in.Location
-		if st.Location == "" {
-			st.Location = defaultLocation
-		}
-
 		st.Tags = maps.Clone(in.Tags)
 		st.SKU, st.Settings, st.UpdatedAt = sku, settings, now
 		ns = st.namespace()
@@ -165,6 +170,10 @@ func (m *Mock) PutNamespace(
 			if !(*st).inScope(ref) {
 				return cerrors.Newf(cerrors.AlreadyExists,
 					"Namespace name '%s' is not available. The specified name is already in use.", ref.Name)
+			}
+
+			if err := checkLocationChange((*st).Location, in.Location); err != nil {
+				return err
 			}
 
 			if err := checkSKUChange((*st).SKU.Name, sku.Name); err != nil {
@@ -180,9 +189,10 @@ func (m *Mock) PutNamespace(
 		}
 
 		st := &namespaceState{
-			Name: ref.Name, Subscription: ref.Subscription, ResourceGroup: ref.ResourceGroup, CreatedAt: now,
+			Name: ref.Name, Subscription: ref.Subscription, ResourceGroup: ref.ResourceGroup,
+			Location: cmp.Or(in.Location, defaultLocation), CreatedAt: now,
 			Queues: map[string]*queueRecord{}, Topics: map[string]*topicRecord{},
-			AuthRules: map[string]*authRuleRecord{defaultRootRuleName: newAuthRule(rightListen, rightSend, rightManage)},
+			AuthRules: map[string]*authRuleRecord{defaultRootRuleName: newAuthRule(now, rightListen, rightSend, rightManage)},
 		}
 		put(st)
 
@@ -205,6 +215,10 @@ func (m *Mock) UpdateNamespace(
 			sku = &ns.SKU
 		}
 
+		if err := checkLocationChange(ns.Location, in.Location); err != nil {
+			return err
+		}
+
 		newSKU, settings, err := resolveNamespace(sku, mergeSettings(ns.Settings, &in.Settings))
 		if err != nil {
 			return err
@@ -212,10 +226,6 @@ func (m *Mock) UpdateNamespace(
 
 		if err := checkSKUChange(ns.SKU.Name, newSKU.Name); err != nil {
 			return err
-		}
-
-		if in.Location != "" {
-			ns.Location = in.Location
 		}
 
 		if in.Tags != nil {
@@ -353,6 +363,40 @@ func validNamespaceName(name string) bool {
 
 func isASCIILetter(c rune) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
+func isASCIIAlnum(c rune) bool { return isASCIILetter(c) || (c >= '0' && c <= '9') }
+
+// validEntityName checks Azure Service Bus entity naming rules:
+// https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules#microsoftservicebus
+func validEntityName(name string, maxLen int, allowSlash bool) bool {
+	if name == "" || len(name) > maxLen {
+		return false
+	}
+
+	if !isASCIIAlnum(rune(name[0])) || !isASCIIAlnum(rune(name[len(name)-1])) {
+		return false
+	}
+
+	return !strings.ContainsFunc(name, func(c rune) bool {
+		if isASCIIAlnum(c) || c == '.' || c == '-' || c == '_' {
+			return false
+		}
+
+		return !allowSlash || c != '/'
+	})
+}
+
+func validQueueOrTopicName(name string) bool {
+	return validEntityName(name, maxQueueTopicName, true)
+}
+
+func validSubscriptionName(name string) bool {
+	return validEntityName(name, maxSubscriptionRuleName, false)
+}
+
+func validRuleName(name string) bool {
+	return name == defaultRuleName || validEntityName(name, maxSubscriptionRuleName, false)
+}
+
 // mergeSettings overlays the fields set in patch onto s.
 func mergeSettings(s driver.AzureNamespaceSettings, patch *driver.AzureNamespaceSettings) driver.AzureNamespaceSettings {
 	if patch.MinimumTLSVersion != "" {
@@ -458,6 +502,19 @@ func resolveSKU(in *driver.AzureNamespaceSKU) (driver.AzureNamespaceSKU, error) 
 	out.Capacity = &units
 
 	return out, nil
+}
+
+// checkLocationChange rejects moving an existing namespace: ARM sets a location
+// only at create. "East US" and "eastus" are one location.
+// https://github.com/Azure/azure-rest-api-specs/blob/main/specification/common-types/resource-management/v3/types.json
+func checkLocationChange(from, to string) error {
+	norm := func(l string) string { return strings.ToLower(strings.ReplaceAll(l, " ", "")) }
+	if to == "" || norm(from) == norm(to) {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, "InvalidResourceLocation",
+		"The provided location '%s' is not the same as the existing resource location '%s'.", to, from)
 }
 
 // checkSKUChange rejects moving an existing namespace into or out of Premium,

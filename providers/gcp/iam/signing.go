@@ -21,7 +21,8 @@ const (
 )
 
 // NewKeyAlgorithmGCP implements driver.GCPCredentialRules. KEY_ALG_RSA_1024 is
-// accepted and reported back, but the key material is always 2048-bit.
+// refused, because the key material is always 2048-bit and a key must not be
+// reported with an algorithm it does not have.
 func (*Mock) NewKeyAlgorithmGCP(_ context.Context, fileType, algorithm string) (string, error) {
 	if !slices.Contains([]string{"", "TYPE_UNSPECIFIED", driver.GCPKeyFileJSON}, fileType) {
 		return "", cerrors.New(cerrors.InvalidArgument, "Invalid value for privateKeyType: "+fileType)
@@ -31,7 +32,8 @@ func (*Mock) NewKeyAlgorithmGCP(_ context.Context, fileType, algorithm string) (
 	case "", "KEY_ALG_UNSPECIFIED", driver.GCPKeyAlgRSA2048:
 		return driver.GCPKeyAlgRSA2048, nil
 	case driver.GCPKeyAlgRSA1024:
-		return algorithm, nil
+		return "", cerrors.New(cerrors.Unimplemented,
+			"cloudemu does not issue 1024-bit RSA keys (KEY_ALG_RSA_1024); use KEY_ALG_RSA_2048")
 	}
 
 	return "", cerrors.New(cerrors.InvalidArgument, "Invalid value for keyAlgorithm: "+algorithm)

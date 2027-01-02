@@ -168,7 +168,7 @@ func (m *Mock) ListTables(_ context.Context) ([]string, error) {
 }
 
 func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) error {
-	if err := checkArrays(item); err != nil {
+	if err := checkItem(item); err != nil {
 		return err
 	}
 
@@ -242,7 +242,7 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 
 	updated, err := driver.ApplyUpdate(copyItem(item), input)
 	if err == nil {
-		err = checkArrays(updated)
+		err = checkItem(updated)
 	}
 
 	if err != nil {
@@ -285,7 +285,7 @@ func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any)
 
 func (m *Mock) BatchPutItems(_ context.Context, table string, items []map[string]any) error {
 	for _, item := range items {
-		if err := checkArrays(item); err != nil {
+		if err := checkItem(item); err != nil {
 			return err
 		}
 	}
@@ -517,7 +517,7 @@ func (m *Mock) TransactWriteItems(
 	_ context.Context, table string, puts []map[string]any, deletes []map[string]any,
 ) error {
 	for _, item := range puts {
-		if err := checkArrays(item); err != nil {
+		if err := checkItem(item); err != nil {
 			return err
 		}
 	}

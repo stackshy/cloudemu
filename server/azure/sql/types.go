@@ -3,17 +3,19 @@ package sql
 import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // armServer is the JSON shape Azure ARM expects for Microsoft.Sql/servers.
 type armServer struct {
-	ID         string            `json:"id,omitempty"`
-	Name       string            `json:"name,omitempty"`
-	Type       string            `json:"type,omitempty"`
-	Location   string            `json:"location,omitempty"`
-	Tags       map[string]string `json:"tags,omitempty"`
-	Properties *armServerProps   `json:"properties,omitempty"`
+	ID         string                  `json:"id,omitempty"`
+	Name       string                  `json:"name,omitempty"`
+	Type       string                  `json:"type,omitempty"`
+	Location   string                  `json:"location,omitempty"`
+	Tags       map[string]string       `json:"tags,omitempty"`
+	Identity   *azureidentity.Identity `json:"identity,omitempty"`
+	Properties *armServerProps         `json:"properties,omitempty"`
 }
 
 type armServerProps struct {
@@ -25,19 +27,21 @@ type armServerProps struct {
 	MinimalTLSVersion             string `json:"minimalTlsVersion,omitempty"`
 	PublicNetworkAccess           string `json:"publicNetworkAccess,omitempty"`
 	RestrictOutboundNetworkAccess string `json:"restrictOutboundNetworkAccess,omitempty"`
+	PrimaryUserAssignedIdentityID string `json:"primaryUserAssignedIdentityId,omitempty"`
 }
 
 // armDatabase is the JSON shape Azure ARM expects for
 // Microsoft.Sql/servers/databases.
 type armDatabase struct {
-	ID         string            `json:"id,omitempty"`
-	Name       string            `json:"name,omitempty"`
-	Type       string            `json:"type,omitempty"`
-	Kind       string            `json:"kind,omitempty"`
-	Location   string            `json:"location,omitempty"`
-	Tags       map[string]string `json:"tags,omitempty"`
-	SKU        *armSKU           `json:"sku,omitempty"`
-	Properties *armDatabaseProps `json:"properties,omitempty"`
+	ID         string                  `json:"id,omitempty"`
+	Name       string                  `json:"name,omitempty"`
+	Type       string                  `json:"type,omitempty"`
+	Kind       string                  `json:"kind,omitempty"`
+	Location   string                  `json:"location,omitempty"`
+	Tags       map[string]string       `json:"tags,omitempty"`
+	SKU        *armSKU                 `json:"sku,omitempty"`
+	Identity   *azureidentity.Identity `json:"identity,omitempty"`
+	Properties *armDatabaseProps       `json:"properties,omitempty"`
 }
 
 type armSKU struct {
@@ -82,6 +86,7 @@ func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string)
 		Type:     providerName + "/servers",
 		Location: cluster.Location,
 		Tags:     cluster.Tags,
+		Identity: cluster.Identity,
 		Properties: &armServerProps{
 			AdministratorLogin:            cluster.MasterUsername,
 			Version:                       cluster.EngineVersion,
@@ -90,6 +95,7 @@ func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string)
 			MinimalTLSVersion:             cluster.MinimalTLSVersion,
 			PublicNetworkAccess:           cluster.PublicNetworkAccess,
 			RestrictOutboundNetworkAccess: cluster.RestrictOutboundNetworkAccess,
+			PrimaryUserAssignedIdentityID: cluster.PrimaryUserAssignedIdentityID,
 		},
 	}
 }
@@ -118,6 +124,7 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabas
 		Location: db.Location,
 		Tags:     db.Tags,
 		SKU:      sku,
+		Identity: db.Identity,
 		Properties: &armDatabaseProps{
 			Status:                           db.Status,
 			Collation:                        db.Collation,

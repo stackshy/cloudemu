@@ -5,20 +5,45 @@ import (
 	"encoding/json"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// putLifecycle stores lc for the named bucket. When the backing driver supports
+// checkLifecycle checks the configuration before applying any settings.
+func (h *Handler) checkLifecycle(ctx context.Context, doc json.RawMessage) error {
+	if len(doc) == 0 {
+		return nil
+	}
+
+	if h.lifecycle != nil {
+		return h.lifecycle.ValidateLifecycleGCS(ctx, doc)
+	}
+
+	_, err := decodeLifecycle(doc)
+
+	return err
+}
+
+func decodeLifecycle(doc json.RawMessage) (*bucketLifecycle, error) {
+	var lc bucketLifecycle
+	if err := json.Unmarshal(doc, &lc); err != nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, err.Error())
+	}
+
+	return &lc, nil
+}
+
+// putLifecycle stores doc for the named bucket. When the backing driver supports
 // verbatim lifecycle storage every condition is preserved; otherwise it falls
 // back to the age-only portable config so nothing regresses.
-func (h *Handler) putLifecycle(ctx context.Context, bucket string, lc *bucketLifecycle) error {
+func (h *Handler) putLifecycle(ctx context.Context, bucket string, doc json.RawMessage) error {
 	if h.lifecycle != nil {
-		doc, err := json.Marshal(lc)
-		if err != nil {
-			return err
-		}
-
 		return h.lifecycle.SetLifecycleGCS(ctx, bucket, doc)
+	}
+
+	lc, err := decodeLifecycle(doc)
+	if err != nil {
+		return err
 	}
 
 	return h.bucket.PutLifecycleConfig(ctx, bucket, toLifecycleConfig(lc))
@@ -27,21 +52,26 @@ func (h *Handler) putLifecycle(ctx context.Context, bucket string, lc *bucketLif
 // lifecycleView renders the stored lifecycle configuration for a bucket, or nil
 // when none is set. It prefers the verbatim capability, falling back to the
 // portable config so a lifecycle set through the typed API still surfaces.
-func (h *Handler) lifecycleView(ctx context.Context, bucket string) *bucketLifecycle {
+func (h *Handler) lifecycleView(ctx context.Context, bucket string) json.RawMessage {
 	if h.lifecycle != nil {
-		if doc, ok, err := h.lifecycle.GetLifecycleGCS(ctx, bucket); err == nil && ok && len(doc) > 0 {
-			var lc bucketLifecycle
-			if json.Unmarshal(doc, &lc) == nil && len(lc.Rule) > 0 {
-				return &lc
+		if doc, ok, err := h.lifecycle.GetLifecycleGCS(ctx, bucket); err == nil && ok {
+			if lc, decErr := decodeLifecycle(doc); decErr == nil && len(lc.Rule) > 0 {
+				return doc
 			}
 		}
 	}
 
-	if cfg, err := h.bucket.GetLifecycleConfig(ctx, bucket); err == nil && cfg != nil && len(cfg.Rules) > 0 {
-		return fromLifecycleConfig(cfg)
+	cfg, err := h.bucket.GetLifecycleConfig(ctx, bucket)
+	if err != nil || cfg == nil || len(cfg.Rules) == 0 {
+		return nil
 	}
 
-	return nil
+	doc, err := json.Marshal(fromLifecycleConfig(cfg))
+	if err != nil {
+		return nil
+	}
+
+	return doc
 }
 
 // toLifecycleConfig converts the GCS lifecycle JSON into the driver's rule set,

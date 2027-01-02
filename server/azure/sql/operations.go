@@ -23,6 +23,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	reqTLS := stringFrom(body.Properties, func(p *armServerProps) string { return p.MinimalTLSVersion })
 	reqPNA := stringFrom(body.Properties, func(p *armServerProps) string { return p.PublicNetworkAccess })
 	reqRONA := stringFrom(body.Properties, func(p *armServerProps) string { return p.RestrictOutboundNetworkAccess })
+	reqPrimary := stringFrom(body.Properties, serverPrimaryIdentity)
 
 	cfg := rdsdriver.ClusterConfig{
 		ID:             rp.ResourceName,
@@ -38,6 +39,8 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		MinimalTLSVersion:             reqTLS,
 		PublicNetworkAccess:           reqPNA,
 		RestrictOutboundNetworkAccess: reqRONA,
+		Identity:                      body.Identity,
+		PrimaryUserAssignedIdentityID: reqPrimary,
 	}
 
 	// ARM PUT of a new resource returns 201 Created; an in-place update of an
@@ -61,6 +64,8 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 			MinimalTLSVersion:             reqTLS,
 			PublicNetworkAccess:           reqPNA,
 			RestrictOutboundNetworkAccess: reqRONA,
+			Identity:                      body.Identity,
+			PrimaryUserAssignedIdentityID: reqPrimary,
 		})
 		if err != nil {
 			azurearm.WriteCErr(w, err)
@@ -85,6 +90,8 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		MinimalTLSVersion:             stringFrom(body.Properties, func(p *armServerProps) string { return p.MinimalTLSVersion }),
 		PublicNetworkAccess:           stringFrom(body.Properties, func(p *armServerProps) string { return p.PublicNetworkAccess }),
 		RestrictOutboundNetworkAccess: stringFrom(body.Properties, serverRestrictOutbound),
+		Identity:                      body.Identity,
+		PrimaryUserAssignedIdentityID: stringFrom(body.Properties, serverPrimaryIdentity),
 	}
 
 	cluster, err := h.db.ModifyCluster(r.Context(), rp.ResourceName, input)
@@ -164,6 +171,7 @@ func dbCfgFromBody(body *armDatabase, rp *azurearm.ResourcePath) rdsdriver.Datab
 		Name:     rp.SubResourceName,
 		Location: body.Location,
 		Tags:     body.Tags,
+		Identity: body.Identity,
 	}
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
@@ -352,6 +360,10 @@ func mergeDatabaseFields(existing *rdsdriver.Database, body *armDatabase, cfg *r
 		merged.Tags = cfg.Tags
 	}
 
+	if cfg.Identity != nil {
+		merged.Identity = cfg.Identity
+	}
+
 	// ElasticPoolID is merged on pointer presence, not on cfg's zero-value check:
 	// a request explicitly clearing the field (elasticPoolId: "") must remove the
 	// database from its pool, which "" == not-supplied would otherwise mask (see
@@ -413,6 +425,7 @@ func replaceDatabase(
 		MaxSizeBytes:            merged.MaxSizeBytes,
 		BackupStorageRedundancy: merged.BackupStorageRedundancy,
 		ReadScale:               merged.ReadScale,
+		Identity:                merged.Identity,
 	})
 }
 
@@ -484,6 +497,9 @@ func (h *Handler) listDatabases(
 // serverRestrictOutbound extracts restrictOutboundNetworkAccess from server
 // props; a named func keeps the ModifyInstanceInput literal under the line limit.
 func serverRestrictOutbound(p *armServerProps) string { return p.RestrictOutboundNetworkAccess }
+
+// serverPrimaryIdentity extracts primaryUserAssignedIdentityId from server props.
+func serverPrimaryIdentity(p *armServerProps) string { return p.PrimaryUserAssignedIdentityID }
 
 // stringFrom returns f(p) when p is non-nil, else "". A small helper that
 // keeps body decoders compact when most fields are pointer-deref accesses.

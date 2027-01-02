@@ -14,20 +14,25 @@ type AzureTopicSettings struct {
 	DefaultMessageTimeToLive            string
 	AutoDeleteOnIdle                    string
 	DuplicateDetectionHistoryTimeWindow string
+	UserMetadata                        string
 	RequiresDuplicateDetection          bool
 	EnablePartitioning                  bool
 	EnableExpress                       bool
 	EnableBatchedOperations             *bool
 	SupportOrdering                     bool
+	// AuthorizationRules replaces the topic's SAS authorization rules when
+	// non-nil; nil leaves existing rules unchanged on update.
+	AuthorizationRules []AzureAuthorizationRule
 }
 
 // AzureTopic is a Service Bus topic of a namespace.
 type AzureTopic struct {
-	Name              string
-	Settings          AzureTopicSettings
-	SubscriptionCount int
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	Name               string
+	Settings           AzureTopicSettings
+	AuthorizationRules []AzureAuthorizationRule
+	SubscriptionCount  int
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // AzureTopics is the optional Service Bus topic surface. Deleting a topic

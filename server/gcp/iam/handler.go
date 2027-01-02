@@ -9,7 +9,8 @@
 //	GET    /v1/projects/{p}/serviceAccounts/{email}                               : Get SA
 //	GET    /v1/projects/{p}/serviceAccounts                                       : List SAs
 //	DELETE /v1/projects/{p}/serviceAccounts/{email}                               : Delete SA
-//	PATCH  /v1/projects/{p}/serviceAccounts/{email}                               : Update SA
+//	PATCH  /v1/projects/{p}/serviceAccounts/{email}                               : Patch SA
+//	PUT    /v1/projects/{p}/serviceAccounts/{email}                               : Update SA display name
 //	POST   /v1/projects/{p}/serviceAccounts/{email}/keys                          : Create key
 //	GET    /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}                  : Get key
 //	GET    /v1/projects/{p}/serviceAccounts/{email}/keys                          : List keys
@@ -42,6 +43,7 @@ package iam
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
@@ -60,6 +62,15 @@ const (
 	keysSeg            = "keys"
 
 	undeleteVerb = "undelete"
+
+	// domainSep splits the domain from the ID of a domain-scoped project
+	// ("example.com:my-project").
+	domainSep = ":"
+
+	// Path segments after /v1/projects/ of the deepest resource of each kind:
+	// {p}/roles/{role} and {p}/serviceAccounts/{email}/keys/{key}.
+	maxRoleSegments = 3
+	maxKeySegments  = 5
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
@@ -92,6 +103,23 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	}
 
 	return s, ok
+}
+
+// checkParent asks the provider whether parent can hold a resource. It writes
+// the error and returns false when it cannot. A driver without the GCP part has
+// no rule to ask.
+func (h *Handler) checkParent(w http.ResponseWriter, r *http.Request, parent string) bool {
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	if !ok {
+		return true
+	}
+
+	if err := s.CheckParent(r.Context(), parent); err != nil {
+		writeCErr(w, err)
+		return false
+	}
+
+	return true
 }
 
 // credentialRules returns the rules of GCP on keys and tokens, writing a 501
@@ -156,9 +184,12 @@ type route struct {
 	verb    string // trailing ":method" (getIamPolicy, signBlob, …), or ""
 }
 
-// parseRoute splits the URL after /v1/projects/. Returns ok=false if the
-// shape doesn't match what the IAM v1 SDK emits.
-func parseRoute(urlPath string) (route, bool) {
+// parseRoute splits the URL after /v1/projects/ or /v1/organizations/.
+// ok=false means no IAM v1 method has that shape, so a call on an unknown child
+// ("…/roles/{r}/x") never reaches its parent. A non-empty badProject means a
+// /v1/projects/ segment starts with orgScopePrefix, which serveAPI rejects
+// with 400 INVALID_ARGUMENT so it cannot collide with the organization scope.
+func parseRoute(urlPath string) (rt route, badProject string, ok bool) {
 	tail, org := strings.CutPrefix(urlPath, orgPathPrefix)
 	if !org {
 		tail = strings.TrimPrefix(urlPath, pathPrefix)
@@ -168,16 +199,20 @@ func parseRoute(urlPath string) (route, bool) {
 
 	// GCP one-off methods are POSTs to "…/{resource}:method". Split the trailing
 	// ":method" off the final segment before path splitting (SA emails and role
-	// ids contain no ':').
+	// ids contain no ':', but a domain-scoped project does).
 	var verb string
-	if i := strings.LastIndex(tail, ":"); i >= 0 {
+	if i := strings.LastIndex(tail, ":"); i > strings.LastIndex(tail, "/") {
 		verb = tail[i+1:]
 		tail = tail[:i]
 	}
 
 	parts := strings.Split(tail, "/")
-	if len(parts) < 2 { //nolint:mnd // need at least project + kind
-		return route{}, false
+	if !validRouteParts(parts) {
+		return route{}, "", false
+	}
+
+	if !org && strings.HasPrefix(parts[0], orgScopePrefix) {
+		return route{}, parts[0], false
 	}
 
 	r := route{project: parts[0], kind: parts[1], verb: verb}
@@ -186,12 +221,18 @@ func parseRoute(urlPath string) (route, bool) {
 	// no service accounts.
 	if org {
 		if r.kind != rolesSeg {
-			return route{}, false
+			return route{}, "", false
 		}
 
 		r.project = orgScope(parts[0])
 	}
 
+	setRouteSegments(&r, parts)
+
+	return r, "", true
+}
+
+func setRouteSegments(r *route, parts []string) {
 	if len(parts) >= 3 { //nolint:mnd // optional resource name segment
 		r.name = parts[2]
 	}
@@ -203,25 +244,64 @@ func parseRoute(urlPath string) (route, bool) {
 	if len(parts) >= 5 { //nolint:mnd // optional sub-resource name (key id)
 		r.subName = parts[4]
 	}
-
-	return r, true
 }
 
-// ServeHTTP routes by URL shape and HTTP verb.
+// validRouteParts reports whether path segments have a valid depth for their
+// resource kind and contain no empty segment (which would alias the parent).
+func validRouteParts(parts []string) bool {
+	if len(parts) < 2 { //nolint:mnd // need at least project + kind
+		return false
+	}
+
+	limit := maxKeySegments
+	if parts[1] == rolesSeg {
+		limit = maxRoleSegments
+	}
+
+	return len(parts) <= limit && !slices.Contains(parts, "")
+}
+
+// ServeHTTP serves the public keys and the IAM v1 methods, whose responses it
+// reduces to the fields the request selects.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if IsPublicKeyPath(r.URL.Path) {
 		h.servePublicKeys(w, r)
 		return
 	}
 
+	fields, ok := requestedFields(w, r)
+	if !ok {
+		return
+	}
+
+	if fields == "" {
+		h.serveAPI(w, r)
+		return
+	}
+
+	partial := &partialWriter{ResponseWriter: w, status: http.StatusOK}
+	h.serveAPI(partial, r)
+	partial.finish(fields)
+}
+
+// serveAPI routes the IAM v1 methods by URL shape and HTTP verb.
+func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 	if isGlobalPath(r.URL.Path) {
 		h.serveGlobal(w, r)
 		return
 	}
 
-	rt, ok := parseRoute(r.URL.Path)
+	rt, badProject, ok := parseRoute(r.URL.Path)
+	// Such a segment collides with the organization scope, so a driver that
+	// cannot check it is refused too.
+	if badProject != "" {
+		if _, has := h.store(w); !has || !h.checkParent(w, r, "projects/"+badProject) {
+			return
+		}
+	}
+
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalidArgument", "malformed IAM v1 path")
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Method not found: "+r.Method+" "+r.URL.Path)
 		return
 	}
 
@@ -258,7 +338,7 @@ func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, r
 	// Collection: POST create, GET list.
 	case rt.name == "":
 		h.routeServiceAccountsCollection(w, r, rt.project)
-	// Single SA: GET / DELETE / PATCH.
+	// Single SA: GET / DELETE / PATCH / PUT.
 	case rt.subKind == "":
 		h.routeSingleServiceAccount(w, r, rt)
 	// SA keys sub-resource.
@@ -284,7 +364,7 @@ func (h *Handler) routeServiceAccountsCollection(w http.ResponseWriter, r *http.
 	}
 }
 
-// routeSingleServiceAccount dispatches GET / DELETE / PATCH on one SA.
+// routeSingleServiceAccount dispatches GET / DELETE / PATCH / PUT on one SA.
 func (h *Handler) routeSingleServiceAccount(w http.ResponseWriter, r *http.Request, rt *route) {
 	switch r.Method {
 	case http.MethodGet:
@@ -293,6 +373,8 @@ func (h *Handler) routeSingleServiceAccount(w http.ResponseWriter, r *http.Reque
 		h.deleteServiceAccount(w, r, rt.name)
 	case http.MethodPatch:
 		h.updateServiceAccount(w, r, rt.project, rt.name)
+	case http.MethodPut:
+		h.putServiceAccount(w, r, rt.project, rt.name)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
 			"unsupported verb on serviceAccount: "+r.Method)
@@ -303,6 +385,12 @@ func (h *Handler) routeServiceAccountKeys(w http.ResponseWriter, r *http.Request
 	// One-off ":method" calls (disable, enable) are POSTs on a specific key.
 	if rt.verb != "" && rt.subName != "" {
 		h.routeKeyVerb(w, r, rt)
+		return
+	}
+
+	// A ":method" on the collection, such as keys:upload, is not a create.
+	if rt.verb != "" && rt.subName == "" {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not implement keys:"+rt.verb)
 		return
 	}
 
@@ -383,9 +471,10 @@ func (h *Handler) routeRoleVerb(w http.ResponseWriter, r *http.Request, rt *rout
 	writeError(w, http.StatusNotFound, "notFound", "unknown method: "+rt.verb)
 }
 
-// orgScopePrefix marks the role scope of an organization. A colon never occurs
-// in a project id, so an organization scope cannot collide with a project.
-const orgScopePrefix = "organizations:"
+// orgScopePrefix marks the role scope of an organization. Domain-scoped
+// project IDs contain a colon ("example.com:my-project"), so parseRoute
+// rejects /v1/projects/ segments with this prefix to keep the scopes disjoint.
+const orgScopePrefix = iamdriver.GCPOrgScopePrefix
 
 // orgScope is the role scope of organization org.
 func orgScope(org string) string { return orgScopePrefix + org }
