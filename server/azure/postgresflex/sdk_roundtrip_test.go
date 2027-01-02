@@ -141,8 +141,8 @@ func TestSDKPostgresFlexLocationCapabilities(t *testing.T) {
 	if burstable.Status == nil || *burstable.Status != "Available" {
 		t.Fatalf("Burstable status = %v, want Available", burstable.Status)
 	}
-	if len(burstable.SupportedServerVersions) != 6 {
-		t.Fatalf("got %d Burstable versions, want 6",
+	if len(burstable.SupportedServerVersions) != 8 {
+		t.Fatalf("got %d Burstable versions, want 8",
 			len(burstable.SupportedServerVersions))
 	}
 

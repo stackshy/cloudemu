@@ -11,12 +11,14 @@ import (
 const (
 	locationCapabilityFlagEnabled  = "Enabled"
 	locationCapabilityFlagDisabled = "Disabled"
+	// 2022-12-01 and earlier use booleans. The previews starting with
+	// 2023-03-01-preview and all later releases use Enabled/Disabled strings.
+	firstStringLocationFlagsAPIVersion = "2023-03-01-preview"
 )
 
 // The ARM wire shape is a hybrid of the current location capabilities schema
 // and the 2021-06-01 shape consumed by older Go SDKs. Both clients ignore
-// unknown properties. The three location flags changed from booleans to
-// Enabled/Disabled strings in API version 2024-08-01.
+// unknown properties.
 type armPostgresFlexLocationCapability struct {
 	Name                                 string                         `json:"name,omitempty"`
 	Status                               string                         `json:"status,omitempty"`
@@ -145,7 +147,7 @@ func toARMPostgresFlexLocationCapability(
 ) armPostgresFlexLocationCapability {
 	editions := toARMPostgresFlexEditions(
 		src.SupportedServerEditions, src.SupportedServerVersions)
-	stringFlags := apiVersion >= "2024-08-01"
+	stringFlags := apiVersion >= firstStringLocationFlagsAPIVersion
 
 	return armPostgresFlexLocationCapability{
 		Name:                                 src.Name,

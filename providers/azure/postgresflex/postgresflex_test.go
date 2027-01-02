@@ -454,7 +454,7 @@ func TestGetLocationCapabilitiesCatalog(t *testing.T) {
 	got, err := capabilities.GetLocationCapabilities(context.Background(), "eastus")
 	requireNoError(t, err)
 
-	assertEqual(t, "East US", got.Name)
+	assertEqual(t, "FlexibleServerCapabilities", got.Name)
 	assertEqual(t, "Available", got.Status)
 	assertEqual(t, true, got.GeoBackupSupported)
 	assertEqual(t, true, got.ZoneRedundantHaSupported)
@@ -475,7 +475,7 @@ func TestGetLocationCapabilitiesCatalog(t *testing.T) {
 		assertEqual(t, "Enabled", requirePostgresFlexFeature(t, got, name).Status)
 	}
 
-	versions := []string{"11", "12", "13", "14", "15", "16"}
+	versions := []string{"11", "12", "13", "14", "15", "16", "17", "18"}
 	assertEqual(t, len(versions), len(got.SupportedServerVersions))
 	for i, name := range versions {
 		version := got.SupportedServerVersions[i]
@@ -715,7 +715,7 @@ func TestGetLocationCapabilitiesReturnsFreshCatalog(t *testing.T) {
 	second, err := capabilities.GetLocationCapabilities(ctx, "eastus")
 	requireNoError(t, err)
 
-	assertEqual(t, "East US", second.Name)
+	assertEqual(t, "FlexibleServerCapabilities", second.Name)
 	assertEqual(t, "Available", second.Status)
 	assertEqual(t, rdsdriver.HAModeSameZone, second.SupportedHAMode[0])
 	assertEqual(t, "Disabled", second.SupportedFeatures[0].Status)
@@ -744,7 +744,7 @@ func TestGetLocationCapabilitiesLocationHandling(t *testing.T) {
 
 	got, err := capabilities.GetLocationCapabilities(ctx, "East US")
 	requireNoError(t, err)
-	assertEqual(t, "East US", got.Name)
+	assertEqual(t, "FlexibleServerCapabilities", got.Name)
 	requirePostgresFlexEdition(t, got, "GeneralPurpose")
 }
 

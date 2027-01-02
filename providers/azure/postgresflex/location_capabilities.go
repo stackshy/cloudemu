@@ -15,6 +15,7 @@ const (
 	capabilityStatusDefault   = "Default"
 	capabilityFeatureEnabled  = "Enabled"
 	capabilityFeatureDisabled = "Disabled"
+	locationCapabilityName    = "FlexibleServerCapabilities"
 	reasonInvalidLocation     = "InvalidLocation"
 
 	defaultBurstableSKU      = "Standard_B1ms"
@@ -58,28 +59,15 @@ func (*Mock) GetLocationCapabilities(
 			"An invalid location was specified.")
 	}
 
-	location = subdriver.CanonicalLocation(location)
-
-	return postgresFlexLocationCatalog(locationDisplayName(location)), nil
+	return postgresFlexLocationCatalog(), nil
 }
 
-func locationDisplayName(location string) string {
-	regions := subdriver.Regions()
-	for i := range regions {
-		if regions[i].Name == location {
-			return regions[i].DisplayName
-		}
-	}
-
-	return location
-}
-
-func postgresFlexLocationCatalog(name string) *rdsdriver.PostgresFlexLocationCapability {
+func postgresFlexLocationCatalog() *rdsdriver.PostgresFlexLocationCapability {
 	features := postgresFlexFeatures()
 	versions := postgresFlexVersions(features)
 
 	return &rdsdriver.PostgresFlexLocationCapability{
-		Name:                                 name,
+		Name:                                 locationCapabilityName,
 		Status:                               capabilityStatusAvailable,
 		GeoBackupSupported:                   true,
 		ZoneRedundantHaSupported:             true,
@@ -109,7 +97,7 @@ func postgresFlexFeatures() []rdsdriver.PostgresFlexFeatureCapability {
 func postgresFlexVersions(
 	features []rdsdriver.PostgresFlexFeatureCapability,
 ) []rdsdriver.PostgresFlexServerVersionCapability {
-	names := []string{"11", "12", "13", "14", "15", "16"}
+	names := []string{"11", "12", "13", "14", "15", "16", "17", "18"}
 	versions := make([]rdsdriver.PostgresFlexServerVersionCapability, 0, len(names))
 
 	for i, name := range names {

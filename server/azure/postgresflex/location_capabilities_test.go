@@ -154,7 +154,7 @@ func TestServeLocationCapabilities(t *testing.T) {
 	}
 
 	capability := got.Value[0]
-	if capability.Name != "East US" || capability.Status != "Available" {
+	if capability.Name != "FlexibleServerCapabilities" || capability.Status != "Available" {
 		t.Fatalf("location capability = %+v", capability)
 	}
 	if !capability.GeoBackupSupported ||
@@ -239,7 +239,7 @@ func TestServeLocationCapabilities(t *testing.T) {
 
 	if len(capability.SupportedServerVersions) != 1 ||
 		capability.SupportedServerVersions[0].Name != "16" ||
-		len(capability.SupportedServerVersions[0].SupportedVersionsToUpgrade) != 1 {
+		len(capability.SupportedServerVersions[0].SupportedVersionsToUpgrade) != 2 {
 		t.Fatalf("modern versions = %+v", capability.SupportedServerVersions)
 	}
 }
@@ -265,42 +265,74 @@ func TestServeLocationCapabilitiesCaseInsensitivePath(t *testing.T) {
 	}
 }
 
-func TestServeLocationCapabilitiesStringFlags(t *testing.T) {
-	driver := &locationCapabilitiesDriver{}
-	handler := New(driver)
-
-	req := httptest.NewRequest(
-		http.MethodGet,
-		locationCapabilitiesPath+"?api-version=2024-08-01",
-		nil,
-	)
-	rec := httptest.NewRecorder()
-
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+func TestServeLocationCapabilitiesFlagTypes(t *testing.T) {
+	tests := []struct {
+		apiVersion string
+		wantString bool
+	}{
+		{apiVersion: "2021-06-01"},
+		{apiVersion: "2022-12-01"},
+		{apiVersion: "2023-03-01-preview", wantString: true},
+		{apiVersion: "2023-12-01-preview", wantString: true},
+		{apiVersion: "2024-08-01", wantString: true},
+		{apiVersion: "2025-08-01", wantString: true},
 	}
 
-	var got struct {
-		Value []struct {
-			GeoBackupSupported                   string `json:"geoBackupSupported"`
-			ZoneRedundantHaSupported             string `json:"zoneRedundantHaSupported"`
-			ZoneRedundantHaAndGeoBackupSupported string `json:"zoneRedundantHaAndGeoBackupSupported"`
-		} `json:"value"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode response: %v", err)
+	fields := []string{
+		"geoBackupSupported",
+		"zoneRedundantHaSupported",
+		"zoneRedundantHaAndGeoBackupSupported",
 	}
 
-	if len(got.Value) != 1 {
-		t.Fatalf("got %d capabilities, want 1", len(got.Value))
-	}
-	capability := got.Value[0]
-	if capability.GeoBackupSupported != "Enabled" ||
-		capability.ZoneRedundantHaSupported != "Enabled" ||
-		capability.ZoneRedundantHaAndGeoBackupSupported != "Enabled" {
-		t.Fatalf("location flags = %+v, want Enabled strings", capability)
+	for _, tc := range tests {
+		t.Run(tc.apiVersion, func(t *testing.T) {
+			handler := New(&locationCapabilitiesDriver{})
+			req := httptest.NewRequest(
+				http.MethodGet,
+				locationCapabilitiesPath+"?api-version="+tc.apiVersion,
+				nil,
+			)
+			rec := httptest.NewRecorder()
+
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+			}
+
+			var got struct {
+				Value []map[string]json.RawMessage `json:"value"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if len(got.Value) != 1 {
+				t.Fatalf("got %d capabilities, want 1", len(got.Value))
+			}
+
+			for _, field := range fields {
+				raw := got.Value[0][field]
+				if tc.wantString {
+					var value string
+					if err := json.Unmarshal(raw, &value); err != nil {
+						t.Fatalf("%s = %s, want string: %v", field, raw, err)
+					}
+					if value != "Enabled" {
+						t.Fatalf("%s = %q, want Enabled", field, value)
+					}
+
+					continue
+				}
+
+				var value bool
+				if err := json.Unmarshal(raw, &value); err != nil {
+					t.Fatalf("%s = %s, want boolean: %v", field, raw, err)
+				}
+				if !value {
+					t.Fatalf("%s = %v, want true", field, value)
+				}
+			}
+		})
 	}
 }
 
@@ -451,7 +483,7 @@ type serverVersionCapability struct {
 
 func testPostgresFlexLocationCapabilities() *rdsdriver.PostgresFlexLocationCapability {
 	return &rdsdriver.PostgresFlexLocationCapability{
-		Name:                                 "East US",
+		Name:                                 "FlexibleServerCapabilities",
 		Status:                               "Available",
 		GeoBackupSupported:                   true,
 		ZoneRedundantHaSupported:             true,
@@ -504,7 +536,7 @@ func testPostgresFlexLocationCapabilities() *rdsdriver.PostgresFlexLocationCapab
 				Name:   "OfferRestricted",
 				Status: "Disabled",
 			}},
-			SupportedVersionsToUpgrade: []string{"17"},
+			SupportedVersionsToUpgrade: []string{"17", "18"},
 		}},
 	}
 }
