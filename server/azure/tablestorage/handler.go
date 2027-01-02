@@ -381,7 +381,7 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 	value := make([]map[string]any, 0, len(res.Entities))
 
 	for _, e := range res.Entities {
-		value = append(value, h.entityJSON(r, table, e))
+		value = append(value, entityJSON(r, table, e))
 	}
 
 	// Continuation tokens travel as response headers, mirroring the real
@@ -406,7 +406,7 @@ func (h *Handler) getEntity(w http.ResponseWriter, r *http.Request, table, pk, r
 		return
 	}
 
-	out := h.entityJSON(r, table, driver.ProjectEntity(ent, r.URL.Query().Get("$select")))
+	out := entityJSON(r, table, driver.ProjectEntity(ent, r.URL.Query().Get("$select")))
 	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, tableName(table))
 
 	if etag := asString(ent[etagProp]); etag != "" {
@@ -439,7 +439,7 @@ func (h *Handler) insertEntity(w http.ResponseWriter, r *http.Request, table str
 		stored = driver.Entity(ent)
 	}
 
-	out := h.entityJSON(r, table, stored)
+	out := entityJSON(r, table, stored)
 	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, tableName(table))
 	out[etagProp] = etag
 
@@ -518,7 +518,7 @@ func readEntity(w http.ResponseWriter, r *http.Request) (map[string]any, error) 
 
 // entityJSON renders an entity, adding the full-metadata fields when the
 // client asks for odata=fullmetadata.
-func (h *Handler) entityJSON(r *http.Request, table string, e driver.Entity) map[string]any {
+func entityJSON(r *http.Request, table string, e driver.Entity) map[string]any {
 	out := entityToJSON(e)
 
 	if !strings.Contains(r.Header.Get("Accept"), "odata=fullmetadata") {
@@ -526,8 +526,7 @@ func (h *Handler) entityJSON(r *http.Request, table string, e driver.Entity) map
 	}
 
 	pk, rk := asString(e["PartitionKey"]), asString(e["RowKey"])
-	link := fmt.Sprintf("%s://%s/%s(PartitionKey='%s',RowKey='%s')",
-		scheme(r), r.Host, tableName(table), pk, rk)
+	link := fmt.Sprintf("/%s(PartitionKey='%s',RowKey='%s')", tableName(table), pk, rk)
 
 	out["odata.type"] = tableName(table)
 	out["odata.id"] = link
