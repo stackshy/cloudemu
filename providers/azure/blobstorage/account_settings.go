@@ -30,10 +30,39 @@ func (m *Mock) SetAccountSetting(_ context.Context, account, kind string, props 
 		}
 	}
 
+	if strings.HasPrefix(strings.ToLower(kind), "tableacl/") {
+		if err := checkTableACL(props); err != nil {
+			return driver.AccountSetting{}, err
+		}
+	}
+
 	s := driver.AccountSetting{Properties: slices.Clone(props), LastModified: m.opts.Clock.Now().UTC()}
 	m.acctSettings.Set(settingKey(account, kind), s)
 
 	return cloneSetting(s), nil
+}
+
+// checkTableACL refuses a table ACL Azure refuses: more than five access
+// policies, or an identifier longer than 64 characters.
+func checkTableACL(props []byte) error {
+	var ids []driver.SignedIdentifier
+	if err := json.Unmarshal(props, &ids); err != nil {
+		return cerrors.New(cerrors.InvalidArgument, "the table ACL is not valid")
+	}
+
+	if len(ids) > 5 {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"too many access policies: %d given, at most 5 allowed", len(ids))
+	}
+
+	for _, id := range ids {
+		if len(id.ID) > 64 {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"the access policy identifier is too long: at most 64 characters")
+		}
+	}
+
+	return nil
 }
 
 // AccountSetting implements driver.AccountServiceSettings.

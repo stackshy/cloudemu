@@ -169,3 +169,25 @@ func TestAccountSettingsSnapshotRoundTrip(t *testing.T) {
 		t.Errorf("restored setting = %+v, %v", got, ok)
 	}
 }
+
+// A table ACL with more than five access policies, or an identifier longer
+// than 64 characters, is refused where it is stored.
+func TestTableACLValidation(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	kind := driver.AzureTableACLKind("nums")
+
+	many := `[{"ID":"a"},{"ID":"b"},{"ID":"c"},{"ID":"d"},{"ID":"e"},{"ID":"f"},{"ID":"g"}]`
+	if _, err := m.SetAccountSetting(ctx, "acct1", kind, []byte(many)); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("seven policies: err = %v, want InvalidArgument", err)
+	}
+
+	long := `[{"ID":"` + strings.Repeat("x", 100) + `"}]`
+	if _, err := m.SetAccountSetting(ctx, "acct1", kind, []byte(long)); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("long id: err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.SetAccountSetting(ctx, "acct1", kind, []byte(`[{"ID":"read1"}]`)); err != nil {
+		t.Errorf("valid ACL: %v", err)
+	}
+}
