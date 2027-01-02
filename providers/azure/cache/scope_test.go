@@ -339,12 +339,12 @@ func TestRestoredIdentityKeepsPrincipal(t *testing.T) {
 	cfg := driver.CacheConfig{Name: "c1", Identity: &azureidentity.Identity{Type: "SystemAssigned"}}
 
 	patched, err := m.UpdateCache(ctx, cfg)
-	if err != nil || patched.Identity.PrincipalID != "old" {
+	if err != nil || patched.Identity.PrincipalID != "old" || patched.Identity.TenantID != "t" {
 		t.Fatalf("PATCH identity = %+v %v, want principal %q", patched.Identity, err, "old")
 	}
 
 	replaced, err := m.ReplaceCacheInScope(ctx, cfg)
-	if err != nil || replaced.Identity.PrincipalID != "old" {
+	if err != nil || replaced.Identity.PrincipalID != "old" || replaced.Identity.TenantID != "t" {
 		t.Fatalf("PUT identity = %+v %v, want principal %q", replaced.Identity, err, "old")
 	}
 }
