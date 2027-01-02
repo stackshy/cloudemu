@@ -1051,10 +1051,13 @@ const (
 	dtuPremium    = "P"
 	serverlessTag = "S"
 
-	vCoreFamilyNameParts = 2
-	vCoreEmbeddedParts   = 3
-	maxStandardDTU       = 12
-	maxPremiumDTU        = 15
+	vCoreFamilyNameParts         = 2
+	vCoreEmbeddedParts           = 3
+	vCoreServerlessEmbeddedParts = 4
+	maxStandardDTU               = 12
+	maxPremiumDTU                = 15
+	vCoreFamilyFsv2              = "Fsv2"
+	vCoreFamilyDC                = "DC"
 )
 
 // validateServerCreate enforces the fields Azure requires only for a fresh
@@ -1157,58 +1160,79 @@ func validDTUCapacity(digits string, minimum, maximum int) bool {
 	return ok && capacity >= minimum && capacity <= maximum
 }
 
-// validDataWarehouseSKU accepts the dedicated SQL pool DWU names: a positive
-// capacity with or without the gen2 "c" suffix (DW100, DW100c, DW1000c).
-func validDataWarehouseSKU(digits string) bool {
-	capacity, ok := parseSKUCapacity(strings.TrimSuffix(digits, "c"))
+// validDataWarehouseSKU accepts only the documented Gen2 DWU service
+// objectives. Azure rejects arbitrary capacities and names without the "c"
+// suffix such as DW100.
+func validDataWarehouseSKU(suffix string) bool {
+	switch suffix {
+	case "100c", "200c", "300c", "400c", "500c",
+		"1000c", "1500c", "2000c", "2500c", "3000c",
+		"5000c", "6000c", "7500c", "10000c", "15000c", "30000c":
+		return true
+	default:
+		return false
+	}
+}
+
+// validVCoreSKU accepts the exact split GP_Gen5 / GP_S_Gen5 forms, which
+// carry capacity in sku.capacity, and embedded GP_Gen5_2 / GP_S_Gen5_2
+// forms. The tier, optional serverless marker, and hardware family must be a
+// supported Azure SQL combination.
+func validVCoreSKU(name string, capacity int) bool {
+	parts := strings.Split(name, "_")
+
+	switch len(parts) {
+	case vCoreFamilyNameParts:
+		return capacity > 0 && validVCoreFamily(parts[0], parts[1], false)
+	case vCoreEmbeddedParts:
+		if parts[1] == serverlessTag {
+			return capacity > 0 && validVCoreFamily(parts[0], parts[2], true)
+		}
+
+		return validEmbeddedCapacity(parts[2]) && validVCoreFamily(parts[0], parts[1], false)
+	case vCoreServerlessEmbeddedParts:
+		return parts[1] == serverlessTag && validEmbeddedCapacity(parts[3]) &&
+			validVCoreFamily(parts[0], parts[2], true)
+	default:
+		return false
+	}
+}
+
+func validEmbeddedCapacity(digits string) bool {
+	capacity, ok := parseSKUCapacity(digits)
 
 	return ok && capacity > 0
 }
 
-// validVCoreSKU accepts GP_Gen5_2-style names that embed the capacity and the
-// split GP_Gen5 / GP_S_Gen5-style names that supply it in sku.capacity.
-func validVCoreSKU(name string, capacity int) bool {
-	parts := strings.Split(name, "_")
-	if len(parts) < vCoreFamilyNameParts || !validVCorePrefix(parts[0]) {
-		return false
-	}
-
-	last := parts[len(parts)-1]
-	if isDigits(last) {
-		return validEmbeddedCapacity(parts, last)
-	}
-
-	return capacity > 0 && isFamilyOnlyVCore(parts)
-}
-
-func validVCorePrefix(prefix string) bool {
-	return prefix == skuPrefixGP || prefix == skuPrefixBC || prefix == skuPrefixHS
-}
-
-func validEmbeddedCapacity(parts []string, digits string) bool {
-	capacity, ok := parseSKUCapacity(digits)
-
-	return ok && capacity > 0 && len(parts) >= vCoreEmbeddedParts &&
-		parts[len(parts)-2] != "" && parts[len(parts)-2] != serverlessTag
-}
-
-func isFamilyOnlyVCore(parts []string) bool {
-	last := parts[len(parts)-1]
-	if last == "" {
-		return false
-	}
-
-	if len(parts) == vCoreFamilyNameParts {
-		return true
-	}
-
-	if len(parts) != vCoreEmbeddedParts || parts[1] != serverlessTag {
-		return false
-	}
-
-	switch parts[0] {
-	case skuPrefixGP, skuPrefixHS:
-		return true
+func validVCoreFamily(prefix, family string, serverless bool) bool {
+	switch prefix {
+	case skuPrefixGP:
+		switch family {
+		case capabilityFamilyGen5:
+			return true
+		case vCoreFamilyFsv2:
+			return !serverless
+		case vCoreFamilyDC:
+			return !serverless
+		default:
+			return false
+		}
+	case skuPrefixBC:
+		switch family {
+		case capabilityFamilyGen5, vCoreFamilyFsv2, vCoreFamilyDC:
+			return !serverless
+		default:
+			return false
+		}
+	case skuPrefixHS:
+		switch family {
+		case capabilityFamilyGen5:
+			return true
+		case vCoreFamilyDC:
+			return !serverless
+		default:
+			return false
+		}
 	default:
 		return false
 	}

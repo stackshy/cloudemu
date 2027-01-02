@@ -240,6 +240,14 @@ func TestCreateDatabaseRejectsInvalidConfig(t *testing.T) {
 		{"leading-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "S00"}, reasonInvalidSKUName},
 		{"vcore-zero-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5_0"}, reasonInvalidSKUName},
 		{"vcore-without-capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5"}, reasonInvalidSKUName},
+		{"vcore-invalid-family-split", rdsdriver.DatabaseConfig{SKUName: "GP_Bogus", SKUCapacity: 2}, reasonInvalidSKUName},
+		{"vcore-invalid-family-embedded", rdsdriver.DatabaseConfig{SKUName: "GP_Bogus_2"}, reasonInvalidSKUName},
+		{"vcore-extra-segment", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5_Bogus_2"}, reasonInvalidSKUName},
+		{"vcore-serverless-business-critical", rdsdriver.DatabaseConfig{SKUName: "BC_S_Gen5_2"}, reasonInvalidSKUName},
+		{"vcore-serverless-fsv2", rdsdriver.DatabaseConfig{SKUName: "GP_S_Fsv2_2"}, reasonInvalidSKUName},
+		{"data-warehouse-arbitrary-capacity", rdsdriver.DatabaseConfig{SKUName: "DW1c"}, reasonInvalidSKUName},
+		{"data-warehouse-unsupported-capacity", rdsdriver.DatabaseConfig{SKUName: "DW101c"}, reasonInvalidSKUName},
+		{"data-warehouse-without-suffix", rdsdriver.DatabaseConfig{SKUName: "DW100"}, reasonInvalidSKUName},
 		{"invalid create mode", rdsdriver.DatabaseConfig{CreateMode: "Bogus"}, reasonInvalidParameterValue},
 		{"invalid read scale", rdsdriver.DatabaseConfig{ReadScale: "maybe"}, reasonInvalidParameterValue},
 		{
@@ -305,12 +313,17 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 		{"general purpose", "GP_Gen5_2", 0, "GP_Gen5_2", 2, "Enabled", "Enabled", nil},
 		{"general purpose split capacity", "GP_Gen5", 2, "GP_Gen5", 2, "Enabled", "Enabled", nil},
 		{"serverless split capacity", "GP_S_Gen5", 4, "GP_S_Gen5", 4, "Disabled", "Disabled", nil},
+		{"serverless embedded capacity", "GP_S_Gen5_2", 0, "GP_S_Gen5_2", 2, "Disabled", "Disabled", nil},
 		{"elastic pool objective", "ElasticPool", 0, "ElasticPool", 0, "Disabled", "Disabled", nil},
 		{"free offer", "Free", 0, "Free", 0, "Disabled", "Disabled", nil},
 		{"data warehouse", "DW100c", 0, "DW100c", 0, "Disabled", "Disabled", nil},
+		{"business critical split capacity", "BC_Gen5", 4, "BC_Gen5", 4, "Disabled", "Disabled", nil},
 		{"business critical", "BC_Gen5_4", 0, "BC_Gen5_4", 4, "Disabled", "Disabled", nil},
+		{"hyperscale", "HS_Gen5_2", 0, "HS_Gen5_2", 2, "Enabled", "Enabled", nil},
 		{"serverless hyperscale", "HS_S_Gen5_2", 0, "HS_S_Gen5_2", 2, "Enabled", "Enabled", nil},
 		{"fsv2 family", "GP_Fsv2_8", 0, "GP_Fsv2_8", 8, "Disabled", "Disabled", nil},
+		{"business critical fsv2 family", "BC_Fsv2_8", 0, "BC_Fsv2_8", 8, "Disabled", "Disabled", nil},
+		{"dc family", "GP_DC_2", 0, "GP_DC_2", 2, "Disabled", "Disabled", nil},
 		{"identity None", "S0", 0, "S0", 0, "Disabled", "Disabled", &azureidentity.Identity{Type: "None"}},
 		{
 			"identity UserAssigned",
@@ -339,6 +352,29 @@ func TestDatabaseAcceptsValidSKUsReadScalesAndIdentities(t *testing.T) {
 			assertEqual(t, tt.wantSKU, db.SKUName)
 			assertEqual(t, tt.wantCapacity, db.SKUCapacity)
 			assertEqual(t, tt.wantRead, db.ReadScale)
+		})
+	}
+}
+
+func TestDatabaseAcceptsDocumentedDataWarehouseSKUs(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, err := m.CreateCluster(ctx, validServerConfig("srv"))
+	requireNoError(t, err)
+
+	for _, sku := range []string{
+		"DW100c", "DW200c", "DW300c", "DW400c", "DW500c",
+		"DW1000c", "DW1500c", "DW2000c", "DW2500c", "DW3000c",
+		"DW5000c", "DW6000c", "DW7500c", "DW10000c", "DW15000c", "DW30000c",
+	} {
+		t.Run(sku, func(t *testing.T) {
+			db, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{
+				Server:  "srv",
+				Name:    "db-" + sku,
+				SKUName: sku,
+			})
+			requireNoError(t, err)
+			assertEqual(t, sku, db.SKUName)
 		})
 	}
 }
@@ -458,6 +494,10 @@ func TestUpdateDatabaseRejectsInvalidConfigWithoutMutation(t *testing.T) {
 	}{
 		{"invalid SKU", rdsdriver.DatabaseConfig{SKUName: "Bogus_9"}, reasonInvalidSKUName},
 		{"vcore without capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Gen5"}, reasonInvalidSKUName},
+		{"vcore invalid family with capacity", rdsdriver.DatabaseConfig{SKUName: "GP_Bogus", SKUCapacity: 2}, reasonInvalidSKUName},
+		{"vcore invalid embedded family", rdsdriver.DatabaseConfig{SKUName: "GP_Bogus_2"}, reasonInvalidSKUName},
+		{"data warehouse arbitrary capacity", rdsdriver.DatabaseConfig{SKUName: "DW1c"}, reasonInvalidSKUName},
+		{"data warehouse unsupported capacity", rdsdriver.DatabaseConfig{SKUName: "DW101c"}, reasonInvalidSKUName},
 		{"invalid create mode", rdsdriver.DatabaseConfig{CreateMode: "Bogus"}, reasonInvalidParameterValue},
 		{"invalid read scale", rdsdriver.DatabaseConfig{ReadScale: "maybe"}, reasonInvalidParameterValue},
 		{

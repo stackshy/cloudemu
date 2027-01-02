@@ -217,6 +217,54 @@ func TestSDKAzureSQLDatabaseValidationErrors(t *testing.T) {
 			"InvalidSkuName",
 		},
 		{
+			"invalid split vCore family",
+			armsql.Database{
+				Location: to.Ptr("eastus"),
+				SKU:      &armsql.SKU{Name: to.Ptr("GP_Bogus"), Capacity: to.Ptr(int32(2))},
+			},
+			"InvalidSkuName",
+		},
+		{
+			"invalid embedded vCore family",
+			armsql.Database{
+				Location: to.Ptr("eastus"),
+				SKU:      &armsql.SKU{Name: to.Ptr("GP_Bogus_2")},
+			},
+			"InvalidSkuName",
+		},
+		{
+			"invalid embedded vCore segment count",
+			armsql.Database{
+				Location: to.Ptr("eastus"),
+				SKU:      &armsql.SKU{Name: to.Ptr("GP_Gen5_Bogus_2")},
+			},
+			"InvalidSkuName",
+		},
+		{
+			"invalid data warehouse capacity",
+			armsql.Database{
+				Location: to.Ptr("eastus"),
+				SKU:      &armsql.SKU{Name: to.Ptr("DW1c")},
+			},
+			"InvalidSkuName",
+		},
+		{
+			"unsupported data warehouse capacity",
+			armsql.Database{
+				Location: to.Ptr("eastus"),
+				SKU:      &armsql.SKU{Name: to.Ptr("DW101c")},
+			},
+			"InvalidSkuName",
+		},
+		{
+			"data warehouse without c suffix",
+			armsql.Database{
+				Location: to.Ptr("eastus"),
+				SKU:      &armsql.SKU{Name: to.Ptr("DW100")},
+			},
+			"InvalidSkuName",
+		},
+		{
 			"invalid create mode",
 			armsql.Database{
 				Location:   to.Ptr("eastus"),
@@ -428,6 +476,26 @@ func TestSDKAzureSQLDatabaseAcceptedSKUForms(t *testing.T) {
 
 		if updated.Database.SKU.Tier == nil || *updated.Database.SKU.Tier != "BusinessCritical" {
 			t.Fatalf("updated sku.tier = %v, want BusinessCritical", updated.Database.SKU)
+		}
+	})
+
+	t.Run("embedded serverless vCore on create", func(t *testing.T) {
+		createDB(ctx, t, dbs, "srv1", "embedded-vcore", &armsql.SKU{
+			Name: to.Ptr("GP_S_Gen5_2"),
+		})
+
+		created, err := dbs.Get(ctx, "rg-1", "srv1", "embedded-vcore", nil)
+		if err != nil {
+			t.Fatalf("Get embedded-vcore: %v", err)
+		}
+
+		if created.Database.SKU == nil || created.Database.SKU.Name == nil ||
+			*created.Database.SKU.Name != "GP_S_Gen5_2" {
+			t.Fatalf("created sku.name = %v, want GP_S_Gen5_2", created.Database.SKU)
+		}
+
+		if created.Database.SKU.Capacity == nil || *created.Database.SKU.Capacity != 2 {
+			t.Fatalf("created sku.capacity = %v, want 2", created.Database.SKU)
 		}
 	})
 }
