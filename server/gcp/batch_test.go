@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -361,6 +362,31 @@ func TestComputeBatchErrors(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), tc.want) {
 			t.Errorf("%s: status=%d body=%s, want 400 with %q", name, resp.StatusCode, raw, tc.want)
 		}
+	}
+}
+
+func TestComputeBatchWithMarkedContext(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	limit := ratelimit.New(0, 1, clock)
+	cloud := cloudemu.NewGCP(config.WithClock(clock), config.WithGCPProjects("demo"), config.WithInterceptors(limit))
+	srv := gcpserver.New(gcpserver.DriversFrom(cloud))
+
+	const call = "--b\r\nContent-Type: application/http\r\n\r\nGET /compute/v1/projects/demo/zones/us-central1-a/disks HTTP/1.1\r\n\r\n"
+
+	ctx := intercept.WithRequest(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/batch/compute/v1", strings.NewReader(call+call+"--b--"))
+	req.Header.Set("Content-Type", "multipart/mixed; boundary=b")
+
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+
+	parts := readBatchResponse(t, w.Result())
+	if len(parts) != 2 {
+		t.Fatalf("parts = %d, want 2", len(parts))
+	}
+
+	if parts[0].resp.StatusCode != http.StatusOK || parts[1].resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("statuses = %d, %d, want 200, 429", parts[0].resp.StatusCode, parts[1].resp.StatusCode)
 	}
 }
 
