@@ -38,7 +38,7 @@ func TestUpsertSiteMetaGeneratesAndPreservesKeys(t *testing.T) {
 	// An update keeps the generated keys and updates the mutable fields.
 	updated, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
-		Location: "eastus", AppSettings: map[string]string{"FOO": "baz"},
+		Location: "westus2", AppSettings: map[string]string{"FOO": "baz"},
 	})
 	if err != nil {
 		t.Fatalf("upsert update: %v", err)
@@ -48,7 +48,7 @@ func TestUpsertSiteMetaGeneratesAndPreservesKeys(t *testing.T) {
 		t.Fatalf("master key changed on update: %q -> %q", masterKey, updated.MasterKey)
 	}
 
-	if updated.Location != "eastus" || updated.AppSettings["FOO"] != "baz" {
+	if updated.Location != "westus2" || updated.AppSettings["FOO"] != "baz" {
 		t.Fatalf("mutable fields not updated: %+v", updated)
 	}
 }
@@ -415,5 +415,33 @@ func TestPatchSiteMetaConfigTrio(t *testing.T) {
 	if patched.AlwaysOn == nil || !*patched.AlwaysOn || patched.FtpsState != "FtpsOnly" || patched.MinTLSVersion != "1.2" {
 		t.Fatalf("trio-omitting patch dropped a field: alwaysOn=%v ftps=%q tls=%q",
 			patched.AlwaysOn, patched.FtpsState, patched.MinTLSVersion)
+	}
+}
+
+// Site names, config values and location changes Azure refuses.
+func TestSiteValueChecks(t *testing.T) {
+	m := newMetaMock()
+	ctx := context.Background()
+
+	for _, in := range []driver.SiteMeta{
+		{Name: "bad_name.x", Subscription: "sub1", ResourceGroup: "rgA"},
+		{Name: "good-name", Subscription: "sub1", ResourceGroup: "rgA", FtpsState: "bogus"},
+		{Name: "good-name", Subscription: "sub1", ResourceGroup: "rgA", MinTLSVersion: "9.9"},
+	} {
+		if _, err := m.UpsertSiteMeta(ctx, in); err == nil {
+			t.Errorf("site %+v accepted", in)
+		}
+	}
+
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
+		Name: "good-name", Subscription: "sub1", ResourceGroup: "rgA", Location: "eastus",
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
+		Name: "good-name", Subscription: "sub1", ResourceGroup: "rgA", Location: "westus",
+	}); err == nil {
+		t.Error("location change accepted")
 	}
 }

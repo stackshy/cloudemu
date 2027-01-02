@@ -86,6 +86,10 @@ func resolveSiteIdentity(in *driver.SiteIdentity, seed string) *driver.SiteIdent
 //
 //nolint:gocritic // in is the by-value request payload, cloned on store.
 func (m *Mock) UpsertSiteMeta(_ context.Context, in driver.SiteMeta) (*driver.SiteMeta, error) {
+	if err := checkSiteValues(in); err != nil {
+		return nil, err
+	}
+
 	in.Location = cmp.Or(in.Location, defaultSiteLocation)
 
 	m.sitesMu.Lock()
@@ -96,8 +100,12 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in driver.SiteMeta) (*driver.Si
 			return nil, siteNameTakenErr(in.Name)
 		}
 
+		if in.Location != "" && !strings.EqualFold(cur.Location, in.Location) {
+			return nil, cerrors.Newf(cerrors.InvalidArgument,
+				"site location cannot be changed from %q to %q", cur.Location, in.Location)
+		}
+
 		existing := cur.Clone()
-		existing.Location = in.Location
 		existing.ServerFarmID = in.ServerFarmID
 		existing.HTTPSOnly = in.HTTPSOnly
 		existing.Reserved = in.Reserved
@@ -517,4 +525,41 @@ func generateKey() string {
 	}
 
 	return base64.RawURLEncoding.EncodeToString(buf)
+}
+
+// checkSiteValues refuses site values Azure refuses.
+func checkSiteValues(in driver.SiteMeta) error {
+	if !validSiteName(in.Name) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"site name %q is not valid: 2 to 60 alphanumerics and hyphens, not starting or ending with a hyphen", in.Name)
+	}
+
+	switch in.FtpsState {
+	case "", "AllAllowed", "FtpsOnly", "Disabled":
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "ftpsState %q is not valid", in.FtpsState)
+	}
+
+	switch in.MinTLSVersion {
+	case "", "1.0", "1.1", "1.2", "1.3":
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "minTlsVersion %q is not valid", in.MinTLSVersion)
+	}
+
+	return nil
+}
+
+func validSiteName(name string) bool {
+	if len(name) < 2 || len(name) > 60 {
+		return false
+	}
+
+	for i, c := range name {
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && c != '-' || c == '-' && (i == 0 || i == len(name)-1) {
+			return false
+		}
+	}
+
+	return true
 }

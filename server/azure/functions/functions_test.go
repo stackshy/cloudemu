@@ -163,7 +163,7 @@ func TestList(t *testing.T) {
 
 	ensureRG(t, http.DefaultClient, srv.URL, subID, rgName)
 
-	for _, n := range []string{"a", "b", "c"} {
+	for _, n := range []string{"aa", "bb", "cc"} {
 		body := `{"kind":"functionapp","location":"eastus","properties":{"siteConfig":{}}}`
 
 		resp := doRequest(t, srv, http.MethodPut, sitesURL(n)+apiVer, body)
