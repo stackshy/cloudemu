@@ -342,7 +342,8 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 }
 
 // SwapNodeGroupGCP prepares one zone and returns a rollback for the GKE call.
-// The rollback applies only while the group still holds this write.
+// The rollback applies only while the group still holds this write. It restores
+// the previous group without the templates that were deleted since.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool
 func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGroupManager) (func(), error) {
@@ -403,6 +404,17 @@ func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPI
 	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 
+	// A template the write left unused may be gone. The lock keeps the others
+	// from being deleted until the group names them again.
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	var restored driver.GCPInstanceGroupManager
+	if previous != nil {
+		restored = *previous
+		m.dropMissingTemplates(&restored)
+	}
+
 	var removed bool
 
 	m.migs.UpdateOrDelete(key, func(current driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, bool) {
@@ -411,7 +423,7 @@ func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPI
 		}
 
 		if previous != nil {
-			return *previous, true
+			return restored, true
 		}
 
 		removed = true

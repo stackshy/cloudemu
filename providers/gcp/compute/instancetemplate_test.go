@@ -143,3 +143,56 @@ func TestUpdateInstanceGroupManagerChecksTemplates(t *testing.T) {
 		t.Fatalf("patch of a missing group = %v", err)
 	}
 }
+
+func TestNodeGroupUndoDropsDeletedTemplates(t *testing.T) {
+	ctx, m := t.Context(), newTestMock()
+	for _, name := range []string{"gone", "kept"} {
+		if err := m.CreateInstanceTemplateGCP(ctx, driver.GCPInstanceTemplate{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pool := driver.GCPInstanceGroupManager{Name: "pool", Zone: testZone, TargetSize: 2}
+	if _, err := m.SwapNodeGroupGCP(ctx, &pool); err != nil {
+		t.Fatal(err)
+	}
+
+	err := m.UpdateInstanceGroupManagerGCP(ctx, "", testZone, "pool", func(igm driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+		igm.InstanceTemplate = "gone"
+		igm.Spec = json.RawMessage(`{"description":"d","instanceTemplate":"gone",` +
+			`"versions":[{"instanceTemplate":"gone"},{"instanceTemplate":"kept"}]}`)
+
+		return igm, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resized := pool
+	resized.TargetSize = 5
+
+	undo, err := m.SwapNodeGroupGCP(ctx, &resized)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.DeleteInstanceTemplateGCP(ctx, "", "", "gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	undo()
+
+	got, err := m.GetInstanceGroupManagerGCP(ctx, "", testZone, "pool")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const spec = `{"description":"d","versions":[{"instanceTemplate":"kept"}]}`
+	if got.TargetSize != 2 || got.InstanceTemplate != "kept" || string(got.Spec) != spec {
+		t.Fatalf("group after undo = size %d, template %q, spec %s", got.TargetSize, got.InstanceTemplate, got.Spec)
+	}
+
+	if err := m.DeleteInstanceTemplateGCP(ctx, "", "", "kept"); cerrors.ReasonOf(err) != netdriver.GCPReasonResourceInUse {
+		t.Fatalf("delete of the restored template = %v, want in use", err)
+	}
+}
