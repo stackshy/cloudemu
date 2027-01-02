@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -132,6 +133,52 @@ func (m *Mock) RebuildReferences(context.Context) error {
 	}
 
 	return nil
+}
+
+// RestoreNodeGroupsGCP links pools without a saved project to their zonal
+// managers. A matching name in multiple projects is ambiguous, so leave those
+// managers alone. Restore runs before either service starts serving.
+//
+//cloudemu:nointercept restoring references, no operation
+func (m *Mock) RestoreNodeGroupsGCP(pools map[string]*gkedriver.NodePool) map[string]string {
+	projects := make(map[string]string)
+	managers := m.migs.SortedValues()
+	matches := make([]*driver.GCPInstanceGroupManager, 0, len(managers))
+
+	for i := range managers {
+		group := &managers[i]
+		if !matchesNodePool(group, pools[group.Name]) {
+			continue
+		}
+
+		matches = append(matches, group)
+
+		if project, found := projects[group.Name]; found && project != group.Project {
+			projects[group.Name] = ""
+		} else {
+			projects[group.Name] = group.Project
+		}
+	}
+
+	for _, group := range matches {
+		if group.NodePool || projects[group.Name] == "" {
+			continue
+		}
+
+		key := migKey(group.Project, group.Zone, group.Name)
+		m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
+			igm.NodePool = true
+
+			return igm
+		})
+	}
+
+	return projects
+}
+
+func matchesNodePool(group *driver.GCPInstanceGroupManager, pool *gkedriver.NodePool) bool {
+	return pool != nil && (group.NodePool || group.BaseInstanceName == pool.BaseInstanceName()) &&
+		slices.Contains(pool.Zones(), group.Zone)
 }
 
 // ValidateRestored refuses a restored managed instance group whose instance

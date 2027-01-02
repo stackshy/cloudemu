@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/require"
@@ -169,4 +170,67 @@ func TestNodeGroupsKeepCreationProject(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, restored.HasNodeGroupGCP(project, next, first))
 	require.False(t, lb.HasGCPManagedInstanceGroup(project, next, first))
+}
+
+// Development stores the pool without a project and the groups with GKE's
+// derived names and base instance name, but without the ownership flag.
+func TestRestoreNodeGroupsWithoutOwnership(t *testing.T) {
+	const loc, project = "us-central1", "other-project"
+	zones := []string{"us-central1-a", "us-central1-b"}
+	ctx, src := t.Context(), newTestMock()
+	_, _, err := src.CreateCluster(ctx, &gkedriver.CreateClusterInput{
+		Name: "host", Location: loc, Locations: zones,
+		NodePools: []gkedriver.NodePoolSpec{{Name: "pool", InitialNodeCount: int64Ptr(2)}},
+	})
+	require.NoError(t, err)
+	require.True(t, src.nodePools.Update(nodePoolKey(loc, "host", "pool"), func(np gkedriver.NodePool) gkedriver.NodePool {
+		np.GroupProject = ""
+
+		return np
+	}))
+
+	gce := compute.New(src.opts)
+	name := gkedriver.InstanceGroupName(loc, "host", "pool")
+	for _, zone := range zones {
+		require.NoError(t, gce.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
+			Project: project, Zone: zone, Name: name, BaseInstanceName: "gke-host-pool", TargetSize: 2,
+		}))
+	}
+
+	// Neither a matching name outside the pool's zones nor an unrelated
+	// manager in another project belongs to this pool.
+	require.NoError(t, gce.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
+		Project: project, Zone: "us-central1-c", Name: name, BaseInstanceName: "gke-host-pool",
+	}))
+	require.NoError(t, gce.CreateInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
+		Zone: zones[0], Name: name, BaseInstanceName: "other",
+	}))
+
+	dst, restored, lb := loadPoolBundle(t, src, gce)
+	for _, zone := range zones {
+		require.True(t, restored.HasNodeGroupGCP(project, zone, name))
+	}
+
+	_, err = dst.SetNodePoolSize(ctx, loc, "host", "pool", 5)
+	require.NoError(t, err)
+	for _, zone := range zones {
+		got, getErr := restored.GetInstanceGroupManagerGCP(ctx, project, zone, name)
+		require.NoError(t, getErr)
+		require.Equal(t, 5, got.TargetSize)
+	}
+
+	_, err = dst.DeleteNodePool(ctx, loc, "host", "pool")
+	require.NoError(t, err)
+	for _, zone := range zones {
+		require.False(t, lb.HasGCPManagedInstanceGroup(project, zone, name))
+	}
+
+	other, err := restored.GetInstanceGroupManagerGCP(ctx, "", zones[0], name)
+	require.NoError(t, err)
+	require.False(t, other.NodePool)
+	outside, err := restored.GetInstanceGroupManagerGCP(ctx, project, "us-central1-c", name)
+	require.NoError(t, err)
+	require.False(t, outside.NodePool)
+	_, _, err = dst.CreateNodePool(scope.WithProject(ctx, project), loc, "host", &gkedriver.NodePoolSpec{Name: "pool"})
+	require.NoError(t, err)
 }

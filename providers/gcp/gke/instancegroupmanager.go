@@ -1,6 +1,7 @@
 package gke
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -11,6 +12,7 @@ import (
 // NodeGroups is the Compute Engine side of a node pool: the managed instance
 // groups that run its nodes, one in each of its zones.
 type NodeGroups interface {
+	RestoreNodeGroupsGCP(pools map[string]*gkedriver.NodePool) map[string]string
 	SwapNodeGroupGCP(ctx context.Context, group *computedriver.GCPInstanceGroupManager) (func(), error)
 	DeleteNodeGroupGCP(ctx context.Context, project, zone, name string) error
 }
@@ -21,6 +23,44 @@ type NodeGroups interface {
 //cloudemu:nointercept wiring between services, no operation
 func (m *Mock) SetNodeGroups(groups NodeGroups) {
 	m.nodeGroups = groups
+}
+
+// RebuildReferences reconnects pools to their groups after both services load.
+// When the project is recorded, Compute's ownership flag is authoritative:
+// a direct Compute caller may have replaced the group's manager.
+//
+//cloudemu:nointercept restoring references, no operation
+func (m *Mock) RebuildReferences(context.Context) error {
+	if m.nodeGroups == nil {
+		return nil
+	}
+
+	pools := m.nodePools.SortedValues()
+	missing := make(map[string]*gkedriver.NodePool)
+
+	for i := range pools {
+		np := &pools[i]
+		if np.GroupProject == "" {
+			missing[gkedriver.InstanceGroupName(np.Location, np.ClusterName, np.Name)] = np
+		}
+	}
+
+	if len(missing) == 0 {
+		return nil
+	}
+
+	projects := m.nodeGroups.RestoreNodeGroupsGCP(missing)
+	for name, np := range missing {
+		key := nodePoolKey(np.Location, np.ClusterName, np.Name)
+		project := cmp.Or(projects[name], m.opts.ProjectID)
+		m.nodePools.Update(key, func(pool gkedriver.NodePool) gkedriver.NodePool {
+			pool.GroupProject = project
+
+			return pool
+		})
+	}
+
+	return nil
 }
 
 // groupsFor uses the server's Compute service when supplied, leaving the
