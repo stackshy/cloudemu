@@ -612,6 +612,9 @@ type ClusterConfig struct {
 	// (properties.primaryUserAssignedIdentityId). Nil / empty for AWS/GCP.
 	Identity                      *azureidentity.Identity
 	PrimaryUserAssignedIdentityID string
+	// AzureADOnlyAuthentication allows Azure SQL logical-server creation without
+	// SQL administrator credentials. False for AWS/GCP and standard SQL servers.
+	AzureADOnlyAuthentication bool
 }
 
 // Cluster describes an Aurora-style database cluster.
@@ -717,6 +720,9 @@ type Cluster struct {
 	// for AWS/GCP and for a server without an identity.
 	Identity                      *azureidentity.Identity `json:",omitempty"`
 	PrimaryUserAssignedIdentityID string                  `json:",omitempty"`
+	// AzureADOnlyAuthentication echoes the Entra-only authentication mode of
+	// an Azure SQL logical server. False for AWS/GCP and standard SQL servers.
+	AzureADOnlyAuthentication bool
 }
 
 // DBClusterRole is an IAM role associated with an Aurora DB cluster (AWS RDS

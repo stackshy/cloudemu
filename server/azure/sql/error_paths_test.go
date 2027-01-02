@@ -124,6 +124,18 @@ func TestSDKAzureSQLServerValidationErrors(t *testing.T) {
 			"InvalidParameterValue",
 		},
 		{
+			"not Entra-only",
+			armsql.Server{
+				Location: to.Ptr("eastus"),
+				Properties: &armsql.ServerProperties{
+					Administrators: &armsql.ServerExternalAdministrator{
+						AzureADOnlyAuthentication: to.Ptr(false),
+					},
+				},
+			},
+			"InvalidParameterValue",
+		},
+		{
 			"invalid TLS version",
 			armsql.Server{
 				Location: to.Ptr("eastus"),

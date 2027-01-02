@@ -95,6 +95,34 @@ func TestCreateServerAcceptsSupportedEnums(t *testing.T) {
 	}
 }
 
+func TestCreateServerAllowsEntraOnlyWithoutSQLCredentials(t *testing.T) {
+	m := newTestMock()
+	cfg := rdsdriver.ClusterConfig{
+		ID:                        "entra-only",
+		Location:                  "eastus",
+		AzureADOnlyAuthentication: true,
+	}
+
+	got, err := m.CreateCluster(context.Background(), cfg)
+	requireNoError(t, err)
+
+	if !got.AzureADOnlyAuthentication {
+		t.Fatal("AzureADOnlyAuthentication = false, want true")
+	}
+	assertEqual(t, "", got.MasterUsername)
+}
+
+func TestCreateServerEntraOnlyStillRequiresLocation(t *testing.T) {
+	m := newTestMock()
+	cfg := rdsdriver.ClusterConfig{ID: "entra-only", AzureADOnlyAuthentication: true}
+
+	if _, err := m.CreateCluster(context.Background(), cfg); err == nil {
+		t.Fatal("CreateCluster: expected an error")
+	} else {
+		requireValidationError(t, err, reasonInvalidParameterValue)
+	}
+}
+
 func TestModifyClusterRejectsInvalidEnumsWithoutMutation(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

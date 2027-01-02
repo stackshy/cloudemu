@@ -19,15 +19,20 @@ type armServer struct {
 }
 
 type armServerProps struct {
-	AdministratorLogin            string `json:"administratorLogin,omitempty"`
-	AdministratorLoginPassword    string `json:"administratorLoginPassword,omitempty"`
-	Version                       string `json:"version,omitempty"`
-	State                         string `json:"state,omitempty"`
-	FullyQualifiedDomainName      string `json:"fullyQualifiedDomainName,omitempty"`
-	MinimalTLSVersion             string `json:"minimalTlsVersion,omitempty"`
-	PublicNetworkAccess           string `json:"publicNetworkAccess,omitempty"`
-	RestrictOutboundNetworkAccess string `json:"restrictOutboundNetworkAccess,omitempty"`
-	PrimaryUserAssignedIdentityID string `json:"primaryUserAssignedIdentityId,omitempty"`
+	AdministratorLogin            string                          `json:"administratorLogin,omitempty"`
+	AdministratorLoginPassword    string                          `json:"administratorLoginPassword,omitempty"`
+	Administrators                *armServerExternalAdministrator `json:"administrators,omitempty"`
+	Version                       string                          `json:"version,omitempty"`
+	State                         string                          `json:"state,omitempty"`
+	FullyQualifiedDomainName      string                          `json:"fullyQualifiedDomainName,omitempty"`
+	MinimalTLSVersion             string                          `json:"minimalTlsVersion,omitempty"`
+	PublicNetworkAccess           string                          `json:"publicNetworkAccess,omitempty"`
+	RestrictOutboundNetworkAccess string                          `json:"restrictOutboundNetworkAccess,omitempty"`
+	PrimaryUserAssignedIdentityID string                          `json:"primaryUserAssignedIdentityId,omitempty"`
+}
+
+type armServerExternalAdministrator struct {
+	AzureADOnlyAuthentication *bool `json:"azureADOnlyAuthentication,omitempty"`
 }
 
 // armDatabase is the JSON shape Azure ARM expects for
@@ -79,6 +84,13 @@ type armList[T any] struct {
 
 // toARMServer converts a portable Cluster (logical server) to ARM JSON.
 func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string) armServer {
+	var administrators *armServerExternalAdministrator
+	if cluster.AzureADOnlyAuthentication {
+		administrators = &armServerExternalAdministrator{
+			AzureADOnlyAuthentication: boolPtr(true),
+		}
+	}
+
 	return armServer{
 		ID:       armServerID(subscription, resourceGroup, cluster.ID),
 		Name:     cluster.ID,
@@ -88,6 +100,7 @@ func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string)
 		Identity: cluster.Identity,
 		Properties: &armServerProps{
 			AdministratorLogin:            cluster.MasterUsername,
+			Administrators:                administrators,
 			Version:                       cluster.EngineVersion,
 			State:                         "Ready",
 			FullyQualifiedDomainName:      cluster.Endpoint,

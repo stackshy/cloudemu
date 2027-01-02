@@ -648,6 +648,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		MinimalTLSVersion:             orDefault(cfg.MinimalTLSVersion, defaultMinimalTLSVersion),
 		PublicNetworkAccess:           orDefault(cfg.PublicNetworkAccess, defaultPublicNetworkAccess),
 		RestrictOutboundNetworkAccess: orDefault(cfg.RestrictOutboundNetworkAccess, defaultRestrictOutboundNetwork),
+		AzureADOnlyAuthentication:     cfg.AzureADOnlyAuthentication,
 	}
 
 	if err := setServerIdentity(&cluster, cfg.Identity, cfg.PrimaryUserAssignedIdentityID); err != nil {
@@ -1070,9 +1071,9 @@ func validateServerCreate(cfg *rdsdriver.ClusterConfig) error {
 	switch {
 	case cfg.Location == "":
 		return invalidSQLParameter("location is required")
-	case cfg.MasterUsername == "":
+	case !cfg.AzureADOnlyAuthentication && cfg.MasterUsername == "":
 		return invalidSQLParameter("administratorLogin is required")
-	case cfg.MasterUserPassword == "":
+	case !cfg.AzureADOnlyAuthentication && cfg.MasterUserPassword == "":
 		return invalidSQLParameter("administratorLoginPassword is required")
 	}
 

@@ -24,6 +24,11 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	reqPNA := stringFrom(body.Properties, func(p *armServerProps) string { return p.PublicNetworkAccess })
 	reqRONA := stringFrom(body.Properties, func(p *armServerProps) string { return p.RestrictOutboundNetworkAccess })
 	reqPrimary := stringFrom(body.Properties, serverPrimaryIdentity)
+	reqAzureADOnly := boolFrom(body.Properties, func(p *armServerProps) bool {
+		return p.Administrators != nil &&
+			p.Administrators.AzureADOnlyAuthentication != nil &&
+			*p.Administrators.AzureADOnlyAuthentication
+	})
 
 	cfg := rdsdriver.ClusterConfig{
 		ID:             rp.ResourceName,
@@ -41,6 +46,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		RestrictOutboundNetworkAccess: reqRONA,
 		Identity:                      body.Identity,
 		PrimaryUserAssignedIdentityID: reqPrimary,
+		AzureADOnlyAuthentication:     reqAzureADOnly,
 	}
 
 	// ARM PUT of a new resource returns 201 Created; an in-place update of an
@@ -503,11 +509,21 @@ func serverRestrictOutbound(p *armServerProps) string { return p.RestrictOutboun
 // serverPrimaryIdentity extracts primaryUserAssignedIdentityId from server props.
 func serverPrimaryIdentity(p *armServerProps) string { return p.PrimaryUserAssignedIdentityID }
 
+func boolPtr(value bool) *bool { return &value }
+
 // stringFrom returns f(p) when p is non-nil, else "". A small helper that
 // keeps body decoders compact when most fields are pointer-deref accesses.
 func stringFrom[T any](p *T, f func(*T) string) string {
 	if p == nil {
 		return ""
+	}
+
+	return f(p)
+}
+
+func boolFrom[T any](p *T, f func(*T) bool) bool {
+	if p == nil {
+		return false
 	}
 
 	return f(p)

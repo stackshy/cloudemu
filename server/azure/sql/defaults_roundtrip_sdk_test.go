@@ -47,6 +47,40 @@ func TestSDKAzureSQLServerDefaults(t *testing.T) {
 	}
 }
 
+func TestSDKAzureSQLServerEntraOnlyAuthentication(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+	sc := cf.NewServersClient()
+
+	poller, err := sc.BeginCreateOrUpdate(ctx, "rg-1", "entra-only", armsql.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armsql.ServerProperties{
+			Administrators: &armsql.ServerExternalAdministrator{
+				AzureADOnlyAuthentication: to.Ptr(true),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("server create: %v", err)
+	}
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("server poll: %v", err)
+	}
+
+	got, err := sc.Get(ctx, "rg-1", "entra-only", nil)
+	if err != nil {
+		t.Fatalf("server get: %v", err)
+	}
+	if got.Properties == nil || got.Properties.Administrators == nil ||
+		got.Properties.Administrators.AzureADOnlyAuthentication == nil ||
+		!*got.Properties.Administrators.AzureADOnlyAuthentication {
+		t.Fatalf("administrators.azureADOnlyAuthentication = %v, want true", got.Properties)
+	}
+	if got.Properties.AdministratorLogin != nil {
+		t.Errorf("administratorLogin = %v, want nil", *got.Properties.AdministratorLogin)
+	}
+}
+
 // TestSDKAzureSQLServerNetworkPropsRoundTrip verifies explicit network props
 // survive create → get and that a PATCH updates only the fields it carries,
 // leaving the others intact (ARM partial update semantics).
