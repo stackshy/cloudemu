@@ -112,6 +112,20 @@ func TestDataCenterParentLinkage(t *testing.T) {
 	}
 }
 
+func TestDeleteMissingReturnsNotFound(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	mustCluster(t, m, "rg1", "cass")
+
+	if err := m.DeleteCluster(ctx, "rg1", "ghost"); !cerrors.IsNotFound(err) {
+		t.Errorf("DeleteCluster: got %v, want NotFound", err)
+	}
+
+	if err := m.DeleteDataCenter(ctx, "rg1", "cass", "ghost"); !cerrors.IsNotFound(err) {
+		t.Errorf("DeleteDataCenter: got %v, want NotFound", err)
+	}
+}
+
 func TestDataCenterUpdateAndList(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

@@ -100,7 +100,8 @@ func (h *Handler) updateDataCenter(w http.ResponseWriter, r *http.Request, rp *a
 }
 
 func (h *Handler) deleteDataCenter(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.db.DeleteDataCenter(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName); err != nil {
+	err := h.db.DeleteDataCenter(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
+	if err != nil && !cerrors.IsNotFound(err) {
 		azurearm.WriteCErr(w, err)
 		return
 	}
