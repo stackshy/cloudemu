@@ -13,6 +13,14 @@ func (m *Mock) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 	return m.tokens.IssueToken(g)
 }
 
+// RequestToken checks g.GrantType and mints an Entra ID access token for g on
+// the provider's clock.
+//
+//cloudemu:nointercept the Entra sign-in every client makes before its calls; no Azure operation
+func (m *Mock) RequestToken(g driver.AzureTokenGrant) (driver.AzureAccessToken, error) {
+	return m.tokens.RequestToken(g)
+}
+
 // VerifyToken checks a bearer token sent to ownHost: structure, audience,
 // expiry on the provider's clock and a principal claim.
 //

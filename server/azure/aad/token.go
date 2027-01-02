@@ -65,13 +65,19 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	grant.GrantType = r.PostFormValue("grant_type")
 	grant.AppID = r.PostFormValue("client_id")
 
 	if aud := requestedAudience(r.PostFormValue("scope"), r.PostFormValue("resource")); aud != "" {
 		grant.Audience = aud
 	}
 
-	issued := h.tokens.IssueToken(grant)
+	issued, err := h.tokens.RequestToken(grant)
+	if err != nil {
+		oauth2.WriteCErr(w, err)
+
+		return
+	}
 	lifetime := int(issued.Lifetime.Seconds())
 
 	writeJSON(w, http.StatusOK, tokenResponse{

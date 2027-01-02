@@ -228,6 +228,52 @@ func TestTokenResponseShapeAndClaims(t *testing.T) {
 	}
 }
 
+func TestTokenRejectsUnsupportedGrantType(t *testing.T) {
+	h := newTestToken(testTenant, config.NewFakeClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)))
+
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/"+testTenant+"/oauth2/v2.0/token", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Host = "127.0.0.1:16000"
+		req.TLS = &tlsState
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := post(url.Values{"grant_type": {"bogus"}, "client_id": {"x"}})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bogus grant_type status = %d, want 400 (body: %s)", rec.Code, rec.Body.String())
+	}
+	var errResp struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("decode error response: %v", err)
+	}
+	if errResp.Error != "unsupported_grant_type" {
+		t.Fatalf("error = %q, want unsupported_grant_type", errResp.Error)
+	}
+
+	for _, gt := range []string{
+		"",
+		"client_credentials",
+		"authorization_code",
+		"refresh_token",
+		"password",
+		"urn:ietf:params:oauth:grant-type:jwt-bearer",
+		"urn:ietf:params:oauth:grant-type:device_code",
+	} {
+		form := url.Values{"client_id": {"x"}}
+		if gt != "" {
+			form.Set("grant_type", gt)
+		}
+		if got := post(form).Code; got != http.StatusOK {
+			t.Errorf("grant_type=%q status = %d, want 200", gt, got)
+		}
+	}
+}
+
 func TestTokenDefaultAppIDWhenNoClientID(t *testing.T) {
 	h := newTestToken(testTenant, config.NewFakeClock(time.Now()))
 

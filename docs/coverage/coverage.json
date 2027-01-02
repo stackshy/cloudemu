@@ -16251,6 +16251,10 @@
             "doc": "IssueToken mints an access token for g."
           },
           {
+            "name": "RequestToken",
+            "doc": "RequestToken checks g.GrantType and mints an access token for g,"
+          },
+          {
             "name": "VerifyToken",
             "doc": "VerifyToken checks a bearer token sent to ownHost, the request's host."
           },

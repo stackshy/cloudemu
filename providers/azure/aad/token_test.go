@@ -215,3 +215,44 @@ func TestVerifyTokenForOneApplication(t *testing.T) {
 		t.Error("an expired token was accepted")
 	}
 }
+
+func TestCheckGrantType(t *testing.T) {
+	issuer := NewIssuer(config.NewFakeClock(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)))
+
+	for _, gt := range []string{
+		"",
+		"client_credentials",
+		"authorization_code",
+		"refresh_token",
+		"password",
+		"urn:ietf:params:oauth:grant-type:jwt-bearer",
+		"urn:ietf:params:oauth:grant-type:device_code",
+		"urn:ietf:params:oauth:grant-type:saml2-bearer",
+	} {
+		tok, err := issuer.RequestToken(driver.AzureTokenGrant{Tenant: "t", Audience: armAudience, GrantType: gt})
+		if err != nil {
+			t.Errorf("RequestToken(%q) unexpected error: %v", gt, err)
+		}
+
+		if tok.Token == "" {
+			t.Errorf("RequestToken(%q) returned empty token", gt)
+		}
+	}
+
+	tok, err := issuer.RequestToken(driver.AzureTokenGrant{Tenant: "t", Audience: armAudience, GrantType: "urn:example:unsupported"})
+	if err == nil {
+		t.Fatal("RequestToken(unsupported) returned nil, want error")
+	}
+
+	if tok != (driver.AzureAccessToken{}) {
+		t.Errorf("RequestToken(unsupported) returned token %+v, want zero value", tok)
+	}
+
+	if got := cerrors.GetCode(err); got != cerrors.InvalidArgument {
+		t.Errorf("code = %v, want %v", got, cerrors.InvalidArgument)
+	}
+
+	if got := cerrors.ReasonOf(err); got != "unsupported_grant_type" {
+		t.Errorf("reason = %q, want %q", got, "unsupported_grant_type")
+	}
+}
