@@ -152,7 +152,7 @@ func TestQuery_Sum_Empty(t *testing.T) {
 }
 
 func TestQuery_Average(t *testing.T) {
-	c := NewCollector(config.RealClock{})
+	c := NewCollector(config.NewFakeClock(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)))
 	c.Histogram("call_duration", 100*time.Millisecond, map[string]string{"operation": "get"})
 	c.Histogram("call_duration", 300*time.Millisecond, map[string]string{"operation": "get"})
 	c.Histogram("call_duration", 800*time.Millisecond, map[string]string{"operation": "put"})
