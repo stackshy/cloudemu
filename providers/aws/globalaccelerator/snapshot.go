@@ -64,7 +64,13 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for k := range snap.Accelerators {
-		m.accelerators.Set(k, snap.Accelerators[k])
+		a := snap.Accelerators[k]
+		// State saved by an older version has the dual-stack name on IPV4 accelerators too.
+		if a.IPAddressType != ipAddressTypeDualStack {
+			a.DualStackDNSName = ""
+		}
+
+		m.accelerators.Set(k, a)
 	}
 
 	for k := range snap.Listeners {

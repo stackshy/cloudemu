@@ -407,3 +407,27 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+func TestRestoreDropsIPv4DualStackName(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	// State as an older version saved it: both types carry a dual-stack name.
+	err := m.Restore(ctx, snapshot.Segment{State: []byte(`{"accelerators":{
+		"v4":{"AcceleratorArn":"v4","IPAddressType":"IPV4","DualStackDNSName":"a.dualstack.awsglobalaccelerator.com"},
+		"dual":{"AcceleratorArn":"dual","IPAddressType":"DUAL_STACK","DualStackDNSName":"b.dualstack.awsglobalaccelerator.com"}}}`)})
+	if err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	for arn, want := range map[string]string{"v4": "", "dual": "b.dualstack.awsglobalaccelerator.com"} {
+		got, err := m.DescribeAccelerator(ctx, arn)
+		if err != nil {
+			t.Fatalf("DescribeAccelerator(%s): %v", arn, err)
+		}
+
+		if got.DualStackDNSName != want {
+			t.Errorf("%s: DualStackDNSName = %q, want %q", arn, got.DualStackDNSName, want)
+		}
+	}
+}

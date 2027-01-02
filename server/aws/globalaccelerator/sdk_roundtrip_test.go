@@ -111,6 +111,37 @@ func TestSDKAcceleratorLifecycle(t *testing.T) {
 	}
 }
 
+func TestSDKDualStackDNSName(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+
+	create, err := c.CreateAccelerator(ctx, &awsga.CreateAcceleratorInput{Name: aws.String("web")})
+	if err != nil {
+		t.Fatalf("CreateAccelerator: %v", err)
+	}
+
+	if create.Accelerator.DualStackDnsName != nil {
+		t.Fatalf("IPV4 create: DualStackDnsName = %q, want none", *create.Accelerator.DualStackDnsName)
+	}
+
+	for _, ipType := range []gatypes.IpAddressType{gatypes.IpAddressTypeDualStack, gatypes.IpAddressTypeIpv4} {
+		if _, err = c.UpdateAccelerator(ctx, &awsga.UpdateAcceleratorInput{
+			AcceleratorArn: create.Accelerator.AcceleratorArn, IpAddressType: ipType,
+		}); err != nil {
+			t.Fatalf("UpdateAccelerator(%s): %v", ipType, err)
+		}
+
+		desc, err := c.DescribeAccelerator(ctx, &awsga.DescribeAcceleratorInput{AcceleratorArn: create.Accelerator.AcceleratorArn})
+		if err != nil {
+			t.Fatalf("DescribeAccelerator(%s): %v", ipType, err)
+		}
+
+		if got := desc.Accelerator.DualStackDnsName; (got != nil) != (ipType == gatypes.IpAddressTypeDualStack) {
+			t.Fatalf("%s: DualStackDnsName = %q", ipType, aws.ToString(got))
+		}
+	}
+}
+
 func TestSDKListenerAndEndpointGroup(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(t)
