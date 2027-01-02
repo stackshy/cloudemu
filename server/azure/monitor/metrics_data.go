@@ -211,6 +211,28 @@ func (h *MetricsHandler) listDefinitions(w http.ResponseWriter, r *http.Request)
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
 }
 
+// definitionUnit returns the unit from the driver's platform metric catalog for
+// namespace/name, or defaultMetricUnit when no definition matches.
+func (h *MetricsHandler) definitionUnit(ctx context.Context, namespace, name string) string {
+	l, ok := h.mon.(mondriver.MetricDefinitionLister)
+	if !ok {
+		return defaultMetricUnit
+	}
+
+	defs, err := l.ListMetricDefinitions(ctx, namespace)
+	if err != nil {
+		return defaultMetricUnit
+	}
+
+	for _, def := range defs {
+		if strings.EqualFold(def.Name, name) && def.Unit != "" {
+			return def.Unit
+		}
+	}
+
+	return defaultMetricUnit
+}
+
 // storedUnit returns the unit this resource's data was stored with, or fallback
 // when it has none.
 func (h *MetricsHandler) storedUnit(r *http.Request, uri, namespace, name, fallback string) string {
