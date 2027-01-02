@@ -479,3 +479,37 @@ func TestInstanceGroupManagerUpdateEditHoldsNoTemplateLock(t *testing.T) {
 		t.Fatal("update deadlocked in edit")
 	}
 }
+
+func TestInstanceGroupManagerEditRetriesAfterTemplateReplacement(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	for _, name := range []string{"old", "new"} {
+		require.NoError(t, m.CreateInstanceTemplateGCP(ctx, driver.GCPInstanceTemplate{Name: name}))
+	}
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{
+		Name: "web", Zone: testZone, InstanceTemplate: "old",
+	}))
+
+	edits := 0
+	err := m.UpdateInstanceGroupManagerGCP(ctx, "", testZone, "web",
+		func(cur driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+			edits++
+			if edits == 1 {
+				require.NoError(t, m.UpdateInstanceGroupManagerGCP(ctx, "", testZone, "web",
+					func(other driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error) {
+						other.InstanceTemplate = "new"
+						return other, nil
+					}))
+				require.NoError(t, m.DeleteInstanceTemplateGCP(ctx, "", "", "old"))
+			}
+
+			cur.BaseInstanceName = "vm"
+			return cur, nil
+		})
+	require.NoError(t, err)
+	assert.Equal(t, 2, edits)
+	got, err := m.GetInstanceGroupManagerGCP(ctx, "", testZone, "web")
+	require.NoError(t, err)
+	assert.Equal(t, "new", got.InstanceTemplate)
+	assert.Equal(t, "vm", got.BaseInstanceName)
+}

@@ -447,14 +447,16 @@ func (m *Mock) storeEdit(key string, cur, next *driver.GCPInstanceGroupManager) 
 	m.templateUse.Lock()
 	defer m.templateUse.Unlock()
 
-	if err := m.checkTemplatesExist(next); err != nil {
-		return false, err
-	}
-
+	var err error
 	stored := false
 
 	m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
 		if !reflect.DeepEqual(igm, *cur) {
+			return igm
+		}
+
+		// A concurrent edit may have replaced and released the old template.
+		if err = m.checkTemplatesExist(next); err != nil {
 			return igm
 		}
 
@@ -463,7 +465,7 @@ func (m *Mock) storeEdit(key string, cur, next *driver.GCPInstanceGroupManager) 
 		return *next
 	})
 
-	return stored, nil
+	return stored, err
 }
 
 // editMIG returns cur with edit's changes.
