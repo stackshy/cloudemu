@@ -507,6 +507,8 @@ func (s *ClusterState) storeChangedLocked(st *registryStore, req *Request, cur, 
 		return &Result{Object: st.present(next)}, nil
 	}
 
+	s.seedControllerRevision(st, cur)
+
 	st.items[key] = next
 
 	s.reconcileRegistryLocked(st, next)

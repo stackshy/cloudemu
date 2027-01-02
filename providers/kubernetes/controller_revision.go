@@ -64,6 +64,22 @@ func (s *ClusterState) recordControllerRevision(owner *unstructured.Unstructured
 	return current.GetName()
 }
 
+// seedControllerRevision records the stored template of a workload that has no
+// history yet, as after a restore of an older snapshot, so that the first change
+// to it can still be undone. Callers hold s.mu.
+func (s *ClusterState) seedControllerRevision(st *registryStore, cur *unstructured.Unstructured) {
+	if st.def.group != apiGroupApps || (st.def.kind != kindStatefulSet && st.def.kind != kindDaemonSet) {
+		return
+	}
+
+	store := s.reg.getStore(apiGroupApps, apiVersionV1, controllerRevisions)
+	if store == nil || len(controllerHistory(store, cur)) > 0 {
+		return
+	}
+
+	s.recordControllerRevision(cur.DeepCopy())
+}
+
 func controllerHistory(store *registryStore, owner *unstructured.Unstructured) []*unstructured.Unstructured {
 	var history []*unstructured.Unstructured
 
