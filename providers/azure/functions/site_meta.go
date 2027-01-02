@@ -86,7 +86,7 @@ func resolveSiteIdentity(in *driver.SiteIdentity, seed string) *driver.SiteIdent
 //
 //nolint:gocritic // in is the by-value request payload, cloned on store.
 func (m *Mock) UpsertSiteMeta(_ context.Context, in driver.SiteMeta) (*driver.SiteMeta, error) {
-	if err := checkSiteValues(in); err != nil {
+	if err := checkSiteValues(&in); err != nil {
 		return nil, err
 	}
 
@@ -528,7 +528,7 @@ func generateKey() string {
 }
 
 // checkSiteValues refuses site values Azure refuses.
-func checkSiteValues(in driver.SiteMeta) error {
+func checkSiteValues(in *driver.SiteMeta) error {
 	if !validSiteName(in.Name) {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"site name %q is not valid: 2 to 60 alphanumerics and hyphens, not starting or ending with a hyphen", in.Name)
@@ -550,16 +550,21 @@ func checkSiteValues(in driver.SiteMeta) error {
 }
 
 func validSiteName(name string) bool {
-	if len(name) < 2 || len(name) > 60 {
+	if len(name) < 2 || len(name) > maxSiteName || name[0] == '-' || name[len(name)-1] == '-' {
 		return false
 	}
 
-	for i, c := range name {
-		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-		if !alnum && c != '-' || c == '-' && (i == 0 || i == len(name)-1) {
+	for _, c := range name {
+		if !siteAlnum(c) && c != '-' {
 			return false
 		}
 	}
 
 	return true
 }
+
+func siteAlnum(c rune) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+const maxSiteName = 60

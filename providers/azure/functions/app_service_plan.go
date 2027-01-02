@@ -101,7 +101,7 @@ func (m *Mock) CreateAppServicePlan(_ context.Context, p driver.AppServicePlan) 
 		return nil, cerrors.New(cerrors.InvalidArgument, "app service plan name is required")
 	}
 
-	if len(p.Name) > 60 {
+	if len(p.Name) > maxPlanName {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"app service plan name %q is not valid: 1 to 60 characters", p.Name)
 	}
@@ -285,3 +285,5 @@ func knownPlanSKU(name string) bool {
 
 	return false
 }
+
+const maxPlanName = 60
