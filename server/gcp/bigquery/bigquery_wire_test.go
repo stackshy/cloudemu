@@ -208,6 +208,130 @@ func TestDuplicateDatasetConflict(t *testing.T) {
 	}
 }
 
+// TestTableSchemaChangeWireShape checks the schema changes BigQuery refuses
+// through tables.patch / tables.update over HTTP: each refused change answers
+// 400 with reason "invalid" and leaves the stored schema untouched, while
+// adding a NULLABLE column and relaxing REQUIRED to NULLABLE go through.
+func TestTableSchemaChangeWireShape(t *testing.T) {
+	ts := newServer(t)
+
+	if status, ds := do(t, ts, http.MethodPost, datasetsPath(),
+		`{"datasetReference":{"datasetId":"ds1"}}`); status != http.StatusOK {
+		t.Fatalf("insert dataset status = %d (%v)", status, ds)
+	}
+
+	tablesPath := datasetsPath() + "/ds1/tables"
+	status, _ := do(t, ts, http.MethodPost, tablesPath, `{
+		"tableReference": {"tableId": "orders"},
+		"schema": {"fields": [
+			{"name": "id", "type": "STRING", "mode": "REQUIRED"},
+			{"name": "total", "type": "NUMERIC"}
+		]}
+	}`)
+	if status != http.StatusOK {
+		t.Fatalf("insert table status = %d", status)
+	}
+
+	refused := map[string]string{
+		"add REQUIRED column": `{"schema": {"fields": [
+			{"name": "id", "type": "STRING", "mode": "REQUIRED"},
+			{"name": "total", "type": "NUMERIC"},
+			{"name": "must", "type": "STRING", "mode": "REQUIRED"}
+		]}}`,
+		"change column type": `{"schema": {"fields": [
+			{"name": "id", "type": "INT64", "mode": "REQUIRED"},
+			{"name": "total", "type": "NUMERIC"}
+		]}}`,
+		"tighten NULLABLE to REQUIRED": `{"schema": {"fields": [
+			{"name": "id", "type": "STRING", "mode": "REQUIRED"},
+			{"name": "total", "type": "NUMERIC", "mode": "REQUIRED"}
+		]}}`,
+		"drop a column": `{"schema": {"fields": [
+			{"name": "id", "type": "STRING", "mode": "REQUIRED"}
+		]}}`,
+		"unknown type on a new column": `{"schema": {"fields": [
+			{"name": "id", "type": "STRING", "mode": "REQUIRED"},
+			{"name": "total", "type": "NUMERIC"},
+			{"name": "x", "type": "NOPE"}
+		]}}`,
+	}
+
+	for name, body := range refused {
+		for _, method := range []string{http.MethodPatch, http.MethodPut} {
+			status, resp := do(t, ts, method, tablesPath+"/orders", body)
+			if status != http.StatusBadRequest {
+				t.Errorf("%s %s: status = %d, want 400 (%v)", method, name, status, resp)
+				continue
+			}
+
+			if reason := errorReason(t, resp); reason != "invalid" {
+				t.Errorf("%s %s: error reason = %q, want invalid", method, name, reason)
+			}
+		}
+	}
+
+	// A refused change leaves the stored schema untouched.
+	_, tbl := do(t, ts, http.MethodGet, tablesPath+"/orders", "")
+	if fields := schemaFields(t, tbl); len(fields) != 2 {
+		t.Fatalf("schema changed by a refused patch: %v", fields)
+	}
+
+	// Adding a NULLABLE column goes through.
+	status, resp := do(t, ts, http.MethodPatch, tablesPath+"/orders", `{"schema": {"fields": [
+		{"name": "id", "type": "STRING", "mode": "REQUIRED"},
+		{"name": "total", "type": "NUMERIC"},
+		{"name": "note", "type": "STRING"}
+	]}}`)
+	if status != http.StatusOK {
+		t.Fatalf("add NULLABLE column status = %d (%v)", status, resp)
+	}
+
+	// Relaxing REQUIRED to NULLABLE goes through.
+	status, resp = do(t, ts, http.MethodPatch, tablesPath+"/orders", `{"schema": {"fields": [
+		{"name": "id", "type": "STRING", "mode": "NULLABLE"},
+		{"name": "total", "type": "NUMERIC"},
+		{"name": "note", "type": "STRING"}
+	]}}`)
+	if status != http.StatusOK {
+		t.Fatalf("relax REQUIRED status = %d (%v)", status, resp)
+	}
+
+	_, tbl = do(t, ts, http.MethodGet, tablesPath+"/orders", "")
+
+	fields := schemaFields(t, tbl)
+	if len(fields) != 3 {
+		t.Fatalf("schema fields = %d, want 3", len(fields))
+	}
+
+	if id := fields[0].(map[string]any); id["mode"] != "NULLABLE" {
+		t.Fatalf("id mode = %v, want NULLABLE after relaxing", id["mode"])
+	}
+}
+
+// errorReason returns error.errors[0].reason from an error envelope.
+func errorReason(t *testing.T, body map[string]any) string {
+	t.Helper()
+
+	errObj, ok := body["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("no error envelope: %v", body)
+	}
+
+	errs, ok := errObj["errors"].([]any)
+	if !ok || len(errs) == 0 {
+		t.Fatalf("no error.errors in envelope: %v", body)
+	}
+
+	first, ok := errs[0].(map[string]any)
+	if !ok {
+		t.Fatalf("error.errors[0] is not an object: %v", errs[0])
+	}
+
+	reason, _ := first["reason"].(string)
+
+	return reason
+}
+
 func schemaFields(t *testing.T, tbl map[string]any) []any {
 	t.Helper()
 
