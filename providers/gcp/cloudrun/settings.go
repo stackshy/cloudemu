@@ -327,6 +327,7 @@ func validateBinaryAuthorization(b *driver.BinaryAuthorization) error {
 	}
 
 	useDefault := b.UseDefault != nil && *b.UseDefault
+
 	if b.UseDefault != nil && b.Policy != "" {
 		return cerrors.New(cerrors.InvalidArgument, "binaryAuthorization: must set only one of useDefault and policy.")
 	}

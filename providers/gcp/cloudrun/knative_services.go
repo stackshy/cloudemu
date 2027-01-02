@@ -75,39 +75,40 @@ func keepCloudSQL(volumes *[]driver.Volume, cs []driver.Container, oldVolumes []
 		return
 	}
 
-	injected := map[string]bool{}
-	isSQL := func(v driver.Volume) bool { return v.CloudSQLInstance != nil }
+	injected := cloudSQLVolumeNames(*volumes)
+	*volumes = keepCloudSQLVolumes(*volumes, oldVolumes)
 
-	for _, v := range *volumes {
-		injected[v.Name] = injected[v.Name] || isSQL(v)
+	keepCloudSQLMounts(cs, oldCS, injected, cloudSQLVolumeNames(oldVolumes))
+}
+
+// keepCloudSQLVolumes is the requested volumes with the stored Cloud SQL ones in
+// place of the injected one.
+func keepCloudSQLVolumes(volumes, oldVolumes []driver.Volume) []driver.Volume {
+	rest := slices.DeleteFunc(slices.Clone(volumes), isCloudSQL)
+	if !sameNames(rest, slices.DeleteFunc(slices.Clone(oldVolumes), isCloudSQL)) {
+		sql := slices.DeleteFunc(slices.Clone(oldVolumes), func(v driver.Volume) bool { return !isCloudSQL(v) })
+
+		return slices.Concat(rest, sql)
 	}
 
-	sql := map[string]bool{}
+	// Keep the stored order, so an unchanged replace cuts no revision.
+	merged := slices.Clone(oldVolumes)
 
-	for _, v := range oldVolumes {
-		sql[v.Name] = isSQL(v)
-	}
-
-	rest := slices.DeleteFunc(slices.Clone(*volumes), isSQL)
-	oldRest := slices.DeleteFunc(slices.Clone(oldVolumes), isSQL)
-
-	if sameNames(rest, oldRest) {
-		// Keep the stored order, so an unchanged replace cuts no revision.
-		merged := slices.Clone(oldVolumes)
-
-		for i := range merged {
-			if j := slices.IndexFunc(rest, func(v driver.Volume) bool { return v.Name == merged[i].Name }); j >= 0 && !isSQL(merged[i]) {
-				merged[i] = rest[j]
-			}
+	for i := range merged {
+		j := slices.IndexFunc(rest, func(v driver.Volume) bool { return v.Name == merged[i].Name })
+		if j >= 0 && !isCloudSQL(merged[i]) {
+			merged[i] = rest[j]
 		}
-
-		*volumes = merged
-	} else {
-		*volumes = append(rest, slices.DeleteFunc(slices.Clone(oldVolumes), func(v driver.Volume) bool { return !isSQL(v) })...)
 	}
 
+	return merged
+}
+
+// keepCloudSQLMounts swaps each container's injected Cloud SQL mount for the
+// mounts it had before.
+func keepCloudSQLMounts(cs, oldCS []driver.Container, injected, stored map[string]bool) {
 	isInjected := func(vm driver.VolumeMount) bool { return injected[vm.Name] && vm.MountPath == cloudSQLMountPath }
-	isStored := func(vm driver.VolumeMount) bool { return sql[vm.Name] }
+	isStored := func(vm driver.VolumeMount) bool { return stored[vm.Name] }
 
 	for i := range cs {
 		mounts := slices.DeleteFunc(slices.Clone(cs[i].VolumeMounts), isInjected)
@@ -126,9 +127,24 @@ func keepCloudSQL(volumes *[]driver.Volume, cs []driver.Container, oldVolumes []
 			continue
 		}
 
-		cs[i].VolumeMounts = append(mounts, slices.DeleteFunc(slices.Clone(before),
-			func(vm driver.VolumeMount) bool { return !isStored(vm) })...)
+		sql := slices.DeleteFunc(slices.Clone(before), func(vm driver.VolumeMount) bool { return !isStored(vm) })
+		cs[i].VolumeMounts = slices.Concat(mounts, sql)
 	}
+}
+
+func isCloudSQL(v driver.Volume) bool { return v.CloudSQLInstance != nil }
+
+// cloudSQLVolumeNames are the names of the volumes that hold Cloud SQL instances.
+func cloudSQLVolumeNames(volumes []driver.Volume) map[string]bool {
+	names := map[string]bool{}
+
+	for _, v := range volumes {
+		if isCloudSQL(v) {
+			names[v.Name] = true
+		}
+	}
+
+	return names
 }
 
 func cloudSQLInstances(volumes []driver.Volume) []string {
