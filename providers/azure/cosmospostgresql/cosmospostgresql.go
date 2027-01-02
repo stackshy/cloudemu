@@ -144,8 +144,9 @@ func deleteChild[T any](ctx context.Context, m *Mock, items *memstore.Store[T], 
 }
 
 // requireClusterLocked returns NotFound if the parent cluster doesn't exist.
-// Real Azure returns 404 for a missing parent on every child operation. The
-// caller holds a lock.
+// Reads and writes under a missing parent answer 404; deletes are the
+// exception, since the ARM handlers map NotFound to 204 for idempotent
+// cleanup. The caller holds a lock.
 func (m *Mock) requireClusterLocked(ctx context.Context, rg, cluster string) error {
 	if _, ok := m.cluster(ctx, rg, cluster); !ok {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", cluster)

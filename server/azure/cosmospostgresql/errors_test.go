@@ -48,7 +48,10 @@ func TestErrorsGolden(t *testing.T) {
 
 // TestDeleteMissingResourcesReturnNoContent pins Azure's idempotent delete
 // behavior: deleting a cluster, role, or firewall rule that is already gone
-// answers 204, so cleanup scripts can safely retry.
+// answers 204, so cleanup scripts can safely retry. That includes deleting
+// a role or firewall rule whose parent cluster is gone too: Azure's delete
+// pages list only 204 for a missing resource, with no separate answer for a
+// missing parent.
 func TestDeleteMissingResourcesReturnNoContent(t *testing.T) {
 	opts := config.NewOptions(config.WithRegion("eastus"), config.WithAccountID("sub-123"))
 	db := cpgprovider.New(opts)
@@ -69,6 +72,8 @@ func TestDeleteMissingResourcesReturnNoContent(t *testing.T) {
 		base + "/nosuch?api-version=2022-11-08",
 		base + "/cpg1/roles/nosuch?api-version=2022-11-08",
 		base + "/cpg1/firewallRules/nosuch?api-version=2022-11-08",
+		base + "/nosuch/roles/nosuch?api-version=2022-11-08",
+		base + "/nosuch/firewallRules/nosuch?api-version=2022-11-08",
 	} {
 		req := httptest.NewRequest(http.MethodDelete, path, http.NoBody)
 		rec := httptest.NewRecorder()
