@@ -72,6 +72,19 @@ func (q *Query) Sum() float64 {
 	return total
 }
 
+// Average returns the sum of the matching values divided by the number of
+// observations, or 0 if there are none. It is meant for histograms, such as
+// call_duration, which is in seconds. A counter or gauge keeps only one value
+// per series, so the result there is not a mean of the observations.
+func (q *Query) Average() float64 {
+	count := q.Count()
+	if count == 0 {
+		return 0
+	}
+
+	return q.Sum() / float64(count)
+}
+
 // Results returns the matching series.
 func (q *Query) Results() []Metric {
 	result := make([]Metric, len(q.metrics))
