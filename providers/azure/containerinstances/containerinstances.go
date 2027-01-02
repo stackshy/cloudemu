@@ -325,11 +325,15 @@ func (m *Mock) ListContainerGroups(_ context.Context, filter scope.Scope) ([]dri
 
 // ContainerLogs returns the engine-captured output for one container in the
 // group scoped to subscription and resourceGroup. It is empty for a group
-// that never ran on an engine.
+// that never ran on an engine, and NotFound when the group has no such container.
 func (m *Mock) ContainerLogs(ctx context.Context, subscription, resourceGroup, group, container string, tail int) (string, error) {
 	data, ok := m.groups.Get(groupKey(subscription, resourceGroup, group))
 	if !ok {
 		return "", cerrors.Newf(cerrors.NotFound, "container group %q not found", group)
+	}
+
+	if !containerExists(&data.group, container) {
+		return "", cerrors.Newf(cerrors.NotFound, "container %q not found in group %q", container, group)
 	}
 
 	if !data.engineBacked {
