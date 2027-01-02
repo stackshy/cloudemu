@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -35,7 +37,8 @@ const (
 func newWorkspacesClient(t *testing.T) (*armoperationalinsights.WorkspacesClient, *httptest.Server) {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 	srv := azureserver.New(azureserver.Drivers{LogAnalytics: cloudP.LogAnalytics})
 
 	ts := httptest.NewTLSServer(srv)
@@ -269,6 +272,7 @@ func TestSDKLogAnalyticsValidation(t *testing.T) {
 	}
 
 	checkWorkspaceRejections(t, client)
+	checkWorkspacePatchRejections(t, client)
 	checkWorkspaceUnchangedAndEquivalentLocation(t, client)
 }
 
@@ -355,6 +359,53 @@ func checkWorkspaceRejections(t *testing.T, client *armoperationalinsights.Works
 		var respErr *azcore.ResponseError
 		if !errors.As(err, &respErr) || respErr.StatusCode != tc.code || respErr.ErrorCode != tc.errC {
 			t.Errorf("%s: got %v, want %d %s", tc.label, err, tc.code, tc.errC)
+		}
+	}
+}
+
+func checkWorkspacePatchRejections(t *testing.T, client *armoperationalinsights.WorkspacesClient) {
+	t.Helper()
+
+	ctx := context.Background()
+	badSKU := armoperationalinsights.WorkspaceSKUNameEnum("Banana")
+	badAccess := armoperationalinsights.PublicNetworkAccessType("Maybe")
+
+	cases := []struct {
+		label string
+		patch armoperationalinsights.WorkspacePatch
+	}{
+		{
+			label: "patch invalid SKU",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{SKU: &armoperationalinsights.WorkspaceSKU{Name: &badSKU}},
+			},
+		},
+		{
+			label: "patch daily quota below -1",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{WorkspaceCapping: &armoperationalinsights.WorkspaceCapping{DailyQuotaGb: to.Ptr(-5.0)}},
+			},
+		},
+		{
+			label: "patch invalid ingestion access",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{PublicNetworkAccessForIngestion: &badAccess},
+			},
+		},
+		{
+			label: "patch invalid query access",
+			patch: armoperationalinsights.WorkspacePatch{
+				Properties: &armoperationalinsights.WorkspaceProperties{PublicNetworkAccessForQuery: &badAccess},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := client.Update(ctx, testRG, "val-ws", tc.patch, nil)
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidParameter" {
+			t.Errorf("%s: got %v, want 400 InvalidParameter", tc.label, err)
 		}
 	}
 }

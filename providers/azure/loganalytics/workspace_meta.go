@@ -211,6 +211,10 @@ func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig)
 		}
 	}
 
+	if err := validateWorkspaceSettings(cfg.Settings); err != nil {
+		return nil, err
+	}
+
 	info, err := m.UpdateLogGroup(ctx, cfg.LogGroupConfig)
 	if err != nil {
 		return nil, err
