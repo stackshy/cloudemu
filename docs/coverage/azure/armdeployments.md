@@ -30,6 +30,12 @@ Rules checks a request before the template engine runs it. It takes no
 - `DeploymentLocation`: DeploymentLocation returns the region a subscription deployment is stored
 - `DeploymentMode`: DeploymentMode returns the mode in Azure's casing. Complete works for a
 
+### TemplateHasher
+
+TemplateHasher is the optional capability that calculates a template hash
+
+- `CalculateTemplateHash`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

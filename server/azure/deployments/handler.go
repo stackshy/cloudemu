@@ -47,6 +47,9 @@ const (
 	providersSegment  = "providers"
 	deploymentType    = providerNamespace + "/deployments"
 
+	calculateTemplateHashSegment = "calculateTemplateHash"
+	calculateTemplateHashPath    = "/" + providersSegment + "/" + providerNamespace + "/" + calculateTemplateHashSegment
+
 	codeNotImplemented   = "NotImplemented"
 	codeInvalidContent   = "InvalidRequestContent"
 	codeDeploymentFailed = "DeploymentFailed"
@@ -198,6 +201,16 @@ func isTenantCollection(p []string) bool {
 		strings.EqualFold(p[2], "deployments")
 }
 
+// isCalculateTemplateHashPath reports the provider-wide template hash action.
+// ARM provider paths are case-insensitive, while Match.Template literals are
+// case-sensitive, so claims and dispatch use this check directly.
+func isCalculateTemplateHashPath(urlPath string) bool {
+	p := strings.Split(strings.Trim(urlPath, "/"), "/")
+
+	return len(p) == tenantCollectionLen && strings.EqualFold(p[0], providersSegment) &&
+		strings.EqualFold(p[1], providerNamespace) && strings.EqualFold(p[2], calculateTemplateHashSegment)
+}
+
 // subscriptionScope reports a deployment at subscription scope.
 func (rt *route) subscriptionScope() bool { return rt.rg == "" }
 
@@ -217,8 +230,14 @@ func (rt *route) base(groupWord string) string {
 }
 
 // claims accepts deployments requests at resource-group and subscription
-// scope, but for the polls of their operations, which are not the handler's.
+// scope, the provider-wide calculateTemplateHash action, and the
+// provider-less deployment paths. It excludes operation polls, which are not
+// the handler's.
 func (*Handler) claims(r *http.Request) bool {
+	if isCalculateTemplateHashPath(r.URL.Path) {
+		return true
+	}
+
 	_, ok := parseRoute(r.URL.Path)
 	return ok && !operations.IsPollPath(r.URL.Path)
 }
@@ -227,11 +246,23 @@ func (*Handler) claims(r *http.Request) bool {
 // deployment paths ARM also accepts, which are a shape the router tries in
 // declared order.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerNamespace, h.claims, "deployments"),
-		server.Route{Service: providerNamespace, Owns: h.claims, APIVersion: server.APIVersionDated}))
+	routes := server.ARMRoutes(providerNamespace, h.claims, "deployments")
+	routes = append(routes,
+		server.Route{
+			Service: providerNamespace, Match: server.Match{Template: calculateTemplateHashPath},
+			Owns: h.claims, APIVersion: server.APIVersionDated,
+		},
+		server.Route{Service: providerNamespace, Owns: h.claims, APIVersion: server.APIVersionDated})
+
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isCalculateTemplateHashPath(r.URL.Path) {
+		h.calculateTemplateHash(w, r)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown deployments path"))
