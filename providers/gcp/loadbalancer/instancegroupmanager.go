@@ -174,7 +174,7 @@ func (m *Mock) checkManagedMembers(ctx context.Context, collection, scope, name 
 	}
 
 	// mutate gets the group as it reads, and nothing it changes is stored.
-	probe, ok := m.managedInstanceGroup(ctx, m.project(ctx), scope, name)
+	probe, ok := m.managedInstanceGroup(ctx, m.project(ctx), collection, scope, name)
 	if !ok {
 		return nil
 	}
@@ -255,7 +255,12 @@ func (m *Mock) SetInstanceGroupManagers(migs InstanceGroupManagerReader) {
 
 // managedInstanceGroup returns the instance group of a managed instance group, as
 // its manager is now.
-func (m *Mock) managedInstanceGroup(ctx context.Context, project, scope, name string) (*driver.GCPResource, bool) {
+func (m *Mock) managedInstanceGroup(ctx context.Context, project, collection, scope, name string) (*driver.GCPResource, bool) {
+	// Regional groups can also be read through instanceGroups.
+	if collection == collRegionGroups && zoneName.MatchString(scope) {
+		return nil, false
+	}
+
 	g, ok := m.managedGroups.Get(managedGroupKey(project, scope, name))
 	if !ok || !g.usable() || m.migs == nil {
 		return nil, false
@@ -305,7 +310,7 @@ func (m *Mock) listManagedInstanceGroups(ctx context.Context, collection, scope 
 			continue
 		}
 
-		if res, ok := m.managedInstanceGroup(ctx, project, at, name); ok {
+		if res, ok := m.managedInstanceGroup(ctx, project, collection, at, name); ok {
 			out = append(out, *res)
 		}
 	}

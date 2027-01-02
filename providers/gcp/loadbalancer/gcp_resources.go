@@ -55,7 +55,7 @@ func (m *Mock) GetGCPResource(ctx context.Context, collection, scope, name strin
 	res, ok := m.gcpResources.Get(m.resourceKey(ctx, collection, scope, name))
 	if !ok {
 		if isInstanceGroup(collection) {
-			if managed, found := m.managedInstanceGroup(ctx, m.project(ctx), scope, name); found {
+			if managed, found := m.managedInstanceGroup(ctx, m.project(ctx), collection, scope, name); found {
 				return managed, nil
 			}
 		}

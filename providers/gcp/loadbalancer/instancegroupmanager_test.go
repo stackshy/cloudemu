@@ -165,6 +165,36 @@ func (anyManager) GetInstanceGroupManagerGCP(_ context.Context, _, _, name strin
 	return &computedriver.GCPInstanceGroupManager{Name: name}, nil
 }
 
+func TestManagedInstanceGroupCollections(t *testing.T) {
+	m := newTestMock()
+	ctx := groupCtx()
+	m.SetInstanceGroupManagers(anyManager{})
+	require.NoError(t, m.RegisterGCPManagedInstanceGroup(groupProject, groupZone, "zonal"))
+	require.NoError(t, m.RegisterGCPManagedInstanceGroup(groupProject, groupRegion, "regional"))
+
+	_, err := m.GetGCPResource(ctx, collRegionGroups, groupZone, "zonal")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	groups, err := m.ListGCPResources(ctx, collRegionGroups, groupZone)
+	require.NoError(t, err)
+	assert.Empty(t, groups)
+
+	for _, tc := range []struct{ collection, location, name string }{
+		{collInstanceGroups, groupZone, "zonal"},
+		{collInstanceGroups, groupRegion, "regional"},
+		{collRegionGroups, groupRegion, "regional"},
+	} {
+		group, err := m.GetGCPResource(ctx, tc.collection, tc.location, tc.name)
+		require.NoError(t, err)
+		assert.Equal(t, tc.name, group.Name)
+
+		list, err := m.ListGCPResources(ctx, tc.collection, tc.location)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, *group, list[0])
+	}
+}
+
 func TestManagedInstanceGroupMembersAreFixed(t *testing.T) {
 	m := newTestMock()
 	ctx := groupCtx()
