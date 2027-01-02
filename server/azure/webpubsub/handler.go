@@ -294,9 +294,14 @@ func applyProperties(in *driver.Input, p *propertiesRequest) {
 
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
-// did not mention. Location is immutable and always taken from the stored value.
+// did not mention. An omitted location keeps the stored value; a supplied
+// location is forwarded so CreateOrUpdate rejects attempts to move the resource.
 func mergePatch(existing *driver.WebPubSub, req *webPubSubRequest) driver.Input {
 	in := inputFromExisting(existing)
+
+	if req.Location != "" {
+		in.Location = req.Location
+	}
 
 	if req.Tags != nil {
 		in.Tags = req.Tags
