@@ -128,6 +128,88 @@ func TestQueryUsageGroupsAndScales(t *testing.T) {
 	}
 }
 
+func taggedVM(name, group, region string, tags map[string]string) resourcediscovery.Resource {
+	r := vm(name, group, region)
+	r.Tags = tags
+
+	return r
+}
+
+func TestQueryUsageGroupsByTagKey(t *testing.T) {
+	m := newMock(
+		taggedVM("a", "prod", "eastus", map[string]string{"env": "dev"}),
+		taggedVM("b", "prod", "eastus", map[string]string{"env": "prod"}),
+		taggedVM("c", "dev", "westus", map[string]string{"env": "dev"}),
+		vm("d", "dev", "westus"),
+	)
+
+	_, total, err := cost.Estimate(context.Background(), m.inv)
+	if err != nil || total <= 0 {
+		t.Fatalf("estimate total = %v, err = %v, want a positive total", total, err)
+	}
+
+	one := total / 4
+
+	res := query(t, m, &driver.QueryDefinition{
+		Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true,
+		Grouping: []driver.Grouping{{Type: "TagKey", Name: "env"}},
+	})
+
+	var columns []string
+	for _, c := range res.Columns {
+		columns = append(columns, c.Name)
+	}
+
+	if !reflect.DeepEqual(columns, []string{"Cost", "TagKey", "TagValue", "Currency"}) {
+		t.Errorf("columns = %v, want [Cost TagKey TagValue Currency]", columns)
+	}
+
+	want := [][]any{
+		{one, "env", nil, "USD"},
+		{2 * one, "env", "dev", "USD"},
+		{one, "env", "prod", "USD"},
+	}
+	if !sameRows(res.Rows, want) {
+		t.Errorf("rows = %v, want %v", res.Rows, want)
+	}
+}
+
+func TestQueryUsageTagKeyIgnoresNameCase(t *testing.T) {
+	m := newMock(
+		taggedVM("a", "prod", "eastus", map[string]string{"Env": "Dev"}),
+		taggedVM("b", "prod", "eastus", map[string]string{"env": "dev"}),
+	)
+
+	_, total, err := cost.Estimate(context.Background(), m.inv)
+	if err != nil || total <= 0 {
+		t.Fatalf("estimate total = %v, err = %v, want a positive total", total, err)
+	}
+
+	one := total / 2
+
+	res := query(t, m, &driver.QueryDefinition{
+		Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true,
+		Grouping: []driver.Grouping{{Type: "TagKey", Name: "env"}},
+	})
+
+	var columns []string
+	for _, c := range res.Columns {
+		columns = append(columns, c.Name)
+	}
+
+	if !reflect.DeepEqual(columns, []string{"Cost", "TagKey", "TagValue", "Currency"}) {
+		t.Errorf("columns = %v, want [Cost TagKey TagValue Currency]", columns)
+	}
+
+	want := [][]any{
+		{one, "env", "Dev", "USD"},
+		{one, "env", "dev", "USD"},
+	}
+	if !sameRows(res.Rows, want) {
+		t.Errorf("rows = %v, want %v", res.Rows, want)
+	}
+}
+
 // sameRows compares costs with a tolerance, since they are sums of floats.
 func sameRows(got, want [][]any) bool {
 	if len(got) != len(want) {
