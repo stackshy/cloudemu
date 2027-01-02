@@ -565,3 +565,55 @@ func TestGetEntitySingleKeyPredicateRejected(t *testing.T) {
 		t.Fatalf("both-keys predicate status = %d, want 200", code)
 	}
 }
+
+// Full metadata carries odata.type/id/editLink, and the insert answer
+// carries the entity Timestamp.
+func TestFullMetadataAndInsertTimestamp(t *testing.T) {
+	_, ts := newTableClient(t, "nums")
+
+	post := func(path, accept, body string) map[string]any {
+		t.Helper()
+
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", accept)
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		var out map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	ins := post("/nums", "application/json;odata=nometadata", `{"PartitionKey":"p","RowKey":"1"}`)
+	if ins["Timestamp"] == nil {
+		t.Errorf("insert answer has no Timestamp: %v", ins)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/nums(PartitionKey='p',RowKey='1')", nil)
+	req.Header.Set("Accept", "application/json;odata=fullmetadata")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	var got map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, k := range []string{"odata.type", "odata.id", "odata.editLink", "Timestamp", "Timestamp@odata.type"} {
+		if got[k] == nil {
+			t.Errorf("fullmetadata answer missing %s: %v", k, got)
+		}
+	}
+}
