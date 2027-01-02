@@ -27,7 +27,7 @@ func TestCloudSQLOperationDetail(t *testing.T) {
 	create := func(id, master string) func(context.Context) error {
 		return func(ctx context.Context) error {
 			_, err := api.CreateInstance(ctx, rdsdriver.InstanceConfig{
-				ID: id, Engine: "POSTGRES_15", MasterInstanceName: master,
+				ID: id, Engine: "POSTGRES_15", MasterInstanceName: master, MultiAZ: master == "",
 			})
 
 			return err

@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // recordingEngine is a stub config.DatabaseEngine that records calls and returns
@@ -292,4 +293,80 @@ func lastProvision(t *testing.T, eng *recordingEngine, id string) config.Provisi
 	t.Fatalf("no provision recorded for %q: %+v", id, eng.provisioned)
 
 	return config.ProvisionRequest{}
+}
+
+// TestSameNameInTwoProjectsGetsOwnDatabase proves two instances that share a
+// name in different projects never share a physical database.
+func TestSameNameInTwoProjectsGetsOwnDatabase(t *testing.T) {
+	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng), testClock()))
+	ctxA := scope.WithProject(context.Background(), "proj-a")
+	ctxB := scope.WithProject(context.Background(), "proj-b")
+
+	for _, ctx := range []context.Context{ctxA, ctxB} {
+		if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "POSTGRES_15"}); err != nil {
+			t.Fatalf("CreateInstance: %v", err)
+		}
+	}
+
+	first, second := eng.provisioned[0], eng.provisioned[1]
+	if first.InstanceID != "pg" || second.InstanceID == first.InstanceID || second.DBName == "" || second.DBName == first.InstanceID {
+		t.Fatalf("instances share a database: %+v and %+v", first, second)
+	}
+
+	inst, err := m.ModifyInstance(ctxB, "pg", rdsdriver.ModifyInstanceInput{MasterUserPassword: "new"})
+	if err != nil {
+		t.Fatalf("ModifyInstance: %v", err)
+	}
+
+	if last := eng.provisioned[len(eng.provisioned)-1]; last.InstanceID != second.InstanceID || last.DBName != second.DBName {
+		t.Fatalf("password rotation went to %+v, want the database of %+v", last, second)
+	}
+
+	if inst.ID != "pg" {
+		t.Fatalf("modified instance id = %q, want pg", inst.ID)
+	}
+
+	if err := m.DeleteInstance(ctxB, "pg"); err != nil {
+		t.Fatalf("DeleteInstance: %v", err)
+	}
+
+	if len(eng.deprovisioned) != 1 || eng.deprovisioned[0] != second.InstanceID {
+		t.Fatalf("deprovisioned %v, want only %q", eng.deprovisioned, second.InstanceID)
+	}
+}
+
+// TestQualifiedDatabaseFitsPostgresLimit checks that a long instance name in a
+// long project stays within PostgreSQL's 63-byte identifier limit and never
+// collides with another project or a long sibling instance sharing the prefix.
+func TestQualifiedDatabaseFitsPostgresLimit(t *testing.T) {
+	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng), testClock()))
+	ctxA := scope.WithProject(context.Background(), "acme-platform-production-428113")
+	ctxB := scope.WithProject(context.Background(), "acme-platform-staging-428113")
+
+	for _, id := range []string{
+		"orders-service-production-primary-db",
+		strings.Repeat("a", 58) + "1",
+		strings.Repeat("a", 58) + "2",
+	} {
+		for _, ctx := range []context.Context{ctxA, ctxB} {
+			if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: id, Engine: "POSTGRES_15"}); err != nil {
+				t.Fatalf("CreateInstance %q: %v", id, err)
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, req := range eng.provisioned {
+		if req.DBName != "" && len(req.DBName) > maxDatabaseNameLen {
+			t.Errorf("DBName %q has length %d > %d", req.DBName, len(req.DBName), maxDatabaseNameLen)
+		}
+
+		if seen[req.InstanceID] {
+			t.Errorf("duplicate engine InstanceID %q", req.InstanceID)
+		}
+
+		seen[req.InstanceID] = true
+	}
 }

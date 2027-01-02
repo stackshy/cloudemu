@@ -25356,6 +25356,18 @@
         ]
       },
       {
+        "name": "HostUsers",
+        "doc": "HostUsers is an OPTIONAL capability of a Users driver whose engine tells",
+        "operations": [
+          {
+            "name": "DeleteUserAtHost"
+          },
+          {
+            "name": "GetUserAtHost"
+          }
+        ]
+      },
+      {
         "name": "InstanceBackups",
         "doc": "InstanceBackups deletes a backup run through the instance it belongs to. A",
         "operations": [
@@ -25906,6 +25918,15 @@
           },
           {
             "name": "ListVNetRules"
+          }
+        ]
+      },
+      {
+        "name": "VersionedFailover",
+        "doc": "VersionedFailover is an OPTIONAL capability of a Failover driver whose API",
+        "operations": [
+          {
+            "name": "FailoverInstanceAtVersion"
           }
         ]
       },

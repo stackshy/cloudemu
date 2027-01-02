@@ -86,6 +86,10 @@ func (m *Mock) restoreInstanceFromSnapshotOperation(
 func (m *Mock) restoreBackupOperation(
 	ctx context.Context, targetInstanceID, backupRunID string, _ *rdsdriver.Instance,
 ) (opdriver.Start, bool) {
+	if _, local, ok := scope.Split(backupRunID); ok {
+		backupRunID = local
+	}
+
 	return m.operation(ctx, opRestore, "instances/"+targetInstanceID, targetInstanceID,
 		rdsdriver.OperationDetail{Instance: targetInstanceID, BackupRunID: backupRunID})
 }
@@ -122,6 +126,10 @@ func (m *Mock) deleteUserOperation(ctx context.Context, instance, _ string) (opd
 	return m.instanceOperation(ctx, opDeleteUser, instance)
 }
 
+func (m *Mock) deleteUserAtHostOperation(ctx context.Context, instance, _, _ string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, opDeleteUser, instance)
+}
+
 func (m *Mock) createSslCertOperation(
 	ctx context.Context, cfg rdsdriver.SslCertConfig, _ *rdsdriver.SslCert,
 ) (opdriver.Start, bool) {
@@ -137,6 +145,10 @@ func (m *Mock) cloneInstanceOperation(ctx context.Context, _, destID string, _ *
 }
 
 func (m *Mock) failoverInstanceOperation(ctx context.Context, id string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, opFailover, id)
+}
+
+func (m *Mock) failoverInstanceAtVersionOperation(ctx context.Context, id string, _ int64) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, opFailover, id)
 }
 

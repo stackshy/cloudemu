@@ -293,6 +293,9 @@ type Instance struct {
 	// AWS/GCP and unscoped portable callers: Scope.Matches treats a zero
 	// Scope as visible under any filter.
 	Scope scope.Scope
+	// ServerCaCert is the instance's server CA certificate (Cloud SQL). It is
+	// computed on read and not stored in snapshots. Nil for other engines.
+	ServerCaCert *ServerCaCert
 }
 
 // ModifyInstanceInput holds modifiable instance (and cluster) attributes.
@@ -447,7 +450,7 @@ type ModifyInstanceInput struct {
 // Use errors.Is to detect it.
 var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
 
-// ErrSettingsVersionMismatch marks a Cloud SQL update whose settingsVersion is
+// ErrSettingsVersionMismatch marks a Cloud SQL update or failover whose settingsVersion is
 // not the instance's current one (HTTP 412). Use errors.Is to detect it.
 var ErrSettingsVersionMismatch = errors.New("SettingsVersionMismatch")
 
@@ -1235,6 +1238,14 @@ type Failover interface {
 	FailoverInstance(ctx context.Context, id string) error
 }
 
+// VersionedFailover is an OPTIONAL capability of a Failover driver whose API
+// guards the failover with the settings version the caller last read (Cloud SQL
+// failoverContext.settingsVersion), discovered by type assertion. A version that
+// is not the current one fails with ErrSettingsVersionMismatch.
+type VersionedFailover interface {
+	FailoverInstanceAtVersion(ctx context.Context, id string, settingsVersion int64) error
+}
+
 // ScopedDelete is an OPTIONAL capability, discovered by type assertion. It lets
 // a scoped provider (Azure MySQL/Postgres Flexible Server) refuse to delete an
 // instance that does not belong to the caller's subscription/resource group:
@@ -1680,10 +1691,30 @@ type Users interface {
 	DeleteUser(ctx context.Context, instance, name string) error
 }
 
+// HostUsers is an OPTIONAL capability of a Users driver whose engine tells
+// accounts of the same name apart by the host they connect from (MySQL
+// 'user'@'host'), discovered by type assertion. An empty host means any host
+// ("%"). Engines without host accounts ignore host.
+type HostUsers interface {
+	GetUserAtHost(ctx context.Context, instance, name, host string) (*User, error)
+	DeleteUserAtHost(ctx context.Context, instance, name, host string) error
+}
+
 // SslCertConfig describes a client SSL certificate to create (Cloud SQL).
 type SslCertConfig struct {
 	Instance   string
 	CommonName string
+}
+
+// ServerCaCert is a Cloud SQL instance's server CA certificate.
+type ServerCaCert struct {
+	Instance        string
+	CommonName      string
+	Sha1Fingerprint string
+	Cert            string
+	SerialNumber    string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
 }
 
 // SslCert is a client SSL certificate for connecting to an instance. The mock
@@ -1695,6 +1726,11 @@ type SslCert struct {
 	Sha1Fingerprint string
 	Cert            string
 	SerialNumber    string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	// ServerCaCert is the instance's server CA certificate returned by
+	// CreateSslCert (Cloud SQL). Nil on stored certs and on Get/List.
+	ServerCaCert *ServerCaCert
 }
 
 // SslCerts is an OPTIONAL capability for managing client SSL certificates,
@@ -1885,7 +1921,8 @@ type AdvancedRestore interface {
 // onto an existing instance, discovered by type assertion. Cloud SQL's
 // restoreBackup overwrites the target instance's data from a backup run rather
 // than provisioning a new instance (unlike RestoreInstanceFromSnapshot), so the
-// target must already exist.
+// target must already exist. backupRunID names a backup run of the project ctx
+// addresses, or is qualified as "project/id" for one of another project.
 type BackupRestorer interface {
 	RestoreBackup(ctx context.Context, targetInstanceID, backupRunID string) (*Instance, error)
 }

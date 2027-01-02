@@ -5201,6 +5201,8 @@ services/relationaldb/driver.GlobalClusters.DeleteGlobalCluster(context.Context,
 services/relationaldb/driver.GlobalClusters.DescribeGlobalClusters(context.Context, []string) ([]GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context, string, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
+services/relationaldb/driver.HostUsers.DeleteUserAtHost(context.Context, string, string, string) error
+services/relationaldb/driver.HostUsers.GetUserAtHost(context.Context, string, string, string) (*User, error)
 services/relationaldb/driver.InstanceBackups.DeleteBackupRun(context.Context, string, string) error
 services/relationaldb/driver.InstanceFinder.FindInstances(context.Context, []string, map[string][]string) ([]Instance, error)
 services/relationaldb/driver.LocationCapabilities.GetLocationCapabilities(context.Context, string) (*LocationCapability, error)
@@ -5337,6 +5339,7 @@ services/relationaldb/driver.VNetRules.CreateVNetRule(context.Context, VNetRuleC
 services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, string) error
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
+services/relationaldb/driver.VersionedFailover.FailoverInstanceAtVersion(context.Context, string, int64) error
 services/relationaldb/driver.VulnerabilityAssessments.GetVulnerabilityAssessment(context.Context, string) (*VulnerabilityAssessment, error)
 services/resourceexplorer2/driver.AccountServices.GetAccountLevelServiceConfiguration(context.Context) (*OrgConfiguration, error)
 services/resourceexplorer2/driver.AccountServices.GetManagedView(context.Context, string) (*View, error)

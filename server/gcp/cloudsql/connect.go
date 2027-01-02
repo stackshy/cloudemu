@@ -58,6 +58,8 @@ func (h *Handler) getConnectSettings(w http.ResponseWriter, r *http.Request, p *
 	})
 }
 
+const kindServerCasList = "sql#instancesListServerCas"
+
 // listServerCas serves GET instances/{i}/listServerCas with the single active CA.
 func (h *Handler) listServerCas(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	if r.Method != http.MethodGet {
@@ -70,10 +72,18 @@ func (h *Handler) listServerCas(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
-	ca := serverCaCertFor(inst)
+	ca := toWireServerCaCert(inst.ServerCaCert)
+	if ca == nil {
+		writeJSON(w, http.StatusOK, serverCasList{
+			Kind:  kindServerCasList,
+			Certs: []sslCert{},
+		})
+
+		return
+	}
 
 	writeJSON(w, http.StatusOK, serverCasList{
-		Kind:          "sql#instancesListServerCas",
+		Kind:          kindServerCasList,
 		ActiveVersion: ca.Sha1Fingerprint,
 		Certs:         []sslCert{*ca},
 	})

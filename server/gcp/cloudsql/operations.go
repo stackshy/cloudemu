@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // rootUserFor returns the fixed default administrator user name Cloud SQL
@@ -277,7 +278,14 @@ func (h *Handler) restoreInstance(w http.ResponseWriter, r *http.Request, p *sql
 		return
 	}
 
-	if _, err := restorer.RestoreBackup(r.Context(), p.name, body.RestoreBackupContext.BackupRunID); err != nil {
+	// restoreBackupContext.project names the project of the backup run when it is
+	// not the target's.
+	runID := body.RestoreBackupContext.BackupRunID
+	if src := body.RestoreBackupContext.Project; src != "" {
+		runID = scope.Key(src, runID)
+	}
+
+	if _, err := restorer.RestoreBackup(r.Context(), p.name, runID); err != nil {
 		writeErr(w, err)
 		return
 	}

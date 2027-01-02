@@ -19,7 +19,7 @@ func TestUnlockEffects(t *testing.T) {
 		call func(ctx context.Context) error
 	}{
 		{"create", func(ctx context.Context) error {
-			_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", Engine: "MYSQL_8_0", HighAvailabilityMode: "REGIONAL"})
+			_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", Engine: "MYSQL_8_0", MultiAZ: true})
 
 			return err
 		}},

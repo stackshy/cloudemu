@@ -3,10 +3,10 @@ package cloudsql
 import (
 	"crypto/sha1" //nolint:gosec // SHA-1 fingerprints are the Cloud SQL cert identifier format, not a security control.
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -43,10 +43,6 @@ const (
 	// gceZoneSuffix is appended to the region to synthesize a plausible compute
 	// zone for gceZone (e.g. us-central1 -> us-central1-a).
 	gceZoneSuffix = "-a"
-
-	// serverCaCertPEM is the placeholder PEM returned as the instance's
-	// serverCaCert. It is a well-formed shape for SDK round-trips, not a real CA.
-	serverCaCertPEM = "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----"
 
 	// selfLinkBase is the resource URI prefix Cloud SQL stamps on every
 	// selfLink/targetLink. Even the v1 client is answered with sql/v1beta4
@@ -331,7 +327,7 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 			IPConfiguration:           rawJSONOrNil(inst.GCPIPConfig),
 			extra:                     settingsExtraMap(inst.GCPSettingsExtra),
 		},
-		ServerCaCert: serverCaCertFor(inst),
+		ServerCaCert: toWireServerCaCert(inst.ServerCaCert),
 		CreateTime:   inst.CreatedAt.UTC().Format(rfc3339Milli),
 	}
 }
@@ -429,22 +425,21 @@ func settingsExtraJSON(s *sqlSettings) string {
 	return string(b)
 }
 
-// serverCaCertFor builds the synthetic server CA certificate Cloud SQL reports
-// on every instance. Terraform reads server_ca_cert as a computed attribute, so
-// it must be populated; the fingerprint is derived from the instance id so it is
-// stable across reads.
-func serverCaCertFor(inst *rdsdriver.Instance) *sslCert {
-	sum := sha1.Sum([]byte("serverCaCert/" + inst.ID)) //nolint:gosec // fingerprint id, not a security control.
-	fp := hex.EncodeToString(sum[:])
+// toWireServerCaCert converts a driver ServerCaCert to the wire shape.
+func toWireServerCaCert(c *rdsdriver.ServerCaCert) *sslCert {
+	if c == nil {
+		return nil
+	}
 
 	return &sslCert{
 		Kind:             "sql#sslCert",
-		CommonName:       "Google Cloud SQL Server CA",
-		Sha1Fingerprint:  fp,
-		CertSerialNumber: fp[:16],
-		Cert:             serverCaCertPEM,
-		Instance:         inst.ID,
-		CreateTime:       inst.CreatedAt.UTC().Format(rfc3339Milli),
+		CommonName:       c.CommonName,
+		Sha1Fingerprint:  c.Sha1Fingerprint,
+		CertSerialNumber: c.SerialNumber,
+		Cert:             c.Cert,
+		Instance:         c.Instance,
+		CreateTime:       certTime(c.CreatedAt),
+		ExpirationTime:   certTime(c.ExpiresAt),
 	}
 }
 
@@ -501,6 +496,23 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
+		return false
+	}
+
+	return true
+}
+
+// decodeJSONOptional behaves like decodeJSON, except an empty body is treated
+// as {} so endpoints with optional request bodies accept bodyless POSTs.
+func decodeJSONOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.Body == nil {
+		return true
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
 		return false
 	}

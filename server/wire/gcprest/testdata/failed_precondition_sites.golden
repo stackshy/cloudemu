@@ -49,13 +49,14 @@ providers/gcp/cloudrun checkRevisionDeletable | FailedPrecondition |  | 400 fail
 providers/gcp/cloudrun checkRevisionDeletable | FailedPrecondition |  | 400 failedPrecondition | revision %q is the only revision of service %q and cannot be deleted
 providers/gcp/cloudrun secretValue | FailedPrecondition |  | 400 failedPrecondition | secret %q version %s is %s
 providers/gcp/cloudrun secretValue | FailedPrecondition |  | 400 failedPrecondition | secret %q: %s
-providers/gcp/cloudsql FailoverInstance | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is a read replica; failover applies to the primary
 providers/gcp/cloudsql PromoteReplica | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is not a read replica
 providers/gcp/cloudsql RebootInstance | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is in state %q; restart requires %q
 providers/gcp/cloudsql checkActivationLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is in state %q; %s requires %q
 providers/gcp/cloudsql checkDelete | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q cannot be deleted because it has read replicas %v; delete or promote them first
 providers/gcp/cloudsql checkDelete | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q has deletion protection enabled
-providers/gcp/cloudsql checkModifyLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Precondition check failed.
+providers/gcp/cloudsql failoverCandidate | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is a read replica; failover applies to the primary
+providers/gcp/cloudsql failoverCandidate | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is not highly available; failover requires settings.availabilityType REGIONAL
+providers/gcp/cloudsql settingsVersionErr | FailedPrecondition |  | table of server/gcp/cloudsql | Precondition check failed.
 providers/gcp/cloudsql stopGuardLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q cannot be stopped because it has read replicas %v; delete them first
 providers/gcp/cloudsql stopGuardLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is a read replica and cannot be stopped; promote or delete it instead
 providers/gcp/cloudsql transitionInstanceLocked | FailedPrecondition |  | table of server/gcp/cloudsql | Cloud SQL instance %q is in state %q; %s requires %q

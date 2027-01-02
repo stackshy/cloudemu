@@ -2,9 +2,16 @@ package cloudsql_test
 
 import (
 	"context"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"google.golang.org/api/googleapi"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 func mustCreateInstance(t *testing.T, svc *sqladmin.Service, project, name string) {
@@ -161,11 +168,6 @@ func TestSDKCloudSQLInstanceActions(t *testing.T) {
 		t.Fatalf("Get clone: %v", err)
 	}
 
-	// Failover is valid on the primary.
-	if _, err := svc.Instances.Failover(project, "pg", &sqladmin.InstancesFailoverRequest{}).Context(ctx).Do(); err != nil {
-		t.Fatalf("Instances.Failover: %v", err)
-	}
-
 	// A read replica is created via a normal insert with masterInstanceName.
 	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
 		Name:               "pg-replica",
@@ -281,5 +283,215 @@ func TestSDKCloudSQLErrorPaths(t *testing.T) {
 
 	if _, err := svc.BackupRuns.Delete(project, "ghost", 12345).Context(ctx).Do(); err == nil {
 		t.Error("BackupRuns.Delete on missing instance: expected error")
+	}
+}
+
+// userAccounts lists an instance's users as name@host.
+func userAccounts(t *testing.T, svc *sqladmin.Service, project, instance string) []string {
+	t.Helper()
+
+	list, err := svc.Users.List(project, instance).Context(context.Background()).Do()
+	if err != nil {
+		t.Fatalf("Users.List: %v", err)
+	}
+
+	out := make([]string, 0, len(list.Items))
+	for _, u := range list.Items {
+		out = append(out, u.Name+"@"+u.Host)
+	}
+
+	return out
+}
+
+// TestSDKCloudSQLMySQLUsersAreKeyedByHost pins that 'alice'@'%' and
+// 'alice'@'10.0.0.%' are two accounts and that a host nobody has matches none.
+func TestSDKCloudSQLMySQLUsersAreKeyedByHost(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name: "my", DatabaseVersion: "MYSQL_8_0", Region: "us-central1",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	for _, host := range []string{"%", "10.0.0.%", "10.0.0.0/255.255.255.0"} {
+		if _, err := svc.Users.Insert(project, "my", &sqladmin.User{Name: "alice", Host: host}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Users.Insert alice@%s: %v", host, err)
+		}
+
+		got, err := svc.Users.Get(project, "my", "alice").Host(host).Context(ctx).Do()
+		if err != nil || got.Host != host {
+			t.Fatalf("Users.Get alice@%s = %+v, %v", host, got, err)
+		}
+	}
+
+	// An omitted host is "%", which is taken.
+	_, err := svc.Users.Insert(project, "my", &sqladmin.User{Name: "alice"}).Context(ctx).Do()
+	wantAPIError(t, "duplicate alice@%", err, http.StatusConflict, "conflict")
+
+	_, err = svc.Users.Get(project, "my", "alice").Host("wronghost").Context(ctx).Do()
+	wantAPIError(t, "Get with a wrong host", err, http.StatusNotFound, "notFound")
+
+	_, err = svc.Users.Update(project, "my", &sqladmin.User{Password: "x"}).Name("alice").Host("wronghost").Context(ctx).Do()
+	wantAPIError(t, "Update with a wrong host", err, http.StatusNotFound, "notFound")
+
+	_, err = svc.Users.Delete(project, "my").Name("alice").Host("wronghost").Context(ctx).Do()
+	wantAPIError(t, "Delete with a wrong host", err, http.StatusNotFound, "notFound")
+
+	if _, err := svc.Users.Update(project, "my", &sqladmin.User{Password: "x"}).Name("alice").Host("10.0.0.%").Context(ctx).Do(); err != nil {
+		t.Fatalf("Update alice@10.0.0.%%: %v", err)
+	}
+
+	if _, err := svc.Users.Delete(project, "my").Name("alice").Host("10.0.0.%").Context(ctx).Do(); err != nil {
+		t.Fatalf("Delete alice@10.0.0.%%: %v", err)
+	}
+
+	want := []string{"alice@%", "alice@10.0.0.0/255.255.255.0"}
+	if got := userAccounts(t, svc, project, "my"); !slices.Equal(got, want) {
+		t.Fatalf("users = %v, want %v", got, want)
+	}
+}
+
+// TestSDKCloudSQLPostgresUsersIgnoreHost pins that host does not tell accounts
+// apart on an engine without host accounts.
+func TestSDKCloudSQLPostgresUsersIgnoreHost(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+	mustCreateInstance(t, svc, project, "pg")
+
+	if _, err := svc.Users.Insert(project, "pg", &sqladmin.User{Name: "bob"}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Users.Insert: %v", err)
+	}
+
+	_, err := svc.Users.Insert(project, "pg", &sqladmin.User{Name: "bob", Host: "10.0.0.1"}).Context(ctx).Do()
+	wantAPIError(t, "duplicate bob", err, http.StatusConflict, "conflict")
+
+	if _, err := svc.Users.Delete(project, "pg").Name("bob").Host("10.0.0.1").Context(ctx).Do(); err != nil {
+		t.Fatalf("Users.Delete: %v", err)
+	}
+}
+
+// TestSDKCloudSQLFailoverRules pins that only a REGIONAL instance fails over,
+// and only for a request that carries its current settingsVersion.
+func TestSDKCloudSQLFailoverRules(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	for name, availability := range map[string]string{"zonal": "ZONAL", "ha": "REGIONAL"} {
+		if _, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+			Name: name, DatabaseVersion: "POSTGRES_16", Region: "us-central1",
+			Settings: &sqladmin.Settings{AvailabilityType: availability},
+		}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Insert %s: %v", name, err)
+		}
+	}
+
+	failover := func(name string, version int64) error {
+		_, err := svc.Instances.Failover(project, name, &sqladmin.InstancesFailoverRequest{
+			FailoverContext: &sqladmin.FailoverContext{SettingsVersion: version},
+		}).Context(ctx).Do()
+
+		return err
+	}
+
+	ha, err := svc.Instances.Get(project, "ha").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	current := ha.Settings.SettingsVersion
+
+	requireAPIError(t, failover("zonal", current), http.StatusBadRequest, "REGIONAL")
+	wantAPIError(t, "stale settingsVersion", failover("ha", current+998), http.StatusPreconditionFailed, "staleData")
+	wantAPIError(t, "missing settingsVersion", failover("ha", 0), http.StatusPreconditionFailed, "staleData")
+
+	// A bodyless failover POST is treated as {}, giving 412 rather than a JSON EOF error.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(svc.BasePath, "/")+"/v1/projects/"+project+"/instances/ha/failover", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("bodyless failover: %v", err)
+	}
+	defer resp.Body.Close()
+
+	wantAPIError(t, "bodyless failover", googleapi.CheckResponse(resp), http.StatusPreconditionFailed, "staleData")
+
+	if err := failover("ha", current); err != nil {
+		t.Fatalf("failover of a REGIONAL instance: %v", err)
+	}
+}
+
+// TestSDKCloudSQLSslCertInsertRules pins the full insert response and that a
+// commonName is used once per instance.
+func TestSDKCloudSQLSslCertInsertRules(t *testing.T) {
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, project := newSDKClient(t, config.WithClock(config.NewFakeClock(now)))
+	ctx := context.Background()
+	mustCreateInstance(t, svc, project, "pg")
+	mustCreateInstance(t, svc, project, "pg2")
+
+	insert := func(instance, name string) (*sqladmin.SslCertsInsertResponse, error) {
+		return svc.SslCerts.Insert(project, instance, &sqladmin.SslCertsInsertRequest{CommonName: name}).Context(ctx).Do()
+	}
+
+	// An empty commonName fails validation before checking whether the instance
+	// exists, matching the Go provider error order.
+	_, err := insert("missing", "")
+	requireAPIError(t, err, http.StatusBadRequest, "commonName is required")
+
+	resp, err := insert("pg", "client")
+	if err != nil {
+		t.Fatalf("SslCerts.Insert: %v", err)
+	}
+
+	if ca := resp.ServerCaCert; ca == nil || ca.Cert == "" || ca.CreateTime == "" || ca.ExpirationTime == "" {
+		t.Fatalf("serverCaCert = %+v, want a dated certificate", ca)
+	}
+
+	got, err := svc.SslCerts.Get(project, "pg", resp.ClientCert.CertInfo.Sha1Fingerprint).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("SslCerts.Get: %v", err)
+	}
+
+	for what, cert := range map[string]*sqladmin.SslCert{"insert": resp.ClientCert.CertInfo, "get": got} {
+		created, err := time.Parse(time.RFC3339, cert.CreateTime)
+		if err != nil {
+			t.Fatalf("%s: createTime: %v", what, err)
+		}
+
+		if !created.Equal(now) {
+			t.Fatalf("%s: createTime = %v, want the clock's %v", what, created, now)
+		}
+
+		expires, err := time.Parse(time.RFC3339, cert.ExpirationTime)
+		if err != nil || !expires.Equal(now.AddDate(10, 0, 0)) {
+			t.Fatalf("%s: expirationTime = %v, %v, want ten years after %v", what, expires, err, now)
+		}
+
+		if !strings.HasSuffix(cert.SelfLink, "/projects/"+project+"/instances/pg/sslCerts/"+cert.Sha1Fingerprint) {
+			t.Fatalf("%s: selfLink = %q", what, cert.SelfLink)
+		}
+	}
+
+	_, err = insert("pg", "client")
+	wantAPIError(t, "duplicate commonName", err, http.StatusConflict, "conflict")
+
+	for instance, name := range map[string]string{"pg": "other", "pg2": "client"} {
+		if _, err := insert(instance, name); err != nil {
+			t.Fatalf("insert %q on %s: %v", name, instance, err)
+		}
+	}
+
+	if _, err := svc.SslCerts.Delete(project, "pg", got.Sha1Fingerprint).Context(ctx).Do(); err != nil {
+		t.Fatalf("SslCerts.Delete: %v", err)
+	}
+
+	if _, err := insert("pg", "client"); err != nil {
+		t.Fatalf("commonName of a deleted certificate: %v", err)
 	}
 }
