@@ -775,6 +775,10 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 		w.Header().Set("X-Ms-Continuation", next)
 	}
 
+	if page == nil {
+		page = []any{} // a page without rows is [] in the response, never null
+	}
+
 	writeJSON(w, http.StatusOK, documentsList{RID: listRID, Documents: page, Count: len(page)})
 }
 

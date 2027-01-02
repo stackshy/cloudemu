@@ -316,6 +316,19 @@ func TestEdgeCases(t *testing.T) {
 		assert.Empty(t, res.Items)
 	})
 
+	t.Run("scan whose filter matches no document returns empty results", func(t *testing.T) {
+		require.NoError(t, m.CreateTable(ctx, driver.TableConfig{Name: "nomatch", PartitionKey: "pk"}))
+		require.NoError(t, m.PutItem(ctx, "nomatch", map[string]any{"pk": "a", "n": 5}))
+
+		res, err := m.Scan(ctx, driver.ScanInput{
+			Table: "nomatch", Filters: []driver.ScanFilter{{Field: "pk", Op: "=", Value: "nope"}},
+		})
+		require.NoError(t, err)
+		assert.Zero(t, res.Count)
+		assert.Empty(t, res.Items)
+		assert.Empty(t, res.NextPageToken)
+	})
+
 	t.Run("unicode keys and values round-trip", func(t *testing.T) {
 		require.NoError(t, m.CreateTable(ctx, driver.TableConfig{
 			Name: "unicode", PartitionKey: "pk", SortKey: "sk",
