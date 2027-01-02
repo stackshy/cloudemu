@@ -366,30 +366,12 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, n
 	return nil
 }
 
-// DeleteNodePoolInstanceGroupGCP is the cleanup GKE runs for a node pool. It
-// removes the MIG like DeleteInstanceGroupManagerGCP, but only when a node pool
-// made it: another caller's MIG with the name stays.
-//
-//cloudemu:name DeleteInstanceGroupManagerGCP
-func (m *Mock) DeleteNodePoolInstanceGroupGCP(_ context.Context, project, zone, name string) error {
-	project = m.orDefault(project)
-	key := migKey(project, zone, name)
-
-	m.groupNames.Lock()
-	defer m.groupNames.Unlock()
-
-	if igm, ok := m.migs.Get(key); ok && igm.NodePool && m.migs.Delete(key) {
-		m.setInstanceGroup(project, zone, name, false)
-	}
-
-	return nil
-}
-
 // DeleteUnusedInstanceGroupManagerGCP removes a MIG and its instance group
 // (instanceGroupManagers.delete). It returns NotFound when there is no such MIG
 // and FailedPrecondition when a backend service uses its instance group.
 //
 //cloudemu:operation compute
+//cloudemu:name DeleteInstanceGroupManagerGCP
 func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(_ context.Context, project, location, name string) error {
 	project = m.orDefault(project)
 	key := migKey(project, location, name)

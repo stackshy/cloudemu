@@ -387,8 +387,8 @@ func TestInstanceGroupManagerUpsertKeepsUnmanagedName(t *testing.T) {
 	assert.Len(t, groups, 1)
 }
 
-// A node pool's upsert and cleanup leave a MIG no node pool made.
-func TestNodePoolKeepsAnotherCallersGroup(t *testing.T) {
+// A node pool's upsert leaves a MIG no node pool made.
+func TestNodePoolUpsertKeepsAnotherCallersGroup(t *testing.T) {
 	const zone = "us-central1-a"
 
 	ctx := context.Background()
@@ -401,18 +401,11 @@ func TestNodePoolKeepsAnotherCallersGroup(t *testing.T) {
 
 	err := m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 5})
 	assert.True(t, cerrors.IsAlreadyExists(err), "upsert: %v", err)
-	require.NoError(t, m.DeleteNodePoolInstanceGroupGCP(ctx, "", zone, "web"))
 
 	got, err := m.GetInstanceGroupManagerGCP(ctx, "", zone, "web")
 	require.NoError(t, err)
 	assert.Equal(t, 3, got.TargetSize)
-
-	require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "pool", Zone: zone}))
-	require.NoError(t, m.DeleteNodePoolInstanceGroupGCP(ctx, "", zone, "pool"))
-
-	_, err = m.GetInstanceGroupManagerGCP(ctx, "", zone, "pool")
-	assert.True(t, cerrors.IsNotFound(err), "pool group: %v", err)
-	assert.False(t, lb.HasGCPManagedInstanceGroup(m.orDefault(""), zone, "pool"), "registered name")
+	assert.False(t, got.NodePool, "a caller cannot mark its group as a node pool's")
 }
 
 func TestManagedInstanceGroupUpdateAndHealth(t *testing.T) {

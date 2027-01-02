@@ -19,8 +19,9 @@ import (
 // at (via compute instanceGroupManagers.list). With no MIG behind the pool, that
 // sum was always 0.
 type InstanceGroupManagerRegistrar interface {
+	GetInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) (*computedriver.GCPInstanceGroupManager, error)
 	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager) error
-	DeleteNodePoolInstanceGroupGCP(ctx context.Context, project, zone, name string) error
+	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
 }
 
 // SetInstanceGroupManagers wires the compute-side MIG registrar. Called from the
@@ -56,14 +57,19 @@ func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedr
 }
 
 // removeNodePoolMIG deletes a node pool's backing MIG from each of zones. A
-// no-op when no registrar is wired.
+// group no node pool made, though it has the name, stays. A no-op when no
+// registrar is wired.
 func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones []string, location, cluster, pool string) {
 	if h.migs == nil {
 		return
 	}
 
+	name := gkedriver.InstanceGroupName(location, cluster, pool)
+
 	for _, zone := range zones {
-		_ = h.migs.DeleteNodePoolInstanceGroupGCP(ctx, project, zone, gkedriver.InstanceGroupName(location, cluster, pool))
+		if igm, err := h.migs.GetInstanceGroupManagerGCP(ctx, project, zone, name); err == nil && igm.NodePool {
+			_ = h.migs.DeleteInstanceGroupManagerGCP(ctx, project, zone, name)
+		}
 	}
 }
 

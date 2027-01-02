@@ -295,6 +295,31 @@ func TestSDKGKELocationChangeCleansEveryPool(t *testing.T) {
 		t.Fatalf("other caller's group after the pool delete: %+v, %v", got, err)
 	}
 
+	// The second pool owns its group, so its delete removes it.
+	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.Delete(nodePoolName(project, loc, "c", "bpool")).
+		Context(ctx).Do(); err != nil {
+		t.Fatalf("delete the second node pool: %v", err)
+	}
+
+	if calls := rec.CallsFor("compute", "DeleteInstanceGroupManagerGCP"); len(calls) != 1 {
+		t.Fatalf("recorded %+v, want one DeleteInstanceGroupManagerGCP", calls)
+	}
+
+	// The REST delete of a managed group keeps that name too.
+	migs, err := gcpcompute.NewInstanceGroupManagersRESTClient(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("compute client: %v", err)
+	}
+	defer migs.Close()
+
+	rec.Reset()
+
+	if _, err := migs.Delete(ctx, &computepb.DeleteInstanceGroupManagerRequest{
+		Project: project, Zone: newZone, InstanceGroupManager: first,
+	}); err != nil {
+		t.Fatalf("delete the managed group: %v", err)
+	}
+
 	if calls := rec.CallsFor("compute", "DeleteInstanceGroupManagerGCP"); len(calls) != 1 {
 		t.Fatalf("recorded %+v, want one DeleteInstanceGroupManagerGCP", calls)
 	}
