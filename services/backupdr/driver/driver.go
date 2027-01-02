@@ -89,6 +89,7 @@ type BackupVaultConfig struct {
 
 	Etag         string
 	ValidateOnly bool
+	RequestID    string
 }
 
 // DeleteBackupVaultRequest carries the identity and the delete options real
@@ -103,6 +104,7 @@ type DeleteBackupVaultRequest struct {
 	Force        bool
 	AllowMissing bool
 	ValidateOnly bool
+	RequestID    string
 }
 
 // Operation is a completed long-running operation. Every CloudEmu mutation

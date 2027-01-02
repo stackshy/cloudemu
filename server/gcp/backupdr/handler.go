@@ -147,6 +147,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := decodeQuery(r); err != nil {
+		writeErr(w, err)
+		return
+	}
 	if rt.name == "" {
 		h.serveCollection(w, r, rt)
 		return

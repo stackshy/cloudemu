@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
@@ -39,7 +40,10 @@ const (
 type Mock struct {
 	mu sync.RWMutex
 
-	vaults *memstore.Store[bdrdriver.BackupVault]
+	requestIDs idempotency.Keys // orders the writes with the same request id
+
+	vaults    *memstore.Store[bdrdriver.BackupVault]
+	completed *memstore.Store[savedRequest]
 
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
@@ -55,10 +59,11 @@ func New(opts *config.Options, ops opdriver.Store) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes: writes,
-		vaults: memstore.New[bdrdriver.BackupVault](counted),
-		opts:   opts,
-		ops:    ops,
+		writes:    writes,
+		vaults:    memstore.New[bdrdriver.BackupVault](counted),
+		completed: memstore.New[savedRequest](counted),
+		opts:      opts,
+		ops:       ops,
 	}
 }
 
@@ -95,11 +100,15 @@ func toOperation(rec *opdriver.Operation) *bdrdriver.Operation {
 // CreateBackupVault validates the request, mints the output-only fields (state
 // ACTIVE, deterministic serviceAccount, uid, etag, zero usage, timestamps) and
 // returns the completed LRO. With ValidateOnly nothing is stored.
-func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultConfig) (
+func (m *Mock) CreateBackupVault(ctx context.Context, cfg *bdrdriver.BackupVaultConfig) (
 	*bdrdriver.BackupVault, *bdrdriver.Operation, error,
 ) {
+	return m.mutate(ctx, cfg, opCreate, nil)
+}
+
+func (m *Mock) create(cfg *bdrdriver.BackupVaultConfig) (*bdrdriver.BackupVault, error) {
 	if err := validateCreate(cfg); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -107,7 +116,7 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 
 	key := resourceName(cfg.Project, cfg.Location, cfg.ID)
 	if m.vaults.Has(key) {
-		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "backup vault %q already exists", key)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "backup vault %q already exists", key)
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -119,8 +128,8 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 		Labels:                                 maps.Clone(cfg.Labels),
 		Annotations:                            maps.Clone(cfg.Annotations),
 		BackupMinimumEnforcedRetentionDuration: cfg.BackupMinimumEnforcedRetentionDuration,
-		BackupRetentionInheritance:             cfg.BackupRetentionInheritance,
-		EffectiveTime:                          cfg.EffectiveTime,
+		BackupRetentionInheritance:             inheritance(cfg.BackupRetentionInheritance),
+		EffectiveTime:                          effectiveTime(cfg.EffectiveTime),
 		AccessRestriction:                      defaultAccessRestriction(cfg.AccessRestriction),
 		EncryptionConfig:                       cfg.EncryptionConfig.Clone(),
 		State:                                  stateActive,
@@ -138,12 +147,7 @@ func (m *Mock) CreateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 
 	out := v.Clone()
 
-	op, err := m.newOp(cfg.Project, cfg.Location, opCreate, key, &out, cfg.ValidateOnly)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &out, op, nil
+	return &out, nil
 }
 
 // GetBackupVault returns a vault by identity, cloned.
@@ -185,12 +189,16 @@ func (m *Mock) ListBackupVaults(_ context.Context, project, location string) ([]
 // only name mutable fields; a supplied etag must match. Every successful update
 // bumps the revision, rotates the etag and advances updateTime. With
 // ValidateOnly nothing is stored.
-func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultConfig, mask []string) (
+func (m *Mock) UpdateBackupVault(ctx context.Context, cfg *bdrdriver.BackupVaultConfig, mask []string) (
 	*bdrdriver.BackupVault, *bdrdriver.Operation, error,
 ) {
+	return m.mutate(ctx, cfg, opUpdate, mask)
+}
+
+func (m *Mock) update(cfg *bdrdriver.BackupVaultConfig, mask []string) (*bdrdriver.BackupVault, error) {
 	fields, err := normalizeMask(mask)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -200,17 +208,17 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 
 	v, ok := m.vaults.Get(key)
 	if !ok {
-		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
+		return nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
 	if cfg.Etag != "" && cfg.Etag != v.Etag {
-		return nil, nil, staleEtagErr(key)
+		return nil, staleEtagErr(key)
 	}
 
 	now := m.opts.Clock.Now().UTC()
 
 	if err := applyMask(&v, cfg, fields, now); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	v.Revision++
@@ -223,12 +231,7 @@ func (m *Mock) UpdateBackupVault(_ context.Context, cfg *bdrdriver.BackupVaultCo
 
 	out := v.Clone()
 
-	op, err := m.newOp(cfg.Project, cfg.Location, opUpdate, key, &out, cfg.ValidateOnly)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &out, op, nil
+	return &out, nil
 }
 
 // staleEtagErr is ErrEtagMismatch for the vault key.
@@ -240,9 +243,24 @@ func staleEtagErr(key string) error {
 // DeleteBackupVault removes a vault and returns the completed LRO. An absent
 // vault is NOT_FOUND unless AllowMissing; a stale etag is rejected; a vault that
 // still holds backups is FAILED_PRECONDITION unless Force.
-func (m *Mock) DeleteBackupVault(_ context.Context, req *bdrdriver.DeleteBackupVaultRequest) (
+func (m *Mock) DeleteBackupVault(ctx context.Context, req *bdrdriver.DeleteBackupVaultRequest) (
 	*bdrdriver.Operation, error,
 ) {
+	key := resourceName(req.Project, req.Location, req.ID)
+	out := m.once(ctx, req.RequestID, opDelete, key, req.ValidateOnly, func() result {
+		if err := m.remove(req); err != nil {
+			return result{err: err}
+		}
+
+		op, err := m.newOp(req.Project, req.Location, opDelete, key, nil, req.ValidateOnly)
+
+		return result{op: op, err: err}
+	})
+
+	return out.op, out.err
+}
+
+func (m *Mock) remove(req *bdrdriver.DeleteBackupVaultRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -251,18 +269,18 @@ func (m *Mock) DeleteBackupVault(_ context.Context, req *bdrdriver.DeleteBackupV
 	v, ok := m.vaults.Get(key)
 	if !ok {
 		if req.AllowMissing {
-			return m.newOp(req.Project, req.Location, opDelete, key, nil, req.ValidateOnly)
+			return nil
 		}
 
-		return nil, notFoundErr(req.Project, req.Location, req.ID)
+		return notFoundErr(req.Project, req.Location, req.ID)
 	}
 
 	if req.Etag != "" && req.Etag != v.Etag {
-		return nil, staleEtagErr(key)
+		return staleEtagErr(key)
 	}
 
 	if !v.Deletable() && !req.Force {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+		return cerrors.Newf(cerrors.FailedPrecondition,
 			"backup vault %q contains %d backups; set force=true to delete it with its data sources", key, v.BackupCount)
 	}
 
@@ -270,7 +288,7 @@ func (m *Mock) DeleteBackupVault(_ context.Context, req *bdrdriver.DeleteBackupV
 		m.vaults.Delete(key)
 	}
 
-	return m.newOp(req.Project, req.Location, opDelete, key, nil, req.ValidateOnly)
+	return nil
 }
 
 // GetOperation returns an operation of this service by name, or a NotFound

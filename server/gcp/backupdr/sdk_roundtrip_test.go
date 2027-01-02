@@ -427,3 +427,101 @@ func TestUnknownOperationIs404(t *testing.T) {
 		t.Errorf("poll of an unknown operation = %v, want 404 NOT_FOUND", err)
 	}
 }
+
+func TestSDKVaultSettings(t *testing.T) {
+	e := newSDKEnv(t)
+	api := e.svc.Projects.Locations.BackupVaults
+	name := e.parent + "/backupVaults/settings"
+	e.create(t, "settings", &backupdr.BackupVault{
+		BackupMinimumEnforcedRetentionDuration: "172800s", EffectiveTime: "2030-01-01T03:00:00.1+03:00",
+		Labels: map[string]string{"a": "first", "b": "second"},
+	})
+	v := e.get(t, name)
+	if v.EffectiveTime != "2030-01-01T00:00:00.100Z" || v.BackupRetentionInheritance != "INHERIT_VAULT_RETENTION" {
+		t.Errorf("created vault = %+v", v)
+	}
+	for _, mask := range []string{"description.foo", "labels.a", "backupRetentionInheritance"} {
+		_, err := api.Patch(name, &backupdr.BackupVault{Description: "changed", Labels: map[string]string{"a": "changed"},
+			BackupRetentionInheritance: "MATCH_BACKUP_EXPIRE_TIME"}).UpdateMask(mask).Do()
+		wantCode(t, mask, err, http.StatusBadRequest)
+	}
+	if got := e.get(t, name); got.Etag != v.Etag || got.Labels["b"] != "second" {
+		t.Fatalf("failed patch changed vault: %+v", got)
+	}
+	_, err := api.Patch(name, &backupdr.BackupVault{EffectiveTime: "0001-01-01T00:00:00.000Z"}).UpdateMask("effectiveTime").Do()
+	if err != nil || e.get(t, name).EffectiveTime != "" {
+		t.Fatalf("unlock: %v", err)
+	}
+	_, err = api.Patch(name, &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: retention}).
+		UpdateMask("backupMinimumEnforcedRetentionDuration").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSDKRequestID(t *testing.T) {
+	e := newSDKEnv(t)
+	api := e.svc.Projects.Locations.BackupVaults
+	name := e.parent + "/backupVaults/retry"
+	v := &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: retention}
+	for _, bad := range []string{"bad", "00000000-0000-0000-0000-000000000000"} {
+		_, err := api.Create(e.parent, v).BackupVaultId("retry").RequestId(bad).Do()
+		wantCode(t, "requestId", err, http.StatusBadRequest)
+	}
+	const id = "11111111-1111-4111-8111-111111111111"
+	for _, run := range []func() (*backupdr.Operation, error){
+		func() (*backupdr.Operation, error) {
+			return api.Create(e.parent, v).BackupVaultId("retry").RequestId(id).Do()
+		},
+		func() (*backupdr.Operation, error) {
+			return api.Patch(name, v).UpdateMask("description").RequestId(id).Do()
+		},
+		func() (*backupdr.Operation, error) { return api.Delete(name).RequestId(id).Do() },
+	} {
+		first, err := run()
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := run()
+		if err != nil || first.Name == "" || first.Name != second.Name {
+			t.Fatalf("retry of %s = %+v, %v", first.Name, second, err)
+		}
+	}
+}
+
+func TestSDKVaultValidationRules(t *testing.T) {
+	e := newSDKEnv(t)
+	api := e.svc.Projects.Locations.BackupVaults
+	for _, v := range []*backupdr.BackupVault{
+		{Description: strings.Repeat("é", 2049)},
+		{Labels: map[string]string{"Bad": "ok"}},
+		{Labels: map[string]string{"ok": "bad!"}},
+		{EncryptionConfig: &backupdr.EncryptionConfig{KmsKeyName: "invalid"}},
+		{EncryptionConfig: &backupdr.EncryptionConfig{KmsKeyName: "projects/p/locations/europe-west1/keyRings/r/cryptoKeys/k"}},
+	} {
+		v.BackupMinimumEnforcedRetentionDuration = retention
+		_, err := api.Create(e.parent, v).BackupVaultId("invalid").Do()
+		wantCode(t, "create", err, http.StatusBadRequest)
+	}
+}
+
+func TestSDKVaultQuery(t *testing.T) {
+	e := newSDKEnv(t)
+	api := e.svc.Projects.Locations.BackupVaults
+	e.create(t, "query", &backupdr.BackupVault{BackupMinimumEnforcedRetentionDuration: retention})
+	name := e.parent + "/backupVaults/query"
+	for k, v := range map[string]string{"pageSize": "-1", "view": "unknown"} {
+		_, err := api.List(e.parent).Do(googleapi.QueryParameter(k, v))
+		wantCode(t, k, err, http.StatusBadRequest)
+	}
+	_, err := api.Patch(name, &backupdr.BackupVault{}).UpdateMask("description").Do(googleapi.QueryParameter("force", "maybe"))
+	wantCode(t, "force", err, http.StatusBadRequest)
+	got, err := api.Get(name).Fields("name").Do()
+	if err != nil || got.Name != name || got.State != "" {
+		t.Fatalf("fields: %+v %v", got, err)
+	}
+	list, err := api.List(e.parent).Fields("backupVaults(name)").Do()
+	if err != nil || len(list.BackupVaults) != 1 || list.BackupVaults[0].State != "" {
+		t.Fatalf("list fields: %+v %v", list, err)
+	}
+}
