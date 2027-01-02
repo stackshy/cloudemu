@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -311,9 +312,7 @@ func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGr
 	defer release()
 
 	existing, found := m.migs.Get(migKey(igm.Project, igm.Zone, igm.Name))
-	if found && existing.CreatedAt != "" {
-		igm.CreatedAt = existing.CreatedAt
-	}
+	igm.CreatedAt = cmp.Or(existing.CreatedAt, igm.CreatedAt)
 
 	if igm.CreatedAt == "" {
 		igm.CreatedAt = m.opts.Clock.Now().UTC().Format(timeFormat)
@@ -490,8 +489,10 @@ func (m *Mock) storeEdit(key string, cur, next *driver.GCPInstanceGroupManager) 
 	m.templateUse.Lock()
 	defer m.templateUse.Unlock()
 
-	var err error
-	stored := false
+	var (
+		stored bool
+		err    error
+	)
 
 	m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
 		if !reflect.DeepEqual(igm, *cur) {

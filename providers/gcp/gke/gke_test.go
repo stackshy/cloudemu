@@ -521,7 +521,9 @@ func (h *hookNodeGroups) HasNodeGroupGCP(_, zone, name string) bool {
 	return h.groups[zone+"/"+name]
 }
 
-func (h *hookNodeGroups) SwapNodeGroupGCP(_ context.Context, igm *computedriver.GCPInstanceGroupManager) (*computedriver.GCPInstanceGroupManager, error) {
+func (h *hookNodeGroups) SwapNodeGroupGCP(
+	_ context.Context, igm *computedriver.GCPInstanceGroupManager,
+) (*computedriver.GCPInstanceGroupManager, error) {
 	h.groups[igm.Zone+"/"+igm.Name] = true
 
 	if h.onUpsert != nil {

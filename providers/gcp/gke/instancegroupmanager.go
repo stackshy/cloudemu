@@ -144,6 +144,7 @@ func (m *Mock) withGroupsResynced(
 
 	pools := m.poolsOf(location, cluster, pool)
 	before := make([][]string, len(pools))
+
 	for i := range pools {
 		before[i] = pools[i].Zones()
 		plan(&pools[i])
