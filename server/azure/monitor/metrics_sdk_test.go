@@ -119,3 +119,34 @@ func TestSDKMetricsAfterBlobGets(t *testing.T) {
 		t.Errorf("Transactions after 94 days = %v, want none", got)
 	}
 }
+
+func TestSDKEmptyRangeUsesMetricUnit(t *testing.T) {
+	srv, _ := newMonitorServer(t)
+	putVM(t, srv, "vm1")
+
+	ts := httptest.NewTLSServer(srv.Config.Handler)
+	t.Cleanup(ts.Close)
+
+	client, err := armmonitor.NewMetricsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := client.List(context.Background(), vmURIFor("vm1"), &armmonitor.MetricsClientListOptions{
+		Metricnames: to.Ptr("Percentage CPU"),
+		Timespan:    to.Ptr("2020-01-01T00:00:00Z/2020-01-01T01:00:00Z"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(res.Value) != 1 || res.Value[0] == nil || res.Value[0].Unit == nil || *res.Value[0].Unit != armmonitor.MetricUnitPercent {
+		t.Fatalf("expected one Percentage CPU metric with unit Percent, got %+v", res.Value)
+	}
+
+	for _, series := range res.Value[0].Timeseries {
+		if len(series.Data) != 0 {
+			t.Fatalf("expected an empty timespan, got %d samples", len(series.Data))
+		}
+	}
+}

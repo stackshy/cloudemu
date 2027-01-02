@@ -12,6 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // Job defaulting and selector generation (pkg/apis/batch/v1 defaults and
@@ -39,11 +41,30 @@ func prepareJob(obj *unstructured.Unstructured) error {
 	return invalidFields(kindJob, apiGroupBatch, obj.GetName(), errs)
 }
 
-// prepareCronJob validates the Job template of a new CronJob. It answers 422
-// for an invalid one.
-func prepareCronJob(obj *unstructured.Unstructured) error {
-	return invalidFields(obj.GetKind(), apiGroupBatch, obj.GetName(),
-		validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec"))
+// validateCronJob checks the schedule and the Job template of a CronJob. It
+// answers 422 for an invalid one.
+func validateCronJob(obj *unstructured.Unstructured) error {
+	errs := validateSchedule(obj)
+	errs = append(errs, validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec")...)
+
+	return invalidFields(obj.GetKind(), apiGroupBatch, obj.GetName(), errs)
+}
+
+// validateSchedule refuses a CronJob whose schedule is missing or that
+// parseSchedule can't read: it would never run.
+func validateSchedule(obj *unstructured.Unstructured) field.ErrorList {
+	path := field.NewPath("spec", "schedule")
+
+	schedule, _, _ := unstructured.NestedString(obj.Object, "spec", "schedule")
+	if schedule == "" {
+		return field.ErrorList{field.Required(path, "")}
+	}
+
+	if _, err := parseSchedule(schedule); err != nil {
+		return field.ErrorList{field.Invalid(path, schedule, cerrors.Message(err))}
+	}
+
+	return nil
 }
 
 // validateJobRestartPolicy applies the apiserver's rule for the Pods of the

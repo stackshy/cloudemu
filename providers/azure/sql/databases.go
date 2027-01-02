@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -52,7 +53,11 @@ func (m *Mock) databaseStatus(server, name string) string {
 // General Purpose Gen5 shape a discoverer can price when the request omits them.
 //
 //nolint:gocritic // cfg matches the Databases capability interface signature.
-func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Server == "" || cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server and database name are required")
 	}
@@ -87,12 +92,14 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 
 	withDatabaseDefaults(&cfg)
 
+	resourceID := serverDatabaseResourceID(m.opts.Region, cfg.Server, cfg.Name)
+
 	db := rdsdriver.Database{
 		Server:                  cfg.Server,
 		Name:                    cfg.Name,
 		Charset:                 cfg.Charset,
 		Collation:               cfg.Collation,
-		ARN:                     serverDatabaseResourceID(m.opts.Region, cfg.Server, cfg.Name),
+		ARN:                     resourceID,
 		Location:                orDefault(cfg.Location, server.Location),
 		Tags:                    copyTags(cfg.Tags),
 		SKUName:                 cfg.SKUName,
@@ -103,6 +110,7 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 		MaxSizeBytes:            cfg.MaxSizeBytes,
 		BackupStorageRedundancy: cfg.BackupStorageRedundancy,
 		ReadScale:               cfg.ReadScale,
+		Identity:                azureidentity.Resolve(cfg.Identity, resourceID),
 	}
 	m.databases.Set(key, db)
 
@@ -122,6 +130,7 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 	})
 
 	out := db
+	out.Identity = db.Identity.Clone()
 	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
@@ -230,7 +239,11 @@ func (m *Mock) applyCopySource(cfg *rdsdriver.DatabaseConfig) error {
 // re-materializes TDE the way a delete+recreate upsert would.
 //
 //nolint:gocritic // cfg matches the DatabaseUpdater capability interface signature.
-func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, cfg.Server); err != nil {
+		return nil, err
+	}
+
 	if cfg.Server == "" || cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server and database name are required")
 	}
@@ -255,6 +268,7 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 		db.MaxSizeBytes = cfg.MaxSizeBytes
 		db.BackupStorageRedundancy = cfg.BackupStorageRedundancy
 		db.ReadScale = cfg.ReadScale
+		db.Identity = azureidentity.Resolve(cfg.Identity.Over(db.Identity), db.ARN)
 		updated = db
 
 		return db
@@ -271,13 +285,18 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 
 	out := updated
 	out.Tags = copyTags(updated.Tags)
+	out.Identity = updated.Identity.Clone()
 	out.Status = m.databaseStatus(cfg.Server, cfg.Name)
 
 	return &out, nil
 }
 
 // GetDatabase returns a logical database, or NotFound.
-func (m *Mock) GetDatabase(_ context.Context, server, name string) (*rdsdriver.Database, error) {
+func (m *Mock) GetDatabase(ctx context.Context, server, name string) (*rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -288,26 +307,39 @@ func (m *Mock) GetDatabase(_ context.Context, server, name string) (*rdsdriver.D
 
 	out := db
 	out.Tags = copyTags(db.Tags)
+	out.Identity = db.Identity.Clone()
 	out.Status = m.databaseStatus(server, name)
 
 	return &out, nil
 }
 
-// ListDatabases returns every logical database on a server.
-func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Database, error) {
+// ListDatabases returns every logical database on a server, or NotFound when
+// there is no such server.
+func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Database, error) {
+	if err := m.otherSubscription(ctx, server); err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if err := m.requireServer(server); err != nil {
+		return nil, err
+	}
 
 	out := []rdsdriver.Database{}
 
 	vals := m.databases.SortedValues()
 	for i := range vals {
-		if vals[i].Server == server {
-			db := vals[i]
-			db.Tags = copyTags(db.Tags)
-			db.Status = m.databaseStatus(server, db.Name)
-			out = append(out, db)
+		if vals[i].Server != server {
+			continue
 		}
+
+		db := vals[i]
+		db.Tags = copyTags(db.Tags)
+		db.Identity = db.Identity.Clone()
+		db.Status = m.databaseStatus(server, db.Name)
+		out = append(out, db)
 	}
 
 	return out, nil
@@ -315,6 +347,10 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 
 // DeleteDatabase removes a logical database, or returns NotFound.
 func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
+	if gate := m.otherSubscription(ctx, server); gate != nil {
+		return gate
+	}
+
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/databases", server, name)
 

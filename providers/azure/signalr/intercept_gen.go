@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
@@ -104,4 +105,35 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Sign
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "signalr", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]driver.SignalR, error) { return a.Mock.ListBySubscription(ctx, sub) })
+}
+
+func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name string, keyType string) (driver.SignalR, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RegenerateKey(ctx, sub, rg, name, keyType)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "signalr", Native: a.native, Operation: "RegenerateKey", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "keyType": keyType} },
+		func(ctx context.Context) (driver.SignalR, error) {
+			return a.Mock.RegenerateKey(ctx, sub, rg, name, keyType)
+		},
+		func(ctx context.Context, out driver.SignalR) (opdriver.Start, bool) {
+			return a.Mock.regenerateKeyOperation(ctx, sub, rg, name, keyType, out)
+		})
+}
+
+func (a *API) Restart(ctx context.Context, sub string, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Restart(ctx, sub, rg, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "signalr", Native: a.native, Operation: "Restart", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
+		func(ctx context.Context) error { return a.Mock.Restart(ctx, sub, rg, name) })
 }

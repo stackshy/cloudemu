@@ -30,6 +30,9 @@ type AzurePublicIPPrefix struct {
 	// they live here on the Azure-only record.
 	SKUName string
 	SKUTier string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzurePublicIPPrefixes is the Azure-only public-IP-prefix surface. Keyed by

@@ -2,10 +2,14 @@ package firestore
 
 import (
 	"cmp"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
+
+// densityUnspecified is the unset value of an index's density.
+const densityUnspecified = "DENSITY_UNSPECIFIED"
 
 // checkEnum refuses a value an enum field does not have. An empty one is unset.
 func checkEnum(field, v string) error {
@@ -42,25 +46,47 @@ func fillDatabase(db *driver.FirestoreDatabase) error {
 		*f.v = cmp.Or(*f.v, f.def)
 	}
 
+	for _, f := range []struct{ field, v string }{
+		{driver.FirestoreFieldRealtimeUpdates, db.RealtimeUpdates},
+		{driver.FirestoreFieldDataAccess, db.FirestoreDataAccess},
+		{driver.FirestoreFieldMongodbAccess, db.MongodbDataAccess},
+	} {
+		if err := checkEnum(f.field, f.v); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
 func checkDatabaseUpdate(u *driver.FirestoreDatabaseUpdate) error {
+	if err := checkMask(u.Paths, databaseMaskFields, databaseMaskFixed); err != nil {
+		return err
+	}
+
 	for _, f := range []struct {
 		field string
-		v     *string
+		v     **string
 	}{
-		{driver.FirestoreFieldType, u.Type},
-		{driver.FirestoreFieldConcurrency, u.ConcurrencyMode},
-		{driver.FirestoreFieldAppEngine, u.AppEngineMode},
-		{driver.FirestoreFieldPITR, u.PointInTimeRecovery},
-		{driver.FirestoreFieldDeleteProtection, u.DeleteProtection},
+		{driver.FirestoreFieldType, &u.Type},
+		{driver.FirestoreFieldConcurrency, &u.ConcurrencyMode},
+		{driver.FirestoreFieldAppEngine, &u.AppEngineMode},
+		{driver.FirestoreFieldPITR, &u.PointInTimeRecovery},
+		{driver.FirestoreFieldDeleteProtection, &u.DeleteProtection},
+		{driver.FirestoreFieldRealtimeUpdates, &u.RealtimeUpdates},
+		{driver.FirestoreFieldDataAccess, &u.FirestoreDataAccess},
+		{driver.FirestoreFieldMongodbAccess, &u.MongodbDataAccess},
 	} {
-		if f.v == nil {
+		// A field the mask leaves out does not change.
+		if len(u.Paths) > 0 && !slices.Contains(u.Paths, f.field) {
+			*f.v = nil
+		}
+
+		if *f.v == nil {
 			continue
 		}
 
-		if err := checkEnum(f.field, *f.v); err != nil {
+		if err := checkEnum(f.field, **f.v); err != nil {
 			return err
 		}
 	}
@@ -79,10 +105,23 @@ func fillIndex(index *driver.FirestoreIndex) error {
 		return err
 	}
 
+	if index.Density == densityUnspecified {
+		index.Density = ""
+	}
+
+	if err := checkEnum(driver.FirestoreFieldDensity, index.Density); err != nil {
+		return err
+	}
+
+	index.Density = cmp.Or(index.Density, driver.FirestoreDensitySparseAll)
 	index.QueryScope = cmp.Or(index.QueryScope, driver.FirestoreScopeCollection)
 	index.APIScope = cmp.Or(index.APIScope, driver.FirestoreScopeAnyAPI)
 
-	return checkIndexFields(index.Fields)
+	if err := checkIndexFields(index.Fields); err != nil {
+		return err
+	}
+
+	return checkCompositeFields(index)
 }
 
 func checkIndexFields(fields []driver.FirestoreIndexField) error {
@@ -92,6 +131,10 @@ func checkIndexFields(fields []driver.FirestoreIndexField) error {
 		}
 
 		if err := checkEnum(driver.FirestoreFieldArrayConfig, fields[i].ArrayConfig); err != nil {
+			return err
+		}
+
+		if err := checkValueMode(i, &fields[i]); err != nil {
 			return err
 		}
 	}

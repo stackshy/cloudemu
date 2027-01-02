@@ -81,18 +81,20 @@ providers/gcp/eventarc DeleteEventarcResource | Aborted |  | 409 aborted | etag 
 providers/gcp/firestore DeleteFirestoreDatabase | FailedPrecondition |  | 400 failedPrecondition | database %q has delete protection enabled
 providers/gcp/firestore DeleteFirestoreDatabase | FailedPrecondition |  | 400 failedPrecondition | etag mismatch
 providers/gcp/firestore GetStreamRecords | FailedPrecondition |  | 400 failedPrecondition | listeners not enabled
+providers/gcp/firestore UpdateFirestoreDatabase | FailedPrecondition |  | 400 failedPrecondition | cannot change type of database %q from %q to %q: the database is not empty
+providers/gcp/firestore UpdateFirestoreDatabase | FailedPrecondition |  | 400 failedPrecondition | database %q etag mismatch: provided %q does not match current etag
 providers/gcp/firestore checkPrecondition | FailedPrecondition |  | 400 failedPrecondition | document update time mismatch: ...
 providers/gcp/firestore endTransaction | Aborted |  | 409 aborted | transaction aborted: document changed since it was read in this transaction: ...
-providers/gcp/gcs CheckBucketConditionGCS | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
-providers/gcp/gcs CheckBucketConditionGCS | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 providers/gcp/gcs CompareAndSetBucketIAMPolicy | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: bucket IAM policy etag mismatch
 providers/gcp/gcs DeleteBucket | FailedPrecondition | notEmpty | table of server/gcp/gcs | The bucket you tried to delete was not empty.
-providers/gcp/gcs LockBucketRetentionPolicyGCS | FailedPrecondition |  | table of server/gcp/gcs | bucket %q has no retention policy to lock
+providers/gcp/gcs checkBucketCondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
+providers/gcp/gcs checkBucketCondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 providers/gcp/gcs checkGenerationMatch | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifGenerationMatch
 providers/gcp/gcs checkGenerationNotMatch | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifGenerationNotMatch
 providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
 providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
 providers/gcp/gcs composeSource | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: source ifGenerationMatch
+providers/gcp/gcs lockRetention | FailedPrecondition |  | table of server/gcp/gcs | bucket %q has no retention policy to lock
 providers/gcp/gcs papError | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | ...
 providers/gcp/gcs softDeleteError | FailedPrecondition | invalidArgument | table of server/gcp/gcs | ...
 providers/gcp/gke CancelOperation | FailedPrecondition |  | 400 failedPrecondition | Operation %q has already completed and can not be canceled.
@@ -115,6 +117,7 @@ providers/gcp/kms RestoreCryptoKeyVersion | FailedPrecondition |  | 400 failedPr
 providers/gcp/kms UpdateCryptoKeyPrimaryVersion | FailedPrecondition |  | 400 failedPrecondition | the primary version must be ENABLED
 providers/gcp/kms UpdateCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | cannot move version from %s to %s
 providers/gcp/kms errUnsupportedAlg | FailedPrecondition |  | 400 failedPrecondition | algorithm %s is not supported by the emulator's data plane
+providers/gcp/kms nextAutokey | Aborted |  | 409 aborted | etag mismatch on %s
 providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s has purpose %s; this operation requires %s
 providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s is not enabled, current state is: %s
 providers/gcp/loadbalancer CheckGCPUnused | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'
@@ -134,6 +137,7 @@ providers/gcp/pubsub DeleteSchemaRevision | FailedPrecondition |  | 400 failedPr
 providers/gcp/pubsub Pull | FailedPrecondition |  | 400 failedPrecondition | subscription %s is detached
 providers/gcp/pubsub SeekToSnapshot | FailedPrecondition |  | 400 failedPrecondition | the snapshot's topic does not match the subscription's topic
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | a schema revision the topic is pinned to has been deleted
+providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | every revision of %s in the topic's schema revision range has been deleted
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | the topic's schema has been deleted
 providers/gcp/pubsub nextPolicy | Aborted | ABORTED | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
 providers/gcp/resourcemanager CheckDelete | FailedPrecondition | ProjectHasLien | 400 failedPrecondition | A lien to prevent deletion was placed on the project%s. Remove the lien to allow deletion.
@@ -148,6 +152,8 @@ providers/gcp/secretmanager mutateVersion | FailedPrecondition | etagMismatch | 
 providers/gcp/secretmanager setState | FailedPrecondition |  | 400 failedPrecondition | version %q is destroyed
 providers/gcp/securesourcemanager DeleteInstance | FailedPrecondition |  | 400 failedPrecondition | instance %q still hosts repositories; delete them first or set force
 providers/gcp/securesourcemanager PatchBranchRule | Aborted | (Reason) | 409 aborted | branch rule %q: %s
+providers/gcp/servicenetworking Connect | FailedPrecondition |  | 400 failedPrecondition | Cannot modify allocated ranges in CreateConnection. Please use UpdateConnection. Existing allocated IP ranges: %s.
+providers/gcp/servicenetworking updateRanges | FailedPrecondition |  | 400 failedPrecondition | Cannot remove allocated ranges %s from the connection unless force is set to true.
 providers/gcp/serviceusage DisableService | FailedPrecondition |  | 400 failedPrecondition | The service %s is not enabled for project %s.
 providers/gcp/spanner DropDatabase | FailedPrecondition |  | 400 failedPrecondition | database %q has drop protection enabled
 providers/gcp/spanner checkDeletable | FailedPrecondition |  | 400 failedPrecondition | cannot delete instance %q: database %q has drop protection enabled

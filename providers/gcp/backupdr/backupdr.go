@@ -89,7 +89,7 @@ func (m *Mock) newOp(
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *bdrdriver.Operation {
-	return &bdrdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &bdrdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // CreateBackupVault validates the request, mints the output-only fields (state

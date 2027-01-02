@@ -173,6 +173,12 @@ func TestListOperationsFilter(t *testing.T) {
 	} {
 		assertEqual(t, ids(t, m, testParent, tc.f), tc.want)
 	}
+
+	_, err := m.Record(opdriver.Start{
+		Name: "operations/3", Parent: testParent, Kind: opdriver.KindLRO, Err: &opdriver.Error{Message: "boom"},
+	})
+	requireNoError(t, err)
+	assertEqual(t, ids(t, m, testParent, opdriver.Filter{OmitSucceeded: true}), "3")
 }
 
 func TestFirstOperationOfARequest(t *testing.T) {
@@ -236,7 +242,26 @@ func TestRecordReplacesSameName(t *testing.T) {
 func TestCancelAndDeleteOperation(t *testing.T) {
 	ctx := context.Background()
 	m := New(testClock(), Limits{})
-	name := record(t, m, testParent, "a").Name
+
+	// A finished operation keeps its result when canceled.
+	doneName := record(t, m, testParent, "done").Name
+
+	doneOp, err := m.CancelOperation(ctx, doneName)
+	requireNoError(t, err)
+
+	if doneOp.Canceled {
+		t.Error("finished operation was marked canceled")
+	}
+
+	// A pending operation is marked canceled.
+	pending := fullStart()
+	pending.Name = testParent + "/operations/a"
+	pending.PendingUntil = m.clock.Now().Add(time.Minute)
+
+	_, err = m.Record(pending)
+	requireNoError(t, err)
+
+	name := pending.Name
 
 	op, err := m.CancelOperation(ctx, name)
 	requireNoError(t, err)
@@ -246,7 +271,7 @@ func TestCancelAndDeleteOperation(t *testing.T) {
 	assertEqual(t, got, op)
 
 	if !got.Canceled {
-		t.Error("the record is not canceled")
+		t.Error("the pending record is not canceled")
 	}
 
 	requireNoError(t, m.DeleteOperation(ctx, name))
@@ -254,7 +279,7 @@ func TestCancelAndDeleteOperation(t *testing.T) {
 
 	_, err = m.CancelOperation(ctx, name)
 	assertNotFound(t, err)
-	assertEqual(t, ids(t, m, testParent, opdriver.Filter{}), "")
+	assertEqual(t, ids(t, m, testParent, opdriver.Filter{}), "done")
 }
 
 func TestLimitsDropOldest(t *testing.T) {
@@ -479,4 +504,23 @@ func TestOperationRegistryCreateDeleteBounded(t *testing.T) {
 
 	requireNoError(t, m.DeleteOperation(context.Background(), keep.Name))
 	assertEqual(t, len(m.parents), 0)
+}
+
+func TestMutationScopeChecksCurrentOwner(t *testing.T) {
+	m := New(testClock(), Limits{})
+	op := record(t, m, testParent, "reused")
+	ctx := opdriver.WithMutationScope(t.Context(), opdriver.MutationScope{Owner: op.Service})
+
+	replacement, err := m.Record(opdriver.Start{
+		Name: op.Name, Kind: op.Kind, Service: "another", PendingUntil: m.clock.Now().Add(time.Minute),
+	})
+	requireNoError(t, err)
+
+	_, err = m.CancelOperation(ctx, op.Name)
+	assertNotFound(t, err)
+	assertNotFound(t, m.DeleteOperation(ctx, op.Name))
+
+	got, err := m.GetOperation(t.Context(), op.Name)
+	requireNoError(t, err)
+	assertEqual(t, *got, replacement)
 }

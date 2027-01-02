@@ -25,6 +25,16 @@ type Clusters interface {
 	StartCluster(ctx context.Context, ref ClusterRef) error
 	// StopCluster sets a cluster to Stopped.
 	StopCluster(ctx context.Context, ref ClusterRef) error
+	// CheckClusterName reports whether a new cluster in location can take name.
+	CheckClusterName(ctx context.Context, location, name string) (NameCheck, error)
+}
+
+// NameCheck answers whether a new resource can take a name. Reason and Message
+// are empty when it can.
+type NameCheck struct {
+	Available bool
+	Reason    string
+	Message   string
 }
 
 // Run states of a cluster.

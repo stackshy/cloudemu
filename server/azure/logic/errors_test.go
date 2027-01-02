@@ -44,6 +44,7 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr logic.ErrInvalidDefinition", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrInvalidDefinition) })
+	reason("writeErr logic.ErrLocationMismatch", func(w http.ResponseWriter, r *http.Request) { writeErr(w, driver.ErrLocationMismatch) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})

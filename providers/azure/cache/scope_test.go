@@ -7,6 +7,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -104,8 +105,9 @@ func TestRestoreFillsDefaultsOfOlderState(t *testing.T) {
 	}
 
 	info, err := m.GetCache(context.Background(), "c1")
-	if err != nil || info.Location != "eastus" || info.RedisVersion != "6.0" {
-		t.Errorf("restored cache = %+v %v, want location and version filled", info, err)
+	wantARN := "/subscriptions/123456789012/resourceGroups/default/providers/Microsoft.Cache/redis/c1"
+	if err != nil || info.Location != "eastus" || info.RedisVersion != "6.0" || info.ARN != wantARN {
+		t.Errorf("restored cache = %+v %v, want location, version and ARN %q filled", info, err, wantARN)
 	}
 }
 
@@ -319,5 +321,30 @@ func TestCacheReplaceResultIsACopy(t *testing.T) {
 
 	if info.EnableNonSSLPort == nil || !*info.EnableNonSSLPort {
 		t.Errorf("stored enableNonSslPort = %v, want true", info.EnableNonSSLPort)
+	}
+}
+
+// TestRestoredIdentityKeepsPrincipal checks that sending the same system-assigned
+// identity again does not change the principal of an older saved cache.
+func TestRestoredIdentityKeepsPrincipal(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	seg := snapshot.Segment{State: []byte(
+		`{"caches":{"c1":{"info":{"Name":"c1","Identity":{"Type":"SystemAssigned","PrincipalID":"old","TenantID":"t"}}}}}`)}
+	if err := m.Restore(ctx, seg); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := driver.CacheConfig{Name: "c1", Identity: &azureidentity.Identity{Type: "SystemAssigned"}}
+
+	patched, err := m.UpdateCache(ctx, cfg)
+	if err != nil || patched.Identity.PrincipalID != "old" || patched.Identity.TenantID != "t" {
+		t.Fatalf("PATCH identity = %+v %v, want principal %q", patched.Identity, err, "old")
+	}
+
+	replaced, err := m.ReplaceCacheInScope(ctx, cfg)
+	if err != nil || replaced.Identity.PrincipalID != "old" || replaced.Identity.TenantID != "t" {
+		t.Fatalf("PUT identity = %+v %v, want principal %q", replaced.Identity, err, "old")
 	}
 }

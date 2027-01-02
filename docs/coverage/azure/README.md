@@ -5,19 +5,19 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 
 - [ACR](./acr.md): 15 operations
 - [AI](./ai.md): 115 operations
-- [AKS](./aks.md): 18 operations
+- [AKS](./aks.md): 19 operations
 - [APIManagement](./apimanagement.md): 23 operations
 - [ARMDeployments](./armdeployments.md): 7 operations
 - [ARO](./aro.md): 8 operations
 - [Aad](./aad.md): 2 operations
-- [AppConfiguration](./appconfiguration.md): 6 operations
+- [AppConfiguration](./appconfiguration.md): 10 operations
 - [AppGateway](./appgateway.md): 6 operations
 - [AppInsights](./appinsights.md): 11 operations
 - [Bastion](./bastion.md): 5 operations
 - [Batch](./batch.md): 14 operations
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations
-- [ChaosStudio](./chaosstudio.md): 5 operations
+- [ChaosStudio](./chaosstudio.md): 7 operations
 - [Communication](./communication.md): 6 operations
 - [ContainerApps](./containerapps.md): 38 operations
 - [ContainerInstances](./containerinstances.md): 10 operations
@@ -44,7 +44,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Insights](./insights.md): 13 operations
 - [IoTHub](./iothub.md): 12 operations
 - [KeyVault](./keyvault.md): 7 operations
-- [Kusto](./kusto.md): 15 operations
+- [Kusto](./kusto.md): 17 operations
 - [LB](./lb.md): 19 operations
 - [LoadTesting](./loadtesting.md): 5 operations
 - [Locks](./locks.md): 4 operations
@@ -76,7 +76,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [SQLVirtualMachine](./sqlvirtualmachine.md): 6 operations
 - [ScopeTags](./scopetags.md): 2 operations
 - [Search](./search.md): 63 operations
-- [SignalR](./signalr.md): 5 operations
+- [SignalR](./signalr.md): 7 operations
 - [Snapshots](./snapshots.md): 5 operations
 - [Sshpublickeys](./sshpublickeys.md): 7 operations
 - [Storageaccount](./storageaccount.md): 10 operations
@@ -88,4 +88,4 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Tenants](./tenants.md): 1 operation
 - [VNet](./vnet.md): 57 operations
 - [VirtualMachines](./virtualmachines.md): 37 operations
-- [WebPubSub](./webpubsub.md): 6 operations
+- [WebPubSub](./webpubsub.md): 7 operations

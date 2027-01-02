@@ -30,7 +30,8 @@ type deliveredEvent struct {
 	DataVersion string          `json:"dataVersion"`
 }
 
-// blobWebhookReceiver records every Event Grid batch delivered to it.
+// blobWebhookReceiver records the blob events delivered to it. It leaves out the
+// validation event that every new webhook subscription gets.
 type blobWebhookReceiver struct {
 	*httptest.Server
 
@@ -50,7 +51,11 @@ func newBlobWebhookReceiver(t *testing.T) *blobWebhookReceiver {
 		}
 
 		rc.mu.Lock()
-		rc.calls = append(rc.calls, batch...)
+		for _, ev := range batch {
+			if ev.EventType != "Microsoft.EventGrid.SubscriptionValidationEvent" {
+				rc.calls = append(rc.calls, ev)
+			}
+		}
 		rc.mu.Unlock()
 
 		w.WriteHeader(http.StatusOK)

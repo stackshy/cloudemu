@@ -28,9 +28,9 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
@@ -89,13 +89,6 @@ const (
 	// list.
 	subresAnywhereCaches = "anywhereCaches"
 	subresManagedFolders = "managedFolders"
-	// defaultProjectNumber is the numeric project number every bucket reports.
-	// Real GCS always includes a non-zero projectNumber on the bucket resource;
-	// cloudemu doesn't model per-project numeric identifiers (buckets aren't
-	// project-scoped internally), so every bucket reports this fixed
-	// placeholder, mirroring the emulator's other fixed default account/project
-	// identifiers (e.g. config.Options.AccountID's "123456789012" default).
-	defaultProjectNumber = "123456789012"
 )
 
 // Handler serves GCS JSON REST requests against a storage.Bucket driver.
@@ -175,8 +168,9 @@ func New(b storagedriver.Bucket) *Handler {
 		settings:   settings,
 		keys:       keys,
 
-		bucket:    b,
-		ext:       ext,
+		bucket: b,
+		ext:    ext,
+
 		lifecycle: lifecycle,
 		iamCfg:    iamCfg,
 		hmac:      hmac,
@@ -463,21 +457,25 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	// stays globally unique, so a create in another project still conflicts.
 	r = r.WithContext(scope.WithProject(r.Context(), r.URL.Query().Get("project")))
 
+	if err := h.checkLifecycle(r.Context(), body.Lifecycle); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.checkBucketCreate(r.Context(), &body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := h.bucket.CreateBucket(r.Context(), body.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	// Persist configuration supplied at create so it round-trips on read.
-	if len(body.Labels) > 0 {
-		_ = h.bucket.PutBucketTagging(r.Context(), body.Name, body.Labels)
-	}
-
 	if body.Versioning != nil {
 		_ = h.bucket.SetBucketVersioning(r.Context(), body.Name, body.Versioning.Enabled)
 	}
-
-	_ = h.ext.SetBucketAttrsGCS(r.Context(), body.Name, body.Location, body.StorageClass)
 
 	if body.Lifecycle != nil {
 		_ = h.putLifecycle(r.Context(), body.Name, body.Lifecycle)
@@ -487,8 +485,8 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		_ = h.putCORS(r.Context(), body.Name, body.Cors)
 	}
 
-	// A rejected setting or ACL (bad value, bad predefinedAcl, any ACL on a UBLA
-	// bucket) fails the whole insert, so the half-created bucket is removed.
+	// A rejected location, storage class, label, setting or ACL (bad value, bad predefinedAcl, any ACL on
+	// a UBLA bucket) fails the whole insert, so the half-created bucket is removed.
 	if err := h.applyCreateSettings(r, &body); err != nil {
 		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
 
@@ -498,6 +496,20 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResource(w, r, h.bucketView(r, body.Name, h.bucketCreated(r.Context(), body.Name)))
+}
+
+// checkBucketCreate rejects a bad location or storage class before the bucket
+// exists, so that no failed cleanup can leave it behind.
+func (h *Handler) checkBucketCreate(ctx context.Context, body *bucketResource) error {
+	if h.settings == nil {
+		return nil
+	}
+
+	if err := h.settings.ValidateLocationGCS(ctx, body.Location); err != nil {
+		return err
+	}
+
+	return h.settings.ValidateStorageClassGCS(ctx, body.StorageClass)
 }
 
 // defaultMaxBuckets is the buckets.list page size when maxResults is unset.
@@ -515,15 +527,18 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	buckets, err := h.bucket.ListBuckets(r.Context())
+	limit, err := pageSize(q, defaultMaxBuckets)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	limit := defaultMaxBuckets
-	if n, perr := strconv.Atoi(q.Get("maxResults")); perr == nil && n > 0 && n < limit {
-		limit = n
+	limit = min(limit, defaultMaxBuckets)
+
+	buckets, err := h.bucket.ListBuckets(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	prefix, token := q.Get("prefix"), q.Get("pageToken")
@@ -570,7 +585,13 @@ func (h *Handler) getBucket(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 
-	if answersConditionalRead(w, r, parsePrecondition(r.URL.Query()), 0, attrs.Metageneration) {
+	pre, err := bucketPrecondition(r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if answersConditionalRead(w, r, pre, 0, attrs.Metageneration) {
 		return
 	}
 
@@ -588,7 +609,7 @@ func (h *Handler) bucketView(r *http.Request, name, created string) bucketResour
 		Kind:             "storage#bucket",
 		ID:               name,
 		Name:             name,
-		ProjectNumber:    defaultProjectNumber,
+		ProjectNumber:    attrs.ProjectNumber,
 		SelfLink:         selfLink(r, "/storage/v1/b/"+name),
 		Location:         attrs.Location,
 		LocationType:     locationType(attrs.Location),
@@ -639,12 +660,14 @@ func (h *Handler) versioningView(ctx context.Context, name string) *bucketVersio
 	return nil
 }
 
-// locationType classifies a GCS location as a multi-region or a region, which
-// real GCS reports in the locationType field.
+// locationType classifies a GCS location as a multi-region, a predefined
+// dual-region or a region, which real GCS reports in the locationType field.
 func locationType(location string) string {
 	switch strings.ToUpper(location) {
 	case "US", "EU", "ASIA":
 		return "multi-region"
+	case "ASIA1", "EUR4", "EUR5", "EUR7", "EUR8", "NAM4":
+		return "dual-region"
 	default:
 		return "region"
 	}
@@ -666,7 +689,7 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
-	if err := h.ext.CheckBucketConditionGCS(r.Context(), name, parsePrecondition(r.URL.Query())); err != nil {
+	if err := h.checkBucketUpdate(r, name, &body); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -697,9 +720,44 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 		_ = h.ext.SetBucketAttrsGCS(r.Context(), name, "", body.StorageClass)
 	}
 
-	_ = h.ext.TouchBucket(r.Context(), name)
+	// A retention change has already advanced the metageneration.
+	if body.RetentionPolicy == nil || h.retention == nil {
+		_ = h.ext.TouchBucket(r.Context(), name)
+	}
 
 	writeResource(w, r, h.bucketView(r, name, h.bucketCreated(r.Context(), name)))
+}
+
+func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name string) error {
+	pre, err := bucketPrecondition(r.URL.Query())
+	if err != nil {
+		return err
+	}
+
+	return h.ext.CheckBucketConditionGCS(r.Context(), name, pre)
+}
+
+// checkBucketUpdate evaluates the preconditions of a bucket update and rejects
+// a bad lifecycle, storage class or encryption setting before any part of the
+// update is applied.
+func (h *Handler) checkBucketUpdate(r *http.Request, name string, body *bucketResource) error {
+	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+		return err
+	}
+
+	if err := h.checkLifecycle(r.Context(), body.Lifecycle); err != nil {
+		return err
+	}
+
+	if h.settings == nil {
+		return nil
+	}
+
+	if err := h.settings.ValidateStorageClassGCS(r.Context(), body.StorageClass); err != nil {
+		return err
+	}
+
+	return h.settings.ValidateEncryptionGCS(r.Context(), body.Encryption)
 }
 
 // applyBucketLabels updates labels for a buckets.patch (merge) or, for PUT, a
@@ -727,7 +785,7 @@ func (h *Handler) resetForUpdate(ctx context.Context, name string, body *bucketR
 	}
 
 	if body.Lifecycle == nil {
-		body.Lifecycle = &bucketLifecycle{}
+		body.Lifecycle = json.RawMessage("{}")
 	}
 
 	if body.Cors == nil {
@@ -740,20 +798,30 @@ func (h *Handler) resetForUpdate(ctx context.Context, name string, body *bucketR
 // applyLabelPatch merges the labels field of a Buckets.patch body into the
 // bucket's existing labels using GCS merge-patch semantics: a key mapped to a
 // value is set/overwritten, a key mapped to JSON null is removed, and keys not
-// present in the patch are left untouched. The labels field is decoded from the
+// present in the patch are left untouched. A labels field that is itself null
+// removes every label (gcloud --clear-labels). The field is decoded from the
 // raw body separately (map[string]*string) so a null value is distinguishable
 // from an empty string. The SDK/Terraform delete a label by sending null.
 func (h *Handler) applyLabelPatch(ctx context.Context, name string, raw []byte) error {
 	var patch struct {
-		Labels map[string]*string `json:"labels"`
+		Labels json.RawMessage `json:"labels"`
 	}
 
 	if err := json.Unmarshal(raw, &patch); err != nil {
 		return err
 	}
 
-	if patch.Labels == nil {
+	if len(patch.Labels) == 0 {
 		return nil
+	}
+
+	var labels map[string]*string
+	if err := json.Unmarshal(patch.Labels, &labels); err != nil {
+		return err
+	}
+
+	if labels == nil {
+		return h.bucket.DeleteBucketTagging(ctx, name)
 	}
 
 	merged := map[string]string{}
@@ -764,7 +832,7 @@ func (h *Handler) applyLabelPatch(ctx context.Context, name string, raw []byte) 
 		}
 	}
 
-	for k, v := range patch.Labels {
+	for k, v := range labels {
 		if v == nil {
 			delete(merged, k)
 			continue
@@ -823,7 +891,11 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 				return nil
 			}
 
-			return h.applyRetention(ctx, name, body.RetentionPolicy)
+			if h.retention == nil {
+				return nil
+			}
+
+			return h.applyRetention(ctx, name, body.RetentionPolicy, h.retention.SetBucketRetentionPolicyGCS)
 		},
 		func() error {
 			if body.Cors == nil {
@@ -844,11 +916,9 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 }
 
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name string) {
-	if _, err := h.ext.GetBucketGCS(r.Context(), name); err == nil {
-		if err := h.ext.CheckBucketConditionGCS(r.Context(), name, parsePrecondition(r.URL.Query())); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	if err := h.bucket.DeleteBucket(r.Context(), name); err != nil {
@@ -878,7 +948,7 @@ func (h *Handler) listEmptyCollection(w http.ResponseWriter, r *http.Request, bu
 }
 
 // bucketIAM serves /b/{bucket}/iam: GET returns the bucket's IAM policy (a
-// default empty policy when none was set), PUT/POST replaces it.
+// default empty policy when none was set), PUT replaces it.
 func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string) {
 	if _, err := h.ext.GetBucketGCS(r.Context(), name); err != nil {
 		writeErr(w, err)
@@ -888,7 +958,7 @@ func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string)
 	switch r.Method {
 	case http.MethodGet:
 		h.getBucketIAM(w, r, name)
-	case http.MethodPut, http.MethodPost:
+	case http.MethodPut:
 		h.setBucketIAM(w, r, name)
 	default:
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
@@ -896,8 +966,21 @@ func (h *Handler) bucketIAM(w http.ResponseWriter, r *http.Request, name string)
 }
 
 func (h *Handler) getBucketIAM(w http.ResponseWriter, r *http.Request, name string) {
-	if raw, err := h.ext.BucketIAMPolicy(r.Context(), name); err == nil {
+	requested, err := queryInt64(r.URL.Query(), storagedriver.GCSRequestedPolicyVersionParam)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	raw, err := h.ext.BucketIAMPolicyAtVersionGCS(r.Context(), name, requested)
+	if err == nil {
 		writeRawJSON(w, raw)
+		return
+	}
+
+	// Preserve the default response if the bucket disappeared during the read.
+	if !cerrors.IsNotFound(err) {
+		writeErr(w, err)
 		return
 	}
 
@@ -918,46 +1001,17 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	// Stamp the server-controlled kind/resourceId now; the etag placeholder
-	// (the client's own, possibly stale, etag) is overwritten below by the
-	// backend with the real, atomically minted value.
-	prepared, sErr := stampIAMPolicy(raw, name, policy.Etag)
-	if sErr != nil {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, sErr.Error()))
-		return
-	}
-
 	// The etag precondition check and the write happen atomically in the
 	// backend (one lock spans read-compare-write), so concurrent setIamPolicy
 	// calls that all read the same etag can't all "win" the way a separate
 	// getIamPolicy-then-setIamPolicy pair here would allow (a lost update).
-	out, pErr := h.ext.CompareAndSetBucketIAMPolicy(r.Context(), name, policy.Etag, prepared)
+	out, pErr := h.ext.CompareAndSetBucketIAMPolicy(r.Context(), name, policy.Etag, raw)
 	if pErr != nil {
 		writeErr(w, pErr)
 		return
 	}
 
 	writeRawJSON(w, out)
-}
-
-// stampIAMPolicy overwrites kind/resourceId/etag on the client-supplied
-// policy document. Real GCS always sets these itself, ignoring whatever the
-// client sent, while leaving every other field untouched.
-func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, err
-	}
-
-	doc["kind"] = "storage#policy"
-	doc["resourceId"] = "projects/_/buckets/" + bucket
-	doc["etag"] = etag
-
-	if _, ok := doc["bindings"]; !ok {
-		doc["bindings"] = []iamPolicyBind{}
-	}
-
-	return json.Marshal(doc)
 }
 
 // testIAMPermissions serves /b/{bucket}/iam/testPermissions: the mock grants
@@ -1004,6 +1058,8 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 
+	decodeUploadBody(r)
+
 	bucket := parts[1]
 	q := r.URL.Query()
 
@@ -1016,15 +1072,21 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 
+	pre, err := objectPrecondition(q)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	uploadType := q.Get("uploadType")
 
 	switch uploadType {
 	case uploadTypeMedia:
-		h.uploadMedia(w, r, bucket, q.Get("name"))
+		h.uploadMedia(w, r, bucket, q.Get("name"), pre)
 	case uploadTypeMultipart:
-		h.uploadMultipart(w, r, bucket)
+		h.uploadMultipart(w, r, bucket, pre)
 	case uploadTypeResumable:
-		h.startResumable(w, r, bucket)
+		h.startResumable(w, r, bucket, pre)
 	default:
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "only uploadType=media, multipart or resumable supported (got "+uploadType+")"))
 	}
@@ -1047,68 +1109,6 @@ func firstNonEmpty(vals ...string) string {
 	}
 
 	return ""
-}
-
-// parsePrecondition extracts the GCS write preconditions from the request query
-// (ifGenerationMatch/ifGenerationNotMatch/ifMetagenerationMatch/
-// ifMetagenerationNotMatch). Each is a nil pointer when absent.
-func parsePrecondition(q url.Values) storagedriver.GCSPrecondition {
-	return storagedriver.GCSPrecondition{
-		IfGenerationMatch:        parseInt64Ptr(q.Get("ifGenerationMatch")),
-		IfGenerationNotMatch:     parseInt64Ptr(q.Get("ifGenerationNotMatch")),
-		IfMetagenerationMatch:    parseInt64Ptr(q.Get("ifMetagenerationMatch")),
-		IfMetagenerationNotMatch: parseInt64Ptr(q.Get("ifMetagenerationNotMatch")),
-	}
-}
-
-func parseInt64Ptr(s string) *int64 {
-	if s == "" {
-		return nil
-	}
-
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return nil
-	}
-
-	return &n
-}
-
-// readPrecondition extracts the conditional-read preconditions. The Go client
-// sends them on the JSON metadata request as query params but on the media
-// download as x-goog-if-* headers, so both are consulted (query wins).
-func readPrecondition(r *http.Request) storagedriver.GCSPrecondition {
-	q := r.URL.Query()
-	h := r.Header
-
-	return storagedriver.GCSPrecondition{
-		IfGenerationMatch:        firstInt64Ptr(q.Get("ifGenerationMatch"), h.Get("X-Goog-If-Generation-Match")),
-		IfGenerationNotMatch:     firstInt64Ptr(q.Get("ifGenerationNotMatch"), h.Get("X-Goog-If-Generation-Not-Match")),
-		IfMetagenerationMatch:    firstInt64Ptr(q.Get("ifMetagenerationMatch"), h.Get("X-Goog-If-Metageneration-Match")),
-		IfMetagenerationNotMatch: firstInt64Ptr(q.Get("ifMetagenerationNotMatch"), h.Get("X-Goog-If-Metageneration-Not-Match")),
-	}
-}
-
-// firstInt64Ptr returns the first parseable int64 pointer among its args.
-func firstInt64Ptr(vals ...string) *int64 {
-	for _, v := range vals {
-		if p := parseInt64Ptr(v); p != nil {
-			return p
-		}
-	}
-
-	return nil
-}
-
-// parseGeneration extracts the ?generation object-revision selector; nil (and a
-// meaningless generation=0) select the live object.
-func parseGeneration(q url.Values) *int64 {
-	g := parseInt64Ptr(q.Get("generation"))
-	if g != nil && *g == 0 {
-		return nil
-	}
-
-	return g
 }
 
 // answersConditionalRead writes the answer of a read whose preconditions end it: a
@@ -1147,7 +1147,9 @@ func (h *Handler) storeObject(
 	writeResource(w, r, resource)
 }
 
-func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, name string) {
+func (h *Handler) uploadMedia(
+	w http.ResponseWriter, r *http.Request, bucket, name string, pre storagedriver.GCSPrecondition,
+) {
 	if name == "" {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "name query parameter required"))
 		return
@@ -1157,11 +1159,11 @@ func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, na
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body"))
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body: "+err.Error()))
 		return
 	}
 
-	attrs := &storagedriver.GCSObjectAttrs{}
+	attrs := &storagedriver.GCSObjectAttrs{ContentEncoding: r.URL.Query().Get("contentEncoding")}
 	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
@@ -1170,12 +1172,12 @@ func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, na
 	withDeclaredHashes(r, attrs)
 
 	h.storeObject(w, r, bucket, name, r.Header.Get("Content-Type"), data, nil,
-		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), nil), parsePrecondition(r.URL.Query()))
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), nil), pre)
 }
 
 // uploadMultipart parses a multipart/related body where the first part is a
 // JSON metadata object and the second part is the binary payload.
-func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket string) {
+func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket string, pre storagedriver.GCSPrecondition) {
 	contentType := r.Header.Get("Content-Type")
 
 	boundary := extractBoundary(contentType)
@@ -1188,7 +1190,7 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 
 	raw, err := io.ReadAll(limited)
 	if err != nil {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body"))
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body: "+err.Error()))
 		return
 	}
 
@@ -1212,6 +1214,7 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 	}
 
 	attrs := uploadAttrs(&meta)
+	attrs.ContentEncoding = firstNonEmpty(r.URL.Query().Get("contentEncoding"), attrs.ContentEncoding)
 	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
@@ -1220,7 +1223,7 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 	withDeclaredHashes(r, attrs)
 
 	h.storeObject(w, r, bucket, name, payloadCT, payload, meta.Metadata,
-		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL), parsePrecondition(r.URL.Query()))
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL), pre)
 }
 
 func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, objAndRest string) {
@@ -1273,6 +1276,12 @@ func (h *Handler) serveObjectVerb(w http.ResponseWriter, r *http.Request, bucket
 // updateObject handles PATCH/PUT /b/{bucket}/o/{obj}, an Objects: patch/update
 // that mutates system properties and/or custom metadata without touching data.
 func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
+	pre, err := objectPrecondition(r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	var body objectPatchBody
 	if !decodeJSON(w, r, &body) {
 		return
@@ -1290,12 +1299,12 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		Replace:            r.Method == http.MethodPut,
 	}
 
-	if err := withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
+	if err = withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
-	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, parsePrecondition(r.URL.Query()))
+	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, pre)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -1313,15 +1322,19 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 }
 
 func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	q := r.URL.Query()
-
-	info, err := h.ext.HeadObjectGCS(r.Context(), bucket, key, parseGeneration(q))
+	gen, pre, err := readSelector(r)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if answersConditionalRead(w, r, readPrecondition(r), info.Generation, info.Metageneration) {
+	info, err := h.ext.HeadObjectGCS(r.Context(), bucket, key, gen)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if answersConditionalRead(w, r, pre, info.Generation, info.Metageneration) {
 		return
 	}
 
@@ -1330,7 +1343,7 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 
 	// The key is optional on a metadata read; with the right one the hashes show.
 	if key := h.customerKeySHA(r); key != "" {
-		if err := h.verifyKey(info.CustomerKeySHA256, key); err != nil {
+		if err = h.verifyKey(info.CustomerKeySHA256, key); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -1342,20 +1355,29 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 }
 
 func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	q := r.URL.Query()
-
-	obj, err := h.ext.GetObjectGCS(r.Context(), bucket, key, parseGeneration(q))
+	gen, pre, err := readSelector(r)
 	if err != nil {
 		writeReadErr(w, r, err)
 		return
 	}
 
-	if answersConditionalRead(w, r, readPrecondition(r), obj.Info.Generation, obj.Info.Metageneration) {
+	obj, err := h.ext.GetObjectGCS(r.Context(), bucket, key, gen)
+	if err != nil {
+		writeReadErr(w, r, err)
 		return
 	}
 
-	if err := h.verifyKey(obj.Info.CustomerKeySHA256, h.customerKeySHA(r)); err != nil {
+	if answersConditionalRead(w, r, pre, obj.Info.Generation, obj.Info.Metageneration) {
+		return
+	}
+
+	if err = h.verifyKey(obj.Info.CustomerKeySHA256, h.customerKeySHA(r)); err != nil {
 		writeReadErr(w, r, err)
+		return
+	}
+
+	// Decompression comes first: GCS ignores a Range header when it transcodes.
+	if servesDecompressed(r, &obj.Info) && writeDecompressed(w, &obj.Info, obj.Data, false) {
 		return
 	}
 
@@ -1367,14 +1389,14 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 	w.Header().Set("Content-Type", obj.Info.ContentType)
 	w.Header().Set("Content-Length", strconv.FormatInt(int64(len(obj.Data)), 10))
 	setObjectHeaders(w, &obj.Info)
-	w.Header().Set("Accept-Ranges", "bytes")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(obj.Data) //nolint:gosec // raw object bytes
 }
 
-// setObjectHeaders writes the object identity headers real GCS sends on a
-// download: etag, the x-goog-hash digests, generation, metageneration and the
-// stored (pre-decompression) length and content encoding.
+// setObjectHeaders writes the object headers real GCS sends on a download or
+// HEAD: etag, the x-goog-hash digests, generation, metageneration, the stored
+// (pre-decompression) length and content encoding, the last modification and
+// the system properties the object was stored with.
 func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
 	h := w.Header()
 	h.Set("ETag", info.ETag)
@@ -1402,6 +1424,22 @@ func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
 	}
 
 	h.Set("X-Goog-Stored-Content-Encoding", encoding)
+	h.Set("Accept-Ranges", "bytes")
+
+	if modified, err := time.Parse(time.RFC3339, info.LastModified); err == nil {
+		h.Set("Last-Modified", modified.UTC().Format(http.TimeFormat))
+	}
+
+	for name, value := range map[string]string{
+		"Cache-Control":       info.CacheControl,
+		"Content-Disposition": info.ContentDisposition,
+		"Content-Encoding":    info.ContentEncoding,
+		"Content-Language":    info.ContentLanguage,
+	} {
+		if value != "" {
+			h.Set(name, value)
+		}
+	}
 }
 
 // writeRangedObject serves an alt=media download carrying a Range header: 206
@@ -1421,14 +1459,12 @@ func (*Handler) writeRangedObject(w http.ResponseWriter, r *http.Request, obj *s
 		setObjectHeaders(w, &obj.Info)
 		w.Header().Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+
 			strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(total, 10))
-		w.Header().Set("Accept-Ranges", "bytes")
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write(obj.Data[start : end+1]) //nolint:gosec // bounded slice of object bytes
 	case rangeIgnore:
 		w.Header().Set("Content-Type", obj.Info.ContentType)
 		w.Header().Set("Content-Length", strconv.FormatInt(total, 10))
 		setObjectHeaders(w, &obj.Info)
-		w.Header().Set("Accept-Ranges", "bytes")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(obj.Data) //nolint:gosec // raw object bytes
 	}
@@ -1520,7 +1556,19 @@ func boundedRange(startStr, endStr string, total int64) (start, end int64, outco
 func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	q := r.URL.Query()
 
-	if err := h.ext.DeleteObjectGCS(r.Context(), bucket, key, parseGeneration(q), parsePrecondition(q)); err != nil {
+	gen, err := objectGeneration(q)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	pre, err := objectPrecondition(q)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err = h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, pre); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -1547,24 +1595,53 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		h.downloadObject(w, r, bucket, key)
 	case http.MethodHead:
-		info, err := h.bucket.HeadObject(r.Context(), bucket, key)
-		if err != nil {
-			gcsxml.WriteCErr(w, err)
-			return
-		}
-
-		if err := h.hideHashesWithoutKey(r, info); err != nil {
-			gcsxml.WriteCErr(w, err)
-			return
-		}
-
-		w.Header().Set("Content-Type", info.ContentType)
-		w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
-		setObjectHeaders(w, info)
-		w.WriteHeader(http.StatusOK)
+		h.headMedia(w, r, bucket, key)
 	default:
 		gcsxml.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
+}
+
+// headMedia answers HEAD /{bucket}/{object} with the headers of the matching
+// GET: the same ?generation selector and read preconditions apply.
+func (h *Handler) headMedia(w http.ResponseWriter, r *http.Request, bucket, key string) {
+	gen, pre, err := readSelector(r)
+	if err != nil {
+		writeReadErr(w, r, err)
+		return
+	}
+
+	info, err := h.ext.HeadMediaGCS(r.Context(), bucket, key, gen)
+	if err != nil {
+		writeReadErr(w, r, err)
+		return
+	}
+
+	if answersConditionalRead(w, r, pre, info.Generation, info.Metageneration) {
+		return
+	}
+
+	if err = h.hideHashesWithoutKey(r, info); err != nil {
+		writeReadErr(w, r, err)
+		return
+	}
+
+	if servesDecompressed(r, info) {
+		// Inspect only possible gzip responses, using the generation selected above.
+		obj, readErr := h.ext.GetObjectGCS(r.Context(), bucket, key, &info.Generation)
+		if readErr != nil {
+			writeReadErr(w, r, readErr)
+			return
+		}
+
+		if writeDecompressed(w, info, obj.Data, true) {
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", info.ContentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
+	setObjectHeaders(w, info)
+	w.WriteHeader(http.StatusOK)
 }
 
 func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {

@@ -21,6 +21,8 @@ providers/azure/aks DeleteAgentPool | FailedPrecondition |  | table of server/az
 providers/azure/aks ListClusterCredentials | FailedPrecondition | LocalAccountsDisabled | table of server/azure/aks | Getting static credential is not allowed because this cluster is set to disable local accounts.
 providers/azure/apimanagement checkIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of API Management service %q
 providers/azure/apimanagement childIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of %s %q
+providers/azure/appconfiguration PurgeDeleted | FailedPrecondition |  | 409 Conflict | configuration store %q has purge protection and is purged only when its retention ends
+providers/azure/appconfiguration writable | FailedPrecondition |  | 409 Conflict | a deleted configuration store is recovered in its own resource group and location (%s, %s)
 providers/azure/armdeployments CancelDeployment | FailedPrecondition | DeploymentCannotBeCancelled | 409 DeploymentCannotBeCancelled | The deployment '...' cannot be canceled because it is in the terminal state '...'.
 providers/azure/batch Resize | FailedPrecondition |  | 409 Conflict | pool %q is already resizing
 providers/azure/batch StopResize | FailedPrecondition |  | 409 Conflict | pool %q is not resizing
@@ -59,6 +61,7 @@ providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | d
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | record set %q of type %q already exists in zone %q
 providers/azure/dns deleteRecordLocked | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
+providers/azure/eventhub checkLocationChange | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/firewall DeleteFirewallPolicy | FailedPrecondition | FirewallPolicyInUse | 400 FirewallPolicyInUse | Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.
 providers/azure/functions DeleteAppServicePlan | FailedPrecondition |  | 409 Conflict | Server farm %q cannot be deleted because it has web app(s) assigned to it (site %q)
 providers/azure/functions ReconcileEngines | FailedPrecondition |  | 409 Conflict | the snapshot has no code to deploy
@@ -98,10 +101,12 @@ providers/azure/search updateExistingService | FailedPrecondition |  | 409 Confl
 providers/azure/servicebus CheckTopicReceive | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot receive directly from a topic; address a topic subscription
 providers/azure/servicebus ReceiveSession | FailedPrecondition |  | 409 Conflict | session %q is locked by another receiver
 providers/azure/servicebus RenewSessionLock | FailedPrecondition |  | 409 Conflict | session %q is not locked by this receiver
+providers/azure/servicebus checkLocationChange | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/sql DeleteElasticPool | FailedPrecondition |  | 409 Conflict | elastic pool %q cannot be deleted while it contains databases
 providers/azure/sql FailoverFailoverGroup | FailedPrecondition |  | 409 Conflict | failover group %q has no partner server to fail over to
 providers/azure/sql FailoverManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; failover requires %q
 providers/azure/sql RebootInstance | FailedPrecondition |  | 409 Conflict | database %q is in state %q; reboot requires %q
+providers/azure/sql nameTaken | FailedPrecondition |  | 409 Conflict | The name '%s' already exists. Choose a different name.
 providers/azure/sql transitionInstance | FailedPrecondition |  | 409 Conflict | database %q is in state %q; %s requires %q
 providers/azure/sql transitionManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; %s requires %q
 providers/azure/streamanalytics ScaleJob | FailedPrecondition |  | 409 Conflict | streaming job %q cannot be scaled from state %q

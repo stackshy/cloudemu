@@ -3,9 +3,11 @@
 // Real armbatch BatchAccountClient / PoolClient requests hit this handler the
 // same way they hit management.azure.com.
 //
-// Real Azure runs account and pool CreateOrUpdate/Delete as long-running
-// operations; the emulator completes them synchronously (sync-200/201) with
-// provisioningState=Succeeded, so there is no LRO plumbing to wire. The pool
+// Real Azure runs account Create/Delete and pool Delete as long-running
+// operations; the emulator completes them synchronously (sync-200) with
+// provisioningState=Succeeded, so there is no LRO plumbing to wire. A create
+// answers 200, never 201: the Batch clients accept only 200 (and 202 for an
+// account). The pool
 // allocationState state machine (Steady <-> Resizing, driven by the resize /
 // stopResize actions) is modeled in the backing mock.
 package batch
@@ -28,7 +30,7 @@ const (
 	poolArmType    = accountArmType + "/" + poolSegment
 
 	actionListKeys       = "listKeys"
-	actionRegenerateKey  = "regenerateKey"
+	actionRegenerateKey  = "regenerateKeys"
 	actionSyncAutoStore  = "syncAutoStorageKeys"
 	actionResize         = "resize"
 	actionStopResize     = "stopResize"
@@ -166,19 +168,14 @@ func (h *Handler) createAccount(w http.ResponseWriter, r *http.Request, rp *azur
 
 	in := accountInputFromRequest(&req)
 
-	a, created, err := h.store.CreateOrUpdateAccount(
+	a, _, err := h.store.CreateOrUpdateAccount(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, req.Location, &in)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-
-	azurearm.WriteJSON(w, status, toAccountResponse(&a))
+	azurearm.WriteJSON(w, http.StatusOK, toAccountResponse(&a))
 }
 
 // updateAccount applies an ARM PATCH: only the supplied fields are overlaid onto
@@ -308,19 +305,14 @@ func (h *Handler) createPool(w http.ResponseWriter, r *http.Request, rp *azurear
 
 	in := poolInputFromRequest(&req)
 
-	p, created, err := h.store.CreateOrUpdatePool(
+	p, _, err := h.store.CreateOrUpdatePool(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName, &in)
 	if err != nil {
 		writePoolErr(w, err)
 		return
 	}
 
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-
-	azurearm.WriteJSON(w, status, toPoolResponse(&p))
+	azurearm.WriteJSON(w, http.StatusOK, toPoolResponse(&p))
 }
 
 // updatePool applies an ARM PATCH to a pool, preserving everything the body did

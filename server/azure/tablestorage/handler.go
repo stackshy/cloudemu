@@ -82,8 +82,8 @@ func New(ts driver.TableStorage) *Handler {
 //     is unambiguous.
 //
 //   - POST /{table} (insert entity) is a bare single segment with a JSON body.
-//     Blob and Queue never use a bare POST on a single path segment, so the
-//     method+content-type discriminates it from their PUT/DELETE ops.
+//     Other APIs send that shape too, so off a table host it also has to look
+//     like a Table call or name a table that exists.
 //
 //   - The account-level service calls (?restype=service|account) on the root,
 //     on an {account}.table host or, on a bare host, from a Table client.
@@ -104,7 +104,7 @@ func (h *Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	_, resolved := h.Address(r)
+	account, resolved := h.Address(r)
 	path := strings.TrimPrefix(resolved, "/")
 
 	if path == "" {
@@ -117,7 +117,11 @@ func (h *Handler) claims(r *http.Request) bool {
 		return storageHost || IsClient(r)
 	}
 
-	return matchesTablePath(r, path)
+	if isEntityInsert(r, path) {
+		return storageHost || isTableRequest(r) || h.tableExists(r, account, path)
+	}
+
+	return matchesTablePath(path)
 }
 
 // Routes declares Table Storage on a table host, which names the service, and
@@ -142,28 +146,34 @@ const AuthScheme server.AuthScheme = "azure-table"
 const storageService = "Microsoft.Storage"
 
 // matchesTablePath reports whether a path below the account is a Table call.
-func matchesTablePath(r *http.Request, path string) bool {
+func matchesTablePath(path string) bool {
 	// /$batch (entity group transactions), /Tables and /Tables('name').
 	if path == pathBatch || path == pathTables || strings.HasPrefix(path, "Tables(") {
 		return true
 	}
 
-	first := path
-	if i := strings.IndexByte(path, '/'); i >= 0 {
-		first = path[:i]
-	}
+	first, _, _ := strings.Cut(path, "/")
 
 	// Entity CRUD / query: first path segment contains an OData "(" predicate.
-	if strings.ContainsRune(first, '(') {
-		return true
-	}
+	return strings.ContainsRune(first, '(')
+}
 
-	// Insert entity: POST /{table} with a JSON body.
-	if r.Method == http.MethodPost && first != "" && !strings.Contains(first, "/") {
-		return isJSONContentType(r.Header.Get("Content-Type"))
-	}
+// isEntityInsert reports whether the request has the shape of an entity
+// insert: POST /{table} with a JSON body.
+func isEntityInsert(r *http.Request, path string) bool {
+	return r.Method == http.MethodPost && path != "" && path != pathBatch && path != pathTables &&
+		!strings.ContainsAny(path, "/(") && isJSONContentType(r.Header.Get("Content-Type"))
+}
 
-	return false
+// isTableRequest reports whether the request carries a mark of the Table API:
+// an SDK user agent, an OData version header or a SAS.
+func isTableRequest(r *http.Request) bool {
+	return IsClient(r) || r.Header.Get("Dataserviceversion") != "" || r.Header.Get("Maxdataserviceversion") != "" ||
+		r.URL.Query().Has("sig")
+}
+
+func (h *Handler) tableExists(r *http.Request, account, table string) bool {
+	return h.ts.CheckTable(r.Context(), tableKey(account, table)) == nil
 }
 
 func isJSONContentType(ct string) bool {

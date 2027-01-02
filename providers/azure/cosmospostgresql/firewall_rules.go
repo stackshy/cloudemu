@@ -27,7 +27,7 @@ func validateIPRange(start, end string) error {
 // CreateOrUpdateFirewallRule creates or replaces a firewall rule on a cluster.
 //
 //nolint:gocritic // cfg matches the driver signature.
-func (m *Mock) CreateOrUpdateFirewallRule(_ context.Context, cfg cpgdriver.CreateFirewallRuleConfig) (*cpgdriver.FirewallRule, error) {
+func (m *Mock) CreateOrUpdateFirewallRule(ctx context.Context, cfg cpgdriver.CreateFirewallRuleConfig) (*cpgdriver.FirewallRule, error) {
 	if err := validName("firewall rule", cfg.Name); err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func (m *Mock) CreateOrUpdateFirewallRule(_ context.Context, cfg cpgdriver.Creat
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireClusterLocked(cfg.ResourceGroup, cfg.ClusterName); err != nil {
+	if err := m.requireClusterLocked(ctx, cfg.ResourceGroup, cfg.ClusterName); err != nil {
 		return nil, err
 	}
 
@@ -59,11 +59,11 @@ func (m *Mock) CreateOrUpdateFirewallRule(_ context.Context, cfg cpgdriver.Creat
 }
 
 // GetFirewallRule returns a firewall rule by name.
-func (m *Mock) GetFirewallRule(_ context.Context, rg, cluster, name string) (*cpgdriver.FirewallRule, error) {
+func (m *Mock) GetFirewallRule(ctx context.Context, rg, cluster, name string) (*cpgdriver.FirewallRule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -78,11 +78,11 @@ func (m *Mock) GetFirewallRule(_ context.Context, rg, cluster, name string) (*cp
 }
 
 // ListFirewallRules returns the firewall rules of a cluster.
-func (m *Mock) ListFirewallRules(_ context.Context, rg, cluster string) ([]cpgdriver.FirewallRule, error) {
+func (m *Mock) ListFirewallRules(ctx context.Context, rg, cluster string) ([]cpgdriver.FirewallRule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -97,7 +97,8 @@ func identity[T any](v *T) T { return *v }
 
 // DeleteFirewallRule removes a firewall rule.
 func (m *Mock) DeleteFirewallRule(ctx context.Context, rg, cluster, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/firewallRules", cluster, name)
+	sub := m.clusterSub(ctx, rg, cluster)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/firewallRules", cluster, name)
 
-	return deleteChild(m, m.firewallRules, "firewall rule", rg, cluster, name)
+	return deleteChild(ctx, m, m.firewallRules, "firewall rule", rg, cluster, name)
 }

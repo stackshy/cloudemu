@@ -15,6 +15,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -167,7 +168,7 @@ func (m *Mock) ListTables(_ context.Context) ([]string, error) {
 }
 
 func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) error {
-	if err := checkArrays(item); err != nil {
+	if err := checkItem(item); err != nil {
 		return err
 	}
 
@@ -241,7 +242,7 @@ func (m *Mock) UpdateItem(ctx context.Context, input driver.UpdateItemInput) (ma
 
 	updated, err := driver.ApplyUpdate(copyItem(item), input)
 	if err == nil {
-		err = checkArrays(updated)
+		err = checkItem(updated)
 	}
 
 	if err != nil {
@@ -284,7 +285,7 @@ func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any)
 
 func (m *Mock) BatchPutItems(_ context.Context, table string, items []map[string]any) error {
 	for _, item := range items {
-		if err := checkArrays(item); err != nil {
+		if err := checkItem(item); err != nil {
 			return err
 		}
 	}
@@ -495,10 +496,7 @@ func filterSnapRecords(records []driver.StreamRecord, limit int, token string) *
 		}
 	}
 
-	end := startIdx + limit
-	if end > len(records) {
-		end = len(records)
-	}
+	end := pagination.End(startIdx, limit, len(records))
 
 	result := records[startIdx:end]
 	nextToken := ""
@@ -519,7 +517,7 @@ func (m *Mock) TransactWriteItems(
 	_ context.Context, table string, puts []map[string]any, deletes []map[string]any,
 ) error {
 	for _, item := range puts {
-		if err := checkArrays(item); err != nil {
+		if err := checkItem(item); err != nil {
 			return err
 		}
 	}

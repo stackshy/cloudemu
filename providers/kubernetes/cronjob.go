@@ -102,6 +102,11 @@ func dueSchedule(sched *cronSchedule, last, now time.Time) (time.Time, bool) {
 		return time.Time{}, false
 	}
 
+	// An interval can be short, so its latest slot is computed, not searched.
+	if sched.every > 0 {
+		return fire.Add(now.Sub(fire).Truncate(sched.every)), true
+	}
+
 	for range maxCatchupIterations {
 		following, ferr := sched.nextAfter(fire)
 		if ferr != nil || following.After(now) {

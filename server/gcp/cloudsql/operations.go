@@ -194,7 +194,12 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, p *sqlPa
 	}
 
 	q := r.URL.Query()
-	items = filterInstances(items, q.Get("filter"))
+
+	items, err = filterInstances(items, q.Get("filter"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid filter: "+q.Get("filter"))
+		return
+	}
 
 	page, err := paginateInstances(items, q.Get("pageToken"), q.Get("maxResults"))
 	if err != nil {

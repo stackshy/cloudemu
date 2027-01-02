@@ -2,8 +2,9 @@ package pubsub
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -59,7 +60,7 @@ func (m *Mock) checkSubscription(project string, s *driver.PubSubSubscriptionSet
 }
 
 func (m *Mock) checkDeadLetter(project string, p *driver.PubSubDeadLetterPolicy) error {
-	if p == nil || p.DeadLetterTopic == "" {
+	if p == nil {
 		return nil
 	}
 
@@ -67,7 +68,11 @@ func (m *Mock) checkDeadLetter(project string, p *driver.PubSubDeadLetterPolicy)
 		return invalidArg("maxDeliveryAttempts must be between 5 and 100, got %d", n)
 	}
 
-	if topicProject, topic := resourceRef(project, p.DeadLetterTopic); !m.hasTopic(topicProject, topic) {
+	if p.DeadLetterTopic == "" {
+		return nil
+	}
+
+	if topicProject, topic := m.resourceRef(project, p.DeadLetterTopic); !m.hasTopic(topicProject, topic) {
 		return cerrors.Newf(cerrors.NotFound, "dead letter topic %s not found", topic)
 	}
 
@@ -119,16 +124,12 @@ func checkExpiration(p *driver.PubSubExpirationPolicy, retention string) error {
 		return nil
 	}
 
-	ttl, ok := parseDuration(p.TTL)
-	if !ok && !strings.HasSuffix(p.TTL, "s") {
-		return invalidArg("invalid expirationPolicy.ttl %q", p.TTL)
+	ttl, ok := parseProtoDuration(p.TTL)
+	if !ok || durationLess(ttl, durationpb.New(minExpirationTTL)) {
+		return invalidArg("invalid expirationPolicy.ttl %q: it must be a duration of at least 1 day, such as \"86400s\"", p.TTL)
 	}
 
-	if ok && ttl < minExpirationTTL {
-		return invalidArg("expirationPolicy.ttl must be at least 1 day")
-	}
-
-	if ok && ttl < durationOr(retention, defaultSubRetained) {
+	if durationLess(ttl, durationpb.New(durationOr(retention, defaultSubRetained))) {
 		return invalidArg("expirationPolicy.ttl must be at least the message retention duration")
 	}
 

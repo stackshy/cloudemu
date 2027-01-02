@@ -127,8 +127,8 @@ func (m *Mock) scheduleRetry(at time.Time) {
 //
 //cloudemu:nointercept Eventarc calls it while it creates a trigger; the client operation is CreateSubscription
 func (m *Mock) AddTriggerSubscription(name, topic, trigger string) error {
-	topicProject, topicShort := resourceRef(m.opts.ProjectID, topic)
-	project, short := resourceRef(m.opts.ProjectID, name)
+	topicProject, topicShort := m.resourceRef(m.opts.ProjectID, topic)
+	project, short := m.resourceRef(m.opts.ProjectID, name)
 
 	settings := driver.PubSubSubscriptionSettings{
 		Topic: topicName(topicProject, topicShort), AckDeadlineSeconds: defaultAckDeadlineSeconds,

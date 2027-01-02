@@ -7,7 +7,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [AOSS](./aoss.md): 29 operations
 - [APIGateway](./apigateway.md): 58 operations
 - [APIGatewayV2](./apigatewayv2.md): 34 operations
-- [APS](./aps.md): 21 operations
+- [APS](./aps.md): 44 operations
 - [AppFlow](./appflow.md): 24 operations
 - [AppRunner](./apprunner.md): 27 operations
 - [AppSync](./appsync.md): 49 operations
@@ -55,7 +55,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [MWAA](./mwaa.md): 10 operations
 - [MemoryDB](./memorydb.md): 33 operations
 - [NetworkFirewall](./networkfirewall.md): 23 operations
-- [OpenSearch](./opensearch.md): 96 operations
+- [OpenSearch](./opensearch.md): 118 operations
 - [RDS](./rds.md): 21 operations
 - [Redshift](./redshift.md): 21 operations
 - [ResourceExplorer](./resourceexplorer.md): 32 operations

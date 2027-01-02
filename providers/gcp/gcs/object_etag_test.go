@@ -121,3 +121,95 @@ func TestComposedObjectHasCRC32COnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, head.MD5)
 }
+
+func TestBucketIAMPolicyVersion(t *testing.T) {
+	const condition = `"condition":{"title":"t","expression":"true"}`
+
+	bindings := func(extra string) string {
+		return `"bindings":[{"role":"roles/storage.objectViewer","members":["user:a@example.com"]` + extra + `}]`
+	}
+
+	ctx := context.Background()
+	m := newTestMock()
+
+	require.NoError(t, m.CreateBucket(ctx, "bkt"))
+
+	// Conditions need version 3; a missing version is version 1.
+	for doc, version := range map[string]string{
+		`{` + bindings(","+condition) + `}`:             "1",
+		`{"version":2,` + bindings(","+condition) + `}`: "2",
+	} {
+		_, err := m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", []byte(doc))
+		requireCode(t, err, cerrors.InvalidArgument)
+		assert.Equal(t, "The policy version is "+version+", but bindings with a condition need version 3 or greater.",
+			cerrors.Message(err))
+	}
+
+	out, err := m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", []byte(`{`+bindings("")+`}`))
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"version":1`)
+
+	one, three := int64(1), int64(3)
+
+	_, err = m.BucketIAMPolicyAtVersionGCS(ctx, "bkt", nil)
+	require.NoError(t, err)
+
+	uniform := true
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bkt", &uniform, ""))
+
+	out, err = m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", []byte(`{"version":3,`+bindings(","+condition)+`}`))
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"version":3`)
+
+	for _, requested := range []*int64{nil, &one} {
+		_, err = m.BucketIAMPolicyAtVersionGCS(ctx, "bkt", requested)
+		requireCode(t, err, cerrors.InvalidArgument)
+
+		var paramErr *driver.GCSInvalidParameterError
+		require.ErrorAs(t, err, &paramErr)
+		assert.Equal(t, "optionsRequestedPolicyVersion is 1, but the policy of bucket bkt has IAM Conditions, "+
+			"which need version 3 or greater.", cerrors.Message(err))
+	}
+
+	got, err := m.BucketIAMPolicyAtVersionGCS(ctx, "bkt", &three)
+	require.NoError(t, err)
+	assert.JSONEq(t, string(out), string(got))
+
+	_, err = m.BucketIAMPolicyAtVersionGCS(ctx, "missing", &three)
+	requireCode(t, err, cerrors.NotFound)
+}
+
+func TestPrepareBucketIAMPolicyGCS(t *testing.T) {
+	const binding = `{"role":"roles/storage.objectViewer","members":["user:a@example.com"],` +
+		`"condition":{"title":"t","expression":"true"}}`
+
+	out, err := prepareBucketIAMPolicy([]byte(`{"etag":"CAE=","bindings":[]}`))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"etag":"CAE=","version":1,"bindings":[]}`, string(out))
+
+	out, err = prepareBucketIAMPolicy([]byte(`{"version":3,"bindings":[` + binding + `]}`))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"version":3,"bindings":[`+binding+`]}`, string(out))
+
+	for _, bad := range []string{
+		`{"bindings":[` + binding + `]}`,
+		`{"bindings":[{"role":"roles/storage.objectViewer","members":["nobody"]}]}`,
+		`not json`,
+	} {
+		_, err = prepareBucketIAMPolicy([]byte(bad))
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+}
+
+func TestBucketIAMNullPolicy(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	require.NoError(t, m.CreateBucket(ctx, "iam-null"))
+	before, err := m.BucketIAMPolicy(ctx, "iam-null")
+	require.NoError(t, err)
+	_, err = m.CompareAndSetBucketIAMPolicy(ctx, "iam-null", "", []byte(" null "))
+	requireCode(t, err, cerrors.InvalidArgument)
+	after, err := m.BucketIAMPolicy(ctx, "iam-null")
+	require.NoError(t, err)
+	assert.JSONEq(t, string(before), string(after))
+}

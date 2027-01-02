@@ -16,16 +16,24 @@ import (
 // they are stable wire-contract strings duplicated here so the services layer
 // does not import the server layer.
 const (
-	azureVMNameTag         = "cloudemu:azureName"
-	azureDiskNameTag       = "cloudemu:azureDiskName"
-	azureSnapshotNameTag   = "cloudemu:azureSnapshotName"
-	azureVNetNameTag       = "cloudemu:azureNetName"
-	azureSubnetNameTag     = "cloudemu:azureSubnet"
-	azureNSGNameTag        = "cloudemu:azureNSGName"
-	azurePublicIPNameTag   = "cloudemu:azurePublicIP"
-	azureNATGatewayNameTag = "cloudemu:azureNatGatewayName"
-	azureRouteTableNameTag = "cloudemu:azureRouteTableName"
+	azureVMNameTag              = "cloudemu:azureName"
+	azureDiskNameTag            = "cloudemu:azureDiskName"
+	azureSnapshotNameTag        = "cloudemu:azureSnapshotName"
+	azureVNetNameTag            = "cloudemu:azureNetName"
+	azureSubnetNameTag          = "cloudemu:azureSubnet"
+	azureNSGNameTag             = "cloudemu:azureNSGName"
+	azurePublicIPNameTag        = "cloudemu:azurePublicIP"
+	azureNATGatewayNameTag      = "cloudemu:azureNatGatewayName"
+	azureRouteTableNameTag      = "cloudemu:azureRouteTableName"
+	azureSyntheticVNetAnchorTag = "cloudemu:azureSyntheticVNetAnchor"
 )
+
+// isAzureSyntheticVNetAnchor reports whether a VPC is the hidden anchor the
+// Azure handler creates to satisfy the networking driver's mandatory VPCID for
+// standalone NSGs and route tables. Only Azure skips it.
+func (e *Engine) isAzureSyntheticVNetAnchor(tags map[string]string) bool {
+	return e.provider == ProviderAzure && tags[azureSyntheticVNetAnchorTag] == "true"
+}
 
 // azureName returns the ARM name recorded under key, or fallback when the
 // provider is not Azure or no name was recorded (a portable-API creation). AWS

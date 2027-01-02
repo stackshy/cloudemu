@@ -31,6 +31,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time checks that Mock implements driver.Compute and, when a real
@@ -246,14 +247,16 @@ type Mock struct {
 	// plus write) and a scoped update one step, so concurrent PUTs of one
 	// name cannot interleave their checks and writes, and a tags-only
 	// update cannot restore a stale publicKey tag over a concurrent PUT.
-	keyPairMu   sync.Mutex
-	sm          *statemachine.Machine
-	opts        *config.Options
-	ipCounter   atomic.Int64
-	volCounter  atomic.Int64
-	snapCounter atomic.Int64
-	imgCounter  atomic.Int64
-	monitoring  mondriver.Monitoring
+	keyPairMu sync.Mutex
+	sm        *statemachine.Machine
+	opts      *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
+	ipCounter          atomic.Int64
+	volCounter         atomic.Int64
+	snapCounter        atomic.Int64
+	imgCounter         atomic.Int64
+	monitoring         mondriver.Monitoring
 	// network checks the network interfaces of a VM and keeps their
 	// virtualMachine back-reference in sync with its lifecycle, and keyVault is
 	// where a disk encryption set's key is. Each is nil until the provider
@@ -281,7 +284,7 @@ const armNameTag = "cloudemu:azureName"
 // When inst was created directly through the portable driver (no ARM name
 // tag recorded), the internal instance id is used instead.
 func (m *Mock) armResourceID(inst *instanceData) string {
-	return armResourceIDIn(m.opts.AccountID, inst)
+	return armResourceIDIn(cmp.Or(inst.Tags[subTag], m.opts.AccountID), inst)
 }
 
 // armResourceIDIn is the ARM resource id of inst in subscription.
@@ -382,6 +385,8 @@ func New(opts *config.Options) *Mock {
 
 		sm:   statemachine.New(driver.VMTransitions()),
 		opts: opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 
@@ -481,7 +486,9 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, err
 	}
 
-	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags}))
+	vmID := m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags})
+
+	nics, nicIDs, err := m.resolveNICs(m.nicContext(ctx, cfg.Tags, &cfg), &cfg, vmID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +572,7 @@ func (m *Mock) provisionInstance(ctx context.Context, inst *instanceData, cfg *d
 		inst.bootScript = cfg.UserData
 	}
 
-	if err := m.attachNICs(ctx, inst, nics); err != nil {
+	if err := m.attachNICs(m.nicContext(ctx, inst.Tags, cfg), inst, nics); err != nil {
 		m.rollbackInstances(ctx, []*instanceData{inst})
 
 		return err
@@ -587,21 +594,19 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 	}
 
 	vmID := m.armResourceID(inst)
-	attached := make([]driver.AzureNICRef, 0, len(refs))
+	nics := m.nicsAt(refs, inst.NetworkInterfaceIDs, inst.Tags)
 
-	for _, ref := range refs {
-		if err := m.attachNIC(ctx, ref, vmID); err != nil {
-			for _, done := range attached {
-				_ = m.network.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+	for i, nic := range nics {
+		if err := m.attachNIC(ctx, nic, vmID); err != nil {
+			for _, done := range nics[:i] {
+				_ = m.detachNIC(ctx, done, vmID)
 			}
 
 			return err
 		}
-
-		attached = append(attached, ref)
 	}
 
-	inst.NICRefs = attached
+	inst.NICRefs = slices.Clone(refs)
 
 	return nil
 }
@@ -620,8 +625,8 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 
 	var errs []error
 
-	for _, ref := range inst.NICRefs {
-		if err := m.network.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+	for _, nic := range m.heldNICs(inst) {
+		if err := m.detachNIC(ctx, nic, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -641,23 +646,22 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 // attachments untouched. It only reads inst; the caller stores the desired
 // set as inst.NICRefs, whose first entry stays the primary NIC. A no-op when
 // no NetworkLookup is wired.
-func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []driver.AzureNICRef) error {
-	vmID := m.armResourceID(inst)
-	desiredSet := nicRefSet(desired)
+func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []nicAt) error {
+	vmID, held := m.armResourceID(inst), m.heldNICs(inst)
 
-	if err := m.attachNewNICs(ctx, vmID, nicRefSet(inst.NICRefs), desired); err != nil {
+	if err := m.attachNewNICs(ctx, vmID, nicSet(held), desired); err != nil {
 		return err
 	}
 
-	return m.detachRemovedNICs(ctx, vmID, inst.NICRefs, desiredSet)
+	return m.detachRemovedNICs(ctx, vmID, held, nicSet(desired))
 }
 
-// nicRefSet indexes a slice of NIC references as a set, for membership tests
-// during reconcile.
-func nicRefSet(refs []driver.AzureNICRef) map[driver.AzureNICRef]bool {
-	set := make(map[driver.AzureNICRef]bool, len(refs))
-	for _, ref := range refs {
-		set[ref] = true
+// nicSet indexes a slice of NICs as a set, for membership tests during
+// reconcile.
+func nicSet(nics []nicAt) map[nicAt]bool {
+	set := make(map[nicAt]bool, len(nics))
+	for _, nic := range nics {
+		set[nic] = true
 	}
 
 	return set
@@ -668,48 +672,48 @@ func nicRefSet(refs []driver.AzureNICRef) map[driver.AzureNICRef]bool {
 // during this call if one fails, so a failed attach leaves the VM's existing
 // attachments untouched.
 func (m *Mock) attachNewNICs(
-	ctx context.Context, vmID string, current map[driver.AzureNICRef]bool, desired []driver.AzureNICRef,
+	ctx context.Context, vmID string, current map[nicAt]bool, desired []nicAt,
 ) error {
-	seen := make(map[driver.AzureNICRef]bool, len(desired))
-	attached := make([]driver.AzureNICRef, 0, len(desired))
+	seen := make(map[nicAt]bool, len(desired))
+	attached := make([]nicAt, 0, len(desired))
 
-	for _, ref := range desired {
-		if seen[ref] || current[ref] {
-			seen[ref] = true
+	for _, nic := range desired {
+		if seen[nic] || current[nic] {
+			seen[nic] = true
 
 			continue
 		}
 
-		seen[ref] = true
+		seen[nic] = true
 
-		if err := m.attachNIC(ctx, ref, vmID); err != nil {
+		if err := m.attachNIC(ctx, nic, vmID); err != nil {
 			for _, done := range attached {
-				_ = m.network.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+				_ = m.detachNIC(ctx, done, vmID)
 			}
 
 			return err
 		}
 
-		attached = append(attached, ref)
+		attached = append(attached, nic)
 	}
 
 	return nil
 }
 
 // detachRemovedNICs detaches every currently-attached NIC absent from
-// desiredSet, best-effort: every removal is attempted so one failure doesn't
+// desired, best-effort: every removal is attempted so one failure doesn't
 // strand the rest still holding a stale back-reference.
 func (m *Mock) detachRemovedNICs(
-	ctx context.Context, vmID string, current []driver.AzureNICRef, desiredSet map[driver.AzureNICRef]bool,
+	ctx context.Context, vmID string, current []nicAt, desired map[nicAt]bool,
 ) error {
 	var errs []error
 
-	for _, ref := range current {
-		if desiredSet[ref] {
+	for _, nic := range current {
+		if desired[nic] {
 			continue
 		}
 
-		if err := m.network.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.detachNIC(ctx, nic, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -866,6 +870,8 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
+	cfg.Tags = replaceTags(inst.Tags, cfg.Tags)
+
 	if err := m.checkPlacement(&cfg); err != nil {
 		return err
 	}
@@ -880,14 +886,16 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// supplied a networkProfile (>=1 NIC): an omitted/empty set on a PUT leaves
 	// the existing NICs untouched (no wipe), mirroring applyDataDisks'
 	// present-vs-omitted discriminator for data disks.
-	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(inst))
+	nicCtx := m.nicContext(ctx, inst.Tags, &cfg)
+
+	nics, nicIDs, err := m.resolveNICs(nicCtx, &cfg, m.armResourceID(inst), m.heldNICs(inst))
 	if err != nil {
 		return err
 	}
 
 	setNICs := len(nics) > 0
 	if setNICs {
-		if err := m.reconcileNICs(ctx, inst, nics); err != nil {
+		if err := m.reconcileNICs(nicCtx, inst, m.nicsAt(nics, nicIDs, inst.Tags)); err != nil {
 			return err
 		}
 	}
@@ -956,6 +964,24 @@ func applyMutableConfig(inst *instanceData, cfg driver.InstanceConfig, instanceI
 	}
 }
 
+// replaceTags returns tags in place of the tags of a VM. The name and the
+// subscription stay: they are part of the VM's id, which an update never changes.
+func replaceTags(current, tags map[string]string) map[string]string {
+	out := copyTags(tags)
+
+	for _, key := range []string{armNameTag, subTag} {
+		if v := current[key]; v != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+
+			out[key] = v
+		}
+	}
+
+	return out
+}
+
 // PatchInstance applies an ARM PATCH Update (BeginUpdate) to an existing
 // instance. Only the fields the request supplied are applied: a non-empty
 // VMSize resizes the VM, a non-nil Identity replaces the identity block, and a
@@ -980,16 +1006,7 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 		}
 
 		if patch.Tags != nil {
-			armName, sub := inst.Tags[armNameTag], inst.Tags[subTag]
-			inst.Tags = copyTags(patch.Tags)
-
-			if armName != "" {
-				inst.Tags[armNameTag] = armName
-			}
-
-			if sub != "" {
-				inst.Tags[subTag] = sub
-			}
+			inst.Tags = replaceTags(inst.Tags, patch.Tags)
 		}
 
 		if patch.Identity != nil {
@@ -1221,7 +1238,7 @@ func (m *Mock) Reapply(_ context.Context, instanceID string) error {
 
 // DescribeInstances returns instances matching the given IDs and filters.
 func (m *Mock) DescribeInstances(
-	_ context.Context, instanceIDs []string, filters []driver.DescribeFilter, _ ...driver.DescribeInstancesOptions,
+	ctx context.Context, instanceIDs []string, filters []driver.DescribeFilter, _ ...driver.DescribeInstancesOptions,
 ) ([]driver.Instance, error) {
 	var candidates []*instanceData
 
@@ -1233,7 +1250,11 @@ func (m *Mock) DescribeInstances(
 		}
 	} else {
 		for _, inst := range m.instances.All() {
-			candidates = append(candidates, inst)
+			// A call about one subscription lists the machines of that one. A
+			// machine with no recorded subscription is listed in every one.
+			if sub := inst.Tags[subTag]; sub == "" || scope.Lists(ctx, sub) {
+				candidates = append(candidates, inst)
+			}
 		}
 	}
 

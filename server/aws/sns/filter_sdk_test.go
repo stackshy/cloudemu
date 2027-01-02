@@ -3,6 +3,7 @@ package sns_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
@@ -125,6 +127,101 @@ func TestSDKSNSFilterPolicyGatesDelivery(t *testing.T) {
 
 	if got := drain(t, sqs, url); len(got) != 1 {
 		t.Fatalf("red message delivered %d, want 1", len(got))
+	}
+}
+
+func TestSDKSNSFilterPolicyValidation(t *testing.T) {
+	sns, sqs := newSNSAndSQS(t)
+	ctx := context.Background()
+
+	url, arn := snsQueue(t, sqs, "filter-validation")
+
+	topic, err := sns.CreateTopic(ctx, &awssns.CreateTopicInput{Name: aws.String("feed")})
+	if err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	sub, err := sns.Subscribe(ctx, &awssns.SubscribeInput{
+		TopicArn:              topic.TopicArn,
+		Protocol:              aws.String("sqs"),
+		Endpoint:              aws.String(arn),
+		ReturnSubscriptionArn: true,
+	})
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	wantInvalidParameter := func(t *testing.T, err error) {
+		t.Helper()
+
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameter" {
+			t.Fatalf("error = %v, want InvalidParameter", err)
+		}
+	}
+
+	_, err = sns.SetSubscriptionAttributes(ctx, &awssns.SetSubscriptionAttributesInput{
+		SubscriptionArn: sub.SubscriptionArn,
+		AttributeName:   aws.String("FilterPolicy"),
+		AttributeValue:  aws.String("notjson"),
+	})
+	if err == nil {
+		t.Fatal("SetSubscriptionAttributes(FilterPolicy=notjson) succeeded, want InvalidParameter")
+	}
+
+	wantInvalidParameter(t, err)
+
+	_, err = sns.Subscribe(ctx, &awssns.SubscribeInput{
+		TopicArn:   topic.TopicArn,
+		Protocol:   aws.String("sqs"),
+		Endpoint:   aws.String("arn:aws:sqs:us-east-1:000000000000:other"),
+		Attributes: map[string]string{"FilterPolicy": "notjson"},
+	})
+	if err == nil {
+		t.Fatal("Subscribe(FilterPolicy=notjson) succeeded, want InvalidParameter")
+	}
+
+	wantInvalidParameter(t, err)
+
+	if _, err := sns.SetSubscriptionAttributes(ctx, &awssns.SetSubscriptionAttributesInput{
+		SubscriptionArn: sub.SubscriptionArn,
+		AttributeName:   aws.String("FilterPolicy"),
+		AttributeValue:  aws.String(`{"color":["red"]}`),
+	}); err != nil {
+		t.Fatalf("SetSubscriptionAttributes(valid): %v", err)
+	}
+
+	if _, err := sns.SetSubscriptionAttributes(ctx, &awssns.SetSubscriptionAttributesInput{
+		SubscriptionArn: sub.SubscriptionArn,
+		AttributeName:   aws.String("FilterPolicy"),
+		AttributeValue:  aws.String("{}"),
+	}); err != nil {
+		t.Fatalf("SetSubscriptionAttributes(FilterPolicy={}): %v", err)
+	}
+
+	attrs, err := sns.GetSubscriptionAttributes(ctx, &awssns.GetSubscriptionAttributesInput{
+		SubscriptionArn: sub.SubscriptionArn,
+	})
+	if err != nil {
+		t.Fatalf("GetSubscriptionAttributes: %v", err)
+	}
+
+	if _, ok := attrs.Attributes["FilterPolicy"]; ok {
+		t.Fatalf("FilterPolicy still present after clearing with {}: %q", attrs.Attributes["FilterPolicy"])
+	}
+
+	if _, err := sns.Publish(ctx, &awssns.PublishInput{
+		TopicArn: topic.TopicArn,
+		Message:  aws.String("hi"),
+		MessageAttributes: map[string]snstypes.MessageAttributeValue{
+			"color": {DataType: aws.String("String"), StringValue: aws.String("blue")},
+		},
+	}); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	if got := drain(t, sqs, url); len(got) != 1 {
+		t.Fatalf("delivered %d after clearing the filter, want 1", len(got))
 	}
 }
 

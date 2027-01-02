@@ -27,17 +27,32 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) AbortMultipartUpload(ctx context.Context, bucket string, arg2 string, uploadID string) error {
+func (a *API) AbortMultipartUpload(ctx context.Context, bucket string, key string, uploadID string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.AbortMultipartUpload(ctx, bucket, arg2, uploadID)
+		return a.Mock.AbortMultipartUpload(ctx, bucket, key, uploadID)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "AbortMultipartUpload", CanFail: true},
-		func() map[string]any { return map[string]any{"bucket": bucket, "arg2": arg2, "uploadID": uploadID} },
-		func(ctx context.Context) error { return a.Mock.AbortMultipartUpload(ctx, bucket, arg2, uploadID) })
+		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "uploadID": uploadID} },
+		func(ctx context.Context) error { return a.Mock.AbortMultipartUpload(ctx, bucket, key, uploadID) })
+}
+
+func (a *API) AppendResumableChunk(ctx context.Context, id string, chunk *driver.GCSUploadChunk, data []byte) (*driver.ResumableProgress, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AppendResumableChunk(ctx, id, chunk, data)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "AppendResumableUpload", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "chunk": chunk, "data": data} },
+		func(ctx context.Context) (*driver.ResumableProgress, error) {
+			return a.Mock.AppendResumableChunk(ctx, id, chunk, data)
+		})
 }
 
 func (a *API) AppendResumableUpload(ctx context.Context, id string, offset int64, data []byte) (int64, error) {
@@ -120,6 +135,21 @@ func (a *API) BucketIAMPolicy(ctx context.Context, bucket string) ([]byte, error
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketIAMPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
 		func(ctx context.Context) ([]byte, error) { return a.Mock.BucketIAMPolicy(ctx, bucket) })
+}
+
+func (a *API) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, requested *int64) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BucketIAMPolicyAtVersionGCS(ctx, bucket, requested)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketIAMPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "requested": requested} },
+		func(ctx context.Context) ([]byte, error) {
+			return a.Mock.BucketIAMPolicyAtVersionGCS(ctx, bucket, requested)
+		})
 }
 
 func (a *API) BucketProject(ctx context.Context, name string) (string, error) {
@@ -451,6 +481,23 @@ func (a *API) DeleteObject(ctx context.Context, bucket string, key string) error
 		func(ctx context.Context) error { return a.Mock.DeleteObject(ctx, bucket, key) })
 }
 
+func (a *API) DeleteObjectACLGCS(ctx context.Context, bucket string, object string, entity string, generation int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteObjectACLGCS(ctx, bucket, object, entity, generation)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "DeleteACLGCS", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "object": object, "entity": entity, "generation": generation}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteObjectACLGCS(ctx, bucket, object, entity, generation)
+		})
+}
+
 func (a *API) DeleteObjectGCS(ctx context.Context, bucket string, key string, generation *int64, pre driver.GCSPrecondition) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -682,6 +729,23 @@ func (a *API) GetObject(ctx context.Context, bucket string, key string) (*driver
 		func(ctx context.Context) (*driver.Object, error) { return a.Mock.GetObject(ctx, bucket, key) })
 }
 
+func (a *API) GetObjectACLGCS(ctx context.Context, bucket string, object string, entity string, generation int64) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetObjectACLGCS(ctx, bucket, object, entity, generation)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetACLGCS", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "object": object, "entity": entity, "generation": generation}
+		},
+		func(ctx context.Context) ([]byte, error) {
+			return a.Mock.GetObjectACLGCS(ctx, bucket, object, entity, generation)
+		})
+}
+
 func (a *API) GetObjectGCS(ctx context.Context, bucket string, key string, generation *int64) (*driver.Object, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -708,6 +772,21 @@ func (a *API) GetObjectTagging(ctx context.Context, bucket string, key string) (
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObjectTagging", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key} },
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.GetObjectTagging(ctx, bucket, key) })
+}
+
+func (a *API) HeadMediaGCS(ctx context.Context, bucket string, key string, generation *int64) (*driver.ObjectInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.HeadMediaGCS(ctx, bucket, key, generation)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "HeadObject", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "generation": generation} },
+		func(ctx context.Context) (*driver.ObjectInfo, error) {
+			return a.Mock.HeadMediaGCS(ctx, bucket, key, generation)
+		})
 }
 
 func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*driver.ObjectInfo, error) {
@@ -826,6 +905,23 @@ func (a *API) ListNotificationConfigs(ctx context.Context, bucket string) ([]dri
 		})
 }
 
+func (a *API) ListObjectACLGCS(ctx context.Context, bucket string, object string, generation int64) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListObjectACLGCS(ctx, bucket, object, generation)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListACLGCS", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "object": object, "generation": generation}
+		},
+		func(ctx context.Context) ([]byte, error) {
+			return a.Mock.ListObjectACLGCS(ctx, bucket, object, generation)
+		})
+}
+
 func (a *API) ListObjectGenerations(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -854,18 +950,18 @@ func (a *API) ListObjects(ctx context.Context, bucket string, opts driver.ListOp
 		func(ctx context.Context) (*driver.ListResult, error) { return a.Mock.ListObjects(ctx, bucket, opts) })
 }
 
-func (a *API) ListParts(ctx context.Context, bucket string, arg2 string, uploadID string) ([]driver.UploadPart, error) {
+func (a *API) ListParts(ctx context.Context, bucket string, key string, uploadID string) ([]driver.UploadPart, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListParts(ctx, bucket, arg2, uploadID)
+		return a.Mock.ListParts(ctx, bucket, key, uploadID)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListParts", CanFail: true},
-		func() map[string]any { return map[string]any{"bucket": bucket, "arg2": arg2, "uploadID": uploadID} },
+		func() map[string]any { return map[string]any{"bucket": bucket, "key": key, "uploadID": uploadID} },
 		func(ctx context.Context) ([]driver.UploadPart, error) {
-			return a.Mock.ListParts(ctx, bucket, arg2, uploadID)
+			return a.Mock.ListParts(ctx, bucket, key, uploadID)
 		})
 }
 
@@ -895,6 +991,19 @@ func (a *API) LockBucketRetentionPolicyGCS(ctx context.Context, bucket string) e
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "LockBucketRetentionPolicyGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
 		func(ctx context.Context) error { return a.Mock.LockBucketRetentionPolicyGCS(ctx, bucket) })
+}
+
+func (a *API) LockBucketRetentionPolicyIfGCS(ctx context.Context, bucket string, match *int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.LockBucketRetentionPolicyIfGCS(ctx, bucket, match)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "LockBucketRetentionPolicyGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "match": match} },
+		func(ctx context.Context) error { return a.Mock.LockBucketRetentionPolicyIfGCS(ctx, bucket, match) })
 }
 
 func (a *API) ObjectRetentionEnabledGCS(ctx context.Context, bucket string) (bool, error) {
@@ -1037,6 +1146,19 @@ func (a *API) ReplaceACLGCS(ctx context.Context, bucket string, scope string, ob
 		func(ctx context.Context) error { return a.Mock.ReplaceACLGCS(ctx, bucket, scope, object, entries) })
 }
 
+func (a *API) ReplaceBucketExtrasGCS(ctx context.Context, bucket string, settings map[string]json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceBucketExtrasGCS(ctx, bucket, settings)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetBucketExtrasGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "settings": settings} },
+		func(ctx context.Context) error { return a.Mock.ReplaceBucketExtrasGCS(ctx, bucket, settings) })
+}
+
 func (a *API) RestoreObjectGCS(ctx context.Context, bucket string, key string, generation int64, pre driver.GCSPrecondition) (*driver.ObjectInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1067,17 +1189,17 @@ func (a *API) RewriteObjectGCS(ctx context.Context, req *driver.GCSRewriteReques
 		func(ctx context.Context) (*driver.GCSRewriteResult, error) { return a.Mock.RewriteObjectGCS(ctx, req) })
 }
 
-func (a *API) ServiceAccountEmailGCS(ctx context.Context, arg1 string) (string, error) {
+func (a *API) ServiceAccountEmailGCS(ctx context.Context, project string) (string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ServiceAccountEmailGCS(ctx, arg1)
+		return a.Mock.ServiceAccountEmailGCS(ctx, project)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ServiceAccountEmailGCS", CanFail: true},
-		func() map[string]any { return map[string]any{"arg1": arg1} },
-		func(ctx context.Context) (string, error) { return a.Mock.ServiceAccountEmailGCS(ctx, arg1) })
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (string, error) { return a.Mock.ServiceAccountEmailGCS(ctx, project) })
 }
 
 func (a *API) SetACLGCS(ctx context.Context, bucket string, scope string, object string, mode string, entry []byte) ([]byte, error) {
@@ -1194,6 +1316,21 @@ func (a *API) SetBucketVersioning(ctx context.Context, bucket string, enabled bo
 		func(ctx context.Context) error { return a.Mock.SetBucketVersioning(ctx, bucket, enabled) })
 }
 
+func (a *API) SetInitialRetentionPolicyGCS(ctx context.Context, bucket string, periodSeconds int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetInitialRetentionPolicyGCS(ctx, bucket, periodSeconds)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetBucketRetentionPolicyGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "periodSeconds": periodSeconds} },
+		func(ctx context.Context) error {
+			return a.Mock.SetInitialRetentionPolicyGCS(ctx, bucket, periodSeconds)
+		})
+}
+
 func (a *API) SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1205,6 +1342,23 @@ func (a *API) SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) er
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetLifecycleGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "doc": doc} },
 		func(ctx context.Context) error { return a.Mock.SetLifecycleGCS(ctx, bucket, doc) })
+}
+
+func (a *API) SetObjectACLGCS(ctx context.Context, bucket string, object string, mode string, generation int64, entry []byte) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetObjectACLGCS(ctx, bucket, object, mode, generation, entry)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetACLGCS", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "object": object, "mode": mode, "generation": generation, "entry": entry}
+		},
+		func(ctx context.Context) ([]byte, error) {
+			return a.Mock.SetObjectACLGCS(ctx, bucket, object, mode, generation, entry)
+		})
 }
 
 func (a *API) StartResumableUpload(ctx context.Context, up *driver.ResumableUpload) (string, error) {
@@ -1293,21 +1447,60 @@ func (a *API) UpdateObjectGCS(ctx context.Context, bucket string, key string, up
 		})
 }
 
-func (a *API) UploadPart(ctx context.Context, bucket string, arg2 string, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
+func (a *API) UploadPart(ctx context.Context, bucket string, key string, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.UploadPart(ctx, bucket, arg2, uploadID, partNumber, data)
+		return a.Mock.UploadPart(ctx, bucket, key, uploadID, partNumber, data)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "UploadPart", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"bucket": bucket, "arg2": arg2, "uploadID": uploadID, "partNumber": partNumber, "data": data}
+			return map[string]any{"bucket": bucket, "key": key, "uploadID": uploadID, "partNumber": partNumber, "data": data}
 		},
 		func(ctx context.Context) (*driver.UploadPart, error) {
-			return a.Mock.UploadPart(ctx, bucket, arg2, uploadID, partNumber, data)
+			return a.Mock.UploadPart(ctx, bucket, key, uploadID, partNumber, data)
 		})
+}
+
+func (a *API) ValidateEncryptionGCS(ctx context.Context, encryption json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateEncryptionGCS(ctx, encryption)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ValidateEncryptionGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"encryption": encryption} },
+		func(ctx context.Context) error { return a.Mock.ValidateEncryptionGCS(ctx, encryption) })
+}
+
+func (a *API) ValidateLifecycleGCS(ctx context.Context, doc []byte) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateLifecycleGCS(ctx, doc)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ValidateLifecycleGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"doc": doc} },
+		func(ctx context.Context) error { return a.Mock.ValidateLifecycleGCS(ctx, doc) })
+}
+
+func (a *API) ValidateLocationGCS(ctx context.Context, location string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateLocationGCS(ctx, location)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ValidateLocationGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location} },
+		func(ctx context.Context) error { return a.Mock.ValidateLocationGCS(ctx, location) })
 }
 
 func (a *API) ValidatePredefinedACLGCS(ctx context.Context, bucket string, scope string, predefined string) error {
@@ -1325,4 +1518,17 @@ func (a *API) ValidatePredefinedACLGCS(ctx context.Context, bucket string, scope
 		func(ctx context.Context) error {
 			return a.Mock.ValidatePredefinedACLGCS(ctx, bucket, scope, predefined)
 		})
+}
+
+func (a *API) ValidateStorageClassGCS(ctx context.Context, class string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateStorageClassGCS(ctx, class)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ValidateStorageClassGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"class": class} },
+		func(ctx context.Context) error { return a.Mock.ValidateStorageClassGCS(ctx, class) })
 }

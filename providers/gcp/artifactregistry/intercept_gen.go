@@ -256,6 +256,21 @@ func (a *API) ListRepositories(ctx context.Context) ([]driver.Repository, error)
 		func(ctx context.Context) ([]driver.Repository, error) { return a.Mock.ListRepositories(ctx) })
 }
 
+func (a *API) LocationSettings(ctx context.Context, project string, location string) (*driver.GCPLocationSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.LocationSettings(ctx, project, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "LocationSettings", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "location": location} },
+		func(ctx context.Context) (*driver.GCPLocationSettings, error) {
+			return a.Mock.LocationSettings(ctx, project, location)
+		})
+}
+
 func (a *API) PatchTag(ctx context.Context, repository string, digest string, tag string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -338,6 +353,21 @@ func (a *API) UntagImage(ctx context.Context, repository string, digest string, 
 		func(ctx context.Context) error { return a.Mock.UntagImage(ctx, repository, digest, tag) })
 }
 
+func (a *API) UpdateProjectConfig(ctx context.Context, in *driver.GCPLocationSettings, mask []string) (*driver.GCPLocationSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateProjectConfig(ctx, in, mask)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "UpdateProjectConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in, "mask": mask} },
+		func(ctx context.Context) (*driver.GCPLocationSettings, error) {
+			return a.Mock.UpdateProjectConfig(ctx, in, mask)
+		})
+}
+
 func (a *API) UpdateRepository(ctx context.Context, name string, tags map[string]string) (*driver.Repository, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -349,4 +379,19 @@ func (a *API) UpdateRepository(ctx context.Context, name string, tags map[string
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "UpdateRepository", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "tags": tags} },
 		func(ctx context.Context) (*driver.Repository, error) { return a.Mock.UpdateRepository(ctx, name, tags) })
+}
+
+func (a *API) UpdateVPCSCConfig(ctx context.Context, in *driver.GCPLocationSettings, mask []string) (*driver.GCPLocationSettings, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateVPCSCConfig(ctx, in, mask)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "UpdateVPCSCConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in, "mask": mask} },
+		func(ctx context.Context) (*driver.GCPLocationSettings, error) {
+			return a.Mock.UpdateVPCSCConfig(ctx, in, mask)
+		})
 }

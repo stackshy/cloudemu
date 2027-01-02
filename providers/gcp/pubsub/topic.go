@@ -98,8 +98,8 @@ func (m *Mock) GetTopic(ctx context.Context, name string) (*driver.PubSubTopic, 
 	return qd.asTopic(), nil
 }
 
-// UpdateTopic applies the named fields of settings. A field Pub/Sub cannot
-// update is ignored.
+// UpdateTopic applies the named fields of settings. A path that names no topic
+// field is refused, and a field that cannot be updated here is ignored.
 func (m *Mock) UpdateTopic(
 	ctx context.Context, name string, settings *driver.PubSubTopicSettings, fields []string,
 ) (*driver.PubSubTopic, error) {
@@ -108,8 +108,9 @@ func (m *Mock) UpdateTopic(
 		return nil, err
 	}
 
-	if len(fields) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "updateMask must be specified and non-empty")
+	fields, err = parseUpdateMask("Topic", fields)
+	if err != nil {
+		return nil, err
 	}
 
 	m.schemaUse.RLock()
@@ -231,6 +232,7 @@ func (m *Mock) PublishEvent(ctx context.Context, project, topic string, msg *dri
 		project = m.opts.ProjectID
 	}
 
+	project = m.projectByID(project)
 	added := m.AppendMessages(project, topic, withDepth(ctx, []driver.PubSubMessage{*msg}))
 
 	lifecycle.Defer(ctx, func(ctx context.Context) { m.deliverAdded(ctx, project, topic, &added) })
@@ -256,7 +258,7 @@ func withDepth(ctx context.Context, msgs []driver.PubSubMessage) []driver.PubSub
 //
 //cloudemu:nointercept Cloud Monitoring publishes through it; the client publish is PublishMessages
 func (m *Mock) PublishIncident(ctx context.Context, topic string, data []byte) {
-	project, name := resourceRef(m.opts.ProjectID, topic)
+	project, name := m.resourceRef(m.opts.ProjectID, topic)
 
 	m.PublishEvent(ctx, project, name, &driver.PubSubMessage{Data: string(data)})
 }
@@ -426,10 +428,10 @@ func nextPolicy(old, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, e
 
 // forgetSchema is the edit that points a topic of project at the deleted schema
 // marker when it uses the schema with that store key.
-func forgetSchema(project, key string) func(*topicState) error {
+func (m *Mock) forgetSchema(project, key string) func(*topicState) error {
 	return func(t *topicState) error {
 		s := t.Settings.SchemaSettings
-		if s == nil || s.Schema == "" || schemaKey(project, s.Schema) != key {
+		if s == nil || s.Schema == "" || m.schemaKey(project, s.Schema) != key {
 			return nil
 		}
 

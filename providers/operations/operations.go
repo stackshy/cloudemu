@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -58,18 +59,35 @@ type Mock struct {
 // another one in its place.
 type entry struct {
 	op opdriver.Operation
-	// saved is the JSON of op. A registry is saved far more often than a record
-	// is made, so each record is encoded once and not once per snapshot.
+	// saved is the JSON of the settled operation. A registry is saved far more
+	// often than a record is made, so each record is encoded only once.
 	saved json.RawMessage
+	// Like the resource's settle window, this delay is transient. Snapshots
+	// keep the terminal result (including cancellation) and restore it done.
+	pendingUntil time.Time
 }
 
-func newEntry(op *opdriver.Operation) (*entry, error) {
-	saved, err := json.Marshal(op)
+// observed returns a copy in the state visible at now.
+func (r *entry) observed(now time.Time) opdriver.Operation {
+	op := r.op.Clone()
+	if !r.pendingUntil.IsZero() {
+		op.Done = !now.Before(r.pendingUntil)
+	}
+
+	return op
+}
+
+func newEntry(op *opdriver.Operation, pendingUntil time.Time) (*entry, error) {
+	r := &entry{op: *op, pendingUntil: pendingUntil}
+
+	saved, err := r.MarshalJSON()
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "operation %s: %v", op.Name, err)
 	}
 
-	return &entry{op: *op, saved: saved}, nil
+	r.saved = saved
+
+	return r, nil
 }
 
 // New returns an empty registry that stamps records with clock.
@@ -112,7 +130,7 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		TargetID:   s.TargetID,
 		RequestID:  s.RequestID,
 		ResultPath: s.ResultPath,
-		Done:       true,
+		Done:       s.PendingUntil.IsZero(),
 		Err:        s.Err,
 		Progress:   cmp.Or(s.Progress, progressDone),
 		Resources:  s.Resources,
@@ -124,19 +142,26 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 	}.Clone() // the caller keeps its slices
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	op.Seq = m.seq + 1
 
-	r, err := newEntry(&op)
+	r, err := newEntry(&op, s.PendingUntil)
 	if err != nil {
+		m.mu.Unlock()
 		return opdriver.Operation{}, err
 	}
 
 	m.seq = op.Seq
 	m.add(r)
+	m.mu.Unlock()
 
-	return op.Clone(), nil
+	// The deadline can pass while publishing the record. Observe it after
+	// unlocking, as a concurrent reader can already see the operation.
+	if !s.PendingUntil.IsZero() {
+		now = m.clock.Now()
+	}
+
+	return r.observed(now), nil
 }
 
 // add stores r as the newest record, in place of one of the same name, and
@@ -157,12 +182,11 @@ func (m *Mock) add(r *entry) {
 	}
 }
 
-// remove deletes the record named name and reports whether it existed. The
-// caller holds m.mu.
-func (m *Mock) remove(name string) bool {
+// remove deletes the record named name if it exists. The caller holds m.mu.
+func (m *Mock) remove(name string) {
 	r, ok := m.records.Get(name)
 	if !ok {
-		return false
+		return
 	}
 
 	m.records.Delete(name)
@@ -175,8 +199,6 @@ func (m *Mock) remove(name string) bool {
 	} else {
 		m.parents[r.op.Parent] = names
 	}
-
-	return true
 }
 
 // oldest returns the name of the record created first. The caller holds m.mu
@@ -203,7 +225,7 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*opdriver.Operation
 		return nil, notFound(name)
 	}
 
-	op := r.op.Clone()
+	op := r.observed(m.clock.Now())
 
 	return &op, nil
 }
@@ -217,12 +239,20 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
+	now := m.clock.Now()
 	out := []opdriver.Operation{}
 
 	for _, r := range m.under(inScope) {
-		if matches(&r.op, &f) {
-			out = append(out, r.op.Clone())
+		if !matches(&r.op, &f) {
+			continue
 		}
+
+		op := r.observed(now)
+		if f.OmitSucceeded && op.Done && op.Err == nil && !op.Canceled {
+			continue
+		}
+
+		out = append(out, op)
 	}
 
 	return out, nil
@@ -240,7 +270,7 @@ func (m *Mock) FirstOperation(_ context.Context, requestID, opType, target strin
 
 	for _, r := range m.under(func(string) bool { return true }) {
 		if r.op.RequestID == requestID && r.op.Type == opType && inTarget(r.op.Target, target) {
-			op := r.op.Clone()
+			op := r.observed(m.clock.Now())
 
 			return &op, nil
 		}
@@ -287,40 +317,64 @@ func matches(op *opdriver.Operation, f *opdriver.Filter) bool {
 	return true
 }
 
-// CancelOperation implements opdriver.Operations. The work is already done, so
-// it only changes what a later poll reports.
-func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operation, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// mutationTarget checks the same record that will be changed. A name can
+// be reused by another service, so the caller holds the write lock.
+func (m *Mock) mutationTarget(ctx context.Context, name string) (*entry, error) {
+	scope := opdriver.MutationScopeFrom(ctx)
 
 	r, ok := m.records.Get(name)
-	if !ok {
+	if !ok || (scope.Owner != "" && scope.Owner != r.op.Service) {
 		return nil, notFound(name)
 	}
 
-	op := r.op.Clone()
-	op.Canceled = true
+	if slices.Contains(scope.Unsupported, r.op.Service) {
+		return nil, cerrors.New(cerrors.NotFound, "Method not found.")
+	}
 
-	canceled, err := newEntry(&op)
+	return r, nil
+}
+
+// CancelOperation implements opdriver.Operations. A finished operation keeps
+// its result; only a pending operation is marked canceled.
+func (m *Mock) CancelOperation(ctx context.Context, name string) (*opdriver.Operation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	r, err := m.mutationTarget(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	op := r.observed(m.clock.Now())
+	if op.Done || op.Canceled {
+		return &op, nil
+	}
+
+	updated := r.op
+	updated.Canceled = true
+
+	canceled, err := newEntry(&updated, r.pendingUntil)
 	if err != nil {
 		return nil, err
 	}
 
 	m.records.Set(name, canceled)
 
-	op = op.Clone()
+	op.Canceled = true
 
 	return &op, nil
 }
 
 // DeleteOperation implements opdriver.Operations.
-func (m *Mock) DeleteOperation(_ context.Context, name string) error {
+func (m *Mock) DeleteOperation(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.remove(name) {
-		return notFound(name)
+	if _, err := m.mutationTarget(ctx, name); err != nil {
+		return err
 	}
+
+	m.remove(name)
 
 	return nil
 }

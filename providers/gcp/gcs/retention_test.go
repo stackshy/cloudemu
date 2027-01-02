@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -185,4 +187,68 @@ func setHold(t *testing.T, m *Mock, bucket, key string, temp, event *bool) {
 		EventBasedHold: event,
 	}, driver.GCSPrecondition{})
 	require.NoError(t, err)
+}
+
+func TestRetentionLockMetageneration(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newClockedMock(t)
+	require.NoError(t, m.CreateBucket(ctx, "lock-me"))
+	require.NoError(t, m.SetBucketRetentionPolicyGCS(ctx, "lock-me", 60))
+	before, err := m.BucketAttrsGCS(ctx, "lock-me")
+	require.NoError(t, err)
+	requireCode(t, m.LockBucketRetentionPolicyIfGCS(ctx, "lock-me", nil), cerrors.InvalidArgument)
+	stale := before.Metageneration + 1
+	err = m.LockBucketRetentionPolicyIfGCS(ctx, "lock-me", &stale)
+	require.Equal(t, driver.GCSReasonConditionNotMet, cerrors.ReasonOf(err))
+	policy, err := m.BucketRetentionPolicyGCS(ctx, "lock-me")
+	require.NoError(t, err)
+	require.False(t, policy.IsLocked)
+	require.NoError(t, m.LockBucketRetentionPolicyIfGCS(ctx, "lock-me", &before.Metageneration))
+	after, err := m.BucketAttrsGCS(ctx, "lock-me")
+	require.NoError(t, err)
+	assert.Equal(t, before.Metageneration+1, after.Metageneration)
+}
+
+// TestRetentionChangeAdvancesMetageneration: a value read before a policy change
+// cannot lock the changed policy, and creation does not advance it.
+func TestRetentionChangeAdvancesMetageneration(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockMock(t)
+
+	require.NoError(t, m.SetInitialRetentionPolicyGCS(ctx, "bkt", 10))
+	before, err := m.BucketAttrsGCS(ctx, "bkt")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, before.Metageneration)
+
+	require.NoError(t, m.SetBucketRetentionPolicyGCS(ctx, "bkt", 20))
+
+	err = m.LockBucketRetentionPolicyIfGCS(ctx, "bkt", &before.Metageneration)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "got %v", err)
+
+	after, err := m.BucketAttrsGCS(ctx, "bkt")
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, after.Metageneration)
+}
+
+// TestRestoredLegacyBucketLockAdvances: a bucket saved without a metageneration
+// restores at 1, so a lock moves it past the value the caller read.
+func TestRestoredLegacyBucketLockAdvances(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newClockMock(t)
+	require.NoError(t, src.editSettings("bkt", func(s *bucketSettings) error {
+		s.metageneration, s.retentionPeriod = 0, 10
+		return nil
+	}))
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst, _ := newClockMock(t)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	one := int64(1)
+	require.NoError(t, dst.LockBucketRetentionPolicyIfGCS(ctx, "bkt", &one))
+
+	err = dst.LockBucketRetentionPolicyIfGCS(ctx, "bkt", &one)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "got %v", err)
 }

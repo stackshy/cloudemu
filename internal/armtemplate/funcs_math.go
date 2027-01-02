@@ -1,9 +1,16 @@
 package armtemplate
 
+import (
+	"math"
+	"strconv"
+	"strings"
+)
+
 func addMath(t map[string]fn) {
 	addArithmetic(t)
 
 	t["int"] = eager("int", 1, 1, func(_ *Context, a []any) (any, error) { return toInt("int", a[0]) })
+	t["float"] = eager("float", 1, 1, fnFloat)
 	t["min"] = eager("min", 1, varargs, func(_ *Context, a []any) (any, error) {
 		return extreme("min", a, func(x, y int64) bool { return x < y })
 	})
@@ -102,4 +109,31 @@ func extreme(name string, a []any, better func(x, y int64) bool) (any, error) {
 	}
 
 	return best, nil
+}
+
+func fnFloat(_ *Context, a []any) (any, error) {
+	var (
+		f   float64
+		err error
+	)
+
+	switch v := a[0].(type) {
+	case int64:
+		f = float64(v)
+	case float64:
+		f = v
+	case string:
+		f, err = strconv.ParseFloat(strings.TrimSpace(v), 64)
+		if err != nil {
+			return nil, fnError("float", "the value '"+v+"' is not a valid floating-point number")
+		}
+	default:
+		return nil, fnError("float", "expected a number or string argument")
+	}
+
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, fnError("float", "the value is not a finite number")
+	}
+
+	return f, nil
 }

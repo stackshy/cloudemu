@@ -131,8 +131,13 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 		names = append(names, subscriptionName(subs[i].Project, subs[i].Name))
 	}
 
+	sz, ok := pageSizeOrErr(w, r)
+	if !ok {
+		return
+	}
+
 	page, err := pagination.KeyedPage(names, func(n string) []string { return []string{n} }, pagination.Ascending,
-		r.URL.Query().Get("pageToken"), pageSize(r))
+		r.URL.Query().Get("pageToken"), sz)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
 		return
@@ -188,6 +193,7 @@ func toSubscription(sub *mqdriver.PubSubSubscription) subscription {
 // settings are the writable fields of a request body.
 func (s *subscription) settings() *mqdriver.PubSubSubscriptionSettings {
 	return &mqdriver.PubSubSubscriptionSettings{
+		Name:                      s.Name,
 		Topic:                     s.Topic,
 		Labels:                    s.Labels,
 		AckDeadlineSeconds:        s.AckDeadlineSeconds,

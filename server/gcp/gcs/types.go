@@ -20,7 +20,7 @@ type bucketResource struct {
 	StorageClass     string            `json:"storageClass,omitempty"`
 	Versioning       *bucketVersioning `json:"versioning,omitempty"`
 	Labels           map[string]string `json:"labels,omitempty"`
-	Lifecycle        *bucketLifecycle  `json:"lifecycle,omitempty"`
+	Lifecycle        json.RawMessage   `json:"lifecycle,omitempty"`
 	IamConfiguration *iamConfiguration `json:"iamConfiguration,omitempty"`
 	RetentionPolicy  *retentionPolicy  `json:"retentionPolicy,omitempty"`
 	Cors             []corsRule        `json:"cors,omitempty"`
@@ -72,6 +72,8 @@ type bucketVersioning struct {
 	Enabled bool `json:"enabled"`
 }
 
+// bucketLifecycle is the part of a lifecycle configuration that the portable
+// driver.LifecycleConfig can express, for drivers without GCSLifecycle.
 type bucketLifecycle struct {
 	Rule []lifecycleRule `json:"rule"`
 }
@@ -86,22 +88,10 @@ type lifecycleAction struct {
 	StorageClass string `json:"storageClass,omitempty"`
 }
 
-// lifecycleCondition carries the full set of GCS lifecycle rule conditions
-// (https://cloud.google.com/storage/docs/lifecycle#conditions). Age and the
-// day-count conditions are pointers so an explicit 0 round-trips distinctly
+// lifecycleCondition is the age condition; a pointer, so an explicit 0 differs
 // from an absent condition.
 type lifecycleCondition struct {
-	Age                     *int     `json:"age,omitempty"`
-	CreatedBefore           string   `json:"createdBefore,omitempty"`
-	CustomTimeBefore        string   `json:"customTimeBefore,omitempty"`
-	DaysSinceCustomTime     *int     `json:"daysSinceCustomTime,omitempty"`
-	DaysSinceNoncurrentTime *int     `json:"daysSinceNoncurrentTime,omitempty"`
-	NoncurrentTimeBefore    string   `json:"noncurrentTimeBefore,omitempty"`
-	IsLive                  *bool    `json:"isLive,omitempty"`
-	MatchesStorageClass     []string `json:"matchesStorageClass,omitempty"`
-	NumNewerVersions        *int     `json:"numNewerVersions,omitempty"`
-	MatchesPrefix           []string `json:"matchesPrefix,omitempty"`
-	MatchesSuffix           []string `json:"matchesSuffix,omitempty"`
+	Age *int `json:"age,omitempty"`
 }
 
 type iamConfiguration struct {

@@ -286,3 +286,22 @@ func TestGCSEventBasedHoldResetsRetentionClock(t *testing.T) {
 		t.Fatalf("Delete after fresh retention elapsed: %v", err)
 	}
 }
+
+func TestGCSRetentionLockPrecondition(t *testing.T) {
+	g := newRawGCS(t)
+	if status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p", `{"name":"lock-me","retentionPolicy":{"retentionPeriod":"60"}}`); status != http.StatusOK {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	const path = "/storage/v1/b/lock-me/lockRetentionPolicy"
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"", http.StatusBadRequest}, {"?ifMetagenerationMatch=bad", http.StatusBadRequest},
+		{"?ifMetagenerationMatch=999", http.StatusPreconditionFailed}, {"?ifMetagenerationMatch=1", http.StatusOK},
+	} {
+		if status, _, body := g.do(http.MethodPost, path+tc.query, ""); status != tc.want {
+			t.Errorf("lock%s = %d %s, want %d", tc.query, status, body, tc.want)
+		}
+	}
+}

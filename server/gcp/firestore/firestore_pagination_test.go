@@ -3,6 +3,8 @@ package firestore_test
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/iterator"
@@ -86,4 +88,46 @@ func TestFirestoreListCollectionIds(t *testing.T) {
 	if !seen["users"] || !seen["orders"] {
 		t.Errorf("collection ids = %v, want users and orders", seen)
 	}
+}
+
+// TestFirestorePageSizeValidation asserts that every paged data-plane method
+// refuses a pageSize that is negative or not an int32, and that zero still means
+// the default page.
+func TestFirestorePageSizeValidation(t *testing.T) {
+	ts := newParityServer(t)
+
+	for _, id := range []string{"a", "b"} {
+		expectREST(t, ts, http.MethodPatch, parityDocs+"/pg/"+id, `{}`, http.StatusOK, "")
+	}
+
+	for _, size := range []string{"-5", "abc", "1.5", "2147483648"} {
+		for _, coll := range []string{"/pg", "/never-written"} {
+			out := expectREST(t, ts, http.MethodGet, parityDocs+coll+"?pageSize="+size, "",
+				http.StatusBadRequest, "pageSize")
+			if !strings.Contains(out, "INVALID_ARGUMENT") || !strings.Contains(out, size) {
+				t.Errorf("list pageSize=%s error = %s, want INVALID_ARGUMENT naming the value", size, out)
+			}
+		}
+	}
+
+	partition := func(size string) string {
+		return `{"structuredQuery":{"from":[{"collectionId":"pg","allDescendants":true}]},"partitionCount":"2","pageSize":` + size + `}`
+	}
+
+	for _, size := range []string{"-5", "2147483648"} {
+		expectREST(t, ts, http.MethodPost, parityDocs+":listCollectionIds", `{"pageSize":`+size+`}`,
+			http.StatusBadRequest, "pageSize")
+		expectREST(t, ts, http.MethodPost, parityDocs+":partitionQuery", partition(size), http.StatusBadRequest, "pageSize")
+	}
+
+	for _, size := range []string{"", "0", "2"} {
+		out := expectREST(t, ts, http.MethodGet, parityDocs+"/pg?pageSize="+size, "", http.StatusOK, "/pg/b")
+		if !strings.Contains(out, "/pg/a") {
+			t.Errorf("list pageSize=%q = %s, want both documents", size, out)
+		}
+	}
+
+	expectREST(t, ts, http.MethodGet, parityDocs+"/pg?pageSize=1", "", http.StatusOK, "nextPageToken")
+	expectREST(t, ts, http.MethodPost, parityDocs+":listCollectionIds", `{"pageSize":0}`, http.StatusOK, `"pg"`)
+	expectREST(t, ts, http.MethodPost, parityDocs+":partitionQuery", partition("1"), http.StatusOK, "partitions")
 }

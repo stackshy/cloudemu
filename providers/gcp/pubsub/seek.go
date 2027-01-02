@@ -31,11 +31,33 @@ type snapshotState struct {
 	Project string `json:"project"`
 	Name    string `json:"name"`
 	// LogKey is the scope key of the topic.
-	LogKey     string                  `json:"logKey"`
+	LogKey string `json:"logKey"`
+	// End is the length of the topic's log when it was deleted, nil while the
+	// topic exists.
+	End        *int                    `json:"end,omitempty"`
 	Acked      map[int]bool            `json:"acked,omitempty"`
 	Labels     map[string]string       `json:"labels,omitempty"`
+	CreateTime time.Time               `json:"createTime,omitempty"`
 	ExpireTime time.Time               `json:"expireTime"`
 	IAM        *driver.PubSubIAMPolicy `json:"iam,omitempty"`
+}
+
+func copyInt(p *int) *int {
+	if p == nil {
+		return nil
+	}
+
+	v := *p
+
+	return &v
+}
+
+func (s *snapshotState) sameTopic(sub *subscriptionState) bool {
+	if s.LogKey != sub.LogKey || (s.End == nil) != (sub.End == nil) {
+		return false
+	}
+
+	return s.End == nil || *s.End == *sub.End
 }
 
 func snapshotName(project, name string) string {
@@ -98,6 +120,11 @@ func (m *Mock) withSnapshot(ctx context.Context, name string, fn func(*snapshotS
 
 // CreateSnapshot keeps what a subscription has acknowledged so far.
 func (m *Mock) CreateSnapshot(ctx context.Context, name, subscription string, labels map[string]string) (*driver.PubSubSnapshot, error) {
+	if shortName(subscription) == "" {
+		return nil, invalidArg("invalid subscription %q: it is required, in the form projects/{project}/subscriptions/{subscription}",
+			subscription)
+	}
+
 	if err := checkID("snapshot", name); err != nil {
 		return nil, err
 	}
@@ -111,7 +138,7 @@ func (m *Mock) CreateSnapshot(ctx context.Context, name, subscription string, la
 
 	var out *driver.PubSubSnapshot
 
-	err := m.subs.with(scope.Key(resourceRef(project, subscription)), func(s *subscriptionState) error {
+	err := m.subs.with(scope.Key(m.resourceRef(project, subscription)), func(s *subscriptionState) error {
 		m.subs.dropExpired(now)
 
 		if _, exists := m.subs.snapshots[key]; exists {
@@ -125,8 +152,9 @@ func (m *Mock) CreateSnapshot(ctx context.Context, name, subscription string, la
 		}
 
 		snap := &snapshotState{
-			Project: project, Name: name, LogKey: s.LogKey, Acked: maps.Clone(s.Acked), Labels: maps.Clone(labels),
-			ExpireTime: now.Add(lifetime),
+			Project: project, Name: name, LogKey: s.LogKey, End: copyInt(s.End),
+			Acked: maps.Clone(s.Acked), Labels: maps.Clone(labels),
+			CreateTime: now, ExpireTime: now.Add(lifetime),
 		}
 		m.subs.snapshots[key], out = snap, snap.view()
 
@@ -149,6 +177,59 @@ func (m *Mock) GetSnapshot(ctx context.Context, name string) (*driver.PubSubSnap
 	return out, err
 }
 
+// UpdateSnapshot updates a snapshot's labels and expireTime.
+func (m *Mock) UpdateSnapshot(
+	ctx context.Context, name string, snap *driver.PubSubSnapshot, fields []string,
+) (*driver.PubSubSnapshot, error) {
+	fields, err := parseUpdateMask("Snapshot", fields)
+	if err != nil {
+		return nil, err
+	}
+
+	var out *driver.PubSubSnapshot
+
+	err = m.withSnapshot(ctx, name, func(s *snapshotState) error {
+		labels := s.Labels
+		expireTime := s.ExpireTime
+
+		for _, f := range fields {
+			switch f {
+			case maskFieldLabels:
+				if lerr := checkLabels(snap.Labels); lerr != nil {
+					return lerr
+				}
+
+				labels = maps.Clone(snap.Labels)
+			case maskFieldExpireTime:
+				if snap.ExpireTime.IsZero() {
+					return invalidArg("invalid snapshot.expireTime: it must be an RFC 3339 timestamp")
+				}
+
+				base := s.CreateTime
+				if base.IsZero() {
+					base = s.ExpireTime
+				}
+
+				if latest := base.Add(maxSnapshotLifetime); snap.ExpireTime.After(latest) {
+					return invalidArg("invalid snapshot.expireTime %q: a snapshot lives at most 7 days, until %s",
+						snap.ExpireTime.UTC().Format(time.RFC3339Nano), latest.UTC().Format(time.RFC3339Nano))
+				}
+
+				expireTime = snap.ExpireTime.UTC()
+			default:
+				return invalidArg("field %q of a snapshot cannot be updated: only labels and expireTime can", f)
+			}
+		}
+
+		s.Labels, s.ExpireTime = labels, expireTime
+		out = s.view()
+
+		return nil
+	})
+
+	return out, err
+}
+
 // ListSnapshots returns the snapshots of the request's project, or of every
 // project under scope.AllProjects, by project and name.
 func (m *Mock) ListSnapshots(ctx context.Context) ([]driver.PubSubSnapshot, error) {
@@ -160,9 +241,14 @@ func (m *Mock) ListSnapshots(ctx context.Context) ([]driver.PubSubSnapshot, erro
 // ListTopicSnapshots returns the snapshots of a topic of the request's project,
 // by project and name.
 func (m *Mock) ListTopicSnapshots(ctx context.Context, topic string) ([]driver.PubSubSnapshot, error) {
-	key := scope.Key(m.project(ctx), topic)
+	project := m.project(ctx)
+	if !m.hasTopic(project, topic) {
+		return nil, cerrors.Newf(cerrors.NotFound, "%s not found", topic)
+	}
 
-	return m.listSnapshots(func(s *snapshotState) bool { return s.LogKey == key }), nil
+	key := scope.Key(project, topic)
+
+	return m.listSnapshots(func(s *snapshotState) bool { return s.LogKey == key && s.End == nil }), nil
 }
 
 func (m *Mock) listSnapshots(match func(*snapshotState) bool) []driver.PubSubSnapshot {
@@ -233,7 +319,7 @@ func (m *Mock) SetSnapshotIAMPolicy(
 // SeekToSnapshot returns a subscription to the backlog a snapshot kept. Both
 // must have the same topic.
 func (m *Mock) SeekToSnapshot(ctx context.Context, subscription, snapshot string) error {
-	key := scope.Key(resourceRef(m.project(ctx), snapshot))
+	key := scope.Key(m.resourceRef(m.project(ctx), snapshot))
 
 	return m.subs.with(m.subscriptionKey(ctx, subscription), func(s *subscriptionState) error {
 		m.subs.dropExpired(m.now())
@@ -243,7 +329,7 @@ func (m *Mock) SeekToSnapshot(ctx context.Context, subscription, snapshot string
 			return cerrors.New(cerrors.NotFound, "snapshot not found")
 		}
 
-		if snap.LogKey != s.LogKey {
+		if !snap.sameTopic(s) {
 			return cerrors.New(cerrors.FailedPrecondition, "the snapshot's topic does not match the subscription's topic")
 		}
 

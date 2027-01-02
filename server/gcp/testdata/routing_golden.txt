@@ -16,7 +16,7 @@ POST - /v1/projects/demo/locations/us-central1/clusters?clusterId=a9 body={"netw
 POST - /v1/projects/demo/locations/us-central1/clusters:restore body={} -> *alloydb.Handler
 POST - /v1/projects/demo/locations/us-central1/clusters:createsecondary body={} -> *alloydb.Handler
 GET - /v1/projects/demo/locations/us-central1/backups -> *alloydb.Handler
-GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> <nil>
+GET - /v1/projects/demo/locations/us-central1/supportedDatabaseFlags -> *alloydb.Handler
 GET - /v1/projects/demo/locations/us-central1/serverConfig -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/operations -> *gke.Handler
 GET - /v1/projects/demo/locations/us-central1/operations/nope -> *lro.Handler

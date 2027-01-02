@@ -8,25 +8,36 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// retentionStore mirrors the server-side capability the GCS wire handler
-// type-asserts for the bucket retention policy (WORM). Declaring it here
-// compile-checks the Mock keeps the exact signatures the handler needs.
-var _ interface {
-	SetBucketRetentionPolicyGCS(ctx context.Context, bucket string, periodSeconds int64) error
-	LockBucketRetentionPolicyGCS(ctx context.Context, bucket string) error
-	BucketRetentionPolicyGCS(ctx context.Context, bucket string) (*driver.GCSRetentionPolicy, error)
-} = (*Mock)(nil)
+var _ driver.GCSRetention = (*Mock)(nil)
 
 // SetBucketRetentionPolicyGCS sets or updates the bucket retention period (in
 // seconds). A locked policy can only be increased: attempting to shorten or
 // remove it returns driver.GCSReasonRetentionPolicyNotMet. A period of 0 on an unlocked
 // bucket removes the policy. effectiveTime is stamped once, when the policy is
-// first established, and preserved across later increases.
+// first established, and preserved across later increases. The change advances
+// the bucket's metageneration.
 func (m *Mock) SetBucketRetentionPolicyGCS(_ context.Context, bucket string, periodSeconds int64) error {
+	return m.setRetention(bucket, periodSeconds, true)
+}
+
+// SetInitialRetentionPolicyGCS sets the policy that is part of a bucket's
+// creation, so the new bucket stays at its first metageneration.
+//
+//cloudemu:name SetBucketRetentionPolicyGCS
+func (m *Mock) SetInitialRetentionPolicyGCS(_ context.Context, bucket string, periodSeconds int64) error {
+	return m.setRetention(bucket, periodSeconds, false)
+}
+
+func (m *Mock) setRetention(bucket string, periodSeconds int64, advance bool) error {
 	return m.editSettings(bucket, func(s *bucketSettings) error {
 		if s.retentionLocked && periodSeconds < s.retentionPeriod {
 			return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonRetentionPolicyNotMet,
 				"cannot shorten or remove a locked retention policy")
+		}
+
+		if advance {
+			s.metageneration = max(s.metageneration, 1) + 1
+			s.updated = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 		}
 
 		if periodSeconds <= 0 {
@@ -49,12 +60,34 @@ func (m *Mock) SetBucketRetentionPolicyGCS(_ context.Context, bucket string, per
 // LockBucketRetentionPolicyGCS makes the bucket's current retention policy
 // permanent. Locking a bucket without a retention policy is rejected.
 func (m *Mock) LockBucketRetentionPolicyGCS(_ context.Context, bucket string) error {
+	return m.lockRetention(bucket, driver.GCSPrecondition{})
+}
+
+// LockBucketRetentionPolicyIfGCS checks the required metageneration under the
+// same lock as the policy change, so a stale request cannot lock a new policy.
+//
+//cloudemu:name LockBucketRetentionPolicyGCS
+func (m *Mock) LockBucketRetentionPolicyIfGCS(_ context.Context, bucket string, match *int64) error {
+	if match == nil {
+		return cerrors.NewReason(cerrors.InvalidArgument, "required", "Required parameter: ifMetagenerationMatch")
+	}
+
+	return m.lockRetention(bucket, driver.GCSPrecondition{IfMetagenerationMatch: match})
+}
+
+func (m *Mock) lockRetention(bucket string, pre driver.GCSPrecondition) error {
 	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if err := checkBucketCondition(s, pre); err != nil {
+			return err
+		}
+
 		if s.retentionPeriod <= 0 {
 			return cerrors.Newf(cerrors.FailedPrecondition, "bucket %q has no retention policy to lock", bucket)
 		}
 
 		s.retentionLocked = true
+		s.metageneration++
+		s.updated = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
 		return nil
 	})

@@ -179,8 +179,8 @@ func TestReadFileRejectsIncompatibleSchema(t *testing.T) {
 		{`{"schemaVersion":2,"providers":{"aws":{"buckets":[{"name":"b"}]}}}`, persist.ErrOlderBuild, "written by an older build (schema 2)"},
 		{`{"schemaVersion":1}`, persist.ErrOlderBuild, "written by an older build (schema 1)"},
 		{`{"format":"cloudemu-snapshot","formatVersion":999}`, persist.ErrFormat, "this build reads"},
-		{`{"format":"cloudemu-snapshot","formatVersion":6}`, persist.ErrFormat, "version 6; this build reads"},
-		{`{"format":"other","formatVersion":7}`, persist.ErrFormat, "this build reads"},
+		{`{"format":"cloudemu-snapshot","formatVersion":7}`, persist.ErrFormat, "version 7; this build reads"},
+		{`{"format":"other","formatVersion":8}`, persist.ErrFormat, "this build reads"},
 		{`{}`, persist.ErrFormat, "this build reads"},
 	} {
 		_, err := persist.ReadBundle(strings.NewReader(tc.body))

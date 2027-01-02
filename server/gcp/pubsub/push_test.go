@@ -22,6 +22,9 @@ type pushMessage struct {
 	Attributes  map[string]string `json:"attributes"`
 	MessageID   string            `json:"messageId"`
 	PublishTime string            `json:"publishTime"`
+
+	MessageIDSnake   string `json:"message_id"`
+	PublishTimeSnake string `json:"publish_time"`
 }
 
 type pushBody struct {
@@ -106,6 +109,13 @@ func TestPushSubscriptionDeliversEnvelope(t *testing.T) {
 	if got[0].Message.MessageID == "" {
 		t.Error("messageId empty")
 	}
+
+	// A receiver can read either spelling, as from Google.
+	msg := got[0].Message
+	if msg.MessageIDSnake != msg.MessageID || msg.PublishTime == "" || msg.PublishTimeSnake != msg.PublishTime {
+		t.Errorf("message_id = %q, publish_time = %q, want %q and %q",
+			msg.MessageIDSnake, msg.PublishTimeSnake, msg.MessageID, msg.PublishTime)
+	}
 }
 
 // TestPushDeliveryAutoAcksSoPullSkips covers regression item (c): a message a
@@ -140,6 +150,71 @@ func TestPushDeliveryAutoAcksSoPullSkips(t *testing.T) {
 
 	if len(pr.ReceivedMessages) != 0 {
 		t.Errorf("pull after 2xx push returned %d messages, want 0 (auto-acked)", len(pr.ReceivedMessages))
+	}
+}
+
+// TestPushSubscriptionHonorsFilter guards that a push subscription's endpoint
+// receives only the messages its filter matches, and that the others are
+// acknowledged rather than left for a pull.
+func TestPushSubscriptionHonorsFilter(t *testing.T) {
+	srv := newServer(t)
+
+	var (
+		mu       sync.Mutex
+		received []pushBody
+	)
+
+	// The endpoint refuses every message, so only filtered-out ones are acked.
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body pushBody
+		_ = json.NewDecoder(r.Body).Decode(&body)
+
+		mu.Lock()
+		received = append(received, body)
+		mu.Unlock()
+
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(receiver.Close)
+
+	doRequest(t, srv, http.MethodPut, topicURL("filter-topic"), `{}`)
+	subBody := `{"topic":"projects/` + project + `/topics/filter-topic",` +
+		`"filter":"attributes.env = \"prod\"",` +
+		`"pushConfig":{"pushEndpoint":"` + receiver.URL + `"}}`
+	if resp := doRequest(t, srv, http.MethodPut, subURL("filter-sub"), subBody); resp.StatusCode != http.StatusOK {
+		t.Fatalf("create push sub = %d: %s", resp.StatusCode, readBody(t, resp))
+	}
+
+	pub := doRequest(t, srv, http.MethodPost, topicURL("filter-topic")+":publish",
+		`{"messages":[{"data":"ZGV2","attributes":{"env":"dev"}},{"data":"bm9uZQ=="},`+
+			`{"data":"cHJvZA==","attributes":{"env":"prod"}}]}`)
+	if pub.StatusCode != http.StatusOK {
+		t.Fatalf("publish = %d: %s", pub.StatusCode, readBody(t, pub))
+	}
+
+	// Filtered messages are acked before the publish response, so only the
+	// matching one is ever sent.
+	got := waitForPush(t, &mu, &received, 1)
+	if len(got) != 1 || got[0].Message.Attributes["env"] != "prod" {
+		t.Errorf("pushed messages = %+v, want only env=prod", got)
+	}
+
+	var pr struct {
+		ReceivedMessages []struct {
+			Message pushMessage `json:"message"`
+		} `json:"receivedMessages"`
+	}
+
+	// The refused message is pullable once its attempt is over.
+	for deadline := time.Now().Add(5 * time.Second); len(pr.ReceivedMessages) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		pull := doRequest(t, srv, http.MethodPost, subURL("filter-sub")+":pull", `{"maxMessages":10}`)
+		if err := json.Unmarshal([]byte(readBody(t, pull)), &pr); err != nil {
+			t.Fatalf("decode pull: %v", err)
+		}
+	}
+
+	if len(pr.ReceivedMessages) != 1 || pr.ReceivedMessages[0].Message.Attributes["env"] != "prod" {
+		t.Errorf("pulled messages = %+v, want only the refused env=prod", pr.ReceivedMessages)
 	}
 }
 

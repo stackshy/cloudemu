@@ -2,14 +2,22 @@ package pubsub
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"hash/crc32"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/dynamicpb"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/avro"
+	"github.com/stackshy/cloudemu/v2/internal/protoschema"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -28,7 +36,9 @@ const (
 
 // schemaRevision is one committed revision of a schema.
 type schemaRevision struct {
-	ID         string    `json:"id"`
+	ID string `json:"id"`
+	// Seq is the position in the schema's history, counting deleted revisions.
+	Seq        int       `json:"seq,omitempty"`
 	Type       string    `json:"type"`
 	Definition string    `json:"definition"`
 	CreateTime time.Time `json:"createTime"`
@@ -39,16 +49,16 @@ type schemaState struct {
 	Revisions []schemaRevision `json:"revisions"`
 	// Counter counts every revision ever made, so ids do not repeat.
 	Counter int `json:"counter"`
+	// Deleted maps a deleted revision's id to its seq: a topic's revision range
+	// may still name it.
+	Deleted map[string]int          `json:"deleted,omitempty"`
+	IAM     *driver.PubSubIAMPolicy `json:"iam,omitempty"`
 }
 
 // schemaKey is the store key of a schema reference: a full name keeps its own
 // project, a short one is in project.
-func schemaKey(project, ref string) string {
-	if p := scope.FromPath(ref); p != "" {
-		project = p
-	}
-
-	return scope.Key(project, shortName(ref))
+func (m *Mock) schemaKey(project, ref string) string {
+	return scope.Key(m.resourceRef(project, ref))
 }
 
 func schemaNotFound(name string) error {
@@ -59,26 +69,26 @@ func invalidArg(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
-// ValidateSchema checks a schema's type and definition. Protocol buffer
-// definitions are not compiled.
+// ValidateSchema checks a schema's type and definition.
 func (*Mock) ValidateSchema(_ context.Context, def driver.PubSubSchemaDefinition) error {
 	return checkDefinition(def)
 }
 
 func checkDefinition(def driver.PubSubSchemaDefinition) error {
-	text := strings.TrimSpace(def.Definition)
-	if text == "" {
+	// The parsers get the definition as it is stored, so a revision that is
+	// accepted here can also be parsed on publish.
+	if strings.TrimSpace(def.Definition) == "" {
 		return invalidArg("Schema definition must not be empty.")
 	}
 
 	switch def.Type {
 	case driver.PubSubSchemaAvro:
-		if _, err := avro.Parse(text); err != nil {
+		if _, err := avro.Parse(def.Definition); err != nil {
 			return invalidArg("Invalid Avro schema: %v", err)
 		}
 	case driver.PubSubSchemaProtobuf:
-		if !strings.Contains(text, "message") {
-			return invalidArg("Invalid protocol buffer schema: no message definition found.")
+		if _, err := protoschema.Parse(def.Definition); err != nil {
+			return invalidArg("Invalid protocol buffer schema: %v", err)
 		}
 	default:
 		return invalidArg("Schema type must be one of AVRO or PROTOCOL_BUFFER.")
@@ -113,6 +123,7 @@ func (st *schemaState) add(key string, def driver.PubSubSchemaDefinition, now ti
 	st.Counter++
 	st.Revisions = append(st.Revisions, schemaRevision{
 		ID:   fmt.Sprintf("%08x", crc32.ChecksumIEEE(fmt.Appendf(nil, "%s/%d", key, st.Counter))),
+		Seq:  st.Counter,
 		Type: def.Type, Definition: def.Definition, CreateTime: now.UTC(),
 	})
 
@@ -209,6 +220,10 @@ func (m *Mock) ListSchemaRevisions(ctx context.Context, name string) ([]driver.P
 
 // RollbackSchema commits an earlier revision again.
 func (m *Mock) RollbackSchema(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
+	if revisionID == "" {
+		return nil, invalidArg("revisionId is required: it must name the revision of schema %s to roll back to", name)
+	}
+
 	return m.changeRevision(ctx, name, revisionID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
 		def := driver.PubSubSchemaDefinition{Type: st.Revisions[i].Type, Definition: st.Revisions[i].Definition}
 
@@ -216,14 +231,35 @@ func (m *Mock) RollbackSchema(ctx context.Context, name, revisionID string) (*dr
 	})
 }
 
-// DeleteSchemaRevision deletes one revision of a schema that has more.
+// DeleteSchemaRevision deletes the revision named by schema@revisionId, or by
+// revisionID when the name carries none, and returns the current revision. The
+// only remaining revision cannot be deleted.
 func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
-	return m.changeRevision(ctx, name, revisionID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
+	id, revID, _ := strings.Cut(name, "@")
+	if revID == "" {
+		revID = revisionID
+	}
+
+	if revID == "" {
+		return nil, invalidArg("Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
+	}
+
+	return m.changeRevision(ctx, id, revID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
 		if len(st.Revisions) == 1 {
 			return nil, cerrors.New(cerrors.FailedPrecondition,
 				"cannot delete the only revision of a schema; delete the schema instead")
 		}
 
+		gone := st.Revisions[i]
+		driver.ReportDeletedSchemaRevision(ctx, st.at(key, i))
+
+		dead := maps.Clone(st.Deleted)
+		if dead == nil {
+			dead = make(map[string]int, 1)
+		}
+
+		dead[revID] = gone.Seq
+		st.Deleted = dead
 		st.Revisions = slices.Delete(st.Revisions, i, i+1)
 
 		return st.at(key, len(st.Revisions)-1), nil
@@ -282,7 +318,7 @@ func (m *Mock) DeleteSchema(ctx context.Context, name string) error {
 	}
 
 	for _, qd := range m.queues.All() {
-		if err := qd.topic.Mutate(forgetSchema(scope.FromPath(qd.info.URL), key)); err != nil {
+		if err := qd.topic.Mutate(m.forgetSchema(scope.FromPath(qd.info.URL), key)); err != nil {
 			return err
 		}
 	}
@@ -302,7 +338,7 @@ func (m *Mock) checkSchemaSettings(project string, s *driver.PubSubSchemaSetting
 		return invalidArg("schemaSettings.encoding must be JSON or BINARY")
 	}
 
-	st, ok := m.schemas.Get(schemaKey(project, s.Schema))
+	st, ok := m.schemas.Get(m.schemaKey(project, s.Schema))
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "Schema not found: %s", s.Schema)
 	}
@@ -319,8 +355,45 @@ func (m *Mock) checkSchemaSettings(project string, s *driver.PubSubSchemaSetting
 	return nil
 }
 
-// accepted returns the indices of the first and last revision a topic allows,
-// with ok false when a revision it names does not exist.
+// GetSchemaIAMPolicy returns the policy of a schema, an empty one when none was
+// set.
+func (m *Mock) GetSchemaIAMPolicy(ctx context.Context, name string) (*driver.PubSubIAMPolicy, error) {
+	st, ok := m.schemas.Get(scope.Key(m.project(ctx), name))
+	if !ok {
+		return nil, schemaNotFound(name)
+	}
+
+	return currentPolicy(st.IAM), nil
+}
+
+// SetSchemaIAMPolicy replaces the policy of a schema, under the etag rule of
+// SetTopicIAMPolicy.
+func (m *Mock) SetSchemaIAMPolicy(
+	ctx context.Context, name string, policy *driver.PubSubIAMPolicy,
+) (*driver.PubSubIAMPolicy, error) {
+	key := scope.Key(m.project(ctx), name)
+
+	var out *driver.PubSubIAMPolicy
+
+	found, err := m.schemas.Mutate(key, func(st **schemaState) error {
+		next, err := nextPolicy((*st).IAM, policy)
+		if err != nil {
+			return err
+		}
+
+		(*st).IAM, out = next, next.Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, schemaNotFound(name)
+	}
+
+	return out, err
+}
+
+// accepted returns the indices of the first and last live revision a topic
+// names, with ok false when a revision it names does not exist.
 func (st *schemaState) accepted(s *driver.PubSubSchemaSettings) (first, last int, ok bool) {
 	last = len(st.Revisions) - 1
 
@@ -335,8 +408,51 @@ func (st *schemaState) accepted(s *driver.PubSubSchemaSettings) (first, last int
 	return first, last, first >= 0 && last >= 0
 }
 
-// checkConforms rejects messages that match no accepted Avro revision of the
-// topic's schema. Protocol buffer schemas are not checked.
+// revisionSeq returns the sequence number of a live or deleted revision.
+func (st *schemaState) revisionSeq(id string) (seq int, ok bool) {
+	if i := st.find(id); i >= 0 {
+		return st.Revisions[i].Seq, true
+	}
+
+	seq, ok = st.Deleted[id]
+
+	return seq, ok
+}
+
+// rangeRevisions returns the live revisions left within the topic's revision
+// range. ok is false when a bound names a revision that never existed.
+func (st *schemaState) rangeRevisions(s *driver.PubSubSchemaSettings) (revs []schemaRevision, ok bool) {
+	firstSeq := 0
+	hasLast := s.LastRevisionID != ""
+	lastSeq := 0
+
+	if s.FirstRevisionID != "" {
+		firstSeq, ok = st.revisionSeq(s.FirstRevisionID)
+		if !ok {
+			return nil, false
+		}
+	}
+
+	if hasLast {
+		lastSeq, ok = st.revisionSeq(s.LastRevisionID)
+		if !ok {
+			return nil, false
+		}
+	}
+
+	for i := range st.Revisions {
+		r := st.Revisions[i]
+		if r.Seq >= firstSeq && (!hasLast || r.Seq <= lastSeq) {
+			revs = append(revs, r)
+		}
+	}
+
+	return revs, true
+}
+
+// checkConforms rejects messages that match no accepted revision of the topic's
+// schema. Both Avro and Protocol Buffers revisions are checked; definitions
+// that cannot be parsed are skipped.
 func (m *Mock) checkConforms(project string, s *driver.PubSubSchemaSettings, msgs []driver.PubSubMessage) error {
 	if s == nil || s.Schema == "" {
 		return nil
@@ -346,17 +462,22 @@ func (m *Mock) checkConforms(project string, s *driver.PubSubSchemaSettings, msg
 		return cerrors.New(cerrors.FailedPrecondition, "the topic's schema has been deleted")
 	}
 
-	st, ok := m.schemas.Get(schemaKey(project, s.Schema))
+	st, ok := m.schemas.Get(m.schemaKey(project, s.Schema))
 	if !ok {
 		return nil
 	}
 
-	first, last, ok := st.accepted(s)
+	inRange, ok := st.rangeRevisions(s)
 	if !ok {
 		return cerrors.New(cerrors.FailedPrecondition, "a schema revision the topic is pinned to has been deleted")
 	}
 
-	revisions := parseRevisions(st.Revisions[first : last+1])
+	if len(inRange) == 0 {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"every revision of %s in the topic's schema revision range has been deleted", s.Schema)
+	}
+
+	revisions := parseRevisions(inRange)
 	if len(revisions) == 0 {
 		return nil
 	}
@@ -370,28 +491,167 @@ func (m *Mock) checkConforms(project string, s *driver.PubSubSchemaSettings, msg
 	return nil
 }
 
-func parseRevisions(revs []schemaRevision) []*avro.Schema {
-	var out []*avro.Schema
+type compiledRevision interface {
+	match(data []byte, binary bool) bool
+}
+
+type avroRevision struct{ schema *avro.Schema }
+
+func (a avroRevision) match(data []byte, binary bool) bool {
+	return matchAvro(a.schema, data, binary)
+}
+
+type protoRevision struct {
+	desc protoreflect.MessageDescriptor
+}
+
+func (p protoRevision) match(data []byte, binary bool) bool {
+	msg := dynamicpb.NewMessage(p.desc)
+	if binary {
+		return proto.Unmarshal(data, msg) == nil
+	}
+
+	return protojson.Unmarshal(data, msg) == nil
+}
+
+func parseRevisions(revs []schemaRevision) []compiledRevision {
+	var out []compiledRevision
 
 	for i := range revs {
-		if revs[i].Type != driver.PubSubSchemaAvro {
-			continue
-		}
-
-		if s, err := avro.Parse(revs[i].Definition); err == nil {
-			out = append(out, s)
+		switch revs[i].Type {
+		case driver.PubSubSchemaAvro:
+			if s, err := avro.Parse(revs[i].Definition); err == nil {
+				out = append(out, avroRevision{schema: s})
+			}
+		case driver.PubSubSchemaProtobuf:
+			if desc, err := protoschema.Parse(revs[i].Definition); err == nil {
+				out = append(out, protoRevision{desc: desc})
+			}
 		}
 	}
 
 	return out
 }
 
-func conforms(revisions []*avro.Schema, data []byte, binary bool) bool {
-	return slices.ContainsFunc(revisions, func(s *avro.Schema) bool {
-		if binary {
-			return s.MatchBinary(data)
+func conforms(revisions []compiledRevision, data []byte, binary bool) bool {
+	return slices.ContainsFunc(revisions, func(r compiledRevision) bool {
+		return r.match(data, binary)
+	})
+}
+
+// validEncoding reports whether s is a message encoding. An unspecified one is
+// treated as JSON.
+func validEncoding(s string) bool {
+	switch s {
+	case "", encodingUnspecified, encodingJSON, encodingBinary:
+		return true
+	}
+
+	return false
+}
+
+// ValidateSchemaMessage checks a message against a stored or an ad-hoc schema.
+func (m *Mock) ValidateSchemaMessage(ctx context.Context, msg *driver.PubSubSchemaMessage) error {
+	if !validEncoding(msg.Encoding) {
+		return invalidArg("encoding must be JSON or BINARY, got %q", msg.Encoding)
+	}
+
+	def, err := m.messageSchemaDef(ctx, msg)
+	if err != nil {
+		return err
+	}
+
+	data, err := decodeBytesField(msg.Message)
+	if err != nil {
+		return invalidArg("Invalid value at 'message' (TYPE_BYTES), Base64 decoding failed for %q", msg.Message)
+	}
+
+	return checkSchemaData(def, data, msg.Encoding == encodingBinary)
+}
+
+// messageSchemaDef returns the schema definition a message is validated against.
+func (m *Mock) messageSchemaDef(ctx context.Context, msg *driver.PubSubSchemaMessage) (driver.PubSubSchemaDefinition, error) {
+	switch {
+	case msg.Name != "" && msg.Schema != nil:
+		return driver.PubSubSchemaDefinition{}, invalidArg("only one of name and schema may be set")
+	case msg.Schema != nil:
+		return *msg.Schema, checkDefinition(*msg.Schema)
+	case msg.Name == "":
+		return driver.PubSubSchemaDefinition{}, invalidArg("one of name and schema must be set")
+	}
+
+	id, revID, _ := strings.Cut(msg.Name, "@")
+	key := m.schemaKey(m.project(ctx), id)
+
+	st, ok := m.schemas.Get(key)
+	if !ok {
+		return driver.PubSubSchemaDefinition{}, cerrors.Newf(cerrors.NotFound, "Schema not found: %s", msg.Name)
+	}
+
+	i := len(st.Revisions) - 1
+	if revID != "" {
+		i = st.find(revID)
+	}
+
+	if i < 0 {
+		return driver.PubSubSchemaDefinition{}, cerrors.Newf(cerrors.NotFound, "Schema not found: %s", msg.Name)
+	}
+
+	rev := &st.Revisions[i]
+
+	return driver.PubSubSchemaDefinition{Type: rev.Type, Definition: rev.Definition}, nil
+}
+
+func checkSchemaData(def driver.PubSubSchemaDefinition, data []byte, binaryEncoded bool) error {
+	const failed = "Invalid data in message: Message failed schema validation."
+
+	if def.Type == driver.PubSubSchemaAvro {
+		s, err := avro.Parse(def.Definition)
+		if err != nil || !matchAvro(s, data, binaryEncoded) {
+			return invalidArg("%s", failed)
 		}
 
-		return s.MatchJSON(data)
-	})
+		return nil
+	}
+
+	desc, err := protoschema.Parse(def.Definition)
+	if err != nil {
+		return invalidArg("Invalid schema.definition: %v", err)
+	}
+
+	msg := dynamicpb.NewMessage(desc)
+	if binaryEncoded {
+		err = proto.Unmarshal(data, msg)
+	} else {
+		err = protojson.Unmarshal(data, msg)
+	}
+
+	if err != nil {
+		return invalidArg("%s %v", failed, err)
+	}
+
+	return nil
+}
+
+func matchAvro(s *avro.Schema, data []byte, binaryEncoded bool) bool {
+	if binaryEncoded {
+		return s.MatchBinary(data)
+	}
+
+	return s.MatchJSON(data)
+}
+
+// decodeBytesField decodes a protobuf JSON bytes field, which may use the
+// standard or the URL-safe base64 alphabet, with or without padding.
+func decodeBytesField(s string) ([]byte, error) {
+	enc := base64.StdEncoding
+	if strings.ContainsAny(s, "-_") {
+		enc = base64.URLEncoding
+	}
+
+	if !strings.HasSuffix(s, "=") {
+		enc = enc.WithPadding(base64.NoPadding)
+	}
+
+	return enc.DecodeString(s)
 }

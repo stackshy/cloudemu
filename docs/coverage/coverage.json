@@ -204,6 +204,10 @@
         "doc": "ListClustersByResourceGroup returns all clusters in a resource group,"
       },
       {
+        "name": "ListKubernetesVersions",
+        "doc": "ListKubernetesVersions returns the versions a cluster can run in a location."
+      },
+      {
         "name": "ListMaintenanceConfigs",
         "doc": "ListMaintenanceConfigs returns all maintenance configs on a cluster."
       },
@@ -1287,6 +1291,10 @@
     "interface": "ConfigurationStores",
     "operations": [
       {
+        "name": "CheckName",
+        "doc": "CheckName reports whether a new store can take the name."
+      },
+      {
         "name": "CreateOrUpdate",
         "doc": "CreateOrUpdate writes a store and reports whether it is new."
       },
@@ -1298,10 +1306,22 @@
         "name": "Get"
       },
       {
+        "name": "GetDeleted",
+        "doc": "GetDeleted returns a soft-deleted store, or NotFound."
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
+      },
+      {
+        "name": "ListDeleted",
+        "doc": "ListDeleted returns the soft-deleted stores of a subscription."
+      },
+      {
+        "name": "PurgeDeleted",
+        "doc": "PurgeDeleted removes a soft-deleted store for good."
       },
       {
         "name": "RegenerateKey",
@@ -1849,10 +1869,19 @@
         "name": "CreateAlertManagerDefinition"
       },
       {
+        "name": "CreateAnomalyDetector"
+      },
+      {
         "name": "CreateLoggingConfiguration"
       },
       {
+        "name": "CreateQueryLoggingConfiguration"
+      },
+      {
         "name": "CreateRuleGroupsNamespace"
+      },
+      {
+        "name": "CreateScraper"
       },
       {
         "name": "CreateWorkspace"
@@ -1861,10 +1890,25 @@
         "name": "DeleteAlertManagerDefinition"
       },
       {
+        "name": "DeleteAnomalyDetector"
+      },
+      {
         "name": "DeleteLoggingConfiguration"
       },
       {
+        "name": "DeleteQueryLoggingConfiguration"
+      },
+      {
+        "name": "DeleteResourcePolicy"
+      },
+      {
         "name": "DeleteRuleGroupsNamespace"
+      },
+      {
+        "name": "DeleteScraper"
+      },
+      {
+        "name": "DeleteScraperLoggingConfiguration"
       },
       {
         "name": "DeleteWorkspace"
@@ -1873,16 +1917,43 @@
         "name": "DescribeAlertManagerDefinition"
       },
       {
+        "name": "DescribeAnomalyDetector"
+      },
+      {
         "name": "DescribeLoggingConfiguration"
+      },
+      {
+        "name": "DescribeQueryLoggingConfiguration"
+      },
+      {
+        "name": "DescribeResourcePolicy"
       },
       {
         "name": "DescribeRuleGroupsNamespace"
       },
       {
+        "name": "DescribeScraper"
+      },
+      {
+        "name": "DescribeScraperLoggingConfiguration"
+      },
+      {
         "name": "DescribeWorkspace"
       },
       {
+        "name": "DescribeWorkspaceConfiguration"
+      },
+      {
+        "name": "GetDefaultScraperConfiguration"
+      },
+      {
+        "name": "ListAnomalyDetectors"
+      },
+      {
         "name": "ListRuleGroupsNamespaces"
+      },
+      {
+        "name": "ListScrapers"
       },
       {
         "name": "ListTagsForResource"
@@ -1892,6 +1963,12 @@
       },
       {
         "name": "PutAlertManagerDefinition"
+      },
+      {
+        "name": "PutAnomalyDetector"
+      },
+      {
+        "name": "PutResourcePolicy"
       },
       {
         "name": "PutRuleGroupsNamespace"
@@ -1906,7 +1983,19 @@
         "name": "UpdateLoggingConfiguration"
       },
       {
+        "name": "UpdateQueryLoggingConfiguration"
+      },
+      {
+        "name": "UpdateScraper"
+      },
+      {
+        "name": "UpdateScraperLoggingConfiguration"
+      },
+      {
         "name": "UpdateWorkspaceAlias"
+      },
+      {
+        "name": "UpdateWorkspaceConfiguration"
       }
     ],
     "providers": {
@@ -1967,6 +2056,15 @@
           {
             "name": "DeploymentMode",
             "doc": "DeploymentMode returns the mode in Azure's casing. Complete works for a"
+          }
+        ]
+      },
+      {
+        "name": "TemplateHasher",
+        "doc": "TemplateHasher is the optional capability that calculates a template hash",
+        "operations": [
+          {
+            "name": "CalculateTemplateHash"
           }
         ]
       }
@@ -5251,6 +5349,10 @@
             "doc": "CheckKeyRequest refuses a key rotation of an unknown key, or of a cache"
           },
           {
+            "name": "ForceRebootCache",
+            "doc": "ForceRebootCache reboots nodes of a cache of the resource group, which"
+          },
+          {
             "name": "GetCacheInScope",
             "doc": "GetCacheInScope returns the cache when it lives in the resource group."
           },
@@ -5507,12 +5609,20 @@
         "doc": "Get returns the resource, or a NotFound error."
       },
       {
+        "name": "GetTargetType",
+        "doc": "GetTargetType returns one target type, or NotFound."
+      },
+      {
         "name": "ListByResourceGroup",
         "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "ListTargetTypes",
+        "doc": "ListTargetTypes returns the kinds of resource a location's faults act on."
       }
     ],
     "providers": {
@@ -6984,6 +7094,10 @@
         "doc": "ListEnvironments returns every environment in a project+location."
       },
       {
+        "name": "ListImageVersions",
+        "doc": "ListImageVersions lists the images offered in a location."
+      },
+      {
         "name": "UpdateEnvironment",
         "doc": "UpdateEnvironment applies a masked update from desired and returns a"
       }
@@ -7405,6 +7519,19 @@
           {
             "name": "PutProximityPlacementGroup",
             "doc": "PutProximityPlacementGroup creates or replaces the group. An unknown"
+          }
+        ]
+      },
+      {
+        "name": "AzureRunCommands",
+        "doc": "AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "GetRunCommand",
+            "doc": "GetRunCommand returns one command with its script, or NotFound."
+          },
+          {
+            "name": "ListRunCommands"
           }
         ]
       },
@@ -9365,6 +9492,24 @@
         "operations": [
           {
             "name": "UpdateRepository"
+          }
+        ]
+      },
+      {
+        "name": "GCPSettings",
+        "doc": "GCPSettings reads and writes the settings of a location.",
+        "operations": [
+          {
+            "name": "LocationSettings",
+            "doc": "LocationSettings returns the settings, empty until they are set."
+          },
+          {
+            "name": "UpdateProjectConfig",
+            "doc": "UpdateProjectConfig writes the platform logs fields of in that mask"
+          },
+          {
+            "name": "UpdateVPCSCConfig",
+            "doc": "UpdateVPCSCConfig writes the policy of in that mask names."
           }
         ]
       },
@@ -11638,6 +11783,10 @@
         "name": "DeleteRepository"
       },
       {
+        "name": "GetConfig",
+        "doc": "GetConfig returns the settings of a location, empty until they are set."
+      },
+      {
         "name": "GetRepository"
       },
       {
@@ -11652,6 +11801,10 @@
       },
       {
         "name": "PatchRepository"
+      },
+      {
+        "name": "UpdateConfig",
+        "doc": "UpdateConfig writes the fields of cfg that mask names, all when empty."
       }
     ],
     "providers": {
@@ -11804,6 +11957,10 @@
       },
       {
         "name": "DeleteStream"
+      },
+      {
+        "name": "FetchStaticIPs",
+        "doc": "FetchStaticIPs lists the addresses Datastream connects from in a location."
       },
       {
         "name": "GetConnectionProfile"
@@ -16156,6 +16313,18 @@
             "name": "AccessKeyDisabled"
           },
           {
+            "name": "CheckPageToken",
+            "doc": "CheckPageToken refuses a page token that another list call returned."
+          },
+          {
+            "name": "CheckParent",
+            "doc": "CheckParent refuses an invalid project or organization parent."
+          },
+          {
+            "name": "CheckTestedPermissions",
+            "doc": "CheckTestedPermissions refuses a permission that testIamPermissions cannot test."
+          },
+          {
             "name": "DeleteRoleAt",
             "doc": "DeleteRoleAt soft-deletes a custom role if it is still at revision rev;"
           },
@@ -16170,12 +16339,28 @@
             "doc": "EnsureSystemManagedKey returns the account's Google-managed key. When it"
           },
           {
+            "name": "ListPageSize",
+            "doc": "ListPageSize returns the page size of a list call that asks for requested items."
+          },
+          {
             "name": "PatchRole",
             "doc": "PatchRole stores doc as a live custom role's definition if the role is"
           },
           {
             "name": "PatchServiceAccount",
             "doc": "PatchServiceAccount merges tags into a service account and bumps its"
+          },
+          {
+            "name": "QueryGrantableRoles",
+            "doc": "QueryGrantableRoles returns the roles that can be granted on the resource"
+          },
+          {
+            "name": "QueryTestablePermissions",
+            "doc": "QueryTestablePermissions returns the permissions that can be tested on the"
+          },
+          {
+            "name": "RoleViewFull",
+            "doc": "RoleViewFull reports whether a RoleView asks for the permissions of each role."
           },
           {
             "name": "SetAccessKeyDisabled"
@@ -17886,11 +18071,19 @@
             "name": "DestroyCryptoKeyVersion"
           },
           {
+            "name": "EffectiveAutokeyConfig",
+            "doc": "EffectiveAutokeyConfig returns the settings that apply to parent: its"
+          },
+          {
             "name": "Encrypt",
             "doc": "Encrypt uses the version ref names, or the key's primary version."
           },
           {
             "name": "GenerateRandomBytes"
+          },
+          {
+            "name": "GetAutokeyConfig",
+            "doc": "GetAutokeyConfig returns the Autokey settings of a folder or project,"
           },
           {
             "name": "GetCryptoKey"
@@ -17921,6 +18114,10 @@
           },
           {
             "name": "RestoreCryptoKeyVersion"
+          },
+          {
+            "name": "UpdateAutokeyConfig",
+            "doc": "UpdateAutokeyConfig writes the fields of cfg that mask names."
           },
           {
             "name": "UpdateCryptoKey"
@@ -18111,10 +18308,16 @@
         "name": "DestroyCryptoKeyVersion"
       },
       {
+        "name": "EffectiveAutokeyConfig"
+      },
+      {
         "name": "Encrypt"
       },
       {
         "name": "GenerateRandomBytes"
+      },
+      {
+        "name": "GetAutokeyConfig"
       },
       {
         "name": "GetCryptoKey"
@@ -18150,6 +18353,9 @@
         "name": "RestoreCryptoKeyVersion"
       },
       {
+        "name": "UpdateAutokeyConfig"
+      },
+      {
         "name": "UpdateCryptoKey"
       },
       {
@@ -18167,6 +18373,14 @@
     "service": "kusto",
     "interface": "Kusto",
     "operations": [
+      {
+        "name": "CheckClusterName",
+        "doc": "CheckClusterName reports whether a new cluster in location can take name."
+      },
+      {
+        "name": "CheckDatabaseName",
+        "doc": "CheckDatabaseName reports whether a new database of the cluster can take"
+      },
       {
         "name": "CreateOrUpdateCluster",
         "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
@@ -18234,6 +18448,10 @@
         "doc": "Clusters manages Kusto clusters.",
         "operations": [
           {
+            "name": "CheckClusterName",
+            "doc": "CheckClusterName reports whether a new cluster in location can take name."
+          },
+          {
             "name": "CreateOrUpdateCluster",
             "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
           },
@@ -18267,6 +18485,10 @@
         "name": "Databases",
         "doc": "Databases manages the databases of a cluster.",
         "operations": [
+          {
+            "name": "CheckDatabaseName",
+            "doc": "CheckDatabaseName reports whether a new database of the cluster can take"
+          },
           {
             "name": "CreateOrUpdateDatabase",
             "doc": "CreateOrUpdateDatabase creates or replaces a database."
@@ -19199,6 +19421,10 @@
           {
             "name": "PutWorkspaceChild",
             "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          },
+          {
+            "name": "UpdateWorkspace",
+            "doc": "UpdateWorkspace changes the set fields of an existing workspace, like an ARM PATCH."
           }
         ]
       },
@@ -19948,6 +20174,48 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AzureAtomEntities",
+        "doc": "AzureAtomEntities provides atomic create, update, lookup and delete",
+        "operations": [
+          {
+            "name": "CreateNamespaceQueue"
+          },
+          {
+            "name": "CreateRule"
+          },
+          {
+            "name": "CreateSubscription"
+          },
+          {
+            "name": "CreateTopic"
+          },
+          {
+            "name": "DeleteNamespaceEntity"
+          },
+          {
+            "name": "DeleteNamespaceRule"
+          },
+          {
+            "name": "DeleteNamespaceSubscription"
+          },
+          {
+            "name": "GetNamespaceEntity"
+          },
+          {
+            "name": "UpdateNamespaceQueue"
+          },
+          {
+            "name": "UpdateRule"
+          },
+          {
+            "name": "UpdateSubscription"
+          },
+          {
+            "name": "UpdateTopic"
+          }
+        ]
+      },
+      {
         "name": "AzureAuthorizationRules",
         "doc": "AzureAuthorizationRules is the optional Service Bus shared access policy",
         "operations": [
@@ -19981,6 +20249,9 @@
           },
           {
             "name": "HasNamespace"
+          },
+          {
+            "name": "ResolveNamespace"
           },
           {
             "name": "ResolveQueue"
@@ -20302,11 +20573,14 @@
           },
           {
             "name": "DeleteSchemaRevision",
-            "doc": "DeleteSchemaRevision deletes one revision and returns the current one. The"
+            "doc": "DeleteSchemaRevision deletes one revision (named by schema@revisionId or"
           },
           {
             "name": "GetSchema",
             "doc": "GetSchema returns the current revision, or the one a name such as"
+          },
+          {
+            "name": "GetSchemaIAMPolicy"
           },
           {
             "name": "ListSchemaRevisions",
@@ -20320,8 +20594,16 @@
             "doc": "RollbackSchema adds a revision that copies an earlier one."
           },
           {
+            "name": "SetSchemaIAMPolicy",
+            "doc": "SetSchemaIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
             "name": "ValidateSchema",
             "doc": "ValidateSchema reports why a definition is not acceptable."
+          },
+          {
+            "name": "ValidateSchemaMessage",
+            "doc": "ValidateSchemaMessage reports whether msg conforms to a named or inline schema."
           }
         ]
       },
@@ -20364,6 +20646,10 @@
           {
             "name": "SetSnapshotIAMPolicy",
             "doc": "SetSnapshotIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
+            "name": "UpdateSnapshot",
+            "doc": "UpdateSnapshot applies the named fields of snap (labels and expireTime)."
           }
         ]
       },
@@ -21682,6 +21968,10 @@
           },
           {
             "name": "FindAzureVNet"
+          },
+          {
+            "name": "FindAzureVNetByID",
+            "doc": "FindAzureVNetByID finds the network an ARM id refers to, which can be in"
           }
         ]
       },
@@ -21925,6 +22215,15 @@
         ]
       },
       {
+        "name": "AzureServiceTags",
+        "doc": "AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListServiceTags"
+          }
+        ]
+      },
+      {
         "name": "AzureSubnetRules",
         "doc": "AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock",
         "operations": [
@@ -21939,6 +22238,16 @@
           {
             "name": "CheckSubnetsInSpace",
             "doc": "CheckSubnetsInSpace refuses an address space for the virtual network that"
+          }
+        ]
+      },
+      {
+        "name": "AzureVNetPuts",
+        "doc": "AzureVNetPuts is an OPTIONAL, type-asserted capability next to Networking,",
+        "operations": [
+          {
+            "name": "AzureRangesAfterPut",
+            "doc": "AzureRangesAfterPut returns the ranges the network has after the PUT: those"
           }
         ]
       },
@@ -22839,6 +23148,9 @@
             "name": "SetVCNDefinedTags"
           },
           {
+            "name": "SubnetDomainName"
+          },
+          {
             "name": "VCNCIDRs"
           }
         ]
@@ -23637,10 +23949,16 @@
         "name": "AuthorizeVpcEndpointAccess"
       },
       {
+        "name": "BulkDocuments"
+      },
+      {
         "name": "CancelDomainConfigChange"
       },
       {
         "name": "CancelServiceSoftwareUpdate"
+      },
+      {
+        "name": "CountDocuments"
       },
       {
         "name": "CreateApplication",
@@ -23652,7 +23970,7 @@
       },
       {
         "name": "CreateIndex",
-        "doc": "Indexes (data-plane convenience)."
+        "doc": "Indexes. They act on the indexes of the domain's data plane. schema is the"
       },
       {
         "name": "CreateOutboundConnection",
@@ -23676,6 +23994,12 @@
         "name": "DeleteDirectQueryDataSource"
       },
       {
+        "name": "DeleteDocument"
+      },
+      {
+        "name": "DeleteDocumentsByQuery"
+      },
+      {
         "name": "DeleteDomain"
       },
       {
@@ -23683,6 +24007,9 @@
       },
       {
         "name": "DeleteIndex"
+      },
+      {
+        "name": "DeleteIndexes"
       },
       {
         "name": "DeleteOutboundConnection"
@@ -23727,6 +24054,9 @@
         "name": "DescribeInboundConnections"
       },
       {
+        "name": "DescribeIndexes"
+      },
+      {
         "name": "DescribeInsightDetails"
       },
       {
@@ -23757,10 +24087,21 @@
         "name": "DissociatePackages"
       },
       {
+        "name": "FindDomain",
+        "doc": "FindDomain returns the name of the domain a request addresses. It is the"
+      },
+      {
         "name": "GetApplication"
       },
       {
         "name": "GetCapability"
+      },
+      {
+        "name": "GetClusterHealth"
+      },
+      {
+        "name": "GetClusterInfo",
+        "doc": "Cluster."
       },
       {
         "name": "GetCompatibleVersions"
@@ -23773,6 +24114,12 @@
       },
       {
         "name": "GetDirectQueryDataSource"
+      },
+      {
+        "name": "GetDocument"
+      },
+      {
+        "name": "GetDocumentSource"
       },
       {
         "name": "GetDomainMaintenanceStatus"
@@ -23791,6 +24138,13 @@
       },
       {
         "name": "GetUpgradeStatus"
+      },
+      {
+        "name": "IndexDocument",
+        "doc": "Documents. GetDocument reports a missing document with Found false, and"
+      },
+      {
+        "name": "IndexesExist"
       },
       {
         "name": "InsightFeedback"
@@ -23815,6 +24169,9 @@
       },
       {
         "name": "ListDomainsForPackage"
+      },
+      {
+        "name": "ListIndexStats"
       },
       {
         "name": "ListInsights",
@@ -23850,11 +24207,31 @@
         "name": "ListVpcEndpointsForDomain"
       },
       {
+        "name": "MultiGetDocuments"
+      },
+      {
         "name": "PurchaseReservedInstanceOffering",
         "doc": "Reserved instances."
       },
       {
         "name": "PutDefaultApplicationSetting"
+      },
+      {
+        "name": "PutIndex",
+        "doc": "Indexes. A body is the JSON body of the REST API."
+      },
+      {
+        "name": "PutIndexMapping"
+      },
+      {
+        "name": "PutIndexSettings"
+      },
+      {
+        "name": "RefreshIndexes"
+      },
+      {
+        "name": "RefuseRequest",
+        "doc": "RefuseRequest takes a request the cluster refuses before it runs an"
       },
       {
         "name": "RegisterCapability",
@@ -23871,6 +24248,10 @@
       },
       {
         "name": "RollbackServiceSoftwareUpdate"
+      },
+      {
+        "name": "SearchDocuments",
+        "doc": "Search. A body is the JSON body of the REST API."
       },
       {
         "name": "StartDomainMaintenance",
@@ -23892,6 +24273,9 @@
       },
       {
         "name": "UpdateDirectQueryDataSource"
+      },
+      {
+        "name": "UpdateDocument"
       },
       {
         "name": "UpdateDomainConfig"
@@ -23916,6 +24300,86 @@
         "doc": "Upgrades."
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "DataPlane",
+        "doc": "DataPlane is the REST API the cluster of a domain serves at its own",
+        "operations": [
+          {
+            "name": "BulkDocuments"
+          },
+          {
+            "name": "CountDocuments"
+          },
+          {
+            "name": "DeleteDocument"
+          },
+          {
+            "name": "DeleteDocumentsByQuery"
+          },
+          {
+            "name": "DeleteIndexes"
+          },
+          {
+            "name": "DescribeIndexes"
+          },
+          {
+            "name": "FindDomain",
+            "doc": "FindDomain returns the name of the domain a request addresses. It is the"
+          },
+          {
+            "name": "GetClusterHealth"
+          },
+          {
+            "name": "GetClusterInfo",
+            "doc": "Cluster."
+          },
+          {
+            "name": "GetDocument"
+          },
+          {
+            "name": "GetDocumentSource"
+          },
+          {
+            "name": "IndexDocument",
+            "doc": "Documents. GetDocument reports a missing document with Found false, and"
+          },
+          {
+            "name": "IndexesExist"
+          },
+          {
+            "name": "ListIndexStats"
+          },
+          {
+            "name": "MultiGetDocuments"
+          },
+          {
+            "name": "PutIndex",
+            "doc": "Indexes. A body is the JSON body of the REST API."
+          },
+          {
+            "name": "PutIndexMapping"
+          },
+          {
+            "name": "PutIndexSettings"
+          },
+          {
+            "name": "RefreshIndexes"
+          },
+          {
+            "name": "RefuseRequest",
+            "doc": "RefuseRequest takes a request the cluster refuses before it runs an"
+          },
+          {
+            "name": "SearchDocuments",
+            "doc": "Search. A body is the JSON body of the REST API."
+          },
+          {
+            "name": "UpdateDocument"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "OpenSearch"
     }
@@ -23926,7 +24390,7 @@
     "operations": [
       {
         "name": "CancelOperation",
-        "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+        "doc": "CancelOperation cancels pending work, preserves a finished result, or returns NotFound."
       },
       {
         "name": "DeleteOperation",
@@ -23962,7 +24426,7 @@
         "operations": [
           {
             "name": "CancelOperation",
-            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+            "doc": "CancelOperation cancels pending work, preserves a finished result, or returns NotFound."
           },
           {
             "name": "DeleteOperation",
@@ -24849,6 +25313,10 @@
             "name": "RestartInstance"
           },
           {
+            "name": "SupportedDatabaseFlags",
+            "doc": "SupportedDatabaseFlags lists the flags an instance can set."
+          },
+          {
             "name": "UpdateAlloyDBBackup",
             "doc": "UpdateAlloyDBBackup changes the texts and labels of a backup."
           }
@@ -25165,6 +25633,15 @@
         ]
       },
       {
+        "name": "LocationCapabilities",
+        "doc": "LocationCapabilities is an OPTIONAL capability for discovering the database",
+        "operations": [
+          {
+            "name": "GetLocationCapabilities"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -25299,6 +25776,15 @@
           },
           {
             "name": "DescribePendingMaintenanceActions"
+          }
+        ]
+      },
+      {
+        "name": "PostgresFlexLocationCapabilities",
+        "doc": "PostgresFlexLocationCapabilities is an OPTIONAL capability for discovering",
+        "operations": [
+          {
+            "name": "GetLocationCapabilities"
           }
         ]
       },
@@ -29548,19 +30034,27 @@
     "operations": [
       {
         "name": "Connect",
-        "doc": "Connect peers a network with a service, replacing the network's"
+        "doc": "Connect peers a network with a service. Reconnecting may not change ranges."
       },
       {
         "name": "DeleteConnection",
-        "doc": "DeleteConnection removes the connection of a network. A network without"
+        "doc": "DeleteConnection removes a network's sole connection, if any."
+      },
+      {
+        "name": "DeleteServiceConnection",
+        "doc": "DeleteServiceConnection removes the named connection of a service."
       },
       {
         "name": "ListConnections",
-        "doc": "ListConnections returns the connection of a network, or every connection"
+        "doc": "ListConnections lists all services on a network, or on AllNetworks."
+      },
+      {
+        "name": "ListServiceConnections",
+        "doc": "ListServiceConnections filters by service and network, sorted by network then service."
       },
       {
         "name": "UpdateConnection",
-        "doc": "UpdateConnection sets the allocated ranges of a connection. It creates"
+        "doc": "UpdateConnection changes an existing connection according to its update mask."
       }
     ],
     "providers": {
@@ -30278,6 +30772,14 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey replaces the Primary or the Secondary access key of an existing"
+      },
+      {
+        "name": "Restart",
+        "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
     ],
     "providers": {
@@ -31195,16 +31697,29 @@
             "name": "DeleteACLGCS"
           },
           {
+            "name": "DeleteObjectACLGCS"
+          },
+          {
             "name": "GetACLGCS"
           },
           {
+            "name": "GetObjectACLGCS",
+            "doc": "Object ACL methods target a specific generation."
+          },
+          {
             "name": "ListACLGCS"
+          },
+          {
+            "name": "ListObjectACLGCS"
           },
           {
             "name": "ReplaceACLGCS"
           },
           {
             "name": "SetACLGCS"
+          },
+          {
+            "name": "SetObjectACLGCS"
           },
           {
             "name": "ValidatePredefinedACLGCS"
@@ -31234,10 +31749,23 @@
             "name": "ObjectRetentionEnabledGCS"
           },
           {
+            "name": "ReplaceBucketExtrasGCS"
+          },
+          {
             "name": "SetBucketDefaultHoldGCS"
           },
           {
             "name": "SetBucketExtrasGCS"
+          },
+          {
+            "name": "ValidateEncryptionGCS"
+          },
+          {
+            "name": "ValidateLocationGCS",
+            "doc": "ValidateLocationGCS checks the location of a new bucket before it is"
+          },
+          {
+            "name": "ValidateStorageClassGCS"
           }
         ]
       },
@@ -31261,6 +31789,10 @@
           {
             "name": "BucketIAMPolicy",
             "doc": "BucketIAMPolicy returns the bucket's IAM policy document verbatim"
+          },
+          {
+            "name": "BucketIAMPolicyAtVersionGCS",
+            "doc": "BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a"
           },
           {
             "name": "CheckBucketConditionGCS",
@@ -31301,6 +31833,10 @@
           {
             "name": "GetObjectGCS",
             "doc": "GetObjectGCS returns an object's bytes+info, selecting a specific"
+          },
+          {
+            "name": "HeadMediaGCS",
+            "doc": "HeadMediaGCS selects the generation for a direct media HEAD request."
           },
           {
             "name": "HeadObjectGCS",
@@ -31383,6 +31919,9 @@
           },
           {
             "name": "SetLifecycleGCS"
+          },
+          {
+            "name": "ValidateLifecycleGCS"
           }
         ]
       },
@@ -31397,7 +31936,15 @@
             "name": "LockBucketRetentionPolicyGCS"
           },
           {
+            "name": "LockBucketRetentionPolicyIfGCS",
+            "doc": "LockBucketRetentionPolicyIfGCS requires the current bucket metageneration."
+          },
+          {
             "name": "SetBucketRetentionPolicyGCS"
+          },
+          {
+            "name": "SetInitialRetentionPolicyGCS",
+            "doc": "SetInitialRetentionPolicyGCS sets the policy of a bucket being created,"
           }
         ]
       },
@@ -31911,6 +32458,10 @@
         "name": "ResumableUploads",
         "doc": "ResumableUploads holds objects sent in several requests over a session.",
         "operations": [
+          {
+            "name": "AppendResumableChunk",
+            "doc": "AppendResumableChunk validates the declared range before storing new bytes."
+          },
           {
             "name": "AppendResumableUpload",
             "doc": "AppendResumableUpload adds data and returns how many bytes the session holds."
@@ -33063,6 +33614,9 @@
         "name": "GetBatchPredictionJob"
       },
       {
+        "name": "GetCacheConfig"
+      },
+      {
         "name": "GetCachedContent"
       },
       {
@@ -33121,6 +33675,9 @@
       },
       {
         "name": "GetPipelineJob"
+      },
+      {
+        "name": "GetRAGEngineConfig"
       },
       {
         "name": "GetSchedule"
@@ -33259,6 +33816,12 @@
       },
       {
         "name": "UndeployModel"
+      },
+      {
+        "name": "UpdateCacheConfig"
+      },
+      {
+        "name": "UpdateRAGEngineConfig"
       },
       {
         "name": "UploadModel"
@@ -33999,6 +34562,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey replaces the requested access key (Primary, Secondary or Salt)"
       },
       {
         "name": "Restart",

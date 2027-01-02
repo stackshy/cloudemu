@@ -1,12 +1,14 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // The load balancer children a NIC ipConfiguration can join.
@@ -28,6 +30,10 @@ func (m *Mock) SetNetworkInterfaces(n NetworkInterfaces) {
 	m.nics = n
 }
 
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
+
 // attachment is one reference from a NIC ipConfiguration to a load balancer
 // child.
 type attachment struct {
@@ -42,7 +48,8 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 		return nil
 	}
 
-	nics, err := m.nics.ListNetworkInterfaces(ctx, "")
+	// A NIC can refer to a load balancer of another subscription.
+	nics, err := m.nics.ListNetworkInterfaces(scope.AllSubscriptions(ctx), "")
 	if err != nil {
 		return nil
 	}
@@ -50,15 +57,19 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 	var out []attachment
 
 	for i := range nics {
+		sub := cmp.Or(nics[i].Subscription, m.opts.AccountID)
+
 		for j := range nics[i].IPConfigs {
 			cfg := &nics[i].IPConfigs[j]
 			member := driver.AzureLBPoolMember{
-				ResourceGroup: nics[i].ResourceGroup, NetworkInterface: nics[i].Name, IPConfiguration: cfg.Name,
+				Subscription: sub, ResourceGroup: nics[i].ResourceGroup,
+				NetworkInterface: nics[i].Name, IPConfiguration: cfg.Name,
 			}
 
 			for _, refs := range [][]string{cfg.LBBackendPoolIDs, cfg.LBInboundNatRuleIDs} {
 				for _, id := range refs {
 					if child, ok := netdriver.ParseAzureResourceID(id); ok {
+						child.Subscription = scope.Means(child.Subscription, sub, m.opts.AccountID, m.subscriptionExists)
 						out = append(out, attachment{child: child, member: member})
 					}
 				}
@@ -69,9 +80,10 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 	return out
 }
 
-// on reports whether a references a child of the load balancer rg/name.
-func (a *attachment) on(rg, name string) bool {
-	return strings.EqualFold(a.child.ResourceGroup, rg) && strings.EqualFold(a.child.Name, name)
+// on reports whether a references a child of the load balancer sub/rg/name.
+func (a *attachment) on(sub, rg, name string) bool {
+	return strings.EqualFold(a.child.Subscription, sub) && strings.EqualFold(a.child.ResourceGroup, rg) &&
+		strings.EqualFold(a.child.Name, name)
 }
 
 // withMembers fills in the members of lb's backend pools from refs.
@@ -79,7 +91,7 @@ func withMembers(lb *driver.AzureLoadBalancer, refs []attachment) {
 	lb.PoolMembers = nil
 
 	for i := range refs {
-		if !refs[i].on(lb.ResourceGroup, lb.Name) || !strings.EqualFold(refs[i].child.Child, childPools) {
+		if !refs[i].on(lb.Subscription, lb.ResourceGroup, lb.Name) || !strings.EqualFold(refs[i].child.Child, childPools) {
 			continue
 		}
 
@@ -98,11 +110,11 @@ func withMembers(lb *driver.AzureLoadBalancer, refs []attachment) {
 }
 
 // checkNotInUse refuses to delete a load balancer a NIC still references.
-func (m *Mock) checkNotInUse(ctx context.Context, rg, name string) error {
+func (m *Mock) checkNotInUse(ctx context.Context, sub, rg, name string) error {
 	refs := m.attachments(ctx)
 
 	for i := range refs {
-		if !refs[i].on(rg, name) {
+		if !refs[i].on(sub, rg, name) {
 			continue
 		}
 

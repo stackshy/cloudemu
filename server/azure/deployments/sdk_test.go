@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -44,6 +46,12 @@ func newEnv(t *testing.T, opts ...config.Option) *env {
 	provider := cloudemu.NewAzure(append([]config.Option{config.WithAzureSubscriptions(testSub)}, opts...)...)
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(provider)))
 	t.Cleanup(ts.Close)
+
+	return newEnvWithServer(t, ts)
+}
+
+func newEnvWithServer(t *testing.T, ts *httptest.Server) *env {
+	t.Helper()
 
 	clientOpts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{
@@ -338,6 +346,47 @@ func TestGetListExistenceExportAndOperations(t *testing.T) {
 	one, err := opsClient.Get(e.ctx, testRG, "first", *ops[0].OperationID, nil)
 	if err != nil || *one.OperationID != *ops[0].OperationID {
 		t.Errorf("operations Get = %v, %v", one.OperationID, err)
+	}
+}
+
+func TestCalculateTemplateHash(t *testing.T) {
+	e := newEnv(t)
+	const hashPath = "/providers/Microsoft.Resources/calculateTemplateHash"
+
+	input := map[string]any{"contentVersion": "1.0.0.0", "resources": []any{}}
+	got, err := e.deps.CalculateTemplateHash(e.ctx, input, nil)
+	if err != nil {
+		t.Fatalf("CalculateTemplateHash: %v", err)
+	}
+
+	if got.MinifiedTemplate == nil || got.TemplateHash == nil || *got.MinifiedTemplate == "" || *got.TemplateHash == "" {
+		t.Fatalf("result = %+v, want minifiedTemplate and templateHash", got.TemplateHashResult)
+	}
+
+	var minified map[string]any
+	if err = json.Unmarshal([]byte(*got.MinifiedTemplate), &minified); err != nil {
+		t.Fatalf("minifiedTemplate is not JSON: %v", err)
+	}
+
+	if minified["contentVersion"] != "1.0.0.0" {
+		t.Errorf("minifiedTemplate = %s", *got.MinifiedTemplate)
+	}
+
+	// ARM resource-provider paths are case-insensitive.
+	status, body := e.raw(t, http.MethodPost, strings.ToLower(hashPath)+"?api-version=2022-09-01",
+		`{"resources":[],"contentVersion":"1.0.0.0"}`)
+	if status != http.StatusOK || !strings.Contains(body, `"minifiedTemplate"`) || !strings.Contains(body, `"templateHash"`) {
+		t.Fatalf("lower-case path answered %d %s", status, body)
+	}
+
+	status, body = e.raw(t, http.MethodPost, hashPath+"?api-version=2022-09-01", `{`)
+	if status != http.StatusBadRequest || !strings.Contains(body, `"InvalidRequestContent"`) || strings.Contains(body, "odata.error") {
+		t.Fatalf("invalid JSON answered %d %s", status, body)
+	}
+
+	status, body = e.raw(t, http.MethodGet, hashPath+"?api-version=2022-09-01", ``)
+	if status != http.StatusMethodNotAllowed || !strings.Contains(body, `"MethodNotAllowed"`) || strings.Contains(body, "odata.error") {
+		t.Fatalf("GET answered %d %s", status, body)
 	}
 }
 
@@ -868,5 +917,176 @@ func TestDeployProvidersFunction(t *testing.T) {
       "outputs": {"x": {"type": "string", "value": "[providers('Microsoft.Nope','things').apiVersions[0]]"}}
     }`, nil)); err == nil {
 		t.Error("providers() for an unknown namespace should fail the deployment")
+	}
+}
+
+func TestDeployNewTemplateFunctionsAndListKeys(t *testing.T) {
+	e := newEnv(t)
+
+	tpl := `{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [
+	    {
+	      "type": "Microsoft.Storage/storageAccounts",
+	      "apiVersion": "2023-01-01",
+	      "name": "stfuncs1234",
+	      "location": "eastus",
+	      "kind": "StorageV2",
+	      "sku": {"name": "Standard_LRS"}
+	    }
+	  ],
+	  "outputs": {
+	    "u": {"type": "string", "value": "[uri('https://a/','b')]"},
+	    "env": {"type": "string", "value": "[environment().name]"},
+	    "cidr": {"type": "string", "value": "[cidrSubnet('10.10.0.0/16',24,2)]"},
+	    "filtered": {"type": "array", "value": "[filter(createArray(1,2,3,4),lambda('n',greater(lambdaVariables('n'),2)))]"},
+	    "key": {"type": "string", "value": "[listKeys(resourceId('Microsoft.Storage/storageAccounts','stfuncs1234'),'2023-01-01').keys[0].value]"}
+	  }
+	}`
+
+	res, err := e.deploy(t, "newfuncs", incremental(tpl, nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	if got := outs["u"].(map[string]any)["value"]; got != "https://a/b" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("u = %v, want https://a/b", got)
+	}
+
+	if got := outs["env"].(map[string]any)["value"]; got != "AzureCloud" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("env = %v, want AzureCloud", got)
+	}
+
+	if got := outs["cidr"].(map[string]any)["value"]; got != "10.10.2.0/24" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("cidr = %v, want 10.10.2.0/24", got)
+	}
+
+	if got := outs["filtered"].(map[string]any)["value"]; !reflect.DeepEqual(got, []any{float64(3), float64(4)}) { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("filtered = %#v, want [3 4]", got)
+	}
+
+	if key, _ := outs["key"].(map[string]any)["value"].(string); key == "" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("key is empty, outputs = %v", outs["key"])
+	}
+
+}
+
+func TestDeployerUsesAuthenticatedPrincipal(t *testing.T) {
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))
+	srv := azureserver.New(azureserver.DriversFrom(p))
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := authctx.WithAzurePrincipal(r.Context(), authctx.AzurePrincipal{ObjectID: "oid-123"})
+		srv.ServeHTTP(w, r.WithContext(ctx))
+	})
+
+	ts := httptest.NewTLSServer(wrapped)
+	t.Cleanup(ts.Close)
+
+	e := newEnvWithServer(t, ts)
+	res, err := e.deploy(t, "deployer-oid", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [],
+	  "outputs": {
+	    "oid": {"type": "string", "value": "[deployer().objectId]"}
+	  }
+	}`, nil))
+	if err != nil {
+		t.Fatalf("deploy deployer-oid: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	if got := outs["oid"].(map[string]any)["value"]; got != "oid-123" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("deployer().objectId = %#v, want oid-123", got)
+	}
+}
+
+func TestTemplateFunctionRegressionsSDK(t *testing.T) {
+	e := newEnv(t)
+
+	res, err := e.deploy(t, "fn-regressions", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [
+	    {
+	      "type": "Microsoft.Web/sites",
+	      "apiVersion": "2023-12-01",
+	      "name": "app1",
+	      "location": "eastus",
+	      "kind": "functionapp",
+	      "properties": {
+	        "siteConfig": {
+	          "linuxFxVersion": "Node|20",
+	          "appSettings": [{"name": "ENV", "value": "prod"}]
+	        }
+	      }
+	    }
+	  ],
+	  "outputs": {
+	    "zonesWestUS2": {"type": "array", "value": "[pickZones('Microsoft.Compute','virtualMachines','westus2')]"},
+	    "zonesCdn": {"type": "array", "value": "[pickZones('Microsoft.Cdn','profiles','westus2')]"},
+	    "zonesWestUS": {"type": "array", "value": "[pickZones('Microsoft.Compute','virtualMachines','westus')]"},
+	    "uriScripts": {"type": "string", "value": "[uri('https://example.com/templates/','/scripts:v1.sh')]"},
+	    "uriDigits": {"type": "string", "value": "[uri('https://example.com/templates/','/2027:release.sh')]"},
+	    "flat": {"type": "array", "value": "[flatten(createArray(createArray(1,2),createArray(3,4)))]"},
+	    "intersectBig": {"type": "array", "value": "[intersection(createArray(9007199254740992),createArray(9007199254740993))]"},
+	    "appEnv": {"type": "string", "value": "[list(resourceId('Microsoft.Web/sites/config','app1','appsettings'),'2023-12-01').properties.ENV]"}
+	  }
+	}`, nil))
+	if err != nil {
+		t.Fatalf("deploy fn-regressions: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	for name, want := range map[string]any{
+		"zonesWestUS2": []any{"1"},
+		"zonesCdn":     []any{},
+		"zonesWestUS":  []any{},
+		"uriScripts":   "https://example.com/templates/scripts:v1.sh",
+		"uriDigits":    "https://example.com/templates/2027:release.sh",
+		"flat":         []any{float64(1), float64(2), float64(3), float64(4)},
+		"intersectBig": []any{},
+		"appEnv":       "prod",
+	} {
+		entry, hasKey := outs[name].(map[string]any)
+		if !hasKey {
+			t.Fatalf("output %q missing or wrong type: %#v", name, outs[name])
+		}
+
+		if got := entry["value"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("output %s = %#v, want %#v", name, got, want)
+		}
+	}
+
+	for name, expr := range map[string]string{
+		"flatten-mixed": "[flatten(createArray(createArray(1,2),3))]",
+		"cidrhost-31":   "[cidrHost('10.0.0.0/31',0)]",
+		"cidrhost-32":   "[cidrHost('10.0.0.0/32',0)]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, derr := e.deploy(t, name, incremental(`{
+			  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+			  "contentVersion": "1.0.0.0",
+			  "resources": [],
+			  "outputs": {"bad": {"type": "array", "value": "`+expr+`"}}
+			}`, nil))
+			if derr == nil {
+				t.Errorf("%s should fail deployment", expr)
+			}
+		})
 	}
 }

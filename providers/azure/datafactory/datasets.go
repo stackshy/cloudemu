@@ -19,8 +19,8 @@ const (
 	linkedServiceRefType = "LinkedServiceReference"
 )
 
-func datasetKey(rg, factoryName, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(factoryName) + "/" + strings.ToLower(name)
+func datasetKey(sub, rg, factoryName, name string) string {
+	return key(sub, rg, factoryName) + "/" + strings.ToLower(name)
 }
 
 func (m *Mock) nextDatasetETagSeq() uint64 {
@@ -119,21 +119,26 @@ func cloneMaskedDataset(ds *driver.Dataset) *driver.Dataset {
 // CreateOrUpdateDataset creates or replaces a dataset under an existing factory.
 //
 //nolint:gocritic // hugeParam: cfg matches the driver interface signature; copied once on entry.
-func (m *Mock) CreateOrUpdateDataset(_ context.Context, cfg driver.DatasetConfig) (*driver.Dataset, error) {
+func (m *Mock) CreateOrUpdateDataset(ctx context.Context, cfg driver.DatasetConfig) (*driver.Dataset, error) {
 	refName, err := validateDatasetConfig(&cfg)
 	if err != nil {
 		return nil, err
 	}
 
+	sub := cfg.Subscription
+	if sub == "" {
+		sub = m.sub(ctx, cfg.ResourceGroup, cfg.FactoryName)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	factory, err := m.requireFactoryLocked(cfg.ResourceGroup, cfg.FactoryName)
+	factory, err := m.requireFactoryLocked(sub, cfg.ResourceGroup, cfg.FactoryName)
 	if err != nil {
 		return nil, err
 	}
 
-	k := datasetKey(cfg.ResourceGroup, cfg.FactoryName, cfg.Name)
+	k := datasetKey(sub, cfg.ResourceGroup, cfg.FactoryName, cfg.Name)
 	existing, existed := m.datasets.Get(k)
 
 	if strings.TrimSpace(cfg.IfMatch) != "" {
@@ -142,21 +147,16 @@ func (m *Mock) CreateOrUpdateDataset(_ context.Context, cfg driver.DatasetConfig
 		}
 	}
 
-	if _, ok := m.linkedServices.Get(linkedServiceKey(cfg.ResourceGroup, cfg.FactoryName, refName)); !ok {
+	if _, ok := m.linkedServices.Get(linkedServiceKey(sub, cfg.ResourceGroup, cfg.FactoryName, refName)); !ok {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"the document creation or update failed because of invalid reference %q", refName)
-	}
-
-	sub := factory.Subscription
-	if sub == "" {
-		sub = m.subOrDefault(cfg.Subscription)
 	}
 
 	ds := driver.Dataset{
 		ID:            factory.ID + "/" + datasetsType + "/" + cfg.Name,
 		Name:          cfg.Name,
 		FactoryName:   factory.Name,
-		Subscription:  sub,
+		Subscription:  factory.Subscription,
 		ResourceGroup: factory.ResourceGroup,
 		Properties:    cloneAnyMap(cfg.Properties),
 		ETag:          nextDatasetETag(k, existing.ETag, m.nextDatasetETagSeq()),
@@ -169,41 +169,46 @@ func (m *Mock) CreateOrUpdateDataset(_ context.Context, cfg driver.DatasetConfig
 
 // GetDataset returns one dataset and reports whether If-None-Match matched.
 func (m *Mock) GetDataset(
-	_ context.Context, resourceGroup, factoryName, name, ifNoneMatch string,
+	ctx context.Context, resourceGroup, factoryName, name, ifNoneMatch string,
 ) (*driver.Dataset, bool, error) {
+	sub := m.sub(ctx, resourceGroup, factoryName)
+
 	return getChildByName(
-		m, m.datasets, resourceGroup, factoryName, "dataset", name,
-		datasetKey(resourceGroup, factoryName, name), ifNoneMatch,
+		m, m.datasets, sub, resourceGroup, factoryName, "dataset", name,
+		datasetKey(sub, resourceGroup, factoryName, name), ifNoneMatch,
 		cloneMaskedDataset, func(ds *driver.Dataset) string { return ds.ETag },
 	)
 }
 
 // DeleteDataset removes a dataset and reports whether it existed.
 func (m *Mock) DeleteDataset(ctx context.Context, resourceGroup, factoryName, name string) (existed bool, err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, datasetsFullType, factoryName, name)
+	sub := m.sub(ctx, resourceGroup, factoryName)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, datasetsFullType, factoryName, name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err = m.requireFactoryLocked(resourceGroup, factoryName); err != nil {
+	if _, err = m.requireFactoryLocked(sub, resourceGroup, factoryName); err != nil {
 		return false, err
 	}
 
-	return m.datasets.Delete(datasetKey(resourceGroup, factoryName, name)), nil
+	return m.datasets.Delete(datasetKey(sub, resourceGroup, factoryName, name)), nil
 }
 
 // ListDatasetsByFactory lists the datasets of a factory, ordered by ID.
-func (m *Mock) ListDatasetsByFactory(_ context.Context, resourceGroup, factoryName string) ([]driver.Dataset, error) {
+func (m *Mock) ListDatasetsByFactory(ctx context.Context, resourceGroup, factoryName string) ([]driver.Dataset, error) {
+	sub := m.sub(ctx, resourceGroup, factoryName)
+
 	return listChildrenByFactory(
-		m, m.datasets, resourceGroup, factoryName,
+		m, m.datasets, sub, resourceGroup, factoryName,
 		func(ds *driver.Dataset) bool {
-			return strings.EqualFold(ds.ResourceGroup, resourceGroup) && strings.EqualFold(ds.FactoryName, factoryName)
+			return childOf(ds.Subscription, ds.ResourceGroup, ds.FactoryName, sub, resourceGroup, factoryName)
 		},
 		cloneMaskedDataset, func(ds *driver.Dataset) string { return ds.ID },
 	)
 }
 
-func (m *Mock) deleteDatasetsLocked(resourceGroup, factoryName string) []string {
+func (m *Mock) deleteDatasetsLocked(sub, resourceGroup, factoryName string) []string {
 	var deleted []string
 
 	for _, k := range m.datasets.Keys() {
@@ -212,7 +217,7 @@ func (m *Mock) deleteDatasetsLocked(resourceGroup, factoryName string) []string 
 			continue
 		}
 
-		if strings.EqualFold(ds.ResourceGroup, resourceGroup) && strings.EqualFold(ds.FactoryName, factoryName) {
+		if childOf(ds.Subscription, ds.ResourceGroup, ds.FactoryName, sub, resourceGroup, factoryName) {
 			m.datasets.Delete(k)
 
 			deleted = append(deleted, ds.Name)
@@ -222,11 +227,10 @@ func (m *Mock) deleteDatasetsLocked(resourceGroup, factoryName string) []string 
 	return deleted
 }
 
-func (m *Mock) datasetReferencingLinkedServiceLocked(resourceGroup, factoryName, lsName string) string {
+func (m *Mock) datasetReferencingLinkedServiceLocked(sub, resourceGroup, factoryName, lsName string) string {
 	all := m.datasets.SortedValues()
 	for i := range all {
-		if !strings.EqualFold(all[i].ResourceGroup, resourceGroup) ||
-			!strings.EqualFold(all[i].FactoryName, factoryName) {
+		if !childOf(all[i].Subscription, all[i].ResourceGroup, all[i].FactoryName, sub, resourceGroup, factoryName) {
 			continue
 		}
 

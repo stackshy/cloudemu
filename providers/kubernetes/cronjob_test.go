@@ -450,6 +450,31 @@ func TestNextAfter_NamesAndMacros(t *testing.T) {
 	}
 }
 
+func TestDueSchedule_EveryPicksTheLatestSlot(t *testing.T) {
+	last := cronBase()
+
+	for _, tc := range []struct {
+		spec       string
+		gap, after time.Duration // the clock moves by gap; the latest slot is after last
+		due        bool
+	}{
+		{spec: "@every 1s", gap: time.Hour, after: time.Hour, due: true},
+		{spec: "@every 7m", gap: 90 * 24 * time.Hour, after: 129598 * time.Minute, due: true},
+		{spec: "@every 7m", gap: 7 * time.Minute, after: 7 * time.Minute, due: true},
+		{spec: "@every 7m", gap: 6 * time.Minute},
+	} {
+		sched, err := parseSchedule(tc.spec)
+		if err != nil {
+			t.Fatalf("parse %q: %v", tc.spec, err)
+		}
+
+		got, due := dueSchedule(sched, last, last.Add(tc.gap))
+		if due != tc.due || (due && !got.Equal(last.Add(tc.after))) {
+			t.Errorf("%s after %s = %v, %t; want %v, %t", tc.spec, tc.gap, got, due, last.Add(tc.after), tc.due)
+		}
+	}
+}
+
 func TestNextAfter_Boundary(t *testing.T) {
 	sched, err := parseSchedule("*/5 * * * *")
 	if err != nil {

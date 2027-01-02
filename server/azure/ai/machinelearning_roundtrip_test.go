@@ -191,6 +191,19 @@ func TestMLDatastoresConnectionsSchedulesRegistries(t *testing.T) {
 		"properties": map[string]any{"displayName": "nightly", "trigger": map[string]any{"expression": "0 0 * * *"}},
 	})
 	assert.Equal(t, "nightly", sched["name"])
+	assert.Equal(t, true, sched["properties"].(map[string]any)["isEnabled"], "isEnabled defaults to true when omitted")
+
+	paused := do(t, http.MethodPut, url+mlBase()+"/workspaces/ws1/schedules/paused", map[string]any{
+		"properties": map[string]any{
+			"isEnabled": false,
+			"trigger":   map[string]any{"expression": "0 * * * *"},
+			"action":    map[string]any{"actionType": "CreateJob"},
+		},
+	})
+	assert.Equal(t, false, paused["properties"].(map[string]any)["isEnabled"], "PUT must return the requested isEnabled=false")
+
+	got := do(t, http.MethodGet, url+mlBase()+"/workspaces/ws1/schedules/paused", nil)
+	assert.Equal(t, false, got["properties"].(map[string]any)["isEnabled"], "GET must return the stored isEnabled=false")
 
 	reg := do(t, http.MethodPut, url+mlBase()+"/registries/reg1", map[string]any{"location": "eastus"})
 	assert.Equal(t, "reg1", reg["name"])

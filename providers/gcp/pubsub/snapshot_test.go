@@ -123,3 +123,44 @@ func TestSnapshotRestoreTopicUnsetFields(t *testing.T) {
 	assert.Equal(t, want, got)
 	assert.Nil(t, got.Settings.MessageStoragePolicy)
 }
+
+// TestSnapshotRestoreSchemasAndDeletedTopic saves and restores deleted schema
+// revisions, a schema's policy and the snapshot of a deleted topic.
+func TestSnapshotRestoreSchemasAndDeletedTopic(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestMock()
+
+	first, err := src.CreateSchema(ctx, "order", avroDef(`"int"`))
+	require.NoError(t, err)
+	_, err = src.CommitSchema(ctx, "order", avroDef(`"string"`))
+	require.NoError(t, err)
+	_, err = src.DeleteSchemaRevision(ctx, "order@"+first.RevisionID, "")
+	require.NoError(t, err)
+	policy, err := src.SetSchemaIAMPolicy(ctx, "order", &driver.PubSubIAMPolicy{
+		Bindings: []driver.PubSubIAMBinding{{Role: "roles/pubsub.viewer", Members: []string{"allUsers"}}},
+	})
+	require.NoError(t, err)
+
+	addTopic(t, src, "orders")
+	addSub(t, src, "worker", driver.PubSubSubscriptionSettings{Topic: "orders"})
+	_, err = src.CreateSnapshot(ctx, "keep", "worker", nil)
+	require.NoError(t, err)
+	require.NoError(t, src.DeleteTopic(ctx, "orders"))
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst, _ := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	assert.Equal(t, src.schemas.All(), dst.schemas.All())
+
+	got, err := dst.GetSchemaIAMPolicy(ctx, "order")
+	require.NoError(t, err)
+	assert.Equal(t, policy, got)
+
+	addTopic(t, dst, "orders")
+	listed, err := dst.ListTopicSnapshots(ctx, "orders")
+	require.NoError(t, err)
+	assert.Empty(t, listed, "the snapshot belongs to the deleted topic")
+}

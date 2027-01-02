@@ -145,6 +145,21 @@ func (a *API) FlushAll(ctx context.Context, cacheName string) error {
 		func(ctx context.Context) error { return a.Mock.FlushAll(ctx, cacheName) })
 }
 
+func (a *API) ForceRebootCache(ctx context.Context, name string, in scope.Scope, rebootType string, shardID *int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ForceRebootCache(ctx, name, in, rebootType, shardID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ForceRebootCache", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "in": in, "rebootType": rebootType, "shardID": shardID}
+		},
+		func(ctx context.Context) error { return a.Mock.ForceRebootCache(ctx, name, in, rebootType, shardID) })
+}
+
 func (a *API) Get(ctx context.Context, cacheName string, key string) (*driver.Item, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

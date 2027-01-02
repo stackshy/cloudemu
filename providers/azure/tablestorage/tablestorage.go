@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -266,8 +267,24 @@ func (m *Mock) updateLocked(
 	if mode == driver.UpdateModeReplace {
 		existing.props = sanitize(entity)
 	} else {
-		for k, v := range sanitize(entity) {
+		incoming := sanitize(entity)
+		for k, v := range incoming {
 			existing.props[k] = v
+
+			if !strings.HasSuffix(k, odataTypeSuffix) {
+				if _, hasType := incoming[k+odataTypeSuffix]; !hasType {
+					switch v.(type) {
+					case int64:
+						existing.props[k+odataTypeSuffix] = edmInt64
+					case time.Time:
+						existing.props[k+odataTypeSuffix] = "Edm.DateTime"
+					case []byte:
+						existing.props[k+odataTypeSuffix] = "Edm.Binary"
+					default:
+						delete(existing.props, k+odataTypeSuffix)
+					}
+				}
+			}
 		}
 	}
 
@@ -350,17 +367,30 @@ func (se *storedEntity) render() driver.Entity {
 	return out
 }
 
-// sanitize copies caller properties, dropping reserved system keys so they can
-// never be spoofed into the store.
+// sanitize copies caller properties, dropping reserved system keys and null
+// values (along with any @odata.type companion for a null property) so they are
+// never persisted into the store.
 func sanitize(e driver.Entity) driver.Entity {
 	out := make(driver.Entity, len(e))
 
 	for k, v := range e {
+		if v == nil {
+			continue
+		}
+
 		switch k {
 		case timestampProp, etagProp, "odata.metadata", "odata.editLink", "odata.id", "odata.type":
 			continue
 		default:
 			out[k] = v
+		}
+	}
+
+	for k := range out {
+		if base, ok := strings.CutSuffix(k, odataTypeSuffix); ok {
+			if v, wasSet := e[base]; wasSet && v == nil {
+				delete(out, k)
+			}
 		}
 	}
 

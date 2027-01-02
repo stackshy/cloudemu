@@ -110,11 +110,7 @@ func checkPatchCondition(condition string, doc map[string]any) error {
 		return patchInvalid("The patch condition is invalid: %s", cerrors.Message(err))
 	}
 
-	if stmt.Where == nil {
-		return nil
-	}
-
-	matched, err := expr.Eval(stmt.Where, doc)
+	matched, err := stmt.EvalWhere(doc)
 	if err != nil {
 		return patchInvalid("The patch condition is invalid: %s", cerrors.Message(err))
 	}

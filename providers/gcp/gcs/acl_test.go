@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -66,4 +67,55 @@ func TestACLRejectedWhileUBLAEnabled(t *testing.T) {
 
 	// A plain write on a UBLA bucket works and carries no legacy ACL.
 	require.NoError(t, m.PutObject(ctx, "bucket", "o", []byte("x"), "text/plain", nil))
+}
+
+func TestListObjectACLOfOneGeneration(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	require.NoError(t, m.CreateBucket(ctx, "bucket"))
+	require.NoError(t, m.SetBucketVersioning(ctx, "bucket", true))
+
+	put := func(predefined string) int64 {
+		info, err := m.PutObjectGCS(ctx, "bucket", "o", []byte("x"), "", nil,
+			&driver.GCSObjectAttrs{PredefinedACL: predefined}, driver.GCSPrecondition{})
+		require.NoError(t, err)
+
+		return info.Generation
+	}
+
+	public, private := put(predPublicRead), put(predPrivate)
+
+	raw, err := m.ListObjectACLGCS(ctx, "bucket", "o", public)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), entityAllUsers)
+
+	raw, err = m.ListObjectACLGCS(ctx, "bucket", "o", private)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), entityAllUsers)
+
+	_, err = m.ListObjectACLGCS(ctx, "bucket", "o", private+1)
+	assert.True(t, cerrors.IsNotFound(err), "unknown generation: %v", err)
+
+	_, err = m.ListObjectACLGCS(ctx, "nope", "o", public)
+	assert.True(t, cerrors.IsNotFound(err), "unknown bucket: %v", err)
+}
+
+func TestACLProjectEntityByID(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	m.SetProjectNumbers(func(id string) string { return map[string]string{"demo-123": "555"}[id] })
+	require.NoError(t, m.CreateBucket(ctx, "bucket"))
+
+	raw, err := m.SetACLGCS(ctx, "bucket", aclScopeBucket, "", aclModeInsert,
+		[]byte(`{"entity":"project-viewers-demo-123","role":"READER"}`))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"projectNumber":"555"`)
+
+	require.NoError(t, m.ReplaceACLGCS(ctx, "bucket", aclScopeDefaultObject, "",
+		[]byte(`[{"entity":"project-editors-demo-123","role":"READER"}]`)))
+
+	raw, err = m.ListACLGCS(ctx, "bucket", aclScopeDefaultObject, "")
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"projectNumber":"555"`)
 }

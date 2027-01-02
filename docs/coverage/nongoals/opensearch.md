@@ -1,0 +1,8 @@
+- The domain data plane is a core of the OpenSearch REST API: index and document CRUD, `_bulk`, `_mget`, `_delete_by_query`, `_search`, `_count`, `_cat/indices` and `_cluster/health` (see `docs/services.md`). Aggregations, highlighting, `query_string`, scroll and point in time, aliases, templates, pipelines, scripts, nested queries, vector search, custom analyzers and the other field types are not implemented; a request that uses one gets a 501 `unsupported_operation_exception` that names it. An index can have a field of such a type or with such an analyzer: creating it succeeds, and a query on the field gets the 501.
+- Writes are searchable at once, whatever `refresh` says. Scores use BM25 over the whole index, as a one-shard index does, so they differ from a real index with several shards. `pri.store.size` is the size of the document sources, and `store.size` is that times the number of assigned copies.
+- `wait_for_active_shards` accepts 0 and 1, which every index has. Any other value gets a 501, because a write that waits for more shard copies can time out.
+- Elasticsearch domains before version 7 have no data plane.
+- The domain access policy and fine-grained access control are stored but not enforced on the data plane.
+- Semantic enrichment in an `IndexSchema` is stored; a query on such a field answers 501, unless its `status` is `DISABLED`.
+- A domain created without a data node type gets `m3.medium.search`. AWS does not document its default; this is the one of the Terraform AWS provider.
+- CPU, memory, storage, latency and thread-pool `AWS/ES` metrics are not published, because no host runs.

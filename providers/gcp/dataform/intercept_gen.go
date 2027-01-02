@@ -52,6 +52,19 @@ func (a *API) DeleteRepository(ctx context.Context, project string, location str
 		func(ctx context.Context) error { return a.Mock.DeleteRepository(ctx, project, location, id) })
 }
 
+func (a *API) GetConfig(ctx context.Context, project string, location string) (*dfdriver.Config, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetConfig(ctx, project, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dataform", Native: a.native, Operation: "GetConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "location": location} },
+		func(ctx context.Context) (*dfdriver.Config, error) { return a.Mock.GetConfig(ctx, project, location) })
+}
+
 func (a *API) GetRepository(ctx context.Context, project string, location string, id string) (*dfdriver.Repository, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -93,4 +106,17 @@ func (a *API) PatchRepository(ctx context.Context, cfg *dfdriver.RepositoryConfi
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "dataform", Native: a.native, Operation: "PatchRepository", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg, "mask": mask} },
 		func(ctx context.Context) (*dfdriver.Repository, error) { return a.Mock.PatchRepository(ctx, cfg, mask) })
+}
+
+func (a *API) UpdateConfig(ctx context.Context, in *dfdriver.Config, mask []string) (*dfdriver.Config, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateConfig(ctx, in, mask)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dataform", Native: a.native, Operation: "UpdateConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in, "mask": mask} },
+		func(ctx context.Context) (*dfdriver.Config, error) { return a.Mock.UpdateConfig(ctx, in, mask) })
 }
