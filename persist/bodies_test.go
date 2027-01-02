@@ -89,6 +89,14 @@ func functionWithCode(code []byte) lambdadriver.FunctionConfig {
 	return lambdadriver.FunctionConfig{Name: "assets", Runtime: "python3.12", Handler: "h.h", Code: code}
 }
 
+// gcpFunctionWithCode is functionWithCode with a Cloud Functions runtime name.
+func gcpFunctionWithCode(code []byte) lambdadriver.FunctionConfig {
+	cfg := functionWithCode(code)
+	cfg.Runtime = "python312"
+
+	return cfg
+}
+
 func (c assetClouds) targets(t *testing.T) map[string]persist.Services {
 	t.Helper()
 
@@ -130,7 +138,7 @@ func newAssetClouds(t *testing.T, data []byte) assetClouds {
 	_, _, snapErr := blobs.CreateBlobSnapshot(ctx, "assets", "append")
 	must(t, pageErr, writeErr, appendErr, addErr, snapErr)
 
-	_, gcpFnErr := gcp.CloudFunctions.CreateFunction(ctx, functionWithCode(data))
+	_, gcpFnErr := gcp.CloudFunctions.CreateFunction(ctx, gcpFunctionWithCode(data))
 	upload, uploadErr := gcp.CloudFunctions.GenerateUploadURL(ctx)
 	must(t, gcpFnErr, uploadErr, gcp.CloudFunctions.PutUpload(ctx, upload, data))
 

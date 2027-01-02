@@ -29611,12 +29611,24 @@
             "doc": "BumpGen1Metadata is the last step of a 1st gen update: it merges meta"
           },
           {
+            "name": "CheckFunctionRevision",
+            "doc": "CheckFunctionRevision returns NotFound when a get names a version a 1st"
+          },
+          {
             "name": "CheckGen1Name",
             "doc": "CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API"
           },
           {
+            "name": "CheckSourceDigest",
+            "doc": "CheckSourceDigest returns NotFound when a download URL was made for a"
+          },
+          {
             "name": "CreateGen2Function",
             "doc": "CreateGen2Function deploys fn and the Cloud Run service behind it. Source"
+          },
+          {
+            "name": "DefaultLocation",
+            "doc": "DefaultLocation is the region of a function created without one."
           },
           {
             "name": "DeleteGen1Metadata",
@@ -29627,11 +29639,31 @@
             "doc": "DeleteGen2Function removes a function and its Cloud Run service, and"
           },
           {
+            "name": "FunctionOrderDescending",
+            "doc": "FunctionOrderDescending validates one orderBy term of a v2 list and returns"
+          },
+          {
+            "name": "FunctionSource",
+            "doc": "FunctionSource returns the deployment package of a function at a version."
+          },
+          {
             "name": "Gen1Metadata",
             "doc": "Gen1Metadata returns the metadata of a function. One created through the"
           },
           {
+            "name": "GenerateGen2UploadURL",
+            "doc": "GenerateGen2UploadURL mints an upload token for a v2 deploy and returns"
+          },
+          {
+            "name": "GetDefaultServiceAccount",
+            "doc": "GetDefaultServiceAccount returns the resource name of the service account"
+          },
+          {
             "name": "GetGen2Function"
+          },
+          {
+            "name": "HoldGen1Function",
+            "doc": "HoldGen1Function holds the function for one patch until release."
           },
           {
             "name": "ListGen1Metadata",
@@ -29646,8 +29678,28 @@
             "doc": "ListRuntimes lists the language runtimes of both generations."
           },
           {
+            "name": "LocationGenerations",
+            "doc": "LocationGenerations lists the generations a region offers."
+          },
+          {
+            "name": "Locations",
+            "doc": "Locations lists the regions the service is offered in."
+          },
+          {
+            "name": "NewFunctionID",
+            "doc": "NewFunctionID returns the id of a function to create under parent, from its"
+          },
+          {
+            "name": "NewGen1Deployment",
+            "doc": "NewGen1Deployment fills in the deployment defaults of a new 1st gen"
+          },
+          {
             "name": "NewGen1Function",
             "doc": "NewGen1Function fills in the memory and the timeout of a new 1st gen"
+          },
+          {
+            "name": "PrepareGen1Update",
+            "doc": "PrepareGen1Update turns a v1 patch into the values to write, and applies"
           },
           {
             "name": "PutGen1Metadata",
@@ -29656,6 +29708,10 @@
           {
             "name": "UpdateGen2Function",
             "doc": "UpdateGen2Function merges fn into the function under mask and redeploys"
+          },
+          {
+            "name": "ValidateGen1Deployment",
+            "doc": "ValidateGen1Deployment applies the rules of a 1st gen create to everything"
           },
           {
             "name": "ValidateGen1Function",

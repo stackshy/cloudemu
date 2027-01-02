@@ -2138,7 +2138,8 @@ func runCreateService(ctx context.Context, svc *run.Service, parent, id string) 
 }
 
 // runOpsCreate makes two Cloud Run operations and, in the same location, the
-// one of a 2nd gen function, which Cloud Run does not list.
+// one of a 2nd gen function. Both APIs list operations at the same v2 path, so a
+// client without a service hint gets the operations of both.
 func runOpsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	if err := gcpEnsureProject(ctx, e.Inst, gcpProject); err != nil {
 		return nil, err
@@ -2163,7 +2164,8 @@ func runOpsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	}
 
 	op, err := fns.Projects.Locations.Functions.Create(s102Parent, &functionsv2.Function{
-		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello"},
+		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello",
+			Source: &functionsv2.Source{RepoSource: &functionsv2.RepoSource{RepoName: "r"}}},
 	}).FunctionId("rt-ops-fn").Context(ctx).Do()
 	if err != nil {
 		return nil, err
@@ -2177,9 +2179,10 @@ func runOpsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 func runOpsWant() servetest.Observed {
 	return servetest.Observed{
 		"function.response.name":                    `"` + s102Parent + `/functions/rt-ops-fn"`,
-		"list.count":                                "2",
+		"list.count":                                "3",
 		"list.operations.0.response.name":           `"` + s102Parent + `/services/rt-ops-b"`,
 		"list.operations.1.response.name":           `"` + s102Parent + `/services/rt-ops-a"`,
+		"list.operations.2.response.name":           `"` + s102Parent + `/functions/rt-ops-fn"`,
 		"operation.done":                            "true",
 		"operation.response.labels.env":             `"prod"`,
 		"service.description":                       `"rt rt-ops-b"`,
@@ -3368,8 +3371,9 @@ func gen2Create(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	op, err := fns.Create(s70Parent, &functionsv2.Function{
-		Labels:        map[string]string{"env": "prod"},
-		BuildConfig:   &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello"},
+		Labels: map[string]string{"env": "prod"},
+		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello",
+			Source: &functionsv2.Source{RepoSource: &functionsv2.RepoSource{RepoName: "r"}}},
 		ServiceConfig: &functionsv2.ServiceConfig{EnvironmentVariables: map[string]string{"MODE": "live"}},
 	}).FunctionId(path.Base(gen2Name)).Context(ctx).Do()
 	if err != nil {

@@ -446,7 +446,8 @@ func createEventFunction(t *testing.T, ts *httptest.Server, name, topic string) 
 	t.Helper()
 
 	url := ts.URL + "/v1/projects/" + notifProject + "/locations/us-central1/functions?functionId=" + name
-	body := `{"runtime":"go121","eventTrigger":{"eventType":"google.pubsub.topic.publish",` +
+	body := `{"runtime":"python312","sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"},` +
+		`"eventTrigger":{"eventType":"google.pubsub.topic.publish",` +
 		`"resource":"` + topic + `","service":"pubsub.googleapis.com"}}`
 
 	resp, err := ts.Client().Post(url, "application/json", strings.NewReader(body))

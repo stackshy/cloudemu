@@ -289,6 +289,8 @@ func New(opts ...config.Option) *Provider {
 	p.CloudFunctions.SetLogSink(p.CloudLogging.Mock)
 	// A 2nd gen function deploys a Cloud Run service.
 	p.CloudFunctions.SetRun(p.CloudRun.Mock)
+	p.CloudFunctions.SetObjects(p.GCS.Mock)
+	p.CloudFunctions.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.PubSub.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Memorystore.SetStorage(p.GCS.Mock)

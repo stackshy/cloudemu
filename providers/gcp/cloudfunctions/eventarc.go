@@ -1,11 +1,13 @@
 package cloudfunctions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"path"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -86,7 +88,7 @@ func (m *Mock) InvokeForTopic(ctx context.Context, project, topic string, event 
 	m.invokeGen2Targets(ctx, project, topic, gen2Targets, event)
 }
 
-// pubsubTargets returns the (short) names of the gen1 and gen2 functions whose
+// pubsubTargets returns the resource names of the gen1 and gen2 functions whose
 // eventTrigger targets topic.
 func (m *Mock) pubsubTargets(ctx context.Context, project, topic string) (gen1, gen2 []string) {
 	fullTopic := "projects/" + project + "/topics/" + topic
@@ -94,16 +96,23 @@ func (m *Mock) pubsubTargets(ctx context.Context, project, topic string) (gen1, 
 	metas, _ := m.ListGen1Metadata(ctx) // best effort, like the delivery
 
 	for i := range metas {
-		if gen1PubsubTriggerMatches(metas[i].EventTrigger, topic, fullTopic) {
-			gen1 = append(gen1, path.Base(metas[i].Name))
+		if gen1PubsubTriggerMatches(metas[i].EventTrigger, fullTopic) {
+			gen1 = append(gen1, metas[i].Name)
 		}
 	}
 
 	fns, _ := m.ListGen2Functions(ctx)
 
 	for i := range fns {
-		if et := fns[i].EventTrigger; et != nil && topicRefMatches(et.PubsubTopic, topic, fullTopic) {
-			gen2 = append(gen2, path.Base(fns[i].Name))
+		et := fns[i].EventTrigger
+		if et == nil {
+			continue
+		}
+
+		// A bare topic id names a topic of the function's own project.
+		bare := et.PubsubTopic == topic && containers.InProject(fns[i].Name, project)
+		if bare || et.PubsubTopic == fullTopic {
+			gen2 = append(gen2, fns[i].Name)
 		}
 	}
 
@@ -126,7 +135,7 @@ func (m *Mock) invokeGen2Targets(ctx context.Context, project, topic string, tar
 	}
 
 	for _, name := range targets {
-		payload, err := json.Marshal(buildGen2PubsubEvent(project, topic, name, msg))
+		payload, err := json.Marshal(buildGen2PubsubEvent(project, topic, path.Base(name), msg))
 		if err != nil {
 			continue
 		}
@@ -157,24 +166,9 @@ func buildGen2PubsubEvent(project, topic, function string, msg pubsubMessageEven
 }
 
 // gen1PubsubTriggerMatches reports whether a gen1 eventTrigger is a Pub/Sub
-// trigger on the given topic. The "/topics/" guard keeps a same-named GCS
-// bucket or Firestore document trigger from matching a topic.
-func gen1PubsubTriggerMatches(et *driver.Gen1EventTrigger, topic, fullTopic string) bool {
-	if et == nil || !strings.Contains(et.Resource, "/topics/") {
-		return false
-	}
-
-	return topicRefMatches(et.Resource, topic, fullTopic)
-}
-
-// topicRefMatches reports whether a topic reference (a full resource name or, as
-// a tolerance, a bare topic id) points at the topic.
-func topicRefMatches(ref, topic, fullTopic string) bool {
-	if ref == "" {
-		return false
-	}
-
-	return ref == fullTopic || path.Base(ref) == topic
+// trigger on the topic. Its resource is the full topic name.
+func gen1PubsubTriggerMatches(et *driver.Gen1EventTrigger, fullTopic string) bool {
+	return et != nil && et.Resource == fullTopic
 }
 
 // storageFilterBucket is the event filter that binds a 2nd gen Cloud Storage
@@ -195,10 +189,10 @@ type gen2StorageEvent struct {
 	Data            json.RawMessage `json:"data"`
 }
 
-// InvokeForObjectEvent invokes every 2nd gen function whose event trigger names
-// the bucket and event type. A 1st gen function hears of an object through a
-// notification config and InvokeForTopic instead. A function that is missing or
-// fails does not fail the object write.
+// InvokeForObjectEvent invokes every function with a Cloud Storage trigger on
+// the bucket for the event type: a 1st gen one gets the object resource, a 2nd
+// gen one the CloudEvent around it. A function that is missing or fails does
+// not fail the object write.
 //
 // ctx carries the delivery depth: a function that writes to its own trigger
 // bucket stops at recursionguard.MaxDepth.
@@ -210,7 +204,20 @@ func (m *Mock) InvokeForObjectEvent(ctx context.Context, bucket, eventType strin
 		return
 	}
 
+	gen1 := m.gen1StorageTargets(ctx, bucket, eventType)
+
 	targets := m.storageTargets(ctx, bucket, eventType)
+	if len(gen1)+len(targets) == 0 {
+		return
+	}
+
+	ctx = recursionguard.WithDepth(ctx, depth+1)
+
+	for _, name := range gen1 {
+		// A handler may change its payload; each one gets its own copy.
+		_, _ = m.Invoke(ctx, driver.InvokeInput{FunctionName: name, Payload: bytes.Clone(resource), InvokeType: invokeAsync})
+	}
+
 	if len(targets) == 0 {
 		return
 	}
@@ -220,25 +227,96 @@ func (m *Mock) InvokeForObjectEvent(ctx context.Context, bucket, eventType strin
 		return
 	}
 
-	ctx = recursionguard.WithDepth(ctx, depth+1)
-
 	for _, name := range targets {
 		_, _ = m.Invoke(ctx, driver.InvokeInput{FunctionName: name, Payload: payload, InvokeType: invokeAsync})
 	}
 }
 
-// storageTargets lists the short names of the 2nd gen functions with a storage
+// storageTargets lists the resource names of the 2nd gen functions with a storage
 // trigger on bucket for eventType.
 func (m *Mock) storageTargets(ctx context.Context, bucket, eventType string) (names []string) {
 	fns, _ := m.ListGen2Functions(ctx) // best effort, like the delivery
 
 	for i := range fns {
 		if storageTriggerMatches(fns[i].EventTrigger, bucket, eventType) {
-			names = append(names, path.Base(fns[i].Name))
+			names = append(names, fns[i].Name)
 		}
 	}
 
 	return names
+}
+
+// gen1StorageTargets lists the 1st gen functions whose event trigger is a Cloud
+// Storage trigger on bucket for eventType, the 2nd gen name of the event.
+func (m *Mock) gen1StorageTargets(ctx context.Context, bucket, eventType string) (names []string) {
+	direct, ok := gen1StorageEventType(eventType)
+	if !ok {
+		return nil
+	}
+
+	metas, _ := m.ListGen1Metadata(ctx) // best effort, like the delivery
+
+	// A 1st gen trigger observes resources of the function's own project only.
+	owner := m.bucketProject(ctx, bucket)
+
+	for i := range metas {
+		if owner != "" && !containers.InProject(metas[i].Name, owner) {
+			continue
+		}
+
+		if gen1StorageTriggerMatches(metas[i].EventTrigger, bucket, direct) {
+			names = append(names, metas[i].Name)
+		}
+	}
+
+	return names
+}
+
+// bucketProject is the project that owns bucket, "" when unknown.
+func (m *Mock) bucketProject(ctx context.Context, bucket string) string {
+	store, ok := m.objects.(bucketOwner)
+	if !ok {
+		return ""
+	}
+
+	owner, err := store.BucketProject(ctx, bucket)
+	if err != nil {
+		return ""
+	}
+
+	return owner
+}
+
+// gen1StorageTriggerMatches reports whether et is a 1st gen trigger for the
+// event on the bucket projects/{project}/buckets/{bucket}.
+func gen1StorageTriggerMatches(et *driver.Gen1EventTrigger, bucket, eventType string) bool {
+	const (
+		legacyChange  = "providers/cloud.storage/eventTypes/object.change"
+		resourceParts = 4 // projects/{project}/buckets/{bucket}
+	)
+
+	if et == nil || (et.EventType != eventType && et.EventType != legacyChange) {
+		return false
+	}
+
+	parts := strings.Split(et.Resource, "/")
+
+	return len(parts) == resourceParts && parts[0] == projectsSegment && parts[2] == "buckets" && parts[3] == bucket
+}
+
+func gen1StorageEventType(gen2EventType string) (string, bool) {
+	switch gen2EventType {
+	case "google.cloud.storage.object.v1.finalized":
+		return eventObjectFinalize, true
+	case "google.cloud.storage.object.v1.deleted":
+		return eventObjectDelete, true
+	case "google.cloud.storage.object.v1.archived":
+		return eventObjectArchive, true
+	case "google.cloud.storage.object.v1.metadataUpdated":
+		return eventObjectMetadataUpdate, true
+	default:
+		return "", false
+	}
 }
 
 func storageTriggerMatches(et *driver.Gen2EventTrigger, bucket, eventType string) bool {

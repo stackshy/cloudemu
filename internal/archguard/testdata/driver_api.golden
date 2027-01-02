@@ -5800,18 +5800,32 @@ services/serverless/driver.FunctionDocuments.Document(string) (json.RawMessage, 
 services/serverless/driver.FunctionDocuments.DocumentKeys(string) []string
 services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Context, FunctionDocumentWrite) error
 services/serverless/driver.GCPFunctions.BumpGen1Metadata(context.Context, string, Gen1Metadata, []string) error
+services/serverless/driver.GCPFunctions.CheckFunctionRevision(string, string, string) error
 services/serverless/driver.GCPFunctions.CheckGen1Name(context.Context, string) error
+services/serverless/driver.GCPFunctions.CheckSourceDigest(string, string, string) error
 services/serverless/driver.GCPFunctions.CreateGen2Function(context.Context, string, Gen2Function) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.DefaultLocation() string
 services/serverless/driver.GCPFunctions.DeleteGen1Metadata(context.Context, string) error
 services/serverless/driver.GCPFunctions.DeleteGen2Function(context.Context, string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.FunctionOrderDescending(string, string, bool) (bool, error)
+services/serverless/driver.GCPFunctions.FunctionSource(context.Context, string, string) ([]byte, error)
 services/serverless/driver.GCPFunctions.Gen1Metadata(context.Context, string) (*Gen1Metadata, error)
+services/serverless/driver.GCPFunctions.GenerateGen2UploadURL(context.Context, string) (string, Gen2StorageSource, error)
+services/serverless/driver.GCPFunctions.GetDefaultServiceAccount(context.Context, string) (string, error)
 services/serverless/driver.GCPFunctions.GetGen2Function(context.Context, string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.HoldGen1Function(context.Context, string) (context.Context, func())
 services/serverless/driver.GCPFunctions.ListGen1Metadata(context.Context) ([]Gen1Metadata, error)
 services/serverless/driver.GCPFunctions.ListGen2Functions(context.Context) ([]Gen2Function, error)
 services/serverless/driver.GCPFunctions.ListRuntimes(context.Context) ([]GCPRuntime, error)
+services/serverless/driver.GCPFunctions.LocationGenerations(string) []FunctionGeneration
+services/serverless/driver.GCPFunctions.Locations() []string
+services/serverless/driver.GCPFunctions.NewFunctionID(string, string, string, FunctionGeneration) (string, error)
+services/serverless/driver.GCPFunctions.NewGen1Deployment(context.Context, *FunctionConfig) error
 services/serverless/driver.GCPFunctions.NewGen1Function(context.Context, *FunctionConfig, bool) error
+services/serverless/driver.GCPFunctions.PrepareGen1Update(context.Context, string, *FunctionConfig, *Gen1Metadata, []string) error
 services/serverless/driver.GCPFunctions.PutGen1Metadata(context.Context, string, Gen1Metadata) error
 services/serverless/driver.GCPFunctions.UpdateGen2Function(context.Context, string, Gen2Function, []string) (*Gen2Function, error)
+services/serverless/driver.GCPFunctions.ValidateGen1Deployment(FunctionConfig, Gen1Metadata, Gen1Trigger) error
 services/serverless/driver.GCPFunctions.ValidateGen1Function(string, Gen1Trigger) error
 services/serverless/driver.LambdaAccountSettings.GetAccountSettings(context.Context) (*AccountSettings, error)
 services/serverless/driver.LambdaCodeSigning.CreateCodeSigningConfig(context.Context, CodeSigningConfig) (*CodeSigningConfig, error)

@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -42,8 +43,13 @@ func (h *Handler) mintUploadURL(w http.ResponseWriter, r *http.Request, project,
 		return "", "", false
 	}
 
+	return sourcePutURL(r, project, location, token), token, true
+}
+
+// sourcePutURL is the URL the source of an upload slot is PUT to.
+func sourcePutURL(r *http.Request, project, location, token string) string {
 	return requestScheme(r) + "://" + r.Host + pathPrefix + project + "/" + locationsSeg + "/" + location +
-		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token, token, true
+		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token
 }
 
 // requestScheme returns the URL scheme the request arrived on.
@@ -75,13 +81,24 @@ func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.uploads.PutUpload(r.Context(), r.URL.Query().Get("token"), body); err != nil {
+	if err := h.uploads.PutUpload(uploadContext(r), r.URL.Query().Get("token"), body); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	// Cloud Storage answers a signed-URL PUT with 200 and an empty body.
 	w.WriteHeader(http.StatusOK)
+}
+
+// uploadContext carries the project of the upload URL, which is the only one its
+// token is good under.
+func uploadContext(r *http.Request) context.Context {
+	p, ok := parseFunctionsPath(r.URL.Path)
+	if !ok {
+		return r.Context()
+	}
+
+	return scope.WithProject(r.Context(), p.project)
 }
 
 // consumeUpload moves the source uploaded to uploadURL into cfg.Code and marks

@@ -66,7 +66,9 @@ func TestFactoryRecordsMarkedOperations(t *testing.T) {
 	}
 
 	if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), parent+"/functions/f", fndriver.Gen2Function{
-		BuildConfig: &fndriver.Gen2BuildConfig{Runtime: "go121"},
+		BuildConfig: &fndriver.Gen2BuildConfig{
+			Runtime: "go126", Source: &fndriver.Gen2Source{RepoSource: &fndriver.Gen2RepoSource{RepoName: "r"}},
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}

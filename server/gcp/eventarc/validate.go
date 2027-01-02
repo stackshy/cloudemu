@@ -40,9 +40,7 @@ func (h *Handler) validateDestination(ctx context.Context, dest *destinationJSON
 			return nil
 		}
 
-		name := lastSegment(dest.CloudFunction)
-
-		if _, err := h.functions.GetFunction(ctx, name); err != nil {
+		if _, err := h.functions.GetFunction(ctx, dest.CloudFunction); err != nil {
 			return cerrors.Newf(cerrors.NotFound, "destination cloud function %q not found", dest.CloudFunction)
 		}
 	case dest.CloudRun != nil && dest.CloudRun.Service != "":
@@ -73,17 +71,4 @@ func (h *Handler) validateWorkflow(ctx context.Context, name string) error {
 	}
 
 	return nil
-}
-
-// lastSegment returns the trailing path segment of a resource name (or the
-// input itself when it has no "/"). Mirrors providers/gcp/eventarc's helper
-// of the same name. The two packages can't share it (provider must not
-// import server).
-func lastSegment(name string) string {
-	trimmed := strings.TrimRight(name, "/")
-	if i := strings.LastIndex(trimmed, "/"); i >= 0 {
-		return trimmed[i+1:]
-	}
-
-	return trimmed
 }

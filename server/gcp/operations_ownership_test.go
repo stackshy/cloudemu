@@ -140,7 +140,7 @@ func TestOperationMethodsPerService(t *testing.T) {
 			body: `{"template":{"containers":[{"image":"gcr.io/demo/app"}]}}`},
 		{name: "cloudfunctions", path: "/v2/projects/demo/locations/us-central1/functions?functionId=f1", opPrefix: "/v2/",
 			body: `{"environment":"GEN_2","buildConfig":{"runtime":"go126","entryPoint":"F",` +
-				`"source":{"storageSource":{"bucket":"b","object":"o"}}}}`},
+				`"source":{"repoSource":{"repoName":"r"}}}}`},
 		{name: "datastream", path: loc + "connectionProfiles?connectionProfileId=c", cancel: true, delete: true,
 			body: `{"displayName":"p","gcsProfile":{"bucket":"b"}}`},
 		{name: "memorystore", path: loc + "instances?instanceId=cache1", body: `{}`, cancel: true, delete: true},

@@ -34,6 +34,10 @@ type GCPFunctions interface {
 	// PutGen1Metadata is the last step of a 1st gen create. It fills in what the
 	// caller left unset.
 	PutGen1Metadata(ctx context.Context, name string, meta Gen1Metadata) error
+	// HoldGen1Function holds the function for one patch until release.
+	// The calls of that patch take the returned context; other writes of the
+	// function's 1st gen metadata wait.
+	HoldGen1Function(ctx context.Context, name string) (held context.Context, release func())
 	// BumpGen1Metadata is the last step of a 1st gen update: it merges meta
 	// under mask and starts the next version with a build of its own.
 	BumpGen1Metadata(ctx context.Context, name string, meta Gen1Metadata, mask []string) error
@@ -46,15 +50,53 @@ type GCPFunctions interface {
 	// ListGen1Metadata returns the stored metadata, ordered by name.
 	ListGen1Metadata(ctx context.Context) ([]Gen1Metadata, error)
 
+	// NewFunctionID returns the id of a function to create under parent, from its
+	// resource name in the body or the functionId parameter, and checks that the
+	// location offers the generation.
+	NewFunctionID(parent, name, functionID string, generation FunctionGeneration) (string, error)
 	// ValidateGen1Function applies the rules of a 1st gen create to the runtime
 	// and the trigger, before any source is staged or fetched.
 	ValidateGen1Function(runtime string, trigger Gen1Trigger) error
+	// ValidateGen1Deployment applies the rules of a 1st gen create to everything
+	// the request says, before any source is staged or fetched.
+	ValidateGen1Deployment(cfg FunctionConfig, meta Gen1Metadata, trigger Gen1Trigger) error
 	// CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API
 	// does not know.
 	CheckGen1Name(ctx context.Context, name string) error
 	// NewGen1Function fills in the memory and the timeout of a new 1st gen
 	// function. One made from uploaded source has to name its entry point.
 	NewGen1Function(ctx context.Context, cfg *FunctionConfig, fromSource bool) error
+	// NewGen1Deployment fills in the deployment defaults of a new 1st gen
+	// function. The entry point of a function that names none is its id.
+	NewGen1Deployment(ctx context.Context, cfg *FunctionConfig) error
+	// PrepareGen1Update turns a v1 patch into the values to write, and applies
+	// the rules to the function it would leave, before anything is written. A
+	// field the mask names and the patch leaves out takes its default.
+	PrepareGen1Update(ctx context.Context, name string, cfg *FunctionConfig, meta *Gen1Metadata, mask []string) error
+	// CheckFunctionRevision returns NotFound when a get names a version a 1st
+	// gen function does not have.
+	CheckFunctionRevision(name, requested, current string) error
+	// CheckSourceDigest returns NotFound when a download URL was made for a
+	// source archive the function no longer has. An empty want checks nothing.
+	CheckSourceDigest(name, want, current string) error
+	// FunctionOrderDescending validates one orderBy term of a v2 list and returns
+	// its direction. scalar reports that the field can be ordered by.
+	FunctionOrderDescending(field, direction string, scalar bool) (bool, error)
+	// FunctionSource returns the deployment package of a function at a version.
+	// A version other than "" must be the one the function is at.
+	FunctionSource(ctx context.Context, name, version string) ([]byte, error)
+	// GenerateGen2UploadURL mints an upload token for a v2 deploy and returns
+	// where in Cloud Storage the upload goes.
+	GenerateGen2UploadURL(ctx context.Context, project string) (token string, source Gen2StorageSource, err error)
+	// Locations lists the regions the service is offered in.
+	Locations() []string
+	// LocationGenerations lists the generations a region offers.
+	LocationGenerations(location string) []FunctionGeneration
+	// DefaultLocation is the region of a function created without one.
+	DefaultLocation() string
+	// GetDefaultServiceAccount returns the resource name of the service account
+	// that builds of a project run as.
+	GetDefaultServiceAccount(ctx context.Context, project string) (string, error)
 	// ListRuntimes lists the language runtimes of both generations.
 	ListRuntimes(ctx context.Context) ([]GCPRuntime, error)
 }
@@ -90,11 +132,31 @@ type Gen2BuildConfig struct {
 	EnvironmentVariables map[string]string `json:"environmentVariables,omitempty"`
 	ServiceAccount       string            `json:"serviceAccount,omitempty"`
 	WorkerPool           string            `json:"workerPool,omitempty"`
+	SourceToken          string            `json:"sourceToken,omitempty"`
+	// At most one of the update policies is set. OnDeployUpdatePolicy holds only
+	// an output-only runtimeVersion, which the emulator does not resolve.
+	AutomaticUpdatePolicy bool `json:"automaticUpdatePolicy,omitempty"`
+	OnDeployUpdatePolicy  bool `json:"onDeployUpdatePolicy,omitempty"`
 }
 
-// Gen2Source is where the source of a build is.
+// Gen2Source is where the source of a build is: one of the fields is set.
+// GitURI is only reported for a 1st gen function.
 type Gen2Source struct {
 	StorageSource *Gen2StorageSource `json:"storageSource,omitempty"`
+	RepoSource    *Gen2RepoSource    `json:"repoSource,omitempty"`
+	GitURI        string             `json:"gitUri,omitempty"`
+}
+
+// Gen2RepoSource is a source in Cloud Source Repositories.
+type Gen2RepoSource struct {
+	ProjectID  string `json:"projectId,omitempty"`
+	RepoName   string `json:"repoName,omitempty"`
+	BranchName string `json:"branchName,omitempty"`
+	TagName    string `json:"tagName,omitempty"`
+	CommitSHA  string `json:"commitSha,omitempty"`
+	Dir        string `json:"dir,omitempty"`
+	// InvertRegex builds the revisions that do not match the branch or tag.
+	InvertRegex bool `json:"invertRegex,omitempty"`
 }
 
 // Gen2StorageSource is a source zip in Cloud Storage.
@@ -102,6 +164,8 @@ type Gen2StorageSource struct {
 	Bucket     string `json:"bucket,omitempty"`
 	Object     string `json:"object,omitempty"`
 	Generation int64  `json:"generation,omitempty"`
+	// SourceUploadURL is the upload URL a 1st gen function was deployed from.
+	SourceUploadURL string `json:"sourceUploadUrl,omitempty"`
 }
 
 // Gen2ServiceConfig is the Cloud Run service behind a 2nd gen function. The
@@ -126,6 +190,18 @@ type Gen2ServiceConfig struct {
 	SecretVolumes              []Gen2SecretVolume `json:"secretVolumes,omitempty"`
 	VPCConnector               string             `json:"vpcConnector,omitempty"`
 	VPCConnectorEgressSettings string             `json:"vpcConnectorEgressSettings,omitempty"`
+	BinaryAuthorizationPolicy  string             `json:"binaryAuthorizationPolicy,omitempty"`
+	SecurityLevel              string             `json:"securityLevel,omitempty"`
+	DirectVPCEgress            string             `json:"directVpcEgress,omitempty"`
+
+	DirectVPCNetworkInterface []Gen2NetworkInterface `json:"directVpcNetworkInterface,omitempty"`
+}
+
+// Gen2NetworkInterface is one direct VPC egress interface.
+type Gen2NetworkInterface struct {
+	Network    string   `json:"network,omitempty"`
+	Subnetwork string   `json:"subnetwork,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
 }
 
 // Gen2SecretEnv is an environment variable read from Secret Manager.
@@ -160,6 +236,10 @@ type Gen2EventTrigger struct {
 	PubsubTopic         string            `json:"pubsubTopic,omitempty"`
 	ServiceAccountEmail string            `json:"serviceAccountEmail,omitempty"`
 	RetryPolicy         string            `json:"retryPolicy,omitempty"`
+	// Service is the hostname of the event source of a 1st gen function.
+	Service string `json:"service,omitempty"`
+	// Channel is the Eventarc channel that carries partner events.
+	Channel string `json:"channel,omitempty"`
 }
 
 // Gen2EventFilter matches one attribute of an event.
@@ -188,6 +268,9 @@ type Gen1Metadata struct {
 	MinInstances               int                   `json:"minInstances,omitempty"`
 	VPCConnector               string                `json:"vpcConnector,omitempty"`
 	VPCConnectorEgressSettings string                `json:"vpcConnectorEgressSettings,omitempty"`
+	// Timeout is the timeout as a Duration when it has a fraction of a second;
+	// the portable function keeps whole seconds.
+	Timeout string `json:"timeout,omitempty"`
 }
 
 // Gen1EventTrigger is the event a 1st gen function runs on.

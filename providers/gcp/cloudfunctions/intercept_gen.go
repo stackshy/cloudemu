@@ -115,17 +115,17 @@ func (a *API) CreateGen2Function(ctx context.Context, name string, fn driver.Gen
 		})
 }
 
-func (a *API) DeleteAlias(ctx context.Context, functionName string, aliasName string) error {
+func (a *API) DeleteAlias(ctx context.Context, arg1 string, aliasName string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteAlias(ctx, functionName, aliasName)
+		return a.Mock.DeleteAlias(ctx, arg1, aliasName)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "DeleteAlias", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName, "aliasName": aliasName} },
-		func(ctx context.Context) error { return a.Mock.DeleteAlias(ctx, functionName, aliasName) })
+		func() map[string]any { return map[string]any{"functionName": arg1, "aliasName": aliasName} },
+		func(ctx context.Context) error { return a.Mock.DeleteAlias(ctx, arg1, aliasName) })
 }
 
 func (a *API) DeleteEventSourceMapping(ctx context.Context, uuid string) error {
@@ -154,17 +154,17 @@ func (a *API) DeleteFunction(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteFunction(ctx, name) })
 }
 
-func (a *API) DeleteFunctionConcurrency(ctx context.Context, functionName string) error {
+func (a *API) DeleteFunctionConcurrency(ctx context.Context, arg1 string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteFunctionConcurrency(ctx, functionName)
+		return a.Mock.DeleteFunctionConcurrency(ctx, arg1)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "DeleteFunctionConcurrency", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName} },
-		func(ctx context.Context) error { return a.Mock.DeleteFunctionConcurrency(ctx, functionName) })
+		func() map[string]any { return map[string]any{"functionName": arg1} },
+		func(ctx context.Context) error { return a.Mock.DeleteFunctionConcurrency(ctx, arg1) })
 }
 
 func (a *API) DeleteGen1Metadata(ctx context.Context, name string) error {
@@ -210,6 +210,19 @@ func (a *API) DeleteLayerVersion(ctx context.Context, name string, version int) 
 		func(ctx context.Context) error { return a.Mock.DeleteLayerVersion(ctx, name, version) })
 }
 
+func (a *API) FunctionSource(ctx context.Context, name string, version string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FunctionSource(ctx, name, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "FunctionSource", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "version": version} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.FunctionSource(ctx, name, version) })
+}
+
 func (a *API) Gen1Metadata(ctx context.Context, name string) (*driver.Gen1Metadata, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -221,6 +234,21 @@ func (a *API) Gen1Metadata(ctx context.Context, name string) (*driver.Gen1Metada
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "Gen1Metadata", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.Gen1Metadata, error) { return a.Mock.Gen1Metadata(ctx, name) })
+}
+
+func (a *API) GenerateGen2UploadURL(ctx context.Context, project string) (string, driver.Gen2StorageSource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GenerateGen2UploadURL(ctx, project)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GenerateUploadURL", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (string, driver.Gen2StorageSource, error) {
+			return a.Mock.GenerateGen2UploadURL(ctx, project)
+		})
 }
 
 func (a *API) GenerateUploadURL(ctx context.Context) (string, error) {
@@ -236,17 +264,30 @@ func (a *API) GenerateUploadURL(ctx context.Context) (string, error) {
 		func(ctx context.Context) (string, error) { return a.Mock.GenerateUploadURL(ctx) })
 }
 
-func (a *API) GetAlias(ctx context.Context, functionName string, aliasName string) (*driver.Alias, error) {
+func (a *API) GetAlias(ctx context.Context, arg1 string, aliasName string) (*driver.Alias, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetAlias(ctx, functionName, aliasName)
+		return a.Mock.GetAlias(ctx, arg1, aliasName)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetAlias", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName, "aliasName": aliasName} },
-		func(ctx context.Context) (*driver.Alias, error) { return a.Mock.GetAlias(ctx, functionName, aliasName) })
+		func() map[string]any { return map[string]any{"functionName": arg1, "aliasName": aliasName} },
+		func(ctx context.Context) (*driver.Alias, error) { return a.Mock.GetAlias(ctx, arg1, aliasName) })
+}
+
+func (a *API) GetDefaultServiceAccount(ctx context.Context, project string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDefaultServiceAccount(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetDefaultServiceAccount", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (string, error) { return a.Mock.GetDefaultServiceAccount(ctx, project) })
 }
 
 func (a *API) GetEventSourceMapping(ctx context.Context, uuid string) (*driver.EventSourceMappingInfo, error) {
@@ -277,18 +318,18 @@ func (a *API) GetFunction(ctx context.Context, name string) (*driver.FunctionInf
 		func(ctx context.Context) (*driver.FunctionInfo, error) { return a.Mock.GetFunction(ctx, name) })
 }
 
-func (a *API) GetFunctionConcurrency(ctx context.Context, functionName string) (*driver.ConcurrencyConfig, error) {
+func (a *API) GetFunctionConcurrency(ctx context.Context, arg1 string) (*driver.ConcurrencyConfig, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetFunctionConcurrency(ctx, functionName)
+		return a.Mock.GetFunctionConcurrency(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetFunctionConcurrency", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName} },
+		func() map[string]any { return map[string]any{"functionName": arg1} },
 		func(ctx context.Context) (*driver.ConcurrencyConfig, error) {
-			return a.Mock.GetFunctionConcurrency(ctx, functionName)
+			return a.Mock.GetFunctionConcurrency(ctx, arg1)
 		})
 }
 
@@ -333,31 +374,31 @@ func (a *API) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.Inv
 		func(ctx context.Context) (*driver.InvokeOutput, error) { return a.Mock.Invoke(ctx, input) })
 }
 
-func (a *API) ListAliases(ctx context.Context, functionName string) ([]driver.Alias, error) {
+func (a *API) ListAliases(ctx context.Context, arg1 string) ([]driver.Alias, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListAliases(ctx, functionName)
+		return a.Mock.ListAliases(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "ListAliases", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName} },
-		func(ctx context.Context) ([]driver.Alias, error) { return a.Mock.ListAliases(ctx, functionName) })
+		func() map[string]any { return map[string]any{"functionName": arg1} },
+		func(ctx context.Context) ([]driver.Alias, error) { return a.Mock.ListAliases(ctx, arg1) })
 }
 
-func (a *API) ListEventSourceMappings(ctx context.Context, functionName string) ([]driver.EventSourceMappingInfo, error) {
+func (a *API) ListEventSourceMappings(ctx context.Context, arg1 string) ([]driver.EventSourceMappingInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListEventSourceMappings(ctx, functionName)
+		return a.Mock.ListEventSourceMappings(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "ListEventSourceMappings", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName} },
+		func() map[string]any { return map[string]any{"functionName": arg1} },
 		func(ctx context.Context) ([]driver.EventSourceMappingInfo, error) {
-			return a.Mock.ListEventSourceMappings(ctx, functionName)
+			return a.Mock.ListEventSourceMappings(ctx, arg1)
 		})
 }
 
@@ -439,19 +480,17 @@ func (a *API) ListRuntimes(ctx context.Context) ([]driver.GCPRuntime, error) {
 		func(ctx context.Context) ([]driver.GCPRuntime, error) { return a.Mock.ListRuntimes(ctx) })
 }
 
-func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.FunctionVersion, error) {
+func (a *API) ListVersions(ctx context.Context, arg1 string) ([]driver.FunctionVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListVersions(ctx, functionName)
+		return a.Mock.ListVersions(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "ListVersions", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName} },
-		func(ctx context.Context) ([]driver.FunctionVersion, error) {
-			return a.Mock.ListVersions(ctx, functionName)
-		})
+		func() map[string]any { return map[string]any{"functionName": arg1} },
+		func(ctx context.Context) ([]driver.FunctionVersion, error) { return a.Mock.ListVersions(ctx, arg1) })
 }
 
 func (a *API) NewGen1Function(ctx context.Context, cfg *driver.FunctionConfig, fromSource bool) error {
@@ -480,18 +519,18 @@ func (a *API) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) (
 		func(ctx context.Context) (*driver.LayerVersion, error) { return a.Mock.PublishLayerVersion(ctx, cfg) })
 }
 
-func (a *API) PublishVersion(ctx context.Context, functionName string, description string) (*driver.FunctionVersion, error) {
+func (a *API) PublishVersion(ctx context.Context, arg1 string, description string) (*driver.FunctionVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.PublishVersion(ctx, functionName, description)
+		return a.Mock.PublishVersion(ctx, arg1, description)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "PublishVersion", CanFail: true},
-		func() map[string]any { return map[string]any{"functionName": functionName, "description": description} },
+		func() map[string]any { return map[string]any{"functionName": arg1, "description": description} },
 		func(ctx context.Context) (*driver.FunctionVersion, error) {
-			return a.Mock.PublishVersion(ctx, functionName, description)
+			return a.Mock.PublishVersion(ctx, arg1, description)
 		})
 }
 
@@ -591,20 +630,20 @@ func (a *API) UpdateFunction(ctx context.Context, name string, cfg driver.Functi
 		func(ctx context.Context) (*driver.FunctionInfo, error) { return a.Mock.UpdateFunction(ctx, name, cfg) })
 }
 
-func (a *API) UpdateGen2Function(ctx context.Context, name string, fn driver.Gen2Function, mask []string) (*driver.Gen2Function, error) {
+func (a *API) UpdateGen2Function(ctx context.Context, name string, fn driver.Gen2Function, paths []string) (*driver.Gen2Function, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.UpdateGen2Function(ctx, name, fn, mask)
+		return a.Mock.UpdateGen2Function(ctx, name, fn, paths)
 	}
 
 	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "UpdateGen2Function", CanFail: true, OpKind: "lro"},
-		func() map[string]any { return map[string]any{"name": name, "fn": fn, "mask": mask} },
+		func() map[string]any { return map[string]any{"name": name, "fn": fn, "paths": paths} },
 		func(ctx context.Context) (*driver.Gen2Function, error) {
-			return a.Mock.UpdateGen2Function(ctx, name, fn, mask)
+			return a.Mock.UpdateGen2Function(ctx, name, fn, paths)
 		},
 		func(ctx context.Context, out *driver.Gen2Function) (opdriver.Start, bool) {
-			return a.Mock.updateGen2FunctionOperation(ctx, name, fn, mask, out)
+			return a.Mock.updateGen2FunctionOperation(ctx, name, fn, paths, out)
 		})
 }

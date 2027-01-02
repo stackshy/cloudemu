@@ -308,7 +308,8 @@ func TestPublishInvokesEventTriggeredFunction(t *testing.T) {
 
 	// gen1 function with a Pub/Sub eventTrigger on that topic.
 	fnPath := "/v1/projects/" + project + "/locations/us-central1/functions?functionId=on-publish"
-	createFn := `{"runtime":"go121","eventTrigger":{"eventType":"google.pubsub.topic.publish",` +
+	createFn := `{"runtime":"python312","sourceRepository":{"url":"https://source.developers.google.com/projects/p/repos/r"},` +
+		`"eventTrigger":{"eventType":"google.pubsub.topic.publish",` +
 		`"resource":"projects/` + project + `/topics/fn-topic","service":"pubsub.googleapis.com"}}`
 	if resp := doRequest(t, srv, http.MethodPost, fnPath, createFn); resp.StatusCode != http.StatusOK {
 		t.Fatalf("create function = %d: %s", resp.StatusCode, readBody(t, resp))

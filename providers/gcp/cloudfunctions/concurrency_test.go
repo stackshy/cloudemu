@@ -16,7 +16,7 @@ func TestConcurrentVersions(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	if _, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "race", Runtime: "go", Handler: "main"}); err != nil {
+	if _, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "race", Runtime: "go126", Handler: "main"}); err != nil {
 		t.Fatalf("create function: %v", err)
 	}
 

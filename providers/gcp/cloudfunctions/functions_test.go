@@ -3,12 +3,16 @@ package cloudfunctions
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +38,7 @@ func TestCreateFunction(t *testing.T) {
 		{
 			name: "success",
 			cfg: driver.FunctionConfig{
-				Name: "my-func", Runtime: "go121", Handler: "main.Handler",
+				Name: "my-func", Runtime: "python312", Handler: "main.Handler",
 				Memory: 256, Timeout: 30,
 				Environment: map[string]string{"KEY": "VAL"},
 				Tags:        map[string]string{"env": "test"},
@@ -55,7 +59,7 @@ func TestCreateFunction(t *testing.T) {
 				assert.Equal(t, "my-func", info.Name)
 				assert.Equal(t, "ACTIVE", info.State)
 				assert.NotEmpty(t, info.ARN)
-				assert.Equal(t, "go121", info.Runtime)
+				assert.Equal(t, "python312", info.Runtime)
 				assert.Equal(t, 256, info.Memory)
 			}
 		})
@@ -66,7 +70,7 @@ func TestDeleteFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -97,7 +101,7 @@ func TestGetFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121", Handler: "main.Handler"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312", Handler: "main.Handler"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -134,7 +138,7 @@ func TestListFunctions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, funcs)
 
-	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "f2", Runtime: "python312"})
 	require.NoError(t, err)
@@ -148,7 +152,7 @@ func TestInvokeFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "echo", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "echo", Runtime: "python312"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -193,7 +197,7 @@ func TestUpdateFunction(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121", Memory: 128, Timeout: 30})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312", Memory: 128, Timeout: 30})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -203,7 +207,7 @@ func TestUpdateFunction(t *testing.T) {
 		wantErr   bool
 		errSubstr string
 	}{
-		{name: "update memory and runtime", funcName: "f1", cfg: driver.FunctionConfig{Runtime: "go122", Memory: 512}},
+		{name: "update memory and runtime", funcName: "f1", cfg: driver.FunctionConfig{Runtime: "go126", Memory: 512}},
 		{name: "not found", funcName: "missing", cfg: driver.FunctionConfig{Memory: 256}, wantErr: true, errSubstr: "not found"},
 	}
 
@@ -216,7 +220,7 @@ func TestUpdateFunction(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.errSubstr)
 			default:
 				require.NoError(t, err)
-				assert.Equal(t, "go122", info.Runtime)
+				assert.Equal(t, "go126", info.Runtime)
 				assert.Equal(t, 512, info.Memory)
 				assert.Equal(t, 30, info.Timeout) // unchanged
 			}
@@ -229,7 +233,7 @@ func TestPublishVersion(t *testing.T) {
 	m := newTestMock()
 
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{
-		Name: "f1", Runtime: "go121", Handler: "main.Handler",
+		Name: "f1", Runtime: "python312", Handler: "main.Handler",
 	})
 	require.NoError(t, err)
 
@@ -266,7 +270,7 @@ func TestCreateAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f1", "v1")
 	require.NoError(t, err)
@@ -331,7 +335,7 @@ func TestUpdateAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f1", "v1")
 	require.NoError(t, err)
@@ -393,7 +397,7 @@ func TestDeleteAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f1", "v1")
 	require.NoError(t, err)
@@ -437,7 +441,7 @@ func TestPublishLayerVersion(t *testing.T) {
 			Name:               "my-layer",
 			Description:        "test layer",
 			Content:            []byte("layer-content"),
-			CompatibleRuntimes: []string{"go121"},
+			CompatibleRuntimes: []string{"python312"},
 		})
 		require.NoError(t, err)
 		assert.Equal(t, "my-layer", lv.Name)
@@ -509,7 +513,7 @@ func TestPutFunctionConcurrency(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 
 	t.Run("set concurrency", func(t *testing.T) {
@@ -549,7 +553,7 @@ func TestCloudFunctionsMetricsEmission(t *testing.T) {
 	m := New(opts)
 	m.SetMonitoring(mon)
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f1", Runtime: "python312"})
 	require.NoError(t, err)
 	m.RegisterHandler("f1", func(_ context.Context, p []byte) ([]byte, error) {
 		return p, nil
@@ -639,7 +643,7 @@ func TestListVersionsMultiple(t *testing.T) {
 	m := newTestMock()
 
 	_, err := m.CreateFunction(ctx, driver.FunctionConfig{
-		Name: "f-ver", Runtime: "go121", Handler: "main.Handler",
+		Name: "f-ver", Runtime: "python312", Handler: "main.Handler",
 	})
 	require.NoError(t, err)
 
@@ -670,7 +674,7 @@ func TestGetAlias(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-alias", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-alias", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-alias", "v1")
 	require.NoError(t, err)
@@ -713,7 +717,7 @@ func TestListAliases(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-la", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-la", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-la", "v1")
 	require.NoError(t, err)
@@ -750,7 +754,7 @@ func TestUpdateAliasRoutingConfig(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-rc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-rc", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-rc", "v1")
 	require.NoError(t, err)
@@ -866,7 +870,7 @@ func TestGetFunctionConcurrency(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "python312"})
 	require.NoError(t, err)
 
 	t.Run("no concurrency set", func(t *testing.T) {
@@ -898,7 +902,7 @@ func TestDeleteFunctionConcurrency(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-delconc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-delconc", Runtime: "python312"})
 	require.NoError(t, err)
 
 	require.NoError(t, m.PutFunctionConcurrency(ctx, driver.ConcurrencyConfig{
@@ -925,7 +929,7 @@ func TestPublishVersionConcurrent(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-conc", Runtime: "python312"})
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -956,7 +960,7 @@ func TestAliasRoutingConfigDeepCopy(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-dc", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "f-dc", Runtime: "python312"})
 	require.NoError(t, err)
 	_, err = m.PublishVersion(ctx, "f-dc", "v1")
 	require.NoError(t, err)
@@ -980,4 +984,134 @@ func TestAliasRoutingConfigDeepCopy(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, alias.RoutingConfig)
 	assert.InDelta(t, 0.5, alias.RoutingConfig.AdditionalVersionWeights["1"], 0.001)
+}
+
+const (
+	eastFn = "projects/p/locations/us-east1/functions/fn"
+	westFn = "projects/p/locations/us-west1/functions/fn"
+)
+
+func TestFunctionsWithOneIDInTwoLocations(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: eastFn, Runtime: "go126"})
+	require.NoError(t, err)
+
+	// One function of the id: the id is enough to name it.
+	got, err := m.GetFunction(ctx, "fn")
+	require.NoError(t, err)
+	assert.Equal(t, "fn", got.Name)
+	assert.Equal(t, eastFn, got.ARN)
+
+	_, err = m.GetFunction(ctx, westFn)
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: westFn, Runtime: "go126"})
+	require.NoError(t, err)
+
+	_, err = m.GetFunction(ctx, "fn")
+	assert.True(t, cerrors.IsInvalidArgument(err), "ambiguous id: %v", err)
+
+	m.RegisterHandler("fn", func(context.Context, []byte) ([]byte, error) { return []byte("any"), nil })
+	m.RegisterHandler(westFn, func(context.Context, []byte) ([]byte, error) { return []byte("west"), nil })
+
+	for name, want := range map[string]string{eastFn: "any", westFn: "west"} {
+		out, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: name})
+		require.NoError(t, err)
+		assert.Equal(t, want, string(out.Payload))
+	}
+
+	require.NoError(t, m.DeleteFunction(ctx, westFn))
+
+	_, err = m.GetFunction(ctx, eastFn)
+	require.NoError(t, err)
+}
+
+func TestFunctionCreatedByIDTakesItEverywhere(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "fn", Runtime: "go126"})
+	require.NoError(t, err)
+
+	_, err = m.GetFunction(ctx, eastFn)
+	require.NoError(t, err)
+
+	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: eastFn, Runtime: "go126"})
+	assert.True(t, cerrors.IsAlreadyExists(err))
+
+	require.NoError(t, m.DeleteFunction(ctx, eastFn))
+
+	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: eastFn, Runtime: "go126"})
+	require.NoError(t, err)
+
+	_, err = m.CreateFunction(ctx, driver.FunctionConfig{Name: "fn", Runtime: "go126"})
+	assert.True(t, cerrors.IsAlreadyExists(err))
+}
+
+// TestConcurrentCreatesOfOneID checks that a create by id and one by resource
+// name never both take the id.
+func TestConcurrentCreatesOfOneID(t *testing.T) {
+	for range 50 {
+		m := newTestMock()
+
+		var (
+			wg      sync.WaitGroup
+			created atomic.Int32
+		)
+
+		for _, name := range []string{"fn", eastFn} {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+
+				if _, err := m.CreateFunction(context.Background(), driver.FunctionConfig{Name: name, Runtime: "go126"}); err == nil {
+					created.Add(1)
+				}
+			}()
+		}
+
+		wg.Wait()
+		require.Equal(t, int32(1), created.Load())
+	}
+}
+
+// TestAliasOfAResourceName builds the alias name under the function's own.
+func TestAliasOfAResourceName(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: eastFn, Runtime: "go126"})
+	require.NoError(t, err)
+
+	version, err := m.PublishVersion(ctx, eastFn, "")
+	require.NoError(t, err)
+
+	alias, err := m.CreateAlias(ctx, driver.AliasConfig{FunctionName: eastFn, Name: "live", FunctionVersion: version.Version})
+	require.NoError(t, err)
+	assert.Equal(t, eastFn+"/aliases/live", alias.AliasARN)
+}
+
+// TestPurgeOneIDInTwoLocations removes both functions of an id, and one that has
+// no 1st gen metadata.
+func TestPurgeOneIDInTwoLocations(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	plain := strings.Replace(eastFn, "/functions/fn", "/functions/plain", 1)
+
+	for _, name := range []string{eastFn, westFn, plain} {
+		_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: name, Runtime: "go126"})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, m.PutGen1Metadata(ctx, eastFn, driver.Gen1Metadata{}))
+	require.NoError(t, m.PutGen1Metadata(ctx, westFn, driver.Gen1Metadata{}))
+
+	require.NoError(t, m.Purge(ctx, scope.Scope{Project: strings.Split(eastFn, "/")[1]}))
+
+	left, err := m.ListFunctions(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }

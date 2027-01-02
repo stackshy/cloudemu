@@ -42,18 +42,32 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 GCPFunctions is an optional capability only GCP Cloud Functions has: the
 
 - `BumpGen1Metadata`: BumpGen1Metadata is the last step of a 1st gen update: it merges meta
+- `CheckFunctionRevision`: CheckFunctionRevision returns NotFound when a get names a version a 1st
 - `CheckGen1Name`: CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API
+- `CheckSourceDigest`: CheckSourceDigest returns NotFound when a download URL was made for a
 - `CreateGen2Function`: CreateGen2Function deploys fn and the Cloud Run service behind it. Source
+- `DefaultLocation`: DefaultLocation is the region of a function created without one.
 - `DeleteGen1Metadata`: DeleteGen1Metadata is the last step of a 1st gen delete. A function
 - `DeleteGen2Function`: DeleteGen2Function removes a function and its Cloud Run service, and
+- `FunctionOrderDescending`: FunctionOrderDescending validates one orderBy term of a v2 list and returns
+- `FunctionSource`: FunctionSource returns the deployment package of a function at a version.
 - `Gen1Metadata`: Gen1Metadata returns the metadata of a function. One created through the
+- `GenerateGen2UploadURL`: GenerateGen2UploadURL mints an upload token for a v2 deploy and returns
+- `GetDefaultServiceAccount`: GetDefaultServiceAccount returns the resource name of the service account
 - `GetGen2Function`
+- `HoldGen1Function`: HoldGen1Function holds the function for one patch until release.
 - `ListGen1Metadata`: ListGen1Metadata returns the stored metadata, ordered by name.
 - `ListGen2Functions`: ListGen2Functions returns every 2nd gen function, ordered by name.
 - `ListRuntimes`: ListRuntimes lists the language runtimes of both generations.
+- `LocationGenerations`: LocationGenerations lists the generations a region offers.
+- `Locations`: Locations lists the regions the service is offered in.
+- `NewFunctionID`: NewFunctionID returns the id of a function to create under parent, from its
+- `NewGen1Deployment`: NewGen1Deployment fills in the deployment defaults of a new 1st gen
 - `NewGen1Function`: NewGen1Function fills in the memory and the timeout of a new 1st gen
+- `PrepareGen1Update`: PrepareGen1Update turns a v1 patch into the values to write, and applies
 - `PutGen1Metadata`: PutGen1Metadata is the last step of a 1st gen create. It fills in what the
 - `UpdateGen2Function`: UpdateGen2Function merges fn into the function under mask and redeploys
+- `ValidateGen1Deployment`: ValidateGen1Deployment applies the rules of a 1st gen create to everything
 - `ValidateGen1Function`: ValidateGen1Function applies the rules of a 1st gen create to the runtime
 
 ### SourceUploads

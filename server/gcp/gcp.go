@@ -631,8 +631,14 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 		hs = append(hs, cfHandler)
 
+		// Cloud Build's default service account, which gcloud functions deploy
+		// reads before it creates a build.
+		if fns, ok := d.CloudFunctions.(sdrv.GCPFunctions); ok {
+			hs = append(hs, cloudfunctions.NewBuildAccountHandler(fns))
+		}
+
 		if d.Operations != nil {
-			hs = append(hs, cloudfunctions.NewOperations(d.Operations))
+			hs = append(hs, cloudfunctions.NewOperations(d.Operations, d.CloudLogging != nil && d.CloudRun == nil))
 		}
 	}
 

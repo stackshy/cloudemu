@@ -68,14 +68,14 @@ func TestUploadURLAfterRestore(t *testing.T) {
 	for name, want := range map[string]string{"uploaded-before": "zip before", "uploaded-after": "zip after"} {
 		if _, err := restored.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 			BuildConfig: &cloudfunctions2.BuildConfig{
-				Runtime: "nodejs20", EntryPoint: "handler",
+				Runtime: "nodejs22", EntryPoint: "handler",
 				Source: &cloudfunctions2.Source{StorageSource: urls[name].StorageSource},
 			},
 		}).FunctionId(name).Do(); err != nil {
 			t.Fatalf("Create %s: %v", name, err)
 		}
 
-		if got := string(eng.deployed[name]); got != want {
+		if got := string(eng.deployed[parent+"/functions/"+name]); got != want {
 			t.Errorf("%s runs %q, want %q", name, got, want)
 		}
 	}

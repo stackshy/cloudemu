@@ -44,13 +44,16 @@ type funcsSnapshot struct {
 // funcSnapshot mirrors funcData, promoting its unexported info/versions/aliases
 // and concurrency. The live handler func is intentionally omitted.
 type funcSnapshot struct {
-	Info         driver.FunctionInfo       `json:"info"`
-	EngineBacked bool                      `json:"engineBacked,omitempty"`
-	Versions     []*versionSnapshot        `json:"versions,omitempty"`
-	NextVersion  int                       `json:"nextVersion,omitempty"`
-	Aliases      map[string]*aliasSnapshot `json:"aliases,omitempty"`
-	Concurrency  *driver.ConcurrencyConfig `json:"concurrency,omitempty"`
-	Framework    string                    `json:"framework,omitempty"`
+	Info         driver.FunctionInfo `json:"info"`
+	EngineBacked bool                `json:"engineBacked,omitempty"`
+	Refused      bool                `json:"refused,omitempty"`
+	// CleanupPending is a leftover in the engine that a delete has to remove.
+	CleanupPending bool                      `json:"cleanupPending,omitempty"`
+	Versions       []*versionSnapshot        `json:"versions,omitempty"`
+	NextVersion    int                       `json:"nextVersion,omitempty"`
+	Aliases        map[string]*aliasSnapshot `json:"aliases,omitempty"`
+	Concurrency    *driver.ConcurrencyConfig `json:"concurrency,omitempty"`
+	Framework      string                    `json:"framework,omitempty"`
 	// Code is the package in the function engine, only in a snapshot that
 	// includes bodies.
 	Code *snapshot.BodyRef `json:"code,omitempty"`
@@ -130,8 +133,9 @@ func (m *Mock) snapshotFuncs() map[string]*funcSnapshot {
 		}
 
 		fs := &funcSnapshot{
-			Info: fd.info, EngineBacked: fd.engineBacked,
-			NextVersion: fd.nextVersion, Concurrency: fd.concurrency, Framework: fd.framework,
+			Info: fd.info, EngineBacked: fd.engineBacked, Refused: fd.refused,
+			CleanupPending: fd.cleanupPending,
+			NextVersion:    fd.nextVersion, Concurrency: fd.concurrency, Framework: fd.framework,
 		}
 
 		for _, v := range fd.versions {
@@ -238,7 +242,7 @@ func restoreUploads(seg snapshot.Segment, saved []uploadSnapshot) ([]sourceUploa
 			return nil, fmt.Errorf("cloudfunctions: restore source upload: %w", err)
 		}
 
-		out = append(out, sourceUpload{token: u.Token, code: code})
+		out = append(out, sourceUpload{token: u.Token, code: code, project: u.Project})
 	}
 
 	return out, nil
@@ -249,8 +253,9 @@ func restoreUploads(seg snapshot.Segment, saved []uploadSnapshot) ([]sourceUploa
 func (m *Mock) restoreFuncs(seg snapshot.Segment, funcs map[string]*funcSnapshot) error {
 	for name, fs := range funcs {
 		fd := funcData{
-			info: fs.Info, engineBacked: fs.EngineBacked,
-			nextVersion: fs.NextVersion, concurrency: fs.Concurrency, framework: fs.Framework,
+			info: fs.Info, engineBacked: fs.EngineBacked, refused: fs.Refused,
+			cleanupPending: fs.CleanupPending,
+			nextVersion:    fs.NextVersion, concurrency: fs.Concurrency, framework: fs.Framework,
 			aliases: memstore.New[*aliasData](),
 		}
 

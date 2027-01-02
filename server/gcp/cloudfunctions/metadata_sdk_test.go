@@ -18,9 +18,10 @@ func TestSDKGen1MetadataFields(t *testing.T) {
 	name := parent + "/functions/meta"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:         name,
-		Runtime:      "go121",
-		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             name,
+		Runtime:          "python312",
+		HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -84,8 +85,9 @@ func TestSDKGen1MetadataHonorsBody(t *testing.T) {
 	name := parent + "/functions/custom"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
+		SourceRepository:    gen1Source(),
 		Name:                name,
-		Runtime:             "go121",
+		Runtime:             "python312",
 		IngressSettings:     "ALLOW_INTERNAL_ONLY",
 		ServiceAccountEmail: "svc@demo.iam.gserviceaccount.com",
 		DockerRegistry:      "CONTAINER_REGISTRY",
@@ -123,9 +125,10 @@ func TestSDKCloudFunctionsTestIamPermissions(t *testing.T) {
 	name := parent + "/functions/hello"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:         name,
-		Runtime:      "go121",
-		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             name,
+		Runtime:          "python312",
+		HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -154,9 +157,10 @@ func TestSDKCloudFunctionsListPagination(t *testing.T) {
 
 	for _, id := range []string{"fn-a", "fn-b"} {
 		if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-			Name:         parent + "/functions/" + id,
-			Runtime:      "go121",
-			HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+			SourceRepository: gen1Source(),
+			Name:             parent + "/functions/" + id,
+			Runtime:          "python312",
+			HttpsTrigger:     &cloudfunctions.HttpsTrigger{},
 		}).Context(ctx).Do(); err != nil {
 			t.Fatalf("Create %s: %v", id, err)
 		}

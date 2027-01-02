@@ -102,7 +102,7 @@ func TestDispatchToCloudFunctionDestination(t *testing.T) {
 
 	require.Equal(t, 1, fn.count())
 	call := fn.calls[0]
-	assert.Equal(t, "my-fn", call.FunctionName)
+	assert.Equal(t, "projects/p/locations/l/functions/my-fn", call.FunctionName)
 	assert.Equal(t, "Event", call.InvokeType)
 
 	var env cloudEventEnvelope

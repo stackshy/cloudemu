@@ -24,12 +24,12 @@ func (h *Handler) serveV2Call(w http.ResponseWriter, r *http.Request, p v2Path) 
 	}
 
 	var req callRequest
-	if !decodeJSON(w, r, &req, nil) {
+	if !decodeJSON(w, r, &req, msgCall) {
 		return
 	}
 
 	out, err := h.fn.Invoke(r.Context(), sdrv.InvokeInput{
-		FunctionName: p.name,
+		FunctionName: p.fullName(),
 		Payload:      []byte(req.Data),
 		InvokeType:   "RequestResponse",
 	})

@@ -28,8 +28,8 @@ func badLookups() []refusal {
 			_ = sdkCall(cloudfunctionsv2.NewService, func(s *cloudfunctionsv2.Service) (any, error) {
 				return s.Projects.Locations.Functions.Create(parent, &cloudfunctionsv2.Function{
 					Environment: "GEN_2",
-					BuildConfig: &cloudfunctionsv2.BuildConfig{Runtime: "go121", EntryPoint: "Hello", Source: &cloudfunctionsv2.Source{
-						StorageSource: &cloudfunctionsv2.StorageSource{Bucket: "b", Object: "o.zip"},
+					BuildConfig: &cloudfunctionsv2.BuildConfig{Runtime: "go126", EntryPoint: "Hello", Source: &cloudfunctionsv2.Source{
+						RepoSource: &cloudfunctionsv2.RepoSource{RepoName: "r"},
 					}},
 				}).FunctionId("second").Do()
 			})(ctx, o)

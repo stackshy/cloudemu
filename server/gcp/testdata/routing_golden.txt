@@ -204,6 +204,7 @@ GET - /v1/projects/demo/locations/us-central1/secrets/s1/versions/latest:access 
 POST - /v1/projects/demo/locations/us-central1/secrets?secretId=s1 body={} -> *secretmanager.Handler
 GET - /v1/projects/demo/serviceAccounts -> *iam.Handler
 GET - /v1/projects/demo/locations/us-central1/functions -> *cloudfunctions.Handler
+GET - /v1/projects/demo/locations/us-central1/defaultServiceAccount -> *cloudfunctions.BuildAccountHandler
 GET - /v1/projects/demo/locations/us-central1/services -> *metastore.Handler
 GET - /v1/projects/demo/locations/us-central1/jobs -> *scheduler.Handler
 GET - /v1/projects/demo/locations/us-central1/keyRings -> *kms.Handler
@@ -265,9 +266,10 @@ GET - /v1/billingAccounts -> *cloudbilling.Handler
 # Non-/v1 roots.
 [empty]
 GET - /v2/projects/demo/locations/us-central1/services -> *cloudrun.Handler
-GET - /v2/projects/demo/locations/us-central1/operations -> *cloudrun.OperationsHandler
+GET - /v2/projects/demo/locations/us-central1/operations -> *cloudfunctions.OperationsHandler
 GET - /v2/projects/demo/locations/us-central1/operations/nope -> *cloudrun.OperationsHandler
 GET - /v2/projects/demo/locations/us-central1/operations/cf2-nope -> *cloudfunctions.OperationsHandler
+GET - /v2/projects/demo/locations -> *cloudfunctions.Handler
 GET - /v3/projects/demo -> *resourcemanager.Handler
 GET - /v3/projects/demo/timeSeries -> *monitoring.Handler
 GET - /bigquery/v2/projects/demo/datasets -> *bigquery.Handler
@@ -292,6 +294,10 @@ POST - /file.googleapis.com/v1/projects/demo/locations/us-central1/instances?ins
 POST - /securesourcemanager.googleapis.com/v1/projects/demo/locations/us-central1/repositories?repositoryId=x body={} -> *securesourcemanager.Handler
 GET - /artifactregistry.googleapis.com/v1/projects/demo/locations/us-central1/repositories -> *artifactregistry.Handler
 GET - /storage.googleapis.com/storage/v1/b?project=demo -> *gcs.Handler
+GET - /cloudfunctions.googleapis.com/v2/projects/demo/locations/us-central1/operations -> *cloudfunctions.OperationsHandler
+GET - /run.googleapis.com/v2/projects/demo/locations/us-central1/operations -> *cloudrun.OperationsHandler
+GET - /cloudfunctions.googleapis.com/v1/projects/demo/locations -> *cloudfunctions.Handler
+GET - /cloudfunctions.googleapis.com/v2/projects/demo/locations -> *cloudfunctions.Handler
 GET - /secretmanager.googleapis.com/v1/projects/demo/secrets -> *secretmanager.Handler
 GET storage.googleapis.com /storage/v1/b?project=demo -> *gcs.Handler
 GET container.googleapis.com /_cloudemu/snapshot -> <nil>

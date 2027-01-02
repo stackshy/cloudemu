@@ -153,7 +153,7 @@ func TestPurgeKeepsFunctionOfOtherProject(t *testing.T) {
 	ctx := t.Context()
 
 	create := func(project string) {
-		_, err := h.CloudFunctions.CreateFunction(ctx, sldriver.FunctionConfig{Name: "fn", Runtime: "go121", Handler: "h"})
+		_, err := h.CloudFunctions.CreateFunction(ctx, sldriver.FunctionConfig{Name: "fn", Runtime: "go126", Handler: "h"})
 		must(t, err)
 		must(t, h.CloudFunctions.PutGen1Metadata(ctx, "projects/"+project+"/locations/us-central1/functions/fn", sldriver.Gen1Metadata{}))
 	}

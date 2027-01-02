@@ -35,7 +35,7 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 
 	var function string
 	if ok {
-		function = svc.Annotations[driver.AnnotationFunctionID]
+		function = functionName(svc)
 	}
 
 	m.mu.Unlock()
@@ -64,6 +64,17 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	}
 
 	return &resp, nil
+}
+
+// functionName is the resource name of the Cloud Function a service backs, "" for
+// a service that backs none. The function is where its service is.
+func functionName(svc *driver.Service) string {
+	id := svc.Annotations[driver.AnnotationFunctionID]
+	if id == "" || svc.Project == "" {
+		return id
+	}
+
+	return "projects/" + svc.Project + "/locations/" + svc.Location + "/functions/" + id
 }
 
 // FunctionInvoker runs the Cloud Function behind a function-backed service.

@@ -1118,6 +1118,23 @@ func (a *API) PutObjectGCS(ctx context.Context, bucket string, key string, data 
 		})
 }
 
+func (a *API) PutObjectInProject(ctx context.Context, project string, bucket string, key string, data []byte, contentType string, metadata map[string]string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutObjectInProject(ctx, project, bucket, key, data, contentType, metadata)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "PutObject", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"project": project, "bucket": bucket, "key": key, "data": data, "contentType": contentType, "metadata": metadata}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.PutObjectInProject(ctx, project, bucket, key, data, contentType, metadata)
+		})
+}
+
 func (a *API) PutObjectTagging(ctx context.Context, bucket string, key string, tags map[string]string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -14,9 +14,9 @@ type cloudFunction struct {
 	EntryPoint                 string            `json:"entryPoint,omitempty"`
 	Runtime                    string            `json:"runtime,omitempty"`
 	Timeout                    string            `json:"timeout,omitempty"`
-	AvailableMemory            int               `json:"availableMemoryMb,omitempty"`
-	MaxInstances               int               `json:"maxInstances,omitempty"`
-	MinInstances               int               `json:"minInstances,omitempty"`
+	AvailableMemory            int32Field        `json:"availableMemoryMb,omitempty"`
+	MaxInstances               int32Field        `json:"maxInstances,omitempty"`
+	MinInstances               int32Field        `json:"minInstances,omitempty"`
 	VPCConnector               string            `json:"vpcConnector,omitempty"`
 	VPCConnectorEgressSettings string            `json:"vpcConnectorEgressSettings,omitempty"`
 	Labels                     map[string]string `json:"labels,omitempty"`
@@ -44,9 +44,10 @@ type eventTrigger struct {
 }
 
 // failurePolicy is the v1 eventTrigger.failurePolicy; a present retry object asks
-// Cloud Functions to retry a failed event-driven invocation.
+// Cloud Functions to retry a failed event-driven invocation. A pointer preserves
+// an empty retry object ({}) through JSON omitempty marshaling.
 type failurePolicy struct {
-	Retry map[string]any `json:"retry,omitempty"`
+	Retry *map[string]any `json:"retry,omitempty"`
 }
 
 // sourceRepository is the v1 CloudFunction.sourceRepository: a Cloud Source
@@ -73,6 +74,16 @@ type testIamPermissionsRequest struct {
 
 type testIamPermissionsResponse struct {
 	Permissions []string `json:"permissions,omitempty"`
+}
+
+// operation is the google.longrunning.Operation envelope used by mutating
+// endpoints. Real GCP returns done=false initially and clients poll; our mock
+// returns done=true immediately so SDKs see completion on the first call.
+// anyTypeKey is the field of a google.protobuf.Any that names its type.
+const anyTypeKey = "@type"
+
+type generateDownloadURLRequest struct {
+	VersionID int64Field `json:"versionId"`
 }
 
 // callRequest is the body of POST functions/{name}:call.

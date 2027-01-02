@@ -13,7 +13,7 @@ import (
 func (h *Handler) serveIamPolicy(w http.ResponseWriter, r *http.Request, p functionPath) {
 	// Both verbs act on an existing function (matching real GCP, which never
 	// serves an IAM policy for a function that does not exist).
-	if _, err := h.fn.GetFunction(r.Context(), p.name); err != nil {
+	if _, err := h.fn.GetFunction(r.Context(), p.fullName()); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -63,13 +63,13 @@ func (h *Handler) serveTestIamPermissions(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if _, err := h.fn.GetFunction(r.Context(), p.name); err != nil {
+	if _, err := h.fn.GetFunction(r.Context(), p.fullName()); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	var body testIamPermissionsRequest
-	if !decodeJSON(w, r, &body, nil) {
+	if !decodeJSON(w, r, &body, msgTestIamPermissions) {
 		return
 	}
 
@@ -119,7 +119,7 @@ func (h *Handler) serveV2TestIamPermissions(w http.ResponseWriter, r *http.Reque
 	}
 
 	var body testIamPermissionsRequest
-	if !decodeJSON(w, r, &body, nil) {
+	if !decodeJSON(w, r, &body, msgTestIamPermissions) {
 		return
 	}
 

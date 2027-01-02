@@ -122,6 +122,8 @@ type FunctionDeployment struct {
 	// Name is the Invoke/Remove key: the function name. Under AsyncSettle an
 	// AWS Lambda code update deploys to "<name>.update-<id>" instead, so the
 	// previous deployment keeps serving invocations until the update completes.
+	// A Cloud Function deployed through the REST API has its resource name
+	// (projects/*/locations/*/functions/*), which is unique where its id is not.
 	Name    string
 	Runtime string            // e.g. "python3.12", "nodejs20.x"
 	Handler string            // e.g. "main.handler" (file.function)

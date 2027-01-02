@@ -32,7 +32,7 @@ func TestGapicGen2OperationResume(t *testing.T) {
 		Parent:     gapicParent,
 		FunctionId: "resumed",
 		Function: &v2pb.Function{
-			BuildConfig: &v2pb.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+			BuildConfig: gapicBuild(),
 		},
 	})
 	if err != nil {
@@ -60,7 +60,8 @@ func TestFunctionsOperationsAfterRestore(t *testing.T) {
 	fns, _, ts := serveFunctionsAndRun(t, src)
 
 	gen1, err := v1Client(t, ts.URL).Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-		Name: runParent + "/functions/old", Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{}, Description: "first",
+		Name: runParent + "/functions/old", Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{}, Description: "first",
+		SourceRepository: gen1Source(),
 	}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Create v1: %v", err)

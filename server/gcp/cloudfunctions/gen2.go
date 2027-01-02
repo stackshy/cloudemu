@@ -2,6 +2,7 @@ package cloudfunctions
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,16 +41,39 @@ type gen2BuildConfig struct {
 	EnvironmentVariables map[string]string `json:"environmentVariables,omitempty"`
 	ServiceAccount       string            `json:"serviceAccount,omitempty"`
 	WorkerPool           string            `json:"workerPool,omitempty"`
+	SourceToken          string            `json:"sourceToken,omitempty"`
+	// At most one of the update policies is set. onDeployUpdatePolicy holds only
+	// an output-only runtimeVersion, which the emulator does not resolve.
+	AutomaticUpdatePolicy *struct{} `json:"automaticUpdatePolicy,omitempty"`
+	OnDeployUpdatePolicy  *struct{} `json:"onDeployUpdatePolicy,omitempty"`
 }
 
+// gen2Source is the buildConfig.source union: one of the fields is set. gitUri
+// is only valid for a 1st gen function.
 type gen2Source struct {
 	StorageSource *gen2StorageSource `json:"storageSource,omitempty"`
+	RepoSource    *gen2RepoSource    `json:"repoSource,omitempty"`
+	GitURI        string             `json:"gitUri,omitempty"`
+}
+
+// gen2RepoSource is a source in Cloud Source Repositories.
+type gen2RepoSource struct {
+	ProjectID  string `json:"projectId,omitempty"`
+	RepoName   string `json:"repoName,omitempty"`
+	BranchName string `json:"branchName,omitempty"`
+	TagName    string `json:"tagName,omitempty"`
+	CommitSHA  string `json:"commitSha,omitempty"`
+	Dir        string `json:"dir,omitempty"`
+
+	InvertRegex bool `json:"invertRegex,omitempty"`
 }
 
 type gen2StorageSource struct {
-	Bucket     string `json:"bucket,omitempty"`
-	Object     string `json:"object,omitempty"`
-	Generation int64  `json:"generation,omitempty"`
+	Bucket     string     `json:"bucket,omitempty"`
+	Object     string     `json:"object,omitempty"`
+	Generation int64Field `json:"generation,omitempty"`
+	// SourceUploadURL is the upload URL a 1st gen function was deployed from.
+	SourceUploadURL string `json:"sourceUploadUrl,omitempty"`
 }
 
 type gen2ServiceConfig struct {
@@ -58,17 +82,17 @@ type gen2ServiceConfig struct {
 	ServiceAccountEmail  string            `json:"serviceAccountEmail,omitempty"`
 	AvailableMemory      string            `json:"availableMemory,omitempty"`
 	AvailableCPU         string            `json:"availableCpu,omitempty"`
-	TimeoutSeconds       int               `json:"timeoutSeconds,omitempty"`
+	TimeoutSeconds       int32Field        `json:"timeoutSeconds,omitempty"`
 	IngressSettings      string            `json:"ingressSettings,omitempty"`
 	EnvironmentVariables map[string]string `json:"environmentVariables,omitempty"`
 	Revision             string            `json:"revision,omitempty"`
-	MaxInstanceCount     int               `json:"maxInstanceCount,omitempty"`
-	MinInstanceCount     int               `json:"minInstanceCount,omitempty"`
+	MaxInstanceCount     int32Field        `json:"maxInstanceCount,omitempty"`
+	MinInstanceCount     int32Field        `json:"minInstanceCount,omitempty"`
 	// MaxInstanceRequestConcurrency is the per-instance concurrent-request cap real
 	// gen2 defaults to 1; a client (terraform max_instance_request_concurrency) that
 	// sets it must read it back, and it must be present on GET so an unset value is
 	// the real default rather than a missing field.
-	MaxInstanceRequestConcurrency int `json:"maxInstanceRequestConcurrency,omitempty"`
+	MaxInstanceRequestConcurrency int32Field `json:"maxInstanceRequestConcurrency,omitempty"`
 	// AllTrafficOnLatestRevision reports whether 100% of traffic routes to the newest
 	// revision. Real gen2 defaults it to true, and terraform's
 	// service_config.all_traffic_on_latest_revision defaults to true too. Omitting
@@ -84,6 +108,18 @@ type gen2ServiceConfig struct {
 	SecretVolumes              []gen2SecretVolume `json:"secretVolumes,omitempty"`
 	VPCConnector               string             `json:"vpcConnector,omitempty"`
 	VPCConnectorEgressSettings string             `json:"vpcConnectorEgressSettings,omitempty"`
+
+	BinaryAuthorizationPolicy string                 `json:"binaryAuthorizationPolicy,omitempty"`
+	SecurityLevel             string                 `json:"securityLevel,omitempty"`
+	DirectVPCEgress           string                 `json:"directVpcEgress,omitempty"`
+	DirectVPCNetworkInterface []gen2NetworkInterface `json:"directVpcNetworkInterface,omitempty"`
+}
+
+// gen2NetworkInterface is one serviceConfig.directVpcNetworkInterface entry.
+type gen2NetworkInterface struct {
+	Network    string   `json:"network,omitempty"`
+	Subnetwork string   `json:"subnetwork,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
 }
 
 // gen2SecretEnv is one serviceConfig.secretEnvironmentVariables entry.
@@ -115,6 +151,10 @@ type gen2EventTrigger struct {
 	PubsubTopic         string            `json:"pubsubTopic,omitempty"`
 	ServiceAccountEmail string            `json:"serviceAccountEmail,omitempty"`
 	RetryPolicy         string            `json:"retryPolicy,omitempty"`
+	// Service is the hostname of the event source of a 1st gen function.
+	Service string `json:"service,omitempty"`
+	// Channel is the Eventarc channel that carries partner events.
+	Channel string `json:"channel,omitempty"`
 }
 
 // gen2EventFilter is one eventTrigger.eventFilters entry: a non-Pub/Sub gen2
@@ -139,18 +179,19 @@ type gen2UploadURLResponse struct {
 	StorageSource *gen2StorageSource `json:"storageSource,omitempty"`
 }
 
-// gen2DownloadURLResponse is the body of v2 functions:generateDownloadUrl.
-type gen2DownloadURLResponse struct {
+// downloadURLResponse is the body of the v1 and v2 functions:generateDownloadUrl.
+type downloadURLResponse struct {
 	DownloadURL string `json:"downloadUrl"`
 }
 
 // v2Path holds the parsed components of a /v2/projects/... Cloud Functions URL.
 type v2Path struct {
-	project    string
-	location   string
-	name       string
-	action     string
-	isRuntimes bool
+	project     string
+	location    string
+	name        string
+	action      string
+	isRuntimes  bool
+	isLocations bool
 }
 
 func (p v2Path) fullName() string {
@@ -175,6 +216,10 @@ func parseV2Path(path string) (v2Path, bool) {
 		idxType     = 3
 		idxName     = 4
 	)
+
+	if isLocationsList(parts) {
+		return v2Path{project: parts[idxProject], isLocations: true}, true
+	}
 
 	if len(parts) < minParts || parts[idxScope] != locationsSeg {
 		return v2Path{}, false
@@ -215,6 +260,11 @@ func (h *Handler) serveV2(w http.ResponseWriter, r *http.Request) {
 	p, ok := parseV2Path(r.URL.Path)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
+		return
+	}
+
+	if p.isLocations {
+		h.listLocations(w, r, p.project, environmentGen2)
 		return
 	}
 
@@ -284,22 +334,19 @@ func (h *Handler) serveV2Collection(w http.ResponseWriter, r *http.Request, p v2
 
 func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	var body gen2Function
-	if !decodeJSON(w, r, &body, gen2FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen2Function) {
 		return
 	}
 
-	name := lastSegment(body.Name)
-	if name == "" {
-		name = r.URL.Query().Get("functionId")
-	}
+	parent := "projects/" + p.project + "/locations/" + p.location
 
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "functionId is required")
+	name, err := h.gcp.NewFunctionID(parent, body.Name, r.URL.Query().Get("functionId"), sdrv.FunctionGen2)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	p.name = name
-
 	fn, err := h.gcp.CreateGen2Function(r.Context(), p.fullName(), body.driver())
 	writeV2Deploy(w, r, fn, err)
 }
@@ -316,9 +363,17 @@ func writeV2Deploy(w http.ResponseWriter, r *http.Request, fn *sdrv.Gen2Function
 }
 
 func (h *Handler) getV2(w http.ResponseWriter, r *http.Request, p v2Path) {
-	if fn := h.findV2(w, r, p); fn != nil {
-		writeJSON(w, http.StatusOK, gen2FunctionOf(fn))
+	fn, err := h.functionForV2(r.Context(), p)
+	if err == nil && fn.Environment == environmentGen1 {
+		err = h.gcp.CheckFunctionRevision(p.fullName(), r.URL.Query().Get("revision"), orEmpty(fn.ServiceConfig).Revision)
 	}
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, fn)
 }
 
 // findV2 returns the gen2 function p names. It writes the error response and
@@ -339,21 +394,38 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
+	order, err := h.parseOrderBy(r.URL.Query().Get("orderBy"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	fns, err := h.gen1ListForV2(r.Context(), p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	all, err := h.gcp.ListGen2Functions(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	var fns []gen2Function
-
 	for i := range all {
-		if fn := gen2FunctionOf(&all[i]); inListScope(fn.Name, p) && filter.Match(*fn) {
+		if fn := gen2FunctionOf(&all[i]); inListScope(fn.Name, p) {
 			fns = append(fns, *fn)
 		}
 	}
 
-	page, next := paginate(len(fns), r.URL.Query())
+	fns = slices.DeleteFunc(fns, func(fn gen2Function) bool { return !filter.Match(fn) })
+	sortFunctions(fns, order)
+
+	page, next, err := paginate(len(fns), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listGen2Response{
 		Functions:     fns[page.start:page.end],
@@ -371,7 +443,7 @@ func inListScope(name string, p v2Path) bool {
 
 func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	var body gen2Function
-	if !decodeJSON(w, r, &body, gen2FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen2Function) {
 		return
 	}
 
@@ -403,39 +475,25 @@ func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	uploadURL, token, ok := h.mintUploadURL(w, r, p.project, p.location)
-	if !ok {
+	token, source, err := h.gcp.GenerateGen2UploadURL(r.Context(), p.project)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, gen2UploadURLResponse{
-		UploadURL: uploadURL,
-		StorageSource: &gen2StorageSource{
-			Bucket: sdrv.Gen2UploadBucketPrefix + p.project,
-			Object: token + ".zip",
-		},
+		UploadURL:     sourcePutURL(r, p.project, p.location, token),
+		StorageSource: storageSourceOf(&source),
 	})
 }
 
-// generateDownloadURLV2 serves v2 functions:generateDownloadUrl on a named
-// function: it returns a URL from which the function's deployed source can be
-// downloaded. The function must exist (404 otherwise). gen2 source is only
-// staged (not executed) in the emulator, so the URL is synthetic, enough for
-// the SDK/gcloud call to succeed and read back a downloadUrl.
-func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, p v2Path) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
+// emptyMessage is a message without fields when set, and nil otherwise.
+func emptyMessage(set bool) *struct{} {
+	if !set {
+		return nil
 	}
 
-	if h.findV2(w, r, p) == nil {
-		return
-	}
-
-	downloadURL := requestScheme(r) + "://" + r.Host + pathPrefix + p.project + "/" + locationsSeg + "/" + p.location +
-		"/" + functionsSeg + "/" + p.name + "/source.zip"
-
-	writeJSON(w, http.StatusOK, gen2DownloadURLResponse{DownloadURL: downloadURL})
+	return &struct{}{}
 }
 
 // driver translates a create or patch body. Output-only fields a client sends
@@ -447,11 +505,9 @@ func (fn *gen2Function) driver() sdrv.Gen2Function {
 		out.BuildConfig = &sdrv.Gen2BuildConfig{
 			Runtime: bc.Runtime, EntryPoint: bc.EntryPoint, DockerRegistry: bc.DockerRegistry,
 			DockerRepository: bc.DockerRepository, EnvironmentVariables: bc.EnvironmentVariables,
-			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool,
-		}
-
-		if bc.Source != nil {
-			out.BuildConfig.Source = &sdrv.Gen2Source{StorageSource: (*sdrv.Gen2StorageSource)(bc.Source.StorageSource)}
+			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool, SourceToken: bc.SourceToken,
+			AutomaticUpdatePolicy: bc.AutomaticUpdatePolicy != nil, OnDeployUpdatePolicy: bc.OnDeployUpdatePolicy != nil,
+			Source: bc.Source.driver(),
 		}
 	}
 
@@ -462,6 +518,7 @@ func (fn *gen2Function) driver() sdrv.Gen2Function {
 			Trigger: et.Trigger, TriggerRegion: et.TriggerRegion, EventType: et.EventType,
 			EventFilters: convertAll(et.EventFilters, func(f gen2EventFilter) sdrv.Gen2EventFilter { return sdrv.Gen2EventFilter(f) }),
 			PubsubTopic:  et.PubsubTopic, ServiceAccountEmail: et.ServiceAccountEmail, RetryPolicy: et.RetryPolicy,
+			Service: et.Service, Channel: et.Channel,
 		}
 	}
 
@@ -477,12 +534,12 @@ func (sc *gen2ServiceConfig) driver() *sdrv.Gen2ServiceConfig {
 		ServiceAccountEmail:           sc.ServiceAccountEmail,
 		AvailableMemory:               sc.AvailableMemory,
 		AvailableCPU:                  sc.AvailableCPU,
-		TimeoutSeconds:                sc.TimeoutSeconds,
+		TimeoutSeconds:                int(sc.TimeoutSeconds),
 		IngressSettings:               sc.IngressSettings,
 		EnvironmentVariables:          sc.EnvironmentVariables,
-		MaxInstanceCount:              sc.MaxInstanceCount,
-		MinInstanceCount:              sc.MinInstanceCount,
-		MaxInstanceRequestConcurrency: sc.MaxInstanceRequestConcurrency,
+		MaxInstanceCount:              int(sc.MaxInstanceCount),
+		MinInstanceCount:              int(sc.MinInstanceCount),
+		MaxInstanceRequestConcurrency: int(sc.MaxInstanceRequestConcurrency),
 		AllTrafficOnLatestRevision:    sc.AllTrafficOnLatestRevision,
 		SecretEnvironmentVariables: convertAll(sc.SecretEnvironmentVariables,
 			func(e gen2SecretEnv) sdrv.Gen2SecretEnv { return sdrv.Gen2SecretEnv(e) }),
@@ -494,6 +551,11 @@ func (sc *gen2ServiceConfig) driver() *sdrv.Gen2ServiceConfig {
 		}),
 		VPCConnector:               sc.VPCConnector,
 		VPCConnectorEgressSettings: sc.VPCConnectorEgressSettings,
+		BinaryAuthorizationPolicy:  sc.BinaryAuthorizationPolicy,
+		SecurityLevel:              sc.SecurityLevel,
+		DirectVPCEgress:            sc.DirectVPCEgress,
+		DirectVPCNetworkInterface: convertAll(sc.DirectVPCNetworkInterface,
+			func(n gen2NetworkInterface) sdrv.Gen2NetworkInterface { return sdrv.Gen2NetworkInterface(n) }),
 	}
 }
 
@@ -509,11 +571,9 @@ func gen2FunctionOf(fn *sdrv.Gen2Function) *gen2Function {
 		out.BuildConfig = &gen2BuildConfig{
 			Build: bc.Build, Runtime: bc.Runtime, EntryPoint: bc.EntryPoint, DockerRegistry: bc.DockerRegistry,
 			DockerRepository: bc.DockerRepository, EnvironmentVariables: bc.EnvironmentVariables,
-			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool,
-		}
-
-		if bc.Source != nil {
-			out.BuildConfig.Source = &gen2Source{StorageSource: (*gen2StorageSource)(bc.Source.StorageSource)}
+			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool, SourceToken: bc.SourceToken,
+			AutomaticUpdatePolicy: emptyMessage(bc.AutomaticUpdatePolicy), OnDeployUpdatePolicy: emptyMessage(bc.OnDeployUpdatePolicy),
+			Source: gen2SourceOf(bc.Source),
 		}
 	}
 
@@ -522,6 +582,7 @@ func gen2FunctionOf(fn *sdrv.Gen2Function) *gen2Function {
 			Trigger: et.Trigger, TriggerRegion: et.TriggerRegion, EventType: et.EventType,
 			EventFilters: convertAll(et.EventFilters, func(f sdrv.Gen2EventFilter) gen2EventFilter { return gen2EventFilter(f) }),
 			PubsubTopic:  et.PubsubTopic, ServiceAccountEmail: et.ServiceAccountEmail, RetryPolicy: et.RetryPolicy,
+			Service: et.Service, Channel: et.Channel,
 		}
 	}
 
@@ -539,13 +600,13 @@ func gen2ServiceConfigOf(sc *sdrv.Gen2ServiceConfig) *gen2ServiceConfig {
 		ServiceAccountEmail:           sc.ServiceAccountEmail,
 		AvailableMemory:               sc.AvailableMemory,
 		AvailableCPU:                  sc.AvailableCPU,
-		TimeoutSeconds:                sc.TimeoutSeconds,
+		TimeoutSeconds:                int32Field(sc.TimeoutSeconds),
 		IngressSettings:               sc.IngressSettings,
 		EnvironmentVariables:          sc.EnvironmentVariables,
 		Revision:                      sc.Revision,
-		MaxInstanceCount:              sc.MaxInstanceCount,
-		MinInstanceCount:              sc.MinInstanceCount,
-		MaxInstanceRequestConcurrency: sc.MaxInstanceRequestConcurrency,
+		MaxInstanceCount:              int32Field(sc.MaxInstanceCount),
+		MinInstanceCount:              int32Field(sc.MinInstanceCount),
+		MaxInstanceRequestConcurrency: int32Field(sc.MaxInstanceRequestConcurrency),
 		AllTrafficOnLatestRevision:    sc.AllTrafficOnLatestRevision,
 		SecretEnvironmentVariables: convertAll(sc.SecretEnvironmentVariables,
 			func(e sdrv.Gen2SecretEnv) gen2SecretEnv { return gen2SecretEnv(e) }),
@@ -557,7 +618,63 @@ func gen2ServiceConfigOf(sc *sdrv.Gen2ServiceConfig) *gen2ServiceConfig {
 		}),
 		VPCConnector:               sc.VPCConnector,
 		VPCConnectorEgressSettings: sc.VPCConnectorEgressSettings,
+		BinaryAuthorizationPolicy:  sc.BinaryAuthorizationPolicy,
+		SecurityLevel:              sc.SecurityLevel,
+		DirectVPCEgress:            sc.DirectVPCEgress,
+		DirectVPCNetworkInterface: convertAll(sc.DirectVPCNetworkInterface,
+			func(n sdrv.Gen2NetworkInterface) gen2NetworkInterface { return gen2NetworkInterface(n) }),
 	}
+}
+
+// driver translates buildConfig.source.
+func (s *gen2Source) driver() *sdrv.Gen2Source {
+	if s == nil {
+		return nil
+	}
+
+	out := &sdrv.Gen2Source{RepoSource: (*sdrv.Gen2RepoSource)(s.RepoSource), GitURI: s.GitURI}
+
+	if ss := s.StorageSource; ss != nil {
+		out.StorageSource = &sdrv.Gen2StorageSource{
+			Bucket: ss.Bucket, Object: ss.Object, Generation: int64(ss.Generation), SourceUploadURL: ss.SourceUploadURL,
+		}
+	}
+
+	return out
+}
+
+func gen2SourceOf(s *sdrv.Gen2Source) *gen2Source {
+	if s == nil {
+		return nil
+	}
+
+	out := &gen2Source{RepoSource: (*gen2RepoSource)(s.RepoSource), GitURI: s.GitURI}
+
+	if s.StorageSource != nil {
+		out.StorageSource = storageSourceOf(s.StorageSource)
+	}
+
+	return out
+}
+
+func storageSourceOf(s *sdrv.Gen2StorageSource) *gen2StorageSource {
+	return &gen2StorageSource{
+		Bucket: s.Bucket, Object: s.Object, Generation: int64Field(s.Generation), SourceUploadURL: s.SourceUploadURL,
+	}
+}
+
+// boolPtr returns a pointer to b, for setting *bool fields to an explicit value.
+func boolPtr(b bool) *bool {
+	return &b
+}
+
+// orEmpty returns p, or a new zero value when p is nil.
+func orEmpty[T any](p *T) *T {
+	if p == nil {
+		return new(T)
+	}
+
+	return p
 }
 
 // convertAll converts every element of in. An unset list stays unset.

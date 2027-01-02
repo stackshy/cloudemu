@@ -610,7 +610,8 @@ func libGen2ProviderClock(t *testing.T, ctx context.Context) {
 	servetest.Expect(t, nil, "gen2 function times", func() error {
 		op, err := c.CreateFunction(ctx, &functionspb.CreateFunctionRequest{
 			Parent: parent, FunctionId: "clock",
-			Function: &functionspb.Function{BuildConfig: &functionspb.BuildConfig{Runtime: "go121", EntryPoint: "F"}},
+			Function: &functionspb.Function{BuildConfig: &functionspb.BuildConfig{Runtime: "go126", EntryPoint: "F",
+				Source: &functionspb.Source{Source: &functionspb.Source_RepoSource{RepoSource: &functionspb.RepoSource{RepoName: "r"}}}}},
 		})
 		if err != nil {
 			return err

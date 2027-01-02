@@ -8,9 +8,11 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/cloudrun"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -27,18 +29,64 @@ const (
 // reads the records the provider keeps.
 type OperationsHandler struct {
 	ops opdriver.Operations
+	// loggingDefault leaves a list that names no API to Cloud Logging.
+	loggingDefault bool
 }
 
 // NewOperations returns the Cloud Functions operations handler over ops.
-func NewOperations(ops opdriver.Operations) *OperationsHandler { return &OperationsHandler{ops: ops} }
+// loggingDefault is set when Cloud Logging is served and Cloud Run is not: the
+// list of a location that names no API is then Logging's.
+func NewOperations(ops opdriver.Operations, loggingDefault bool) *OperationsHandler {
+	return &OperationsHandler{ops: ops, loggingDefault: loggingDefault}
+}
 
-// claims accepts /v1/operations/{op} and
+// claims accepts /v1/operations/{op}, and
 // /v2/projects/{p}/locations/{l}/operations/{op} for an op with the v2 prefix.
-// The other v2 operations are Cloud Run's.
-func (*OperationsHandler) claims(r *http.Request) bool {
+// The other v2 operations are Cloud Run's. The list is the same URL in several
+// APIs: it is claimed only when claimsList says so.
+func (h *OperationsHandler) claims(r *http.Request) bool {
+	if parent, ok := operationsParent(r.URL.Path); ok {
+		yields := h.loggingDefault && !sharedpath.Is(r, sharedpath.CloudFunctions)
+
+		return r.Method == http.MethodGet && !yields && claimsList(r, parent)
+	}
+
 	_, ok := operationName(r.URL.Path)
 
 	return ok
+}
+
+// claimsList reports whether the operations list of parent is for Cloud
+// Functions: it is hinted for it, or it names no other API. The global location
+// and the other googleapis.com hosts belong to other services.
+func claimsList(r *http.Request, parent string) bool {
+	if sharedpath.Is(r, sharedpath.CloudFunctions) {
+		return true
+	}
+
+	return sharedpath.API(r) == "" && !strings.Contains(r.Host, ".googleapis.com") &&
+		!callsCloudRun(r) && !strings.HasSuffix(parent, "/locations/global")
+}
+
+// operationsParent is the location a v2 operations list path addresses.
+func operationsParent(urlPath string) (string, bool) {
+	rest, ok := strings.CutPrefix(canonicalPath(urlPath), "/v2/")
+	if !ok {
+		return "", false
+	}
+
+	parent, ok := strings.CutSuffix(rest, "/"+operationsSeg)
+	parts := strings.Split(parent, "/")
+
+	const parentParts = 4 // projects/{p}/locations/{l}
+
+	return parent, ok && len(parts) == parentParts && parts[0] == projectsSeg && parts[2] == locationsSeg
+}
+
+// callsCloudRun reports whether a request on a path both APIs serve is known to
+// be for Cloud Run: it is hinted for it, or gcloud run sent it.
+func callsCloudRun(r *http.Request) bool {
+	return sharedpath.Is(r, sharedpath.CloudRun) || strings.Contains(r.UserAgent(), "gcloud.run.")
 }
 
 // Routes declares the operations of both generations, shared with other
@@ -68,7 +116,7 @@ func operationName(urlPath string) (string, bool) {
 
 	const parentParts = 4 // projects/{p}/locations/{l}
 
-	return name, ok && len(parts) == parentParts && parts[0] == "projects" && parts[2] == locationsSeg &&
+	return name, ok && len(parts) == parentParts && parts[0] == projectsSeg && parts[2] == locationsSeg &&
 		strings.HasPrefix(id, sdrv.FunctionGen2OperationPrefix)
 }
 
@@ -108,6 +156,11 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if parent, ok := operationsParent(r.URL.Path); ok {
+		h.list(w, r, parent)
+		return
+	}
+
 	op, err := opdriver.ServiceOperation(r.Context(), h.ops, sdrv.FunctionOperationService, name)
 	if err != nil {
 		writeErr(w, err)
@@ -121,6 +174,83 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, gcprest.LongRunning(op, response, metadata))
+}
+
+// listOperationsResponse is the body of the v2 operations list.
+type listOperationsResponse struct {
+	Operations    []map[string]any `json:"operations"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
+}
+
+// list serves the v2 operations list. The Cloud Run API has the same URL, so a
+// request that names neither API lists the operations of both.
+func (h *OperationsHandler) list(w http.ResponseWriter, r *http.Request, parent string) {
+	filter, ok := compileFilter(w, r)
+	if !ok {
+		return
+	}
+
+	ops, err := h.ops.ListOperations(r.Context(), parent, opdriver.Filter{})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	onlyFunctions := sharedpath.Is(r, sharedpath.CloudFunctions)
+	all := make([]map[string]any, 0, len(ops))
+
+	for i := range ops {
+		body, renderErr := listedOperation(&ops[i], onlyFunctions)
+		if renderErr != nil {
+			writeErr(w, renderErr)
+			return
+		}
+
+		if body != nil && filter.Match(body) {
+			all = append(all, body)
+		}
+	}
+
+	page, next, err := paginate(len(all), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listOperationsResponse{Operations: all[page.start:page.end], NextPageToken: next})
+}
+
+// listedOperation renders op for the v2 list, nil when the list does not carry
+// it: a 1st gen operation, or one of another service.
+func listedOperation(op *opdriver.Operation, onlyFunctions bool) (map[string]any, error) {
+	var (
+		response, metadata json.RawMessage
+		err                error
+	)
+
+	switch {
+	case op.Service == sdrv.FunctionOperationService && strings.Contains(op.Name, "/"+sdrv.FunctionGen2OperationPrefix):
+		response, metadata, err = OperationRenderer{}.RenderOperationResult(op)
+	case op.Service == rundrv.OperationService && !onlyFunctions:
+		response, metadata, err = cloudrun.OperationRenderer{}.RenderOperationResult(op)
+	default:
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	raw, err := json.Marshal(gcprest.LongRunning(op, response, metadata))
+	if err != nil {
+		return nil, err
+	}
+
+	var body map[string]any
+
+	err = json.Unmarshal(raw, &body)
+
+	return body, err
 }
 
 // OperationRenderer renders the messages of a Cloud Functions operation.

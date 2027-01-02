@@ -9,18 +9,18 @@ import (
 	"strings"
 	"testing"
 
-	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
-	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
-	"google.golang.org/api/option"
-	run "google.golang.org/api/run/v2"
-
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
+	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
+	"google.golang.org/api/option"
+	run "google.golang.org/api/run/v2"
 )
 
 func serveFunctionsAndRun(t *testing.T, cloud *gcpprov.Provider) (*cloudfunctions2.Service, *run.Service, *httptest.Server) {
@@ -103,7 +103,8 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 
 	v1 := v1Client(t, ts.URL)
 	if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
-		Name: runParent + "/functions/old", Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		SourceRepository: gen1Source(),
+		Name:             runParent + "/functions/old", Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 		Description: "kept too",
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create v1: %v", err)
@@ -168,7 +169,8 @@ func TestSDKV1ListFirstGenOnly(t *testing.T) {
 
 	for parent, id := range map[string]string{runParent: "here", west: "there"} {
 		if _, err := v1.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-			Name: parent + "/functions/" + id, Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+			SourceRepository: gen1Source(),
+			Name:             parent + "/functions/" + id, Runtime: "python312", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 		}).Context(ctx).Do(); err != nil {
 			t.Fatalf("Create %s: %v", id, err)
 		}
@@ -284,25 +286,107 @@ func TestSDKGen2RunSideEffects(t *testing.T) {
 	}
 }
 
+// TestSDKGen2ServiceNameTakenInAnotherRegion checks that a service of another
+// region does not stop a function of its name, and is left alone.
 func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
 	fns, runs, _ := newFunctionsAndRun(t)
 	ctx := context.Background()
 	west := "projects/demo/locations/europe-west1"
+	name := runParent + "/functions/shared"
 
 	if _, err := runs.Projects.Locations.Services.Create(west, userService("gcr.io/demo/w")).
 		ServiceId("shared").Context(ctx).Do(); err != nil {
 		t.Fatalf("create service elsewhere: %v", err)
 	}
 
-	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do()
-	wantAPIError(t, err, http.StatusConflict)
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
 
-	_, err = fns.Projects.Locations.Functions.Get(runParent + "/functions/shared").Context(ctx).Do()
+	patch := &cloudfunctions2.Function{ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "1Gi"}}
+	if _, err := fns.Projects.Locations.Functions.Patch(name, patch).
+		UpdateMask("serviceConfig.availableMemory").Context(ctx).Do(); err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	fn, err := fns.Projects.Locations.Functions.Get(name).Context(ctx).Do()
+	if err != nil || fn.ServiceConfig.Service == runParent+"/services/shared" {
+		t.Fatalf("get = %+v, %v", fn, err)
+	}
+
+	own, err := runs.Projects.Locations.Services.Get(fn.ServiceConfig.Service).Context(ctx).Do()
+	if err != nil || own.Uri != fn.ServiceConfig.Uri || own.Generation != 2 ||
+		own.Template.Containers[0].Resources.Limits["memory"] != "1Gi" {
+		t.Fatalf("service of the function = %+v, %v", own, err)
+	}
+
+	if _, err := fns.Projects.Locations.Functions.Delete(name).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	_, err = runs.Projects.Locations.Services.Get(fn.ServiceConfig.Service).Context(ctx).Do()
 	wantAPIError(t, err, http.StatusNotFound)
 
 	svc, err := runs.Projects.Locations.Services.Get(west + "/services/shared").Context(ctx).Do()
 	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/w" {
 		t.Fatalf("other region's service = %+v, %v", svc, err)
+	}
+}
+
+// competingRunCreate claims the plain service name after the function looked
+// it up but before its create. This reproduces two regional deploys racing.
+type competingRunCreate struct {
+	rundrv.CloudRun
+	location string
+}
+
+func (r competingRunCreate) CreateService(ctx context.Context, cfg rundrv.ServiceConfig) (*rundrv.Service, error) {
+	if cfg.Name == "shared" {
+		other := cfg
+		other.Location = r.location
+		other.Annotations = nil
+
+		if _, err := r.CloudRun.CreateService(ctx, other); err != nil {
+			return nil, err
+		}
+	}
+
+	return r.CloudRun.CreateService(ctx, cfg)
+}
+
+func TestSDKGen2ServiceClaimDuringCreate(t *testing.T) {
+	for _, location := range []string{"europe-west1", "us-central1"} {
+		t.Run(location, func(t *testing.T) {
+			cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+			cloud.CloudFunctions.SetRun(competingRunCreate{CloudRun: cloud.CloudRun, location: location})
+			ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
+			t.Cleanup(ts.Close)
+
+			client, err := cloudfunctions2.NewService(t.Context(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			fns := client.Projects.Locations.Functions
+			_, err = fns.Create(runParent, gen2Body()).FunctionId("shared").Do()
+			if location == "us-central1" {
+				wantAPIError(t, err, http.StatusConflict)
+			} else {
+				if err != nil {
+					t.Fatalf("create after another region claimed the service name: %v", err)
+				}
+
+				got, err := fns.Get(runParent + "/functions/shared").Do()
+				if err != nil || !strings.HasPrefix(got.ServiceConfig.Service, runParent+"/services/shared-") {
+					t.Fatalf("get = %+v, %v", got, err)
+				}
+			}
+
+			svc, err := cloud.CloudRun.GetService(t.Context(), "shared")
+			if err != nil || svc.Location != location || len(svc.Annotations) != 0 {
+				t.Fatalf("competing service = %+v, %v", svc, err)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -17,7 +18,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	src := newTestMock()
 
 	if _, err := src.CreateFunction(ctx, driver.FunctionConfig{
-		Name: "fn1", Runtime: "go121", Handler: "Handle", Memory: 256, Timeout: 60,
+		Name: "fn1", Runtime: "python312", Handler: "Handle", Memory: 256, Timeout: 60,
 		Code: []byte("deployment-package-bytes"), Framework: "http",
 	}); err != nil {
 		t.Fatalf("create function: %v", err)
@@ -35,7 +36,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	}
 
 	if _, err := src.PublishLayerVersion(ctx, driver.LayerConfig{
-		Name: "shared", Content: []byte("layer-bytes"), CompatibleRuntimes: []string{"go121"},
+		Name: "shared", Content: []byte("layer-bytes"), CompatibleRuntimes: []string{"python312"},
 	}); err != nil {
 		t.Fatalf("publish layer: %v", err)
 	}
@@ -51,7 +52,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 	}
 
 	fn, err := dst.GetFunction(ctx, "fn1")
-	if err != nil || fn.Runtime != "go121" || fn.Handler != "Handle" {
+	if err != nil || fn.Runtime != "python312" || fn.Handler != "Handle" {
 		t.Fatalf("restored function = %+v, err %v", fn, err)
 	}
 
@@ -94,5 +95,57 @@ func TestSnapshotKeepsSavedCode(t *testing.T) {
 
 	if err := snapshottest.KeepsSaved(t.Context(), m); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestSnapshotFunctionSource checks that the deployment package survives a
+// restore, except in a metadata-only snapshot, and that an update replaces it
+// only when it carries code.
+func TestSnapshotFunctionSource(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	if _, err := src.CreateFunction(ctx, driver.FunctionConfig{Name: "fn1", Runtime: "python312", Code: []byte("one")}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for _, step := range []struct{ code, want string }{{"", "one"}, {"two", "two"}} {
+		if _, err := src.UpdateFunction(ctx, "fn1", driver.FunctionConfig{Code: []byte(step.code)}); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+
+		if got, err := src.FunctionSource(ctx, "fn1", ""); err != nil || string(got) != step.want {
+			t.Fatalf("source after update %q = %q, %v, want %q", step.code, got, err, step.want)
+		}
+	}
+
+	got, _ := src.FunctionSource(ctx, "fn1", "")
+	got[0] = 'X'
+
+	for assets, want := range map[bool]string{true: "two", false: ""} {
+		raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: assets})
+		if err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+
+		dst := newTestMock()
+		if err := dst.Restore(ctx, raw); err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+
+		restored, err := dst.FunctionSource(ctx, "fn1", "")
+		if string(restored) != want || cerrors.IsNotFound(err) != (want == "") {
+			t.Errorf("assets %v: source = %q, %v, want %q", assets, restored, err, want)
+		}
+	}
+
+	if _, err := src.FunctionSource(ctx, "none", ""); !cerrors.IsNotFound(err) {
+		t.Errorf("source of a missing function: %v, want NotFound", err)
+	}
+
+	src.dropSource(t.Context(), "fn1")
+
+	if _, err := src.FunctionSource(ctx, "fn1", ""); !cerrors.IsNotFound(err) {
+		t.Errorf("source after a drop: %v, want NotFound", err)
 	}
 }

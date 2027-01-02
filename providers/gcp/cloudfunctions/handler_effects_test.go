@@ -11,7 +11,7 @@ import (
 func TestHandlerSeesEffectsOfItsCalls(t *testing.T) {
 	m := newTestMock()
 
-	if _, err := m.CreateFunction(context.Background(), driver.FunctionConfig{Name: "f", Runtime: "go", Handler: "main"}); err != nil {
+	if _, err := m.CreateFunction(context.Background(), driver.FunctionConfig{Name: "f", Runtime: "go126", Handler: "main"}); err != nil {
 		t.Fatal(err)
 	}
 

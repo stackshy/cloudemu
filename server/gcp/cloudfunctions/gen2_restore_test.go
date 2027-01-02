@@ -43,7 +43,7 @@ func TestGen2AfterRestore(t *testing.T) {
 
 	op, err := c.CreateFunction(ctx, &v2pb.CreateFunctionRequest{
 		Parent: gapicParent, FunctionId: "kept",
-		Function: &v2pb.Function{BuildConfig: &v2pb.BuildConfig{Runtime: "go121", EntryPoint: "Hello"}},
+		Function: &v2pb.Function{BuildConfig: gapicBuild()},
 	})
 	if err != nil {
 		t.Fatalf("CreateFunction: %v", err)
@@ -104,7 +104,7 @@ func TestGen1VersionAfterRestore(t *testing.T) {
 	fns := v1Client(t, ts.URL).Projects.Locations.Functions
 
 	if _, err := fns.Create(runParent, &cloudfunctions.CloudFunction{
-		Name: name, Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		Name: name, Runtime: "nodejs22", HttpsTrigger: &cloudfunctions.HttpsTrigger{}, SourceRepository: gen1Source(),
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

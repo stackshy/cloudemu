@@ -74,7 +74,7 @@ func (m *Mock) gen2Operation(verb string, fn, out *driver.Gen2Function) (opdrive
 }
 
 func (m *Mock) gen1Operation(ctx context.Context, verb, name string) (opdriver.Start, bool) {
-	info, err := m.GetFunction(ctx, path.Base(name))
+	info, err := m.GetFunction(ctx, name)
 	if err != nil {
 		return opdriver.Start{}, false
 	}

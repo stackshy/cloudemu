@@ -18,7 +18,12 @@ func (m *Mock) PublishVersion(_ context.Context, functionName, description strin
 
 	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
-	if !m.funcs.Update(functionName, func(fd funcData) funcData {
+	key, _, err := m.lookup(functionName)
+	if err != nil {
+		return nil, err
+	}
+
+	if !m.funcs.Update(key, func(fd funcData) funcData {
 		verStr = strconv.Itoa(fd.nextVersion)
 		sha = codeSHA(&fd.info)
 
@@ -46,9 +51,9 @@ func (m *Mock) PublishVersion(_ context.Context, functionName, description strin
 
 // ListVersions returns all published generations for a function.
 func (m *Mock) ListVersions(_ context.Context, functionName string) ([]driver.FunctionVersion, error) {
-	fd, ok := m.funcs.Get(functionName)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+	_, fd, err := m.lookup(functionName)
+	if err != nil {
+		return nil, err
 	}
 
 	result := make([]driver.FunctionVersion, 0, len(fd.versions)+1)

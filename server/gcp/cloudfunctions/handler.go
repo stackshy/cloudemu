@@ -17,13 +17,12 @@
 package cloudfunctions
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -32,7 +31,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -48,6 +46,7 @@ const (
 	anyLocation     = "-"
 	runtimesSeg     = "runtimes"
 	contentTypeJSON = "application/json"
+	contentTypeZip  = "application/zip"
 	maxBodyBytes    = 5 << 20
 	// maxUploadBytes bounds a source-zip PUT; real gen1 caps uploads at 100 MiB.
 	maxUploadBytes = 100 << 20
@@ -64,6 +63,8 @@ const (
 	// actionGenerateDownloadURL mints a URL to download a function's source
 	// (gen2 functions.generateDownloadUrl).
 	actionGenerateDownloadURL = "generateDownloadUrl"
+	// actionDownloadSource is the action a generated download URL points back at.
+	actionDownloadSource = "downloadSource"
 	// actionGetIamPolicy / actionSetIamPolicy are the IAM invoker-policy verbs.
 	actionGetIamPolicy = "getIamPolicy"
 	actionSetIamPolicy = "setIamPolicy"
@@ -135,9 +136,9 @@ func (*Handler) claims(r *http.Request) bool {
 	path := canonicalPath(r.URL.Path)
 
 	if strings.HasPrefix(path, v2PathPrefix) {
-		_, ok := parseV2Path(path)
+		p, ok := parseV2Path(path)
 
-		return ok
+		return ok && (!p.isLocations || matchesLocationsList(r))
 	}
 
 	if !strings.HasPrefix(path, pathPrefix) {
@@ -155,8 +156,7 @@ func (*Handler) claims(r *http.Request) bool {
 	)
 
 	if isLocationsList(parts) {
-		// Cloud Run shares this path: it gets hinted requests and gcloud run.
-		return sharedpath.API(r) == "" && !strings.Contains(r.UserAgent(), "gcloud.run.")
+		return matchesLocationsList(r)
 	}
 
 	if len(parts) <= idxType {
@@ -226,7 +226,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rest := strings.Split(strings.TrimPrefix(r.URL.Path, pathPrefix), "/"); isLocationsList(rest) {
-		h.listLocations(w, r, rest[0])
+		h.listLocations(w, r, rest[0], environmentGen1)
 		return
 	}
 
@@ -275,6 +275,10 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, p function
 		h.generateUploadURL(w, r, p)
 	case actionUploadSource:
 		h.uploadSource(w, r)
+	case actionGenerateDownloadURL:
+		h.generateDownloadURL(w, r, p)
+	case actionDownloadSource:
+		h.downloadSource(w, r, v2Path{project: p.project, location: p.location, name: p.name})
 	default:
 		return false
 	}
@@ -307,21 +311,23 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, p func
 }
 
 // loadSource pulls a source deploy's code into cfg from whichever source the
-// request names: the staged upload (generateUploadUrl → PUT) or a gs:// archive
-// fetched from the in-process GCS backend. It writes the error response and
-// returns false on failure so create can bail rather than register a function
-// that never runs the intended code.
-func (h *Handler) loadSource(w http.ResponseWriter, r *http.Request, body *cloudFunction, cfg *sdrv.FunctionConfig) bool {
-	if body.SourceUploadURL != "" {
-		if err := h.consumeUpload(r.Context(), body.SourceUploadURL, cfg); err != nil {
-			writeErr(w, err)
-			return false
-		}
+// request names: the staged upload (generateUploadUrl then PUT) or a gs://
+// archive fetched from the in-process GCS backend. It writes the error response
+// and returns false on failure, so a function is never registered without the
+// intended code.
+func (h *Handler) loadSource(
+	w http.ResponseWriter, r *http.Request, uploadURL, archiveURL string, cfg *sdrv.FunctionConfig,
+) bool {
+	var err error
 
-		return true
+	switch {
+	case uploadURL != "":
+		err = h.consumeUpload(r.Context(), uploadURL, cfg)
+	case archiveURL != "":
+		err = h.consumeArchive(r.Context(), archiveURL, cfg)
 	}
 
-	if err := h.consumeArchive(r.Context(), body.SourceArchiveURL, cfg); err != nil {
+	if err != nil {
 		writeErr(w, err)
 		return false
 	}
@@ -378,44 +384,46 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	// Real Cloud Functions accepts the function name in either the body or as a
 	// "?functionId=" query parameter. SDKs use the body.
 	var body cloudFunction
-	if !decodeJSON(w, r, &body, gen1FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen1Function) {
 		return
 	}
 
-	name := lastSegment(body.Name)
-	if name == "" {
-		name = r.URL.Query().Get("functionId")
-	}
+	parent := "projects/" + p.project + "/locations/" + p.location
 
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "function name required")
-		return
-	}
-
-	if err := h.gcp.ValidateGen1Function(body.Runtime, body.trigger()); err != nil {
+	name, err := h.gcp.NewFunctionID(parent, body.Name, r.URL.Query().Get("functionId"), sdrv.FunctionGen1)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	cfg := sdrv.FunctionConfig{
-		Name:        name,
-		Runtime:     body.Runtime,
-		Handler:     body.EntryPoint,
-		Memory:      body.AvailableMemory,
-		Tags:        body.Labels,
-		Environment: body.EnvVariables,
-		Timeout:     parseTimeoutSeconds(body.Timeout),
+	p.name = name
+	cfg := body.config(p.fullName())
+
+	// Everything is checked before any source is staged or fetched.
+	if err = h.gcp.ValidateGen1Function(cfg.Runtime, body.trigger()); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err = h.gcp.ValidateGen1Deployment(cfg, body.metadata(), body.trigger()); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	// The code of a source deploy comes from the URL, not with the request.
 	fromSource := body.SourceUploadURL != "" || body.SourceArchiveURL != ""
 
-	if err := h.gcp.NewGen1Function(r.Context(), &cfg, fromSource); err != nil {
+	if err = h.gcp.NewGen1Function(r.Context(), &cfg, fromSource); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if fromSource && !h.loadSource(w, r, &body, &cfg) {
+	if err = h.gcp.NewGen1Deployment(r.Context(), &cfg); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !h.loadSource(w, r, body.SourceUploadURL, body.SourceArchiveURL, &cfg) {
 		return
 	}
 
@@ -425,10 +433,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	p.name = name
-
 	if err = h.gcp.PutGen1Metadata(r.Context(), p.fullName(), body.metadata()); err != nil {
-		_ = h.fn.DeleteFunction(r.Context(), name)
+		_ = h.fn.DeleteFunction(r.Context(), p.fullName())
 
 		writeErr(w, err)
 
@@ -438,7 +444,20 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	h.writeGen1Op(w, r, info, p)
 }
 
-// trigger returns the trigger the body asks for, for the create rules.
+// config is the portable part of a v1 create or patch body.
+func (f *cloudFunction) config(name string) sdrv.FunctionConfig {
+	return sdrv.FunctionConfig{
+		Name:        name,
+		Runtime:     f.Runtime,
+		Handler:     f.EntryPoint,
+		Memory:      int(f.AvailableMemory),
+		Tags:        f.Labels,
+		Environment: f.EnvVariables,
+		Timeout:     timeoutSeconds(f.Timeout),
+	}
+}
+
+// trigger is the trigger the create body asks for.
 func (f *cloudFunction) trigger() sdrv.Gen1Trigger {
 	return sdrv.Gen1Trigger{HTTPS: f.HTTPSTrigger != nil, Event: f.metadata().EventTrigger}
 }
@@ -448,7 +467,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
 		return
 	}
 
-	info, err := h.fn.GetFunction(r.Context(), p.name)
+	info, err := h.fn.GetFunction(r.Context(), p.fullName())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -489,7 +508,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 
 	// Sort by name so pagination over the base64 offset token is stable across
 	// calls (the provider store iterates a map in unspecified order).
-	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
+	// Sort by id, then by where the function is, so pagination over the offset
+	// token is stable across calls.
+	slices.SortFunc(infos, func(a, b sdrv.FunctionInfo) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ARN, b.ARN))
+	})
 
 	matched, err := h.gen1Functions(r.Context(), p, infos)
 	if err != nil {
@@ -499,16 +522,20 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
 
 	matched = slices.DeleteFunc(matched, func(cf cloudFunction) bool { return !filter.Match(cf) })
 
-	page, next := paginate(len(matched), r.URL.Query())
+	page, next, err := paginate(len(matched), r.URL.Query())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, listFunctionsResponse{Functions: matched[page.start:page.end], NextPageToken: next})
 }
 
 // gen1Functions renders the functions a v1 list returns: 1st gen only (gen2
-// functions share the driver store but are managed through the v2 API), in the
-// project and location asked for, where location "-" spans all of them. A
-// function created through the Go library has no recorded location, so it is
-// listed wherever it is asked for.
+// functions are managed through the v2 API), in the project and location asked
+// for, where location "-" spans all of them. The ARN of a function is its
+// resource name. One created through the Go library has no location there: it
+// is listed where its metadata records it, or else wherever it is asked for.
 func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdrv.FunctionInfo) ([]cloudFunction, error) {
 	gen2, recorded, err := h.recordedMetadata(ctx)
 	if err != nil {
@@ -518,14 +545,22 @@ func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdr
 	out := make([]cloudFunction, 0, len(infos))
 
 	for i := range infos {
-		if gen2[infos[i].Name] {
+		if gen2[infos[i].ARN] {
 			continue
 		}
 
-		metas := recorded[infos[i].Name]
+		var metas []sdrv.Gen1Metadata
+
+		if _, ok := parseFunctionsPath("/v1/" + infos[i].ARN); !ok {
+			metas = recorded[infos[i].Name]
+		}
+
 		if len(metas) == 0 {
-			scope := h.unrecordedScope(p)
-			scope.name = infos[i].Name
+			scope, ok := parseFunctionsPath("/v1/" + infos[i].ARN)
+			if !ok {
+				scope = h.unrecordedScope(p)
+				scope.name = infos[i].Name
+			}
 
 			meta, err := h.gcp.Gen1Metadata(ctx, scope.fullName())
 			if err != nil {
@@ -564,7 +599,7 @@ func (h *Handler) recordedMetadata(ctx context.Context) (gen2 map[string]bool, g
 
 	gen2 = map[string]bool{}
 	for i := range fns {
-		gen2[lastSegment(fns[i].Name)] = true
+		gen2[fns[i].Name] = true
 	}
 
 	metas, err := h.gcp.ListGen1Metadata(ctx)
@@ -586,10 +621,7 @@ func (h *Handler) recordedMetadata(ctx context.Context) (gen2 map[string]bool, g
 // asked for, or the backend's own for "-".
 func (h *Handler) unrecordedScope(p functionPath) functionPath {
 	if p.location == anyLocation {
-		p.location = "us-central1"
-		if backend, ok := h.fn.(locator); ok {
-			p.location = backend.DefaultLocation()
-		}
+		p.location = h.gcp.DefaultLocation()
 	}
 
 	return p
@@ -601,40 +633,39 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	var body cloudFunction
-	if !decodeJSON(w, r, &body, gen1FunctionEnums) {
+	if !decodeJSON(w, r, &body, msgGen1Function) {
 		return
 	}
 
-	cfg := sdrv.FunctionConfig{
-		Name:        p.name,
-		Runtime:     body.Runtime,
-		Handler:     body.EntryPoint,
-		Memory:      body.AvailableMemory,
-		Tags:        body.Labels,
-		Environment: body.EnvVariables,
-		Timeout:     parseTimeoutSeconds(body.Timeout),
+	mask := parseUpdateMask(r.URL.Query())
+	cfg := body.config(p.fullName())
+	meta := body.metadata()
+
+	held, release := h.gcp.HoldGen1Function(r.Context(), p.fullName())
+	defer release()
+
+	r = r.WithContext(held)
+
+	// The provider turns the patch into the values to write and checks them
+	// before anything is written.
+	if err := h.gcp.PrepareGen1Update(r.Context(), p.fullName(), &cfg, &meta, mask); err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	// A PATCH that carries a new source must redeploy the real code to the engine;
-	// resolve it exactly as create does so the new bytes land in cfg.Code and the
-	// staged upload token is consumed. A metadata-only PATCH carries no source, so
-	// cfg.Code stays empty and the provider leaves the deployed code untouched.
-	if body.SourceUploadURL != "" || body.SourceArchiveURL != "" {
-		if !h.loadSource(w, r, &body, &cfg) {
-			return
-		}
+	// A PATCH that carries a new source redeploys the real code; a metadata-only
+	// one leaves cfg.Code empty and the deployed code untouched.
+	if !h.loadSource(w, r, meta.SourceUploadURL, meta.SourceArchiveURL, &cfg) {
+		return
 	}
 
-	info, err := h.fn.UpdateFunction(r.Context(), p.name, cfg)
+	info, err := h.fn.UpdateFunction(r.Context(), p.fullName(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	// A deploy bumps versionId and cuts a fresh build, matching real Cloud
-	// Functions, and applies the gen1 metadata carried in the PATCH body under the
-	// request's update mask (so a masked field can be cleared).
-	if err = h.gcp.BumpGen1Metadata(r.Context(), p.fullName(), body.metadata(), parseUpdateMask(r.URL.Query())); err != nil {
+	if err = h.gcp.BumpGen1Metadata(r.Context(), p.fullName(), meta, mask); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -647,7 +678,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if err := h.fn.DeleteFunction(r.Context(), p.name); err != nil {
+	if err := h.fn.DeleteFunction(r.Context(), p.fullName()); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -676,12 +707,12 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 	}
 
 	var req callRequest
-	if !decodeJSON(w, r, &req, nil) {
+	if !decodeJSON(w, r, &req, msgCall) {
 		return
 	}
 
 	out, err := h.fn.Invoke(r.Context(), sdrv.InvokeInput{
-		FunctionName: p.name,
+		FunctionName: p.fullName(),
 		Payload:      []byte(req.Data),
 		InvokeType:   "RequestResponse",
 	})
@@ -787,17 +818,6 @@ func lastSegment(name string) string {
 	return name
 }
 
-func parseTimeoutSeconds(t string) int {
-	t = strings.TrimSuffix(t, "s")
-
-	n, err := strconv.Atoi(t)
-	if err != nil {
-		return 0
-	}
-
-	return n
-}
-
 func (h *Handler) toCloudFunction(ctx context.Context, info *sdrv.FunctionInfo, p functionPath) (cloudFunction, error) {
 	p.name = info.Name
 
@@ -817,7 +837,7 @@ func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta *sdrv.Gen
 		Status:                     "ACTIVE",
 		Runtime:                    info.Runtime,
 		EntryPoint:                 info.Handler,
-		AvailableMemory:            info.Memory,
+		AvailableMemory:            int32Field(info.Memory),
 		Labels:                     info.Tags,
 		EnvVariables:               info.Environment,
 		UpdateTime:                 info.LastModified,
@@ -828,10 +848,10 @@ func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta *sdrv.Gen
 		BuildID:                    meta.BuildID,
 		Description:                meta.Description,
 		SourceArchiveURL:           meta.SourceArchiveURL,
-		SourceUploadURL:            meta.SourceUploadURL,
+		SourceUploadURL:            unsignedURL(meta.SourceUploadURL),
 		SourceRepository:           (*sourceRepository)(meta.SourceRepository),
-		MaxInstances:               meta.MaxInstances,
-		MinInstances:               meta.MinInstances,
+		MaxInstances:               int32Field(meta.MaxInstances),
+		MinInstances:               int32Field(meta.MinInstances),
 		VPCConnector:               meta.VPCConnector,
 		VPCConnectorEgressSettings: meta.VPCConnectorEgressSettings,
 	}
@@ -840,8 +860,13 @@ func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta *sdrv.Gen
 	// with an eventTrigger echoes it (and NO httpsTrigger); otherwise real Cloud
 	// Functions advertises the HTTPS trigger URL clients invoke through.
 	if et := meta.EventTrigger; et != nil {
-		cf.EventTrigger = &eventTrigger{
-			EventType: et.EventType, Resource: et.Resource, Service: et.Service, FailurePolicy: (*failurePolicy)(et.FailurePolicy),
+		cf.EventTrigger = &eventTrigger{EventType: et.EventType, Resource: et.Resource, Service: et.Service}
+
+		if fp := et.FailurePolicy; fp != nil {
+			cf.EventTrigger.FailurePolicy = &failurePolicy{}
+			if fp.Retry != nil {
+				cf.EventTrigger.FailurePolicy.Retry = &fp.Retry
+			}
 		}
 	} else {
 		cf.HTTPSTrigger = &httpsTrigger{
@@ -851,30 +876,46 @@ func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta *sdrv.Gen
 
 	if info.Timeout > 0 {
 		cf.Timeout = strconv.Itoa(info.Timeout) + "s"
+
+		if timeoutSeconds(meta.Timeout) == info.Timeout {
+			cf.Timeout = meta.Timeout
+		}
 	}
 
 	return cf
 }
 
-// decodeJSON decodes the request body into v. Numeric enums at the paths in
-// enums, as the gapic REST clients send them, are rewritten to their value
-// names first; a nil table decodes the body as it is.
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any, enums gcpenum.Fields) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+// decodeJSON decodes the request body, a message msg of bodyMessages, into v.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any, msg string) bool {
+	raw, ok := readBody(w, r)
+	return ok && decodeBody(w, raw, v, msg)
+}
 
-	raw, err := io.ReadAll(r.Body)
+// decodeOptionalJSON is decodeJSON for a method whose body may be empty, which
+// leaves v as it is.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any, msg string) bool {
+	raw, ok := readBody(w, r)
+	return ok && (len(raw) == 0 || decodeBody(w, raw, v, msg))
+}
+
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
-		return false
+		return nil, false
 	}
 
-	body, err := gcpenum.Normalize(raw, enums)
+	return raw, true
+}
+
+func decodeBody(w http.ResponseWriter, raw []byte, v any, msg string) bool {
+	body, err := normalizeBody(raw, msg)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return false
 	}
 
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(v); err != nil {
+	if err := json.Unmarshal(body, v); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
 		return false
 	}
@@ -902,4 +943,12 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 func writeErr(w http.ResponseWriter, err error) {
 	e := gcprest.Errors().Resolve(err)
 	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
+}
+
+// unsignedURL drops the query of an upload URL, which holds its signature. Real
+// Cloud Functions strips the signature of sourceUploadUrl from every function it
+// returns.
+func unsignedURL(uploadURL string) string {
+	unsigned, _, _ := strings.Cut(uploadURL, "?")
+	return unsigned
 }

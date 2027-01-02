@@ -126,29 +126,37 @@ func (x Gen2Function) Clone() Gen2Function {
 				p3 := *p2.StorageSource
 				p2.StorageSource = &p3
 			}
+			if p2.RepoSource != nil {
+				p4 := *p2.RepoSource
+				p2.RepoSource = &p4
+			}
 			p1.Source = &p2
 		}
 		p1.EnvironmentVariables = maps.Clone(p1.EnvironmentVariables)
 		x.BuildConfig = &p1
 	}
 	if x.ServiceConfig != nil {
-		p4 := *x.ServiceConfig
-		p4.EnvironmentVariables = maps.Clone(p4.EnvironmentVariables)
-		if p4.AllTrafficOnLatestRevision != nil {
-			p5 := *p4.AllTrafficOnLatestRevision
-			p4.AllTrafficOnLatestRevision = &p5
+		p5 := *x.ServiceConfig
+		p5.EnvironmentVariables = maps.Clone(p5.EnvironmentVariables)
+		if p5.AllTrafficOnLatestRevision != nil {
+			p6 := *p5.AllTrafficOnLatestRevision
+			p5.AllTrafficOnLatestRevision = &p6
 		}
-		p4.SecretEnvironmentVariables = slices.Clone(p4.SecretEnvironmentVariables)
-		p4.SecretVolumes = slices.Clone(p4.SecretVolumes)
-		for i6 := range p4.SecretVolumes {
-			p4.SecretVolumes[i6].Versions = slices.Clone(p4.SecretVolumes[i6].Versions)
+		p5.SecretEnvironmentVariables = slices.Clone(p5.SecretEnvironmentVariables)
+		p5.SecretVolumes = slices.Clone(p5.SecretVolumes)
+		for i7 := range p5.SecretVolumes {
+			p5.SecretVolumes[i7].Versions = slices.Clone(p5.SecretVolumes[i7].Versions)
 		}
-		x.ServiceConfig = &p4
+		p5.DirectVPCNetworkInterface = slices.Clone(p5.DirectVPCNetworkInterface)
+		for i8 := range p5.DirectVPCNetworkInterface {
+			p5.DirectVPCNetworkInterface[i8].Tags = slices.Clone(p5.DirectVPCNetworkInterface[i8].Tags)
+		}
+		x.ServiceConfig = &p5
 	}
 	if x.EventTrigger != nil {
-		p7 := *x.EventTrigger
-		p7.EventFilters = slices.Clone(p7.EventFilters)
-		x.EventTrigger = &p7
+		p9 := *x.EventTrigger
+		p9.EventFilters = slices.Clone(p9.EventFilters)
+		x.EventTrigger = &p9
 	}
 
 	return x

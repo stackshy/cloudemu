@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"slices"
+	"strings"
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -28,12 +30,15 @@ type sourceUploads struct {
 type sourceUpload struct {
 	token string
 	code  memstore.Body
+	// project is that of a v2 upload, whose bytes go to a bucket of the project.
+	project string
 }
 
 // uploadSnapshot is an open upload slot in a snapshot.
 type uploadSnapshot struct {
-	Token string            `json:"token"`
-	Code  *snapshot.BodyRef `json:"code"`
+	Token   string            `json:"token"`
+	Code    *snapshot.BodyRef `json:"code"`
+	Project string            `json:"project,omitempty"`
 }
 
 // put adds u as the newest slot, dropping the oldest when all are in use.
@@ -53,13 +58,36 @@ func (s *sourceUploads) replace(token string, code memstore.Body) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.takeLocked(token); !ok {
+	u, ok := s.takeLocked(token)
+	if !ok {
 		return false
 	}
 
-	s.slots = append(s.slots, sourceUpload{token: token, code: code})
+	u.code = code
+	s.slots = append(s.slots, u)
 
 	return true
+}
+
+// find returns the slot of token.
+func (s *sourceUploads) find(token string) (sourceUpload, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	i := slices.IndexFunc(s.slots, func(u sourceUpload) bool { return u.token == token })
+	if i < 0 {
+		return sourceUpload{}, false
+	}
+
+	return s.slots[i], true
+}
+
+// takeSlot returns the slot of token and drops it.
+func (s *sourceUploads) takeSlot(token string) (sourceUpload, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.takeLocked(token)
 }
 
 // take returns the code of the slot of token and drops the slot. An unknown
@@ -68,21 +96,21 @@ func (s *sourceUploads) take(token string) memstore.Body {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	code, _ := s.takeLocked(token)
+	u, _ := s.takeLocked(token)
 
-	return code
+	return u.code
 }
 
-func (s *sourceUploads) takeLocked(token string) (memstore.Body, bool) {
+func (s *sourceUploads) takeLocked(token string) (sourceUpload, bool) {
 	i := slices.IndexFunc(s.slots, func(u sourceUpload) bool { return u.token == token })
 	if i < 0 {
-		return memstore.Body{}, false
+		return sourceUpload{}, false
 	}
 
-	code := s.slots[i].code
+	u := s.slots[i]
 	s.slots = slices.Delete(s.slots, i, i+1)
 
-	return code, true
+	return u, true
 }
 
 func (s *sourceUploads) snapshot(bodies *snapshot.Bodies) []uploadSnapshot {
@@ -91,7 +119,7 @@ func (s *sourceUploads) snapshot(bodies *snapshot.Bodies) []uploadSnapshot {
 
 	out := make([]uploadSnapshot, 0, len(s.slots))
 	for _, u := range s.slots {
-		out = append(out, uploadSnapshot{Token: u.token, Code: bodies.Ref(u.code)})
+		out = append(out, uploadSnapshot{Token: u.token, Code: bodies.Ref(u.code), Project: u.project})
 	}
 
 	return out
@@ -105,13 +133,85 @@ func (m *Mock) GenerateUploadURL(_ context.Context) (string, error) {
 	return token, nil
 }
 
-// PutUpload implements driver.SourceUploads.
-func (m *Mock) PutUpload(_ context.Context, token string, code []byte) error {
+// GenerateGen2UploadURL implements driver.GCPFunctions. It mints the token of a
+// v2 upload and says where in Cloud Storage its bytes go.
+//
+//cloudemu:name GenerateUploadURL
+func (m *Mock) GenerateGen2UploadURL(_ context.Context, project string) (string, driver.Gen2StorageSource, error) {
+	token := rand.Text()
+	m.uploads.put(sourceUpload{token: token, project: project})
+
+	return token, gen2UploadSource(project, token), nil
+}
+
+// gen2UploadSource is where the upload of a token goes. A domain-scoped project
+// id holds a colon, which a bucket name cannot.
+func gen2UploadSource(project, token string) driver.Gen2StorageSource {
+	return driver.Gen2StorageSource{
+		Bucket: driver.Gen2UploadBucketPrefix + strings.ReplaceAll(project, ":", "-"),
+		Object: token + ".zip",
+	}
+}
+
+// PutUpload implements driver.SourceUploads. The bytes of a v2 upload go to the
+// bucket object its storage source named; those of a v1 upload stay under the
+// token until a create takes them.
+func (m *Mock) PutUpload(ctx context.Context, token string, code []byte) error {
+	unknown := cerrors.New(cerrors.NotFound, "unknown or expired upload token")
+
+	u, ok := m.uploads.find(token)
+	// A v2 upload URL is good only under the project it was made for.
+	if !ok || (u.project != "" && scope.ProjectOr(ctx, u.project) != u.project) {
+		return unknown
+	}
+
+	if u.project != "" && m.objects != nil {
+		stored, err := m.storeUpload(ctx, u.project, token, code)
+		if err != nil {
+			return err
+		}
+
+		// The bucket holds the bytes, so the slot stays empty, also of an earlier
+		// upload.
+		if stored {
+			m.uploads.replace(token, memstore.Body{})
+
+			return nil
+		}
+	}
+
 	if !m.uploads.replace(token, memstore.NewBody(code)) {
-		return cerrors.New(cerrors.NotFound, "unknown or expired upload token")
+		return unknown
 	}
 
 	return nil
+}
+
+// storeUpload writes an uploaded source to its bucket, which the first upload of
+// a project creates. It reports false when the project id cannot be part of a
+// bucket name, such as one with "google" in it: the upload then stays with the
+// function service.
+func (m *Mock) storeUpload(ctx context.Context, project, token string, code []byte) (bool, error) {
+	target := gen2UploadSource(project, token)
+	ctx = scope.WithProject(ctx, project)
+
+	err := m.objects.CreateBucket(ctx, target.Bucket)
+
+	switch {
+	case cerrors.IsInvalidArgument(err):
+		return false, nil
+	case err != nil && !cerrors.IsAlreadyExists(err):
+		return false, err
+	}
+
+	// Another project may hold the bucket name, also one that took it just now,
+	// so the write itself checks the owner.
+	return true, m.objects.PutObjectInProject(ctx, project, target.Bucket, target.Object, code, "application/zip", nil)
+}
+
+// bucketOwner is an ObjectStore that knows the project of a bucket.
+type bucketOwner interface {
+	BucketProject(ctx context.Context, name string) (string, error)
 }
 
 // TakeUpload implements driver.SourceUploads.

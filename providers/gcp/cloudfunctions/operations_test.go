@@ -81,7 +81,7 @@ func TestGen1Operations(t *testing.T) {
 		t.Error("an operation on a function that does not exist")
 	}
 
-	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "hello", Runtime: "go121"})
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: "hello", Runtime: "python312"})
 	requireNoError(t, err)
 	requireNoError(t, m.PutGen1Metadata(ctx, testName, meta))
 
@@ -96,7 +96,7 @@ func TestGen1Operations(t *testing.T) {
 	var result driver.FunctionGen1Result
 
 	requireNoError(t, json.Unmarshal(start.Result, &result))
-	assertEqual(t, "go121", result.Info.Runtime)
+	assertEqual(t, "python312", result.Info.Runtime)
 	assertEqual(t, "first", result.Metadata.Description)
 	assertEqual(t, int64(2), result.Metadata.Version)
 

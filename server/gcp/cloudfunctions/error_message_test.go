@@ -33,8 +33,9 @@ func TestSDKCloudFunctionsErrorMessagesOmitCodePrefix(t *testing.T) {
 
 	t.Run("AlreadyExists Functions.Create duplicate", func(t *testing.T) {
 		fn := &cloudfunctions.CloudFunction{
+			SourceRepository:  gen1Source(),
 			Name:              parent + "/functions/errmsg-dupe",
-			Runtime:           "go121",
+			Runtime:           "python312",
 			EntryPoint:        "Hello",
 			AvailableMemoryMb: 128,
 			Timeout:           "60s",

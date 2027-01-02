@@ -26,6 +26,7 @@ func gen2Fixture(t *testing.T) (string, *cloudfunctions2.Service, *cloudfunction
 	t.Helper()
 
 	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	seedSource(t, cloud)
 	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
 
 	ts := httptest.NewServer(srv)
@@ -82,10 +83,10 @@ func TestGen2InvokeThroughDriver(t *testing.T) {
 
 	if _, err := svc2.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		BuildConfig: &cloudfunctions2.BuildConfig{
-			Runtime:    "go121",
+			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cloudfunctions2.Source{
-				StorageSource: &cloudfunctions2.StorageSource{Bucket: "b", Object: "o.zip"},
+				StorageSource: &cloudfunctions2.StorageSource{Bucket: "sources", Object: "o.zip"},
 			},
 		},
 		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "512M", TimeoutSeconds: 120},
@@ -159,7 +160,7 @@ func TestGen2InvokeMissingAndAfterDelete(t *testing.T) {
 	}
 
 	if _, err := svc2.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+		BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello", Source: gen2Source()},
 	}).FunctionId("g2").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create (gen2): %v", err)
 	}
@@ -197,7 +198,7 @@ func TestSDKGen2ConcurrentPatchDelete(t *testing.T) {
 		// Create must succeed every iteration. The previous iteration must have
 		// left no zombie driver entry poisoning the name.
 		if _, err := svc2.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
-			BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
+			BuildConfig: &cloudfunctions2.BuildConfig{Runtime: "python312", EntryPoint: "Hello", Source: gen2Source()},
 		}).FunctionId("g2").Context(ctx).Do(); err != nil {
 			t.Fatalf("iteration %d: Create must succeed (zombie left by prior race?): %v", i, err)
 		}

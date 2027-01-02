@@ -221,7 +221,9 @@ func TestLibraryObjectWriteInvokesFunction(t *testing.T) {
 	})
 
 	if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), "projects/p1/locations/us-central1/functions/on-write", sdrv.Gen2Function{
-		BuildConfig: &sdrv.Gen2BuildConfig{Runtime: "go122", EntryPoint: "F"},
+		BuildConfig: &sdrv.Gen2BuildConfig{
+			Runtime: "go126", EntryPoint: "F", Source: &sdrv.Gen2Source{RepoSource: &sdrv.Gen2RepoSource{RepoName: "r"}},
+		},
 		EventTrigger: &sdrv.Gen2EventTrigger{
 			EventType: finalized, EventFilters: []sdrv.Gen2EventFilter{{Attribute: "bucket", Value: eventBucket}},
 		},

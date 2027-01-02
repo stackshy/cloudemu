@@ -3,9 +3,11 @@ package cloudfunctions
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +15,9 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	rmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 var _ driver.GCPFunctions = (*Mock)(nil)
@@ -34,25 +38,25 @@ const (
 	frameworkHTTP = "http"
 )
 
-// functionID is a parsed function name.
-type functionID struct {
+// functionName is a parsed function name.
+type functionName struct {
 	project, location, function string
 }
 
-func parseFunctionID(name string) (functionID, error) {
+func parseFunctionID(name string) (functionName, error) {
 	parts := strings.Split(name, "/")
 
 	const nameParts = 6 // projects/{p}/locations/{l}/functions/{f}
 
-	if len(parts) != nameParts || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "functions" {
-		return functionID{}, cerrors.Newf(cerrors.InvalidArgument,
+	if len(parts) != nameParts || parts[0] != projectsSegment || parts[2] != "locations" || parts[4] != "functions" {
+		return functionName{}, cerrors.Newf(cerrors.InvalidArgument,
 			"function.name: %q is not projects/{project}/locations/{location}/functions/{function}.", name)
 	}
 
-	return functionID{project: parts[1], location: parts[3], function: parts[5]}, nil
+	return functionName{project: parts[1], location: parts[3], function: parts[5]}, nil
 }
 
-func (id functionID) parent() string { return "projects/" + id.project + "/locations/" + id.location }
+func (id functionName) parent() string { return "projects/" + id.project + "/locations/" + id.location }
 
 func gen2NotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "function %s not found", path.Base(name))
@@ -69,29 +73,53 @@ func (m *Mock) CreateGen2Function(ctx context.Context, name string, fn driver.Ge
 		return nil, err
 	}
 
-	if err = validateGen2(&fn); err != nil {
+	if err = m.checkNewGen2(id, &fn); err != nil {
 		return nil, err
 	}
 
 	release := m.deploys.HoldKeys(ctx, id.function)
 	defer release()
 
+	if err = m.removeRefused(ctx, name); err != nil {
+		return nil, err
+	}
+
+	// A taken name is refused before the upload is used up.
+	if m.nameTaken(name) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", id.function)
+	}
+
 	fn = fn.Clone()
 	fn.Revision = 1
+
+	code, unstage, err := m.gen2Source(ctx, &fn)
+
+	// A refused create leaves the upload for another try.
+	deployed := false
+
+	defer func() {
+		if !deployed {
+			unstage()
+		}
+	}()
+
+	if err != nil {
+		return nil, err
+	}
+
 	m.completeGen2(&fn, id, true)
 
-	if _, err = m.CreateFunction(ctx, m.gen2Config(id.function, &fn)); err != nil {
+	if _, err = m.createFunction(ctx, gen2Config(name, &fn, code)); err != nil {
 		return nil, err
 	}
 
 	if err = m.deployRun(ctx, id, &fn); err != nil {
-		_ = m.DeleteFunction(ctx, id.function)
-
-		return nil, err
+		return nil, m.dropRefused(ctx, name, err)
 	}
 
 	m.gen2.Set(name, fn)
 
+	deployed = true
 	fn = fn.Clone()
 
 	return &fn, nil
@@ -127,7 +155,7 @@ func (m *Mock) ListGen2Functions(_ context.Context) ([]driver.Gen2Function, erro
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: the function is a value like every other driver input.
 func (m *Mock) UpdateGen2Function(
-	ctx context.Context, name string, fn driver.Gen2Function, mask []string,
+	ctx context.Context, name string, fn driver.Gen2Function, paths []string,
 ) (*driver.Gen2Function, error) {
 	id, err := parseFunctionID(name)
 	if err != nil {
@@ -142,31 +170,72 @@ func (m *Mock) UpdateGen2Function(
 		return nil, gen2NotFound(name)
 	}
 
-	next, patch := stored.Clone(), fn.Clone()
-	next.Revision++
+	cur, patch, mask := stored.Clone(), fn.Clone(), newUpdateMask(paths)
 
-	mergeGen2(&next, &patch, newUpdateMask(mask))
-
-	if err = validateGen2(&next); err != nil {
+	if err = checkUpdatePolicies(patch.BuildConfig, mask); err != nil {
 		return nil, err
 	}
 
-	m.completeGen2(&next, id, false)
-
-	if err = m.deployRun(ctx, id, &next); err != nil {
+	next, err := mergeGen2(&cur, &patch, mask)
+	if err != nil {
 		return nil, err
 	}
 
-	// NotFound when the portable function was deleted through the Go library.
-	if _, err = m.UpdateFunction(ctx, id.function, m.gen2Config(id.function, &next)); err != nil {
+	next.Revision = cur.Revision + 1
+
+	if err = m.validateGen2(next); err != nil {
 		return nil, err
 	}
 
-	m.gen2.Set(name, next)
+	code, replaced, unstage, err := m.patchedSource(ctx, &cur, next, &patch, mask)
 
-	next = next.Clone()
+	// A refused patch leaves the upload for another try.
+	deployed := false
 
-	return &next, nil
+	defer func() {
+		if !deployed {
+			unstage()
+		}
+	}()
+
+	if err != nil {
+		return nil, err
+	}
+
+	m.completeGen2(next, id, false)
+
+	// The engine goes first: a Cloud Run revision cannot be taken back, the
+	// portable function can. NotFound when it was deleted through the Go library.
+	cfg := gen2Config(name, next, code)
+	// A new source without code, such as a repository, leaves no archive and
+	// nothing in the engine.
+	cfg.DropSource = replaced && len(code) == 0
+
+	revert, err := m.redeploy(ctx, name, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = m.deployRun(ctx, id, next); err != nil {
+		return nil, rolledBack(err, revert())
+	}
+
+	deployed = true
+
+	m.gen2.Set(name, *next)
+	out := next.Clone()
+
+	return &out, nil
+}
+
+// rolledBack is the error of a refused patch. It also says so when the previous
+// deployment could not be put back.
+func rolledBack(refusal, restore error) error {
+	if restore == nil {
+		return refusal
+	}
+
+	return cerrors.Newf(cerrors.Internal, "%v; the previous deployment could not be restored: %v", refusal, restore)
 }
 
 // DeleteGen2Function implements driver.GCPFunctions.
@@ -198,7 +267,7 @@ func (m *Mock) DeleteGen2Function(ctx context.Context, name string) (*driver.Gen
 	}
 
 	// The portable function may be gone already, through the Go library.
-	if err = m.DeleteFunction(ctx, id.function); err != nil && !cerrors.IsNotFound(err) {
+	if err = m.deleteFunction(ctx, name); err != nil && !cerrors.IsNotFound(err) {
 		return nil, err
 	}
 
@@ -207,33 +276,125 @@ func (m *Mock) DeleteGen2Function(ctx context.Context, name string) (*driver.Gen
 	return &fn, nil
 }
 
-func validateGen2(fn *driver.Gen2Function) error {
-	var runtime string
-	if fn.BuildConfig != nil {
-		runtime = fn.BuildConfig.Runtime
+// checkNewGen2 applies the rules of a v2 create.
+func (m *Mock) checkNewGen2(id functionName, fn *driver.Gen2Function) error {
+	if err := ValidateFunctionName(id.function); err != nil {
+		return err
 	}
 
-	if err := ValidateRuntime("function.build_config.runtime", runtime); err != nil {
+	if err := m.checkLocation(id.location, EnvironmentGen2); err != nil {
+		return err
+	}
+
+	if err := m.validateGen2(fn); err != nil {
+		return err
+	}
+
+	return checkGen2Source(fn)
+}
+
+// validateGen2 applies the v2 deploy rules to a function.
+func (m *Mock) validateGen2(fn *driver.Gen2Function) error {
+	runtime := orEmpty(fn.BuildConfig).Runtime
+	if err := m.validateRuntime("function.build_config.runtime", runtime, EnvironmentGen2); err != nil {
+		return err
+	}
+
+	if err := checkUpdatePolicies(fn.BuildConfig, nil); err != nil {
+		return err
+	}
+
+	err := checkDeployMaps(fn.Labels, gen2EnvironmentField, orEmpty(fn.ServiceConfig).EnvironmentVariables)
+	if err != nil {
 		return err
 	}
 
 	if fn.EventTrigger != nil {
-		return ValidateGen2EventTrigger(fn.EventTrigger.EventType)
+		return ValidateGen2EventTrigger(fn.EventTrigger)
 	}
 
 	return nil
 }
 
+// checkUpdatePolicies refuses a create or patch that writes both runtime update
+// policies, which are one oneof.
+func checkUpdatePolicies(bc *driver.Gen2BuildConfig, mask updateMask) error {
+	config := orEmpty(bc)
+	if !config.AutomaticUpdatePolicy || !config.OnDeployUpdatePolicy ||
+		!mask.covers("buildConfig.automaticUpdatePolicy") || !mask.covers("buildConfig.onDeployUpdatePolicy") {
+		return nil
+	}
+
+	return checkSource("function.build_config", "runtime_update_policy", nil,
+		[]string{"automatic_update_policy", "on_deploy_update_policy"})
+}
+
+// checkGen2Source applies the source oneof of a deploy.
+func checkGen2Source(fn *driver.Gen2Function) error {
+	var set []string
+
+	source := orEmpty(orEmpty(fn.BuildConfig).Source)
+	if source.StorageSource != nil {
+		set = append(set, fieldStorageSource)
+	}
+
+	if source.RepoSource != nil {
+		set = append(set, fieldRepoSource)
+	}
+
+	// The v2 API takes gitUri for 1st gen functions only.
+	if source.GitURI != "" {
+		return cerrors.New(cerrors.InvalidArgument,
+			"function.build_config.source.git_uri: this source is valid only for 1st gen functions.")
+	}
+
+	return checkSource("function.build_config.source", "source",
+		[]string{fieldStorageSource, fieldRepoSource}, set)
+}
+
+// patchedSource reads the code of a patch that writes the source, and reports
+// whether the source is another one than before. A new source follows the rules
+// of a create. The one the function already has may be gone from its bucket: the
+// function then keeps the code it was deployed with.
+func (m *Mock) patchedSource(
+	ctx context.Context, cur, next, patch *driver.Gen2Function, mask updateMask,
+) (code []byte, changed bool, unstage func(), err error) {
+	unstage = func() {}
+
+	named := orEmpty(patch.BuildConfig).Source != nil
+	if mask.explicit() {
+		named = mask.covers(fieldBuildSource) || mask.reachesInto(fieldBuildSource)
+	}
+
+	if !named {
+		return nil, false, unstage, nil
+	}
+
+	changed = !reflect.DeepEqual(orEmpty(cur.BuildConfig).Source, orEmpty(next.BuildConfig).Source)
+	if changed {
+		if srcErr := checkGen2Source(next); srcErr != nil {
+			return nil, false, unstage, srcErr
+		}
+	}
+
+	code, unstage, err = m.gen2Source(ctx, next)
+	if err != nil && (changed || !cerrors.IsNotFound(err)) {
+		return nil, false, unstage, err
+	}
+
+	return code, changed, unstage, nil
+}
+
 // gen2Config is the portable function behind fn, which runs when fn is
 // invoked. Memory stays unset: it has no exact value in the portable unit.
-func (m *Mock) gen2Config(name string, fn *driver.Gen2Function) driver.FunctionConfig {
+func gen2Config(name string, fn *driver.Gen2Function, code []byte) driver.FunctionConfig {
 	cfg := driver.FunctionConfig{
 		Name: name, Runtime: fn.BuildConfig.Runtime, Handler: fn.BuildConfig.EntryPoint,
 		Timeout:     fn.ServiceConfig.TimeoutSeconds,
 		Environment: mergeGen2Env(fn.BuildConfig.EnvironmentVariables, fn.ServiceConfig.EnvironmentVariables),
 	}
 
-	if code := m.gen2Source(fn); len(code) > 0 {
+	if len(code) > 0 {
 		cfg.Code = code
 		cfg.Framework = frameworkHTTP
 	}
@@ -257,27 +418,69 @@ func mergeGen2Env(build, service map[string]string) map[string]string {
 	return out
 }
 
-// gen2Source takes the source of fn out of its upload slot. There is none when
-// the source is in a bucket of the client's or was deployed before; without
-// code the function echoes its request.
-func (m *Mock) gen2Source(fn *driver.Gen2Function) []byte {
-	if fn.BuildConfig.Source == nil || fn.BuildConfig.Source.StorageSource == nil {
-		return nil
+// gen2Source returns the code of the storage source of fn: the staged upload, or
+// the bucket object it names, which must exist. The function keeps these bytes,
+// so a later change of the object does not reach it. There is no code for a
+// repository, which the emulator does not read, or without Cloud Storage: the
+// function then echoes its request. A staged upload is used up; unstage, never
+// nil, puts it back for a deploy that fails.
+func (m *Mock) gen2Source(ctx context.Context, fn *driver.Gen2Function) (code []byte, unstage func(), err error) {
+	unstage = func() {}
+
+	source := orEmpty(orEmpty(fn.BuildConfig).Source).StorageSource
+	if source == nil {
+		return nil, unstage, nil
 	}
 
-	src := fn.BuildConfig.Source.StorageSource
-	if !strings.HasPrefix(src.Bucket, driver.Gen2UploadBucketPrefix) {
-		return nil
+	if strings.HasPrefix(source.Bucket, driver.Gen2UploadBucketPrefix) {
+		if slot, ok := m.uploads.takeSlot(strings.TrimSuffix(source.Object, ".zip")); ok {
+			unstage = func() { m.uploads.put(slot) }
+
+			// The slot of an upload that went to the bucket is empty.
+			if slot.code.Len() > 0 {
+				return slot.code.Bytes(), unstage, nil
+			}
+		}
 	}
 
-	code := m.uploads.take(strings.TrimSuffix(src.Object, ".zip"))
+	code, err = m.bucketSource(ctx, source)
 
-	return code.Bytes()
+	return code, unstage, err
+}
+
+// bucketSource reads the object source names, of its generation when it has one.
+func (m *Mock) bucketSource(ctx context.Context, source *driver.Gen2StorageSource) ([]byte, error) {
+	if m.objects == nil {
+		return nil, nil
+	}
+
+	var (
+		obj *storagedriver.Object
+		err error
+	)
+
+	if source.Generation == 0 {
+		obj, err = m.objects.GetObject(ctx, source.Bucket, source.Object)
+	} else {
+		store, ok := m.objects.(generationStore)
+		if !ok {
+			return nil, cerrors.Newf(cerrors.NotFound, "generation %d of object %s not found", source.Generation, source.Object)
+		}
+
+		generation := source.Generation
+		obj, err = store.GetObjectGCS(ctx, source.Bucket, source.Object, &generation)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return obj.Data, nil
 }
 
 // completeGen2 fills in what the service decides on a deploy: identity, times,
 // build, and a default for every setting left out.
-func (m *Mock) completeGen2(fn *driver.Gen2Function, id functionID, create bool) {
+func (m *Mock) completeGen2(fn *driver.Gen2Function, id functionName, create bool) {
 	fn.Name = id.parent() + "/functions/" + id.function
 	fn.Environment = "GEN_2"
 	fn.State = stateActive
@@ -295,6 +498,7 @@ func (m *Mock) completeGen2(fn *driver.Gen2Function, id functionID, create bool)
 		fn.ServiceConfig = &driver.Gen2ServiceConfig{}
 	}
 
+	setDefault(&fn.BuildConfig.EntryPoint, id.function)
 	setDefault(&fn.BuildConfig.DockerRegistry, defaultDockerRegistry)
 	fn.BuildConfig.Build = id.parent() + "/builds/" + randomToken()
 
@@ -315,7 +519,7 @@ func (m *Mock) completeGen2(fn *driver.Gen2Function, id functionID, create bool)
 	fn.URL = sc.URI
 }
 
-func completeServiceConfig(sc *driver.Gen2ServiceConfig, id functionID) {
+func completeServiceConfig(sc *driver.Gen2ServiceConfig, id functionName) {
 	setDefault(&sc.ServiceAccountEmail, gen2ServiceAccount(id.project))
 	setDefault(&sc.AvailableMemory, gen2DefaultMemory)
 	setDefault(&sc.AvailableCPU, defaultCPUFor(sc.AvailableMemory))
@@ -330,7 +534,7 @@ func completeServiceConfig(sc *driver.Gen2ServiceConfig, id functionID) {
 }
 
 // completeEventTrigger fills in what Eventarc reports back on a trigger.
-func completeEventTrigger(et *driver.Gen2EventTrigger, id functionID) {
+func completeEventTrigger(et *driver.Gen2EventTrigger, id functionName) {
 	if et == nil {
 		return
 	}
@@ -394,6 +598,27 @@ func memoryBytes(v string) (float64, bool) {
 	return n * unit, known && err == nil
 }
 
+// GetDefaultServiceAccount implements driver.GCPFunctions. The account is the
+// Compute Engine default one, named after the project number. project is an ID
+// or already a number.
+func (m *Mock) GetDefaultServiceAccount(_ context.Context, project string) (string, error) {
+	number := project
+
+	// A project ID starts with a letter.
+	if strings.Trim(project, "0123456789") != "" {
+		number = ""
+		if m.projectNumber != nil {
+			number = m.projectNumber(project)
+		}
+
+		if number == "" {
+			number = rmdriver.DefaultProjectNumber
+		}
+	}
+
+	return "projects/" + project + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com", nil
+}
+
 // gen2ServiceAccount is the Compute Engine default service account, which a
 // 2nd gen function runs as. The emulator puts the project id where the real
 // address has the project number.
@@ -414,6 +639,9 @@ func randomToken() string {
 // its name, uri and latest revision.
 
 const (
+	maxServiceIDLen      = 63
+	scopedServiceHashLen = 4 // bytes
+
 	labelManagedBy   = "goog-managed-by"
 	managedByFuncs   = "cloudfunctions"
 	runIngressAll    = "INGRESS_TRAFFIC_ALL"
@@ -423,6 +651,27 @@ const (
 	ingressGCLB      = "ALLOW_INTERNAL_AND_GCLB"
 	gcfArtifactsRepo = "gcf-artifacts"
 )
+
+// ObjectStore is the part of Cloud Storage deploys use: sources are read from
+// it, and v2 uploads are written to it.
+type ObjectStore interface {
+	GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
+	CreateBucket(ctx context.Context, name string) error
+	PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error
+	// PutObjectInProject writes only into a bucket the project owns. Uploads use
+	// it, so a store without it cannot be wired.
+	PutObjectInProject(
+		ctx context.Context, project, bucket, key string, data []byte, contentType string, metadata map[string]string,
+	) error
+}
+
+// generationStore is an ObjectStore that can read one generation of an object.
+type generationStore interface {
+	GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*storagedriver.Object, error)
+}
+
+// SetObjects wires the Cloud Storage deploys read their source from.
+func (m *Mock) SetObjects(s ObjectStore) { m.objects = s }
 
 // RunServices is the part of Cloud Run a 2nd gen deploy needs.
 type RunServices interface {
@@ -442,44 +691,81 @@ func runServiceID(function string) string {
 	return strings.ReplaceAll(strings.ToLower(function), "_", "-")
 }
 
+// scopedRunServiceID is the service name of a function whose own name is taken in
+// another region or project: the name with a hash of the function's resource name.
+func scopedRunServiceID(id functionName) string {
+	sum := sha256.Sum256([]byte(id.parent() + "/functions/" + id.function))
+	suffix := "-" + hex.EncodeToString(sum[:scopedServiceHashLen])
+	service := runServiceID(id.function)
+	service = service[:min(len(service), maxServiceIDLen-len(suffix))]
+
+	return strings.TrimRight(service, "-") + suffix
+}
+
 // backingService is what Cloud Run holds under a function's service name.
 type backingService struct {
+	id string
 	// svc is nil when the name is free.
 	svc *rundrv.Service
 	// owned reports the service Cloud Functions deployed for this function.
 	owned bool
-	// elsewhere reports a service of the same name in another region or
-	// project.
-	elsewhere bool
 }
 
-// lookupRun finds the service of the function's name and decides whose it is.
-// Only an owned service is ever updated or deleted.
-func (m *Mock) lookupRun(ctx context.Context, id functionID) (backingService, error) {
-	svc, err := m.run.GetService(ctx, runServiceID(id.function))
-	if cerrors.IsNotFound(err) {
-		return backingService{}, nil
-	}
+// lookupRun finds the service of a function, or the name a new one gets, and
+// decides whose it is. Only an owned service is ever updated or deleted.
+//
+// Real service names are unique per region, but Cloud Run here keys them by name
+// alone. When a service of another region or project has the function's name, the
+// function gets a name of its own instead.
+func (m *Mock) lookupRun(ctx context.Context, id functionName) (backingService, error) {
+	scoped := scopedRunServiceID(id)
 
+	svc, err := m.runService(ctx, scoped)
 	if err != nil {
 		return backingService{}, err
 	}
 
-	here := svc.Location == id.location && (svc.Project == "" || svc.Project == id.project)
-	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == id.function
+	if svc != nil && ownsRun(id, svc) {
+		return backingService{id: scoped, svc: svc, owned: true}, nil
+	}
 
-	return backingService{svc: svc, owned: owned, elsewhere: !here}, nil
+	plain := runServiceID(id.function)
+
+	svc, err = m.runService(ctx, plain)
+	if err != nil {
+		return backingService{}, err
+	}
+
+	if svc != nil && !inRunScope(id, svc) {
+		return backingService{id: scoped}, nil
+	}
+
+	return backingService{id: plain, svc: svc, owned: svc != nil && ownsRun(id, svc)}, nil
+}
+
+// runService returns the service named service, nil when there is none.
+func (m *Mock) runService(ctx context.Context, service string) (*rundrv.Service, error) {
+	svc, err := m.run.GetService(ctx, service)
+	if cerrors.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return svc, err
+}
+
+func inRunScope(id functionName, svc *rundrv.Service) bool {
+	return svc.Location == id.location && (svc.Project == "" || svc.Project == id.project)
+}
+
+func ownsRun(id functionName, svc *rundrv.Service) bool {
+	return inRunScope(id, svc) && svc.Annotations[rundrv.AnnotationFunctionID] == id.function
 }
 
 // deployRun creates or redeploys the service of a function and records it on
 // fn. A service the function already owns, left over from an earlier deploy, is
 // adopted. Another owner's service of the same name in the same region fails
 // the deploy untouched. The caller holds the function's deploy key and no lock.
-//
-// Real service names are unique per region, but Cloud Run here keys them by
-// name alone, so a same-named service in another region fails the deploy too:
-// the function must not resolve to it.
-func (m *Mock) deployRun(ctx context.Context, id functionID, fn *driver.Gen2Function) error {
+func (m *Mock) deployRun(ctx context.Context, id functionName, fn *driver.Gen2Function) error {
 	if m.run == nil {
 		return nil
 	}
@@ -493,19 +779,19 @@ func (m *Mock) deployRun(ctx context.Context, id functionID, fn *driver.Gen2Func
 
 	switch {
 	case found.svc == nil:
-		svc, err = m.run.CreateService(ctx, runConfig(id, fn))
+		svc, err = m.createRun(ctx, id, fn, &found)
 	case found.owned:
 		// The etag keeps a concurrent replacement of the service safe.
 		fn.Revision = max(fn.Revision, int(found.svc.Generation)+1)
-		cfg := runConfig(id, fn)
+		cfg := runConfig(id, fn, found.id)
 		cfg.Etag = found.svc.Etag
 		svc, err = m.run.UpdateService(ctx, cfg)
 	default:
-		return runNameTaken(id)
+		return runNameTaken(found.id)
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		return runNameTaken(id)
+		return runNameTaken(found.id)
 	}
 
 	if err != nil {
@@ -517,16 +803,40 @@ func (m *Mock) deployRun(ctx context.Context, id functionID, fn *driver.Gen2Func
 	return nil
 }
 
-func runNameTaken(id functionID) error {
+// createRun retries once under the scoped name if a concurrent deploy in
+// another project or region took the plain name after lookupRun.
+func (m *Mock) createRun(
+	ctx context.Context, id functionName, fn *driver.Gen2Function, found *backingService,
+) (*rundrv.Service, error) {
+	svc, err := m.run.CreateService(ctx, runConfig(id, fn, found.id))
+	if !cerrors.IsAlreadyExists(err) || found.id != runServiceID(id.function) {
+		return svc, err
+	}
+
+	other, lookupErr := m.runService(ctx, found.id)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+
+	if other == nil || inRunScope(id, other) {
+		return nil, err
+	}
+
+	found.id = scopedRunServiceID(id)
+
+	return m.run.CreateService(ctx, runConfig(id, fn, found.id))
+}
+
+func runNameTaken(service string) error {
 	return cerrors.Newf(cerrors.AlreadyExists,
 		"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
-			"Please redeploy the function with a different name.", runServiceID(id.function))
+			"Please redeploy the function with a different name.", service)
 }
 
 // deleteRun removes the service of a deleted function. ours is false, and
-// nothing is removed, when the name belongs to a service in the same region
-// that the function does not own.
-func (m *Mock) deleteRun(ctx context.Context, id functionID) (ours bool, err error) {
+// nothing is removed, when the name belongs to a service that the function does
+// not own.
+func (m *Mock) deleteRun(ctx context.Context, id functionName) (ours bool, err error) {
 	if m.run == nil {
 		return true, nil
 	}
@@ -537,13 +847,13 @@ func (m *Mock) deleteRun(ctx context.Context, id functionID) (ours bool, err err
 	}
 
 	if found.owned {
-		return true, m.run.DeleteService(ctx, runServiceID(id.function))
+		return true, m.run.DeleteService(ctx, found.id)
 	}
 
-	return found.svc == nil || found.elsewhere, nil
+	return found.svc == nil, nil
 }
 
-func bindRun(id functionID, fn *driver.Gen2Function, svc *rundrv.Service) {
+func bindRun(id functionName, fn *driver.Gen2Function, svc *rundrv.Service) {
 	sc := fn.ServiceConfig
 	sc.Service = id.parent() + "/services/" + svc.Name
 	sc.Revision = path.Base(svc.LatestReadyRevision)
@@ -554,9 +864,8 @@ func bindRun(id functionID, fn *driver.Gen2Function, svc *rundrv.Service) {
 // runConfig translates a function into the service Cloud Functions deploys for
 // it. The image tag carries the deploy count, so every redeploy cuts a new
 // revision.
-func runConfig(id functionID, fn *driver.Gen2Function) rundrv.ServiceConfig {
+func runConfig(id functionName, fn *driver.Gen2Function, service string) rundrv.ServiceConfig {
 	sc := fn.ServiceConfig
-	service := runServiceID(id.function)
 	image := id.location + "-docker.pkg.dev/" + id.project + "/" + gcfArtifactsRepo + "/" + service +
 		":version_" + strconv.Itoa(fn.Revision)
 
