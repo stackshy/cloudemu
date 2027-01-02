@@ -443,6 +443,7 @@ Two other changes need a row too:
 | `internal/archguard/testdata/server_wiring.txt` | `*` | allow | #2064, for #2082: new check, the list may only shrink |
 | `internal/archguard/testdata/server_wiring.txt` | `*` | debt | #2064, for #2082: new check, the list may only shrink |
 | `internal/archguard/testdata/test_skips.txt` | `*` | allow | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/aws/configservice.Mock.reads` | transient | #1978: orders the inventory reads that are running; a restored server has none |
 
 ## Guard replacements
 
