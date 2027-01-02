@@ -31545,6 +31545,10 @@
             "doc": "CheckStorageAccountName refuses a name no storage account can have."
           },
           {
+            "name": "CheckStorageAccountProperties",
+            "doc": "CheckStorageAccountProperties refuses an access tier or minimum TLS version Azure does not define."
+          },
+          {
             "name": "CheckStorageAccountSKU",
             "doc": "CheckStorageAccountSKU refuses a missing or unknown SKU name."
           },

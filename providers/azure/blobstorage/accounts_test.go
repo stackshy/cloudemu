@@ -316,6 +316,10 @@ func TestAccountRefusals(t *testing.T) {
 			Message: "Required parameter sku is missing (null)."},
 		{Name: "unknown sku", Call: func() error { return m.CheckStorageAccountSKU("Nope") }, Reason: "InvalidSkuName",
 			Message: "The sku name 'Nope' is not a valid storage account sku."},
+		{Name: "access tier", Call: func() error { return m.CheckStorageAccountProperties("Freezing", "") }, Reason: "InvalidAccessTier",
+			Message: "Freezing is not a valid access tier."},
+		{Name: "minimum tls", Call: func() error { return m.CheckStorageAccountProperties("", "TLS9") }, Reason: "InvalidMinimumTlsVersion",
+			Message: "TLS9 is not a valid minimum TLS version."},
 		{Name: "unknown location", Call: func() error { return m.CheckStorageAccountLocation("nowhere") },
 			Reason: "LocationNotAvailableForResourceType",
 			Message: "The provided location 'nowhere' is not available for resource type " +
