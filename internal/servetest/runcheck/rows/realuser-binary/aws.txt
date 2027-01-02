@@ -54,6 +54,7 @@ cmd/cloudemu:TestPersistRestorePolicy/P05-no-bodies
 cmd/cloudemu:TestPersistRestorePolicy/P12
 cmd/cloudemu:TestPersistRestorePolicy/aws-unknown-region-key
 cmd/cloudemu:TestPollTCP
+cmd/cloudemu:TestPortChecksFollowServeFlags
 cmd/cloudemu:TestProcessAlive
 cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
@@ -198,6 +199,7 @@ cmd/cloudemu:TestWaitForEndpointsTimeout
 cmd/cloudemu:TestWaitServerReady
 cmd/cloudemu:TestWriteDoctorReportAllClear
 cmd/cloudemu:TestWriteDoctorReportBlockingPort
+cmd/cloudemu:TestWriteEnvPrintsTheOCIOnRamp
 cmd/cloudemu:TestWritesDuringGetAreSaved
 internal/servetest:TestAzureCLIProxy
 internal/servetest:TestAzureCLIProxyConcurrent

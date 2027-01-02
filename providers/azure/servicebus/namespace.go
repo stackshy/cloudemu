@@ -182,7 +182,7 @@ func (m *Mock) PutNamespace(
 		st := &namespaceState{
 			Name: ref.Name, Subscription: ref.Subscription, ResourceGroup: ref.ResourceGroup, CreatedAt: now,
 			Queues: map[string]*queueRecord{}, Topics: map[string]*topicRecord{},
-			AuthRules: map[string]*authRuleRecord{defaultRootRuleName: newAuthRule(rightListen, rightSend, rightManage)},
+			AuthRules: map[string]*authRuleRecord{defaultRootRuleName: newAuthRule(now, rightListen, rightSend, rightManage)},
 		}
 		put(st)
 

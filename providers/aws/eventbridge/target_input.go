@@ -5,15 +5,32 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// validateTargetInputs rejects a PutTargets request in which any target sets
-// more than one of Input, InputPath and InputTransformer. EventBridge treats the
-// three as mutually exclusive and fails the whole request, storing no target.
+// maxTargetsPerRule is how many targets EventBridge lets one rule have.
+const maxTargetsPerRule = 5
+
+// arnFields is the number of colon-separated fields in an ARN. The last one,
+// the resource, may itself hold colons.
+const (
+	arnFields = 6
+	arnScheme = "arn"
+)
+
+// validateTargetInputs rejects a PutTargets request in which any target has an
+// Arn that is not an ARN, or sets more than one of Input, InputPath and
+// InputTransformer. EventBridge treats the three as mutually exclusive and fails
+// the whole request, storing no target.
 func validateTargetInputs(targets []driver.Target) error {
 	for i := range targets {
 		t := &targets[i]
+
+		if !isARN(t.ARN) {
+			return errors.Newf(errors.InvalidArgument,
+				"Parameter %s is not valid. Reason: Provided Arn is not in correct format.", t.ARN)
+		}
 
 		set := 0
 
@@ -27,6 +44,33 @@ func validateTargetInputs(targets []driver.Target) error {
 			return errors.Newf(errors.InvalidArgument,
 				"Only one of Input, InputPath, or InputTransformer must be provided for target %s.", t.ID)
 		}
+	}
+
+	return nil
+}
+
+// isARN reports whether s has the arn:partition:service:region:account:resource
+// shape. Region and account may be empty, as they are for some services.
+func isARN(s string) bool {
+	parts := strings.SplitN(s, ":", arnFields)
+
+	return len(parts) == arnFields && parts[0] == arnScheme && parts[1] != "" && parts[2] != "" && parts[5] != ""
+}
+
+// checkTargetLimit rejects a PutTargets request that would leave the rule with
+// more than maxTargetsPerRule targets. A target whose ID the rule already has,
+// or that the request repeats, replaces that target and does not count again.
+func checkTargetLimit(existing *memstore.Store[driver.Target], targets []driver.Target) error {
+	added := make(map[string]struct{}, len(targets))
+
+	for i := range targets {
+		if !existing.Has(targets[i].ID) {
+			added[targets[i].ID] = struct{}{}
+		}
+	}
+
+	if len(added) > 0 && existing.Len()+len(added) > maxTargetsPerRule {
+		return errors.New(errors.ResourceExhausted, msgEndpointLimit)
 	}
 
 	return nil

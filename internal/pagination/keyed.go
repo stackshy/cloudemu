@@ -141,8 +141,8 @@ func SortedPage[T any](items []T, pos func(T) []string, cmp func(a, b []string) 
 	}
 
 	end := len(items)
-	if limit > 0 && start+limit < end {
-		end = start + limit
+	if limit > 0 {
+		end = End(start, limit, len(items))
 	}
 
 	if start == end {

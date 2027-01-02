@@ -54,6 +54,9 @@ type Cluster struct {
 	SourceResourceID string
 	SourceLocation   string
 	ReadReplicas     []string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // NodeFQDN returns the host name Azure gives a node of the cluster.

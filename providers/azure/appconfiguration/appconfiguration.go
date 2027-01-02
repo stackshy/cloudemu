@@ -103,9 +103,29 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *drive
 	created := !existed
 
 	s := driver.ConfigurationStore{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
-	if existed {
+
+	var back *driver.ConfigurationStore
+
+	if !existed {
+		var err error
+		if back, err = m.writable(sub, rg, name, in); err != nil {
+			return driver.ConfigurationStore{}, false, err
+		}
+	}
+
+	switch {
+	case existed && strings.EqualFold(in.CreateMode, createModeRecover):
+		// A repeated recovery changes nothing.
+		return clone(existing), false, nil
+	case existed:
 		s = *existing
-	} else {
+	case back != nil:
+		// A recovered store keeps its keys and settings.
+		m.store.Delete(deletedKey(name))
+		m.store.Set(k, back)
+
+		return clone(back), true, nil
+	default:
 		mintComputed(&s, sub, rg, name, m.clock.Now())
 	}
 
@@ -155,7 +175,7 @@ func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.store.Delete(key(sub, rg, name)), nil
+	return m.remove(key(sub, rg, name)), nil
 }
 
 // ListByResourceGroup returns every resource in the group, sorted by name.
@@ -185,8 +205,8 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	defer m.mu.Unlock()
 
 	for k, s := range m.store.All() {
-		if strings.EqualFold(s.Subscription, in.Subscription) && strings.EqualFold(s.ResourceGroup, in.ResourceGroup) {
-			m.store.Delete(k)
+		if !isDeleted(s) && strings.EqualFold(s.Subscription, in.Subscription) && strings.EqualFold(s.ResourceGroup, in.ResourceGroup) {
+			m.remove(k)
 		}
 	}
 
@@ -201,7 +221,7 @@ func (m *Mock) filter(pred func(*driver.ConfigurationStore) bool) []driver.Confi
 	var out []driver.ConfigurationStore
 
 	for _, s := range m.store.All() {
-		if pred(s) {
+		if !isDeleted(s) && pred(s) {
 			out = append(out, clone(s))
 		}
 	}
@@ -312,7 +332,7 @@ func clone(s *driver.ConfigurationStore) driver.ConfigurationStore {
 	out.Sku = clonePtrSku(s.Sku)
 	out.DisableLocalAuth = orDefault(s.DisableLocalAuth, false)
 	out.EnablePurgeProtection = orDefault(s.EnablePurgeProtection, false)
-	out.SoftDeleteRetentionInDays = orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
+	out.SoftDeleteRetentionInDays = retention(s)
 	out.Encryption = cloneEncryption(s.Encryption)
 	out.DataPlaneProxy = cloneDataPlaneProxy(s.DataPlaneProxy)
 	out.Keys = append([]driver.AccessKey(nil), s.Keys...)

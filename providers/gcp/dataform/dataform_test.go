@@ -201,3 +201,28 @@ func TestReadsAreIsolated(t *testing.T) {
 	assertEqual(t, string(fresh.GitRemoteSettings), string(baseConfig().GitRemoteSettings))
 	assertEqual(t, fresh.Labels["env"], "dev")
 }
+
+func TestConfigDefaultKeyAndWildcardMask(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	cfg := &dfdriver.Config{Project: "proj", Location: "us-central1", DefaultKMSKeyName: "projects/proj/keys/default"}
+
+	if _, err := m.UpdateConfig(ctx, cfg, []string{"*"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("wildcard mask = %v, want InvalidArgument", err)
+	}
+
+	_, err := m.UpdateConfig(ctx, cfg, nil)
+	requireNoError(t, err)
+
+	repo, err := m.CreateRepository(ctx, baseConfig())
+	requireNoError(t, err)
+
+	assertEqual(t, repo.KmsKeyName, cfg.DefaultKMSKeyName)
+
+	own := baseConfig()
+	own.ID, own.KmsKeyName = "repo2", "projects/proj/keys/own"
+
+	repo, err = m.CreateRepository(ctx, own)
+	requireNoError(t, err)
+	assertEqual(t, repo.KmsKeyName, own.KmsKeyName)
+}

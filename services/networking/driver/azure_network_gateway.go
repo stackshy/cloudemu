@@ -43,6 +43,9 @@ type AzureVirtualNetworkGateway struct {
 	ActiveActive     bool
 	IPConfigurations []AzureGatewayIPConfiguration
 	BgpSettings      *AzureGatewayBgpSettings
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureLocalNetworkGateway is one Microsoft.Network/localNetworkGateways
@@ -56,6 +59,9 @@ type AzureLocalNetworkGateway struct {
 	FQDN             string
 	AddressPrefixes  []string
 	BgpSettings      *AzureGatewayBgpSettings
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureVirtualNetworkGatewayConnection is one Microsoft.Network/connections
@@ -74,6 +80,9 @@ type AzureVirtualNetworkGatewayConnection struct {
 	SharedKey                string
 	RoutingWeight            int32
 	EnableBGP                bool
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource

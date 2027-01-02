@@ -7,19 +7,25 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the optional Azure LB surface.
 var _ driver.AzureLoadBalancers = (*Mock)(nil)
 
-// azureLBKey keys the native store by (resourceGroup, name), matching ARM's
+// azureLBKey keys the native store by (subscription, resourceGroup, name), matching ARM's
 // addressing. ARM resource-group and resource names are case-insensitive, so
 // the key is lower-cased to resolve differently-cased GET/DELETE/sub-resource
 // requests to the same load balancer and keep re-PUT an in-place update rather
 // than a duplicate. Only the internal map key is normalized; the stored body's
 // id/name casing is preserved verbatim.
-func azureLBKey(rg, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(name)
+func azureLBKey(sub, rg, name string) string {
+	return scope.ARMKey(sub, strings.ToLower(rg)+"/"+strings.ToLower(name))
+}
+
+// sub is the subscription of the call about (rg, name), see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, rg, name string) string {
+	return scope.SubscriptionHolding(ctx, m.azureLBs, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(name))
 }
 
 // CreateOrUpdateAzureLoadBalancer stores the ARM load balancer as a full
@@ -31,6 +37,7 @@ func azureLBKey(rg, name string) string {
 func (m *Mock) CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name string,
 	lb driver.AzureLoadBalancer,
 ) (*driver.AzureLoadBalancer, error) {
+	sub := m.sub(ctx, rg, name)
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "load balancer name is required")
 	}
@@ -43,16 +50,18 @@ func (m *Mock) CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name str
 	fillAzureLB(&stored)
 	stored.Name = name
 	stored.ResourceGroup = rg
+	stored.Subscription = sub
 	stored.ProvisioningState = "Succeeded"
 
-	m.azureLBs.Set(azureLBKey(rg, name), stored)
+	m.azureLBs.Set(azureLBKey(sub, rg, name), stored)
 
 	return m.readAzureLB(ctx, stored), nil
 }
 
 // GetAzureLoadBalancer returns the stored ARM load balancer.
 func (m *Mock) GetAzureLoadBalancer(ctx context.Context, rg, name string) (*driver.AzureLoadBalancer, error) {
-	lb, ok := m.azureLBs.Get(azureLBKey(rg, name))
+	sub := m.sub(ctx, rg, name)
+	lb, ok := m.azureLBs.Get(azureLBKey(sub, rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
 	}
@@ -73,8 +82,9 @@ func (m *Mock) readAzureLB(ctx context.Context, lb driver.AzureLoadBalancer) *dr
 // DeleteAzureLoadBalancer removes the stored ARM load balancer, unless a
 // network interface still references it.
 func (m *Mock) DeleteAzureLoadBalancer(ctx context.Context, rg, name string) error {
-	if m.azureLBs.Has(azureLBKey(rg, name)) {
-		if err := m.checkNotInUse(ctx, rg, name); err != nil {
+	sub := m.sub(ctx, rg, name)
+	if m.azureLBs.Has(azureLBKey(sub, rg, name)) {
+		if err := m.checkNotInUse(ctx, sub, rg, name); err != nil {
 			return err
 		}
 	}
@@ -85,9 +95,10 @@ func (m *Mock) DeleteAzureLoadBalancer(ctx context.Context, rg, name string) err
 // PurgeAzureLoadBalancer removes the stored ARM load balancer whether or not a
 // network interface references it.
 func (m *Mock) PurgeAzureLoadBalancer(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/loadBalancers", name)
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/loadBalancers", name)
 
-	if !m.azureLBs.Delete(azureLBKey(rg, name)) {
+	if !m.azureLBs.Delete(azureLBKey(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
 	}
 
@@ -104,7 +115,7 @@ func (m *Mock) ListAzureLoadBalancers(ctx context.Context, rg string) ([]driver.
 	out := make([]driver.AzureLoadBalancer, 0, len(all))
 
 	for i := range all {
-		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) {
+		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) || !scope.Lists(ctx, all[i].Subscription) {
 			continue
 		}
 
@@ -148,13 +159,14 @@ func cloneAzureLB(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 //
 //cloudemu:operation arm
 func (m *Mock) UpsertAzureLBBackendPool(ctx context.Context, rg, name, poolName string) (*driver.AzureLoadBalancer, error) {
+	sub := m.sub(ctx, rg, name)
 	if poolName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "backend address pool name is required")
 	}
 
 	var updated driver.AzureLoadBalancer
 
-	ok := m.azureLBs.Update(azureLBKey(rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
+	ok := m.azureLBs.Update(azureLBKey(sub, rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 		if !containsString(lb.BackendPools, poolName) {
 			lb.BackendPools = append(append([]string(nil), lb.BackendPools...), poolName)
 		}
@@ -178,14 +190,15 @@ func (m *Mock) UpsertAzureLBBackendPool(ctx context.Context, rg, name, poolName 
 // full-replace PUT goes through (validateAzureLB), so this is the only guard
 // stopping a rule from being left pointing at a pool that no longer exists.
 func (m *Mock) DeleteAzureLBBackendPool(ctx context.Context, rg, name, poolName string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/loadBalancers/backendAddressPools", name, poolName)
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/loadBalancers/backendAddressPools", name, poolName)
 
 	var (
 		poolMissing bool
 		inUse       error
 	)
 
-	ok := m.azureLBs.Update(azureLBKey(rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
+	ok := m.azureLBs.Update(azureLBKey(sub, rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 		idx := indexOfString(lb.BackendPools, poolName)
 		if idx == -1 {
 			poolMissing = true
@@ -245,6 +258,7 @@ func poolReferencedBy(lb *driver.AzureLoadBalancer, poolName string) string {
 func (m *Mock) UpsertAzureLBNatRule(
 	ctx context.Context, rg, name, natRuleName string, rule driver.AzureLBNatRule,
 ) (*driver.AzureLoadBalancer, error) {
+	sub := m.sub(ctx, rg, name)
 	if natRuleName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "inbound NAT rule name is required")
 	}
@@ -257,7 +271,7 @@ func (m *Mock) UpsertAzureLBNatRule(
 		valErr  error
 	)
 
-	ok := m.azureLBs.Update(azureLBKey(rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
+	ok := m.azureLBs.Update(azureLBKey(sub, rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 		if rule.FrontendName != "" && !hasFrontend(lb.Frontends, rule.FrontendName) {
 			valErr = cerrors.Newf(cerrors.InvalidArgument,
 				"inbound NAT rule %q references frontend IP configuration %q that does not exist",
@@ -302,11 +316,12 @@ func (m *Mock) UpsertAzureLBNatRule(
 // DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving
 // every other child untouched.
 func (m *Mock) DeleteAzureLBNatRule(ctx context.Context, rg, name, natRuleName string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/loadBalancers/inboundNatRules", name, natRuleName)
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/loadBalancers/inboundNatRules", name, natRuleName)
 
 	ruleMissing := false
 
-	ok := m.azureLBs.Update(azureLBKey(rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
+	ok := m.azureLBs.Update(azureLBKey(sub, rg, name), func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
 		idx := -1
 
 		for i := range lb.NatRules {

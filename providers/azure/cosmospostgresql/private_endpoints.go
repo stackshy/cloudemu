@@ -17,7 +17,7 @@ func clonePEC(in *cpgdriver.PrivateEndpointConnection) cpgdriver.PrivateEndpoint
 // CreateOrUpdatePrivateEndpointConnection creates or updates a private-endpoint
 // connection (approving/rejecting the link).
 func (m *Mock) CreateOrUpdatePrivateEndpointConnection(
-	_ context.Context, rg, cluster, name, status, description string,
+	ctx context.Context, rg, cluster, name, status, description string,
 ) (*cpgdriver.PrivateEndpointConnection, error) {
 	if err := validName("private endpoint connection", name); err != nil {
 		return nil, err
@@ -31,7 +31,7 @@ func (m *Mock) CreateOrUpdatePrivateEndpointConnection(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -61,11 +61,11 @@ func (m *Mock) CreateOrUpdatePrivateEndpointConnection(
 }
 
 // GetPrivateEndpointConnection returns a connection by name.
-func (m *Mock) GetPrivateEndpointConnection(_ context.Context, rg, cluster, name string) (*cpgdriver.PrivateEndpointConnection, error) {
+func (m *Mock) GetPrivateEndpointConnection(ctx context.Context, rg, cluster, name string) (*cpgdriver.PrivateEndpointConnection, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -80,11 +80,11 @@ func (m *Mock) GetPrivateEndpointConnection(_ context.Context, rg, cluster, name
 }
 
 // ListPrivateEndpointConnections returns the connections of a cluster.
-func (m *Mock) ListPrivateEndpointConnections(_ context.Context, rg, cluster string) ([]cpgdriver.PrivateEndpointConnection, error) {
+func (m *Mock) ListPrivateEndpointConnections(ctx context.Context, rg, cluster string) ([]cpgdriver.PrivateEndpointConnection, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -97,18 +97,19 @@ func pecKey(pec *cpgdriver.PrivateEndpointConnection) string {
 
 // DeletePrivateEndpointConnection removes a connection.
 func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, rg, cluster, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/privateEndpointConnections", cluster, name)
+	sub := m.clusterSub(ctx, rg, cluster)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/privateEndpointConnections", cluster, name)
 
-	return deleteChild(m, m.privateEPs, "private endpoint connection", rg, cluster, name)
+	return deleteChild(ctx, m, m.privateEPs, "private endpoint connection", rg, cluster, name)
 }
 
 // GetPrivateLinkResource returns a private-link resource (group) of a cluster.
 // The mock exposes a single "coordinator" group.
-func (m *Mock) GetPrivateLinkResource(_ context.Context, rg, cluster, name string) (*cpgdriver.PrivateLinkResource, error) {
+func (m *Mock) GetPrivateLinkResource(ctx context.Context, rg, cluster, name string) (*cpgdriver.PrivateLinkResource, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 
@@ -122,11 +123,11 @@ func (m *Mock) GetPrivateLinkResource(_ context.Context, rg, cluster, name strin
 }
 
 // ListPrivateLinkResources returns the private-link resources of a cluster.
-func (m *Mock) ListPrivateLinkResources(_ context.Context, rg, cluster string) ([]cpgdriver.PrivateLinkResource, error) {
+func (m *Mock) ListPrivateLinkResources(ctx context.Context, rg, cluster string) ([]cpgdriver.PrivateLinkResource, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 

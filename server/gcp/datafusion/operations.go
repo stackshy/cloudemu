@@ -122,7 +122,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteInstance handles DELETE .../instances/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *route) {
 	op, err := h.db.DeleteInstance(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -130,7 +130,11 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: gcprest.EmptyAny(),
+	})
 }
 
 // restartInstance handles POST .../instances/{id}:restart. It runs the state
@@ -169,7 +173,11 @@ func (h *Handler) writeInstanceOperation(w http.ResponseWriter, op *dfdriver.Ope
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: responseAny(raw),
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

@@ -38,6 +38,7 @@ func operationCalls() []operationCall {
 		{"endpoint undeploy", post, ".:undeployModel", map[string]any{"deployedModelId": "77"}, "UndeployModelResponse"},
 		{"feature group", post, "/featureGroups?featureGroupId=g1", map[string]any{}, "FeatureGroup"},
 		{"feature", post, "./features?featureId=f1", map[string]any{}, "Feature"},
+		{"feature named like a setting", post, "/featureGroups/g1/features?featureId=cacheConfig", map[string]any{}, "Feature"},
 		{"online store", post, "/featureOnlineStores?featureOnlineStoreId=o1", map[string]any{}, "FeatureOnlineStore"},
 		{"feature view", post, "./featureViews?featureViewId=v1", map[string]any{}, "FeatureView"},
 		{"featurestore", post, "/featurestores?featurestoreId=s1", map[string]any{}, "Featurestore"},

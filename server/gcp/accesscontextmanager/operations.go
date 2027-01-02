@@ -121,7 +121,7 @@ func (h *Handler) deletePolicy(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	writeDoneOp(w, op.Name, nil)
+	writeDoneOp(w, op.Name, gcprest.EmptyAny())
 }
 
 // createChild handles POST .../{collection}?{idParam}=.
@@ -224,7 +224,7 @@ func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rt route, 
 		return
 	}
 
-	writeDoneOp(w, op.Name, nil)
+	writeDoneOp(w, op.Name, gcprest.EmptyAny())
 }
 
 // serveOperation resolves a (done) root operation poll. A create or patch poll
@@ -271,7 +271,7 @@ func (h *Handler) renderOpResponse(op *acmdriver.Operation) (json.RawMessage, er
 
 		return responseAny(col.typeURL, raw), nil
 	default:
-		return nil, nil
+		return gcprest.EmptyAny(), nil
 	}
 }
 

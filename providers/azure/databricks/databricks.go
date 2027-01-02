@@ -95,6 +95,9 @@ type Mock struct {
 	jobSeq  atomic.Int64
 	runSeq  atomic.Int64
 	scimSeq atomic.Int64
+
+	// warehouseNameMu keeps a warehouse name check and its write together.
+	warehouseNameMu sync.Mutex
 }
 
 // New creates a new Databricks mock with the given configuration options.
@@ -133,20 +136,19 @@ func New(opts *config.Options) *Mock {
 
 // key uniquely identifies a workspace within the subscription: workspace names
 // are unique per resource group.
-func key(resourceGroup, name string) string {
-	return resourceGroup + "/" + name
+func key(sub, resourceGroup, name string) string {
+	return scope.ARMKey(sub, resourceGroup+"/"+name)
 }
 
-// subOrDefault returns the request subscription, falling back to the emulator's
-// default account when a caller (e.g. the typed Go API) supplies none. ARM
-// resource IDs must reflect the subscription the request targeted, not the
-// default account.
-func (m *Mock) subOrDefault(subscription string) string {
-	if subscription != "" {
-		return subscription
-	}
+// sub is the subscription of the call about the workspace (resourceGroup, name),
+// see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, resourceGroup, name string) string {
+	return scope.SubscriptionHolding(ctx, m.workspaces, m.opts.AccountID, resourceGroup+"/"+name)
+}
 
-	return m.opts.AccountID
+// connectorSub is sub for an access connector.
+func (m *Mock) connectorSub(ctx context.Context, resourceGroup, name string) string {
+	return scope.SubscriptionHolding(ctx, m.accessConnectors, m.opts.AccountID, resourceGroup+"/"+name)
 }
 
 // CreateWorkspace creates a workspace, completing provisioning synchronously.
@@ -164,7 +166,12 @@ func (m *Mock) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) 
 		return nil, errors.New(errors.InvalidArgument, "managedResourceGroupId is required")
 	}
 
-	k := key(cfg.ResourceGroup, cfg.Name)
+	sub := cfg.Subscription
+	if sub == "" {
+		sub = m.sub(ctx, cfg.ResourceGroup, cfg.Name)
+	}
+
+	k := key(sub, cfg.ResourceGroup, cfg.Name)
 
 	if existing, ok := m.workspaces.Get(k); ok {
 		// ARM PUT is create-or-update: apply the mutable fields (tags, SKU) to
@@ -184,7 +191,6 @@ func (m *Mock) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) 
 	}
 
 	wsID := workspaceID(k)
-	sub := m.subOrDefault(cfg.Subscription)
 	ws := &driver.Workspace{
 		ID:                     idgen.AzureID(sub, cfg.ResourceGroup, providerNamespace, resourceType, cfg.Name),
 		Name:                   cfg.Name,
@@ -210,8 +216,8 @@ func (m *Mock) CreateWorkspace(ctx context.Context, cfg driver.WorkspaceConfig) 
 }
 
 // GetWorkspace returns a workspace by resource group and name.
-func (m *Mock) GetWorkspace(_ context.Context, resourceGroup, name string) (*driver.Workspace, error) {
-	ws, ok := m.workspaces.Get(key(resourceGroup, name))
+func (m *Mock) GetWorkspace(ctx context.Context, resourceGroup, name string) (*driver.Workspace, error) {
+	ws, ok := m.workspaces.Get(key(m.sub(ctx, resourceGroup, name), resourceGroup, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}
@@ -222,9 +228,10 @@ func (m *Mock) GetWorkspace(_ context.Context, resourceGroup, name string) (*dri
 // DeleteWorkspace deletes a workspace by resource group and name, with its
 // private endpoint connections, its VNet peerings and its data plane.
 func (m *Mock) DeleteWorkspace(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Databricks/workspaces", name)
+	sub := m.sub(ctx, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Databricks/workspaces", name)
 
-	if !m.dropWorkspace(key(resourceGroup, name)) {
+	if !m.dropWorkspace(key(sub, resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}
 
@@ -251,8 +258,8 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 }
 
 // UpdateWorkspaceTags replaces a workspace's tags.
-func (m *Mock) UpdateWorkspaceTags(_ context.Context, resourceGroup, name string, tags map[string]string) (*driver.Workspace, error) {
-	k := key(resourceGroup, name)
+func (m *Mock) UpdateWorkspaceTags(ctx context.Context, resourceGroup, name string, tags map[string]string) (*driver.Workspace, error) {
+	k := key(m.sub(ctx, resourceGroup, name), resourceGroup, name)
 
 	ws, ok := m.workspaces.Get(k)
 	if !ok {
@@ -273,11 +280,11 @@ func (m *Mock) UpdateWorkspaceTags(_ context.Context, resourceGroup, name string
 }
 
 // ListWorkspacesByResourceGroup lists workspaces in a resource group.
-func (m *Mock) ListWorkspacesByResourceGroup(_ context.Context, resourceGroup string) ([]driver.Workspace, error) {
+func (m *Mock) ListWorkspacesByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.Workspace, error) {
 	out := make([]driver.Workspace, 0)
 
 	for _, ws := range m.workspaces.All() {
-		if strings.EqualFold(ws.ResourceGroup, resourceGroup) {
+		if strings.EqualFold(ws.ResourceGroup, resourceGroup) && scope.Lists(ctx, ws.Subscription) {
 			out = append(out, *cloneWorkspace(ws))
 		}
 	}
@@ -288,11 +295,15 @@ func (m *Mock) ListWorkspacesByResourceGroup(_ context.Context, resourceGroup st
 }
 
 // ListWorkspaces lists all workspaces in the subscription.
-func (m *Mock) ListWorkspaces(_ context.Context) ([]driver.Workspace, error) {
+func (m *Mock) ListWorkspaces(ctx context.Context) ([]driver.Workspace, error) {
 	all := m.workspaces.All()
 	out := make([]driver.Workspace, 0, len(all))
 
 	for _, ws := range all {
+		if !scope.Lists(ctx, ws.Subscription) {
+			continue
+		}
+
 		out = append(out, *cloneWorkspace(ws))
 	}
 

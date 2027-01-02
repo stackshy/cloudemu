@@ -138,7 +138,6 @@ func (*Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.ProjectsAPI{Answers: answersForProject}, append(sharedpath.Routes(serviceLabel, h.claims,
 		v1Projects,
-		v1Projects+"/{project}",
 		v3Projects,
 		v3Projects+":"+searchVerb,
 		v3Projects+"/{project}",
@@ -148,6 +147,7 @@ func (h *Handler) Routes() []server.Route {
 		v3Liens,
 		v3Liens+"/{lien}",
 	),
+		sharedpath.ProjectVerbs().Choose(serviceLabel, h.claims),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
 	))
 }

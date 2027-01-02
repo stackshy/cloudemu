@@ -1,7 +1,7 @@
 // Package signalr provides an in-memory mock of Azure SignalR Service
 // (Microsoft.SignalRService/signalR), the ARM control plane only. It manages
 // the signalR resource lifecycle (create/update/get/delete/list) and the
-// listKeys action; the data plane (a running SignalR hub, negotiate, websocket
+// listKeys and regenerateKey actions; the data plane (a running SignalR hub, negotiate, websocket
 // traffic) is out of scope.
 //
 // A signalR resource carries a set of computed, service-minted fields that MUST
@@ -16,11 +16,14 @@
 //
 // Every computed field is derived deterministically from the resource identity,
 // so the same resource always reports the same values, across gets, patches,
-// listKeys and a snapshot/restore.
+// listKeys and a snapshot/restore. Only regenerateKey changes a key, to a random
+// one that then stays.
 package signalr
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"maps"
 	"slices"
 	"sort"
@@ -133,6 +136,49 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.SignalR, err
 	}
 
 	return clone(s), nil
+}
+
+// Restart checks that the resource exists. The emulator runs no workloads, so
+// there is nothing to change in the stored resource.
+func (m *Mock) Restart(ctx context.Context, sub, rg, name string) error {
+	_, err := m.Get(ctx, sub, rg, name)
+	return err
+}
+
+// RegenerateKey replaces the Primary or the Secondary access key of an existing
+// resource and leaves the other one as it is. Azure does not document what Salt
+// does to the keys; here it replaces both.
+//
+//cloudemu:operation arm
+func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (driver.SignalR, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	k := key(sub, rg, name)
+
+	existing, ok := m.store.Get(k)
+	if !ok {
+		return driver.SignalR{}, cerrors.Newf(cerrors.NotFound, "signalR %q not found", name)
+	}
+
+	s := *existing
+
+	switch {
+	case strings.EqualFold(keyType, driver.KeyTypePrimary):
+		s.PrimaryKey = newRandomKey()
+	case strings.EqualFold(keyType, driver.KeyTypeSecondary):
+		s.SecondaryKey = newRandomKey()
+	case strings.EqualFold(keyType, driver.KeyTypeSalt):
+		s.PrimaryKey = newRandomKey()
+		s.SecondaryKey = newRandomKey()
+	default:
+		return driver.SignalR{}, cerrors.Newf(cerrors.InvalidArgument,
+			"invalid keyType %q: must be Primary, Secondary or Salt", keyType)
+	}
+
+	m.store.Set(k, &s)
+
+	return clone(&s), nil
 }
 
 // Delete removes the resource, reporting whether it existed.
@@ -313,6 +359,16 @@ func mintKey(seed string) string {
 	b := strings.ReplaceAll(idgen.SyntheticGUID(seed+"#2"), "-", "")
 
 	return a + b
+}
+
+const accessKeyBytes = 32
+
+// newRandomKey returns a new access key in the same form as mintKey.
+func newRandomKey() string {
+	raw := make([]byte, accessKeyBytes)
+	_, _ = rand.Read(raw)
+
+	return hex.EncodeToString(raw)
 }
 
 // syntheticIP derives a stable public-looking IPv4 from a resource id.

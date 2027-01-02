@@ -5,10 +5,12 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/cost/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -57,23 +59,31 @@ func TestQueryUsageGroupsAndScales(t *testing.T) {
 	one := total / 3
 	perDay := 24.0 / 730
 
+	valid := driver.QueryDefinition{Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true}
+
 	for _, tc := range []struct {
 		name    string
 		def     driver.QueryDefinition
 		columns []string
 		rows    [][]any
 	}{
-		{"total", driver.QueryDefinition{}, []string{"Cost", "Currency"}, [][]any{{total, "USD"}}},
+		{"total", valid, []string{"Cost", "Currency"}, [][]any{{total, "USD"}}},
 		{
 			"aggregations in the order of their aliases",
-			driver.QueryDefinition{Aggregation: map[string]driver.Aggregation{"b": {Name: "CostUSD"}, "a": {Name: "PreTaxCost"}, "c": {}}},
+			driver.QueryDefinition{
+				Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true,
+				Aggregation: map[string]driver.Aggregation{"b": {Name: "CostUSD"}, "a": {Name: "PreTaxCost"}, "c": {}},
+			},
 			[]string{"PreTaxCost", "CostUSD", "Cost", "Currency"}, [][]any{{total, total, total, "USD"}},
 		},
 		{
 			"every dimension",
-			driver.QueryDefinition{Grouping: []driver.Grouping{
-				{Name: "ResourceGroupName"}, {Name: "ResourceLocation"}, {Name: "ResourceType"}, {Name: "ServiceName"}, {Name: "MeterId"}, {},
-			}},
+			driver.QueryDefinition{
+				Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true,
+				Grouping: []driver.Grouping{
+					{Name: "ResourceGroupName"}, {Name: "ResourceLocation"}, {Name: "ResourceType"}, {Name: "ServiceName"}, {Name: "MeterId"}, {},
+				},
+			},
 			[]string{"Cost", "ResourceGroupName", "ResourceLocation", "ResourceType", "ServiceName", "MeterId", "Currency"},
 			[][]any{
 				{one, "dev", "westus", "microsoft.compute/virtualmachines", "Virtual Machines", "", "USD"},
@@ -81,13 +91,15 @@ func TestQueryUsageGroupsAndScales(t *testing.T) {
 			},
 		},
 		{
-			"monthly", driver.QueryDefinition{Granularity: "Monthly"},
+			"monthly",
+			driver.QueryDefinition{Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true, Granularity: "Monthly"},
 			[]string{"Cost", "BillingMonth", "Currency"}, [][]any{{total, "2026-03-01T00:00:00", "USD"}},
 		},
 		{
 			"daily, grouped, custom period",
 			driver.QueryDefinition{
-				Granularity: "Daily", Timeframe: "Custom", From: "2026-01-31T00:00:00Z", To: "2026-02-01",
+				Type: "ActualCost", Timeframe: "Custom", DatasetPresent: true,
+				Granularity: "Daily", From: "2026-01-31T00:00:00Z", To: "2026-02-01",
 				Grouping: []driver.Grouping{{Name: "ResourceGroup"}},
 			},
 			[]string{"Cost", "ResourceGroup", "UsageDate", "Currency"},
@@ -153,10 +165,28 @@ func TestQueryUsageTimeframes(t *testing.T) {
 		days        int
 		first, last int
 	}{
-		{"month to date", driver.QueryDefinition{Timeframe: "MonthToDate"}, 5, 20260301, 20260305},
-		{"last month", driver.QueryDefinition{Timeframe: "TheLastMonth"}, 28, 20260201, 20260228},
-		{"inverted period", driver.QueryDefinition{Timeframe: "Custom", From: "2026-02-02", To: "2026-02-01"}, 5, 20260301, 20260305},
-		{"unreadable period", driver.QueryDefinition{Timeframe: "Custom", From: "yesterday"}, 5, 20260301, 20260305},
+		{
+			"month to date",
+			driver.QueryDefinition{Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true},
+			5, 20260301, 20260305,
+		},
+		{
+			"last month",
+			driver.QueryDefinition{Type: "ActualCost", Timeframe: "TheLastMonth", DatasetPresent: true},
+			28, 20260201, 20260228,
+		},
+		{
+			"inverted period",
+			driver.QueryDefinition{
+				Type: "ActualCost", Timeframe: "Custom", DatasetPresent: true, From: "2026-02-02", To: "2026-02-01",
+			},
+			5, 20260301, 20260305,
+		},
+		{
+			"unreadable period",
+			driver.QueryDefinition{Type: "ActualCost", Timeframe: "Custom", DatasetPresent: true, From: "yesterday"},
+			5, 20260301, 20260305,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.def.Granularity = "Daily"
@@ -169,9 +199,90 @@ func TestQueryUsageTimeframes(t *testing.T) {
 	}
 }
 
+func TestQueryUsageAcceptsDefinedQueryValues(t *testing.T) {
+	m := newMock(vm("a", "prod", "eastus"))
+
+	for _, queryType := range []string{"ActualCost", "AmortizedCost", "Usage"} {
+		for _, timeframe := range []string{
+			"MonthToDate", "BillingMonthToDate", "TheLastMonth", "TheLastBillingMonth", "WeekToDate", "Custom",
+		} {
+			def := driver.QueryDefinition{
+				Type: queryType, Timeframe: timeframe, DatasetPresent: true, From: "2026-03-01", To: "2026-03-05",
+			}
+			if _, err := m.QueryUsage(context.Background(), "/subscriptions/s", &def); err != nil {
+				t.Errorf("type %q timeframe %q: %v", queryType, timeframe, err)
+			}
+		}
+	}
+
+	// A dataset field also implies the dataset object, so a library caller that
+	// sets one need not set DatasetPresent.
+	def := driver.QueryDefinition{
+		Type: "ActualCost", Timeframe: "MonthToDate",
+		Aggregation: map[string]driver.Aggregation{"total": {Name: "Cost"}},
+	}
+	if _, err := m.QueryUsage(context.Background(), "/subscriptions/s", &def); err != nil {
+		t.Errorf("dataset field without DatasetPresent: %v", err)
+	}
+}
+
+func TestQueryUsageRefusesInvalidQuery(t *testing.T) {
+	m := newMock(vm("a", "prod", "eastus"))
+
+	for _, tc := range []struct {
+		name    string
+		def     *driver.QueryDefinition
+		message string
+	}{
+		{"nil definition", nil, "query definition is required"},
+		{"empty body", &driver.QueryDefinition{}, "type is required"},
+		{
+			"missing type",
+			&driver.QueryDefinition{Timeframe: "MonthToDate", DatasetPresent: true},
+			"type is required",
+		},
+		{
+			"unknown type",
+			&driver.QueryDefinition{Type: "Bogus", Timeframe: "MonthToDate", DatasetPresent: true},
+			"parameter 'type'",
+		},
+		{
+			"missing timeframe",
+			&driver.QueryDefinition{Type: "ActualCost", DatasetPresent: true},
+			"timeframe is required",
+		},
+		{
+			"unknown timeframe",
+			&driver.QueryDefinition{Type: "ActualCost", Timeframe: "Never", DatasetPresent: true},
+			"parameter 'timeframe'",
+		},
+		{
+			"missing dataset",
+			&driver.QueryDefinition{Type: "ActualCost", Timeframe: "MonthToDate"},
+			"dataset is required",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := m.QueryUsage(context.Background(), "/subscriptions/s", tc.def)
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("err = %v, want InvalidArgument", err)
+			}
+
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Errorf("err = %v, want message containing %q", err, tc.message)
+			}
+		})
+	}
+}
+
 func TestQueryUsageWithoutCosts(t *testing.T) {
+	valid := driver.QueryDefinition{Type: "ActualCost", Timeframe: "MonthToDate", DatasetPresent: true}
+
 	for _, gran := range []string{"", "Daily", "Monthly"} {
-		if rows := query(t, newMock(), &driver.QueryDefinition{Granularity: gran}).Rows; rows == nil || len(rows) != 0 {
+		def := valid
+		def.Granularity = gran
+
+		if rows := query(t, newMock(), &def).Rows; rows == nil || len(rows) != 0 {
 			t.Errorf("granularity %q: rows = %#v, want an empty list", gran, rows)
 		}
 	}
@@ -179,7 +290,7 @@ func TestQueryUsageWithoutCosts(t *testing.T) {
 	broken := errors.New("inventory offline")
 	m := New(inventory{err: broken}, config.NewFakeClock(time.Time{}))
 
-	if _, err := m.QueryUsage(context.Background(), "", &driver.QueryDefinition{}); !errors.Is(err, broken) {
+	if _, err := m.QueryUsage(context.Background(), "", &valid); !errors.Is(err, broken) {
 		t.Errorf("err = %v, want %v", err, broken)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -239,6 +240,38 @@ func checkFirewall(f *driver.GCPFirewall) error {
 	if f.Priority < 0 || f.Priority > maxFirewallPriority {
 		return invalidField("resource.priority", strconv.Itoa(f.Priority),
 			"Must be between 0 and "+strconv.Itoa(maxFirewallPriority)+".")
+	}
+
+	if err := checkFirewallProtocols("resource.allowed", f.Allowed); err != nil {
+		return err
+	}
+
+	return checkFirewallProtocols("resource.denied", f.Denied)
+}
+
+const maxIPProtocolNumber = 255
+
+// firewallProtocols are the protocol names a rule may use; any other protocol is
+// written as its IANA number.
+// https://cloud.google.com/firewall/docs/firewalls#protocols_and_ports
+func firewallProtocols() []string {
+	return strings.Fields("tcp udp icmp esp ah sctp ipip " + protocolAll)
+}
+
+// checkFirewallProtocols checks the protocol of every entry of an allowed or
+// denied list.
+func checkFirewallProtocols(field string, rules []driver.GCPFirewallRule) error {
+	for i := range rules {
+		p := rules[i].Protocol
+		if slices.Contains(firewallProtocols(), strings.ToLower(p)) {
+			continue
+		}
+
+		if n, err := strconv.Atoi(p); err == nil && n >= 0 && n <= maxIPProtocolNumber {
+			continue
+		}
+
+		return invalidField(field+"["+strconv.Itoa(i)+"].IPProtocol", p, "Invalid value for IPProtocol.")
 	}
 
 	return nil

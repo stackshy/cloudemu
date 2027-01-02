@@ -2,6 +2,7 @@ package webpubsub_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -284,5 +285,136 @@ func TestDiscoverWebPubSub(t *testing.T) {
 	items, err := m.DiscoverWebPubSub(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("discover: err=%v n=%d", err, len(items))
+	}
+}
+
+func TestRestart(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if err := m.Restart(ctx, "sub", "rg", "wps1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart missing: err = %v, want NotFound", err)
+	}
+
+	before, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Restart(ctx, "sub", "rg", "wps1"); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+
+	after, err := m.Get(ctx, "sub", "rg", "wps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("restart changed the resource:\n before: %+v\n after:  %+v", before, after)
+	}
+
+	if err := m.Restart(ctx, "sub", "other", "wps1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart in another resource group: err = %v, want NotFound", err)
+	}
+}
+
+func TestRegenerateKey(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", standardInput())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Primary rotates only PrimaryKey and PrimaryConnectionString.
+	afterPrimary, err := m.RegenerateKey(ctx, "sub", "rg", "wps1", driver.KeyTypePrimary)
+	if err != nil {
+		t.Fatalf("regenerate Primary: %v", err)
+	}
+
+	if afterPrimary.PrimaryKey == created.PrimaryKey {
+		t.Errorf("PrimaryKey did not change after regenerating Primary")
+	}
+
+	if afterPrimary.SecondaryKey != created.SecondaryKey {
+		t.Errorf("SecondaryKey changed after regenerating Primary")
+	}
+
+	if afterPrimary.PrimaryConnectionString() == created.PrimaryConnectionString() {
+		t.Errorf("PrimaryConnectionString did not change after regenerating Primary")
+	}
+
+	// Secondary rotates only SecondaryKey.
+	afterSecondary, err := m.RegenerateKey(ctx, "sub", "rg", "wps1", driver.KeyTypeSecondary)
+	if err != nil {
+		t.Fatalf("regenerate Secondary: %v", err)
+	}
+
+	if afterSecondary.PrimaryKey != afterPrimary.PrimaryKey {
+		t.Errorf("PrimaryKey changed after regenerating Secondary")
+	}
+
+	if afterSecondary.SecondaryKey == afterPrimary.SecondaryKey {
+		t.Errorf("SecondaryKey did not change after regenerating Secondary")
+	}
+
+	// Salt rotates both keys.
+	afterSalt, err := m.RegenerateKey(ctx, "sub", "rg", "wps1", driver.KeyTypeSalt)
+	if err != nil {
+		t.Fatalf("regenerate Salt: %v", err)
+	}
+
+	if afterSalt.PrimaryKey == afterSecondary.PrimaryKey || afterSalt.SecondaryKey == afterSecondary.SecondaryKey {
+		t.Errorf("Salt regeneration did not rotate both keys")
+	}
+
+	// Subsequent update (PUT) preserves rotated keys.
+	in := standardInput()
+	in.Tags = map[string]string{"env": "prod"}
+
+	updated, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", in)
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	if updated.PrimaryKey != afterSalt.PrimaryKey || updated.SecondaryKey != afterSalt.SecondaryKey {
+		t.Errorf("update reverted rotated keys")
+	}
+
+	// Snapshot/restore preserves rotated keys.
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	restored := newMock()
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	got, err := restored.Get(ctx, "sub", "rg", "wps1")
+	if err != nil {
+		t.Fatalf("get after restore: %v", err)
+	}
+
+	if got.PrimaryKey != afterSalt.PrimaryKey || got.SecondaryKey != afterSalt.SecondaryKey {
+		t.Errorf("rotated keys not preserved across snapshot/restore")
+	}
+
+	// Invalid keyType returns InvalidArgument; missing resource returns NotFound.
+	for _, bad := range []string{"", "Bogus"} {
+		if _, err := m.RegenerateKey(ctx, "sub", "rg", "wps1", bad); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("keyType %q: err = %v, want InvalidArgument", bad, err)
+		}
+	}
+
+	if _, err := m.RegenerateKey(ctx, "sub", "rg", "missing", driver.KeyTypePrimary); !cerrors.IsNotFound(err) {
+		t.Errorf("missing resource: err = %v, want NotFound", err)
+	}
+
+	if _, err := m.RegenerateKey(ctx, "sub", "rg", "missing", "Bogus"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing resource with invalid keyType: err = %v, want NotFound", err)
 	}
 }

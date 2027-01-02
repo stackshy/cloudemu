@@ -3,12 +3,13 @@
 
 This page lists what CloudEmu can do for Datastream on GCP. In Go, it is the interface `driver.Datastream` of the `datastream` service. See also [all GCP services](./README.md).
 
-## Operations (11)
+## Operations (12)
 
 - `CreateConnectionProfile`
 - `CreateStream`
 - `DeleteConnectionProfile`
 - `DeleteStream`
+- `FetchStaticIPs`: FetchStaticIPs lists the addresses Datastream connects from in a location.
 - `GetConnectionProfile`
 - `GetOperation`: GetOperation resolves a (done) long-running operation by name.
 - `GetStream`

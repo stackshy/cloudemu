@@ -238,6 +238,45 @@ func (h *Handler) putDatabase(w http.ResponseWriter, r *http.Request, rp *azurea
 	azurearm.WriteCErr(w, err)
 }
 
+// patchDatabase changes an existing database. Unlike PUT it never creates one.
+func (h *Handler) patchDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases) {
+	var body armDatabase
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	cfg := dbCfgFromBody(&body, rp)
+
+	out, err := replaceDatabase(r.Context(), db, &body, &cfg)
+
+	switch {
+	case err == nil:
+		azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
+	case cerrors.IsNotFound(err):
+		h.writePatchNotFound(r.Context(), w, db, &cfg, err)
+	default:
+		azurearm.WriteCErr(w, err)
+	}
+}
+
+// writePatchNotFound tells a missing server or database from a missing
+// elastic pool, the other NotFound a database update can raise.
+func (h *Handler) writePatchNotFound(
+	ctx context.Context, w http.ResponseWriter, db rdsdriver.Databases, cfg *rdsdriver.DatabaseConfig, err error,
+) {
+	if _, getErr := db.GetDatabase(ctx, cfg.Server, cfg.Name); getErr == nil {
+		h.writeDatabaseNotFound(ctx, w, cfg.Server, nil, err)
+		return
+	}
+
+	if clusters, dErr := h.db.DescribeClusters(ctx, []string{cfg.Server}); dErr != nil || len(clusters) == 0 {
+		azurearm.WriteParentNotFound(w, err)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 // writeDatabaseNotFound distinguishes the two NotFound causes a database
 // create/replace can raise: a missing parent server (real Azure answers 404
 // ParentResourceNotFound for a child under an absent parent) vs an existing
@@ -424,6 +463,11 @@ func (h *Handler) listDatabases(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
 	items, err := db.ListDatabases(r.Context(), rp.ResourceName)
+	if cerrors.IsNotFound(err) {
+		azurearm.WriteParentNotFound(w, err)
+		return
+	}
+
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

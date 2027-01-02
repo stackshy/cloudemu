@@ -1,7 +1,7 @@
 // Package batch provides an in-memory mock of Azure Batch
 // (Microsoft.Batch/batchAccounts), the ARM control plane only. It manages the
 // batchAccount lifecycle (create/update/get/delete/list) plus the account-key
-// actions (listKeys/regenerateKey/syncAutoStorageKeys), and the nested
+// actions (listKeys/regenerateKeys/syncAutoStorageKeys), and the nested
 // Microsoft.Batch/batchAccounts/pools child resource (create/update/get/delete/
 // list plus the resize/stopResize actions and their allocationState state
 // machine).

@@ -16,7 +16,7 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 		m.entityTypes, m.entityRecords, m.featureGroups, m.features,
 		m.onlineStores, m.featureViews, m.indexes, m.indexEndpoints,
 		m.metadataStores, m.tensorboards, m.schedules, m.nbTemplates,
-		m.nbRuntimes,
+		m.nbRuntimes, m.cacheConfigs, m.ragConfigs,
 	)
 
 	return nil

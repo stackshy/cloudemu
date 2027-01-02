@@ -84,8 +84,9 @@ type Config struct {
 type Operation struct {
 	Name       string // projects/{p}/locations/{loc}/operations/{op}
 	Done       bool
-	TargetName string // the resource the operation acted on
-	Type       string // create | update | delete | restart
+	TargetName string    // the resource the operation acted on
+	Type       string    // create | update | delete | restart
+	CreateTime time.Time // when the operation ran; it finished at the same moment
 }
 
 // DataFusion is the control-plane interface a provider implements. Owns and

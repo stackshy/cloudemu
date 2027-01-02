@@ -16,13 +16,16 @@
 //	DELETE .../factories/{name}   : Factories.Delete (sync 200)
 //	GET    .../factories          : Factories.ListByResourceGroup
 //	GET    .../providers/Microsoft.DataFactory/factories : Factories.List
+//	PUT/GET/DELETE .../factories/{name}/linkedservices/{ls} : LinkedServices
+//	GET    .../factories/{name}/linkedservices : LinkedServices.ListByFactory
+//	PUT/GET/DELETE .../factories/{name}/datasets/{ds} : Datasets
+//	GET    .../factories/{name}/datasets : Datasets.ListByFactory
 //
 // identity is TOP-LEVEL and modeled explicitly (the server-wide echo only reaches
 // the nested properties object); publicNetworkAccess is an explicit enum (the
 // echo swallows an explicit zero); provisioningState/createTime/version are
 // computed and stamped server-side. Every other property is preserved verbatim so
-// deferred child surfaces (linked services, datasets, pipelines, triggers, ...)
-// stay round-trip-safe.
+// deferred child surfaces (pipelines, triggers, ...) stay round-trip-safe.
 package datafactory
 
 import (
@@ -36,9 +39,12 @@ import (
 )
 
 const (
-	managedVNetSubResource = "managedVirtualNetworks"
-	operationsType         = "operations"
-	operationsPath         = "providers/" + providerName + "/operations"
+	managedVNetSubResource    = "managedVirtualNetworks"
+	linkedServicesSubResource = "linkedservices"
+	datasetsSubResource       = "datasets"
+	subResourceMaxDepth       = 3
+	operationsType            = "operations"
+	operationsPath            = "providers/" + providerName + "/operations"
 )
 
 type emptyListResult struct {
@@ -68,7 +74,7 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return rp.Provider == providerName && rp.ResourceType == factoriesType
+	return strings.EqualFold(rp.Provider, providerName) && strings.EqualFold(rp.ResourceType, factoriesType)
 }
 
 // Routes declares the ARM resource types the handler serves.
@@ -105,17 +111,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A factory child resource (linked services, datasets, pipelines, triggers,
-	// ...) is a separate resource type the core control plane does not model yet.
 	// managedVirtualNetworks returns an empty list so Terraform can read/import
-	// azurerm_data_factory cleanly.
+	// azurerm_data_factory cleanly; linkedservices and datasets are served below;
+	// other child resource types remain deferred.
 	if rp.SubResource != "" {
-		if strings.EqualFold(rp.SubResource, managedVNetSubResource) && rp.SubResourceName == "" {
-			h.listManagedVirtualNetworks(w, r, &rp)
-			return
-		}
+		h.serveSubResource(w, r, &rp)
 
-		writeSubResourceDeferred(w)
 		return
 	}
 
@@ -130,6 +131,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.deleteFactory(w, r, &rp)
 	default:
 		writeMethodNotAllowed(w)
+	}
+}
+
+func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	switch {
+	case strings.EqualFold(rp.SubResource, managedVNetSubResource) && rp.SubResourceName == "":
+		h.listManagedVirtualNetworks(w, r, rp)
+	case strings.EqualFold(rp.SubResource, linkedServicesSubResource):
+		h.serveLinkedServices(w, r, rp)
+	case strings.EqualFold(rp.SubResource, datasetsSubResource):
+		h.serveDatasets(w, r, rp)
+	default:
+		writeSubResourceDeferred(w)
 	}
 }
 

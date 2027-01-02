@@ -3,13 +3,15 @@
 
 This page lists what CloudEmu can do for ChaosStudio on Azure. In Go, it is the interface `driver.ChaosStudio` of the `chaosstudio` service. See also [all Azure services](./README.md).
 
-## Operations (5)
+## Operations (7)
 
 - `CreateOrUpdate`: CreateOrUpdate creates a new experiment or updates an existing one. The
 - `Delete`: Delete removes the resource, reporting whether it existed.
 - `Get`: Get returns the resource, or a NotFound error.
+- `GetTargetType`: GetTargetType returns one target type, or NotFound.
 - `ListByResourceGroup`: ListByResourceGroup returns every resource in the group, sorted by name.
 - `ListBySubscription`: ListBySubscription returns every resource in the subscription, sorted by name.
+- `ListTargetTypes`: ListTargetTypes returns the kinds of resource a location's faults act on.
 
 ## Not in scope
 

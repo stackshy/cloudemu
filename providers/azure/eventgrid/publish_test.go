@@ -182,6 +182,10 @@ func TestPublishInBackgroundStopsOnClose(t *testing.T) {
 
 	done := make(chan struct{})
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		calls.Add(1)
 
 		select {

@@ -122,10 +122,28 @@ type GCPPublicKey struct {
 	Name, Pem, Algorithm, ProtectionLevel string
 }
 
+// GCPAutokeyConfig is the Autokey setting of a folder or project.
+type GCPAutokeyConfig struct {
+	Parent         string // "folders/{id}" or "projects/{id}"
+	KeyProject     string // "projects/{id}"
+	ResolutionMode string
+	State          string
+	Etag           string // checksum of the settings; an update may send it back
+}
+
 // CloudKMS is the cloudkms.googleapis.com v1 surface, implemented by the GCP
 // provider only. A ref names the resource an operation acts on; creates and
 // lists read the parent from it.
 type CloudKMS interface {
+	// GetAutokeyConfig returns the Autokey settings of a folder or project,
+	// unset ones until they are written.
+	GetAutokeyConfig(ctx context.Context, parent string) (GCPAutokeyConfig, error)
+	// UpdateAutokeyConfig writes the fields of cfg that mask names.
+	UpdateAutokeyConfig(ctx context.Context, cfg *GCPAutokeyConfig, mask []string) (GCPAutokeyConfig, error)
+	// EffectiveAutokeyConfig returns the settings that apply to parent: its
+	// own, else those of the folder above it.
+	EffectiveAutokeyConfig(ctx context.Context, parent string) (GCPAutokeyConfig, error)
+
 	CreateKeyRing(ctx context.Context, ref *GCPKeyRef) (GCPKeyRing, error)
 	GetKeyRing(ctx context.Context, ref *GCPKeyRef) (GCPKeyRing, error)
 	ListKeyRings(ctx context.Context, ref *GCPKeyRef) ([]GCPKeyRing, error)

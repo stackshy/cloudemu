@@ -307,7 +307,7 @@ func paginateURLs(urls []string, maxResults int, token string) (page []string, n
 	}
 
 	end := len(urls)
-	if maxResults > 0 && start+maxResults < end {
+	if maxResults > 0 && maxResults < end-start {
 		end = start + maxResults
 	}
 

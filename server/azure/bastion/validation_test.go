@@ -279,8 +279,8 @@ func TestBastionUpdateTagsOnRestoredLegacySnapshot(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
 
-	const snapState = `{"hosts":{"` + testRG + `/legacy-bastion":{` +
-		`"Name":"legacy-bastion","ResourceGroup":"` + testRG + `","Location":"eastus",` +
+	const snapState = `{"hosts":{"` + testSub + `/` + testRG + `/legacy-bastion":{` +
+		`"Name":"legacy-bastion","Subscription":"` + testSub + `","ResourceGroup":"` + testRG + `","Location":"eastus",` +
 		`"Tags":{"old":"1"},"SKUName":"Standard","DNSName":"bst-legacy.bastion.azure.com",` +
 		`"ScaleUnits":2,"IPConfigurations":null}}}`
 

@@ -138,5 +138,5 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toSnapshotResponse(updated, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toSnapshotResponse(updated, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }

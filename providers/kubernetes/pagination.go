@@ -6,6 +6,8 @@ import (
 	"sort"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // keySeparator joins namespace and name into the sort key every list path
@@ -110,7 +112,7 @@ func pageOf[T any](items []T, sel selection, limit int, cont string) (page []T, 
 		start = resumeIndex(items, tok.LastKey)
 	}
 
-	end := start + limit
+	end := pagination.End(start, limit, len(items))
 	if end >= len(items) {
 		return items[start:], "", nil
 	}

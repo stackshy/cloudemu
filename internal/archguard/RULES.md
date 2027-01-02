@@ -295,6 +295,12 @@ Two other changes need a row too:
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.Networking.AddIngressRule` | allow | #2097: the server adds the rules of a request at once with AuthorizeSecurityGroupRules |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.PrefixLists.DescribeManagedPrefixLists` | allow | #2097: the server reads with DescribeVisiblePrefixLists, which adds the AWS-managed lists |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/secrets/driver.OCIKeys.KeyVaultID` | allow | #2097: the crypto operations check the vault of the endpoint themselves |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/servicenetworking/driver.ServiceNetworking.DeleteConnection` | allow | #2073: the server deletes with DeleteServiceConnection, which also takes the service and peering name |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/servicenetworking/driver.ServiceNetworking.ListConnections` | allow | #2073: the server lists with ListServiceConnections, which also takes the service |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.GCSExtensions.BucketIAMPolicy` | allow | #2047: the server reads with BucketIAMPolicyAtVersionGCS, which also takes the requested policy version |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS` | allow | #2047: the server locks with LockBucketRetentionPolicyIfGCS, which also takes ifMetagenerationMatch |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.ResumableUploads.AppendResumableUpload` | allow | #2047: the server appends with AppendResumableChunk, which also takes the declared end and total |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.ResumableUploads.TakeResumableUpload` | allow | #2047: the server appends with AppendResumableChunk, which also closes a completed session and returns the object |
 | `internal/archguard/testdata/handler_sdk_test.txt` | `*` | allow | #2065: new check: handlers without a test through the real SDK |
 | `internal/archguard/testdata/handler_sdk_test.txt` | `*` | drift | #2065: new check: handlers without a test through the real SDK |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
@@ -461,6 +467,7 @@ The first column is `<package directory>:<test>`, for example `providers/aws/s3:
 | `server/azure/keyvault:TestSDKKeyVaultExpiredSecretForbidsGet` | #2038: Azure serves an expired secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
 | `server/azure/keyvault:TestSDKKeyVaultExpiredSecretGet403` | #2038: Azure serves an expired secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
 | `server/azure/keyvault:TestSDKKeyVaultNotYetValidSecretForbidsGet` | #2038: Azure serves a not-yet-valid secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
+| `server/gcp/cloudfunctions:TestSDKGen2ServiceNameTakenInAnotherRegion` | #2045: Cloud Run services are kept per region, so a service of the same name in another region no longer blocks a function; TestSDKGen2SameServiceNameInAnotherRegion |
 | `server/oci/compute:TestCreatesAndMovesRequireAnExistingCompartment` | #2065: compartments are checked in one place now; TestCompartmentMustExist in server/oci has every case |
 | `server/oci/notifications:TestCreateSubscriptionRefusesDefinedTags` | #2065: defined tags are kept now, not refused; TestDefinedTagsRoundTrip |
 | `server/oci/notifications:TestCreateSubscriptionRequiresAnExistingCompartment` | #2065: compartments are checked in one place now; TestCompartmentMustExist in server/oci has every case |

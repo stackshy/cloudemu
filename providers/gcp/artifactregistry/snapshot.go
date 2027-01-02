@@ -19,7 +19,8 @@ var _ snapshot.Versioned = (*Mock)(nil)
 // exported snapshot forms. The wired *config.Options and monitoring backend are
 // intentionally not serialized.
 type artifactregistrySnapshot struct {
-	Repos map[string]*repoSnapshot `json:"repos,omitempty"`
+	Repos    map[string]*repoSnapshot `json:"repos,omitempty"`
+	Settings json.RawMessage          `json:"settings,omitempty"`
 }
 
 // repoSnapshot mirrors repoData, promoting its unexported image store and config
@@ -60,6 +61,13 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 
 		snap.Repos[name] = rs
 	}
+
+	settings, err := m.settings.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("artifactregistry: snapshot settings: %w", err)
+	}
+
+	snap.Settings = settings
 
 	return snapshot.Encoded(snap)
 }
@@ -105,6 +113,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 
 		m.repos.Set(name, rd)
+	}
+
+	if len(snap.Settings) > 0 {
+		if err := m.settings.LoadSnapshot(snap.Settings); err != nil {
+			return fmt.Errorf("artifactregistry: restore settings: %w", err)
+		}
 	}
 
 	return nil

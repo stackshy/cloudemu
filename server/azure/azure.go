@@ -860,9 +860,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// The poll URLs of every service's operations.
 	hs = append(hs, operationssrv.New(d.Operations, map[string]azurearm.ResultRenderer{
-		"Microsoft.Compute":    virtualmachines.OperationResults{},
-		"Microsoft.DocumentDB": managedcassandra.OperationResults{},
-		"Microsoft.Resources":  deploymentssrv.OperationResults{},
+		"Microsoft.Compute":        virtualmachines.OperationResults{},
+		"Microsoft.DocumentDB":     managedcassandra.OperationResults{},
+		"Microsoft.Resources":      deploymentssrv.OperationResults{},
+		"Microsoft.SignalRService": signalrsrv.OperationResults{},
 	}))
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
@@ -1110,7 +1111,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// real 404 ResourceGroupNotFound (the central RG gate cannot see this path;
 		// it has no /providers/ segment).
 		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
-		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
+		resourcesHandler.SetResourceGroupChecker(rgHandler.Require)
 		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
 		resourcesHandler.SetPredefinedTags(d.PredefinedTags)
 		hs = append(hs, resourcesHandler)
