@@ -356,6 +356,7 @@ func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGr
 	igm.NodePool = true
 
 	key := migKey(igm.Project, igm.Zone, igm.Name)
+
 	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 
@@ -398,6 +399,7 @@ func (m *Mock) SwapNodeGroupGCP(ctx context.Context, group *driver.GCPInstanceGr
 
 func (m *Mock) undoNodeGroup(ctx context.Context, written, previous *driver.GCPInstanceGroupManager) {
 	key := migKey(written.Project, written.Zone, written.Name)
+
 	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 
@@ -491,6 +493,7 @@ func (m *Mock) DeleteNodeGroupGCP(ctx context.Context, project, zone, name strin
 	project = m.orDefault(project)
 
 	key := migKey(project, zone, name)
+
 	release := m.groupNames.HoldKeys(ctx, key)
 	defer release()
 

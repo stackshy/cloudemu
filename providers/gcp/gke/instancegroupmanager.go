@@ -50,6 +50,7 @@ func (m *Mock) RebuildReferences(context.Context) error {
 	}
 
 	projects := m.nodeGroups.RestoreNodeGroupsGCP(missing)
+
 	for name, np := range missing {
 		key := nodePoolKey(np.Location, np.ClusterName, np.Name)
 		project := cmp.Or(projects[name], m.opts.ProjectID)
